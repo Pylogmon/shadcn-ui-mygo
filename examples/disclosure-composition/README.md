@@ -40,11 +40,15 @@ account backend. `AccordionProps.StyleItem` styles the current native parts for
 the documentation's joined outer border and the Create disabled-item padding and
 open background, keeping one keyboard-navigation group.
 
+Each Accordion configuration keeps its open keys in an `OpenKeys` binding.
+Switching recipes or leaving the page preserves the selection. The first visit
+uses that source configuration's initial keys.
+
 Arabic/Hebrew/English selectors reproduce both translated source examples. Native
 and styled recipe selectors follow the Gallery menu preference; the styled route
-uses an independent Flyout. Material Symbols provide the decorative icons. All
-content uses current native contexts; application state holds only strings,
-booleans and public Handles.
+uses an independent Flyout. Material Symbols provide the decorative icons.
+Content uses current native contexts. Application state holds strings,
+booleans, open key lists and public Handles.
 
 `TestDisclosureCompositionsSourceWorkflowAndNativeDrafts` is one concentrated
 native workflow covering the input grid, real selection retention, source Tab

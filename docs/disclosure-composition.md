@@ -2,7 +2,9 @@
 
 `display.CollapsibleRoot` separates a native disclosure's trigger from its
 content. Both live in the current window; no popup or separate window is needed.
-The caller owns the open bool and application drafts.
+Pass an open pointer to bind it to application state. Passing `nil` lets
+`CollapsibleRoot` and `CollapsibleWith` keep their own open state. Set
+`DefaultOpen` to start open the first time this state is created. [Pinned Base UI Collapsible defaults](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/root/CollapsibleRoot.tsx#L20-L37)
 
 ```go
 display.CollapsibleRoot(c, &model.Expanded, display.CollapsibleRootProps{
@@ -82,13 +84,21 @@ after the 200ms animation completes. Draw continues tracking later size changes.
 panel, invalid while not mounted. It allows a single outer border, explicit
 trigger/panel padding or per-item open color while preserving the same native
 Up/Down/Home/End header navigation. Do not retain Parts or callbacks in a model.
-Existing Accordion defaults, controlled values and callbacks remain.
+Set `AccordionProps.DefaultOpenKeys` to give the Accordion its own selection.
+It reads the keys once when the component mounts. Use `[]string{}` to start
+with everything closed. Selection follows stable item keys, including when
+an item is temporarily absent. `OpenKeys` binds the whole selection to the
+caller and takes precedence over defaults and item `Open` pointers. Single
+mode displays the first supplied key. With both root options omitted, each
+item uses its own `Open` pointer, and a nil item pointer omits that item.
+[Pinned Base UI Accordion defaults](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/root/AccordionRoot.tsx#L53-L69)
 
-`AccordionProps.OnBeforeChange` receives the full proposed open set in item
-order. In single mode, opening another item proposes that item alone. In
-multiple mode, the proposal includes the other open items. Returning false
-keeps the current set and its drafts. `OnChange` receives the committed set
-after an accepted user action. [Pinned Base UI Accordion change handler](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/root/AccordionRoot.tsx#L70-L98)
+`AccordionProps.OnBeforeChange` receives the full proposed open set. In single
+mode, opening another item proposes that item alone. In multiple mode, the
+proposal includes the other open items. Root selections keep the supplied
+order and append newly opened items. Per-item bindings report item order.
+Returning false keeps the current set and its drafts. `OnChange` receives
+the committed set after an accepted user action. [Pinned Base UI Accordion change handler](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/root/AccordionRoot.tsx#L70-L98)
 
 The Gallery source recipes are documented in
 [Disclosure examples](../examples/disclosure-composition/README.md). Original
