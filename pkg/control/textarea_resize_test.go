@@ -78,6 +78,48 @@ func TestTextareaResizeAutoDragCaptureAndCancelRestore(t *testing.T) {
 	}
 }
 
+func TestTextareaResizeNativeFingerOwnsVerticalDragInsideScroll(t *testing.T) {
+	var state TextareaResizeState
+	var scroll ui.ScrollState
+	value := "Saved notes"
+	var heights []float32
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Scroll(c).Size(380, 270).TrackScroll(&scroll).Children(func() {
+			TextareaWith(c, &value, TextareaProps{Label: "Notes"}, TextareaResizeProps{
+				State: &state, MaxHeight: 300, OnResize: func(height float32) { heights = append(heights, height) },
+			})
+			ui.Box(c).Height(600).Shrink(0)
+		})
+	}, 500, 500)
+	scroll.Y = 20
+	r.Frame()
+	initial := textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H
+	drag := func() (x, y float32) {
+		t.Helper()
+		grip := textareaResizeAccess(t, r, ui.RoleSplitter, "Resize Notes").Bounds
+		x, y = grip.X+grip.W/2, grip.Y+grip.H/2
+		r.FingerDown(x, y)
+		r.FingerMove(x, y+20)
+		r.FingerMove(x, y+60)
+		if state.Height != initial+60 || scroll.Y != 20 {
+			t.Fatalf("vertical drag should resize the editor without scrolling its parent: height=%v Y=%v", state.Height, scroll.Y)
+		}
+		return x, y + 60
+	}
+	drag()
+	r.FingerCancel()
+	if state.Height != 0 || textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H != initial ||
+		len(heights) < 2 || heights[len(heights)-1] != 0 {
+		t.Fatalf("native finger cancellation did not restore automatic sizing: height=%v callbacks=%v", state.Height, heights)
+	}
+	x, y := drag()
+	r.FingerUp(x, y)
+	if state.Height != initial+60 || textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H != state.Height || value != "Saved notes" {
+		t.Fatalf("normal release lost the accepted height or draft: height=%v value=%q", state.Height, value)
+	}
+}
+
 func TestTextareaResizeKeyboardNativeAXAndJSONPersistence(t *testing.T) {
 	value := "draft"
 	state := TextareaResizeState{Height: 100}

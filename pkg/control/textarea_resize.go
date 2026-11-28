@@ -48,17 +48,17 @@ type textareaResizeConfig struct {
 	label                                string
 }
 type textareaResizeDrag struct {
-	y, height float64
-	before    float32
-	moved     bool
+	delta, height float64
+	before        float32
 }
 type textareaResizeRuntime struct {
-	config          textareaResizeConfig
-	initialized     bool
-	height, originY float32
-	last            float32
-	pending         bool
-	drag            *textareaResizeDrag
+	config      textareaResizeConfig
+	initialized bool
+	height      float32
+	last        float32
+	pending     bool
+	blocked     bool
+	drag        *textareaResizeDrag
 }
 
 func textareaResizeFinite(value float32) bool {
@@ -117,85 +117,99 @@ func (s *textareaResizeRuntime) write(height float32) {
 	s.pending = true
 }
 
-// input is invoked between frames. It only reads current numeric geometry and
-// caller-owned state: no Context or Element is retained by the native handler.
+func (s *textareaResizeRuntime) Close() error {
+	if s.drag != nil && s.config.state.Height == s.last {
+		s.config.state.Height = s.drag.before
+	}
+	return nil
+}
+
+func (s *textareaResizeRuntime) abortDrag() {
+	if s.drag != nil {
+		s.drag = nil
+		s.blocked = true
+	}
+}
+
+func (s *textareaResizeRuntime) dragInput(handle ui.Element, reset bool) {
+	config := s.config
+	if !config.disabled {
+		// Declare the vertical axis to MyGo's touch router while keeping
+		// the grip anchored to the editor's live size.
+		handle.Draggable(nil, ui.DraggableOptions{Axis: ui.Vertical, Bounds: &ui.Rect{}, Rigid: true})
+	}
+	_, dy, held := handle.Dragged()
+	if reset || config.disabled {
+		s.drag = nil
+		s.blocked = held
+	}
+	if !held {
+		s.blocked = false
+		if s.drag != nil {
+			_, _, released := handle.DragEnded()
+			if !released {
+				s.write(s.drag.before)
+			}
+			s.drag = nil
+		}
+		return
+	}
+	if s.blocked || s.height <= 0 || !textareaResizeFinite(dy) {
+		return
+	}
+	if s.drag == nil {
+		s.drag = &textareaResizeDrag{height: float64(s.height), before: config.state.Height}
+	}
+	drag := s.drag
+	if dy != 0 {
+		drag.delta += float64(dy)
+		s.write(textareaResizeClamp(config, drag.height+drag.delta))
+	}
+}
+
+func textareaResizeClamp(config textareaResizeConfig, height float64) float32 {
+	return float32(max(float64(config.min), min(float64(config.max), height)))
+}
+
+// input consumes keyboard presses on the current numeric model between builds.
 func (s *textareaResizeRuntime) input(event ui.InputEvent) bool {
 	config := s.config
-	if config.disabled {
-		s.drag = nil
+	if event.Kind != ui.InputKeyDown || event.Mods&^ui.Shift != 0 || config.disabled {
 		return false
 	}
 	if config.state.Height != s.last {
 		// A caller can replace the height between native events, before a rebuild.
-		s.drag = nil
+		s.abortDrag()
 		s.pending = false
 		return false
 	}
-	clamp := func(height float64) float32 {
-		return float32(max(float64(config.min), min(float64(config.max), height)))
+	delta := float64(config.step)
+	if event.Mods&ui.Shift != 0 {
+		delta *= 10
 	}
-	switch event.Kind {
-	case ui.InputPointerDown:
-		if event.Button != 0 || !textareaResizeFinite(event.Y) || s.height <= 0 {
-			return false
-		}
-		s.drag = &textareaResizeDrag{y: float64(s.originY) + float64(event.Y), height: float64(s.height), before: config.state.Height}
-		return true
-	case ui.InputPointerMove, ui.InputPointerUp:
-		if s.drag == nil || event.Kind == ui.InputPointerUp && event.Button != 0 {
-			return false
-		}
-		if event.Canceled {
-			s.write(s.drag.before)
-		} else if textareaResizeFinite(event.Y) {
-			delta := float64(s.originY) + float64(event.Y) - s.drag.y
-			if delta != 0 {
-				s.drag.moved = true
-			}
-			// A click on the grip does not turn auto sizing into a fixed height.
-			if s.drag.moved {
-				s.write(clamp(s.drag.height + delta))
-			}
-		}
-		if event.Kind == ui.InputPointerUp {
-			s.drag = nil
-		}
-		return true
-	case ui.InputKeyDown:
-		if event.Mods&^ui.Shift != 0 {
-			return false
-		}
-		delta := float64(config.step)
-		if event.Mods&ui.Shift != 0 {
-			delta *= 10
-		}
-		current := s.height
-		if config.state.Height > 0 {
-			// Native events can arrive in a batch before the next Draw. Each
-			// key continues from the accepted controlled height.
-			current = config.state.Height
-		}
-		next := float64(current)
-		switch event.Key {
-		case ui.KeyUp, ui.KeyLeft:
-			next -= delta
-		case ui.KeyDown, ui.KeyRight:
-			next += delta
-		case ui.KeyHome:
-			next = float64(config.min)
-		case ui.KeyEnd:
-			next = float64(config.max)
-		default:
-			return false
-		}
-		s.drag = nil
-		nextHeight := clamp(next)
-		if nextHeight != current {
-			s.write(nextHeight)
-		}
-		return true
+	current := s.height
+	if config.state.Height > 0 {
+		// Each key in a native batch continues from the accepted height.
+		current = config.state.Height
 	}
-	return false
+	next := float64(current)
+	switch event.Key {
+	case ui.KeyUp, ui.KeyLeft:
+		next -= delta
+	case ui.KeyDown, ui.KeyRight:
+		next += delta
+	case ui.KeyHome:
+		next = float64(config.min)
+	case ui.KeyEnd:
+		next = float64(config.max)
+	default:
+		return false
+	}
+	s.abortDrag()
+	if nextHeight := textareaResizeClamp(config, next); nextHeight != current {
+		s.write(nextHeight)
+	}
+	return true
 }
 
 // TextareaWith adds a captured native resize grip without changing Textarea's
@@ -239,9 +253,6 @@ func TextareaWith(c *ui.Context, value *string, p TextareaProps, options ...Text
 		disabled: resize.Disabled || !valid || root.IsDisabled(), rtl: c.Direction() == ui.RightToLeft, readOnly: p.ReadOnly, label: label, windowWidth: windowWidth, windowHeight: windowHeight, textScale: c.Preferences().TextScale}
 	same := s.initialized && s.config == config && s.last == state.Height
 	changed := same && s.pending
-	if !same || config.disabled {
-		s.drag = nil
-	}
 	s.config = config
 	s.initialized = true
 	s.last = state.Height
@@ -284,7 +295,6 @@ func TextareaWith(c *ui.Context, value *string, p TextareaProps, options ...Text
 			handle.Opacity(.5).Cursor(ui.CursorNotAllowed)
 		}
 		handle.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-			s.originY = bounds.Y
 			// Six small marks leave a recognizable corner grip in either direction.
 			for row := range 3 {
 				for column := 0; column <= row; column++ {
@@ -297,7 +307,9 @@ func TextareaWith(c *ui.Context, value *string, p TextareaProps, options ...Text
 			}
 		}).HandleInput(s.input)
 	})
-	if changed {
+	s.dragInput(handle, !same)
+	if changed || s.pending {
+		s.pending = false
 		root.SetChanged()
 		handle.SetChanged()
 		if resize.OnResize != nil {
