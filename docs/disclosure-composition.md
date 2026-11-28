@@ -85,6 +85,14 @@ panel, invalid while not mounted. It allows a single outer border, explicit
 trigger/panel padding or per-item open color. Do not retain Parts or callbacks
 in a model.
 
+An accepted change updates the whole open set before custom headers, panels,
+or `StyleItem` run. When a single-mode accordion switches items, both sections
+use that same set in the build that calls `OnChange`. [Pinned Base UI item state](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/item/AccordionItem.tsx#L42-L83)
+
+`AccordionItem.Trigger` builds the visible label inside one native disclosure.
+The disclosure owns the accessible name from `Title` and receives pointer and
+keyboard input. Put independent actions inside the panel or beside the accordion.
+
 Set `AccordionProps.TabOnly` to follow Base UI 1.6.0. Tab and Shift+Tab traverse
 headers and open panel controls in document order. Disabled headers are also
 focusable and announced as unavailable. Activation leaves them unchanged. The

@@ -13,8 +13,8 @@ import (
 type AccordionItem struct {
 	Key, Title, Description string
 	Open                    *bool
-	// Trigger replaces the visible title inside the native disclosure
-	// button. Title still names the button and its expanded content.
+	// Trigger builds the visible, non-interactive title of the native
+	// disclosure. Title names the button and its expanded content.
 	Trigger func(*ui.Context)
 	// KeepMounted retains the panel after its first opening. Initially closed
 	// content is built lazily, so a hidden editor's AutoFocus cannot run.
@@ -54,6 +54,13 @@ type AccordionItemParts struct {
 	Key                    string
 	Open                   bool
 	Root, Trigger, Content ui.Element
+}
+
+type accordionBuiltItem struct {
+	item AccordionItem
+	key  string
+	root ui.Element
+	part ui.CollapsibleParts
 }
 
 type accordionOpenState struct {
@@ -142,6 +149,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	}
 	changed := false
 	root.Children(func() {
+		built := make([]accordionBuiltItem, 0, len(p.Items))
 		for i, it := range p.Items {
 			if it.Open == nil {
 				continue
@@ -204,28 +212,38 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 							changed = true
 						}
 					}
-					tr.Expanded(*it.Open)
-					tr.Children(func() {
-						if it.Trigger != nil {
-							ui.Box(c).Grow(1).MinWidth(0).IgnoreInput(tabDisabled).Children(func() { it.Trigger(c) })
-						} else {
-							text := ui.Text(c, it.Title).Grow(1).MinWidth(0).IgnoreInput(tabDisabled)
-							if !disabled && tr.Hovered() {
-								text.Underline().UnderlineOffset(4)
-							}
-						}
-						chevron := indicator.ChevronDown(c).TextColor(t.MutedForeground)
-						if *it.Open {
-							chevron.Rotate(180)
-						}
-					})
 				})
-				panel := disclosurePanel(c, part, it.Open, it.KeepMounted, it.Title, it.Content)
+				built = append(built, accordionBuiltItem{item: it, key: key, root: item, part: part})
+			})
+		}
+		// A later trigger can close an earlier item in single mode. Build
+		// every header and panel once the input has resolved the full set.
+		for _, section := range built {
+			it := section.item
+			disabled := p.Disabled || it.Disabled
+			tr := section.part.Trigger.Expanded(*it.Open)
+			tr.Children(func() {
+				if it.Trigger != nil {
+					ui.Box(c).Grow(1).MinWidth(0).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).
+						Children(func() { it.Trigger(c) })
+				} else {
+					text := ui.Text(c, it.Title).Grow(1).MinWidth(0).IgnoreInput(disabled && p.TabOnly)
+					if !disabled && tr.Hovered() {
+						text.Underline().UnderlineOffset(4)
+					}
+				}
+				chevron := indicator.ChevronDown(c).TextColor(t.MutedForeground)
+				if *it.Open {
+					chevron.Rotate(180)
+				}
+			})
+			section.root.Children(func() {
+				panel := disclosurePanel(c, section.part, it.Open, it.KeepMounted, it.Title, it.Content)
 				if panel.Valid() && p.Bordered {
 					panel.PaddingX(16)
 				}
 				if p.StyleItem != nil {
-					p.StyleItem(c, AccordionItemParts{Key: key, Open: *it.Open, Root: item, Trigger: part.Trigger, Content: panel})
+					p.StyleItem(c, AccordionItemParts{Key: section.key, Open: *it.Open, Root: section.root, Trigger: tr, Content: panel})
 				}
 			})
 		}

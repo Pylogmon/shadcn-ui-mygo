@@ -159,6 +159,39 @@ func TestAccordionChevronFollowsExpandedStateDuringPanelMotion(t *testing.T) {
 	}
 }
 
+func TestAccordionCustomTriggerUsesOneNativeTarget(t *testing.T) {
+	open, disabled := false, false
+	activated := 0
+	var visual ui.Rect
+	r := displayTester(func(c *ui.Context) {
+		Accordion(c, AccordionProps{TabOnly: true, Items: []AccordionItem{{
+			Title: "Details", Open: &open, Disabled: disabled,
+			Trigger: func(child *ui.Context) {
+				ui.Button(child, "Visual label").OnClick(func() { activated++ }).Draw(func(_ *ui.Painter, bounds ui.Rect) { visual = bounds })
+			},
+			Content: func() { ui.Button(c, "Panel action") },
+		}}})
+		ui.Button(c, "Following control")
+	})
+	if _, ok := r.AccessByRole(ui.RoleButton, "Visual label"); ok {
+		t.Error("visual label exposed another accessible target")
+	}
+	r.ClickAt(visual.X+visual.W/2, visual.Y+visual.H/2)
+	if !open || activated != 0 || !disclosureAccess(t, r, "Details").Focused {
+		t.Errorf("click did not belong to the disclosure: open=%t nested clicks=%d", open, activated)
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Panel action") {
+		t.Error("Tab didn't go directly from the disclosure to its panel")
+	}
+	disabled = true
+	r.Frame()
+	r.ClickAt(visual.X+visual.W/2, visual.Y+visual.H/2)
+	if !open || activated != 0 {
+		t.Errorf("disabled visual accepted pointer input: open=%t nested clicks=%d", open, activated)
+	}
+}
+
 func TestDisclosurePanelAssociationAndClosedContentIsInert(t *testing.T) {
 	open := true
 	value := ""

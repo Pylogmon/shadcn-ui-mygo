@@ -1,11 +1,95 @@
 package display
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestAccordionRendersTheAcceptedOpenSetBeforeNotifying(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		t.Run(fmt.Sprintf("root binding=%t", bound), func(t *testing.T) {
+			first, second, allow := true, false, false
+			keys := []string{"first"}
+			var binding *[]string
+			if bound {
+				binding = &keys
+			}
+			openKeys := func() []string {
+				if bound {
+					return keys
+				}
+				if first {
+					return []string{"first"}
+				}
+				if second {
+					return []string{"second"}
+				}
+				return nil
+			}
+			triggerState := map[string][]string{}
+			styleState := map[string]bool{}
+			panelState := map[string]bool{}
+			mounts := map[string]int{}
+			var commits [][]string
+			r := displayTester(func(c *ui.Context) {
+				clear(triggerState)
+				clear(styleState)
+				clear(panelState)
+				content := func(key string) func() {
+					return func() {
+						ui.Local(ui.Text(c, key), "panel mount", func() int { mounts[key]++; return mounts[key] })
+					}
+				}
+				Accordion(c, AccordionProps{
+					Single: true, OpenKeys: binding,
+					Items: []AccordionItem{
+						{Key: "first", Title: "First", Open: &first, KeepMounted: true, Content: content("first"),
+							Trigger: func(*ui.Context) { triggerState["first"] = slices.Clone(openKeys()) }},
+						{Key: "second", Title: "Second", Open: &second, KeepMounted: true, Content: content("second"),
+							Trigger: func(*ui.Context) { triggerState["second"] = slices.Clone(openKeys()) }},
+					},
+					OnBeforeChange: func([]string) bool { return allow },
+					StyleItem: func(_ *ui.Context, parts AccordionItemParts) {
+						styleState[parts.Key] = parts.Open
+						panelState[parts.Key] = parts.Content.Valid() && !parts.Content.IsDisabled()
+					},
+					OnChange: func(next []string) {
+						commits = append(commits, slices.Clone(next))
+						for _, item := range []string{"first", "second"} {
+							open := slices.Contains(next, item)
+							if !slices.Equal(triggerState[item], next) || styleState[item] != open || panelState[item] != open {
+								t.Errorf("commit %v showed mixed state for %s: trigger=%v style=%t panel=%t", next, item, triggerState[item], styleState[item], panelState[item])
+							}
+						}
+					},
+				})
+			})
+			if err := r.Click("Second"); err != nil {
+				t.Fatal(err)
+			}
+			if len(commits) != 0 || !disclosureAccess(t, r, "First").Expanded || disclosureAccess(t, r, "Second").Expanded {
+				t.Fatal("rejected selection changed the open set")
+			}
+			allow = true
+			r.Key(0, ui.KeyEnter)
+			if disclosureAccess(t, r, "First").Expanded || !disclosureAccess(t, r, "Second").Expanded {
+				t.Fatal("native disclosure states did not follow the accepted selection")
+			}
+			if err := r.Click("First"); err != nil {
+				t.Fatal(err)
+			}
+			if len(commits) != 2 || !slices.Equal(commits[0], []string{"second"}) || !slices.Equal(commits[1], []string{"first"}) {
+				t.Fatalf("commits=%v, want one per accepted switch", commits)
+			}
+			if mounts["first"] != 1 || mounts["second"] != 1 {
+				t.Fatalf("switching selection remounted a panel: %v", mounts)
+			}
+		})
+	}
+}
 
 func TestAccordionDefaultOpenKeysAreLatchedAndRetainAbsentKeys(t *testing.T) {
 	defaults := []string{"two", "later"}
