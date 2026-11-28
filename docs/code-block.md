@@ -31,7 +31,7 @@ display.CodeBlockWith(c, display.CodeBlockProps{
 
 CopyButton 等待真正的 WriteClipboardThen 成功后才显示 Copied、播报并调用 OnCopy。错误调用 OnError（整块属性为 OnCopyError）；不会显示伪成功。反馈持续两秒，重复复制不延长已显示反馈，空闲时不持续重绘。异步完成只保留数据，回调与播报在存活的当前构建执行；卸载后不回放旧反馈。
 
-内容选择与查找仍用原生编辑器。默认语法使用 MyGo 已提供的 lexer、别名及主题，未知语言显示为纯文本。横向滚动渐隐、任意代码的 Shiki 运行时高亮和完整的字体、平台与读屏矩阵仍待完成。
+内容选择与查找仍用原生编辑器。默认语法使用 MyGo 已提供的 lexer、别名及主题，未知语言显示为纯文本。横向滚动渐隐和完整的字体、平台与读屏矩阵仍待完成。
 
 ## 预计算高亮
 
@@ -53,6 +53,26 @@ Gallery 的 JSON、CSS 和 Python 示例使用固定上游的 Shiki 3.23.0、Tex
 ```sh
 node scripts/code-block-highlights.mjs /path/to/node/project | gofmt
 ```
+
+## 在应用内使用 Shiki
+
+应用可选用 `pkg/display/shiki` 为任意输入生成明暗高亮。它通过一个长期运行的本地 Node 进程调用固定上游的 JavaScript 引擎。13 种语言及其别名按需加载。连续追加代码时，已完成行的语法状态和颜色会复用，尾端半行会重新计算。ANSI 继续使用 Code Block 的终端模式。
+
+在独立目录保存以下 `package.json`，再在其中运行 `npm install --ignore-scripts`。
+
+```json
+{
+  "private": true,
+  "dependencies": { "shiki": "3.23.0" },
+  "overrides": { "@shikijs/vscode-textmate": "10.0.2" }
+}
+```
+
+```sh
+go run ./examples/code-block-shiki -shiki-project /path/to/node/project
+```
+
+示例可直接粘贴代码，修改语言或切换明暗主题。集成时在后台调用 `shiki.Open` 和 `Client.Highlight`。通过 `Window.Update` 按当前代码和语言发布结果，将 `Light` 或 `Dark` 赋给 `CodeBlockProps.Highlights`。从 Open 传入的 Context 或 `Client.Close` 可结束进程。普通 Code Block 和 Gallery 内置示例仍直接运行 Go 代码。
 
 设置 `Language: "ansi"` 可显示带颜色的终端日志。支持基本和高亮终端色、256 色、RGB 前景与背景，以及粗体、淡色、斜体和反色。源文本进入原生编辑器及默认复制前会去掉控制序列。用自定义复制按钮时，可传入 `display.CodeBlockANSIText(output)`。文本样式使用原生编辑器的 24 个额外样式槽，超过容量的前景使用普通文本样式。该模式展示日志，底层保留正常的编辑器选择、滚动和缓冲区更新。
 
