@@ -318,6 +318,7 @@
     "Docs triggers preserve dashed radius-12 16:9 max-width-320 geometry; Create triggers preserve solid radius-8 4:1 geometry, with responsive side grid.",
     "Material Symbols outline SVGs replace equivalent source icon placeholders; Native route uses shared template native menu images through NewMenuIconSVG. No icon font or network asset.",
     "Flyout uses desktop.ContextMenu in an independent child window; Native uses desktop.NativeContextMenu and keeps OS styling and placement. NativeOS ignores requested CSS width/inset/side.",
+    "Pointer openings use the pinned wrapper's physical right default, start alignment, 4-DIP alignment offset and zero side gap. Side examples use the same rules and inline sides resolve in reading order. Keyboard openings default to the target's bottom-start corner. Work-area collision handling is native.",
     "Shortcut strings are visible hints, not host-application keyboard commands. All leaves update local application values/status; no file, clipboard, browser or deletion side effect.",
     "Source defaults and disabled states survive; controlled static demo check/radio examples receive local editable state for interactive Gallery use.",
     "Inset and GroupInset map source logical-start padding; checkbox/radio reserve logical end for system/style appropriate checks.",

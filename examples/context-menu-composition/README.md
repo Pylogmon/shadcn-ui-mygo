@@ -36,11 +36,14 @@ RTL model.
 
 **Flyout** uses `desktop.ContextMenu`, with the kit's unified shadcn theme in
 an independent native child window. Nested panels contribute to the child
-window's measured width, and may extend beyond its parent window. Requested
-logical sides resolve using the current reading direction; display collision
-handling may change the final physical placement. Checkbox/radio rows keep
-the styled menu open by default, as the source component does; ordinary
-actions close it. The Gallery uses the source's 192-DIP root and 176-DIP
+window's measured width and may extend beyond its parent window. Pointer
+openings default to the physical right, with start alignment, a zero side
+gap, and a 4-DIP offset along the alignment edge. The side examples use the
+same alignment and offset. Inline sides and horizontal alignment follow the
+current reading direction. Keyboard openings use the target's bottom-start
+corner by default. The native window system handles display edges.
+Checkbox/radio rows keep the styled menu open by default. Ordinary actions
+close it. The Gallery uses the source's 192-DIP root and 176-DIP
 submenus for Demo and RTL, and 176 DIPs for the With Inset root. Other
 standard panels measure their content with 144-DIP root and 128-DIP submenu
 minimums. Nested panels remain 4 DIPs apart in both reading directions.

@@ -12,6 +12,8 @@
 
 可选`GeometrySurface`让自定义Backend报告`Geometry() (anchor, content ui.Rect, known bool)`。两个矩形使用同一屏幕DIP坐标系，分别代表实际传入原生窗口的锚点及观察到的子窗口内容边界。菜单只在这些矩形足以证明实际side时应用方向位移，并按Base UI的虚拟箭头规则计算缩放原点：投影锚点中心，按箭头padding限制交叉轴，主轴可位于面板外的gap处。
 
+右键菜单的点锚恰好落在窗口角上时，MyGo 的翻转范围限定了轴，实际接触边决定动画方向。窗口翻到锚点对侧后，动画随接触边改变。锚点和窗口在两轴都错开时，继续使用中心缩放。
+
 缺少几何能力、重叠不能确定side、窗口不可用或坐标尺度不能安全比较时，保留中心缩放与透明度，不把请求的placement当作实际碰撞结果。原生提供器在Windows跨显示器尺度不一致时返回unknown；Linux若环境表明可能使用Wayland也返回unknown。环境信号只用于保守排除，不能证明实际窗口后端。完整混合DPI、碰撞、缩放及Wayland实窗矩阵继续在[验收清单](parity.md)跟踪。
 
 来源位于`pkg/desktop/testdata/shadcn-menu`：固定shadcn原文与Git blob、Base UI 1.6.0/工具0.3.1的退出完成和定位逻辑、tw-animate-css 1.4.0，以及Radix菜单/Presence对比资料。五份官方npm包的SHA-512与固定lockfile一致；原生应用附带对应MIT许可，不引入这些JavaScript或CSS运行时。
