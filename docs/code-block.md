@@ -31,7 +31,28 @@ display.CodeBlockWith(c, display.CodeBlockProps{
 
 CopyButton 等待真正的 WriteClipboardThen 成功后才显示 Copied、播报并调用 OnCopy。错误调用 OnError（整块属性为 OnCopyError）；不会显示伪成功。反馈持续两秒，重复复制不延长已显示反馈，空闲时不持续重绘。异步完成只保留数据，回调与播报在存活的当前构建执行；卸载后不回放旧反馈。
 
-内容选择与查找仍用原生编辑器。语法使用 MyGo 已提供的 lexer、别名及主题，未知语言显示为纯文本。横向滚动渐隐、Shiki 全量语法和完整的字体、平台与读屏矩阵仍待验收。
+内容选择与查找仍用原生编辑器。默认语法使用 MyGo 已提供的 lexer、别名及主题，未知语言显示为纯文本。横向滚动渐隐、任意代码的 Shiki 运行时高亮和完整的字体、平台与读屏矩阵仍待完成。
+
+## 预计算高亮
+
+`CodeBlockProps.Highlights` 和 `CodeBlockContentProps.Highlights` 可接收 Shiki 等高亮器已经算好的文本样式。把换行统一为 LF，再使用有序、互不重叠的 UTF-8 字节区间。原生编辑器支持前景色、背景色、粗体和斜体。超过 24 种的前景样式使用默认文字样式，背景色仍会绘制。只有当前代码与高亮源文字相同才应用这些样式，因此延迟返回的数据可以和流式代码更新一起使用。
+
+```go
+code := "result = 42"
+highlight, err := display.NewCodeBlockHighlights(code, []display.CodeBlockHighlightSpan{
+    {Start: 9, End: 11, Foreground: ui.Hex("#005cc5"), Bold: true},
+})
+if err != nil {
+    return err
+}
+display.CodeBlock(c, display.CodeBlockProps{Code: code, Highlights: highlight})
+```
+
+Gallery 的 JSON、CSS 和 Python 示例使用固定上游的 Shiki 3.23.0、TextMate 10.0.2 和 GitHub 明暗主题。程序运行时直接使用生成的 Go 数据。重新生成时，在独立 Node 项目安装 `shiki@3.23.0`，把 `@shikijs/vscode-textmate` 的版本覆盖为 `10.0.2`，再运行下面的命令。 [固定上游高亮器](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/lib/highlighter.tsx)
+
+```sh
+node scripts/code-block-highlights.mjs /path/to/node/project | gofmt
+```
 
 设置 `Language: "ansi"` 可显示带颜色的终端日志。支持基本和高亮终端色、256 色、RGB 前景与背景，以及粗体、淡色、斜体和反色。源文本进入原生编辑器及默认复制前会去掉控制序列。用自定义复制按钮时，可传入 `display.CodeBlockANSIText(output)`。文本样式使用原生编辑器的 24 个额外样式槽，超过容量的前景使用普通文本样式。该模式展示日志，底层保留正常的编辑器选择、滚动和缓冲区更新。
 

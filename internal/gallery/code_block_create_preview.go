@@ -175,8 +175,8 @@ var codeCreateStreamBlocks = []codeRecipeStreamBlock{
 func codeCreateLanguages(c *ui.Context) {
 	for _, sample := range []display.CodeBlockProps{
 		{Title: "package.json", Language: "json", Code: codeCreatePackage, HideCopy: true},
-		{Title: "app/globals.css", Language: "css", Code: codeSourceCSS, HideCopy: true},
-		{Title: "main.py", Language: "python", Code: codeSourcePython, HideCopy: true},
+		{Title: "app/globals.css", Language: "css", Code: codeSourceCSS, HideCopy: true, Highlights: codeRecipeHighlights(c, "css")},
+		{Title: "main.py", Language: "python", Code: codeSourcePython, HideCopy: true, Highlights: codeRecipeHighlights(c, "python")},
 		{Title: "notes.txt", Language: "text", Code: "An unknown language renders as plain lines.", HideCopy: true},
 		{Title: "ANSI", Language: "ansi", Code: codeCreateANSI, Wrap: true, HideCopy: true},
 	} {

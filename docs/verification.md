@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Code Block 可接收预计算语法样式。定向检查覆盖 UTF-8 与换行、跨行颜色、原生选区与复制、流式代码上的过期样式、ANSI 和样式数量上限。Gallery 的 JSON、CSS、Python 示例用固定 Shiki 版本生成明暗数据，核对了重生成字节及原生字形颜色。 [Code Block 预计算高亮](code-block.md#预计算高亮)
 - Popover 增加 `OnOpenChangeComplete`。定向检查覆盖 100 毫秒动画的中点和最后一帧、退场反转、减少动态效果、平台入口首帧、原生异步关闭、替换窗口和锚点移除。Gallery 验证编辑时保留已应用值，窗口确认关闭后才更新。 [Popover 完成回调](native-adaptation.md#父窗口与生命周期)
 - 样式和平台 Popover 支持指定打开时的子窗口焦点，以及关闭后的父窗口焦点。定向检查覆盖同一 Handle 在两窗绑定、普通子窗口重绘、退场反转、减少动态效果、应用关闭、跳过回焦、锚点移除及迟到通知。Gallery 验证可直接输入高度，关闭后可按 Enter 重置预览，并覆盖切换配置后移除回焦目标。 [Popover 焦点](native-adaptation.md#父窗口与生命周期)
 - Dialog、AlertDialog、Sheet 和 Drawer 增加 `OnOpenChangeComplete`。定向检查覆盖最后一帧与回焦、退出途中重新打开、减少动态效果、抽屉内容定高和滑动退出，以及 Gallery 的草稿保存提示。 [弹窗动画完成回调](modals.md)

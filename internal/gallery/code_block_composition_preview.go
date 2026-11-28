@@ -138,12 +138,14 @@ func (p *codeBlockCompositionPreviewState) draw(c *ui.Context, window *mygo.Wind
 	case "rtl":
 		p.rtl(c)
 	case "syntax":
-		codeRecipeBlock(c, display.CodeBlockProps{Title: "getWeather output", Code: codeSourceHighlighting, Language: "json", HideCopy: true})
+		codeRecipeBlock(c, display.CodeBlockProps{Title: "getWeather output", Code: codeSourceHighlighting, Language: "json", HideCopy: true,
+			Highlights: codeRecipeHighlights(c, "json")})
 	case "languages":
 		for _, sample := range []struct{ name, language, code string }{
 			{"app/globals.css", "css", codeSourceCSS}, {"main.py", "python", codeSourcePython}, {"notes.txt", "text", "A language that is not in the list renders as plain text."},
 		} {
-			codeRecipeBlock(c.Key(sample.language), display.CodeBlockProps{Title: sample.name, Code: sample.code, Language: sample.language, HideCopy: true})
+			codeRecipeBlock(c.Key(sample.language), display.CodeBlockProps{Title: sample.name, Code: sample.code, Language: sample.language, HideCopy: true,
+				Highlights: codeRecipeHighlights(c, sample.language)})
 		}
 	case "ansi":
 		display.CodeBlockWith(c, display.CodeBlockProps{Title: "Terminal", Label: "Terminal output", Code: codeSourceANSI, Language: "ansi", Wrap: true}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())})

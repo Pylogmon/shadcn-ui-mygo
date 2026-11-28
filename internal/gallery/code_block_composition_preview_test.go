@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,46 @@ func codeSourceTester(p *codeBlockCompositionPreviewState, backend *sourcePopupB
 			ui.Scroll(c).Fill().Children(func() { p.view(c, host, nil, *native) })
 		})
 	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+}
+
+func TestCreatorCodeBlockShikiPalettesReachNativeGlyphs(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		name := "light"
+		if dark {
+			name = "dark"
+		}
+		t.Run(name, func(t *testing.T) {
+			var p codeBlockCompositionPreviewState
+			native := true
+			r := codeSourceTester(&p, &sourcePopupBackend{}, &native, 570, 900, dark)
+			assertToken := func(title, source string, light, darkInk color.RGBA) {
+				t.Helper()
+				info := routeCompositionAccess(t, r, ui.RoleTextField, title)
+				if !info.ReadOnly || info.Value != source {
+					t.Fatalf("%s source changed during highlighting", title)
+				}
+				want := light
+				if dark {
+					want = darkInk
+				}
+				snapshot := r.Image()
+				for y := int(info.Bounds.Y); y < int(info.Bounds.Y+info.Bounds.H); y++ {
+					for x := int(info.Bounds.X); x < int(info.Bounds.X+info.Bounds.W); x++ {
+						if snapshot.RGBAAt(x, y) == want {
+							return
+						}
+					}
+				}
+				t.Fatalf("%s missing Shiki glyph color %v", title, want)
+			}
+			chooseRouteComposition(t, r, "Code Block configuration", "Code Block Syntax Highlighting (docs)")
+			assertToken("getWeather output", codeSourceHighlighting, color.RGBA{R: 0, G: 92, B: 197, A: 255}, color.RGBA{R: 121, G: 184, B: 255, A: 255})
+			chooseRouteComposition(t, r, "Code Block configuration", "Code Block Languages (docs)")
+			keywordLight, keywordDark := color.RGBA{R: 215, G: 58, B: 73, A: 255}, color.RGBA{R: 249, G: 117, B: 131, A: 255}
+			assertToken("app/globals.css", codeSourceCSS, keywordLight, keywordDark)
+			assertToken("main.py", codeSourcePython, keywordLight, keywordDark)
+		})
+	}
 }
 
 func TestCreatorCodeBlockDocumentRecipesAndNativeActions(t *testing.T) {

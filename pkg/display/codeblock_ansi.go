@@ -281,13 +281,10 @@ func (s *CodeBlockState) applyANSI(document *codeANSIDocument, ct *editor.Theme,
 		fg, _ := paint.colors(ct.Text, surface, dark)
 		ct.Tokens[i] = editor.TokenStyle{Color: fg, Bold: paint.bold, Italic: paint.italic}
 	}
-	if !s.ansiActive {
-		s.callerBackgrounds, s.ansiActive = s.Editor.TextBackgrounds, true
-	}
-	s.ansiBackgrounds = append(s.ansiBackgrounds[:0], s.callerBackgrounds...)
+	s.prepareCodeBackgrounds()
 	for _, run := range document.backgrounds {
 		_, bg := run.paint.colors(ct.Text, surface, dark)
-		s.ansiBackgrounds = append(s.ansiBackgrounds, editor.TextBackground{Start: run.start, End: run.end, Color: bg})
+		s.decoratedBackgrounds = append(s.decoratedBackgrounds, editor.TextBackground{Start: run.start, End: run.end, Color: bg})
 	}
-	s.Editor.TextBackgrounds = s.ansiBackgrounds
+	s.Editor.TextBackgrounds = s.decoratedBackgrounds
 }

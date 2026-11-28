@@ -462,6 +462,11 @@
       "gitBlob": "ecb191d6122e9011a6cf2b172bf283f2e1524341"
     },
     {
+      "path": "apps/v4/registry/bases/base/lib/highlighter.tsx",
+      "sha256": "ab3cfd4e09735bf90735e851dfe5bc4f17151f3f36b9d4d55e9cd809b1aa2b9c",
+      "gitBlob": "4765dcd1aea1b8be1098dc61989bb890354bf20c"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/collapsible.tsx",
       "sha256": "ead4349ff7b01d696ef89294a81d18ee1d3f732321398896462c834ab9b9e065"
     },

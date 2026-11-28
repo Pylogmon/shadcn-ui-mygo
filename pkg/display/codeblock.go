@@ -59,13 +59,15 @@ type CodeBlockLine struct {
 // editor across owner removal. Code is controlled by CodeBlockProps, while the
 // native Editor owns selections, scroll position and find state.
 type CodeBlockState struct {
-	Editor            editor.State
-	source            string
-	ready             bool
-	ansi              *codeANSIDocument
-	ansiActive        bool
-	ansiBackgrounds   []editor.TextBackground
-	callerBackgrounds []editor.TextBackground
+	Editor                       editor.State
+	source                       string
+	ready                        bool
+	ansi                         *codeANSIDocument
+	highlights                   *CodeBlockHighlights
+	baseLanguage, styledLanguage *editor.Language
+	usingDecorations             bool
+	decoratedBackgrounds         []editor.TextBackground
+	callerBackgrounds            []editor.TextBackground
 }
 
 type CodeBlockProps struct {
@@ -83,10 +85,13 @@ type CodeBlockProps struct {
 	Label, Description           string
 	StartLine                    int
 	Lines                        []CodeBlockLine
-	State                        *CodeBlockState
-	Handle                       *ui.Handle
-	OnCopy                       func(string)
-	OnCopyError                  func(error)
+	// Highlights supplies precomputed token styles for the current Code.
+	// ANSI and mismatched source use their ordinary highlighting.
+	Highlights  *CodeBlockHighlights
+	State       *CodeBlockState
+	Handle      *ui.Handle
+	OnCopy      func(string)
+	OnCopyError func(error)
 }
 
 type CodeBlockSlots struct {
@@ -102,6 +107,7 @@ type CodeBlockContentProps struct {
 	Height, MinHeight, MaxHeight float32
 	ScrollFade                   CodeBlockScrollFade
 	Lines                        []CodeBlockLine
+	Highlights                   *CodeBlockHighlights
 	State                        *CodeBlockState
 	Handle                       *ui.Handle
 }
@@ -240,7 +246,7 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		}
 		body = CodeBlockContent(c.Key(codeContent), p.Code, CodeBlockContentProps{Language: p.Language, Label: label, Description: p.Description,
 			Wrap: p.Wrap, LineNumbers: p.LineNumbers, StartLine: p.StartLine, Height: height, MinHeight: p.MinHeight, MaxHeight: p.MaxHeight,
-			ScrollFade: p.ScrollFade, Lines: p.Lines, State: p.State, Handle: p.Handle})
+			ScrollFade: p.ScrollFade, Lines: p.Lines, Highlights: p.Highlights, State: p.State, Handle: p.Handle})
 		if slots.Footer != nil {
 			CodeBlockFooter(c.Key(codeFooter), slots.Footer)
 		}
@@ -406,7 +412,14 @@ func codeFinite(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
-func codeSync(s *CodeBlockState, code string, language *editor.Language) {
+func (s *CodeBlockState) prepareCodeBackgrounds() {
+	if !s.usingDecorations {
+		s.callerBackgrounds, s.usingDecorations = s.Editor.TextBackgrounds, true
+	}
+	s.decoratedBackgrounds = append(s.decoratedBackgrounds[:0], s.callerBackgrounds...)
+}
+
+func codeSync(s *CodeBlockState, code string) string {
 	normalized := strings.ReplaceAll(code, "\r\n", "\n")
 	if s.Editor.Buffer == nil {
 		s.Editor.Buffer = editor.NewBuffer(code)
@@ -431,7 +444,7 @@ func codeSync(s *CodeBlockState, code string, language *editor.Language) {
 		}
 	}
 	s.source, s.ready = code, true
-	s.Editor.Buffer.SetLanguage(language)
+	return normalized
 }
 
 var codeAppearanceBindings = func() []editor.Binding {
@@ -473,13 +486,18 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	geometry := ui.Local(root, codeBlockGeometryKey{}, func() codeContentGeometry { return codeContentGeometry{} })
 	language := editor.LanguageNamed(p.Language)
 	var ansi *codeANSIDocument
+	var highlights *CodeBlockHighlights
 	if codeANSILanguage(p.Language) {
 		ansi = s.ansiDocument(code)
 		code, language = ansi.text, &ansi.language
 	} else {
 		s.ansi = nil
 	}
-	codeSync(s, code, language)
+	normalized := codeSync(s, code)
+	if ansi == nil && p.Highlights != nil && p.Highlights.source == normalized {
+		highlights = p.Highlights
+	}
+	s.Editor.Buffer.SetLanguage(s.highlightLanguage(language, highlights))
 	scale := c.Preferences().TextScale
 	if !codeFinite(scale) || scale <= 0 {
 		scale = 1
@@ -537,8 +555,10 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 			surface = theme.Composite(t.Input.Alpha(.3), surface)
 		}
 		s.applyANSI(ansi, ct, surface, t.Dark)
-	} else if s.ansiActive {
-		st.TextBackgrounds, s.callerBackgrounds, s.ansiActive = s.callerBackgrounds, nil, false
+	} else if highlights != nil {
+		s.applyHighlights(highlights, ct)
+	} else if s.usingDecorations {
+		st.TextBackgrounds, s.callerBackgrounds, s.usingDecorations = s.callerBackgrounds, nil, false
 	}
 	st.Theme = ct
 	st.LineBackgrounds = st.LineBackgrounds[:0]
