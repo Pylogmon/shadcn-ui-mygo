@@ -306,6 +306,8 @@ func accordionKeys(trigger ui.Element, key string, enabled []string, handles map
 
 type CollapsibleProps struct {
 	Label string
+	// DefaultOpen seeds local state when CollapsibleWith receives a nil open pointer.
+	DefaultOpen bool
 	// KeepMounted retains content after its first opening. Explicit Focus or
 	// AutoFocus in retained content must be conditional on open: MyGo's direct
 	// Focus currently bypasses disabled ancestors.
@@ -330,6 +332,7 @@ func Collapsible(c *ui.Context, label string, open *bool, content func()) ui.Ele
 func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 	t := theme.TokensOf(c)
 	root := ui.Column(c).FillWidth().Shrink(0)
+	open = disclosureOpenState(root, open, p.DefaultOpen)
 	root.Children(func() {
 		proposed := disclosureProposal(open, p.OnBeforeOpenChange != nil)
 		part := ui.CollapsibleBase(c, proposed)
@@ -355,6 +358,13 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 		disclosurePanel(c, part, open, p.KeepMounted, p.Label, p.Content)
 	})
 	return root
+}
+
+func disclosureOpenState(root ui.Element, open *bool, defaultOpen bool) *bool {
+	if open != nil {
+		return open
+	}
+	return ui.Local(root, "shadcn.disclosure.open", func() bool { return defaultOpen })
 }
 
 // The native constructor samples progress before delivering its pending input.

@@ -10,7 +10,9 @@ import (
 // KeepMounted retains content after its first opening. As with CollapsibleWith,
 // explicit Focus/AutoFocus in retained children must be conditional on Open.
 type CollapsibleRootProps struct {
-	Label                 string
+	Label string
+	// DefaultOpen seeds local state when CollapsibleRoot receives a nil open pointer.
+	DefaultOpen           bool
 	Disabled, KeepMounted bool
 	// OnBeforeOpenChange can reject a trigger's proposed state. External
 	// changes to the open value do not call it.
@@ -61,10 +63,8 @@ type CollapsibleScope struct {
 // Content builds once at the end of this same callback, after the trigger has
 // handled its input. Nothing is queued for another frame or stored in a model.
 func CollapsibleRoot(c *ui.Context, open *bool, p CollapsibleRootProps, build func(*CollapsibleScope)) ui.Element {
-	if open == nil {
-		panic("display.CollapsibleRoot: open state must not be nil")
-	}
 	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
+	open = disclosureOpenState(root, open, p.DefaultOpen)
 	s := &CollapsibleScope{root: root, open: open, props: p, alive: true}
 	s.state = ui.Local(root, "collapsible-parts", func() collapsibleScopeState { return collapsibleScopeState{} })
 	defer func() { *s = CollapsibleScope{} }()

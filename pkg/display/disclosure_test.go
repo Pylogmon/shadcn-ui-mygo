@@ -345,6 +345,56 @@ func TestCollapsibleCanRejectUserOpenAndClose(t *testing.T) {
 	}
 }
 
+func TestCollapsibleDefaultOpenIsSampledOnce(t *testing.T) {
+	for _, mode := range []string{"legacy", "compound"} {
+		t.Run(mode, func(t *testing.T) {
+			initial, allow := true, true
+			var changes []bool
+			mounts := 0
+			body := func(c *ui.Context) {
+				ui.Local(ui.Text(c, "Body"), "mount", func() bool { mounts++; return true })
+			}
+			before := func(bool) bool { return allow }
+			changed := func(open bool) { changes = append(changes, open) }
+			r := displayTester(func(c *ui.Context) {
+				if mode == "compound" {
+					CollapsibleRoot(c, nil, CollapsibleRootProps{
+						Label: "Details", DefaultOpen: initial, KeepMounted: true,
+						OnBeforeOpenChange: before, OnOpenChange: changed,
+					}, func(s *CollapsibleScope) {
+						s.Trigger(c, CollapsibleTriggerProps{}, nil)
+						s.Content(c, CollapsibleContentProps{}, body)
+					})
+				} else {
+					CollapsibleWith(c, nil, CollapsibleProps{
+						Label: "Details", DefaultOpen: initial, KeepMounted: true,
+						OnBeforeOpenChange: before, OnOpenChange: changed, Content: func() { body(c) },
+					})
+				}
+			})
+			initial = false
+			r.Frame()
+			if !disclosureAccess(t, r, "Details").Expanded || mounts != 1 || len(changes) != 0 {
+				t.Fatal("an update to DefaultOpen changed a mounted disclosure")
+			}
+			if err := r.Click("Details"); err != nil {
+				t.Fatal(err)
+			}
+			initial, allow = true, false
+			r.Frame()
+			r.Key(0, ui.KeyEnter)
+			if disclosureAccess(t, r, "Details").Expanded || !slices.Equal(changes, []bool{false}) {
+				t.Fatal("a changed default or rejected key press reopened the panel")
+			}
+			allow = true
+			r.Key(0, ui.KeySpace)
+			if !disclosureAccess(t, r, "Details").Expanded || mounts != 1 || !slices.Equal(changes, []bool{false, true}) {
+				t.Fatalf("local reopening failed: mounts=%d changes=%v", mounts, changes)
+			}
+		})
+	}
+}
+
 func TestAccordionCanRejectAnOpenSetBeforeReplacingPanels(t *testing.T) {
 	for _, mode := range []string{"single", "multiple"} {
 		t.Run(mode, func(t *testing.T) {
