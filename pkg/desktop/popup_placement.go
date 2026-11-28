@@ -41,6 +41,27 @@ const (
 	PopupAlignEnd    PopupAlign = "end"
 )
 
+// ObservedSide reports the physical side of a live popup when the backend's
+// geometry proves it. It returns the zero side for overlapping or unknown
+// geometry, including backends that cannot report a common screen space.
+func (h *Host) ObservedSide(key string) PopupSide {
+	if !h.IsOpen(key) {
+		return ""
+	}
+	switch h.entries[key].observedAttachment(0).side {
+	case popupSideTop:
+		return PopupTop
+	case popupSideBottom:
+		return PopupBottom
+	case popupSideLeft:
+		return PopupLeft
+	case popupSideRight:
+		return PopupRight
+	default:
+		return ""
+	}
+}
+
 func resolvePopupPlacement(placement mygo.Placement, side PopupSide, align PopupAlign, direction ui.Direction) (mygo.Placement, error) {
 	base, suffix := string(placement), ""
 	if separator := strings.IndexByte(base, '-'); separator >= 0 {

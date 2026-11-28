@@ -3,6 +3,7 @@ package gallery
 import (
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 )
@@ -70,6 +71,9 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	}
 	click(parent, ui.RoleButton, "البدء")
 	surface = backend.surfaces[len(backend.surfaces)-1]
+	if surface.spec.Placement != mygo.PlacementBottomEnd {
+		t.Fatalf("Arabic source panel did not start at the logical right: %s", surface.spec.Placement)
+	}
 	click(surface.tester, ui.RoleLink, "التثبيت")
 	parent.Frame()
 	if preview.drafts["rtl"].router.Path() != "/docs/installation" {
@@ -88,6 +92,28 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	if !surface.didClose || !parent.Focused("مع أيقونة") || preview.drafts["rtl"].router.Path() != "/docs/installation" {
 		t.Fatal("Arabic panel traversal did not restore the current trigger and retain its route")
 	}
+
+	preview.recipe = "placement"
+	parent.Frame()
+	chooseFlyout := func(label, value string) {
+		t.Helper()
+		click(parent, ui.RoleComboBox, label)
+		picker := backend.surfaces[len(backend.surfaces)-1]
+		click(picker.tester, ui.RoleOption, value)
+		parent.Frame()
+	}
+	chooseFlyout("Navigation panel side", "Inline End")
+	chooseFlyout("Navigation panel alignment", "End")
+	click(parent, ui.RoleSlider, "Alignment offset")
+	parent.Key(0, ui.KeyEnd)
+	trigger := click(parent, ui.RoleButton, "Item One")
+	surface = backend.surfaces[len(backend.surfaces)-1]
+	parent.Frame()
+	if surface.spec.Placement != mygo.PlacementRightEnd || surface.spec.Anchor.Y != trigger.Bounds.Y-24 {
+		t.Fatalf("positioning controls did not reach the independent child: %+v", surface.spec)
+	}
+	surface.tester.Key(0, ui.KeyEscape)
+	parent.Frame()
 
 	native = true
 	parent.Frame()

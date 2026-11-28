@@ -29,10 +29,18 @@ type NavigationMenuItem struct {
 }
 
 type NavigationMenuProps struct {
-	Items                 []NavigationMenuItem
-	Label                 string
-	Width, MaxHeight      float32
-	Gap                   int
+	Items            []NavigationMenuItem
+	Label            string
+	Width, MaxHeight float32
+	Gap              int
+	// Side and Align place the independent panel relative to its active
+	// trigger. Defaults are bottom and logical start.
+	Side  desktop.PopupSide
+	Align desktop.PopupAlign
+	// AlignOffset shifts along the alignment axis. SideOffset overrides
+	// Gap and accepts zero to join the edges or a negative overlap.
+	AlignOffset           float32
+	SideOffset            *int
 	OpenDelay, CloseDelay time.Duration
 	// Duration defaults to the upstream 350ms viewport/content transition.
 	// Negative durations and reduced motion apply changes immediately.
@@ -54,6 +62,7 @@ type navigationPanelState struct {
 	active                                                                  string
 	open, keyboard, enter, enterLast, changed, focusWindow, keyboardPending bool
 	suppressed, hoverCandidate                                              string
+	observedSide                                                            desktop.PopupSide
 	enteredAt, leftAt                                                       time.Time
 	childHover, childFocus                                                  bool
 	handles                                                                 map[string]*ui.Handle
@@ -142,6 +151,7 @@ func (s *navigationPanelState) close(suppress, restore bool) {
 	s.open, s.keyboard, s.enter, s.focusWindow, s.keyboardPending = false, false, false, false, false
 	s.childHover, s.childFocus = false, false
 	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
+	s.observedSide = ""
 	s.parent.Invalidate()
 }
 func (s *navigationPanelState) activate(items []NavigationMenuItem, index int, keyboard bool) {
@@ -328,7 +338,12 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				}
 				if s.open && s.active == it.Key {
 					transition := ui.ElementTransition{Duration: navigationDuration(c, p), Match: navigationIndicatorKey{key}, Ease: motion.EaseOut, Colors: true}
-					ui.Box(c).Absolute().Bottom(-5).LeftPercent(50).MarginX(-4).Size(8, 8).Rotate(45).Background(t.Popover).Border(1, t.Border).IgnoreInput(true).AccessHidden(true).Transition(transition)
+					marker := ui.Box(c).Absolute().Size(8, 8).Rotate(45).Background(t.Popover).Border(1, t.Border).IgnoreInput(true).AccessHidden(true).Transition(transition)
+					side := s.observedSide
+					if side == "" {
+						side = p.Side
+					}
+					positionNavigationIndicator(marker, side, c.Direction())
 					if !trigger.Hovered() && !trigger.Focused() {
 						trigger.Background(t.Muted.Alpha(.5))
 					}
@@ -461,6 +476,10 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	if gap == 0 {
 		gap = 8
 	}
+	align := p.Align
+	if align == "" {
+		align = desktop.PopupAlignStart
+	}
 	// The virtual anchor follows the selected trigger's actual committed box.
 	// Moving it keeps the same native viewport while its position interpolates.
 	bounds := s.bounds[p.Items[active].Key]
@@ -473,6 +492,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		anchor = ui.Box(c).Absolute().Left(x).Top(y).Width(aw).Height(ah).IgnoreInput(true).AccessHidden(true)
 	})
 	props := desktop.PopoverProps{Label: p.Items[active].Label, Width: max(1, int(math.Ceil(float64(w)))), Height: max(1, int(math.Ceil(float64(hh)))), Gap: gap,
+		Side: p.Side, Align: align, AlignOffset: p.AlignOffset, SideOffset: p.SideOffset,
 		Plain: true, ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, Revision: s.revision,
 		OnDismiss: func() { s.close(true, s.keyboard) }}
 	err := host.Popover(c, key, anchor, &s.open, props, func(child *ui.Context) {
@@ -487,6 +507,31 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		host.Refresh(key)
 	}
 	return root, nil
+}
+
+func positionNavigationIndicator(marker ui.Element, side desktop.PopupSide, direction ui.Direction) {
+	switch side {
+	case desktop.PopupInlineStart:
+		side = desktop.PopupLeft
+		if direction == ui.RightToLeft {
+			side = desktop.PopupRight
+		}
+	case desktop.PopupInlineEnd:
+		side = desktop.PopupRight
+		if direction == ui.RightToLeft {
+			side = desktop.PopupLeft
+		}
+	}
+	switch side {
+	case desktop.PopupTop:
+		marker.Top(-5).LeftPercent(50).MarginX(-4)
+	case desktop.PopupLeft:
+		marker.Left(-5).TopPercent(50).MarginY(-4)
+	case desktop.PopupRight:
+		marker.Right(-5).TopPercent(50).MarginY(-4)
+	default:
+		marker.Bottom(-5).LeftPercent(50).MarginX(-4)
+	}
 }
 
 func navigationDuration(c *ui.Context, p NavigationMenuProps) time.Duration {
@@ -514,6 +559,10 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	active := navigationKey(p.Items, s.active)
 	if active < 0 {
 		return
+	}
+	if side := host.ObservedSide(key); s.observedSide != side {
+		s.observedSide = side
+		s.parent.Invalidate()
 	}
 	viewport := ui.Box(c).Fill().Clip().Role(ui.RoleNavigation).Label(p.Items[active].Label + " links")
 	ownsFocus := ui.Local(viewport, "owns-window-focus", func() bool { return false })

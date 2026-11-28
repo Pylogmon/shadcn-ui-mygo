@@ -95,7 +95,10 @@ type PopoverProps struct {
 	// AlignOffset shifts the popup along its alignment axis in parent content
 	// DIPs. Positive values shift toward the opposite edge from start/end
 	// alignment, or toward logical end when centered.
-	AlignOffset                              float32
+	AlignOffset float32
+	// SideOffset overrides Gap when set. Zero joins the edges. Negative
+	// values overlap the anchor on backends that honor the Flyout gap.
+	SideOffset                               *int
 	Width, Height, Gap                       int
 	FitContent                               bool
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
@@ -657,7 +660,7 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32, direction ui.Dire
 			return Spec{}, errors.New("desktop: content padding must be finite and nonnegative")
 		}
 	}
-	if p.Width < 0 || p.Height < 0 || p.Gap < 0 || p.MinWidth < 0 || p.MinHeight < 0 || p.MaxWidth < 0 || p.MaxHeight < 0 {
+	if p.Width < 0 || p.Height < 0 || (p.SideOffset == nil && p.Gap < 0) || p.MinWidth < 0 || p.MinHeight < 0 || p.MaxWidth < 0 || p.MaxHeight < 0 {
 		return Spec{}, errors.New("desktop: flyout dimensions and gap must be nonnegative")
 	}
 	if p.MaxWidth > 0 && p.MinWidth > p.MaxWidth || p.MaxHeight > 0 && p.MinHeight > p.MaxHeight {
@@ -670,7 +673,9 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32, direction ui.Dire
 	if height == 0 {
 		height = 200
 	}
-	if gap == 0 && !p.gapSpecified {
+	if p.SideOffset != nil {
+		gap = *p.SideOffset
+	} else if gap == 0 && !p.gapSpecified {
 		gap = 4
 	}
 	systemPopover := !p.Plain && !p.NonFocusable

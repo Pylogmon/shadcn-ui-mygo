@@ -1,11 +1,13 @@
 package navigation
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -25,6 +27,8 @@ type panelSurface struct {
 	focuses, closes, invalidates int
 	owner                        *panelBackend
 	focused                      bool
+	contentBounds                ui.Rect
+	geometryKnown                bool
 }
 
 func (b *panelBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
@@ -53,7 +57,10 @@ func (s *panelSurface) Focus() {
 		s.focused = true
 	}
 }
-func (s *panelSurface) IsFocused() bool         { return s.focused }
+func (s *panelSurface) IsFocused() bool { return s.focused }
+func (s *panelSurface) Geometry() (ui.Rect, ui.Rect, bool) {
+	return s.spec.Anchor, s.contentBounds, s.geometryKnown
+}
 func (b *panelBackend) ApplicationActive() bool { return !b.applicationInactive }
 func (s *panelSurface) Close()                  { s.closes++; s.closed() }
 func (s *panelSurface) child() *ui.Tester {
@@ -352,6 +359,120 @@ func TestNavigationPanelKeyboardSiblingRTLAndDynamicItems(t *testing.T) {
 				t.Fatal("removed active item retained child")
 			}
 		})
+	}
+}
+
+func TestNavigationPanelPlacementUsesLogicalAlignmentAndOffsets(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		direction ui.Direction
+		side      desktop.PopupSide
+		align     desktop.PopupAlign
+		placement mygo.Placement
+		initial   float32
+		relation  ui.Point
+		offset    *int
+		gap       int
+	}{
+		{name: "default LTR", direction: ui.LeftToRight, placement: mygo.PlacementBottomStart, relation: ui.Point{X: 1}, gap: 8},
+		{name: "default RTL", direction: ui.RightToLeft, placement: mygo.PlacementBottomEnd, relation: ui.Point{X: -1}, gap: 8},
+		{name: "top centered in RTL", direction: ui.RightToLeft, side: desktop.PopupTop, align: desktop.PopupAlignCenter,
+			placement: mygo.PlacementTop, initial: 12, relation: ui.Point{X: -1}, offset: new(0), gap: 0},
+		{name: "inline end in RTL", direction: ui.RightToLeft, side: desktop.PopupInlineEnd, align: desktop.PopupAlignEnd,
+			placement: mygo.PlacementLeftEnd, initial: -6, relation: ui.Point{Y: -1}, offset: new(-5), gap: -5},
+		{name: "right starting edge", direction: ui.LeftToRight, side: desktop.PopupRight, align: desktop.PopupAlignStart,
+			placement: mygo.PlacementRightStart, initial: -3, relation: ui.Point{Y: 1}, offset: new(16), gap: 16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &panelBackend{}
+			host := desktop.NewHostWithBackend(backend)
+			route := ""
+			changes := 0
+			props := NavigationMenuProps{Items: panelItems(), Duration: -1, Gap: 8, Side: tc.side,
+				Align: tc.align, AlignOffset: tc.initial, SideOffset: tc.offset}
+			parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+			parent.SetDirection(tc.direction)
+			if err := parent.Click("Getting started"); err != nil {
+				t.Fatal(err)
+			}
+			surface := backend.surfaces[0]
+			child := surface.child()
+			check := func() {
+				t.Helper()
+				trigger, ok := parent.AccessByRole(ui.RoleButton, "Getting started")
+				want := trigger.Bounds
+				want.X += props.AlignOffset * tc.relation.X
+				want.Y += props.AlignOffset * tc.relation.Y
+				if !ok || surface.spec.Anchor != want || surface.spec.Placement != tc.placement || surface.spec.Gap != tc.gap {
+					t.Fatalf("placement=%s anchor=%+v gap=%d, want %s %+v %d",
+						surface.spec.Placement, surface.spec.Anchor, surface.spec.Gap, tc.placement, want, tc.gap)
+				}
+			}
+			parent.Frame()
+			check()
+			props.AlignOffset += 9
+			parent.Frame()
+			check()
+			if len(backend.surfaces) != 1 || !child.HasText("Introduction") || route != "" || changes != 0 {
+				t.Fatal("offset update replaced the viewport or changed the selected route")
+			}
+			child.Key(0, ui.KeyEscape)
+			parent.Frame()
+			if host.IsOpen("nav") || !parent.Focused("Getting started") {
+				t.Fatal("closing the positioned panel lost focus return")
+			}
+		})
+	}
+}
+
+func TestNavigationPanelPlacementIndicatorFollowsReportedFlip(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route := ""
+	changes := 0
+	props := NavigationMenuProps{Items: panelItems(), Duration: -1}
+	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	if err := parent.Click("Getting started"); err != nil {
+		t.Fatal(err)
+	}
+	surface := backend.surfaces[0]
+	child := surface.child()
+	parent.Frame()
+	trigger, ok := parent.AccessByRole(ui.RoleButton, "Getting started")
+	if !ok {
+		t.Fatal("missing navigation trigger")
+	}
+	below := parent.Image()
+	anchor := surface.spec.Anchor
+	surface.contentBounds = ui.Rect{X: anchor.X, Y: anchor.Y - 190, W: 320, H: 180}
+	surface.geometryKnown = true
+	child.Frame()
+	parent.Frame()
+	if side := host.ObservedSide("nav"); side != desktop.PopupTop {
+		t.Fatalf("reported popup side = %q, want top", side)
+	}
+	above := parent.Image()
+	center := int(trigger.Bounds.X + trigger.Bounds.W/2)
+	top, bottom := int(trigger.Bounds.Y), int(trigger.Bounds.Y+trigger.Bounds.H)
+	changedAtEdge := func(edge int) bool {
+		for y := edge - 5; y <= edge+5; y++ {
+			for x := center - 12; x <= center+12; x++ {
+				if above.RGBAAt(x, y) != below.RGBAAt(x, y) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !changedAtEdge(top) || !changedAtEdge(bottom) {
+		t.Fatalf("indicator pixels around trigger %+v changed at top=%v, bottom=%v", trigger.Bounds, changedAtEdge(top), changedAtEdge(bottom))
+	}
+	surface.geometryKnown = false
+	child.Frame()
+	parent.Frame()
+	fallback := parent.Image()
+	if host.ObservedSide("nav") != "" || !bytes.Equal(fallback.Pix, below.Pix) {
+		t.Fatal("unknown geometry did not restore the requested placement indicator")
 	}
 }
 

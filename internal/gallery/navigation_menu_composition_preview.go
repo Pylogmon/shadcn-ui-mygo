@@ -16,8 +16,9 @@ type navigationMenuCompositionPreviewState struct {
 }
 
 type navigationMenuCompositionDraft struct {
-	selected string
-	router   *ui.Router
+	selected, side, align string
+	offset                float64
+	router                *ui.Router
 }
 
 const sourceNavigationMenu = "source-navigation-menu"
@@ -28,6 +29,17 @@ var navigationMenuCompositionRecipes = []control.Option{
 	{Value: "link", Label: "Link Component (docs)"},
 	{Value: "rtl", Label: "Translated Navigation Menu"},
 	{Value: "create", Label: "Create: Navigation Menu"},
+	{Value: "placement", Label: "Navigation panel placement"},
+}
+
+var navigationPanelSides = []control.Option{
+	{Value: "bottom", Label: "Bottom"}, {Value: "top", Label: "Top"},
+	{Value: "left", Label: "Left"}, {Value: "right", Label: "Right"},
+	{Value: "inline-start", Label: "Inline Start"}, {Value: "inline-end", Label: "Inline End"},
+}
+
+var navigationPanelAlignments = []control.Option{
+	{Value: "start", Label: "Start"}, {Value: "center", Label: "Center"}, {Value: "end", Label: "End"},
 }
 
 func (p *navigationMenuCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
@@ -39,6 +51,8 @@ func (p *navigationMenuCompositionPreviewState) view(c *ui.Context, host *deskto
 		if host != nil {
 			host.Close(sourceNavigationMenu + "-configuration")
 			host.Close(sourceNavigationMenu + "-language")
+			host.Close(sourceNavigationMenu + "-panel-side")
+			host.Close(sourceNavigationMenu + "-panel-align")
 			host.Close(sourceNavigationMenu + "-" + p.recipe)
 		}
 		p.native = native
@@ -69,7 +83,7 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 	if draft == nil {
 		router := ui.NewRouter("/")
 		router.Transition = ui.TransitionNone
-		draft = &navigationMenuCompositionDraft{router: router}
+		draft = &navigationMenuCompositionDraft{router: router, side: "bottom", align: "start"}
 		p.drafts[p.recipe] = draft
 	}
 	direction, language := c.Direction(), "en"
@@ -82,6 +96,16 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 		Label: tr(c, "Source navigation links"),
 		Items: items,
 		URL:   navigationSourceURL,
+	}
+	if p.recipe == "placement" && !p.native {
+		p.choose(c, host, "panel-side", &draft.side, "Navigation panel side", navigationPanelSides)
+		p.choose(c, host, "panel-align", &draft.align, "Navigation panel alignment", navigationPanelAlignments)
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			label := tr(c, "Alignment offset")
+			ui.Text(c, label).AccessHidden(true)
+			control.Slider(c, &draft.offset, control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).MaxWidth(180)
+		})
+		props.Side, props.Align, props.AlignOffset = desktop.PopupSide(draft.side), desktop.PopupAlign(draft.align), float32(draft.offset)
 	}
 	ui.Column(c.Key(p.recipe)).FillWidth().MinWidth(0).Direction(direction).Children(func() {
 		draft.router.View(c, func(_ *ui.Route) {
@@ -124,7 +148,7 @@ func navigationSourceURL(key string) string { return navigationSourceRoutes[key]
 
 func navigationMenuSourceItems(recipe, language string, width float32) []navigation.NavigationMenuItem {
 	switch recipe {
-	case "usage":
+	case "usage", "placement":
 		return []navigation.NavigationMenuItem{{Key: "item", Label: "Item One", Width: 200, Links: []navigation.NavItem{{Key: "link", Label: "Link"}}}}
 	case "link":
 		return []navigation.NavigationMenuItem{{Key: "documentation", Label: "Documentation"}}
