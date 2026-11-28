@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Command 加载进度、Vim 导航和常驻项对照固定 cmdk 1.1.1。Native Tester 覆盖未知进度、0 与 100、非有限值、自定义名称、加载期间编辑查询和完成后恢复选择。验证 Vim 显式启用、逐项和跨组移动、自定义绑定优先、组字保护，以及常驻分组在无匹配时与空状态共享结果区。Command 和 Gallery 专项连续三次通过。全库 4274 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 Gallery 构建通过。新增进度的系统读屏和 Vim 实窗按键仍待验收。
 - Command 分组导航和指针选择对照固定 cmdk 1.1.1。Native Tester 先复现 Alt 方向键无法跨组以及点击后高亮停在旧项。修复后覆盖上下跳组、禁用项与整组、边界回绕、显式按键绑定、输入法组字、指针高亮开关和同一位置点击后的回车。286 DIP Gallery 回归检查跨组滚动与搜索框焦点。macOS 实窗从 Calendar 用 Option+↓ 跳到 Profile，点击 Billing 更新高亮，再用 Option+↑ 和 Enter 执行 Calendar。全库 4271 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 Gallery 构建通过。
 - 独立窗口 Select（`desktop.SelectWith`）：两条双 Context 原生 Tester 流程覆盖富内容多选、空字符串值、键盘和按名称导航、末项滚动后点击、可取消选择和外点关闭、Tab 与 Escape 回焦、替换或移除触发器后的旧窗口输入。`make test`、`make vet` 和 Select 示例的 macOS arm64、Linux amd64、Windows amd64 构建通过。系统窗口实际定位和真实辅助技术仍待验收。
 - 独立窗口 Select 逐项对齐：在双 Context Tester 中用真实布局测量选中文字，覆盖 LTR／RTL、1.25 倍缩放、负屏幕原点、父窗口移动和自由滚动。工作区边缘、未知坐标时保留普通定位、以及重复拒绝移动时停稳均有回归检查。另测通用 Host 在 1.5 倍及 0.75 倍缩放下换算原生锚点。macOS 实窗探针绘制了父窗口，但父窗口未获得焦点且更新后未观察到子窗口，因此这次未验证实际系统对齐。
