@@ -24,6 +24,7 @@ const (
 	choiceToggleValues
 	choiceSwitchChecked
 	choiceCheckboxState
+	choiceRadioValue
 )
 
 type choiceOptionKey struct {
@@ -339,32 +340,62 @@ type RadioGroupProps struct {
 	Invalid, NoLoop      bool
 	// Zero preserves native radio's four-arrow navigation. An explicit axis
 	// constrains arrows and supplies native orientation semantics.
-	Orientation   ui.Orientation
+	Orientation ui.Orientation
+	// DefaultValue seeds selection when the binding is nil. A nil default
+	// starts with no selection, and a pointer to an empty string selects it.
+	DefaultValue  *string
 	ItemContent   func(*ui.Context, Option, bool)
 	OnValueChange func(string)
 }
 
+type radioGroupValue struct {
+	value   string
+	present bool
+}
+
 func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	before := *selected
 	direction := c.Direction()
 	axis := p.Orientation
 	if axis == 0 {
 		axis = ui.Horizontal | ui.Vertical
 	}
+	g := ui.RadioGroup(c, func() {})
+	var local *radioGroupValue
+	if selected == nil {
+		local = ui.Local(g, choiceRadioValue, func() radioGroupValue {
+			if p.DefaultValue != nil {
+				return radioGroupValue{value: *p.DefaultValue, present: true}
+			}
+			return radioGroupValue{}
+		})
+	}
+	current := func() radioGroupValue {
+		if local != nil {
+			return *local
+		}
+		return radioGroupValue{value: *selected, present: true}
+	}
+	before := current()
 	occurrences := map[string]int{}
-	g := ui.RadioGroup(c, func() {
+	g.Children(func() {
 		for i, option := range p.Options {
 			if option.Separator {
 				continue
 			}
 			key := choiceOptionKey{option.Value, occurrences[option.Value]}
 			occurrences[option.Value]++
+			choice := radioGroupValue{value: option.Value, present: true}
 			props := RadioProps{Disabled: option.Disabled || p.Disabled, Invalid: p.Invalid, Description: option.Description}
 			if p.ItemContent != nil {
-				props.Content = func(child *ui.Context) { p.ItemContent(child, option, *selected == option.Value) }
+				props.Content = func(child *ui.Context) { p.ItemContent(child, option, current() == choice) }
 			}
-			radio := RadioWith(c.Key(key), selected, option.Value, optionLabel(option), props)
+			var radio ui.Element
+			if local != nil {
+				radio = radioWith(c.Key(key), local, choice, optionLabel(option), props)
+			} else {
+				radio = RadioWith(c.Key(key), selected, option.Value, optionLabel(option), props)
+			}
 			if p.NoLoop {
 				radio.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Options, axis, direction) })
 			}
@@ -376,10 +407,10 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 	if p.Orientation == ui.Horizontal || p.Orientation == ui.Vertical {
 		g.Orientation(p.Orientation)
 	}
-	if before != *selected {
+	if value := current(); before != value {
 		g.SetChanged()
 		if p.OnValueChange != nil {
-			p.OnValueChange(*selected)
+			p.OnValueChange(value.value)
 		}
 	}
 	return g
@@ -397,6 +428,10 @@ func Radio(c *ui.Context, selected *string, value, label string, disabled bool) 
 	return RadioWith(c, selected, value, label, RadioProps{Disabled: disabled})
 }
 func RadioWith(c *ui.Context, selected *string, value, label string, p RadioProps) ui.Element {
+	return radioWith(c, selected, value, label, p)
+}
+
+func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, p RadioProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
 	root := ui.RadioBase(c, selected, value)
