@@ -22,7 +22,7 @@ parts.Root.Size(360, 240).Radius(8)
 
 滚动条使用当前 MyGo 主题的 `Scrollbar` 与 `ScrollbarWidth`，与应用的其他原生滚动区域一致。需要调整时在应用主题中统一设置。滚动条不增加独立 Tab 目标，键盘与无障碍滚动由真实 Viewport 处理。
 
-父字体、当前颜色、完整自定义 token 和内部编辑器身份均保留。`ScrollAreaParts` 只提供 `Root`、`Viewport` 和 `State`；原来的独立 `ScrollBar` / `ScrollBarProps`、自绘条部件以及 `NativeScrollbars`、`Thickness`、`MinThumbSize`、`FocusableScrollbars` 参数已移除。原有调用应删除这些参数，直接使用 MyGo Viewport 与应用主题。
+父字体、当前颜色、完整自定义 token 和内部编辑器身份均保留。原来的独立 `ScrollBar` / `ScrollBarProps`、自绘条部件以及 `NativeScrollbars`、`Thickness`、`MinThumbSize`、`FocusableScrollbars` 参数已移除。原有调用应删除这些参数，直接使用 MyGo Viewport 与应用主题。
 
 OnScroll 在本帧原生 layout/clamp 后的 Draw 中报告接受的位置，初始放置静默，应用更改 offset 也会通知。Root.Changed 在一次修正构建中报告。回调可以改位置，下一帧重新报告最终接受值；稳定位置不持续重绘。
 
@@ -30,7 +30,15 @@ OnScroll 在本帧原生 layout/clamp 后的 Draw 中报告接受的位置，初
 
 从 `parts.Overflow` 可读取最近一次原生测量。`HasX` 和 `HasY` 表示两轴是否可滚动，`XStart`、`XEnd`、`YStart`、`YEnd` 表示对应方向还有内容，可以用来显示渐隐提示或启用方向按钮。RTL 布局下横向起点在右侧。`OverflowEdgeThreshold` 可为每条边设置 DIP 阈值，隐藏内容严格超过阈值才报告该边。负数和非有限值按零处理。`OnOverflowChange` 会报告首次测量及后续变化，包括尺寸和阈值变化。[固定版边缘计算](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/scroll-area/viewport/ScrollAreaViewport.tsx)
 
-当前 MyGo 的已启动 ScrollState.ScrollTo 在中途开启 ReduceMotion 时仍沿原动画前进；公开 API 无法读出其目标，因此本组件没有丢弃目标或假装完成收敛。减少动画下新发起的原生滚动会立即定位。该运行时缺口仍待修复，不计为完整减少动画验收通过。
+需要通过按钮或快捷键滚动时，在当前构建中调用 `parts.ScrollTo(c, x, y, animation)`。坐标遵循 MyGo 的逻辑滚动方向，`math.MaxFloat32` 表示对应轴的末端。
+
+```go
+if ui.Button(c, "Back to top").Clicked() {
+    parts.ScrollTo(c, parts.State.X, 0, ui.Smooth)
+}
+```
+
+开启减少动态效果时，该方法会立即定位到目标。动画已经开始或仍在等待延迟时，打开设置也会直接定位到目标。用户滚动、更换绑定或移除组件时会取消该请求。对同一个滚动区域，建议统一使用此方法发起动画。直接使用 `State.ScrollTo` 仍遵循 MyGo 的行为，其中在途动画响应偏好切换还需运行时支持。
 
 在 Gallery 搜索 **Scroll Area** 可打开 6 个固定上游配置。纵向示例保留 50 个发行标签和每个配置的独立滚动位置，横向示例把 3 张原始照片打包进 Gallery。照片保留作者署名，运行时从本地解码。阿拉伯语和希伯来语示例保留原文标题和从右向左的布局。[图片来源和校验值](../internal/gallery/scroll-area-assets/manifest.json)
 

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -59,9 +60,32 @@ type ScrollAreaParts struct {
 	Overflow ScrollAreaOverflow
 }
 
+// ScrollTo requests a native programmatic scroll from the current build.
+// Call it on an action, such as a button click. Coordinates follow State:
+// math.MaxFloat32 reaches the end of an axis. Turning on reduced motion while
+// the request is pending or moving immediately places the viewport at its target.
+func (p ScrollAreaParts) ScrollTo(c *ui.Context, x, y float32, animation ui.Animation) {
+	if p.State == nil || !p.Root.Valid() || !p.Viewport.Valid() || !c.Valid() {
+		return
+	}
+	if !scrollFinite(x) || !scrollFinite(y) || animation.Duration < 0 || animation.Delay < 0 {
+		panic("display: ScrollTo requires finite coordinates and non-negative timing")
+	}
+	s := ui.Local(p.Root, scrollAreaRuntimeKey{}, func() scrollAreaRuntime { return scrollAreaRuntime{} })
+	s.pending = scrollAreaRequest{state: p.State, x: x, y: y, animation: animation}
+	c.Invalidate()
+}
+
 type scrollAreaViewportKey struct{}
 type scrollAreaStateKey struct{}
 type scrollAreaRuntimeKey struct{}
+
+type scrollAreaRequest struct {
+	state     *ui.ScrollState
+	x, y      float32
+	animation ui.Animation
+	measured  bool
+}
 
 type scrollAreaRuntime struct {
 	width, height        float32
@@ -70,6 +94,22 @@ type scrollAreaRuntime struct {
 	initialized, changed bool
 	settleAt             time.Time
 	settleBinding        *ui.ScrollState
+	pending, glide       scrollAreaRequest
+}
+
+func (s *scrollAreaRuntime) cancelGlide() {
+	if state := s.glide.state; state != nil && state.Scrolling() {
+		// MyGo keeps its glide private. Preserve the accepted position and
+		// native handle while dropping the animation owned by this viewport.
+		*state = ui.ScrollState{Handle: state.Handle, X: state.X, Y: state.Y, MaxX: state.MaxX, MaxY: state.MaxY}
+	}
+	s.glide = scrollAreaRequest{}
+}
+
+func (s *scrollAreaRuntime) Close() error {
+	s.cancelGlide()
+	s.pending = scrollAreaRequest{}
+	return nil
 }
 
 const scrollAreaSettleDelay = 100 * time.Millisecond
@@ -81,8 +121,8 @@ func ScrollArea(c *ui.Context, content func()) ui.Element {
 }
 
 // ScrollAreaWith separates the layout surface from its MyGo viewport.
-// Size and decorate Root, and use Props.State or Parts.State to move the
-// content. Scrollbar painting, geometry and input all belong to MyGo.
+// Size and decorate Root and use Parts.ScrollTo or State to move the content.
+// Scrollbar painting, geometry and input all belong to MyGo.
 func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context)) ScrollAreaParts {
 	axis := p.Orientation
 	valid := axis == 0 || axis == ui.Horizontal || axis == ui.Vertical || axis == ui.Horizontal|ui.Vertical
@@ -102,6 +142,25 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		root.Invalid(true)
 	}
 	s := ui.Local(root, scrollAreaRuntimeKey{}, func() scrollAreaRuntime { return scrollAreaRuntime{} })
+	if s.pending.state != state {
+		s.pending = scrollAreaRequest{}
+	}
+	if s.glide.state != state {
+		s.cancelGlide()
+	}
+	if request := s.pending; request.measured {
+		s.pending = scrollAreaRequest{}
+		// A position change since measurement already took control of the viewport.
+		if state.X == s.position.X && state.Y == s.position.Y {
+			state.ScrollTo(request.x, request.y, request.animation)
+			s.glide = request
+		}
+	}
+	if s.glide.state == state && state.Scrolling() && motion.Reduced(c) {
+		x, y := s.glide.x, s.glide.y
+		s.cancelGlide()
+		state.X, state.Y = x, y
+	}
 	if s.changed {
 		root.SetChanged()
 		s.changed = false
@@ -152,7 +211,16 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 			if overflowChanged && p.OnOverflowChange != nil {
 				p.OnOverflowChange(overflow)
 			}
-			if !s.settleAt.IsZero() && !state.Scrolling() {
+			if !state.Scrolling() {
+				s.glide = scrollAreaRequest{}
+			}
+			if s.pending.state == state && !s.pending.measured {
+				// Start the glide in the next build, after this layout has
+				// published its extent and any removed viewport has closed.
+				s.pending.measured = true
+				c.Invalidate()
+			}
+			if !s.settleAt.IsZero() && !state.Scrolling() && s.pending.state == nil {
 				if remaining := s.settleAt.Sub(painter.Now()); remaining > 0 {
 					painter.After(remaining)
 				} else {

@@ -123,6 +123,162 @@ func TestScrollAreaReportsOneSettledPositionPerScrollBurst(t *testing.T) {
 	}
 }
 
+func TestScrollAreaScrollToFinishesAtItsTargetWhenMotionIsReduced(t *testing.T) {
+	for _, delay := range []time.Duration{0, 200 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) {
+			var state ui.ScrollState
+			var settled []ScrollAreaPosition
+			start := true
+			r := ui.NewTester(func(c *ui.Context) {
+				parts := ScrollAreaWith(c, ScrollAreaProps{
+					Orientation: ui.Horizontal | ui.Vertical, State: &state,
+					OnScrollSettled: func(position ScrollAreaPosition) { settled = append(settled, position) },
+				}, func(child *ui.Context) { ui.Box(child).Size(600, 500).Shrink(0) })
+				parts.Root.Size(200, 100)
+				if start {
+					parts.ScrollTo(c, math.MaxFloat32, 240, ui.Animation{Duration: 500 * time.Millisecond, Delay: delay})
+					start = false
+				}
+			}, 300, 200)
+			r.Advance(75 * time.Millisecond)
+			if !state.Scrolling() || state.Y >= 240 || len(settled) != 0 {
+				t.Fatalf("expected a pending native glide: y=%v scrolling=%t settled=%v", state.Y, state.Scrolling(), settled)
+			}
+			r.SetPreferences(ui.Preferences{ReduceMotion: true})
+			if state.Scrolling() || state.X != state.MaxX || state.Y != 240 {
+				t.Fatalf("changing the motion preference left an unfinished glide: x=%v y=%v scrolling=%t", state.X, state.Y, state.Scrolling())
+			}
+			r.Advance(100 * time.Millisecond)
+			r.Frame() // Apply the invalidation requested by the settled callback.
+			if len(settled) != 1 || settled[0].X != state.MaxX || settled[0].Y != 240 || r.FramePending() {
+				t.Fatalf("the final native location did not settle exactly once: %v", settled)
+			}
+		})
+	}
+}
+
+func TestScrollAreaScrollToUsesCurrentLayoutAndLatestRequest(t *testing.T) {
+	var state ui.ScrollState
+	height, target := float32(500), float32(0)
+	r := ui.NewTester(func(c *ui.Context) {
+		parts := ScrollAreaWith(c, ScrollAreaProps{State: &state}, func(child *ui.Context) {
+			ui.Box(child).Size(200, height).Shrink(0)
+		})
+		parts.Root.Size(200, 100)
+		if target != 0 {
+			parts.ScrollTo(c, 0, target, ui.Animation{Duration: 500 * time.Millisecond})
+			target = 0
+		}
+	}, 300, 200)
+	if state.MaxY != 400 {
+		t.Fatalf("expected the original extent, got %v", state.MaxY)
+	}
+	height, target = 700, math.MaxFloat32
+	r.Frame()
+	r.Advance(550 * time.Millisecond)
+	if state.Y != 600 || state.Scrolling() {
+		t.Fatalf("request did not use the resized extent: y=%v, scrolling=%t", state.Y, state.Scrolling())
+	}
+	target = 20
+	r.Frame()
+	r.Advance(75 * time.Millisecond)
+	if state.Y >= 600 || !state.Scrolling() {
+		t.Fatal("first request did not move towards its target")
+	}
+	target = 300
+	r.Frame()
+	r.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if state.Y != 300 || state.Scrolling() {
+		t.Fatalf("preference change did not use the latest target: y=%v, scrolling=%t", state.Y, state.Scrolling())
+	}
+	target = 120
+	r.Frame()
+	if state.Y != 120 || state.Scrolling() {
+		t.Fatalf("request under reduced motion did not place immediately: y=%v, scrolling=%t", state.Y, state.Scrolling())
+	}
+}
+
+func TestScrollAreaScrollToDoesNotOutliveUserInputOrItsBinding(t *testing.T) {
+	var first, second ui.ScrollState
+	state, show, start := &first, true, false
+	r := ui.NewTester(func(c *ui.Context) {
+		if !show {
+			return
+		}
+		parts := ScrollAreaWith(c, ScrollAreaProps{State: state, Label: "Document"}, func(child *ui.Context) {
+			ui.Box(child).Size(200, 500).Shrink(0)
+		})
+		parts.Root.Size(200, 100)
+		if start {
+			parts.ScrollTo(c, 0, 360, ui.Animation{Duration: 500 * time.Millisecond})
+			start = false
+		}
+	}, 300, 200)
+	begin := func() {
+		t.Helper()
+		start = true
+		r.Frame()
+		r.Advance(75 * time.Millisecond)
+		if !state.Scrolling() || state.Y >= 360 {
+			t.Fatalf("expected a running glide: y=%v, scrolling=%t", state.Y, state.Scrolling())
+		}
+	}
+	begin()
+	r.Scroll(30, 30, 0, -30)
+	woff := first.Y
+	if first.Scrolling() {
+		t.Fatal("wheel input did not take over the native glide")
+	}
+	r.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if first.Y != woff || first.Scrolling() {
+		t.Fatalf("preference change resumed a canceled destination: y=%v, scrolling=%t", first.Y, first.Scrolling())
+	}
+	r.SetPreferences(ui.Preferences{})
+	begin()
+	firstY, firstHandle := first.Y, first.Handle
+	state = &second
+	second.Y = 40
+	r.Frame()
+	if first.Y != firstY || first.Handle != firstHandle || first.Scrolling() || second.Y != 40 || second.Scrolling() {
+		t.Fatalf("rebind changed an accepted location or kept a glide: first=%+v second=%+v", first, second)
+	}
+	begin()
+	secondY := second.Y
+	show = false
+	r.Frame()
+	r.Advance(time.Second)
+	if second.Y != secondY || second.Scrolling() || r.FramePending() {
+		t.Fatalf("unmount kept the active glide: y=%v, scrolling=%t", second.Y, second.Scrolling())
+	}
+}
+
+func TestScrollAreaScrollToSurvivesReplacingTheViewportWithTheSameState(t *testing.T) {
+	var state ui.ScrollState
+	key, target := 0, float32(0)
+	r := ui.NewTester(func(c *ui.Context) {
+		parts := ScrollAreaWith(c.Key(key), ScrollAreaProps{State: &state}, func(child *ui.Context) {
+			ui.Box(child).Size(200, 500).Shrink(0)
+		})
+		parts.Root.Size(200, 100)
+		if target != 0 {
+			parts.ScrollTo(c, 0, target, ui.Animation{Duration: 500 * time.Millisecond})
+			target = 0
+		}
+	}, 300, 200)
+	target = 300
+	r.Frame()
+	r.Advance(75 * time.Millisecond)
+	if !state.Scrolling() {
+		t.Fatal("original viewport did not start its glide")
+	}
+	key, target = 1, 160
+	r.Frame()
+	r.Advance(550 * time.Millisecond)
+	if state.Y != 160 || state.Scrolling() {
+		t.Fatalf("removing the old viewport canceled its replacement's glide: y=%v, scrolling=%t", state.Y, state.Scrolling())
+	}
+}
+
 func TestScrollAreaSettlementWaitsForDelayedGlidesAndDropsOldBindings(t *testing.T) {
 	first, second := ui.ScrollState{}, ui.ScrollState{}
 	state, show := &first, true
