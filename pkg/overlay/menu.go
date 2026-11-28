@@ -30,8 +30,8 @@ type MenuItem struct {
 	Radio         bool
 	Selected      bool
 	Children      []MenuItem
-	// SubmenuWidth sets the styled Children panel width in DIP. Positive values
-	// override MenuProps.Width; nonpositive values retain that shared fallback.
+	// SubmenuWidth sets the styled Children panel width in DIPs. Positive
+	// values override the component's default width for this child panel.
 	// Values must be finite. Native system menus ignore this visual setting.
 	SubmenuWidth float32
 }

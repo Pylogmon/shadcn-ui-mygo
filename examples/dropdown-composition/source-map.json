@@ -252,6 +252,7 @@
     "state": "Each recipe has independent persistent checks and radio state from its source defaults; repeated bindings inside one source recipe share state.",
     "actions": "Source application/backend placeholders are local status actions; no external navigation or pretend filesystem/network effects.",
     "avatar": "Existing original shadcn Card avatar bitmap reused; account and top/end avatar triggers preserved.",
+    "popupWidths": "Roots use the trigger with the Vega 128-DIP minimum. The Gallery maps source w-* classes to fixed Width and min-w-* classes to MinWidth. The Create account trigger uses a 224-DIP minimum and the top avatar uses the default trigger rule. Standard submenus measure their content with a 96-DIP minimum.",
     "placement": "Create Sides exposes all six source sides; logical sides resolve from context direction. NativeOS uses platform menu tracking and does not promise source placement.",
     "inset": "Logical start8→32px (+24); group captions independently inset. Checkbox/radio reserve logical end32px with Check16px at end8px and independent leading business icon.",
     "close": "Styled ordinary actions close; checkboxes/radio stay open by default per archived BaseUI1.6.0; CloseOnSelect overrides a row, KeepOpenOnSelect takes priority. Native/legacy keep platform SDK tracking.",

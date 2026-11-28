@@ -39,9 +39,10 @@ window's measured width, and may extend beyond its parent window. Requested
 logical sides resolve using the current reading direction; display collision
 handling may change the final physical placement. Checkbox/radio rows keep
 the styled menu open by default, as the source component does; ordinary
-actions close it. `MenuItem.SubmenuWidth` preserves the docs Demo/RTL source's
-176-DIP subpanels under a 192-DIP root. Unspecified submenu widths retain the
-root's shared width; nested panels remain 4 DIPs apart in either direction.
+actions close it. The Gallery uses the source's 192-DIP root and 176-DIP
+submenus for Demo and RTL, and 176 DIPs for the With Inset root. Other
+standard panels measure their content with 144-DIP root and 128-DIP submenu
+minimums. Nested panels remain 4 DIPs apart in both reading directions.
 
 **Native** uses `desktop.NativeContextMenu` and the operating system's menu
 tracking, painting and placement. Source item labels, selection/disabled

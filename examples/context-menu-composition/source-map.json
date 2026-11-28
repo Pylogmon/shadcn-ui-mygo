@@ -322,7 +322,7 @@
     "Source defaults and disabled states survive; controlled static demo check/radio examples receive local editable state for interactive Gallery use.",
     "Inset and GroupInset map source logical-start padding; checkbox/radio reserve logical end for system/style appropriate checks.",
     "Source styled checkbox/radio default closeOnClick=false is preserved; action defaults close. NativeOS tracking follows system behavior. The headless submenu canvas is enlarged explicitly because the injected Backend does not run the native FitContent sizing loop.",
-    "MenuItem.SubmenuWidth preserves the docs Demo/RTL w-44 subpanels at 176 DIPs beneath the 192-DIP root; unspecified panels inherit the shared MenuProps.Width, with a 4-DIP adjacent gap in either reading direction. Native OS menus ignore visual widths."
+    "Demo and RTL use the source w-48 root and w-44 submenus. With Inset uses a w-44 root. Other panels measure native content with 144-DIP root and 128-DIP submenu minimums and a 4-DIP adjacent gap in both reading directions."
   ],
   "verification": {
     "sourceIntegrity": "All 13 original bytes verified by length, SHA-256, Git blob digest, and pinned existing ls-tree objects with GIT_NO_LAZY_FETCH=1.",
