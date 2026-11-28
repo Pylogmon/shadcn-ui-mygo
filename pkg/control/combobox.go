@@ -98,6 +98,7 @@ type comboRuntime struct {
 	motion                                                    comboMotion
 	committedQuery, previousFilterQuery                       string
 	compositionCommit                                         bool
+	dismissOnSubmit                                           bool
 	pointerHighlight                                          bool
 	pointerMoved, pointerTouch                                bool
 	typeahead                                                 string
@@ -261,20 +262,6 @@ func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
 		}
 		s.move(d)
 		return true
-	case ui.KeyEnter:
-		if s.open {
-			if s.hasActive {
-				s.pending, s.hasPending = s.active, true
-				s.pendingRevealed = false
-				return true
-			}
-			// An unhighlighted Enter dismisses suggestions but remains a
-			// native editor submission gesture for the enclosing form.
-			s.open = false
-			if s.popupInput {
-				s.trigger.Focus()
-			}
-		}
 	case ui.KeyEscape:
 		if s.open {
 			s.open = false
@@ -307,6 +294,26 @@ func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
 	}
 	return false
 }
+
+func (s *comboRuntime) editorKey(key ui.TextKey) bool {
+	if key.Key != ui.KeyEnter || key.Mods != 0 {
+		return false
+	}
+	s.dismissOnSubmit = false
+	if !s.enabled || s.composing {
+		return false
+	}
+	// TextKey has already applied queued edits. A highlight from an older
+	// query must not select an option on behalf of the new text.
+	if s.open && s.hasActive && key.Text() == s.committedQuery {
+		s.pending, s.hasPending = s.active, true
+		s.pendingRevealed = false
+		return true
+	}
+	s.dismissOnSubmit = true
+	return false
+}
+
 func (s *comboRuntime) chipEvent(value string, ev ui.InputEvent) bool {
 	if !s.enabled || ev.Kind != ui.InputKeyDown {
 		return false

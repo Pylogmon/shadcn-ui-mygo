@@ -964,6 +964,46 @@ func TestComboboxUnhighlightedEnterDismissesAndPreservesNativeSubmission(t *test
 			t.Fatalf("unhighlighted multiple Enter values=%v query=%q submits=%d", values, query, submits)
 		}
 	})
+	t.Run("highlighted Enter is a choice rather than a submission", func(t *testing.T) {
+		value, query := ComboboxValue{}, ""
+		submits := 0
+		r := tester(func(c *ui.Context) {
+			root := ComboboxWith(c, &value, &query, ComboboxWithProps{
+				Label: "Language", Options: []Option{{Value: "go", Label: "Go"}},
+			})
+			fieldTarget(c, root).OnSubmit(func() { submits++ })
+		})
+		openSelectionCombo(t, r, "Language")
+		r.Key(0, ui.KeyDown)
+		r.Key(0, ui.KeyEnter)
+		if value != (ComboboxValue{"go", true}) || query != "Go" || selectionComboInput(t, r, "Language").Expanded || submits != 0 {
+			t.Fatalf("highlighted Enter: value=%+v query=%q submits=%d", value, query, submits)
+		}
+	})
+	t.Run("canceled dismissal still submits once", func(t *testing.T) {
+		state := ComboboxState[string]{}
+		closes, submits := 0, 0
+		r := tester(func(c *ui.Context) {
+			ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter(),
+				OnOpenChange: func(open bool, change *ComboboxChange) {
+					if !open {
+						closes++
+						change.Cancel()
+					}
+				},
+			}, func(b *ComboboxScope[string]) {
+				b.Input(c, ComboboxInputProps{Label: "Language"}).Editor.OnSubmit(func() { submits++ })
+				b.Content(c, ComboboxContentProps{}, func() {
+					b.List(c, ComboboxListProps{}, func() { b.Item(c, "Go", ComboboxItemProps{}, nil) })
+				})
+			})
+		})
+		openSelectionCombo(t, r, "Language")
+		r.Key(0, ui.KeyEnter)
+		if !state.Open || state.Value.Valid || closes != 1 || submits != 1 {
+			t.Fatalf("vetoed dismissal: state=%+v close requests=%d submits=%d", state, closes, submits)
+		}
+	})
 	t.Run("composition", func(t *testing.T) {
 		value := ComboboxValue{}
 		query := ""

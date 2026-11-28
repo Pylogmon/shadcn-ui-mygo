@@ -29,7 +29,7 @@ control.ComboboxWith(c, &selected, &query, control.ComboboxWithProps{
 默认不自动高亮首个匹配项，`AutoHighlight`显式开启；方向键循环并跳过禁用项和分隔线。
 手动模式经过“输入/无高亮”位置后再循环，自动高亮直接循环，`NoLoop`停在边界。
 重新打开时定位已选项并滚入视口；鼠标离开由指针高亮的项目会取消该高亮。
-Enter选择当前高亮项，Escape关闭；已关闭时Escape清除选择。
+Enter 选择当前查询的高亮项。无高亮时，Enter 会关闭建议列表并保留原生表单提交。文字和 Enter 同一帧到达时，组件先处理文字，再判断是否仍有可确认的高亮，旧查询的高亮不会被误选。Escape 关闭建议列表，列表关闭时按 Escape 清除选择。
 输入法候选确认不会同时选择建议，组合输入中的退格不会删除多选标签。
 原生query可显示预编辑文字，但过滤、`OnInputChange`和空输入清值等到提交后执行。
 

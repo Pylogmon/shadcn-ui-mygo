@@ -459,7 +459,9 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 	} else {
 		input = styleInput(c, ui.TextInputBase(c.Key("combobox-editor"), f.query), InputProps{Label: label, Placeholder: placeholder, Disabled: f.p.Disabled, ReadOnly: f.p.ReadOnly, Invalid: p.Invalid, Size: p.Size}).Border(0, ui.Transparent).Radius(0).Background(ui.Transparent).FocusRing(false).NoShadow().Padding(0)
 	}
-	input.Bind(&f.s.input).Role(ui.RoleComboBox).HasPopup(f.listPopup()).AutoComplete(ui.AutoCompleteList).Expanded(f.s.open).Grow(1).MinWidth(0).HandleInput(f.s.inputEvent).ObserveInput(f.s.observe)
+	s := f.s
+	input.Bind(&s.input).Role(ui.RoleComboBox).HasPopup(f.listPopup()).AutoComplete(ui.AutoCompleteList).Expanded(s.open).Grow(1).MinWidth(0).
+		HandleInput(s.inputEvent).ObserveInput(s.observe).OnTextKey(s.editorKey)
 	if !f.hosted.native {
 		height, _ := metrics(p.Size)
 		height = max(height, inputFont(c, p.Size)*inputLineHeight(p.Size)+2)
@@ -508,6 +510,22 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 		f.itemsSynced = false
 	}
 	input.OnChange(commit)
+	input.OnSubmit(func() {
+		// The native editor delivers changes before submission, including
+		// when text and Enter arrive before the same frame.
+		dismiss := s.dismissOnSubmit
+		s.dismissOnSubmit = false
+		if dismiss && s.enabled && s.open {
+			if !f.hosted.detached {
+				s.captureClose(s.committedQuery)
+			}
+			s.open = false
+			if s.popupInput {
+				s.trigger.Focus()
+			}
+			c.Invalidate()
+		}
+	})
 	if f.s.compositionCommit || wasComposing && !f.s.composing {
 		commit()
 	}
