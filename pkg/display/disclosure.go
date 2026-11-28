@@ -225,6 +225,9 @@ type CollapsibleProps struct {
 	// AutoFocus in retained content must be conditional on open: MyGo's direct
 	// Focus currently bypasses disabled ancestors.
 	Disabled, KeepMounted bool
+	// OnBeforeOpenChange can reject a trigger's proposed state. External
+	// changes to the open value do not call it.
+	OnBeforeOpenChange func(nextOpen bool) bool
 	// Trigger styles/builds the native disclosure, allowing compound layouts.
 	// Nil uses the default text-and-chevron trigger.
 	Trigger      func(ui.Element)
@@ -243,7 +246,8 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 	t := theme.TokensOf(c)
 	root := ui.Column(c).FillWidth().Shrink(0)
 	root.Children(func() {
-		part := ui.CollapsibleBase(c, open)
+		proposed := disclosureProposal(open, p.OnBeforeOpenChange != nil)
+		part := ui.CollapsibleBase(c, proposed)
 		tr := part.Trigger.Disabled(p.Disabled).Label(p.Label)
 		if p.Trigger != nil {
 			p.Trigger(tr)
@@ -256,15 +260,35 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 		if p.Disabled {
 			tr.Opacity(.5)
 		}
-		if tr.Changed() {
+		if acceptDisclosureChange(tr, open, proposed, p.OnBeforeOpenChange) {
 			root.SetChanged()
 			if p.OnOpenChange != nil {
 				p.OnOpenChange(*open)
 			}
 		}
+		tr.Expanded(*open)
 		disclosurePanel(c, part, open, p.KeepMounted, p.Label, p.Content)
 	})
 	return root
+}
+
+// The native constructor samples progress before delivering its pending input.
+// A guarded trigger receives input through a separate value so rejection keeps
+// the committed state and animation target intact.
+func disclosureProposal(open *bool, guarded bool) *bool {
+	if !guarded {
+		return open
+	}
+	proposed := *open
+	return &proposed
+}
+
+func acceptDisclosureChange(trigger ui.Element, open, proposed *bool, before func(bool) bool) bool {
+	if !trigger.Changed() || before != nil && !before(*proposed) {
+		return false
+	}
+	*open = *proposed
+	return true
 }
 
 func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep bool, label string, content func()) ui.Element {

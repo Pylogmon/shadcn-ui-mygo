@@ -12,7 +12,10 @@ import (
 type CollapsibleRootProps struct {
 	Label                 string
 	Disabled, KeepMounted bool
-	OnOpenChange          func(bool)
+	// OnBeforeOpenChange can reject a trigger's proposed state. External
+	// changes to the open value do not call it.
+	OnBeforeOpenChange func(nextOpen bool) bool
+	OnOpenChange       func(bool)
 }
 
 type CollapsibleTriggerProps struct {
@@ -100,7 +103,8 @@ func (s *CollapsibleScope) Trigger(c *ui.Context, p CollapsibleTriggerProps, chi
 	if s.trigger.Valid() {
 		panic("display.CollapsibleRoot: declare one Trigger")
 	}
-	s.part = ui.CollapsibleBase(c.Key("collapsible-trigger"), s.open)
+	proposed := disclosureProposal(s.open, s.props.OnBeforeOpenChange != nil)
+	s.part = ui.CollapsibleBase(c.Key("collapsible-trigger"), proposed)
 	tr := s.part.Trigger
 	s.trigger = tr
 	label := p.Label
@@ -118,6 +122,7 @@ func (s *CollapsibleScope) Trigger(c *ui.Context, p CollapsibleTriggerProps, chi
 	if s.props.Disabled || p.Disabled {
 		tr.Opacity(.5)
 	}
+	changed := acceptDisclosureChange(tr, s.open, proposed, s.props.OnBeforeOpenChange)
 	tr.Children(func() {
 		if children != nil {
 			children(c)
@@ -126,7 +131,7 @@ func (s *CollapsibleScope) Trigger(c *ui.Context, p CollapsibleTriggerProps, chi
 			indicator.ChevronDown(c).Rotate(180 * s.part.Progress())
 		}
 	})
-	if tr.Changed() {
+	if changed {
 		s.root.SetChanged()
 		if s.props.OnOpenChange != nil {
 			s.props.OnOpenChange(*s.open)

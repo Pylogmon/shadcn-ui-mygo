@@ -271,3 +271,76 @@ func TestClosedRetainedDisclosureDoesNotStealInitialFocus(t *testing.T) {
 		t.Fatal("retained editor did not become accessible on opening")
 	}
 }
+
+func TestCollapsibleCanRejectUserOpenAndClose(t *testing.T) {
+	for _, mode := range []string{"legacy", "compound"} {
+		t.Run(mode, func(t *testing.T) {
+			var open, allow, disabled bool
+			var proposed, committed []bool
+			var changes, mounts int
+			before := func(next bool) bool {
+				if open == next {
+					t.Fatal("guard observed the proposal already committed")
+				}
+				proposed = append(proposed, next)
+				return allow
+			}
+			onChange := func(next bool) { committed = append(committed, next) }
+			body := func(c *ui.Context) {
+				e := ui.Box(c).Height(120).Label("Details body").Role(ui.RoleGroup)
+				ui.Local(e, "mount", func() bool { mounts++; return true })
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				var root ui.Element
+				if mode == "legacy" {
+					root = CollapsibleWith(c, &open, CollapsibleProps{
+						Label: "Details", Disabled: disabled, KeepMounted: true,
+						OnBeforeOpenChange: before, OnOpenChange: onChange,
+						Content: func() { body(c) },
+					})
+				} else {
+					root = CollapsibleRoot(c, &open, CollapsibleRootProps{
+						Label: "Details", Disabled: disabled, KeepMounted: true,
+						OnBeforeOpenChange: before, OnOpenChange: onChange,
+					}, func(scope *CollapsibleScope) {
+						scope.Content(c, CollapsibleContentProps{}, body)
+						scope.Trigger(c, CollapsibleTriggerProps{}, nil)
+					})
+				}
+				if root.Changed() {
+					changes++
+				}
+			}, 420, 380)
+			if err := r.Click("Details"); err != nil {
+				t.Fatal(err)
+			}
+			r.Advance(250 * time.Millisecond)
+			if open || disclosureAccess(t, r, "Details").Expanded || mounts != 0 || changes != 0 {
+				t.Fatalf("rejected open changed native state: open=%v mounts=%d changes=%d", open, mounts, changes)
+			}
+			allow = true
+			r.Key(0, ui.KeySpace)
+			r.Advance(100 * time.Millisecond)
+			panel, ok := r.AccessByRole(ui.RoleRegion, "Details")
+			if !ok || panel.Bounds.H <= 0 || panel.Bounds.H >= 120 {
+				t.Fatalf("approved opening did not animate: %+v", panel)
+			}
+			r.Advance(150 * time.Millisecond)
+			allow = false
+			r.Key(0, ui.KeyEnter)
+			if !open || !disclosureAccess(t, r, "Details").Expanded || mounts != 1 || changes != 1 {
+				t.Fatalf("rejected close changed expanded state: open=%v mounts=%d changes=%d", open, mounts, changes)
+			}
+			open = false
+			r.Frame()
+			r.Advance(250 * time.Millisecond)
+			disabled = true
+			r.Frame()
+			trigger := disclosureAccess(t, r, "Details")
+			r.ClickAt(trigger.Bounds.X+2, trigger.Bounds.Y+2)
+			if open || mounts != 1 || changes != 1 || !slices.Equal(proposed, []bool{true, true, false}) || !slices.Equal(committed, []bool{true}) {
+				t.Fatalf("proposed=%v committed=%v open=%v mounts=%d changes=%d", proposed, committed, open, mounts, changes)
+			}
+		})
+	}
+}
