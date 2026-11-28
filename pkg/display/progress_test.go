@@ -6,9 +6,52 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
+
+func TestProgressFormatsTheVisibleValueSeparatelyFromSpokenText(t *testing.T) {
+	value := 1250.5
+	props := ProgressProps{
+		Label: "Backup", ValueText: "Copying files",
+		Range:  &ProgressRange{Max: 5002},
+		Format: &i18n.NumberOptions{MinFractionDigits: 2, MaxFractionDigits: 2},
+	}
+	r := displayTester(func(c *ui.Context) {
+		Progress(c, value, props)
+		ProgressWith(c, value, props, ProgressSlots{Value: ProgressValue})
+	})
+	check := func(caption, spoken string) {
+		t.Helper()
+		if !r.HasText(caption) {
+			t.Fatalf("missing visible caption %q in %q", caption, r.Texts())
+		}
+		count := 0
+		for _, info := range r.AccessAll() {
+			if info.Role == ui.RoleProgress && info.Name == "Backup" {
+				count++
+				if info.Value != spoken {
+					t.Fatalf("accessibility value %q, expected %q", info.Value, spoken)
+				}
+			}
+		}
+		if count != 2 {
+			t.Fatalf("expected two native progress bars, found %d", count)
+		}
+	}
+	r.SetRegion(i18n.Region{Locale: "de-DE"})
+	check("1.250,50", "Copying files")
+	props.Locale, props.ValueText = "en-US", ""
+	r.Frame()
+	check("1,250.50", "1,250.50")
+	props.Locale, props.Format = "tr-TR", nil
+	r.Frame()
+	check("%25", "%25")
+	props.ValueText, props.Indeterminate = "Preparing backup", true
+	r.Frame()
+	check("Preparing backup", "Preparing backup")
+}
 
 func TestProgressCustomRangeKeepsNativeUnitsAndScalesFill(t *testing.T) {
 	value, unknown := -4.0, false

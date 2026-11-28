@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -17,6 +18,11 @@ type ProgressProps struct {
 	// Range gives the value's units and the native minimum and maximum.
 	// A nil or invalid Range preserves the default 0..1 fraction input.
 	Range *ProgressRange
+	// Locale localizes the percentage caption. Format formats the current
+	// value in its own units, using Locale or the context's format locale.
+	// With either option, ValueText can override the spoken text separately.
+	Locale string
+	Format *i18n.NumberOptions
 }
 
 // ProgressRange is a finite interval with Min strictly less than Max.
@@ -24,9 +30,10 @@ type ProgressRange struct{ Min, Max float64 }
 
 type progressReading struct {
 	min, max, now, fraction float64
+	caption                 string
 }
 
-func progressValues(value float64, p ProgressProps) (progressReading, ProgressProps) {
+func progressValues(c *ui.Context, value float64, p ProgressProps) (progressReading, ProgressProps) {
 	r := progressReading{min: 0, max: 1, now: -1, fraction: -1}
 	customRange := p.Range != nil && finite(p.Range.Min) && finite(p.Range.Max) && p.Range.Min < p.Range.Max
 	if customRange {
@@ -51,14 +58,34 @@ func progressValues(value float64, p ProgressProps) (progressReading, ProgressPr
 	if p.Label == "" {
 		p.Label = "Progress"
 	}
+	r.caption = progressCaption(c, r, p)
 	if p.ValueText == "" {
-		if p.Indeterminate {
-			p.ValueText = "Loading"
-		} else {
-			p.ValueText = fmt.Sprintf("%.0f%%", r.fraction*100)
-		}
+		p.ValueText = r.caption
 	}
 	return r, p
+}
+
+func progressCaption(c *ui.Context, r progressReading, p ProgressProps) string {
+	if p.Indeterminate || p.Locale == "" && p.Format == nil {
+		if p.ValueText != "" {
+			return p.ValueText
+		}
+		if p.Indeterminate {
+			return "Loading"
+		}
+		return fmt.Sprintf("%.0f%%", r.fraction*100)
+	}
+	locale := p.Locale
+	if locale == "" {
+		locale = c.Region().Locale
+		if locale == "" {
+			locale = c.Locale()
+		}
+	}
+	if p.Format != nil {
+		return i18n.FormatNumber(locale, r.now, *p.Format)
+	}
+	return i18n.FormatNumber(locale, r.fraction, i18n.NumberOptions{Percent: true})
 }
 
 // Progress accepts 0..1 fractions by default or the units set by Range.
@@ -69,7 +96,7 @@ func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
 	if len(props) > 0 {
 		p = props[0]
 	}
-	r, p := progressValues(value, p)
+	r, p := progressValues(c, value, p)
 	t := theme.TokensOf(c)
 	e := ui.Progress(c, r.fraction).Height(p.Height).Radius(999).Background(t.Muted).TextColor(t.Primary).
 		Range(r.min, r.max, r.now).Label(p.Label).Value(p.ValueText)
@@ -84,9 +111,9 @@ func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
 	return e
 }
 
-// ProgressSlots optionally build visible captions using the same strings the
-// track exposes. Label returns the element associated with the native range.
-// Value returns the visual caption; the range already announces its value.
+// ProgressSlots optionally build visible captions. Label returns the element
+// associated with the native range. Value returns the visual caption; the
+// range already announces its own value text.
 type ProgressSlots struct {
 	Label, Value func(*ui.Context, string) ui.Element
 }
@@ -114,7 +141,7 @@ var progressEase = ui.CubicBezier(.4, 0, .2, 1)
 // The native range always reflects the current value, while the painted fill
 // transitions to it. Returned Elements belong to the current build.
 func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressSlots) ProgressParts {
-	r, p := progressValues(value, p)
+	r, p := progressValues(c, value, p)
 	t := theme.TokensOf(c)
 	parts := ProgressParts{Root: ui.Column(c).FillWidth().MinWidth(0).Gap(12)}
 	parts.Root.Children(func() {
@@ -125,7 +152,7 @@ func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressS
 				}
 				if slots.Value != nil {
 					ui.Box(c.Key(progressValueSlot)).Grow(1).MinWidth(0).AlignItems(ui.End).Children(func() {
-						parts.Value = slots.Value(c, p.ValueText)
+						parts.Value = slots.Value(c, r.caption)
 						parts.Value.AccessHidden(true)
 					})
 				}
