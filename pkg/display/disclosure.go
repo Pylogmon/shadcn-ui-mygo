@@ -1,6 +1,7 @@
 package display
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -25,6 +26,10 @@ type AccordionProps struct {
 	Items    []AccordionItem
 	Single   bool
 	Disabled bool
+	// DefaultOpenKeys enables component-owned state when non-nil on mount.
+	// An empty slice starts with all items closed. It supplies initial values
+	// for all items and takes precedence over their Open pointers.
+	DefaultOpenKeys []string
 	// Bordered separates rounded items, as the upstream bordered example.
 	Bordered bool
 	// HeadingLevel defaults to 3. Loop optionally wraps Up/Down at the ends.
@@ -46,9 +51,11 @@ type AccordionItemParts struct {
 }
 
 type accordionOpenState struct {
-	Seen     bool
-	Open     map[string]bool
-	Triggers map[string]*ui.Handle
+	Seen          bool
+	Open          map[string]bool
+	Triggers      map[string]*ui.Handle
+	useDefaults   bool
+	localOpenKeys []string
 }
 
 func accordionItemKey(it AccordionItem, i int) string {
@@ -58,15 +65,29 @@ func accordionItemKey(it AccordionItem, i int) string {
 	return "item:" + strconv.Itoa(i)
 }
 
-// Accordion uses native disclosure inputs with stable, caller-owned values.
+// Accordion uses native disclosure inputs with stable item identities.
 // Only enabled headers take Up/Down/Home/End; Tab retains normal document order.
 func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	t := theme.TokensOf(c)
 	root := ui.Column(c).FillWidth().Gap(0)
 	s := ui.Local(root, "shadcn.accordion", func() accordionOpenState {
-		return accordionOpenState{Open: make(map[string]bool), Triggers: make(map[string]*ui.Handle)}
+		return accordionOpenState{
+			Open: make(map[string]bool), Triggers: make(map[string]*ui.Handle),
+			useDefaults: p.DefaultOpenKeys != nil, localOpenKeys: slices.Clone(p.DefaultOpenKeys),
+		}
 	})
-	if p.Single {
+	var managedKeys *[]string
+	if s.useDefaults {
+		managedKeys = &s.localOpenKeys
+	}
+	var selectedKeys []string
+	if managedKeys != nil {
+		selectedKeys = *managedKeys
+		if p.Single && len(selectedKeys) > 1 {
+			selectedKeys = selectedKeys[:1]
+		}
+		p.Items = accordionItemsWithOpenKeys(p.Items, selectedKeys)
+	} else if p.Single {
 		chosen := -1
 		for i, it := range p.Items {
 			if it.Open != nil && *it.Open && (chosen < 0 || s.Seen && !s.Open[accordionItemKey(it, i)]) {
@@ -128,7 +149,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 			item.Children(func() {
 				var part ui.CollapsibleParts
 				ui.Row(c).Role(ui.RoleHeading).Level(level).FillWidth().Children(func() {
-					proposed := disclosureProposal(it.Open, p.OnBeforeChange != nil)
+					proposed := disclosureProposal(it.Open, managedKeys != nil || p.OnBeforeChange != nil)
 					part = ui.CollapsibleBase(c, proposed)
 					tr := motion.ApplyTransition(c, part.Trigger.FillWidth().Padding(16, 0).Gap(16).AlignItems(ui.Start).
 						Disabled(p.Disabled || it.Disabled).Label(it.Title).Description(it.Description).
@@ -153,7 +174,21 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 						}
 						indicator.ChevronDown(c).Rotate(180 * part.Progress()).TextColor(t.MutedForeground)
 					})
-					if tr.Changed() && (p.OnBeforeChange == nil || p.OnBeforeChange(accordionOpenKeys(p, it.Open, *proposed))) {
+					if tr.Changed() {
+						var nextKeys []string
+						if managedKeys != nil {
+							nextKeys = accordionToggleKey(selectedKeys, key, *proposed, p.Single)
+						} else if p.OnBeforeChange != nil {
+							nextKeys = accordionOpenKeys(p, it.Open, *proposed)
+						}
+						if p.OnBeforeChange != nil && !p.OnBeforeChange(slices.Clone(nextKeys)) {
+							tr.Expanded(*it.Open)
+							return
+						}
+						if managedKeys != nil {
+							selectedKeys = nextKeys
+							*managedKeys = nextKeys
+						}
 						*it.Open = *proposed
 						// Native input is delivered as the trigger constructor
 						// returns. Normalize again before reporting the user edit.
@@ -181,10 +216,38 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	if changed {
 		root.SetChanged()
 		if p.OnChange != nil {
-			p.OnChange(accordionOpenKeys(p, nil, false))
+			if managedKeys != nil {
+				p.OnChange(slices.Clone(selectedKeys))
+			} else {
+				p.OnChange(accordionOpenKeys(p, nil, false))
+			}
 		}
 	}
 	return root
+}
+
+func accordionItemsWithOpenKeys(items []AccordionItem, keys []string) []AccordionItem {
+	cloned := slices.Clone(items)
+	values := make([]bool, len(cloned))
+	for i, item := range cloned {
+		values[i] = slices.Contains(keys, accordionItemKey(item, i))
+		cloned[i].Open = &values[i]
+	}
+	return cloned
+}
+
+func accordionToggleKey(keys []string, key string, open, single bool) []string {
+	if single {
+		if open {
+			return []string{key}
+		}
+		return []string{}
+	}
+	next := slices.Clone(keys)
+	if open {
+		return append(next, key)
+	}
+	return slices.DeleteFunc(next, func(current string) bool { return current == key })
 }
 
 func accordionOpenKeys(p AccordionProps, changing *bool, next bool) []string {
