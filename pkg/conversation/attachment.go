@@ -81,6 +81,7 @@ func FileSize(bytes int64) string {
 }
 
 type attachmentIdentity struct{ id string }
+type attachmentTriggerKey struct{}
 
 // AttachmentParts contains only this build's slots. Keep durable editor,
 // transfer and dialog state in the application, rather than retaining parts.
@@ -266,6 +267,31 @@ func (a *AttachmentParts) Trigger(label string) ui.Element {
 	a.Root.Role(ui.RoleButton).Label(label).Focusable().Cursor(ui.CursorPointer)
 	a.Root.Clicked() // Register native pointer and Enter/Space activation.
 	return a.Root
+}
+
+// ButtonTrigger is a native button over the card's media and content. Actions
+// remain sibling controls. Use Trigger for compositions with an interactive
+// body, such as an editor.
+func (a *AttachmentParts) ButtonTrigger(label string) ui.Element {
+	return a.overlayTrigger(ui.ButtonBase(a.c.Key(attachmentTriggerKey{})), label)
+}
+
+// LinkTrigger uses the same layering as ButtonTrigger and opens a native URL
+// or Router destination. Actions remain independently clickable and focusable.
+func (a *AttachmentParts) LinkTrigger(label, url string) ui.Element {
+	if label == "" && a.props.Name == "" {
+		label = url
+	}
+	return a.overlayTrigger(ui.Link(a.c.Key(attachmentTriggerKey{}), "", url), label)
+}
+
+func (a *AttachmentParts) overlayTrigger(target ui.Element, label string) ui.Element {
+	if label == "" {
+		label = a.props.Name
+	}
+	a.triggered = true
+	a.TriggerRoot = target.Absolute().Fill().ZIndex(10).Label(label).FocusRing(false).DimDisabled(false)
+	return a.TriggerRoot
 }
 
 // Attachment is the compatible ready-made file card. The compound form also

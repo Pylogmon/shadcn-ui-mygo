@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -194,6 +195,51 @@ func TestAttachmentTriggerKeepsChildActionsAndIMEIndependent(t *testing.T) {
 	r.CancelPress()
 	if opened != 3 {
 		t.Fatal("canceled native trigger activated")
+	}
+}
+
+func TestAttachmentLinkTriggerKeepsActionsAboveNativeLink(t *testing.T) {
+	for _, orientation := range []ui.Orientation{ui.Horizontal, ui.Vertical} {
+		t.Run(fmt.Sprint(orientation), func(t *testing.T) {
+			const url = "https://example.com/photo.jpg"
+			actions := 0
+			disabled := false
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				AttachmentWith(c, AttachmentProps{Name: "Gallery photo", Orientation: orientation, Disabled: disabled}, func(a *AttachmentParts) {
+					a.Media(AttachmentIconMedia, nil)
+					a.Content(func(*ui.Context) { a.Title("Gallery photo") })
+					a.Actions(func(*ui.Context) {
+						if a.Action("Remove photo", attachmentDefaultIcon("x")).Clicked() {
+							actions++
+						}
+					})
+					a.LinkTrigger("Open photo", url)
+				})
+			}, 330, 240)
+			link, ok := r.AccessByRole(ui.RoleLink, "Open photo")
+			if !ok || link.Bounds.W < 110 {
+				t.Fatalf("the whole-card native link was absent: %+v", link)
+			}
+			if err := r.Click("Remove photo"); err != nil {
+				t.Fatal(err)
+			}
+			if actions != 1 || len(r.OpenedURLs()) != 0 {
+				t.Fatalf("the action was obscured or activated the link: %d / %v", actions, r.OpenedURLs())
+			}
+			r.ClickAt(link.Bounds.X+14, link.Bounds.Y+20)
+			r.Key(0, ui.KeySpace)
+			if len(r.OpenedURLs()) != 1 || !r.Focused("Open photo") {
+				t.Fatalf("the body did not activate an actual Enter-only link: %v", r.OpenedURLs())
+			}
+			r.Key(0, ui.KeyEnter)
+			disabled = true
+			r.Frame()
+			r.ClickAt(link.Bounds.X+14, link.Bounds.Y+20)
+			if urls := r.OpenedURLs(); !slices.Equal(urls, []string{url, url}) {
+				t.Fatalf("the link lost its URL, keys or disabled state: %v", urls)
+			}
+		})
 	}
 }
 
