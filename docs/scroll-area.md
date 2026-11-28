@@ -22,6 +22,8 @@ parts.Root.Size(360, 240).Radius(8)
 
 滚动条使用当前 MyGo 主题的 `Scrollbar` 与 `ScrollbarWidth`，与应用的其他原生滚动区域一致。需要调整时在应用主题中统一设置。滚动条不增加独立 Tab 目标，键盘与无障碍滚动由真实 Viewport 处理。
 
+视口失去溢出后，Tab 和 Shift+Tab 会从当前焦点继续向前或向后移动。内容一屏装得下时，后续 Tab 遍历会跳过视口本身，仍可进入其中的控件。
+
 当键盘焦点在视口上且只有横向内容溢出时，Home／End 到达阅读方向的首尾，Page Up／Page Down 横向翻页。LTR 从左侧开始，RTL 从右侧开始。双轴视口出现纵向溢出时，这些键交回原生纵向滚动。视口内的编辑器继续处理自己的光标按键。
 
 父字体、当前颜色、完整自定义 token 和内部编辑器身份均保留。原来的独立 `ScrollBar` / `ScrollBarProps`、自绘条部件以及 `NativeScrollbars`、`Thickness`、`MinThumbSize`、`FocusableScrollbars` 参数已移除。原有调用应删除这些参数，直接使用 MyGo Viewport 与应用主题。

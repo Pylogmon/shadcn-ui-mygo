@@ -528,6 +528,53 @@ func TestScrollAreaNativeKeyboardAndBarsDoNotStealEditorFocus(t *testing.T) {
 	}
 }
 
+func TestScrollAreaLosingOverflowKeepsItsPlaceInTabOrder(t *testing.T) {
+	state, value, contentHeight := ui.ScrollState{}, "draft", float32(320)
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Column(c).Children(func() {
+			ui.Button(c, "Before region")
+			ScrollAreaWith(c, ScrollAreaProps{State: &state, Label: "Keyboard region"}, func(child *ui.Context) {
+				control.Input(child, &value, control.InputProps{Label: "Draft"})
+				ui.Box(child).Height(contentHeight).Shrink(0)
+			}).Root.Size(240, 140)
+			ui.Button(c, "After region")
+		})
+	}, 400, 350)
+
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyTab)
+	if state.MaxY <= 0 || !r.Focused("Keyboard region") {
+		t.Fatal("overflowing viewport did not receive focus")
+	}
+	contentHeight = 20
+	r.Frame()
+	if state.MaxY != 0 {
+		t.Fatalf("content still overflows after shrinking: maxY=%g", state.MaxY)
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Draft") {
+		t.Fatal("Tab did not advance from the viewport to its editor")
+	}
+	r.Key(ui.Shift, ui.KeyTab)
+	if !r.Focused("Before region") {
+		t.Fatal("Shift+Tab did not skip the non-overflowing viewport")
+	}
+
+	contentHeight = 320
+	r.Frame()
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Keyboard region") {
+		t.Fatal("viewport did not rejoin tab order when overflow returned")
+	}
+	contentHeight = 20
+	r.Frame()
+	r.Key(ui.Shift, ui.KeyTab)
+	if !r.Focused("Before region") {
+		t.Fatal("Shift+Tab did not move backwards from the shrinking viewport")
+	}
+}
+
 func TestScrollAreaDefaultNestedBoundaryChainingUsesNativeOffsets(t *testing.T) {
 	inner, outer := ui.ScrollState{}, ui.ScrollState{}
 	r := ui.NewTester(func(c *ui.Context) {

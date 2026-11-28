@@ -218,6 +218,9 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		s.adoptedX, s.adoptedY = state.X, state.Y
 		if axis&ui.Horizontal != 0 && state.MaxX > .5 || axis&ui.Vertical != 0 && state.MaxY > .5 {
 			viewport.Focusable()
+		} else if viewport.Focused() {
+			// Keep the current traversal position until focus leaves the viewport.
+			viewport.TabStop(false)
 		}
 		if viewport.FocusVisible() {
 			root.Shadow(0, 0, 0, 3, theme.TokensOf(c).Ring.Alpha(.5))
