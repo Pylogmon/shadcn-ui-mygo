@@ -952,9 +952,6 @@ func (b *SelectScope) List(c *ui.Context, p SelectListProps, children func()) ui
 		list.Height(f.s.alignHeight - 2)
 	}
 	f.list = list
-	if f.trigger.Valid() {
-		f.trigger.Controls(list)
-	}
 	previous := f.inList
 	f.inList = true
 	list.Children(children)
@@ -1556,17 +1553,21 @@ func (f *selectFrame) renderSelection() {
 		}
 	}
 
-	if f.trigger.Valid() {
-		f.trigger.Expanded(s.open).TabStop(!s.open).Value(f.valueText(f.triggerPlaceholder))
-		if f.changed {
-			f.trigger.SetChanged()
-		}
-	}
 	leftPanel := f.panel.FocusLeft()
 	if (leftPanel || f.trigger.FocusLeft()) && !f.trigger.FocusWithin() && !f.panel.FocusWithin() {
 		s.resetTypeahead()
-		if !s.hosted && s.open && leftPanel {
+		// A separately attached panel's focus scope need not include the trigger.
+		if !s.hosted && s.open && (leftPanel || f.content.Anchor != nil) {
 			f.setOpen(false, "focus-out")
+		}
+	}
+	if f.trigger.Valid() {
+		f.trigger.Expanded(s.open).TabStop(!s.open).Value(f.valueText(f.triggerPlaceholder))
+		if s.open && f.list.Valid() {
+			f.trigger.Controls(f.list)
+		}
+		if f.changed {
+			f.trigger.SetChanged()
 		}
 	}
 	if !s.open && f.panel.Valid() {

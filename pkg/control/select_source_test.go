@@ -376,6 +376,67 @@ func TestSelectValueKeepsItsImplicitTriggerName(t *testing.T) {
 	}
 }
 
+func TestSelectFocusOutsideUpdatesTriggerAndListTogether(t *testing.T) {
+	for _, layout := range []string{"side placed", "item aligned", "separate anchor"} {
+		t.Run(layout, func(t *testing.T) {
+			itemAligned := layout == "item aligned"
+			var state SelectState
+			var reasons []string
+			var anchor ui.Handle
+			moveFocus := false
+			r := tester(func(c *ui.Context) {
+				c.DisableAnimations()
+				next := ui.Button(c, "Next field")
+				if moveFocus {
+					next.Focus()
+				}
+				content := SelectContentProps{AlignItemWithTrigger: &itemAligned}
+				if layout == "separate anchor" {
+					ui.Box(c).Height(2).Bind(&anchor)
+					content.Anchor = &anchor
+				}
+				Field(c, FieldProps{Label: "Fruit", Description: "Choose a fruit in season", Error: "A fruit is required"}, func() ui.Element {
+					var trigger ui.Element
+					SelectRoot(c, &state, SelectRootProps{
+						Options: []Option{{Value: "a", Label: "Apple"}},
+						OnOpenChange: func(open bool, e *SelectChange) {
+							if !open {
+								reasons = append(reasons, e.Reason)
+							}
+						},
+					}, func(b *SelectScope) {
+						trigger = b.Trigger(c, SelectTriggerProps{}, func() {
+							b.Value(c, SelectValueProps{Placeholder: "Choose"}, nil)
+						})
+						b.Content(c, content, func() {
+							b.List(c, SelectListProps{Label: "Available fruit"}, func() { b.Collection(c, nil) })
+						})
+					})
+					return trigger
+				})
+			})
+			selectSourceOpen(t, r, "Fruit")
+			if itemAligned && !r.Focused("Apple") || !itemAligned && !r.Focused("Fruit") {
+				t.Fatal("opening did not leave focus on the expected control")
+			}
+			trigger, _ := r.AccessByRole(ui.RoleComboBox, "Fruit")
+			if !trigger.Expanded || !trigger.Invalid || trigger.Value != "Choose" || trigger.HasPopup != ui.PopupListBox ||
+				!slices.Equal(trigger.Controls, []string{"Available fruit"}) ||
+				!slices.Contains(trigger.DescribedBy, "Choose a fruit in season") ||
+				!slices.Equal(trigger.ErrorMessage, []string{"A fruit is required"}) {
+				t.Fatalf("the open trigger lost its list or Field relationships: %+v", trigger)
+			}
+			moveFocus = true
+			r.Frame()
+			trigger, _ = r.AccessByRole(ui.RoleComboBox, "Fruit")
+			_, listVisible := r.AccessByRole(ui.RoleListBox, "Available fruit")
+			if state.Open || trigger.Expanded || len(trigger.Controls) != 0 || listVisible || !r.Focused("Next field") || !slices.Equal(reasons, []string{"focus-out"}) {
+				t.Errorf("focus moved out without a matching closed trigger/list: open=%t expanded=%t controls=%v list visible=%t reasons=%v", state.Open, trigger.Expanded, trigger.Controls, listVisible, reasons)
+			}
+		})
+	}
+}
+
 func TestSelectSourceMenuProfilePreservesMeasuredItem(t *testing.T) {
 	state := SelectState{}
 	var runtime *selectRuntime
