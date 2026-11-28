@@ -30,7 +30,10 @@ type AccordionProps struct {
 	// HeadingLevel defaults to 3. Loop optionally wraps Up/Down at the ends.
 	HeadingLevel int
 	Loop         bool
-	OnChange     func(openKeys []string)
+	// OnBeforeChange can reject the full proposed set of open items before
+	// any trigger change is applied. External updates do not call it.
+	OnBeforeChange func(nextOpenKeys []string) bool
+	OnChange       func(openKeys []string)
 	// StyleItem receives only this build's actual parts. Content is the inner
 	// panel, invalid while it has not mounted. Do not retain these Elements.
 	StyleItem func(*ui.Context, AccordionItemParts)
@@ -125,7 +128,8 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 			item.Children(func() {
 				var part ui.CollapsibleParts
 				ui.Row(c).Role(ui.RoleHeading).Level(level).FillWidth().Children(func() {
-					part = ui.CollapsibleBase(c, it.Open)
+					proposed := disclosureProposal(it.Open, p.OnBeforeChange != nil)
+					part = ui.CollapsibleBase(c, proposed)
 					tr := motion.ApplyTransition(c, part.Trigger.FillWidth().Padding(16, 0).Gap(16).AlignItems(ui.Start).
 						Disabled(p.Disabled || it.Disabled).Label(it.Title).Description(it.Description).
 						TextColor(t.Foreground).FontSize(14).FontWeight(500).Radius(t.RadiusMD()))
@@ -149,7 +153,8 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 						}
 						indicator.ChevronDown(c).Rotate(180 * part.Progress()).TextColor(t.MutedForeground)
 					})
-					if tr.Changed() {
+					if tr.Changed() && (p.OnBeforeChange == nil || p.OnBeforeChange(accordionOpenKeys(p, it.Open, *proposed))) {
+						*it.Open = *proposed
 						// Native input is delivered as the trigger constructor
 						// returns. Normalize again before reporting the user edit.
 						if p.Single && *it.Open {
@@ -161,6 +166,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 						}
 						changed = true
 					}
+					tr.Expanded(*it.Open)
 				})
 				panel := disclosurePanel(c, part, it.Open, it.KeepMounted, it.Title, it.Content)
 				if panel.Valid() && p.Bordered {
@@ -175,16 +181,29 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	if changed {
 		root.SetChanged()
 		if p.OnChange != nil {
-			keys := make([]string, 0)
-			for i, it := range p.Items {
-				if it.Open != nil && *it.Open {
-					keys = append(keys, accordionItemKey(it, i))
-				}
-			}
-			p.OnChange(keys)
+			p.OnChange(accordionOpenKeys(p, nil, false))
 		}
 	}
 	return root
+}
+
+func accordionOpenKeys(p AccordionProps, changing *bool, next bool) []string {
+	keys := make([]string, 0)
+	for i, it := range p.Items {
+		if it.Open == nil {
+			continue
+		}
+		open := *it.Open
+		if it.Open == changing {
+			open = next
+		} else if p.Single && changing != nil && next {
+			open = false
+		}
+		if open {
+			keys = append(keys, accordionItemKey(it, i))
+		}
+	}
+	return keys
 }
 
 func accordionKeys(trigger ui.Element, key string, enabled []string, handles map[string]*ui.Handle, loop bool) {

@@ -344,3 +344,70 @@ func TestCollapsibleCanRejectUserOpenAndClose(t *testing.T) {
 		})
 	}
 }
+
+func TestAccordionCanRejectAnOpenSetBeforeReplacingPanels(t *testing.T) {
+	for _, mode := range []string{"single", "multiple"} {
+		t.Run(mode, func(t *testing.T) {
+			single := mode == "single"
+			first, second, accept := true, false, false
+			var draft string
+			var proposals, changes [][]string
+			var changedFrames, secondMounts int
+			r := ui.NewTester(func(c *ui.Context) {
+				root := Accordion(c, AccordionProps{
+					Single: single,
+					Items: []AccordionItem{
+						{Key: "one", Title: "First", Open: &first, Content: func() { ui.TextInput(c, &draft).Label("First draft") }},
+						{Key: "two", Title: "Second", Open: &second, Content: func() {
+							ui.Local(ui.Text(c, "Second content"), "mount", func() bool { secondMounts++; return true })
+						}},
+					},
+					OnBeforeChange: func(keys []string) bool {
+						if slices.Contains(keys, "two") == second {
+							t.Fatal("guard observed the proposed set already committed")
+						}
+						proposals = append(proposals, slices.Clone(keys))
+						return accept
+					},
+					OnChange: func(keys []string) { changes = append(changes, keys) },
+				})
+				if root.Changed() {
+					changedFrames++
+				}
+			}, 420, 380)
+			if err := r.Click("First draft"); err != nil {
+				t.Fatal(err)
+			}
+			r.Type("unsaved changes")
+			if err := r.Click("Second"); err != nil {
+				t.Fatal(err)
+			}
+			r.Advance(250 * time.Millisecond)
+			if !first || second || draft != "unsaved changes" || changedFrames != 0 || secondMounts != 0 ||
+				!disclosureAccess(t, r, "First").Expanded || disclosureAccess(t, r, "Second").Expanded {
+				t.Fatalf("rejected replacement changed state: first=%v second=%v draft=%q changed=%d mounts=%d", first, second, draft, changedFrames, secondMounts)
+			}
+			accept = true
+			r.Key(0, ui.KeyEnter)
+			r.Advance(250 * time.Millisecond)
+			if first == single || !second || !disclosureAccess(t, r, "Second").Expanded || changedFrames != 1 || secondMounts != 1 {
+				t.Fatalf("accepted set did not commit once: first=%v second=%v changed=%d mounts=%d", first, second, changedFrames, secondMounts)
+			}
+			accept = false
+			r.Key(0, ui.KeySpace)
+			if !second || !disclosureAccess(t, r, "Second").Expanded {
+				t.Fatal("rejected close hid the active section")
+			}
+			wantOpen, wantClose := []string{"one", "two"}, []string{"one"}
+			if single {
+				wantOpen, wantClose = []string{"two"}, nil
+			}
+			second = false
+			r.Frame()
+			if len(proposals) != 3 || !slices.Equal(proposals[0], wantOpen) || !slices.Equal(proposals[1], wantOpen) || !slices.Equal(proposals[2], wantClose) ||
+				len(changes) != 1 || !slices.Equal(changes[0], wantOpen) || changedFrames != 1 {
+				t.Fatalf("proposals=%v changes=%v changed=%d", proposals, changes, changedFrames)
+			}
+		})
+	}
+}
