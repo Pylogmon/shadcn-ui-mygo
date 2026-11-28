@@ -25,6 +25,7 @@ type comboItemFrame struct {
 }
 
 type comboFrame struct {
+	style                                                                                comboStyle
 	hosted                                                                               comboHostedFrame
 	c                                                                                    *ui.Context
 	s                                                                                    *comboRuntime
@@ -68,7 +69,12 @@ func (s *comboRuntime) Close() error { *s = comboRuntime{closed: true}; return n
 func newComboFrame(c *ui.Context, identity any, single *ComboboxValue, values *[]string, query *string, open *bool, p ComboboxWithProps, multiple bool) *comboFrame {
 	mount := ui.Box(c).Key(comboMountKey{identity}).Absolute().Size(0, 0).IgnoreInput(true).AccessHidden(true)
 	s := ui.Local(mount, "shadcn.control.selection-combobox", func() comboRuntime { return comboRuntime{chips: map[string]*ui.Handle{}} })
-	f := &comboFrame{c: c, s: s, p: p, single: single, values: values, query: query, boundOpen: open, multiple: multiple, alive: true, justMounted: !s.initialized, mount: mount}
+	profile := theme.TokensOf(c).Style.Normalized()
+	if s.style != profile && s.open && s.hasActive {
+		s.reveal, s.virtualRevealRequested = true, false
+	}
+	s.style = profile
+	f := &comboFrame{c: c, s: s, p: p, single: single, values: values, query: query, boundOpen: open, multiple: multiple, alive: true, justMounted: !s.initialized, mount: mount, style: comboStyleOf(profile)}
 	if open != nil && !f.justMounted {
 		p.PopupInput = s.popupInput
 		f.p.PopupInput = p.PopupInput
@@ -352,26 +358,22 @@ func (f *comboFrame) input(c *ui.Context, p ComboboxInputProps) ComboboxInputPar
 	if f.labelText == "" {
 		f.labelText = f.p.Label
 	}
-	root := ui.Row(c.Key("combobox-input")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(0).Radius(t.RadiusMD()).TextColor(t.Foreground)
+	style := f.style
+	root := ui.Row(c.Key("combobox-input")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(0).Radius(t.Radius * style.field.groupRadius).TextColor(t.Foreground)
 	f.bindRoot(root)
 	f.inputRoot = root
 	invalid := fieldInputInvalid(c, p.Invalid || p.Addons.Invalid)
 	root.Disabled(f.p.Disabled || p.Addons.Disabled)
-	textInputAppearance(c, root, invalid)
-	if t.Dark {
-		root.Background(t.Input.Alpha(.3))
-	}
-	height, _ := metrics(p.Size)
-	scale := comboTextScale(c)
-	height = max(height, inputFont(c, p.Size)*inputLineHeight(p.Size)+2)
+	height := style.editorHeight(c, p.Size)
 	root.MinHeight(height).Padding(0)
 	if f.inContent {
-		root.Margin(4, 4, 0, 4).MinHeight(max(float32(32), 20*scale+12)).Height(max(float32(32), 20*scale+12)).Padding(0).Background(t.Input.Alpha(.3)).Border(1, t.Input.Alpha(.3)).NoShadow()
+		height = style.popupEditorHeight(c)
+		root.Margin(style.popupMargin, style.popupMargin, 0, style.popupMargin).MinHeight(height).Height(height)
 	}
 	var editor ui.Element
 	renderInline := func() {
 		if p.Addons.InlineStart != nil {
-			ui.Row(c.Key("combobox-addon-start")).Shrink(0).Padding(6, 0).PaddingStart(8).Gap(8).AlignItems(ui.Center).FontSize(14).TextColor(t.MutedForeground).Children(p.Addons.InlineStart)
+			ui.Row(c.Key("combobox-addon-start")).Shrink(0).Padding(6, 0).PaddingStart(style.field.addonInlineX).Gap(style.field.addonGap).AlignItems(ui.Center).FontSize(style.field.addonFont).TextColor(t.MutedForeground).Children(p.Addons.InlineStart)
 		}
 		if p.Addons.Prefix != "" {
 			ui.Text(c, p.Addons.Prefix).TextColor(t.MutedForeground)
@@ -391,7 +393,7 @@ func (f *comboFrame) input(c *ui.Context, p ComboboxInputProps) ComboboxInputPar
 			ui.Text(c, p.Addons.Suffix).TextColor(t.MutedForeground)
 		}
 		if p.Addons.InlineEnd != nil {
-			ui.Row(c.Key("combobox-addon-end")).Shrink(0).Padding(6, 0).PaddingEnd(8).Gap(8).AlignItems(ui.Center).FontSize(14).TextColor(t.MutedForeground).Children(p.Addons.InlineEnd)
+			ui.Row(c.Key("combobox-addon-end")).Shrink(0).Padding(6, 0).PaddingEnd(style.field.addonInlineX).Gap(style.field.addonGap).AlignItems(ui.Center).FontSize(style.field.addonFont).TextColor(t.MutedForeground).Children(p.Addons.InlineEnd)
 		}
 	}
 	if p.Addons.BlockStart != nil || p.Addons.BlockEnd != nil {
@@ -411,8 +413,18 @@ func (f *comboFrame) input(c *ui.Context, p ComboboxInputProps) ComboboxInputPar
 
 	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
 	editor.Bind(handle)
-	if editor.FocusVisible() && !invalid {
-		root.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+	focused := editor.FocusVisible()
+	style.field.paint(c, root, t, focused, invalid, root.IsDisabled())
+	if f.inContent {
+		root.Background(t.Input.Alpha(style.popupFill))
+		if !focused && !invalid {
+			root.NoShadow()
+			if style.popupBorder && !style.field.underline {
+				root.BorderColor(t.Input.Alpha(.3))
+			} else if !style.field.underline {
+				root.BorderColor(ui.Transparent)
+			}
+		}
 	}
 	if root.IsDisabled() {
 		root.Opacity(.5)
@@ -428,13 +440,6 @@ func (f *comboFrame) input(c *ui.Context, p ComboboxInputProps) ComboboxInputPar
 	})
 	ButtonGroupItem(c, root)
 	return ComboboxInputParts{root, editor}
-}
-func comboTextScale(c *ui.Context) float32 {
-	scale := c.Preferences().TextScale
-	if scale <= 0 || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) {
-		return 1
-	}
-	return scale
 }
 func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips bool) ui.Element {
 	f.check()
@@ -463,17 +468,22 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 	input.Bind(&s.input).Role(ui.RoleComboBox).HasPopup(f.listPopup()).AutoComplete(ui.AutoCompleteList).Expanded(s.open).Grow(1).MinWidth(0).
 		HandleInput(s.inputEvent).ObserveInput(s.observe).OnTextKey(s.editorKey)
 	if !f.hosted.native {
-		height, _ := metrics(p.Size)
-		height = max(height, inputFont(c, p.Size)*inputLineHeight(p.Size)+2)
-		input.Height(height - 2)
+		style := f.style
+		font := style.editorFont(c, p.Size)
+		height := style.editorHeight(c, p.Size) - style.borderSpace()
+		input.Height(height).FontSize(font).LineHeight(style.list.Line)
 		if !chips && !inPopup {
-			input.Padding(4, 6, 4, 10)
+			pad := min(style.field.paddingY, max(0, (height-font*style.list.Line)/2))
+			input.Padding(pad, 6, pad, style.field.paddingX)
 		}
 		if inPopup {
-			input.Height(max(float32(30), 20*comboTextScale(c)+10)).Padding(4, 8).FontSize(14).LineHeight(20.0 / 14)
+			height = style.popupEditorHeight(c) - style.borderSpace()
+			font = style.editorFont(c, DefaultSize)
+			pad := min(float32(4), max(0, (height-font*style.list.Line)/2))
+			input.Height(height).Padding(pad, 8).FontSize(font)
 		}
 		if chips {
-			input.MinWidth(64).Height(max(float32(20), 20*comboTextScale(c))).FontSize(14).LineHeight(20.0 / 14)
+			input.MinWidth(64).Height(font * style.list.Line)
 		}
 	}
 	f.editorElement = input
@@ -568,9 +578,11 @@ func (f *comboFrame) dismissEditor() bool {
 
 func (f *comboFrame) triggerIcon(c *ui.Context, label string) ui.Element {
 	t := theme.TokensOf(c)
-	height, _ := metrics(f.p.Size)
+	height := f.style.editorHeight(c, f.p.Size)
 	size := min(float32(24), height-2)
-	button := ui.ButtonBase(c.Key("combobox-trigger-icon")).Size(size, size).MarginEnd(4).KeepFocus().TabStop(false).Label("Show " + label + " options").Disabled(!f.s.enabled).FocusRing(false).Children(func() { indicator.ChevronDown(c).TextColor(t.MutedForeground) })
+	button := ui.ButtonBase(c.Key("combobox-trigger-icon")).Size(size, size).MarginEnd(4).KeepFocus().TabStop(false).Label("Show " + label + " options").Disabled(!f.s.enabled).FocusRing(false).Children(func() {
+		f.style.list.Chevron(c).TextColor(t.MutedForeground)
+	})
 	if button.Clicked() {
 		f.s.toggle(*f.query)
 		f.itemsSynced = false
@@ -630,7 +642,7 @@ func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children fun
 			}
 			ui.Text(c, label).Grow(1).SingleLine()
 		}
-		indicator.ChevronDown(c).TextColor(theme.TokensOf(c).MutedForeground)
+		f.style.list.Chevron(c).TextColor(theme.TokensOf(c).MutedForeground)
 	})
 	if root.Clicked() && f.s.enabled {
 		f.s.toggle(*f.query)
@@ -644,7 +656,7 @@ func (f *comboFrame) clear(c *ui.Context, label string) ui.Element {
 	if len(*f.values) == 0 {
 		return ui.Element{}
 	}
-	height, _ := metrics(f.p.Size)
+	height := f.style.editorHeight(c, f.p.Size)
 	size := min(float32(24), height-2)
 	button := ui.ButtonBase(c.Key("combobox-clear")).Size(size, size).MarginEnd(4).KeepFocus().TabStop(false).Label(label).Disabled(!f.s.enabled).FocusRing(false).Children(func() { indicator.Close(c) })
 	if button.Clicked() {
@@ -659,13 +671,11 @@ func (f *comboFrame) chips(c *ui.Context, p ComboboxChipsProps, children func())
 	f.check()
 	f.prepare()
 	t := theme.TokensOf(c)
-	root := ui.Row(c.Key("combobox-chips")).FillWidth().MinWidth(0).Wrap().MinHeight(36).Padding(6, 10).Gap(6).AlignItems(ui.Center).Radius(t.RadiusMD()).TextColor(t.Foreground).Role(ui.RoleToolbar)
+	style := f.style
+	root := ui.Row(c.Key("combobox-chips")).FillWidth().MinWidth(0).Wrap().MinHeight(style.field.height).
+		Padding(style.chipsY, style.chipsX).Gap(style.chipsGap).AlignItems(ui.Center).Radius(t.Radius * style.field.radius).TextColor(t.Foreground).Role(ui.RoleToolbar)
 	if len(*f.values) > 0 {
-		root.Padding(6, 6)
-	}
-	textInputAppearance(c, root, fieldInputInvalid(c, p.Invalid))
-	if t.Dark {
-		root.Background(t.Input.Alpha(.3))
+		root.PaddingX(style.chipsWithValuesX)
 	}
 	f.bindRoot(root)
 	f.chipsRoot = root
@@ -676,9 +686,7 @@ func (f *comboFrame) chips(c *ui.Context, p ComboboxChipsProps, children func())
 		handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
 		f.editorElement.Bind(handle)
 	}
-	if root.FocusWithin() && !p.Invalid {
-		root.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-	}
+	style.field.paint(c, root, t, root.FocusWithin(), fieldInputInvalid(c, p.Invalid), root.IsDisabled())
 	root.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputPointerDown && ev.Button == 0 && f.s.enabled {
 			f.s.input.Focus()
@@ -694,9 +702,19 @@ func (f *comboFrame) chip(c *ui.Context, key, label string, p ComboboxChipProps,
 	if f.s.chips[key] == nil {
 		f.s.chips[key] = &ui.Handle{}
 	}
-	chip := ui.Row(c.Key(choiceOptionKey{value: key})).Height(22).Padding(2, 6).Gap(4).AlignItems(ui.Center).Radius(t.RadiusSM()).Background(t.Muted).TextColor(t.Foreground).FontSize(12).FontWeight(500).Focusable().TabStop(false).Label(label).Bind(f.s.chips[key]).HandleInput(func(ev ui.InputEvent) bool { return f.s.chipEvent(key, ev) })
+	style := f.style
+	font := theme.ControlFontSize(c, 12, 0)
+	line := float32(4.0 / 3)
+	if style.list.Font == 12 {
+		line = style.list.Line
+	}
+	height := style.chipHeight + max(0, (font-12)*line)
+	chip := ui.Row(c.Key(choiceOptionKey{value: key})).Height(height).Padding(0, style.chipPadding).Gap(4).AlignItems(ui.Center).
+		Radius(max(0, t.Radius*style.chipRadius+style.chipRadiusOffset)).Background(style.chipFill(t)).TextColor(t.Foreground).
+		FontSize(font).LineHeight(line).FontWeight(500).Focusable().TabStop(false).Label(label).Bind(f.s.chips[key]).
+		HandleInput(func(ev ui.InputEvent) bool { return f.s.chipEvent(key, ev) })
 	if !p.HideRemove {
-		chip.PaddingEnd(0)
+		chip.PaddingEnd(style.removePadding)
 	}
 	chip.Children(func() {
 		if children != nil {
@@ -705,7 +723,9 @@ func (f *comboFrame) chip(c *ui.Context, key, label string, p ComboboxChipProps,
 			ui.Text(c, label).SingleLine()
 		}
 		if !p.HideRemove {
-			remove := ui.ButtonBase(c).Size(24, 22).MarginStart(-4).KeepFocus().TabStop(false).Label("Remove " + label).Disabled(!f.s.enabled).FocusRing(false).Opacity(.5).Children(func() { indicator.Close(c).Size(12, 12) })
+			remove := ui.ButtonBase(c).Size(style.removeSize, min(height, style.removeSize)).MarginStart(style.removeInset).
+				KeepFocus().TabStop(false).Label("Remove " + label).Disabled(!f.s.enabled).FocusRing(false).Opacity(.5).
+				Children(func() { indicator.Close(c).Size(12, 12).FontSize(12) })
 			if remove.Hovered() {
 				remove.Opacity(1)
 			}
@@ -726,7 +746,8 @@ func (f *comboFrame) empty(c *ui.Context, text string) ui.Element {
 			n++
 		}
 	}
-	status := ui.Row(c.Key("combobox-empty")).FillWidth().Role(ui.RoleStatus).Justify(ui.Center).TextAlign(ui.Center).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground)
+	status := ui.Row(c.Key("combobox-empty")).FillWidth().Role(ui.RoleStatus).Justify(ui.Center).TextAlign(ui.Center).
+		FontSize(f.style.editorFont(c, DefaultSize)).LineHeight(f.style.list.Line).TextColor(theme.TokensOf(c).MutedForeground)
 	if f.hosted.native {
 		status.FontSize(c.Theme().FontSize).TextColor(c.Theme().TextMuted)
 	}
@@ -747,10 +768,19 @@ func (f *comboFrame) groupTitle(c *ui.Context, label string) ui.Element {
 	if f.hosted.native {
 		return ui.Text(c, label).Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)).FontSize(c.Theme().FontSize).TextColor(c.Theme().TextMuted)
 	}
-	return ui.Text(c, label).Padding(6, 8).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+	return f.style.list.Caption(c, label, f.style.editorFont(c, DefaultSize), theme.TokensOf(c).MutedForeground)
 }
 func (f *comboFrame) separator(c *ui.Context) ui.Element {
-	return ui.Box(c).Height(1).FillWidth().Margin(4, -4).Background(theme.MenuOf(c).Separator()).Role(ui.RoleSeparator).Orientation(ui.Horizontal)
+	style := f.style.list
+	color := theme.MenuOf(c).Separator()
+	if f.hosted.native {
+		return ui.Box(c).Height(1).FillWidth().Margin(4, -4).Background(color).Role(ui.RoleSeparator).Orientation(ui.Horizontal)
+	}
+	if style.HalfSeparator {
+		color = color.Alpha(.5)
+	}
+	return ui.Box(c).Height(1).FillWidth().Margin(style.SeparatorY, -max(float32(4), style.GroupPad)).
+		Background(color).Role(ui.RoleSeparator).Orientation(ui.Horizontal)
 }
 func (f *comboFrame) listPopup() ui.Popup {
 	if f.grid {
@@ -766,7 +796,7 @@ func (f *comboFrame) list(c *ui.Context, p ComboboxListProps, children func()) u
 	if label == "" {
 		label = f.labelText + " options"
 	}
-	list := ui.Scroll(c.Key("combobox-list")).TabStop(false).FillWidth().Padding(4).Scrollbars(false).Role(ui.RoleListBox).Multiselectable(f.multiple).Label(label).HandleInput(f.s.pointerEvent)
+	list := ui.Scroll(c.Key("combobox-list")).TabStop(false).FillWidth().Padding(f.style.list.GroupPad).Scrollbars(false).Role(ui.RoleListBox).Multiselectable(f.multiple).Label(label).HandleInput(f.s.pointerEvent)
 	if f.grid {
 		list.Role(ui.RoleGrid).ColumnCount(f.s.gridColumns)
 	}
@@ -782,10 +812,14 @@ func (f *comboFrame) list(c *ui.Context, p ComboboxListProps, children func()) u
 	f.manualListEmpty = n == 0
 	maxHeight := float32(252)
 	if f.panel.Valid() {
+		reserve := f.style.popupHeight + f.style.popupMargin
+		if f.p.PopupInput && !f.hosted.native {
+			reserve = f.style.popupEditorHeight(c) + f.style.popupMargin
+		}
 		available := f.contentAvailable(f.panel)
-		maxHeight = max(float32(0), min(maxHeight, available.H-36))
+		maxHeight = max(float32(0), min(maxHeight, available.H-reserve))
 		if f.contentHeight > 0 {
-			maxHeight = max(float32(1), min(maxHeight, f.contentHeight-36))
+			maxHeight = max(float32(1), min(maxHeight, f.contentHeight-reserve))
 		}
 	}
 	if f.hosted.native {
@@ -862,7 +896,15 @@ func (f *comboFrame) item(c *ui.Context, key string, p ComboboxItemProps, childr
 		f.c.Invalidate()
 	}
 	t := theme.TokensOf(c)
-	option := ui.ButtonBase(c.Key(choiceOptionKey{value: key})).Role(ui.RoleOption).KeepFocus().TabStop(false).Disabled(entry.option.Disabled || !f.s.enabled).DimDisabled(false).Label(optionLabel(entry.option)).PositionInSet(index+1, n).AccessSelected(entry.selected).FillWidth().MinWidth(0).MinHeight(32).Padding(6, 8).PaddingEnd(32).Gap(8).AlignItems(ui.Center).Radius(t.RadiusSM()).FontSize(14).FocusRing(false).HandleInput(f.s.pointerEvent)
+	style := f.style.list
+	option := ui.ButtonBase(c.Key(choiceOptionKey{value: key})).Role(ui.RoleOption).KeepFocus().TabStop(false).Disabled(entry.option.Disabled || !f.s.enabled).
+		DimDisabled(false).Label(optionLabel(entry.option)).PositionInSet(index+1, n).AccessSelected(entry.selected).FillWidth().MinWidth(0).
+		AlignItems(ui.Center).FocusRing(false).HandleInput(f.s.pointerEvent)
+	if !f.hosted.native {
+		font := f.style.editorFont(c, DefaultSize)
+		option.MinHeight(style.OptionHeight(font)).Padding(style.RowY, style.RowStart).PaddingEnd(style.RowEnd).Gap(style.RowGap).
+			Radius(t.Radius * style.RowRadius).FontSize(font).LineHeight(style.Line).FontWeight(style.RowWeight)
+	}
 	if f.grid && f.inRow {
 		option.Role(ui.RoleCell).RowIndex(f.row + 1).ColumnIndex(f.itemIndex + 1)
 	}
@@ -897,7 +939,8 @@ func (f *comboFrame) item(c *ui.Context, key string, p ComboboxItemProps, childr
 	}
 	if f.hosted.native {
 		native := c.Theme()
-		option.Padding(native.Space(1.5), native.Space(2.5)).PaddingEnd(native.Space(7)).MinHeight(native.FontSize + native.Space(3)).Radius(native.Radius).FontSize(native.FontSize).DimDisabled(true)
+		option.Padding(native.Space(1.5), native.Space(2.5)).PaddingEnd(native.Space(7)).Gap(8).
+			MinHeight(native.FontSize + native.Space(3)).Radius(native.Radius).FontSize(native.FontSize).DimDisabled(true)
 		if active {
 			option.Background(native.Accent).TextColor(native.AccentText)
 		} else if option.Hovered() {
@@ -906,6 +949,10 @@ func (f *comboFrame) item(c *ui.Context, key string, p ComboboxItemProps, childr
 	}
 	if entry.option.Disabled && !f.hosted.native {
 		option.Opacity(.5)
+	}
+	icon := f.style.list.Icon
+	if f.hosted.native {
+		icon = 16
 	}
 	option.Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Children(func() {
@@ -916,10 +963,11 @@ func (f *comboFrame) item(c *ui.Context, key string, p ComboboxItemProps, childr
 			}
 		})
 		if f.manual {
-			check := ui.Box(c).Absolute().End(8).TopPercent(50).Size(16, 16).Translate(0, -8).IgnoreInput(true).AccessHidden(true)
+			check := ui.Box(c).Absolute().End(8).TopPercent(50).Size(icon, icon).Translate(0, -icon/2).IgnoreInput(true).AccessHidden(true)
 			f.manualItems = append(f.manualItems, comboItemFrame{c: c, element: option, indicator: check, key: key, active: active})
 		} else if entry.selected {
-			ui.Box(c).Absolute().End(8).TopPercent(50).Size(16, 16).Translate(0, -8).Children(func() { indicator.Check(c) })
+			ui.Box(c).Absolute().End(8).TopPercent(50).Size(icon, icon).Translate(0, -icon/2).
+				Children(func() { indicator.Check(c).Size(icon, icon).FontSize(icon) })
 		}
 	})
 	if option.Clicked() {
@@ -961,11 +1009,10 @@ func (f *comboFrame) content(c *ui.Context, p ComboboxContentProps, children fun
 	f.contentGap = gap
 	at, self := comboAnchors(side, align, c.Direction())
 	menu := theme.MenuOf(c).ForScene()
-	t := &menu.Tokens
 	var panel ui.Element
 	ui.Overlay(c, func() {
-		panel = ui.Themed(c, menu.Theme()).Key(f.s).Role(ui.RolePopup).AttachTo(anchor, at, self).AttachEdgeMargin(5).Clip().Radius(t.RadiusMD()).Border(1, t.Foreground.Alpha(.1)).Background(t.Popover).TextColor(t.PopoverForeground).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12)).IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
-		menu.Surface(c, panel)
+		panel = ui.Themed(c, menu.Theme()).Key(f.s).Role(ui.RolePopup).AttachTo(anchor, at, self).AttachEdgeMargin(5).Clip().IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
+		f.style.list.Panel(c, panel, menu, true)
 		panel.Clicked()
 		f.panel = panel
 		if f.p.PopupInput {
@@ -999,7 +1046,7 @@ func (f *comboFrame) content(c *ui.Context, p ComboboxContentProps, children fun
 		bounds := anchor.LayoutBounds()
 		width := bounds.W
 		if !explicit {
-			width += 28
+			width = max(f.style.list.MinimumWidth, width+28)
 		}
 		if p.Width > 0 {
 			width = max(width, p.Width)
@@ -1315,7 +1362,11 @@ func (f *comboFrame) reconcileManual() {
 		if count == 0 {
 			f.listElement.Padding(0)
 		} else {
-			f.listElement.Padding(4)
+			pad := f.style.list.GroupPad
+			if f.hosted.native {
+				pad = f.c.Theme().Space(1)
+			}
+			f.listElement.Padding(pad)
 		}
 	}
 	if f.editorElement.Valid() {
@@ -1348,7 +1399,11 @@ func (f *comboFrame) reconcileManual() {
 			}
 		}
 		if selected[item.key] {
-			item.indicator.Children(func() { indicator.Check(item.c) })
+			size := f.style.list.Icon
+			if f.hosted.native {
+				size = 16
+			}
+			item.indicator.Children(func() { indicator.Check(item.c).Size(size, size).FontSize(size) })
 		}
 	}
 }

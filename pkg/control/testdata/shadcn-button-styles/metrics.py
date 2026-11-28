@@ -380,7 +380,35 @@ def select_metrics(source, digest):
     }
 
 
-extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics, "toggle": toggle_metrics, "select": select_metrics}
+def combobox_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-combobox-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else 0
+
+    popup, listbox, chips, chip = (classes(name) for name in ("content", "list", "chips", "chip"))
+    return {
+        "sourceSHA256": digest,
+        "popupHeight": number(popup, r"\*:data-\[slot=input-group\]:h-(\d+)", 4),
+        "popupMargin": number(popup, r"\*:data-\[slot=input-group\]:m-([\d.]+)", 4),
+        "popupFill": number(popup, r"\*:data-\[slot=input-group\]:bg-input/(\d+)", .01),
+        "listPadding": number(listbox, r"(?:^| )p-([\d.]+)", 4),
+        "chipsHeight": number(chips, r"(?:^| )min-h-(\d+)", 4),
+        "chipsPadding": number(chips, r"(?:^| )px-([\d.]+)", 4),
+        "chipsWithValuesPadding": number(chips, r"has-data-\[slot=combobox-chip\]:px-([\d.]+)", 4),
+        "chipsGap": number(chips, r"(?:^| )gap-([\d.]+)", 4),
+        "chipHeight": number(chip, r"h-\[calc\(--spacing\(([\d.]+)\)\)\]", 4),
+        "chipPadding": number(chip, r"(?:^| )px-([\d.]+)", 4),
+    }
+
+
+extractors = {
+    "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
+    "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
+}
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):

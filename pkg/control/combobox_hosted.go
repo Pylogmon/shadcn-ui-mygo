@@ -78,10 +78,7 @@ func (b *ComboboxScope[T]) HostedContent(c *ui.Context, p ComboboxHostedContentP
 	if p.Native {
 		panel.Padding(c.Theme().Space(1))
 	} else {
-		menu := theme.MenuOf(c)
-		t := &menu.Tokens
-		panel.Clip().Radius(t.RadiusMD()).Border(1, t.Foreground.Alpha(.1)).Background(t.Popover).TextColor(t.PopoverForeground)
-		menu.Surface(c, panel)
+		f.style.list.Panel(c, panel.Clip(), theme.MenuOf(c), false)
 	}
 	f.panel = panel
 	f.contentHeight = p.MaxHeight

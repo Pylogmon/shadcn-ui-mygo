@@ -121,8 +121,13 @@ func TestCreatorCompoundGridVirtualCollectionAndDialog(t *testing.T) {
 	if !p.grid.Value.Valid || p.grid.Value.Value != "Remix" {
 		t.Fatalf("grid navigation=%+v", p.grid)
 	}
+	s.Config.Style = theme.StyleSera
+	r.Frame()
 	compoundOpen(t, r, "Large collection search")
 	r.Type("099")
+	if row := comboboxAccess(t, r, ui.RoleOption, "Item 099"); row.Bounds.H != 36 {
+		t.Fatalf("virtual collection row did not adopt Sera: %+v", row.Bounds)
+	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)

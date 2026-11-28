@@ -152,7 +152,9 @@ Gallery演示100项集合只构建约12项的原生滚动窗口。
 
 ## 来源与尚待验收
 
-行为对照固定shadcn `bases/base`、Vega及Base UI1.6.0，原文、许可、Git blob和发布包完整性见
+样式跟随 `theme.Tokens.Style`，适用于输入框、下拉面板、候选项和多选标签。Mira 的默认弹层搜索框和标签分别为 28 和 19 DIP，Sera 的多选框使用底线。已展开时换样式，原生编辑器保留焦点和选区，下拉列表会重新露出活动项。Gallery 大列表使用当前行高计算键盘滚动位置。 [八套固定样式度量](../pkg/control/testdata/shadcn-combobox/style-metrics.json)
+
+行为对照固定 shadcn `bases/base` 和 Base UI 1.6.0，原文、许可、Git blob 和发布包完整性见
 [`testdata/shadcn-combobox`](../pkg/control/testdata/shadcn-combobox/README.md)。
 
 With入口使用100ms CSS `ease`淡入淡出和95%缩放，进入时按实际布局侧向移动8DIP；

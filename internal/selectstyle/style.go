@@ -80,6 +80,8 @@ func Of(style theme.Style) Profile {
 
 func (p Profile) ArrowHeight() float32 { return p.Icon + 8 }
 
+func (p Profile) OptionHeight(font float32) float32 { return max(p.RowHeight, font*p.Line+2*p.RowY) }
+
 func (p Profile) CaptionHeight(font float32) float32 { return font*16/p.Font + 2*p.CaptionY }
 
 func (p Profile) Caption(c *ui.Context, title string, font float32, color ui.Color) ui.Element {

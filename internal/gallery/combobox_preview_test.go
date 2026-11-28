@@ -72,6 +72,13 @@ func TestCreatorComboboxQuerySelectionClearAndExplicitKeyboardChoice(t *testing.
 	if s.comboboxes.framework.Value != "mygo" || s.comboboxes.frameworkQuery != "Fy" {
 		t.Fatal("typing changed the selected option instead of its search query")
 	}
+	before := comboboxAccess(t, r, ui.RoleComboBox, "Framework search")
+	s.Config.Style = theme.StyleMira
+	r.Frame()
+	restyled := comboboxAccess(t, r, ui.RoleComboBox, "Framework search")
+	if !restyled.Focused || restyled.Value != "Fy" || restyled.Bounds.H >= before.Bounds.H || s.comboboxes.framework.Value != "mygo" {
+		t.Fatalf("changing styles did not keep the Gallery editor and selected framework: %+v", restyled)
+	}
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
 	if s.comboboxes.framework.Value != "mygo" || s.comboboxes.frameworkQuery != "MyGo" || comboboxAccess(t, r, ui.RoleComboBox, "Framework search").Expanded {

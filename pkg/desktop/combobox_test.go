@@ -296,11 +296,13 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 		t.Fatal("preedit was published as a query or selection")
 	}
 	child.Key(0, ui.KeyEnter)
-	if state.Value.Valid {
-		t.Fatal("candidate-confirming Enter also selected an option")
+	if state.Value.Valid || state.Query != "" {
+		t.Fatal("candidate-confirming Enter published a query or selected an option")
 	}
+	// The platform commits the marked text separately from the Enter key.
+	child.Type("kr")
 	if state.Query != "kr" || !child.HasText("South Korea") || child.HasText("Gio") {
-		t.Fatal("committed query did not use the current custom code filter in its own child frame")
+		t.Fatalf("committed query did not use the child filter: query=%q visible=%v", state.Query, child.Texts())
 	}
 	rejectQuery = true
 	child.Key(ui.Cmd, ui.KeyA)

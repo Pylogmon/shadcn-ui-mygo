@@ -2,7 +2,7 @@
 
 `desktop.Combobox[T]` 与 `desktop.NativeCombobox[T]` 把触发器和可编辑弹层分别构建在父窗口、独立 MyGo Flyout 的 Context 中。弹层可超出父窗口，包含真实搜索编辑器、空状态和单列或分组网格选项。单选和多选共享 `control.ComboboxState[T]`、Adapter、Filter 及可取消事件。
 
-普通版本使用统一 shadcn/Vega 外观和退出动画。Native 版本使用 plain Flyout、自身平台 Theme、`ui.TextInput`/`ui.Button` 和平台颜色、字号、间距。MyGo 没有公开的系统可编辑 ComboBox 控件；Native 版本属于平台主题的受约束 Go 内容，不是系统 ComboBox，也没有用静态系统菜单代替搜索。
+普通版本使用当前共享 shadcn 样式和退出动画。独立窗口沿用父窗口的样式设置，搜索框和候选项采用对应尺寸。Native 版本用 `ui.TextInput`、`ui.Button` 和 Go 选择逻辑提供可编辑搜索。MyGo 的 plain Flyout 和平台 Theme 提供窗口、颜色、字号与间距。 [共享样式](combobox.md)
 
 ```go
 // model、host 和 nextInput 是应用持有的长期状态，host 绑定父窗口。

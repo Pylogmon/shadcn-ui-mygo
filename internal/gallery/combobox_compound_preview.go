@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material"
@@ -151,19 +152,21 @@ func (s *State) comboboxCompoundPreview(c *ui.Context) {
 	}, func() {
 		display.Card(c.Key("combobox-virtual-explorer"), func() {
 			s.cardHeader(c, "Large collection", "Search 100 items or use the arrow keys to reveal a choice in the scroll window.")
-			control.ComboboxRoot(c, &p.virtual, control.ComboboxRootProps[string]{Items: p.large, Adapter: control.ComboboxStringAdapter(), Virtualized: true, Reveal: func(index int) { p.scroll.Y = float32(index * 32) }}, func(b *control.ComboboxScope[string]) {
+			style := selectstyle.Of(theme.TokensOf(c).Style)
+			rowHeight := style.OptionHeight(theme.ControlFontSize(c, style.Font, 0))
+			control.ComboboxRoot(c, &p.virtual, control.ComboboxRootProps[string]{Items: p.large, Adapter: control.ComboboxStringAdapter(), Virtualized: true, Reveal: func(index int) { p.scroll.Y = float32(index) * rowHeight }}, func(b *control.ComboboxScope[string]) {
 				b.Input(c, control.ComboboxInputProps{Label: tr(c, "Large collection search"), Placeholder: tr(c, "Search 100 items")})
 				b.Content(c, control.ComboboxContentProps{}, func() {
 					b.Empty(c, "No matching items.")
 					b.List(c, control.ComboboxListProps{Scroll: &p.scroll}, func() {
 						filtered := b.FilteredItems()
-						first := min(max(0, int(p.scroll.Y/32)-1), max(0, len(filtered)-1))
+						first := min(max(0, int(p.scroll.Y/rowHeight)-1), max(0, len(filtered)-1))
 						end := min(len(filtered), first+12)
-						ui.Box(c).FillWidth().Height(float32(first * 32))
+						ui.Box(c).FillWidth().Height(float32(first) * rowHeight)
 						for _, value := range filtered[first:end] {
-							b.Item(c, value, control.ComboboxItemProps{}, nil)
+							b.Item(c, value, control.ComboboxItemProps{}, nil).Height(rowHeight)
 						}
-						ui.Box(c).FillWidth().Height(float32((len(filtered) - end) * 32))
+						ui.Box(c).FillWidth().Height(float32(len(filtered)-end) * rowHeight)
 					})
 				})
 			})

@@ -216,8 +216,10 @@ type ComboboxProps struct {
 
 // Combobox supports free text and filtered value/label suggestions. A chosen option writes its Value.
 func Combobox(c *ui.Context, value *string, p ComboboxProps) ui.Element {
+	profile := theme.TokensOf(c).Style.Normalized()
+	style := comboStyleOf(profile)
 	parts := ui.ComboboxBase(c, value)
-	input := styleInput(c, parts.Input, InputProps{Placeholder: p.Placeholder, Label: p.Label, Disabled: p.Disabled, Invalid: p.Invalid}).AutoComplete(ui.AutoCompleteList)
+	input := applyInputStyle(c, parts.Input, InputProps{Placeholder: p.Placeholder, Label: p.Label, Disabled: p.Disabled, Invalid: p.Invalid}, profile, false, true).AutoComplete(ui.AutoCompleteList)
 	composition := ui.Local(input, "combobox-composition", func() comboboxComposition { return comboboxComposition{} })
 	input.ObserveInput(composition.observe)
 	composition.composing = input.Composing()
@@ -237,10 +239,8 @@ func Combobox(c *ui.Context, value *string, p ComboboxProps) ui.Element {
 	parts.Popup(func(panel ui.Element) {
 		menu := theme.MenuOf(c).ForScene()
 		t := &menu.Tokens
-		panel.MinWidth(max(float32(160), input.Bounds().W)).MaxHeight(280).Padding(4).Margin(4, 0, 0, 0).
-			Radius(t.Radius*.8).Border(1, t.Border).Background(t.Popover).TextColor(t.PopoverForeground).
-			Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12)).Transition(motion.Menu(c))
-		menu.Surface(c, panel)
+		panel.MinWidth(max(style.list.MinimumWidth, input.Bounds().W)).MaxHeight(280).Padding(style.list.GroupPad).Margin(4, 0, 0, 0).Transition(motion.Menu(c))
+		style.list.Panel(c, panel, menu, true)
 		panel.Children(func() {
 			ui.Themed(c, menu.Theme()).Background(ui.Transparent).FillWidth().Children(func() {
 				ui.Scroll(c).MaxHeight(272).FillWidth().Children(func() {
@@ -249,13 +249,13 @@ func Combobox(c *ui.Context, value *string, p ComboboxProps) ui.Element {
 						if empty == "" {
 							empty = "No results found."
 						}
-						ui.Text(c, empty).FontSize(14).Padding(12).TextColor(t.MutedForeground)
+						ui.Text(c, empty).FontSize(style.editorFont(c, DefaultSize)).Padding(12).TextColor(t.MutedForeground)
 					}
 					group := ""
 					for _, o := range shown {
 						if o.Group != "" && o.Group != group {
 							group = o.Group
-							optionGroup(c, group)
+							style.list.Caption(c, group, style.editorFont(c, DefaultSize), t.MutedForeground)
 						}
 						var item ui.Element
 						if o.Disabled {
@@ -263,8 +263,9 @@ func Combobox(c *ui.Context, value *string, p ComboboxProps) ui.Element {
 						} else {
 							item = parts.Item(o.Value)
 						}
-						item.Padding(6, 8).MinHeight(32).
-							Radius(t.Radius * .6).AlignSelf(ui.Stretch).FontSize(14).Label(optionLabel(o))
+						item.Padding(style.list.RowY, style.list.RowStart).MinHeight(style.list.RowHeight).
+							Radius(t.Radius * style.list.RowRadius).AlignSelf(ui.Stretch).FontSize(style.editorFont(c, DefaultSize)).
+							LineHeight(style.list.Line).FontWeight(style.list.RowWeight).Label(optionLabel(o))
 						if item.Highlighted() {
 							bg, fg := menu.Highlight(false)
 							item.Background(bg).TextColor(fg)

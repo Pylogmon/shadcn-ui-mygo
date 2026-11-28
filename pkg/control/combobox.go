@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -73,6 +74,7 @@ type comboVirtualPosition struct {
 }
 
 type comboRuntime struct {
+	style                                                     theme.Style
 	open, wasOpen, initialized, enabled, multiple, popupInput bool
 	autoHighlight, noLoop, composing, filtering, queryEmpty   bool
 	active                                                    string
