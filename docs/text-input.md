@@ -52,6 +52,8 @@ control.Textarea(c, &notes, control.TextareaProps{
 
 Textarea 默认最小高度 64 DIP，按换行和折行内容增长；`MaxRows: 0` 不额外限制增长，`Rows > 0` 固定原生行数。达到显式上限后，原生编辑器滚动以保持光标可见。用户拖拽/键盘调整高度使用 [TextareaWith](textarea.md)，保留原 Textarea 的原生编辑器契约。
 
+禁用的 Textarea 仍向辅助技术提供屏幕上可见的草稿和字段说明，同时保持原生禁用状态。禁用时的占位提示与多行标记仍需 MyGo 提供。
+
 `Field.Error` 在构建编辑器时作用于错误外观，并关联原生错误描述。`InputGroup` 把环与边框放在组合根节点，保留内部编辑器自己的 Disabled/Invalid、原生回调和选择状态；独立输入不继承相邻字段的错误状态。
 
 `FieldProps.Errors` 可同时显示多条错误：忽略空字符串、按原顺序去除完全相同的消息，原有 `Error` 放在列表最前。单条显示普通错误文字，多条显示带原生列表语义的 alert；清空后移除错误容器与编辑器错误关联，保留草稿和选择。

@@ -299,5 +299,8 @@ func Textarea(c *ui.Context, value *string, p TextareaProps) ui.Element {
 		Invalid: p.Invalid, ReadOnly: p.ReadOnly, AutoFocus: p.AutoFocus, MaxLength: p.MaxLength, Handle: p.Handle,
 		OnChange: p.OnChange, OnPaste: p.OnPaste, OnTextKey: p.OnTextKey}
 	e := applyInputStyle(c, ui.TextAreaBase(c, value).Lines(lo, hi), input, theme.TokensOf(c).Style.Normalized(), true, false)
+	// MyGo skips editor metadata for disabled fields. Supply the model
+	// value so the visible draft stays readable even when disabled.
+	e.Value(*value)
 	return configureTextInput(c, e, value, input)
 }

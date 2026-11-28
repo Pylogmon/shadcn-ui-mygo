@@ -280,6 +280,42 @@ func TestTextareaNativeRowsWrapScrollAndCaretRemainCoherent(t *testing.T) {
 	}
 }
 
+func TestTextareaDisabledKeepsAccessibleDraft(t *testing.T) {
+	value := "第一行\nSecond line"
+	disabled := true
+	var handle ui.Handle
+	r := tester(func(c *ui.Context) {
+		Textarea(c, &value, TextareaProps{Label: "Draft", Description: "Saved notes", Disabled: disabled, Handle: &handle})
+	})
+	check := func(wantDisabled bool) {
+		t.Helper()
+		info, ok := r.AccessByRole(ui.RoleTextField, "Draft")
+		if !ok || info.Disabled != wantDisabled || info.Value != value || info.Description != "Saved notes" {
+			t.Fatalf("the accessible field lost its draft or semantics: %+v", info)
+		}
+	}
+	check(true)
+	value = "外部更新\nUpdated"
+	r.Frame()
+	check(true)
+	handle.Focus()
+	r.Frame()
+	r.Type("Blocked")
+	if r.Focused("Draft") || value != "外部更新\nUpdated" {
+		t.Fatal("the disabled editor accepted focus or editing")
+	}
+	disabled = false
+	r.Frame()
+	check(false)
+	handle.Focus()
+	r.Frame()
+	r.Type("\nEditable")
+	if value != "外部更新\nUpdated\nEditable" {
+		t.Fatalf("the enabled textarea did not resume native input: %q", value)
+	}
+	check(false)
+}
+
 func TestFieldErrorStylesTextAndCompoundEditorWithoutLeakingScope(t *testing.T) {
 	value, other, message := "", "", "Required field"
 	var tokens *theme.Tokens
