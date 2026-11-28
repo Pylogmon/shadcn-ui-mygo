@@ -100,6 +100,8 @@ type navigationPanelState struct {
 	suppressed, hoverCandidate                                              string
 	observedSide                                                            desktop.PopupSide
 	enteredAt, leftAt                                                       time.Time
+	hoverClickUntil                                                         time.Time
+	protectedClick                                                          string
 	childHover, childFocus                                                  bool
 	handles                                                                 map[string]*ui.Handle
 	heights                                                                 map[string]float32
@@ -121,6 +123,8 @@ type navigationPanelState struct {
 }
 
 type navigationIndicatorKey struct{ key string }
+
+const navigationHoverClickGrace = 500 * time.Millisecond
 
 func navigationKey(items []NavigationMenuItem, key string) int {
 	for i := range items {
@@ -207,6 +211,7 @@ func (s *navigationPanelState) close(suppress, restore bool) {
 	s.open, s.keyboard, s.enter, s.focusWindow, s.keyboardPending = false, false, false, false, false
 	s.childHover, s.childFocus = false, false
 	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
+	s.hoverClickUntil = time.Time{}
 	s.observedSide = ""
 	s.parent.Invalidate()
 }
@@ -292,6 +297,7 @@ func (s *navigationPanelState) activate(items []NavigationMenuItem, index int, k
 	s.open, s.keyboard = true, keyboard
 	s.mounted[items[index].Key] = true
 	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
+	s.hoverClickUntil = time.Time{}
 	s.leaveAttempted = false
 	if keyboard {
 		s.enter = true
@@ -345,6 +351,9 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			s.pointerMoved = true
 		} else if ev.Kind == ui.InputKeyDown {
 			s.pointerLocked = true
+			if ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace {
+				s.protectedClick = ""
+			}
 		}
 	})
 	// MyGo supplies pointer device metadata to handlers. Leave events to the
@@ -429,6 +438,15 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			triggers = append(triggers, trigger)
 			if hasPanel {
 				trigger.HasPopup(ui.PopupDialog).Expanded(s.open && s.active == it.Key)
+				trigger.HandleInput(func(ev ui.InputEvent) bool {
+					s.observePointerDevice(ev)
+					if ev.Kind == ui.InputPointerUp && ev.Button == 0 && !ev.Canceled && ev.Pointer == ui.PointerMouse &&
+						s.open && s.active == it.Key && ev.Time.Before(s.hoverClickUntil) {
+						s.protectedClick = it.Key
+					}
+					// The native button still decides if this release is a click.
+					return false
+				})
 				if navigationRoute(it.Links, *selected) {
 					trigger.Current(ui.CurrentPage)
 				}
@@ -469,7 +487,9 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				if hasPanel {
 					openKey = true
 					if s.open && s.active == it.Key {
-						s.requestClose(p, NavigationMenuTriggerPress, true, false)
+						if s.protectedClick != it.Key {
+							s.requestClose(p, NavigationMenuTriggerPress, true, false)
+						}
 					} else if s.requestOpen(p, i, NavigationMenuTriggerPress, true, false) {
 						s.suppressed = ""
 					}
@@ -506,6 +526,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			})
 		}
 	})
+	s.protectedClick = ""
 	if focus >= 0 && focus < len(triggers) {
 		triggers[focus].Focus()
 		if s.open {
@@ -563,7 +584,9 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			if (!s.open || s.active != candidate) && !s.hoverAttempted {
 				if delay < 0 || c.Now().Sub(s.enteredAt) >= delay {
 					s.hoverAttempted = true
-					s.requestOpen(p, hover, NavigationMenuTriggerHover, false, false)
+					if s.requestOpen(p, hover, NavigationMenuTriggerHover, false, false) {
+						s.hoverClickUntil = c.Now().Add(navigationHoverClickGrace)
+					}
 				} else {
 					c.After(delay - c.Now().Sub(s.enteredAt))
 				}

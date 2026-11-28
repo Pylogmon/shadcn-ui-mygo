@@ -322,6 +322,57 @@ func TestNavigationPanelTouchWaitsForAnAcceptedTap(t *testing.T) {
 	}
 }
 
+func TestNavigationPanelBrieflyKeepsHoverOpenedTriggerOnMouseClick(t *testing.T) {
+	for _, kind := range []string{"mouse", "touch", "keyboard", "native-dismiss"} {
+		t.Run(kind, func(t *testing.T) {
+			backend := &animatedPanelBackend{}
+			host := desktop.NewHostWithBackend(backend)
+			route := ""
+			changes := 0
+			var reasons []NavigationMenuOpenReason
+			props := NavigationMenuProps{Items: panelItems(), Duration: -1, OnOpenChange: func(_ string, event *NavigationMenuOpenChange) {
+				reasons = append(reasons, event.Reason)
+			}}
+			parent := panelParent(t, &backend.panelBackend, host, &route, &props, &changes, nil)
+			panelMove(t, parent, "Getting started")
+			parent.Advance(200 * time.Millisecond)
+			parent.Frame()
+			if !host.IsOpen("nav") {
+				t.Fatal("mouse hover did not open the panel")
+			}
+			closeReason := NavigationMenuTriggerPress
+			switch kind {
+			case "mouse":
+				parent.Advance(499 * time.Millisecond)
+				parent.Click("Getting started")
+				if !host.IsOpen("nav") || len(backend.surfaces) != 1 || !slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerHover}) {
+					t.Fatalf("quick mouse click dismissed or replaced the hovered panel: %v", reasons)
+				}
+				parent.Advance(time.Millisecond)
+				parent.Click("Getting started")
+			case "touch":
+				parent.UsePointer(ui.PointerTouch, .5)
+				parent.Click("Getting started")
+			case "keyboard":
+				parent.Key(0, ui.KeyTab)
+				if !parent.Focused("Getting started") {
+					t.Fatal("Tab did not reach the hovered trigger")
+				}
+				parent.Key(0, ui.KeyEnter)
+			case "native-dismiss":
+				closeReason = NavigationMenuNativeDismiss
+				if !backend.last.dismiss() {
+					backend.last.Close()
+				}
+				parent.Frame()
+			}
+			if host.IsOpen("nav") || !slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerHover, closeReason}) {
+				t.Fatalf("activation should close the panel: %v", reasons)
+			}
+		})
+	}
+}
+
 func TestNavigationPanelNativeTouchCancelsPendingMouseHoverInsideScroll(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)

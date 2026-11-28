@@ -48,7 +48,7 @@ Content 必须使用传入的子 Context，不能引用父窗口某帧的 Elemen
 
 在自绘面板内给单条 `NavItem` 设置 `KeepOpen: true`，可以提交路由、标记当前页，并保留面板和焦点。默认链接仍在选中后请求关闭。系统菜单的关闭由平台处理。Gallery 的「应用控制导航面板」可通过「打开指南」后点选「安装」试用这一行为。 [固定 Base UI 链接源码](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/link/NavigationMenuLink.tsx)
 
-触屏在轻点结束时展开或切换自绘面板。手指落在触发项时会立即停掉等待中的鼠标悬停，即使原生滚动区还在等待判断是否滚动。按住未松开、移动到兄弟项或取消手势时保留当前面板。鼠标移动回来后继续使用 `OpenDelay` 和 `CloseDelay`。macOS 的 MyGo 原生层会把锚点上的部分按下转换成关窗请求，悬停刚展开时的点击保护仍需要该关窗事件能区分来源。 [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/trigger/NavigationMenuTrigger.tsx)
+触屏在轻点结束时展开或切换自绘面板。手指落在触发项时会立即停掉等待中的鼠标悬停，即使原生滚动区还在等待判断是否滚动。按住未松开、移动到兄弟项或取消手势时保留当前面板。鼠标移动回来后继续使用 `OpenDelay` 和 `CloseDelay`。悬停展开后的 500 毫秒内，触发项收到鼠标点击会保留面板。macOS 有时把锚点按下作为原生关闭请求送达。该路径需要 MyGo 提供关闭来源才能应用点击保护。 [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/trigger/NavigationMenuTrigger.tsx)
 
 零 Height 自动测量内容，零 Width 使用组件默认宽度；各项可以有不同尺寸。标准 MyGo 后端在同一窗口内调整几何并保留已访问面板的局部状态；只有其他不可变原生选项变化才重建。注入后端若不实现 `desktop.SizeSurface`，保留原来的尺寸变化重建行为。`Duration` 为负或桌面减少动画时直接采用目标几何。
 
