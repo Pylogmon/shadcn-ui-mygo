@@ -3,6 +3,7 @@ package display
 import (
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
@@ -62,10 +63,26 @@ type AccordionItemParts struct {
 }
 
 type accordionBuiltItem struct {
-	item AccordionItem
-	key  string
-	root ui.Element
-	part ui.CollapsibleParts
+	item    AccordionItem
+	key     string
+	root    ui.Element
+	trigger ui.Element
+}
+
+type accordionPanelProgressKey struct{}
+
+// CSS ease-out, used by the pinned animate-accordion-down/up utilities.
+var accordionPanelEase = ui.CubicBezier(0, 0, .58, 1)
+
+func accordionPanelProgress(c *ui.Context, trigger ui.Element, open bool) float32 {
+	target := float32(0)
+	if open {
+		target = 1
+	}
+	if motion.Reduced(c) {
+		return trigger.Jump(accordionPanelProgressKey{}, target)
+	}
+	return trigger.AnimateWith(accordionPanelProgressKey{}, target, 200*time.Millisecond, accordionPanelEase)
 }
 
 type accordionOpenState struct {
@@ -177,13 +194,13 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 				item.InsetShadow(0, -1, 0, 0, t.Border)
 			}
 			item.Children(func() {
-				var part ui.CollapsibleParts
+				var trigger ui.Element
 				ui.Row(c).Role(ui.RoleHeading).Level(level).FillWidth().Children(func() {
 					disabled := p.Disabled || it.Disabled
 					tabDisabled := disabled && p.TabOnly
 					proposed := disclosureProposal(it.Open, disabled || managedKeys != nil || p.OnBeforeChange != nil)
-					part = ui.CollapsibleBase(c, proposed)
-					tr := motion.ApplyTransition(c, part.Trigger.FillWidth().Padding(style.y, triggerX).Gap(style.gap).AlignItems(ui.Start).
+					trigger = ui.CollapsibleBase(c, proposed).Trigger
+					tr := motion.ApplyTransition(c, trigger.FillWidth().Padding(style.y, triggerX).Gap(style.gap).AlignItems(ui.Start).
 						Label(it.Title).Description(it.Description).TextColor(t.Foreground).FontSize(font).LineHeight(style.line).
 						FontWeight(style.weight).Radius(t.Radius*style.triggerRadius).Border(1, ui.Transparent).FocusRing(false))
 					inheritedDisabled := tr.IsDisabled()
@@ -232,7 +249,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 						}
 					}
 				})
-				built = append(built, accordionBuiltItem{item: it, key: key, root: item, part: part})
+				built = append(built, accordionBuiltItem{item: it, key: key, root: item, trigger: trigger})
 			})
 		}
 		// A later trigger can close an earlier item in single mode. Build
@@ -245,7 +262,8 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 				itemFill = t.Muted.Alpha(.5)
 				section.root.Background(itemFill)
 			}
-			tr := section.part.Trigger.Expanded(*it.Open)
+			tr := section.trigger.Expanded(*it.Open)
+			progress := accordionPanelProgress(c, tr, *it.Open)
 			tr.Children(func() {
 				if it.Trigger != nil {
 					ui.Box(c).Grow(1).MinWidth(0).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).
@@ -268,7 +286,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 					mountClosed = *it.MountClosed
 				}
 				content := func() { theme.WithSurface(c, itemFill, it.Content) }
-				panel := disclosurePanel(c, section.part, it.Open, it.KeepMounted, mountClosed, it.Title, content, func(inner ui.Element) {
+				panel := disclosurePanel(c, tr, progress, it.Open, it.KeepMounted, mountClosed, it.Title, content, func(inner ui.Element) {
 					inner.Padding(0, panelX, style.panelBottom).FontSize(font).LineHeight(style.line)
 				})
 				if p.StyleItem != nil {
@@ -416,7 +434,7 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 		}
 		changed := !p.Disabled && acceptDisclosureChange(tr, open, &proposed, p.OnBeforeOpenChange)
 		tr.Expanded(*open)
-		disclosurePanel(c, part, open, p.KeepMounted, p.MountClosed, p.Label, p.Content, nil)
+		disclosurePanel(c, tr, part.Progress(), open, p.KeepMounted, p.MountClosed, p.Label, p.Content, nil)
 		if changed {
 			root.SetChanged()
 			if p.OnOpenChange != nil {
@@ -460,16 +478,15 @@ func disableFocusableDisclosure(trigger ui.Element) {
 	})
 }
 
-func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep, mountClosed bool, label string, content func(), style func(ui.Element)) ui.Element {
-	mounted := ui.Local(part.Trigger, "has-opened", func() bool { return false })
+func disclosurePanel(c *ui.Context, trigger ui.Element, progress float32, open *bool, keep, mountClosed bool, label string, content func(), style func(ui.Element)) ui.Element {
+	mounted := ui.Local(trigger, "has-opened", func() bool { return false })
 	if *open {
 		*mounted = true
 	}
-	panel := ui.Local(part.Trigger, "controlled-panel", func() ui.Handle { return ui.Handle{} })
+	panel := ui.Local(trigger, "controlled-panel", func() ui.Handle { return ui.Handle{} })
 	if !*open && panel.FocusWithin(c) {
-		part.Trigger.Focus()
+		trigger.Focus()
 	}
-	progress := part.Progress()
 	fullyClosed := !*open && progress <= 0
 	if !mountClosed && (!*mounted || fullyClosed && !keep) {
 		return ui.Element{}
@@ -492,7 +509,7 @@ func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep, 
 			}
 		})
 	})
-	part.Trigger.Controls(clip)
+	trigger.Controls(clip)
 	// An initial zero-height clip may cull Draw; layout still measures inner.
 	if previous := inner.LayoutBounds().H; previous > 0 {
 		*height = previous

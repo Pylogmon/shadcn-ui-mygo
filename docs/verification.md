@@ -64,6 +64,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - Dialog、AlertDialog 和 Sheet 接入八套共享样式。81 项定向检查通过，覆盖原生宽度、内边距、媒体、关闭按钮和固定页脚，遮罩模糊及系统减少透明效果，以及切换样式后的编辑选区、焦点和 Gallery 草稿。macOS Gallery 构建通过。 [弹窗样式](modals.md)
 - Alert 和 Empty 接入八套共享样式。40 项定向检查通过，覆盖提示和操作的原生尺寸、空状态图标容器、Sera 在 LTR 和 RTL 的提示线像素、窄窗换样式后仍聚焦 Alert 动作编辑器，以及 Gallery 的 Empty 草稿与回页。macOS Gallery 构建通过。 [状态组件样式](status-surfaces.md)
 - Accordion 接入八套共享样式。55 项折叠组件和 Gallery 定向检查通过，覆盖实际边框与打开态像素、触发器和面板尺寸、开合动画、换样式保留输入选区与焦点，以及键盘关闭的单次回调。macOS Gallery 构建通过。 [Accordion 样式](disclosure-composition.md)
+- Accordion 的动画定向检查用下方控件的位置测量面板实际高度。旧曲线在 100 毫秒时已展开 87.5%，固定 CSS 曲线约为 68.5%。展开和收起均核对 50、100、150 和 200 毫秒，另验证中途反转以及启用减少动态效果时立即到位。 [固定计时定义](https://github.com/Wombosvideo/tw-animate-css/blob/v1.4.0/src/tw-animate.css#L180-L185)
 - Tabs 的两个入口接入八套共享样式。34 项定向检查通过，包含列表高度和内边距、横向与纵向 RTL 指示线像素、禁用只变暗一层、原生名称及换样式后的键盘焦点。macOS Gallery 和独立 Tabs 示例构建通过。 [Tabs 样式](tabs.md)
 - Card 的原有容器和 `CardWith` 接入八套共享样式。246 项定向检查通过，包含卡片大小、Nova 和 Lyra 的页脚布局、Nova 页脚的颜色继承、Sera 本地化标题、媒体贴边与 RTL，以及 Gallery 换样式后的输入焦点和草稿。macOS Gallery 构建通过。 [Card 样式](card.md)
 - Badge 接入八套共享样式。70 项定向检查通过，覆盖明暗主题的 Outline 底色和图标像素、Mira 紧凑尺寸、Sera 的本地化大写、样式切换保留原生链接焦点，以及 Gallery 中 RTL 链接的单次激活。macOS Gallery 构建通过。 [Badge 样式](badge.md)

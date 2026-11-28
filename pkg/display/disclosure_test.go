@@ -159,6 +159,68 @@ func TestAccordionChevronFollowsExpandedStateDuringPanelMotion(t *testing.T) {
 	}
 }
 
+func TestAccordionPanelFollowsSourceHeightCurve(t *testing.T) {
+	open := false
+	r := displayTester(func(c *ui.Context) {
+		Accordion(c, AccordionProps{
+			Items: []AccordionItem{{Title: "Details", Open: &open, Content: func() { ui.Box(c).Height(120) }}},
+		})
+		ui.Text(c, "After accordion")
+	})
+	marker := func() float32 {
+		t.Helper()
+		if b, ok := r.Find("After accordion"); ok {
+			return b.Y
+		}
+		t.Fatal("missing item below the accordion")
+		return 0
+	}
+	closed := marker()
+	open = true
+	r.Frame()
+	var opening [3]float32
+	for i := range opening {
+		r.Advance(50 * time.Millisecond)
+		opening[i] = marker() - closed
+	}
+	r.Advance(50 * time.Millisecond)
+	height := marker() - closed
+	if height < 120 {
+		t.Fatalf("fully open panel height=%g", height)
+	}
+	open = false
+	r.Frame()
+	for i, want := range []float32{.378138, .684643, .906535} {
+		r.Advance(50 * time.Millisecond)
+		actualOpen, actualClose := opening[i]/height, (marker()-closed)/height
+		if math.Abs(float64(actualOpen-want)) > .012 || math.Abs(float64(actualClose-(1-want))) > .012 {
+			t.Errorf("at %dms, open/close fractions = %.4f/%.4f, want %.4f/%.4f",
+				(i+1)*50, actualOpen, actualClose, want, 1-want)
+		}
+	}
+	r.Advance(50 * time.Millisecond)
+	if marker() != closed {
+		t.Fatalf("after 200ms the panel changed the following item: y=%g, closed=%g", marker(), closed)
+	}
+	r.Advance(35 * time.Millisecond)
+	if r.FramePending() {
+		t.Fatal("closed accordion left frames running")
+	}
+	open = true
+	r.Frame()
+	r.Advance(50 * time.Millisecond)
+	partial := marker()
+	open = false
+	r.Frame()
+	if marker() != partial {
+		t.Fatal("reversing the animation jumped the visible height")
+	}
+	r.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if marker() != closed || r.FramePending() {
+		t.Fatal("enabling reduced motion did not settle the current close")
+	}
+}
+
 func TestAccordionCustomTriggerUsesOneNativeTarget(t *testing.T) {
 	open, disabled := false, false
 	activated := 0

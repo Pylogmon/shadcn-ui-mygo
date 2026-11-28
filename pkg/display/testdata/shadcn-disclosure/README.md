@@ -12,8 +12,9 @@ The mapped seven Accordion and five Collapsible documentation examples, plus
 their two Create collections, are recorded under
 `examples/disclosure-composition/source-map.json`.
 
-Go keeps MyGo's public native CollapsibleBase for input, expanded state and
-200ms reversible height progress. CollapsibleRoot separates the trigger and
+Go keeps MyGo's public native CollapsibleBase for input and expanded state.
+Accordion animates the accepted state over 200 ms with the pinned CSS ease-out.
+CollapsibleRoot uses native progress and separates the trigger and
 content in the same current build. Content may be declared first, including in
 a grid; its builder executes once at Root's end, after native trigger input.
 A hidden themed reentry node supplies the declaration's Theme metadata while

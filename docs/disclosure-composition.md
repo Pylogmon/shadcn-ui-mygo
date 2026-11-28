@@ -119,7 +119,10 @@ default Go mode adds Up/Down/Home/End shortcuts for enabled headers and supports
 `Loop` at the ends. [Pinned Base UI root](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/root/AccordionRoot.tsx#L195-L224) · [Pinned Base UI trigger](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/trigger/AccordionTrigger.tsx#L30-L37)
 
 The default chevron points up as soon as an item expands and down as soon as it
-collapses. The panel animates its height independently. [Pinned shadcn Accordion wrapper](../pkg/display/testdata/shadcn-disclosure/accordion.tsx)
+collapses. The panel animates its measured height over 200 ms using the pinned
+CSS ease-out curve. Reversing an unfinished animation starts at the current
+height. Reduced motion settles at the accepted height immediately.
+[Pinned shadcn Accordion wrapper](../pkg/display/testdata/shadcn-disclosure/accordion.tsx) · [Pinned timing utilities](https://github.com/Wombosvideo/tw-animate-css/blob/v1.4.0/src/tw-animate.css#L180-L185)
 
 Accordion follows the eight profiles in `theme.Tokens.Style` for its trigger,
 panel padding, type size and chevron. Maia, Luma, Mira, and Rhea draw a border
