@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Accordion 的默认箭头跟随已提交的展开状态。像素回归先复现箭头跟着面板旋转，再验证键盘展开和收起时箭头立即切换，以及面板仍能显示动画中间高度。Gallery 订阅卡片的年付链接采用主题前景色和常显下划线。人工检查浅色和深色的软件渲染，原生流程验证链接仍会触发本地动作。全库 4320 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Accordion 的默认展开和整组绑定对照固定 Base UI 1.6.0。Native Tester 验证默认只在挂载时读取、空默认项、单开按首键、重排后的焦点、暂时移除的键在其他项切换后仍保留，以及回调中的切片修改不污染组件状态。根绑定覆盖拒绝时保留原集合、一次提交、程序清空及逐项指针兼容。复合及旧式 Collapsible 验证 `DefaultOpen` 的首次读取、键盘重新展开、拒绝期间保留原状态及已挂载内容。Gallery 使用整组绑定，检查单开和多开在离页返回后的原生展开状态，并人工检查深色订阅卡的软件渲染。专项连续三次通过。全库 4319 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 Gallery 构建通过。
 - Collapsible 与 Accordion 的变更拦截对照固定 Base UI 1.6.0。Native Tester 覆盖鼠标和键盘发起的展开与收起、复合及旧式 Collapsible、Accordion 单开及多开的完整拟议集合。拒绝后检查现有展开状态、草稿、挂载次数及最终通知。批准后检查中途展开高度和一次提交。程序直接设置状态仍可更新组件。尝试让折叠面板在首次展开前挂载时，当前 MyGo v0.9.0 的隐藏编辑器 `AutoFocus` 抢走外部焦点，隔离的 v0.10.0 原生探针复现同一问题。`KeepMounted` 继续从首次展开后保留内容。Display 与 Gallery 专项连续三次通过。全库 4310 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 Gallery 构建通过。
 - Context Menu 根面板定位对照固定 Base 包装。Native Tester 复现右键默认向下且有 4 DIP 间距，修复后检查左右阅读方向都默认向右、侧边间距为零、沿对齐轴偏移 4 DIP。回归覆盖物理和逻辑方向、正负与零偏移、显式间距、键盘底角跟踪及 1.25 倍缩放的触屏锚点。原生坐标测试验证小数点击保持零面积，并用注入窗口的实际角点验证贴边动画与翻转方向。Gallery 对六个侧边分别检查 LTR 和 RTL 的请求方向、锚点与间距。菜单及 Gallery 专项连续三次通过。全库 4304 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 Gallery 构建通过。屏幕边缘、混合 DPI 和 Wayland 的实际窗口摆放仍待实机验收。

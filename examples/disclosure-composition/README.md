@@ -34,11 +34,12 @@ separate native Learn More button.
 Accordion recipes preserve single/multiple selection, source default opening,
 disabled headers, long question wrapping, joined/separate borders and the
 Subscription & Billing cards. The Create Card's annual-billing paragraph is a real
-native inline Link, and View plans is an independent Button. Hash-only source
-links and demo actions update local status; there is no order, subscription or
-account backend. `AccordionProps.StyleItem` styles the current native parts for
-the documentation's joined outer border and the Create disabled-item padding and
-open background, keeping one keyboard-navigation group.
+native inline Link with a persistent underline and the current theme's foreground
+color. View plans is an independent Button. Hash-only source links and demo
+actions update local status entirely within the Gallery. `AccordionProps.StyleItem`
+styles the current native parts for the documentation's joined outer border and
+the Create disabled-item padding and open background, keeping one
+keyboard-navigation group.
 
 Each Accordion configuration keeps its open keys in an `OpenKeys` binding.
 Switching recipes or leaving the page preserves the selection. The first visit
@@ -54,6 +55,6 @@ booleans, open key lists and public Handles.
 native workflow covering the input grid, real selection retention, source Tab
 order, persistent Order status, nested path selection, native links/actions,
 Accordion selection/disabled navigation, translations, page return and both menu
-routes. Set `GALLERY_DISCLOSURE_COMPOSITION_SNAPSHOT_DIR` to export its four
+routes. Set `GALLERY_DISCLOSURE_COMPOSITION_SNAPSHOT_DIR` to export its five
 representative native images. These module images and public Tester operations
 do not prove full real-platform, input-method or screen-reader acceptance.

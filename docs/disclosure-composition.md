@@ -84,6 +84,10 @@ after the 200ms animation completes. Draw continues tracking later size changes.
 panel, invalid while not mounted. It allows a single outer border, explicit
 trigger/panel padding or per-item open color while preserving the same native
 Up/Down/Home/End header navigation. Do not retain Parts or callbacks in a model.
+
+The default chevron points up as soon as an item expands and down as soon as it
+collapses. The panel animates its height independently. [Pinned shadcn Accordion wrapper](../pkg/display/testdata/shadcn-disclosure/accordion.tsx)
+
 Set `AccordionProps.DefaultOpenKeys` to give the Accordion its own selection.
 It reads the keys once when the component mounts. Use `[]string{}` to start
 with everything closed. Selection follows stable item keys, including when
