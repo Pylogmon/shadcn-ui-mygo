@@ -242,6 +242,7 @@ func (s *State) overlays(c *ui.Context) {
 		overlay.Command(c, &s.commandPreviewQuery, overlay.CommandProps{InputLabel: tr(c, "Example command search"), Items: []overlay.CommandItem{{Value: "calendar", Label: tr(c, "Calendar"), Group: tr(c, "Suggestions")}, {Value: "search", Label: tr(c, "Search"), Group: tr(c, "Suggestions")}, {Value: "settings", Label: tr(c, "Settings"), Group: tr(c, "Workspace")}}})
 	})
 	s.componentPreview(c, "dialog", func() { s.dialogCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview(c, "drawer", func() { s.drawerCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	popover, hover := s.popupCompositions.view(c, s.Popovers, s.Config.NativeMenus)
 	s.revealComponent("popover", popover)
 	s.revealComponent("hover-card", hover)

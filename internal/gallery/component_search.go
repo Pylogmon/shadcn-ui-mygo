@@ -38,6 +38,7 @@ var componentSearchTargets = []struct {
 	{"overlays", "hover-card", []string{"HoverCard"}},
 	{"overlays", "dropdown-menu", []string{"DropdownMenu"}},
 	{"overlays", "dialog", []string{"Dialog"}},
+	{"overlays", "drawer", []string{"Drawer"}},
 	{"navigation", "context-menu", []string{"ContextMenu"}},
 	{"navigation", "menubar", []string{"Menubar"}},
 	{"navigation", "tabs", []string{"Tabs"}},
