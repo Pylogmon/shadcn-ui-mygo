@@ -186,6 +186,12 @@ go test -tags gallery_native_e2e -run '^TestNativeGallerySystemAppearance$' -cou
 
 测试通过临时应用菜单改变 MyGo 进程内的有效外观。Gallery 从保存的「跟随系统」启动，预览背景随浅色、深色、浅色依次变化，保存的设置保持为「跟随系统」。切换为显式深色后，应用外观再变为浅色，预览仍保持深色。macOS 实窗已通过，Windows 和 Linux 待 CI 验证。系统设置触发的原生通知仍待验收。
 
+### Gallery 系统剪贴板
+
+实窗 CI 会启动两个各自使用临时配置的 Gallery 进程。第一个进程复制预设，第二个进程通过「粘贴剪贴板」读取并应用。检查同时比较粘贴内容和实际保存的设计文件。该用例在专用 CI 桌面启用，Linux 使用 Xvfb。
+
+本地定向检查已验证剪贴板拒绝写入时显示「无法复制预设」，原有内容保留，重试成功才显示「预设已复制」。系统剪贴板的两进程结果待三平台 CI 验证。
+
 ### macOS 键盘与文本输入
 
 同一模块制品在 macOS arm64 实窗通过了 AppKit 键盘和无障碍检查。窗内、独立 Flyout 和平台样式三个只读 Combobox 都能用 Tab 聚焦，系统无障碍接口报告 `AXComboBox`、当前选项 `Go` 和不可写的 `AXValue`。按下方向键、Enter 和空格后，焦点和选值都保持，弹层继续关闭。Tab 和 Shift+Tab 都跳过禁用触发器。

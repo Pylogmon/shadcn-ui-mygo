@@ -23,6 +23,7 @@
   "Reduce motion": "Reduce motion",
   "Copy preset": "Copy preset",
   "Preset copied": "Preset copied",
+  "Could not copy preset.": "Could not copy preset.",
   "Could not open your saved design. Using defaults.": "Could not open your saved design. Using defaults.",
   "Could not save your design changes.": "Could not save your design changes.",
   "Preset applied": "Preset applied",

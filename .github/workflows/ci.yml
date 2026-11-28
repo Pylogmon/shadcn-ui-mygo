@@ -90,9 +90,13 @@ jobs:
           & $candidate -verify-window -lang en
       - name: Verify Gallery interactions on a virtual display
         if: runner.os == 'Linux'
+        env:
+          SHADCN_GALLERY_CLIPBOARD_TEST: '1'
         run: >-
           xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session --
           go test -tags gallery_native_e2e -run '^TestNativeGallery' -count=1 -v ./cmd/gallery
       - name: Verify Gallery interactions on the desktop
         if: runner.os != 'Linux'
+        env:
+          SHADCN_GALLERY_CLIPBOARD_TEST: '1'
         run: go test -tags gallery_native_e2e -run '^TestNativeGallery' -count=1 -v ./cmd/gallery

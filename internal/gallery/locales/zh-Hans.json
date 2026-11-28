@@ -24,6 +24,7 @@
   "Reduce motion": "减少动态效果",
   "Copy preset": "复制预设",
   "Preset copied": "预设已复制",
+  "Could not copy preset.": "无法复制预设。",
   "Could not open your saved design. Using defaults.": "无法读取已保存的设计，已使用默认设计。",
   "Could not save your design changes.": "无法保存设计更改。",
   "Preset applied": "预设已应用",

@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -174,8 +175,20 @@ func TestCreatorInputStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
 func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	s := New()
 	r := ui.NewTester(s.View, 1280, 900)
+	r.SetClipboard("previous clipboard contents")
+	r.FailClipboard(errors.New("clipboard locked"))
 	if err := r.Click("Copy preset"); err != nil {
 		t.Fatal(err)
+	}
+	if !r.HasText("Could not copy preset.") || r.Clipboard() != "previous clipboard contents" {
+		t.Fatalf("failed copy reported status %q and clipboard %q", s.status, r.Clipboard())
+	}
+	r.FailClipboard(nil)
+	if err := r.Click("Copy preset"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.HasText("Preset copied") {
+		t.Fatalf("successful retry reported status %q", s.status)
 	}
 	if copied, err := ParsePreset(r.Clipboard()); err != nil || copied != s.Config {
 		t.Fatalf("clipboard preset=%+v err=%v", copied, err)

@@ -351,8 +351,13 @@ func (s *State) customizer(c *ui.Context, compact bool, preview *theme.Tokens) {
 		ui.Column(c).FillWidth().Padding(12).Gap(8).InsetShadow(0, 1, 0, 0, t.Border).Children(func() {
 			ui.Row(c).FillWidth().Gap(6).Children(func() {
 				if control.Button(c, tr(c, "Copy preset"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Grow(1).Clicked() {
-					c.WriteClipboard(s.ExportPreset())
-					s.status = "Preset copied"
+					c.WriteClipboardThen(s.ExportPreset(), func(err error) {
+						if err != nil {
+							s.status = "Could not copy preset."
+							return
+						}
+						s.status = "Preset copied"
+					})
 				}
 				if control.Button(c, tr(c, "Open"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr(c, "Open preset")}).Clicked() {
 					s.importOpen = true
