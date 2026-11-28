@@ -81,8 +81,10 @@ func Select(c *ui.Context, host *Host, key string, selected *string, p control.S
 		items = append(items, overlay.MenuItem{Key: o.Value, Label: text, Disabled: o.Disabled, Separator: o.Separator, Group: o.Group, Radio: !o.Separator, Selected: o.Value == *selected, CloseOnSelect: &closeOnSelect})
 	}
 	anchor.Value(label).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Children(func() {
+		value := ui.Row(c).Grow(1).MinWidth(0)
+		value.Children(func() {
 			if found && p.TriggerContent != nil {
+				value.IgnoreInput(true)
 				p.TriggerContent(c, chosen)
 			} else {
 				text := ui.Text(c, label).SingleLine()

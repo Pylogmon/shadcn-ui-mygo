@@ -81,6 +81,44 @@ func TestFlyoutSelectCommitsFromIndependentWindow(t *testing.T) {
 	}
 }
 
+func TestSelectCustomTriggerVisualsRouteInputToNativeTrigger(t *testing.T) {
+	for _, mode := range []string{"flyout", "system"} {
+		t.Run(mode, func(t *testing.T) {
+			b := &fakeBackend{}
+			h := NewHostWithBackend(b)
+			selected, activations := "one", 0
+			var box ui.Rect
+			parent := ui.NewTester(func(c *ui.Context) {
+				h.BeginFrame()
+				defer h.EndFrame()
+				props := control.SelectProps{Label: "Plan", Options: []control.Option{{Value: "one", Label: "One"}},
+					TriggerContent: func(child *ui.Context, _ control.Option) {
+						ui.Button(child, "Decoration").OnClick(func() { activations++ }).Draw(func(_ *ui.Painter, rect ui.Rect) { box = rect })
+					},
+				}
+				if mode == "system" {
+					NativeSelect(c, &selected, props)
+				} else if _, err := Select(c, h, "plan", &selected, props); err != nil {
+					t.Fatal(err)
+				}
+				ui.Button(c, "Next control")
+			}, 340, 180)
+			parent.Key(0, ui.KeyTab)
+			if !parent.Focused("Plan") {
+				t.Fatal("the trigger did not receive initial focus")
+			}
+			parent.Key(0, ui.KeyTab)
+			if !parent.Focused("Next control") {
+				t.Error("the decoration added a Tab stop")
+			}
+			parent.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+			if activations != 0 || mode == "flyout" && len(b.surfaces) != 1 || mode == "system" && len(parent.Menu()) != 1 {
+				t.Errorf("pointer input did not reach the trigger: activations=%d flyouts=%d system menu=%v", activations, len(b.surfaces), parent.Menu())
+			}
+		})
+	}
+}
+
 func TestFlyoutSelectDoesNotSilentlyFallbackWithoutHost(t *testing.T) {
 	selected := "one"
 	var err error

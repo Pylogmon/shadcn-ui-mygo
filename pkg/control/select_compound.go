@@ -729,9 +729,11 @@ func (b *SelectScope) Value(c *ui.Context, p SelectValueProps, children func(Sel
 	f.check()
 	row := ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center)
 	f.value = row
+	f.triggerPlaceholder = p.Placeholder
 	view := SelectValueView{Value: f.state.Value, Values: slices.Clone(f.state.Values), Options: slices.Clone(f.options), Multiple: f.p.Multiple}
 	row.Children(func() {
 		if children != nil {
+			row.IgnoreInput(true)
 			children(view)
 			return
 		}
@@ -1038,7 +1040,9 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 	}
 	menu := theme.MenuOf(c).ForScene()
 	t := &menu.Tokens
-	item := ui.ButtonBase(c.Key(selectItemKey{value})).Role(ui.RoleOption).Label(optionLabel(o)).TabStop(false).MinHeight(32).Padding(6, 8).PaddingEnd(32).Gap(8).AlignSelf(ui.Stretch).AlignItems(ui.Center).Radius(t.RadiusSM()).LineHeight(20.0 / 14).AccessDisabled(o.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorDefault)
+	item := ui.ButtonBase(c.Key(selectItemKey{value})).Role(ui.RoleOption).Label(optionLabel(o)).Description(o.Description).
+		TabStop(false).MinHeight(32).Padding(6, 8).PaddingEnd(32).Gap(8).AlignSelf(ui.Stretch).AlignItems(ui.Center).
+		Radius(t.RadiusSM()).LineHeight(20.0 / 14).AccessDisabled(o.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorDefault)
 	if o.Disabled {
 		item.Opacity(.5)
 	}
@@ -1057,7 +1061,7 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 
 	var text, check ui.Element
 	item.Children(func() {
-		text = ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).IgnoreInput(true)
+		text = ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).IgnoreInput(true).AccessHidden(true)
 		text.Children(func() {
 			if children != nil {
 				children()

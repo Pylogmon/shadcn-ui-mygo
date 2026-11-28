@@ -314,6 +314,68 @@ func TestSelectSourceNoEditorMultipleAndIndependentSlots(t *testing.T) {
 	scope.FormValues()
 }
 
+func TestSelectRichVisualsKeepNativeInputAndAccessibility(t *testing.T) {
+	state := SelectState{}
+	var valueBox, itemBox ui.Rect
+	var activation, requests int
+	r := tester(func(c *ui.Context) {
+		SelectWith(c, &state, SelectWithProps{
+			Root: SelectRootProps{Options: []Option{{Value: "a", Label: "Apple", Description: "Picked today"}},
+				OnValueChange: func(SelectSelection, *SelectChange) { requests++ }},
+			Trigger: SelectTriggerProps{Label: "Fruit"},
+			ValueContent: func(child *ui.Context, _ SelectValueView) {
+				ui.Button(child, "Value decoration").OnClick(func() { activation++ }).Draw(func(_ *ui.Painter, rect ui.Rect) { valueBox = rect })
+			},
+			ItemContent: func(child *ui.Context, _ Option) {
+				ui.Button(child, "Option decoration").OnClick(func() { activation++ }).Draw(func(_ *ui.Painter, rect ui.Rect) { itemBox = rect })
+			},
+		}).Width(240)
+		ui.Button(c, "Next control")
+	})
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Fruit") {
+		t.Fatal("the native trigger did not receive focus")
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Next control") {
+		t.Error("the custom value added a Tab stop")
+	}
+	r.ClickAt(valueBox.X+valueBox.W/2, valueBox.Y+valueBox.H/2)
+	if !state.Open {
+		t.Errorf("the custom value intercepted the opening click: decoration activations=%d", activation)
+		r.Key(ui.Shift, ui.KeyTab)
+		r.Key(0, ui.KeyDown)
+	}
+	row := selectSourceOption(t, r, "Apple")
+	if row.Description != "Picked today" {
+		t.Errorf("native option description = %q", row.Description)
+	}
+	if _, ok := r.AccessByRole(ui.RoleButton, "Option decoration"); ok {
+		t.Error("the option decoration exposed a nested button to assistive technology")
+	}
+	r.ClickAt(itemBox.X+itemBox.W/2, itemBox.Y+itemBox.H/2)
+	if state.Open || state.Value != (SelectSelection{"a", true}) || requests != 1 || activation != 0 {
+		t.Errorf("clicking the decoration did not select the option exactly once: state=%+v requests=%d decoration activations=%d", state, requests, activation)
+	}
+}
+
+func TestSelectValueKeepsItsImplicitTriggerName(t *testing.T) {
+	state := SelectState{}
+	r := tester(func(c *ui.Context) {
+		SelectWith(c, &state, SelectWithProps{Placeholder: "Choose a fruit",
+			Root: SelectRootProps{Options: []Option{{Value: "a", Label: "Apple"}}},
+		})
+	})
+	if node, ok := r.AccessByRole(ui.RoleComboBox, "Choose a fruit"); !ok || node.Value != "Choose a fruit" {
+		t.Fatalf("the placeholder did not name and describe the value of the unlabeled trigger: %+v", node)
+	}
+	state.Value = SelectSelection{"a", true}
+	r.Frame()
+	if node, ok := r.AccessByRole(ui.RoleComboBox, "Apple"); !ok || node.Value != "Apple" {
+		t.Fatalf("the selected value did not name the unlabeled trigger: %+v", node)
+	}
+}
+
 func TestSelectSourceMenuProfilePreservesMeasuredItem(t *testing.T) {
 	state := SelectState{}
 	var runtime *selectRuntime

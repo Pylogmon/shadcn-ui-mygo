@@ -18,6 +18,8 @@ control.SelectWith(c, &state, control.SelectWithProps{
 
 `SelectSelection.Valid` 区分未选择与有效的空字符串；`UnselectedValue` 可显式指定一个清空选值的项目。对象保存在应用模型中，用稳定字符串 identity、ItemContent / ValueContent 组合固定源 Plan 的富内容。多选使用 `SelectRootProps.Multiple` 与 `SelectState.Values`，不会创建搜索输入框。
 
+`SelectWith` 的 `ValueContent` 和 `ItemContent` 用于视觉展示。点击由原生触发器或选项处理，Tab 经过触发器和相邻控件。读屏从选项本身读取 `Option.Label` 和 `Option.Description`。手写选项也可在返回的原生元素上设置 `Description`。没有显式标签的触发器仍可以用值或占位文字作为名称。便捷 Select 和 NativeSelect 的 `TriggerContent` 也由外层触发器接收点击和键盘输入。
+
 Root 不添加视觉布局，Scope 只在当前构建回调中有效。手写 Content 需显式组合 List、Group / Item；传入 Options 可在关闭状态提供标签与 typeahead，未传入时按实际 Item 注册集合。所有渲染和状态事件使用当前构建回调；持久状态仅保存值、几何和 Handle。`FormValues` 返回当前应用状态的副本，适合应用自己提交表单。
 
 默认 Content 把选中项的实际文字对齐到触发器值，并提供原生有界滚动、选中项 reveal 和 hover 滚动箭头；此配置依源包装器关闭动画。`AlignItemWithTrigger` 显式为 false 时使用普通六侧、RTL、alignment/offset 定位和既有100ms保留退出动画。透明菜单使用已提交的真实场景材质和即时切换配置。MaxHeight、Width、Anchor 与 Style 提供当前内容配置。

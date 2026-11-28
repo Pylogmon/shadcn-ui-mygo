@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Select 的富内容回归先复现自定义值增加 Tab 停靠点、便捷 Flyout 和系统触发器的自定义内容截走点击，以及选项视觉暴露嵌套按钮。修复后验证可见值与选项仍绘制，点击和 Tab 由真实触发器或选项接收，读屏树把说明挂在选项本身，无显式标签时保留触发器占位和选值名称。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4475 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Select 的动态分组回归验证方向键和名称匹配按当前原生行的顺序和可用性执行。先复现按键同一帧禁用分组时向下停在禁用项，以及关闭的手写列表仍选择该组旧匹配。修复后验证方向键双向跳过、打开时匹配只移动焦点、关闭时选中当前可用匹配、恢复启用后可聚焦，以及当前项所在组禁用后移到相邻项。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4470 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Select 的动态分组回归先复现同位置的活动项换组后丢失原生焦点，以及分组在确认帧禁用后键盘和鼠标仍会改值。修复后验证默认和手写分组及独立弹窗的同项回焦，Tab 同时发生时仍可正常离开，移除活动项时交给相邻项。Enter 和松手使用当前原生行及其祖先状态，分组重新启用后允许一次新的选择。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4469 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Select 的可用性回归让按键先送达上一帧仍可用的触发器，再验证当前 Root 禁用、只读、Trigger 禁用及原生祖先禁用都能阻止打开和按名选值。恢复可用后，旧输入不重放，新输入只提交一次。原生指针测试验证拖选途中禁用触发器后松手保留原值。独立弹窗测试在父窗口刷新前禁用触发器，子窗口 Enter 保留原值，父窗口随后关闭弹窗。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4463 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

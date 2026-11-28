@@ -134,7 +134,7 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 	}
 	tr.Value(label).Children(func() {
 		if found && p.TriggerContent != nil {
-			ui.Row(c).Grow(1).MinWidth(0).Children(func() { p.TriggerContent(c, chosen) })
+			ui.Row(c).Grow(1).MinWidth(0).IgnoreInput(true).Children(func() { p.TriggerContent(c, chosen) })
 		} else {
 			text := ui.Text(c, label).Grow(1).SingleLine()
 			if !found {

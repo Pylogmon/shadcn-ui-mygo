@@ -150,7 +150,7 @@ func TestSelectWithRichMultiSelectAcrossWindows(t *testing.T) {
 	backend := &comboFlowBackend{}
 	host := NewHostWithBackend(backend)
 	state := &control.SelectState{}
-	options := []control.Option{{Value: "", Label: "Peach", Group: "Fruit"}, {Value: "apple", Label: "Apple", Group: "Fruit"},
+	options := []control.Option{{Value: "", Label: "Peach", Group: "Fruit", Description: "Stone fruit"}, {Value: "apple", Label: "Apple", Group: "Fruit"},
 		{Separator: true}, {Value: "beans", Label: "Beans", Group: "Vegetables", Disabled: true}, {Value: "carrot", Label: "Carrot", Group: "Vegetables"}}
 	var after ui.Handle
 	var requests, changed, dismissals, tabs int
@@ -235,6 +235,12 @@ func TestSelectWithRichMultiSelectAcrossWindows(t *testing.T) {
 	peach := comboFlowAccess(t, child, ui.RoleOption, "Peach")
 	if !peach.Focused || peach.Bounds.H <= 32 || !comboFlowAccess(t, child, ui.RoleOption, "Beans").Disabled {
 		t.Fatal("opening focus, rich row height or disabled option was lost")
+	}
+	if peach.Description != "Stone fruit" || !child.HasText("Details for Peach") {
+		t.Fatal("rich row lost its native description or visible content")
+	}
+	if _, exposed := child.AccessByRole(ui.RoleText, "Details for Peach"); exposed {
+		t.Fatal("the rich visual text was exposed as a separate accessible row child")
 	}
 	apple := comboFlowAccess(t, child, ui.RoleOption, "Apple").Bounds
 	child.Move(apple.X+apple.W/2, apple.Y+apple.H/2)

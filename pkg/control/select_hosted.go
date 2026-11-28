@@ -24,7 +24,6 @@ func (b *SelectScope) HostedTrigger(c *ui.Context, p SelectTriggerProps, placeho
 	if trigger.IsDisabled() || f.p.ReadOnly {
 		f.state.Open, f.s.open = false, false
 	}
-	f.triggerPlaceholder = placeholder
 	return trigger, f.s.openDirection < 0
 }
 
