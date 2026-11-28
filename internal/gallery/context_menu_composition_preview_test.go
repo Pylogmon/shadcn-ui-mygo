@@ -278,15 +278,41 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	// The styled selector itself is an independent menu, then six requested
 	// placements resolve in the current parent direction (including logical sides).
 	choose("Context menu configuration", "Create: Six Sides")
-	r.SetDirection(ui.RightToLeft)
-	for _, side := range []string{"inline-start", "left", "top", "bottom", "right", "inline-end"} {
-		open("Context menu target: " + side)
-		s = latest()
-		if s.spec.Placement != popupPlacement(side, ui.RightToLeft) {
-			t.Fatalf("current RTL side %s: %v", side, s.spec.Placement)
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		r.SetDirection(direction)
+		for _, tc := range []struct {
+			side     string
+			ltr, rtl mygo.Placement
+		}{
+			{"inline-start", mygo.PlacementLeftStart, mygo.PlacementRightStart},
+			{"left", mygo.PlacementLeftStart, mygo.PlacementLeftStart},
+			{"top", mygo.PlacementTopStart, mygo.PlacementTopEnd},
+			{"bottom", mygo.PlacementBottomStart, mygo.PlacementBottomEnd},
+			{"right", mygo.PlacementRightStart, mygo.PlacementRightStart},
+			{"inline-end", mygo.PlacementRightStart, mygo.PlacementLeftStart},
+		} {
+			target := access(ui.RoleGroup, "Context menu target: "+tc.side)
+			x, y := target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
+			r.RightClickAt(x, y)
+			r.Frame()
+			s = latest()
+			want := tc.ltr
+			if direction == ui.RightToLeft {
+				want = tc.rtl
+			}
+			point := ui.Rect{X: x, Y: y + 4}
+			switch want {
+			case mygo.PlacementTopStart, mygo.PlacementBottomStart:
+				point = ui.Rect{X: x + 4, Y: y}
+			case mygo.PlacementTopEnd, mygo.PlacementBottomEnd:
+				point = ui.Rect{X: x - 4, Y: y}
+			}
+			if s.spec.Placement != want || s.spec.Anchor != point || s.spec.Gap != 0 {
+				t.Fatalf("%s %s: placement=%v anchor=%+v gap=%d, want %v at %+v without a gap", direction, tc.side, s.spec.Placement, s.spec.Anchor, s.spec.Gap, want, point)
+			}
+			s.tester.Key(0, ui.KeyEscape)
+			r.Frame()
 		}
-		s.tester.Key(0, ui.KeyEscape)
-		r.Frame()
 	}
 	r.SetDirection(ui.LeftToRight)
 	choose("Context menu configuration", "Browser context menu")

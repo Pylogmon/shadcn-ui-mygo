@@ -222,10 +222,7 @@ func (p *contextMenuCompositionPreviewState) target(c *ui.Context, h *desktop.Ho
 		m = &contextMenuCompositionMenu{}
 		p.menus[key] = m
 	}
-	props := desktop.MenuProps{Items: items, Width: p.width(), Label: tr(c, "Context menu"), OnChoose: func(key string) { p.apply(key) }}
-	if side != "" {
-		props.Placement = popupPlacement(side, cc.Direction())
-	}
+	props := desktop.MenuProps{Items: items, Width: p.width(), Label: tr(c, "Context menu"), Side: desktop.PopupSide(side), OnChoose: func(key string) { p.apply(key) }}
 	if _, err := desktop.ContextMenu(cc, h, key, target, &m.open, &m.menu, props); err != nil {
 		p.popupError = err.Error()
 	}
