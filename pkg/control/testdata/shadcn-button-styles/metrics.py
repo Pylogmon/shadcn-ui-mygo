@@ -1466,6 +1466,41 @@ def questionnaire_metrics(source, digest):
     }
 
 
+def code_block_metrics(source, digest):
+    def classes(suffix):
+        return re.search(r"^  \.cn-code-block" + suffix + r" \{\n    @apply ([^;]+);", source, re.M)[1]
+
+    root, variant, header, content, title, actions = (
+        classes(suffix) for suffix in ("", "-variant-default", "-header", "-content", "-title", "-actions")
+    )
+
+    def dimensions(small):
+        scope = r"group-data-\[size=sm\]/code-block:" if small else ""
+        attribute = r"data-\[size=sm\]:" if small else ""
+
+        def value(rule, prefix, pattern, small_scope):
+            match = re.search(r"(?:^| )" + small_scope + prefix + pattern, rule)
+            return match[1] if match else re.search(r"(?:^| )" + prefix + pattern, rule)[1]
+
+        padding = lambda rule: float(value(rule, "px-", r"([\d.]+)", scope)) * 4
+        assert padding(header) == padding(content)
+        return {
+            "padding": padding(content),
+            "actionOffset": float(value(actions, r"\[\[data-slot=code-block\]>&\]:top-", r"([\d.]+)", scope)) * 4,
+            "radius": radius[value(root, "rounded-", r"([0-9a-z]+)", attribute)],
+            "titleSize": {"sm": 14, "xs": 12}[value(title, "text-", r"(sm|xs)\b", scope)],
+        }
+
+    return {
+        "sourceSHA256": digest,
+        "regular": dimensions(False),
+        "small": dimensions(True),
+        "focusWidth": int(re.search(r"focus-visible\]:ring-\[?(\d+)", root)[1]),
+        "focusAlpha": int(re.search(r"focus-visible\]:ring-ring/(\d+)", root)[1]) / 100,
+        "mutedSurface": "bg-muted" in variant.split(),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1476,7 +1511,7 @@ extractors = {
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
     "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics, "attachment": attachment_metrics,
-    "trace-marker": trace_marker_metrics, "questionnaire": questionnaire_metrics,
+    "trace-marker": trace_marker_metrics, "questionnaire": questionnaire_metrics, "code-block": code_block_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

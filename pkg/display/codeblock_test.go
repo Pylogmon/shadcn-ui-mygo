@@ -157,11 +157,13 @@ func TestCodeBlockNativeEditorSurvivesWrapThemeSizeAndStreamAppend(t *testing.T)
 	state := CodeBlockState{}
 	source := "first\nsecond"
 	wrap, small, dark := false, false, false
+	preset := theme.StyleVega
 	r := ui.NewTester(func(c *ui.Context) {
 		tokens := theme.Light()
 		if dark {
 			tokens = theme.Dark()
 		}
+		tokens.Style = preset
 		theme.Scope(c, tokens).Children(func() {
 			p := CodeBlockProps{Code: source, Title: "Stream", State: &state, Wrap: wrap, Height: 80}
 			if small {
@@ -176,6 +178,7 @@ func TestCodeBlockNativeEditorSurvivesWrapThemeSizeAndStreamAppend(t *testing.T)
 	state.Editor.Select(0, 5)
 	r.Frame()
 	wrap, small, dark = true, true, true
+	preset = theme.StyleRhea
 	source += "\nthird"
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyC)

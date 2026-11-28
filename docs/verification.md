@@ -87,6 +87,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - AttachmentGroup 对齐固定 Vega 的 4 DIP 吸附留白。180 DIP 卡片加 12 DIP 间距的第二个停靠位置从 192 变为 188 DIP，实际可滚动范围仍为 496 DIP。定向检查覆盖左右阅读方向、滚轮、焦点滚入、重排、视口变宽、自定义卡间距及 Gallery 窄窗的真实卡片位置。 [附件分组](attachment.md)
 - Scroll Area 支持按原生滚动位置渐隐。固定 `tailwind.css` 归档的 Git blob 和 SHA-256 匹配。定向检查覆盖 LTR／RTL 双轴的起点、中段和终点实际像素、双轴角落遮罩、物理边与逻辑边、可调深度与缓入、替换滚动状态、内容缩短后消除渐隐，以及 Gallery 双轴滚动到最后一张照片。 [滚动边缘渐隐](scroll-area.md#滚动边缘渐隐)
 - Code Block 可从 Tab 顺序跳过正文。定向检查覆盖两个入口、双向遍历、指针和显式聚焦、原生选区与复制。ANSI 对照固定 Shiki 发布包的 16 种明暗终端色、240 种扩展色和淡色透明度，检查 CRLF、逐行样式、未完成控制序列及乱序读取。Gallery 验证跳过终端正文时仍可用键盘进入复制按钮。 [Code Block](code-block.md)
+- Code Block 新接入八套共享风格，固定 CSS 对照覆盖两种尺寸、标题字号、内边距、浮动操作定位、圆角和焦点圈。明暗软件渲染检查覆盖外描边、错误底色、变更行、标题按钮悬停和原生键盘焦点。切换至 Rhea 并追加代码后，原生缓冲区、选区和复制结果保持一致。 [Code Block](code-block.md)
 - 可选 Shiki 进程为实时输入加载 13 种固定上游语言。用固定 Shiki 3.23.0 与 TextMate 10.0.2 验证并发请求、取消、缺失依赖、原生字形、UTF-8 和流式追加。另将 24 个分段快照与 Shiki 整段着色逐个对照，Gallery 数据通过同一进程重生成且字节一致。 [Code Block 运行时高亮](code-block.md#在应用内使用-shiki)
 - Code Block 可接收预计算语法样式。定向检查覆盖 UTF-8 与换行、跨行颜色、原生选区与复制、流式代码上的过期样式、ANSI 和样式数量上限。Gallery 的 JSON、CSS、Python 示例用固定 Shiki 版本生成明暗数据，核对了重生成字节及原生字形颜色。 [Code Block 预计算高亮](code-block.md#预计算高亮)
 - Popover 增加 `OnOpenChangeComplete`。定向检查覆盖 100 毫秒动画的中点和最后一帧、退场反转、减少动态效果、平台入口首帧、原生异步关闭、替换窗口和锚点移除。Gallery 验证编辑时保留已应用值，窗口确认关闭后才更新。 [Popover 完成回调](native-adaptation.md#父窗口与生命周期)

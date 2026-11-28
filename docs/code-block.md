@@ -25,7 +25,9 @@ display.CodeBlockWith(c, display.CodeBlockProps{
 
 `CodeBlockScrollFadeVertical` 按原生编辑器的滚动位置渐隐可继续滚动的上下边缘。`CodeBlockScrollFadeBottom` 用于固定长度的预览。Gallery 中的 Show More 收起时提供前十行，工具栏仍可复制完整原文。指南的差异工具栏复制保留原始补丁标记，Create 的流式差异复制去掉行首标记。
 
-自定义 Header/Actions/Footer 在对应原生容器构建。复合 helpers 包括 CodeBlockHeader/Title/Actions/Footer/Content/CopyButton；CodeBlockAction 可为自定义原生按钮应用浮动操作背景与环。没有标题时操作浮在逻辑末端，并随 hover/focus 显示。代码本身保持 LTR，RTL 只镜像外围操作布局。
+自定义 Header/Actions/Footer 在对应原生容器构建。复合 helpers 包括 CodeBlockHeader/Title/Actions/Footer/Content/CopyButton。自定义原生按钮可调用 `CodeBlockAction` 应用浮动背景、描边和标题栏的主题悬停色。没有标题时操作浮在逻辑末端，并随 hover/focus 显示。代码本身保持 LTR，RTL 镜像外围操作布局。
+
+八套共享风格套用固定 CSS 的两种尺寸、标题字号、内边距、工具栏位置、圆角和键盘焦点圈。Luma 和 Rhea 使用外描边，错误状态和差异行以半透明底色区分。ANSI 的反显和淡色根据当前代码块的实际底色计算。
 
 `CodeBlockProps.SkipTab` 和 `CodeBlockContentProps.SkipTab` 可让 Tab 与 Shift+Tab 跳过代码编辑器。点击、显式聚焦、选区和复制仍可使用，复制等按钮保持原有键盘顺序。Gallery 的终端输出示例可以切换这个行为。 [Code Block 可访问性](https://ui.shadcn.com/docs/components/base/code-block#accessibility)
 

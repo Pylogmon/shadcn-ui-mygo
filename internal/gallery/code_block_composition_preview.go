@@ -184,10 +184,12 @@ func (p *codeBlockCompositionPreviewState) actions(c *ui.Context, window *mygo.W
 	display.CodeBlockWith(c, props, display.CodeBlockSlots{
 		Header: header,
 		Actions: func(child *ui.Context) {
-			if control.Toggle(child, &draft.wrap, "", control.ToggleProps{Label: tr(child, "Wrap lines"), Icon: outlined.WrapText(), Size: control.IconExtraSmall}).Changed() {
+			wrap := control.Toggle(child, &draft.wrap, "", control.ToggleProps{Label: tr(child, "Wrap lines"), Icon: outlined.WrapText(), Size: control.IconExtraSmall})
+			if display.CodeBlockAction(child, wrap).Changed() {
 				child.Invalidate()
 			}
-			if control.Button(child, "", control.ButtonProps{Label: tr(child, "Download"), Icon: outlined.Download(), Size: control.IconExtraSmall, Variant: control.Ghost, Disabled: draft.saving || p.save == nil && window == nil}).Clicked() {
+			download := control.Button(child, "", control.ButtonProps{Label: tr(child, "Download"), Icon: outlined.Download(), Size: control.IconExtraSmall, Variant: control.Ghost, Disabled: draft.saving || p.save == nil && window == nil})
+			if display.CodeBlockAction(child, download).Clicked() {
 				p.download(child, window, draft, name, props.Code)
 			}
 			codeRecipeCopy(props.Code)(child)

@@ -152,14 +152,6 @@ func codeScope(c *ui.Context) *codeBlockScope {
 	return ui.Local(c.Root(), codeBlockScopeKey{}, func() codeBlockScope { return codeBlockScope{} })
 }
 
-func codeMetrics(c *ui.Context) (font, pad float32) {
-	font, pad = 14, 16
-	if codeScope(c).size == CodeBlockSmall {
-		font, pad = 12, 12
-	}
-	return
-}
-
 func codeForeground(c *ui.Context) ui.Color {
 	t := theme.TokensOf(c)
 	if codeScope(c).variant == CodeBlockDestructive {
@@ -179,19 +171,18 @@ func CodeBlock(c *ui.Context, p CodeBlockProps) ui.Element {
 
 func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Element {
 	t := theme.TokensOf(c)
-	bg, border := ui.Transparent, t.Input
-	foreground := t.Foreground
-	if t.Dark {
-		bg = t.Input.Alpha(.3)
+	style := codeBlockStyleOf(t.Style)
+	dimensions := style.dimensions(p.Size)
+	bg, edge := style.surface(t, p.Variant)
+	scope := codeScope(c)
+	previous := *scope
+	header := !p.HideHeader && (slots.Header != nil || p.Title != "" || p.Language != "")
+	*scope = codeBlockScope{size: p.Size, variant: p.Variant, header: header, footer: slots.Footer != nil, floating: !header}
+	defer func() { *scope = previous }()
+	root := ui.Column(c).FillWidth().MinWidth(0).Radius(t.Radius * dimensions.radius).Clip().Background(bg).TextColor(codeForeground(c))
+	if !style.mutedSurface {
+		root.Border(1, edge)
 	}
-	if p.Variant == CodeBlockDestructive {
-		foreground, border = t.Destructive, t.Destructive.Alpha(.3)
-		if t.Dark {
-			border = t.Destructive.Alpha(.4)
-		}
-		bg = ui.Transparent
-	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Radius(t.RadiusLG()).Border(1, border).Clip().Background(bg).TextColor(foreground)
 	if p.State == nil {
 		p.State = ui.Local(root, codeBlockContentStateKey{}, func() CodeBlockState { return CodeBlockState{} })
 	}
@@ -208,11 +199,6 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		root.Role(ui.RoleGroup).Label(p.Label).Description(p.Description)
 	}
 	root.Invalid(!codeFinite(p.Height) || !codeFinite(p.MinHeight) || !codeFinite(p.MaxHeight) || p.Height < 0 || p.MinHeight < 0 || p.MaxHeight < 0)
-	scope := codeScope(c)
-	previous := *scope
-	header := !p.HideHeader && (slots.Header != nil || p.Title != "" || p.Language != "")
-	*scope = codeBlockScope{size: p.Size, variant: p.Variant, header: header, footer: slots.Footer != nil, floating: !header}
-	defer func() { *scope = previous }()
 	var body ui.Element
 	actions := func(child *ui.Context) {
 		if slots.Actions != nil {
@@ -255,12 +241,12 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 			CodeBlockFooter(c.Key(codeFooter), slots.Footer)
 		}
 		if !header && (slots.Actions != nil || !p.HideCopy) {
-			_, pad := codeMetrics(c)
-			a := CodeBlockActions(c.Key(codeActions), actions).Absolute().Top(pad - 4).ZIndex(1).Margin(0)
+			offset := dimensions.actionOffset
+			a := CodeBlockActions(c.Key(codeActions), actions).Absolute().Top(offset).ZIndex(1).Margin(0)
 			if c.Direction() == ui.RightToLeft {
-				a.Left(pad - 4)
+				a.Left(offset)
 			} else {
-				a.Right(pad - 4)
+				a.Right(offset)
 			}
 			if !root.Hovered() && !root.FocusWithin() {
 				a.Opacity(0)
@@ -274,17 +260,20 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		root.Invalid(true)
 	}
 	if handle := ui.Local(body, codeBlockTargetKey{}, func() ui.Handle { return ui.Handle{} }); c.Resolve(*handle).FocusVisible() {
-		root.Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		if p.Variant != CodeBlockDestructive {
+		root.Shadow(0, 0, 0, style.focusWidth, t.Ring.Alpha(style.focusAlpha))
+		if !style.mutedSurface && p.Variant != CodeBlockDestructive {
 			root.BorderColor(t.Ring)
 		}
+	} else if style.mutedSurface {
+		root.Shadow(0, 0, 0, 1, edge)
 	}
 	return root
 }
 
 func CodeBlockHeader(c *ui.Context, content func(*ui.Context)) ui.Element {
-	_, pad := codeMetrics(c)
-	color := theme.TokensOf(c).MutedForeground
+	t := theme.TokensOf(c)
+	pad := codeBlockStyleOf(t.Style).dimensions(codeScope(c).size).padding
+	color := t.MutedForeground
 	if codeScope(c).variant == CodeBlockDestructive {
 		color = codeForeground(c)
 	}
@@ -296,9 +285,9 @@ func CodeBlockHeader(c *ui.Context, content func(*ui.Context)) ui.Element {
 }
 
 func CodeBlockTitle(c *ui.Context, title string) ui.Element {
-	font, _ := codeMetrics(c)
+	font := codeBlockStyleOf(theme.TokensOf(c).Style).dimensions(codeScope(c).size).titleSize
 	leading := float32(20.0 / 14.0)
-	if codeScope(c).size == CodeBlockSmall {
+	if font == 12 {
 		leading = 16.0 / 12.0
 	}
 	return ui.Text(c, title).MinWidth(0).Font(c.Theme().Font).FontSize(font).LineHeight(leading).FontWeight(500).TextColor(codeForeground(c)).SingleLine()
@@ -312,23 +301,24 @@ func CodeBlockActions(c *ui.Context, content func(*ui.Context)) ui.Element {
 	})
 }
 
-// CodeBlockAction applies the source's floating-action surface to an arbitrary
-// native button. Header actions retain their ordinary button appearance.
+// CodeBlockAction applies the code block's action surface to a native button.
 func CodeBlockAction(c *ui.Context, button ui.Element) ui.Element {
+	t := theme.TokensOf(c)
 	if codeScope(c).floating {
-		t := theme.TokensOf(c)
 		button.Background(t.Background)
 		if !button.FocusVisible() {
 			button.Shadow(0, 0, 0, 1, t.Foreground.Alpha(.1))
 		}
+	} else if codeBlockStyleOf(t.Style).mutedSurface && button.Hovered() && !button.IsDisabled() {
+		button.Background(t.Foreground.Alpha(codeBlockTintAlpha(t)))
 	}
 	return button
 }
 
 func CodeBlockFooter(c *ui.Context, content func(*ui.Context)) ui.Element {
-	_, pad := codeMetrics(c)
-	color := theme.TokensOf(c).MutedForeground
-	return ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(0, pad, pad).TextColor(color).Children(func() {
+	t := theme.TokensOf(c)
+	pad := codeBlockStyleOf(t.Style).dimensions(codeScope(c).size).padding
+	return ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(0, pad, pad).TextColor(t.MutedForeground).Children(func() {
 		if content != nil {
 			content(c)
 		}
@@ -478,8 +468,14 @@ func codeViewerBindings(previous []editor.Binding) []editor.Binding {
 }
 
 func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.Element {
-	font, pad := codeMetrics(c)
 	scope := *codeScope(c)
+	t := theme.TokensOf(c)
+	style := codeBlockStyleOf(t.Style)
+	pad := style.dimensions(scope.size).padding
+	font := float32(14)
+	if scope.size == CodeBlockSmall {
+		font = 12
+	}
 	root := ui.Column(c).FillWidth().MinWidth(0).Direction(ui.LeftToRight)
 	s := p.State
 	if s == nil {
@@ -545,17 +541,14 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	if st.Label == "" {
 		st.Label = "Code"
 	}
-	t := theme.TokensOf(c)
 	ct := editor.DefaultTheme(c.Theme())
 	// A nonzero RGB with zero alpha survives the editor theme's zero-means-
 	// default resolver and leaves the actual themed parent surface visible.
 	ct.Background = ui.RGB(1, 1, 1).Alpha(0)
 	ct.Text, ct.LineNumber, ct.ActiveLineNumber = codeForeground(c), t.MutedForeground, t.MutedForeground
 	if ansi != nil {
-		surface := theme.SurfaceOf(c)
-		if t.Dark && scope.variant != CodeBlockDestructive {
-			surface = theme.Composite(t.Input.Alpha(.3), surface)
-		}
+		fill, _ := style.surface(t, scope.variant)
+		surface := theme.Composite(fill, theme.SurfaceOf(c))
 		s.applyANSI(ansi, ct, surface, t.Dark)
 	} else if highlights != nil {
 		s.applyHighlights(highlights, ct)
@@ -584,10 +577,13 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	}
 	top, bottom := pad, pad
 	if scope.header {
-		top /= 2
+		top = 8
+		if scope.size == CodeBlockSmall {
+			top = 6
+		}
 	}
 	if scope.footer {
-		bottom /= 2
+		bottom = 8
 	}
 	// The native editor already reserves eight DIPs before its text.
 	root.Padding(top, pad-8, bottom).Invalid(!valid || geometry.invalid)
@@ -658,6 +654,10 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 			}
 		})
 	})
+	markedLine := t.Muted
+	if style.mutedSurface {
+		markedLine = t.Foreground.Alpha(.05)
+	}
 	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 		if auto || p.ScrollFade == CodeBlockScrollFadeVertical {
 			next := float32(st.LineTop(st.Buffer.LineCount()))
@@ -685,7 +685,7 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 				color := ui.Transparent
 				switch line.Variant {
 				case CodeLineAdded, CodeLineHighlighted:
-					color = t.Muted
+					color = markedLine
 				case CodeLineRemoved:
 					color = t.Destructive.Alpha(.1)
 				}
