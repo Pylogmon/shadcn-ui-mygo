@@ -555,8 +555,10 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 		depth := len(presence.path)
 		depthWidths[depth] = max(depthWidths[depth], panelWidth)
 	}
+	var pendingFocusPath string
 	root.Children(func() {
 		rootPanelBounds := ui.Rect{}
+		submenuOwners := make(map[string]ui.Element)
 		renderPanel := func(depth int, list []overlay.MenuItem, path []string, presence *menuPanelPresence, live bool, highlight string) {
 			panelLabel := label
 			if depth > 0 {
@@ -567,7 +569,8 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 			if p.selectList {
 				role = ui.RoleListBox
 			}
-			panel := ui.Column(c.Key(menuPanelKey(menuPathKey(path)))).Width(panelWidth).Padding(menuPanelPadding).Radius(t.RadiusMD()).Background(t.Popover).TextColor(t.PopoverForeground).Border(1, t.Border).Role(role).Label(panelLabel).InputMethod(live).TabStop(live && depth == state.ActiveDepth)
+			pathKey := menuPathKey(path)
+			panel := ui.Column(c.Key(menuPanelKey(pathKey))).Width(panelWidth).Padding(menuPanelPadding).Radius(t.RadiusMD()).Background(t.Popover).TextColor(t.PopoverForeground).Border(1, t.Border).Role(role).Label(panelLabel).InputMethod(live).TabStop(live && depth == state.ActiveDepth)
 			menu.Surface(c, panel)
 			if runtime.GOOS == "windows" && frame.active && menu.Backdrop(c) == theme.MenuOpaque {
 				panel.Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12))
@@ -575,6 +578,9 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 			if live {
 				panel.Focusable()
 				panel.HandleInput(func(ev ui.InputEvent) bool { return menuInput(state, items, depth, p, rtl, ev) })
+				if owner := submenuOwners[pathKey]; owner.Valid() {
+					owner.Expanded(true).Controls(panel)
+				}
 			} else {
 				panel.Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
 			}
@@ -628,7 +634,7 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 					}
 				}
 				content.W = panelWidth
-				if anchor, ok := panels.anchors[menuPathKey(path)]; ok {
+				if anchor, ok := panels.anchors[pathKey]; ok {
 					attachment = menuAttachmentForSide(anchor, content, subAttachment.side, 5)
 				}
 				menuApplyPose(panel, presence.pose, attachment)
@@ -649,6 +655,9 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 			}
 			if live && state.focus && depth == state.ActiveDepth {
 				panel.Focus()
+				if pendingFocusPath == pathKey {
+					pendingFocusPath = ""
+				}
 			}
 			panel.Children(func() {
 				height := menuContentHeight(list, itemHeight, groupHeight)
@@ -708,13 +717,17 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 						} else if item.Radio {
 							row.Checked(item.Selected)
 						}
+						var submenuKey string
 						if len(item.Children) > 0 {
-							anchorKey := menuPathKey(append(slices.Clone(path), key))
-							seenAnchors[anchorKey] = true
+							submenuKey = menuPathKey(append(slices.Clone(path), key))
+							seenAnchors[submenuKey] = true
 							if bounds := row.LayoutBounds(); bounds.W > 0 && bounds.H > 0 {
-								panels.anchors[anchorKey] = bounds
+								panels.anchors[submenuKey] = bounds
 							}
-							row.HasPopup(ui.PopupMenu).Expanded(depth < len(state.Path) && state.Path[depth] == key)
+							row.HasPopup(ui.PopupMenu)
+							if live && !item.Disabled {
+								submenuOwners[submenuKey] = row
+							}
 						}
 						if item.Destructive {
 							row.TextColor(t.Destructive)
@@ -773,8 +786,13 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 							}
 							if open {
 								menuHighlight(state, depth, key, false)
-								panel.Focus()
 								menuActivate(state, items, depth, p)
+								if state.ActiveDepth == depth {
+									panel.Focus()
+									pendingFocusPath = ""
+								} else if submenuKey != "" {
+									pendingFocusPath = submenuKey
+								}
 								c.Invalidate()
 							}
 						}
@@ -800,13 +818,20 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 					if len(presence.path) == depth {
 						// Same-depth replacements overlap while the old panel leaves;
 						// they never widen the Flyout by another column.
-						renderPanel(depth, menuAtPath(items, presence.path, depth), presence.path, presence, presence.live, presence.highlight)
+						live := presence.live && len(state.Path) >= depth && slices.Equal(presence.path, state.Path[:depth])
+						renderPanel(depth, menuAtPath(items, presence.path, depth), presence.path, presence, live, presence.highlight)
 					}
 				}
 			})
 		}
 	})
-	state.focus, state.reveal = false, false
+	// A row can open a submenu after layout chose which panels to build.
+	// Retain its focus and reveal request until that panel exists.
+	state.focus = pendingFocusPath != "" && state.ActiveDepth > 0 && state.ActiveDepth <= len(state.Path) &&
+		pendingFocusPath == menuPathKey(state.Path[:state.ActiveDepth])
+	if !state.focus {
+		state.reveal = false
+	}
 	for key := range panels.anchors {
 		if !seenAnchors[key] {
 			delete(panels.anchors, key)

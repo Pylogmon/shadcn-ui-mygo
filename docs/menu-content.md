@@ -12,6 +12,8 @@ Typeahead follows the focused panel, accepts committed text, and clears an unmat
 
 When several keys arrive before the next render, submenu navigation and Menubar switching update the target for the next key immediately. Closing a hosted menu prevents the rest of that input batch from acting on its old rows. Selecting a checkbox that stays open and then dismissing the menu sends both the selection and dismissal callbacks.
 
+An expanded submenu trigger exposes a native accessibility relationship to its live panel. Activating the trigger moves focus into the submenu as soon as the panel is built. Escape returns focus one level at a time. A closing panel drops out of the accessibility tree and the trigger loses the relationship while the exit animation finishes.
+
 NativeOS menus and legacy `overlay.InWindow*` menus retain MyGo's menu-selection tracking; `CloseOnSelect` does not override that lifecycle. Legacy styled rows share the inset and indicator geometry. Business actions should update application-owned data through the current callback. Persist models and public handles; never retain a frame Context or Element.
 
 The source defaults and originals are recorded in `pkg/desktop/testdata/shadcn-menu/close-on-click/manifest.json`. This API adds no font dependency.

@@ -354,6 +354,76 @@ func TestMenuContentScopedSubmenusChecksAndFocus(t *testing.T) {
 	}
 }
 
+func TestMenuContentLinksLiveSubmenusAndRestoresFocus(t *testing.T) {
+	state := MenuState{}
+	items := []overlay.MenuItem{
+		{Key: "run", Label: "Run"},
+		{Key: "more", Label: "More", Children: []overlay.MenuItem{
+			{Key: "leaf", Label: "Leaf"},
+			{Key: "nested", Label: "Nested", Children: []overlay.MenuItem{{Key: "deep", Label: "Deep leaf"}}},
+		}},
+		{Key: "other", Label: "Other", Children: []overlay.MenuItem{{Key: "leaf", Label: "Other leaf"}}},
+	}
+	tt := contentTester(&state, items, MenuContentProps{}, false)
+	assertOwner := func(label string, open bool) {
+		t.Helper()
+		row, ok := tt.AccessByRole(ui.RoleMenuItem, label)
+		if !ok || row.HasPopup != ui.PopupMenu || row.Expanded != open {
+			t.Fatalf("%s state = %+v, want expanded=%t and a menu popup", label, row, open)
+		}
+		var targets []string
+		if open {
+			targets = []string{label}
+			if _, exists := tt.AccessByRole(ui.RoleMenu, label); !exists {
+				t.Fatalf("%s submenu missing from accessibility tree", label)
+			}
+		}
+		if !slices.Equal(row.Controls, targets) {
+			t.Fatalf("%s controls %v, want %v", label, row.Controls, targets)
+		}
+	}
+	assertFocus := func(label string) {
+		t.Helper()
+		row, ok := tt.AccessByRole(ui.RoleMenuItem, label)
+		if !ok || !row.Focused {
+			t.Fatalf("focused menu item should be %s, got %+v", label, row)
+		}
+	}
+	assertOwner("More", false)
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(110 * time.Millisecond)
+	assertOwner("More", true)
+	assertFocus("Leaf")
+	if err := tt.Click("Nested"); err != nil {
+		t.Fatal(err)
+	}
+	assertOwner("More", true)
+	assertOwner("Nested", true)
+	assertFocus("Deep leaf")
+
+	tt.Key(0, ui.KeyEscape)
+	assertOwner("Nested", false)
+	assertFocus("Nested")
+	tt.Key(0, ui.KeyEscape)
+	assertOwner("More", false)
+	assertFocus("More")
+	if _, ok := tt.AccessByRole(ui.RoleMenu, "Nested"); ok {
+		t.Fatal("retiring submenu remained accessible")
+	}
+
+	tt.Key(0, ui.KeyRight)
+	items[1].Disabled = true
+	tt.Frame()
+	assertOwner("More", false)
+	assertFocus("Run")
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyRight)
+	assertOwner("Other", true)
+	assertFocus("Other leaf")
+}
+
 func TestMenuContentRTLSubmenuArrows(t *testing.T) {
 	state := MenuState{}
 	items := []overlay.MenuItem{{Key: "more", Label: "More", SubmenuWidth: 176, Children: []overlay.MenuItem{{Key: "one", Label: "One", SubmenuWidth: 144, Children: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}}}}, {Key: "wide", Label: "Wide", SubmenuWidth: 240, Children: []overlay.MenuItem{{Key: "old", Label: "Old"}}}}
