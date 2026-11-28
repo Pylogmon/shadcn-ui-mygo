@@ -17,7 +17,8 @@ type MenuProps struct {
 	Items      []overlay.MenuItem
 	Label      string
 	// Width overrides the root panel width in DIPs. Without an override,
-	// ContextMenu measures standard rows. Menu and custom rows default to 192.
+	// ContextMenu measures standard rows and DropdownMenu follows its trigger.
+	// Menu and custom rows default to 192.
 	Width, MaxHeight float32
 	// ItemHeight is the full height of each themed row, including ItemContent.
 	// Non-positive or non-finite values use a font-aware row of at least 32 DIPs. NativeMenu
@@ -54,17 +55,28 @@ func menuPlacement(placement mygo.Placement, direction ui.Direction) mygo.Placem
 	return mygo.PlacementBottomStart
 }
 
+type menuKind uint8
+
+const (
+	plainMenu menuKind = iota
+	dropdownMenu
+	contextMenu
+)
+
 // Menu opens a shadcn-styled, measured menu in its own native Flyout. The Host
 // is required when opening, and there is no parent-bounded overlay fallback.
 // OnChoose runs in the child UI event; the return reports that key once on the
 // next parent build. Use either to dispatch an action, not both.
 func Menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
-	return menu(c, h, key, anchor, open, state, p, false)
+	return menu(c, h, key, anchor, open, state, p, plainMenu)
 }
+
+// DropdownMenu opens a themed Flyout at the trigger. Standard panels follow
+// the trigger width with a 128-DIP minimum when Width is unspecified.
 func DropdownMenu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
-	return Menu(c, h, key, anchor, open, state, p)
+	return menu(c, h, key, anchor, open, state, p, dropdownMenu)
 }
-func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps, manual bool) (string, error) {
+func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps, kind menuKind) (string, error) {
 	if c == nil || !c.Valid() || !anchor.Valid() {
 		return "", errors.New("desktop: Menu needs a live parent context and anchor")
 	}
@@ -81,6 +93,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		}
 		return result, errors.New("desktop: menu dimensions must be finite")
 	}
+	manual := kind == contextMenu
 	if !manual {
 		anchor.Bind(&state.contextFocus)
 	}
@@ -122,8 +135,17 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	const contextMinimumWidth = 144
 	fitContextWidth := manual && p.Width <= 0 && p.ItemContent == nil
 	var submenuMinWidth float32
-	if manual && p.ItemContent == nil {
-		submenuMinWidth = 128
+	if p.ItemContent == nil {
+		switch kind {
+		case contextMenu:
+			submenuMinWidth = 128
+		case dropdownMenu:
+			submenuMinWidth = 96
+			if width <= 0 {
+				anchorWidth := nativeAnchorDIPs(anchor.Bounds(), c.Zoom()).W
+				width = max(128, float32(math.Ceil(float64(anchorWidth))))
+			}
+		}
 	}
 	if width <= 0 {
 		width = 192
@@ -272,7 +294,7 @@ func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bo
 				Size(contextMenuAnchorSize, contextMenuAnchorSize).IgnoreInput(true).AccessHidden(true)
 		})
 	}
-	value, err := menu(c, h, key, anchor, open, state, p, true)
+	value, err := menu(c, h, key, anchor, open, state, p, contextMenu)
 	target.HasPopup(ui.PopupMenu).Expanded(*open)
 	return value, err
 }

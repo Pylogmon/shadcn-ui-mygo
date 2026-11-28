@@ -83,3 +83,63 @@ func TestContextMenuMeasuresNativeRowsAndSubmenus(t *testing.T) {
 	checkPanel("Tools", 176)
 	checkPanel("More", 128)
 }
+
+func TestDropdownMenuUsesLiveNativeTriggerWidth(t *testing.T) {
+	backend := &itemHeightBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	state, open := desktop.MenuState{}, true
+	triggerWidth, zoom := float32(92), float32(1)
+	props := desktop.MenuProps{Label: "Project actions", Items: []overlay.MenuItem{
+		{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "save", Label: "Save"}}},
+	}}
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		c.SetZoom(zoom)
+		host.BeginFrame()
+		defer host.EndFrame()
+		anchor := ui.ButtonBase(c).Size(triggerWidth, 40).Label("Actions")
+		if _, err := desktop.DropdownMenu(c, host, "actions", anchor, &open, &state, props); err != nil {
+			t.Fatal(err)
+		}
+	}, 640, 320, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("opened %d dropdown surfaces, want 1", len(backend.surfaces))
+	}
+	surface := backend.surfaces[0]
+	checkWidth := func(want int) {
+		t.Helper()
+		panel, ok := surface.tester.AccessByRole(ui.RoleMenu, "Project actions")
+		if !ok || panel.Bounds.W != float32(want) || surface.spec.Width != want || len(backend.surfaces) != 1 || surface.closes != 0 {
+			t.Fatalf("dropdown width did not follow its trigger in place: panel=%v surface=%d want=%d count=%d closes=%d", panel.Bounds, surface.spec.Width, want, len(backend.surfaces), surface.closes)
+		}
+	}
+	checkWidth(128)
+	triggerWidth = 206
+	parent.Frame()
+	checkWidth(206)
+	zoom = 1.25
+	parent.Frame()
+	checkWidth(258)
+	if surface.spec.Anchor.W != triggerWidth*zoom {
+		t.Fatalf("native trigger width=%v want=%v", surface.spec.Anchor.W, triggerWidth*zoom)
+	}
+	props.Width = 164
+	parent.Frame()
+	checkWidth(164)
+	if err := surface.tester.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	surface.tester.SetSize(164+96+4, 180)
+	if panel, ok := surface.tester.AccessByRole(ui.RoleMenu, "More"); !ok || panel.Bounds.W != 96 {
+		t.Fatalf("dropdown submenu did not use its own 96-DIP minimum: %+v", panel)
+	}
+	props.Width = 0
+	props.ItemContent = func(c *ui.Context, item overlay.MenuItem) { ui.Text(c, item.Label) }
+	props.Revision++
+	parent.Frame()
+	checkWidth(192)
+	surface.tester.SetSize(192+192+4, 180)
+	if panel, ok := surface.tester.AccessByRole(ui.RoleMenu, "More"); !ok || panel.Bounds.W != 192 {
+		t.Fatalf("custom dropdown submenu did not retain the shared fallback: %+v", panel)
+	}
+}

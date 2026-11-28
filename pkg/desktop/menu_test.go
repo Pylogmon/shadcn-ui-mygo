@@ -161,6 +161,7 @@ func TestMenuArrowOpeningAndMissingHostError(t *testing.T) {
 }
 
 func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T) {
+	const rootWidth, submenuWidth, gap = 192, 176, 4
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
 	var state MenuState
@@ -177,7 +178,7 @@ func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T)
 		ui.Column(c).Padding(40).Direction(direction).Children(func() {
 			anchor := control.Button(c, "Actions", control.ButtonProps{})
 			_, err := DropdownMenu(c, h, "actions", anchor, &open, &state, MenuProps{
-				Label: "Actions menu", Items: items, Placement: placement,
+				Label: "Actions menu", Items: items, Width: rootWidth, Placement: placement,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -190,7 +191,6 @@ func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T)
 	if len(b.surfaces) != 1 || b.surfaces[0].spec.Placement != mygo.PlacementBottomEnd {
 		t.Fatal("RTL dropdown did not align the Flyout's right edge to its trigger")
 	}
-	const rootWidth, submenuWidth, gap = 192, 176, 4
 	child := ui.NewTester(b.surfaces[0].view, rootWidth, 180)
 	child.Key(0, ui.KeyHome)
 	child.Key(0, ui.KeyLeft)
