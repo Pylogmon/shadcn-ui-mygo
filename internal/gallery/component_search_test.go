@@ -89,29 +89,82 @@ func TestCreatorComponentSearchRevealsSourceOnce(t *testing.T) {
 		{"Button", "controls", "Button compositions", "Button configuration"},
 		{"Textarea", "controls", "Textarea compositions", "Textarea configuration"},
 		{"Switch", "controls", "Switch compositions", "Switch configuration"},
+		{"Toggle", "controls", "Toggle compositions", "Toggle configuration"},
+		{"ToggleGroup", "controls", "Toggle Group compositions", "Toggle Group configuration"},
 		{"Checkbox", "controls", "Checkbox compositions", "Checkbox configuration"},
 		{"RadioGroup", "controls", "Radio Group compositions", "Radio Group configuration"},
 		{"Field", "controls", "Field compositions", "Field configuration"},
+		{"InputGroup", "controls", "Input Group compositions", "Input Group configuration"},
 		{"ButtonGroup", "controls", "Button group examples", "Button group configuration"},
 		{"Disclosure", "display", "Disclosure compositions", "Disclosure configuration"},
+		{"Calendar", "display", "Calendar compositions", "Calendar configuration"},
+		{"Date Picker", "display", "Date Picker compositions", "Date Picker configuration"},
+		{"日期选择器", "display", "Date Picker compositions", "Date Picker configuration"},
+		{"Typography", "text-layout", "Typography compositions", "Typography configuration"},
+		{"排版组合", "text-layout", "Typography compositions", "Typography configuration"},
+		{"CodeBlock", "text-layout", "Code Block compositions", "Code Block configuration"},
+		{"代码块组合", "text-layout", "Code Block compositions", "Code Block configuration"},
+		{"Sidebar", "navigation", "Sidebar compositions", "Sidebar configuration"},
+		{"侧栏组合", "navigation", "Sidebar compositions", "Sidebar configuration"},
 		{"Badge", "content", "Badge compositions", "Badge configuration"},
 		{"Item", "content", "Item compositions", "Item configuration"},
 		{"Empty", "content", "Empty compositions", "Empty configuration"},
 		{"Alert", "content", "Alert compositions", "Alert configuration"},
 		{"HoverCard", "overlays", "Hover card compositions", "Hover card configuration"},
+		{"Tooltip", "overlays", "Tooltip compositions", "Tooltip configuration"},
 		{"Popover", "overlays", "Popover compositions", "Popover configuration"},
 		{"DropdownMenu", "overlays", "Dropdown Menu compositions", "Dropdown Menu configuration"},
+		{"Alert Dialog", "overlays", "Alert Dialog compositions", "Alert Dialog configuration"},
+		{"Sheet", "overlays", "Sheet compositions", "Sheet configuration"},
+		{"Drawer", "overlays", "Drawer compositions", "Drawer configuration"},
+		{"抽屉", "overlays", "Drawer compositions", "Drawer configuration"},
+		{"Command", "overlays", "Command compositions", "Command configuration"},
+		{"Toast", "overlays", "Toast compositions", "Toast configuration"},
+		{"Sonner", "overlays", "Sonner compositions", "Sonner configuration"},
 		{"ContextMenu", "navigation", "Context menu compositions", "Context menu configuration"},
 		{"Menubar", "navigation", "Menubar compositions", "Menubar configuration"},
+		{"Navigation Menu", "navigation", "Navigation Menu compositions", "Navigation Menu configuration"},
+		{"Breadcrumb", "navigation", "Breadcrumb compositions", "Breadcrumb configuration"},
+		{"Pagination", "navigation", "Pagination compositions", "Pagination configuration"},
+		{"Spinner", "text-layout", "Spinner compositions", "Spinner configuration"},
+		{"Skeleton", "display", "Skeleton compositions", "Skeleton configuration"},
+		{"Progress", "display", "Progress compositions", "Progress configuration"},
+		{"头像组合", "display", "Avatar compositions", "Avatar configuration"},
+		{"Resizable", "display", "Resizable compositions", "Resizable configuration"},
+		{"Separator", "text-layout", "Separator compositions", "Separator configuration"},
+		{"Scroll Area", "text-layout", "Scroll Area compositions", "Scroll Area configuration"},
+		{"Table", "display", "Table compositions", "Table configuration"},
+		{"数据表组合", "display", "Data Table compositions", "Data Table configuration"},
+		{"Native Select", "controls", "Native Select compositions", "Native Select configuration"},
+		{"Direction", "text-layout", "Direction", "Direction language"},
+		{"AspectRatio", "text-layout", "Aspect Ratio compositions", "Aspect Ratio configuration"},
+		{"过程追踪组合", "conversation", "Trace compositions", "Trace configuration"},
+		{"标记组合", "conversation", "Marker compositions", "Marker configuration"},
+		{"附件组合", "conversation", "Attachment compositions", "Attachment configuration"},
+		{"消息气泡组合", "conversation", "Bubble compositions", "Bubble configuration"},
+		{"消息组合", "conversation", "Message compositions", "Message configuration"},
+		{"消息滚动组合", "conversation", "Message Scroller compositions", "Message Scroller configuration"},
+		{"问卷组合", "conversation", "Questionnaire compositions", "Questionnaire source configuration"},
 	} {
 		navigate(target.query, target.page, target.card, target.configuration)
 	}
 	s.Config.Appearance = "dark"
 	r.Frame()
 	snapshot("component-search-menubar-rtl-dark")
+	navigate("ResizablePanelGroup", "display", "Resizable compositions", "Resizable configuration")
+	chooseRouteComposition(t, r, "Resizable configuration", "Create: Controlled Resizable")
+	clickRouteComposition(t, r, ui.RoleSplitter, "Resize Left panel")
+	r.Key(0, ui.KeyLeft)
+	if splitter := routeCompositionAccess(t, r, ui.RoleSplitter, "Resize Left panel"); splitter.Now != 35 || !r.HasText("35%") {
+		t.Fatalf("revealed RTL splitter did not update the live percentage: %+v", splitter)
+	}
 	navigate("Input", "controls", "Input compositions", "Input configuration")
 	if *s.inputCompositions.drafts["demo"].texts["api"] != "sk-search-draft" || s.Name != "Sofia Davis" || s.Bio != "" {
 		t.Fatal("search changed the independent draft or original Profile data")
+	}
+	navigate("可调整面板组合", "display", "Resizable compositions", "Resizable configuration")
+	if splitter := routeCompositionAccess(t, r, ui.RoleSplitter, "Resize Left panel"); splitter.Now != 35 {
+		t.Fatalf("resizable layout was lost across Gallery pages: %+v", splitter)
 	}
 	// An unregistered fuzzy query still selects its existing page and consumes
 	// no component target; a page choice cannot accidentally reveal another page.

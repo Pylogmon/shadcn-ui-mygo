@@ -96,11 +96,11 @@ type State struct {
 	selectCompositions                                                             selectCompositionPreviewState
 	tabsCompositions                                                               tabsCompositionPreviewState
 	dialogCompositions                                                             dialogCompositionPreviewState
-	drawerCompositions                                                             drawerCompositionPreviewState
-	baseToastCompositions, sonnerCompositions                                      toastCompositionPreviewState
-	commandCompositions                                                            commandCompositionPreviewState
 	alertDialogCompositions                                                        alertDialogCompositionPreviewState
 	sheetCompositions                                                              sheetCompositionPreviewState
+	drawerCompositions                                                             drawerCompositionPreviewState
+	commandCompositions                                                            commandCompositionPreviewState
+	baseToastCompositions, sonnerCompositions                                      toastCompositionPreviewState
 	kbdCompositions                                                                kbdCompositionPreviewState
 	typographyCompositions                                                         typographyCompositionPreviewState
 	labelCompositions                                                              labelCompositionPreviewState
@@ -173,13 +173,13 @@ type creatorPage struct {
 
 var pages = []creatorPage{
 	{Key: "overview", Label: "Cards", Keywords: []string{"Card", "CardSpacing", "Card compositions", "Meeting Notes"}},
-	{Key: "controls", Label: "Forms & controls", Keywords: []string{"Button", "Combobox", "MultiCombobox", "Autocomplete", "ButtonGroup", "RadioGroup", "Radio", "Field", "FieldComposition", "FieldSet", "FieldGroup", "Input", "InputGroup", "NumberInput", "DateInput", "TimeInput", "FileInput", "ColorPicker", "Color Picker", "颜色选择", "DatePickerInput", "Booking", "Jalali", "Persian", "Slider", "Switch", "Checkbox", "Textarea", "InputOTP", "Select", "Label", "Input Group compositions", "Toggle", "Toggle Group", "Native Select"}},
-	{Key: "display", Label: "Data & display", Keywords: []string{"Table", "DataTable", "Payments", "Payment", "Calendar", "Avatar", "AvatarDropdown", "Accordion", "Collapsible", "Disclosure", "RadiusSettings", "FileTree", "Chart", "BarChart", "LineChart", "AreaChart", "PieChart", "DonutChart", "RadarChart", "RadialChart", "Carousel", "Slides", "Slideshow", "Progress", "Skeleton", "Calendar compositions", "Date Picker", "DatePicker", "Date Picker compositions", "日期选择器", "Data Table compositions", "Avatar compositions", "AvatarGroup", "Resizable", "ResizablePanelGroup", "Resizable compositions"}},
+	{Key: "controls", Label: "Forms & controls", Keywords: []string{"Button", "Combobox", "MultiCombobox", "Autocomplete", "ButtonGroup", "RadioGroup", "Radio", "Field", "FieldComposition", "FieldSet", "FieldGroup", "Input", "InputGroup", "Input Group compositions", "NumberInput", "DateInput", "TimeInput", "FileInput", "ColorPicker", "Color Picker", "颜色选择", "DatePickerInput", "Booking", "Jalali", "Persian", "Slider", "Switch", "Toggle", "Toggle Group", "Checkbox", "Textarea", "InputOTP", "Select", "Native Select", "Label"}},
+	{Key: "display", Label: "Data & display", Keywords: []string{"Table", "DataTable", "Data Table compositions", "Payments", "Payment", "Calendar", "Calendar compositions", "Date Picker", "DatePicker", "Date Picker compositions", "日期选择器", "Avatar", "Avatar compositions", "AvatarGroup", "AvatarDropdown", "Accordion", "Collapsible", "Disclosure", "RadiusSettings", "FileTree", "Chart", "BarChart", "LineChart", "AreaChart", "PieChart", "DonutChart", "RadarChart", "RadialChart", "Carousel", "Slides", "Slideshow", "Progress", "Skeleton", "Resizable", "ResizablePanelGroup", "Resizable compositions"}},
 	{Key: "content", Label: "Content & feedback", Keywords: []string{"Alert", "AlertColors", "Empty", "EmptySearch", "Item", "Badge"}},
-	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio", "Separator", "Scroll Area", "Aspect Ratio", "Direction", "DirectionProvider", "Code Block", "Code Block compositions", "Typography compositions"}},
-	{Key: "overlays", Label: "Overlays", Keywords: []string{"AlertDialog", "Alert Dialog", "Dialog", "Sheet", "Drawer", "Popover", "Tooltip", "HoverCard", "DropdownMenu", "Toast", "Sonner", "Command", "Command Palette", "Tooltip compositions"}},
-	{Key: "conversation", Label: "Messages & questions", Keywords: []string{"Bubble", "Attachment", "Trace", "Message", "Marker", "MessageScroller", "Questionnaire", "Questionnaire workflows", "Migration", "Conditional", "Trace compositions", "Marker compositions", "Attachment compositions", "Bubble compositions", "Message compositions", "Message Scroller compositions", "Questionnaire compositions"}},
-	{Key: "navigation", Label: "Navigation", Keywords: []string{"Tabs", "ContextMenu", "Menubar", "Navigation Menu", "Breadcrumb", "Pagination", "Sidebar", "Sidebar compositions"}},
+	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Typography compositions", "Kbd", "Keyboard", "CodeBlock", "Code Block", "Code Block compositions", "Code", "Spinner", "Skeleton", "Scroll Area", "Aspect Ratio", "Direction", "DirectionProvider", "Separator"}},
+	{Key: "overlays", Label: "Overlays", Keywords: []string{"AlertDialog", "Alert Dialog", "Dialog", "Sheet", "Drawer", "Popover", "Tooltip", "Tooltip compositions", "HoverCard", "DropdownMenu", "Toast", "Sonner", "Command", "Command Palette"}},
+	{Key: "conversation", Label: "Messages & questions", Keywords: []string{"Bubble", "Bubble compositions", "Attachment", "Attachment compositions", "Trace", "Trace compositions", "Message", "Message compositions", "Marker", "Marker compositions", "MessageScroller", "Message Scroller compositions", "Questionnaire", "Questionnaire compositions", "Questionnaire workflows", "Migration", "Conditional"}},
+	{Key: "navigation", Label: "Navigation", Keywords: []string{"Tabs", "ContextMenu", "Menubar", "Navigation Menu", "Breadcrumb", "Sidebar", "Sidebar compositions", "Pagination"}},
 	{Key: "themes", Label: "Colors & themes"},
 }
 
