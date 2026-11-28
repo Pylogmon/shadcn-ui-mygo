@@ -34,6 +34,10 @@ type CommandProps struct {
 	Width, MaxHeight, RowHeight         float32
 	AutoFocus, Disabled, Loading        bool
 	NoLoop, NoFilter, ShowScrollbar     bool
+	// LoadingProgress is a percentage. Nil or an invalid value marks progress
+	// indeterminate. LoadingLabel names the native progress indicator.
+	LoadingProgress *float64
+	LoadingLabel    string
 	// DisablePointerSelection keeps the active row when the pointer moves
 	// across options. Clicking an enabled option still chooses it.
 	DisablePointerSelection bool
@@ -566,22 +570,18 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 				})
 			})
 		})
-		if p.Loading || len(s.items) == 0 {
+		if p.Loading {
+			list.Height(0)
+			commandLoading(c, p, min(80, maxHeight))
+		} else if len(s.items) == 0 {
 			// A status outside the list is never a selectable synthetic command.
 			list.Height(0)
-			ui.Column(c).Height(min(80, maxHeight)).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleStatus).Busy(p.Loading).Children(func() {
-				if p.Loading && p.LoadingContent != nil {
-					p.LoadingContent(c)
-				} else if !p.Loading && p.EmptyContent != nil {
+			ui.Column(c).Height(min(80, maxHeight)).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleStatus).Children(func() {
+				if p.EmptyContent != nil {
 					p.EmptyContent(c)
 				} else {
 					text := p.EmptyText
-					if p.Loading {
-						text = p.LoadingText
-						if text == "" {
-							text = "Loading commands…"
-						}
-					} else if text == "" {
+					if text == "" {
 						text = "No results found."
 					}
 					ui.Text(c, text).FontSize(14).TextColor(t.MutedForeground).Role(ui.RoleStatus)
@@ -593,6 +593,29 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		p.OnSelect(selected)
 	}
 	return chosen
+}
+
+func commandLoading(c *ui.Context, p CommandProps, height float32) {
+	text := p.LoadingText
+	if text == "" {
+		text = "Loading commands…"
+	}
+	label := p.LoadingLabel
+	if label == "" {
+		label = text
+	}
+	value := -1.0
+	if progress := p.LoadingProgress; progress != nil && *progress >= 0 && !math.IsInf(*progress, 0) {
+		value = min(100, *progress)
+	}
+	ui.Column(c).Height(height).FillWidth().AlignItems(ui.Center).Justify(ui.Center).
+		Role(ui.RoleProgress).Label(label).Range(0, 100, value).Busy(true).Children(func() {
+		if p.LoadingContent != nil {
+			ui.Column(c).AlignItems(ui.Center).AccessHidden(true).IgnoreInput(true).Children(func() { p.LoadingContent(c) })
+			return
+		}
+		ui.Text(c, text).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground).AccessHidden(true)
+	})
 }
 
 var commandSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`))

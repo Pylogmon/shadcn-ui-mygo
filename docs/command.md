@@ -31,6 +31,8 @@ Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有�
 
 `Filter` 返回正数匹配分数，组内按分数稳定排序，分组按最高分排序，未分组结果位于分组之前。空查询保持注册顺序并绕过过滤器，清空后恢复原顺序。`NoFilter` 让应用自行提供过滤后的结果。`Loading` 显示加载状态并暂停选择，`Disabled` 禁止输入/选择，`EmptyContent` / `LoadingContent` 可自定义状态内容。
 
+`Loading` 保留搜索框编辑，并提供原生进度条语义。`LoadingProgress` 可传入 0 至 100 的百分比指针，nil、负数和非有限值表示进度未知，大于 100 的数值按 100 处理。`LoadingLabel` 指定辅助技术读取的名称，默认沿用可见的 `LoadingText`。使用 `LoadingContent` 时，自定义内容负责显示，进度和名称由外层进度条统一提供。[cmdk 1.1.1 加载状态](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L848-L867)
+
 `ItemContent` 用当前虚拟行的Context构建非交互内容；行高由 `RowHeight` 约束，有Description时至少48 DIP。含交互按钮、编辑器等的复杂行应使用独立组合而非嵌入选项。分组与分隔符和行一起虚拟化，不会创建不可见结果的无障碍节点。
 
 `CommandDialog` 使用窗口内Dialog焦点作用域，默认宽448 DIP，正常窗口从高度1/3处展开，短窗口会上移并约束列表。`DialogTitle` / `DialogDescription` 提供无障碍说明，`ShowClose` 显示关闭按钮；选择后关闭，query仍由调用方保留。完整平台输入法、屏幕阅读器与视觉矩阵仍待验收。

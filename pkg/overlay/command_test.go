@@ -325,7 +325,7 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 	items := []CommandItem{{Label: "Print", Group: "Documents", Keywords: []string{"paper"}}, {Separator: true}, {Label: "Settings", Description: "Preferences", Group: "Tools", Checked: true}}
 	picks := 0
 	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, AutoFocus: true, Loading: loading,
+		Command(c, &query, CommandProps{Items: items, AutoFocus: true, Loading: loading, LoadingLabel: "Fetching results",
 			ItemContent:    func(row *ui.Context, item CommandItem, active bool) { ui.Text(row, "Custom "+item.Label) },
 			EmptyContent:   func(c *ui.Context) { ui.Text(c, "Nothing matches").Role(ui.RoleStatus) },
 			LoadingContent: func(c *ui.Context) { ui.Text(c, "Fetching results").Role(ui.RoleStatus) },
@@ -362,8 +362,11 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 	query, loading = "", true
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
-	if _, ok := r.AccessByRole(ui.RoleStatus, "Fetching results"); !ok || picks != 0 {
-		t.Fatal("loading custom status or inertness failed")
+	if _, ok := r.AccessByRole(ui.RoleProgress, "Fetching results"); !ok || picks != 0 {
+		t.Fatal("custom loading name or inertness failed")
+	}
+	if _, ok := r.AccessByRole(ui.RoleStatus, "Fetching results"); ok {
+		t.Fatal("custom loading content announced a duplicate status")
 	}
 	if selected, ok := commandSelected(r); ok {
 		t.Fatalf("loading selected a result: %+v", selected)
@@ -381,6 +384,49 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 		}})
 	}), 480, 400)
 	requireCommandHighlight(t, r, "Settings")
+}
+
+func TestCommandLoadingReportsNativeProgress(t *testing.T) {
+	query := ""
+	loading := true
+	var percentage *float64
+	picks := 0
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			Items: []CommandItem{{Label: "Edit"}}, AutoFocus: true, Loading: loading, LoadingProgress: percentage,
+			OnSelect: func(CommandItem) { picks++ },
+		})
+	}), 420, 260)
+	checkProgress := func(want float64) {
+		t.Helper()
+		node, ok := r.AccessByRole(ui.RoleProgress, "Loading commands…")
+		if !ok || !node.Busy || node.Min != 0 || node.Max != 100 || node.Now != want {
+			t.Fatalf("progress = %+v, want a busy 0–100 range with value %v", node, want)
+		}
+	}
+	checkProgress(-1)
+	r.Type("Ed")
+	r.Key(0, ui.KeyEnter)
+	if picks != 0 || query != "Ed" || !r.Focused("Search commands") {
+		t.Fatalf("loading submitted a command or blocked the editor: picks=%v query=%q", picks, query)
+	}
+	for _, step := range []struct{ value, want float64 }{
+		{0, 0}, {35, 35}, {100, 100}, {140, 100}, {-1, -1}, {math.NaN(), -1}, {math.Inf(1), -1},
+	} {
+		percentage = &step.value
+		r.Frame()
+		checkProgress(step.want)
+	}
+	loading = false
+	r.Frame()
+	if _, ok := r.AccessByRole(ui.RoleProgress, "Loading commands…"); ok {
+		t.Fatal("finished loading left a native progress node")
+	}
+	requireCommandHighlight(t, r, "Edit")
+	r.Key(0, ui.KeyEnter)
+	if picks != 1 || !r.Focused("Search commands") {
+		t.Fatal("the results did not become actionable on completion")
+	}
 }
 
 func TestCommandPointerSelectionKeepsNativeInputAndDoesNotOverrideKeyboard(t *testing.T) {
