@@ -89,6 +89,8 @@ control.Field(c, control.FieldProps{
 
 编辑器中无修饰键的 ArrowDown 打开日历。图标触发器可切换开关，Disabled 或 ReadOnly 输入无法打开它。浏览月份时保留文本和日期。选日会更新日期、格式化 Text、清除错误并关闭，焦点返回触发器。对于同窗日历，Escape 关闭并返回触发器，点击外部时保留外部目标焦点。日历支持方向键以及月份和年份键盘操作。
 
+文字和 ArrowDown 在同一批到达时，日历会使用解析后的日期。打开前紧接 Escape 会取消打开，紧接 Tab 或 Shift+Tab 会让焦点正常离开编辑器，已输入的文本仍会解析。输入法正在组字时，编辑器会把 ArrowDown 留给输入法处理。
+
 默认使用逻辑末端对齐，间距 10 DIP、对齐偏移 −8 DIP。用 `SideOffset`、`AlignOffset` 可设置自然语言示例的 8 DIP 和 0 DIP。RTL 会镜像对齐偏移。
 
 `display.DatePickerInput` 在父窗口内打开日历。`desktop.DatePickerInput` 和 `desktop.NativeDatePickerInput` 共用同一原生编辑器与状态，在独立窗口渲染日历。两者接收 `desktop.DatePickerInputProps`，内嵌上面的输入属性并通过 `Popup` 配置浮层。传入父窗口的 `Host`，或在父 Context 中预先调用 `desktop.BindHost`。独立路线的 `parts.Popup` 为空，`parts.ValueChanged` 和 `OnChange` 由收到所选日期的父窗口构建发出。`NativeDatePickerInput` 使用子窗口的平台主题，月份和年份可用系统菜单。变更 `Calendar` 的自定义匹配器或渲染回调时，可递增 `Popup.Revision` 来刷新已打开的子窗口。

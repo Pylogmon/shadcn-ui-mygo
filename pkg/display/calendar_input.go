@@ -60,25 +60,50 @@ type DatePickerInputParts struct {
 }
 
 type dateInputMountKey struct{ state *DatePickerInputState }
+
+type dateInputPopupAction uint8
+
+const (
+	dateInputPopupUnchanged dateInputPopupAction = iota
+	dateInputPopupOpen
+	dateInputPopupClose
+)
+
 type dateInputRuntime struct {
-	editor, trigger                   ui.Handle
-	openRequested, enabled, composing bool
-	marked, commitPending             bool
-	nativeMarkedSeen                  bool
-	parsed, closed                    bool
-	lastText                          string
-	pending                           bool
-	pendingDate                       time.Time
+	editor, trigger       ui.Handle
+	popupAction           dateInputPopupAction
+	escapeWhileClosed     bool
+	enabled, composing    bool
+	marked, commitPending bool
+	nativeMarkedSeen      bool
+	parsed, closed        bool
+	lastText              string
+	pending               bool
+	pendingDate           time.Time
 }
 
 func (s *dateInputRuntime) Close() error { *s = dateInputRuntime{closed: true}; return nil }
-func (s *dateInputRuntime) input(event ui.InputEvent) bool {
-	if !s.enabled || s.composing || event.Kind != ui.InputKeyDown || event.Mods != 0 {
+func (s *dateInputRuntime) input(open bool, event ui.InputEvent) bool {
+	if !s.enabled || event.Kind != ui.InputKeyDown {
 		return false
 	}
-	if event.Key == ui.KeyDown {
-		s.openRequested = true
+	if event.Key == ui.KeyTab && event.Mods&^ui.Shift == 0 && s.popupAction == dateInputPopupOpen {
+		s.popupAction = dateInputPopupUnchanged
+		return false
+	}
+	if event.Mods != 0 || s.marked || s.composing && !s.commitPending {
+		return false
+	}
+	switch event.Key {
+	case ui.KeyDown:
+		s.popupAction = dateInputPopupOpen
 		return true
+	case ui.KeyEscape:
+		if open || s.popupAction == dateInputPopupOpen {
+			s.popupAction = dateInputPopupClose
+			return true
+		}
+		s.escapeWhileClosed = true
 	}
 	return false
 }
@@ -105,10 +130,6 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 	mount := ui.Box(c).Key(dateInputMountKey{state}).Absolute().Size(0, 0).AccessHidden(true).IgnoreInput(true)
 	runtime := ui.Local(mount, "date-picker-input", func() dateInputRuntime { return dateInputRuntime{} })
 	runtime.enabled = !p.Input.Disabled && !p.Input.ReadOnly
-	if runtime.openRequested {
-		state.Open = runtime.enabled
-		runtime.openRequested = false
-	}
 	if !runtime.enabled {
 		state.Open = false
 	}
@@ -143,7 +164,9 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 			state.Open = !state.Open
 		}
 	}}, func() ui.Element {
-		parts.Editor = control.Input(c, &state.Text, inputProps).Bind(&runtime.editor).HandleInput(runtime.input)
+		parts.Editor = control.Input(c, &state.Text, inputProps).Bind(&runtime.editor).HandleInput(func(event ui.InputEvent) bool {
+			return runtime.input(state.Open, event)
+		})
 		return parts.Editor
 	})
 	// Observe the ancestor, preserving control.Input's own native composition/
@@ -205,6 +228,26 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 		runtime.nativeMarkedSeen = false
 	}
 	parts.Editor.Invalid(p.Input.Invalid || state.Error != "")
+	action, escapeWhileClosed := runtime.popupAction, runtime.escapeWhileClosed
+	runtime.popupAction, runtime.escapeWhileClosed = dateInputPopupUnchanged, false
+	switch action {
+	case dateInputPopupOpen:
+		if runtime.enabled && !composing && parts.Editor.Focused() {
+			if escapeWhileClosed && !state.Open {
+				// Let enclosing controls handle their Escape while the
+				// calendar is still closed, then honor the later Down.
+				runtime.popupAction = dateInputPopupOpen
+				c.Invalidate()
+			} else {
+				state.Open = true
+			}
+		}
+	case dateInputPopupClose:
+		if state.Open {
+			state.Open = false
+			parts.Trigger.Focus()
+		}
+	}
 	gap, offset := float32(10), float32(-8)
 	if p.SideOffset != nil {
 		gap = *p.SideOffset

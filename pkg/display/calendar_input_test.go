@@ -2,12 +2,71 @@ package display
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 )
+
+func TestDatePickerInputOrdersBatchedPopupKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		open         bool
+		keys         []ui.InputEvent
+		consumed     []bool
+		action       dateInputPopupAction
+		closedEscape bool
+	}{
+		{
+			name: "cancel pending open", keys: []ui.InputEvent{{Key: ui.KeyDown}, {Key: ui.KeyEscape}},
+			consumed: []bool{true, true}, action: dateInputPopupClose,
+		},
+		{
+			name: "open after unrelated Escape", keys: []ui.InputEvent{{Key: ui.KeyEscape}, {Key: ui.KeyDown}},
+			consumed: []bool{false, true}, action: dateInputPopupOpen, closedEscape: true,
+		},
+		{
+			name: "forward Tab takes focus", keys: []ui.InputEvent{{Key: ui.KeyDown}, {Key: ui.KeyTab}},
+			consumed: []bool{true, false}, action: dateInputPopupUnchanged,
+		},
+		{
+			name: "backward Tab takes focus", keys: []ui.InputEvent{{Key: ui.KeyDown}, {Key: ui.KeyTab, Mods: ui.Shift}},
+			consumed: []bool{true, false}, action: dateInputPopupUnchanged,
+		},
+		{
+			name: "escape an open calendar from the editor", open: true, keys: []ui.InputEvent{{Key: ui.KeyEscape}},
+			consumed: []bool{true}, action: dateInputPopupClose,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime := dateInputRuntime{enabled: true}
+			var consumed []bool
+			for _, event := range tc.keys {
+				event.Kind = ui.InputKeyDown
+				consumed = append(consumed, runtime.input(tc.open, event))
+			}
+			if !slices.Equal(consumed, tc.consumed) || runtime.popupAction != tc.action || runtime.escapeWhileClosed != tc.closedEscape {
+				t.Fatalf("consumed=%v action=%v closed Escape=%v", consumed, runtime.popupAction, runtime.escapeWhileClosed)
+			}
+		})
+	}
+}
+
+func TestDatePickerInputUsesLatestCompositionForArrowDown(t *testing.T) {
+	runtime := dateInputRuntime{enabled: true}
+	down := ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDown}
+	runtime.observe(ui.InputEvent{Kind: ui.InputCompose, Text: "2025-07-09"})
+	if runtime.input(false, down) || runtime.popupAction != dateInputPopupUnchanged {
+		t.Fatal("ArrowDown interrupted native preedit before the editor rebuilt")
+	}
+	runtime.composing = true // The last build still reflected the marked text.
+	runtime.observe(ui.InputEvent{Kind: ui.InputText, Text: "2025-07-09"})
+	if !runtime.input(false, down) || runtime.popupAction != dateInputPopupOpen {
+		t.Fatal("a completed native edit did not allow the next ArrowDown")
+	}
+}
 
 func TestDatePickerInputNativeParseDraftBrowseAndSelection(t *testing.T) {
 	loc := time.FixedZone("Recipe", 8*3600)

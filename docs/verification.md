@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- 可编辑日期输入先应用原生文本，再处理 ArrowDown 打开请求。随后的 Escape、Tab 或 Shift+Tab 可取消打开或正常交接焦点，先按 Escape 再按 ArrowDown 仍可打开日历。macOS 实窗通过 30 条流程，覆盖同窗、独立 Flyout 和平台主题路线，以及有效文本、无效草稿、提交回调、往返 Tab 和日历内取消回焦。Go 回归验证原生组字期间的 ArrowDown 留给编辑器，提交组字后的 ArrowDown 则可打开。日期专项三轮共 207 项通过，全库 4579 项通过，跳过一项 Windows 专用测试。竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [可编辑日期输入](date-input.md)
 - 日历按输入顺序处理翻页、移动光标和确认，跨月确认提交当前日期。对照固定 DayPicker 9.8.1 补齐 Shift 加方向键的跳月、跳年。多月网格按实际焦点处理输入，切换标题下拉时保留同一轮构建的月份身份。macOS 实窗通过 23 条流程，覆盖 Gregorian 闰日、RTL、跨年、双端范围、无障碍焦点、Tab 交接，以及独立窗口和同窗选择器取消后拦住晚到的 Enter。Go 回归另覆盖 Persian 受控切月、长按确认和禁用日期。日期专项三轮共 186 项通过，全库 4572 项通过，跳过一项 Windows 专用测试。日期竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [日期键盘规则](date-input.md)
 - 已打开的桌面子菜单现在由对应触发项通过无障碍关联指向。点击或通过无障碍动作打开后，焦点进入实际子菜单。Escape 逐层返回，退场面板立即移出无障碍树。macOS 五组实窗流程通过，覆盖下拉菜单、右键菜单、菜单栏、RTL、减少动态效果和动态禁用祖先；另从 AppKit 直接读取并核对 `AXLinkedUIElements` 和焦点，合拢后关联清空。Go 回归覆盖两级关联、退场、禁用和同层分支，以及既有自定义编辑器行为。菜单和 Select 专项三轮共 1464 项通过，全库 4561 项通过，跳过一项 Windows 专用测试。菜单竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - 桌面菜单按面板维护跳选，输入无匹配时清除前缀，空格在搜索中继续匹配多词名称。重复首字母可轮选，启用的双首字母名称仍可拼写。对照固定 Base UI 1.6.0 的 Menu 500 毫秒及 Select 750 毫秒；Go 回归验证精确超时边界、禁用项、RTL 和包含连接符的 Unicode 文本。macOS 实窗复验 13 条流程，覆盖下拉、右键、菜单栏、桌面 Select 和已提交的阿拉伯语文本。Menu 与 Select 专项三轮共 1080 项通过，全库 4560 项通过，跳过一项 Windows 专用测试。菜单竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [跳选规则与来源](menu-content.md)
