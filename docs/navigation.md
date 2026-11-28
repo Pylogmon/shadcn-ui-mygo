@@ -1,6 +1,6 @@
 # 独立导航面板
 
-`navigation.NavigationMenuWith` 将描述链接或任意 Go 内容放入独立 shadcn Flyout，接收明确的父窗口 Host。`NativeNavigationMenu` 使用系统菜单，适合简单路由树。原始 `NavigationMenu(c,items)` 保留为已废弃的窗口内接口，迁移时选择上述两套 API。
+`navigation.NavigationMenuWith` 将描述链接或任意 Go 内容放入独立 shadcn Flyout，接收明确的父窗口 Host。`NativeNavigationMenu` 使用系统菜单，适合简单路由树。`NativeNavigationMenuWith` 复用带 `Links` 的路由定义及 URL 解析。原始 `NavigationMenu(c,items)` 保留为已废弃的窗口内接口。
 
 ```go
 // host 在 App.WhenReady 中、创建父窗口后由 desktop.NewHost(window) 初始化。
@@ -31,6 +31,9 @@ func view(c *ui.Context) {
                         }
                     }},
             },
+            URL: func(key string) string {
+                return map[string]string{"start": "/docs/start", "theme": "/docs/theme"}[key]
+            },
             OnTab: func(backward bool) { afterNavigation.Focus() },
         })
     // 按应用约定显示 err；没有 Host 时不会退回窗口内浮层。
@@ -41,11 +44,17 @@ func view(c *ui.Context) {
 
 Content 必须使用传入的子 Context，不能引用父窗口某帧的 Element。`choose` 仅在面板仍处于活动状态时提交非空路由；同一选择回调的重复通知不会重复执行。选中值写入调用方 `*string`，父窗口下一帧的返回 Element 报告 Changed。`OnSelect` 是另一条业务动作通知路径，调用方选择其中一条处理。
 
+`URL` 可按链接 Key 返回目的地。相对 URL 使用父窗口的 MyGo Router，绝对 URL 交给父窗口的系统打开服务。返回空字符串时只更新选中项并通知 `OnSelect`。弹窗已经打开时也会使用父窗口最新提交的 URL 解析器和回调。父级禁用会关闭面板。
+
 零 Height 自动测量内容，零 Width 使用组件默认宽度；各项可以有不同尺寸。标准 MyGo 后端在同一窗口内调整几何并保留已访问面板的局部状态；只有其他不可变原生选项变化才重建。注入后端若不实现 `desktop.SizeSurface`，保留原来的尺寸变化重建行为。`Duration` 为负或桌面减少动画时直接采用目标几何。
 
-方向键在标题与描述链接间导航，文本编辑器保留自己的 caret 键；任意内容中的原生 Tab 顺序保留。内容首末边界通过真实可访问的面板区域检测；`OnTab` 可使用稳定 Handle 把焦点交给父窗口真实相邻控件。没有回调时恢复当前标题。
+横向方向键逐个切换可用的导航项，RTL 用左方向键前进。浮层会在每次按键时切到新面板，接着按 Enter 会选择新面板里的链接，按 Escape 会回到当前面板的标题。方向键移到独立链接时会关闭浮层并聚焦链接。`NoLoop` 让样式版和系统版都停在第一项或最后一项。
+
+文本编辑器保留自己的光标键。自定义内容保留原生 Tab 顺序。内容首末边界通过真实可访问的面板区域检测。`OnTab` 可使用稳定 Handle 把焦点交给父窗口真实相邻控件。没有回调时恢复当前标题。
 
 外部闭包数据变化时增加 `Revision`。首次未访问面板延迟构建，避免隐藏内容的初始 AutoFocus 争抢。MyGo 当前显式 `Focus` / `AutoFocus` 可以绕过禁用祖先，已访问的隐藏内容动态创建新编辑器时，应先检查 `element.IsDisabled()` 再请求焦点。运行时统一 inert-focus 约束仍是完整目标的未完成项。
+
+在 Gallery 搜索 **Navigation Menu** 可打开 5 个固定上游配置。文档的默认示例和 RTL 示例在窗口宽度低于 768 DIP 时隐藏 Components，Create 示例在窄窗口保留入口并使用单列。RTL 可选择原文的阿拉伯语、希伯来语和英文。点击路由链接会显示预览内的目的地，每个示例状态独立。系统菜单遵循平台样式。独立 Flyout 保留图标、描述和响应式网格。[上游清单](upstream.json)
 
 ## 面包屑与分页
 
@@ -69,7 +78,9 @@ URL 祖先是真实原生 Link，按 Enter 导航；相对 URL 优先使用当�
 
 选择以返回 Key 或 OnSelect 通知，避免同时把两条通知当成两个业务事件。Flyout 结果在当前父帧重查祖先：已移除、禁用、变为当前页或 URL 改变的旧结果不会触发路由。菜单内容变化自动增加 Revision；Host 的 BeginFrame/EndFrame 负责离页清理。系统菜单的 tracking/cancel 能力取决于 MyGo 平台接口。
 
-完全自定义组合可用 BreadcrumbNav/List/Link/Page/Separator/Ellipsis。BreadcrumbLink 的可选 Handle 绑定真实 Link，而返回值是可继续设置样式的视觉容器。
+完全自定义组合可用 BreadcrumbNav/List/ListItem/Link/Page/Separator/Ellipsis。BreadcrumbLink 的可选 Handle 绑定真实 Link，返回值是可继续设置样式的视觉容器。需要交互省略号时，把 `BreadcrumbEllipsis` 放入实际菜单触发器。单独的 `BreadcrumbEllipsis` 是装饰。
+
+在 Gallery 搜索 **Breadcrumb** 可打开 11 个配置，包括点分隔符、独立菜单、装饰性省略号、链接和阿拉伯语及希伯来语布局。示例链接走预览内的 Router。链接组件示例的 `#link-component` 会滚动到当前预览，MyGo Router 的历史记录保存路径和查询参数。
 
 ```go
 var page = 1
@@ -84,4 +95,8 @@ navigation.PaginationWith(c, &page, navigation.PaginationProps{
 
 SiblingCount/BoundaryCount 的指针允许明确配置零；旧 Siblings 零值仍默认一个相邻页。算法只遍历边界和相邻窗口，支持 MaxInt 总页数；默认最多生成 4096 个数字控件，超出请求标记 Invalid/inert，不静默截断。上一页/下一页的身份不随目标页变化，连续 Enter 保持焦点。
 
-窄窗口自动省略前后按钮文字，Compact 可显式启用；AlwaysShowText 保留文字。箭头适应 RTL；PageContent 为非交互视觉回调，PageLabel 设置完整可访问名称。一至三位页码保持 36 DIP，长页码按原生文字内容宽度展开，避免多个边界变成无法区分的省略文本。极大数字保持有限控件区域和完整 AX 名称；完整超窄容器/平台/视觉矩阵仍需验收。
+窄窗口自动省略前后按钮文字，Compact 可显式启用，AlwaysShowText 保留文字。页码在窄容器中换行，箭头适应 RTL。PageContent 为非交互视觉回调，PageLabel 设置完整可访问名称。一至三位页码保持 36 DIP，长页码按原生文字内容宽度展开。极大数字保持完整可访问名称，已在 224 DIP 窗口中验证箭头可点击与持续回焦。完整平台与视觉矩阵仍需验收。
+
+**组合式分页**使用 `PaginationNav`、`PaginationContent` 和 `PaginationItem` 排列前后页、页码和省略号。`PaginationLink`、`PaginationPrevious`、`PaginationNext` 共享 `PaginationLinkProps`，可设置原生链接目的地、活动与禁用状态。点击或键盘激活时返回的元素报告 `Changed()`，页码由应用控制。
+
+在 Gallery 搜索 **Pagination** 可打开 9 个配置，包括纯页码、前后页与每页行数选择、可返回上一历史记录的路由链接，以及使用 ١、٢、٣ 的阿拉伯语布局和希伯来语布局。每页行数示例用 250 行演示数据，调整行数后回到第一页。各配置独立保存页码。[上游清单](upstream.json)

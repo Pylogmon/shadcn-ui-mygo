@@ -90,6 +90,7 @@ func (s *State) cardHeader(c *ui.Context, title, description string) ui.Element 
 func (s *State) navigationPreview(c *ui.Context) {
 	s.heading(c, "Find your way.", "Tabs, routes and menus with native keyboard and focus behavior.")
 	s.breadcrumbPreview(c)
+	s.componentPreview(c, "breadcrumb", func() { s.breadcrumbCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	columns(c, func() {
 		display.Card(c, func() {
 			s.cardHeader(c, "Tabs", "Arrow keys select a tab. The header action shares the selected view.")
@@ -119,9 +120,11 @@ func (s *State) navigationPreview(c *ui.Context) {
 		}).Label(tr(c, "Project menu preview"))
 	})
 	s.routePanelsPreview(c)
+	s.componentPreview(c, "navigation-menu", func() { s.navigationMenuCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "tabs", func() { s.tabsCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "context-menu", func() { s.contextMenuCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "menubar", func() { s.menubarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.sidebarPreview(c)
 	s.paginationPreview(c)
+	s.componentPreview(c, "pagination", func() { s.paginationCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 }

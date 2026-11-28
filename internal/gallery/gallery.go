@@ -68,6 +68,9 @@ type State struct {
 	dropdownCompositions                                                           dropdownCompositionPreviewState
 	contextMenuCompositions                                                        contextMenuCompositionPreviewState
 	menubarCompositions                                                            menubarCompositionPreviewState
+	navigationMenuCompositions                                                     navigationMenuCompositionPreviewState
+	breadcrumbCompositions                                                         breadcrumbCompositionPreviewState
+	paginationCompositions                                                         paginationCompositionPreviewState
 	spinnerCompositions                                                            spinnerCompositionPreviewState
 	skeletonCompositions                                                           skeletonCompositionPreviewState
 	progressCompositions                                                           progressCompositionPreviewState
@@ -167,7 +170,7 @@ var pages = []creatorPage{
 	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio", "Separator", "Scroll Area", "Aspect Ratio", "Direction", "DirectionProvider", "Code Block", "Code Block compositions"}},
 	{Key: "overlays", Label: "Overlays", Keywords: []string{"AlertDialog", "Alert Dialog", "Dialog", "Sheet", "Drawer", "Popover", "Tooltip", "HoverCard", "DropdownMenu", "Toast", "Sonner", "Command", "Command Palette", "Tooltip compositions"}},
 	{Key: "conversation", Label: "Messages & questions", Keywords: []string{"Bubble", "Attachment", "Trace", "Message", "Marker", "MessageScroller", "Questionnaire", "Questionnaire workflows", "Migration", "Conditional"}},
-	{Key: "navigation", Label: "Navigation", Keywords: []string{"Tabs", "ContextMenu", "Menubar"}},
+	{Key: "navigation", Label: "Navigation", Keywords: []string{"Tabs", "ContextMenu", "Menubar", "Navigation Menu", "Breadcrumb", "Pagination"}},
 	{Key: "themes", Label: "Colors & themes"},
 }
 
