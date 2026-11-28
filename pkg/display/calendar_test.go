@@ -1,6 +1,7 @@
 package display
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -9,6 +10,43 @@ import (
 
 func civil(year int, month time.Month, day int) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+func TestCalendarLocalWeekNumberAndCustomDayGeometry(t *testing.T) {
+	date := civil(2026, time.January, 12)
+	p := CalendarProps{Locale: "en-US", CellSize: 40, WeekNumbers: true, FirstWeekContainsDate: 1,
+		DayDescription: func(day CalendarDay) string {
+			if day.Date.Day() == 12 {
+				return "Nightly rate $100"
+			}
+			return ""
+		}}
+	r := displayTester(func(c *ui.Context) { CalendarWith(c, &date, p) })
+	firstWeek := func() string {
+		t.Helper()
+		for _, entry := range r.AccessAll() {
+			if entry.Role == ui.RoleRowHeader {
+				return entry.Name
+			}
+		}
+		t.Fatal("missing native week number")
+		return ""
+	}
+	if first := firstWeek(); first != "1" {
+		t.Fatalf("year-crossing first row = %q, want local week 1", first)
+	}
+	cell, ok := r.AccessByRole(ui.RoleCell, "January 12, 2026")
+	if !ok || cell.Bounds.W != 40 || cell.Bounds.H != 40 || cell.Description != "Nightly rate $100" || !cell.Selected {
+		t.Fatalf("custom size/description didn't reach a native date cell: %+v", cell)
+	}
+	p.FirstWeekContainsDate, p.CellSize = 0, float32(math.Inf(1))
+	r.Frame()
+	if first := firstWeek(); first != "52" {
+		t.Fatalf("legacy ISO first row = %q, want week 52", first)
+	}
+	if cell, ok := r.AccessByRole(ui.RoleCell, "January 12, 2026"); !ok || cell.Bounds.W != 32 || cell.Bounds.H != 32 {
+		t.Fatalf("nonfinite size did not use the default square: %+v", cell)
+	}
 }
 
 func TestCalendarRangeSelectionConstraintsAndDisabledInterior(t *testing.T) {

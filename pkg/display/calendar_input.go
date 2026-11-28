@@ -36,8 +36,20 @@ type DatePickerInputProps struct {
 	// Nil uses the fixed editable recipe's bottom-end placement, 10-DIP gap
 	// and -8-DIP alignment offset. The natural-language recipe uses 8 and 0.
 	SideOffset, AlignOffset *float32
+	// RenderPopup optionally hosts the calendar in a separate context. Return
+	// a live panel for same-window rendering or an empty Element for a flyout.
+	RenderPopup func(*ui.Context, ui.Element, DatePickerInputPopup) ui.Element
 	// OnChange runs in the current build only after an accepted date changes.
 	OnChange func(time.Time)
+}
+
+// DatePickerInputPopup describes the calendar passed to a custom popup host.
+type DatePickerInputPopup struct {
+	Open                    *bool
+	Label                   string
+	SideOffset, AlignOffset float32
+	// Content builds the calendar in the context supplied by the host.
+	Content func(*ui.Context)
 }
 
 type DatePickerInputParts struct {
@@ -55,6 +67,8 @@ type dateInputRuntime struct {
 	nativeMarkedSeen                  bool
 	parsed, closed                    bool
 	lastText                          string
+	pending                           bool
+	pendingDate                       time.Time
 }
 
 func (s *dateInputRuntime) Close() error { *s = dateInputRuntime{closed: true}; return nil }
@@ -98,15 +112,20 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 	if !runtime.enabled {
 		state.Open = false
 	}
-	model := modelFor(p.Calendar.System)
+	system := p.Calendar.System
+	model := modelFor(system)
 	format := p.Format
 	if format == nil {
+		locale := p.Calendar.Locale
+		if locale == "" {
+			locale = c.Locale()
+		}
 		format = func(value time.Time) string {
 			if value.IsZero() {
 				return ""
 			}
-			if p.Calendar.System == CalendarPersian {
-				return model.label(c.Locale(), value, false)
+			if system == CalendarPersian {
+				return model.label(locale, value, false)
 			}
 			return value.Format("January 02, 2006")
 		}
@@ -131,6 +150,18 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 	// submit observer. Preedit can temporarily delete a selected span before
 	// the native editor exposes Composing; the observed marker covers that pass.
 	parts.Root.ObserveInput(runtime.observe)
+	publishPending := func() {
+		if runtime.pending {
+			value := runtime.pendingDate
+			runtime.pending = false
+			parts.ValueChanged = true
+			parts.Trigger.Focus()
+			if p.OnChange != nil {
+				p.OnChange(value)
+			}
+		}
+	}
+	publishPending()
 	nativeComposing := parts.Editor.Composing()
 	if nativeComposing {
 		runtime.nativeMarkedSeen = true
@@ -154,12 +185,13 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 		if err != nil {
 			state.Error = err.Error()
 		} else {
-			parts.ValueChanged = !pickerInputEqual(*date, parsed)
+			changed := !pickerInputEqual(*date, parsed)
+			parts.ValueChanged = parts.ValueChanged || changed
 			*date = parsed
 			if !parsed.IsZero() {
 				state.Month = parsed
 			}
-			if parts.ValueChanged && p.OnChange != nil {
+			if changed && p.OnChange != nil {
 				p.OnChange(parsed)
 			}
 		}
@@ -173,38 +205,39 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 		runtime.nativeMarkedSeen = false
 	}
 	parts.Editor.Invalid(p.Input.Invalid || state.Error != "")
-	t := theme.TokensOf(c)
-	parts.Popup = ui.PopoverBase(c, parts.Trigger, &state.Open, func(panel ui.Element) {
-		gap, offset := float32(10), float32(-8)
-		if p.SideOffset != nil {
-			gap = *p.SideOffset
+	gap, offset := float32(10), float32(-8)
+	if p.SideOffset != nil {
+		gap = *p.SideOffset
+	}
+	if p.AlignOffset != nil {
+		offset = *p.AlignOffset
+	}
+	if c.Direction() == ui.RightToLeft {
+		offset = -offset
+	}
+	calendar := p.Calendar
+	calendar.Month = &state.Month
+	calendar.Browse, calendar.AutoFocus = true, true
+	popup := DatePickerInputPopup{Open: &state.Open, Label: triggerLabel + " calendar", SideOffset: gap, AlignOffset: offset, Content: func(child *ui.Context) {
+		working := *date
+		if CalendarWith(child, &working, calendar).Changed() && state.Open && !runtime.closed {
+			runtime.pending, runtime.pendingDate = !pickerInputEqual(*date, working), working
+			*date = working
+			state.Text, state.Error = format(working), ""
+			runtime.lastText, runtime.parsed = state.Text, true
+			state.Open = false
 		}
-		if p.AlignOffset != nil {
-			offset = *p.AlignOffset
-		}
-		if c.Direction() == ui.RightToLeft {
-			offset = -offset
-		}
-		panel.Role(ui.RoleDialog).Label(triggerLabel+" calendar").AttachTo(parts.Trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Left(offset).Margin(gap, 0, 0, 0).Background(t.Popover).TextColor(t.PopoverForeground).Border(1, t.Border).Radius(t.RadiusMD()).Transition(motion.Popup(c))
-		panel.Children(func() {
-			working := *date
-			props := p.Calendar
-			props.Month = &state.Month
-			props.Browse, props.AutoFocus = true, true
-			if CalendarWith(c, &working, props).Changed() {
-				parts.ValueChanged = !pickerInputEqual(*date, working)
-				*date = working
-				state.Text, state.Error = format(working), ""
-				runtime.lastText, runtime.parsed = state.Text, true
-				state.Open = false
-				if parts.ValueChanged && p.OnChange != nil {
-					p.OnChange(working)
-				}
-				parts.Root.SetChanged()
-				parts.Trigger.Focus()
-			}
+	}}
+	if p.RenderPopup != nil {
+		parts.Popup = p.RenderPopup(c, parts.Trigger, popup)
+	} else {
+		t := theme.TokensOf(c)
+		parts.Popup = ui.PopoverBase(c, parts.Trigger, popup.Open, func(panel ui.Element) {
+			panel.Role(ui.RoleDialog).Label(popup.Label).AttachTo(parts.Trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Left(offset).Margin(gap, 0, 0, 0).Background(t.Popover).TextColor(t.PopoverForeground).Border(1, t.Border).Radius(t.RadiusMD()).Transition(motion.Popup(c))
+			panel.Children(func() { popup.Content(c) })
 		})
-	})
+	}
+	publishPending()
 	if parts.Popup.Valid() {
 		parts.Trigger.Controls(parts.Popup)
 		if parts.Popup.Dismissed() && !parts.Popup.PressedOutside() {
@@ -216,6 +249,9 @@ func DatePickerInput(c *ui.Context, date *time.Time, state *DatePickerInputState
 		}
 	}
 	parts.Trigger.Expanded(state.Open)
+	if parts.Editor.Changed() || parts.ValueChanged {
+		parts.Root.SetChanged()
+	}
 	return parts
 }
 

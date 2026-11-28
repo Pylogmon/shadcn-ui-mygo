@@ -33,6 +33,7 @@ var persianMonthDays = [...]int64{0, 31, 62, 93, 124, 155, 186, 216, 246, 276, 3
 var persianMonths = [...]string{"فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"}
 var persianWeekdays = [...]string{"یک‌شنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه", "شنبه"}
 var persianShortWeekdays = [...]string{"۱ش", "۲ش", "۳ش", "۴ش", "۵ش", "ج", "ش"}
+var saudiShortWeekdays = [...]string{"أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"}
 
 // The conversion formulas below are adapted from date-fns-jalali 4.1.0-0,
 // _lib/jalali.js (MIT). Its original and license are archived in testdata.
@@ -227,6 +228,9 @@ func (m calendarModel) weekdays(locale string) []string {
 	if m.system == CalendarPersian {
 		return persianShortWeekdays[:]
 	}
+	if strings.EqualFold(locale, "ar-SA") {
+		return saudiShortWeekdays[:]
+	}
 	names := i18n.Weekdays(locale, i18n.Short, true)
 	return names[:]
 }
@@ -236,6 +240,9 @@ func (m calendarModel) firstWeekday(c *ui.Context, p CalendarProps) time.Weekday
 	}
 	if m.system == CalendarPersian {
 		return time.Saturday
+	}
+	if p.Locale != "" {
+		return i18n.FirstWeekday(p.Locale)
 	}
 	return c.Region().FirstWeekday
 }
