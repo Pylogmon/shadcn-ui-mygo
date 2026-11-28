@@ -57,7 +57,8 @@ func withMessageScope(c *ui.Context, value messageScope, content func()) {
 }
 
 func MessageGroup(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Column(c).MinWidth(0).Gap(8).Children(func() {
+	style := messageStyleOf(theme.TokensOf(c).Style)
+	return ui.Column(c).MinWidth(0).Gap(style.groupGap).Children(func() {
 		if content != nil {
 			content(c)
 		}
@@ -84,7 +85,7 @@ func MessageWith(c *ui.Context, p MessageProps, slots MessageSlots) ui.Element {
 		if p.Header != nil {
 			slots.Header = func(*ui.Context) { p.Header() }
 		} else if p.Sender != "" {
-			slots.Header = func(child *ui.Context) { ui.Text(child, p.Sender) }
+			slots.Header = func(child *ui.Context) { MessageMetadataText(child, p.Sender) }
 		}
 	}
 	if slots.Footer == nil && p.Footer != nil {
@@ -94,7 +95,9 @@ func MessageWith(c *ui.Context, p MessageProps, slots MessageSlots) ui.Element {
 	if label == "" {
 		label = p.Sender
 	}
-	root := ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Stretch).FontSize(14).LineHeight(10.0 / 7).Role(ui.RoleArticle).Label(label)
+	style := messageStyleOf(theme.TokensOf(c).Style)
+	root := ui.Row(c).FillWidth().MinWidth(0).Gap(style.rowGap).AlignItems(ui.Stretch).
+		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).Role(ui.RoleArticle).Label(label)
 	if p.Key != "" {
 		root.Key(messageIdentity(p.Key))
 	}
@@ -158,7 +161,8 @@ func MessageAvatar(c *ui.Context, content func(*ui.Context)) ui.Element {
 func MessageContent(c *ui.Context, content func(*ui.Context)) ui.Element {
 	scope := messageInherited(c)
 	scope.inContent = true
-	return ui.Column(c).FillWidth().MinWidth(0).Shrink(1).Gap(10).Children(func() {
+	style := messageStyleOf(theme.TokensOf(c).Style)
+	return ui.Column(c).FillWidth().MinWidth(0).Shrink(1).Gap(style.contentGap).Children(func() {
 		withMessageScope(c, scope, func() {
 			if content != nil {
 				content(c)
@@ -175,9 +179,16 @@ func MessageFooter(c *ui.Context, content func(*ui.Context)) ui.Element {
 }
 func messageMetadata(c *ui.Context, footer bool, content func(*ui.Context)) ui.Element {
 	scope := messageInherited(c)
-	row := ui.Row(c).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).FontSize(12).LineHeight(4.0 / 3).FontWeight(500).TextColor(theme.TokensOf(c).MutedForeground)
+	t := theme.TokensOf(c)
+	style := messageStyleOf(t.Style)
+	font := theme.ControlFontSize(c, style.metadataFont, 0)
+	row := ui.Row(c).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).
+		FontSize(font).LineHeight(style.metadataLine).FontWeight(500).TextColor(t.MutedForeground)
+	if style.tracking > 0 {
+		row.LetterSpacing(font * style.tracking)
+	}
 	if !scope.ghost {
-		row.PaddingX(12)
+		row.PaddingX(style.metadataX)
 	}
 	if footer && scope.align == End {
 		row.Justify(ui.End)

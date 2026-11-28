@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type messageScrollerScopeKey struct{}
@@ -202,16 +203,20 @@ func MessageScrollerContent(c *ui.Context, p MessageScrollerContentProps, conten
 		s.paddingEnd = 0
 	}
 	s.paddingStart, s.paddingEnd = max(0, s.paddingStart), max(0, s.paddingEnd)
-	s.gap = 32
-	if p.Gap != nil {
-		s.gap = max(0, scrollerValue(p.Gap, 32))
-	}
+	preset := theme.TokensOf(c).Style.Normalized()
+	s.gap = max(0, scrollerValue(p.Gap, messageStyleOf(preset).scrollGap))
 	root := ui.Column(c).FillWidth().MinWidth(0).MinHeightPercent(100).Shrink(0).Gap(s.gap).Padding(s.paddingStart, 0, s.paddingEnd, 0).Role(ui.RoleLog).Invalid(!valid)
 	owner := ui.Local(root, messageScrollerContentOwnerKey{}, func() messageScrollerContentOwner { return messageScrollerContentOwner{} })
 	if owner.state != s {
 		owner.Close()
 		owner.state = s
 	}
+	styleChanged := owner.style != "" && owner.style != preset
+	if styleChanged {
+		s.captureRestylePosition()
+		c.Invalidate()
+	}
+	owner.style = preset
 	s.contentOwner = owner
 	if p.Label != "" {
 		root.Label(p.Label)
@@ -222,7 +227,10 @@ func MessageScrollerContent(c *ui.Context, p MessageScrollerContentProps, conten
 		if content != nil {
 			content(c)
 		}
-		s.reconcile()
+		// LayoutBounds still describes the old style during this build.
+		if !styleChanged {
+			s.reconcile()
+		}
 		if s.spacer > 0 {
 			ui.Box(c.Key(messageScrollerSpacerKey{})).Height(s.spacer).Margin(-s.gap, 0, 0, 0).Shrink(0).AccessHidden(true).IgnoreInput(true)
 		}
@@ -257,7 +265,10 @@ type messageScrollerOwner struct{ state *MessageScrollerState }
 type messageScrollerViewportOwnerKey struct{}
 type messageScrollerViewportOwner struct{ state *MessageScrollerState }
 type messageScrollerContentOwnerKey struct{}
-type messageScrollerContentOwner struct{ state *MessageScrollerState }
+type messageScrollerContentOwner struct {
+	state *MessageScrollerState
+	style theme.Style
+}
 
 func (o *messageScrollerContentOwner) Close() error {
 	if s := o.state; s != nil && s.contentOwner == o {
@@ -265,12 +276,14 @@ func (o *messageScrollerContentOwner) Close() error {
 		s.services.Invalidate()
 	}
 	o.state = nil
+	o.style = ""
 	return nil
 }
 func (s *MessageScrollerState) clearContent() {
 	s.contentOwner = nil
 	s.items, s.rows = nil, nil
 	s.anchor, s.prepend = nil, nil
+	s.restyle = messageScrollerReading{}
 	s.handled = map[*messageScrollerItem]bool{}
 	s.spacer = 0
 	s.scrollable = MessageScrollerScrollable{}

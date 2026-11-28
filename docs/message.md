@@ -9,7 +9,7 @@ conversation.MessageWith(c, conversation.MessageProps{
     Avatar: func(c *ui.Context) {
         display.Avatar(c, display.AvatarProps{Fallback: "AI", Size: 32})
     },
-    Header: func(c *ui.Context) { ui.Text(c, "Assistant · Just now") },
+    Header: func(c *ui.Context) { conversation.MessageMetadataText(c, "Assistant · Just now") },
     Content: func(c *ui.Context) {
         conversation.Bubble(c, conversation.BubbleProps{
             Variant: conversation.Secondary,
@@ -23,7 +23,9 @@ conversation.MessageWith(c, conversation.MessageProps{
 })
 ```
 
-根行使用14DIP文字、8DIP间距，正文占可用剩余宽，槽位间距10DIP。Avatar至少宽32DIP，位于底部；存在Footer时按源向上移动32DIP。Header/Footer为12DIP、500字重和12DIP水平padding。End反转原生布局，并保留Avatar→Content→Footer的构建和Tab顺序；RTL遵循逻辑方向。
+八套共享样式决定根行和页眉、页脚的字号，以及根行、正文和消息组的间距。Lyra 和 Mira 的根行间距为 6 DIP，正文槽位间距为 8 DIP，其余样式分别为 8 和 10 DIP。正文占可用剩余宽。头像至少宽 32 DIP，位于底部，有页脚时向上移动 32 DIP。End 反转原生布局并保留头像、正文、页脚的构建与 Tab 顺序，RTL 遵循逻辑方向。 [固定 CSS 度量](../pkg/conversation/testdata/message-style-metrics.json)
+
+默认 `Sender` 标题以及用 `MessageMetadataText` 构建的页眉和页脚文字，在 Sera 下按当前语言显示大写并保留原无障碍名称。自定义页眉和页脚可以直接放入链接、按钮和编辑器。
 
 Bubble、Header/Footer会自动采用Message的End规则。其它直接组件可用MessageSlot(c, element)显式应用同一规则，它不增加布局wrapper；普通裸Text不会被当成data-slot强制靠尾。MyGo没有公开后代data-slot查询，因此Ghost正文需声明MessageProps.Ghost以移除metadata水平padding。使用MessageSlots.Children完全自组根内容时，若包含Footer，需声明HasFooter以应用Avatar位移。
 

@@ -103,7 +103,7 @@ func messageRecipeAvatar(bitmap *ui.Bitmap, label, fallback string) func(*ui.Con
 }
 
 func messageRecipeText(text string) func(*ui.Context) {
-	return func(c *ui.Context) { ui.Text(c, text) }
+	return func(c *ui.Context) { conversation.MessageMetadataText(c, text) }
 }
 
 // The message sets the side for every nested face, including a BubbleGroup.
@@ -172,8 +172,8 @@ func (p *messageCompositionPreviewState) draw(c *ui.Context, host *desktop.Host)
 		})
 		messageRecipeRow(c, "Send the report to the team. Ping @shadcn if you need help.", conversation.End, conversation.Primary, nil, func(child *ui.Context) {
 			ui.RichText(child).Children(func() {
-				ui.Text(child, "Read ")
-				ui.Text(child, "Yesterday").FontWeight(400)
+				conversation.MessageMetadataText(child, "Read ")
+				conversation.MessageMetadataText(child, "Yesterday").FontWeight(400)
 			})
 		})
 	case "actions":

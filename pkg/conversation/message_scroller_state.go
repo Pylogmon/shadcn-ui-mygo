@@ -65,7 +65,7 @@ type MessageScrollerContentProps struct {
 	// These values are applied to the live native content. Commands account for
 	// them without depending on an unavailable computed-style getter.
 	PaddingStart, PaddingEnd float32
-	// Nil uses Vega's 32-DIP row gap. A pointer permits an explicit zero gap.
+	// Nil uses the current style's row gap. A pointer permits an explicit zero.
 	Gap   *float32
 	Label string
 }
@@ -95,6 +95,10 @@ type messageScrollerRowSnapshot struct {
 	anchor      bool
 	top, height float32
 }
+type messageScrollerReading struct {
+	item   *messageScrollerItem
+	offset float32
+}
 type messageScrollerRequest struct {
 	id      string
 	edge    MessageScrollerPosition
@@ -114,6 +118,7 @@ type MessageScrollerState struct {
 	itemCount                                     int
 	committedItemCount                            int
 	anchor, prepend                               *messageScrollerItem
+	restyle                                       messageScrollerReading
 	prependY                                      float32
 	height, width, contentBottom, spacer          float32
 	paddingStart, paddingEnd, gap                 float32

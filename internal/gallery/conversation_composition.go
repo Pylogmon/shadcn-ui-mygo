@@ -117,7 +117,7 @@ func (s *State) messageComposition(c *ui.Context) {
 		s.cardHeader(c, "A shared update", "A profile, a little context and an action worth keeping together.")
 		conversation.MessageWith(c, conversation.MessageProps{Key: "team-update", Label: tr(c, "Team update")}, conversation.MessageSlots{
 			Avatar: func(c *ui.Context) { display.Avatar(c, display.AvatarProps{Fallback: "MC", Size: 32}) },
-			Header: func(c *ui.Context) { ui.Text(c, tr(c, "Mira Chen · Just now")) },
+			Header: func(c *ui.Context) { conversation.MessageMetadataText(c, tr(c, "Mira Chen · Just now")) },
 			Content: func(c *ui.Context) {
 				conversation.BubbleWith(c, conversation.BubbleProps{Variant: conversation.Outline, Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleLink, Label: tr(c, "Open the message guide"), URL: compositionGuideURL}}, conversation.BubbleSlots{Content: func(c *ui.Context, face conversation.BubbleContentProps) {
 					conversation.BubbleContent(c, face, func() {
@@ -132,7 +132,7 @@ func (s *State) messageComposition(c *ui.Context) {
 				}})
 			},
 			Footer: func(c *ui.Context) {
-				ui.Text(c, tr(c, "Shared with the team"))
+				conversation.MessageMetadataText(c, tr(c, "Shared with the team"))
 				if control.Button(c, tr(c, "Copy team update"), control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall}).Clicked() {
 					c.WriteClipboard(compositionUpdate)
 					p.notice = "Team update copied."
@@ -239,7 +239,7 @@ func (s *State) compositionChatMessage(c *ui.Context, message compositionMessage
 	}
 	conversation.MessageWith(c, conversation.MessageProps{Align: align, Ghost: !message.user, Label: message.sender + " message"}, conversation.MessageSlots{
 		Avatar: func(c *ui.Context) { display.Avatar(c, display.AvatarProps{Fallback: avatar, Size: 32}) },
-		Header: func(c *ui.Context) { ui.Text(c, message.sender) },
+		Header: func(c *ui.Context) { conversation.MessageMetadataText(c, message.sender) },
 		Content: func(c *ui.Context) {
 			conversation.Bubble(c, conversation.BubbleProps{Variant: variant}, func() {
 				if message.text != "" {

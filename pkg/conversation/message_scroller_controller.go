@@ -14,6 +14,7 @@ func scrollerValue(p *float32, fallback float32) float32 {
 func (s *MessageScrollerState) userIntent() {
 	s.mode = MessageScrollerFree
 	s.anchor = nil
+	s.restyle = messageScrollerReading{}
 	s.move = nil
 	s.smoothTarget = nil
 	s.request = nil
@@ -87,6 +88,19 @@ func (s *MessageScrollerState) place(item *messageScrollerItem, o MessageScrolle
 	s.prependY = item.top - target
 	s.moveTo(target, o.Smooth, false)
 }
+func (s *MessageScrollerState) captureRestylePosition() {
+	if s.mode != MessageScrollerFree || s.Scroll.Scrolling() || s.restyle.item != nil {
+		return
+	}
+	y := s.Scroll.Y
+	for _, row := range s.rows {
+		if row.top+row.height > y && row.top < y+s.height {
+			s.restyle = messageScrollerReading{item: row.item, offset: row.top - y}
+			return
+		}
+	}
+}
+
 func (s *MessageScrollerState) reconcile() {
 	previousCount := s.committedItemCount
 	s.itemCount = len(s.items)
@@ -100,6 +114,7 @@ func (s *MessageScrollerState) reconcile() {
 		s.pending = false
 		s.scrollable = MessageScrollerScrollable{}
 		s.rows = nil
+		s.restyle = messageScrollerReading{}
 		s.setSpacer(0)
 		return
 	}
@@ -128,7 +143,7 @@ func (s *MessageScrollerState) reconcile() {
 	threshold := scrollerValue(s.props.ScrollEdgeThreshold, 8)
 	rawEnd := bottom-s.Scroll.Y-s.height > threshold
 	scrolledUp := s.Scroll.Y < s.lastY-.5
-	if s.props.AutoScroll && !rawEnd && s.spacer == 0 && s.mode != MessageScrollerAnchored && s.mode != MessageScrollerJumping {
+	if s.restyle.item == nil && s.props.AutoScroll && !rawEnd && s.spacer == 0 && s.mode != MessageScrollerAnchored && s.mode != MessageScrollerJumping {
 		s.mode = MessageScrollerFollowing
 	} else if s.mode == MessageScrollerFollowing && rawEnd && scrolledUp && (!s.AutoScrolling() || !s.Scroll.Scrolling()) {
 		// A native thumb drag cancels ScrollTo before reporting its offset,
@@ -198,6 +213,19 @@ func (s *MessageScrollerState) reconcile() {
 	if !command && previousCount == 0 && s.props.AutoScroll {
 		s.edge(MessageScrollerEnd, false)
 		command = true
+	}
+	if reading := s.restyle; reading.item != nil {
+		s.restyle = messageScrollerReading{}
+		if !command && s.mode == MessageScrollerFree {
+			for _, item := range s.items {
+				if item == reading.item {
+					target := min(item.top-reading.offset, max(0, bottom+s.spacer-s.height))
+					s.moveTo(target, false, false)
+					command = true
+					break
+				}
+			}
+		}
 	}
 	prepended := false
 	if !command && structure && len(s.rows) > 0 && s.preserve {

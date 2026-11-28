@@ -1297,6 +1297,42 @@ def bubble_metrics(source, digest):
     }
 
 
+def message_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        value = next(word.removeprefix(prefix) for word in words if word.startswith(prefix))
+        return 4 * float(value)
+
+    body, content, header, footer, group, scroller = (
+        classes("message" + suffix) for suffix in ("", "-content", "-header", "-footer", "-group", "-scroller-content")
+    )
+    if header != footer:
+        raise ValueError("message header and footer style different metadata")
+    font, line = {"text-sm": (14, 20 / 14), "text-xs": (12, 4 / 3), "text-xs/relaxed": (12, 1.625)}[
+        next(word for word in body if word.startswith("text-"))
+    ]
+    metadata_font, metadata_line = (12, 4 / 3) if "text-xs" in header else (
+        16 * float(re.search(r"text-\[([\d.]+)rem\]", " ".join(header))[1]), line
+    )
+    return {
+        "sourceSHA256": digest,
+        "font": font,
+        "line": line,
+        "rowGap": spacing(body, "gap-"),
+        "contentGap": spacing(content, "gap-"),
+        "groupGap": spacing(group, "gap-"),
+        "scrollGap": spacing(scroller, "gap-"),
+        "metadataFont": metadata_font,
+        "metadataLine": metadata_line,
+        "metadataX": spacing(header, "px-"),
+        "tracking": 0.025 if "tracking-wide" in header else 0,
+        "uppercase": "uppercase" in header,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1306,7 +1342,7 @@ extractors = {
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
-    "calendar": calendar_metrics, "bubble": bubble_metrics,
+    "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
