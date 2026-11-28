@@ -18,6 +18,9 @@ func (s *State) textLayout(c *ui.Context) {
 	s.componentPreview(c, "spinner", func() { s.spinnerCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.loadingStatic) })
 	s.componentPreview(c, "separator", func() { s.separatorCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.scrollPreview(c)
+	s.componentPreview(c, "scroll-area", func() { s.scrollAreaCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview(c, "aspect-ratio", func() { s.aspectRatioCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview(c, "direction", func() { s.directionCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "kbd", func() { s.kbdCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 }
 

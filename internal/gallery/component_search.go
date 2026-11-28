@@ -62,6 +62,9 @@ var componentSearchTargets = []struct {
 	{"display", "avatar", []string{"Avatar", "AvatarGroup", "Avatar compositions"}},
 	{"display", "resizable", []string{"Resizable", "ResizablePanelGroup", "Resizable compositions"}},
 	{"text-layout", "separator", []string{"Separator"}},
+	{"text-layout", "scroll-area", []string{"Scroll Area"}},
+	{"text-layout", "aspect-ratio", []string{"Aspect Ratio"}},
+	{"text-layout", "direction", []string{"Direction", "DirectionProvider"}},
 }
 
 func componentSearchName(name string) string {

@@ -28,6 +28,10 @@ OnScroll 在本帧原生 layout/clamp 后的 Draw 中报告接受的位置，初
 
 当前 MyGo 的已启动 ScrollState.ScrollTo 在中途开启 ReduceMotion 时仍沿原动画前进；公开 API 无法读出其目标，因此本组件没有丢弃目标或假装完成收敛。减少动画下新发起的原生滚动会立即定位。该运行时缺口仍待修复，不计为完整减少动画验收通过。
 
+在 Gallery 搜索 **Scroll Area** 可打开 6 个固定上游配置。纵向示例保留 50 个发行标签和每个配置的独立滚动位置，横向示例把 3 张原始照片打包进 Gallery。照片保留作者署名，运行时从本地解码。阿拉伯语和希伯来语示例保留原文标题和从右向左的布局。[图片来源和校验值](../internal/gallery/scroll-area-assets/manifest.json)
+
+## 图片宽高比
+
 ```go
 display.AspectRatioWith(c, display.AspectRatioProps{
     Ratio: 16.0 / 9, MaxWidth: 640, Clip: true,
@@ -37,5 +41,7 @@ display.AspectRatioWith(c, display.AspectRatioProps{
 ```
 
 AspectRatioWith 默认允许内容溢出，与源 primitive 一致；旧 AspectRatio 保留剪裁契约。支持 Width/MaxWidth/MaxHeight、命名与描述。非正、非有限或无法表示高度的比值回退有限正方形并标记 Invalid；尺寸限制不伪造图片缩放。原生 Image 决定 Cover/Contain。
+
+在 Gallery 搜索 **Aspect Ratio** 可找到 9 个固定上游配置，覆盖 16:9、21:9、1:1 和 9:16。示例复用 Card 已打包的同一张渐变图，并保留上游的灰阶、深色亮度和圆角裁剪。RTL 示例另有阿拉伯语、希伯来语和英语图注。[上游清单](upstream.json)
 
 回归检查将 ScrollArea 与直接使用 MyGo 的滚动区域逐像素、逐位置比较，覆盖明暗主题、自定义原生滚动条颜色与宽度、三种轴向、RTL、显示策略、滚轮与真实拇指拖动，并验证回调、编辑器身份和嵌套滚动。真实触屏、全部平台/辅助技术/视觉与上述运行时动画缺口继续验收。
