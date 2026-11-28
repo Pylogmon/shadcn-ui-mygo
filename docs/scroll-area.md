@@ -22,6 +22,8 @@ parts.Root.Size(360, 240).Radius(8)
 
 滚动条使用当前 MyGo 主题的 `Scrollbar` 与 `ScrollbarWidth`，与应用的其他原生滚动区域一致。需要调整时在应用主题中统一设置。滚动条不增加独立 Tab 目标，键盘与无障碍滚动由真实 Viewport 处理。
 
+当键盘焦点在纯横向视口上时，Home／End 到达阅读方向的首尾，Page Up／Page Down 横向翻页。LTR 从左侧开始，RTL 从右侧开始。视口内的编辑器继续处理自己的光标按键。
+
 父字体、当前颜色、完整自定义 token 和内部编辑器身份均保留。原来的独立 `ScrollBar` / `ScrollBarProps`、自绘条部件以及 `NativeScrollbars`、`Thickness`、`MinThumbSize`、`FocusableScrollbars` 参数已移除。原有调用应删除这些参数，直接使用 MyGo Viewport 与应用主题。
 
 OnScroll 在本帧原生 layout/clamp 后的 Draw 中报告接受的位置，初始放置静默，应用更改 offset 也会通知。Root.Changed 在一次修正构建中报告。回调可以改位置，下一帧重新报告最终接受值；稳定位置不持续重绘。
@@ -55,7 +57,7 @@ if ui.Button(c, "Back to top").Clicked() {
 }
 ```
 
-开启减少动态效果时，该方法会立即定位到目标。动画已经开始或仍在等待延迟时，打开设置也会直接定位到目标。用户滚动、更换绑定或移除组件时会取消该请求。对同一个滚动区域，建议统一使用此方法发起动画。直接使用 `State.ScrollTo` 仍遵循 MyGo 的行为，其中在途动画响应偏好切换还需运行时支持。
+开启减少动态效果时，该方法会立即定位到目标。动画已经开始或仍在等待延迟时，打开设置也会直接定位到目标。用户滚动、应用直接设置 `State.X`／`State.Y`、更换绑定或移除组件时会取消该请求。直接使用 `State.ScrollTo` 发起的在途动画需要 MyGo 支持，才能响应中途切换减少动态效果。
 
 在 Gallery 搜索 **Scroll Area** 可打开 6 个固定上游配置，以及可用滚轮或滚动条试用的「滚动区域边缘渐隐」。纵向示例保留 50 个发行标签和每个配置的独立滚动位置，横向示例把 3 张原始照片打包进 Gallery。照片保留作者署名，运行时从本地解码。阿拉伯语和希伯来语示例保留原文标题和从右向左的布局。 [图片来源和校验值](../internal/gallery/scroll-area-assets/manifest.json)
 

@@ -279,6 +279,37 @@ func TestScrollAreaScrollToSurvivesReplacingTheViewportWithTheSameState(t *testi
 	}
 }
 
+func TestScrollAreaBoundOffsetTakesOverAnActiveGlide(t *testing.T) {
+	var state ui.ScrollState
+	var settled []ScrollAreaPosition
+	start := false
+	r := ui.NewTester(func(c *ui.Context) {
+		parts := ScrollAreaWith(c, ScrollAreaProps{State: &state, OnScrollSettled: func(p ScrollAreaPosition) { settled = append(settled, p) }},
+			func(c *ui.Context) { ui.Box(c).Size(200, 500).Shrink(0) })
+		parts.Root.Size(200, 100)
+		if start {
+			parts.ScrollTo(c, 0, 360, ui.Animation{Duration: 500 * time.Millisecond})
+			start = false
+		}
+	}, 300, 200)
+	start = true
+	r.Frame()
+	r.Advance(100 * time.Millisecond)
+	if !state.Scrolling() || state.Y <= 0 || state.Y >= 360 {
+		t.Fatalf("expected an active glide: %+v", state)
+	}
+	state.Y = 82
+	r.Frame()
+	if state.Y != 82 || state.Scrolling() {
+		t.Fatalf("active glide overwrote a bound scroll offset: %+v", state)
+	}
+	r.SetPreferences(ui.Preferences{ReduceMotion: true})
+	r.Advance(600 * time.Millisecond)
+	if state.Y != 82 || len(settled) != 1 || settled[0].Y != 82 {
+		t.Fatalf("canceled destination came back or settled twice: state=%+v settled=%v", state, settled)
+	}
+}
+
 func TestScrollAreaSettlementWaitsForDelayedGlidesAndDropsOldBindings(t *testing.T) {
 	first, second := ui.ScrollState{}, ui.ScrollState{}
 	state, show := &first, true
@@ -520,6 +551,52 @@ func TestScrollAreaDefaultNestedBoundaryChainingUsesNativeOffsets(t *testing.T) 
 	r.Scroll(view.X+30, view.Y+30, 0, 80)
 	if inner.Y != inner.MaxY || outer.Y != 80 {
 		t.Fatalf("edge did not chain outward: inner=%+v outer=%+v", inner, outer)
+	}
+}
+
+func TestScrollAreaHorizontalPageKeysStayWithTheFocusedViewport(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			var strip, page ui.ScrollState
+			draft := "abcdef"
+			r := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Direction(direction).Children(func() {
+					ScrollAreaWith(c, ScrollAreaProps{State: &page, Label: "Document"}, func(c *ui.Context) {
+						ScrollAreaWith(c, ScrollAreaProps{State: &strip, Label: "Strip", Orientation: ui.Horizontal}, func(c *ui.Context) {
+							control.Input(c, &draft, control.InputProps{Label: "Draft"}).Width(140).Shrink(0)
+							ui.Box(c).Width(600).Height(40).Shrink(0)
+						}).Root.Size(200, 75).Shrink(0)
+						ui.Box(c).Height(500).Shrink(0)
+					}).Root.Size(260, 170)
+				})
+			}, 350, 280)
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("Strip") {
+				t.Fatal("Tab did not reach the inner horizontal viewport")
+			}
+			r.Key(0, ui.KeyPageDown)
+			if strip.X != 160 || page.Y != 0 {
+				t.Fatalf("horizontal page forward moved the wrong axis: strip=%+v page=%+v", strip, page)
+			}
+			r.Key(0, ui.KeyEnd)
+			if strip.X != strip.MaxX || page.Y != 0 {
+				t.Fatalf("End did not reach the logical end of the strip: strip=%+v page=%+v", strip, page)
+			}
+			r.Key(0, ui.KeyPageUp)
+			if strip.X != strip.MaxX-160 || page.Y != 0 {
+				t.Fatalf("horizontal page backward moved the wrong axis: strip=%+v page=%+v", strip, page)
+			}
+			r.Key(0, ui.KeyHome)
+			if strip.X != 0 || page.Y != 0 {
+				t.Fatalf("Home did not reach the logical start of the strip: strip=%+v page=%+v", strip, page)
+			}
+			displayClick(t, r, "Draft")
+			r.Key(0, ui.KeyEnd)
+			if strip.X != 0 || !r.Focused("Draft") || draft != "abcdef" {
+				t.Fatalf("inner editor lost its own navigation: strip=%+v text=%q", strip, draft)
+			}
+		})
 	}
 }
 

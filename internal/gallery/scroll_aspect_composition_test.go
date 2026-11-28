@@ -67,6 +67,17 @@ func TestCreatorScrollAreaSourceWorkflow(t *testing.T) {
 	if first.W != 300 || first.H != 400 || state.MaxX <= 0 || state.MaxY != 0 {
 		t.Fatalf("source photography strip lost its images or horizontal axis: first=%v state=%+v", first, *state)
 	}
+	if !r.Focused("Source photography strip") {
+		r.Key(0, ui.KeyTab)
+	}
+	r.Key(0, ui.KeyEnd)
+	if !r.Focused("Source photography strip") || state.X != state.MaxX {
+		t.Fatalf("End did not reach the last photo: %+v", *state)
+	}
+	r.Key(0, ui.KeyHome)
+	if state.X != 0 {
+		t.Fatalf("Home did not return to the first photo: %+v", *state)
+	}
 	x, y := view.X+10, view.Y+view.H-6
 	r.Move(x, y)
 	r.Press(x, y)

@@ -91,6 +91,7 @@ type scrollAreaRequest struct {
 
 type scrollAreaRuntime struct {
 	width, height        float32
+	adoptedX, adoptedY   float32
 	position             ScrollAreaPosition
 	overflow             ScrollAreaOverflow
 	initialized, changed bool
@@ -99,13 +100,40 @@ type scrollAreaRuntime struct {
 	pending, glide       scrollAreaRequest
 }
 
-func (s *scrollAreaRuntime) cancelGlide() {
-	if state := s.glide.state; state != nil && state.Scrolling() {
+func stopScrollGlide(state *ui.ScrollState) {
+	if state != nil && state.Scrolling() {
 		// MyGo keeps its glide private. Preserve the accepted position and
-		// native handle while dropping the animation owned by this viewport.
+		// native handle while dropping the animation.
 		*state = ui.ScrollState{Handle: state.Handle, X: state.X, Y: state.Y, MaxX: state.MaxX, MaxY: state.MaxY}
 	}
+}
+
+func (s *scrollAreaRuntime) cancelGlide() {
+	stopScrollGlide(s.glide.state)
 	s.glide = scrollAreaRequest{}
+}
+
+func (s *scrollAreaRuntime) horizontalKeys(viewport ui.Element, state *ui.ScrollState) {
+	if state.MaxX <= .5 || s.width <= 0 || !viewport.Focused() {
+		return
+	}
+	page := max(s.width-40, s.width/2)
+	var target float32
+	switch {
+	case viewport.Shortcut(0, ui.KeyHome):
+		target = 0
+	case viewport.Shortcut(0, ui.KeyEnd):
+		target = state.MaxX
+	case viewport.Shortcut(0, ui.KeyPageUp):
+		target = state.X - page
+	case viewport.Shortcut(0, ui.KeyPageDown):
+		target = state.X + page
+	default:
+		return
+	}
+	s.pending, s.glide = scrollAreaRequest{}, scrollAreaRequest{}
+	stopScrollGlide(state)
+	state.X = min(max(0, target), state.MaxX)
 }
 
 func (s *scrollAreaRuntime) Close() error {
@@ -147,7 +175,9 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 	if s.pending.state != state {
 		s.pending = scrollAreaRequest{}
 	}
-	if s.glide.state != state {
+	if s.glide.state != nil && (s.glide.state != state || state.X != s.adoptedX || state.Y != s.adoptedY) {
+		// An application offset (including one written by OnScroll) wins over
+		// the glide we started. Normal native animation samples are recorded below.
 		s.cancelGlide()
 	}
 	if request := s.pending; request.measured {
@@ -178,8 +208,12 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		default:
 			parts.Viewport = ui.Scroll(ctx)
 		}
+		if axis == ui.Horizontal {
+			s.horizontalKeys(parts.Viewport, state)
+		}
 		viewport := parts.Viewport.Fill().MinWidth(0).MinHeight(0).TrackScroll(state).FocusRing(false).Invalid(!valid).
 			Label(p.Label).Description(p.Description)
+		s.adoptedX, s.adoptedY = state.X, state.Y
 		if axis&ui.Horizontal != 0 && state.MaxX > .5 || axis&ui.Vertical != 0 && state.MaxY > .5 {
 			viewport.Focusable()
 		}
@@ -192,6 +226,7 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		}
 		viewport.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 			position := ScrollAreaPosition{state.X, state.Y, state.MaxX, state.MaxY}
+			s.adoptedX, s.adoptedY = position.X, position.Y
 			geometryChanged := s.width != bounds.W || s.height != bounds.H ||
 				s.position.MaxX != position.MaxX || s.position.MaxY != position.MaxY
 			offsetChanged := s.initialized && (s.position.X != position.X || s.position.Y != position.Y)
