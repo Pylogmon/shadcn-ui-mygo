@@ -9,6 +9,7 @@ import (
 // CollapsibleRootProps separates the native disclosure state from its layout.
 // KeepMounted retains content after its first opening. As with CollapsibleWith,
 // explicit Focus/AutoFocus in retained children must be conditional on Open.
+// Disabled keeps the trigger in keyboard order and blocks activation.
 type CollapsibleRootProps struct {
 	Label string
 	// DefaultOpen seeds local state when CollapsibleRoot receives a nil open pointer.
@@ -21,7 +22,8 @@ type CollapsibleRootProps struct {
 }
 
 type CollapsibleTriggerProps struct {
-	Label    string
+	Label string
+	// Disabled keeps this trigger in keyboard order and blocks activation.
 	Disabled bool
 	// Style changes the existing native disclosure trigger. It must not retain
 	// the Element. Nil supplies the usual text-and-chevron appearance.
@@ -44,7 +46,6 @@ type collapsibleScopeState struct {
 // and Content may be declared in either order and in separate native layouts.
 // Its temporary references and builders are cleared before Root returns.
 type CollapsibleScope struct {
-	root       ui.Element
 	open       *bool
 	props      CollapsibleRootProps
 	state      *collapsibleScopeState
@@ -56,6 +57,7 @@ type CollapsibleScope struct {
 	build      func(*ui.Context)
 	alive      bool
 	hasContent bool
+	changed    bool
 }
 
 // CollapsibleRoot composes a native disclosure without fixing the trigger and
@@ -65,7 +67,7 @@ type CollapsibleScope struct {
 func CollapsibleRoot(c *ui.Context, open *bool, p CollapsibleRootProps, build func(*CollapsibleScope)) ui.Element {
 	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
 	open = disclosureOpenState(root, open, p.DefaultOpen)
-	s := &CollapsibleScope{root: root, open: open, props: p, alive: true}
+	s := &CollapsibleScope{open: open, props: p, alive: true}
 	s.state = ui.Local(root, "collapsible-parts", func() collapsibleScopeState { return collapsibleScopeState{} })
 	defer func() { *s = CollapsibleScope{} }()
 	root.Children(func() {
@@ -73,6 +75,12 @@ func CollapsibleRoot(c *ui.Context, open *bool, p CollapsibleRootProps, build fu
 			build(s)
 		}
 		s.finish(c)
+		if s.changed {
+			root.SetChanged()
+			if p.OnOpenChange != nil {
+				p.OnOpenChange(*open)
+			}
+		}
 	})
 	return root
 }
@@ -103,8 +111,8 @@ func (s *CollapsibleScope) Trigger(c *ui.Context, p CollapsibleTriggerProps, chi
 	if s.trigger.Valid() {
 		panic("display.CollapsibleRoot: declare one Trigger")
 	}
-	proposed := disclosureProposal(s.open, s.props.OnBeforeOpenChange != nil)
-	s.part = ui.CollapsibleBase(c.Key("collapsible-trigger"), proposed)
+	proposed := *s.open
+	s.part = ui.CollapsibleBase(c.Key("collapsible-trigger"), &proposed)
 	tr := s.part.Trigger
 	s.trigger = tr
 	label := p.Label
@@ -118,26 +126,22 @@ func (s *CollapsibleScope) Trigger(c *ui.Context, p CollapsibleTriggerProps, chi
 		t := theme.TokensOf(c)
 		tr.FillWidth().Padding(8).Gap(8).AlignItems(ui.Center).Radius(t.RadiusMD())
 	}
-	tr.Disabled(s.props.Disabled || p.Disabled)
-	if s.props.Disabled || p.Disabled {
+	disabled := s.props.Disabled || p.Disabled
+	if disabled {
+		disableFocusableDisclosure(tr)
 		tr.Opacity(.5)
 	}
-	changed := acceptDisclosureChange(tr, s.open, proposed, s.props.OnBeforeOpenChange)
+	s.changed = !disabled && acceptDisclosureChange(tr, s.open, &proposed, s.props.OnBeforeOpenChange)
+	tr.Expanded(*s.open)
 	tr.Children(func() {
 		if children != nil {
 			children(c)
 		} else {
-			ui.Text(c, label).Grow(1).MinWidth(0)
+			ui.Text(c, label).Grow(1).MinWidth(0).IgnoreInput(disabled)
 			indicator.ChevronDown(c).Rotate(180 * s.part.Progress())
 		}
 	})
-	if changed {
-		s.root.SetChanged()
-		if s.props.OnOpenChange != nil {
-			s.props.OnOpenChange(*s.open)
-		}
-	}
-	return tr.Expanded(*s.open)
+	return tr
 }
 
 // Content declares its real native position now, and builds its children once

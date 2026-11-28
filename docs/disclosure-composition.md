@@ -60,15 +60,22 @@ Set `OnBeforeOpenChange` on `CollapsibleRoot` or `CollapsibleWith` to decide
 whether to accept a trigger's proposed state. For example,
 `func(nextOpen bool) bool { return nextOpen || !model.Dirty }` allows opening
 and keeps the panel open while its draft has unsaved changes. Accepted changes
-update the bound value and call `OnOpenChange`. Returning false preserves the
-current animation target, mounted content and expanded state. Programmatic
-updates to the bound value apply directly. [Pinned Base UI Collapsible change handler](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/root/useCollapsibleRoot.ts#L26-L36)
+update the bound value and apply the panel state before calling
+`OnOpenChange`. Returning false preserves the current animation target, mounted
+content and expanded state. Programmatic updates to the bound value apply
+directly. [Pinned Base UI Collapsible change handler](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/root/useCollapsibleRoot.ts#L26-L36)
+
+Disabled triggers stay in Tab order and are announced as unavailable. Enter,
+Space, primary clicks and accessibility activation leave their state intact.
+The trigger owns the action. Its visual label can contain text or icons.
+[Pinned Base UI Collapsible trigger](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/trigger/CollapsibleTrigger.tsx#L29-L52)
 
 Initially closed content builds lazily. `KeepMounted` retains it after the first
 opening, preserving editor selection and local state. Closing immediately
 excludes content from input and accessibility, restores trigger focus when the
-panel owned it, and retains pixels until height exit completes. Fully closed
-content uses native Hidden, so a closed grid item leaves no row or gap. Reduced
+panel owned it, and retains pixels until height exit completes. Both entry
+points hide the fully closed panel from layout and preserve retained state.
+This removes the closed grid row or the gap next to a legacy trigger. Reduced
 motion converges immediately. Explicit Focus/AutoFocus in retained children must
 be conditional on open; the SDK's direct focus operations are an existing
 boundary, not a promise of browser inert enforcement.

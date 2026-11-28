@@ -176,11 +176,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 						tr.PaddingX(16)
 					}
 					if tabDisabled {
-						// AccessDisabled blocks assistive activation and preserves Tab focus.
-						// Suppress native pointer and keyboard activation as well.
-						tr.AccessDisabled(true).PassThrough().HandleInput(func(event ui.InputEvent) bool {
-							return event.Kind == ui.InputKeyDown && event.Mods == 0 && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace)
-						})
+						disableFocusableDisclosure(tr)
 					}
 					if disabled {
 						tr.Opacity(.5)
@@ -343,6 +339,7 @@ type CollapsibleProps struct {
 	// KeepMounted retains content after its first opening. Explicit Focus or
 	// AutoFocus in retained content must be conditional on open: MyGo's direct
 	// Focus currently bypasses disabled ancestors.
+	// Disabled keeps the trigger in keyboard order and blocks activation.
 	Disabled, KeepMounted bool
 	// OnBeforeOpenChange can reject a trigger's proposed state. External
 	// changes to the open value do not call it.
@@ -366,28 +363,30 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 	root := ui.Column(c).FillWidth().Shrink(0)
 	open = disclosureOpenState(root, open, p.DefaultOpen)
 	root.Children(func() {
-		proposed := disclosureProposal(open, p.OnBeforeOpenChange != nil)
-		part := ui.CollapsibleBase(c, proposed)
-		tr := part.Trigger.Disabled(p.Disabled).Label(p.Label)
+		proposed := *open
+		part := ui.CollapsibleBase(c, &proposed)
+		tr := part.Trigger.Label(p.Label)
 		if p.Trigger != nil {
 			p.Trigger(tr)
 		} else {
 			tr.Padding(8).Radius(t.RadiusMD()).FillWidth().Children(func() {
-				ui.Text(c, p.Label).Grow(1)
+				ui.Text(c, p.Label).Grow(1).IgnoreInput(p.Disabled)
 				indicator.ChevronDown(c).Rotate(180 * part.Progress())
 			})
 		}
 		if p.Disabled {
+			disableFocusableDisclosure(tr)
 			tr.Opacity(.5)
 		}
-		if acceptDisclosureChange(tr, open, proposed, p.OnBeforeOpenChange) {
+		changed := !p.Disabled && acceptDisclosureChange(tr, open, &proposed, p.OnBeforeOpenChange)
+		tr.Expanded(*open)
+		disclosurePanel(c, part, open, p.KeepMounted, p.Label, p.Content)
+		if changed {
 			root.SetChanged()
 			if p.OnOpenChange != nil {
 				p.OnOpenChange(*open)
 			}
 		}
-		tr.Expanded(*open)
-		disclosurePanel(c, part, open, p.KeepMounted, p.Label, p.Content)
 	})
 	return root
 }
@@ -411,11 +410,18 @@ func disclosureProposal(open *bool, guarded bool) *bool {
 }
 
 func acceptDisclosureChange(trigger ui.Element, open, proposed *bool, before func(bool) bool) bool {
-	if !trigger.Changed() || before != nil && !before(*proposed) {
+	if trigger.IsDisabled() || !trigger.Changed() || before != nil && !before(*proposed) {
 		return false
 	}
 	*open = *proposed
 	return true
+}
+
+func disableFocusableDisclosure(trigger ui.Element) {
+	// Keep the unavailable trigger in Tab order and block its activation.
+	trigger.AccessDisabled(true).PassThrough().HandleInput(func(event ui.InputEvent) bool {
+		return event.Kind == ui.InputKeyDown && event.Mods == 0 && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace)
+	})
 }
 
 func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep bool, label string, content func()) ui.Element {
@@ -428,11 +434,12 @@ func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep b
 		part.Trigger.Focus()
 	}
 	progress := part.Progress()
-	if !*mounted || !*open && progress <= 0 && !keep {
+	fullyClosed := !*open && progress <= 0
+	if !*mounted || fullyClosed && !keep {
 		return ui.Element{}
 	}
 	clip := ui.Column(c).FillWidth().Shrink(0).ClipY().Role(ui.RoleRegion).Label(label).
-		AccessHidden(!*open).IgnoreInput(!*open).Disabled(!*open).DimDisabled(false)
+		Hidden(fullyClosed).AccessHidden(!*open).IgnoreInput(!*open).Disabled(!*open).DimDisabled(false)
 	clip.Bind(panel)
 	height := ui.Local(clip, "natural-height", func() float32 { return 0 })
 	var inner ui.Element

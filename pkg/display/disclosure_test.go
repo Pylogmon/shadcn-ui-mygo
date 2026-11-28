@@ -392,6 +392,93 @@ func TestReducedDisclosureRestoresOnlyItsOwnContentFocus(t *testing.T) {
 	}
 }
 
+func TestCollapsibleDisabledTriggerKeepsItsTabStop(t *testing.T) {
+	for _, mode := range []string{"legacy", "root", "trigger"} {
+		t.Run(mode, func(t *testing.T) {
+			open, proposals := false, 0
+			guard := func(bool) bool { proposals++; return true }
+			r := displayTester(func(c *ui.Context) {
+				ui.Button(c, "Before details")
+				if mode == "legacy" {
+					CollapsibleWith(c, &open, CollapsibleProps{Label: "Details", Disabled: true, OnBeforeOpenChange: guard})
+				} else {
+					CollapsibleRoot(c, &open, CollapsibleRootProps{Label: "Details", Disabled: mode == "root", OnBeforeOpenChange: guard}, func(s *CollapsibleScope) {
+						s.Trigger(c, CollapsibleTriggerProps{Disabled: mode == "trigger"}, nil)
+					})
+				}
+				ui.Button(c, "After details")
+			})
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyTab)
+			tr := disclosureAccess(t, r, "Details")
+			if !tr.Disabled || !tr.Focusable || !tr.Focused {
+				t.Errorf("disabled disclosure has disabled=%t focusable=%t focused=%t", tr.Disabled, tr.Focusable, tr.Focused)
+			}
+			r.Key(0, ui.KeyEnter)
+			r.Key(0, ui.KeySpace)
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("After details") {
+				t.Error("Tab did not leave the disabled trigger")
+			}
+			r.ClickAt(tr.Bounds.X+8, tr.Bounds.Y+tr.Bounds.H/2)
+			if open || proposals != 0 || disclosureAccess(t, r, "Details").Focused {
+				t.Errorf("disabled trigger accepted input: open=%t proposals=%d", open, proposals)
+			}
+		})
+	}
+}
+
+func TestCollapsibleNotifiesAfterPanelStateAndFullyClosedLayoutAgree(t *testing.T) {
+	for _, compound := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy", true: "compound"}[compound], func(t *testing.T) {
+			open, panelEnabled := false, false
+			mounts, changes := 0, 0
+			body := func(c *ui.Context) {
+				box := ui.Box(c).Height(60)
+				panelEnabled = !box.IsDisabled()
+				ui.Local(box, "panel mount", func() bool { mounts++; return true })
+			}
+			onChange := func(next bool) {
+				changes++
+				if next != open || next != panelEnabled {
+					t.Errorf("committed %t before the panel was ready: bound=%t panel=%t", next, open, panelEnabled)
+				}
+			}
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				panelEnabled = false
+				ui.Column(c).FillWidth().Children(func() {
+					if compound {
+						CollapsibleRoot(c, &open, CollapsibleRootProps{Label: "Details", KeepMounted: true, OnOpenChange: onChange}, func(s *CollapsibleScope) {
+							s.Content(c, CollapsibleContentProps{}, body)
+							s.Trigger(c, CollapsibleTriggerProps{}, nil)
+						}).Gap(12)
+					} else {
+						CollapsibleWith(c, &open, CollapsibleProps{Label: "Details", KeepMounted: true, OnOpenChange: onChange, Content: func() { body(c) }}).Gap(12)
+					}
+					ui.Text(c, "After details")
+				})
+			}, 260, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			marker := func() float32 {
+				b, ok := r.Find("After details")
+				if !ok {
+					t.Fatal("missing following text")
+				}
+				return b.Y
+			}
+			closed := marker()
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyEnter)
+			if !open || marker() < closed+60 {
+				t.Fatal("opening did not make room for the panel")
+			}
+			r.Key(0, ui.KeySpace)
+			if open || marker() != closed || changes != 2 || mounts != 1 || r.FramePending() {
+				t.Errorf("closed height=%v want %v (open=%t changes=%d mounts=%d pending=%t)", marker(), closed, open, changes, mounts, r.FramePending())
+			}
+		})
+	}
+}
+
 func TestClosedRetainedDisclosureDoesNotStealInitialFocus(t *testing.T) {
 	open, value := false, ""
 	r := displayTester(func(c *ui.Context) {
