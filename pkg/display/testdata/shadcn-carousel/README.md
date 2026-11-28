@@ -10,6 +10,14 @@ Base primitive, Base documentation, all eight independent examples, the Base
 example collection, Vega styles, the original app package/lock files, and MIT
 license. These bytes were checked against the fixed Git tree.
 
+`style-metrics.json` records navigation corners and the IconSmall button and
+glyph sizes from all eight fixed styles. Regenerate it with the shared CSS
+extractor and the verified stylesheet directory.
+
+```sh
+python3 pkg/control/testdata/shadcn-button-styles/metrics.py /path/to/css carousel
+```
+
 All four Embla packages are version **8.5.2**, pinned by that original lock.
 Each complete npm tarball was checked against both the registry metadata's
 `dist.integrity` and the lock's SHA512 value. The manifest records tarball

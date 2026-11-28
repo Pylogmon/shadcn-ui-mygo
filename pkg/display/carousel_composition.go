@@ -8,8 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 )
 
@@ -58,7 +56,8 @@ type CarouselControlProps struct {
 	Label    string
 	Disabled bool
 	// Button overrides the default outline/icon-small styling when supplied.
-	Button  *control.ButtonProps
+	Button *control.ButtonProps
+	// Content draws a custom icon or label. Loading shows the button's spinner.
 	Content func(*ui.Context)
 }
 
@@ -565,11 +564,13 @@ func carouselControl(c *ui.Context, p CarouselControlProps, previous bool) ui.El
 	if p.Button != nil {
 		props = *p.Button
 	}
-	if p.Content != nil {
-		props.Icon = nil
-	}
 	props.Label, props.Disabled = label, props.Disabled || p.Disabled || b.p.Disabled || !enabled
-	button := control.Button(c.Key(part), "", props).Absolute().Radius(999)
+	back := previous != (!b.p.Vertical && b.state.rtl)
+	var content func()
+	if p.Content != nil {
+		content = func() { p.Content(c) }
+	}
+	button := carouselNavigationButton(c.Key(part), props, content, b.p.Vertical, back).Absolute()
 	b.navigation = append(b.navigation, button)
 	if b.p.Vertical {
 		button.LeftPercent(50).TranslatePercent(-50, 0)
@@ -585,22 +586,6 @@ func carouselControl(c *ui.Context, p CarouselControlProps, previous bool) ui.El
 		} else {
 			button.Right(-48)
 		}
-	}
-	if props.Icon == nil {
-		button.Children(func() {
-			if p.Content != nil {
-				p.Content(c)
-				return
-			}
-			icon := outlined.ChevronRight()
-			if previous != (!b.p.Vertical && b.state.rtl) {
-				icon = outlined.ChevronLeft()
-			}
-			e := material.Icon(c, icon, material.Props{Size: 16})
-			if b.p.Vertical {
-				e.Rotate(90)
-			}
-		})
 	}
 	if !props.Disabled && !props.Loading {
 		b.keys(button)

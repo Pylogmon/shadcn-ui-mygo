@@ -1062,6 +1062,24 @@ def button_group_metrics(source, digest):
     }
 
 
+def carousel_metrics(source, digest):
+    corners = []
+    for name in ("previous", "next"):
+        rule = r"^  \.cn-carousel-" + name + r" \{\n    @apply rounded-([\w-]+);"
+        match = re.search(rule, source, re.M)
+        corners.append(match[1] if match else "button")
+    if corners[0] != corners[1]:
+        raise ValueError("carousel previous and next have different corners")
+    button = button_metrics(source, digest)["sizes"]["icon-sm"]
+    return {
+        "sourceSHA256": digest,
+        "corner": corners[0],
+        "radiusScale": radius.get(corners[0], 0),
+        "size": button["height"],
+        "icon": button["icon"],
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1069,7 +1087,7 @@ extractors = {
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
-    "button-group": button_group_metrics,
+    "button-group": button_group_metrics, "carousel": carousel_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

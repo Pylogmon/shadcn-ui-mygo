@@ -158,6 +158,16 @@ func TestCreatorCarouselSmallWindowCanReachBothEndsByNativeScroll(t *testing.T) 
 	if s.carousels.rtl != 1 {
 		t.Fatal("small-window scrolling did not reach the final example's real control")
 	}
+	s.Config.Style = theme.StyleMira
+	r.Frame()
+	next := advancedAccess(t, r, ui.RoleButton, "Next RTL project")
+	if next.Bounds.W != 24 || next.Bounds.H != 24 || !r.Focused("Next RTL project") || s.carousels.rtl != 1 {
+		t.Fatalf("restyling the scrolled RTL carousel disturbed its active control: button=%+v position=%d", next, s.carousels.rtl)
+	}
+	r.Key(0, ui.KeyLeft)
+	if s.carousels.rtl != 2 {
+		t.Fatal("the restyled RTL button lost native navigation")
+	}
 	r.Scroll(440, 500, 0, -1800)
 	advancedClick(t, r, "Notes for Discover")
 	r.Type("A reachable draft")

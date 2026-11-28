@@ -31,7 +31,9 @@ display.CarouselContainer(c, &selectedSnap, display.CarouselContainerProps{
 
 调用方需为外侧按钮保留至少48DIP空间。默认不附加状态文字、圆点或按钮；
 可以省略控件，也可通过返回的原生Element和`CarouselControlProps`定制位置、内容、按钮样式。
-默认使用按需Material Symbols chevron、Outline/IconSmall和圆形外观。
+默认导航使用当前样式的 Outline/IconSmall 按钮尺寸和 Material Symbols 箭头。Vega、Nova、Maia、Mira 和 Luma 使用圆形按钮，Rhea 使用主题的 `rounded-2xl` 圆角，Lyra 和 Sera 沿用底层按钮的圆角设置，默认是方角。原有 `Carousel` 和 `CarouselWith` 的导航也跟随这些样式。
+
+`CarouselControlProps.Content` 可替换默认图标。设置 `Button.Loading` 时显示加载指示器，暂停翻页。内置箭头随水平 LTR、水平 RTL 或垂直方向排列。
 
 ## 布局与吸附位置
 
@@ -70,7 +72,7 @@ Content内必须按索引顺序构建Count个Item，每项一次。
 ContainerProps上的正Duration、DragThreshold属于这一兼容路径，不是Embla同名数值选项。
 控制器/Options路径使用下文的源物理运动。减少动态效果及负Props.Duration使运动即时收敛；
 控制器隐藏时暂停并重置累积器，恢复后按源规则重新暖机，不追赶隐藏期间的墙钟时间。
-Autoplay及插件仍需后续阶段实现；真实平台读屏和完整视觉矩阵尚未验收。
+[插件与自动播放](#插件与自动播放)支持应用控制。真实平台读屏和完整视觉矩阵仍待验收。
 
 固定shadcn、Embla8.5.2、许可和可重现的源函数几何数据见
 [`testdata/shadcn-carousel`](../pkg/display/testdata/shadcn-carousel/README.md)。

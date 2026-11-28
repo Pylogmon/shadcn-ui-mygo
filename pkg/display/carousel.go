@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -270,15 +271,11 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 		})
 		if !p.HideControls {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				previous := ui.ButtonBase(c).Size(32, 32).Radius(999).Border(1, t.Border).Label("Previous slide").Controls(viewport).Disabled(p.Disabled || n < 2 || !p.Loop && *selected == 0).Children(func() {
-					glyph := "←"
-					if p.Vertical {
-						glyph = "↑"
-					} else if c.Direction() == ui.RightToLeft {
-						glyph = "→"
-					}
-					ui.Text(c, glyph)
-				})
+				back := p.Vertical || c.Direction() != ui.RightToLeft
+				previous := carouselNavigationButton(c, control.ButtonProps{
+					Variant: control.Outline, Size: control.IconSmall, Label: "Previous slide",
+					Disabled: p.Disabled || n < 2 || !p.Loop && *selected == 0,
+				}, nil, p.Vertical, back).Controls(viewport)
 				carouselReturnBoundaryFocus(root, previous, !p.Disabled && previous.IsDisabled())
 				keys(previous)
 				if previous.Clicked() {
@@ -287,15 +284,10 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 				ui.Row(c).Role(ui.RoleStatus).Key("slide-status").Label(fmt.Sprintf("Slide %d of %d", min(*selected+1, n), n)).Children(func() {
 					ui.Text(c, fmt.Sprintf("%d / %d", min(*selected+1, n), n)).FontSize(12).TextColor(t.MutedForeground)
 				})
-				next := ui.ButtonBase(c).Size(32, 32).Radius(999).Border(1, t.Border).Label("Next slide").Controls(viewport).Disabled(p.Disabled || n < 2 || !p.Loop && *selected == n-1).Children(func() {
-					glyph := "→"
-					if p.Vertical {
-						glyph = "↓"
-					} else if c.Direction() == ui.RightToLeft {
-						glyph = "←"
-					}
-					ui.Text(c, glyph)
-				})
+				next := carouselNavigationButton(c, control.ButtonProps{
+					Variant: control.Outline, Size: control.IconSmall, Label: "Next slide",
+					Disabled: p.Disabled || n < 2 || !p.Loop && *selected == n-1,
+				}, nil, p.Vertical, !back).Controls(viewport)
 				carouselReturnBoundaryFocus(root, next, !p.Disabled && next.IsDisabled())
 				keys(next)
 				if next.Clicked() {
