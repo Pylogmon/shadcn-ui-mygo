@@ -21,10 +21,13 @@ type SliderProps struct {
 	// constraints. It preserves keyboard/pointer editing of a valid domain.
 	Invalid  bool
 	Vertical bool
-	// Adjacent thumbs cannot cross. The larger of these two gaps applies;
+	// Ordered values keep the larger of these two gaps;
 	// a positive Step rounds the gap up to a whole number of steps.
 	MinGap                float64
 	MinStepsBetweenValues int
+	// ThumbCollision controls pointer collisions. The zero value preserves
+	// the existing stop-at-neighbor behavior. Keyboard edits keep their slot.
+	ThumbCollision SliderThumbCollision
 	// Thumbs keep their ordered slot identity, even when values meet. IDs
 	// optionally give slots explicit, unique identities across list edits.
 	ThumbIDs    []string
@@ -41,6 +44,14 @@ type SliderProps struct {
 	OnValueChange    func(SliderChange)
 	OnValueCommitted func(SliderChange)
 }
+
+// SliderThumbCollision describes how pointer edits interact with adjacent thumbs.
+type SliderThumbCollision uint8
+
+const (
+	SliderThumbStop SliderThumbCollision = iota
+	SliderThumbPush
+)
 
 // SliderChangeReason identifies what produced a slider value.
 type SliderChangeReason uint8
@@ -218,6 +229,13 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				}
 			}
 		}
+		move := func(reason SliderChangeReason) {
+			if p.ThumbCollision == SliderThumbPush && count > 1 {
+				change(d.push(current, st.dragging, at()), reason)
+			} else {
+				change(d.move(current, st.dragging, at()), reason)
+			}
+		}
 		switch ev.Kind {
 		case ui.InputPointerDown:
 			st.before = slices.Clone(current)
@@ -237,7 +255,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				st.grabOffset = along
 				return true
 			}
-			change(d.move(current, st.dragging, at()), SliderChangeTrackPress)
+			move(SliderChangeTrackPress)
 			return true
 		case ui.InputPointerMove:
 			if st.dragging < 0 {
@@ -245,7 +263,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			}
 			if pointer != st.lastPointer {
 				st.lastPointer = pointer
-				change(d.move(current, st.dragging, at()), SliderChangeDrag)
+				move(SliderChangeDrag)
 			}
 			return true
 		case ui.InputPointerUp:
@@ -258,7 +276,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				// Native release can follow a move to the same coordinate.
 				// Keep a rejected last proposal from being offered twice.
 				if pointer != st.lastPointer {
-					change(d.move(current, st.dragging, at()), SliderChangeDrag)
+					move(SliderChangeDrag)
 				}
 				if st.last.Values != nil && p.OnValueCommitted != nil {
 					st.notifications = append(st.notifications, sliderNotification{change: st.last, committed: true})
@@ -490,6 +508,27 @@ func (d sliderDomain) move(v []float64, i int, to float64) []float64 {
 	from, until := d.bounds(v, i)
 	result[i] = d.snap(to, from, until)
 	return result
+}
+
+func (d sliderDomain) push(values []float64, index int, target float64) []float64 {
+	from, to := d.lo, d.hi
+	// Reserve room for every other thumb. Repeated additions and subtractions
+	// keep room calculations finite even when multiplying a gap would overflow.
+	for range index {
+		from += d.gap
+	}
+	for range len(values) - index - 1 {
+		to -= d.gap
+	}
+	next := slices.Clone(values)
+	next[index] = d.snap(target, from, to)
+	for i := index + 1; i < len(next); i++ {
+		next[i] = max(next[i], next[i-1]+d.gap)
+	}
+	for i := index - 1; i >= 0; i-- {
+		next[i] = min(next[i], next[i+1]-d.gap)
+	}
+	return d.normalize(next)
 }
 
 func (d sliderDomain) snap(v, from, to float64) float64 {
