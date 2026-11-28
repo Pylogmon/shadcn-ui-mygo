@@ -54,6 +54,14 @@ Input binding, keyboard activation, expanded state and 200ms reversible progress
 come from public MyGo CollapsibleBase. `Open` and `Progress` can build decorative
 icons; the default chevron is a fixed 16-DIP SVG shared with Select.
 
+Set `OnBeforeOpenChange` on `CollapsibleRoot` or `CollapsibleWith` to decide
+whether to accept a trigger's proposed state. For example,
+`func(nextOpen bool) bool { return nextOpen || !model.Dirty }` allows opening
+and keeps the panel open while its draft has unsaved changes. Accepted changes
+update the bound value and call `OnOpenChange`. Returning false preserves the
+current animation target, mounted content and expanded state. Programmatic
+updates to the bound value apply directly. [Pinned Base UI Collapsible change handler](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/root/useCollapsibleRoot.ts#L26-L36)
+
 Initially closed content builds lazily. `KeepMounted` retains it after the first
 opening, preserving editor selection and local state. Closing immediately
 excludes content from input and accessibility, restores trigger focus when the
@@ -75,6 +83,12 @@ panel, invalid while not mounted. It allows a single outer border, explicit
 trigger/panel padding or per-item open color while preserving the same native
 Up/Down/Home/End header navigation. Do not retain Parts or callbacks in a model.
 Existing Accordion defaults, controlled values and callbacks remain.
+
+`AccordionProps.OnBeforeChange` receives the full proposed open set in item
+order. In single mode, opening another item proposes that item alone. In
+multiple mode, the proposal includes the other open items. Returning false
+keeps the current set and its drafts. `OnChange` receives the committed set
+after an accepted user action. [Pinned Base UI Accordion change handler](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/root/AccordionRoot.tsx#L70-L98)
 
 The Gallery source recipes are documented in
 [Disclosure examples](../examples/disclosure-composition/README.md). Original
