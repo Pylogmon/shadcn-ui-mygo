@@ -14,6 +14,7 @@ import (
 
 type application struct {
 	host       *desktop.Host
+	group      desktop.TooltipGroup
 	appearance theme.Controller
 	native     bool
 	updated    bool
@@ -25,7 +26,7 @@ func (a *application) tip(c *ui.Context, key string, anchor ui.Element, descript
 	if a.native {
 		build = desktop.NativeTooltipWith
 	}
-	if err := build(c, a.host, key, anchor, desktop.TooltipProps{Description: description, Side: side, Revision: a.revision}, content); err != nil {
+	if err := build(c, a.host, key, anchor, desktop.TooltipProps{Description: description, Side: side, Revision: a.revision, Group: &a.group}, content); err != nil {
 		log.Print(err)
 	}
 }

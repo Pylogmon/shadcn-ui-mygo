@@ -1,8 +1,12 @@
 # Fixed tooltip references
 
-The UI wrapper and all eight example configurations are exact originals from
-shadcn/ui commit `8ab27715521cbd4f87ae6886cd989cbb678f6de7`. `manifest.json`
-records their original Git blobs, SHA256 hashes and runnable native mappings.
+The UI wrapper, documentation, five standalone previews and eight Create
+example configurations are exact originals from shadcn/ui commit
+`8ab27715521cbd4f87ae6886cd989cbb678f6de7`. `manifest.json` records their
+original Git blobs, SHA256 hashes and runnable native mappings. The Gallery
+also maps the inline Usage snippet. The tooltip group lifetime and default
+400 ms idle window were checked against the npm tarball for `@base-ui/react`
+1.6.0, using the integrity value from the pinned `pnpm-lock.yaml`.
 Vega CSS is reused byte-for-byte from the existing menu archive, and the shared
 shadcn MIT license is included here and in the native bundles.
 
