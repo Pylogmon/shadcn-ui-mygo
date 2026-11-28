@@ -20,6 +20,17 @@ const (
 
 type ScrollAreaPosition struct{ X, Y, MaxX, MaxY float32 }
 
+// ScrollAreaEdgeThreshold sets how much hidden content, in DIPs, must be
+// beyond an edge before it is reported. Start and End are logical directions.
+type ScrollAreaEdgeThreshold struct{ XStart, XEnd, YStart, YEnd float32 }
+
+// ScrollAreaOverflow reports which axes overflow and which edges have more
+// content beyond the configured thresholds. XStart is on the right in RTL.
+type ScrollAreaOverflow struct {
+	HasX, HasY                 bool
+	XStart, XEnd, YStart, YEnd bool
+}
+
 type ScrollAreaProps struct {
 	// Zero Orientation is vertical. Horizontal|Vertical scrolls both ways.
 	Orientation        ui.Orientation
@@ -29,12 +40,18 @@ type ScrollAreaProps struct {
 	Scrollbars ScrollbarVisibility
 	// OnScroll receives the accepted offset after native layout/clamping.
 	// Initial placement is silent; wheel, keyboard, drag and app changes notify.
-	OnScroll func(ScrollAreaPosition)
+	OnScroll              func(ScrollAreaPosition)
+	OverflowEdgeThreshold ScrollAreaEdgeThreshold
+	// OnOverflowChange receives the first measured state and subsequent changes,
+	// including when content, viewport size or thresholds change without scrolling.
+	OnOverflowChange func(ScrollAreaOverflow)
 }
 
 type ScrollAreaParts struct {
 	Root, Viewport ui.Element
 	State          *ui.ScrollState
+	// Overflow is the latest overflow measured by the native viewport.
+	Overflow ScrollAreaOverflow
 }
 
 type scrollAreaViewportKey struct{}
@@ -42,9 +59,10 @@ type scrollAreaStateKey struct{}
 type scrollAreaRuntimeKey struct{}
 
 type scrollAreaRuntime struct {
-	width, height, maxX, maxY float32
-	lastX, lastY              float32
-	initialized, changed      bool
+	width, height        float32
+	position             ScrollAreaPosition
+	overflow             ScrollAreaOverflow
+	initialized, changed bool
 }
 
 // ScrollArea returns the actual MyGo vertical viewport, including fluent
@@ -79,7 +97,7 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		root.SetChanged()
 		s.changed = false
 	}
-	parts := ScrollAreaParts{Root: root, State: state}
+	parts := ScrollAreaParts{Root: root, State: state, Overflow: s.overflow}
 	root.Children(func() {
 		ctx := c.Key(scrollAreaViewportKey{})
 		switch axis {
@@ -100,19 +118,25 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		}
 		viewport.Scrollbars(p.Scrollbars != ScrollbarsHidden).KeepScrollbars(p.Scrollbars == ScrollbarsAlways)
 		viewport.Draw(func(_ *ui.Painter, bounds ui.Rect) {
-			geometryChanged := s.width != bounds.W || s.height != bounds.H || s.maxX != state.MaxX || s.maxY != state.MaxY
-			s.width, s.height, s.maxX, s.maxY = bounds.W, bounds.H, state.MaxX, state.MaxY
-			x, y := state.X, state.Y
-			if s.initialized && (s.lastX != x || s.lastY != y) {
+			position := ScrollAreaPosition{state.X, state.Y, state.MaxX, state.MaxY}
+			geometryChanged := s.width != bounds.W || s.height != bounds.H ||
+				s.position.MaxX != position.MaxX || s.position.MaxY != position.MaxY
+			offsetChanged := s.initialized && (s.position.X != position.X || s.position.Y != position.Y)
+			overflow := scrollOverflow(position, p.OverflowEdgeThreshold)
+			overflowChanged := !s.initialized || s.overflow != overflow
+			s.width, s.height = bounds.W, bounds.H
+			s.position, s.overflow, s.initialized = position, overflow, true
+			if offsetChanged {
 				s.changed = true
 				if p.OnScroll != nil {
-					p.OnScroll(ScrollAreaPosition{state.X, state.Y, state.MaxX, state.MaxY})
+					p.OnScroll(position)
 				}
-				c.Invalidate()
 			}
-			s.lastX, s.lastY, s.initialized = x, y, true
-			if geometryChanged {
-				// Reflect native overflow in the viewport's keyboard focusability.
+			if overflowChanged && p.OnOverflowChange != nil {
+				p.OnOverflowChange(overflow)
+			}
+			if geometryChanged || offsetChanged || overflowChanged {
+				// Reflect the accepted state and keyboard focusability in the next build.
 				c.Invalidate()
 			}
 		}).Children(func() {
@@ -122,6 +146,18 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		})
 	})
 	return parts
+}
+
+func scrollOverflow(position ScrollAreaPosition, threshold ScrollAreaEdgeThreshold) ScrollAreaOverflow {
+	hasX, hasY := position.MaxX > 0, position.MaxY > 0
+	return ScrollAreaOverflow{
+		HasX:   hasX,
+		HasY:   hasY,
+		XStart: hasX && position.X > scrollNumber(threshold.XStart),
+		XEnd:   hasX && position.MaxX-position.X > scrollNumber(threshold.XEnd),
+		YStart: hasY && position.Y > scrollNumber(threshold.YStart),
+		YEnd:   hasY && position.MaxY-position.Y > scrollNumber(threshold.YEnd),
+	}
 }
 
 func scrollFinite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) }

@@ -79,6 +79,101 @@ func TestScrollAreaAxesMoveActualNativeContentAndReportAcceptedOffsets(t *testin
 	}
 }
 
+func TestScrollAreaOverflowEdgesUseThresholdsAndLogicalDirection(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rtl=%v", rtl), func(t *testing.T) {
+			var state ui.ScrollState
+			var changes []ScrollAreaOverflow
+			var latest ScrollAreaOverflow
+			scrolls := 0
+			p := ScrollAreaProps{
+				Orientation: ui.Horizontal | ui.Vertical, State: &state, Label: "Overview", Scrollbars: ScrollbarsHidden,
+				OverflowEdgeThreshold: ScrollAreaEdgeThreshold{XStart: 12, XEnd: 30, YStart: 20, YEnd: 40},
+				OnOverflowChange:      func(v ScrollAreaOverflow) { changes = append(changes, v) },
+				OnScroll:              func(ScrollAreaPosition) { scrolls++ },
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				parts := ScrollAreaWith(c, p, func(child *ui.Context) { ui.Box(child).Size(500, 420).Shrink(0) })
+				parts.Root.Size(200, 100)
+				latest = parts.Overflow
+			}, 300, 200)
+			if rtl {
+				r.SetDirection(ui.RightToLeft)
+			}
+			check := func(count int, want ScrollAreaOverflow) {
+				t.Helper()
+				r.Frame()
+				if latest != want || len(changes) != count || changes[count-1] != want {
+					t.Fatalf("parts=%+v changes=%+v, want %d updates ending in %+v", latest, changes, count, want)
+				}
+			}
+			start := ScrollAreaOverflow{HasX: true, HasY: true, XEnd: true, YEnd: true}
+			check(1, start)
+			if scrolls != 0 {
+				t.Fatal("initial overflow was reported as a scroll")
+			}
+			state.X, state.Y = 12, 20
+			check(1, start)
+			view := scrollAccess(t, r, ui.RoleScroll, "Overview").Bounds
+			dx := float32(1)
+			if rtl {
+				dx = -dx
+			}
+			r.Scroll(view.X+40, view.Y+40, dx, 1)
+			if state.X != 13 || state.Y != 21 {
+				t.Fatalf("native scroll did not move in the logical direction: %v", state)
+			}
+			check(2, ScrollAreaOverflow{HasX: true, HasY: true, XStart: true, XEnd: true, YStart: true, YEnd: true})
+			state.X, state.Y = state.MaxX-30, state.MaxY-40
+			end := ScrollAreaOverflow{HasX: true, HasY: true, XStart: true, YStart: true}
+			check(3, end)
+			scrollCount := scrolls
+			p.OverflowEdgeThreshold.XEnd = 29
+			end.XEnd = true
+			check(4, end)
+			p.OverflowEdgeThreshold.YEnd = float32(math.NaN())
+			end.YEnd = true
+			check(5, end)
+			r.Advance(time.Second)
+			if scrolls != scrollCount || len(changes) != 5 || r.FramePending() {
+				t.Fatal("threshold-only changes scrolled or left idle frames pending")
+			}
+		})
+	}
+}
+
+func TestScrollAreaOverflowTracksContentAndViewportWithoutScrolling(t *testing.T) {
+	var changes []ScrollAreaOverflow
+	var latest ScrollAreaOverflow
+	scrolls, changed := 0, 0
+	width, height, viewportWidth := float32(120), float32(90), float32(200)
+	r := ui.NewTester(func(c *ui.Context) {
+		parts := ScrollAreaWith(c, ScrollAreaProps{Orientation: ui.Horizontal | ui.Vertical,
+			OnOverflowChange: func(v ScrollAreaOverflow) { changes = append(changes, v) },
+			OnScroll:         func(ScrollAreaPosition) { scrolls++ },
+		}, func(child *ui.Context) { ui.Box(child).Size(width, height).Shrink(0) })
+		parts.Root.Size(viewportWidth, 100)
+		if parts.Root.Changed() {
+			changed++
+		}
+		latest = parts.Overflow
+	}, 400, 200)
+	check := func(count int, want ScrollAreaOverflow) {
+		t.Helper()
+		r.Frame()
+		if latest != want || len(changes) != count || changes[count-1] != want || scrolls != 0 || changed != 0 {
+			t.Fatalf("overflow should follow accepted geometry alone: parts=%+v updates=%+v scrolls=%d changed=%d", latest, changes, scrolls, changed)
+		}
+	}
+	check(1, ScrollAreaOverflow{})
+	width, height = 320, 180
+	check(2, ScrollAreaOverflow{HasX: true, HasY: true, XEnd: true, YEnd: true})
+	viewportWidth = 360
+	check(3, ScrollAreaOverflow{HasY: true, YEnd: true})
+	height = 80
+	check(4, ScrollAreaOverflow{})
+}
+
 func TestScrollAreaPreservesParentTextAndCompleteScopedTokens(t *testing.T) {
 	custom := theme.Light()
 	custom.Primary, custom.Border = ui.RGB(90, 20, 210), ui.RGB(230, 40, 60)
