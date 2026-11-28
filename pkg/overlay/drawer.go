@@ -50,8 +50,9 @@ type DrawerProps struct {
 	Footer       func()
 	OnSnapChange func(index int)
 	// OnBeforeDismiss can reject a user dismissal, including a swipe to close.
-	OnBeforeDismiss func(ModalDismissReason) bool
-	OnOpenChange    func(bool)
+	OnBeforeDismiss      func(ModalDismissReason) bool
+	OnOpenChange         func(bool)
+	OnOpenChangeComplete func(bool)
 	// DismissThreshold is the fraction below the smallest snap needed to close,
 	// default 1/3, or 1/2 with sequential snapping. A fast flick may also
 	// close the drawer.
@@ -404,6 +405,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		presenceDuration = s.swipeExitDuration
 	}
 	var shownOffset ui.Point
+	var openedAtRest bool
 	var previewProgress, entranceProgress float32
 	if preview {
 		previewProgress = travel / full
@@ -415,6 +417,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss,
 		nonModal: p.NonModal, trapFocus: p.TrapFocus, duration: presenceDuration,
 		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
+		onComplete: p.OnOpenChangeComplete, openSettled: func() bool { return openedAtRest },
 		allowDismiss: func() bool { return s.nested == 0 },
 		preview:      previewProgress, entranceProgress: entranceProgress,
 	}, func(back, panel ui.Element, progress float32) {
@@ -695,6 +698,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		swiping := dragEnabled && draggable.Dragging()
 		s.followingSwipe = s.followingSwipe || swiping
 		atRest := *open && !swiping && math.Abs(float64(shown-stop)) <= .1
+		openedAtRest = !measuring && atRest
 		if atRest {
 			shown = stop
 		}

@@ -30,7 +30,7 @@ type dialogCompositionDraft struct {
 	trigger, nameTarget                    ui.Handle
 	saved                                  map[string]string
 	changes, saves, actions                int
-	guardHint                              bool
+	guardHint, draftSavePending            bool
 }
 
 var dialogCompositionRecipes = []control.Option{
@@ -134,7 +134,7 @@ func dialogSourceHeader(c *ui.Context, title, description string) {
 func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
 	d := p.draft()
 	if p.recipe == "guarded" {
-		dialogGuardedDraft(c, d)
+		p.guardedDraft(c, d)
 		return
 	}
 	words := dialogSourceProfileWords("en")
@@ -270,9 +270,10 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 	}
 }
 
-func dialogGuardedDraft(c *ui.Context, d *dialogCompositionDraft) {
+func (p *dialogCompositionPreviewState) guardedDraft(c *ui.Context, d *dialogCompositionDraft) {
 	if control.Button(c, tr(c, "Edit draft"), control.ButtonProps{Variant: control.Outline}).Bind(&d.trigger).Clicked() {
-		d.open, d.guardHint = true, false
+		d.open, d.guardHint, d.draftSavePending = true, false, false
+		p.action = ""
 	}
 	overlay.Dialog(c, &d.open, overlay.DialogProps{
 		Title: tr(c, "Edit draft"), InitialFocus: &d.nameTarget, ReturnFocus: &d.trigger,
@@ -284,12 +285,19 @@ func dialogGuardedDraft(c *ui.Context, d *dialogCompositionDraft) {
 			}
 			return unchanged
 		},
+		OnOpenChangeComplete: func(open bool) {
+			if !open && d.draftSavePending {
+				d.draftSavePending = false
+				p.action = "Draft saved"
+			}
+		},
 		Footer: func() {
 			if control.Button(c, tr(c, "Discard draft"), control.ButtonProps{Variant: control.Outline}).Clicked() {
 				d.about, d.open = d.saved["draft"], false
 			}
 			if control.Button(c, tr(c, "Save draft"), control.ButtonProps{}).Clicked() {
 				d.saved, d.open = map[string]string{"draft": d.about}, false
+				d.draftSavePending = true
 			}
 		},
 	}, func() {

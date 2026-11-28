@@ -39,14 +39,19 @@ type DialogProps struct {
 	// OnOpenChange reports close requests made by this component. Changing the
 	// caller-owned open value before building it does not report a user event.
 	OnOpenChange func(bool)
+	// OnOpenChangeComplete reports a finished entrance or exit, including
+	// programmatic changes. It runs during a build after the final state draws.
+	OnOpenChangeComplete func(bool)
 }
 
 type presence struct {
 	active, entered, closing, returnPending bool
 	trapFocused, outsideDismissed           bool
+	openComplete, closePending, painted     bool
 }
 type modalFocusFallbackKey struct{}
 type modalSurfaceKey uint64
+type modalCompletionKey uint64
 
 type modalOptions struct {
 	preventOutside, preventEscape, nonModal bool
@@ -55,6 +60,8 @@ type modalOptions struct {
 	initialFocus, returnFocus               *ui.Handle
 	onOpenChange                            func(bool)
 	onBeforeDismiss                         func(ModalDismissReason) bool
+	onComplete                              func(bool)
+	openSettled                             func() bool
 	allowDismiss                            func() bool // Queried once the overlay contents have been built.
 	preview, entranceProgress               float32
 }
@@ -84,6 +91,9 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		if s.closing {
 			s.outsideDismissed = false
 		}
+		if s.closing || !s.active {
+			s.openComplete, s.closePending, s.painted = false, false, false
+		}
 		s.active, s.closing, s.returnPending = true, false, false
 	} else if s.active {
 		s.closing = true
@@ -95,10 +105,24 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 				p.returnFocus.Focus(c)
 			}
 		}
+		if s.closePending {
+			if p.onComplete == nil || s.painted {
+				s.closePending, s.painted = false, false
+				if p.onComplete != nil {
+					p.onComplete(false)
+					if *open {
+						c.Invalidate()
+					}
+				}
+			} else {
+				observeModalCompletion(c, marker.ID(), s)
+			}
+		}
 		return ui.Element{}
 	}
 	shown := true
 	finished := false
+	opened := false
 	opening := !s.entered && *open
 	paint := func(back, panel ui.Element) {
 		if !s.entered {
@@ -123,6 +147,7 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 			panel.Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
 		}
 		finished = s.closing && progress <= 0
+		opened = !s.closing && progress >= 1 && panel.Settled("presence")
 		draw(back, panel, progress)
 	}
 	var result ui.Element
@@ -193,10 +218,40 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		p.onOpenChange(*open)
 	}
 	if finished {
-		*s = presence{returnPending: p.returnFocus != nil && !s.outsideDismissed}
+		*s = presence{returnPending: p.returnFocus != nil && !s.outsideDismissed, closePending: p.onComplete != nil}
 		c.Invalidate()
+	} else if *open && !s.closing && opened && !s.openComplete && (p.openSettled == nil || p.openSettled()) {
+		if p.onComplete == nil || s.painted {
+			s.openComplete, s.painted = true, false
+			if p.onComplete != nil {
+				p.onComplete(true)
+				if !*open {
+					c.Invalidate()
+				}
+			}
+		} else {
+			observeModalCompletion(c, marker.ID(), s)
+		}
+	} else {
+		s.painted = false
 	}
 	return result
+}
+
+// Wait for the committed tree, including native focus changes, before
+// delivering the callback in the next build. This also avoids reporting an
+// intermediate build that was replaced in the same frame.
+func observeModalCompletion(c *ui.Context, id uint64, state *presence) {
+	services := c.Services()
+	c.Root().Children(func() {
+		ui.Box(c.Key(modalCompletionKey(id))).Absolute().Left(0).Top(0).Size(1, 1).IgnoreInput(true).AccessHidden(true).
+			Draw(func(_ *ui.Painter, _ ui.Rect) {
+				if !state.painted {
+					state.painted = true
+					services.Invalidate()
+				}
+			})
+	})
 }
 
 func requestModalDismiss(open *bool, before func(ModalDismissReason) bool, reason ModalDismissReason) bool {
@@ -237,6 +292,7 @@ func Dialog(c *ui.Context, open *bool, p DialogProps, content func()) ui.Element
 	return present(c, open, modalOptions{
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 100 * time.Millisecond,
 		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
+		onComplete: p.OnOpenChangeComplete,
 	}, func(back, panel ui.Element, progress float32) {
 		back.Padding(16).Background(ui.RGBA(0, 0, 0, .1*progress))
 		panel.Column().Gap(modalSpace(p.ContentGap, 24)).Padding(0).Width(width).MaxWidthPercent(100).MaxHeight(maxHeight).MinHeight(0).
@@ -343,6 +399,7 @@ type AlertDialogProps struct {
 	StyleCancel, StyleAction, StyleMedia func(ui.Element)
 	// OnBeforeDismiss can reject an enabled Cancel button or Escape dismissal.
 	OnBeforeDismiss           func(ModalDismissReason) bool
+	OnOpenChangeComplete      func(bool)
 	OnCancel                  func()
 	InitialFocus, ReturnFocus *ui.Handle
 }
@@ -414,6 +471,7 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 		Title: p.Title, Description: p.Description, HideHeader: true, Width: width, HideClose: true,
 		PreventOutsideDismiss: true, PreventEscapeDismiss: locked, InitialFocus: p.InitialFocus, ReturnFocus: p.ReturnFocus,
 		OnBeforeDismiss: p.OnBeforeDismiss, Footer: footer,
+		OnOpenChangeComplete: p.OnOpenChangeComplete,
 	}, func() {
 		t := theme.TokensOf(c)
 		center := p.Small || windowWidth < 640
@@ -474,8 +532,9 @@ type SheetProps struct {
 	Header func()
 	Footer func()
 	// OnBeforeDismiss can reject a user dismissal before open changes.
-	OnBeforeDismiss func(ModalDismissReason) bool
-	OnOpenChange    func(bool)
+	OnBeforeDismiss      func(ModalDismissReason) bool
+	OnOpenChange         func(bool)
+	OnOpenChangeComplete func(bool)
 }
 
 func logicalSide(side Placement, logical bool, direction ui.Direction) Placement {
@@ -505,6 +564,7 @@ func Sheet(c *ui.Context, open *bool, p SheetProps, content func()) ui.Element {
 	return present(c, open, modalOptions{
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 200 * time.Millisecond,
 		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
+		onComplete: p.OnOpenChangeComplete,
 	}, func(back, panel ui.Element, progress float32) {
 		back.Background(ui.RGBA(0, 0, 0, .1*progress))
 		panel.Column().Gap(modalSpace(p.ContentGap, 16)).Padding(padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).

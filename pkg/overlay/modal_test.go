@@ -135,6 +135,76 @@ func TestDialogExitCanReverseWithoutReplacingNativeModal(t *testing.T) {
 	}
 }
 
+func TestModalCompletionFollowsCommittedFocusAndIgnoresReversedExit(t *testing.T) {
+	for _, kind := range []string{"dialog", "sheet", "alert", "reduced dialog"} {
+		t.Run(kind, func(t *testing.T) {
+			reduced := kind == "reduced dialog"
+			var open bool
+			var opener, initial ui.Handle
+			var completed []bool
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				ui.Button(c, "Modal opener").Bind(&opener)
+				content := func() { ui.Button(c, "Modal action").Bind(&initial) }
+				onComplete := func(next bool) {
+					if open != next || next && !initial.Focused(c) || !next && !opener.Focused(c) {
+						t.Fatalf("completion %t preceded the committed state or its focus", next)
+					}
+					completed = append(completed, next)
+				}
+				switch kind {
+				case "sheet":
+					Sheet(c, &open, SheetProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete}, content)
+				case "alert":
+					AlertDialog(c, &open, AlertDialogProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete, Content: content})
+				default:
+					Dialog(c, &open, DialogProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete}, content)
+				}
+			}), 600, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+			if len(completed) != 0 {
+				t.Fatal("initially closed modal reported a transition")
+			}
+			open = true
+			r.Frame()
+			if !reduced {
+				r.Advance(25 * time.Millisecond)
+				if len(completed) != 0 {
+					t.Fatal("entrance completed while it was visibly animating")
+				}
+				r.Advance(300 * time.Millisecond)
+			}
+			if !slices.Equal(completed, []bool{true}) {
+				t.Fatalf("completed entrance reports = %v", completed)
+			}
+			if !reduced {
+				open = false
+				r.Frame()
+				r.Advance(25 * time.Millisecond)
+				open = true
+				r.Frame()
+				r.Advance(300 * time.Millisecond)
+				if !slices.Equal(completed, []bool{true, true}) {
+					t.Fatalf("reversal reported stale close or missed new entrance: %v", completed)
+				}
+			}
+			r.Key(0, ui.KeyEscape)
+			if !reduced {
+				if completed[len(completed)-1] == false {
+					t.Fatal("exit completed before the animation finished")
+				}
+				r.Advance(300 * time.Millisecond)
+			}
+			r.Frame()
+			want := []bool{true, true, false}
+			if reduced {
+				want = []bool{true, false}
+			}
+			if !slices.Equal(completed, want) || !r.Focused("Modal opener") || r.FramePending() {
+				t.Fatalf("expected an idle closed modal with completion %v, got %v", want, completed)
+			}
+		})
+	}
+}
+
 func TestDialogAndSheetDismissGuardPreservesNativeDraft(t *testing.T) {
 	for _, sheet := range []bool{false, true} {
 		t.Run(map[bool]string{false: "dialog", true: "sheet"}[sheet], func(t *testing.T) {

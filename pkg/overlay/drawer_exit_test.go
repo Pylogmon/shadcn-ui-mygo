@@ -43,6 +43,7 @@ func TestDrawerSwipeExitSynchronizesMotionAndFocus(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			open, closes := false, 0
+			var completed []bool
 			var opener ui.Handle
 			r := ui.NewTesterWith(view(func(c *ui.Context) {
 				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGB(240, 240, 240)).PassThrough().AccessHidden(true)
@@ -54,6 +55,11 @@ func TestDrawerSwipeExitSynchronizesMotionAndFocus(t *testing.T) {
 						if !value {
 							closes++
 						}
+					}, OnOpenChangeComplete: func(value bool) {
+						if !value && !opener.Focused(c) {
+							t.Fatal("swipe exit completion preceded restored focus")
+						}
+						completed = append(completed, value)
 					}}, nil).Background(ui.RGB(215, 40, 110))
 			}), 640, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: test.reduced}})
 			if test.touch {
@@ -64,6 +70,9 @@ func TestDrawerSwipeExitSynchronizesMotionAndFocus(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.Advance(time.Second)
+			if len(completed) != 1 || !completed[0] {
+				t.Fatalf("drawer entrance did not complete: %v", completed)
+			}
 			panel, ok := r.AccessByRole(ui.RoleDialog, "Timed drawer")
 			if !ok {
 				t.Fatal("missing drawer panel")
@@ -97,6 +106,9 @@ func TestDrawerSwipeExitSynchronizesMotionAndFocus(t *testing.T) {
 				t.Fatal("a closing drawer should leave the accessibility tree")
 			}
 			finished := r.Focused("Open timed drawer") && !r.FramePending()
+			if (len(completed) == 2) != test.finishes {
+				t.Fatalf("completion did not follow the visual swipe exit: %v", completed)
+			}
 			frame := r.Image()
 			if finished != test.finishes || (frame.RGBAAt(16, 640) == baseline.RGBAAt(16, 640)) != test.finishes ||
 				(frame.RGBAAt(630, 330) == baseline.RGBAAt(630, 330)) != test.finishes {
@@ -105,6 +117,9 @@ func TestDrawerSwipeExitSynchronizesMotionAndFocus(t *testing.T) {
 			r.Advance(350 * time.Millisecond)
 			if !r.Focused("Open timed drawer") || r.FramePending() {
 				t.Fatal("dismissal did not restore focus and become idle")
+			}
+			if len(completed) != 2 || completed[1] {
+				t.Fatalf("swipe exit did not complete exactly once: %v", completed)
 			}
 		})
 	}

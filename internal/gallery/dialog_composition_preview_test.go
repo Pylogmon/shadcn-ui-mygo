@@ -401,6 +401,10 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if p.draft().open || p.draft().saved["draft"] != "Unsaved draft" {
 		t.Fatal("explicit Save did not close and retain the local draft")
 	}
+	access(ui.RoleStatus, "Draft saved")
+	if !access(ui.RoleButton, "Edit draft").Focused {
+		t.Fatal("the save confirmation did not follow dismissal and restored focus")
+	}
 	open("Edit draft", "Edit draft")
 	closeModal()
 	visible = false

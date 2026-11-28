@@ -39,6 +39,8 @@ overlay.Dialog(c, &open, overlay.DialogProps{
 
 Gallery 的 Dialog 配置中可以选择「保护未保存的草稿」。输入草稿后按 Escape、点击背景或关闭图标，会提示保存或放弃修改。
 
+`OnOpenChangeComplete` 在 Dialog、AlertDialog、Sheet 或 Drawer 的入场和退场结束后各报告一次。应用直接改变 `open` 也会收到完成通知。回调执行时，动画的最终状态已经绘制，退出时原生模态作用域已移除，可用的回焦目标已恢复焦点。中途反转只报告实际完成的过渡，减少动态效果下也会完成。Gallery 的草稿示例在弹窗退出后显示「草稿已保存」。 [Base UI Dialog 动画完成回调](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/dialog/root/DialogRoot.tsx#L43-L50)
+
 `AlertDialog` 的确认返回值只在可用的动作激活时为true，调用方决定何时关闭。异步工作中设置 `Pending` 防止重复确认；默认同时锁定取消和Escape，`AllowCancelWhilePending` 可允许取消。`ActionDisabled`、`CancelDisabled` 可独立控制按钮。`Small` 提供小号布局，`Media` / `Content` 可补充图标和正文。
 
 `DescriptionContent` 可以在说明中构建原生链接，`Description` 仍提供整个确认框的无障碍说明。`StyleCancel`、`StyleAction` 和 `StyleMedia` 可以在当前构建中调整按钮和媒体样式。

@@ -68,16 +68,21 @@ func TestDrawerFitContentGrowsAndClampsWithStableBodyFocus(t *testing.T) {
 func TestDrawerFitContentUsesMeasuredSwipeExtent(t *testing.T) {
 	open := true
 	changes := 0
+	var completed []bool
 	r := ui.NewTester(view(func(c *ui.Context) {
 		Drawer(c, &open, DrawerProps{Title: "Measured drawer", FitContent: true, HandleOnly: true, Side: Top,
-			HideHeader: true, HideClose: true, NoScroll: true, OnOpenChange: func(bool) { changes++ }}, func() {
+			HideHeader: true, HideClose: true, NoScroll: true, OnOpenChange: func(bool) { changes++ },
+			OnOpenChangeComplete: func(next bool) { completed = append(completed, next) }}, func() {
 			ui.Box(c).Height(80)
 		})
 	}), 600, 500)
+	if len(completed) != 0 {
+		t.Fatal("initial measurement completed before the drawer animated in")
+	}
 	r.Advance(650 * time.Millisecond)
 	d, ok := r.AccessByRole(ui.RoleDialog, "Measured drawer")
 	resize, resizeOK := r.AccessByRole(ui.RoleSlider, "Resize drawer")
-	if !ok || !resizeOK || d.Bounds.Y != 0 || d.Bounds.H != 113 {
+	if !ok || !resizeOK || d.Bounds.Y != 0 || d.Bounds.H != 113 || len(completed) != 1 || !completed[0] {
 		t.Fatalf("top drawer should use native body height plus chrome: dialog=%v handle=%v", d.Bounds, resize.Bounds)
 	}
 	x, y := resize.Bounds.X+resize.Bounds.W/2, resize.Bounds.Y+resize.Bounds.H/2
@@ -101,6 +106,9 @@ func TestDrawerFitContentUsesMeasuredSwipeExtent(t *testing.T) {
 	r.Advance(550 * time.Millisecond)
 	if _, ok := r.AccessByRole(ui.RoleDialog, "Measured drawer"); ok || r.FramePending() {
 		t.Fatal("closing a fitted drawer retained a surface or an idle frame")
+	}
+	if len(completed) != 2 || completed[1] {
+		t.Fatalf("measured drawer did not complete its swipe-to-close: %v", completed)
 	}
 }
 
