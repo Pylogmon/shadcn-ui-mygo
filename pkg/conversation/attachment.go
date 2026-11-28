@@ -110,7 +110,8 @@ func attachmentState(value string) (string, bool) {
 // child controls keep their own hit testing, keys and accessibility identities.
 func AttachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentParts)) AttachmentParts {
 	scope := attachmentSnapScope(c)
-	if !*scope {
+	frame := *scope
+	if frame == nil {
 		return attachmentWith(c, p, build, true)
 	}
 	// Expand the native snap area without changing the card's painted box
@@ -121,9 +122,10 @@ func AttachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentPart
 	if p.ID != "" {
 		stop.Key(attachmentIdentity{p.ID})
 	}
+	frame.stops = append(frame.stops, stop)
 	var parts AttachmentParts
-	*scope = false
-	defer func() { *scope = true }()
+	*scope = nil
+	defer func() { *scope = frame }()
 	stop.Children(func() { parts = attachmentWith(c, p, build, false) })
 	return parts
 }

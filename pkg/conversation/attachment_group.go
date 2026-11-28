@@ -1,6 +1,10 @@
 package conversation
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
 
 type AttachmentGroupProps struct {
 	State    *ui.ScrollState
@@ -11,14 +15,28 @@ type AttachmentGroupProps struct {
 type attachmentGroupStateKey struct{}
 type attachmentGroupRuntimeKey struct{}
 type attachmentSnapScopeKey struct{}
-type attachmentGroupRuntime struct{ width, offset, reach float32 }
+type attachmentGroupRuntime struct {
+	width, offset, reach float32
+	state                *ui.ScrollState
+	touch                attachmentGroupTouch
+}
 
-const attachmentSnapInset = 4
+type attachmentGroupTouch struct {
+	active, scrolled, panInput bool
+	settleAt                   time.Time
+}
+
+type attachmentSnapFrame struct{ stops []ui.Element }
+
+const (
+	attachmentSnapInset = 4
+	attachmentSnapWait  = 150 * time.Millisecond
+)
 
 var attachmentFadeEase = ui.CubicBezier(.42, 0, .58, 1)
 
-func attachmentSnapScope(c *ui.Context) *bool {
-	return ui.Local(c.Root(), attachmentSnapScopeKey{}, func() bool { return false })
+func attachmentSnapScope(c *ui.Context) **attachmentSnapFrame {
+	return ui.Local(c.Root(), attachmentSnapScopeKey{}, func() *attachmentSnapFrame { return nil })
 }
 
 // AttachmentGroup is a horizontally scrolling native strip. Attachment
@@ -31,8 +49,8 @@ func AttachmentGroup(c *ui.Context, content func()) ui.Element {
 	})
 }
 
-// AttachmentGroupWith returns the actual native viewport: wheel, touchpad,
-// focus reveal, keyboard scrolling, snap settling and TrackScroll stay native.
+// AttachmentGroupWith returns the native viewport with scrolling and snapping
+// by wheel, touchpad, touchscreen or keyboard.
 func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui.Context)) ui.Element {
 	root := ui.ScrollHorizontal(c).MinWidth(0).Gap(12).PaddingY(4).Scrollbars(false).
 		ScrollSnap(ui.SnapMandatory).Disabled(p.Disabled).DimDisabled(false)
@@ -42,6 +60,12 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 	}
 	root.TrackScroll(state)
 	geometry := ui.Local(root, attachmentGroupRuntimeKey{}, func() attachmentGroupRuntime { return attachmentGroupRuntime{} })
+	if geometry.state != state || p.Disabled {
+		geometry.state, geometry.touch = state, attachmentGroupTouch{}
+	}
+	touch := &geometry.touch
+	touch.observe(root.Touches(), c.Now())
+	var frame attachmentSnapFrame
 	if state.MaxX > 0 {
 		root.Focusable().FocusRing(false)
 	}
@@ -67,7 +91,10 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 		}})
 	}
 	services := c.Services()
-	root.Draw(func(_ *ui.Painter, bounds ui.Rect) {
+	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+		if touch.settle(painter, state, state.X != geometry.offset, bounds, frame.stops, rtl) {
+			services.Invalidate()
+		}
 		if geometry.width != bounds.W || geometry.offset != state.X || geometry.reach != state.MaxX {
 			geometry.width, geometry.offset, geometry.reach = bounds.W, state.X, state.MaxX
 			services.Invalidate()
@@ -75,6 +102,9 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 	})
 	focused := state.Handle.Focused(c)
 	root.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputKeyDown {
+			touch.settleAt = time.Time{}
+		}
 		// MyGo's built-in Home/End targets the vertical axis. Supply the
 		// horizontal equivalent only while the viewport itself is focused;
 		// descendant editors retain their own caret-navigation keys.
@@ -96,6 +126,14 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 		} else if rtl {
 			delta = -delta
 		}
+		if delta != 0 {
+			switch {
+			case ev.Precise && (touch.active || ev.Momentum):
+				touch.panInput = true
+			case !touch.active:
+				touch.settleAt = time.Time{}
+			}
+		}
 		// Native scrolling already consumes a packet when it moves. Only
 		// the boundary needs containment; ordinary packets retain snapping.
 		// A mixed-axis boundary packet is taken whole because HandleInput
@@ -106,9 +144,81 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 		if content != nil {
 			scope := attachmentSnapScope(c)
 			previous := *scope
-			*scope = true
+			*scope = &frame
 			defer func() { *scope = previous }()
 			content(c)
 		}
 	})
+}
+
+func (t *attachmentGroupTouch) observe(touches []ui.Touch, now time.Time) {
+	wasActive := t.active
+	t.active = false
+	ended := false
+	for _, finger := range touches {
+		t.active = t.active || finger.Phase < ui.TouchEnded
+		ended = ended || finger.Phase == ui.TouchEnded
+	}
+	switch {
+	case t.active && !wasActive:
+		*t = attachmentGroupTouch{active: true}
+	case !t.active && wasActive:
+		if ended && (t.scrolled || t.panInput) {
+			t.settleAt = now.Add(attachmentSnapWait)
+		}
+		t.scrolled = false
+	}
+}
+
+// MyGo's native touch pan does not arm the viewport's snap timer. Observe
+// accepted horizontal offsets and wait for the drag and its fling to finish.
+func (t *attachmentGroupTouch) settle(p *ui.Painter, state *ui.ScrollState, moved bool, viewport ui.Rect, stops []ui.Element, rtl bool) bool {
+	panInput := t.panInput
+	t.panInput = false
+	if t.active {
+		t.scrolled = t.scrolled || moved && panInput
+	}
+	if t.settleAt.IsZero() {
+		return false
+	}
+	if state.Scrolling() || moved && !panInput {
+		t.settleAt = time.Time{}
+		return false
+	}
+	if moved {
+		t.settleAt = p.Now().Add(attachmentSnapWait)
+	}
+	if wait := t.settleAt.Sub(p.Now()); wait > 0 {
+		p.After(wait)
+		return false
+	}
+	t.settleAt = time.Time{}
+	target := attachmentTouchSnap(state.X, state.MaxX, viewport, stops, rtl)
+	if target == state.X {
+		return false
+	}
+	state.ScrollTo(target, state.Y, ui.Smooth)
+	return true
+}
+
+func attachmentTouchSnap(offset, reach float32, viewport ui.Rect, stops []ui.Element, rtl bool) float32 {
+	target, nearest := offset, reach+1
+	for _, stop := range stops {
+		card := stop.LayoutBounds()
+		if card.W <= 0 {
+			continue
+		}
+		leading := card.X - viewport.X
+		if rtl {
+			leading = viewport.X + viewport.W - card.X - card.W
+		}
+		// An oversized card is already snapped anywhere it fills the viewport.
+		start := offset + leading
+		end := start + max(0, card.W-viewport.W)
+		snap := min(reach, max(0, start, min(offset, end)))
+		if distance := max(snap-offset, offset-snap); distance < nearest {
+			target, nearest = snap, distance
+		}
+	}
+	return target
 }

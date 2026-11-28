@@ -144,6 +144,111 @@ func TestAttachmentGroupFocusSnapKeepsInsetAfterReorderAndResize(t *testing.T) {
 	}
 }
 
+func TestAttachmentGroupNativeTouchSnapsAfterRelease(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(map[ui.Direction]string{ui.LeftToRight: "LTR", ui.RightToLeft: "RTL"}[direction], func(t *testing.T) {
+			var state ui.ScrollState
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				attachmentStrip(c, &state, 4)
+			}, 400, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.SetDirection(direction)
+			bounds, _ := r.Find("Attachment strip")
+			x, y, sign := bounds.X+130, bounds.Y+30, float32(1)
+			if direction == ui.RightToLeft {
+				sign = -1
+			}
+			r.TouchDown(1, x, y)
+			r.FingerDown(x, y)
+			r.TouchMove(1, x-sign*20, y)
+			r.FingerMove(x-sign*20, y)
+			r.TouchMove(1, x-sign*130, y)
+			r.FingerMove(x-sign*130, y)
+			r.Advance(200 * time.Millisecond)
+			if state.X != 110 {
+				t.Fatalf("native drag must follow the finger until release, got %v", state.X)
+			}
+			r.TouchUp(1, x-sign*130, y)
+			r.FingerUp(x-sign*130, y)
+			r.Advance(200 * time.Millisecond)
+			card, ok := r.AccessByRole(ui.RoleGroup, "Attachment 2")
+			leading := card.Bounds.X - bounds.X
+			if direction == ui.RightToLeft {
+				leading = bounds.X + bounds.W - card.Bounds.X - card.Bounds.W
+			}
+			if state.X != 188 || !ok || leading != 4 {
+				t.Fatalf("release should snap to the next card with its inset: X=%v leading=%v", state.X, leading)
+			}
+		})
+	}
+}
+
+func TestAttachmentGroupNativeTouchWaitsForFling(t *testing.T) {
+	var state ui.ScrollState
+	r := ui.NewTester(func(c *ui.Context) {
+		attachmentStrip(c, &state, 4)
+	}, 400, 120)
+	r.TouchDown(1, 180, 30)
+	r.FingerDown(180, 30)
+	for _, x := range []float32{160, 140, 120, 100} {
+		r.Advance(60 * time.Millisecond)
+		r.TouchMove(1, x, 30)
+		r.FingerMove(x, 30)
+	}
+	releasedAt := state.X
+	r.TouchUp(1, 100, 30)
+	r.FingerUp(100, 30)
+	r.Advance(180 * time.Millisecond)
+	if state.X <= releasedAt || state.Scrolling() {
+		t.Fatalf("native fling should run before snapping: X=%v released=%v scrolling=%v", state.X, releasedAt, state.Scrolling())
+	}
+	r.Advance(4 * time.Second)
+	if state.X != 188 {
+		t.Fatalf("fling should snap after settling, got %v", state.X)
+	}
+}
+
+func TestAttachmentGroupNativeTouchLeavesVerticalPanAndNewOffsetAlone(t *testing.T) {
+	var outer, state ui.ScrollState
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		ui.Scroll(c).Size(400, 150).TrackScroll(&outer).Children(func() {
+			attachmentStrip(c, &state, 4)
+			ui.Box(c).Size(400, 200).Shrink(0)
+		})
+	}, 400, 150, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	state.X = 40
+	r.Frame()
+	r.TouchDown(1, 150, 60)
+	r.FingerDown(150, 60)
+	r.TouchMove(1, 150, 40)
+	r.FingerMove(150, 40)
+	r.TouchMove(1, 150, 20)
+	r.FingerMove(150, 20)
+	r.TouchUp(1, 150, 20)
+	r.FingerUp(150, 20)
+	r.Advance(200 * time.Millisecond)
+	if outer.Y != 20 || state.X != 40 {
+		t.Fatalf("vertical pan should scroll the parent and preserve X: Y=%v X=%v", outer.Y, state.X)
+	}
+
+	r.TouchDown(2, 150, 20)
+	r.FingerDown(150, 20)
+	r.TouchMove(2, 130, 20)
+	r.FingerMove(130, 20)
+	r.TouchMove(2, 60, 20)
+	r.FingerMove(60, 20)
+	if state.X != 110 {
+		t.Fatalf("expected horizontal pan before explicit scroll, got %v", state.X)
+	}
+	r.TouchUp(2, 60, 20)
+	r.FingerUp(60, 20)
+	state.X = 58
+	r.Frame()
+	r.Advance(200 * time.Millisecond)
+	if state.X != 58 {
+		t.Fatalf("touch snap overrode the caller's newer offset: X=%v", state.X)
+	}
+}
+
 func TestAttachmentGroupContainsHorizontalBoundaryAndLeavesVerticalWheel(t *testing.T) {
 	var parent, group ui.ScrollState
 	r := ui.NewTesterWith(func(c *ui.Context) {
