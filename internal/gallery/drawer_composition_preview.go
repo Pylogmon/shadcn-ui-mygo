@@ -142,14 +142,6 @@ func drawerSourceProps(c *ui.Context, side overlay.Placement, title, description
 	return overlay.DrawerProps{
 		Title: title, Description: description, Side: side, Size: size, MaxSize: maximum, FitContent: size == 0,
 		HideClose: true, HideHeader: title == "",
-		Header: func() {
-			ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(6).Children(func() {
-				theme.StyleHeading(c, ui.Text(c, title).FontSize(14).FontWeight(500).Role(ui.RoleHeading).Level(2))
-				if description != "" {
-					ui.Text(c, description).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground)
-				}
-			})
-		},
 	}
 }
 
@@ -349,15 +341,13 @@ func (p *drawerCompositionPreviewState) sequentialSnaps(c *ui.Context, mount *dr
 	props.SnapPoints = []overlay.DrawerSnapPoint{{Fraction: .32}, {Fraction: .57}, {Fraction: .86}}
 	props.ActiveSnap, props.ReturnFocus, props.HandleOnly = &mount.snap, opener, true
 	props.SnapToSequentialPoints = !mount.projectSnaps
-	heading := props.Header
-	props.Header = func() {
-		heading()
+	props.NoScroll = true
+	overlay.Drawer(c, open, props, func() {
 		control.Switch(c, &mount.projectSnaps, control.SwitchProps{Label: tr(c, "Momentum projection")})
 		if control.Button(c, tr(c, "Close"), control.ButtonProps{Variant: control.Outline}).Clicked() {
 			*open = false
 		}
-	}
-	overlay.Drawer(c, open, props, nil)
+	})
 }
 
 func (p *drawerCompositionPreviewState) swipeOpen(c *ui.Context, mount *drawerSourceMount) {

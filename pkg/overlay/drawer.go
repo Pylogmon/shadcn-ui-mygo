@@ -134,11 +134,11 @@ func drawerBounds(size float32, side Placement) ui.Rect {
 		return ui.Rect{H: size}
 	}
 }
-func drawerPoints(p DrawerProps, extent float32, side Placement) (full float32, points []float32, valid bool) {
+func drawerPoints(p DrawerProps, extent, available float32, side Placement) (full float32, points []float32, valid bool) {
 	valid = side >= Bottom && side <= Right
 	maximum, good := modalDimension(p.MaxSize, max(float32(1), extent-16))
 	valid = valid && good
-	maximum = min(max(float32(1), extent), maximum)
+	maximum = min(available, maximum)
 	fallback := p.Height
 	if side == Left || side == Right {
 		fallback = p.Width
@@ -174,11 +174,24 @@ func drawerPoints(p DrawerProps, extent float32, side Placement) (full float32, 
 }
 func drawerFinite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) }
 
-// drawerSequentialRelease uses the unprojected release position. A fast
+type drawerTravel struct{ full, inset float32 }
+
+func (d drawerTravel) closed() float32 { return d.full + d.inset }
+
+func (d drawerTravel) stop(point float32) float32 {
+	if point >= d.full {
+		return 0
+	}
+	// A compact snap crosses the window edge. Include the gutter so the
+	// amount still on screen matches the requested visible extent.
+	return d.closed() - point
+}
+
+// sequentialRelease uses the unprojected release position. A fast
 // swipe can reach the adjacent stop even if it falls short of its midpoint.
-func drawerSequentialRelease(full float32, points []float32, index int, release, velocity float32) (position float32, fastClose bool) {
-	position = max(0, min(full, release))
-	delta := release - (full - points[index])
+func (d drawerTravel) sequentialRelease(points []float32, index int, release, velocity float32) (position float32, fastClose bool) {
+	position = max(0, min(d.closed(), release))
+	delta := release - d.stop(points[index])
 	// The source's .5 CSS pixels/ms maps to 500 DIPs/s in MyGo.
 	if !drawerFinite(velocity) || math.Abs(float64(velocity)) < 500 || velocity*delta <= 0 {
 		return position, false
@@ -187,25 +200,28 @@ func drawerSequentialRelease(full float32, points []float32, index int, release,
 		if index == 0 {
 			return position, true
 		}
-		return max(position, full-points[index-1]), false
+		return max(position, d.stop(points[index-1])), false
 	}
 	if index+1 < len(points) {
-		return min(position, full-points[index+1]), false
+		return min(position, d.stop(points[index+1])), false
 	}
 	return position, false
 }
 
-func drawerSwipeProgress(full float32, points []float32, offset float32) float32 {
-	start, span := float32(0), full
+func (d drawerTravel) swipeProgress(points []float32, offset float32) float32 {
+	start, span := float32(0), d.closed()
 	if len(points) > 1 {
 		last := len(points) - 1
-		start, span = full-points[last], points[last]-points[last-1]
+		start, span = d.stop(points[last]), points[last]-points[last-1]
+		if start == 0 {
+			span += d.inset
+		}
 	}
 	return max(0, min(1, (offset-start)/span))
 }
 
-func drawerBackdropShade(full float32, points []float32, offset float32) float32 {
-	shade := 1 - drawerSwipeProgress(full, points, offset)
+func (d drawerTravel) backdropShade(points []float32, offset float32) float32 {
+	shade := 1 - d.swipeProgress(points, offset)
 	if len(points) > 0 {
 		return max(.5, shade)
 	}
@@ -239,6 +255,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		return ui.Element{}
 	}
 	t := theme.TokensOf(c)
+	style, modalStyle := drawerStyleOf(t), modalStyleOf(t)
 	indent := *drawerIndentScope(c)
 	stack := ui.Local(c.Root(), "shadcn.drawer-stack", func() drawerStack { return drawerStack{} })
 	for _, parent := range stack.rendering {
@@ -253,7 +270,9 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	if !vertical {
 		extent = width
 	}
-	full, points, valid := drawerPoints(p, extent, side)
+	inset := min(style.inset, max(0, (min(width, height)-1)/2))
+	available := max(1, extent-2*inset)
+	full, points, valid := drawerPoints(p, extent, available, side)
 	marker := ui.Box(c).Absolute().Size(0, 0).AccessHidden(true).IgnoreInput(true)
 	s := ui.Local(marker, "shadcn.drawer", func() drawerState { return drawerState{} })
 	fit := p.FitContent && (side == Top || side == Bottom) && p.Height <= 0 && p.Size <= 0 && len(p.SnapPoints) == 0
@@ -265,13 +284,15 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	if fit {
 		maximum, good := modalDimension(p.MaxSize, max(float32(1), extent-96))
 		valid = valid && good
-		fitLimit = min(max(float32(1), extent), maximum)
+		fitLimit = min(available, maximum)
 		full = fitLimit
 		if !measuring {
 			full = min(fitLimit, s.fitHeight)
 		}
 		points[0] = full
 	}
+	positions := drawerTravel{full: full, inset: inset}
+	closed := positions.closed()
 	sequential := p.SnapToSequentialPoints && len(p.SnapPoints) > 0
 	swipe := drawerSwipeFor(c, open)
 	if s.openingSwipe != swipe {
@@ -333,11 +354,11 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		index = 0
 	}
 	var config strings.Builder
-	fmt.Fprintf(&config, "%v/%v/%t/%t/%t/%t/%t/", side, full, p.HandleOnly, disableSwipe, valid, fit, sequential)
+	fmt.Fprintf(&config, "%v/%v/%v/%t/%t/%t/%t/%t/", side, full, inset, p.HandleOnly, disableSwipe, valid, fit, sequential)
 	for _, point := range points {
 		fmt.Fprintf(&config, "%g,", point)
 	}
-	rest := full - points[index]
+	rest := positions.stop(points[index])
 	opening := *open && !s.wasOpen
 	measuredOpening := *open && !measuring && s.fitOpening
 	if !*open {
@@ -366,7 +387,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	if (opening || reopeningSwipe || committedSwipe) && !measuring {
 		s.followingSwipe = false
 		if committedSwipe && !motion.Reduced(c) {
-			s.offset = drawerPoint(full-travel, side)
+			s.offset = drawerPoint(positions.stop(travel), side)
 			s.entering = true
 		} else if reopeningSwipe && s.present && !motion.Reduced(c) {
 			// The native driver was paused during the swipe exit. Restart it
@@ -374,7 +395,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			s.offset = s.shown
 			s.entering = true
 		} else if (!s.present || measuredOpening) && !motion.Reduced(c) {
-			s.offset = drawerPoint(full, side)
+			s.offset = drawerPoint(closed, side)
 			s.entering = true
 		} else {
 			// Reverse the current native settle instead of retaining the
@@ -399,6 +420,14 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	}
 	padding := modalSpace(p.ContentPadding, 16)
 	gap := modalSpace(p.ContentGap, 16)
+	heading := style.heading
+	if width >= 768 {
+		heading.gap = style.wideGap
+	}
+	bodyStyle := heading
+	bodyStyle.line = style.bodyLine
+	// The optional native close control retains its 24-DIP footprint.
+	closeStyle := modalCloseStyle{inset: 16, size: 24, icon: modalStyle.sheetClose.icon, fill: modalStyle.sheetClose.fill}
 	exitingSwipe := !*open && s.swipeExitDuration > 0
 	presenceDuration := 450 * time.Millisecond
 	if exitingSwipe {
@@ -421,48 +450,30 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		allowDismiss: func() bool { return s.nested == 0 },
 		preview:      previewProgress, entranceProgress: entranceProgress,
 	}, func(back, panel ui.Element, progress float32) {
-		panel.Column().Gap(gap).Padding(padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
+		modalStyle.surface(c, panel, t, bodyStyle).Column().Gap(gap).Padding(padding).
 			Label(p.Title).Description(p.Description).Absolute().Opacity(progress).Invalid(!valid).Border(1, t.Border)
-		radius := t.RadiusXL()
 		if fit {
 			panel.MaxHeight(fitLimit)
-			if side == Top {
-				panel.BorderWidth(0, 0, 1, 0)
-			} else {
-				panel.BorderWidth(1, 0, 0, 0)
-			}
 			if p.HideHeader && content == nil && p.Footer == nil && !p.HideClose {
 				panel.MinHeight(min(fitLimit, 2*padding+33))
 			}
 			if measuring && s.fitOpening && !motion.Reduced(c) {
+				// A fitted pane's height is only available after layout.
 				panel.TranslatePercent(0, drawerPoint(100, side).Y)
+				offset := drawerPoint(inset, side)
+				panel.Translate(offset.X, offset.Y)
 			}
 		} else if vertical {
 			panel.Height(full)
 		}
-		var radii [4]float32
-		switch side {
-		case Top:
-			panel.Top(0).Left(0).Right(0)
-			radii = [4]float32{0, 0, radius, radius}
-		case Left:
-			panel.Left(0).Top(0).Bottom(0).Width(full)
-			radii = [4]float32{0, radius, radius, 0}
-		case Right:
-			panel.Right(0).Top(0).Bottom(0).Width(full)
-			radii = [4]float32{radius, 0, 0, radius}
-		default:
-			panel.Bottom(0).Left(0).Right(0)
-			radii = [4]float32{radius, radius, 0, 0}
-		}
-		panel.Radius(radii[:]...)
+		radii := style.frame(panel, t, side, inset, full)
 		if !*open {
-			s.offset = drawerPoint(full, side)
+			s.offset = drawerPoint(closed, side)
 		}
 		if reopeningSwipe {
 			panel.Jump("drawer-offset", drawerAxis(s.offset, side))
 		}
-		bounds := drawerBounds(full, side)
+		bounds := drawerBounds(closed, side)
 		axis := ui.Vertical
 		if side == Left || side == Right {
 			axis = ui.Horizontal
@@ -481,39 +492,39 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		var draggable ui.Element
 		snap := func(projected ui.Point) ui.Point {
 			if !*open {
-				return drawerPoint(full, side)
+				return drawerPoint(closed, side)
 			}
 			released := drawerAxis(s.offset, side)
-			if math.Abs(float64(released-(full-points[s.index]))) > .1 {
+			stop := positions.stop(points[s.index])
+			if math.Abs(float64(released-stop)) > .1 {
 				s.followingSwipe = true
 			}
 			if draggable.PressCanceled() || !c.WindowActive() {
-				return drawerPoint(full-points[s.index], side)
+				return drawerPoint(stop, side)
 			}
 			vx, vy, _ := draggable.DragEnded()
 			velocity := drawerAxis(ui.Point{X: vx, Y: vy}, side)
 			position := drawerAxis(projected, side)
-			smallestOffset := full - points[0]
-			closeAt := smallestOffset + points[0]*closeThreshold
+			closeAt := closed - points[0]*(1-closeThreshold)
 			passedClose := position >= closeAt
 			if sequential {
 				var fastClose bool
 				// MyGo writes the unprojected drag offset before invoking Snap.
-				position, fastClose = drawerSequentialRelease(full, points, s.index, released, velocity)
+				position, fastClose = positions.sequentialRelease(points, s.index, released, velocity)
 				passedClose = fastClose || position > closeAt
 			}
 			if !p.PreventSwipeDismiss && passedClose {
 				if !requestModalDismiss(open, p.OnBeforeDismiss, ModalDismissSwipe) {
-					return drawerPoint(full-points[s.index], side)
+					return drawerPoint(stop, side)
 				}
 				if paintBackdrop {
 					// Continue the exit from the visible shade at release.
-					shade := drawerBackdropShade(full, visualSnapPoints, released)
+					shade := positions.backdropShade(visualSnapPoints, released)
 					s.backdropShade = panel.Jump("drawer-backdrop", shade)
 				}
 				s.followingSwipe = true
-				s.swipeExitFrom = max(0, min(full, released))
-				s.swipeExitDuration = drawerSwipeExitTiming(full-s.swipeExitFrom, velocity)
+				s.swipeExitFrom = max(0, min(closed, released))
+				s.swipeExitDuration = drawerSwipeExitTiming(closed-s.swipeExitFrom, velocity)
 				panel.Jump("drawer-swipe-exit", 0)
 				c.Invalidate()
 				// Hold the release pose. The next build starts both the timed
@@ -523,7 +534,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			best := 0
 			distance := float32(math.Inf(1))
 			for i, point := range points {
-				if d := float32(math.Abs(float64(position - (full - point)))); d < distance || sequential && d == distance {
+				if d := float32(math.Abs(float64(position - positions.stop(point)))); d < distance || sequential && d == distance {
 					best, distance = i, d
 				}
 			}
@@ -537,16 +548,16 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				}
 				c.Invalidate()
 			}
-			return drawerPoint(full-points[best], side)
+			return drawerPoint(positions.stop(points[best]), side)
 		}
 		canDrag := valid && !disableSwipe && !s.cancelGesture && !measuring && !exitingSwipe && !preview
 		dragEnabled := canDrag && *open
 		if preview {
-			shownOffset = drawerPoint(full-travel, side)
+			shownOffset = drawerPoint(positions.stop(travel), side)
 			panel.Translate(shownOffset.X, shownOffset.Y)
 		} else if exitingSwipe {
 			fraction := panel.AnimateWith("drawer-swipe-exit", 1, presenceDuration, drawerFitEase)
-			shownOffset = drawerPoint(s.swipeExitFrom+(full-s.swipeExitFrom)*fraction, side)
+			shownOffset = drawerPoint(s.swipeExitFrom+(closed-s.swipeExitFrom)*fraction, side)
 			panel.Translate(shownOffset.X, shownOffset.Y)
 		} else if !p.HandleOnly && canDrag {
 			draggable = panel
@@ -562,19 +573,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			defer func() { stack.rendering = stack.rendering[:len(stack.rendering)-1] }()
 			if p.ShowSwipeHandle || p.HandleOnly {
 				keyboardHandle := p.HandleOnly || valid && len(points) > 1
-				handle := ui.Box(c).Shrink(0).Center()
-				if side == Left || side == Right {
-					handle.Absolute().Top(0).Bottom(0).Width(20)
-					if side == Left {
-						handle.Right(0)
-					} else {
-						handle.Left(0)
-					}
-				} else if side == Top {
-					handle.Absolute().Bottom(0).Left(0).Right(0).Height(20)
-				} else {
-					handle.FillWidth().Height(20)
-				}
+				handle, glyph := style.grip(c, t, side)
 				if keyboardHandle {
 					handle.Label("Resize drawer").Focusable().Role(ui.RoleSlider).Orientation(axis).
 						Range(0, float64(len(points)-1), float64(s.index)).Step(1).Value(fmt.Sprintf("Snap %d of %d", s.index+1, len(points)))
@@ -588,14 +587,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				if !dragEnabled {
 					handle.Disabled(true)
 				}
-				handle.Children(func() {
-					grip = ui.Box(c).Radius(999).Background(t.Muted).PassThrough().AccessHidden(true)
-					if side == Left || side == Right {
-						grip.Size(6, 100)
-					} else {
-						grip.Size(100, 6)
-					}
-				})
+				handle.Children(func() { grip = glyph() })
 				if p.HandleOnly && !measuring && !exitingSwipe && !preview {
 					if canDrag {
 						draggable = handle
@@ -633,7 +625,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 						if p.ActiveSnap != nil {
 							*p.ActiveSnap = next
 						}
-						s.offset = drawerPoint(full-points[next], side)
+						s.offset = drawerPoint(positions.stop(points[next]), side)
 						if p.OnSnapChange != nil {
 							p.OnSnapChange(next)
 						}
@@ -647,7 +639,16 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 						if p.Header != nil {
 							p.Header()
 						} else {
-							dialogHeader(c, p.Title, p.Description)
+							reserve := float32(0)
+							if !p.HideClose {
+								reserve = max(0, closeStyle.inset+closeStyle.size+4-padding)
+							}
+							header := styledModalHeader(c, p.Title, p.Description, heading, 0).TextColor(t.Foreground)
+							if vertical && width < 768 {
+								header.TextAlign(ui.Center).Padding(0, reserve, 0, reserve)
+							} else {
+								header.PaddingEnd(reserve)
+							}
 						}
 					}
 					if content != nil {
@@ -664,14 +665,21 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 						}
 					}
 					if p.Footer != nil {
-						modalFooter(c, p.Footer)
+						ui.Column(c).FillWidth().Shrink(0).Gap(8).Children(p.Footer)
 					}
 				})
 			}
 			if !p.HideClose {
-				closeButton = modalClose(c, open, "Close drawer", 16, p.OnBeforeDismiss)
+				closeButton = styledModalClose(c, open, "Close drawer", closeStyle, p.OnBeforeDismiss)
 			}
 		})
+		if style.shadow {
+			if s.nested > 0 && side == Bottom {
+				panel.Shadow(0, -20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, -8, 10, -6, ui.RGBA(0, 0, 0, .1))
+			} else {
+				modalStyle.shadowPanel(panel, false)
+			}
+		}
 		// The nested modal still owns input while the rear content is revealed.
 		// A pass-through drawer leaves the background actions visible.
 		visibility := float32(1)
@@ -693,7 +701,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				grip.Opacity(alpha)
 			}
 		}
-		stop := full - points[s.index]
+		stop := positions.stop(points[s.index])
 		shown := drawerAxis(shownOffset, side)
 		swiping := dragEnabled && draggable.Dragging()
 		s.followingSwipe = s.followingSwipe || swiping
@@ -707,7 +715,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			case preview:
 				indent.track(progress)
 			case s.followingSwipe:
-				indent.track(min(progress, max(0, (full-shown)/points[s.index])))
+				indent.track(min(progress, max(0, (closed-shown)/points[s.index])))
 			case *open:
 				indent.active = true
 			}
@@ -715,7 +723,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		if s.followingSwipe && s.nested == 0 && len(stack.rendering) > 0 {
 			// The foremost drawer releases one level. Every ancestor is still
 			// rendering, so they can use its actual position in this frame.
-			progress := drawerSwipeProgress(full, visualSnapPoints, shown)
+			progress := positions.swipeProgress(visualSnapPoints, shown)
 			for _, parent := range stack.rendering {
 				parent.nestedSwiping = true
 				parent.nestedSwipeProgress = max(parent.nestedSwipeProgress, progress)
@@ -728,16 +736,16 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			if preview {
 				s.backdropShade = 1
 			} else if *open {
-				shade := drawerBackdropShade(full, visualSnapPoints, stop)
+				shade := positions.backdropShade(visualSnapPoints, stop)
 				if s.followingSwipe {
-					s.backdropShade = panel.Jump("drawer-backdrop", drawerBackdropShade(full, visualSnapPoints, shown))
+					s.backdropShade = panel.Jump("drawer-backdrop", positions.backdropShade(visualSnapPoints, shown))
 				} else if motion.Reduced(c) || opening && !s.present {
 					s.backdropShade = panel.Jump("drawer-backdrop", shade)
 				} else {
 					s.backdropShade = panel.AnimateWith("drawer-backdrop", shade, 450*time.Millisecond, drawerBackdropEase)
 				}
 			}
-			back.Background(ui.RGBA(0, 0, 0, .1*progress*s.backdropShade))
+			modalStyle.backdrop(c, back, progress*s.backdropShade)
 		} else {
 			back.Background(ui.Transparent)
 		}
@@ -764,8 +772,8 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			if stacked {
 				limit := fitLimit
 				if !fit {
-					maximum, _ := modalDimension(p.MaxSize, max(float32(1), height-16))
-					limit = min(max(float32(1), height), maximum)
+					maximum, _ := modalDimension(p.MaxSize, max(float32(1), extent-16))
+					limit = min(available, maximum)
 				}
 				panel.Height(min(limit, s.frontmost.height)).Clip()
 			} else if fit {

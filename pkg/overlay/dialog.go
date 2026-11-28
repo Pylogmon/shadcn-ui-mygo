@@ -396,17 +396,6 @@ func styledModalHeader(c *ui.Context, title, description string, style modalHead
 	})
 }
 
-func dialogHeader(c *ui.Context, title, description string) ui.Element {
-	t := theme.TokensOf(c)
-	return ui.Column(c).FillWidth().Shrink(0).Gap(8).Children(func() {
-		if title != "" {
-			theme.StyleHeading(c, ui.Text(c, title).FontSize(18).FontWeight(500).LineHeight(1).PaddingEnd(24).Role(ui.RoleHeading).Level(2))
-		}
-		if description != "" {
-			ui.Text(c, description).FontSize(14).TextColor(t.MutedForeground)
-		}
-	})
-}
 func modalFooter(c *ui.Context, content func()) ui.Element {
 	width, _ := c.Size()
 	footer := ui.Row(c).FillWidth().Shrink(0).Gap(8).Justify(ui.End)
@@ -415,19 +404,6 @@ func modalFooter(c *ui.Context, content func()) ui.Element {
 	}
 	return footer.Children(content)
 }
-func modalClose(c *ui.Context, open *bool, label string, inset float32, before func(ModalDismissReason) bool) ui.Element {
-	t := theme.TokensOf(c)
-	b := ui.ButtonBase(c).Label(label).Size(24, 24).Absolute().Top(inset).End(inset).Radius(t.RadiusSM()).Center()
-	if b.Hovered() {
-		b.Background(t.Accent)
-	}
-	b.Children(func() { ui.Text(c, "×").FontSize(20).TextColor(t.MutedForeground).AccessHidden(true) })
-	if b.Clicked() {
-		requestModalDismiss(open, before, ModalDismissCloseButton)
-	}
-	return b
-}
-
 func styledModalClose(c *ui.Context, open *bool, label string, s modalCloseStyle, before func(ModalDismissReason) bool) ui.Element {
 	b := control.StyleButton(c, ui.ButtonBase(c), "", control.ButtonProps{Label: label, Size: control.IconSmall, Variant: control.Ghost}).
 		Size(s.size, s.size).Absolute().Top(s.inset).End(s.inset)

@@ -763,12 +763,60 @@ def modal_metrics(source, digest):
     }
 
 
+def drawer_metrics(source, digest):
+    def classes(name):
+        return re.search(r"^  \.cn-drawer-" + name + r" \{\n    @apply ([^;]+);", source, re.M).group(1)
+
+    def number(rule, pattern, factor=1):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else 0
+
+    def text(rule, default):
+        match = re.search(r"(?:^| )text-(xs|sm|base|lg)(/relaxed)?(?: |$)", rule)
+        if not match:
+            return default
+        size, line = {"xs": (12, 16), "sm": (14, 20), "base": (16, 24), "lg": (18, 28)}[match[1]]
+        return size, 1.625 if match[2] or "leading-relaxed" in rule.split() else line / size
+
+    popup, overlay, handle = (classes(name) for name in ("popup", "overlay", "swipe-handle"))
+    header, title, description = (classes(name) for name in ("header-base", "title", "description"))
+    gap = number(header, r"(?:^| )gap-([\d.]+)", 4)
+    corner = re.search(r"rounded-(?:(?:t|r|b|l)-|\[min\(var\(--radius-)?(\w+)", popup)[1]
+    length = number(handle, r"axis=y\]/drawer-popup:after:w-\[([\d.]+)px\]")
+    body_font, body_line = text(popup, (14, 20 / 14))
+    title_font, title_line = text(title, (body_font, body_line))
+    description_font, description_line = text(description, (body_font, body_line))
+    return {
+        "sourceSHA256": digest,
+        "inset": number(popup, r"--drawer-inset:--spacing\(([\d.]+)\)", 4),
+        "radius": radius[corner],
+        "radiusCap": number(popup, r"rounded-\[min\(var\(--radius-\w+\),(\d+)px\)\]"),
+        "shadow": "shadow-xl" in popup.split(),
+        "gripLength": length or number(handle, r"axis=y\]/drawer-popup:after:w-([\d.]+)", 4),
+        "gripWidth": number(handle, r"axis=y\]/drawer-popup:after:h-([\d.]+)", 4),
+        "squareGrip": "after:rounded-none" in handle.split(),
+        "gap": gap,
+        "wideGap": number(header, r"md:gap-([\d.]+)", 4) or gap,
+        "bodyFont": body_font,
+        "bodyLine": body_line,
+        "titleFont": title_font,
+        "titleLine": title_line,
+        "uppercase": "uppercase" in title.split(),
+        "weight": 600 if "font-semibold" in title.split() else 500,
+        "descriptionFont": description_font,
+        "descriptionLine": description_line,
+        "descriptionTop": number(description, r"(?:^| )mt-([\d.]+)", 4),
+        "shade": number(overlay, r"bg-black/(\d+)", .01),
+        "blur": 8 if "backdrop-blur-sm" in overlay else 4,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
-    "modal": modal_metrics,
+    "modal": modal_metrics, "drawer": drawer_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
