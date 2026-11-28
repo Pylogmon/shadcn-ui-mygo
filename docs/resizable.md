@@ -12,7 +12,18 @@
 
 在 `ResizablePanelProps.OnResize` 中可以读取单个面板的实际尺寸。事件包含面板 `ID`、沿调整轴测出的 DIPs，以及扣除分隔条空间后的占比。第一次测量的 `Previous` 为 `nil`，后续事件带上次读数。窗口变宽时，即使布局占比没变，实际宽度变化也会触发回调。这个回调也会报告滚动视口外已经参与布局的面板。 [固定版面板回调契约](https://www.npmjs.com/package/react-resizable-panels/v/4.5.8)
 
+使用 `ResizablePanelGroupWith` 可以在当前构建中按 `ID` 操作面板。`Resize` 传百分比，`ResizeDIPs` 传实际长度。`Collapse` 保留该面板上一次展开的尺寸，`Expand` 尝试恢复。`Panel` 可读取布局占比、上次原生测得的 DIPs 和折叠状态。操作按请求顺序使用当前约束，生效时触发 `OnLayoutCommitted`。更换布局绑定或移除面板后，旧请求会失效。
+
+```go
+group := display.ResizablePanelGroupWith(c, &layout, props)
+if ui.Button(c, "Expand tools").Clicked() {
+    group.Expand(c, "tools")
+}
+```
+
 `Vertical` 切换纵向布局，`WithHandle` 显示手柄，`Step` 调整键盘步长，默认每次移动 2 个百分点。F6 和 Shift+F6 在当前组的分隔条之间循环。可用 `SeparatorLabel` 给面板后方的分隔条提供适合当前语言的可访问名称。
+
+双击分隔条会按布局顺序恢复相邻面板中第一个显式设置的 `DefaultSize`，并遵守当前尺寸约束。一次点击只会聚焦分隔条。
 
 分隔线和手柄使用主题的边框色。手柄为 4 × 24 DIP，随分隔线方向旋转。Lyra 与 Sera 使用方角，其余六套共享样式使用主题的 `rounded-lg` 圆角。键盘聚焦时，1 DIP 焦点环沿分隔线绘制。原有 `Resizable` 双面板入口使用 MyGo 原生 Split 外观。
 

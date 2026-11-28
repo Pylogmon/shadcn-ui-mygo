@@ -64,6 +64,135 @@ func TestResizableLegacyNormalizesNonFiniteControlledSize(t *testing.T) {
 	}
 }
 
+func TestResizablePanelGroupCommandsUseIDsAndNativeSizes(t *testing.T) {
+	layout := ResizableLayout{"a": 25, "b": 50, "c": 25}
+	var commits []ResizableLayout
+	var action func(*ui.Context, ResizablePanelGroupParts)
+	var size ResizablePanelState
+	var found bool
+	r := ui.NewTester(func(c *ui.Context) {
+		parts := ResizablePanelGroupWith(c, &layout, ResizablePanelGroupProps{
+			Panels:            []ResizablePanelProps{{ID: "a", Collapsible: true, CollapsedSize: 5, MinSize: 20}, {ID: "b"}, {ID: "c", MaxSize: 50}},
+			OnLayoutCommitted: func(value ResizableLayout) { commits = append(commits, value) },
+		})
+		size, found = parts.Panel("a")
+		if action != nil {
+			run := action
+			action = nil
+			run(c, parts)
+		}
+	}, 402, 300)
+	if !found || size != (ResizablePanelState{Size: ResizablePanelSize{Percentage: 25, DIPs: 100}}) {
+		t.Fatalf("initial panel state=%+v", size)
+	}
+	action = func(c *ui.Context, p ResizablePanelGroupParts) {
+		if p.Resize(c, "missing", 30) || p.Resize(c, "a", math.NaN()) || !p.ResizeDIPs(c, "c", 160) {
+			t.Fatal("command acceptance did not validate IDs and sizes")
+		}
+	}
+	r.Frame()
+	if !maps.Equal(layout, ResizableLayout{"a": 25, "b": 35, "c": 40}) || len(commits) != 1 {
+		t.Fatalf("last panel did not absorb 160 native DIPs: layout=%v commits=%v", layout, commits)
+	}
+	action = func(c *ui.Context, p ResizablePanelGroupParts) { p.Collapse(c, "a") }
+	r.Frame()
+	if !size.Collapsed || size.Size != (ResizablePanelSize{Percentage: 5, DIPs: 20}) || len(commits) != 2 {
+		t.Fatalf("collapse state=%+v layout=%v commits=%v", size, layout, commits)
+	}
+	action = func(c *ui.Context, p ResizablePanelGroupParts) {
+		p.Expand(c, "a")
+		p.Resize(c, "c", 100)
+		p.Resize(c, "c", 100)
+	}
+	r.Frame()
+	if size.Collapsed || size.Size.Percentage != 25 || len(commits) != 4 ||
+		!maps.Equal(commits[2], ResizableLayout{"a": 25, "b": 35, "c": 40}) ||
+		!maps.Equal(commits[3], ResizableLayout{"a": 25, "b": 25, "c": 50}) || !maps.Equal(layout, commits[3]) {
+		t.Fatalf("commands lost their ordering, remembered size or constraints: size=%+v layout=%v commits=%v", size, layout, commits)
+	}
+	separator := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+	x, y := separator.X+separator.W/2, separator.Y+separator.H/2
+	r.Press(x, y)
+	r.Move(x+40, y)
+	if layout["a"] <= 25 || len(commits) != 4 {
+		t.Fatalf("drag did not start before its replacement: layout=%v commits=%v", layout, commits)
+	}
+	action = func(c *ui.Context, p ResizablePanelGroupParts) { p.Resize(c, "a", 30) }
+	r.Frame()
+	r.Move(x+50, y)
+	r.Release(x+50, y)
+	if layout["a"] != 30 || len(commits) != 5 || !maps.Equal(layout, commits[4]) {
+		t.Fatalf("stale drag overwrote a panel command: layout=%v commits=%v", layout, commits)
+	}
+}
+
+func TestResizablePanelCommandsDropRemovedIDsAndReplacedBindings(t *testing.T) {
+	initial, replacement := ResizableLayout{"a": 30, "b": 35, "c": 35}, ResizableLayout{"a": 45, "c": 55}
+	layout := &initial
+	panels := []ResizablePanelProps{{ID: "a"}, {ID: "b"}, {ID: "c"}}
+	var action func(*ui.Context, ResizablePanelGroupParts)
+	commits := 0
+	r := ui.NewTester(func(c *ui.Context) {
+		parts := ResizablePanelGroupWith(c, layout, ResizablePanelGroupProps{Panels: panels,
+			OnLayoutCommitted: func(ResizableLayout) { commits++ }})
+		if action != nil {
+			run := action
+			action = nil
+			run(c, parts)
+		}
+	}, 402, 300)
+	action = func(c *ui.Context, parts ResizablePanelGroupParts) {
+		parts.Resize(c, "b", 60)
+		panels = []ResizablePanelProps{{ID: "a"}, {ID: "c"}}
+	}
+	r.Frame()
+	if commits != 0 || initial["b"] != 35 {
+		t.Fatalf("a removed ID received a queued resize: layout=%v commits=%d", initial, commits)
+	}
+	action = func(c *ui.Context, parts ResizablePanelGroupParts) {
+		parts.Resize(c, "a", 10)
+		layout = &replacement
+	}
+	r.Frame()
+	if commits != 0 || !maps.Equal(replacement, ResizableLayout{"a": 45, "c": 55}) {
+		t.Fatalf("a replacement binding received old work: layout=%v commits=%d", replacement, commits)
+	}
+}
+
+func TestResizableSeparatorDoubleClickRestoresAdjacentDefault(t *testing.T) {
+	for _, direction := range []string{"LTR", "RTL", "vertical"} {
+		t.Run(direction, func(t *testing.T) {
+			layout := ResizableLayout{"a": 45, "b": 25, "c": 30}
+			var commits []ResizableLayout
+			p := ResizablePanelGroupProps{Vertical: direction == "vertical", Panels: []ResizablePanelProps{
+				{ID: "a", DefaultSize: 30}, {ID: "b"}, {ID: "c", DefaultSize: 50},
+			}, OnLayoutCommitted: func(value ResizableLayout) { commits = append(commits, value) }}
+			r := panelTester(&layout, &p, nil, false)
+			if direction == "RTL" {
+				r.SetDirection(ui.RightToLeft)
+			}
+			click := func(label string) {
+				bounds := panelTestAccess(t, r, ui.RoleSplitter, label).Bounds
+				r.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+			}
+			click("Resize a")
+			if len(commits) != 0 {
+				t.Fatal("one click reset a pane")
+			}
+			click("Resize a")
+			if !maps.Equal(layout, ResizableLayout{"a": 30, "b": 40, "c": 30}) || len(commits) != 1 {
+				t.Fatalf("double-click did not choose the preceding default: %v, commits=%v", layout, commits)
+			}
+			r.Advance(time.Second)
+			click("Resize b")
+			click("Resize b")
+			if !maps.Equal(layout, ResizableLayout{"a": 30, "b": 20, "c": 50}) || len(commits) != 2 {
+				t.Fatalf("double-click did not choose the following default: %v, commits=%v", layout, commits)
+			}
+		})
+	}
+}
+
 func panelTestAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, label)

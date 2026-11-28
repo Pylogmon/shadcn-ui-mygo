@@ -89,8 +89,8 @@ type ResizablePanelGroupProps struct {
 	// Shift+F6 move focus among the splitters in the current group.
 	Step     float64
 	OnLayout func(ResizableLayout)
-	// OnLayoutCommitted reports a completed user edit for persistence. Pointer
-	// gestures commit on release and standalone keyboard edits commit when
+	// OnLayoutCommitted reports a completed resize for persistence. Pointer
+	// gestures commit on release. Keyboard edits and panel commands commit when
 	// applied. Each callback receives its own layout snapshot.
 	OnLayoutCommitted func(ResizableLayout)
 }
@@ -124,19 +124,21 @@ type panelDrag struct {
 	before            []float64
 	binding           *ResizableLayout
 	expanded          map[string]float64
-	releasing         bool
+	releasing, reset  bool
 	release           float64
 }
 type panelGroupState struct {
-	room     float64
-	bounds   ui.Rect
-	origins  map[int]float64
-	drag     *panelDrag
-	changed  bool
-	config   string
-	last     []float64
-	expanded map[string]float64
-	commits  []ResizableLayout
+	room           float64
+	bounds         ui.Rect
+	origins        map[int]float64
+	drag           *panelDrag
+	changed        bool
+	config         string
+	last           []float64
+	expanded       map[string]float64
+	commits        []ResizableLayout
+	commands       []panelCommand
+	commandBinding *ResizableLayout
 }
 
 func (s *panelGroupState) discardDrag() {
@@ -159,6 +161,16 @@ func (s *panelGroupState) rememberExpandedSizes(panels []ResizablePanelProps, li
 // are normalized without Changed/OnLayout; impossible constraints are exposed as
 // invalid and disable resizing without overwriting the caller's layout.
 func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps) ui.Element {
+	return resizablePanelGroup(c, layout, p, false).Root
+}
+
+// ResizablePanelGroupWith builds the same group and exposes its panel commands
+// and measurements to the current UI build.
+func ResizablePanelGroupWith(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps) ResizablePanelGroupParts {
+	return resizablePanelGroup(c, layout, p, true)
+}
+
+func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps, expose bool) ResizablePanelGroupParts {
 	t := theme.TokensOf(c)
 	gripRadius := resizableGripRadius(t)
 	root := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup).Label(p.Label)
@@ -229,6 +241,15 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 			s.commits = append(s.commits, panelClone(*layout))
 		}
 	}
+	resizeTo := func(index int, target float64) {
+		next := panelResizeTo(values, limits, index, target)
+		if !panelEqual(values, next) {
+			s.discardDrag()
+			write(next)
+			commit()
+		}
+	}
+	parts := ResizablePanelGroupParts{Root: root, state: s, layout: layout, vertical: p.Vertical, valid: valid}
 	rtl := !p.Vertical && c.Direction() == ui.RightToLeft
 	targetSize := p.ResizeTargetMinimumSize.width(c.Preferences().Pointer)
 	root.Children(func() {
@@ -237,6 +258,22 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		separatorCount := max(0, len(values)-1)
 		if p.Vertical {
 			row.Column()
+		}
+		commands, binding := s.commands, s.commandBinding
+		s.commands, s.commandBinding = nil, nil
+		if valid && separatorCount > 0 && binding == layout {
+			room := panelGroupRoom(row.LayoutBounds(), separatorCount, p.Vertical)
+			for n, command := range commands {
+				index := slices.IndexFunc(p.Panels, func(panel ResizablePanelProps) bool { return panel.ID == command.id })
+				if index < 0 {
+					continue
+				}
+				if command.kind == panelResizeDIPs && room <= 0 {
+					s.commands, s.commandBinding = commands[n:], layout
+					break
+				}
+				resizeTo(index, panelCommandTarget(command, limits[index], values[index], s.expanded[command.id], room))
+			}
 		}
 		row.Draw(func(_ *ui.Painter, r ui.Rect) {
 			s.bounds = r
@@ -257,6 +294,9 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				collapsed := valid && limits[i].collapsible && values[i] <= limits[i].collapsed+1e-7 || values[i] <= 1e-7
 				pane := ui.Box(c.Key(key)).Basis(0).Grow(float32(values[i] / 100)).Shrink(1).MinWidth(0).MinHeight(0).Clip().
 					Role(ui.RoleGroup).Label(panelLabel(panel)).AccessHidden(collapsed).IgnoreInput(collapsed)
+				if expose && valid {
+					parts.panels = append(parts.panels, resizablePanelPart{id: panel.ID, pane: pane})
+				}
 				if panel.OnResize != nil {
 					measurements = append(measurements, observePanelSize(pane, panel))
 				}
@@ -368,6 +408,8 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 							finish(true)
 						case ev.Kind == ui.InputPointerUp:
 							s.drag.releasing, s.drag.release = true, at
+							// Captured presses report the runtime's click count on release.
+							s.drag.reset = ev.Clicks == 2 && math.Abs(at-s.drag.start) < .5
 						default:
 							move(at)
 						}
@@ -388,10 +430,16 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					} else {
 						// Touch cancellation can also arrive as a pointer-up.
 						_, _, released := sep.DragEnded()
+						reset := s.drag.reset && !released && !sep.PressCanceled()
 						if released {
 							move(s.drag.release)
 						}
 						finish(!released)
+						if reset {
+							if index := panelDefaultAtSeparator(p.Panels, boundary); index >= 0 {
+								resizeTo(index, p.Panels[index].DefaultSize)
+							}
+						}
 					}
 				}
 				back, forth := ui.KeyLeft, ui.KeyRight
@@ -448,11 +496,15 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				maximum := panelResize(values, limits, boundary, 100)[boundary]
 				sep.Range(minimum, maximum, now).Step(step).Value(fmt.Sprintf("%.1f%%", now))
 			}
+			for i := range parts.panels {
+				parts.panels[i].Size.Percentage = values[i]
+				parts.panels[i].Collapsed = limits[i].collapsible && values[i] <= limits[i].collapsed+1e-7
+			}
 			if nextFocus >= 0 {
 				separators[nextFocus].Focus()
 			}
 		})
-		watchPanelMeasurements(c, row, measurements, separatorCount, p.Vertical)
+		watchPanelMeasurements(c, row, measurements, separatorCount, p.Vertical, len(s.commands) > 0)
 	})
 	commits := s.commits
 	s.commits = nil
@@ -469,7 +521,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 			p.OnLayoutCommitted(snapshot)
 		}
 	}
-	return root
+	return parts
 }
 
 func panelLabel(p ResizablePanelProps) string {

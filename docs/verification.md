@@ -89,6 +89,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - Scroll Area 支持按原生滚动位置渐隐。固定 `tailwind.css` 归档的 Git blob 和 SHA-256 匹配。定向检查覆盖 LTR／RTL 双轴的起点、中段和终点实际像素、双轴角落遮罩、物理边与逻辑边、可调深度与缓入、替换滚动状态、内容缩短后消除渐隐，以及 Gallery 双轴滚动到最后一张照片。 [滚动边缘渐隐](scroll-area.md#滚动边缘渐隐)
 - Scroll Area 的纯横向视口支持首尾键和横向翻页。定向检查覆盖 LTR／RTL、内外两层滚动、子编辑器焦点和 Gallery 照片条带。应用直接改写位置会接管正在进行的滚动动画，旧目标不会因偏好切换恢复，最终位置只报告一次。 [Scroll Area](scroll-area.md)
 - Resizable 的单面板尺寸回调对照固定 `react-resizable-panels` 4.5.8 的 `Panel.onResize`。归档的 SHA-512 与上游锁文件一致。定向检查覆盖横排和竖排的初次尺寸、窗口缩放、折叠与展开、拖动期间的实时尺寸、上次读数的独立副本、稳定键重排，以及滚动视口外的面板。 [Resizable](resizable.md)
+- Resizable 按面板 ID 接收百分比和 DIPs 调整、折叠及恢复请求。定向检查验证末尾面板、连续操作的提交顺序、当前尺寸约束、替换布局绑定、移除目标、应用操作接管拖动，以及横向、RTL 和竖向的双击恢复默认尺寸。 [Resizable 面板操作](resizable.md)
 - Code Block 可从 Tab 顺序跳过正文。定向检查覆盖两个入口、双向遍历、指针和显式聚焦、原生选区与复制。ANSI 对照固定 Shiki 发布包的 16 种明暗终端色、240 种扩展色和淡色透明度，检查 CRLF、逐行样式、未完成控制序列及乱序读取。Gallery 验证跳过终端正文时仍可用键盘进入复制按钮。 [Code Block](code-block.md)
 - Code Block 新接入八套共享风格，固定 CSS 对照覆盖两种尺寸、标题字号、内边距、浮动操作定位、圆角和焦点圈。明暗软件渲染检查覆盖外描边、错误底色、变更行、标题按钮悬停和原生键盘焦点。切换至 Rhea 并追加代码后，原生缓冲区、选区和复制结果保持一致。 [Code Block](code-block.md)
 - Chart 的默认与自由组合提示框共用八套样式。以固定 CSS 和 Tailwind 阴影参数生成对照，检查浅色 LTR 和深色 RTL 渲染中的底色、标题、数值、圆角、描边、内边距与阴影。 [Chart](chart.md)
