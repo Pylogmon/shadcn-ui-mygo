@@ -22,7 +22,9 @@ display.Skeleton(c, display.SkeletonProps{Circle: true, Height: 40})
 display.Skeleton(c, display.SkeletonProps{}).WidthPercent(75)
 ```
 
-脉冲按固定 Tailwind 默认的两秒周期、cubic-bezier(.4,0,.6,1) 在 opacity 1 与 .5 之间变化。圆角遵循本次基线 globals.css 的 radius×.8；没有采用旧版本 radius−2px 的规则。Static、减少动画或 instant frame 均跳过循环，恢复普通偏好后重新参与运动；移除控件后不保持空闲重绘。
+矩形骨架的圆角跟随 `theme.Tokens.Style`。Vega、Nova 和 Mira 使用主题圆角的 0.8 倍，Maia 使用 1.4 倍，Luma 和 Rhea 使用 1.8 倍，Lyra 和 Sera 使用方角。圆形骨架继续按高度绘制。
+
+脉冲按固定 Tailwind 默认的两秒周期、cubic-bezier(.4,0,.6,1) 在不透明度 1 与 0.5 之间变化。`Static`、减少动态效果或即时帧均跳过循环。恢复普通偏好后重启脉冲，移除控件后停止重绘。
 
 Busy Button 与公开 Spinner 共用同一图形与动画；真实按钮继续承担 Busy、Disabled 和原生激活。图标字节、许可证和哈希在 `internal/indicator`，macOS 包携带 Lucide 许可证。源映射见 [upstream.md](upstream.md)。
 
@@ -53,6 +55,8 @@ parts.Root.MaxWidth(384)
 
 `parts.Reading` 提供当前范围、界限内的数值、格式化文案和状态。状态包括 `ProgressIndeterminate`、`ProgressRunning` 和 `ProgressComplete`。未知进度时用状态判断，`Value` 此时等于范围下限。可用 `ProgressSlots.ValueContent` 根据整份读数自定义可见值。两种进度条都支持 `DescribeValue` 生成读屏文案。显式 `ValueText` 优先，回调返回空字符串时沿用格式化文案。[固定版状态与读屏文案](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/progress/root/ProgressRoot.tsx#L26-L56) · [固定版可见值](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/progress/value/ProgressValue.tsx#L23-L37)
 
-返回的 `Track` 和 `Indicator` 可在当前帧内分别设置样式。可见标题与原生进度关联。实际数值立即更新，组合式进度的填充在 150 毫秒内过渡。开启减少动态效果后，填充立即到位，未知进度保持静止。原 `Progress` 入口保留 MyGo 原生进度条的行为。
+返回的 `Track` 和 `Indicator` 可在当前帧内分别设置样式。可见标题与原生进度关联。实际数值立即更新，组合式进度的填充在 150 毫秒内过渡。开启减少动态效果后，填充立即到位，未知进度保持静止。简版 `Progress` 继续使用 MyGo 原生的圆头填充。
+
+两种入口的轨道高度和圆角都跟随共享样式。默认高度从 Sera 的 2 DIP 到 Maia 和 Luma 的 12 DIP，可用 `ProgressProps.Height` 覆盖。`ProgressLabel` 和 `ProgressValue` 也应用样式的字体尺寸。Sera 按当前语言把可见标签转成大写，读屏仍使用调用方提供的标签。切换样式时，正在进行的填充动画会继续。 [八套固定样式度量](../pkg/display/testdata/shadcn-loading/style-metrics.json)
 
 在 Gallery 搜索 **Progress** 可找到 9 个配置，包括 500 毫秒后从 13% 跳至 66% 的演示、可用键盘调节的滑块、阿拉伯语和希伯来语布局，以及四项文件上传列表。示例中的数值和剩余时间来自固定上游版本。[上游清单](upstream.json)

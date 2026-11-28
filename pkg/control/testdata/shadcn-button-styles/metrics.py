@@ -488,10 +488,43 @@ def slider_metrics(source, digest):
     }
 
 
+def loading_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def rounded(rule):
+        match = re.search(r"(?:^| )rounded-(\w+)", rule)
+        return {**radius, "full": -1}[match.group(1)] if match else 0
+
+    def text_metrics(rule):
+        if "text-xs/relaxed" in rule:
+            return 12, 1.625
+        if "text-xs" in rule:
+            return 12, 4 / 3
+        return 14, 20 / 14
+
+    track, label, value, skeleton = (classes(name) for name in ("progress-track", "progress-label", "progress-value", "skeleton"))
+    font, line = text_metrics(label)
+    value_font, value_line = text_metrics(value)
+    return {
+        "sourceSHA256": digest,
+        "trackHeight": float(re.search(r"\bh-([\d.]+)", track).group(1)) * 4,
+        "trackRadius": rounded(track),
+        "labelFont": font,
+        "labelLine": line,
+        "labelWeight": 600 if "font-semibold" in label else 500 if "font-medium" in label else 400,
+        "uppercase": "uppercase" in label.split(),
+        "valueFont": value_font,
+        "valueLine": value_line,
+        "skeletonRadius": rounded(skeleton),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
-    "command": command_metrics, "slider": slider_metrics,
+    "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

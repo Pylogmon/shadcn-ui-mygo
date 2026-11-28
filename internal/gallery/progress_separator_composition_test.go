@@ -11,8 +11,8 @@ import (
 
 func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	var preview progressCompositionPreviewState
+	palette := theme.Preset("blue", false)
 	r := ui.NewTesterWith(func(c *ui.Context) {
-		palette := theme.Preset("blue", false)
 		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
 			preview.view(c, nil, true)
 		})
@@ -51,12 +51,19 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	expect("Controlled progress", "50%", 50)
 	choose("Controlled Progress (docs)")
 	expect("Controlled progress", "52%", 52)
+	palette.Style = theme.StyleLuma
+	r.Frame()
+	if bar := expect("Controlled progress", "52%", 52); bar.Bounds.H != 12 {
+		t.Fatalf("the controlled example did not adopt Luma track thickness: %+v", bar)
+	}
 
 	choose("Translated Progress")
+	palette.Style = theme.StyleSera
+	r.Frame()
 	meta := expect("تقدم الرفع", "٥٦%", 56)
 	label, hasLabel := r.Find("تقدم الرفع")
 	value, hasValue := r.Find("٥٦%")
-	if !hasLabel || !hasValue || label.X <= value.X || meta.Bounds.W > 384 {
+	if !hasLabel || !hasValue || label.X <= value.X || meta.Bounds.W > 384 || meta.Bounds.H != 2 {
 		t.Fatalf("translated label/value placement: label=%v value=%v track=%v", label, value, meta.Bounds)
 	}
 	chooseRouteComposition(t, r, "Progress language", "עברית")

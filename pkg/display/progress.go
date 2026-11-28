@@ -9,10 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type ProgressProps struct {
-	Label, ValueText       string
+	Label, ValueText string
+	// Height overrides the progress track thickness of the current theme style.
 	Height                 float32
 	Indeterminate, Reverse bool
 	// Range gives the value's units and the native minimum and maximum.
@@ -53,6 +56,48 @@ type progressReading struct {
 	now, fraction float64
 }
 
+type progressStyle struct {
+	height, radiusScale  float32
+	labelFont, labelLine float32
+	valueFont, valueLine float32
+	labelWeight          int
+	uppercase            bool
+}
+
+func progressStyleOf(style theme.Style) progressStyle {
+	s := progressStyle{height: 6, radiusScale: -1, labelFont: 14, labelLine: 20.0 / 14, valueFont: 14, valueLine: 20.0 / 14, labelWeight: 500}
+	switch style.Normalized() {
+	case theme.StyleNova:
+		s.height = 4
+	case theme.StyleMaia:
+		s.height, s.radiusScale = 12, 2.6
+	case theme.StyleLyra:
+		s.height, s.radiusScale = 4, 0
+		s.labelFont, s.labelLine, s.valueFont, s.valueLine, s.labelWeight = 12, 4.0/3, 12, 4.0/3, 400
+	case theme.StyleMira:
+		s.height, s.radiusScale = 4, .8
+		s.labelFont, s.labelLine, s.valueFont, s.valueLine = 12, 1.625, 12, 1.625
+	case theme.StyleLuma:
+		s.height = 12
+	case theme.StyleRhea:
+		s.height, s.radiusScale = 8, 1.8
+	case theme.StyleSera:
+		s.height, s.radiusScale = 2, 0
+		s.labelFont, s.labelLine, s.labelWeight, s.uppercase = 12, 4.0/3, 600, true
+	}
+	return s
+}
+
+func (s progressStyle) track(height, themeRadius float32) (float32, float32) {
+	if height <= 0 || !finite(float64(height)) {
+		height = s.height
+	}
+	if s.radiusScale < 0 {
+		return height, 999
+	}
+	return height, themeRadius * s.radiusScale
+}
+
 func progressValues(c *ui.Context, value float64, p ProgressProps) (progressReading, ProgressProps) {
 	r := progressReading{ProgressReading: ProgressReading{Max: 1}, now: -1, fraction: -1}
 	customRange := p.Range != nil && finite(p.Range.Min) && finite(p.Range.Max) && p.Range.Min < p.Range.Max
@@ -77,9 +122,6 @@ func progressValues(c *ui.Context, value float64, p ProgressProps) (progressRead
 			span, distance = r.Max/2-r.Min/2, r.now/2-r.Min/2
 		}
 		r.fraction = distance / span
-	}
-	if p.Height <= 0 || math.IsNaN(float64(p.Height)) || math.IsInf(float64(p.Height), 0) {
-		p.Height = 6
 	}
 	if p.Label == "" {
 		p.Label = "Progress"
@@ -127,14 +169,15 @@ func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
 	}
 	r, p := progressValues(c, value, p)
 	t := theme.TokensOf(c)
-	e := ui.Progress(c, r.fraction).Height(p.Height).Radius(999).Background(t.Muted).TextColor(t.Primary).
+	height, radius := progressStyleOf(t.Style).track(p.Height, t.Radius)
+	e := ui.Progress(c, r.fraction).Height(height).Radius(radius).Background(t.Muted).TextColor(t.Primary).
 		Range(r.Min, r.Max, r.now).Label(p.Label).Value(p.ValueText)
 	if p.Reverse {
 		e.Reverse()
 	}
 	if p.Indeterminate && motion.Reduced(c) {
 		e.Draw(func(painter *ui.Painter, r ui.Rect) {
-			painter.Fill(ui.Rect{X: r.X + r.W*.35, Y: r.Y, W: r.W * .3, H: r.H}, t.Primary, r.H/2)
+			painter.Fill(ui.Rect{X: r.X + r.W*.35, Y: r.Y, W: r.W * .3, H: r.H}, t.Primary, min(radius, r.H/2))
 		})
 	}
 	return e
@@ -175,6 +218,7 @@ var progressEase = ui.CubicBezier(.4, 0, .2, 1)
 func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressSlots) ProgressParts {
 	r, p := progressValues(c, value, p)
 	t := theme.TokensOf(c)
+	height, radius := progressStyleOf(t.Style).track(p.Height, t.Radius)
 	parts := ProgressParts{Root: ui.Column(c).FillWidth().MinWidth(0).Gap(12), Reading: r.ProgressReading}
 	hasValue := slots.Value != nil || slots.ValueContent != nil
 	parts.Root.Children(func() {
@@ -195,7 +239,7 @@ func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressS
 				}
 			})
 		}
-		parts.Track = ui.Box(c.Key(progressTrackSlot)).FillWidth().MinWidth(0).Height(p.Height).Radius(p.Height/2).Clip().
+		parts.Track = ui.Box(c.Key(progressTrackSlot)).FillWidth().MinWidth(0).Height(height).Radius(radius).Clip().
 			Background(t.Muted).Role(ui.RoleProgress).Range(r.Min, r.Max, r.now).Label(p.Label).Value(p.ValueText)
 		if parts.Label.Valid() {
 			parts.Track.LabelledBy(parts.Label)
@@ -236,9 +280,22 @@ func progressFill(c *ui.Context, track ui.Element, value float64) (amount, offse
 }
 
 func ProgressLabel(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).MinWidth(0).FontSize(14).FontWeight(500)
+	s := progressStyleOf(theme.TokensOf(c).Style)
+	font := theme.ControlFontSize(c, s.labelFont, 0)
+	caption := text
+	if s.uppercase {
+		caption = cases.Upper(language.Make(c.Locale())).String(text)
+	}
+	e := ui.Text(c, caption).Label(text).MinWidth(0).FontSize(font).LineHeight(s.labelLine).FontWeight(s.labelWeight)
+	if s.uppercase {
+		e.LetterSpacing(font * .025)
+	}
+	return e
 }
 
 func ProgressValue(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).SingleLine().FontSize(14).FontFeatures("tnum").TextColor(theme.TokensOf(c).MutedForeground)
+	t := theme.TokensOf(c)
+	s := progressStyleOf(t.Style)
+	return ui.Text(c, text).SingleLine().FontSize(theme.ControlFontSize(c, s.valueFont, 0)).LineHeight(s.valueLine).
+		FontFeatures("tnum").TextColor(t.MutedForeground)
 }

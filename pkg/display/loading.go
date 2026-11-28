@@ -50,7 +50,16 @@ func Skeleton(c *ui.Context, p SkeletonProps) ui.Element {
 	if w < 0 || math.IsNaN(float64(w)) || math.IsInf(float64(w), 0) {
 		w, invalid = 0, true
 	}
-	e := ui.Box(c).Height(h).Radius(t.RadiusMD()).Background(t.Muted).Invalid(invalid)
+	radius := t.RadiusMD()
+	switch t.Style.Normalized() {
+	case theme.StyleLyra, theme.StyleSera:
+		radius = 0
+	case theme.StyleMaia:
+		radius = t.RadiusXL()
+	case theme.StyleLuma, theme.StyleRhea:
+		radius = t.Radius * 1.8
+	}
+	e := ui.Box(c).Height(h).Radius(radius).Background(t.Muted).Invalid(invalid)
 	if w > 0 {
 		e.Width(w)
 	} else {

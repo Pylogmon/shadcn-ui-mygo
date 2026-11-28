@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Progress 和 Skeleton 接入八套共享样式。23 项定向检查通过，覆盖轨道和占位形状的原生像素、土耳其语大写标签、切换样式时连续的填充动画与读屏数值，以及 Gallery 的受控值和 RTL 轨道。macOS Gallery 构建通过。 [加载指示样式](loading.md)
 - Slider 接入八套共享样式。固定 CSS 度量和原生像素检查覆盖轨道厚度、横竖滑块尺寸与填充。71 项定向检查通过，包含 Mira 扩展抓取、Sera 即时焦点环、拖动中换样式后单次提交，以及 Gallery 的 RTL 换样式和跨页返回。macOS Gallery 构建通过。 [Slider 样式](../examples/slider-composition/README.md)
 - Command 和 CommandDialog 接入八套共享样式。固定 CSS 对照验证搜索框、结果行、分组和弹窗尺寸。定向检查通过 63 项，覆盖切换样式后的高亮可见性、翻页、原生编辑选区，以及 Gallery 窄窗中切到 Sera 后确认最后一项。版本升级后，输入法用例分别验证普通 Tab 和组字期间由指针触发的失焦。macOS Gallery 构建通过。 [命令面板样式](command.md#共享样式)
 - Combobox 接入八套共享样式。定向检查覆盖弹层搜索框、候选行、多选标签的尺寸，原生选区和多选值在切换样式后继续可用，以及 Gallery 的实时搜索和 Sera 虚拟列表行高。桌面输入法用例在升级 MyGo 后仍把回车和文字提交视作一次事件，复现于上一提交后调整为分开验证。 [Combobox 样式](combobox.md)
