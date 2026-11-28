@@ -72,6 +72,7 @@ type Spec struct {
 type PopoverProps struct {
 	// Tooltip owns its inverse bubble and transparent arrow gutter.
 	tooltipSurface, tooltipInstant bool
+	tooltipCursor                  tooltipCursorAnchor
 	vegaPopupMotion                bool
 	// Grouped tooltips release their active trigger when its view unmounts.
 	onAnchorRemoved func()
@@ -246,7 +247,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		if p.menuPointAnchor {
 			bounds.W, bounds.H = 0, 0
 		}
-		return nativeAnchorDIPs(bounds, c.Zoom())
+		return nativeAnchorDIPs(p.tooltipCursor.bounds(bounds), c.Zoom())
 	}
 	if !*open {
 		e.props = p

@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- 独立窗口 Tooltip 支持 `TrackCursorAxis`，Gallery 提供横向、纵向和双轴三种演示。定向检查覆盖缩放与变换下的锚点坐标、同一窗口移动、原有开关延迟、键盘打开定位到触发器，以及平台主题入口的双轴跟随。 [Tooltip 跟随指针](tooltips.md)
 - Command 的分组可用稳定键指定标题和常驻规则，Gallery 提供中英文的「常驻命令分组」。定向检查覆盖同名或无标题组的键盘跳转、标题翻译保留当前高亮、组内命令单独过滤、空结果与常驻命令共存，以及真实 Enter 激活。 [Command 常驻分组](command.md)
 - Accordion 和 Collapsible 的 `MountClosed` 从第一帧创建并保留隐藏面板。Accordion 可设置根默认值和单项覆盖，Gallery 的圆角设置预先创建附加编辑器。折叠组件定向检查覆盖首次展开的中间高度、隐藏面板的布局和无障碍排除、关闭回焦，以及重新展开时的原生选区和撤销记录。 [折叠面板挂载](disclosure-composition.md)
 - `TabsContentProps.KeepMounted` 可保留隐藏面板的局部状态，Gallery 提供草稿编辑示例。Tabs 定向检查覆盖面板先于列表声明、应用控制切换时的焦点交接、隐藏面板的布局与无障碍排除，以及编辑器选区和撤销记录。 [Tabs 保留面板状态](tabs.md)

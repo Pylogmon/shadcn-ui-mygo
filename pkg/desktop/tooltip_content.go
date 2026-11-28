@@ -5,6 +5,31 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// TooltipCursorAxis selects a window-coordinate axis to follow during hover.
+type TooltipCursorAxis uint8
+
+const (
+	TooltipCursorNone TooltipCursorAxis = iota
+	TooltipCursorX
+	TooltipCursorY
+	TooltipCursorBoth
+)
+
+type tooltipCursorAnchor struct {
+	axis  TooltipCursorAxis
+	point ui.Point
+}
+
+func (cursor tooltipCursorAnchor) bounds(rect ui.Rect) ui.Rect {
+	if cursor.axis == TooltipCursorX || cursor.axis == TooltipCursorBoth {
+		rect.X, rect.W = cursor.point.X, 0
+	}
+	if cursor.axis == TooltipCursorY || cursor.axis == TooltipCursorBoth {
+		rect.Y, rect.H = cursor.point.Y, 0
+	}
+	return rect
+}
+
 func tooltipPlacement(p TooltipProps, direction ui.Direction) (mygo.Placement, error) {
 	placement := p.Placement
 	if placement == "" {

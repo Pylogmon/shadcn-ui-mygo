@@ -29,6 +29,9 @@ type TooltipProps struct {
 	// KeepOpenOnPress leaves the tooltip active when the trigger is pressed
 	// or activated. Escape and ordinary hover and focus dismissal still apply.
 	KeepOpenOnPress bool
+	// TrackCursorAxis follows the pointer on the selected axes when hover
+	// opens the tooltip. Keyboard-opened tips use the trigger's bounds.
+	TrackCursorAxis TooltipCursorAxis
 	// Group optionally coordinates handoff and the warm delay across triggers.
 	Group        *TooltipGroup
 	Revision     uint64
@@ -91,6 +94,8 @@ type hoverFlyoutState struct {
 	anchor                                     ui.Handle
 	tooltipGroup                               *TooltipGroup
 	tooltipInstant                             bool
+	tooltipFromPointer, tooltipPointKnown      bool
+	tooltipPoint                               ui.Point
 }
 
 func (s *hoverFlyoutState) setOpen(open bool) {
@@ -220,6 +225,9 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	if err := hoverArgs(c, key, anchor); err != nil {
 		return err
 	}
+	if p.TrackCursorAxis > TooltipCursorBoth {
+		return errors.New("desktop: invalid Tooltip cursor tracking axis")
+	}
 	h = resolveHost(c, h)
 	anchor.Description(text)
 	placement, err := tooltipPlacement(p, c.Direction())
@@ -235,9 +243,10 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	}
 	now := c.Now()
 	warm := p.Group != nil && p.Group.warm(h, now)
-	var beforeOpen func()
-	if p.Group != nil && h != nil {
-		beforeOpen = func() {
+	focus := !p.HoverOnly && anchor.FocusVisible()
+	beforeOpen := func() {
+		s.tooltipFromPointer, s.tooltipPointKnown = !focus, false
+		if p.Group != nil && h != nil {
 			s.tooltipInstant = warm && p.Group.active != s
 			p.Group.activate(h, key, s)
 		}
@@ -247,7 +256,6 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		s.text, s.lastRevision = text, p.Revision
 		s.renderRevision++
 	}
-	focus := !p.HoverOnly && anchor.FocusVisible()
 	anchorHot := anchor.Hovered() || focus
 	if p.Disabled || text == "" {
 		s.cancel()
@@ -289,12 +297,26 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 			s.cancel()
 		}
 	}
+	cursor := tooltipCursorAnchor{}
+	if p.TrackCursorAxis != TooltipCursorNone && s.open && s.tooltipFromPointer {
+		// Track the window's point so transforms on the trigger do not skew
+		// it, and a pending CloseDelay can still follow pointer movement.
+		root := c.Root()
+		if x, y, over := root.PointerPosition(); over {
+			x, y = root.LocalToWindow(x, y)
+			s.tooltipPoint, s.tooltipPointKnown = ui.Point{X: x, Y: y}, true
+		}
+		if s.tooltipPointKnown {
+			cursor = tooltipCursorAnchor{axis: p.TrackCursorAxis, point: s.tooltipPoint}
+		}
+	}
 	zero := float32(0)
 	err = h.Popover(c, key, anchor, &s.open, PopoverProps{
 		Label: text, Placement: placement, Width: windowWidth, Height: 32, Gap: p.Gap,
 		FitContent: true, MaxWidth: windowWidth, NonFocusable: true, Plain: true,
 		SystemStyle: native, IgnoreMouseEvents: true, ShowInactive: true,
 		tooltipSurface: true, tooltipInstant: p.Group != nil && s.tooltipInstant,
+		tooltipCursor:  cursor,
 		ContentPadding: &zero, ContentRole: ui.RoleTooltip, ManualTrigger: true,
 		Revision: s.renderRevision, OnDismiss: s.dismiss, NoFocusRestore: true, onAnchorRemoved: onAnchorRemoved,
 	}, func(child *ui.Context) {

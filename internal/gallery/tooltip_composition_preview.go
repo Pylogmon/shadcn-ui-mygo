@@ -28,6 +28,7 @@ var tooltipCompositionRecipes = []control.Option{
 	{Value: "create-keyboard", Label: "Create: Tooltip with Shortcut"},
 	{Value: "create-link", Label: "Create: Tooltip on a Link"},
 	{Value: "create-formatted", Label: "Create: Formatted Tooltip"},
+	{Value: "cursor", Label: "Tooltip cursor tracking"},
 }
 
 const tooltipLongDescription = "To learn more about how this works, check out the docs. If you have any questions, please reach out to us."
@@ -125,6 +126,21 @@ func (p *tooltipCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
 				ui.Text(child, tr(child, "Last updated 2 hours ago")).FontSize(12).Opacity(.8)
 			})
 		})
+	case "cursor":
+		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			for _, sample := range []struct {
+				key, label string
+				axis       desktop.TooltipCursorAxis
+			}{
+				{"x", "Track horizontally", desktop.TooltipCursorX},
+				{"y", "Track vertically", desktop.TooltipCursorY},
+				{"both", "Track both axes", desktop.TooltipCursorBoth},
+			} {
+				p.showTooltip(c, h, "source-tooltip-cursor-"+sample.key, button(sample.label), desktop.TooltipProps{
+					Description: tr(c, "Tooltip follows the pointer"), TrackCursorAxis: sample.axis, Group: &p.group,
+				}, nil)
+			}
+		})
 	}
 }
 
@@ -144,6 +160,10 @@ func (p *tooltipCompositionPreviewState) tooltip(c *ui.Context, h *desktop.Host,
 		key += "-" + string(side)
 	}
 	props := desktop.TooltipProps{Description: description, Side: side, Group: &p.group}
+	p.showTooltip(c, h, key, anchor, props, content)
+}
+
+func (p *tooltipCompositionPreviewState) showTooltip(c *ui.Context, h *desktop.Host, key string, anchor ui.Element, props desktop.TooltipProps, content func(*ui.Context)) {
 	build := desktop.TooltipWith
 	if p.native {
 		build = desktop.NativeTooltipWith

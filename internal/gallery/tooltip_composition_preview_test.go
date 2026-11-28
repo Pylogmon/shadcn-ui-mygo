@@ -80,6 +80,15 @@ func TestCreatorTooltipDocsAndCreateConfigurations(t *testing.T) {
 			t.Fatalf("%q tooltip stayed visible after its pointer left", recipe.configuration)
 		}
 	}
+	chooseRouteComposition(t, r, "Tooltip configuration", "Tooltip cursor tracking")
+	surface := hoverSourceTooltip(t, r, backend, ui.RoleButton, "Track both axes", "Tooltip follows the pointer")
+	anchor := routeCompositionAccess(t, r, ui.RoleButton, "Track both axes").Bounds
+	before := len(backend.surfaces)
+	x, y := anchor.X+5, anchor.Y+7
+	r.Move(x, y)
+	if got, want := surface.spec.Anchor, (ui.Rect{X: x, Y: y}); got != want || len(backend.surfaces) != before {
+		t.Fatalf("the Gallery cursor recipe did not move its existing surface: got %+v, want %+v", got, want)
+	}
 }
 
 func TestCreatorTooltipSourcePhysicalAndLogicalSides(t *testing.T) {

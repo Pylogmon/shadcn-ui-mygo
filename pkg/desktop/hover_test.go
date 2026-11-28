@@ -63,6 +63,90 @@ func moveOver(t *testing.T, view *ui.Tester, label string) {
 	view.Move(r.X+r.W/2, r.Y+r.H/2)
 }
 
+func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *testing.T) {
+	for _, sample := range []struct {
+		name   string
+		axis   TooltipCursorAxis
+		native bool
+	}{
+		{name: "horizontal", axis: TooltipCursorX},
+		{name: "vertical", axis: TooltipCursorY},
+		{name: "both styled", axis: TooltipCursorBoth},
+		{name: "both platform themed", axis: TooltipCursorBoth, native: true},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			host := NewHostWithBackend(backend)
+			var events []bool
+			build := Tooltip
+			if sample.native {
+				build = NativeTooltip
+			}
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.SetZoom(1.5)
+				host.BeginFrame()
+				defer host.EndFrame()
+				anchor := ui.Button(c, "Track tooltip").Absolute().Left(20).Top(32).Size(100, 42).Translate(12, 8)
+				if err := build(c, host, "track", anchor, "Follow the pointer", TooltipProps{
+					TrackCursorAxis: sample.axis, OpenDelay: 50 * time.Millisecond, CloseDelay: 75 * time.Millisecond,
+					OnOpenChange: func(open bool) { events = append(events, open) },
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}, 450, 270)
+			trigger := ui.Rect{X: 48, Y: 60, W: 150, H: 63}
+			wantAnchor := func(x, y float32) ui.Rect {
+				r := trigger
+				if sample.axis != TooltipCursorY {
+					r.X, r.W = x, 0
+				}
+				if sample.axis != TooltipCursorX {
+					r.Y, r.H = y, 0
+				}
+				return r
+			}
+			parent.Move(90, 78)
+			if len(backend.surfaces) != 0 {
+				t.Fatal("cursor tracking skipped the opening delay")
+			}
+			parent.Move(102, 84)
+			parent.Advance(50 * time.Millisecond)
+			if len(backend.surfaces) != 1 {
+				t.Fatal("hover did not open one native tooltip")
+			}
+			surface := backend.surfaces[0]
+			if got, want := surface.spec.Anchor, wantAnchor(102, 84); got != want || !surface.spec.IgnoreMouseEvents {
+				t.Fatalf("native anchor=%+v, want %+v on a pointer-transparent window", got, want)
+			}
+			parent.Move(150, 108)
+			if got, want := surface.spec.Anchor, wantAnchor(150, 108); got != want || len(backend.surfaces) != 1 {
+				t.Fatalf("pointer move anchor=%+v, want %+v without reopening", got, want)
+			}
+			moves := surface.moves
+			parent.Frame()
+			if surface.moves != moves {
+				t.Fatal("an unmoved pointer repeatedly repositioned the tooltip")
+			}
+			parent.Move(396, 210)
+			if got, want := surface.spec.Anchor, wantAnchor(396, 210); got != want || !host.IsOpen("track") {
+				t.Fatalf("close delay stopped tracking or closed early: %+v, want %+v", got, want)
+			}
+			parent.Advance(75 * time.Millisecond)
+			if host.IsOpen("track") || surface.closes != 1 {
+				t.Fatal("cursor-tracking tooltip did not close on schedule")
+			}
+			parent.Key(0, ui.KeyTab)
+			if len(backend.surfaces) != 2 || backend.surfaces[1].spec.Anchor != trigger || !parent.Focused("Track tooltip") {
+				t.Fatal("keyboard opening did not use the trigger rectangle")
+			}
+			parent.Move(120, 96)
+			if backend.surfaces[1].spec.Anchor != trigger || !slices.Equal(events, []bool{true, false, true}) {
+				t.Fatalf("hover changed the keyboard-opened anchor or emitted extra changes: %+v", events)
+			}
+		})
+	}
+}
+
 func TestTooltipHoverDelayCancellationReentryAndContentRefresh(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
