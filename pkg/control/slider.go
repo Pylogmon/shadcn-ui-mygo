@@ -126,6 +126,7 @@ type sliderState struct {
 	before        []float64
 	last          SliderChange
 	lastPointer   float32
+	grabOffset    float32
 	notifications []sliderNotification
 }
 
@@ -136,6 +137,7 @@ type sliderNotification struct {
 
 func (s *sliderState) endDrag() {
 	s.dragging, s.before, s.last = -1, nil, SliderChange{}
+	s.grabOffset = 0
 }
 
 type sliderDomain struct {
@@ -190,13 +192,14 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			st.endDrag()
 			return false
 		}
-		pointer, size := ev.X, st.width
+		pointer, size, cross, crossSize := ev.X, st.width, ev.Y, st.height
 		if p.Vertical {
-			pointer, size = ev.Y, st.height
+			pointer, size, cross, crossSize = ev.Y, st.height, ev.X, st.width
 		}
+		reversed := p.Vertical || rtl
 		at := func() float64 {
-			f := float64((pointer - 8) / max(float32(1), size-16))
-			if p.Vertical || rtl {
+			f := float64((pointer - st.grabOffset - 8) / max(float32(1), size-16))
+			if reversed {
 				f = 1 - f
 			}
 			f = max(0, min(1, f))
@@ -220,16 +223,30 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			st.before = slices.Clone(current)
 			st.last = SliderChange{}
 			st.lastPointer = pointer
+			st.grabOffset = 0
 			st.dragging = nearestSliderThumb(current, at(), st.focused, d)
 			st.focused, st.focus = st.dragging, true
+			fraction := float32(d.fraction(current[st.dragging]))
+			if reversed {
+				fraction = 1 - fraction
+			}
+			center := 8 + fraction*(size-16)
+			along, across := pointer-center, cross-crossSize/2
+			if along*along+across*across <= 8*8 {
+				// Keep the grab point on the thumb for the whole drag.
+				st.grabOffset = along
+				return true
+			}
 			change(d.move(current, st.dragging, at()), SliderChangeTrackPress)
 			return true
 		case ui.InputPointerMove:
 			if st.dragging < 0 {
 				return false
 			}
-			st.lastPointer = pointer
-			change(d.move(current, st.dragging, at()), SliderChangeDrag)
+			if pointer != st.lastPointer {
+				st.lastPointer = pointer
+				change(d.move(current, st.dragging, at()), SliderChangeDrag)
+			}
 			return true
 		case ui.InputPointerUp:
 			if st.dragging < 0 {

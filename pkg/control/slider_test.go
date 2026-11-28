@@ -136,6 +136,65 @@ func TestSliderCanRejectPointerAndKeyboardChanges(t *testing.T) {
 	}
 }
 
+func TestSliderGrabPreservesThumbOffset(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		vertical bool
+		rtl      bool
+	}{{name: "horizontal LTR"}, {name: "horizontal RTL", rtl: true}, {name: "vertical", vertical: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := 43.0
+			var edits, commits []SliderChange
+			r := tester(func(c *ui.Context) {
+				root := Slider(c, &value, SliderProps{Label: "Gain", Vertical: tc.vertical, Step: 1,
+					OnValueChange:    func(change SliderChange) { edits = append(edits, change) },
+					OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
+				})
+				if tc.vertical {
+					root.Height(240)
+				} else {
+					root.Width(240)
+				}
+			})
+			if tc.rtl {
+				r.SetDirection(ui.RightToLeft)
+			}
+			thumb := sliderAccess(t, r, "Gain").Bounds
+			group := choiceAccess(t, r, ui.RoleGroup, "Gain").Bounds
+			x, y := thumb.X+thumb.W/2, thumb.Y+thumb.H/2
+			dx, dy := (group.W-16)*.2, float32(0)
+			crossX, crossY := float32(0), float32(1)
+			if tc.vertical {
+				y += 6
+				dx, dy = 0, -(group.H-16)*.2
+				crossX, crossY = 1, 0
+			} else {
+				x += 6
+				if tc.rtl {
+					dx = -dx
+				}
+			}
+			r.ClickAt(x, y)
+			if value != 43 || len(edits) != 0 || len(commits) != 0 || !r.Focused("Gain") {
+				t.Fatalf("clicking the outer thumb changed the value: %v, edits=%v commits=%v", value, edits, commits)
+			}
+			r.Press(x, y)
+			r.Move(x+crossX, y+crossY)
+			if value != 43 || len(edits) != 0 {
+				t.Fatal("movement perpendicular to the track changed the value")
+			}
+			r.Move(x+dx, y+dy)
+			if value != 63 || len(edits) != 1 || edits[0].Reason != SliderChangeDrag || len(commits) != 0 {
+				t.Fatalf("thumb did not follow the original offset: %v, edits=%v commits=%v", value, edits, commits)
+			}
+			r.Release(x+dx, y+dy)
+			if len(edits) != 1 || len(commits) != 1 || commits[0].Reason != SliderChangeDrag || !slices.Equal(commits[0].Values, []float64{63}) {
+				t.Fatalf("offset drag did not commit once: edits=%v commits=%v", edits, commits)
+			}
+		})
+	}
+}
+
 func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
 	low, high, changes := 20.0, 80.0, 0
 	tt := tester(func(c *ui.Context) {
