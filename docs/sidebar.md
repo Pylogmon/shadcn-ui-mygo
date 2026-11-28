@@ -2,6 +2,8 @@
 
 `SidebarWith` 组合侧栏和主内容区域，状态由调用方持有；旧 `Sidebar` 继续提供静态导航列表。
 
+在 Gallery 搜索 **Sidebar** 或「侧栏组合」可试用 19 个配置，涵盖 14 个固定示例、指南内联用法和四个 Create 变体。可以切换工作区和文档版本、展开分组、试用项目和账号菜单，并在英、阿、希三种语言之间切换。缩窄窗口后，同一触发器会打开移动面板。悬浮订阅示例会在预览中显示提交结果。 [固定 Sidebar 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/sidebar.mdx)
+
 ```go
 var sidebar navigation.SidebarState
 var route = "home"
@@ -25,7 +27,11 @@ _ = err // 按应用约定显示错误
 
 可选Header/Footer回调支持搜索、工作区和账号操作；条目支持分组、子项、角标、独立Action、尺寸、描边和Tooltip。条目Key必须全树唯一且非空，分组展开状态保存在 `SidebarState.Groups`。`SidebarState` 可直接JSON保存/载入导出状态。
 
+`SidebarLayoutProps.Groups` 把菜单组织为独立的 `SidebarGroup`。每组可以有标题旁的 `Action`、折叠状态和自定义 `Content`。组和条目的键共同保持唯一。条目可用 `AlwaysShowChildren` 保持子菜单展开，或用 `SeparateDisclosure` 把进入路由和展开子菜单设为两个独立控件。`ActionOnHover` 在鼠标悬停、键盘聚焦和移动侧栏中显示条目操作。用 `SidebarTriggerWith` 可自定义触发器的图标和文字，同时复用移动面板的关闭回焦。
+
 默认主区包含 `SidebarTrigger`，也可隐藏后自己放置。轨道可点击折叠，Cmd/Ctrl+B仅作用于焦点所在侧栏布局。移动面板提供模态焦点约束，选择路由/Escape关闭后返回触发器；触发器移除时返回主区。`OnToggle`、`OnGroupChange`、`OnSelect` 通知实际用户变化，返回Element的Changed供另一种处理路径。
+
+需要给移动侧栏的页眉留出完整空间时，可设置 `HideMobileClose` 隐藏角落的关闭按钮。仍可点背景、按 Escape 或选择路由关闭面板。
 
 图标模式的Tooltip使用显式 `desktop.Host` 的独立shadcn Flyout，可越出父窗口；必须在父View中调用Host.BeginFrame/EndFrame。没有Host而实际请求打开Tooltip会返回错误，不伪造窗口内替代品。主面板和移动Sheet本身在当前窗口中布局。
 

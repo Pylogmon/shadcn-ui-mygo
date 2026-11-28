@@ -125,6 +125,7 @@ func (s *State) navigationPreview(c *ui.Context) {
 	s.componentPreview(c, "context-menu", func() { s.contextMenuCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "menubar", func() { s.menubarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.sidebarPreview(c)
+	s.componentPreview(c, "sidebar", func() { s.sidebarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.paginationPreview(c)
 	s.componentPreview(c, "pagination", func() { s.paginationCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 }

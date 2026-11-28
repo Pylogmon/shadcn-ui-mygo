@@ -52,6 +52,7 @@ var componentSearchTargets = []struct {
 	{"overlays", "sheet", []string{"Sheet"}},
 	{"navigation", "context-menu", []string{"ContextMenu"}},
 	{"navigation", "menubar", []string{"Menubar"}},
+	{"navigation", "sidebar", []string{"Sidebar", "Sidebar compositions"}},
 	{"navigation", "navigation-menu", []string{"Navigation Menu"}},
 	{"navigation", "breadcrumb", []string{"Breadcrumb"}},
 	{"navigation", "pagination", []string{"Pagination"}},

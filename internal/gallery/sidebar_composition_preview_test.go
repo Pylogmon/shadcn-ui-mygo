@@ -1,0 +1,209 @@
+package gallery
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+)
+
+func sidebarSourceTester(p *sidebarCompositionPreviewState, backend *sourcePopupBackend, native *bool, width, height int, dark bool) *ui.Tester {
+	host := desktop.NewHostWithBackend(backend)
+	return ui.NewTesterWith(func(c *ui.Context) {
+		palette := theme.Preset("blue", dark)
+		host.BeginFrame()
+		defer host.EndFrame()
+		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
+			ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native) })
+			overlay.Toaster(c)
+		})
+	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+}
+
+func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
+	var p sidebarCompositionPreviewState
+	native := true
+	r := sidebarSourceTester(&p, &sourcePopupBackend{}, &native, 950, 680, false)
+	choose := func(label string) { chooseRouteComposition(t, r, "Sidebar configuration", label) }
+	if len(sidebarCompositionRecipes) != 19 {
+		t.Fatal("expected 14 docs files, inline usage and four Create configurations")
+	}
+	for _, recipe := range sidebarCompositionRecipes {
+		choose(recipe.Label)
+		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+			t.Fatalf("configuration %q failed to mount: %q, error %q", recipe.Label, p.recipe, p.popupError)
+		}
+	}
+	choose("Sidebar Header (docs)")
+	chooseRouteComposition(t, r, "Select Workspace", "Acme Corp.")
+	if p.drafts["header"].last != "Acme Corp." {
+		t.Fatal("header workspaces were not selectable")
+	}
+	choose("Sidebar Footer (docs)")
+	chooseRouteComposition(t, r, "Username", "Sign out")
+	if p.drafts["footer"].last != "Sign out" {
+		t.Fatal("sticky footer menu did not report the selected item")
+	}
+	choose("Sidebar Group Action (docs)")
+	clickRouteComposition(t, r, ui.RoleButton, "Add Project")
+	if !r.HasText("You clicked the group action!") || p.drafts["group-action"].selected != "" {
+		t.Fatal("group action failed its toast or selected a sibling route")
+	}
+	choose("Collapsible Sidebar Group (docs)")
+	help := routeCompositionAccess(t, r, ui.RoleDisclosure, "Help")
+	if !help.Expanded || !routeCompositionAccess(t, r, ui.RoleButton, "Support").Focusable {
+		t.Fatal("source Help starts open with independently focusable buttons")
+	}
+	clickRouteComposition(t, r, ui.RoleDisclosure, "Help")
+	if _, exists := r.AccessByRole(ui.RoleButton, "Support"); exists || p.drafts["group-collapsible"].state.Groups["help"] {
+		t.Fatal("closed group kept focused/accessibility content")
+	}
+	clickRouteComposition(t, r, ui.RoleDisclosure, "Help")
+	clickRouteComposition(t, r, ui.RoleButton, "Support")
+	if p.drafts["group-collapsible"].selected != "support" {
+		t.Fatal("selecting the reopened group did not reach its child")
+	}
+	choose("Sidebar Submenu (docs)")
+	clickRouteComposition(t, r, ui.RoleLink, "Getting Started")
+	if !routeCompositionAccess(t, r, ui.RoleLink, "Installation").Focusable || p.drafts["menu-sub"].selected != "doc-0" {
+		t.Fatal("the parent link incorrectly hid its always-visible submenu")
+	}
+	choose("Collapsible Sidebar Menu (docs)")
+	clickRouteComposition(t, r, ui.RoleDisclosure, "Build Your Application")
+	clickRouteComposition(t, r, ui.RoleLink, "Data Fetching")
+	if p.drafts["menu-collapsible"].selected != "doc-1-1" || !p.drafts["menu-collapsible"].state.Groups["doc-1"] {
+		t.Fatal("a source submenu failed to open and select a child")
+	}
+	choose("Sidebar Menu Action (docs)")
+	chooseRouteComposition(t, r, "More options for Design Engineering", "Edit Project")
+	if d := p.drafts["menu-action"]; d.selected != "" || d.last != "Edit Project" {
+		t.Fatal("row action also selected the project or failed to handle its own menu")
+	}
+	choose("Sidebar Menu Badge (docs)")
+	for _, label := range []string{"24", "12", "3", "21", "8"} {
+		if !r.HasText(label) {
+			t.Fatalf("missing source project badge %s", label)
+		}
+	}
+	choose("Sidebar Loading (docs)")
+	busy := routeCompositionAccess(t, r, ui.RoleGroup, "Loading projects")
+	if !busy.Busy {
+		t.Fatal("skeleton didn't expose the loading state")
+	}
+	popupCompositionSnapshot(t, r, "sidebar-loading-light")
+	r.Advance(2999 * time.Millisecond)
+	routeCompositionAccess(t, r, ui.RoleGroup, "Loading projects")
+	r.Advance(time.Millisecond)
+	if _, exists := r.AccessByRole(ui.RoleGroup, "Loading projects"); exists || !routeCompositionAccess(t, r, ui.RoleLink, "Feedback").Focusable {
+		t.Fatal("the fake three-second fetch did not publish source routes at the deadline")
+	}
+	choose("Controlled Sidebar (docs)")
+	clickRouteComposition(t, r, ui.RoleButton, "Close Sidebar")
+	if _, visible := r.AccessByRole(ui.RoleNavigation, "Source sidebar"); visible || !p.drafts["controlled"].state.Collapsed {
+		t.Fatal("the controlled trigger did not hide the desktop sidebar")
+	}
+	clickRouteComposition(t, r, ui.RoleButton, "Open Sidebar")
+	if p.drafts["controlled"].state.Collapsed {
+		t.Fatal("the same controlled trigger did not reopen it")
+	}
+}
+
+func TestCreatorSidebarSourceResponsiveAndCreate(t *testing.T) {
+	var p sidebarCompositionPreviewState
+	backend := &sourcePopupBackend{}
+	native := true
+	r := sidebarSourceTester(&p, backend, &native, 960, 670, true)
+	choose := func(label string) { chooseRouteComposition(t, r, "Sidebar configuration", label) }
+	chooseRouteComposition(t, r, "Acme Inc", "Acme Corp.")
+	if d := p.drafts["demo"]; d.team != "corp" || !r.HasText("Startup") {
+		t.Fatal("choosing a workspace did not update the sidebar identity")
+	}
+	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
+	if !p.drafts["demo"].state.Collapsed || r.HasText("Design Engineering") {
+		t.Fatal("icon mode left the project section visible")
+	}
+	if route := routeCompositionAccess(t, r, ui.RoleDisclosure, "Playground"); !route.Focusable || route.Bounds.W != 32 {
+		t.Fatalf("icon mode lost the focusable compact route: %v", route.Bounds)
+	}
+	choose("Translated Sidebar")
+	main := routeCompositionAccess(t, r, ui.RoleRegion, "Sidebar main content")
+	pane := routeCompositionAccess(t, r, ui.RoleNavigation, "Source sidebar")
+	if pane.Bounds.X <= main.Bounds.X || !r.HasText("شركة أكمي") {
+		t.Fatalf("Arabic floating sidebar must appear at physical right: %v / %v", pane.Bounds, main.Bounds)
+	}
+	chooseRouteComposition(t, r, "Sidebar language", "עברית")
+	if !r.HasText("אקמי בע״מ") || !routeCompositionAccess(t, r, ui.RoleLink, "היסטוריה").Focusable {
+		t.Fatal("Hebrew language switch missed the translated identity or open route")
+	}
+	popupCompositionSnapshot(t, r, "sidebar-hebrew-floating-dark")
+	chooseRouteComposition(t, r, "Sidebar language", "English")
+	main = routeCompositionAccess(t, r, ui.RoleRegion, "Sidebar main content")
+	pane = routeCompositionAccess(t, r, ui.RoleNavigation, "Source sidebar")
+	if pane.Bounds.X >= main.Bounds.X {
+		t.Fatal("translated sidebar stayed on the right after returning to English")
+	}
+	choose("Create: Standard Sidebar")
+	chooseRouteComposition(t, r, "Documentation version", "v2.0.0-beta1")
+	clickRouteComposition(t, r, ui.RoleTextField, "Search")
+	r.Type("router draft")
+	r.Frame()
+	if d := p.drafts["create-default"]; d.version != "2.0.0-beta1" || d.query != "router draft" || !routeCompositionAccess(t, r, ui.RoleLink, "Data Fetching").Focusable {
+		t.Fatal("version change and native search input did not retain their own state")
+	}
+	choose("Create: Inset Sidebar")
+	clickRouteComposition(t, r, ui.RoleLink, "Orders")
+	dashboard := p.drafts["create-inset"]
+	if dashboard.selected != "dashboard-2" || dashboard.state.Groups["dashboard-2"] {
+		t.Fatal("the route link incorrectly toggled its submenu")
+	}
+	clickRouteComposition(t, r, ui.RoleDisclosure, "Toggle Orders")
+	if !dashboard.state.Groups["dashboard-2"] || dashboard.selected != "dashboard-2" || !routeCompositionAccess(t, r, ui.RoleLink, "All Orders").Focusable {
+		t.Fatal("the sibling disclosure did not open its children independently")
+	}
+	popupCompositionSnapshot(t, r, "sidebar-create-inset-dark")
+	choose("Create: Floating Sidebar")
+	chooseRouteComposition(t, r, "Getting Started", "Project Structure")
+	clickRouteComposition(t, r, ui.RoleTextField, "Email")
+	r.Type("person@example.com")
+	clickRouteComposition(t, r, ui.RoleButton, "Subscribe")
+	if p.drafts["create-floating"].last != "Subscribed: person@example.com" {
+		t.Fatal("floating sidebar did not retain the newsletter and show its local result")
+	}
+	choose("Create: Standard Sidebar")
+	if d := p.drafts["create-default"]; d.version != "2.0.0-beta1" || routeCompositionAccess(t, r, ui.RoleTextField, "Search").Value != "router draft" {
+		t.Fatal("switching Create variants changed the version or editor draft")
+	}
+	r.SetSize(510, 670)
+	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
+	if draft := p.drafts["create-default"]; !draft.state.IsMobile() || !draft.state.MobileOpen || draft.state.Collapsed {
+		t.Fatal("narrow layout did not open the independent mobile sheet state")
+	}
+	popupCompositionSnapshot(t, r, "sidebar-create-mobile-sheet-dark")
+	clickRouteComposition(t, r, ui.RoleLink, "Installation")
+	if draft := p.drafts["create-default"]; draft.state.MobileOpen || !r.Focused("Toggle sidebar") || draft.selected != "doc-0-0" {
+		t.Fatal("mobile route selection did not close the sheet or restore the opener")
+	}
+	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
+	r.Key(0, ui.KeyEscape)
+	r.Frame()
+	if draft := p.drafts["create-default"]; draft.state.MobileOpen || !r.Focused("Toggle sidebar") {
+		t.Fatal("the source mobile sheet did not dismiss with Escape and return focus")
+	}
+	choose("Sidebar Header (docs)")
+	native = false
+	r.Frame()
+	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
+	clickRouteComposition(t, r, ui.RoleButton, "Select Workspace")
+	if len(backend.surfaces) != 1 || backend.surfaces[0].spec.Placement != mygo.PlacementBottomStart {
+		t.Fatal("styled header menu did not open as an independent bottom-anchored surface")
+	}
+	clickRouteComposition(t, backend.surfaces[0].tester, ui.RoleMenuItem, "Acme Corp.")
+	r.Frame()
+	if p.drafts["header"].last != "Acme Corp." || !backend.surfaces[0].didClose {
+		t.Fatal("styled menu did not commit its current parent result")
+	}
+}
