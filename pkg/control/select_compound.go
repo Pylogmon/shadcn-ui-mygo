@@ -143,7 +143,7 @@ type selectRuntime struct {
 	options                                          []Option
 	selected                                         []string
 	intents                                          []selectIntent
-	trigger                                          ui.Handle
+	trigger, activeOption                            ui.Handle
 	moveFocus, reveal, opening                       bool
 	openDirection                                    int
 	typeahead                                        string
@@ -173,6 +173,11 @@ type selectItemFrame struct {
 	option            Option
 	item, text, check ui.Element
 }
+
+func (row selectItemFrame) canChoose() bool {
+	return !row.option.Disabled && !row.item.IsDisabled()
+}
+
 type selectValueFrame struct {
 	text        ui.Element
 	placeholder string
@@ -1025,7 +1030,7 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 	})
 	f.items = append(f.items, selectItemFrame{o, item, text, check})
 	if item.Clicked() && !f.hidden {
-		f.choose(value, "item-press")
+		f.itemIntents = append(f.itemIntents, selectIntent{kind: "choose", value: value, reason: "item-press"})
 	}
 	return item
 }
@@ -1378,7 +1383,7 @@ func (f *selectFrame) applyPointer(x, y float32, released, held, dragged bool) {
 		}
 	}
 	for _, item := range f.items {
-		if item.option.Disabled || item.item.IsDisabled() || !selectPointerContains(item.item, x, y, 0) {
+		if !item.canChoose() || !selectPointerContains(item.item, x, y, 0) {
 			continue
 		}
 		key := item.option.Value
@@ -1426,7 +1431,10 @@ func (f *selectFrame) finish() {
 	}
 	for _, intent := range f.itemIntents {
 		if intent.kind == "choose" && intent.reason == "item-press" {
-			if !s.open || !s.enabled || f.hidden || !slices.ContainsFunc(rendered, func(o Option) bool { return o.Value == intent.value && !o.Disabled }) {
+			// Final group styles can disable an option after its Item call.
+			if !s.open || !s.enabled || f.hidden || !slices.ContainsFunc(f.items, func(row selectItemFrame) bool {
+				return row.option.Value == intent.value && row.canChoose()
+			}) {
 				continue
 			}
 		}
@@ -1471,6 +1479,13 @@ func (f *selectFrame) finish() {
 		if active {
 			bg, fg := theme.MenuOf(f.c).ForScene().Highlight(false)
 			item.item.Background(bg).TextColor(fg)
+			// An option can keep its value and position but acquire a new
+			// native identity under a different group. Follow it only when
+			// its previous native row still owns the keyboard focus.
+			if s.enabled && !s.moveFocus && s.activeOption.Focused(f.c) && !item.item.Focused() {
+				s.moveFocus, s.reveal = true, true
+			}
+			item.item.Bind(&s.activeOption)
 		}
 		if selected {
 			item.check.Children(func() { indicator.Check(f.c) })

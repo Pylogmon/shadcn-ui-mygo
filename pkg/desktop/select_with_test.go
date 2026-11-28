@@ -390,7 +390,7 @@ func TestSelectWithCanceledKeyboardDismissalKeepsChildFocus(t *testing.T) {
 	}
 }
 
-func TestSelectWithRemovedActiveOptionKeepsNeighborFocus(t *testing.T) {
+func TestSelectWithTracksActiveOptionAcrossGroupChangesAndRemoval(t *testing.T) {
 	backend := &comboFlowBackend{}
 	host := NewHostWithBackend(backend)
 	var state control.SelectState
@@ -418,6 +418,12 @@ func TestSelectWithRemovedActiveOptionKeepsNeighborFocus(t *testing.T) {
 	child.Key(0, ui.KeyDown)
 	if !comboFlowAccess(t, child, ui.RoleOption, "Cherry").Focused {
 		t.Fatal("setup did not focus the row to be removed")
+	}
+	options[2].Group = "Stone fruit"
+	parent.Frame()
+	child.Frame()
+	if !comboFlowAccess(t, child, ui.RoleOption, "Cherry").Focused || !state.Open || calls != 0 {
+		t.Fatal("moving the row to another group lost its focus inside the child")
 	}
 	options = []control.Option{{Value: "Apple"}, {Value: "Banana"}, {Value: "Dates"}}
 	child.Key(0, ui.KeyEnter)

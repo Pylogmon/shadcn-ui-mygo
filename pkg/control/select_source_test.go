@@ -741,6 +741,99 @@ func TestSelectKeyboardUsesCurrentRenderedOptions(t *testing.T) {
 	}
 }
 
+func TestSelectKeepsFocusWhenTheActiveOptionChangesGroups(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		t.Run(fmt.Sprintf("manual=%t", manual), func(t *testing.T) {
+			state := SelectState{}
+			group := "Fruit basket"
+			requests := 0
+			r := tester(func(c *ui.Context) {
+				root := SelectRootProps{OnValueChange: func(SelectSelection, *SelectChange) { requests++ }}
+				trigger := SelectTriggerProps{Label: "Fruit"}
+				if manual {
+					SelectRoot(c, &state, root, func(s *SelectScope) {
+						s.Trigger(c, trigger, nil)
+						s.Content(c, SelectContentProps{}, func() {
+							s.List(c, SelectListProps{}, func() {
+								s.Item(c, "Apple", SelectItemProps{}, nil)
+								s.Group(c.Key(group), group, func() { s.Item(c, "Banana", SelectItemProps{}, nil) })
+							})
+						})
+					})
+				} else {
+					root.Options = []Option{{Value: "Apple", Group: "Fruit basket"}, {Value: "Banana", Group: group}}
+					SelectWith(c, &state, SelectWithProps{Root: root, Trigger: trigger})
+				}
+				ui.Button(c, "Next control")
+			})
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyDown)
+			r.Key(0, ui.KeyDown)
+			if !selectSourceOption(t, r, "Banana").Focused {
+				t.Fatal("initial option did not receive focus")
+			}
+			group = "Tropical fruit"
+			r.Frame()
+			row := selectSourceOption(t, r, "Banana")
+			if !row.Focused || row.PosInSet != 2 || !state.Open || requests != 0 {
+				t.Fatalf("regrouping lost focus or changed selection: focused=%t position=%d open=%t requests=%d", row.Focused, row.PosInSet, state.Open, requests)
+			}
+			r.Key(0, ui.KeyEnter)
+			if state.Value != (SelectSelection{"Banana", true}) || state.Open || requests != 1 || !r.Focused("Fruit") {
+				t.Fatalf("regrouped option did not commit exactly once: state=%+v requests=%d", state, requests)
+			}
+			r.Key(0, ui.KeyDown)
+			group = "Another group"
+			r.Key(0, ui.KeyTab)
+			if state.Open || !r.Focused("Next control") || requests != 1 {
+				t.Fatalf("regrouping overrode an intentional focus move: state=%+v requests=%d", state, requests)
+			}
+		})
+	}
+}
+
+func TestSelectRechecksContainingGroupBeforeConfirming(t *testing.T) {
+	for _, pointer := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pointer=%t", pointer), func(t *testing.T) {
+			state := SelectState{Open: true, Value: SelectSelection{"Apple", true}}
+			disabled, requests := false, 0
+			r := tester(func(c *ui.Context) {
+				SelectRoot(c, &state, SelectRootProps{OnValueChange: func(SelectSelection, *SelectChange) { requests++ }}, func(s *SelectScope) {
+					s.Trigger(c, SelectTriggerProps{Label: "Fruit"}, nil)
+					s.Content(c, SelectContentProps{}, func() {
+						s.List(c, SelectListProps{}, func() {
+							s.Item(c, "Apple", SelectItemProps{}, nil)
+							s.Group(c, "Tropical fruit", func() { s.Item(c, "Banana", SelectItemProps{}, nil) }).Disabled(disabled)
+						})
+					})
+				})
+			})
+			if pointer {
+				row := selectSourceOption(t, r, "Banana").Bounds
+				x, y := row.X+12, row.Y+row.H/2
+				r.Press(x, y)
+				disabled = true
+				r.Release(x, y)
+			} else {
+				r.Key(0, ui.KeyDown)
+				disabled = true
+				r.Key(0, ui.KeyEnter)
+			}
+			if !state.Open || state.Value.Value != "Apple" || requests != 0 {
+				t.Fatalf("current group disable did not block confirmation: state=%+v requests=%d", state, requests)
+			}
+			disabled = false
+			r.Frame()
+			if err := r.Click("Banana"); err != nil {
+				t.Fatal(err)
+			}
+			if state.Open || state.Value.Value != "Banana" || requests != 1 {
+				t.Fatalf("re-enabled group did not accept one new selection: state=%+v requests=%d", state, requests)
+			}
+		})
+	}
+}
+
 func TestSelectRechecksCurrentAvailabilityBeforeQueuedTriggerInput(t *testing.T) {
 	for _, mode := range []string{"root", "read-only", "trigger", "ancestor"} {
 		for _, input := range []string{"open", "typeahead"} {
