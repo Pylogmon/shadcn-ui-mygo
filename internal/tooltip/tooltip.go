@@ -18,6 +18,8 @@ type hoverContact struct {
 	point   ui.Point
 }
 
+type inWindowTooltipKey struct{}
+
 // MyGo aims a nearby finger at a pressable element up to this many DIPs
 // from the raw contact, which remains attached to its original hit chain.
 const nativeTouchReach = 14
@@ -102,12 +104,19 @@ func InWindow(c *ui.Context, anchor ui.Element, text string, hoverOnly bool, pos
 	anchor.Description(text)
 	hovered := anchor.Hovered()
 	hoverAllowed := HoverAllowed(c, anchor)
+	eligible := hovered && hoverAllowed || !hoverOnly && (!hovered || anchor.FocusVisible())
+	registered := ui.Local(anchor, inWindowTooltipKey{}, func() bool { return eligible })
+	if *registered != eligible {
+		*registered = eligible
+		// MyGo chooses a tooltip from the last committed build's anchors.
+		// Rebuild with the new registration before the next input or timer.
+		c.Invalidate()
+	}
+	if !eligible {
+		return ui.Element{}
+	}
 	var tip ui.Element
 	ui.TooltipBase(c, anchor, func(panel ui.Element) {
-		if hoverOnly && (!hovered || !hoverAllowed) || hovered && !hoverAllowed && !anchor.FocusVisible() {
-			panel.Size(0, 0).AccessHidden(true)
-			return
-		}
 		tip = panel
 		if position != nil {
 			position(panel)

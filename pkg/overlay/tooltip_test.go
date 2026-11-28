@@ -84,3 +84,56 @@ func TestInWindowTooltipRespectsTouchOnlyPreferencesAndKeepsKeyboard(t *testing.
 		t.Fatal("keyboard focus did not open the tooltip")
 	}
 }
+
+func TestInWindowTooltipIneligibleAnchorDoesNotHideAnotherHint(t *testing.T) {
+	t.Run("touch-only pointer", func(t *testing.T) {
+		r := ui.NewTesterWith(view(func(c *ui.Context) {
+			InWindowTooltip(c, ui.Button(c, "Save"), "Save details", TooltipProps{})
+			InWindowTooltip(c, ui.Button(c, "Share"), "Share details", TooltipProps{})
+		}), 400, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, NoHover: true, NoAnyHover: true, Pointer: ui.PointerCoarse}})
+		r.Key(0, ui.KeyTab)
+		r.Advance(time.Second)
+		if !r.Focused("Save") || !r.HasText("Save details") {
+			t.Fatal("keyboard focus did not open the first hint")
+		}
+		share, ok := r.Find("Share")
+		if !ok {
+			t.Fatal("missing the other button")
+		}
+		r.Move(share.X+share.W/2, share.Y+share.H/2)
+		if !r.HasText("Save details") {
+			t.Fatal("keyboard hint vanished as the pointer entered the other button")
+		}
+		r.Advance(time.Second)
+		if !r.Focused("Save") || !r.HasText("Save details") || r.HasText("Share details") {
+			t.Fatal("touch-only hover displaced a keyboard hint")
+		}
+		r.SetPreferences(ui.Preferences{ReduceMotion: true})
+		r.Advance(time.Second)
+		if !r.Focused("Save") || !r.HasText("Share details") || r.HasText("Save details") {
+			t.Fatal("the hover hint did not take over when the window gained a hover-capable pointer")
+		}
+	})
+
+	t.Run("hover-only keyboard focus", func(t *testing.T) {
+		r := ui.NewTester(view(func(c *ui.Context) {
+			InWindowTooltip(c, ui.Button(c, "Save"), "Save details", TooltipProps{})
+			InWindowTooltip(c, ui.Button(c, "Share"), "Share details", TooltipProps{HoverOnly: true})
+		}), 400, 220)
+		save, ok := r.Find("Save")
+		if !ok {
+			t.Fatal("missing the hovered button")
+		}
+		r.Move(save.X+save.W/2, save.Y+save.H/2)
+		r.Advance(time.Second)
+		if !r.HasText("Save details") {
+			t.Fatal("pointer hover did not open the first hint")
+		}
+		r.Key(0, ui.KeyTab)
+		r.Key(0, ui.KeyTab)
+		r.Advance(time.Second)
+		if !r.Focused("Share") || !r.HasText("Save details") || r.HasText("Share details") {
+			t.Fatal("hover-only keyboard focus displaced a hover hint")
+		}
+	})
+}

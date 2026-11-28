@@ -19,7 +19,7 @@ Tooltip 的气泡、箭头和 Kbd 跟随八套共享样式。样式提示使用�
 
 Tooltip 不抢焦点，整个窗口穿透鼠标。悬停或键盘聚焦触发器时显示。Escape 关闭后保持抑制，直到指针与键盘焦点离开，避免立即重开。需要交互内容时使用 HoverCard。默认立即打开，仍支持 OpenDelay / CloseDelay、Disabled、MaxWidth 和 OnOpenChange。
 
-独立窗口和窗内 Tooltip 都保留关闭视觉提示时的无障碍描述。触屏轻点直接操作触发器，鼠标悬停与键盘聚焦仍可显示提示。MyGo 将靠近触发器的手指引向该控件时，也按触屏输入处理。启用跟随指针的独立提示会忽略触摸产生的模拟鼠标位置。 [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/tooltip/trigger/TooltipTrigger.tsx)
+独立窗口和窗内 Tooltip 都保留关闭视觉提示时的无障碍描述。触屏轻点直接操作触发器，鼠标悬停与键盘聚焦仍可显示提示。MyGo 将靠近触发器的手指引向该控件时，也按触屏输入处理。启用跟随指针的独立提示会忽略触摸产生的模拟鼠标位置。窗内提示根据输入方式决定是否参与切换，触屏悬停和 `HoverOnly` 的键盘焦点都不会抢占其他正常显示的提示。 [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/tooltip/trigger/TooltipTrigger.tsx)
 
 默认在按下触发器时关闭已显示的提示，并取消等待打开的提示。按钮的正常激活照常处理。鼠标移开后再次悬停会重新计时，即使按钮仍保留鼠标焦点。给独立窗口入口设置 `TooltipProps{KeepOpenOnPress: true}` 可以在触发器按下或激活时保留提示，仍可用 Escape 关闭。[固定 Base UI 触发器按下和点击行为](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/tooltip/trigger/TooltipTrigger.tsx#L269-L281)
 
