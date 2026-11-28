@@ -38,7 +38,7 @@ func selectSourceOption(t *testing.T, r *ui.Tester, label string) ui.AccessInfo 
 }
 
 func TestSelectSourceMousePressAndDrag(t *testing.T) {
-	for _, name := range []string{"drag", "quick release", "short move", "hold selected", "outside", "disabled item", "cancel", "escape", "touch", "veto open", "multiple"} {
+	for _, name := range []string{"drag", "quick release", "short move", "hold selected", "outside", "disabled item", "disabled trigger", "cancel", "escape", "touch", "veto open", "multiple"} {
 		t.Run(name, func(t *testing.T) {
 			state := SelectState{Value: SelectSelection{"0", true}}
 			if name == "multiple" {
@@ -46,6 +46,7 @@ func TestSelectSourceMousePressAndDrag(t *testing.T) {
 			}
 			options := selectSourceOptions(4)
 			options[2].Disabled = true
+			triggerDisabled := false
 			var chosen, opened []string
 			r := ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c)
@@ -61,7 +62,7 @@ func TestSelectSourceMousePressAndDrag(t *testing.T) {
 								e.Cancel()
 							}
 						}},
-						Trigger: SelectTriggerProps{Label: "Drag to choose"},
+						Trigger: SelectTriggerProps{Label: "Drag to choose", Disabled: triggerDisabled},
 					}).Width(180)
 				})
 			}, 480, 380)
@@ -128,6 +129,12 @@ func TestSelectSourceMousePressAndDrag(t *testing.T) {
 				wantOpen, wantOpened = false, append(wantOpened, "cancel-open")
 			case "disabled item":
 				releaseOn("Item 02")
+			case "disabled trigger":
+				row := selectSourceOption(t, r, "Item 01").Bounds
+				x, y := row.X+24, row.Y+row.H/2
+				r.Move(x, y)
+				triggerDisabled = true
+				r.Release(x, y)
 			case "cancel":
 				r.CancelPress()
 				wantOpen, wantOpened = false, append(wantOpened, "cancel-open")
@@ -731,6 +738,58 @@ func TestSelectKeyboardUsesCurrentRenderedOptions(t *testing.T) {
 				t.Fatalf("the replacement selection did not commit once and return focus: %+v calls=%d", state, calls)
 			}
 		})
+	}
+}
+
+func TestSelectRechecksCurrentAvailabilityBeforeQueuedTriggerInput(t *testing.T) {
+	for _, mode := range []string{"root", "read-only", "trigger", "ancestor"} {
+		for _, input := range []string{"open", "typeahead"} {
+			t.Run(mode+"/"+input, func(t *testing.T) {
+				state := SelectState{Value: SelectSelection{"a", true}}
+				blocked := false
+				openRequests, valueRequests := 0, 0
+				r := tester(func(c *ui.Context) {
+					ui.Column(c).Disabled(blocked && mode == "ancestor").Children(func() {
+						SelectWith(c, &state, SelectWithProps{
+							Root: SelectRootProps{
+								Options:       []Option{{Value: "a", Label: "Apple"}, {Value: "b", Label: "Banana"}},
+								Disabled:      blocked && mode == "root",
+								ReadOnly:      blocked && mode == "read-only",
+								OnOpenChange:  func(bool, *SelectChange) { openRequests++ },
+								OnValueChange: func(SelectSelection, *SelectChange) { valueRequests++ },
+							},
+							Trigger: SelectTriggerProps{Label: "Fruit", Disabled: blocked && mode == "trigger"},
+						})
+					})
+				})
+				r.Key(0, ui.KeyTab)
+				if !r.Focused("Fruit") {
+					t.Fatal("initial trigger did not receive focus")
+				}
+				blocked = true
+				// Deliver the event against the last painted, enabled trigger.
+				if input == "open" {
+					r.Key(0, ui.KeyDown)
+				} else {
+					r.Type("b")
+				}
+				if state.Open || state.Value != (SelectSelection{"a", true}) || openRequests != 0 || valueRequests != 0 {
+					t.Fatalf("queued input bypassed current availability: state=%+v open requests=%d value requests=%d", state, openRequests, valueRequests)
+				}
+				blocked = false
+				r.Frame()
+				if state.Open || state.Value.Value != "a" || openRequests != 0 || valueRequests != 0 {
+					t.Fatal("re-enabling replayed the discarded input")
+				}
+				if !r.Focused("Fruit") {
+					r.Key(0, ui.KeyTab)
+				}
+				r.Type("b")
+				if state.Value.Value != "b" || openRequests != 0 || valueRequests != 1 {
+					t.Fatalf("re-enabled trigger did not accept fresh input: state=%+v open requests=%d value requests=%d", state, openRequests, valueRequests)
+				}
+			})
+		}
 	}
 }
 

@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Select 的可用性回归让按键先送达上一帧仍可用的触发器，再验证当前 Root 禁用、只读、Trigger 禁用及原生祖先禁用都能阻止打开和按名选值。恢复可用后，旧输入不重放，新输入只提交一次。原生指针测试验证拖选途中禁用触发器后松手保留原值。独立弹窗测试在父窗口刷新前禁用触发器，子窗口 Enter 保留原值，父窗口随后关闭弹窗。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4463 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Select 的键盘关闭回归验证窗口内列表、空列表和独立弹窗。旧实现中拒绝 Escape 或单选关闭时焦点会回到触发器，拒绝 Tab 时会掉回原选中项或重复请求关闭。修复后确认被拒绝的关闭保留活动项或空列表焦点，接受选值并保持打开可以同时生效，接受 Escape 后关闭一次并恢复触发器焦点。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4452 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Select 的前缀输入对照固定 Base UI 1.6.0。回归先复现空格误开或关闭列表、一次多字符提交触发多次选值、选项重排后按旧索引循环及焦点离开后残留旧前缀。修复后用原生按键和文本事件验证含空格的名称匹配、禁用项跳过、打开列表只移动焦点、关闭单选一次提交、有效空值、重排与 Unicode 大小写。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4449 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Collapsible 对照固定 Base UI 1.6.0 的禁用焦点和保留面板。回归先复现禁用触发器丢失 Tab 停靠点、两种入口在面板应用展开状态前通知，以及旧入口的保留面板完全收起后留下 12 DIP 间距。修复后验证根与触发器级禁用、Tab 离开、鼠标与 Enter/空格抑制、面板与回调一致、完全收起的布局及保留挂载身份。Display、Gallery 和 Conversation 的折叠专项连续三次通过。全库 4445 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

@@ -297,6 +297,48 @@ func TestSelectWithRichMultiSelectAcrossWindows(t *testing.T) {
 	}
 }
 
+func TestSelectWithRechecksTriggerDisabledBeforeChildCommits(t *testing.T) {
+	backend := &comboFlowBackend{}
+	host := NewHostWithBackend(backend)
+	state := &control.SelectState{Value: control.SelectSelection{Value: "a", Valid: true}}
+	blocked := false
+	requests := 0
+	parent := ui.NewTester(func(c *ui.Context) {
+		c.DisableAnimations()
+		host.BeginFrame()
+		defer host.EndFrame()
+		_, err := SelectWith(c, host, "fruit", state, SelectWithProps{}, func(*ui.Context) SelectViewProps {
+			return SelectViewProps{
+				Root: control.SelectRootProps{
+					Options:       []control.Option{{Value: "a", Label: "Apple"}, {Value: "b", Label: "Banana"}},
+					OnValueChange: func(control.SelectSelection, *control.SelectChange) { requests++ },
+				},
+				Trigger: control.SelectTriggerProps{Label: "Fruit", Disabled: blocked},
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}, 280, 180)
+	if err := parent.Click("Fruit"); err != nil {
+		t.Fatal(err)
+	}
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("opening Fruit created %d surfaces", len(backend.surfaces))
+	}
+	child := ui.NewTester(backend.surfaces[0].view, 200, 180)
+	child.Key(0, ui.KeyDown)
+	if !comboFlowAccess(t, child, ui.RoleOption, "Banana").Focused {
+		t.Fatal("second child option did not receive focus")
+	}
+	blocked = true
+	child.Key(0, ui.KeyEnter)
+	parent.Frame()
+	if requests != 0 || state.Value.Value != "a" || state.Open || host.IsPresent("fruit") {
+		t.Errorf("disabled trigger accepted a child selection or retained the surface: state=%+v requests=%d", state, requests)
+	}
+}
+
 func TestSelectWithCanceledKeyboardDismissalKeepsChildFocus(t *testing.T) {
 	backend := &comboFlowBackend{}
 	host := NewHostWithBackend(backend)

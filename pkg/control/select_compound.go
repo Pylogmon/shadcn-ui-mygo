@@ -190,6 +190,7 @@ type selectFrame struct {
 	hostedPointer             *SelectHostedPointer
 	group                     ui.Element
 	options                   []Option
+	intents                   []selectIntent
 	itemIntents               []selectIntent
 	items                     []selectItemFrame
 	values                    []selectValueFrame
@@ -225,7 +226,8 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 	if localOpen {
 		state.Open = s.open
 	}
-	f := &selectFrame{c: c, s: s, state: state, p: p, alive: true, manual: p.Options == nil, scroll: &s.scroll}
+	f := &selectFrame{c: c, s: s, state: state, p: p, alive: true, manual: p.Options == nil, scroll: &s.scroll, intents: s.intents}
+	s.intents = nil
 	if p.Options != nil {
 		f.options = slices.Clone(p.Options)
 	} else {
@@ -249,8 +251,24 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 		s.moveFocus, s.reveal = state.Open, state.Open
 		s.measured, s.alignedScroll = false, false
 	}
-	intents := s.intents
-	s.intents = nil
+	if build != nil {
+		build(&SelectScope{f: f})
+	}
+	f.finish()
+}
+
+// Resolve queued input only after the current trigger or hosted list has
+// supplied its availability. The event may have targeted a previously enabled
+// native element, including a trigger inside a newly disabled ancestor.
+func (f *selectFrame) resolveInput() {
+	s, state := f.s, f.state
+	if !s.enabled {
+		s.resetTypeahead()
+		s.mousePress.opening = false
+		s.arrowDirection = 0
+	}
+	intents := f.intents
+	f.intents = nil
 	for i, intent := range intents {
 		if intent.kind == "choose" && intent.reason == "item-press" {
 			// Preserve input order while the current item slots are built.
@@ -269,15 +287,14 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 	}
 	s.open = state.Open
 	f.selected()
-	if build != nil {
-		build(&SelectScope{f: f})
-	}
-	f.finish()
 }
 
 func (f *selectFrame) applyIntent(intent selectIntent) {
 	switch intent.kind {
 	case "open":
+		if intent.open && !f.s.enabled {
+			return
+		}
 		f.setOpen(intent.open, intent.reason)
 		if intent.open && intent.mouse && f.state.Open {
 			f.s.mousePress.opening = true
@@ -348,7 +365,7 @@ func (f *selectFrame) setOpen(open bool, reason string) {
 	}
 }
 func (f *selectFrame) choose(value, reason string) {
-	if f.p.Disabled || f.p.ReadOnly {
+	if !f.s.enabled {
 		return
 	}
 	for _, o := range f.options {
@@ -636,7 +653,7 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 	}
 	disabled := p.Disabled || f.p.Disabled
 	s := f.s
-	tr.Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).Expanded(s.open).ReadOnly(f.p.ReadOnly).Disabled(disabled).Invalid(invalid).Bind(&s.trigger).FocusRing(false).Cursor(ui.CursorPointer)
+	tr.Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).ReadOnly(f.p.ReadOnly).Disabled(disabled).Invalid(invalid).Bind(&s.trigger).FocusRing(false).Cursor(ui.CursorPointer)
 	tr.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, s.open) })
 	if disabled {
 		tr.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -645,6 +662,9 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		tr.Label(p.Label)
 	}
 	f.trigger = tr
+	s.enabled = s.enabled && !tr.IsDisabled()
+	f.resolveInput()
+	tr.Expanded(s.open)
 	tr.Children(func() {
 		if children != nil {
 			children()
@@ -653,7 +673,7 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		}
 		indicator.ChevronDown(c).TextColor(t.MutedForeground)
 	})
-	if tr.Clicked() && !f.s.mousePress.released && !disabled && !f.p.ReadOnly {
+	if tr.Clicked() && !s.mousePress.released && s.enabled {
 		f.s.openDirection = 0
 		f.setOpen(!f.s.open, "trigger-press")
 	}
@@ -1379,7 +1399,7 @@ func (f *selectFrame) finish() {
 		f.c, f.state = nil, nil
 		f.p = SelectRootProps{}
 		f.options, f.items, f.values = nil, nil, nil
-		f.itemIntents, f.measurePanel, f.onTab = nil, nil, nil
+		f.intents, f.itemIntents, f.measurePanel, f.onTab = nil, nil, nil, nil
 		f.trigger, f.value, f.panel, f.list = ui.Element{}, ui.Element{}, ui.Element{}, ui.Element{}
 		f.scrollArrows = [2]ui.Element{}
 		f.hostedPointer = nil

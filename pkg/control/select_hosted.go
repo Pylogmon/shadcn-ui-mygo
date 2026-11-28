@@ -12,7 +12,7 @@ func (b *SelectScope) HostedTrigger(c *ui.Context, p SelectTriggerProps, placeho
 	f := b.f
 	f.check()
 	if dismiss {
-		f.setOpen(false, "outside-press")
+		f.intents = append(f.intents, selectIntent{kind: "open", reason: "outside-press"})
 	}
 	var content func(SelectValueView)
 	if render != nil {
@@ -105,6 +105,8 @@ func (b *SelectScope) HostedList(c *ui.Context, p SelectHostedListProps) ui.Elem
 	f.check()
 	s := f.s
 	s.hosted = true
+	s.enabled = s.enabled && !p.Trigger.Disabled
+	f.resolveInput()
 	if p.Pointer != nil && !p.Pointer.Canceled && (p.Pointer.Moved || p.Pointer.Released) {
 		f.hostedPointer = p.Pointer
 	}
