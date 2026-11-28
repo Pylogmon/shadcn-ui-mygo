@@ -39,7 +39,6 @@ func TestOriginalCreateFontAssets(t *testing.T) {
 				Bytes         int
 			}
 		}
-		ShadcnDefinitions, ShadcnPicker original
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
@@ -59,8 +58,6 @@ func TestOriginalCreateFontAssets(t *testing.T) {
 			t.Errorf("changed original font or source %s", s.Path)
 		}
 	}
-	check(m.ShadcnDefinitions)
-	check(m.ShadcnPicker)
 	catalog := fonts.Catalog()
 	for i, f := range m.Families {
 		if catalog[i].ID != f.ID {

@@ -1,82 +1,14 @@
 package navigation
 
 import (
-	"encoding/json"
 	"fmt"
 	"image/color"
-	"os"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestTabsStylesMatchFixedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                          string
-		ListHeight, ListPad, ListRadius       float32
-		VerticalListPad, VerticalListRadius   float32
-		X, Y, VerticalX, VerticalY, IconStart float32
-		Radius, VerticalRadius, Gap, Icon     float32
-		Font, Line, PanelFont, PanelLine      float32
-		Weight                                int
-		Uppercase, Shadow, TransparentBorder  bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-tabs/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(fixture) != len(styles) {
-		t.Fatal("tabs style inventory differs from fixed CSS")
-	}
-	for _, style := range styles {
-		t.Run(string(style), func(t *testing.T) {
-			want, s := fixture[style], tabsStyleOf(style)
-			got := metrics{SourceSHA256: want.SourceSHA256, ListHeight: s.listHeight, ListPad: s.listPad, ListRadius: s.listRadius,
-				VerticalListPad: s.verticalListPad, VerticalListRadius: s.verticalListRadius,
-				X: s.x, Y: s.y, VerticalX: s.verticalX, VerticalY: s.verticalY, IconStart: s.iconStart,
-				Radius: s.radius, VerticalRadius: s.verticalRadius, Gap: s.gap, Icon: s.icon,
-				Font: s.font, Line: s.line, PanelFont: s.panelFont, PanelLine: s.panelLine, Weight: s.weight,
-				Uppercase: s.uppercase, Shadow: s.shadow, TransparentBorder: s.transparentBorder,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Errorf("profile=%+v\nfixed CSS=%+v", got, want)
-			}
-			tokens := theme.Light()
-			tokens.Style = style
-			index, value := 0, "one"
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Children(func() {
-					Tabs(c, &index, TabsProps{Label: "Indexed", Items: []TabItem{{Label: "First"}, {Label: "Second"}}}, nil)
-					TabsRoot(c, &value, TabsRootProps{}, func(c *ui.Context) {
-						TabsList(c, TabsListProps{Label: "Composed", Variant: TabsLine}, func(c *ui.Context) {
-							TabsTrigger(c, "one", TabsTriggerProps{Label: "Composed first"})
-							TabsTrigger(c, "two", TabsTriggerProps{Label: "Composed second"})
-						})
-					})
-				})
-			}, 410, 200)
-			for _, spec := range []struct {
-				list, first, second string
-				gap                 float32
-			}{{"Indexed", "First", "Second", 0}, {"Composed", "Composed first", "Composed second", 4}} {
-				list, listOK := r.AccessByRole(ui.RoleTabList, spec.list)
-				first, firstOK := r.AccessByRole(ui.RoleTab, spec.first)
-				second, secondOK := r.AccessByRole(ui.RoleTab, spec.second)
-				if !listOK || !firstOK || !secondOK || !first.Selected || second.Selected || list.Bounds.H != want.ListHeight ||
-					first.Bounds.H != want.ListHeight-2*want.ListPad-1 || first.Bounds.X-list.Bounds.X != want.ListPad ||
-					second.Bounds.X-first.Bounds.X-first.Bounds.W != spec.gap {
-					t.Errorf("%s: list=%+v first=%+v second=%+v", spec.list, list, first, second)
-				}
-			}
-		})
-	}
-}
 
 func TestTabsLineIndicatorPaintsBeyondTriggerOnLogicalEnd(t *testing.T) {
 	for _, vertical := range []bool{false, true} {

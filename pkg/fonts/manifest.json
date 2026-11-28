@@ -6,7 +6,6 @@
     "path": "apps/v4/lib/font-definitions.ts",
     "gitBlob": "f585bcbe8835e232541dea3d6b1af595b85dbc33",
     "sha256": "f23d280be4c0acab293699e9d640dbe9928ed8472b8388fe561e92473bbcb732",
-    "asset": "testdata/shadcn/font-definitions.ts",
     "bytes": 8988
   },
   "families": [
@@ -1684,7 +1683,6 @@
   "shadcnPicker": {
     "commit": "8ab27715521cbd4f87ae6886cd989cbb678f6de7",
     "path": "apps/v4/app/(app)/(create)/lib/fonts.ts",
-    "asset": "testdata/shadcn/fonts.ts",
     "sha256": "d0662ea27985fe6ab9326b9c071e6ff325e2a913a41c882086875481a49cadb2",
     "gitBlob": "a05f858bfc611b305de6688163e16fb36a383586",
     "bytes": 2009
@@ -1746,8 +1744,7 @@
         "contract": "Vazirmatn Arabic-script font wrapper around the Persian DayPicker; not part of the 26-family Create picker",
         "gitBlob": "44ef99307f2317ce8aa68043b77e8fca6c8b2b33",
         "sha256": "e715a8b0003b1a5ffa924c96e0c1aa9e635ce5cb4bd0a7414074389496943a05",
-        "bytes": 8395,
-        "archive": "../display/testdata/shadcn-calendar/shadcn/examples/calendar-hijri.tsx"
+        "bytes": 8395
       }
     }
   ]

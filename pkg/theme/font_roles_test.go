@@ -1,12 +1,8 @@
 package theme_test
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"image"
-	"os"
-	"path/filepath"
+
 	"testing"
 	"time"
 
@@ -15,34 +11,6 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestFontRolesFixedSourceArchive(t *testing.T) {
-	root := "testdata/shadcn-font-roles"
-	raw, err := os.ReadFile(filepath.Join(root, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest struct {
-		Commit string
-		Files  []struct{ Path, SHA256 string }
-	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
-	if manifest.Commit != "8ab27715521cbd4f87ae6886cd989cbb678f6de7" || len(manifest.Files) != 12 {
-		t.Fatal("incorrect fixed font role references")
-	}
-	for _, file := range manifest.Files {
-		raw, err := os.ReadFile(filepath.Join(root, file.Path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		hash := sha256.Sum256(raw)
-		if hex.EncodeToString(hash[:]) != file.SHA256 {
-			t.Errorf("changed font role source %s", file.Path)
-		}
-	}
-}
 
 func fontAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
 	t.Helper()

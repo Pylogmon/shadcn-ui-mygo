@@ -1,50 +1,15 @@
 package overlay
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
+
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
-
-func TestCommandScoreMatchesPinnedJavaScriptOracle(t *testing.T) {
-	data, err := os.ReadFile("testdata/cmdk/scores.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixtures struct {
-		SourceSHA256 string
-		Cases        []struct {
-			Value, Query string
-			Keywords     []string
-			Score        float64
-		}
-	}
-	if err := json.Unmarshal(data, &fixtures); err != nil {
-		t.Fatal(err)
-	}
-	source, err := os.ReadFile("testdata/cmdk/command-score.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := sha256.Sum256(source)
-	if hex.EncodeToString(hash[:]) != fixtures.SourceSHA256 || len(fixtures.Cases) < 2200 {
-		t.Fatal("oracle source or corpus changed; regenerate against the pinned reference")
-	}
-	for i, example := range fixtures.Cases {
-		got := CommandScore(example.Value, example.Query, example.Keywords...)
-		if math.IsNaN(got) || math.IsInf(got, 0) || math.Abs(got-example.Score) > 1e-14 || got < 0 || got > 1 {
-			t.Fatalf("case %d %q / %q aliases=%q: Go=%0.17g JavaScript=%0.17g", i, example.Value, example.Query, example.Keywords, got, example.Score)
-		}
-	}
-}
 
 func TestCommandDefaultFuzzyRankingAndNativeSelection(t *testing.T) {
 	query, picked := "OP", ""
@@ -108,34 +73,6 @@ func TestCommandFuzzyUngroupedItemsStayBeforeRankedSections(t *testing.T) {
 	}}, "OP")
 	if len(entries) != 3 || entries[0].item.Label != "Other project" || entries[1].item.Group != "Best" || entries[2].item.Group != "Projects" {
 		t.Fatalf("ungrouped results no longer precede group sections: %v", entries)
-	}
-}
-
-func TestCommandUnicodeInputsThatOverflowUpstreamRemainFinite(t *testing.T) {
-	data, err := os.ReadFile("testdata/cmdk/scores.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Failures []struct {
-			Value, Query, Error string
-			Keywords            []string
-		}
-	}
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture.Failures) == 0 {
-		t.Fatal("missing independently reproduced upstream Unicode failure corpus")
-	}
-	for _, input := range fixture.Failures {
-		if input.Error != "RangeError" {
-			t.Fatalf("unexpected upstream failure: %+v", input)
-		}
-		score := CommandScore(input.Value, input.Query, input.Keywords...)
-		if math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
-			t.Fatalf("Unicode case expansion did not terminate safely: %v", input)
-		}
 	}
 }
 

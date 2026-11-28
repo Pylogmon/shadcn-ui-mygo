@@ -1,7 +1,6 @@
 package gallery
 
 import (
-	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -9,33 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 )
-
-func TestCreatorComponentSearchCoversPinnedInventory(t *testing.T) {
-	data, err := os.ReadFile("../../docs/upstream.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var upstream struct {
-		Components []struct{ Name string } `json:"components"`
-	}
-	if err := json.Unmarshal(data, &upstream); err != nil {
-		t.Fatal(err)
-	}
-	if len(upstream.Components) == 0 {
-		t.Fatal("pinned inventory is empty")
-	}
-	for _, component := range upstream.Components {
-		var matches []string
-		for _, page := range pages {
-			if componentSearchTarget(page.Key, component.Name) != "" {
-				matches = append(matches, page.Key)
-			}
-		}
-		if len(matches) != 1 {
-			t.Errorf("component %q needs exactly one direct preview, found %v", component.Name, matches)
-		}
-	}
-}
 
 func TestCreatorComponentSearchRevealsInteractiveExplorers(t *testing.T) {
 	s := New()

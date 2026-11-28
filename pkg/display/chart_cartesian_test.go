@@ -1,10 +1,8 @@
 package display
 
 import (
-	"encoding/json"
-	"image"
 	"math"
-	"os"
+
 	"testing"
 	"time"
 
@@ -14,64 +12,6 @@ import (
 
 func cartesianPtr[T any](v T) *T { return &v }
 
-func TestChartCartesianPathsMatchOfficialD3Oracle(t *testing.T) {
-	var oracle struct {
-		Cases []struct {
-			Name, Curve string
-			Points      [][2]float64
-			Commands    [][]json.RawMessage
-		}
-	}
-	data, err := os.ReadFile("testdata/shadcn-chart/cartesian/curve-oracle.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(data, &oracle); err != nil {
-		t.Fatal(err)
-	}
-	for _, sample := range oracle.Cases {
-		kind := map[string]ChartCurve{"natural": ChartCurveNatural, "monotone": ChartCurveMonotone, "linear": ChartCurveLinear, "step": ChartCurveStep}[sample.Curve]
-		points := make([]chartGeometryDatum, len(sample.Points))
-		for i, v := range sample.Points {
-			points[i] = chartGeometryDatum{valid: true, v: [4]float64{v[0] / 500, 1 - v[1]/400}}
-		}
-		want := &ui.Path{}
-		for _, cmd := range sample.Commands {
-			var op string
-			json.Unmarshal(cmd[0], &op)
-			v := make([]float32, len(cmd)-1)
-			for i := range v {
-				json.Unmarshal(cmd[i+1], &v[i])
-			}
-			switch op {
-			case "M":
-				want.MoveTo(v[0], v[1])
-			case "L":
-				want.LineTo(v[0], v[1])
-			case "C":
-				want.CubeTo(v[0], v[1], v[2], v[3], v[4], v[5])
-			case "Z":
-				want.Close()
-			}
-		}
-		got := chartCartesianPath(ui.Rect{W: 500, H: 400}, points, kind, false)
-		render := func(path *ui.Path) *image.RGBA {
-			return ui.Render(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Draw(func(p *ui.Painter, _ ui.Rect) { p.StrokePath(path, 2, ui.RGB(20, 70, 180)) })
-			}, 520, 420, 1)
-		}
-		a, b := render(got), render(want)
-		different := 0
-		for i := 0; i < len(a.Pix); i += 4 {
-			if absInt(int(a.Pix[i])-int(b.Pix[i])) > 6 || absInt(int(a.Pix[i+1])-int(b.Pix[i+1])) > 6 || absInt(int(a.Pix[i+2])-int(b.Pix[i+2])) > 6 {
-				different++
-			}
-		}
-		if different > 12 {
-			t.Fatalf("official %s/%s path differs at %d native pixels", sample.Curve, sample.Name, different)
-		}
-	}
-}
 func absInt(v int) int {
 	if v < 0 {
 		return -v

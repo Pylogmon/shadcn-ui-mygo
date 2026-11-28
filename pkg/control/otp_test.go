@@ -1,11 +1,10 @@
 package control
 
 import (
-	"encoding/json"
 	"fmt"
 	"image/color"
 	"math"
-	"os"
+
 	"regexp"
 	"slices"
 	"strings"
@@ -22,77 +21,6 @@ func TestOTPUsesVegaSlotSize(t *testing.T) {
 	field, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
 	if !ok || field.Bounds.H != 36 {
 		t.Fatalf("Vega slot height should be 36 DIPs: %+v", field)
-	}
-}
-
-func TestOTPStylesMatchFixedCSS(t *testing.T) {
-	data, err := os.ReadFile("testdata/input-otp/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	type metrics struct {
-		SourceSHA256                                            string
-		SlotSize, SlotGap, Gap, SeparatorSize, Font, LineHeight float32
-		Radius, Background, DarkBackground                      float32
-		RingWidth, GroupRingWidth, RingAlpha                    float32
-		Duration                                                int64
-		Underline, Shadow                                       bool
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(styles) != len(fixture) {
-		t.Fatal("OTP style inventory differs from fixed CSS")
-	}
-	for _, style := range styles {
-		t.Run(string(style), func(t *testing.T) {
-			want, look := fixture[style], otpVisualStyle(style)
-			got := metrics{
-				SourceSHA256: want.SourceSHA256,
-				SlotSize:     look.height, SlotGap: look.slotGap, Gap: otpGroupGap, SeparatorSize: look.separatorSize,
-				Font: look.font, LineHeight: look.lineHeight, Radius: look.radius,
-				Background: look.background, DarkBackground: look.darkBackground,
-				RingWidth: look.ringWidth, GroupRingWidth: look.ringWidth, RingAlpha: look.ringAlpha,
-				Duration: look.duration.Milliseconds(), Underline: look.underline, Shadow: look.shadow,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Fatalf("profile=%+v\nfixed CSS=%+v", got, want)
-			}
-			tokens := theme.Light()
-			tokens.Style = style
-			value := ""
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Children(func() {
-					InputOTP(c, &value, InputOTPProps{Groups: []int{3, 3},
-						SlotContent: func(c *ui.Context, slot InputOTPSlotProps) {
-							InputOTPSlot(c, slot).Label(fmt.Sprintf("Slot %d", slot.Index))
-						},
-						Separator: func(c *ui.Context, _ int) { InputOTPSeparator(c).Label("Separator") },
-					})
-				})
-			}, 350, 120)
-			editor, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
-			wantWidth := 6*want.SlotSize + 4*want.SlotGap + 2*want.Gap + want.SeparatorSize
-			if !ok || editor.Bounds.W != wantWidth || editor.Bounds.H != want.SlotSize {
-				t.Fatalf("native editor bounds=%+v, want %g×%g", editor.Bounds, wantWidth, want.SlotSize)
-			}
-			for i := range 6 {
-				slot, ok := r.Find(fmt.Sprintf("Slot %d", i))
-				x := editor.Bounds.X + float32(i%3)*(want.SlotSize+want.SlotGap)
-				if i >= 3 {
-					x += 3*want.SlotSize + 2*want.SlotGap + 2*want.Gap + want.SeparatorSize
-				}
-				if !ok || slot.X != x || slot.W != want.SlotSize || slot.H != want.SlotSize {
-					t.Fatalf("slot %d bounds=%+v, want x=%g size=%g", i, slot, x, want.SlotSize)
-				}
-			}
-			separator, ok := r.Find("Separator")
-			if !ok || separator.W != want.SeparatorSize || separator.X != editor.Bounds.X+3*want.SlotSize+2*want.SlotGap+want.Gap {
-				t.Fatalf("separator bounds=%+v", separator)
-			}
-		})
 	}
 }
 

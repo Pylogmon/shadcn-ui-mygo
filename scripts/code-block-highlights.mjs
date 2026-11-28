@@ -1,4 +1,5 @@
-// Run from the repository root with the versions in docs/code-block.md.
+// Run from the repository root. Install shiki@3.23.0 in the Node project
+// and override @shikijs/vscode-textmate to 10.0.2.
 // node scripts/code-block-highlights.mjs /path/to/node/project | gofmt
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"

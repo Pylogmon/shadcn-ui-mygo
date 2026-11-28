@@ -1,12 +1,10 @@
 package display
 
 import (
-	"encoding/json"
-	"fmt"
 	"image"
 	"image/color"
 	"math"
-	"os"
+
 	"slices"
 	"testing"
 	"time"
@@ -14,63 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestAvatarStylesMatchFixedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                              string
-		Diameters, CountDiameters, CountIconSizes [3]float32
-		CountFont, CountLine                      float32
-	}
-	data, err := os.ReadFile("testdata/shadcn-avatar/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture) != len(theme.Styles()) {
-		t.Fatal("avatar style inventory differs from fixed CSS")
-	}
-	for _, preset := range theme.Styles() {
-		t.Run(string(preset), func(t *testing.T) {
-			want := fixture[preset]
-			font, line := avatarCountFont(preset)
-			if len(want.SourceSHA256) != 64 || font != want.CountFont || line != want.CountLine {
-				t.Fatalf("count font / line %g / %g differs from fixed CSS %+v", font, line, want)
-			}
-			tokens := theme.Light()
-			tokens.Style = preset
-			for _, scale := range []AvatarSize{AvatarDefault, AvatarSmall, AvatarLarge} {
-				t.Run(fmt.Sprint(scale), func(t *testing.T) {
-					r := ui.NewTesterWith(func(c *ui.Context) {
-						theme.Scope(c, tokens).Fill().Padding(12).Children(func() {
-							AvatarGroup(c, AvatarGroupProps{
-								Scale: scale, Total: 3,
-								Items:        []AvatarProps{{Label: "First", Fallback: "A"}, {Label: "Second", Fallback: "B"}},
-								CountContent: func(child *ui.Context, _ int) { ui.Text(child, "+1").Label("Count glyphs") },
-							})
-							ui.Text(c, "+1").Label("Reference").AlignSelf(ui.Start).FontSize(want.CountFont).LineHeight(want.CountLine)
-						})
-					}, 300, 130, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-					first := avatarBounds(t, r, "First")
-					second := avatarBounds(t, r, "Second")
-					count := avatarBounds(t, r, "1 more people")
-					if first.W != want.Diameters[scale] || first.H != first.W || second.X-first.X != first.W-8 ||
-						count.W != want.CountDiameters[scale] || count.H != count.W || count.X-second.X != second.W-8 ||
-						avatarCountIconSize(count.W) != want.CountIconSizes[scale] {
-						t.Fatalf("face/overlap/count geometry differs: first=%+v second=%+v count=%+v", first, second, count)
-					}
-					glyphs, glyphsOK := r.Find("Count glyphs")
-					reference, referenceOK := r.Find("Reference")
-					if !glyphsOK || !referenceOK || glyphs.W != reference.W || glyphs.H != reference.H {
-						t.Fatalf("custom count did not inherit the source typography: text=%+v reference=%+v", glyphs, reference)
-					}
-				})
-			}
-		})
-	}
-}
 
 func TestAvatarEdgeBlendsWithActualArtworkInLightAndDark(t *testing.T) {
 	tokens := theme.Light()

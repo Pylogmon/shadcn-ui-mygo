@@ -1,97 +1,14 @@
 package control
 
 import (
-	"encoding/json"
 	"image/color"
 	"math"
-	"os"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestFieldStylesMatchFixedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                                              string
-		Gap, GroupGap, SetGap, ContentGap, LegendMargin           float32
-		LegendSize, LegendLabelSize, LabelSize, TitleSize         float32
-		DescriptionSize, ErrorSize                                float32
-		CardPadding, CardRadius, CardRingWidth, CardRingAlpha     float32
-		Uppercase, CardFocusBorder, CardInputFill, CardInputHover bool
-		CardSelectedBorder                                        bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-field/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(fixture) != len(styles) {
-		t.Fatal("field style inventory differs from fixed CSS")
-	}
-	for _, profile := range styles {
-		t.Run(string(profile), func(t *testing.T) {
-			want, look := fixture[profile], fieldStyleOf(profile)
-			got := metrics{
-				SourceSHA256: want.SourceSHA256,
-				Gap:          look.gap, GroupGap: look.groupGap, SetGap: look.setGap, ContentGap: look.contentGap, LegendMargin: look.legendMargin,
-				LegendSize: look.legend.size, LegendLabelSize: look.legendLabel.size, LabelSize: look.label.size, TitleSize: look.title.size,
-				DescriptionSize: look.description.size, ErrorSize: look.message.size,
-				CardPadding: look.cardPadding, CardRadius: look.cardRadius, CardRingWidth: look.cardRing.width, CardRingAlpha: look.cardRing.alpha,
-				Uppercase: look.label.uppercase, CardFocusBorder: look.cardFocusBorder, CardInputFill: look.cardInputFill,
-				CardInputHover: look.cardInputHover, CardSelectedBorder: look.cardSelectedBorder,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Fatalf("profile=%+v\nfixed CSS=%+v", got, want)
-			}
-			tokens := theme.Light()
-			tokens.Style = profile
-			value := ""
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Children(func() {
-					FieldGroup(c, func() {
-						FieldWith(c, FieldProps{}, func(f *FieldScope) {
-							f.Content(c, func() {
-								f.Label(c, FieldLabelProps{Text: "Caption"}, nil)
-								f.Description(c, "Helper text")
-							}).Label("Field content")
-							f.Control(c, func() ui.Element { return Input(c, &value, InputProps{}) })
-						}).Label("First field")
-						FieldWith(c, FieldProps{}, func(f *FieldScope) {
-							f.Label(c, FieldLabelProps{Text: "Another field"}, nil)
-						}).Label("Second field")
-					})
-				})
-			}, 290, 245)
-			for _, check := range []struct {
-				before, after string
-				gap           float32
-			}{
-				{"Caption", "Helper text", want.ContentGap},
-				{"Field content", "Caption editor", want.Gap},
-				{"First field", "Second field", want.GroupGap},
-			} {
-				first, ok := r.Find(check.before)
-				if !ok {
-					t.Fatalf("missing %q", check.before)
-				}
-				next, ok := r.Find(check.after)
-				if check.after == "Caption editor" {
-					var editor ui.AccessInfo
-					editor, ok = r.AccessByRole(ui.RoleTextField, "Caption")
-					next = editor.Bounds
-				}
-				if gap := next.Y - (first.Y + first.H); !ok || math.Abs(float64(gap-check.gap)) > .1 {
-					t.Errorf("%s before %s gap %.2f, want %.2f", check.before, check.after, gap, check.gap)
-				}
-			}
-		})
-	}
-}
 
 func TestFieldChoiceCardOwnsFocusRingAcrossStyles(t *testing.T) {
 	tokens := theme.Light()

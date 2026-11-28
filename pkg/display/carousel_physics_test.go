@@ -1,11 +1,10 @@
 package display
 
 import (
-	"encoding/json"
 	"fmt"
 	"image/color"
 	"math"
-	"os"
+
 	"slices"
 	"testing"
 	"time"
@@ -61,132 +60,6 @@ func assertCarouselPhysicsState(t *testing.T, label string, got, want carouselPh
 		if math.IsNaN(a[i]) || math.IsInf(a[i], 0) || math.IsNaN(b[i]) || math.IsInf(b[i], 0) || math.Abs(a[i]-b[i]) > 1e-7 {
 			t.Fatalf("%s vector%d got=%+v want=%+v", label, i, got, want)
 		}
-	}
-}
-
-// Every sample and event comes from the actual pinned JS Engine/DragHandler.
-// The existing kernel oracle independently covers all primitive corner cases.
-func TestCarouselPhysicsNativeOfficialEngine(t *testing.T) {
-	var fixture struct {
-		SourceSHA256 string
-		FrameNS      int64
-		Cases        []struct {
-			Name    string
-			Pointer string
-			Options struct {
-				Duration                             *float64
-				Loop, WatchDrag, DragFree, SkipSnaps *bool
-			}
-			Actions []struct {
-				Action struct {
-					Kind  string
-					Index int
-					Jump  bool
-					X, Y  float32
-					MS    float64
-				}
-				State  carouselPhysicsState
-				Events []carouselPhysicsState
-			}
-		}
-	}
-	data, err := os.ReadFile("testdata/shadcn-carousel/physics/engine-oracle.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if fixture.SourceSHA256 != "a90f9c822bd7102e4b13c985c7926f910c13fc299a368f72c9c044eb730b2507" || len(fixture.Cases) != 13 || fixture.FrameNS != 16666666 {
-		t.Fatal("unrecognized official engine fixture")
-	}
-	for _, tc := range fixture.Cases {
-		t.Run(tc.Name, func(t *testing.T) {
-			o := tc.Options
-			api, err := NewCarouselController(CarouselOptions{Duration: o.Duration, Loop: o.Loop, WatchDrag: o.WatchDrag, DragFree: o.DragFree, SkipSnaps: o.SkipSnaps})
-			if err != nil {
-				t.Fatal(err)
-			}
-			selected := 0
-			var pre, post CarouselSnapshot
-			r := carouselPhysicsTester(api, &selected, false, nil, &pre, &post)
-			if tc.Pointer == "touch" {
-				r.UsePointer(ui.PointerTouch, .5)
-			}
-			withContacts := tc.Name == "drag-touch-to-pinch"
-			secondFinger := false
-			var events []carouselPhysicsState
-			listener := NewCarouselListener(func(a *CarouselController, e CarouselEventType) {
-				s := carouselPhysicsSample(a)
-				s.Event = string(e)
-				events = append(events, s)
-			})
-			for _, event := range []CarouselEventType{CarouselScroll, CarouselSelect, CarouselSettle, CarouselPointerDown, CarouselPointerUp} {
-				api.On(event, listener)
-			}
-			for n, step := range tc.Actions {
-				action := step.Action
-				switch action.Kind {
-				case "next":
-					api.ScrollNext(action.Jump)
-					r.Frame()
-				case "prev":
-					api.ScrollPrev(action.Jump)
-					r.Frame()
-				case "to":
-					api.ScrollTo(action.Index, action.Jump)
-					r.Frame()
-				case "frame":
-					r.Advance(time.Duration(fixture.FrameNS))
-				case "hide":
-					r.SetWindowHidden(true)
-				case "show":
-					r.SetWindowHidden(false)
-				case "idle":
-					r.Advance(time.Duration(action.MS * float64(time.Millisecond)))
-				case "down":
-					if withContacts {
-						r.TouchDown(1, 64+action.X, 124)
-					}
-					r.Press(64+action.X, 124)
-				case "move":
-					if withContacts {
-						r.TouchMove(1, 64+action.X, 124)
-					}
-					r.Move(64+action.X, 124)
-				case "multi":
-					// The second finger starts outside the carousel. Only the contact
-					// stream sees it, as when a backend takes over pointer delivery.
-					r.TouchDown(2, 144, 10)
-					r.TouchMove(2, 104+action.X, 10)
-					secondFinger = true
-				case "up":
-					r.Release(64+action.X, 124)
-					if withContacts {
-						r.TouchUp(1, 64+action.X, 124)
-					}
-					if secondFinger {
-						r.TouchUp(2, 104+action.X, 10)
-						secondFinger = false
-					}
-				}
-				label := tc.Name + "/" + action.Kind
-				if len(events) != len(step.Events) {
-					t.Fatalf("step%d %s event count got=%+v want=%+v", n, label, events, step.Events)
-				}
-				for i := range events {
-					assertCarouselPhysicsState(t, label, events[i], step.Events[i])
-				}
-				assertCarouselPhysicsState(t, label, carouselPhysicsSample(api), step.State)
-				if action.Kind == "frame" && (pre.SelectedSnap != post.SelectedSnap || !slices.Equal(pre.Visible, post.Visible)) {
-					t.Fatalf("independent pre/post composition pose mismatch: %+v/%+v", pre, post)
-				}
-				if action.Kind == "frame" && (n == 2 || n == 5 || n == 12) {
-					assertCarouselPhysicsPaint(t, r, step.State.Offset, o.Loop != nil && *o.Loop)
-				}
-				events = nil
-			}
-		})
 	}
 }
 

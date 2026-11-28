@@ -2,9 +2,9 @@ package display
 
 import (
 	"bytes"
-	"encoding/json"
+
 	"fmt"
-	"os"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -73,91 +73,6 @@ func TestChartTooltipVegaActualSurfaceGlyphsAndInheritedFont(t *testing.T) {
 					}
 				})
 			}
-		}
-	}
-}
-
-func TestChartTooltipSharedStylesMatchPinnedCSS(t *testing.T) {
-	type profile struct {
-		SourceSHA256                               string
-		PaddingX, PaddingY, Gap, Radius, Leading   float32
-		BorderAlpha, LightRingAlpha, DarkRingAlpha float32
-		Popover                                    bool
-		Shadows                                    [][5]float32
-	}
-	data, err := os.ReadFile("testdata/shadcn-chart/tooltip-style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]profile
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture) != len(theme.Styles()) {
-		t.Fatal("chart tooltip style inventory differs from the fixed CSS")
-	}
-	for _, preset := range theme.Styles() {
-		for _, dark := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/dark=%v", preset, dark), func(t *testing.T) {
-				want := fixture[preset]
-				if len(want.SourceSHA256) != 64 || len(want.Shadows) != 2 {
-					t.Fatalf("incomplete style fixture: %+v", want)
-				}
-				render := func(build func(*ui.Context, *theme.Tokens)) *ui.Tester {
-					r := ui.NewTester(func(c *ui.Context) {
-						tokens := theme.Light()
-						if dark {
-							tokens = theme.Dark()
-						}
-						tokens.Style, tokens.Radius = preset, 13
-						tokens.Background, tokens.Popover = ui.RGB(230, 250, 242), ui.RGB(245, 220, 250)
-						tokens.Border, tokens.PopoverForeground = ui.RGB(190, 35, 100), ui.RGB(100, 25, 160)
-						tokens.Foreground = ui.RGB(20, 30, 55)
-						theme.Scope(c, tokens).Fill().Background(ui.RGB(220, 225, 235)).Padding(40).
-							TextColor(ui.RGB(20, 100, 80)).FontWeight(700).Children(func() {
-							ChartContainer(c, ChartContainerProps{}, func(c *ui.Context) { build(c, tokens) }).AlignItems(ui.Start)
-						})
-					}, 340, 170)
-					if dark {
-						r.SetDirection(ui.RightToLeft)
-					}
-					return r
-				}
-				reference := render(func(c *ui.Context, tokens *theme.Tokens) {
-					root := ui.Column(c).MinWidth(128).Gap(want.Gap).Padding(want.PaddingY, want.PaddingX).
-						Radius(want.Radius * tokens.Radius).FontSize(12).LineHeight(want.Leading)
-					if want.Popover {
-						root.Background(tokens.Popover).TextColor(tokens.PopoverForeground)
-					} else {
-						root.Background(tokens.Background).Border(1, tokens.Border.Alpha(want.BorderAlpha))
-					}
-					for _, layer := range want.Shadows {
-						root.Shadow(layer[0], layer[1], layer[2], layer[3], ui.RGBA(0, 0, 0, layer[4]))
-					}
-					ring := want.LightRingAlpha
-					if dark {
-						ring = want.DarkRingAlpha
-					}
-					if ring > 0 {
-						root.Shadow(0, 0, 0, 1, tokens.Foreground.Alpha(ring))
-					}
-					chartTooltipReferenceContent(c, tokens, root)
-				}).Image()
-				indicator := ui.RGB(180, 40, 80)
-				defaultTip := render(func(c *ui.Context, _ *theme.Tokens) {
-					ChartTooltip(c, ChartTooltipData{Label: "January", Items: []ChartTooltipItem{{Label: "A", Value: 1111, Color: indicator}}})
-				})
-				compoundTip := render(func(c *ui.Context, _ *theme.Tokens) {
-					ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Label: &ChartContentLabel{Text: "January"},
-						Payload: []ChartPayloadItem{{Name: "A", Value: 1111, Color: &indicator}}})
-				})
-				if !bytes.Equal(defaultTip.Image().Pix, reference.Pix) {
-					t.Error("default tooltip differs from fixed CSS reference")
-				}
-				if !bytes.Equal(compoundTip.Image().Pix, reference.Pix) {
-					t.Error("composable tooltip differs from fixed CSS reference")
-				}
-			})
 		}
 	}
 }

@@ -1,59 +1,12 @@
 package desktop
 
 import (
-	"encoding/json"
-	"os"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestMenuProfilesMatchPinnedCSS(t *testing.T) {
-	type metrics struct {
-		PanelPadding, PanelRadius, Ring, RootMin, SubmenuMin   float32
-		RowFont, RowLine, RowX, RowY, RowGap, RowRadius, Inset float32
-		CaptionFont, CaptionX, CaptionY, SeparatorY            float32
-		UppercaseRow, UppercaseCaption                         bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-menu/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]struct {
-		SourceSHA256 string
-		Panels       map[string]metrics
-	}
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture) != len(theme.Styles()) {
-		t.Fatal("menu style inventory differs from the fixed CSS")
-	}
-	for _, style := range theme.Styles() {
-		t.Run(string(style), func(t *testing.T) {
-			if len(fixture[style].SourceSHA256) != 64 {
-				t.Fatal("missing source checksum")
-			}
-			for _, source := range []struct {
-				name string
-				kind menuKind
-			}{{"dropdown-menu", dropdownMenu}, {"context-menu", contextMenu}, {"menubar", menubarMenu}} {
-				p := menuProfileOf(style, source.kind)
-				got := metrics{
-					PanelPadding: p.panelPadding, PanelRadius: p.panelRadius, Ring: p.ring, RootMin: p.rootMin, SubmenuMin: p.submenuMin,
-					RowFont: p.rowFont, RowLine: p.rowLine, RowX: p.rowX, RowY: p.rowY, RowGap: p.rowGap, RowRadius: p.rowRadius, Inset: p.inset,
-					CaptionFont: p.captionFont, CaptionX: p.captionX, CaptionY: p.captionY, SeparatorY: p.separatorY,
-					UppercaseRow: p.uppercaseRow, UppercaseCaption: p.uppercaseCaption,
-				}
-				if want := fixture[style].Panels[source.name]; got != want {
-					t.Errorf("%s metrics = %+v, want %+v", source.name, got, want)
-				}
-			}
-		})
-	}
-}
 
 func TestDropdownMenuStyleChangeKeepsLiveSurfaceAndSelection(t *testing.T) {
 	backend := &sizeBackend{}

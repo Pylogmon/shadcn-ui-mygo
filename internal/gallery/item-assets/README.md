@@ -4,8 +4,7 @@ These unmodified files reproduce public image URLs used by shadcn/ui revision
 `8ab27715521cbd4f87ae6886cd989cbb678f6de7`, captured on 2026-11-10. Image
 content is separate from this repository's MIT-licensed Go implementation. The
 original owners retain their rights; this repository asserts no additional
-image license. Full URLs, redirects, response types, lengths and SHA-256 values
-are recorded in `examples/item-composition/source-map.json`.
+image license.
 
 | Local original | Source / attribution |
 | --- | --- |
@@ -21,7 +20,6 @@ are recorded in `examples/item-composition/source-map.json`.
 
 The original `shadcn`, `maxleiter` and `evilrabbit` profile images are reused from
 the neighboring `card-assets` directory, whose README records their provenance.
-Their original byte hashes and Item use sites are repeated in the Item map.
 
 The application decodes the originals offline and applies the source grayscale
 transformation in memory. It makes no runtime image requests and does not imply

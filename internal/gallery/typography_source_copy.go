@@ -1,7 +1,6 @@
 package gallery
 
 // The article text comes from the MIT-licensed shadcn Typography examples.
-// See docs/upstream.json for the pinned revision and source digests.
 type typographyArticleWords struct {
 	title, lead, plan, beforeLink, link, afterLink, quote   string
 	tax, subjects                                           string

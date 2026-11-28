@@ -56,8 +56,8 @@ func (g carouselGeometry) equal(other carouselGeometry) bool {
 }
 
 // This is a native geometry translation of the pinned Embla 8.5.2 Alignment,
-// ScrollSnaps, ScrollContain and SlideLooper.canLoop behavior. The verified
-// upstream functions and independently generated oracle live in testdata.
+// ScrollSnaps, ScrollContain and SlideLooper.canLoop behavior. See
+// licenses/embla.txt for the MIT notice.
 func carouselMeasure(viewport, spacing float32, items []CarouselBasis, align CarouselAlign, contain CarouselContain, loop bool) carouselGeometry {
 	g := carouselGeometry{viewport: viewport, spacing: spacing, view: viewport + spacing}
 	if len(items) == 0 || g.view <= 0 {

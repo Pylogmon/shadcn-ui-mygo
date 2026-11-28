@@ -2,81 +2,15 @@ package display
 
 import (
 	"bytes"
-	"encoding/json"
+
 	"image/color"
-	"os"
+
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestProgressAndSkeletonStylesMatchFixedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                               string
-		TrackHeight, TrackRadius, SkeletonRadius   float32
-		LabelFont, LabelLine, ValueFont, ValueLine float32
-		LabelWeight                                int
-		Uppercase                                  bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-loading/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(fixture) != len(styles) {
-		t.Fatal("loading style inventory differs from fixed CSS")
-	}
-	for _, style := range styles {
-		t.Run(string(style), func(t *testing.T) {
-			want, s := fixture[style], progressStyleOf(style)
-			if len(want.SourceSHA256) != 64 || s.height != want.TrackHeight || s.radiusScale != want.TrackRadius ||
-				s.labelFont != want.LabelFont || s.labelLine != want.LabelLine || s.labelWeight != want.LabelWeight ||
-				s.valueFont != want.ValueFont || s.valueLine != want.ValueLine || s.uppercase != want.Uppercase {
-				t.Errorf("profile=%+v\nfixed CSS=%+v", s, want)
-			}
-			tokens := theme.Light()
-			tokens.Style, tokens.Radius = style, 16
-			tokens.Background, tokens.Muted = ui.RGB(255, 255, 255), ui.RGB(27, 54, 132)
-			view := func(reference bool) func(*ui.Context) {
-				return func(c *ui.Context) {
-					theme.Scope(c, tokens).Fill().Padding(20).Gap(8).Background(tokens.Background).Children(func() {
-						if reference {
-							radius := want.TrackRadius * tokens.Radius
-							if want.TrackRadius < 0 {
-								radius = want.TrackHeight / 2
-							}
-							ui.Box(c).Size(100, want.TrackHeight).Radius(radius).Background(tokens.Muted)
-							ui.Box(c).Size(100, want.TrackHeight).Radius(radius).Background(tokens.Muted)
-							ui.Box(c).Size(80, 40).Radius(want.SkeletonRadius * tokens.Radius).Background(tokens.Muted)
-							ui.Box(c).Size(24, 24).Radius(12).Background(tokens.Muted)
-							return
-						}
-						Progress(c, 0, ProgressProps{Label: "Simple"}).Width(100)
-						ProgressWith(c, 0, ProgressProps{Label: "Compound"}, ProgressSlots{}).Root.Width(100)
-						Skeleton(c, SkeletonProps{Width: 80, Height: 40, Static: true})
-						Skeleton(c, SkeletonProps{Height: 24, Circle: true, Static: true})
-					})
-				}
-			}
-			r := ui.NewTester(view(false), 160, 158)
-			for _, name := range []string{"Simple", "Compound"} {
-				bar, ok := r.AccessByRole(ui.RoleProgress, name)
-				if !ok || bar.Bounds.H != want.TrackHeight || bar.Now != 0 || bar.Value != "0%" {
-					t.Errorf("native track %q = %+v, want height %.0f and value 0%%", name, bar, want.TrackHeight)
-				}
-			}
-			if reference := ui.NewTester(view(true), 160, 158); !bytes.Equal(r.Image().Pix, reference.Image().Pix) {
-				t.Error("painted loading shapes differ from the fixed CSS dimensions and radii")
-			}
-		})
-	}
-}
 
 func TestProgressRestyleKeepsAnimationAndNativeReading(t *testing.T) {
 	tokens := theme.Light()

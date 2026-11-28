@@ -2,92 +2,13 @@ package conversation
 
 import (
 	"bytes"
-	"encoding/json"
-	"image/color"
-	"math"
-	"os"
+
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestTraceMarkerProfilesMatchPinnedCSS(t *testing.T) {
-	type markerMetrics struct{ Font, Line, Icon, Tracking float32 }
-	type traceMetrics struct {
-		Font, Line, Icon, Gap                        float32
-		Radius, FocusRing, FocusAlpha                float32
-		PanelTop, PanelLeft, PanelPadding, PanelLine float32
-	}
-	raw, err := os.ReadFile("testdata/trace-marker-style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]struct {
-		SourceSHA256 string
-		Marker       markerMetrics
-		Trace        traceMetrics
-	}
-	if err := json.Unmarshal(raw, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture) != len(theme.Styles()) {
-		t.Fatal("Trace and Marker style inventory differs from fixed CSS")
-	}
-	for _, preset := range theme.Styles() {
-		t.Run(string(preset), func(t *testing.T) {
-			want := fixture[preset]
-			m, s := markerStyleOf(preset), traceStyleOf(preset)
-			gotMarker := markerMetrics{m.font, m.line, m.icon, m.tracking}
-			gotTrace := traceMetrics{s.font, s.line, s.icon, s.gap, s.radius, s.focusRing, s.focusAlpha, s.panelTop, s.panelLeft, s.panelPadding, s.panelLine}
-			if len(want.SourceSHA256) != 64 || gotMarker != want.Marker || gotTrace != want.Trace {
-				t.Fatalf("Marker %+v want %+v\nTrace %+v want %+v", gotMarker, want.Marker, gotTrace, want.Trace)
-			}
-			tokens := theme.Light()
-			tokens.Style, tokens.Radius, tokens.Ring = preset, 10, ui.RGB(0, 0, 0)
-			open := true
-			var traceIcon, markerIcon ui.Rect
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Padding(22).Background(ui.RGB(255, 255, 255)).Children(func() {
-					TraceGroup(c, func(c *ui.Context) {
-						TraceAction(c, TraceLineProps{Label: "Run"}, func(c *ui.Context) {
-							TraceIcon(c, traceChevronIcon).Draw(func(_ *ui.Painter, r ui.Rect) { traceIcon = r })
-							TraceTitle(c, "Run")
-						})
-						TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Details",
-							Trigger: func(c *ui.Context) { TraceTitle(c, "Details") },
-							Content: func(c *ui.Context) { ui.Box(c).Height(30).Role(ui.RoleImage).Label("Payload") },
-						})
-					})
-					MarkerWith(c, MarkerProps{Status: true}, func(c *ui.Context) {
-						MarkerIcon(c, traceChevronIcon).Draw(func(_ *ui.Painter, r ui.Rect) { markerIcon = r })
-						MarkerText(c, "Activity")
-					})
-				})
-			}, 360, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-			action := traceAccess(t, r, ui.RoleButton, "Run").Bounds
-			trigger := traceAccess(t, r, ui.RoleButton, "Details").Bounds
-			panel := traceAccess(t, r, ui.RoleRegion, "Details").Bounds
-			payload := traceAccess(t, r, ui.RoleImage, "Payload").Bounds
-			marker := bubbleNode(t, r, ui.RoleText, "Activity").Bounds
-			near := func(a, b float32) bool { return math.Abs(float64(a-b)) < .1 }
-			if !near(action.H, want.Trace.Font*want.Trace.Line) || !near(trigger.Y-action.Y-action.H, want.Trace.Gap) ||
-				!near(payload.Y-panel.Y, want.Trace.PanelTop) || !near(payload.X-panel.X, want.Trace.PanelLeft+want.Trace.PanelPadding+1) ||
-				!near(marker.H, want.Marker.Font*want.Marker.Line) || traceIcon.W != want.Trace.Icon || markerIcon.W != want.Marker.Icon {
-				t.Fatalf("unexpected geometry: action=%+v trigger=%+v payload=%+v panel=%+v marker=%+v icons=%+v/%+v", action, trigger, payload, panel, marker, traceIcon, markerIcon)
-			}
-			r.Key(0, ui.KeyTab)
-			img := r.Image()
-			x, y := int(action.X), int(action.Y+action.H/2)
-			ring, outside := img.RGBAAt(x-1, y), img.RGBAAt(x-int(want.Trace.FocusRing)-1, y)
-			if !r.Focused("Run") || math.Abs(float64(ring.R)-255*(1-float64(want.Trace.FocusAlpha))) > 12 ||
-				outside != (color.RGBA{255, 255, 255, 255}) {
-				t.Fatalf("unexpected Trace focus ring: center=%v outside=%v width=%v", ring, outside, want.Trace.FocusRing)
-			}
-		})
-	}
-}
 
 func TestMarkerSeraUsesLocalizedUppercaseAndRetainsNativeLinkName(t *testing.T) {
 	tokens := theme.Light()

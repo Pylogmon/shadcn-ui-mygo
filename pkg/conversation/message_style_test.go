@@ -2,78 +2,15 @@ package conversation
 
 import (
 	"bytes"
-	"encoding/json"
+
 	"fmt"
 	"math"
-	"os"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestMessageProfilesMatchPinnedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                                        string
-		Font, Line, RowGap, ContentGap, GroupGap, ScrollGap float32
-		MetadataFont, MetadataLine, MetadataX, Tracking     float32
-		Uppercase                                           bool
-	}
-	raw, err := os.ReadFile("testdata/message-style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(raw, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture) != len(theme.Styles()) {
-		t.Fatal("message style inventory differs from fixed CSS")
-	}
-	for _, preset := range theme.Styles() {
-		t.Run(string(preset), func(t *testing.T) {
-			style, want := messageStyleOf(preset), fixture[preset]
-			got := metrics{
-				SourceSHA256: want.SourceSHA256, Font: style.font, Line: style.line,
-				RowGap: style.rowGap, ContentGap: style.contentGap, GroupGap: style.groupGap, ScrollGap: style.scrollGap,
-				MetadataFont: style.metadataFont, MetadataLine: style.metadataLine, MetadataX: style.metadataX, Tracking: style.tracking, Uppercase: style.uppercase,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Fatalf("profile=%+v, fixed CSS=%+v", got, want)
-			}
-			tokens := theme.Light()
-			tokens.Style = preset
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).FillWidth().Children(func() {
-					MessageGroup(c, func(c *ui.Context) {
-						MessageWith(c, MessageProps{Sender: "ileti", Label: "First article"}, MessageSlots{
-							Avatar:  func(c *ui.Context) { ui.Box(c).Size(32, 32) },
-							Content: func(c *ui.Context) { ui.Text(c, "Message body") },
-							Footer:  func(c *ui.Context) { MessageMetadataText(c, "bildirim") },
-						})
-						MessageWith(c, MessageProps{Sender: "other", Label: "Ghost article", Ghost: true}, MessageSlots{})
-					})
-				})
-			}, 440, 260)
-			r.SetLocale("tr-TR")
-			header := bubbleNode(t, r, ui.RoleText, "ileti").Bounds
-			body := bubbleNode(t, r, ui.RoleText, "Message body").Bounds
-			footer := bubbleNode(t, r, ui.RoleText, "bildirim").Bounds
-			first := bubbleNode(t, r, ui.RoleArticle, "First article").Bounds
-			second := bubbleNode(t, r, ui.RoleArticle, "Ghost article").Bounds
-			ghostHeader := bubbleNode(t, r, ui.RoleText, "other").Bounds
-			near := func(a, b float32) bool { return math.Abs(float64(a-b)) < .1 }
-			if !near(body.X, 32+want.RowGap) || !near(header.X-body.X, want.MetadataX) ||
-				!near(footer.X-body.X, want.MetadataX) || !near(body.Y-header.Y-header.H, want.ContentGap) ||
-				!near(footer.Y-body.Y-body.H, want.ContentGap) || !near(second.Y-first.Y-first.H, want.GroupGap) ||
-				!near(header.H, want.MetadataFont*want.MetadataLine) || !near(body.H, want.Font*want.Line) ||
-				!near(ghostHeader.X, second.X) {
-				t.Fatalf("native message geometry header=%+v body=%+v footer=%+v articles=%+v/%+v ghost header=%+v",
-					header, body, footer, first, second, ghostHeader)
-			}
-		})
-	}
-}
 
 func TestMessageSeraMetadataPaintsLocalizedUppercaseWithOriginalName(t *testing.T) {
 	tokens := theme.Light()

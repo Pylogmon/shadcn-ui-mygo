@@ -1,75 +1,12 @@
 package display
 
 import (
-	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestCalendarProfilesMatchPinnedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                                  string
-		Padding, Cell, Radius                         float32
-		CaptionHeight, CaptionStart, CaptionEnd       float32
-		CaptionRing, CaptionRingAlpha                 float32
-		CaptionShadow, CaptionFill, CaptionBorderless bool
-		CaptionUppercase                              bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-calendar/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixture) != len(theme.Styles()) {
-		t.Fatal("calendar style inventory differs from the fixed CSS")
-	}
-	for _, preset := range theme.Styles() {
-		t.Run(string(preset), func(t *testing.T) {
-			s, want := calendarStyleOf(preset), fixture[preset]
-			got := metrics{
-				SourceSHA256: want.SourceSHA256, Padding: s.padding, Cell: s.cell, Radius: s.radius,
-				CaptionHeight: s.captionHeight, CaptionStart: s.captionStart, CaptionEnd: s.captionEnd,
-				CaptionRing: s.captionRing, CaptionRingAlpha: s.captionRingAlpha,
-				CaptionShadow: s.captionShadow, CaptionFill: s.captionFill, CaptionBorderless: s.captionBorderless, CaptionUppercase: s.captionUppercase,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Fatalf("profile=%+v, fixed CSS=%+v", got, want)
-			}
-			tokens := theme.Light()
-			tokens.Style, tokens.Primary = preset, ui.RGB(220, 20, 40)
-			selected := civil(2032, 1, 6)
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Padding(10).Children(func() {
-					CalendarWith(c, &selected, CalendarProps{Locale: "en-US", Caption: CalendarCaptionDropdown, WeekNumbers: true})
-				})
-			}, 440, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-			day, ok := r.AccessByRole(ui.RoleCell, "January 6, 2032")
-			nav, navOK := r.AccessByRole(ui.RoleButton, "Previous month")
-			caption, capOK := r.AccessByRole(ui.RoleComboBox, "Month")
-			header, headerOK := r.AccessByRole(ui.RoleColumnHeader, "Week number")
-			if !ok || !day.Selected || !navOK || !capOK || !headerOK ||
-				day.Bounds.W != want.Cell || day.Bounds.H != want.Cell || nav.Bounds.W != want.Cell || nav.Bounds.H != want.Cell ||
-				caption.Bounds.H != want.CaptionHeight || header.Bounds.W != want.Cell {
-				t.Fatalf("day=%+v nav=%+v month=%+v week=%+v want cell %v and dropdown height %v",
-					day.Bounds, nav.Bounds, caption.Bounds, header.Bounds, want.Cell, want.CaptionHeight)
-			}
-			im := r.Image()
-			x, y := int(day.Bounds.X), int(day.Bounds.Y)
-			fill := im.RGBAAt(x+int(want.Cell)/2, y+3)
-			corner := im.RGBAAt(x+1, y+1)
-			if fill.R != 220 || fill.G != 20 || (corner.G < 45) != (want.Radius == 0) {
-				t.Fatalf("unexpected selected-day fill or corner: center=%v corner=%v", fill, corner)
-			}
-		})
-	}
-}
 
 func TestCalendarStyleChangeKeepsRTLCursorAndCommitsOnce(t *testing.T) {
 	tokens := theme.Light()

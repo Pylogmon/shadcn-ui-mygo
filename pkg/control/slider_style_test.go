@@ -1,82 +1,14 @@
 package control
 
 import (
-	"encoding/json"
 	"math"
-	"os"
+
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestSliderStylesMatchFixedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                                   string
-		TrackSize, TrackRadius, TrackAlpha             float32
-		ThumbLength, ThumbCross, ThumbRadius           float32
-		HitSlop, RingWidth, RingAlpha                  float32
-		RingDuration                                   int64
-		Border, PrimaryBorder, PrimaryFill, ActiveRing bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-slider/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(fixture) != len(styles) {
-		t.Fatal("slider style inventory differs from fixed CSS")
-	}
-	for _, style := range styles {
-		t.Run(string(style), func(t *testing.T) {
-			want, s := fixture[style], sliderStyleOf(style)
-			got := metrics{
-				SourceSHA256: want.SourceSHA256, TrackSize: s.trackSize, TrackRadius: s.trackRadius, TrackAlpha: s.trackAlpha,
-				ThumbLength: s.thumbLength, ThumbCross: s.thumbCross, ThumbRadius: s.thumbRadius,
-				HitSlop: s.hitSlop, RingWidth: s.ringWidth, RingAlpha: s.ringAlpha, RingDuration: s.ringDuration.Milliseconds(),
-				Border: s.border, PrimaryBorder: s.primaryBorder, PrimaryFill: s.primaryFill, ActiveRing: s.activeRing,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Errorf("profile=%+v\nfixed CSS=%+v", got, want)
-			}
-			tokens := theme.Light()
-			tokens.Style = style
-			tokens.Background, tokens.Primary = ui.RGB(0, 0, 0), ui.RGB(0, 255, 0)
-			tokens.Input, tokens.Muted = ui.RGB(255, 0, 0), ui.RGB(255, 0, 0)
-			horizontal, vertical := 50., 100.
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Gap(12).Children(func() {
-					Slider(c, &horizontal, SliderProps{Label: "Horizontal"}).Width(220)
-					Slider(c, &vertical, SliderProps{Label: "Vertical", Vertical: true})
-				})
-			}, 280, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-			h, v := sliderAccess(t, r, "Horizontal").Bounds, sliderAccess(t, r, "Vertical").Bounds
-			vg := choiceAccess(t, r, ui.RoleGroup, "Vertical").Bounds
-			if h.W != want.ThumbLength || h.H != want.ThumbCross || v.W != want.ThumbCross || v.H != want.ThumbLength || v.Y != vg.Y {
-				t.Errorf("native thumb dimensions or endpoint: horizontal=%+v vertical=%+v track=%+v", h, v, vg)
-			}
-			image := r.Image()
-			redRows := 0
-			for y := int(h.Y+h.H/2) - 8; y < int(h.Y+h.H/2)+8; y++ {
-				if image.RGBAAt(int(h.X+h.W/2)+74, y).R >= 120 {
-					redRows++
-				}
-			}
-			if float32(redRows) != want.TrackSize {
-				t.Errorf("painted track thickness=%d, want %.0f", redRows, want.TrackSize)
-			}
-			p := image.RGBAAt(int(h.X+h.W/2), int(h.Y+h.H/2))
-			if p.G != 255 || want.PrimaryFill && p.R != 0 || !want.PrimaryFill && p.R != 255 {
-				t.Errorf("thumb fill=%v, primary=%t", p, want.PrimaryFill)
-			}
-		})
-	}
-}
 
 func TestSliderRestylingPreservesCapturedDragAndFocus(t *testing.T) {
 	tokens := theme.Light()

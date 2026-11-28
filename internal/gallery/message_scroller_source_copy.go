@@ -1,7 +1,6 @@
 package gallery
 
 // Transcript text and supplied IDs from the pinned Message Scroller examples.
-// See docs/upstream.json for the exact sources.
 
 var scrollerCommandRows = []scrollerSourceRow{
 	{id: "command-activation", text: "We're seeing activation dip after workspace creation. Can you help me find the likely step?", user: true, anchor: true},

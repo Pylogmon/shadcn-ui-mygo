@@ -36,7 +36,7 @@ var persianShortWeekdays = [...]string{"۱ش", "۲ش", "۳ش", "۴ش", "۵ش", "
 var saudiShortWeekdays = [...]string{"أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"}
 
 // The conversion formulas below are adapted from date-fns-jalali 4.1.0-0,
-// _lib/jalali.js (MIT). Its original and license are archived in testdata.
+// _lib/jalali.js. See licenses/date-fns-jalali.txt for the MIT notice.
 // Go integer division, like the source's div(), truncates toward zero.
 func normalizePersianMonth(year, month int) (int, int) {
 	month--

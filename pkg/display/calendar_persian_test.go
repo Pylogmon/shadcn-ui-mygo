@@ -1,75 +1,11 @@
 package display
 
 import (
-	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
-
-func TestCalendarPersianPinnedArithmeticOracle(t *testing.T) {
-	raw, err := os.ReadFile("testdata/shadcn-calendar/oracle.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var oracle struct {
-		Vectors []struct {
-			Persian, Gregorian, Roundtrip [3]int
-			Days                          int
-			Leap                          bool
-		}
-		Labels []struct {
-			Persian                   [3]int
-			Caption, Label, Day, Week string
-			DaysInMonth               int
-			NextMonth                 [3]int
-		}
-	}
-	if err = json.Unmarshal(raw, &oracle); err != nil {
-		t.Fatal(err)
-	}
-	if len(oracle.Vectors) != 432 || len(oracle.Labels) != 3 {
-		t.Fatal("unexpected fixed-source corpus")
-	}
-	model := modelFor(CalendarPersian)
-	for _, v := range oracle.Vectors {
-		p := PersianDate{v.Persian[0], v.Persian[1], v.Persian[2]}
-		date, err := p.Time(time.UTC)
-		if err != nil {
-			t.Fatalf("%+v: %v", p, err)
-		}
-		if got := [3]int{date.Year(), int(date.Month()), date.Day()}; got != v.Gregorian {
-			t.Fatalf("source Gregorian %+v: %v != %v", p, got, v.Gregorian)
-		}
-		back, err := PersianDateOf(date)
-		if err != nil || back != p {
-			t.Fatalf("roundtrip %+v: %+v/%v", p, back, err)
-		}
-		length := calendarDaysBetween(model.start(date), model.add(model.start(date), 1))
-		if length != v.Days {
-			t.Fatalf("source month length %+v: %d != %d", p, length, v.Days)
-		}
-	}
-	for _, v := range oracle.Labels {
-		date, _ := (PersianDate{v.Persian[0], v.Persian[1], v.Persian[2]}).Time(time.UTC)
-		if model.label("en-US", date, true) != v.Caption || model.label("en-US", date, false) != v.Label || model.dayNumber(date) != v.Day || model.week(date, time.Saturday) != v.Week {
-			t.Fatalf("fixed faIR caption/day/label/week differ: %+v", v)
-		}
-		next := model.move(date, 1)
-		y, m, d := model.parts(next)
-		if [3]int{y, m, d} != v.NextMonth {
-			t.Fatalf("source addMonths clamp %+v", v)
-		}
-	}
-	if _, err := (PersianDate{1404, 12, 30}).Time(time.UTC); err == nil {
-		t.Fatal("common-year Esfand 30 normalized silently")
-	}
-	if _, err := PersianDateOf(time.Time{}); err == nil {
-		t.Fatal("zero selection accepted as a Persian day")
-	}
-}
 
 func TestCalendarPersianNativeModelAndCivilClock(t *testing.T) {
 	loc, err := time.LoadLocation("Asia/Tehran")

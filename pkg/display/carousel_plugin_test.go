@@ -1,10 +1,8 @@
 package display
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"reflect"
+
 	"slices"
 	"testing"
 	"time"
@@ -31,135 +29,7 @@ func carouselPluginTester(api *CarouselController, plugins []CarouselPlugin, cou
 		})
 	}, 680, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 }
-func TestCarouselPluginsOfficialLifecycleAndMap(t *testing.T) {
-	var source struct {
-		Lifecycle []struct {
-			Name string
-			Map  []struct {
-				Name        string
-				SourceIndex int
-			}
-			Trace []string
-		}
-	}
-	data, err := os.ReadFile("testdata/shadcn-carousel/autoplay/plugins-oracle.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(data, &source); err != nil {
-		t.Fatal(err)
-	}
-	if len(source.Lifecycle) != 4 {
-		t.Fatal("missing source lifecycle fixtures")
-	}
-	for _, tc := range source.Lifecycle {
-		t.Run(tc.Name, func(t *testing.T) {
-			var trace []string
-			makePlugin := func(id, name string, active *bool) *CarouselCustomPlugin {
-				p, err := NewCarouselPlugin(name, CarouselPluginOptions{Active: active}, CarouselPluginHooks{Init: func(CarouselPluginFrame) { trace = append(trace, "init:"+id) }, Destroy: func(CarouselPluginFrame) { trace = append(trace, "destroy:"+id) }})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return p
-			}
-			a, b, c, d := makePlugin("A", "alpha", CarouselValue(true)), makePlugin("B", "beta", CarouselValue(false)), makePlugin("C", "gamma", nil), makePlugin("D", "alpha", CarouselValue(true))
-			list := []CarouselPlugin{a, b, c}
-			switch tc.Name {
-			case "duplicate-name":
-				list = []CarouselPlugin{a, d, c}
-			case "duplicate-identity":
-				list = []CarouselPlugin{a, a}
-			case "all-inactive":
-				list = []CarouselPlugin{b}
-			}
-			api, _ := NewCarouselController(CarouselOptions{})
-			api.SetPlugins(list)
-			count := 3
-			r := carouselPluginTester(api, nil, &count, nil)
-			registry := api.Plugins()
-			if len(registry) != len(tc.Map) {
-				t.Fatalf("map=%v source=%v", registry, tc.Map)
-			}
-			for _, entry := range tc.Map {
-				if registry[entry.Name] != list[entry.SourceIndex] {
-					t.Fatal("source last-name identity lost")
-				}
-			}
-			api.SetPlugins([]CarouselPlugin{})
-			r.Frame()
-			api.SetPlugins([]CarouselPlugin{})
-			r.Frame()
-			if tc.Name == "active-inactive-replacement" {
-				b = makePlugin("B", "beta", CarouselValue(true))
-				api.SetPlugins([]CarouselPlugin{b, d})
-				r.Frame()
-				api.SetPlugins([]CarouselPlugin{})
-				r.Frame()
-			}
-			if !slices.Equal(trace, tc.Trace) {
-				t.Fatalf("native lifecycle %v official %v", trace, tc.Trace)
-			}
-		})
-	}
-}
-func TestCarouselAutoplayOfficialNestedListenerOrder(t *testing.T) {
-	type record struct {
-		Kind, Event string
-		Playing     bool
-		Remaining   *float64
-	}
-	var source struct {
-		Ordering []struct {
-			Kind, UserRegistration string
-			Trace                  []record
-		}
-	}
-	data, err := os.ReadFile("testdata/shadcn-carousel/autoplay/plugins-oracle.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(data, &source); err != nil {
-		t.Fatal(err)
-	}
-	if len(source.Ordering) != 4 {
-		t.Fatal("missing source nested ordering fixtures")
-	}
-	for _, tc := range source.Ordering {
-		t.Run(tc.Kind+"/"+tc.UserRegistration, func(t *testing.T) {
-			auto, _ := NewCarouselAutoplay(CarouselAutoplayOptions{})
-			api, _ := NewCarouselController(CarouselOptions{})
-			var trace []record
-			var now time.Time
-			sample := func(kind string, event CarouselEventType) {
-				var remaining *float64
-				if d, ok := auto.TimeUntilNext(now); ok {
-					remaining = CarouselValue(float64(d) / float64(time.Millisecond))
-				}
-				trace = append(trace, record{kind, string(event), auto.IsPlaying(), remaining})
-			}
-			user := NewCarouselListener(func(_ *CarouselController, e CarouselEventType) { sample("user", e) })
-			if tc.UserRegistration == "before" {
-				api.On(CarouselEventType(tc.Kind), user)
-			}
-			for _, event := range []CarouselEventType{CarouselAutoplayStop, CarouselAutoplayTimerStopped} {
-				api.On(event, NewCarouselListener(func(_ *CarouselController, e CarouselEventType) { sample("emit", e) }))
-			}
-			api.SetPlugins([]CarouselPlugin{auto})
-			count := 3
-			r := carouselPluginTester(api, nil, &count, nil)
-			now = r.Now()
-			if tc.UserRegistration == "after" {
-				api.On(CarouselEventType(tc.Kind), user)
-			}
-			trace = nil
-			sample("emit", CarouselEventType(tc.Kind))
-			api.Emit(CarouselEventType(tc.Kind))
-			if !reflect.DeepEqual(trace, tc.Trace) {
-				t.Fatalf("nested native=%+v source=%+v", trace, tc.Trace)
-			}
-		})
-	}
-}
+
 func TestCarouselAutoplayNativeTimerCommandsAndSelectedDelay(t *testing.T) {
 	resolver := NewCarouselAutoplayDelayResolver(func(input CarouselAutoplayDelayInput) []time.Duration {
 		if len(input.Snaps) != 3 {

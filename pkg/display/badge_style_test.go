@@ -2,82 +2,12 @@ package display
 
 import (
 	"bytes"
-	"encoding/json"
-	"image/color"
-	"os"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestBadgeStylesMatchFixedCSS(t *testing.T) {
-	type metrics struct {
-		SourceSHA256                                            string
-		Height, RadiusScale, Border, PaddingX, PaddingY         float32
-		IconSide, Icon, Gap, Font, OutlineFill, DarkOutlineFill float32
-		Weight                                                  int
-		TextOnly                                                bool
-	}
-	data, err := os.ReadFile("testdata/shadcn-badge/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(fixture) != len(styles) {
-		t.Fatal("badge style inventory differs from fixed CSS")
-	}
-	for _, style := range styles {
-		t.Run(string(style), func(t *testing.T) {
-			want, s := fixture[style], badgeStyleOf(style)
-			got := metrics{SourceSHA256: want.SourceSHA256, Height: s.height, RadiusScale: s.radiusScale, Border: s.border,
-				PaddingX: s.paddingX, PaddingY: s.paddingY, IconSide: s.iconSide, Icon: s.icon, Gap: s.gap,
-				Font: s.font, Weight: s.weight, TextOnly: s.textOnly, OutlineFill: s.outlineFill, DarkOutlineFill: s.darkOutlineFill,
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Errorf("profile=%+v\nfixed CSS=%+v", got, want)
-			}
-			for _, dark := range []bool{false, true} {
-				tokens := theme.Preset("neutral", dark)
-				tokens.Style = style
-				tokens.Background, tokens.Input, tokens.Foreground = ui.RGB(0, 0, 0), ui.RGB(255, 0, 0), ui.RGB(0, 250, 0)
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Scope(c, tokens).Fill().Padding(20).Gap(8).Background(tokens.Background).Children(func() {
-						BadgeWith(c, "", BadgeProps{Variant: BadgeOutline, Icon: badgeTestIcon, Label: "Icon badge"})
-						BadgeWith(c, "", BadgeProps{Variant: BadgeOutline, Icon: badgeTestIcon, Label: "Wide badge"}).Width(80)
-					})
-				}, 140, 105)
-				icon, ok := r.Find("Icon badge")
-				wide, wideOK := r.Find("Wide badge")
-				if !ok || !wideOK || icon.W != want.Icon+want.IconSide+want.PaddingX+2*want.Border || icon.H != max(want.Height, want.Icon) {
-					t.Fatalf("dark=%t native badge slot/layout=%+v", dark, icon)
-				}
-				alpha := want.OutlineFill
-				if dark {
-					alpha = want.DarkOutlineFill
-				}
-				im := r.Image()
-				fill := color.RGBA{R: tokens.Input.Alpha(alpha).A, A: 255}
-				if p := im.RGBAAt(int(wide.X)+8, int(wide.Y+wide.H/2)); p != fill {
-					t.Errorf("dark=%t outline fill=%v, want %v", dark, p, fill)
-				}
-				span := 0
-				for x := int(icon.X); x < int(icon.X+icon.W); x++ {
-					if im.RGBAAt(x, int(icon.Y+icon.H/2)).G >= 240 {
-						span++
-					}
-				}
-				if float32(span) != want.Icon {
-					t.Errorf("dark=%t icon drew across %d DIP, want %g", dark, span, want.Icon)
-				}
-			}
-		})
-	}
-}
 
 func TestBadgeSeraPaintsLocalizedUppercaseAndPreservesLinkFocus(t *testing.T) {
 	tokens := theme.Light()

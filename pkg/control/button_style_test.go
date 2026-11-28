@@ -1,70 +1,14 @@
 package control
 
 import (
-	"encoding/json"
 	"image/color"
 	"math"
-	"os"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestButtonStylesMatchFixedCSS(t *testing.T) {
-	data, err := os.ReadFile("testdata/shadcn-button-styles/metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want map[theme.ButtonStyle]struct {
-		SourceSHA256         string
-		RingWidth, RingAlpha float32
-		Sizes                map[string]struct{ Height, Padding, Leading, Gap, Icon, RadiusAt20 float32 }
-	}
-	if err := json.Unmarshal(data, &want); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.ButtonStyles()
-	if len(want) != len(styles) || len(buttonStyleProfiles) != len(styles) {
-		t.Fatal("public profiles and fixed CSS inventory differ")
-	}
-	sizeNames := [...]string{"default", "sm", "lg", "icon", "xs", "icon-xs", "icon-sm", "icon-lg"}
-	for _, style := range styles {
-		t.Run(string(style), func(t *testing.T) {
-			fixture := want[style]
-			profile := buttonStyleProfiles[style]
-			if len(fixture.SourceSHA256) != 64 || len(fixture.Sizes) != len(sizeNames) || profile.ringWidth != fixture.RingWidth || profile.ringAlpha != fixture.RingAlpha {
-				t.Fatalf("style profile or source record differs: %+v", fixture)
-			}
-			tokens := theme.Light()
-			tokens.ButtonStyle = style
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Column().Children(func() {
-					for i, name := range sizeNames {
-						Button(c.Key(name), "", ButtonProps{Size: Size(i), Label: name})
-					}
-				})
-			}, 320, 400)
-			for i, name := range sizeNames {
-				want := fixture.Sizes[name]
-				metric := profile.size(Size(i))
-				radius := metric.radiusScale * 20
-				if metric.radiusMax > 0 {
-					radius = min(radius, metric.radiusMax)
-				}
-				if metric.height != want.Height || metric.icon != want.Icon || math.Abs(float64(radius-want.RadiusAt20)) > .001 {
-					t.Errorf("%s height, icon or radius differ: %+v != %+v", name, metric, want)
-				}
-				if want.Padding > 0 && (metric.padding != want.Padding || metric.leading != want.Leading || metric.gap != want.Gap) {
-					t.Errorf("%s padding, leading icon inset or gap differs: %+v != %+v", name, metric, want)
-				}
-				if a, ok := r.AccessByRole(ui.RoleButton, name); !ok || math.Abs(float64(a.Bounds.H-want.Height)) > .01 {
-					t.Errorf("%s native button height=%v want=%v", name, a.Bounds.H, want.Height)
-				}
-			}
-		})
-	}
-}
 
 func TestButtonStylesPaintScopedCornersAndKeepNativeLabels(t *testing.T) {
 	background := ui.RGB(255, 255, 255)

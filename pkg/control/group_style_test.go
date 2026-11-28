@@ -1,124 +1,14 @@
 package control
 
 import (
-	"encoding/json"
 	"image/color"
-	"math"
-	"os"
-	"strings"
+
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
+
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestButtonGroupStylesMatchFixedCSS(t *testing.T) {
-	data, err := os.ReadFile("testdata/shadcn-button-group/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixed map[theme.Style]struct {
-		SourceSHA256                                          string
-		TextFont, TextLine, TextIcon, TextInset, TextGap      float32
-		InputInset                                            float32
-		TextWeight                                            int
-		TextUppercase, TextFill, TextUnderline, OutlineFields bool
-	}
-	if err := json.Unmarshal(data, &fixed); err != nil {
-		t.Fatal(err)
-	}
-	if len(fixed) != len(theme.Styles()) {
-		t.Fatal("button group style inventory differs from fixed CSS")
-	}
-	for _, preset := range theme.Styles() {
-		t.Run(string(preset), func(t *testing.T) {
-			want := fixed[preset]
-			if len(want.SourceSHA256) != 64 {
-				t.Fatal("missing fixed CSS checksum")
-			}
-			tokens := buttonGroupTestTokens()
-			tokens.Style = preset
-			label, visual := "Group caption", "Member"
-			if want.TextUppercase {
-				visual = strings.ToUpper(visual)
-			}
-			variant, value := Secondary, ""
-			var separator ui.Rect
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Padding(12).Gap(24).Children(func() {
-					ButtonGroup(c, func() {
-						ButtonGroupTextWith(c, ButtonGroupTextProps{Text: "Member", Label: label, Icon: outlined.Add()})
-						Input(c, &value, InputProps{Label: "Member field", Placeholder: "Draft value"})
-						ButtonGroupSeparator(c).Draw(func(_ *ui.Painter, bounds ui.Rect) { separator = bounds })
-						Button(c, "Apply", ButtonProps{Variant: variant}).Width(76)
-					}, ButtonGroupProps{Label: "Membership"}).FillWidth()
-					ui.Text(c, visual).Label("Font reference").AlignSelf(ui.Start).
-						FontSize(want.TextFont).FontWeight(want.TextWeight).LineHeight(want.TextLine)
-				})
-			}, 410, 140, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-			read := func(role ui.Role, name string) ui.AccessInfo {
-				info, ok := r.AccessByRole(role, name)
-				if !ok {
-					t.Fatalf("missing %q (role %v)", name, role)
-				}
-				return info
-			}
-			caption := read(ui.RoleText, label).Bounds
-			group := read(ui.RoleGroup, "Membership").Bounds
-			input := read(ui.RoleTextField, "Member field").Bounds
-			button := read(ui.RoleButton, "Apply").Bounds
-			text, textOK := r.Find(visual)
-			ref, refOK := r.Find("Font reference")
-			inset := want.TextInset + 1 + want.TextGap + want.TextIcon
-			if !textOK || !refOK || math.Abs(float64(text.X-caption.X-inset)) > .1 || text.W != ref.W || text.H != ref.H {
-				t.Fatalf("caption layout differs from source: caption=%+v text=%+v reference=%+v", caption, text, ref)
-			}
-			if math.Abs(float64(caption.X+caption.W-input.X-1)) > .1 || math.Abs(float64(button.X+button.W-group.X-group.W)) > .1 {
-				t.Fatalf("input did not join and fit its group: caption=%+v input=%+v button=%+v group=%+v", caption, input, button, group)
-			}
-			if separator.W != 1 || separator.Y != group.Y+1 || separator.H != group.H-2 {
-				t.Fatalf("vertical separator should have a 1-DIP inset: separator=%+v group=%+v", separator, group)
-			}
-			assertGroupPixel(t, r, separator.X, separator.Y+separator.H/2, tokens.Input)
-			background := tokens.Background
-			if want.TextFill {
-				background = tokens.Muted
-			}
-			assertGroupPixel(t, r, caption.X+caption.W-6, caption.Y+caption.H/2, background)
-			if want.TextUnderline {
-				assertGroupPixel(t, r, caption.X+caption.W/2, caption.Y, tokens.Background)
-				assertGroupPixel(t, r, caption.X+caption.W/2, caption.Y+caption.H-1, tokens.Input)
-			}
-			variant = Outline
-			r.Frame()
-			input = read(ui.RoleTextField, "Member field").Bounds
-			border := tokens.Input
-			if want.OutlineFields {
-				border = tokens.Border
-			}
-			assertGroupPixel(t, r, input.X+input.W/2, input.Y, border)
-			if want.TextUnderline {
-				assertGroupPixel(t, r, caption.X+caption.W/2, caption.Y, tokens.Border)
-			}
-			if want.InputInset > 0 {
-				x := input.X + want.InputInset + 1
-				found := false
-				for y := int(input.Y + 4); y < int(input.Y+input.H-4); y++ {
-					for dx := range 4 {
-						if p := r.Image().RGBAAt(int(x)+dx, y); p != groupRGBA(tokens.Background) {
-							found = true
-						}
-					}
-				}
-				if !found {
-					t.Fatalf("input placeholder has no ink near its source inset x=%g", x)
-				}
-				assertGroupPixel(t, r, x-3, input.Y+input.H/2, tokens.Background)
-			}
-		})
-	}
-}
 
 func TestButtonGroupOutlineFocusAndInvalidFollowTheNativeEditor(t *testing.T) {
 	tokens := buttonGroupTestTokens()

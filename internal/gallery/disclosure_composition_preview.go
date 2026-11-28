@@ -390,7 +390,7 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 	})
 }
 
-// Literal question content copied from the fixed originals in source-map.json.
+// Example questions adapted from shadcn/ui.
 var disclosureQuestions = map[string][]disclosureQuestion{
 	"accordion-basic": {
 		{key: "item-1", title: "How do I reset my password?", paragraphs: []string{"Click on 'Forgot Password' on the login page, enter your email address, and we'll send you a link to reset your password. The link will expire in 24 hours."}},

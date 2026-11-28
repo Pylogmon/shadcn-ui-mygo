@@ -18,8 +18,8 @@ import (
 	"github.com/egoist/mygo/ui/chart"
 )
 
-// Natural control points follow d3-shape 3.2.0's fixed natural.js (ISC),
-// archived with its license and the official-function oracle in testdata.
+// Natural control points follow d3-shape 3.2.0's natural.js. See
+// licenses/d3-shape.txt for the ISC notice.
 // They solve the tridiagonal system separately for X and Y. No native Path
 // internals are read, and missing observations are separate spline runs.
 func chartNaturalControls(x []float64) (a, b []float64) {

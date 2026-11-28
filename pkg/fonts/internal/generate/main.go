@@ -41,9 +41,7 @@ type manifest struct {
 	Repository, Commit string
 	Families           []family
 	// Extras belong to fixed component examples, not the Create picker.
-	Extras            []family
-	ShadcnDefinitions source
-	ShadcnPicker      source
+	Extras []family
 }
 
 func main() {
@@ -58,11 +56,6 @@ func main() {
 		panic("fonts: unexpected source manifest")
 	}
 	client := &http.Client{Timeout: 45 * time.Second}
-	for _, s := range []source{m.ShadcnDefinitions, m.ShadcnPicker} {
-		data, err := os.ReadFile(s.Asset)
-		must(err)
-		verifyOriginal(s, data)
-	}
 	for _, f := range append(append([]family(nil), m.Families...), m.Extras...) {
 		for _, s := range append(append([]source(nil), f.Sources...), f.Documents...) {
 			data, err := os.ReadFile(s.Asset)

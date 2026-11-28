@@ -478,8 +478,7 @@ func (p *itemCompositionPreviewState) models(c *ui.Context) {
 	})
 }
 
-// Original images are embedded unchanged; source-map.json records URL, response
-// type and SHA. Grayscale is an application image transform, never a fake image.
+// Original images are embedded unchanged. See item-assets/README.md for attribution.
 //
 //go:embed item-assets/model-small.jpg
 var itemModelSmall []byte

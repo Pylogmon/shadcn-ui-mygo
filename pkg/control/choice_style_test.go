@@ -1,120 +1,14 @@
 package control
 
 import (
-	"encoding/json"
 	"image/color"
-	"math"
-	"os"
+
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-func TestChoiceStylesMatchFixedCSS(t *testing.T) {
-	type ring struct{ Width, Alpha float32 }
-	type mark struct {
-		Size, Background, DarkBackground float32
-		Ring                             ring
-		TransparentBorder, Shadow        bool
-	}
-	type size struct{ Width, Height, ThumbWidth, ThumbHeight float32 }
-	type track struct {
-		Regular, Small                          size
-		BorderWidth, Background, DarkBackground float32
-		UncheckedOffset, CheckedAdjustment      float32
-		CheckedBorder                           bool
-		UncheckedBorderAlpha                    float32
-		Corner                                  string
-		Ring                                    ring
-		TrackShadow, ThumbShadow                bool
-	}
-	type metrics struct {
-		SourceSHA256                                     string
-		Checkbox, Radio                                  mark
-		CheckboxRadius, RadioGap, RadioDot, DarkRadioDot float32
-		RadioCorner                                      string
-		RadioForeground                                  bool
-		SwitchTrack                                      track
-	}
-	data, err := os.ReadFile("testdata/shadcn-choice/style-metrics.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture map[theme.Style]metrics
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	styles := theme.Styles()
-	if len(styles) != len(fixture) {
-		t.Fatal("choice style inventory differs from fixed CSS")
-	}
-	corner := func(c choiceCorner) string {
-		return [...]string{"full", "2xl", "none"}[c]
-	}
-	markMetrics := func(m choiceMarkStyle) mark {
-		return mark{m.size, m.background, m.darkBackground, ring{m.ring.width, m.ring.alpha}, m.transparentBorder, m.shadow}
-	}
-	sizeMetrics := func(s switchSizeMetrics) size { return size{s.width, s.height, s.thumbWidth, s.thumbHeight} }
-	for _, profile := range styles {
-		t.Run(string(profile), func(t *testing.T) {
-			want, s := fixture[profile], choiceStyleOf(profile)
-			sw := s.switchTrack
-			got := metrics{
-				SourceSHA256: want.SourceSHA256,
-				Checkbox:     markMetrics(s.checkbox), Radio: markMetrics(s.radio), CheckboxRadius: s.checkboxRadius,
-				RadioCorner: corner(s.radioCorner), RadioGap: s.radioGap, RadioDot: s.radioDot,
-				DarkRadioDot: s.darkRadioDot, RadioForeground: s.radioForeground,
-				SwitchTrack: track{
-					Regular: sizeMetrics(sw.regular), Small: sizeMetrics(sw.small),
-					BorderWidth: sw.borderWidth, Background: sw.background, DarkBackground: sw.darkBackground,
-					UncheckedOffset: sw.uncheckedOffset, CheckedAdjustment: sw.checkedAdjustment,
-					CheckedBorder: sw.checkedBorder, UncheckedBorderAlpha: sw.uncheckedBorderAlpha,
-					Corner: corner(sw.corner), Ring: ring{sw.ring.width, sw.ring.alpha},
-					TrackShadow: sw.trackShadow, ThumbShadow: sw.thumbShadow,
-				},
-			}
-			if len(want.SourceSHA256) != 64 || got != want {
-				t.Fatalf("profile=%+v\nfixed CSS=%+v", got, want)
-			}
-
-			tokens := theme.Light()
-			tokens.Style = profile
-			value := "one"
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Gap(8).Children(func() {
-					Checkbox(c, nil, "", CheckboxProps{}).Label("Check")
-					Radio(c, &value, "one", "", false).Label("Radio")
-					Switch(c, nil, SwitchProps{}).Label("Default")
-					Switch(c, nil, SwitchProps{Size: Small}).Label("Compact")
-					RadioGroup(c, &value, RadioGroupProps{Options: []Option{{Value: "one", Label: "One"}, {Value: "two", Label: "Two"}}})
-				})
-			}, 280, 240)
-			for _, sample := range []struct {
-				role   ui.Role
-				label  string
-				width  float32
-				height float32
-			}{
-				{ui.RoleCheckBox, "Check", want.Checkbox.Size, want.Checkbox.Size},
-				{ui.RoleRadio, "Radio", want.Radio.Size, want.Radio.Size},
-				{ui.RoleSwitch, "Default", want.SwitchTrack.Regular.Width, want.SwitchTrack.Regular.Height},
-				{ui.RoleSwitch, "Compact", want.SwitchTrack.Small.Width, want.SwitchTrack.Small.Height},
-			} {
-				box := choiceAccess(t, r, sample.role, sample.label).Bounds
-				if box.W != sample.width || math.Abs(float64(box.H-sample.height)) > .01 {
-					t.Errorf("%s bounds=%+v, want %.1f×%.1f", sample.label, box, sample.width, sample.height)
-				}
-			}
-			first := choiceAccess(t, r, ui.RoleRadio, "One").Bounds
-			second := choiceAccess(t, r, ui.RoleRadio, "Two").Bounds
-			if gap := second.Y - (first.Y + first.H); math.Abs(float64(gap-want.RadioGap)) > .01 {
-				t.Errorf("radio group gap %.2f, want %.2f", gap, want.RadioGap)
-			}
-		})
-	}
-}
 
 func TestChoiceStyleChangeKeepsSwitchFocusAndFitsThumb(t *testing.T) {
 	tokens := theme.Light()

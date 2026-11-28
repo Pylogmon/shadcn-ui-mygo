@@ -29,7 +29,7 @@
     "file": "toast-close.svg",
     "upstream_path": "src/assets.tsx#CloseIcon",
     "commit": "3ba7aa17ab7e8101b9cf4893936f873b0d4769b3",
-    "license": "../testdata/sonner/LICENSE.md",
+    "license": "../../../licenses/sonner.txt",
     "note": "Exact geometry and SVG attributes; React attribute spelling normalized to SVG XML.",
     "sha256": "dbc8696a046bfebee31d27491a30e1f8370af7f2ff0210b6ce0b3761d8dda773"
   }

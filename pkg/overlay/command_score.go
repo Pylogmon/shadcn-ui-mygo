@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Paco Coursey
 // SPDX-License-Identifier: MIT
 // The scoring rules are ported from cmdk 1.1.1's command-score.ts (MIT).
-// Pinned reference, license and offline differential fixtures: testdata/cmdk.
+// See licenses/cmdk.txt for the MIT notice.
 package overlay
 
 import (

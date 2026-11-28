@@ -7,7 +7,7 @@ import (
 )
 
 // Exact pinned Lucide status SVGs and Sonner's CloseIcon geometry.
-// Provenance and licenses are recorded beside the assets and in testdata/sonner.
+// Asset provenance is recorded in assets/manifest.json.
 //
 //go:embed assets/toast-success.svg
 var toastSuccessSource []byte

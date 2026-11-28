@@ -45,3 +45,23 @@ generate:
 	go generate ./...
 verify-consumer:
 	go run ./cmd/verify-consumer
+
+.PHONY: docs docs-serve
+docs/node_modules/.package-lock.json: docs/package.json docs/package-lock.json
+	npm --prefix docs ci
+
+docs: docs/node_modules/.package-lock.json
+	mkdir -p build/docs/assets/licenses
+	GOOS=js GOARCH=wasm go build -buildvcs=false -tags mygo_noinspector -ldflags="-s -w" -o build/docs/assets/preview.wasm ./docs
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" build/docs/assets/
+	install -m 0644 "$$(go env GOROOT)/LICENSE" build/docs/assets/licenses/go.txt
+	install -m 0644 "$$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)/LICENSE" build/docs/assets/licenses/mygo.txt
+	cp pkg/theme/sources/LICENSE.shadcn build/docs/assets/licenses/shadcn.txt
+	cp pkg/theme/sources/LICENSE.tailwind build/docs/assets/licenses/tailwind.txt
+	cp internal/indicator/LICENSE.lucide build/docs/assets/licenses/lucide.txt
+	cp licenses/*.txt build/docs/assets/licenses/
+	go run ./docs
+	npm --prefix docs run build
+
+docs-serve: docs
+	go run ./docs -serve 127.0.0.1:4173

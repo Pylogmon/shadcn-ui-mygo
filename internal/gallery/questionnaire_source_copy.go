@@ -5,8 +5,7 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
 )
 
-// Question wording, value IDs and choice order follow the pinned examples in
-// docs/upstream.json. Keep the visible labels distinct from submitted values.
+// Question wording, value IDs and choice order follow the shadcn/ui examples. Keep the visible labels distinct from submitted values.
 func questionnaireSourceChoice(value, label string) control.Option {
 	return control.Option{Value: value, Label: label}
 }
