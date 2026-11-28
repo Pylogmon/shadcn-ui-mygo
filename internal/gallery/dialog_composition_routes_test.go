@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorDialogCompositionSearchEditAndPageReturn(t *testing.T) {
@@ -51,6 +52,11 @@ func TestCreatorDialogCompositionSearchEditAndPageReturn(t *testing.T) {
 	d := s.dialogCompositions.drafts["demo"]
 	if d.name != "Milestone profile" || d.changes == 0 || d.saves != 0 || !d.open {
 		t.Fatal("the source native profile editor lost its draft or invented an Enter submit")
+	}
+	s.Config.Style = theme.StyleLyra
+	r.Frame()
+	if current, ok := r.AccessByRole(ui.RoleTextField, "Name"); !ok || !current.Focused || current.Value != d.name {
+		t.Fatalf("restyling the open source dialog lost its native draft or focus: %+v", current)
 	}
 	click(ui.RoleButton, "Save changes")
 	if d.saves != 1 || d.saved["name"] != "Milestone profile" || !d.open || s.dialogCompositions.action != "Local dialog action: Save changes" {

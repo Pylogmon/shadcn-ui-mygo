@@ -123,14 +123,6 @@ func dialogSourceProfileWords(language string) dialogSourceWords {
 
 const dialogSourceLorem = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
 
-func dialogSourceHeader(c *ui.Context, title, description string) {
-	t := theme.TokensOf(c)
-	ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(8).Children(func() {
-		theme.StyleHeading(c, ui.Text(c, tr(c, title)).FontSize(14).FontWeight(500).LineHeight(1).PaddingEnd(24).Role(ui.RoleHeading).Level(2))
-		ui.Text(c, tr(c, description)).FontSize(14).TextColor(t.MutedForeground)
-	})
-}
-
 func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
 	d := p.draft()
 	if p.recipe == "guarded" {
@@ -138,7 +130,7 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 		return
 	}
 	words := dialogSourceProfileWords("en")
-	width := float32(448)
+	width := float32(0)
 	hideClose, profile, scrollable, sticky := false, false, false, false
 	if p.recipe == "rtl" {
 		words = dialogSourceProfileWords(p.language)
@@ -169,7 +161,7 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 		d.open = true
 	}
 	build := func() {
-		props := overlay.DialogProps{Title: tr(c, words.title), Description: tr(c, words.description), Width: width, HideClose: true, HideHeader: true, NoScroll: true, ReturnFocus: &d.trigger}
+		props := overlay.DialogProps{Title: tr(c, words.title), Description: tr(c, words.description), CloseLabel: tr(c, "Close dialog"), Width: width, HideClose: hideClose, NoScroll: true, ReturnFocus: &d.trigger}
 		if profile {
 			props.InitialFocus = &d.nameTarget
 		}
@@ -209,9 +201,8 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 				}
 			}
 		}
-		panel := overlay.Dialog(c, &d.open, props, func() {
+		overlay.Dialog(c, &d.open, props, func() {
 			ui.Column(c).FillWidth().MinWidth(0).MinHeight(0).Gap(24).Children(func() {
-				dialogSourceHeader(c, words.title, words.description)
 				switch {
 				case profile:
 					control.FieldGroup(c, func() {
@@ -242,7 +233,7 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 					ui.Scroll(c).FillWidth().MinHeight(0).Shrink(1).MaxHeight(height * fraction).Scrollbars(false).Role(ui.RoleRegion).Label(tr(c, "Dialog source scroll")).Children(func() {
 						ui.Column(c).FillWidth().Shrink(0).Children(func() {
 							for i := 0; i < 10; i++ {
-								ui.Text(c.Key(i), dialogSourceLorem).FontSize(14).LineHeight(1.5).Margin(0, 0, 16, 0)
+								ui.Text(c.Key(i), dialogSourceLorem).Margin(0, 0, 16, 0)
 							}
 						})
 					})
@@ -251,17 +242,6 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 				}
 			})
 		})
-		if !hideClose && panel.Valid() {
-			// A real current-modal button supplies the source Ghost/IconSmall
-			// face. Appending children to the returned native panel retains its
-			// modal focus/disabled/exit scope; no frame Element is stored.
-			panel.Children(func() {
-				if control.Button(c, "", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Label: tr(c, "Close dialog"), Icon: outlined.Close()}).Absolute().Top(16).End(16).Clicked() {
-					d.open = false
-					c.Invalidate()
-				}
-			})
-		}
 	}
 	if p.recipe == "rtl" {
 		ui.Column(c).Direction(childDirection(p.language)).Children(build)

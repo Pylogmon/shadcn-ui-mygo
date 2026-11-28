@@ -4,7 +4,7 @@
 
 `Dialog` 支持 `Height` / `MaxHeight`、固定页脚、可滚动正文、独立禁止外部点击/Escape关闭和 `OnOpenChange`。只改变调用方的 `open` 值不会被当作用户关闭事件。设置 `Height` 时，普通正文和 `NoScroll` 正文都会填满标题与页脚之间的剩余空间；`NoScroll` 适合虚拟列表、编辑器等自行管理滚动的内容，子组件可直接用 `Fill()` / `Grow(1)`，无需手算正文高度。只设置 `MaxHeight` 时仍按内容自然高度布局。
 
-`ContentPadding` 控制标题、正文内容和页脚的留白，`ContentGap` 控制各区域之间的间距；两者默认为 24 DIP，指针可显式设为 0。正文滚动视口延伸到面板的左右内边缘，留白加在视口内的内容上，因此内容保留内边距，滚动条贴近弹窗边缘。
+`ContentPadding` 控制标题、正文内容和页脚的留白，`ContentGap` 控制各区间距。默认值跟随共享样式，Nova、Lyra 和 Mira 为 16 DIP，其余为 24 DIP。可用指针显式设为 0。正文留白加在滚动视口内，滚动条贴近弹窗边缘。
 
 ```go
 var open bool
@@ -48,6 +48,8 @@ Gallery 的 Dialog 配置中可以选择「保护未保存的草稿」。输入�
 `Sheet` 支持四边，`Left` / `Right` 默认是物理边；`LogicalSide=true` 时根据RTL解释为逻辑起止边。正文真实滚动，页脚保持可操作。`ContentPadding` / `ContentGap` 的nil使用默认值，传指针可明确指定0。
 
 `Header` 可自定义固定标题区，`Title` 和 `Description` 为原生面板提供无障碍名称和说明。内置关闭图标跟随文字方向，显示在标题区的末端。
+
+`Dialog`、`AlertDialog` 和 `Sheet` 使用 `theme.Tokens.Style` 的八套遮罩、间距、描边和标题样式。内容可在弹窗开启时随主题变化，原生编辑器保留焦点和选区。Nova 的对话框页脚带分隔线和独立底色，Mira 的小确认框默认宽 256 DIP。Sera 的可见标题按当前语言转为大写，辅助技术仍读取原文。开启系统的减少透明效果后，遮罩保留明暗并停止模糊背景。`DialogProps.CloseLabel` 和 `SheetProps.CloseLabel` 可设置内置关闭图标的无障碍名称。 [固定样式度量](../pkg/overlay/testdata/shadcn-modals/style-metrics.json)
 
 `Drawer` 支持相同的边/焦点/页脚约定、原生指针捕获、取消回滚与速度投影。`SnapPoints` 中的 `Size` 是DIP，`Fraction` 是当前窗口沿滑动轴的比例，每个点只设一种单位；解析后的点受MaxSize（默认窗口轴长减16）限制，必须严格递增，裁剪后重复也视为无效。`ActiveSnap` 是从0开始的调用方索引，有效点列下越界会夹到合法范围，用户改变吸附点时触发 `OnSnapChange`；无效点列显示Invalid并禁用拖动，不会默默排序或覆盖错误索引。
 

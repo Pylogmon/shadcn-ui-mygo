@@ -122,7 +122,7 @@ func (p *sheetCompositionPreviewState) draw(c *ui.Context) {
 			props.Size = height * .5
 		}
 		props.Title, props.Description = tr(c, words.title), tr(c, words.description)
-		props.Header = func() { dialogSourceHeader(c, words.title, words.description) }
+		props.CloseLabel = tr(c, "Close sheet")
 		overlay.Sheet(c, &mount.open, props, body)
 		if draft := p.drafts[p.recipe]; draft != nil && draft.saved {
 			ui.Text(c, trf(c, "Saved profile: %s (%s)", draft.savedName, draft.savedUsername)).FontSize(13).Role(ui.RoleStatus)

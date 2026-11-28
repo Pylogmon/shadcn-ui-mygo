@@ -4,7 +4,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -156,7 +155,7 @@ func (p *alertDialogCompositionPreviewState) example(c *ui.Context, sample alert
 	}
 	if sample.media != nil {
 		props.Media = func() {
-			icon := material.Icon(c, sample.media, material.Props{Size: 32})
+			icon := ui.Icon(c, sample.media).Shrink(0).IgnoreInput(true).AccessHidden(true)
 			if sample.destructive {
 				icon.TextColor(tokens.Destructive)
 			}

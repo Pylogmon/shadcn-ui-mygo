@@ -712,11 +712,63 @@ def status_metrics(source, digest):
     }
 
 
+def modal_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        match = re.search(rule, source, re.M)
+        return match.group(1) if match else ""
+
+    def number(rule, pattern, factor=4):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else 0
+
+    def token(rule, prefix):
+        return number(rule, r"(?:^| )" + re.escape(prefix) + r"([\d.]+)")
+
+    def rounded(rule):
+        match = re.search(r"(?:^| )rounded-(?:\[min\(var\(--radius-)?(\w+)", rule)
+        return {**radius, "full": -1}[match.group(1)] if match else 0
+
+    def width(rule, prefix):
+        match = re.search(re.escape(prefix) + r"(xs|sm|md|lg|64)(?: |$)", rule)
+        return {"xs": 320, "sm": 384, "md": 448, "lg": 512, "64": 256}[match.group(1)]
+
+    overlay, dialog, alert, sheet, media = (
+        classes(name) for name in ("dialog-overlay", "dialog-content", "alert-dialog-content", "sheet-content", "alert-dialog-media")
+    )
+    ring = number(dialog, r"(?:^| )ring-foreground/(\d+)", .01)
+    return {
+        "sourceSHA256": digest,
+        "shade": number(overlay, r"bg-black/(\d+)", .01),
+        "blur": 8 if "backdrop-blur-sm" in overlay else 4,
+        "dialogWidth": width(dialog, "sm:max-w-"),
+        "dialogPadding": token(dialog, "p-"),
+        "dialogGap": token(dialog, "gap-"),
+        "dialogRadius": rounded(dialog),
+        "dialogRadiusCap": number(dialog, r"rounded-\[min\(var\(--radius-\w+\),(\d+)px\)\]", 1),
+        "ring": ring,
+        "darkRing": number(dialog, r"dark:ring-foreground/(\d+)", .01) or ring,
+        "footerFill": "bg-muted/50" in classes("dialog-footer").split(),
+        "dialogCloseInset": token(classes("dialog-close"), "top-"),
+        "sheetCloseInset": token(classes("sheet-close"), "top-"),
+        "dialogCloseSize": token(classes("button-size-icon-sm"), "size-"),
+        "alertWidth": width(alert, "data-[size=default]:sm:max-w-"),
+        "smallAlertWidth": width(alert, "data-[size=sm]:max-w-"),
+        "alertGap": token(alert, "gap-"),
+        "mediaSize": token(media, "size-"),
+        "mediaRadius": rounded(media),
+        "mediaIcon": number(media, r"\]:size-([\d.]+)"),
+        "sheetPadding": token(classes("sheet-header"), "p-"),
+        "sheetGap": token(sheet, "gap-"),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
+    "modal": modal_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

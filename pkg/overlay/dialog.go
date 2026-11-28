@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -20,13 +22,15 @@ const (
 )
 
 type DialogProps struct {
-	Title, Description                          string
+	Title, Description string
+	// CloseLabel names the built-in close button for assistive technology.
+	CloseLabel                                  string
 	Width, Height, MaxHeight                    float32
 	HideClose, HideHeader                       bool
 	PreventOutsideDismiss, PreventEscapeDismiss bool
 	// InitialFocus and ReturnFocus identify real controls, never frame Elements.
 	InitialFocus, ReturnFocus *ui.Handle
-	// ContentPadding/Gap accept explicit zero; nil uses 24 DIPs. Padding
+	// ContentPadding/Gap accept explicit zero; nil uses the current style. Padding
 	// insets the content, header and footer, not the scroll viewport.
 	ContentPadding, ContentGap *float32
 	// NoScroll lets content manage scrolling. With Height, the body fills the
@@ -282,25 +286,38 @@ func modalSpace(v *float32, fallback float32) float32 {
 // nested focus trapping, cancellable exit motion and optional explicit focus.
 func Dialog(c *ui.Context, open *bool, p DialogProps, content func()) ui.Element {
 	t := theme.TokensOf(c)
-	_, windowHeight := c.Size()
+	style := modalStyleOf(t)
+	return dialogWithStyle(c, open, p, content, t, style, style.dialog)
+}
+
+func dialogWithStyle(c *ui.Context, open *bool, p DialogProps, content func(), t *theme.Tokens, style modalStyle, heading modalHeadingStyle) ui.Element {
+	windowWidth, windowHeight := c.Size()
 	limit := max(float32(1), windowHeight-32)
 	maxHeight, validMax := modalDimension(p.MaxHeight, limit)
 	maxHeight = min(limit, maxHeight)
-	width, validWidth := modalDimension(p.Width, 448)
+	width, validWidth := modalDimension(p.Width, style.width)
 	height, validHeight := modalDimension(p.Height, 0)
-	padding := modalSpace(p.ContentPadding, 24)
+	padding := modalSpace(p.ContentPadding, style.padding)
+	close := style.dialogClose.fit(maxHeight)
+	if height > 0 {
+		close = close.fit(min(height, maxHeight))
+	}
+	close = close.fit(min(width, max(1, windowWidth-32)))
 	return present(c, open, modalOptions{
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 100 * time.Millisecond,
 		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
 		onComplete: p.OnOpenChangeComplete,
 	}, func(back, panel ui.Element, progress float32) {
-		back.Padding(16).Background(ui.RGBA(0, 0, 0, .1*progress))
-		panel.Column().Gap(modalSpace(p.ContentGap, 24)).Padding(0).Width(width).MaxWidthPercent(100).MaxHeight(maxHeight).MinHeight(0).
-			Radius(t.RadiusXL()).Border(1, t.Foreground.Alpha(.1)).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
+		style.backdrop(c, back.Padding(16), progress)
+		style.dialogSurface(c, panel, t, heading).Column().Gap(modalSpace(p.ContentGap, style.gap)).Padding(0).
+			Width(width).MaxWidthPercent(100).MaxHeight(maxHeight).MinHeight(0).
 			Label(p.Title).Description(p.Description).Opacity(progress).Scale(.95+.05*progress, .95+.05*progress).
-			Invalid(!validMax || !validWidth || !validHeight).Shadow(0, 12, 40, 0, ui.RGBA(0, 0, 0, .18))
+			Invalid(!validMax || !validWidth || !validHeight)
 		if height > 0 {
 			panel.Height(min(height, maxHeight))
+		}
+		if !p.HideClose {
+			panel.MinHeight(min(maxHeight, close.inset+close.size+2))
 		}
 		if p.HideHeader && content == nil && p.Footer == nil {
 			panel.Padding(padding)
@@ -311,7 +328,11 @@ func Dialog(c *ui.Context, open *bool, p DialogProps, content func()) ui.Element
 				if content == nil && p.Footer == nil {
 					bottom = padding
 				}
-				dialogHeader(c, p.Title, p.Description).Padding(padding, padding, bottom, padding)
+				reserve := float32(0)
+				if !p.HideClose {
+					reserve = max(0, close.inset+close.size+4-padding)
+				}
+				styledModalHeader(c, p.Title, p.Description, heading, reserve).Padding(padding, padding, bottom, padding)
 			}
 			if content != nil {
 				top, bottom := float32(0), float32(0)
@@ -343,12 +364,35 @@ func Dialog(c *ui.Context, open *bool, p DialogProps, content func()) ui.Element
 				if p.HideHeader && content == nil {
 					top = padding
 				}
-				modalFooter(c, p.Footer).Padding(top, padding, padding, padding)
+				if style.footerFill {
+					fill := t.Muted.Alpha(.5)
+					radius := style.corner(t)
+					modalFooter(c, func() { theme.WithSurface(c, theme.Composite(fill, t.Popover), p.Footer) }).
+						Padding(padding).Background(fill).Radius(0, 0, radius, radius).Border(1, t.Border).BorderWidth(1, 0, 0, 0)
+				} else {
+					modalFooter(c, p.Footer).Padding(top, padding, padding, padding)
+				}
 			}
 			if !p.HideClose {
-				modalClose(c, open, "Close dialog", 16, p.OnBeforeDismiss)
+				label := p.CloseLabel
+				if label == "" {
+					label = "Close dialog"
+				}
+				styledModalClose(c, open, label, close, p.OnBeforeDismiss)
 			}
 		})
+	})
+}
+
+func styledModalHeader(c *ui.Context, title, description string, style modalHeadingStyle, reserve float32) ui.Element {
+	t := theme.TokensOf(c)
+	return ui.Column(c).FillWidth().Shrink(0).Gap(style.gap).Children(func() {
+		if title != "" {
+			style.title(c, title).PaddingEnd(reserve)
+		}
+		if description != "" {
+			style.description(c, ui.Text(c, description), t.MutedForeground)
+		}
 	})
 }
 
@@ -384,6 +428,20 @@ func modalClose(c *ui.Context, open *bool, label string, inset float32, before f
 	return b
 }
 
+func styledModalClose(c *ui.Context, open *bool, label string, s modalCloseStyle, before func(ModalDismissReason) bool) ui.Element {
+	b := control.StyleButton(c, ui.ButtonBase(c), "", control.ButtonProps{Label: label, Size: control.IconSmall, Variant: control.Ghost}).
+		Size(s.size, s.size).Absolute().Top(s.inset).End(s.inset)
+	if s.fill && !b.Hovered() && !b.Pressed() {
+		b.Background(theme.TokensOf(c).Secondary)
+	}
+	icon := min(s.icon, s.size)
+	b.Children(func() { indicator.Close(c).Size(icon, icon).FontSize(icon) })
+	if b.Clicked() {
+		requestModalDismiss(open, before, ModalDismissCloseButton)
+	}
+	return b
+}
+
 type AlertDialogProps struct {
 	Title, Description                      string
 	CancelLabel, ActionLabel                string
@@ -407,10 +465,14 @@ type AlertDialogProps struct {
 // AlertDialog returns true once per enabled action, without automatically
 // closing. Set Pending during asynchronous work to prevent duplicate actions.
 func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
+	t := theme.TokensOf(c)
+	style := modalStyleOf(t)
 	accepted := false
 	windowWidth, _ := c.Size()
-	width := float32(512)
-	if p.Small || windowWidth < 640 {
+	width := style.alertWidth
+	if p.Small {
+		width = style.smallAlertWidth
+	} else if windowWidth < 640 {
 		width = 320
 	}
 	locked := p.Pending && !p.AllowCancelWhilePending
@@ -432,7 +494,7 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 			if action == "" {
 				action = "Continue"
 			}
-			cb := button(c, ui.ButtonBase(c).Disabled(p.CancelDisabled || locked), cancel, false)
+			cb := control.Button(c, cancel, control.ButtonProps{Variant: control.Outline, Disabled: p.CancelDisabled || locked})
 			if p.Small {
 				cb.FillWidth().MinWidth(0).Center()
 			}
@@ -450,13 +512,13 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 					p.OnCancel()
 				}
 			}
-			b := button(c, ui.ButtonBase(c).Disabled(p.Pending || p.ActionDisabled).Busy(p.Pending), action, true)
+			actionProps := control.ButtonProps{Disabled: p.Pending || p.ActionDisabled}
+			if p.Destructive {
+				actionProps.Color = &t.Destructive
+			}
+			b := control.Button(c, action, actionProps).Busy(p.Pending)
 			if p.Small {
 				b.FillWidth().MinWidth(0).Center()
-			}
-			if p.Destructive {
-				t := theme.TokensOf(c)
-				b.Background(t.Destructive).TextColor(t.DestructiveForeground)
 			}
 			if p.StyleAction != nil {
 				p.StyleAction(b)
@@ -467,30 +529,34 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 			accepted = b.Clicked()
 		})
 	}
-	dialog := Dialog(c, open, DialogProps{
+	dialog := dialogWithStyle(c, open, DialogProps{
 		Title: p.Title, Description: p.Description, HideHeader: true, Width: width, HideClose: true,
 		PreventOutsideDismiss: true, PreventEscapeDismiss: locked, InitialFocus: p.InitialFocus, ReturnFocus: p.ReturnFocus,
 		OnBeforeDismiss: p.OnBeforeDismiss, Footer: footer,
-		OnOpenChangeComplete: p.OnOpenChangeComplete,
+		OnOpenChangeComplete: p.OnOpenChangeComplete, ContentGap: &style.alertGap,
 	}, func() {
-		t := theme.TokensOf(c)
 		center := p.Small || windowWidth < 640
-		header := ui.Column(c).FillWidth().Shrink(0).Gap(6).AlignItems(ui.Center).TextAlign(ui.Center)
+		header := ui.Column(c).FillWidth().Shrink(0).Gap(style.alert.gap).AlignItems(ui.Center).TextAlign(ui.Center)
 		if !center {
 			header.AlignItems(ui.Start).TextAlign(ui.Start)
 			if p.Media != nil {
-				header.Row().Gap(24)
+				header.Row().Gap(style.mediaGap)
 			}
 		}
 		header.Children(func() {
 			if p.Media != nil {
-				media := ui.Box(c).Size(64, 64).Shrink(0).Margin(0, 0, 8, 0).Radius(t.RadiusMD()).Background(t.Muted).Center()
+				radius := t.Radius * style.mediaRadius
+				if style.mediaRadius < 0 {
+					radius = style.mediaSize / 2
+				}
+				media := ui.Box(c).Size(style.mediaSize, style.mediaSize).Shrink(0).Margin(0, 0, 8, 0).
+					Radius(radius).Background(t.Muted).FontSize(style.mediaIcon).Center()
 				if p.StyleMedia != nil {
 					p.StyleMedia(media)
 				}
 				media.Children(p.Media)
 			}
-			text := ui.Column(c).MinWidth(0).Gap(6)
+			text := ui.Column(c).MinWidth(0).Gap(style.alert.gap)
 			if !center {
 				text.Grow(1)
 			} else {
@@ -498,28 +564,30 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 			}
 			text.Children(func() {
 				if p.Title != "" {
-					theme.StyleHeading(c, ui.Text(c, p.Title).FontSize(18).FontWeight(500).Role(ui.RoleHeading).Level(2))
+					style.alert.title(c, p.Title)
 				}
 				if p.DescriptionContent != nil {
-					ui.Column(c).FillWidth().MinWidth(0).FontSize(14).TextColor(t.MutedForeground).Children(func() {
+					style.alert.description(c, ui.Column(c).FillWidth().MinWidth(0), t.MutedForeground).Children(func() {
 						p.DescriptionContent(c)
 					})
 				} else if p.Description != "" {
-					ui.Text(c, p.Description).FontSize(14).TextColor(t.MutedForeground)
+					style.alert.description(c, ui.Text(c, p.Description), t.MutedForeground)
 				}
 			})
 		})
 		if p.Content != nil {
 			p.Content()
 		}
-	})
+	}, t, style, style.alert)
 	dialog.Role(ui.RoleAlertDialog).Busy(p.Pending)
 	return accepted
 }
 
 type SheetProps struct {
 	Title, Description string
-	Side               Placement
+	// CloseLabel names the built-in close button for assistive technology.
+	CloseLabel string
+	Side       Placement
 	// LogicalSide maps Left/Right to the logical start/end of the parent scope.
 	LogicalSide                                 bool
 	Size                                        float32
@@ -552,50 +620,68 @@ func logicalSide(side Placement, logical bool, direction ui.Direction) Placement
 // Sheet is an edge modal. Left/Right remain physical unless LogicalSide is set.
 func Sheet(c *ui.Context, open *bool, p SheetProps, content func()) ui.Element {
 	t := theme.TokensOf(c)
+	style := modalStyleOf(t)
 	side := logicalSide(p.Side, p.LogicalSide, c.Direction())
 	width, height := c.Size()
 	available := width
 	if side == Top || side == Bottom {
 		available = height
 	}
-	size, valid := modalDimension(p.Size, 384)
+	fallback := float32(384)
+	if side != Top && side != Bottom {
+		fallback = min(fallback, max(1, width*.75))
+	}
+	size, valid := modalDimension(p.Size, fallback)
 	size = min(size, max(float32(1), available*.9))
-	padding := modalSpace(p.ContentPadding, 16)
+	padding := modalSpace(p.ContentPadding, style.sheetPadding)
+	close := style.sheetClose.fit(height)
+	if side == Top || side == Bottom {
+		close = close.fit(size)
+	}
 	return present(c, open, modalOptions{
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 200 * time.Millisecond,
 		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
 		onComplete: p.OnOpenChangeComplete,
 	}, func(back, panel ui.Element, progress float32) {
-		back.Background(ui.RGBA(0, 0, 0, .1*progress))
-		panel.Column().Gap(modalSpace(p.ContentGap, 16)).Padding(padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
+		style.backdrop(c, back, progress)
+		style.surface(c, panel, t, style.sheet).Column().Gap(modalSpace(p.ContentGap, style.sheetGap)).Padding(padding).
 			Label(p.Title).Description(p.Description).Absolute().Opacity(progress).Invalid(!valid).Border(1, t.Border)
+		style.shadowPanel(panel, true)
 		offset := float32(40) * (1 - progress)
 		switch side {
 		case Top:
-			panel.Top(-offset).Left(0).Right(0).Height(size)
+			panel.Top(-offset).Left(0).Right(0).Height(size).BorderWidth(0, 0, 1, 0)
 		case Bottom:
-			panel.Bottom(-offset).Left(0).Right(0).Height(size)
+			panel.Bottom(-offset).Left(0).Right(0).Height(size).BorderWidth(1, 0, 0, 0)
 		case Left:
-			panel.Left(-offset).Top(0).Bottom(0).Width(size)
+			panel.Left(-offset).Top(0).Bottom(0).Width(size).BorderWidth(0, 1, 0, 0)
 		default:
-			panel.Right(-offset).Top(0).Bottom(0).Width(size)
+			panel.Right(-offset).Top(0).Bottom(0).Width(size).BorderWidth(0, 0, 0, 1)
 		}
 		panel.Children(func() {
 			if !p.HideHeader {
 				if p.Header != nil {
 					p.Header()
 				} else {
-					dialogHeader(c, p.Title, p.Description)
+					reserve := float32(0)
+					if !p.HideClose {
+						reserve = max(0, close.inset+close.size+4-padding)
+					}
+					styledModalHeader(c, p.Title, p.Description, style.sheet, reserve)
 				}
 			}
 			if content != nil {
 				ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Gap(12).Children(func() { ui.Column(c).Shrink(0).FillWidth().Gap(12).Children(content) })
 			}
 			if p.Footer != nil {
-				modalFooter(c, p.Footer)
+				ui.Column(c).FillWidth().Shrink(0).Gap(8).Children(p.Footer)
 			}
 			if !p.HideClose {
-				modalClose(c, open, "Close sheet", 16, p.OnBeforeDismiss)
+				label := p.CloseLabel
+				if label == "" {
+					label = "Close sheet"
+				}
+				styledModalClose(c, open, label, close, p.OnBeforeDismiss)
 			}
 		})
 	})

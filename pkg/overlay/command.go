@@ -718,7 +718,8 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		var input ui.Element
 		endMargin := style.InputInset
 		if inDialog && p.ShowClose {
-			endMargin = 44
+			close := modalStyleOf(t).dialogClose
+			endMargin = close.inset + close.size + 4
 		}
 		inputHeight := style.ResolvedInputHeight(c)
 		innerHeight := inputHeight
