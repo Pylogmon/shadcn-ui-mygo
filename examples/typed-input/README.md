@@ -1,6 +1,6 @@
 # Typed input examples
 
-Run `go run ./examples/typed-input`. Choose Input Types, Basic and Field states, With controls, or Form. Date/time use the user's native regional formats. File/Picture opens the system picker after activation. The form validates email; URL validation appears in Input Types.
+Run `go run ./examples/typed-input`. Choose Input Types, Basic and Field states, With controls, or Form. Date and time start empty and use the user's regional formats. Open the native picker and choose Apply to confirm a value. Review values shows which fields are still empty. File/Picture opens the system picker after activation. The form validates email. URL validation appears in Input Types.
 
 Use `-section types|states|composition|form`, `-dark`, or `-snapshot /path/input.png` for a reproducible native render.
 

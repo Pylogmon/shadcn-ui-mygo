@@ -253,17 +253,28 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	}
 
 	beforeDate := p.draft().date
+	if !p.draft().dateEmpty || !p.draft().timeEmpty || access(ui.RolePopUpButton, "Date").Value != "" || access(ui.RolePopUpButton, "Time").Value != "" {
+		t.Fatal("source inputs exposed dates or times before choosing a value")
+	}
 	click(ui.RolePopUpButton, "Date")
 	r.Key(0, ui.KeyRight)
-	r.Key(0, ui.KeyEnter)
-	r.Frame()
-	if p.draft().date.Format("2006-01-02") != beforeDate.AddDate(0, 0, 1).Format("2006-01-02") {
-		t.Fatal("native date popup selection did not change its typed model to the next day")
+	if !p.draft().dateEmpty || p.draft().date != beforeDate {
+		t.Fatal("browsing the date picker committed an unconfirmed day")
 	}
+	click(ui.RoleButton, "Apply")
+	if p.draft().dateEmpty || p.draft().date.Format(time.DateOnly) != beforeDate.AddDate(0, 0, 1).Format(time.DateOnly) {
+		t.Fatal("native date popup did not apply the next day")
+	}
+	click(ui.RolePopUpButton, "Time")
 	click(ui.RoleStepper, "Time hours")
 	r.Key(0, ui.KeyUp)
-	if p.draft().clock.Hour() != 1 {
+	click(ui.RoleButton, "Apply")
+	if p.draft().timeEmpty || p.draft().clock.Hour() != 1 {
 		t.Fatal("native typed time segment did not change")
+	}
+	r.Key(0, ui.KeyBackspace)
+	if !p.draft().timeEmpty || p.draft().clock.Hour() != 1 || access(ui.RolePopUpButton, "Time").Value != "" {
+		t.Fatal("clearing time did not preserve its previous draft seed")
 	}
 	dark = true
 	r.SetSize(620, 1200)

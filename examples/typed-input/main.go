@@ -26,6 +26,7 @@ type appState struct {
 	currency, country, dialCode                                     string
 	number                                                          float64
 	date, clock                                                     time.Time
+	dateEmpty, timeEmpty                                            bool
 	paths                                                           []string
 	status                                                          string
 	attempted                                                       bool
@@ -34,7 +35,7 @@ type appState struct {
 }
 
 func newState(dark bool, section string) *appState {
-	s := &appState{appearance: theme.Controller{Preset: "neutral", Mode: theme.LightMode}, section: section, currency: "usd", country: "us", dialCode: "+1", number: 123, date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.Local), clock: time.Date(2026, 11, 10, 15, 30, 0, 0, time.Local)}
+	s := &appState{appearance: theme.Controller{Preset: "neutral", Mode: theme.LightMode}, section: section, currency: "usd", country: "us", dialCode: "+1", number: 123, date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.Local), clock: time.Date(2026, 11, 10, 15, 30, 0, 0, time.Local), dateEmpty: true, timeEmpty: true}
 	if dark {
 		s.appearance.Mode = theme.DarkMode
 	}
@@ -126,15 +127,26 @@ func (s *appState) types(c *ui.Context) {
 			field(c, "Number", func() ui.Element {
 				return control.NumberInput(c, &s.number, control.NumberInputProps{Placeholder: "123", Traits: control.TextInputTraits{Keyboard: ui.KeyboardDecimal}})
 			})
-			field(c, "Date", func() ui.Element { return control.DateInput(c, &s.date, control.DateInputProps{}) })
-			field(c, "Time", func() ui.Element { return control.TimeInput(c, &s.clock, control.TimeInputProps{}) })
+			field(c, "Date", func() ui.Element {
+				return control.DateInput(c, &s.date, control.DateInputProps{Label: "Date", Optional: control.DateTimeOptionalProps{Empty: &s.dateEmpty}})
+			})
+			field(c, "Time", func() ui.Element {
+				return control.TimeInput(c, &s.clock, control.TimeInputProps{Label: "Time", Optional: control.DateTimeOptionalProps{Empty: &s.timeEmpty}})
+			})
 			control.Field(c, control.FieldProps{Label: "File", Description: "Choose an attachment."}, func() ui.Element {
 				return control.FileInput(c, &s.paths, control.FileInputProps{Parent: s.window, Picker: s.picker, OnError: func(error) { s.status = "The file could not be opened. Try again." }})
 			})
 		})
 	})
 	if control.Button(c, "Review values", control.ButtonProps{Variant: control.Outline}).Clicked() {
-		s.status = fmt.Sprintf("Number %g · %s · %s · %d attachment(s)", s.number, s.date.Format("2006-01-02"), s.clock.Format("15:04"), len(s.paths))
+		date, clock := "No date", "No time"
+		if !s.dateEmpty {
+			date = s.date.Format(time.DateOnly)
+		}
+		if !s.timeEmpty {
+			clock = s.clock.Format("15:04")
+		}
+		s.status = fmt.Sprintf("Number %g · %s · %s · %d attachment(s)", s.number, date, clock, len(s.paths))
 	}
 }
 func (s *appState) states(c *ui.Context) {

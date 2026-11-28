@@ -40,9 +40,24 @@ control.FileInput(c, &app.paths, control.FileInputProps{
 })
 ```
 
-日期使用 MyGo 的本地化日期按钮和日历，支持系统键盘选择和 Escape 取消；更改日期保留 `time.Time` 的时钟字段与 Location。时间使用原生小时、分钟及 AM/PM 分段，按用户的 12/24 小时制显示；数字、Up/Down 和段间左右键保留原生行为。它们绑定明确的 `time.Time`，不把浏览器日期/时间的空字符串当作独立状态。
+日期使用 MyGo 的本地化日期按钮和日历，支持系统键盘选择和 Escape 取消。更改日期保留 `time.Time` 的时钟字段与 Location。时间使用原生小时、分钟及 AM/PM 分段，按用户的 12/24 小时制显示。数字、Up/Down 和段间左右键由原生控件处理。
 
 Time 的 Handle、Invalid、描述和错误关联位于原生 group。Field 和 LabelFor 同时设置标签值与 LabelledBy，内部段会继承可读的标签前缀。SDK 未公开段部件、每段的 Field 元数据、指定段焦点或只读能力，因此 Time 不暴露 ReadOnly/AutoFocus；InputGroup 可以组合外观，但点击前缀不能指定内部时间段。内部段的焦点高亮由 SDK 负责。Date 支持实际按钮的 Handle 和 AutoFocus。
+
+### 可选日期和时间
+
+绑定 `Optional.Empty` 后，日期和时间可以留空。应用持有一个 `bool` 记录是否为空，并继续用 `time.Time` 保留上次的日期、时刻和时区。Gallery 的 Input Types 从空值开始，打开原生弹层可用日期网格或时间分段编辑草稿。按 Apply 确认，按 Cancel 或 Escape 放弃草稿。已有值时，可以在弹层按 Clear，或在触发按钮上按 Delete 或 Backspace 清空。
+
+```go
+control.TimeInput(c, &app.time, control.TimeInputProps{
+    Label: "Time",
+    Optional: control.DateTimeOptionalProps{
+        Empty: &app.timeEmpty, Placeholder: "Select time",
+    },
+})
+```
+
+空字段从保留值开始编辑，零 `time.Time` 使用本地当天和午夜作为草稿。当天或午夜都可以作为有效值确认。`OnEmptyChange` 在用户改变是否为空时先通知，有效值发生变化或从空变为有值时再调用 `OnChange`。应用可以在 `OnEmptyChange` 中拒绝这次切换，也可以同步替换值或空状态并关闭旧草稿。可选模式的 Handle 绑定触发按钮，`Label` 同时命名打开后的选择器。文案可通过 `Placeholder`、`ApplyLabel`、`CancelLabel`、`ClearLabel` 本地化。
 
 文件输入是主题化原生按钮，用户通过点击或键盘激活后才调用 `mygo.Dialog.Open`。对话框在 View 外运行；结果通过值和弱 Services 请求新构建，再使用当前属性中的 `OnChange` / `OnError`。取消保留原选择，等待时禁用并标记 Busy；卸载或换绑状态会丢弃旧结果。Filters 与回调路径均复制，默认单选只保留首个路径，Multiple 支持多选。应用也可提供长期拥有的 `FilePicker`，它只能携带值与原生 Window，不能捕获 Context 或 Element。绑定值是桌面本地路径，不是浏览器 File/Blob。
 

@@ -62,7 +62,7 @@ func TestFixedInputExamplesAndFieldStates(t *testing.T) {
 				for _, item := range []struct {
 					role ui.Role
 					name string
-				}{{ui.RolePopUpButton, "Date"}, {ui.RoleGroup, "Time"}, {ui.RoleButton, "File"}} {
+				}{{ui.RolePopUpButton, "Date"}, {ui.RolePopUpButton, "Time"}, {ui.RoleButton, "File"}} {
 					if _, ok := r.AccessByRole(item.role, item.name); !ok {
 						t.Fatal("missing specialized type", item.name)
 					}
@@ -91,18 +91,25 @@ func TestInputTypesNativeWorkflowAndReview(t *testing.T) {
 	s.picker = func(mygo.OpenDialogOptions) ([]string, error) { return []string{"/tmp/example.txt"}, nil }
 	r := exampleInput(s)
 	r.SetRegion(i18n.Region{Locale: "en-US", HourCycle: 24, FirstWeekday: time.Monday})
+	clickRole(t, r, ui.RoleButton, "Review values")
+	if !strings.Contains(s.status, "No date · No time") {
+		t.Fatalf("empty inputs were reported as values: %s", s.status)
+	}
 	enter(t, r, "Number", "42")
 	r.Key(0, ui.KeyEnter)
 	clickRole(t, r, ui.RolePopUpButton, "Date")
 	if err := r.Click("November 12, 2026"); err != nil {
 		t.Fatal(err)
 	}
+	clickRole(t, r, ui.RoleButton, "Apply")
+	clickRole(t, r, ui.RolePopUpButton, "Time")
 	clickRole(t, r, ui.RoleStepper, "Time hours")
 	r.Key(0, ui.KeyUp)
+	clickRole(t, r, ui.RoleButton, "Apply")
 	clickRole(t, r, ui.RoleButton, "File")
 	await(t, r, func() bool { return len(s.paths) == 1 })
 	clickRole(t, r, ui.RoleButton, "Review values")
-	if s.number != 42 || s.date.Day() != 12 || s.clock.Hour() != 16 || !strings.Contains(s.status, "Number 42 · 2026-11-12 · 16:30 · 1 attachment(s)") {
+	if s.dateEmpty || s.timeEmpty || s.number != 42 || s.date.Day() != 12 || s.clock.Hour() != 16 || !strings.Contains(s.status, "Number 42 · 2026-11-12 · 16:30 · 1 attachment(s)") {
 		t.Fatalf("actual native review %s", s.status)
 	}
 }

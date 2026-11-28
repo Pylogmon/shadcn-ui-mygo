@@ -23,16 +23,17 @@ type inputCompositionPreviewState struct {
 	picker                               control.FilePicker
 }
 type inputCompositionDraft struct {
-	texts              map[string]*string
-	targets            map[string]*ui.Handle
-	choice             string
-	number             float64
-	numberEmpty        bool
-	date, clock        time.Time
-	files              []string
-	saved              map[string]string
-	submitted, changes int
-	error              string
+	texts                map[string]*string
+	targets              map[string]*ui.Handle
+	choice               string
+	number               float64
+	numberEmpty          bool
+	date, clock          time.Time
+	dateEmpty, timeEmpty bool
+	files                []string
+	saved                map[string]string
+	submitted, changes   int
+	error                string
 }
 
 var inputCompositionRecipes = []control.Option{
@@ -63,7 +64,8 @@ func (p *inputCompositionPreviewState) draft() *inputCompositionDraft {
 		return d
 	}
 	now := time.Now()
-	d := &inputCompositionDraft{texts: map[string]*string{}, targets: map[string]*ui.Handle{}, choice: "us", numberEmpty: true, date: time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local), clock: time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	d := &inputCompositionDraft{texts: map[string]*string{}, targets: map[string]*ui.Handle{}, choice: "us", numberEmpty: true, date: today, clock: today, dateEmpty: true, timeEmpty: true}
 	if p.recipe == "create-select" {
 		d.choice = "usd"
 	}
@@ -149,6 +151,13 @@ func inputSourceTraits(kind string) control.TextInputTraits {
 
 func (p *inputCompositionPreviewState) editor(c *ui.Context, window *mygo.Window, d *inputCompositionDraft, s inputSourceField) ui.Element {
 	changed := func() { d.changes++; p.action = "Local input edit: " + s.label }
+	optional := func(empty *bool, placeholder string) control.DateTimeOptionalProps {
+		return control.DateTimeOptionalProps{Empty: empty, Placeholder: tr(c, placeholder), ApplyLabel: tr(c, "Apply"), CancelLabel: tr(c, "Cancel"), ClearLabel: tr(c, "Clear"), OnEmptyChange: func(empty bool) {
+			if empty {
+				changed()
+			}
+		}}
+	}
 	switch s.kind {
 	case "number":
 		return control.NumberInput(c, &d.number, control.NumberInputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Empty: &d.numberEmpty, Traits: control.TextInputTraits{Keyboard: ui.KeyboardDecimal}, OnEmptyChange: func(empty bool) {
@@ -157,9 +166,9 @@ func (p *inputCompositionPreviewState) editor(c *ui.Context, window *mygo.Window
 			}
 		}, OnChange: func(float64) { changed() }})
 	case "date":
-		return control.DateInput(c, &d.date, control.DateInputProps{Label: tr(c, s.label), OnChange: func(time.Time) { changed() }})
+		return control.DateInput(c, &d.date, control.DateInputProps{Label: tr(c, s.label), Optional: optional(&d.dateEmpty, "Select date"), OnChange: func(time.Time) { changed() }})
 	case "time":
-		return control.TimeInput(c, &d.clock, control.TimeInputProps{Label: tr(c, s.label), OnChange: func(time.Time) { changed() }})
+		return control.TimeInput(c, &d.clock, control.TimeInputProps{Label: tr(c, s.label), Optional: optional(&d.timeEmpty, "Select time"), OnChange: func(time.Time) { changed() }})
 	case "file":
 		return control.FileInput(c, &d.files, control.FileInputProps{Label: tr(c, s.label), Parent: window, Picker: p.picker, OnChange: func([]string) { changed() }, OnError: func(err error) { p.action = "File selection error: " + err.Error() }})
 	}

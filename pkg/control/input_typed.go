@@ -301,16 +301,18 @@ type DateInputProps struct {
 	Disabled, Invalid, AutoFocus bool
 	Handle                       *ui.Handle
 	OnChange                     func(time.Time)
+	Optional                     DateTimeOptionalProps
 }
 
-// TimeInputProps configures a native segmented time field. Handle targets its
-// group. The SDK does not expose individual segment handles or autofocus.
+// TimeInputProps configures the native time field. Handle targets the inline
+// group or the optional picker's trigger.
 type TimeInputProps struct {
 	Label, Description string
 	Size               Size
 	Disabled, Invalid  bool
 	Handle             *ui.Handle
 	OnChange           func(time.Time)
+	Optional           DateTimeOptionalProps
 }
 
 func dateTimeAppearance(c *ui.Context, e ui.Element, p InputProps, handle *ui.Handle) ui.Element {
@@ -324,28 +326,34 @@ func dateTimeAppearance(c *ui.Context, e ui.Element, p InputProps, handle *ui.Ha
 	return e
 }
 
-// DateInput retains the public SDK's localized calendar, keyboard behavior,
-// time-of-day and Location. It binds a date value rather than browser text.
+// DateInput uses the native localized calendar and preserves the bound value's
+// time-of-day and Location. Optional.Empty enables a separate picker draft.
 func DateInput(c *ui.Context, value *time.Time, p DateInputProps) ui.Element {
 	if value == nil {
 		panic("control: DateInput requires date state")
 	}
-	e := dateTimeAppearance(c, ui.DateInput(c, value), InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus}, p.Handle)
+	appearance := InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus}
+	if p.Optional.Empty != nil {
+		return optionalDateTimeInput(c, value, appearance, p.Handle, p.Optional, p.OnChange, false)
+	}
+	e := dateTimeAppearance(c, ui.DateInput(c, value), appearance, p.Handle)
 	if p.OnChange != nil {
 		e.OnChange(func() { p.OnChange(*value) })
 	}
 	return e
 }
 
-// TimeInput retains the native localized segments (including the user's hour
-// cycle). Segment edits preserve the date and Location. Group label/invalid/
-// description metadata belongs to the group; segment names use its Label. The
-// SDK exposes no segment parts, and no ineffective ReadOnly option is offered.
+// TimeInput uses native localized segments and preserves the date and Location.
+// Optional.Empty places the segments in a picker with an explicit Apply action.
 func TimeInput(c *ui.Context, value *time.Time, p TimeInputProps) ui.Element {
 	if value == nil {
 		panic("control: TimeInput requires time state")
 	}
-	e := dateTimeAppearance(c, ui.TimeInput(c, value), InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid}, p.Handle)
+	appearance := InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid}
+	if p.Optional.Empty != nil {
+		return optionalDateTimeInput(c, value, appearance, p.Handle, p.Optional, p.OnChange, true)
+	}
+	e := dateTimeAppearance(c, ui.TimeInput(c, value), appearance, p.Handle)
 	if p.OnChange != nil {
 		e.OnChange(func() { p.OnChange(*value) })
 	}
