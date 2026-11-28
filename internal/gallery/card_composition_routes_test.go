@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorCardCompositionSearchEditingAndPageReturn(t *testing.T) {
@@ -43,6 +44,13 @@ func TestCreatorCardCompositionSearchEditingAndPageReturn(t *testing.T) {
 	r.Frame()
 	if s.cardCompositions.login[0].email != "review@example.com" || s.cardCompositions.error != "" {
 		t.Fatal("the actual source Card email editor did not update its independent model")
+	}
+	before, _ := r.AccessByRole(ui.RoleTextField, "Email *")
+	s.Config.Style = theme.StyleLyra
+	r.Frame()
+	after, found := r.AccessByRole(ui.RoleTextField, "Email *")
+	if !found || !after.Focused || after.Value != before.Value || after.Bounds.W <= before.Bounds.W {
+		t.Fatalf("restyling the source card did not preserve the editor and adopt compact insets: before=%+v after=%+v", before, after)
 	}
 	navigate("Payments", "display")
 	navigate("CardSpacing", "overview")

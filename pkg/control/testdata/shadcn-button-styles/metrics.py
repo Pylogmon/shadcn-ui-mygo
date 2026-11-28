@@ -548,10 +548,50 @@ def badge_metrics(source, digest):
     }
 
 
+def card_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-card" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else 0
+
+    card, header, title, description, footer = (classes(part) for part in ("", "-header", "-title", "-description", "-footer"))
+    corner = re.search(r"\brounded-(?:\[min\(var\(--radius-)?(\w+)", card)
+    font = 12 if "text-xs/relaxed" in card else 14
+    title_font = 18 if "text-lg" in title else 14 if "text-sm" in title.split() else 16
+    title_line = 1.375 if "leading-snug" in title else {14: 20 / 14, 16: 24 / 16, 18: 28 / 18}[title_font]
+    ring = number(card, r"(?:^| )ring-foreground/(\d+)", .01)
+    shadow = re.search(r"(?:^| )shadow-(\w+)", card)
+    return {
+        "sourceSHA256": digest,
+        "spacing": number(card, r"(?:^| )\[--card-spacing:--spacing\((\d+)\)\]", 4),
+        "smallSpacing": number(card, r"data-\[size=sm\]:\[--card-spacing:--spacing\((\d+)\)\]", 4),
+        "headerGap": number(header, r"(?:^| )gap-([\d.]+)", 4),
+        "radius": radius[corner.group(1)] if corner else 0,
+        "radiusCap": number(card, r"rounded-\[min\(var\(--radius-\w+\),(\d+)px\)\]"),
+        "ringAlpha": ring,
+        "darkRingAlpha": number(card, r"dark:ring-foreground/(\d+)", .01) or ring,
+        "bodyFont": font,
+        "bodyLine": 1.625 if font == 12 else 20 / 14,
+        "descriptionLine": 1.625 if "relaxed" in description else 20 / 14,
+        "titleFont": title_font,
+        "smallTitleFont": 14 if "group-data-[size=sm]/card:text-sm" in title else title_font,
+        "titleLine": title_line,
+        "titleWeight": 600 if "font-semibold" in title else 500,
+        "uppercase": "uppercase" in title.split(),
+        "fittedFooter": "has-data-[slot=card-footer]:pb-0" in card and "border-t" in footer.split(),
+        "mutedFooter": "bg-muted/50" in footer.split(),
+        "shadow": {"xs": 1, "sm": 2, "md": 3}[shadow.group(1)] if shadow else 0,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
+    "card": card_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
