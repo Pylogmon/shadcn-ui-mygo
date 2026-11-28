@@ -37,6 +37,11 @@ type CommandProps struct {
 	Width, MaxHeight, RowHeight         float32
 	AutoFocus, Disabled, Loading        bool
 	NoLoop, NoFilter, ShowScrollbar     bool
+	// ActiveKey makes the caller own the highlighted option. It uses an item's
+	// Key or, if absent, its effective Value. OnActiveChange requests a new
+	// key while ActiveKey is set. Choosing an option still calls OnSelect.
+	ActiveKey      *string
+	OnActiveChange func(string)
 	// LoadingProgress is a percentage. Nil or an invalid value marks progress
 	// indeterminate. LoadingLabel names the native progress indicator.
 	LoadingProgress *float64
@@ -69,6 +74,14 @@ type commandKey struct {
 	explicit, value string
 	ordinal         int
 }
+
+func (k commandKey) highlightKey() string {
+	if k.explicit != "" {
+		return k.explicit
+	}
+	return k.value
+}
+
 type commandEntry struct {
 	item      CommandItem
 	key       commandKey
@@ -79,12 +92,12 @@ type commandEntry struct {
 type commandState struct {
 	list                                            ui.ListState
 	items                                           []commandEntry
-	active, pending                                 commandKey
-	hasActive, hasPending                           bool
+	active, pending, requested                      commandKey
+	hasActive, hasPending, hasRequested             bool
 	position                                        int
 	query                                           string
 	initialized, enabled, noLoop, composing, reveal bool
-	vimBindings                                     bool
+	vimBindings, controlled, requestReveal          bool
 	height, rowHeight                               float32
 }
 
@@ -187,6 +200,49 @@ func (s *commandState) setActive(i int) {
 	}
 	s.position, s.active, s.hasActive = i, s.items[i].key, true
 }
+
+func (s *commandState) applyActiveKey(key string) {
+	for i := range s.items {
+		if s.items[i].key.highlightKey() == key && s.eligible(i) {
+			s.setActive(i)
+			return
+		}
+	}
+	s.hasActive, s.reveal = false, false
+}
+
+func (s *commandState) requestActive(i int, reveal bool) {
+	if !s.controlled {
+		s.setActive(i)
+		s.reveal = reveal
+		return
+	}
+	key := s.items[i].key
+	if s.hasActive && key == s.active {
+		s.reveal = reveal
+	}
+	s.requested, s.hasRequested, s.requestReveal = key, true, reveal
+}
+
+func (s *commandState) takeActiveRequest() (string, bool) {
+	if !s.hasRequested {
+		return "", false
+	}
+	s.hasRequested = false
+	if !s.enabled {
+		return "", false
+	}
+	if s.requested == (commandKey{}) {
+		return "", true
+	}
+	for i := range s.items {
+		if s.items[i].key == s.requested && s.eligible(i) {
+			return s.requested.highlightKey(), true
+		}
+	}
+	return "", false
+}
+
 func (s *commandState) ensureActive(query string) {
 	reset := !s.initialized || s.query != query
 	s.query, s.initialized = query, true
@@ -236,7 +292,7 @@ func (s *commandState) move(delta int, wrap bool) {
 			i = (i + len(s.items)) % len(s.items)
 		}
 		if s.eligible(i) {
-			s.setActive(i)
+			s.requestActive(i, true)
 			return
 		}
 	}
@@ -257,7 +313,7 @@ func (s *commandState) moveGroup(delta int) {
 			// Scanning backward remembers the earliest enabled row until
 			// it reaches this section's heading.
 			if candidate >= 0 && (delta > 0 || entry.heading != "") {
-				s.setActive(candidate)
+				s.requestActive(candidate, true)
 				return
 			}
 		}
@@ -272,7 +328,7 @@ func (s *commandState) edge(last bool) {
 	}
 	for i := start; i >= 0 && i < len(s.items); i += delta {
 		if s.eligible(i) {
-			s.setActive(i)
+			s.requestActive(i, true)
 			return
 		}
 	}
@@ -313,7 +369,7 @@ func (s *commandState) page(delta int) {
 			break
 		}
 	}
-	s.setActive(target)
+	s.requestActive(target, true)
 }
 
 // input holds no previous-frame Elements or Contexts.
@@ -369,7 +425,7 @@ func (s *commandState) input(ev ui.InputEvent) bool {
 	default:
 		return false
 	}
-	if ev.Key != ui.KeyEnter && s.hasActive {
+	if ev.Key != ui.KeyEnter && s.hasActive && !s.controlled {
 		s.reveal = true
 	}
 	return true
@@ -431,7 +487,21 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
 	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
 	s.items = commandEntries(p, *query)
-	s.ensureActive(*query)
+	s.controlled = p.ActiveKey != nil
+	if s.controlled {
+		s.applyActiveKey(*p.ActiveKey)
+		if s.enabled && (s.initialized || len(s.items) > 0 || *p.ActiveKey != "") {
+			reset := s.initialized && s.query != *query || !s.initialized && *p.ActiveKey == ""
+			s.query, s.initialized = *query, true
+			if reset {
+				s.requested, s.hasRequested, s.requestReveal = commandKey{}, true, true
+				s.edge(false)
+			}
+		}
+	} else {
+		s.hasRequested = false
+		s.ensureActive(*query)
+	}
 	s.rowHeight = p.RowHeight
 	if s.rowHeight < 24 || math.IsNaN(float64(s.rowHeight)) || math.IsInf(float64(s.rowHeight), 0) {
 		s.rowHeight = 32
@@ -539,14 +609,12 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 						if ev.Kind != ui.InputPointerMove || (s.hasActive && s.active == entry.key) {
 							return false
 						}
-						s.setActive(i)
-						s.reveal = false
+						s.requestActive(i, false)
 						return true
 					})
 				}
 				if option.Clicked() && selectItem(i) {
-					s.setActive(i)
-					s.reveal = false
+					s.requestActive(i, false)
 					c.Invalidate()
 				}
 				active := s.hasActive && s.active == entry.key
@@ -614,6 +682,17 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 			})
 		}
 	})
+	if key, ok := s.takeActiveRequest(); ok && p.ActiveKey != nil && p.OnActiveChange != nil && key != *p.ActiveKey {
+		previous := *p.ActiveKey
+		p.OnActiveChange(key)
+		if current := *p.ActiveKey; current != previous {
+			s.applyActiveKey(current)
+			if current == key && !s.requestReveal {
+				s.reveal = false
+			}
+			c.Invalidate()
+		}
+	}
 	if chosen != "" && p.OnSelect != nil {
 		p.OnSelect(selected)
 	}

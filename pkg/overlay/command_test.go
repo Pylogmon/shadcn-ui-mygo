@@ -3,6 +3,7 @@ package overlay
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -172,6 +173,124 @@ func TestCommandStableKeysDuplicateValuesAndAsyncChanges(t *testing.T) {
 	query = "server query"
 	r = ui.NewTester(view(func(c *ui.Context) { Command(c, &query, CommandProps{Items: items, AutoFocus: true, NoFilter: true}) }), 480, 400)
 	requireCommandHighlight(t, r, "Third")
+}
+
+func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
+	query, active := "", "last"
+	items := []CommandItem{
+		{Key: "first", Value: "duplicate", Label: "First"},
+		{Key: "second", Value: "duplicate", Label: "Second"},
+		{Label: "Locked", Disabled: true},
+		{Label: "Run project"},
+	}
+	for i := range 60 {
+		items = append(items, CommandItem{Label: fmt.Sprintf("Option %02d", i)})
+	}
+	items = append(items, CommandItem{Key: "last", Label: "Last"})
+	accept, disableHover := false, true
+	var requests, picks []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			AutoFocus: true, MaxHeight: 160, ActiveKey: &active, Items: items, DisablePointerSelection: disableHover,
+			OnActiveChange: func(key string) {
+				requests = append(requests, key)
+				if accept {
+					active = key
+				}
+			},
+			OnSelect: func(item CommandItem) { picks = append(picks, item.Label) },
+		})
+	}), 480, 400)
+	if last := requireCommandHighlight(t, r, "Last"); !last.Focused || last.Offscreen {
+		t.Fatalf("initial external highlight was not revealed to accessibility: %+v", last)
+	}
+	active = "second"
+	r.Frame()
+	requireCommandHighlight(t, r, "Second")
+	r.Key(0, ui.KeyDown)
+	requireCommandHighlight(t, r, "Second")
+	r.Key(0, ui.KeyEnter)
+	if !slices.Equal(requests, []string{"Run project"}) || !slices.Equal(picks, []string{"Second"}) {
+		t.Fatalf("rejected arrow request changed Enter target: requests=%v picks=%v", requests, picks)
+	}
+	if err := r.Click("First"); err != nil {
+		t.Fatal(err)
+	}
+	requireCommandHighlight(t, r, "Second")
+	if !slices.Equal(requests, []string{"Run project", "first"}) || !slices.Equal(picks, []string{"Second", "First"}) {
+		t.Fatalf("click did not independently activate the requested option: requests=%v picks=%v", requests, picks)
+	}
+	accept, disableHover = true, false
+	r.Frame()
+	run, ok := r.AccessByRole(ui.RoleOption, "Run project")
+	if !ok || run.Offscreen {
+		t.Fatalf("missing visible pointer target: %+v", run)
+	}
+	r.Move(run.Bounds.X+12, run.Bounds.Y+12)
+	requireCommandHighlight(t, r, "Run project")
+	query = "first"
+	r.Frame()
+	requireCommandHighlight(t, r, "First")
+	query = "no such command"
+	r.Frame()
+	r.Key(0, ui.KeyEnter)
+	if active != "" || len(picks) != 2 {
+		t.Fatalf("empty query result left an executable highlight: active=%q picks=%v", active, picks)
+	}
+	query = ""
+	r.Frame()
+	requireCommandHighlight(t, r, "First")
+	active = "last"
+	last := items[len(items)-1]
+	items = items[:len(items)-1]
+	r.Frame()
+	r.Key(0, ui.KeyEnter)
+	if _, ok := commandSelected(r); ok || len(picks) != 2 || active != "last" {
+		t.Fatalf("missing external key selected a fallback: active=%q picks=%v", active, picks)
+	}
+	items = append(items, last)
+	r.Frame()
+	requireCommandHighlight(t, r, "Last")
+	if !slices.Equal(requests, []string{"Run project", "first", "Run project", "first", "", "first"}) || !r.Focused("Search commands") {
+		t.Fatalf("controlled highlight requests=%v input focused=%v", requests, r.Focused("Search commands"))
+	}
+}
+
+func TestCommandDialogControlledHighlightWaitsForLoading(t *testing.T) {
+	open, loading := true, true
+	query, active, chosen := "", "", ""
+	var requests []string
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		CommandDialog(c, &open, &query, CommandProps{
+			Items: []CommandItem{{Label: "Alpha"}, {Label: "Beta"}}, Loading: loading,
+			ActiveKey: &active,
+			OnActiveChange: func(key string) {
+				requests = append(requests, key)
+				active = key
+			},
+			OnSelect: func(item CommandItem) { chosen = item.Value },
+		})
+	}), 480, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.Type("beta")
+	r.Key(0, ui.KeyEnter)
+	if query != "beta" || chosen != "" || len(requests) != 0 || !open {
+		t.Fatalf("loading handled highlight or activation: query=%q requests=%v chosen=%q open=%v", query, requests, chosen, open)
+	}
+	loading = false
+	r.Frame()
+	requireCommandHighlight(t, r, "Beta")
+	loading, query = true, "alpha"
+	r.Frame()
+	if active != "Beta" || len(requests) != 1 {
+		t.Fatalf("loading changed the caller's key: active=%q requests=%v", active, requests)
+	}
+	loading = false
+	r.Frame()
+	requireCommandHighlight(t, r, "Alpha")
+	r.Key(0, ui.KeyEnter)
+	if !slices.Equal(requests, []string{"Beta", "Alpha"}) || chosen != "Alpha" || open {
+		t.Fatalf("post-loading Enter did not finish the dialog: requests=%v chosen=%q open=%v", requests, chosen, open)
+	}
 }
 
 func TestCommandKeyboardLoopBoundsPagesAndNativeEditing(t *testing.T) {
