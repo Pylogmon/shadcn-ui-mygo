@@ -5,9 +5,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // PaginationNav builds the native navigation landmark for explicit page lists.
@@ -23,7 +25,8 @@ func PaginationNav(c *ui.Context, label string, content func(*ui.Context)) ui.El
 }
 
 func PaginationContent(c *ui.Context, content func(*ui.Context)) ui.Element {
-	list := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Wrap().Gap(4).AlignItems(ui.Center).Role(ui.RoleList)
+	style := routeStyleOf(theme.TokensOf(c).Style)
+	list := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Wrap().Gap(style.pageGap).AlignItems(ui.Center).Role(ui.RoleList)
 	if content != nil {
 		list.Children(func() { content(c) })
 	}
@@ -31,7 +34,7 @@ func PaginationContent(c *ui.Context, content func(*ui.Context)) ui.Element {
 }
 
 func PaginationItem(c *ui.Context, content func(*ui.Context)) ui.Element {
-	item := ui.Box(c).Shrink(0).Role(ui.RoleListItem)
+	item := ui.Box(c).Shrink(0).MinWidth(0).MaxWidthPercent(100).Role(ui.RoleListItem)
 	if content != nil {
 		item.Children(func() { content(c) })
 	}
@@ -39,14 +42,18 @@ func PaginationItem(c *ui.Context, content func(*ui.Context)) ui.Element {
 }
 
 func PaginationEllipsis(c *ui.Context) ui.Element {
-	return ui.Box(c).Size(36, 36).Shrink(0).Center().IgnoreInput(true).AccessHidden(true).Children(func() {
-		ui.Icon(c, outlined.MoreHoriz()).Size(16, 16).FontSize(16)
+	style := routeStyleOf(theme.TokensOf(c).Style)
+	return ui.Box(c).Size(style.pageEllipsis, style.pageEllipsis).Shrink(0).Center().IgnoreInput(true).AccessHidden(true).Children(func() {
+		ui.Icon(c, outlined.MoreHoriz()).Size(style.pageDots, style.pageDots)
 	})
 }
 
 type PaginationLinkProps struct {
 	URL, Label       string
 	Active, Disabled bool
+	// Size overrides the default button size for a compound item. Nil uses
+	// square controls for short page numbers and compact previous/next.
+	Size *control.Size
 	// Compact removes the previous/next text while retaining the accessible
 	// label. AlwaysShowText overrides automatic compact sizing below 640 DIPs.
 	Compact, AlwaysShowText bool
@@ -111,64 +118,61 @@ func paginationControl(c *ui.Context, kind paginationControlKind, text string, p
 	width, _ := c.Size()
 	compact := p.Compact || !p.AlwaysShowText && width < 640
 	t := theme.TokensOf(c)
+	style := routeStyleOf(t.Style)
+	size := control.DefaultSize
+	if kind == paginationNumber && utf8.RuneCountInString(text) <= 3 || kind != paginationNumber && compact {
+		size = control.Icon
+	}
+	if p.Size != nil {
+		size = *p.Size
+	}
+	iconOnly := size == control.Icon || size == control.IconExtraSmall || size == control.IconSmall || size == control.IconLarge
+	variant := control.Ghost
+	if p.Active {
+		variant = control.Outline
+	}
+	caption := text
+	if t.EffectiveButtonStyle() == theme.ButtonSera {
+		caption = cases.Upper(language.Make(c.Locale())).String(text)
+	}
 	if p.URL == "" {
 		outer = ui.ButtonBase(c)
 		target = outer
 	} else {
 		outer = ui.Row(c).Role(ui.RoleNone)
 	}
-	motion.ApplyTransition(c, outer.Height(36).MinWidth(36).PaddingX(10).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-		Radius(t.RadiusMD()).Border(1, ui.Transparent).FontSize(14).FontWeight(500).TextColor(t.Foreground))
-	if kind == paginationNumber && utf8.RuneCountInString(text) <= 3 || kind != paginationNumber && compact {
-		outer.Width(36).PaddingX(0)
-	} else if kind == paginationPrevious {
-		outer.PaddingStart(8)
-	} else if kind == paginationNext {
-		outer.PaddingEnd(8)
-	}
 	outer.Children(func() {
 		if p.URL != "" {
 			target = ui.Link(c, "", p.URL).Absolute().Left(-1).Top(-1).Right(-1).Bottom(-1).Background(ui.Transparent).TextColor(ui.Transparent)
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
+		target.Label(label).Disabled(p.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer)
+		height, icon, gap := control.StyleButtonSurface(c, outer, target, control.ButtonProps{Size: size, Variant: variant, Disabled: target.IsDisabled()})
+		outer.MinWidth(height).MaxWidthPercent(100)
+		if !iconOnly {
+			if kind == paginationPrevious {
+				outer.PaddingStart(style.pageArrowPadding)
+			} else if kind == paginationNext {
+				outer.PaddingEnd(style.pageArrowPadding)
+			}
+		}
+		ui.Row(c).MinWidth(0).Gap(gap).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
 			if p.Content != nil {
 				p.Content(c)
 				return
 			}
 			if kind == paginationPrevious {
-				indicator.ChevronDown(c).Rotate(arrow)
+				indicator.ChevronDown(c).Size(icon, icon).FontSize(icon).Rotate(arrow)
 			}
-			if kind == paginationNumber || !compact {
-				ui.Text(c, text).SingleLine()
+			if kind == paginationNumber || !compact && !iconOnly {
+				ui.Text(c, caption).MinWidth(0).SingleLine().ClipX()
 			}
 			if kind == paginationNext {
-				indicator.ChevronDown(c).Rotate(arrow)
+				indicator.ChevronDown(c).Size(icon, icon).FontSize(icon).Rotate(arrow)
 			}
 		})
 	})
-	target.Label(label).Disabled(p.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer)
-	hover := t.Muted
-	if t.Dark {
-		hover = hover.Alpha(.5)
-	}
 	if p.Active {
 		target.Current(ui.CurrentPage)
-		outer.Border(1, t.Border).Background(t.Background)
-		outer.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
-		if t.Dark {
-			outer.BorderColor(t.Input).Background(t.Input.Alpha(.3))
-			hover = t.Input.Alpha(.5)
-		}
-	}
-	if target.IsDisabled() {
-		outer.Opacity(.5)
-	} else {
-		if target.Hovered() || target.Pressed() {
-			outer.Background(hover)
-		}
-		if target.FocusVisible() {
-			outer.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		}
 	}
 	if target.Clicked() && !target.IsDisabled() {
 		outer.SetChanged()

@@ -111,7 +111,7 @@ URL 祖先是真实原生 Link，按 Enter 导航；相对 URL 优先使用当�
 
 完全自定义组合可用 BreadcrumbNav/List/ListItem/Link/Page/Separator/Ellipsis。BreadcrumbLink 的可选 Handle 绑定真实 Link，返回值是可继续设置样式的视觉容器。需要交互省略号时，把 `BreadcrumbEllipsis` 放入实际菜单触发器。单独的 `BreadcrumbEllipsis` 是装饰。
 
-生成和组合式面包屑都按父容器的可用宽度换行。默认标签中的长词也会在需要时折行，原生链接的点击范围覆盖整块标签，读屏仍可获取全名。默认分隔箭头为 14 DIP，随 RTL 镜像。折叠菜单与独立省略号使用同一个 16 DIP 三点图标。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L120)
+生成和组合式面包屑都按父容器的可用宽度换行。原生链接覆盖整块标签，读屏可获取全名。八套共享样式决定字号和间距，Mira 使用更小的省略号，Sera 按当前语言显示大写文字。默认分隔箭头为 14 DIP，随 RTL 镜像。 [固定导航样式度量](../pkg/navigation/testdata/shadcn-routes/style-metrics.json)
 
 在 Gallery 搜索 **Breadcrumb** 可打开 11 个配置，包括点分隔符、独立菜单、装饰性省略号、链接和阿拉伯语及希伯来语布局。示例链接走预览内的 Router。链接组件示例的 `#link-component` 会滚动到当前预览，MyGo Router 的历史记录保存路径和查询参数。
 
@@ -128,10 +128,10 @@ navigation.PaginationWith(c, &page, navigation.PaginationProps{
 
 SiblingCount/BoundaryCount 的指针允许明确配置零；旧 Siblings 零值仍默认一个相邻页。算法只遍历边界和相邻窗口，支持 MaxInt 总页数；默认最多生成 4096 个数字控件，超出请求标记 Invalid/inert，不静默截断。上一页和下一页的身份不随目标页变化，可连续按 Enter 翻页。在 `PaginationWith` 生成的页码列表中，如果当前聚焦的箭头到达边界后禁用，焦点会移到当前页。此时按 Tab 或 Shift+Tab 可以沿原有顺序继续导航。
 
-窄窗口自动省略前后按钮文字，Compact 可显式启用，AlwaysShowText 保留文字。页码在窄容器中换行，箭头适应 RTL。PageContent 为非交互视觉回调，PageLabel 设置完整可访问名称。一至三位页码保持 36 DIP，长页码按原生文字内容宽度展开。极大数字保持完整可访问名称，已在 224 DIP 窗口中验证箭头可点击与持续回焦。完整平台与视觉矩阵仍需验收。
+窄窗口自动省略前后按钮文字，`Compact` 可显式启用，`AlwaysShowText` 保留文字。页码在窄容器中换行，箭头适应 RTL。`PageContent` 为非交互视觉回调，`PageLabel` 设置完整可访问名称。一至三位页码使用当前按钮主题的方形尺寸，长页码按内容宽度展开。极大数字保留完整可访问名称。完整平台与视觉矩阵仍需验收。
 
-**组合式分页**使用 `PaginationNav`、`PaginationContent` 和 `PaginationItem` 排列前后页、页码和省略号。`PaginationLink`、`PaginationPrevious`、`PaginationNext` 共享 `PaginationLinkProps`，可设置原生链接目的地、活动与禁用状态。点击或键盘激活时返回的元素报告 `Changed()`，页码由应用控制。
+**组合式分页**使用 `PaginationNav`、`PaginationContent` 和 `PaginationItem` 排列前后页、页码和省略号。`PaginationLink`、`PaginationPrevious`、`PaginationNext` 共享 `PaginationLinkProps`，可设置原生链接目的地、活动状态和禁用状态，并用 `Size` 指针选择明确的按钮尺寸。点击或键盘激活时返回的元素报告 `Changed()`，页码由应用控制。
 
-生成和组合式分页都使用 Vega 的当前页描边与浅阴影。深色模式的当前页使用输入框色，其他页码使用半透明悬停色。展开的前后页按钮在箭头侧使用 8 DIP 内边距，RTL 布局会镜像。省略号是在 36 DIP 槽位中居中的 16 DIP 图标，键盘和读屏会跳过它。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L909)
+生成和组合式分页都复用按钮的 Outline 当前页样式和 Ghost 普通页样式，显式按钮主题也会生效。分页列表间距、省略号尺寸和箭头侧内距跟随当前组件主题。RTL 布局镜像箭头和内距，键盘与读屏跳过装饰性省略号。 [固定导航样式度量](../pkg/navigation/testdata/shadcn-routes/style-metrics.json)
 
 在 Gallery 搜索 **Pagination** 可打开 9 个配置，包括纯页码、前后页与每页行数选择、可返回上一历史记录的路由链接，以及使用 ١、٢、٣ 的阿拉伯语布局和希伯来语布局。每页行数示例用 250 行演示数据，调整行数后回到第一页。各配置独立保存页码。[上游清单](upstream.json)

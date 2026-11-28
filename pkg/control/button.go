@@ -89,6 +89,44 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 }
 
 func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon bool) ui.Element {
+	m, style, _ := applyButtonSurface(c, b, b, p, addon)
+	caption := label
+	if buttonStyleProfiles[style].uppercase {
+		caption = cases.Upper(language.Make(c.Locale())).String(label)
+		if p.Label == "" && label != "" {
+			b.Label(label)
+		}
+	}
+	b.Children(func() {
+		if p.Loading {
+			indicator.Spinner(c, indicator.Props{Decorative: true, Size: m.icon})
+		} else if p.Icon != nil {
+			ui.Icon(c, p.Icon).Size(m.icon, m.icon)
+		}
+		if caption != "" {
+			text := ui.Text(c, caption).SingleLine()
+			if buttonHasRTLText(caption) {
+				// Shape RTL runs without re-breaking at their measured width.
+				// A constrained button still clips the caption to its own box.
+				text.NoWrap().ClipX()
+			}
+			if p.Variant == Link && (style == theme.ButtonSera || b.Hovered() && !p.Disabled && !p.Loading) {
+				text.Underline().UnderlineOffset(4)
+			}
+		}
+	})
+	return ButtonGroupItem(c, b)
+}
+
+// StyleButtonSurface applies button appearance to a composed surface using a
+// native target's input state. The caller builds its own content. The returned
+// height, icon size and content gap are in DIPs.
+func StyleButtonSurface(c *ui.Context, surface, target ui.Element, p ButtonProps) (height, iconSize, gap float32) {
+	m, _, height := applyButtonSurface(c, surface, target, p, false)
+	return height, m.icon, m.gap
+}
+
+func applyButtonSurface(c *ui.Context, b, target ui.Element, p ButtonProps, addon bool) (buttonStyleSize, theme.ButtonStyle, float32) {
 	t := theme.TokensOf(c)
 	style := t.EffectiveButtonStyle()
 	profile := buttonStyleProfiles[style]
@@ -143,7 +181,7 @@ func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon
 	case Link:
 		bg, fg = ui.Transparent, accent
 	}
-	if !b.IsDisabled() && (b.Hovered() || b.Pressed()) {
+	if !target.IsDisabled() && (target.Hovered() || target.Pressed()) {
 		switch p.Variant {
 		case Outline, Ghost:
 			if customColor {
@@ -213,7 +251,7 @@ func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon
 		}
 		b.Border(1, dangerBorder).Shadow(0, 0, 0, profile.ringWidth, t.Destructive.Alpha(alpha))
 	}
-	if b.FocusVisible() {
+	if target.FocusVisible() {
 		ring := t.Ring.Alpha(profile.ringAlpha)
 		border = t.Ring
 		if p.Variant == Soft || customColor || p.Invalid {
@@ -238,13 +276,8 @@ func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon
 	if p.Label != "" {
 		b.Label(p.Label)
 	}
-	caption := label
 	if profile.uppercase {
 		b.FontWeight(600).LetterSpacing(font * .1)
-		caption = cases.Upper(language.Make(c.Locale())).String(label)
-		if p.Label == "" && label != "" {
-			b.Label(label)
-		}
 	}
 	if p.Disabled {
 		b.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -252,25 +285,7 @@ func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon
 	if p.Loading {
 		b.Cursor(ui.CursorWait)
 	}
-	b.Children(func() {
-		if p.Loading {
-			indicator.Spinner(c, indicator.Props{Decorative: true, Size: m.icon})
-		} else if p.Icon != nil {
-			ui.Icon(c, p.Icon).Size(m.icon, m.icon)
-		}
-		if caption != "" {
-			text := ui.Text(c, caption).SingleLine()
-			if buttonHasRTLText(caption) {
-				// Shape RTL runs without re-breaking at their measured width.
-				// A constrained button still clips the caption to its own box.
-				text.NoWrap().ClipX()
-			}
-			if p.Variant == Link && (style == theme.ButtonSera || b.Hovered() && !p.Disabled && !p.Loading) {
-				text.Underline().UnderlineOffset(4)
-			}
-		}
-	})
-	return ButtonGroupItem(c, b)
+	return m, style, h
 }
 
 func buttonOutline(t *theme.Tokens, style theme.ButtonStyle, active bool) (fill, border ui.Color) {

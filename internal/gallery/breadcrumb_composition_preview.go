@@ -9,6 +9,8 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/navigation"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type breadcrumbCompositionPreviewState struct {
@@ -166,8 +168,13 @@ func (p *breadcrumbCompositionPreviewState) menu(c *ui.Context, h *desktop.Host,
 					Children(func() { navigation.BreadcrumbEllipsis(child) })
 				return
 			}
-			trigger.Label(label).Gap(4).AlignItems(ui.Center).Radius(theme.TokensOf(child).RadiusSM()).FontSize(14).Children(func() {
-				ui.Text(child, label).SingleLine()
+			tokens := theme.TokensOf(child)
+			caption := label
+			if tokens.Style.Normalized() == theme.StyleSera {
+				caption = cases.Upper(language.Make(child.Locale())).String(label)
+			}
+			trigger.Label(label).Gap(4).AlignItems(ui.Center).Radius(tokens.RadiusSM()).Children(func() {
+				ui.Text(child, caption).SingleLine()
 				indicator.ChevronDown(child).Size(14, 14)
 			})
 		}

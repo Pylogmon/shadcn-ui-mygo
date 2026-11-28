@@ -973,13 +973,46 @@ def avatar_metrics(source, digest):
     }
 
 
+def routes_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix, default=None):
+        value = next((word[len(prefix):].rstrip("!") for word in words if word.startswith(prefix)), None)
+        return float(value) * 4 if value is not None else default
+
+    crumb = classes("breadcrumb-list")
+    dots = classes("breadcrumb-ellipsis")
+    pages = classes("pagination-ellipsis")
+    font = re.search(r"text-(xs|sm)(/relaxed)?", " ".join(crumb))
+    size, line = {"xs": (12, 16), "sm": (14, 20)}[font[1]]
+    gap = spacing(crumb, "gap-")
+    return {
+        "sourceSHA256": digest,
+        "crumbFont": size,
+        "crumbLine": 1.625 if font[2] else line / size,
+        "crumbGap": gap,
+        "crumbWideGap": spacing(crumb, "sm:gap-", gap),
+        "crumbItemGap": spacing(classes("breadcrumb-item"), "gap-"),
+        "crumbEllipsis": spacing(dots, "size-"),
+        "crumbDots": spacing(dots, "[&>svg]:size-"),
+        "crumbUppercase": "uppercase" in crumb,
+        "pageGap": spacing(classes("pagination-content"), "gap-"),
+        "pageEllipsis": spacing(pages, "size-"),
+        "pageDots": next(float(word.rsplit(":size-", 1)[1]) * 4 for word in pages if ":size-" in word),
+        "pageArrowPadding": spacing(classes("pagination-previous"), "pl-"),
+        "pageIconButton": spacing(classes("button-size-icon"), "size-"),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
-    "item": item_metrics, "avatar": avatar_metrics,
+    "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
