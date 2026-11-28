@@ -26,6 +26,19 @@ overlay.Dialog(c, &open, overlay.DialogProps{
 
 使用稳定 `ui.Handle` 指定初始焦点和返回焦点；不要保留跨帧 `ui.Element`。嵌套模态建议明确传 `ReturnFocus`：当前 MyGo 在某些嵌套关闭次序下会先聚焦父模态首控件，显式 Handle 可确保返回指定的触发器。退出期间保留动画像素，内容立即禁止输入并移出无障碍树；重开会反转退出。
 
+`Dialog`、`Sheet`、`AlertDialog` 和 `Drawer` 可用 `OnBeforeDismiss` 判断一次用户关闭请求。回调收到 `ModalDismissOutsidePress`、`ModalDismissEscape`、`ModalDismissCloseButton` 或 `ModalDismissSwipe`。返回 `false` 会保留弹窗和草稿，抽屉被拒绝的滑动会回到原吸附点。`PreventOutsideDismiss` 等固定规则先于回调生效。应用仍可直接更新 `open`，例如完成保存后关闭。 [Base UI Dialog 关闭原因](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/dialog/root/DialogRoot.tsx#L92-L103)
+
+```go
+overlay.Dialog(c, &open, overlay.DialogProps{
+    Title: "Edit draft",
+    OnBeforeDismiss: func(reason overlay.ModalDismissReason) bool {
+        return draft == savedDraft
+    },
+}, editDraft)
+```
+
+Gallery 的 Dialog 配置中可以选择「保护未保存的草稿」。输入草稿后按 Escape、点击背景或关闭图标，会提示保存或放弃修改。
+
 `AlertDialog` 的确认返回值只在可用的动作激活时为true，调用方决定何时关闭。异步工作中设置 `Pending` 防止重复确认；默认同时锁定取消和Escape，`AllowCancelWhilePending` 可允许取消。`ActionDisabled`、`CancelDisabled` 可独立控制按钮。`Small` 提供小号布局，`Media` / `Content` 可补充图标和正文。
 
 `DescriptionContent` 可以在说明中构建原生链接，`Description` 仍提供整个确认框的无障碍说明。`StyleCancel`、`StyleAction` 和 `StyleMedia` 可以在当前构建中调整按钮和媒体样式。

@@ -9,6 +9,16 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+// ModalDismissReason identifies the user action that would close a modal.
+type ModalDismissReason uint8
+
+const (
+	ModalDismissOutsidePress ModalDismissReason = iota + 1
+	ModalDismissEscape
+	ModalDismissCloseButton
+	ModalDismissSwipe
+)
+
 type DialogProps struct {
 	Title, Description                          string
 	Width, Height, MaxHeight                    float32
@@ -23,6 +33,9 @@ type DialogProps struct {
 	// space between the header and footer so child lists need no manual height.
 	NoScroll bool
 	Footer   func()
+	// OnBeforeDismiss can reject a user dismissal before open changes.
+	// Programmatic updates to open apply directly.
+	OnBeforeDismiss func(ModalDismissReason) bool
 	// OnOpenChange reports close requests made by this component. Changing the
 	// caller-owned open value before building it does not report a user event.
 	OnOpenChange func(bool)
@@ -41,6 +54,7 @@ type modalOptions struct {
 	duration                                time.Duration
 	initialFocus, returnFocus               *ui.Handle
 	onOpenChange                            func(bool)
+	onBeforeDismiss                         func(ModalDismissReason) bool
 	allowDismiss                            func() bool // Queried once the overlay contents have been built.
 	preview, entranceProgress               float32
 }
@@ -87,9 +101,6 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 	finished := false
 	opening := !s.entered && *open
 	paint := func(back, panel ui.Element) {
-		if !shown && (p.preventOutside && back.Clicked() || p.preventEscape && !back.Clicked()) {
-			shown = true
-		}
 		if !s.entered {
 			panel.Jump("presence", p.entranceProgress)
 			s.entered = true
@@ -136,26 +147,37 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 	// content afterwards so content AutoFocus cannot replace that opener.
 	// Children keeps the real panel's Context, ancestry and native trap.
 	result.Children(func() { paint(backdrop, result) })
-	if p.allowDismiss != nil && !p.allowDismiss() {
-		shown = true
-	} else if p.trapFocus && *open {
-		// Register even when Escape is prevented, so a drawer underneath
-		// cannot take the top scope's Escape.
-		escape := result.OverlayShortcut(0, ui.KeyEscape)
-		if s.trapFocused && !p.preventOutside && result.PressedOutside() {
-			shown, s.outsideDismissed = false, true
-		} else if s.trapFocused && escape && !p.preventEscape {
-			shown = false
+	if *open && (p.allowDismiss == nil || p.allowDismiss()) {
+		var reason ModalDismissReason
+		if p.trapFocus || p.nonModal {
+			// Reserve Escape for the front scope even when dismissal is blocked.
+			escape := result.OverlayShortcut(0, ui.KeyEscape)
+			if !p.trapFocus || s.trapFocused {
+				if !p.preventOutside && result.PressedOutside() {
+					reason = ModalDismissOutsidePress
+				} else if escape && !p.preventEscape {
+					reason = ModalDismissEscape
+				}
+			}
+		} else if !shown {
+			if backdrop.Clicked() {
+				if !p.preventOutside {
+					reason = ModalDismissOutsidePress
+				}
+			} else if !p.preventEscape {
+				reason = ModalDismissEscape
+			}
 		}
-	} else if !p.trapFocus && p.nonModal && ((!p.preventOutside && result.PressedOutside()) || (!p.preventEscape && result.OverlayShortcut(0, ui.KeyEscape))) {
-		shown = false
+		if reason != 0 && requestModalDismiss(open, p.onBeforeDismiss, reason) {
+			s.outsideDismissed = p.trapFocus && reason == ModalDismissOutsidePress
+		}
 	}
 	if opening && p.initialFocus != nil && *open {
 		p.initialFocus.Focus(c)
 	}
-	if !shown {
-		*open = false
+	if before && !*open {
 		s.closing = true
+		result.Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
 		c.Invalidate()
 	}
 	if p.trapFocus {
@@ -165,7 +187,6 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 			backdrop.Modal().DrawOver(func(_ *ui.Painter, _ ui.Rect) { s.trapFocused = backdrop.FocusWithin() })
 		} else {
 			s.trapFocused = false
-			result.Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
 		}
 	}
 	if before != *open && p.onOpenChange != nil {
@@ -176,6 +197,14 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		c.Invalidate()
 	}
 	return result
+}
+
+func requestModalDismiss(open *bool, before func(ModalDismissReason) bool, reason ModalDismissReason) bool {
+	if !*open || before != nil && !before(reason) {
+		return false
+	}
+	*open = false
+	return true
 }
 
 func modalDimension(v, fallback float32) (float32, bool) {
@@ -205,7 +234,10 @@ func Dialog(c *ui.Context, open *bool, p DialogProps, content func()) ui.Element
 	width, validWidth := modalDimension(p.Width, 448)
 	height, validHeight := modalDimension(p.Height, 0)
 	padding := modalSpace(p.ContentPadding, 24)
-	return present(c, open, modalOptions{preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 100 * time.Millisecond, initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange}, func(back, panel ui.Element, progress float32) {
+	return present(c, open, modalOptions{
+		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 100 * time.Millisecond,
+		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
+	}, func(back, panel ui.Element, progress float32) {
 		back.Padding(16).Background(ui.RGBA(0, 0, 0, .1*progress))
 		panel.Column().Gap(modalSpace(p.ContentGap, 24)).Padding(0).Width(width).MaxWidthPercent(100).MaxHeight(maxHeight).MinHeight(0).
 			Radius(t.RadiusXL()).Border(1, t.Foreground.Alpha(.1)).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
@@ -258,7 +290,7 @@ func Dialog(c *ui.Context, open *bool, p DialogProps, content func()) ui.Element
 				modalFooter(c, p.Footer).Padding(top, padding, padding, padding)
 			}
 			if !p.HideClose {
-				modalClose(c, open, "Close dialog", 16)
+				modalClose(c, open, "Close dialog", 16, p.OnBeforeDismiss)
 			}
 		})
 	})
@@ -283,7 +315,7 @@ func modalFooter(c *ui.Context, content func()) ui.Element {
 	}
 	return footer.Children(content)
 }
-func modalClose(c *ui.Context, open *bool, label string, inset float32) ui.Element {
+func modalClose(c *ui.Context, open *bool, label string, inset float32, before func(ModalDismissReason) bool) ui.Element {
 	t := theme.TokensOf(c)
 	b := ui.ButtonBase(c).Label(label).Size(24, 24).Absolute().Top(inset).End(inset).Radius(t.RadiusSM()).Center()
 	if b.Hovered() {
@@ -291,7 +323,7 @@ func modalClose(c *ui.Context, open *bool, label string, inset float32) ui.Eleme
 	}
 	b.Children(func() { ui.Text(c, "×").FontSize(20).TextColor(t.MutedForeground).AccessHidden(true) })
 	if b.Clicked() {
-		*open = false
+		requestModalDismiss(open, before, ModalDismissCloseButton)
 	}
 	return b
 }
@@ -309,8 +341,10 @@ type AlertDialogProps struct {
 	// Style hooks configure the actual native elements for the current build.
 	// They run after default styling and must not retain the Element.
 	StyleCancel, StyleAction, StyleMedia func(ui.Element)
-	OnCancel                             func()
-	InitialFocus, ReturnFocus            *ui.Handle
+	// OnBeforeDismiss can reject an enabled Cancel button or Escape dismissal.
+	OnBeforeDismiss           func(ModalDismissReason) bool
+	OnCancel                  func()
+	InitialFocus, ReturnFocus *ui.Handle
 }
 
 // AlertDialog returns true once per enabled action, without automatically
@@ -354,8 +388,7 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 			if p.InitialFocus == nil && !cb.IsDisabled() {
 				cb.AutoFocus()
 			}
-			if cb.Clicked() {
-				*open = false
+			if cb.Clicked() && requestModalDismiss(open, p.OnBeforeDismiss, ModalDismissCloseButton) {
 				if p.OnCancel != nil {
 					p.OnCancel()
 				}
@@ -377,7 +410,11 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 			accepted = b.Clicked()
 		})
 	}
-	dialog := Dialog(c, open, DialogProps{Title: p.Title, Description: p.Description, HideHeader: true, Width: width, HideClose: true, PreventOutsideDismiss: true, PreventEscapeDismiss: locked, InitialFocus: p.InitialFocus, ReturnFocus: p.ReturnFocus, Footer: footer}, func() {
+	dialog := Dialog(c, open, DialogProps{
+		Title: p.Title, Description: p.Description, HideHeader: true, Width: width, HideClose: true,
+		PreventOutsideDismiss: true, PreventEscapeDismiss: locked, InitialFocus: p.InitialFocus, ReturnFocus: p.ReturnFocus,
+		OnBeforeDismiss: p.OnBeforeDismiss, Footer: footer,
+	}, func() {
 		t := theme.TokensOf(c)
 		center := p.Small || windowWidth < 640
 		header := ui.Column(c).FillWidth().Shrink(0).Gap(6).AlignItems(ui.Center).TextAlign(ui.Center)
@@ -434,9 +471,11 @@ type SheetProps struct {
 	ContentPadding, ContentGap                  *float32
 	// Header optionally replaces the visible title and description. The
 	// Title and Description fields still label the native modal.
-	Header       func()
-	Footer       func()
-	OnOpenChange func(bool)
+	Header func()
+	Footer func()
+	// OnBeforeDismiss can reject a user dismissal before open changes.
+	OnBeforeDismiss func(ModalDismissReason) bool
+	OnOpenChange    func(bool)
 }
 
 func logicalSide(side Placement, logical bool, direction ui.Direction) Placement {
@@ -463,7 +502,10 @@ func Sheet(c *ui.Context, open *bool, p SheetProps, content func()) ui.Element {
 	size, valid := modalDimension(p.Size, 384)
 	size = min(size, max(float32(1), available*.9))
 	padding := modalSpace(p.ContentPadding, 16)
-	return present(c, open, modalOptions{preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 200 * time.Millisecond, initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange}, func(back, panel ui.Element, progress float32) {
+	return present(c, open, modalOptions{
+		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, duration: 200 * time.Millisecond,
+		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
+	}, func(back, panel ui.Element, progress float32) {
 		back.Background(ui.RGBA(0, 0, 0, .1*progress))
 		panel.Column().Gap(modalSpace(p.ContentGap, 16)).Padding(padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
 			Label(p.Title).Description(p.Description).Absolute().Opacity(progress).Invalid(!valid).Border(1, t.Border)
@@ -493,7 +535,7 @@ func Sheet(c *ui.Context, open *bool, p SheetProps, content func()) ui.Element {
 				modalFooter(c, p.Footer)
 			}
 			if !p.HideClose {
-				modalClose(c, open, "Close sheet", 16)
+				modalClose(c, open, "Close sheet", 16, p.OnBeforeDismiss)
 			}
 		})
 	})

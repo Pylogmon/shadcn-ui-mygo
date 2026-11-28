@@ -163,8 +163,8 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		r.Type(text)
 		r.Frame()
 	}
-	if len(dialogCompositionRecipes) != 12 || p.recipe != "demo" {
-		t.Fatal("the source dialog catalogue is incomplete")
+	if len(dialogCompositionRecipes) != 13 || p.recipe != "demo" {
+		t.Fatal("expected twelve source dialog recipes and the draft protection example")
 	}
 	open("Open Dialog", "Edit profile")
 	if !access(ui.RoleTextField, "Name").Focused || access(ui.RoleDialog, "Edit profile").Bounds.W != 384 {
@@ -389,6 +389,19 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("narrow source footer buttons did not stretch in their reversed column")
 	}
 	dialogCompositionSnapshot(t, r, "dialog-hebrew-narrow-dark")
+	closeModal()
+	choose("guarded")
+	open("Edit draft", "Edit draft")
+	r.Type("Unsaved draft")
+	r.Key(0, ui.KeyEscape)
+	if !p.draft().open || !r.Focused("Draft") || !r.HasText("Save or discard your draft before closing.") {
+		t.Fatal("the draft guard did not preserve the editor or show its status")
+	}
+	click(ui.RoleButton, "Save draft")
+	if p.draft().open || p.draft().saved["draft"] != "Unsaved draft" {
+		t.Fatal("explicit Save did not close and retain the local draft")
+	}
+	open("Edit draft", "Edit draft")
 	closeModal()
 	visible = false
 	r.Frame()

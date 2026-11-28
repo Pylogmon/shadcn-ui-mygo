@@ -30,6 +30,7 @@ type dialogCompositionDraft struct {
 	trigger, nameTarget                    ui.Handle
 	saved                                  map[string]string
 	changes, saves, actions                int
+	guardHint                              bool
 }
 
 var dialogCompositionRecipes = []control.Option{
@@ -45,6 +46,7 @@ var dialogCompositionRecipes = []control.Option{
 	{Value: "create-sticky", Label: "Create: With Sticky Footer"},
 	{Value: "create-no-close", Label: "Create: No Close Button"},
 	{Value: "create-chat", Label: "Create: Chat Settings"},
+	{Value: "guarded", Label: "Protect unsaved draft"},
 }
 
 func (p *dialogCompositionPreviewState) initialize(native bool) {
@@ -131,6 +133,10 @@ func dialogSourceHeader(c *ui.Context, title, description string) {
 
 func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
 	d := p.draft()
+	if p.recipe == "guarded" {
+		dialogGuardedDraft(c, d)
+		return
+	}
 	words := dialogSourceProfileWords("en")
 	width := float32(448)
 	hideClose, profile, scrollable, sticky := false, false, false, false
@@ -262,6 +268,36 @@ func (p *dialogCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nat
 	} else {
 		build()
 	}
+}
+
+func dialogGuardedDraft(c *ui.Context, d *dialogCompositionDraft) {
+	if control.Button(c, tr(c, "Edit draft"), control.ButtonProps{Variant: control.Outline}).Bind(&d.trigger).Clicked() {
+		d.open, d.guardHint = true, false
+	}
+	overlay.Dialog(c, &d.open, overlay.DialogProps{
+		Title: tr(c, "Edit draft"), InitialFocus: &d.nameTarget, ReturnFocus: &d.trigger,
+		OnBeforeDismiss: func(overlay.ModalDismissReason) bool {
+			unchanged := d.about == d.saved["draft"]
+			if !unchanged {
+				d.guardHint = true
+				c.Invalidate()
+			}
+			return unchanged
+		},
+		Footer: func() {
+			if control.Button(c, tr(c, "Discard draft"), control.ButtonProps{Variant: control.Outline}).Clicked() {
+				d.about, d.open = d.saved["draft"], false
+			}
+			if control.Button(c, tr(c, "Save draft"), control.ButtonProps{}).Clicked() {
+				d.saved, d.open = map[string]string{"draft": d.about}, false
+			}
+		},
+	}, func() {
+		control.Input(c, &d.about, control.InputProps{Label: tr(c, "Draft"), Handle: &d.nameTarget})
+		if d.guardHint && d.about != d.saved["draft"] {
+			ui.Text(c, tr(c, "Save or discard your draft before closing.")).Role(ui.RoleStatus)
+		}
+	})
 }
 
 var dialogChatSections = []control.Option{{Value: "general", Label: "General"}, {Value: "notifications", Label: "Notifications"}, {Value: "personalization", Label: "Personalization"}, {Value: "security", Label: "Security"}}

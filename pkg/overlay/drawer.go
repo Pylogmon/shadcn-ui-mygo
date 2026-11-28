@@ -49,7 +49,9 @@ type DrawerProps struct {
 	NoScroll     bool
 	Footer       func()
 	OnSnapChange func(index int)
-	OnOpenChange func(bool)
+	// OnBeforeDismiss can reject a user dismissal, including a swipe to close.
+	OnBeforeDismiss func(ModalDismissReason) bool
+	OnOpenChange    func(bool)
 	// DismissThreshold is the fraction below the smallest snap needed to close,
 	// default 1/3, or 1/2 with sequential snapping. A fast flick may also
 	// close the drawer.
@@ -412,7 +414,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	result := present(c.Key(drawerPresenceKey(marker.ID())), open, modalOptions{
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss,
 		nonModal: p.NonModal, trapFocus: p.TrapFocus, duration: presenceDuration,
-		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange,
+		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
 		allowDismiss: func() bool { return s.nested == 0 },
 		preview:      previewProgress, entranceProgress: entranceProgress,
 	}, func(back, panel ui.Element, progress float32) {
@@ -498,6 +500,9 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				passedClose = fastClose || position > closeAt
 			}
 			if !p.PreventSwipeDismiss && passedClose {
+				if !requestModalDismiss(open, p.OnBeforeDismiss, ModalDismissSwipe) {
+					return drawerPoint(full-points[s.index], side)
+				}
 				if paintBackdrop {
 					// Continue the exit from the visible shade at release.
 					shade := drawerBackdropShade(full, visualSnapPoints, released)
@@ -507,7 +512,6 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				s.swipeExitFrom = max(0, min(full, released))
 				s.swipeExitDuration = drawerSwipeExitTiming(full-s.swipeExitFrom, velocity)
 				panel.Jump("drawer-swipe-exit", 0)
-				*open = false
 				c.Invalidate()
 				// Hold the release pose. The next build starts both the timed
 				// translation and the shared modal exit from this frame.
@@ -662,7 +666,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				})
 			}
 			if !p.HideClose {
-				closeButton = modalClose(c, open, "Close drawer", 16)
+				closeButton = modalClose(c, open, "Close drawer", 16, p.OnBeforeDismiss)
 			}
 		})
 		// The nested modal still owns input while the rear content is revealed.

@@ -73,23 +73,33 @@ func TestDrawerSequentialSnapUsesDistanceAndHonorsDismissalPolicy(t *testing.T) 
 		distance  float32
 		threshold float32
 		protect   bool
+		veto      bool
 		want      int
 		closed    bool
 	}{
-		{"long drag crosses multiple stops", 2, 265, 0, false, 0, false},
-		{"between stops favors the more open stop", 2, 215, 0, false, 1, false},
-		{"halfway tie stays open", 0, 60, 0, false, 0, false},
-		{"past halfway closes", 0, 65, 0, false, 0, true},
-		{"custom threshold", 0, 58, .4, false, 0, true},
-		{"protected from swipe dismissal", 0, 90, 0, true, 0, false},
+		{"long drag crosses multiple stops", 2, 265, 0, false, false, 0, false},
+		{"between stops favors the more open stop", 2, 215, 0, false, false, 1, false},
+		{"halfway tie stays open", 0, 60, 0, false, false, 0, false},
+		{"past halfway closes", 0, 65, 0, false, false, 0, true},
+		{"custom threshold", 0, 58, .4, false, false, 0, true},
+		{"protected from swipe dismissal", 0, 90, 0, true, false, 0, false},
+		{"vetoed long swipe returns to the current stop", 2, 355, 0, false, true, 2, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			open, index := true, test.initial
 			changed := 0
+			attempted := 0
 			r := ui.NewTesterWith(view(func(c *ui.Context) {
 				Drawer(c, &open, DrawerProps{Title: "Distance drawer", HandleOnly: true, HideClose: true,
 					SnapPoints: []DrawerSnapPoint{{Size: 120}, {Size: 250}, {Size: 400}}, SnapToSequentialPoints: true,
 					ActiveSnap: &index, DismissThreshold: test.threshold, PreventSwipeDismiss: test.protect,
+					OnBeforeDismiss: func(reason ModalDismissReason) bool {
+						if reason != ModalDismissSwipe || !open {
+							t.Fatalf("unexpected swipe proposal: reason=%v open=%v", reason, open)
+						}
+						attempted++
+						return !test.veto
+					},
 					OnSnapChange: func(int) { changed++ }}, nil)
 			}), 640, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			h, ok := r.AccessByRole(ui.RoleSlider, "Resize drawer")
@@ -108,6 +118,13 @@ func TestDrawerSequentialSnapUsesDistanceAndHonorsDismissalPolicy(t *testing.T) 
 			}
 			if index != test.want || open != !test.closed || changed != wantChanges {
 				t.Fatalf("distance resolved to open=%v index=%d callbacks=%d", open, index, changed)
+			}
+			wantAttempts := 0
+			if test.closed || test.veto {
+				wantAttempts = 1
+			}
+			if attempted != wantAttempts {
+				t.Fatalf("swipe proposed %d closes, want %d", attempted, wantAttempts)
 			}
 			if open {
 				h, _ = r.AccessByRole(ui.RoleSlider, "Resize drawer")

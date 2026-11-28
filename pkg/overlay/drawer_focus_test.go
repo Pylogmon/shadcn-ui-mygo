@@ -73,6 +73,7 @@ func TestDrawerTrapFocusKeepsKeyboardAndAllowsBackgroundPointer(t *testing.T) {
 
 func TestDrawerTrapFocusOutsidePressRetainsClickedFocusDuringExit(t *testing.T) {
 	open, backgroundClicks, requests := false, 0, 0
+	allow, attempts := false, 0
 	var opener ui.Handle
 	r := ui.NewTester(view(func(c *ui.Context) {
 		if ui.Button(c, "Open drawer").Bind(&opener).Clicked() {
@@ -82,6 +83,13 @@ func TestDrawerTrapFocusOutsidePressRetainsClickedFocusDuringExit(t *testing.T) 
 			backgroundClicks++
 		}
 		Drawer(c, &open, DrawerProps{Title: "Click through", Size: 180, HideClose: true, TrapFocus: true, ReturnFocus: &opener,
+			OnBeforeDismiss: func(reason ModalDismissReason) bool {
+				if reason != ModalDismissOutsidePress {
+					t.Fatalf("unexpected dismissal reason %v", reason)
+				}
+				attempts++
+				return allow
+			},
 			OnOpenChange: func(bool) { requests++ }}, func() { ui.Button(c, "Inside target") })
 	}), 740, 510)
 	outside, ok := r.Find("Outside target")
@@ -93,7 +101,13 @@ func TestDrawerTrapFocusOutsidePressRetainsClickedFocusDuringExit(t *testing.T) 
 	}
 	r.Advance(530 * time.Millisecond)
 	r.ClickAt(outside.X+outside.W/2, outside.Y+outside.H/2)
-	if open || requests != 1 || backgroundClicks != 1 || !r.Focused("Outside target") {
+	r.Key(0, ui.KeyTab)
+	if !open || requests != 0 || attempts != 1 || backgroundClicks != 1 || !r.Focused("Inside target") {
+		t.Fatalf("denied outside press lost the trap or blocked background input: open=%v requests=%d attempts=%d clicks=%d focus=%v", open, requests, attempts, backgroundClicks, focusedModalControls(r))
+	}
+	allow = true
+	r.ClickAt(outside.X+outside.W/2, outside.Y+outside.H/2)
+	if open || requests != 1 || attempts != 2 || backgroundClicks != 2 || !r.Focused("Outside target") {
 		t.Fatalf("dismissal did not preserve the clicked target: open=%v requests=%d clicks=%d focus=%v", open, requests, backgroundClicks, focusedModalControls(r))
 	}
 	if _, ok := r.AccessByRole(ui.RoleDialog, "Click through"); ok {

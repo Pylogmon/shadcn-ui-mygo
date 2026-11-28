@@ -3,6 +3,7 @@ package overlay
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ func TestDialogClosingContentLeavesInputAndAccessibilityImmediately(t *testing.T
 
 func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 	outer, inner, actions := false, false, 0
+	outerAttempts, innerAttempts := 0, 0
 	var first, innerFirst, innerRestore, restore ui.Handle
 	r := ui.NewTester(view(func(c *ui.Context) {
 		if ui.Button(c, "Open outer").Clicked() {
@@ -42,12 +44,14 @@ func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 			actions++
 		}
 		Dialog(c, &outer, DialogProps{Title: "Outer", HideClose: true, InitialFocus: &first, ReturnFocus: &restore,
-			Footer: func() { ui.Button(c, "Outer footer") }}, func() {
+			OnBeforeDismiss: func(ModalDismissReason) bool { outerAttempts++; return true },
+			Footer:          func() { ui.Button(c, "Outer footer") }}, func() {
 			ui.Button(c, "Outer first").Bind(&first)
 			if ui.Button(c, "Open inner").Bind(&innerRestore).Clicked() {
 				inner = true
 			}
-			Dialog(c, &inner, DialogProps{Title: "Inner", HideClose: true, InitialFocus: &innerFirst, ReturnFocus: &innerRestore}, func() {
+			Dialog(c, &inner, DialogProps{Title: "Inner", HideClose: true, InitialFocus: &innerFirst, ReturnFocus: &innerRestore,
+				OnBeforeDismiss: func(ModalDismissReason) bool { innerAttempts++; return false }}, func() {
 				ui.Button(c, "Inner first").Bind(&innerFirst)
 				if ui.Button(c, "Close inner").Clicked() {
 					inner = false
@@ -68,6 +72,10 @@ func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 	r.Advance(200 * time.Millisecond)
 	if !r.Focused("Inner first") {
 		t.Fatal("nested initial focus did not use bound control")
+	}
+	r.Key(0, ui.KeyEscape)
+	if !outer || !inner || outerAttempts != 0 || innerAttempts != 1 || !r.Focused("Inner first") {
+		t.Fatal("vetoed inner Escape escaped its native scope")
 	}
 	for i := 0; i < 6; i++ {
 		r.Key(0, ui.KeyTab)
@@ -124,6 +132,105 @@ func TestDialogExitCanReverseWithoutReplacingNativeModal(t *testing.T) {
 	}
 	if !r.Focused("Reversible action") || r.FramePending() {
 		t.Fatal("reopened content remained inert or animation never settled")
+	}
+}
+
+func TestDialogAndSheetDismissGuardPreservesNativeDraft(t *testing.T) {
+	for _, sheet := range []bool{false, true} {
+		t.Run(map[bool]string{false: "dialog", true: "sheet"}[sheet], func(t *testing.T) {
+			open, allow := true, false
+			var editor, opener ui.Handle
+			var draft string
+			var reasons []ModalDismissReason
+			var changes int
+			guard := func(reason ModalDismissReason) bool {
+				if !open {
+					t.Fatal("guard observed a committed close")
+				}
+				reasons = append(reasons, reason)
+				return allow
+			}
+			changed := func(next bool) {
+				if next || open {
+					t.Fatal("close callback preceded the committed change")
+				}
+				changes++
+			}
+			closeLabel := "Close dialog"
+			if sheet {
+				closeLabel = "Close sheet"
+			}
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				if ui.Button(c, "Open draft").Bind(&opener).Clicked() {
+					open = true
+				}
+				content := func() { ui.TextInput(c, &draft).Label("Draft editor").Bind(&editor) }
+				if sheet {
+					Sheet(c, &open, SheetProps{Title: "Draft", Side: Right, InitialFocus: &editor, ReturnFocus: &opener, OnBeforeDismiss: guard, OnOpenChange: changed}, content)
+				} else {
+					Dialog(c, &open, DialogProps{Title: "Draft", InitialFocus: &editor, ReturnFocus: &opener, OnBeforeDismiss: guard, OnOpenChange: changed}, content)
+				}
+			}), 680, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.Type("unsaved")
+			r.Key(0, ui.KeyEscape)
+			if !r.Focused("Draft editor") {
+				t.Fatal("denied Escape lost editor focus")
+			}
+			r.ClickAt(4, 4)
+			if err := r.Click(closeLabel); err != nil {
+				t.Fatal(err)
+			}
+			if !open || draft != "unsaved" || changes != 0 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissEscape, ModalDismissOutsidePress, ModalDismissCloseButton}) {
+				t.Fatalf("denied actions changed the modal or draft: open=%t draft=%q reasons=%v commits=%d", open, draft, reasons, changes)
+			}
+			if _, ok := r.AccessByRole(ui.RoleTextField, "Draft editor"); !ok {
+				t.Fatal("denied close removed the editor from accessibility")
+			}
+			allow = true
+			r.Key(0, ui.KeyEscape)
+			if open || changes != 1 || len(reasons) != 4 || !r.Focused("Open draft") {
+				t.Fatalf("accepted Escape failed to close once and restore focus: open=%t reasons=%v commits=%d", open, reasons, changes)
+			}
+			open = true
+			r.Frame()
+			allow, open = false, false
+			r.Frame()
+			if len(reasons) != 4 || changes != 1 {
+				t.Fatal("programmatic close invoked the user dismissal callbacks")
+			}
+		})
+	}
+}
+
+func TestAlertDialogGuardRespectsPendingAndDelaysCancelCallback(t *testing.T) {
+	open, pending, allow := true, true, false
+	var reasons []ModalDismissReason
+	cancels := 0
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		AlertDialog(c, &open, AlertDialogProps{Title: "Pending confirmation", Pending: pending,
+			OnBeforeDismiss: func(reason ModalDismissReason) bool { reasons = append(reasons, reason); return allow },
+			OnCancel:        func() { cancels++ },
+		})
+	}), 680, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.Key(0, ui.KeyEscape)
+	r.ClickAt(4, 4)
+	if !open || len(reasons) != 0 {
+		t.Fatal("pending Escape or outside press reached the alert guard")
+	}
+	pending = false
+	r.Frame()
+	if err := r.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if !open || cancels != 0 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissCloseButton}) {
+		t.Fatal("vetoed Cancel called OnCancel or closed the alert")
+	}
+	allow = true
+	if err := r.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if open || cancels != 1 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissCloseButton, ModalDismissCloseButton}) {
+		t.Fatal("accepted Cancel did not close and notify once")
 	}
 }
 
