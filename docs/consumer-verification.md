@@ -126,6 +126,16 @@ Root核验14命令日志、全部Git／ZIP原文、消费者与图片哈希及�
 
 探针源码、二进制元数据和运行日志保留在 `build/consumer-verification/run-2545679452/appkit`。元数据确认使用 `995b059` 的模块制品和 MyGo v0.10.0。
 
+### 八套样式明暗对照
+
+同一模块制品和 WebKit 分别渲染五类控件。每套样式在浅色、深色各比较 14 个样例，涵盖 Button 的三种尺寸和禁用状态、Input 的正常／禁用／错误状态、Checkbox 的两种选中状态、Switch 的两种尺寸以及 Badge 的实心和描边变体。
+
+WebKit 使用固定版 shadcn 的八份样式和 `globals.css` 中的主题映射。九份文件的 SHA-256 与源清单相符。Tailwind 4.3.0 的发布包完整性值与固定 lockfile 相符。浏览器和原生样例使用同一份 Neutral 色值和 10 DIP 圆角基准，以便观察组件样式。
+
+224 个样例的高度差均小于 0.01 DIP。Checkbox、Switch 与统一设为 140 DIP 的 Input 共 128 个宽度读数一致。按内容定宽的 Button 和 Badge 最大相差 0.14 DIP。逐张查看八幅对照图，所抽查的圆角、禁用、错误描边和选中样式与参考图一致，保留字形抗锯齿与阴影的细微差别。其余组件、焦点与动画状态、字体及缩放留待完整视觉验收。
+
+PNG、测量值 `measurements.json`、参考 CSS 和生成脚本保存在 `build/consumer-verification/run-2545679452/visual`。`compare-*.png` 左侧是 WebKit，右侧是 MyGo，上排浅色，下排深色。
+
 ### 之前的实窗验证
 
 2026-11-28 验证提交 `09d04e00ec28036f72dba5e871e3c6e4907df71d`，伪版本为 `v0.0.0-20261128061250-09d04e00ec28`。模块 ZIP 的 SHA-256 为 `3b85274be48ca7195c5df0f3d13485b11a3075907c1ee40ee7e26cce17165f17`，其中 1566 个文件与该提交的 Git 归档逐字节一致。两个外部模块都使用独立空缓存，关闭 `GOWORK`，依赖图无 `replace`。标准八步通过。新进程恢复主题后的主区域像素一致，已查看消费者两张图和 Gallery 明暗两张图。
