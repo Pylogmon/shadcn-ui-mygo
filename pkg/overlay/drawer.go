@@ -615,9 +615,9 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			return drawerPoint(positions.stop(points[s.index]), side)
 		}
 		snap := func(projected ui.Point) ui.Point {
-			vx, vy, _ := draggable.DragEnded()
+			vx, vy, released := draggable.DragEnded()
 			return releaseSwipe(drawerAxis(projected, side), drawerAxis(s.offset, side),
-				drawerAxis(ui.Point{X: vx, Y: vy}, side), draggable.PressCanceled())
+				drawerAxis(ui.Point{X: vx, Y: vy}, side), !released)
 		}
 		canDrag := valid && !disableSwipe && !s.cancelGesture && !measuring && !exitingSwipe && !preview
 		dragEnabled := canDrag && *open

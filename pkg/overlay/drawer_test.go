@@ -342,6 +342,73 @@ func TestDrawerNativeDragCancelClickAndVelocity(t *testing.T) {
 	}
 }
 
+func TestDrawerNativeFingerCancelKeepsSnapAndOpenState(t *testing.T) {
+	for _, handleOnly := range []bool{false, true} {
+		t.Run(fmt.Sprint("handleOnly=", handleOnly), func(t *testing.T) {
+			open, index, changes, dismissals := true, 1, 0, 0
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				Drawer(c, &open, DrawerProps{
+					Title: "Touch drawer", HideHeader: true, HideClose: true, HandleOnly: handleOnly,
+					SnapPoints: []DrawerSnapPoint{{Size: 180}, {Size: 360}}, ActiveSnap: &index,
+					KeepSnapOnDismiss: true,
+					OnSnapChange:      func(int) { changes++ },
+					OnBeforeDismiss: func(reason ModalDismissReason) bool {
+						if reason == ModalDismissSwipe {
+							dismissals++
+						}
+						return true
+					},
+				}, nil)
+			}), 600, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			dialog := func() ui.AccessInfo {
+				t.Helper()
+				a, ok := r.AccessByRole(ui.RoleDialog, "Touch drawer")
+				if !ok {
+					t.Fatal("missing open drawer")
+				}
+				return a
+			}
+			drag := func(distance float32) (x, y float32) {
+				start := dialog().Bounds
+				x, y = start.X+100, start.Y+16
+				if handleOnly {
+					grip, ok := r.AccessByRole(ui.RoleSlider, "Resize drawer")
+					if !ok {
+						t.Fatal("missing swipe handle")
+					}
+					x, y = grip.Bounds.X+grip.Bounds.W/2, grip.Bounds.Y+grip.Bounds.H/2
+				}
+				r.FingerDown(x, y)
+				r.FingerMove(x, y+distance)
+				if got := dialog().Bounds.Y - start.Y; got < distance-1 {
+					t.Fatalf("native drag did not move the panel: travel=%v want=%v", got, distance)
+				}
+				return x, y + distance
+			}
+			start := dialog().Bounds.Y
+			for _, distance := range []float32{125, 280} {
+				drag(distance)
+				r.FingerCancel()
+				if !open || index != 1 || changes != 0 || dismissals != 0 || dialog().Bounds.Y != start {
+					t.Fatalf("canceled finger changed the drawer: open=%v index=%d changes=%d dismissals=%d", open, index, changes, dismissals)
+				}
+			}
+			x, y := drag(125)
+			r.Advance(200 * time.Millisecond)
+			r.FingerUp(x, y)
+			if !open || index != 0 || changes != 1 {
+				t.Fatalf("completed swipe should change to the compact snap once: open=%v index=%d changes=%d", open, index, changes)
+			}
+			x, y = drag(100)
+			r.Advance(200 * time.Millisecond)
+			r.FingerUp(x, y)
+			if open || dismissals != 1 {
+				t.Fatalf("completed swipe past the threshold should dismiss once: open=%v dismissals=%d", open, dismissals)
+			}
+		})
+	}
+}
+
 func TestDrawerNonModalLetsBackgroundReceiveOutsidePress(t *testing.T) {
 	open, actions, changes := true, 0, 0
 	r := ui.NewTester(view(func(c *ui.Context) {

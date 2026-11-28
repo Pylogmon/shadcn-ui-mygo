@@ -73,7 +73,7 @@ Drawer 跟随八套共享样式的标题、圆角、滑柄、边框和遮罩。M
 
 捕获期间改变尺寸、边、滑动模式、吸附点或受控索引会取消旧手势并回到目标，保留正文编辑器身份。
 
-`HandleOnly` 仅允许从可见拖动柄滑动，拖动柄也支持方向键/Home/End；`ShowSwipeHandle` 在整面板模式显示拖动柄。`DisableSwipe` 禁用滑动，`PreventSwipeDismiss` 保留吸附但禁止滑动关闭。`NonModal` 允许背景继续接收输入。
+`HandleOnly` 仅允许从可见拖动柄滑动，拖动柄也支持方向键/Home/End；`ShowSwipeHandle` 在整面板模式显示拖动柄。触屏从面板或拖动柄开始的滑动被系统取消时，抽屉回到原档位。`DisableSwipe` 禁用滑动，`PreventSwipeDismiss` 保留吸附但禁止滑动关闭。`NonModal` 允许背景继续接收输入。
 
 `TrapFocus: true` 让 Tab 和 Shift+Tab 留在抽屉内，同时允许指针点击和滚动背景。它优先于 `NonModal`。抽屉开启时，底层页面从可访问树中隐藏。点击外部默认关闭最上面的焦点锁定抽屉，焦点留在实际接收点击的控件上。设置 `PreventOutsideDismiss` 可让抽屉继续打开，背景仍能响应指针。 [Base UI Drawer 模式](https://base-ui.com/react/components/drawer#root)
 
