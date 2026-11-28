@@ -117,6 +117,11 @@ func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
 	if p.drafts["create-many"].query != "" {
 		t.Fatal("Create inherited the docs search")
 	}
+	r.Key(ui.Alt, ui.KeyDown)
+	next := routeCompositionAccess(t, r, ui.RoleOption, "New File")
+	if !next.Selected || next.Offscreen || !r.Focused(commandSourceInput) {
+		t.Fatalf("Alt+Down did not reveal the first action while preserving search focus: %+v", next)
+	}
 	r.Key(0, ui.KeyEscape)
 	choose("Scrollable Command (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
