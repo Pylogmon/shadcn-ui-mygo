@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/gallery"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func main() {
@@ -29,20 +28,11 @@ func main() {
 	default:
 		log.Fatalf("unsupported Gallery language %q; use en or zh-Hans", locale)
 	}
-	state := gallery.New()
+	state, err := newGalleryState(*preset, *dark, *snapshot != "")
+	if err != nil {
+		log.Fatal(err)
+	}
 	state.Page = *page
-	if *preset != "" {
-		data, err := os.ReadFile(*preset)
-		if err != nil {
-			log.Fatal(err)
-		}
-		if err := state.ImportPreset(string(data)); err != nil {
-			log.Fatal(err)
-		}
-	}
-	if *dark {
-		state.Theme.Mode = theme.DarkMode
-	}
 	if *snapshot != "" {
 		f, err := os.Create(*snapshot)
 		if err != nil {

@@ -38,6 +38,8 @@ var bodyFonts = fontChoices(false)
 var headingFonts = fontChoices(true)
 var radiusValues = []float32{0, 4, 6, 8, 10, 12, 16, 24}
 
+const MaxPresetBytes = 16 * 1024
+
 func DefaultPreset() Preset {
 	return Preset{Version: 1, Base: "neutral", Accent: "neutral", Chart: "neutral", Radius: 10, BodyFont: "inter", HeadingFont: theme.FontInherit, Appearance: theme.System, NativeMenus: false, MenuColor: theme.MenuDefault, MenuAccent: theme.MenuSubtle}
 }
@@ -70,7 +72,7 @@ func (p Preset) Validate() error {
 }
 
 func ParsePreset(source string) (Preset, error) {
-	if len(source) > 16*1024 {
+	if len(source) > MaxPresetBytes {
 		return Preset{}, fmt.Errorf("preset exceeds 16 KiB")
 	}
 	var p Preset
@@ -146,6 +148,16 @@ func (p Preset) HeadingFamily() string {
 	return nativeFont(font)
 }
 
+// NewWithPreset starts a fresh Gallery at the supplied design.
+func NewWithPreset(p Preset) (*State, error) {
+	s := New()
+	if err := s.ApplyPreset(p); err != nil {
+		return nil, err
+	}
+	s.undo = nil
+	return s, nil
+}
+
 func (s *State) ApplyPreset(p Preset) error {
 	if err := p.Validate(); err != nil {
 		return err
@@ -174,6 +186,9 @@ func (s *State) setPreset(p Preset) {
 	s.Theme.ReduceMotion = p.ReduceMotion
 	s.Theme.MenuColor, s.Theme.MenuAccent = p.MenuColor, p.MenuAccent
 	s.lastThemeMode = p.Appearance
+	if s.OnPresetChange != nil {
+		s.OnPresetChange(p)
+	}
 }
 func (s *State) ImportPreset(source string) error {
 	p, err := ParsePreset(source)
@@ -206,7 +221,13 @@ func (s *State) Redo() bool {
 	return true
 }
 func (s *State) Reset() {
-	if err := s.ApplyPreset(DefaultPreset()); err != nil {
+	defaults := DefaultPreset()
+	if s.Config == defaults && s.PresetWarning != "" && s.OnPresetChange != nil {
+		// Reset also retries storage after a failed load or save.
+		s.OnPresetChange(defaults)
+		return
+	}
+	if err := s.ApplyPreset(defaults); err != nil {
 		s.status = err.Error()
 	}
 }

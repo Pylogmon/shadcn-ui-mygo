@@ -22,7 +22,11 @@ import (
 type State struct {
 	// OnLocaleChange lets an embedding host apply language changes. By default,
 	// the Gallery uses MyGo's application language, including its persistence.
-	OnLocaleChange      func(string)
+	OnLocaleChange func(string)
+	// OnPresetChange receives the current design after an edit or a storage retry.
+	OnPresetChange func(Preset)
+	// PresetWarning is a display message for a design storage failure.
+	PresetWarning       string
 	lastSolidMenuAccent theme.MenuAccent
 	// Theme.Mode remains supported for command-line appearance selection.
 	// The creator's Config controls the scoped live preview independently of chrome.
@@ -358,6 +362,9 @@ func (s *State) customizer(c *ui.Context, compact bool, preview *theme.Tokens) {
 			s.inspector(c, anchor, preview)
 			if s.status != "" {
 				ui.Text(c, tr(c, s.status)).FontSize(11).TextColor(t.MutedForeground).Role(ui.RoleStatus)
+			}
+			if s.PresetWarning != "" {
+				ui.Text(c, tr(c, s.PresetWarning)).FontSize(11).TextColor(t.Destructive).Role(ui.RoleAlert)
 			}
 		})
 	})

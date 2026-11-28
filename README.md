@@ -8,6 +8,8 @@ Gallery 参考 [shadcn/create](https://ui.shadcn.com/create)：紧凑配置面�
 
 Gallery 支持中文和英文，点击顶部的「中文」／「English」切换，语言偏好会保留到下次启动。搜索同时接受中文名称与英文组件名；切换语言会保留当前页面、设计配置和输入草稿。也可使用 `go run ./cmd/gallery -lang zh-Hans` 启动中文界面，或添加 `-lang en` 使用英文；截图命令同样支持 `-lang`。
 
+普通启动时，Gallery 会从系统配置目录下的 `shadcn-ui-mygo/gallery.json` 恢复上次的设计配置，包括浅色、深色或跟随系统的选择。撤销、重做和重置都会保存当前配置。配置无法读取时会显示提示并使用默认设计，可以通过一次设计更改或点击「重置」恢复保存。`-dark`、`-preset` 和 `-snapshot` 使用本次运行的独立配置。
+
 需要 Go 1.27.3 或更新版本。
 
 ```sh
