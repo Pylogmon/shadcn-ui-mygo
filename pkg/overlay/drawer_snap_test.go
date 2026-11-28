@@ -82,6 +82,110 @@ func TestDrawerSnapDefaultAndCancelableUserChanges(t *testing.T) {
 	}
 }
 
+func TestDrawerSnapResetOnUserDismissal(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		reason                ModalDismissReason
+		vetoDismiss, keepSnap bool
+		vetoReset             bool
+	}{
+		{name: "escape", reason: ModalDismissEscape},
+		{name: "outside", reason: ModalDismissOutsidePress},
+		{name: "footer", reason: ModalDismissCloseButton},
+		{name: "swipe", reason: ModalDismissSwipe},
+		{name: "veto close", reason: ModalDismissEscape, vetoDismiss: true},
+		{name: "veto reset", reason: ModalDismissEscape, vetoReset: true},
+		{name: "keep", reason: ModalDismissEscape, keepSnap: true},
+		{name: "application close"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			open, index := true, 1
+			var events []string
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				Drawer(c, &open, DrawerProps{Title: "Reset drawer", HandleOnly: true, HideClose: true,
+					SnapPoints: []DrawerSnapPoint{{Size: 120}, {Size: 250}, {Size: 400}}, ActiveSnap: &index,
+					KeepSnapOnDismiss: tc.keepSnap,
+					OnBeforeDismiss: func(reason ModalDismissReason) bool {
+						if reason != tc.reason || !open || index != 1 {
+							t.Fatalf("unexpected dismissal: reason=%v open=%t snap=%d", reason, open, index)
+						}
+						events = append(events, "dismiss")
+						return !tc.vetoDismiss
+					},
+					OnOpenChange: func(next bool) {
+						if next || open || index != 1 {
+							t.Fatalf("close event order: next=%t open=%t snap=%d", next, open, index)
+						}
+						events = append(events, "close")
+					},
+					OnBeforeSnapChange: func(next int, reason DrawerSnapChangeReason) bool {
+						if reason != DrawerSnapReset || open || index != 1 || next != 0 {
+							t.Fatalf("unexpected reset: reason=%v open=%t snap=%d proposed=%d", reason, open, index, next)
+						}
+						events = append(events, "reset request")
+						return !tc.vetoReset
+					},
+					OnSnapChange: func(next int) {
+						if next != 0 || index != next {
+							t.Fatalf("reset commit index=%d binding=%d", next, index)
+						}
+						events = append(events, "reset applied")
+					},
+					Footer: func() { DrawerClose(c, ui.Button(c, "Finish")) },
+				}, nil)
+			}), 640, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			switch tc.reason {
+			case ModalDismissEscape:
+				r.Key(0, ui.KeyEscape)
+			case ModalDismissOutsidePress:
+				r.ClickAt(10, 10)
+			case ModalDismissCloseButton:
+				if err := r.Click("Finish"); err != nil {
+					t.Fatal(err)
+				}
+			case ModalDismissSwipe:
+				h, ok := r.AccessByRole(ui.RoleSlider, "Resize drawer")
+				if !ok {
+					t.Fatal("missing swipe handle")
+				}
+				x, y := h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2
+				r.Press(x, y)
+				r.Advance(250 * time.Millisecond)
+				r.Move(x, y+220)
+				r.Advance(250 * time.Millisecond)
+				r.Release(x, y+220)
+			default:
+				open = false
+				r.Frame()
+			}
+			var want []string
+			expected := 1
+			if tc.reason != 0 {
+				want = append(want, "dismiss")
+				if !tc.vetoDismiss {
+					want = append(want, "close")
+					if !tc.keepSnap {
+						want = append(want, "reset request")
+						if !tc.vetoReset {
+							expected = 0
+							want = append(want, "reset applied")
+						}
+					}
+				}
+			}
+			if index != expected || open != tc.vetoDismiss || !slices.Equal(events, want) {
+				t.Fatalf("open=%t snap=%d events=%v, want snap=%d events=%v", open, index, events, expected, want)
+			}
+			open = true
+			r.Frame()
+			handle, ok := r.AccessByRole(ui.RoleSlider, "Resize drawer")
+			if !ok || handle.Now != float64(expected) {
+				t.Fatalf("reopening did not use the expected stop: %+v", handle)
+			}
+		})
+	}
+}
+
 func TestDrawerSequentialFlickStepsThroughVisiblePositions(t *testing.T) {
 	for _, test := range []struct {
 		name   string

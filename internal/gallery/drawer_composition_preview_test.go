@@ -202,6 +202,11 @@ func TestCreatorDrawerSourceSnapAndNestedFocus(t *testing.T) {
 	r.Key(0, ui.KeyEnd)
 	r.Advance(time.Second)
 	button("Close")
+	button("Open Snap Drawer")
+	if got := routeCompositionAccess(t, r, ui.RoleDialog, "Snap points").Bounds.Y; got != 184 {
+		t.Fatalf("the footer close did not reset the next opening to the compact stop: y=%g", got)
+	}
+	r.Key(0, ui.KeyEscape)
 	choose("Create: Drawer Snap Points")
 	r.SetSize(380, 500)
 	button("Open Snap Drawer")

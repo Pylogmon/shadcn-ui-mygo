@@ -22,6 +22,7 @@ type DrawerSnapChangeReason uint8
 const (
 	DrawerSnapSwipe DrawerSnapChangeReason = iota + 1
 	DrawerSnapKeyboard
+	DrawerSnapReset
 )
 
 type DrawerProps struct {
@@ -40,9 +41,12 @@ type DrawerProps struct {
 	// ActiveSnap indexes SnapPoints (or the single default point), starting at 0.
 	// Controlled changes animate without reporting OnSnapChange.
 	ActiveSnap *int
-	// DefaultSnap selects the initial index when ActiveSnap is nil.
-	// It is read once, when a valid nonempty list is first available.
+	// DefaultSnap seeds local state when valid snap points first appear.
+	// It also supplies the reset target on user dismissal.
 	DefaultSnap int
+	// KeepSnapOnDismiss retains the selected stop after user dismissal.
+	// Direct updates to open always leave the snap alone.
+	KeepSnapOnDismiss bool
 	// HandleOnly limits swiping to the real visible handle. Otherwise the
 	// panel's unclaimed background also swipes. Interactive children retain
 	// their own gestures; MyGo does not hand their presses to parent draggables.
@@ -59,8 +63,9 @@ type DrawerProps struct {
 	Header   func()
 	NoScroll bool
 	Footer   func()
-	// OnBeforeSnapChange may reject a user-requested stop. Rejected swipes
-	// settle back to the current stop. Programmatic changes bypass the guard.
+	// OnBeforeSnapChange may reject a user-requested stop or dismissal
+	// reset. Rejecting a reset still lets the drawer close. Programmatic
+	// changes bypass the guard.
 	OnBeforeSnapChange func(index int, reason DrawerSnapChangeReason) bool
 	OnSnapChange       func(index int)
 	// OnBeforeDismiss can reject a user dismissal, including a swipe to close.
@@ -99,6 +104,7 @@ type drawerState struct {
 }
 type drawerStack struct{ rendering []*drawerState }
 type drawerPresenceKey uint64
+type drawerCloseKey struct{}
 type drawerFront struct {
 	side   Placement
 	height float32
@@ -198,6 +204,16 @@ func (p DrawerProps) acceptSnap(s *drawerState, next int, reason DrawerSnapChang
 		*p.ActiveSnap = next
 	}
 	return true
+}
+
+// DrawerClose gives a button in the current Drawer's content, header or footer
+// the same dismissal behavior as its built-in close button.
+func DrawerClose(c *ui.Context, button ui.Element) ui.Element {
+	dismiss := *ui.Local(c.Root(), drawerCloseKey{}, func() func() { return nil })
+	if dismiss != nil && button.Clicked() {
+		dismiss()
+	}
+	return button
 }
 
 type drawerTravel struct{ full, inset float32 }
@@ -471,10 +487,36 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	if committedSwipe {
 		entranceProgress = travel / full
 	}
+	dismissed := false
+	beforeDismiss := func(reason ModalDismissReason) bool {
+		if p.OnBeforeDismiss != nil && !p.OnBeforeDismiss(reason) {
+			return false
+		}
+		dismissed = true
+		return true
+	}
+	onOpenChange := func(next bool) {
+		if p.OnOpenChange != nil {
+			p.OnOpenChange(next)
+		}
+		if next || !dismissed || !valid || len(p.SnapPoints) == 0 || p.KeepSnapOnDismiss {
+			return
+		}
+		reset := max(0, min(p.DefaultSnap, len(points)-1))
+		if p.acceptSnap(s, reset, DrawerSnapReset) {
+			// The exit still uses the painted offset. Reopening, even from
+			// the close callback, can then move toward the new default.
+			s.wasOpen = false
+			if p.OnSnapChange != nil {
+				p.OnSnapChange(reset)
+			}
+			c.Invalidate()
+		}
+	}
 	result := present(c.Key(drawerPresenceKey(marker.ID())), open, modalOptions{
 		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss,
 		nonModal: p.NonModal, trapFocus: p.TrapFocus, duration: presenceDuration,
-		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange, onBeforeDismiss: p.OnBeforeDismiss,
+		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: onOpenChange, onBeforeDismiss: beforeDismiss,
 		onComplete: p.OnOpenChangeComplete, openSettled: func() bool { return openedAtRest },
 		allowDismiss: func() bool { return s.nested == 0 },
 		preview:      previewProgress, entranceProgress: entranceProgress,
@@ -543,7 +585,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				passedClose = fastClose || position > closeAt
 			}
 			if !p.PreventSwipeDismiss && passedClose {
-				if !requestModalDismiss(open, p.OnBeforeDismiss, ModalDismissSwipe) {
+				if !requestModalDismiss(open, beforeDismiss, ModalDismissSwipe) {
 					return drawerPoint(stop, side)
 				}
 				if paintBackdrop {
@@ -596,6 +638,10 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		panel.Children(func() {
 			stack.rendering = append(stack.rendering, s)
 			defer func() { stack.rendering = stack.rendering[:len(stack.rendering)-1] }()
+			close := ui.Local(c.Root(), drawerCloseKey{}, func() func() { return nil })
+			previous := *close
+			*close = func() { requestModalDismiss(open, beforeDismiss, ModalDismissCloseButton) }
+			defer func() { *close = previous }()
 			if p.ShowSwipeHandle || p.HandleOnly {
 				keyboardHandle := p.HandleOnly || valid && len(points) > 1
 				handle, glyph := style.grip(c, t, side)
@@ -691,7 +737,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				})
 			}
 			if !p.HideClose {
-				closeButton = styledModalClose(c, open, "Close drawer", closeStyle, p.OnBeforeDismiss)
+				closeButton = styledModalClose(c, open, "Close drawer", closeStyle, beforeDismiss)
 			}
 		})
 		if style.shadow {

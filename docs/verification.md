@@ -106,6 +106,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - 样式和平台 Popover 支持指定打开时的子窗口焦点，以及关闭后的父窗口焦点。定向检查覆盖同一 Handle 在两窗绑定、普通子窗口重绘、退场反转、减少动态效果、应用关闭、跳过回焦、锚点移除及迟到通知。Gallery 验证可直接输入高度，关闭后可按 Enter 重置预览，并覆盖切换配置后移除回焦目标。 [Popover 焦点](native-adaptation.md#父窗口与生命周期)
 - Dialog、AlertDialog、Sheet 和 Drawer 增加 `OnOpenChangeComplete`。定向检查覆盖最后一帧与回焦、退出途中重新打开、减少动态效果、抽屉内容定高和滑动退出，以及 Gallery 的草稿保存提示。 [弹窗动画完成回调](modals.md)
 - Drawer 停靠档位的定向检查覆盖初始值与应用绑定的优先级、键盘与拖动请求、拒绝后的原位及焦点、单次提交和静默的程序换档。Gallery 验证拖向被禁用的紧凑档位会回退。 [抽屉档位](modals.md)
+- Drawer 关闭复位的定向检查覆盖 Escape、遮罩、自定义页脚关闭按钮和滑动。拒绝关闭时跳过复位，应用可单独拒绝复位。程序关闭和保留选项延用原档位。Gallery 验证从展开档关闭后回到紧凑档重开。 [抽屉档位](modals.md)
 - Tooltip 的样式及平台入口接入应用绑定和首次打开选项，Gallery 提供按钮控制示例。定向检查覆盖替换组内提示的两种构建顺序、关闭回调与绑定一致、程序打开时的锚点、默认值优先级、原生关闭、过期关闭事件及锚点卸载。 [Tooltip 应用控制](tooltips.md)
 - HoverCard 的样式及平台入口接入 `Open` 和 `DefaultOpen`，Gallery 提供应用按钮控制的预览。定向检查覆盖默认值优先级、应用直接开关、悬停计时、原生关闭只通知一次、旧窗口关闭事件、移除锚点及 Escape 后按钮状态更新。 [HoverCard 应用控制](native-adaptation.md)
 - Dialog、Sheet、AlertDialog 和 Drawer 增加 `OnBeforeDismiss`。拒绝关闭时保留草稿和模态作用域，Drawer 留在当前吸附档。定向检查覆盖按键、背景、关闭按钮、嵌套模态、确认框的 Pending 规则、拖动回退和应用直接关闭。Gallery 提供「保护未保存的草稿」。 [弹窗关闭前判断](modals.md)

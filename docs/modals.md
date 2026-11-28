@@ -55,6 +55,8 @@ Gallery 的 Dialog 配置中可以选择「保护未保存的草稿」。输入�
 
 `DefaultSnap` 可指定组件自己保存的初始档位，`ActiveSnap` 可接管当前档位。`OnBeforeSnapChange` 会收到拖动或键盘提出的新索引。返回 `false` 时面板回到原档位。直接修改 `ActiveSnap` 会安静地更新停靠位置。 [固定版 Drawer 根组件](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/root/DrawerRoot.tsx)
 
+用户用 Escape、遮罩、滑动或关闭按钮关闭抽屉时，会提出回到 `DefaultSnap` 的请求，退场从当前画面继续。`OnBeforeSnapChange` 可以拒绝 `DrawerSnapReset`，关闭仍会完成。设置 `KeepSnapOnDismiss` 或直接将 `open` 设为 false 会保留当前档位。要让自定义关闭按钮使用相同规则，可在 Header、Footer 或正文中调用 `DrawerClose(c, button)`。 [固定版 Drawer 关闭规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/root/DrawerRoot.tsx)
+
 Drawer 跟随八套共享样式的标题、圆角、滑柄、边框和遮罩。Maia、Mira、Luma 和 Rhea 在四周内缩 8 DIP，紧凑吸附点仍按指定尺寸露出。滑柄保留 20 DIP 的原生抓取区域。页脚按调用方提供的顺序纵向排列。 [固定 Drawer 样式度量](../pkg/overlay/testdata/shadcn-modals/drawer-style-metrics.json)
 
 指定吸附点后，可设置 `SnapToSequentialPoints: true`，让抽屉按实际拖动距离选择最近的停靠位置。短快划可以推进到相邻一档，实际拖得够远时仍可跨档。在最小一档向外快划可以关闭抽屉，慢拖超过该档可见高度或宽度的一半也可以关闭。`DismissThreshold` 可调整位移阈值，`PreventSwipeDismiss` 可禁用滑动关闭。 [Base UI 1.6.0 抽屉手势](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/viewport/DrawerViewport.tsx)

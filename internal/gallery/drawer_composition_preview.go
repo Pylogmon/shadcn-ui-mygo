@@ -160,7 +160,7 @@ func drawerSourceTrigger(c *ui.Context, label string, variant control.Variant, o
 	}
 }
 
-func drawerSourceFooter(c *ui.Context, open *bool, submit, close string, closeVariant control.Variant, confirm func()) func() {
+func drawerSourceFooter(c *ui.Context, submit, close string, closeVariant control.Variant, confirm func()) func() {
 	if submit == "" && close == "" {
 		return nil
 	}
@@ -169,8 +169,8 @@ func drawerSourceFooter(c *ui.Context, open *bool, submit, close string, closeVa
 			if submit != "" && control.Button(c, submit, control.ButtonProps{}).FillWidth().Clicked() && confirm != nil {
 				confirm()
 			}
-			if close != "" && control.Button(c, close, control.ButtonProps{Variant: closeVariant}).FillWidth().Clicked() {
-				*open = false
+			if close != "" {
+				overlay.DrawerClose(c, control.Button(c, close, control.ButtonProps{Variant: closeVariant}).FillWidth())
 			}
 		})
 	}
@@ -225,7 +225,7 @@ func (p *drawerCompositionPreviewState) variants(c *ui.Context, mount *drawerSou
 	if sample.primaryClose {
 		closeVariant = control.Default
 	}
-	props.Footer = drawerSourceFooter(c, &mount.open[0], sample.submit, sample.close, closeVariant, nil)
+	props.Footer = drawerSourceFooter(c, sample.submit, sample.close, closeVariant, nil)
 	if sample.edge {
 		padding := float32(0)
 		props.ContentPadding = &padding
@@ -322,7 +322,7 @@ func (p *drawerCompositionPreviewState) snapPoints(c *ui.Context, mount *drawerS
 	props.ReturnFocus, props.ShowSwipeHandle = &mount.opener[0], true
 	if p.recipe == "snap" {
 		props.NoScroll = true
-		props.Footer = drawerSourceFooter(c, open, "", "Close", control.Default, nil)
+		props.Footer = drawerSourceFooter(c, "", "Close", control.Default, nil)
 		overlay.Drawer(c, open, props, func() { drawerSourceBlock(c, true, false, 0) })
 		return
 	}
@@ -349,9 +349,7 @@ func (p *drawerCompositionPreviewState) sequentialSnaps(c *ui.Context, mount *dr
 	overlay.Drawer(c, open, props, func() {
 		control.Switch(c, &mount.projectSnaps, control.SwitchProps{Label: tr(c, "Momentum projection")})
 		control.Switch(c, &mount.holdOpenSnap, control.SwitchProps{Label: tr(c, "Block compact stop")})
-		if control.Button(c, tr(c, "Close"), control.ButtonProps{Variant: control.Outline}).Clicked() {
-			*open = false
-		}
+		overlay.DrawerClose(c, control.Button(c, tr(c, "Close"), control.ButtonProps{Variant: control.Outline}))
 	})
 }
 
@@ -371,7 +369,7 @@ func (p *drawerCompositionPreviewState) swipeOpen(c *ui.Context, mount *drawerSo
 	})
 	props := drawerSourceProps(c, overlay.Right, tr(c, "Edge drawer"), "", 250)
 	props.NonModal, props.ReturnFocus = true, opener
-	props.Footer = drawerSourceFooter(c, open, "", tr(c, "Close"), control.Outline, nil)
+	props.Footer = drawerSourceFooter(c, "", tr(c, "Close"), control.Outline, nil)
 	overlay.Drawer(c, open, props, nil)
 }
 
@@ -388,7 +386,7 @@ func (p *drawerCompositionPreviewState) indentEffect(c *ui.Context, mount *drawe
 			}).Fill().Center().Background(t.Card).Role(ui.RoleGroup).Label(tr(c, "Drawer preview page"))
 			props := drawerSourceProps(c, overlay.Bottom, tr(c, "Notifications"), tr(c, "You're all caught up."), 0)
 			props.NonModal, props.ShowSwipeHandle, props.ReturnFocus = true, true, opener
-			props.Footer = drawerSourceFooter(c, open, "", tr(c, "Close"), control.Outline, nil)
+			props.Footer = drawerSourceFooter(c, "", tr(c, "Close"), control.Outline, nil)
 			overlay.Drawer(c, open, props, nil)
 		})
 	})
@@ -472,7 +470,7 @@ func (p *drawerCompositionPreviewState) deliveryDrawer(c *ui.Context, mount *dra
 	side, mobile := drawerResponsiveSide(c)
 	props := drawerSourceProps(c, side, "Pick a delivery time", "We'll prepare your order as soon as possible.", 0)
 	props.ReturnFocus, props.ShowSwipeHandle = &mount.opener[0], mobile
-	props.Footer = drawerSourceFooter(c, open, "Confirm Delivery Time", "Cancel", control.Outline, func() {
+	props.Footer = drawerSourceFooter(c, "Confirm Delivery Time", "Cancel", control.Outline, func() {
 		for _, slot := range drawerSourceDeliveries {
 			if p.delivery == slot.key {
 				*open = false
