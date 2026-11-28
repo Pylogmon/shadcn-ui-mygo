@@ -28,6 +28,16 @@ func (b *nativeBackend) ApplicationActive() bool {
 	return b.parent != nil && !b.parent.IsDestroyed() && mygo.App.IsActive()
 }
 
+// SelectPointerOrigin provides the parent's content origin on the same
+// screen-DIP plane as Geometry. Wayland need not expose such an origin.
+func (b *nativeBackend) SelectPointerOrigin() (ui.Point, bool) {
+	if b.parent == nil || b.parent.IsDestroyed() || nativeGeometryPossibleWayland(runtime.GOOS, os.Getenv("WAYLAND_DISPLAY"), os.Getenv("WAYLAND_SOCKET"), os.Getenv("XDG_SESSION_TYPE")) {
+		return ui.Point{}, false
+	}
+	bounds := b.parent.ContentBounds()
+	return ui.Point{X: float32(bounds.X), Y: float32(bounds.Y)}, bounds.Width > 0 && bounds.Height > 0
+}
+
 type nativeSurface struct {
 	window      *mygo.Window
 	dismiss     func() bool
@@ -154,6 +164,37 @@ func (s *nativeSurface) Geometry() (anchor, content ui.Rect, known bool) {
 		}
 	}
 	return nativeFlyoutGeometry(s.anchor, p, child)
+}
+
+func (s *nativeSurface) WorkArea() (ui.Rect, bool) {
+	anchor, _, known := s.Geometry()
+	if !known {
+		return ui.Rect{}, false
+	}
+	display := mygo.Screen.DisplayMatching(nativeRect(anchor))
+	if runtime.GOOS == "windows" {
+		parent := mygo.Screen.DisplayMatching(s.window.Parent().ContentBounds())
+		if parent.ScaleFactor != display.ScaleFactor {
+			return ui.Rect{}, false
+		}
+	}
+	work := display.WorkArea
+	return ui.Rect{X: float32(work.X), Y: float32(work.Y), W: float32(work.Width), H: float32(work.Height)}, work.Width > 0 && work.Height > 0
+}
+
+func (s *nativeSurface) SetContentOrigin(x, y int) {
+	// The request comes from layout/paint. Applying it after this frame also
+	// avoids sizing the window from a stale measurement during FitContent.
+	s.window.Update(func() {
+		if s.window.IsDestroyed() || !s.window.IsVisible() {
+			return
+		}
+		bounds := s.window.ContentBounds()
+		if bounds.X != x || bounds.Y != y {
+			bounds.X, bounds.Y = x, y
+			s.window.SetContentBounds(bounds)
+		}
+	})
 }
 
 func nativeGeometryPossibleWayland(platform, display, socket, session string) bool {

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -31,8 +32,10 @@ type plan struct{ name, description string }
 var plans = []plan{{"Starter", "Perfect for individuals getting started."}, {"Professional", "Ideal for growing teams and businesses."}, {"Enterprise", "Advanced features for large organizations."}}
 
 type appState struct {
+	host                                                                *desktop.Host
 	theme                                                               theme.Controller
 	selection, manual, dialogSelection                                  control.SelectState
+	planAddOns                                                          control.SelectState
 	recipe, side, native, menuColor                                     string
 	dark, rtl, small, disabled, invalid, icons, aligned, inline, dialog bool
 	submitted                                                           string
@@ -75,6 +78,8 @@ func (s *appState) options() []control.Option {
 	}
 }
 func (s *appState) view(c *ui.Context) {
+	s.host.BeginFrame()
+	defer s.host.EndFrame()
 	s.theme.Mode = theme.LightMode
 	if s.dark {
 		s.theme.Mode = theme.DarkMode
@@ -197,6 +202,9 @@ func (s *appState) view(c *ui.Context) {
 				})
 			})
 			s.compound(c)
+			if s.host != nil {
+				s.independent(c)
+			}
 			display.Card(c, func() {
 				ui.Column(c).Gap(12).Children(func() {
 					display.Typography(c, "Dialog and system menu", display.H3)
@@ -215,6 +223,36 @@ func (s *appState) view(c *ui.Context) {
 		if control.Button(c, "Done", control.ButtonProps{}).Clicked() {
 			s.dialog = false
 		}
+	})
+}
+
+func (s *appState) independent(c *ui.Context) {
+	display.Card(c, func() {
+		ui.Column(c).Gap(12).Children(func() {
+			display.Typography(c, "Rich multi-select in a separate window", display.H3)
+			trigger, err := desktop.SelectWith(c, s.host, "plan-add-ons", &s.planAddOns, desktop.SelectWithProps{
+				Popup: desktop.PopoverProps{Width: 300, MaxHeight: 220}, AlignItemWithTrigger: true,
+			}, func(*ui.Context) desktop.SelectViewProps {
+				return desktop.SelectViewProps{
+					Root: control.SelectRootProps{Multiple: true, Options: []control.Option{
+						{Value: "support", Label: "Priority support", Description: "A shorter wait for urgent requests.", Group: "Service"},
+						{Value: "training", Label: "Team training", Description: "Live onboarding for your team.", Group: "Service"},
+						{Separator: true},
+						{Value: "audit", Label: "Audit history", Description: "Keep a year of workspace activity.", Group: "Reporting"},
+						{Value: "reports", Label: "Scheduled reports", Description: "Send a weekly activity summary.", Group: "Reporting"},
+					}},
+					Trigger:     control.SelectTriggerProps{Label: "Plan add-ons"},
+					Placeholder: "Choose add-ons",
+					ItemContent: func(child *ui.Context, option control.Option) {
+						planVisual(child, plan{option.Label, option.Description})
+					},
+				}
+			})
+			trigger.Width(300).MaxWidthPercent(100)
+			if err != nil {
+				ui.Text(c, err.Error()).Role(ui.RoleAlert)
+			}
+		})
 	})
 }
 func (s *appState) submit() {
@@ -283,7 +321,9 @@ func main() {
 		return
 	}
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "Select composition", Width: 1050, Height: 1000, Content: ui.View(s.view)}).Show()
+		window := mygo.NewWindow(mygo.WindowOptions{Title: "Select composition", Width: 1050, Height: 1000, Content: ui.View(s.view)})
+		s.host = desktop.NewHost(window)
+		window.Show()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

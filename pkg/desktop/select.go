@@ -104,7 +104,7 @@ func Select(c *ui.Context, host *Host, key string, selected *string, p control.S
 	if p.Content.FontSize > 0 && !math.IsInf(float64(p.Content.FontSize), 0) && !math.IsNaN(float64(p.Content.FontSize)) {
 		font = theme.ControlFontSize(c, reference, p.Content.FontSize)
 	}
-	_, err := Menu(c, host, key, anchor, &s.open, &s.menu, MenuProps{selectList: true, Items: items, Width: max(144, anchor.Bounds().W), FontSize: font / theme.TextScale(c), Label: p.Label,
+	_, err := Menu(c, host, key, anchor, &s.open, &s.menu, MenuProps{selectList: true, Items: items, Width: max(144, anchor.Bounds().W*c.Zoom()), FontSize: font / theme.TextScale(c), Label: p.Label,
 		ItemContent: func(child *ui.Context, item overlay.MenuItem) {
 			for _, option := range p.Options {
 				if !option.Separator && option.Value == item.Key {

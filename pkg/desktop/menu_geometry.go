@@ -15,3 +15,13 @@ import "github.com/egoist/mygo/ui"
 type GeometrySurface interface {
 	Geometry() (anchor, content ui.Rect, known bool)
 }
+
+// ItemAlignedSurface optionally permits a Select to request an exact content
+// origin on the same screen-DIP plane as Geometry. The placement keeps the
+// native anchor used for dismissal and moves the existing surface in place.
+// When WorkArea is unknown the Select uses ordinary Flyout placement.
+type ItemAlignedSurface interface {
+	GeometrySurface
+	WorkArea() (bounds ui.Rect, known bool)
+	SetContentOrigin(x, y int)
+}

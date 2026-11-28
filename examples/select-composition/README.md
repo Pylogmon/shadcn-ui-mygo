@@ -32,14 +32,13 @@ Grapes in the item-aligned collection, Field/description, both invalid layouts,
 inline real input/filter/native sort menu, disabled root and the original Dialog.
 Configuration, language and each source instance retain separate drafts.
 
-Source listboxes use the complete current-window public `control.SelectRoot`
-slots, including item-aligned opening and multiple selection. Only the Gallery
-configuration/language selectors follow the global Flyout/Native setting. The
-current `desktop.Select` facade is a single-string independent Menu adapter;
-it does not expose rich multiple/item-aligned Select slots. Those source
-behaviors are retained in the current-window component instead of silently
-replacing them with a smaller desktop menu. This Gallery stage does not claim
-an independent rich Select Flyout or an operating-system multi-select menu.
+Source listboxes use the current-window public `control.SelectRoot` slots,
+including item-aligned opening and multiple selection. The Gallery configuration
+and language selectors follow the global Flyout/Native setting. In the standalone
+app, **Rich multi-select in a separate window** uses `desktop.SelectWith` to show
+grouped add-ons with descriptions, multi-selection, and native keyboard support.
+It aligns the opening item with the trigger when the backend reports compatible
+screen coordinates and falls back to window-side placement on other backends.
 The source Inline `NativeSelect` is always the real OS single-selection route.
 The separate Native Select collection is not counted among these22 recipes.
 
