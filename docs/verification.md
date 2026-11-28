@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Radio Group 的默认值、只读与选择拦截对照固定 Base UI 1.6.0。原生测试区分无选中项和合法空字符串，验证晚出现的选项、指针绑定优先，以及只读时方向键、Home 和标签移动焦点。选择拦截覆盖鼠标、方向键和 Space，确认拒绝时保留原选中项和焦点落点、接受后仅报告一次变更。明暗与 LTR/RTL 像素对照确认只读和可编辑状态的选中项及 Tab 焦点显示一致。组件及 Gallery 专项连续三次通过。全库 4344 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Switch、Checkbox 与 CheckboxState 的默认选中和只读行为对照固定 Base UI 1.6.0。原生回归验证本地默认值只读一次、指针绑定优先、标签可以切换可编辑控件，以及进入和退出只读时保留焦点。只读下点击标签、点击控件及按 Space 都保留当前值，应用更新仍会反映到界面。Checkbox 保留 Mixed 语义和原有 `Indeterminate` 行为。明暗主题像素对照确认，同值的只读与可编辑控件在 Tab 前后显示一致。组件及 Gallery 专项连续三次通过。全库 4335 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Toggle 与 Toggle Group 的默认状态和变更拦截对照固定 Base UI 1.6.0。原生测试验证挂载默认值、调用方绑定优先、鼠标拒绝和 Space 接受、禁用项、单选替换与多选保留，以及回调改写切片后内部选择不受影响。拒绝时组和按钮均保留原状态，接受后仅报告一次变更。额外比较浅色和深色下默认状态与指针绑定的像素，验证按下状态和键盘切换后的焦点效果一致。组件及 Gallery 专项连续三次通过。全库 4329 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Progress 的自定义范围、数值格式和读屏文案对照固定 Base UI 1.6.0。两种入口验证原生最小值、最大值和当前值，像素检查覆盖负数范围、越界收敛和极大跨度。回归还覆盖未知进度、无效范围、窗口格式区域、显式区域和不同的可见与读屏文案。人工检查德语小数和阿拉伯语百分比的软件渲染。Gallery 的定时、滑块、RTL 和上传列表使用上游的 0–100 数值，专项连续三次通过。全库 4323 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

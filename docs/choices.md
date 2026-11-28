@@ -36,6 +36,17 @@ control.RadioGroup(c, &plan, control.RadioGroupProps{
 
 显式 Orientation 约束方向键并设置原生方向语义；零值保留原 API 的四方向键行为。Horizontal 控制旧版水平布局。NoLoop 在有效首尾停住，跳过禁用项；RTL 使用逻辑左右。Radio/Toggle 的值采用稳定 key，重排不会把焦点错误转给另一个值。
 
+`RadioGroup` 接收 `nil` 绑定时会自行保存选中项，并在挂载时读取一次
+`DefaultValue`。省略默认值会从无选中项开始，指向空字符串的默认值可匹配值为
+空字符串的选项。传入绑定指针时，以调用方的值为准。 [固定 Base UI Radio Group](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/radio-group/RadioGroup.tsx#L66-L83)
+
+`ReadOnly` 保留组内的焦点导航和当前选中项。给 `RadioWith` 单独设置 `ReadOnly`
+可以锁定一个选项。原生无障碍树在组上报告只读状态。 [固定 Base UI Radio](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/radio/root/RadioRoot.tsx#L129-L168)
+
+`OnBeforeValueChange` 接收鼠标或键盘提出的下一项，返回 `false` 会保留原选中项。
+方向键仍将焦点移到目标选项。`Changed()` 和 `OnValueChange` 只报告已接受的用户
+选择，应用直接更新绑定值会立即生效。
+
 ```go
 gap := float32(0)
 control.ToggleGroup(c, &formatting, control.ToggleGroupProps{
