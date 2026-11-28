@@ -104,3 +104,49 @@ func TestAccordionSingleDefaultsAndLegacyNilItems(t *testing.T) {
 		})
 	}
 }
+
+func TestAccordionOpenKeysBindsTheWholeSetWithoutMutatingItems(t *testing.T) {
+	keys := []string{"two", "one"}
+	itemOpen, accept := false, false
+	var proposed, changed int
+	r := displayTester(func(c *ui.Context) {
+		Accordion(c, AccordionProps{
+			Single: true, OpenKeys: &keys, DefaultOpenKeys: []string{"one"},
+			Items: []AccordionItem{
+				{Key: "one", Title: "First", Open: &itemOpen}, {Key: "two", Title: "Second"},
+			},
+			OnBeforeChange: func(next []string) bool {
+				proposed++
+				if !slices.Equal(keys, []string{"two", "one"}) || !slices.Equal(next, []string{"one"}) {
+					t.Fatalf("binding was changed before approval: current=%v proposed=%v", keys, next)
+				}
+				return accept
+			},
+			OnChange: func(next []string) {
+				changed++
+				if !slices.Equal(keys, []string{"one"}) || !slices.Equal(next, keys) {
+					t.Fatalf("binding not updated at notification: current=%v next=%v", keys, next)
+				}
+			},
+		})
+	})
+	if disclosureAccess(t, r, "First").Expanded || !disclosureAccess(t, r, "Second").Expanded || !slices.Equal(keys, []string{"two", "one"}) {
+		t.Fatal("single binding did not display the first supplied key")
+	}
+	if err := r.Click("First"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(keys, []string{"two", "one"}) || disclosureAccess(t, r, "First").Expanded || changed != 0 {
+		t.Fatal("rejected change updated the root binding")
+	}
+	accept = true
+	r.Key(0, ui.KeyEnter)
+	if !disclosureAccess(t, r, "First").Expanded || disclosureAccess(t, r, "Second").Expanded || itemOpen || changed != 1 {
+		t.Fatal("accepted binding changed an item pointer or the wrong panel")
+	}
+	keys = nil
+	r.Frame()
+	if disclosureAccess(t, r, "First").Expanded || disclosureAccess(t, r, "Second").Expanded || proposed != 2 || changed != 1 {
+		t.Fatal("external empty set did not close panels without a user event")
+	}
+}

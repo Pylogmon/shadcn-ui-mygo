@@ -26,6 +26,9 @@ type AccordionProps struct {
 	Items    []AccordionItem
 	Single   bool
 	Disabled bool
+	// OpenKeys binds the set of open items to the caller. It takes precedence
+	// over DefaultOpenKeys and item Open pointers. Accepted input updates it.
+	OpenKeys *[]string
 	// DefaultOpenKeys enables component-owned state when non-nil on mount.
 	// An empty slice starts with all items closed. It supplies initial values
 	// for all items and takes precedence over their Open pointers.
@@ -76,8 +79,8 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 			useDefaults: p.DefaultOpenKeys != nil, localOpenKeys: slices.Clone(p.DefaultOpenKeys),
 		}
 	})
-	var managedKeys *[]string
-	if s.useDefaults {
+	managedKeys := p.OpenKeys
+	if managedKeys == nil && s.useDefaults {
 		managedKeys = &s.localOpenKeys
 	}
 	var selectedKeys []string
