@@ -1,6 +1,11 @@
 package control
 
-import "github.com/egoist/mygo/ui"
+import (
+	"cmp"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // Stored navigation metadata contains values only, never elements or builders.
 type comboGridCell struct {
@@ -16,92 +21,102 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 	if !vertical && key != ui.KeyLeft && key != ui.KeyRight {
 		return false
 	}
-	items := []int{}
-	for i, e := range s.items {
-		if !e.option.Separator {
-			items = append(items, i)
-		}
-	}
-	if len(items) == 0 {
-		return true
-	}
-	current := -1
-	for n, i := range items {
-		if s.hasActive && s.items[i].option.Value == s.active {
-			current = n
-			break
-		}
-	}
-	if current < 0 {
-		if vertical {
-			s.edge(key == ui.KeyUp)
-		}
-		return true
-	}
-	cols := comboGridColumns(s.gridColumns)
-	positions := make([]comboGridCell, len(items))
-	for n, i := range items {
-		positions[n] = comboGridCell{key: s.items[i].option.Value, row: n / cols, column: n % cols}
-		for _, cell := range s.gridCells {
-			if cell.key == positions[n].key {
-				positions[n] = cell
-				break
-			}
-		}
-	}
-	row, column := positions[current].row, positions[current].column
-	lastRow := 0
-	for _, cell := range positions {
-		lastRow = max(lastRow, cell.row)
-	}
 	step := 1
 	if key == ui.KeyUp || key == ui.KeyLeft && s.direction != ui.RightToLeft || key == ui.KeyRight && s.direction == ui.RightToLeft {
 		step = -1
 	}
-	if vertical {
-		for nextRow, tries := row+step, 0; tries <= lastRow; tries, nextRow = tries+1, nextRow+step {
-			if nextRow < 0 || nextRow > lastRow {
-				if s.noLoop {
-					return true
-				}
-				if nextRow < 0 {
-					nextRow = lastRow
-				} else {
-					nextRow = 0
-				}
+
+	// Mounted item slots provide the real row and column order. Offscreen
+	// items in a uniform virtual grid still have positions in the collection.
+	type position struct{ item, row, column int }
+	registered := make(map[string]comboGridCell, len(s.gridCells))
+	for _, cell := range s.gridCells {
+		registered[cell.key] = cell
+	}
+	cols := comboGridColumns(s.gridColumns)
+	positions := make([]position, 0, len(s.items))
+	for i, entry := range s.items {
+		if entry.option.Separator {
+			continue
+		}
+		ordinal := len(positions)
+		cell := position{item: i, row: ordinal / cols, column: ordinal % cols}
+		if actual, ok := registered[entry.option.Value]; ok {
+			cell.row, cell.column = actual.row, actual.column
+		} else if !s.gridVirtualized {
+			continue
+		}
+		positions = append(positions, cell)
+	}
+	slices.SortStableFunc(positions, func(a, b position) int {
+		if a.row != b.row {
+			return cmp.Compare(a.row, b.row)
+		}
+		return cmp.Compare(a.column, b.column)
+	})
+	current := -1
+	if s.hasActive {
+		current = slices.IndexFunc(positions, func(p position) bool { return s.items[p.item].option.Value == s.active })
+	}
+	if current < 0 {
+		if vertical {
+			if step < 0 {
+				slices.Reverse(positions)
 			}
-			candidate, bestCol := -1, -1
-			for n, cell := range positions {
-				if cell.row == nextRow && cell.column <= column && cell.column > bestCol && s.eligible(items[n]) {
-					candidate, bestCol = n, cell.column
+			for _, cell := range positions {
+				if s.eligible(cell.item) {
+					s.setActive(cell.item)
+					break
 				}
-			}
-			if candidate >= 0 {
-				s.setActive(items[candidate])
-				return true
 			}
 		}
 		return true
 	}
-	rowItems := []int{}
-	at := -1
-	for n, cell := range positions {
-		if cell.row == row {
-			if n == current {
-				at = len(rowItems)
-			}
-			rowItems = append(rowItems, n)
+
+	// Group by occupied row, so sparse indexes cannot send the keyboard
+	// through a large range of empty rows.
+	var rows [][]position
+	currentRow, currentCell := 0, 0
+	for start, end := 0, 1; end <= len(positions); end++ {
+		if end < len(positions) && positions[end].row == positions[start].row {
+			continue
 		}
+		if start <= current && current < end {
+			currentRow, currentCell = len(rows), current-start
+		}
+		rows = append(rows, positions[start:end])
+		start = end
 	}
-	for n, tries := at+step, 0; tries < len(rowItems); n, tries = n+step, tries+1 {
-		if n < 0 || n >= len(rowItems) {
-			if s.noLoop {
-				return true
+	if vertical {
+		column := positions[current].column
+		for next, tries := currentRow+step, 0; tries < len(rows); tries, next = tries+1, next+step {
+			if next < 0 || next >= len(rows) {
+				if s.noLoop {
+					break
+				}
+				next = (next + len(rows)) % len(rows)
 			}
-			n = (n + len(rowItems)) % len(rowItems)
+			cells := rows[next]
+			// Ragged rows fall back toward their start, as in the source.
+			for i := len(cells) - 1; i >= 0; i-- {
+				if cell := cells[i]; cell.column <= column && s.eligible(cell.item) {
+					s.setActive(cell.item)
+					return true
+				}
+			}
 		}
-		if s.eligible(items[rowItems[n]]) {
-			s.setActive(items[rowItems[n]])
+		return true
+	}
+	cells := rows[currentRow]
+	for next, tries := currentCell+step, 0; tries < len(cells); tries, next = tries+1, next+step {
+		if next < 0 || next >= len(cells) {
+			if s.noLoop {
+				break
+			}
+			next = (next + len(cells)) % len(cells)
+		}
+		if s.eligible(cells[next].item) {
+			s.setActive(cells[next].item)
 			return true
 		}
 	}

@@ -15,6 +15,8 @@ type ComboboxHostedContentProps struct {
 	// OpenComplete is the owning host's current entry completion, not a timer
 	// retained by the control. The host owns presence and close query cleanup.
 	OpenComplete bool
+	// OpenKey carries the opening arrow from the parent trigger to a child grid.
+	OpenKey ui.Key
 }
 
 type comboHostedFrame struct{ detached, parent, native, openComplete bool }
@@ -56,6 +58,9 @@ func (b *ComboboxScope[T]) HostedContent(c *ui.Context, p ComboboxHostedContentP
 	f.labelText = p.Label
 	if f.s.open {
 		f.s.closing = false
+		if f.grid && (p.OpenKey == ui.KeyUp || p.OpenKey == ui.KeyDown) {
+			f.s.openKey = p.OpenKey
+		}
 	}
 	wasOpen := f.s.wasOpen
 	if f.justMounted {

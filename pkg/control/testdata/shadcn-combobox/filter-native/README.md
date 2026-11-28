@@ -4,7 +4,7 @@ The already archived, unchanged Base UI 1.6.0 `internals/filter.js` uses
 `Intl.Collator` with search usage, base sensitivity and ignored punctuation.
 It compares windows of exactly `query.length` UTF-16 code units. The archived
 `AriaCombobox.js` first applies ECMAScript `String.trim` to the default query.
-`cases.json` records both original SHA-256 values and 64 reference vectors.
+`cases.json` records both original SHA-256 values and 121 reference vectors.
 
 Run `node oracle.cjs` in this directory, using the recorded Node v26.12.0,
 ICU 78.3 / CLDR 48 runtime, to reproduce the JSON. The script executes the
@@ -32,12 +32,17 @@ search, keyboard selection, locale replacement and blank multi-query policy.
 Custom Filter callbacks still receive the original query and the actual
 editor keeps its original text.
 
-The pinned Go search tables derive from CLDR 23 / Unicode 6.2; the reference
-Intl runtime uses newer data. These verified cases and the source window/trim
-algorithm do not prove every locale or newer Unicode collation identical to
-all browser/OS versions. The public [search API](https://pkg.go.dev/golang.org/x/text@v0.43.0/search)
-and the fixed dependency's `search/search.go` document its search behavior.
-Actual IME candidate windows and screen-reader acceptance remain separate.
+The pinned Go search tables derive from CLDR 23 / Unicode 6.2. Before
+comparison, the kit applies modern case and compatibility mappings to later
+characters. It also accounts for primary-ignorable Arabic and Cyrillic marks
+and selected format controls in the recorded Intl search profile. Tests retain
+primary distinctions such as Cyrillic short I, Arabic standalone hamza, and the
+German, Nordic, Turkish, and Vietnamese cases. These transformations happen
+after slicing and preserve the original query and label in the editor and
+selection state.
+
+The browser/OS locale matrix, actual IME candidate windows and screen readers
+remain separate acceptance work. See the pinned [Go search API](https://pkg.go.dev/golang.org/x/text@v0.44.0/search).
 
 Original files and their MIT notice remain in the existing parent archive;
 this folder adds an oracle and native adaptation record, not another npm

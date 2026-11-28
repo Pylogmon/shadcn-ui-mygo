@@ -5,8 +5,16 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/text/search"
+	"golang.org/x/text/unicode/norm"
+	"golang.org/x/text/unicode/rangetable"
+)
+
+var (
+	comboSearchAssigned = rangetable.Assigned(search.UnicodeVersion)
+	comboModernFold     = cases.Fold()
 )
 
 // comboLabelFilter preserves Base UI's fixed UTF-16 window before comparison.
@@ -76,14 +84,74 @@ func comboCollationEmpty(zero *search.Pattern, text string) bool {
 
 func comboFilterText(text string) string {
 	// Intl ignorePunctuation ignores punctuation and spacing, retaining
-	// symbols such as + and $. The existing search collator provides locale
-	// search tailoring, case/diacritic/width equivalence and default ignorables.
-	return strings.Map(func(r rune) rune {
-		if unicode.IsPunct(r) || unicode.IsSpace(r) {
-			return -1
+	// symbols such as + and $. Normalize only after the UTF-16 window has
+	// been cut so expansions do not change which windows Base UI compares.
+	text = norm.NFD.String(text)
+	var out strings.Builder
+	out.Grow(len(text))
+	var starter rune
+	for _, r := range text {
+		if unicode.IsPunct(r) || unicode.IsSpace(r) || comboIgnoredSearchFormat(r) {
+			continue
 		}
-		return r
-	}, text)
+		if r >= '\u0653' && r <= '\u0655' {
+			// Madda and the combining hamza marks have no primary weight in
+			// the current search profile. Standalone hamza remains significant.
+			continue
+		}
+		if unicode.IsMark(r) {
+			if comboCyrillicSearchAccent(starter, r) {
+				continue
+			}
+		} else {
+			starter = r
+		}
+		if r >= 0x80 && comboSearchAssigned != nil && !unicode.Is(comboSearchAssigned, r) {
+			// x/text/search still has Unicode 6.2 weights. Fold later case
+			// pairs and compatibility characters with the current Unicode data,
+			// leaving older locale-tailored letters for the search collator.
+			out.WriteString(comboModernSearchRune(r))
+		} else {
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
+}
+
+func comboModernSearchRune(r rune) string {
+	// These modifier letters have root primary weights, even in languages
+	// that give the ordinary letters æ and ø distinct weights.
+	switch r {
+	case '\U00010783':
+		return "ae"
+	case '\U000107A2':
+		return "o"
+	}
+	return comboModernFold.String(norm.NFKD.String(string(r)))
+}
+
+func comboIgnoredSearchFormat(r rune) bool {
+	switch r {
+	case '\u061C', '\u180E', '\u180F':
+		return true
+	}
+	// Egyptian Hieroglyph format controls are primary-ignorable in search.
+	// The six blank and lost-sign characters in the middle have a weight.
+	return r >= '\U00013430' && r <= '\U00013440' || r >= '\U00013447' && r <= '\U00013455'
+}
+
+func comboCyrillicSearchAccent(starter, accent rune) bool {
+	if !unicode.Is(unicode.Cyrillic, starter) {
+		return false
+	}
+	switch accent {
+	case '\u0300', '\u0301', '\u0304', '\u0308', '\u030B', '\u030F':
+		return true
+	case '\u0306':
+		// Short I (й) is a distinct letter, including in decomposed form.
+		return starter != 'И' && starter != 'и'
+	}
+	return false
 }
 
 // ECMAScript String.trim includes FEFF but excludes the NEL control U+0085.

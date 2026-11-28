@@ -58,10 +58,15 @@ const (
 type ComboboxChange struct {
 	Reason   string
 	canceled bool
+	openKey  ui.Key
 }
 
 func (e *ComboboxChange) Cancel()        { e.canceled = true }
 func (e *ComboboxChange) Canceled() bool { return e.canceled }
+
+// OpenKey returns Up or Down when that key triggered this opening.
+// Other changes return ui.KeyUnknown.
+func (e *ComboboxChange) OpenKey() ui.Key { return e.openKey }
 
 type ComboboxRootProps[T any] struct {
 	// Nil Items and Groups register manually rendered Item slots. An explicit
@@ -318,6 +323,9 @@ func ComboboxRoot[T any](c *ui.Context, state *ComboboxState[T], p ComboboxRootP
 	}
 	props.OnOpenChange = func(next bool) {
 		event := &ComboboxChange{Reason: "open-change"}
+		if next && b.f != nil {
+			event.openKey = b.f.s.openKey
+		}
 		if p.OnOpenChange != nil {
 			p.OnOpenChange(next, event)
 		}
@@ -351,6 +359,7 @@ func ComboboxRoot[T any](c *ui.Context, state *ComboboxState[T], p ComboboxRootP
 	b.f.queryControlled = p.QueryControlled
 	b.f.grid, b.f.virtualized, b.f.reveal = p.Grid, p.Virtualized, p.Reveal
 	b.f.s.grid, b.f.s.gridColumns = p.Grid, comboGridColumns(p.GridColumns)
+	b.f.s.gridVirtualized = p.Virtualized
 	b.f.itemsSynced = false
 	b.f.highlighted = func(key string, valid bool) {
 		if p.OnHighlighted == nil {

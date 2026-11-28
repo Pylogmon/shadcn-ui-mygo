@@ -5,8 +5,11 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // ComboboxValue distinguishes a selected empty string from no selection.
@@ -62,6 +65,13 @@ type comboEntry struct {
 	option   Option
 	selected bool
 }
+
+type comboVirtualPosition struct {
+	key            string
+	index, columns int
+	valid          bool
+}
+
 type comboRuntime struct {
 	open, wasOpen, initialized, enabled, multiple, popupInput bool
 	autoHighlight, noLoop, composing, filtering, queryEmpty   bool
@@ -69,7 +79,8 @@ type comboRuntime struct {
 	hasActive, reveal                                         bool
 	items                                                     []comboEntry
 	pending                                                   string
-	hasPending                                                bool
+	hasPending, pendingRevealed                               bool
+	openKey                                                   ui.Key
 	remove                                                    string
 	hasRemove, clear                                          bool
 	input, trigger                                            ui.Handle
@@ -89,20 +100,22 @@ type comboRuntime struct {
 	compositionCommit                                         bool
 	pointerHighlight                                          bool
 	pointerMoved, pointerTouch                                bool
-	typeahead, typeaheadText                                  string
+	typeahead                                                 string
 	typeaheadAt                                               time.Time
 	typeaheadPrevious, typeaheadMatch                         int
-	typeaheadIME                                              bool
+	typeaheadIME, typeaheadSpace                              bool
 	typeaheadValue                                            string
 	hasTypeaheadValue                                         bool
 	closed, boundOpenInitialized, lastBoundOpen               bool
 	lastActive                                                string
 	lastHasActive, completeInitialized, completeOpen          bool
-	grid                                                      bool
+	grid, gridVirtualized                                     bool
 	gridColumns                                               int
 	manualOptions                                             []Option
 	slotDisabled                                              map[string]bool
 	gridCells                                                 []comboGridCell
+	virtualPosition                                           comboVirtualPosition
+	virtualRevealRequested                                    bool
 }
 
 func (s *comboRuntime) filterQuery(query string) string {
@@ -241,7 +254,8 @@ func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
 		}
 		if !s.open {
 			s.open = true
-			if s.highlightSelected() {
+			s.openKey = ev.Key
+			if s.grid || s.highlightSelected() {
 				return true
 			}
 		}
@@ -251,6 +265,7 @@ func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
 		if s.open {
 			if s.hasActive {
 				s.pending, s.hasPending = s.active, true
+				s.pendingRevealed = false
 				return true
 			}
 			// An unhighlighted Enter dismisses suggestions but remains a
@@ -364,82 +379,45 @@ func comboPrintableKey(ev ui.InputEvent) bool {
 	return false
 }
 
-func comboKeyText(ev ui.InputEvent) string {
-	if ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ {
-		return string(rune('a' + ev.Key - ui.KeyA))
-	}
-	if ev.Key >= ui.Key0 && ev.Key <= ui.Key9 {
-		if ev.Mods&ui.Shift != 0 {
-			return string(")!@#$%^&*("[ev.Key-ui.Key0])
-		}
-		return string(rune('0' + ev.Key - ui.Key0))
-	}
-	plain, shifted := "", ""
-	switch ev.Key {
-	case ui.KeySpace:
-		plain, shifted = " ", " "
-	case ui.KeyMinus:
-		plain, shifted = "-", "_"
-	case ui.KeyEqual:
-		plain, shifted = "=", "+"
-	case ui.KeyComma:
-		plain, shifted = ",", "<"
-	case ui.KeyPeriod:
-		plain, shifted = ".", ">"
-	case ui.KeySlash:
-		plain, shifted = "/", "?"
-	case ui.KeySemicolon:
-		plain, shifted = ";", ":"
-	case ui.KeyQuote:
-		plain, shifted = "'", "\""
-	case ui.KeyBracketLeft:
-		plain, shifted = "[", "{"
-	case ui.KeyBracketRight:
-		plain, shifted = "]", "}"
-	case ui.KeyBackslash:
-		plain, shifted = "\\", "|"
-	case ui.KeyBackquote:
-		plain, shifted = "`", "~"
-	}
-	if ev.Mods&ui.Shift != 0 {
-		return shifted
-	}
-	return plain
-}
-
 // The closed single-value trigger has Base's 750ms startsWith session. Unlike
 // open list navigation, Base does not pass disabledIndices to this typeahead.
 func (s *comboRuntime) typeaheadInput(text string, now time.Time) {
 	if now.Sub(s.typeaheadAt) >= 750*time.Millisecond {
 		s.typeahead = ""
 	}
-	items := make([]Option, 0, len(s.items))
+	type prefixItem struct{ key, label string }
+	items := make([]prefixItem, 0, len(s.items))
+	// The source uses default Unicode lowercasing on the entire string,
+	// including contextual final sigma and expansions such as İ → i + dot.
+	lower := cases.Lower(language.Und)
+	rapid := true
 	for _, e := range s.items {
-		if !e.option.Separator {
-			items = append(items, e.option)
+		if e.option.Separator {
+			continue
+		}
+		label := optionLabel(e.option)
+		items = append(items, prefixItem{e.option.Value, lower.String(label)})
+		if rapid && label != "" {
+			first, width := utf8.DecodeRuneInString(label)
+			if first <= 0xffff && width < len(label) {
+				second, _ := utf8.DecodeRuneInString(label[width:])
+				rapid = lower.String(string(first)) != lower.String(string(second))
+			}
 		}
 	}
 	for _, ch := range text {
 		if !unicode.IsPrint(ch) {
 			continue
 		}
-		key := strings.ToLower(string(ch))
+		key := string(ch)
 		fresh := s.typeahead == ""
 		if fresh {
 			s.typeaheadPrevious = -1
 			for i, o := range items {
-				if len(s.selected) > 0 && o.Value == s.selected[0] {
+				if len(s.selected) > 0 && o.key == s.selected[0] {
 					s.typeaheadPrevious = i
 					break
 				}
-			}
-		}
-		rapid := true
-		for _, o := range items {
-			rs := []rune(strings.ToLower(optionLabel(o)))
-			if len(rs) > 1 && rs[0] == rs[1] {
-				rapid = false
-				break
 			}
 		}
 		if rapid && s.typeahead == key {
@@ -448,17 +426,18 @@ func (s *comboRuntime) typeaheadInput(text string, now time.Time) {
 		}
 		s.typeahead += key
 		s.typeaheadAt = now
+		prefix := lower.String(s.typeahead)
 		found := -1
 		for n := range len(items) {
 			i := (s.typeaheadPrevious + 1 + n + len(items)) % len(items)
-			if strings.HasPrefix(strings.ToLower(optionLabel(items[i])), s.typeahead) {
+			if strings.HasPrefix(items[i].label, prefix) {
 				found = i
 				break
 			}
 		}
 		if found >= 0 {
 			s.typeaheadMatch = found
-			s.typeaheadValue, s.hasTypeaheadValue = items[found].Value, true
+			s.typeaheadValue, s.hasTypeaheadValue = items[found].key, true
 		} else if key != " " {
 			s.typeahead = ""
 		}
@@ -474,7 +453,7 @@ func (s *comboRuntime) triggerEvent(ev ui.InputEvent) bool {
 		return false
 	}
 	if ev.Kind == ui.InputKeyUp {
-		s.typeaheadText = ""
+		s.typeaheadSpace = false
 		return false
 	}
 	if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && s.gridMove(ev.Key) {
@@ -487,6 +466,11 @@ func (s *comboRuntime) triggerEvent(ev ui.InputEvent) bool {
 		}
 		if !s.open {
 			s.open = true
+			s.openKey = ev.Key
+			if s.grid {
+				s.input.Focus()
+				return true
+			}
 			if s.highlightSelected() {
 				return true
 			}
@@ -506,20 +490,18 @@ func (s *comboRuntime) triggerEvent(ev ui.InputEvent) bool {
 			s.typeaheadIME = false
 			return false
 		}
-		if strings.EqualFold(ev.Text, s.typeaheadText) {
-			s.typeaheadText = ""
+		if s.typeaheadSpace && ev.Text == " " {
+			s.typeaheadSpace = false
 			return true
 		}
 		s.typeaheadInput(ev.Text, ev.Time)
 		return ev.Text != ""
 	}
-	if ev.Kind == ui.InputKeyDown && !s.typeaheadIME {
-		key := comboKeyText(ev)
-		if key == "" || key == " " && s.typeahead == "" {
-			return false
-		}
-		s.typeaheadInput(key, ev.Time)
-		s.typeaheadText = key
+	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeySpace && !s.typeaheadIME && s.typeahead != "" {
+		// Consume Space before the native button can activate. Other
+		// characters arrive through InputText in the active keyboard layout.
+		s.typeaheadInput(" ", ev.Time)
+		s.typeaheadSpace = true
 		return true
 	}
 	return false

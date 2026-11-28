@@ -397,6 +397,348 @@
       "label": "a-b",
       "query": "---",
       "contains": false
+    },
+    {
+      "locale": "ar",
+      "label": "إيمان",
+      "query": "ايمان",
+      "contains": true
+    },
+    {
+      "locale": "ar-SA",
+      "label": "آدم",
+      "query": "ادم",
+      "contains": true
+    },
+    {
+      "locale": "ar",
+      "label": "أمل",
+      "query": "امل",
+      "contains": true
+    },
+    {
+      "locale": "ar",
+      "label": "ؤ",
+      "query": "و",
+      "contains": true
+    },
+    {
+      "locale": "ar",
+      "label": "ئ",
+      "query": "ي",
+      "contains": true
+    },
+    {
+      "locale": "ar",
+      "label": "ٱ",
+      "query": "ا",
+      "contains": false
+    },
+    {
+      "locale": "ar",
+      "label": "ء",
+      "query": "!",
+      "contains": false
+    },
+    {
+      "locale": "fa",
+      "label": "ب؜",
+      "query": "ب!",
+      "contains": true
+    },
+    {
+      "locale": "fa",
+      "label": "ک",
+      "query": "ك",
+      "contains": false
+    },
+    {
+      "locale": "ur",
+      "label": "ۂ",
+      "query": "ہ",
+      "contains": true
+    },
+    {
+      "locale": "ar",
+      "label": "أب",
+      "query": "اب!",
+      "contains": true
+    },
+    {
+      "locale": "uk",
+      "label": "їжа",
+      "query": "іжа",
+      "contains": true
+    },
+    {
+      "locale": "mk",
+      "label": "ѓ",
+      "query": "г",
+      "contains": true
+    },
+    {
+      "locale": "mk",
+      "label": "ќ",
+      "query": "к",
+      "contains": true
+    },
+    {
+      "locale": "be",
+      "label": "ў",
+      "query": "у",
+      "contains": true
+    },
+    {
+      "locale": "ru",
+      "label": "Ёж",
+      "query": "еж",
+      "contains": true
+    },
+    {
+      "locale": "ru",
+      "label": "й",
+      "query": "и",
+      "contains": false
+    },
+    {
+      "locale": "ru",
+      "label": "й",
+      "query": "и!",
+      "contains": false
+    },
+    {
+      "locale": "ru",
+      "label": "ӥ",
+      "query": "и",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "a᠎b",
+      "query": "ab!",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "a᠏b",
+      "query": "ab!",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𓐰",
+      "query": "!!",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𓑁",
+      "query": "!!",
+      "contains": false
+    },
+    {
+      "locale": "en",
+      "label": "𓑕",
+      "query": "!!",
+      "contains": true
+    },
+    {
+      "locale": "ko",
+      "label": "ᅟ",
+      "query": "!",
+      "contains": false
+    },
+    {
+      "locale": "ka",
+      "label": "Ა",
+      "query": "ა",
+      "contains": true
+    },
+    {
+      "locale": "ka",
+      "label": "ა",
+      "query": "Ა",
+      "contains": true
+    },
+    {
+      "locale": "ka",
+      "label": "Ა",
+      "query": "ბ",
+      "contains": false
+    },
+    {
+      "locale": "en",
+      "label": "ᲀ",
+      "query": "в",
+      "contains": true
+    },
+    {
+      "locale": "chr",
+      "label": "ꭰ",
+      "query": "Ꭰ",
+      "contains": true
+    },
+    {
+      "locale": "chr",
+      "label": "Ꭰ",
+      "query": "ꭰ",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𐒰",
+      "query": "𐓘",
+      "contains": true
+    },
+    {
+      "locale": "ff",
+      "label": "𞤀",
+      "query": "𞤢",
+      "contains": true
+    },
+    {
+      "locale": "hu",
+      "label": "𐲀",
+      "query": "𐳀",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𖺠",
+      "query": "𖺻",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𞀰а",
+      "query": "аа?",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "а",
+      "query": "𞀰",
+      "contains": false
+    },
+    {
+      "locale": "uk",
+      "label": "Ᲊ",
+      "query": "ᲊ",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𞂏",
+      "query": "!",
+      "contains": false
+    },
+    {
+      "locale": "de",
+      "label": "ä",
+      "query": "a",
+      "contains": false
+    },
+    {
+      "locale": "sv",
+      "label": "å",
+      "query": "a",
+      "contains": false
+    },
+    {
+      "locale": "tr",
+      "label": "I",
+      "query": "i",
+      "contains": false
+    },
+    {
+      "locale": "tr",
+      "label": "I",
+      "query": "ı",
+      "contains": true
+    },
+    {
+      "locale": "vi",
+      "label": "ă",
+      "query": "a",
+      "contains": true
+    },
+    {
+      "locale": "vi",
+      "label": "ắ",
+      "query": "ă",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "؜",
+      "query": "́",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "a؜b",
+      "query": "ab!",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "😀",
+      "query": "؜",
+      "contains": false
+    },
+    {
+      "locale": "en",
+      "label": "ﬀ",
+      "query": "ff!",
+      "contains": false
+    },
+    {
+      "locale": "sv",
+      "label": "𐞃",
+      "query": "ae",
+      "contains": true
+    },
+    {
+      "locale": "sv",
+      "label": "𐞃",
+      "query": "æ!",
+      "contains": false
+    },
+    {
+      "locale": "da",
+      "label": "𐞃",
+      "query": "æ!",
+      "contains": false
+    },
+    {
+      "locale": "sv",
+      "label": "𐞢",
+      "query": "o!",
+      "contains": true
+    },
+    {
+      "locale": "sv",
+      "label": "𐞢",
+      "query": "ø!",
+      "contains": false
+    },
+    {
+      "locale": "is",
+      "label": "𐞢",
+      "query": "ø!",
+      "contains": false
+    },
+    {
+      "locale": "en",
+      "label": "𐞃",
+      "query": "æ!",
+      "contains": true
+    },
+    {
+      "locale": "en",
+      "label": "𐞢",
+      "query": "ø!",
+      "contains": true
     }
   ]
 }

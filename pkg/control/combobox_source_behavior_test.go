@@ -453,6 +453,37 @@ func TestComboboxSourcePopupTypeaheadPrefixSpaceCaseAndExpiry(t *testing.T) {
 	}
 }
 
+func TestComboboxSourcePopupTypeaheadUsesCommittedUnicodeText(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		options []Option
+		text    []string
+		want    []string
+	}{
+		{"key is separate from native text", []Option{{Value: "alpha", Label: "Alpha"}, {Value: "eclair", Label: "Éclair"}}, []string{"é"}, []string{"eclair"}},
+		{"capital dotted I expands", []Option{{Value: "plain", Label: "Izmir"}, {Value: "dot", Label: "İzmir"}}, []string{"İ"}, []string{"dot"}},
+		{"Greek sigma lowercases in context", []Option{{Value: "middle", Label: "ΟΣΑ"}, {Value: "final", Label: "ΟΣ Κ"}}, []string{"Ο", "Σ"}, []string{"middle", "final"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			v := ComboboxValue{}
+			q := ""
+			var events []string
+			r := tester(func(c *ui.Context) {
+				ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Unicode", Locale: "tr", PopupInput: true, Options: test.options,
+					OnValueChange: func(value ComboboxValue) { events = append(events, value.Value) },
+				})
+			})
+			r.Key(0, ui.KeyTab)
+			for _, text := range test.text {
+				r.TypeKey(0, ui.KeyA, text)
+			}
+			if !slices.Equal(events, test.want) || v.Value != test.want[len(test.want)-1] || q != "" || selectionComboInput(t, r, "Unicode").Expanded {
+				t.Fatalf("closed typeahead applied a different key, callback order or query: value=%+v events=%q query=%q", v, events, q)
+			}
+		})
+	}
+}
+
 func TestComboboxSourcePopupTypeaheadKeepsBaseDisabledLabelRule(t *testing.T) {
 	v := ComboboxValue{}
 	q := ""

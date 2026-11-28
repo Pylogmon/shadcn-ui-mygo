@@ -28,7 +28,7 @@ func TestComboboxFilterMatchesFixedOfficialIntlOracle(t *testing.T) {
 	if err := json.Unmarshal(raw, &oracle); err != nil {
 		t.Fatal(err)
 	}
-	if oracle.Node != "v26.12.0" || oracle.ICU != "78.3" || oracle.CLDR != "48.0" || len(oracle.Cases) != 64 {
+	if oracle.Node != "v26.12.0" || oracle.ICU != "78.3" || oracle.Unicode != "17.0" || oracle.CLDR != "48.0" || len(oracle.Cases) != 121 {
 		t.Fatal("changed recorded official Intl reference")
 	}
 	for _, original := range []struct{ path, hash string }{{"testdata/shadcn-combobox/npm/base-ui-react/internals/filter.js", oracle.SourceSHA256}, {"testdata/shadcn-combobox/npm/base-ui-react/combobox/root/AriaCombobox.js", oracle.AriaSHA256}} {
@@ -123,5 +123,28 @@ func TestComboboxUnicodeQueryKeepsNativeSelectionAndBlankMultiBehavior(t *testin
 	r.Frame()
 	if !slices.Equal(multiple, []string{"go"}) || !selectionComboInput(t, r, "Languages").Expanded {
 		t.Errorf("trimmed blank multi-query lost source selection/open policy: %v expanded=%v", multiple, selectionComboInput(t, r, "Languages").Expanded)
+	}
+}
+
+func TestComboboxLocalizedArabicSearchCommitsNativeOption(t *testing.T) {
+	value := ComboboxValue{}
+	query := ""
+	r := tester(func(c *ui.Context) {
+		ComboboxWith(c, &value, &query, ComboboxWithProps{Label: "Arabic search", Locale: "ar", AutoHighlight: true, Options: []Option{
+			{Value: "iman", Label: "إيمان"}, {Value: "amal", Label: "أمل"},
+		}})
+	})
+	openSelectionCombo(t, r, "Arabic search")
+	r.Type("ايمان")
+	if query != "ايمان" || comboBehaviorActive(r) != "إيمان" {
+		t.Fatalf("the Arabic comparison did not retain the editor input and highlight its match: query=%q active=%q", query, comboBehaviorActive(r))
+	}
+	if _, ok := r.AccessByRole(ui.RoleOption, "أمل"); ok {
+		t.Fatal("an unrelated Arabic result survived the filter")
+	}
+	r.Key(0, ui.KeyEnter)
+	r.Advance(120 * time.Millisecond)
+	if value != (ComboboxValue{Value: "iman", Valid: true}) || query != "إيمان" {
+		t.Fatalf("the highlighted match did not commit its original label and identity: value=%+v query=%q", value, query)
 	}
 }

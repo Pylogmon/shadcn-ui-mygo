@@ -142,7 +142,7 @@ func (f *comboFrame) prepare() {
 	}
 	s.selected = slices.Clone(*f.values)
 	f.syncItems()
-	if s.hasPending && !f.manual {
+	if s.hasPending && !f.manual && !f.virtualized {
 		key := s.pending
 		s.hasPending = false
 		f.choose(key)
@@ -459,7 +459,7 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 	} else {
 		input = styleInput(c, ui.TextInputBase(c.Key("combobox-editor"), f.query), InputProps{Label: label, Placeholder: placeholder, Disabled: f.p.Disabled, ReadOnly: f.p.ReadOnly, Invalid: p.Invalid, Size: p.Size}).Border(0, ui.Transparent).Radius(0).Background(ui.Transparent).FocusRing(false).NoShadow().Padding(0)
 	}
-	input.Bind(&f.s.input).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(f.s.open).Grow(1).MinWidth(0).HandleInput(f.s.inputEvent).ObserveInput(f.s.observe)
+	input.Bind(&f.s.input).Role(ui.RoleComboBox).HasPopup(f.listPopup()).AutoComplete(ui.AutoCompleteList).Expanded(f.s.open).Grow(1).MinWidth(0).HandleInput(f.s.inputEvent).ObserveInput(f.s.observe)
 	if !f.hosted.native {
 		height, _ := metrics(p.Size)
 		height = max(height, inputFont(c, p.Size)*inputLineHeight(p.Size)+2)
@@ -562,7 +562,7 @@ func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children fun
 	}
 	root.ReadOnly(f.p.ReadOnly).Bind(&f.s.trigger).Role(ui.RoleComboBox).HasPopup(ui.PopupDialog).Expanded(f.s.open).Gap(8).Focusable().FocusRing(false).HandleInput(f.s.triggerEvent).Label(p.Label)
 	if !inside {
-		root.HasPopup(ui.PopupListBox).TabStop(false).KeepFocus()
+		root.HasPopup(f.listPopup()).TabStop(false).KeepFocus()
 	}
 	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
 	root.Bind(handle)
@@ -708,6 +708,13 @@ func (f *comboFrame) groupTitle(c *ui.Context, label string) ui.Element {
 func (f *comboFrame) separator(c *ui.Context) ui.Element {
 	return ui.Box(c).Height(1).FillWidth().Margin(4, -4).Background(theme.MenuOf(c).Separator()).Role(ui.RoleSeparator).Orientation(ui.Horizontal)
 }
+func (f *comboFrame) listPopup() ui.Popup {
+	if f.grid {
+		return ui.PopupGrid
+	}
+	return ui.PopupListBox
+}
+
 func (f *comboFrame) list(c *ui.Context, p ComboboxListProps, children func()) ui.Element {
 	f.check()
 	f.syncItems()
@@ -802,6 +809,13 @@ func (f *comboFrame) item(c *ui.Context, key string, p ComboboxItemProps, childr
 			f.s.items[i].option.Disabled = baseDisabled || p.Disabled
 			entry.option.Disabled = baseDisabled || p.Disabled
 		}
+	}
+	if f.virtualized && f.s.open && f.s.hasActive && f.s.active == key && f.s.hasPending && f.s.pending == key {
+		// Validate the current slot's disabled state before a virtual choice.
+		f.s.hasPending = false
+		f.choose(key)
+		entry.selected = slices.Contains(*f.values, key)
+		f.c.Invalidate()
 	}
 	t := theme.TokensOf(c)
 	option := ui.ButtonBase(c.Key(choiceOptionKey{value: key})).Role(ui.RoleOption).KeepFocus().TabStop(false).Disabled(entry.option.Disabled || !f.s.enabled).DimDisabled(false).Label(optionLabel(entry.option)).PositionInSet(index+1, n).AccessSelected(entry.selected).FillWidth().MinWidth(0).MinHeight(32).Padding(6, 8).PaddingEnd(32).Gap(8).AlignItems(ui.Center).Radius(t.RadiusSM()).FontSize(14).FocusRing(false).HandleInput(f.s.pointerEvent)
@@ -1072,7 +1086,7 @@ func (f *comboFrame) finish() {
 	f.reconcileManual()
 	if !f.hosted.detached && f.primary.Valid() && f.primary.FocusLeft() && !comboFocusWithin(f.inputRoot) && !comboFocusWithin(f.triggerRoot) && !comboFocusWithin(f.chipsRoot) && !comboFocusWithin(f.panel) {
 		f.s.open, f.s.composing = false, false
-		f.s.typeahead, f.s.typeaheadText = "", ""
+		f.s.typeahead, f.s.typeaheadSpace = "", false
 	}
 	if !f.hosted.detached {
 		f.presence()
@@ -1084,32 +1098,53 @@ func (f *comboFrame) finish() {
 		*f.boundOpen = f.s.open
 		f.s.lastBoundOpen = *f.boundOpen
 	}
-	if f.s.reveal && f.virtualized && f.reveal != nil && f.s.hasActive {
-		index := 0
-		for _, e := range f.s.items {
-			if e.option.Separator {
-				continue
-			}
-			if e.option.Value == f.s.active {
-				f.reveal(index)
-				f.c.Invalidate()
-				break
-			}
-			index++
+	f.s.gridCells = slices.Clone(f.gridCells)
+	openKey := f.s.openKey
+	f.s.openKey = ui.KeyUnknown
+	if f.grid && f.s.open && openKey != ui.KeyUnknown {
+		selected := f.s.highlightSelected()
+		if !selected || !f.virtualized && !slices.ContainsFunc(f.gridCells, func(cell comboGridCell) bool { return cell.key == f.s.active }) {
+			f.s.hasActive, f.s.reveal = false, false
+			f.s.gridMove(openKey)
+		}
+		if f.s.hasActive {
+			f.c.Invalidate()
 		}
 	}
+	confirmReveal := false
+	if f.virtualized && f.s.hasPending {
+		if f.s.open && f.s.hasActive && f.s.active == f.s.pending && f.reveal != nil && !f.s.pendingRevealed {
+			f.s.pendingRevealed, f.s.reveal = true, true
+			confirmReveal = true
+		} else {
+			f.s.hasPending, f.s.reveal = false, false
+		}
+	}
+	f.updateVirtualReveal(confirmReveal)
 	if f.highlighted != nil && (f.s.lastHasActive != f.s.hasActive || f.s.hasActive && f.s.lastActive != f.s.active) {
 		f.highlighted(f.s.active, f.s.hasActive)
 	}
 	f.s.lastActive, f.s.lastHasActive = f.s.active, f.s.hasActive
 	if f.grid && f.listElement.Valid() {
 		rows, cols := 0, f.s.gridColumns
+		if f.virtualized {
+			// A uniform virtual grid exposes the full filtered row count even
+			// while only a window of Row slots exists in the native tree.
+			n := 0
+			for _, item := range f.s.items {
+				if !item.option.Separator {
+					n++
+				}
+			}
+			if n > 0 {
+				rows = (n-1)/cols + 1
+			}
+		}
 		for _, cell := range f.gridCells {
 			rows, cols = max(rows, cell.row+1), max(cols, cell.column+1)
 		}
 		f.listElement.RowCount(rows).ColumnCount(cols)
 	}
-	f.s.gridCells = slices.Clone(f.gridCells)
 	if f.manual && (f.manualEntries != nil || f.panel.Valid()) {
 		f.s.manualOptions = slices.Clone(f.manualEntries)
 	}
@@ -1128,13 +1163,61 @@ func (f *comboFrame) finish() {
 		f.s.previousLabel = f.label(f.single.Value)
 	}
 	if f.s.open {
-		f.s.typeahead, f.s.typeaheadText = "", ""
+		f.s.typeahead, f.s.typeaheadSpace = "", false
 	}
 	if f.parentGroup != nil {
 		f.parentGroup.items = f.parentGroup.items[:f.beforeGroupItems]
 		if f.primary.Valid() {
 			ButtonGroupItem(f.c, f.primary)
 		}
+	}
+}
+
+func (f *comboFrame) updateVirtualReveal(confirm bool) {
+	s := f.s
+	previous := s.virtualPosition
+	s.virtualPosition = comboVirtualPosition{}
+	if f.virtualized && s.open && s.hasActive {
+		columns := 0
+		if f.grid {
+			columns = s.gridColumns
+		}
+		index := 0
+		for _, entry := range s.items {
+			if entry.option.Separator {
+				continue
+			}
+			if entry.option.Value == s.active {
+				s.virtualPosition = comboVirtualPosition{key: s.active, index: index, columns: columns, valid: true}
+				break
+			}
+			index++
+		}
+	}
+	position := s.virtualPosition
+	if previous != position || !position.valid {
+		s.virtualRevealRequested = false
+	}
+	if !position.valid {
+		return
+	}
+	// A stable highlight follows data or column changes. Scrolling alone keeps
+	// the same position and must not pull the viewport back to that highlight.
+	moved := previous.valid && previous.key == position.key && previous != position
+	if _, rendered := f.slotDisabled[position.key]; rendered {
+		s.virtualRevealRequested = false
+		if moved {
+			s.reveal = true
+			f.c.Invalidate()
+		}
+		return
+	}
+	if (s.reveal || moved) && f.reveal != nil && (!s.virtualRevealRequested || confirm) {
+		// The virtualizer can mount the item later. Its eventual Item build
+		// still performs ScrollIntoView, without polling for it each frame.
+		s.virtualRevealRequested, s.reveal = true, true
+		f.reveal(position.index)
+		f.c.Invalidate()
 	}
 }
 

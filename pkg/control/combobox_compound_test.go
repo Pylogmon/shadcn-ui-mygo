@@ -369,6 +369,71 @@ func TestComboboxCompoundGridNavigationAndNativeAccessibility(t *testing.T) {
 	}
 }
 
+func TestMultiComboboxGridFollowsRenderedColumns(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(direction.String(), func(t *testing.T) {
+			state := ComboboxState[string]{}
+			items := []string{"Unrendered", "Alpha", "Beta", "Gamma", "Delta", "Zeta", "Eta"}
+			r := tester(func(c *ui.Context) {
+				ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Multiple: true, Grid: true, GridColumns: 3, NoLoop: true}, func(b *ComboboxScope[string]) {
+					b.Input(c, ComboboxInputProps{Label: "Grid"})
+					b.Content(c, ComboboxContentProps{}, func() {
+						b.List(c, ComboboxListProps{}, func() {
+							b.Row(c, 0, func() {
+								b.Item(c, "Gamma", ComboboxItemProps{}, nil).Width(80)
+								b.Item(c, "Alpha", ComboboxItemProps{Disabled: true}, nil).Width(80)
+								b.Item(c, "Beta", ComboboxItemProps{}, nil).Width(80)
+							})
+							b.Row(c, 100_000, func() {
+								b.Item(c, "Zeta", ComboboxItemProps{}, nil).Width(80)
+								b.Item(c, "Delta", ComboboxItemProps{}, nil).Width(80)
+							})
+							b.Row(c, 1_000_000, func() { b.Item(c, "Eta", ComboboxItemProps{}, nil).Width(80) })
+						})
+					})
+				})
+			})
+			r.SetDirection(direction)
+			r.Key(0, ui.KeyTab)
+			checkActive := func(label string, row, column int) {
+				t.Helper()
+				node, ok := r.AccessByRole(ui.RoleCell, label)
+				if !ok || !node.Focused || node.RowIndex != row || node.ColumnIndex != column {
+					t.Fatalf("highlight did not reach %s at row %d column %d: %+v", label, row, column, node)
+				}
+			}
+			r.Key(0, ui.KeyDown)
+			checkActive("Gamma", 1, 1)
+			back, forward := ui.KeyLeft, ui.KeyRight
+			if direction == ui.RightToLeft {
+				back, forward = forward, back
+			}
+			r.Key(0, forward)
+			checkActive("Beta", 1, 3)
+			r.Key(0, forward)
+			checkActive("Beta", 1, 3)
+			r.Key(0, back)
+			checkActive("Gamma", 1, 1)
+			r.Key(0, ui.KeyDown)
+			checkActive("Zeta", 100_001, 1)
+			r.Key(0, forward)
+			checkActive("Delta", 100_001, 2)
+			r.Key(0, ui.KeyDown)
+			checkActive("Eta", 1_000_001, 1)
+			r.Key(0, ui.KeyDown)
+			checkActive("Eta", 1_000_001, 1)
+			r.Key(0, ui.KeyUp)
+			checkActive("Zeta", 100_001, 1)
+			r.Key(0, ui.KeyDown)
+			checkActive("Eta", 1_000_001, 1)
+			r.Key(0, ui.KeyEnter)
+			if len(state.Values) != 1 || state.Values[0] != "Eta" || !state.Open {
+				t.Fatalf("did not select the highlighted cell and leave the multi-select open: %+v", state)
+			}
+		})
+	}
+}
+
 func TestComboboxCompoundVirtualWindowRevealsNativeScrollAndFullPositions(t *testing.T) {
 	items := make([]string, 100)
 	for i := range items {
