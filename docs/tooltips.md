@@ -7,11 +7,13 @@ desktop.TooltipWith(c, host, "save-hint", saveButton,
     desktop.TooltipProps{Description: "Save changes with S"},
     func(child *ui.Context) {
         ui.Text(child, "Save Changes")
-        display.KbdWith(child, "S", display.KbdProps{InTooltip: true})
+        display.Kbd(child, "S")
     })
 ```
 
 每个 Host 显式绑定父窗口，并由 `BeginFrame` / `EndFrame` 管理消失的触发器。内容回调使用传入的 child Context，只能构建非交互视觉内容；不能捕获父窗口 Context、Element 或旧帧。`Description` 是必填的无障碍描述，内容的应用状态改变时增加 `Revision`。视图卸载会关闭窗口并清理回调。
+
+Tooltip 的气泡、箭头和 Kbd 跟随八套共享样式。样式提示使用反色背景，内部的 `Kbd` 自动使用反色键帽和紧凑右侧留白。`KbdProps.InTooltip` 也可在自定义提示里显式应用反色键帽。窗内入口共享气泡样式。切换主题时，打开的独立提示保留当前窗口和触发器焦点。 [固定样式度量](../pkg/desktop/testdata/shadcn-tooltip/style-metrics.json)
 
 窗口视图调用 `desktop.BindHost(c, host)` 后，`NumberInput.Stepper` 内置的加减按钮提示也自动走这个 Host，与显式调用 `desktop.Tooltip` 的默认外观和交互一致。绑定按窗口隔离；`BindHost(c, nil)` 清除路由，没有绑定的独立窗口使用同窗提示。
 
@@ -29,7 +31,7 @@ Tooltip 不抢焦点，整个窗口穿透鼠标。悬停或键盘聚焦触发器
 
 把同一个 `desktop.TooltipGroup` 传给同一父窗口内各提示的 `TooltipProps.Group`，它们就会互相接替。组内提示显示时，或关闭后 400 毫秒内，移向同组另一个触发器会立即显示提示。可以用 `TooltipGroup.Timeout` 调整这段时间。设为负数时，从已显示的提示直接移到同组触发器仍会立即切换；先移出提示组，再悬停则使用原来的打开延迟。切换时清除旧提示的退场画面，并先报告旧提示关闭，再报告新提示打开。构建触发器的先后顺序不影响这些行为。[Base UI 提示组](https://base-ui.com/react/components/tooltip#provider)
 
-`Placement` 接受十二种物理位置。可用 `Side` 选择物理侧或阅读方向的起始／结束侧，已有的 `TooltipTop` 到 `TooltipInlineEnd` 仍可使用。`Align` 接受 `PopupAlignStart`、`PopupAlignCenter` 和 `PopupAlignEnd`，指定后会覆盖 `Placement` 中的对齐方式。独立窗口由系统翻转或移动后，箭头根据后端实际几何朝向触发器。几何未知或有歧义时省略箭头。箭头由 10 DIP 的圆角方形旋转 45 度形成。原生窗口四周保留 7 DIP 透明空间，`Gap` 量到外窗口边缘。 [方向与对齐](direction.md)
+`Placement` 接受十二种物理位置。可用 `Side` 选择物理侧或阅读方向的起始／结束侧，已有的 `TooltipTop` 到 `TooltipInlineEnd` 仍可使用。`Align` 接受 `PopupAlignStart`、`PopupAlignCenter` 和 `PopupAlignEnd`，指定后会覆盖 `Placement` 中的对齐方式。独立窗口由系统翻转或移动后，箭头与 150 毫秒入场动画根据实际位置朝向触发器。几何未知时只淡入和缩放。箭头由 10 DIP 的方形旋转 45 度形成，Lyra 与 Sera 使用直角。原生窗口四周保留 7 DIP 透明空间，`Gap` 量到外窗口边缘。 [方向与对齐](direction.md)
 
 `NativeTooltipWith` 接受相同的富内容与描述，保留独立窗口的平台主题，不绘制 styled 箭头。MyGo 没有 OS Tooltip widget 接口，因此它是平台主题的 Flyout。原有 `NativeTooltip`、同窗兼容 API 与 HoverCard 行为保留；菜单透明预设不会改变 Tooltip 自己的动画。
 

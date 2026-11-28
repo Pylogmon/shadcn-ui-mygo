@@ -90,7 +90,7 @@ func (a *application) view(c *ui.Context) {
 					if a.native {
 						ui.Text(child, "[S]")
 					} else {
-						display.KbdWith(child, "S", display.KbdProps{InTooltip: true})
+						display.Kbd(child, "S")
 					}
 				})
 			})

@@ -23,10 +23,11 @@ records ten pinned originals, including the component and Vega style references.
 Every cap uses public `display.Kbd` / `KbdWith` / `KbdGroup`. Keycaps remain
 inert native text and install no keyboard binding. The literal source symbols
 are not rewritten using platform modifier aliases. The public `KbdShortcut`
-formatter remains available separately. Standard keycaps retain 20-DIP height,
-20-DIP minimum width, 12-DIP text and four-DIP visual/group gaps; fonts use the
-current body family. Source wrappers explicitly center their content because
-the native keycap API also permits start-aligned composition.
+formatter remains available separately. The eight styles set keycap height,
+minimum width, corner radius and font size. The visual and group gaps are
+four DIPs, and fonts use the current body family. Source wrappers explicitly
+center their content because the native keycap API also permits start-aligned
+composition.
 
 The Accept button records only a local activation count. Save/Print tooltip
 buttons have no transport or print handler, matching their original role.

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
+	tooltipstyle "github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -403,25 +404,11 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 			s.removeAnchor(p.Open)
 		},
 	}, func(child *ui.Context) {
-		var background, foreground ui.Color
-		if native {
-			nativeTheme := child.Theme()
-			background, foreground = nativeTheme.Inverse, nativeTheme.InverseText
-			if background == ui.Transparent {
-				background = nativeTheme.Text
-			}
-			if foreground == ui.Transparent {
-				foreground = nativeTheme.Background
-			}
-		} else {
-			t := theme.TokensOf(child)
-			background, foreground = t.Foreground, t.Background
-		}
-		tooltipContent(child, h, key, maxWidth, background, foreground, !native, func(child *ui.Context) {
+		tooltipContent(child, h, key, maxWidth, !native, func(child *ui.Context) {
 			if content != nil {
 				content(child)
 			} else {
-				ui.Text(child, text).MaxWidth(float32(maxWidth - 24))
+				ui.Text(child, text).MaxWidth(float32(maxWidth - 2*tooltipstyle.BubblePaddingX))
 			}
 		})
 	})

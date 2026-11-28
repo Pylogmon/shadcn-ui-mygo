@@ -184,11 +184,11 @@ type popupTween struct {
 
 type popupTweenKey struct{}
 
-func (s *popupTween) sample(now time.Time) popupPose {
+func (s *popupTween) sample(now time.Time, duration time.Duration) popupPose {
 	if !s.initialized {
 		return popupPoseShown
 	}
-	f := float32(now.Sub(s.at)) / float32(popupMotionDuration)
+	f := float32(now.Sub(s.at)) / float32(duration)
 	if f >= 1 {
 		return s.to
 	}
@@ -200,6 +200,10 @@ func (s *popupTween) sample(now time.Time) popupPose {
 	return popupPose{lerp(s.from.opacity, s.to.opacity), lerp(s.from.scale, s.to.scale), lerp(s.from.x, s.to.x), lerp(s.from.y, s.to.y)}
 }
 func (s *popupTween) update(c *ui.Context, shown bool, a popupAttachment, instant bool) popupPose {
+	return s.updateTimed(c, shown, a, popupMotionDuration, instant)
+}
+
+func (s *popupTween) updateTimed(c *ui.Context, shown bool, a popupAttachment, duration time.Duration, instant bool) popupPose {
 	target := popupPoseShown
 	if !shown {
 		target = popupPoseHidden(a, false)
@@ -208,7 +212,7 @@ func (s *popupTween) update(c *ui.Context, shown bool, a popupAttachment, instan
 		*s = popupTween{initialized: true, entering: shown, from: popupPoseHidden(a, true), to: target, at: c.Now()}
 	}
 	if target != s.to {
-		s.from = s.sample(c.Now())
+		s.from = s.sample(c.Now(), duration)
 		s.to = target
 		s.at = c.Now()
 		s.entering = false
@@ -224,7 +228,7 @@ func (s *popupTween) update(c *ui.Context, shown bool, a popupAttachment, instan
 		s.from, s.to = target, target
 		s.entering = false
 	}
-	p := s.sample(c.Now())
+	p := s.sample(c.Now(), duration)
 	if p != s.to {
 		c.AnimationFrame()
 	} else {

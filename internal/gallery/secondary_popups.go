@@ -71,8 +71,8 @@ func (s *State) previewTooltip(c *ui.Context, anchor ui.Element) {
 					ui.Text(child, modifier+" K")
 				} else {
 					display.KbdGroup(child, func(child *ui.Context) {
-						display.KbdWith(child, modifier, display.KbdProps{InTooltip: true})
-						display.KbdWith(child, "K", display.KbdProps{InTooltip: true})
+						display.Kbd(child, modifier)
+						display.Kbd(child, "K")
 					})
 				}
 			})

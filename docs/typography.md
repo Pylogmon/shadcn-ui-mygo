@@ -35,7 +35,7 @@ display.KbdGroup(c, func(child *ui.Context) {
 })
 ```
 
-Kbd 为 20 DIP 高、20 DIP 最小宽的非交互键帽，无默认边框。分组间距 4 DIP，可放图标或非交互 Content；Label/Description 命名其真实原生文字目标。键帽不注册快捷键，也不增加 Tab 停靠点，不阻挡外围原生按钮的点击。
+Kbd 的高度和最小宽度随当前样式取 20 或 22 DIP。Mira 使用 10 DIP 文字，其余样式使用 12 DIP。分组间距为 4 DIP，可放图标或非交互 Content。Label 和 Description 命名原生文字目标，外围按钮接收点击和键盘输入。
 
 `KbdProps.AlignSelf` 对齐整个键帽；`KbdGroupWith(c, display.KbdGroupProps{AlignSelf: ui.Center}, content)` 和 `KbdShortcutWith(c, modifiers, key, display.KbdGroupProps{AlignSelf: ui.Center})` 对齐整个分组。零值与原有便捷入口均保留 `ui.Start`；Center/End 保持自然宽度，返回元素仍可链式覆盖对齐。
 

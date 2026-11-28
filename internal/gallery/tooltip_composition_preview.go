@@ -103,7 +103,7 @@ func (p *tooltipCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
 			if native {
 				ui.Text(child, "[S]")
 			} else {
-				display.KbdWith(child, "S", display.KbdProps{InTooltip: true})
+				display.Kbd(child, "S")
 			}
 		})
 	case "create-icon":

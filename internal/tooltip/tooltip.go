@@ -5,7 +5,6 @@ package tooltip
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type rendererKey struct{}
@@ -47,7 +46,6 @@ func InWindow(c *ui.Context, anchor ui.Element, text string, hoverOnly bool, pos
 	}
 	anchor.Description(text)
 	hovered := anchor.Hovered()
-	t := theme.TokensOf(c)
 	var tip ui.Element
 	ui.TooltipBase(c, anchor, func(panel ui.Element) {
 		if hoverOnly && !hovered {
@@ -60,8 +58,7 @@ func InWindow(c *ui.Context, anchor ui.Element, text string, hoverOnly bool, pos
 		} else {
 			panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(6, 0, 0, 0).AttachedOrigin()
 		}
-		panel.Padding(6, 12).Radius(t.Radius).MaxWidth(320).Background(t.Primary).
-			TextColor(t.PrimaryForeground).FontSize(12).Transition(motion.Popup(c)).Children(func() { ui.Text(c, text) })
+		Bubble(c, panel.MaxWidth(320).Transition(motion.Popup(c)), func() { ui.Text(c, text) })
 	})
 	return tip
 }

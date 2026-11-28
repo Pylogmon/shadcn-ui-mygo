@@ -3,6 +3,8 @@ package desktop
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	tooltipstyle "github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // TooltipCursorAxis selects a window-coordinate axis to follow during hover.
@@ -38,17 +40,24 @@ func tooltipPlacement(p TooltipProps, direction ui.Direction) (mygo.Placement, e
 	return resolvePopupPlacement(placement, p.Side, p.Align, direction)
 }
 
-// A 10-DIP square with 2-DIP rounded corners, rotated by 45 degrees, fits
-// inside this transparent gutter. No pixels are drawn beyond a native window.
+// The transparent gutter accommodates the 10-DIP rotated arrow.
 const tooltipArrowInset = 7
 
-func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, background, foreground ui.Color, arrow bool, content func(*ui.Context)) {
+func (e *entry) tooltipAttachment() popupAttachment {
+	radius := tooltipstyle.ProfileOf(&e.tokens).BubbleRadius * e.tokens.Radius
+	return e.observedAttachment(tooltipArrowInset + max(6, min(radius, 12)))
+}
+
+func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, styled bool, content func(*ui.Context)) {
 	outer := ui.Column(c).MinWidth(0).MaxWidth(float32(maxWidth + 2*tooltipArrowInset))
-	if arrow {
+	if styled {
+		tokens := theme.TokensOf(c)
+		profile := tooltipstyle.ProfileOf(tokens)
+		arrowColor := tokens.Foreground
 		outer.Padding(tooltipArrowInset)
 		attachment := popupAttachment{}
 		if entry := h.entries[key]; entry != nil {
-			attachment = entry.observedAttachment(tooltipArrowInset + 6)
+			attachment = entry.tooltipAttachment()
 		}
 		// Only copied colors/geometry enter Draw. Unknown native geometry
 		// omits the arrow instead of pointing toward an unverified side.
@@ -63,18 +72,30 @@ func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, background
 			case popupSideBottom:
 				y = r.Y + tooltipArrowInset
 			case popupSideLeft:
-				x = r.X + r.W - tooltipArrowInset
+				x = r.X + r.W - tooltipArrowInset - profile.ArrowInset
 			case popupSideRight:
-				x = r.X + tooltipArrowInset
+				x = r.X + tooltipArrowInset + profile.ArrowInset
 			}
 			p.Transform(ui.Rotation(45), x, y, func() {
-				p.Fill(ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}, background, 2)
+				p.Fill(ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}, arrowColor, profile.ArrowRadius)
 			})
 		})
 	}
 	outer.Children(func() {
-		ui.Row(c).MinWidth(0).MaxWidth(float32(maxWidth)).Wrap().AlignItems(ui.Center).Gap(6).
-			Padding(6, 12).Radius(6).Background(background).TextColor(foreground).FontSize(12).
-			Children(func() { content(c) })
+		bubble := ui.Row(c).MinWidth(0).MaxWidth(float32(maxWidth)).Wrap().AlignItems(ui.Center)
+		if styled {
+			tooltipstyle.Bubble(c, bubble, func() { content(c) })
+		} else {
+			nativeTheme := c.Theme()
+			background, foreground := nativeTheme.Inverse, nativeTheme.InverseText
+			if background == ui.Transparent {
+				background = nativeTheme.Text
+			}
+			if foreground == ui.Transparent {
+				foreground = nativeTheme.Background
+			}
+			bubble.Gap(6).Padding(6, 12).Radius(6).Background(background).TextColor(foreground).FontSize(12).
+				Children(func() { content(c) })
+		}
 	})
 }

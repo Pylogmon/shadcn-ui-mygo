@@ -863,12 +863,46 @@ def popup_metrics(source, digest):
     }
 
 
+def tooltip_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        return next(float(word[len(prefix):]) * 4 for word in words if word.startswith(prefix))
+
+    def rounded(words, prefix):
+        name = next(word[len(prefix):] for word in words if word.startswith(prefix))
+        return float(name.removeprefix("[").removesuffix("px]")) if name.startswith("[") else radius[name]
+
+    bubble, arrow, key = classes("tooltip-content"), classes("tooltip-arrow"), classes("kbd")
+    side_inset = re.search(r"data-\[side=right\]:translate-x-\[([\d.]+)px\]", " ".join(arrow))
+    font = re.search(r"text-\[([\d.]+)rem\]", " ".join(key))
+    return {
+        "sourceSHA256": digest,
+        "bubbleRadius": rounded(bubble, "rounded-"),
+        "bubblePaddingX": spacing(bubble, "px-"),
+        "bubblePaddingY": spacing(bubble, "py-"),
+        "bubbleGap": spacing(bubble, "gap-"),
+        "bubbleWithKeyRightPadding": spacing(bubble, "has-data-[slot=kbd]:pr-"),
+        "arrowRadius": rounded(arrow, "rounded-"),
+        "arrowInset": float(side_inset[1]) if side_inset else 0,
+        "keyRadius": rounded(key, "rounded-") if "rounded-xs" not in key else 0,
+        "keyRadiusAbsolute": 2 if "rounded-xs" in key else 0,
+        "keyInTooltipRadius": rounded(bubble, "**:data-[slot=kbd]:rounded-"),
+        "keyHeight": spacing(key, "h-"),
+        "keyMinWidth": spacing(key, "min-w-"),
+        "keyPadding": spacing(key, "px-"),
+        "keyFont": float(font[1]) * 16 if font else 12,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
-    "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics,
+    "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

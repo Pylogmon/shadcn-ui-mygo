@@ -533,10 +533,15 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			h.finishExit(e)
 			return
 		}
-	} else if e.props.appearance != 0 && !e.props.SystemStyle && !e.spec.SystemPopover {
+	} else if (e.props.appearance != 0 || e.props.tooltipSurface) && !e.props.SystemStyle && !e.spec.SystemPopover {
 		attachment := e.observedAttachment(5)
+		duration := popupMotionDuration
+		if e.props.tooltipSurface {
+			attachment = e.tooltipAttachment()
+			duration = 150 * time.Millisecond // Default tw-animate-css duration.
+		}
 		tween := ui.Local(root, popupTweenKey{}, func() popupTween { return popupTween{} })
-		pose := tween.update(c, !e.closing, attachment, false)
+		pose := tween.updateTimed(c, !e.closing, attachment, duration, e.props.tooltipInstant && !e.closing)
 		entered = pose == popupPoseShown
 		popupApplyPose(root, pose, attachment)
 		e.presented = true
@@ -564,7 +569,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		if e.closing {
 			target, duration = 0, 100*time.Millisecond
 		}
-		if c.WindowHidden() || e.props.tooltipInstant && !e.closing {
+		if c.WindowHidden() {
 			root.Jump(presence, target)
 		}
 		progress := root.AnimateWith(presence, target, duration, motion.EaseOut)
@@ -688,7 +693,7 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32, direction ui.Dire
 			return Spec{}, errors.New("desktop: nonfinite anchor or radius")
 		}
 	}
-	if p.appearance != 0 {
+	if p.appearance != 0 || p.tooltipSurface && !p.SystemStyle {
 		// The painted corner can change without recreating the native window.
 		radius = 0
 	}
