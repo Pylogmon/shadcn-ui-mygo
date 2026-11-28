@@ -314,6 +314,7 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 		width = 448
 	}
 	build := func(current *ui.Context) {
+		t := theme.TokensOf(current)
 		props := display.AccordionProps{OpenKeys: openKeys, Single: recipe != "accordion-multiple" && recipe != "create-multiple" && recipe != "create-card", Bordered: recipe == "create-borders", Loop: true}
 		for _, question := range questions {
 			props.Items = append(props.Items, display.AccordionItem{Key: question.key, Title: tr(current, question.title), Disabled: question.disabled, Content: func() {
@@ -321,7 +322,9 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 					for index, paragraph := range question.paragraphs {
 						if question.annualLink && index == 1 {
 							ui.RichText(current).FillWidth().FontSize(14).LineHeight(1.5).Children(func() {
-								ui.Link(current, tr(current, "Annual billing is available"), "").OnClick(func() { p.action = "Local annual-billing information" })
+								ui.Link(current, tr(current, "Annual billing is available"), "").
+									TextColor(t.Foreground).Underline().UnderlineOffset(3).
+									OnClick(func() { p.action = "Local annual-billing information" })
 								ui.Text(current, strings.TrimPrefix(paragraph, "Annual billing is available"))
 							})
 						} else {
@@ -336,7 +339,6 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 				})
 			}})
 		}
-		t := theme.TokensOf(current)
 		if recipe == "accordion-borders" || recipe == "create-disabled" {
 			props.StyleItem = func(_ *ui.Context, parts display.AccordionItemParts) {
 				parts.Trigger.PaddingX(16)

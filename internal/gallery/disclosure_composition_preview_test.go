@@ -184,6 +184,11 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		t.Fatal("Create card did not retain its source multiple/default-open state")
 	}
 	disclosureCompositionSnapshot(t, r, "disclosure-subscription-card-dark")
+	dark = false
+	r.Frame()
+	disclosureCompositionSnapshot(t, r, "disclosure-subscription-card-light")
+	dark = true
+	r.Frame()
 	choose("Account questions")
 	click(ui.RoleDisclosure, "Can I change my subscription plan?")
 	if access(ui.RoleDisclosure, "How do I reset my password?").Expanded || !access(ui.RoleDisclosure, "Can I change my subscription plan?").Expanded {
