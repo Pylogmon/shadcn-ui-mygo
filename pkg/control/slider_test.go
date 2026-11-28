@@ -20,6 +20,70 @@ func sliderAccess(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
 	return info
 }
 
+func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
+	low, high := 20.0, 80.0
+	type event struct {
+		values    []float64
+		thumb     int
+		reason    SliderChangeReason
+		committed bool
+	}
+	var events []event
+	record := func(change SliderChange, committed bool) {
+		events = append(events, event{slices.Clone(change.Values), change.ThumbIndex, change.Reason, committed})
+		change.Values[0] = -1234
+	}
+	r := tester(func(c *ui.Context) {
+		RangeSlider(c, &low, &high, SliderProps{Label: "Prices", Step: 10,
+			OnValueChange:    func(change SliderChange) { record(change, false) },
+			OnValueCommitted: func(change SliderChange) { record(change, true) },
+		}).Width(240)
+	})
+	group := choiceAccess(t, r, ui.RoleGroup, "Prices").Bounds
+	x := func(percent float32) float32 { return group.X + 8 + (group.W-16)*percent/100 }
+	y := group.Y + group.H/2
+	assertSequence := func(want ...event) {
+		t.Helper()
+		if !slices.EqualFunc(events, want, func(got, want event) bool {
+			return slices.Equal(got.values, want.values) && got.thumb == want.thumb && got.reason == want.reason && got.committed == want.committed
+		}) {
+			t.Fatalf("input notifications=%+v, expected %+v", events, want)
+		}
+	}
+	edit := func(value float64, reason SliderChangeReason, committed bool) event {
+		return event{[]float64{20, value}, 1, reason, committed}
+	}
+	r.Press(x(70), y)
+	r.Move(x(90), y)
+	assertSequence(edit(70, SliderChangeTrackPress, false), edit(90, SliderChangeDrag, false))
+	if low != 20 || high != 90 {
+		t.Fatalf("callback mutated slider binding: %v/%v", low, high)
+	}
+	r.Release(x(100), y)
+	assertSequence(edit(70, SliderChangeTrackPress, false), edit(90, SliderChangeDrag, false),
+		edit(100, SliderChangeDrag, false), edit(100, SliderChangeDrag, true))
+	events = nil
+	r.ClickAt(x(100), y)
+	assertSequence()
+	r.Press(x(80), y)
+	r.Move(x(60), y)
+	r.CancelPress()
+	assertSequence(edit(80, SliderChangeTrackPress, false), edit(60, SliderChangeDrag, false), edit(100, SliderChangeCancel, false))
+	if low != 20 || high != 100 {
+		t.Fatalf("the canceled drag did not restore the binding: %v/%v", low, high)
+	}
+	events = nil
+	r.Key(0, ui.KeyLeft)
+	assertSequence(edit(90, SliderChangeKeyboard, false), edit(90, SliderChangeKeyboard, true))
+	r.Frame()
+	low, high = 120, -10
+	r.Frame()
+	assertSequence(edit(90, SliderChangeKeyboard, false), edit(90, SliderChangeKeyboard, true))
+	if low != 0 || high != 100 {
+		t.Fatalf("external normalization was lost: %v/%v", low, high)
+	}
+}
+
 func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
 	low, high, changes := 20.0, 80.0, 0
 	tt := tester(func(c *ui.Context) {
