@@ -18,6 +18,27 @@ func TestSliderPushReservesFiniteExtremeGaps(t *testing.T) {
 	}
 }
 
+func TestSliderPushCanReachTheLastDecimalStep(t *testing.T) {
+	values := []float64{.1, .4, .7}
+	var committed []float64
+	r := tester(func(c *ui.Context) {
+		SliderValues(c, &values, SliderProps{Label: "Decimal", Max: 1, Step: .1, MinStepsBetweenValues: 3,
+			ThumbCollision:   SliderThumbPush,
+			OnValueCommitted: func(change SliderChange) { committed = change.Values },
+		}).Width(240)
+	})
+	first := sliderAccess(t, r, "Decimal Thumb 1").Bounds
+	group := choiceAccess(t, r, ui.RoleGroup, "Decimal").Bounds
+	y := group.Y + group.H/2
+	r.Press(first.X+first.W/2, y)
+	r.Release(group.X+group.W-8, y)
+	r.Frame()
+	want := []float64{.4, .7, 1}
+	if !slices.EqualFunc(values, want, func(got, want float64) bool { return math.Abs(got-want) < 1e-14 }) || !slices.Equal(committed, values) {
+		t.Fatalf("decimal push missed the last valid step or committed a different value: values=%v committed=%v expected %v", values, committed, want)
+	}
+}
+
 func TestSliderPushKeepsDisplacedNeighborsAndRestoresOnCancel(t *testing.T) {
 	values := []float64{20, 50, 70}
 	var commits []SliderChange

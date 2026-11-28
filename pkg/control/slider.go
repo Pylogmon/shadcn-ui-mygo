@@ -580,10 +580,14 @@ func (d sliderDomain) snap(v, from, to float64) float64 {
 		return v // A sub-ulp step or overflowing span cannot be represented.
 	}
 	snapped := d.lo + math.Round(n)*d.step
-	if snapped < from {
+	// Summing decimal gaps and constructing a step on the grid can put
+	// the same mathematical value a little apart. Clamp that roundoff to
+	// the actual bound instead of discarding an entire step.
+	roundoff := d.step * 1e-12
+	if from-snapped > roundoff {
 		snapped = d.lo + math.Ceil((from-d.lo)/d.step)*d.step
 	}
-	if snapped > to {
+	if snapped-to > roundoff {
 		snapped = d.lo + math.Floor((to-d.lo)/d.step)*d.step
 	}
 	return finiteClamp(snapped, from, to)
