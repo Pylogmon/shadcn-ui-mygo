@@ -177,11 +177,22 @@ func Field(c *ui.Context, p FieldProps, editor func() ui.Element) ui.Element {
 	})
 }
 
+type InputGroupAlign string
+
+const (
+	InputGroupInlineStart InputGroupAlign = "inline-start"
+	InputGroupInlineEnd   InputGroupAlign = "inline-end"
+	InputGroupBlockStart  InputGroupAlign = "block-start"
+	InputGroupBlockEnd    InputGroupAlign = "block-end"
+)
+
 type InputGroupProps struct {
 	Prefix, Suffix                               string
 	Disabled, Invalid                            bool
 	InlineStart, InlineEnd, BlockStart, BlockEnd func()
 	Label                                        string
+	// StyleAddon styles each populated addon in the current build.
+	StyleAddon func(InputGroupAlign, ui.Element)
 }
 
 // InputGroup surrounds an editor with units, shortcuts, or supporting text.
@@ -192,7 +203,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 	if p.Invalid {
 		border = t.Destructive
 	}
-	root := ui.Column(c).FillWidth().Radius(t.RadiusMD()).Border(1, border).Background(t.Background).Role(ui.RoleGroup).Disabled(p.Disabled)
+	root := ui.Column(c).FillWidth().MinWidth(0).Radius(t.RadiusMD()).Border(1, border).Background(t.Background).Role(ui.RoleGroup).Disabled(p.Disabled)
 	// Treat the compound control as one joined group item, rather than
 	// accidentally joining the action buttons inside its addons.
 	scope := groupScope(c)
@@ -209,15 +220,18 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
 	// Buttons inside an addon retain native activation; unhandled addon pointer
 	// presses focus the editor, matching input-group icon/text click behavior.
-	addon := func(key string, block bool, content func()) {
+	addon := func(align InputGroupAlign, content func()) {
 		if content == nil {
 			return
 		}
-		a := ui.Row(c.Key(key)).Gap(8).AlignItems(ui.Center).TextColor(t.MutedForeground).FontSize(14)
-		if block {
+		a := ui.Row(c.Key(string(align))).Gap(8).AlignItems(ui.Center).TextColor(t.MutedForeground).FontSize(14)
+		if align == InputGroupBlockStart || align == InputGroupBlockEnd {
 			a.FillWidth().Padding(8, 10)
 		} else {
 			a.Padding(4, 8).Shrink(0)
+		}
+		if p.StyleAddon != nil {
+			p.StyleAddon(align, a)
 		}
 		a.HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && !p.Disabled {
@@ -227,10 +241,10 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 		}).Children(content)
 	}
 	root.Children(func() {
-		addon("block-start", true, p.BlockStart)
+		addon(InputGroupBlockStart, p.BlockStart)
 		ui.Row(c.Key("control")).FillWidth().Gap(0).AlignItems(ui.Center).Children(func() {
 			if p.Prefix != "" || p.InlineStart != nil {
-				addon("inline-start", false, func() {
+				addon(InputGroupInlineStart, func() {
 					if p.Prefix != "" {
 						ui.Text(c, p.Prefix)
 					}
@@ -256,7 +270,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 				input.Label(p.Label)
 			}
 			if p.Suffix != "" || p.InlineEnd != nil {
-				addon("inline-end", false, func() {
+				addon(InputGroupInlineEnd, func() {
 					if p.Suffix != "" {
 						ui.Text(c, p.Suffix)
 					}
@@ -266,7 +280,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 				})
 			}
 		})
-		addon("block-end", true, p.BlockEnd)
+		addon(InputGroupBlockEnd, p.BlockEnd)
 	})
 	if input.FocusVisible() {
 		root.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
@@ -296,7 +310,15 @@ func InputGroupButton(c *ui.Context, label string, props ...ButtonProps) ui.Elem
 	if p.Size == DefaultSize {
 		p.Size = ExtraSmall
 	}
-	return Button(c, label, p).Radius(max(0, theme.TokensOf(c).Radius-5)).PaddingX(6)
+	button := Button(c, label, p)
+	switch p.Size {
+	case IconExtraSmall:
+		return button.Radius(max(0, theme.TokensOf(c).Radius-5))
+	case IconSmall, Icon, IconLarge:
+		return button
+	default:
+		return button.Radius(max(0, theme.TokensOf(c).Radius-5)).PaddingX(6)
+	}
 }
 
 // Validator returns an empty string for a valid value, or a user-facing error.
