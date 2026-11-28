@@ -3,16 +3,37 @@ package desktop
 import (
 	"bytes"
 	"fmt"
-	"github.com/egoist/mygo"
 	"image/color"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
+
+func TestContextMenuPointAttachmentUsesObservedEdgeAfterFlip(t *testing.T) {
+	point := ui.Rect{X: 140, Y: 120}
+	for _, tc := range []struct {
+		name      string
+		placement mygo.Placement
+		content   ui.Rect
+		want      menuAttachment
+	}{
+		{"right", mygo.PlacementRightStart, ui.Rect{X: 140, Y: 120, W: 160, H: 60}, menuAttachment{side: menuSideRight, originKnown: true}},
+		{"flipped left", mygo.PlacementRightStart, ui.Rect{X: -20, Y: 120, W: 160, H: 60}, menuAttachment{side: menuSideLeft, x: 1, originKnown: true}},
+		{"flipped top", mygo.PlacementBottomStart, ui.Rect{X: 140, Y: 60, W: 160, H: 60}, menuAttachment{side: menuSideTop, y: 1, originKnown: true}},
+		{"diagonal remains unknown", mygo.PlacementRightStart, ui.Rect{X: 140, Y: 122, W: 160, H: 60}, menuAttachment{x: .5, y: .5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := menuPointAttachment(point, tc.content, tc.placement); got != tc.want {
+				t.Fatalf("attachment=%+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestMenuMotionEntryCompletesAtSourceDuration(t *testing.T) {
 	b := &presenceBackend{}

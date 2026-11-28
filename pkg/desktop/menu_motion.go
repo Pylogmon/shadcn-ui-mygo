@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -75,6 +76,37 @@ func menuActualAttachment(anchor, content ui.Rect, padding float32) menuAttachme
 		return a
 	}
 	return menuAttachmentForSide(anchor, content, sides[0], padding)
+}
+
+func menuPointAttachment(anchor, content ui.Rect, placement mygo.Placement) menuAttachment {
+	observed := menuActualAttachment(anchor, content, 0)
+	if observed.originKnown || anchor.W != 0 || anchor.H != 0 || content.W <= 0 || content.H <= 0 {
+		return observed
+	}
+	// A point exactly at a window corner touches two sides. MyGo can flip
+	// within the requested axis, so use that axis and the observed edge.
+	if (anchor.X != content.X && anchor.X != content.X+content.W) ||
+		(anchor.Y != content.Y && anchor.Y != content.Y+content.H) {
+		return observed
+	}
+	var side menuSide
+	switch placement {
+	case mygo.PlacementLeftStart, mygo.PlacementLeft, mygo.PlacementLeftEnd,
+		mygo.PlacementRightStart, mygo.PlacementRight, mygo.PlacementRightEnd:
+		side = menuSideLeft
+		if anchor.X == content.X {
+			side = menuSideRight
+		}
+	case mygo.PlacementTopStart, mygo.PlacementTop, mygo.PlacementTopEnd,
+		mygo.PlacementBottomStart, mygo.PlacementBottom, mygo.PlacementBottomEnd:
+		side = menuSideTop
+		if anchor.Y == content.Y {
+			side = menuSideBottom
+		}
+	default:
+		return observed
+	}
+	return menuAttachmentForSide(anchor, content, side, 0)
 }
 
 func menuAttachmentForSide(anchor, content ui.Rect, side menuSide, padding float32) menuAttachment {

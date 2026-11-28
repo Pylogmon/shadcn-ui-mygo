@@ -202,7 +202,7 @@ func nativeGeometryPossibleWayland(platform, display, socket, session string) bo
 }
 
 func nativeFlyoutGeometry(anchor, parent, child mygo.Rectangle) (ui.Rect, ui.Rect, bool) {
-	if anchor.Width <= 0 || anchor.Height <= 0 || parent.Width <= 0 || parent.Height <= 0 || child.Width <= 0 || child.Height <= 0 {
+	if anchor.Width < 0 || anchor.Height < 0 || parent.Width <= 0 || parent.Height <= 0 || child.Width <= 0 || child.Height <= 0 {
 		return ui.Rect{}, ui.Rect{}, false
 	}
 	return ui.Rect{X: float32(parent.X) + float32(anchor.X), Y: float32(parent.Y) + float32(anchor.Y), W: float32(anchor.Width), H: float32(anchor.Height)},
@@ -246,7 +246,14 @@ func (s *nativeSurface) releaseGeometryObservers() {
 
 func nativeRect(r ui.Rect) mygo.Rectangle {
 	x, y := int(math.Floor(float64(r.X))), int(math.Floor(float64(r.Y)))
-	return mygo.Rectangle{X: x, Y: y, Width: max(0, int(math.Ceil(float64(r.X+r.W)))-x), Height: max(0, int(math.Ceil(float64(r.Y+r.H)))-y)}
+	width, height := 0, 0
+	if r.W > 0 {
+		width = int(math.Ceil(float64(r.X+r.W))) - x
+	}
+	if r.H > 0 {
+		height = int(math.Ceil(float64(r.Y+r.H))) - y
+	}
+	return mygo.Rectangle{X: x, Y: y, Width: width, Height: height}
 }
 
 func (s *nativeSurface) SetVibrancy(value mygo.Vibrancy) {

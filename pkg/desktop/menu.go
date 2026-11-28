@@ -203,7 +203,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	zero := float32(0)
 	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: placement, Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(menuPanelHeight(p.Items, itemHeight, maxHeight, groupHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
 		anchorOffset: popupAlignmentOffset(placement, alignOffset, direction), gapSpecified: pointerContext,
-		menuKeyboardAnchor: manual && state.contextKeyboard, NoFocusRestore: manual,
+		menuKeyboardAnchor: manual && state.contextKeyboard, menuPointAnchor: pointerContext && state.contextAnchor.W == 0, NoFocusRestore: manual,
 		OnDismiss: func() {
 			state.wasOpen = false
 			if manual {
@@ -326,7 +326,7 @@ func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bo
 			if localX, localY, over := target.PointerPosition(); over {
 				x, y = target.LocalToWindow(localX, localY)
 			}
-			state.contextAnchor = ui.Rect{X: x, Y: y, W: contextMenuAnchorSize, H: contextMenuAnchorSize}
+			state.contextAnchor = ui.Rect{X: x, Y: y}
 		}
 		*open = true
 		state.wasOpen = false
@@ -334,6 +334,8 @@ func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bo
 	anchor := target
 	if *open && !state.contextKeyboard {
 		bounds := state.contextAnchor
+		// Keep a measurable stand-in until layout commits the position. A
+		// secondary click is sent to the native placer as a zero-area point.
 		if bounds.W <= 0 {
 			bounds.W, bounds.H = contextMenuAnchorSize, contextMenuAnchorSize
 		}

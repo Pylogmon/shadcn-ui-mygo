@@ -81,6 +81,7 @@ type PopoverProps struct {
 	menuMotion                      menuMotionKind
 	menuIdentity                    string
 	menuContext, menuKeyboardAnchor bool
+	menuPointAnchor                 bool
 	Label                           string
 	Placement                       mygo.Placement
 	// Side and Align override the corresponding parts of the physical Placement.
@@ -241,6 +242,9 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 			bounds.Y += bounds.H
 			bounds.W, bounds.H = contextMenuAnchorSize, contextMenuAnchorSize
 		}
+		if p.menuPointAnchor {
+			bounds.W, bounds.H = 0, 0
+		}
 		return nativeAnchorDIPs(bounds, c.Zoom())
 	}
 	if !*open {
@@ -281,14 +285,15 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		})
 	})
 	tokens := *theme.TokensOf(c)
-	spec, err := normalize(p, anchorDIPs(anchor.Bounds()), tokens.Radius, direction)
+	anchorBounds := anchor.Bounds()
+	spec, err := normalize(p, anchorDIPs(anchorBounds), tokens.Radius, direction)
 	if err != nil {
 		return err
 	}
 	if p.menuMotion != menuMotionNone && !p.SystemStyle && !spec.SystemPopover && e.menu.Translucent() && !c.Preferences().ReduceTransparency && !c.Preferences().HighContrast {
 		spec.Vibrancy = mygo.VibrancyMenu
 	}
-	if spec.Anchor.W <= 0 || spec.Anchor.H <= 0 {
+	if anchorBounds.W <= 0 || anchorBounds.H <= 0 {
 		if !e.awaitedAnchor {
 			e.awaitedAnchor = true
 			c.Invalidate()
@@ -304,7 +309,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	presentation := c.MenuPresentation()
 	menuSnapshot := theme.MenuOf(c)
 	fontSize := theme.ControlFontSize(c, 14, 0)
-	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.direction != direction || !p.SystemStyle && e.presentation != presentation
+	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.props.menuPointAnchor != p.menuPointAnchor || e.direction != direction || !p.SystemStyle && e.presentation != presentation
 	if e.nativeTheme == nil || e.tokens != tokens || previousMenu != menuSnapshot {
 		e.tokens = tokens
 		e.nativeTheme = tokens.ThemeWithMenus(menuSnapshot.ForNativeWindow())
@@ -458,7 +463,11 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 				if observed.context {
 					padding = 0
 				}
-				attachment = menuActualAttachment(anchor, content, padding)
+				if e.props.menuPointAnchor {
+					attachment = menuPointAttachment(anchor, content, e.spec.Placement)
+				} else {
+					attachment = menuActualAttachment(anchor, content, padding)
+				}
 			}
 		}
 		pose := state.tween.update(c, !e.closing, attachment)

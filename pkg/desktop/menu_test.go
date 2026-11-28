@@ -278,7 +278,7 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 			spec := b.surfaces[0].spec
 			r := spec.Anchor
 			if tc.mode == "secondary" || tc.mode == "control" {
-				if r.X < target.Bounds.X || r.X > target.Bounds.X+target.Bounds.W || r.Y < target.Bounds.Y || r.Y > target.Bounds.Y+target.Bounds.H {
+				if r.W != 0 || r.H != 0 || r.X < target.Bounds.X || r.X > target.Bounds.X+target.Bounds.W || r.Y < target.Bounds.Y || r.Y > target.Bounds.Y+target.Bounds.H {
 					t.Fatalf("pointer anchor=%v target=%v", r, target.Bounds)
 				}
 			} else {
@@ -351,9 +351,9 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 				t.Fatalf("context menu did not open: surfaces=%d open=%t", len(b.surfaces), open)
 			}
 			surface := b.surfaces[0]
-			want := ui.Rect{X: 95, Y: 54, W: 1, H: 1}
+			want := ui.Rect{X: 95, Y: 54}
 			if tc.keyboard {
-				want.X, want.Y = 60, 76
+				want = ui.Rect{X: 60, Y: 76, W: 1, H: 1}
 			}
 			if got := surface.spec.Anchor; got != want {
 				t.Fatalf("initial point=%+v, want %+v", got, want)

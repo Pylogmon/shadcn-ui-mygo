@@ -14,6 +14,7 @@ func TestNativeFlyoutGeometryUsesObservedScreenBounds(t *testing.T) {
 		wantAnchor, wantContent ui.Rect
 	}{
 		{"negative-screen-and-fractional-anchor", ui.Rect{X: 10.5, Y: -20.25, W: 40.25, H: 10.5}, mygo.Rectangle{X: -1200, Y: 100, Width: 900, Height: 600}, mygo.Rectangle{X: -1190, Y: 45, Width: 240, Height: 120}, ui.Rect{X: -1190, Y: 79, W: 41, H: 12}, ui.Rect{X: -1190, Y: 45, W: 240, H: 120}},
+		{"fractional-point-keeps-zero-area", ui.Rect{X: -3.25, Y: 3.75}, mygo.Rectangle{X: -500, Y: 300, Width: 600, Height: 400}, mygo.Rectangle{X: -504, Y: 303, Width: 160, Height: 70}, ui.Rect{X: -504, Y: 303}, ui.Rect{X: -504, Y: 303, W: 160, H: 70}},
 		{"collision-flipped-content-is-not-reconstructed", ui.Rect{X: 60, Y: 80, W: 40, H: 20}, mygo.Rectangle{X: 500, Y: 300, Width: 600, Height: 400}, mygo.Rectangle{X: 410, Y: 100, Width: 250, Height: 250}, ui.Rect{X: 560, Y: 380, W: 40, H: 20}, ui.Rect{X: 410, Y: 100, W: 250, H: 250}},
 		{"parent-move-uses-current-origin", ui.Rect{X: 60, Y: 80, W: 40, H: 20}, mygo.Rectangle{X: -500, Y: -300, Width: 600, Height: 400}, mygo.Rectangle{X: -440, Y: -196, Width: 250, Height: 250}, ui.Rect{X: -440, Y: -220, W: 40, H: 20}, ui.Rect{X: -440, Y: -196, W: 250, H: 250}},
 	}
@@ -33,7 +34,7 @@ func TestNativeFlyoutGeometryUnknownHasNoInventedRect(t *testing.T) {
 		name                  string
 		anchor, parent, child mygo.Rectangle
 	}{
-		{"zero-anchor", mygo.Rectangle{}, good, good},
+		{"negative-anchor", mygo.Rectangle{Width: -1}, good, good},
 		{"zero-parent", good, mygo.Rectangle{}, good},
 		{"zero-child", good, good, mygo.Rectangle{}},
 		{"negative-child", good, good, mygo.Rectangle{Width: -1, Height: 80}},
