@@ -22,7 +22,7 @@ display.CodeBlockWith(c, display.CodeBlockProps{
 
 支持 Default/Destructive、DefaultSize/Small、固定/内容高度和上下限、隐藏 Header/Copy、折行、起始行号以及 Added/Removed/Highlighted 行。行号与 diff 符号在装饰性 gutter 中，行背景覆盖整个代码内容宽度；原生选择和复制只包含实际源文字。
 
-默认的 `CodeBlockScrollFadeAuto` 在开启折行时，按原生编辑器的滚动位置渐隐可继续滚动的上下边缘。`CodeBlockScrollFadeVertical` 可在不折行时启用相同效果，`CodeBlockScrollFadeNone` 可显式关闭，`CodeBlockScrollFadeBottom` 用于固定长度的预览。Gallery 中的 Show More 收起时提供前十行，工具栏仍可复制完整原文。指南的差异工具栏复制保留原始补丁标记，Create 的流式差异复制去掉行首标记。
+默认的 `CodeBlockScrollFadeAuto` 在开启折行时，按原生编辑器的滚动位置渐隐可继续滚动的上下边缘。视口宽度改变后，会按新的折行结果更新内容高度和渐隐。`CodeBlockScrollFadeVertical` 可在不折行时启用相同效果，`CodeBlockScrollFadeNone` 可显式关闭，`CodeBlockScrollFadeBottom` 用于固定长度的预览。Gallery 中的 Show More 收起时提供前十行，工具栏仍可复制完整原文。指南的差异工具栏复制保留原始补丁标记，Create 的流式差异复制去掉行首标记。
 
 自定义 Header/Actions/Footer 在对应原生容器构建。复合 helpers 包括 CodeBlockHeader/Title/Actions/Footer/Content/CopyButton。自定义原生按钮可调用 `CodeBlockAction` 应用浮动背景、描边和标题栏的主题悬停色。没有标题时操作浮在逻辑末端。鼠标悬停或键盘焦点进入时显示操作。系统报告主指针为低精度设备时，操作直接可见。代码本身保持 LTR，RTL 镜像外围操作布局。
 

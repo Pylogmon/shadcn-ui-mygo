@@ -225,6 +225,65 @@ func TestCodeBlockNativeWrapAndBoundedAutoHeight(t *testing.T) {
 	}
 }
 
+func TestCodeBlockWrappedAutoHeightTracksWindowWidth(t *testing.T) {
+	var state CodeBlockState
+	source := strings.Repeat("one native wrapped line ", 12)
+	r := ui.NewTester(func(c *ui.Context) {
+		CodeBlockWith(c, CodeBlockProps{Code: source, Label: "Resizable code", State: &state, Wrap: true,
+			HideHeader: true, HideCopy: true}, CodeBlockSlots{})
+	}, 220, 600)
+	check := func() float32 {
+		t.Helper()
+		height := codeBlockField(t, r, "Resizable code").Bounds.H
+		content := float32(state.Editor.LineTop(state.Editor.Buffer.LineCount()))
+		if math.Abs(float64(height-content)) > .25 || r.FramePending() {
+			t.Fatalf("native editor viewport=%g, wrapped content=%g, frame pending=%t", height, content, r.FramePending())
+		}
+		return height
+	}
+	narrow := check()
+	r.SetSize(500, 600)
+	if wide := check(); wide >= narrow {
+		t.Fatalf("the wider viewport did not reduce wrapped height: narrow=%g wide=%g", narrow, wide)
+	}
+	r.SetSize(220, 600)
+	if again := check(); again != narrow {
+		t.Fatalf("wrapped height was not restored after shrinking: %g vs %g", again, narrow)
+	}
+}
+
+func TestCodeBlockWrappedFadeDetectsOverflowWhenWindowNarrows(t *testing.T) {
+	var state CodeBlockState
+	fade := CodeBlockScrollFadeAuto
+	source := strings.Repeat("one native wrapped line ", 12)
+	r := ui.NewTester(func(c *ui.Context) {
+		tokens := theme.Light()
+		tokens.Muted = ui.RGB(35, 80, 165)
+		theme.Scope(c, tokens).Fill().Children(func() {
+			CodeBlockWith(c, CodeBlockProps{Code: source, Label: "Wrapped", State: &state, Wrap: true, Height: 160,
+				HideHeader: true, HideCopy: true, ScrollFade: fade,
+				Lines: []CodeBlockLine{{Index: 0, Variant: CodeLineHighlighted}}}, CodeBlockSlots{})
+		})
+	}, 550, 260)
+	if content := state.Editor.LineTop(1); content >= 160 {
+		t.Fatalf("the wide fixture must fit all the code, content=%g", content)
+	}
+	r.SetSize(220, 260)
+	view := codeBlockField(t, r, "Wrapped").Bounds
+	if content := state.Editor.LineTop(1); content <= float64(view.H) || state.Editor.ScrollY() != 0 || r.FramePending() {
+		t.Fatalf("the narrow fixture did not settle at the top with overflow: content=%g view=%v", content, view)
+	}
+	sample := func() color.RGBA {
+		return r.Image().RGBAAt(int(view.X-8), int(view.Y+view.H-3))
+	}
+	masked := sample()
+	fade = CodeBlockScrollFadeNone
+	r.Frame()
+	if plain := sample(); plain == masked {
+		t.Fatalf("the bottom fade did not appear after narrowing: pixel=%v", plain)
+	}
+}
+
 func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {

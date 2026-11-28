@@ -665,25 +665,30 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	if style.mutedSurface {
 		markedLine = t.Foreground.Alpha(.05)
 	}
-	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		if auto || fade == CodeBlockScrollFadeVertical {
+	if auto || fade == CodeBlockScrollFadeVertical {
+		// The editor resolves wrapped lines using this frame's width as it
+		// draws. Reading before its paint would see the previous width.
+		root.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 			next := float32(st.LineTop(st.Buffer.LineCount()))
-			if codeFinite(next) {
-				if auto && math.Abs(float64(next-geometry.height)) > .25 {
-					geometry.height = next
+			if !codeFinite(next) {
+				return
+			}
+			if auto && math.Abs(float64(next-geometry.height)) > .25 {
+				geometry.height = next
+				c.Invalidate()
+			}
+			if fade == CodeBlockScrollFadeVertical {
+				scroll := float32(st.ScrollY())
+				before := scrollFadeReveal(scroll, scrollFadeDefaultReveal)
+				after := scrollFadeReveal(next-scroll-float32(st.ViewportHeight()), scrollFadeDefaultReveal)
+				if before != geometry.fadeTop || after != geometry.fadeBottom {
+					geometry.fadeTop, geometry.fadeBottom = before, after
 					c.Invalidate()
 				}
-				if fade == CodeBlockScrollFadeVertical {
-					scroll := float32(st.ScrollY())
-					before := scrollFadeReveal(scroll, scrollFadeDefaultReveal)
-					after := scrollFadeReveal(next-scroll-float32(st.ViewportHeight()), scrollFadeDefaultReveal)
-					if before != geometry.fadeTop || after != geometry.fadeBottom {
-						geometry.fadeTop, geometry.fadeBottom = before, after
-						c.Invalidate()
-					}
-				}
 			}
-		}
+		})
+	}
+	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 		painter.Clip(ui.Rect{X: bounds.X, Y: bounds.Y + top, W: bounds.W, H: height}, 0, func() {
 			for _, line := range p.Lines {
 				if line.Index < 0 || line.Index >= st.Buffer.LineCount() {
