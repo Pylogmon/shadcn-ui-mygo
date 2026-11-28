@@ -207,13 +207,29 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		}
 	}
 	choose("Create: Disabled accordion")
-	if !access(ui.RoleDisclosure, "Premium feature information").Disabled {
-		t.Fatal("source premium section lost native disabled semantics")
+	if disabled := access(ui.RoleDisclosure, "Premium feature information"); !disabled.Disabled || !disabled.Focusable {
+		t.Fatal("source premium section should be reachable and announced as disabled")
 	}
 	click(ui.RoleDisclosure, "Can I access my account history?")
 	r.Key(0, ui.KeyDown)
+	if !access(ui.RoleDisclosure, "Can I access my account history?").Focused {
+		t.Fatal("arrow key moved focus in the fixed source configuration")
+	}
+	r.Key(0, ui.KeyTab)
+	if !access(ui.RoleDisclosure, "Premium feature information").Focused {
+		t.Fatal("Tab skipped the disabled source section")
+	}
+	r.Key(0, ui.KeySpace)
+	if access(ui.RoleDisclosure, "Premium feature information").Expanded {
+		t.Fatal("Space opened the disabled source section")
+	}
+	r.Key(0, ui.KeyTab)
 	if !access(ui.RoleDisclosure, "How do I update my email address?").Focused {
-		t.Fatal("source header keyboard navigation did not skip the disabled section")
+		t.Fatal("Tab from the disabled section did not reach the next header")
+	}
+	r.Key(0, ui.KeyEnter)
+	if !access(ui.RoleDisclosure, "How do I update my email address?").Expanded || access(ui.RoleDisclosure, "Can I access my account history?").Expanded {
+		t.Fatal("Enter on the enabled header did not change the source selection")
 	}
 	for _, config := range []string{"Shipping questions", "Joined billing questions", "Disabled account question", "Subscription card", "Create: Basic accordion", "Create: Separate borders"} {
 		choose(config)

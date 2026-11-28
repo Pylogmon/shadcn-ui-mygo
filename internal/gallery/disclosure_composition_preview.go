@@ -315,7 +315,7 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 	}
 	build := func(current *ui.Context) {
 		t := theme.TokensOf(current)
-		props := display.AccordionProps{OpenKeys: openKeys, Single: recipe != "accordion-multiple" && recipe != "create-multiple" && recipe != "create-card", Bordered: recipe == "create-borders", Loop: true}
+		props := display.AccordionProps{OpenKeys: openKeys, Single: recipe != "accordion-multiple" && recipe != "create-multiple" && recipe != "create-card", Bordered: recipe == "create-borders", TabOnly: true}
 		for _, question := range questions {
 			props.Items = append(props.Items, display.AccordionItem{Key: question.key, Title: tr(current, question.title), Disabled: question.disabled, Content: func() {
 				ui.Column(current).FillWidth().Gap(16).Children(func() {
