@@ -105,7 +105,7 @@ func codeRecipeTrace(c *ui.Context, draft *codeBlockCompositionDraft, title, out
 					conversation.TraceTitle(ctx, sample.title)
 				},
 				Content: func(ctx *ui.Context) {
-					codeRecipeBlock(ctx, display.CodeBlockProps{Label: sample.title + " output", Code: sample.code, Variant: sample.variant, Size: display.CodeBlockSmall, Wrap: true, MaxHeight: 232, ScrollFade: display.CodeBlockScrollFadeVertical, HideCopy: true})
+					codeRecipeBlock(ctx, display.CodeBlockProps{Label: sample.title + " output", Code: sample.code, Variant: sample.variant, Size: display.CodeBlockSmall, Wrap: true, MaxHeight: 232, HideCopy: true})
 				},
 			})
 		}

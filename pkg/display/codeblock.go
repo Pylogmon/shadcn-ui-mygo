@@ -31,12 +31,15 @@ const (
 type CodeBlockScrollFade uint8
 
 const (
-	CodeBlockScrollFadeNone CodeBlockScrollFade = iota
+	// CodeBlockScrollFadeAuto reveals the vertical fades when wrapping.
+	CodeBlockScrollFadeAuto CodeBlockScrollFade = iota
 	// CodeBlockScrollFadeVertical reveals the top and bottom fades according
 	// to the native editor's vertical scroll position and remaining content.
 	CodeBlockScrollFadeVertical
 	// CodeBlockScrollFadeBottom marks a fixed excerpt with more content below.
 	CodeBlockScrollFadeBottom
+	// CodeBlockScrollFadeNone keeps the entire viewport opaque.
+	CodeBlockScrollFadeNone
 )
 
 type CodeBlockLineVariant uint8
@@ -248,7 +251,7 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 			} else {
 				a.Right(offset)
 			}
-			if !root.Hovered() && !root.FocusWithin() {
+			if c.Preferences().Pointer != ui.PointerCoarse && !root.Hovered() && !root.FocusWithin() {
 				a.Opacity(0)
 			}
 			if !motion.Reduced(c) {
@@ -590,7 +593,11 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	fadeTop, fadeBottom := float32(0), float32(0)
 	totalHeight := top + height + bottom
 	fadeLimit := min(.12, 40/totalHeight)
-	switch p.ScrollFade {
+	fade := p.ScrollFade
+	if fade == CodeBlockScrollFadeAuto && p.Wrap {
+		fade = CodeBlockScrollFadeVertical
+	}
+	switch fade {
 	case CodeBlockScrollFadeBottom:
 		fadeBottom = fadeLimit
 	case CodeBlockScrollFadeVertical:
@@ -659,14 +666,14 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 		markedLine = t.Foreground.Alpha(.05)
 	}
 	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		if auto || p.ScrollFade == CodeBlockScrollFadeVertical {
+		if auto || fade == CodeBlockScrollFadeVertical {
 			next := float32(st.LineTop(st.Buffer.LineCount()))
 			if codeFinite(next) {
 				if auto && math.Abs(float64(next-geometry.height)) > .25 {
 					geometry.height = next
 					c.Invalidate()
 				}
-				if p.ScrollFade == CodeBlockScrollFadeVertical {
+				if fade == CodeBlockScrollFadeVertical {
 					scroll := float32(st.ScrollY())
 					before := scrollFadeReveal(scroll, scrollFadeDefaultReveal)
 					after := scrollFadeReveal(next-scroll-float32(st.ViewportHeight()), scrollFadeDefaultReveal)

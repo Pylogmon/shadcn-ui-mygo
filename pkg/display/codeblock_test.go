@@ -230,6 +230,7 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
 			var state CodeBlockState
 			var fade CodeBlockScrollFade
+			var wrap bool
 			tokens := theme.Light()
 			if dark {
 				tokens = theme.Dark()
@@ -242,7 +243,7 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 			}
 			r := ui.NewTester(func(c *ui.Context) {
 				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					CodeBlockWith(c, CodeBlockProps{Title: "Logs", Code: source, Height: 200, State: &state,
+					CodeBlockWith(c, CodeBlockProps{Title: "Logs", Code: source, Height: 200, State: &state, Wrap: wrap,
 						LineNumbers: true, Lines: lines, HideCopy: true, ScrollFade: fade}, CodeBlockSlots{})
 				})
 			}, 400, 300)
@@ -273,6 +274,20 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 			r.Frame()
 			if pixels := sample(); pixels[0] != plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
 				t.Fatalf("fixed excerpt should fade only at the bottom: plain=%v faded=%v", plain, pixels)
+			}
+			state.Editor.SetScrollY(0)
+			wrap, fade = true, CodeBlockScrollFadeNone
+			r.Frame()
+			wrappedPlain := sample()
+			fade = CodeBlockScrollFadeAuto
+			r.Frame()
+			if pixels := sample(); pixels[0] != wrappedPlain[0] || pixels[1] != wrappedPlain[1] || pixels[2] == wrappedPlain[2] {
+				t.Fatalf("wrapping should enable bottom fade by default: none=%v auto=%v", wrappedPlain, pixels)
+			}
+			wrap = false
+			r.Frame()
+			if pixels := sample(); pixels != plain {
+				t.Fatalf("unwrapping should remove automatic vertical fade: plain=%v auto=%v", plain, pixels)
 			}
 			if info := codeBlockField(t, r, "Logs"); !info.ReadOnly || info.Value != source || info.Bounds != view {
 				t.Fatal("the painter mask changed the native editor's geometry or accessible value")
@@ -645,6 +660,37 @@ func TestCodeBlockFloatingCopySurfaceAndDestructiveFooterPixels(t *testing.T) {
 				t.Fatalf("destructive footer lost source muted color: %v", pixel)
 			}
 		})
+	}
+}
+
+func TestCodeBlockFloatingCopyVisibleWithCoarsePointer(t *testing.T) {
+	prefs := ui.Preferences{Pointer: ui.PointerFine, ReduceMotion: true}
+	tokens := theme.Light()
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Scope(c, tokens).Fill().Padding(24).Background(ui.RGB(50, 90, 150)).Children(func() {
+			CodeBlockWith(c, CodeBlockProps{Code: "example", Height: 64}, CodeBlockSlots{})
+		})
+	}, 400, 200, ui.TesterOptions{Preferences: prefs})
+	prefs.Pointer = ui.PointerCoarse
+	r.SetPreferences(prefs)
+	button, ok := r.AccessByRole(ui.RoleButton, "Copy code")
+	if !ok {
+		t.Fatal("floating copy was absent before interacting on a coarse-pointer device")
+	}
+	x, y := int(button.Bounds.X+3), int(button.Bounds.Y+button.Bounds.H/2)
+	visible := r.Image().RGBAAt(x, y)
+	prefs.Pointer = ui.PointerFine
+	r.SetPreferences(prefs)
+	if visible == r.Image().RGBAAt(x, y) {
+		t.Fatalf("idle action looks the same with fine and coarse pointers: pixel=%v", visible)
+	}
+	prefs.Pointer = ui.PointerCoarse
+	r.SetPreferences(prefs)
+	if err := r.Click("Copy code"); err != nil {
+		t.Fatal(err)
+	}
+	if r.Clipboard() != "example" {
+		t.Fatal("the visible floating action did not use the native clipboard")
 	}
 }
 
