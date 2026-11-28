@@ -553,9 +553,10 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	var modal ui.Element
 	if p.MobileSwipe {
 		windowWidth, _ := c.Size()
+		// Let the inward grip win the native touch hit test beside the page.
 		modal = overlay.Drawer(c.Key("sidebar-mobile:"+key), &state.MobileOpen, overlay.DrawerProps{
 			Title: label, Description: mobileDescription, Side: mobileSide, Size: mobileWidth, MaxSize: max(1, windowWidth*.9),
-			NoScroll: true, DisableSwipe: !mobile, ShowSwipeHandle: true, HideHeader: true, HideClose: p.HideMobileClose,
+			NoScroll: true, DisableSwipe: !mobile, HandleOnly: true, HideHeader: true, HideClose: p.HideMobileClose,
 			ContentPadding: &zero, ContentGap: &zero,
 			OnOpenChange: func(bool) { state.dirty, state.toggleDirty = true, true },
 		}, buildMobile)
