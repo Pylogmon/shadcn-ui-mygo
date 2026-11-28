@@ -431,6 +431,79 @@ func TestResizablePanelGroupKeyboardRTLVerticalAndAccess(t *testing.T) {
 	}
 }
 
+func TestResizableSeparatorReportsItsPaneAndReachableKeyboardLimits(t *testing.T) {
+	for _, direction := range []string{"LTR", "RTL", "vertical"} {
+		t.Run(direction, func(t *testing.T) {
+			layout := ResizableLayout{"a": 45, "b": 30, "c": 25}
+			p := ResizablePanelGroupProps{Vertical: direction == "vertical", Panels: []ResizablePanelProps{
+				{ID: "a", Label: "First", MinSize: 20},
+				{ID: "b", Label: "Second", Collapsible: true, MinSize: 20, MaxSize: 60, CollapsedSize: 10},
+				{ID: "c", Label: "Third", MinSize: 20, MaxSize: 28},
+			}}
+			r := panelTester(&layout, &p, nil, false)
+			if direction == "RTL" {
+				r.SetDirection(ui.RightToLeft)
+			}
+			check := func(now, minimum, maximum float64, value string) {
+				t.Helper()
+				sep := panelTestAccess(t, r, ui.RoleSplitter, "Resize Second")
+				if sep.Now != now || sep.Min != minimum || sep.Max != maximum || sep.Value != value ||
+					!slices.Equal(sep.Controls, []string{"Second"}) || sep.Vertical == p.Vertical {
+					t.Fatalf("splitter metadata %+v, expected Second %v (%v–%v)", sep, now, minimum, maximum)
+				}
+			}
+			check(30, 27, 35, "30.0%")
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyF6)
+			r.Key(0, ui.KeyHome)
+			check(27, 27, 35, "27.0%")
+			if !maps.Equal(layout, ResizableLayout{"a": 45, "b": 27, "c": 28}) {
+				t.Fatalf("Home did not reach the spoken minimum: %v", layout)
+			}
+			r.Key(0, ui.KeyEnd)
+			check(35, 27, 35, "35.0%")
+			if !maps.Equal(layout, ResizableLayout{"a": 45, "b": 35, "c": 20}) {
+				t.Fatalf("End did not reach the spoken maximum: %v", layout)
+			}
+			layout = ResizableLayout{"a": 42, "b": 30, "c": 28}
+			r.Frame()
+			check(30, 30, 38, "30.0%")
+		})
+	}
+}
+
+func TestResizableSeparatorEnterTogglesOnlyItsControlledPane(t *testing.T) {
+	layout := ResizableLayout{"a": 40, "b": 30, "c": 30}
+	var committed []ResizableLayout
+	p := ResizablePanelGroupProps{
+		Panels:            []ResizablePanelProps{{ID: "a"}, {ID: "b", Collapsible: true, MinSize: 20, DefaultSize: 45}, {ID: "c"}},
+		OnLayoutCommitted: func(edit ResizableLayout) { committed = append(committed, edit) },
+	}
+	r := panelTester(&layout, &p, nil, false)
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyEnter)
+	if !maps.Equal(layout, ResizableLayout{"a": 40, "b": 30, "c": 30}) || len(committed) != 0 {
+		t.Fatalf("Enter on A changed its secondary pane: %v, commits=%v", layout, committed)
+	}
+	r.Key(0, ui.KeyF6)
+	r.Key(0, ui.KeyEnter)
+	if !maps.Equal(layout, ResizableLayout{"a": 40, "b": 0, "c": 60}) || len(committed) != 1 {
+		t.Fatalf("Enter on B failed to collapse it into the following pane: %v, commits=%v", layout, committed)
+	}
+	r.Key(0, ui.KeyEnter)
+	if !maps.Equal(layout, ResizableLayout{"a": 40, "b": 30, "c": 30}) || len(committed) != 2 {
+		t.Fatalf("Enter on B failed to restore its previous size: %v, commits=%v", layout, committed)
+	}
+	layout = ResizableLayout{"a": 40, "b": 0, "c": 60}
+	r = panelTester(&layout, &p, nil, false)
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyF6)
+	r.Key(0, ui.KeyEnter)
+	if !maps.Equal(layout, ResizableLayout{"a": 40, "b": 20, "c": 40}) || len(committed) != 3 {
+		t.Fatalf("initially collapsed pane did not reopen at its minimum: %v, commits=%v", layout, committed)
+	}
+}
+
 func TestResizablePanelGroupCyclesSplitterFocusWithF6(t *testing.T) {
 	var layout ResizableLayout
 	p := ResizablePanelGroupProps{Panels: []ResizablePanelProps{

@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Resizable 分隔条的无障碍读数和键盘操作对照固定 `react-resizable-panels` 4.5.8 与 WAI 分隔条规范。三面板回归在横向、RTL 和竖向验证第二条分隔线报告所控制面板的比例、文本与受相邻约束限制的可达范围。Home 和 End 到达报告的两端，外部调整其他面板后重新计算范围。Enter 验证折叠及恢复受控面板、跳过不可折叠面板、首次展开使用最小尺寸，并检查提交次数。组件及 Gallery 专项连续三次通过。全库 4403 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Resizable 分隔条的抓取区域对照固定 `react-resizable-panels` 4.5.8，主指针精度分别采用 10 和 20 DIP 的默认值。原生回归覆盖横向、RTL 和竖向的鼠标与模拟触屏输入、范围内外、自定义宽度、禁用时的相邻面板点击、折叠边缘和重叠顺序。切换指针精度后，分隔条的可访问边界和键盘焦点像素一致。组件及 Gallery 专项连续三次通过。全库 4398 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Resizable 面板组的最终布局回调对照固定 `react-resizable-panels` 4.5.8。原生回归验证实时变更与松手提交的顺序、松手坐标才变化、键盘调整和折叠恢复、回调快照隔离，以及取消和回到起始位置时保留原先的展开尺寸。应用在拖动期间更新布局或切换绑定后，旧手势停止写入和提交。额外原生探针验证 RTL 外层与纵向内层拖动分别提交各自比例。组件及 Gallery 专项连续三次通过。全库 4393 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Slider 圆钮对照固定 Vega 样式和 Base UI 1.6.0。原生画面验证 150 ms 悬停和键盘焦点环的宽度、透明度、反向缩短、悬停与焦点交接，以及切换减少动态效果后立即结束且无待绘帧。横向、RTL 和竖向回归覆盖重叠圆钮、共同最小值和最大值、轨道等距选择，并检查焦点与拖动提交。深浅主题的高对比像素探针验证键盘切换焦点会改变重叠圆钮的绘制顺序。组件及 Gallery 专项连续三次通过。全库 4388 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

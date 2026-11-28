@@ -69,7 +69,7 @@ type ResizablePanelGroupProps struct {
 	Vertical, Disabled, WithHandle bool
 	ResizeTargetMinimumSize        ResizableTargetSize
 	// Step is the percentage moved by an arrow key, default 2. Shift moves ten
-	// steps. Enter collapses/restores an adjacent collapsible panel. F6 and
+	// steps. Enter collapses/restores the preceding pane if collapsible. F6 and
 	// Shift+F6 move focus among the splitters in the current group.
 	Step     float64
 	OnLayout func(ResizableLayout)
@@ -279,9 +279,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					sep.Focus()
 				}
 				previousSeparator = sep
-				minimum, maximum := panelBoundaryBounds(values, limits, boundary)
-				now := panelSum(values[:i+1])
-				sep.Range(minimum, maximum, now).Step(step).Value(fmt.Sprintf("%.1f%%", now))
+				separators = append(separators, sep)
 				sep.Draw(func(painter *ui.Painter, r ui.Rect) {
 					origin := float64(r.X)
 					if p.Vertical {
@@ -359,7 +357,6 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				if disabled {
 					continue
 				}
-				separators = append(separators, sep)
 				back, forth := ui.KeyLeft, ui.KeyRight
 				if rtl {
 					back, forth = forth, back
@@ -368,7 +365,6 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					back, forth = ui.KeyUp, ui.KeyDown
 				}
 				delta := float64(0)
-				var resized bool
 				switch {
 				// MyGo's native AccessIncrement/Decrement bridge sends Right/Left,
 				// or Up/Down for RTL. Accept those aliases while retaining physical
@@ -383,35 +379,37 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				case sep.Shortcut(ui.Shift, forth):
 					delta = 10 * step
 				case sep.Shortcut(0, ui.KeyHome):
-					delta = minimum - now
+					delta = -100
 				case sep.Shortcut(0, ui.KeyEnd):
-					delta = maximum - now
+					delta = 100
 				case sep.Shortcut(0, ui.KeyF6):
 					nextFocus = (boundary + 1) % separatorCount
 				case sep.Shortcut(ui.Shift, ui.KeyF6):
 					nextFocus = (boundary + separatorCount - 1) % separatorCount
 				case sep.Shortcut(0, ui.KeyEnter):
-					target := i
-					if !limits[target].collapsible {
-						target++
-					}
-					if limits[target].collapsible {
-						to := limits[target].collapsed
-						if values[target] <= to+1e-7 {
-							to = s.expanded[p.Panels[target].ID]
-							if to <= limits[target].collapsed {
-								to = max(limits[target].min, p.Panels[target].DefaultSize)
-							}
+					limit := limits[boundary]
+					if limit.collapsible {
+						to := limit.collapsed
+						if values[boundary] <= to+1e-7 {
+							to = min(limit.max, max(limit.min, s.expanded[panel.ID]))
 						}
-						resized = write(panelSetSize(values, limits, target, to))
+						delta = to - values[boundary]
 					}
 				}
 				if delta != 0 {
-					resized = write(panelResize(values, limits, boundary, panelKeyboardDelta(values, limits, boundary, delta)))
+					distance := panelKeyboardDelta(values, limits, boundary, delta)
+					if write(panelResize(values, limits, boundary, distance)) && s.drag == nil {
+						commit()
+					}
 				}
-				if resized && s.drag == nil {
-					commit()
-				}
+			}
+			// A later splitter can resize earlier panes too. Expose the final
+			// pane sizes after all keyboard input for this build has been applied.
+			for boundary, sep := range separators {
+				now := values[boundary]
+				minimum := panelResize(values, limits, boundary, -100)[boundary]
+				maximum := panelResize(values, limits, boundary, 100)[boundary]
+				sep.Range(minimum, maximum, now).Step(step).Value(fmt.Sprintf("%.1f%%", now))
 			}
 			if nextFocus >= 0 {
 				separators[nextFocus].Focus()
@@ -583,23 +581,6 @@ func panelNormalize(values []float64, limits []panelLimit) ([]float64, bool) {
 	}
 	return v, true
 }
-func panelBoundaryBounds(v []float64, limits []panelLimit, boundary int) (float64, float64) {
-	lo, hi, rlo, rhi := float64(0), float64(0), float64(0), float64(0)
-	for i, l := range limits {
-		minSize := l.min
-		if l.collapsible {
-			minSize = l.collapsed
-		}
-		if i <= boundary {
-			lo += minSize
-			hi += l.max
-		} else {
-			rlo += minSize
-			rhi += l.max
-		}
-	}
-	return max(lo, 100-rhi), min(hi, 100-rlo)
-}
 func panelResize(v []float64, limits []panelLimit, boundary int, delta float64) []float64 {
 	if len(v) < 2 || !panelFinite(delta) || math.Abs(delta) < 1e-7 {
 		return slices.Clone(v)
@@ -678,29 +659,6 @@ func panelAdjust(v []float64, limits []panelLimit, indices []int, increase bool,
 		}
 	}
 	return out, amount - left
-}
-func panelSetSize(v []float64, limits []panelLimit, index int, to float64) []float64 {
-	l := limits[index]
-	to = max(l.collapsed, min(l.max, to))
-	if to > l.collapsed {
-		to = max(l.min, to)
-	}
-	delta := to - v[index]
-	indices := make([]int, 0, len(v)-1)
-	for distance := 1; distance < len(v); distance++ {
-		if i := index + distance; i < len(v) {
-			indices = append(indices, i)
-		}
-		if i := index - distance; i >= 0 {
-			indices = append(indices, i)
-		}
-	}
-	out, used := panelAdjust(v, limits, indices, delta < 0, math.Abs(delta), false)
-	if math.Abs(used-math.Abs(delta)) > 1e-7 {
-		return slices.Clone(v)
-	}
-	out[index] = to
-	return out
 }
 
 // Discrete keys step across a collapsed-size gap in one action; unlike a drag,
