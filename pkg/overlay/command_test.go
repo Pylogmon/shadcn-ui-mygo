@@ -269,6 +269,54 @@ func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
 	}
 }
 
+func TestCommandOptInVimBindingsPreserveInputAndCustomBindings(t *testing.T) {
+	query := "draft"
+	vim := false
+	items := []CommandItem{
+		{Label: "Open", Group: "File"},
+		{Label: "Close", Group: "File"},
+		{Label: "Copy", Group: "Edit"},
+		{Label: "Paste", Group: "Edit"},
+	}
+	var picked []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			Items: items, AutoFocus: true, NoFilter: true, VimBindings: vim,
+			OnSelect: func(item CommandItem) { picked = append(picked, item.Value) },
+		})
+	}), 480, 340)
+	r.Key(ui.Ctrl, ui.KeyN)
+	requireCommandHighlight(t, r, "Open")
+	vim = true
+	r.Frame()
+	for _, step := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+		want string
+	}{
+		{ui.Ctrl, ui.KeyN, "Close"},
+		{ui.Ctrl, ui.KeyJ, "Copy"},
+		{ui.Ctrl, ui.KeyP, "Close"},
+		{ui.Ctrl, ui.KeyK, "Open"},
+		{ui.Ctrl | ui.Alt, ui.KeyJ, "Copy"},
+		{ui.Ctrl | ui.Alt, ui.KeyK, "Open"},
+		{ui.Ctrl | ui.Shift, ui.KeyJ, "Open"},
+	} {
+		r.Key(step.mods, step.key)
+		requireCommandHighlight(t, r, step.want)
+	}
+	items[3].Binding = &CommandBinding{Modifiers: ui.Ctrl, Key: ui.KeyJ}
+	r.Frame()
+	r.Key(ui.Ctrl, ui.KeyJ)
+	requireCommandHighlight(t, r, "Open")
+	if len(picked) != 1 || picked[0] != "Paste" || query != "draft" || !r.Focused("Search commands") {
+		t.Fatalf("Vim navigation displaced an explicit binding or edited the query: picked=%v query=%q", picked, query)
+	}
+	r.Compose("中文", 2)
+	r.Key(ui.Ctrl, ui.KeyN)
+	requireCommandHighlight(t, r, "Open")
+}
+
 func TestCommandBindingsCompositionDisabledAndOnce(t *testing.T) {
 	query := ""
 	items := []CommandItem{{Value: "first", Label: "First"}, {Value: "run", Label: "Run", Shortcut: "⌘K", Binding: &CommandBinding{Modifiers: ui.Super, Key: ui.KeyK}}, {Label: "Disabled", Disabled: true, Binding: &CommandBinding{Modifiers: ui.Super, Key: ui.KeyD}}}

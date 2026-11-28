@@ -41,6 +41,9 @@ type CommandProps struct {
 	// DisablePointerSelection keeps the active row when the pointer moves
 	// across options. Clicking an enabled option still chooses it.
 	DisablePointerSelection bool
+	// VimBindings uses Ctrl+N/J/P/K to navigate the list. Leave it off to
+	// keep these keys with the platform editor.
+	VimBindings bool
 	// Filter returns a positive match score. Higher scores come first within a
 	// group; groups stay together and are ordered by their best matching item.
 	// The default uses cmdk's fuzzy score for Label, with a distinct Value and
@@ -78,6 +81,7 @@ type commandState struct {
 	position                                        int
 	query                                           string
 	initialized, enabled, noLoop, composing, reveal bool
+	vimBindings                                     bool
 	height, rowHeight                               float32
 }
 
@@ -320,6 +324,14 @@ func (s *commandState) input(ev ui.InputEvent) bool {
 			return true
 		}
 	}
+	if s.vimBindings && ev.Mods&^ui.Alt == ui.Ctrl {
+		switch ev.Key {
+		case ui.KeyN, ui.KeyJ:
+			ev.Key, ev.Mods = ui.KeyDown, ev.Mods&^ui.Ctrl
+		case ui.KeyP, ui.KeyK:
+			ev.Key, ev.Mods = ui.KeyUp, ev.Mods&^ui.Ctrl
+		}
+	}
 	if ev.Mods != 0 && (ev.Mods != ui.Alt || ev.Key != ui.KeyDown && ev.Key != ui.KeyUp) {
 		return false
 	}
@@ -411,7 +423,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		root.Width(p.Width)
 	}
 	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
-	s.enabled, s.noLoop = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop
+	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
 	s.items = commandEntries(p, *query)
 	s.ensureActive(*query)
 	s.rowHeight = p.RowHeight
