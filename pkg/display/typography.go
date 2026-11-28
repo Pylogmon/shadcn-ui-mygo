@@ -3,6 +3,7 @@ package display
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -186,7 +187,8 @@ func TypographyCodeWith(c *ui.Context, text string, p TypographyProps) ui.Elemen
 
 func TypographyLink(c *ui.Context, text, url string) ui.Element {
 	t := theme.TokensOf(c)
-	return ui.Link(c, text, url).FontWeight(500).TextColor(t.Primary).Underline().UnderlineOffset(4).FocusRingColor(t.Ring)
+	color := theme.ReadableForeground(c, t.Primary)
+	return ui.Link(c, text, url).FontWeight(500).TextColor(color).Underline().UnderlineOffset(4).FocusRingColor(t.Ring)
 }
 
 type TypographyListItem struct {
@@ -276,9 +278,14 @@ type TypographyTableProps struct {
 	Rows    []TypographyTableRow
 	// MinWidth permits a readable horizontally scrolling table in a narrow
 	// native viewport. Zero lets equal columns wrap inside the available width.
-	MinWidth    float32
-	CellContent func(*ui.Context, int, int)
+	MinWidth float32
+	// SizeColumnsToText distributes width using the measured text in headers
+	// and plain cells. It keeps the longest word readable in a narrow viewport.
+	SizeColumnsToText bool
+	CellContent       func(*ui.Context, int, int)
 }
+
+type typographyTableViewportKey struct{}
 
 func TypographyTable(c *ui.Context, p TypographyTableProps) ui.Element {
 	t := theme.TokensOf(c)
@@ -287,6 +294,23 @@ func TypographyTable(c *ui.Context, p TypographyTableProps) ui.Element {
 	if minimum < 0 || math.IsNaN(float64(minimum)) || math.IsInf(float64(minimum), 0) {
 		minimum = 0
 		viewport.Invalid(true)
+	}
+	var tracks []ui.Track
+	if p.SizeColumnsToText {
+		var textMinimum float32
+		tracks, textMinimum = typographyTextTracks(c, p)
+		width := ui.Local(viewport, typographyTableViewportKey{}, func() float32 { return 0 })
+		if current := viewport.LayoutBounds().W; tableFinite(current) && current > 0 {
+			*width = current
+		}
+		services := c.Services()
+		viewport.Draw(func(_ *ui.Painter, bounds ui.Rect) {
+			if tableFinite(bounds.W) && math.Abs(float64(*width-bounds.W)) > .1 {
+				*width = bounds.W
+				services.Invalidate()
+			}
+		})
+		minimum = max(minimum, textMinimum, *width)
 	}
 	return typographyFlowContainer(c, viewport, func() {
 		table := ui.Column(c).FillWidth().MinWidth(minimum).Gap(0).Border(1, t.Border).Role(ui.RoleTable).Label(p.Label).RowCount(len(p.Rows) + 1).ColumnCount(len(p.Columns)).FontSize(16).LineHeight(1.5).TextColor(t.Foreground)
@@ -309,7 +333,12 @@ func TypographyTable(c *ui.Context, p TypographyTableProps) ui.Element {
 				columnKeys[i] = typographyItemKey{4, key, ordinal}
 			}
 			buildRow := func(row int, key string, cells []string, header bool, ordinal int) {
-				r := ui.Grid(c.Key(typographyItemKey{3, key, ordinal})).Columns(len(p.Columns)).FillWidth().Gap(0).Role(ui.RoleRow).RowIndex(row + 1)
+				r := ui.Grid(c.Key(typographyItemKey{3, key, ordinal})).FillWidth().Gap(0).Role(ui.RoleRow).RowIndex(row + 1)
+				if tracks == nil {
+					r.Columns(len(p.Columns))
+				} else {
+					r.ColumnTracks(tracks...)
+				}
 				if row < len(p.Rows) {
 					r.BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
 				}
@@ -362,4 +391,38 @@ func TypographyTable(c *ui.Context, p TypographyTableProps) ui.Element {
 			}
 		})
 	})
+}
+
+func typographyTextTracks(c *ui.Context, p TypographyTableProps) ([]ui.Track, float32) {
+	tracks := make([]ui.Track, len(p.Columns))
+	minimum := float32(2) // Table's outer border.
+	for i, column := range p.Columns {
+		var preferred, longestWord float32
+		measure := func(text string, weight int) {
+			span := ui.Span{Text: text, Size: 16, Weight: weight}
+			width, _ := c.MeasureText(0, span)
+			preferred = max(preferred, width)
+			for _, word := range strings.Fields(text) {
+				span.Text = word
+				width, _ = c.MeasureText(0, span)
+				longestWord = max(longestWord, width)
+			}
+		}
+		measure(column.Title, 700)
+		if p.CellContent == nil {
+			for _, row := range p.Rows {
+				if i < len(row.Cells) {
+					measure(row.Cells[i], 400)
+				}
+			}
+		}
+		padding := float32(32)
+		if i < len(p.Columns)-1 {
+			padding++
+		}
+		columnMin := float32(math.Ceil(float64(longestWord))) + padding
+		tracks[i] = ui.Fr(preferred + padding).Min(columnMin)
+		minimum += columnMin
+	}
+	return tracks, minimum
 }

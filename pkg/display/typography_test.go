@@ -164,6 +164,41 @@ func TestTypographyRichNativeLinksWrapRouteAndUseEnterOnly(t *testing.T) {
 	}
 }
 
+func TestTypographyInlineLinkPaintsReadableColorOnTheActualSurface(t *testing.T) {
+	palette := theme.Preset("blue", true)
+	palette.Primary = ui.RGB(34, 48, 205)
+	surface := ui.RGB(25, 25, 28)
+	var readable ui.Color
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Scope(c, palette).Fill().Padding(16).Background(surface).Children(func() {
+			theme.WithSurface(c, surface, func() {
+				readable = theme.ReadableForeground(c, palette.Primary)
+				TypographyRich(c, Paragraph, func(child *ui.Context) {
+					ui.Text(child, "Read ")
+					TypographyLink(child, "the guide", "https://example.com/guide")
+				})
+			})
+		})
+	}, 360, 140, ui.TesterOptions{Dark: true})
+	if theme.Contrast(palette.Primary, surface) >= 4.5 || theme.Contrast(readable, surface) < 4.5 {
+		t.Fatalf("test needs corrected 4.5:1 contrast on the carrying surface: raw=%v resolved=%v", palette.Primary, readable)
+	}
+	link, ok := r.AccessByRole(ui.RoleLink, "the guide")
+	if !ok {
+		t.Fatal("missing native inline link")
+	}
+	want := color.RGBA{R: readable.R, G: readable.G, B: readable.B, A: 255}
+	image := r.Image()
+	for y := int(link.Bounds.Y); y < int(link.Bounds.Y+link.Bounds.H); y++ {
+		for x := int(link.Bounds.X); x < int(link.Bounds.X+link.Bounds.W); x++ {
+			if image.RGBAAt(x, y) == want {
+				return
+			}
+		}
+	}
+	t.Fatalf("link did not paint the corrected color %v in %v", want, link.Bounds)
+}
+
 func TestTypographyInlineCodeKeepsNativePaddedBackgroundAndSelection(t *testing.T) {
 	var tokens *theme.Tokens
 	r := typographyTester(func(c *ui.Context) {
@@ -320,6 +355,47 @@ func TestTypographyTableNativeHeadersRowsZebraAndConstrainedScroll(t *testing.T)
 	r.Advance(time.Second)
 	if r.FramePending() {
 		t.Fatal("static native table scheduled idle frames")
+	}
+}
+
+func TestTypographyTableTextWidthsAreSharedAndKeepWordsReadable(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		r := typographyTester(func(c *ui.Context) {
+			ui.Column(c).FillWidth().MinWidth(0).Direction(direction).Children(func() {
+				TypographyTable(c, TypographyTableProps{Label: "Text columns", SizeColumnsToText: true,
+					Columns: []TypographyTableColumn{{Title: "ID"}, {Title: "Main topic"}},
+					Rows:    []TypographyTableRow{{Cells: []string{"One", "Internationalization supports text in many languages"}}},
+				})
+			})
+		}, 580, 310)
+		info := func(role ui.Role, label string) ui.AccessInfo {
+			t.Helper()
+			value, ok := r.AccessByRole(role, label)
+			if !ok {
+				t.Fatalf("missing role %v, text %q", role, label)
+			}
+			return value
+		}
+		head, topic := info(ui.RoleColumnHeader, "ID"), info(ui.RoleColumnHeader, "Main topic")
+		cell := info(ui.RoleCell, "Internationalization supports text in many languages")
+		if topic.Bounds.W <= head.Bounds.W || cell.Bounds.W != topic.Bounds.W || (topic.Bounds.X < head.Bounds.X) != (direction == ui.RightToLeft) {
+			t.Fatalf("measured widths must agree in both rows and mirror in RTL: %+v, %+v, %+v", head.Bounds, topic.Bounds, cell.Bounds)
+		}
+		r.SetSize(170, 310)
+		head, topic = info(ui.RoleColumnHeader, "ID"), info(ui.RoleColumnHeader, "Main topic")
+		cell = info(ui.RoleCell, "Internationalization supports text in many languages")
+		viewport := info(ui.RoleScroll, "")
+		if topic.Bounds.W < 160 || cell.Bounds.W != topic.Bounds.W || viewport.Bounds.W != 130 || info(ui.RoleTable, "Text columns").Bounds.W <= viewport.Bounds.W {
+			t.Fatalf("narrow table clipped its longest word or grew the viewport: head=%v topic=%v cell=%v viewport=%v", head.Bounds, topic.Bounds, cell.Bounds, viewport.Bounds)
+		}
+		delta := float32(65)
+		if direction == ui.RightToLeft {
+			delta = -delta
+		}
+		r.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+16, delta, 0)
+		if moved := info(ui.RoleColumnHeader, "Main topic"); moved.Bounds.X == topic.Bounds.X {
+			t.Fatalf("narrow table did not move with native horizontal scrolling in direction %v", direction)
+		}
 	}
 }
 
