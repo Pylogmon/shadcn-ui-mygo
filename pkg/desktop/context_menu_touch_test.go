@@ -135,3 +135,95 @@ func TestContextMenuTouchLongPressCancelsWhenTheGestureEnds(t *testing.T) {
 		})
 	}
 }
+
+func TestContextMenuNativeTouchInsideScrollUsesContactDeadline(t *testing.T) {
+	backend := &fakeBackend{}
+	host := NewHostWithBackend(backend)
+	var state MenuState
+	var scroll ui.ScrollState
+	var open bool
+	clicks := 0
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		host.BeginFrame()
+		defer host.EndFrame()
+		ui.Scroll(c).Size(260, 180).TrackScroll(&scroll).Children(func() {
+			target := ui.Box(c).FillWidth().Height(100).Shrink(0).Focusable().Label("Scrollable target")
+			target.Children(func() {
+				if ui.Button(c, "Open item").Fill().Clicked() {
+					clicks++
+				}
+			})
+			_, err := ContextMenu(c, host, "touch", target, &open, &state, MenuProps{
+				Items: []overlay.MenuItem{{Label: "Open"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ui.Box(c).Height(380).Shrink(0)
+		})
+	}, 360, 280, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+
+	parent.TouchDown(1, 80, 75)
+	parent.FingerDown(80, 75)
+	parent.TouchMove(1, 80, 55)
+	parent.FingerMove(80, 55)
+	parent.TouchMove(1, 80, 30)
+	parent.FingerMove(80, 30)
+	parent.TouchUp(1, 80, 30)
+	parent.FingerUp(80, 30)
+	parent.Advance(time.Second)
+	if open || scroll.Y <= 0 || len(backend.surfaces) != 0 {
+		t.Fatalf("vertical touch should scroll without opening a menu: open=%v Y=%v", open, scroll.Y)
+	}
+	scroll.Y = 0
+	parent.Frame()
+
+	parent.TouchDown(2, 80, 75)
+	parent.FingerDown(80, 75)
+	parent.Advance(200 * time.Millisecond)
+	parent.TouchDown(3, 310, 140)
+	parent.Advance(400 * time.Millisecond)
+	parent.Frame()
+	if open || len(backend.surfaces) != 0 {
+		t.Fatal("a second finger should cancel the pending long press")
+	}
+	parent.TouchUp(3, 310, 140)
+	parent.TouchUp(2, 80, 75)
+	parent.FingerUp(80, 75)
+
+	parent.TouchDown(4, 80, 75)
+	parent.FingerDown(80, 75)
+	parent.Advance(230 * time.Millisecond)
+	parent.TouchMove(4, 82, 77)
+	parent.FingerMove(82, 77)
+	parent.Advance(269 * time.Millisecond)
+	if open {
+		t.Fatal("the menu opened before the contact deadline")
+	}
+	parent.Advance(time.Millisecond)
+	parent.Frame()
+	if !open {
+		t.Fatal("native press delay must not extend the 500 ms hold")
+	}
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("native hold should open one window, got %d", len(backend.surfaces))
+	}
+	if anchor := backend.surfaces[0].spec.Anchor; anchor != (ui.Rect{X: 80, Y: 79, W: 10, H: 10}) {
+		t.Fatalf("menu did not use the original screen contact: anchor=%+v", anchor)
+	}
+	parent.TouchUp(4, 82, 77)
+	parent.FingerUp(82, 77)
+	if !open || len(backend.surfaces) != 1 || clicks != 0 {
+		t.Fatalf("lifting the long press should leave one menu and no child activation: menus=%d clicks=%d", len(backend.surfaces), clicks)
+	}
+	child := ui.NewTester(backend.surfaces[0].view, 144, 100)
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	parent.TouchDown(5, 80, 75)
+	parent.FingerDown(80, 75)
+	parent.TouchUp(5, 80, 75)
+	parent.FingerUp(80, 75)
+	if clicks != 1 || open {
+		t.Fatalf("an ordinary tap should still activate the child once: clicks=%d open=%v", clicks, open)
+	}
+}
