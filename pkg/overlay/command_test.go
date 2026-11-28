@@ -499,6 +499,59 @@ func TestCommandDialogUsesTopThirdAndConstrainedVirtualViewport(t *testing.T) {
 	}
 }
 
+func TestCommandDialogKeepsOpenAndFitsLogicalCloseWithExplicitWidth(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(direction.String(), func(t *testing.T) {
+			var opener ui.Handle
+			query, open, selections := "", false, 0
+			r := ui.NewTester(view(func(c *ui.Context) {
+				if ui.Button(c, "Open example").Bind(&opener).Clicked() {
+					open = true
+				}
+				CommandDialog(c, &open, &query, CommandProps{
+					Items: []CommandItem{{Label: "Run task"}}, Width: 560, ShowClose: true,
+					KeepOpenOnSelect: true, ReturnFocus: &opener,
+					OnSelect: func(CommandItem) { selections++ },
+				})
+			}), 252, 230)
+			r.SetDirection(direction)
+			r.SetPreferences(ui.Preferences{ReduceMotion: true})
+			if err := r.Click("Open example"); err != nil {
+				t.Fatal(err)
+			}
+			find := func(role ui.Role, name string) ui.Rect {
+				t.Helper()
+				access, ok := r.AccessByRole(role, name)
+				if !ok {
+					t.Fatalf("missing %q", name)
+				}
+				return access.Bounds
+			}
+			panel := find(ui.RoleDialog, "Command palette")
+			search := find(ui.RoleComboBox, "Search commands")
+			close := find(ui.RoleButton, "Close dialog")
+			list := find(ui.RoleListBox, "Commands")
+			if list.X < panel.X || list.X+list.W > panel.X+panel.W || search.X < panel.X || search.X+search.W > panel.X+panel.W {
+				t.Fatalf("explicit width widened the contents beyond the constrained dialog: panel=%v input=%v list=%v", panel, search, list)
+			}
+			if direction == ui.RightToLeft && close.X+close.W > search.X || direction == ui.LeftToRight && search.X+search.W > close.X {
+				t.Fatalf("the close button overlapped the input: close=%v input=%v", close, search)
+			}
+			r.Type("run")
+			r.Key(0, ui.KeyEnter)
+			if !open || selections != 1 || query != "run" || !r.Focused("Search commands") {
+				t.Fatalf("keep-open selection changed focus, query or callbacks: open=%t query=%q selections=%d", open, query, selections)
+			}
+			if err := r.Click("Close dialog"); err != nil {
+				t.Fatal(err)
+			}
+			if open || !r.Focused("Open example") {
+				t.Fatal("the close button did not return focus to the intended opener")
+			}
+		})
+	}
+}
+
 func TestCommandPageKeysAccountForDescriptionsAndSectionHeaders(t *testing.T) {
 	query := ""
 	items := make([]CommandItem, 1000)

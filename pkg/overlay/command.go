@@ -46,6 +46,10 @@ type CommandProps struct {
 	OnSelect                       func(CommandItem)
 	DialogTitle, DialogDescription string
 	ShowClose                      bool
+	// KeepOpenOnSelect preserves the dialog and its focused search after a
+	// choice. ReturnFocus identifies the opener when the dialog is dismissed.
+	KeepOpenOnSelect bool
+	ReturnFocus      *ui.Handle
 }
 
 type commandKey struct {
@@ -367,8 +371,8 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		panic("overlay.Command: query must not be nil")
 	}
 	t := theme.TokensOf(c)
-	root := ui.Column(c).FillWidth().Gap(0).Padding(4).Radius(t.RadiusXL()).Clip().Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Busy(p.Loading)
-	if p.Width > 0 && !math.IsInf(float64(p.Width), 0) {
+	root := ui.Column(c).FillWidth().MinWidth(0).Gap(0).Padding(4).Radius(t.RadiusXL()).Clip().Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Busy(p.Loading)
+	if !inDialog && p.Width > 0 && !math.IsInf(float64(p.Width), 0) {
 		root.Width(p.Width)
 	}
 	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
@@ -409,11 +413,11 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 			inputLabel = "Search commands"
 		}
 		var input ui.Element
-		rightMargin := float32(4)
+		endMargin := float32(4)
 		if inDialog && p.ShowClose {
-			rightMargin = 44
+			endMargin = 44
 		}
-		ui.Row(c).Height(32).Margin(4, rightMargin, 0, 4).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(t.RadiusLG()).Background(t.Input.Alpha(.3)).Border(1, t.Input.Alpha(.3)).Children(func() {
+		ui.Row(c).Height(32).Margin(4, 4, 0, 4).MarginEnd(endMargin).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(t.RadiusLG()).Background(t.Input.Alpha(.3)).Border(1, t.Input.Alpha(.3)).Children(func() {
 			ui.Icon(c, commandSearchIcon).Size(16, 16).TextColor(t.MutedForeground).Opacity(.5).AccessHidden(true)
 			input = ui.TextInputBase(c, query).Grow(1).MinWidth(0).Height(30).FontSize(14).Label(inputLabel).Placeholder(placeholder).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).FocusRing(false).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(true).HandleInput(s.input).ObserveInput(s.observe)
 			if p.AutoFocus && !input.IsDisabled() {
@@ -557,7 +561,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 var commandSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`))
 
 // CommandDialog combines Command with a focus-trapping dialog. Choosing closes
-// the dialog; keep query in caller state to preserve the search.
+// the dialog by default; keep query in caller state to preserve the search.
 func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) string {
 	chosen := ""
 	p.AutoFocus = true
@@ -586,9 +590,9 @@ func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) str
 		p.MaxHeight = min(p.MaxHeight, listLimit)
 	}
 	zero := float32(0)
-	panel := Dialog(c, open, DialogProps{Title: title, Description: description, Width: width, MaxHeight: panelLimit, HideHeader: true, HideClose: !p.ShowClose, NoScroll: true, ContentPadding: &zero, ContentGap: &zero}, func() {
+	panel := Dialog(c, open, DialogProps{Title: title, Description: description, Width: width, MaxHeight: panelLimit, HideHeader: true, HideClose: !p.ShowClose, NoScroll: true, ContentPadding: &zero, ContentGap: &zero, ReturnFocus: p.ReturnFocus}, func() {
 		chosen = command(c, query, p, true)
-		if chosen != "" {
+		if chosen != "" && !p.KeepOpenOnSelect {
 			*open = false
 		}
 	})
