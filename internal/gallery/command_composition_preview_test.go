@@ -80,6 +80,13 @@ func TestCreatorCommandSourceConfigurations(t *testing.T) {
 	}
 	choose("Retained command groups")
 	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
+	if help := routeCompositionAccess(t, r, ui.RoleOption, "Help & Support"); !help.Selected {
+		t.Fatalf("retained help was not initially highlighted: %+v", help)
+	}
+	r.Key(ui.Super, ui.KeyUp)
+	if first := routeCompositionAccess(t, r, ui.RoleOption, "Open project"); !first.Selected {
+		t.Fatalf("first project command was not highlighted: %+v", first)
+	}
 	r.Type("zzzzzzzz")
 	routeCompositionAccess(t, r, ui.RoleStatus, "No results found.")
 	routeCompositionAccess(t, r, ui.RoleHeading, "Always available")

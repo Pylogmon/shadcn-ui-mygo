@@ -172,6 +172,7 @@ func (p *commandCompositionPreviewState) draw(c *ui.Context) {
 		},
 	}
 	if p.recipe == "retained-groups" {
+		props.DefaultActiveKey = "Help & Support"
 		props.Groups = map[string]overlay.CommandGroup{
 			"workspace": {Label: tr(c, "Suggestions")},
 			"help":      {Label: tr(c, "Always available"), ForceMount: true},

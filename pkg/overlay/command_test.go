@@ -37,6 +37,140 @@ func requireCommandHighlight(t *testing.T, r *ui.Tester, name string) ui.AccessI
 	return selected
 }
 
+func TestCommandDefaultActiveKeyWaitsForResultsAndRevealsOnce(t *testing.T) {
+	query, initial, loading := "", "target", true
+	var items []CommandItem
+	var picks []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{Items: items, Loading: loading, DefaultActiveKey: initial, AutoFocus: true, MaxHeight: 80,
+			OnSelect: func(item CommandItem) { picks = append(picks, item.Value) }})
+	}), 480, 340)
+	initial, loading = "replacement", false
+	r.Frame()
+	if _, ok := commandSelected(r); ok {
+		t.Fatal("empty results acquired a highlight")
+	}
+	items = []CommandItem{{Label: "First"}, {Key: "replacement", Label: "Second"}}
+	for i := range 16 {
+		items = append(items, CommandItem{Label: fmt.Sprintf("Item %d", i)})
+	}
+	items = append(items, CommandItem{Key: "target", Value: "chosen", Label: "Last"})
+	r.Frame()
+	if last := requireCommandHighlight(t, r, "Last"); last.Offscreen || !last.Focused || len(picks) != 0 {
+		t.Fatalf("initial native highlight=%+v choices=%v", last, picks)
+	}
+	r.Key(0, ui.KeyEnter)
+	if !slices.Equal(picks, []string{"chosen"}) || !r.Focused("Search commands") {
+		t.Fatalf("Enter did not use the initial highlight: %v", picks)
+	}
+	r.Type("Fir")
+	requireCommandHighlight(t, r, "First")
+	query = ""
+	r.Frame()
+	requireCommandHighlight(t, r, "First")
+}
+
+func TestCommandDefaultActiveKeyDefersToControlledSearchAndDisabledOptions(t *testing.T) {
+	items := []CommandItem{{Label: "First"}, {Key: "disabled", Label: "Disabled", Disabled: true}, {Label: "Target"}}
+	for _, tc := range []struct {
+		name, initial, want string
+		active              *string
+		editWhileLoading    bool
+	}{
+		{name: "disabled", initial: "disabled", want: "First"},
+		{name: "missing", initial: "missing", want: "First"},
+		{name: "controlled", initial: "Target", active: new("First"), want: "First"},
+		{name: "changed query", initial: "Target", editWhileLoading: true, want: "First"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query, loading := "", tc.editWhileLoading
+			r := ui.NewTester(view(func(c *ui.Context) {
+				Command(c, &query, CommandProps{Items: items, DefaultActiveKey: tc.initial, ActiveKey: tc.active,
+					Loading: loading, AutoFocus: true, NoFilter: true})
+			}), 320, 220)
+			if loading {
+				r.Type("new query")
+				loading = false
+				r.Frame()
+			}
+			requireCommandHighlight(t, r, tc.want)
+		})
+	}
+}
+
+func TestCommandSuperArrowsRevealEdgesAndPreserveBindingsAndComposition(t *testing.T) {
+	query, selected := "draft", ""
+	items := []CommandItem{
+		{Label: "Disabled first", Disabled: true}, {Label: "Open", Group: "File"}, {Label: "Close", Group: "File"},
+		{Label: "Copy", Group: "Edit"}, {Label: "Paste", Group: "Edit"}, {Label: "Disabled last", Disabled: true},
+	}
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{Items: items, NoFilter: true, AutoFocus: true, MaxHeight: 84, DefaultActiveKey: "Close",
+			OnSelect: func(item CommandItem) { selected = item.Value }})
+	}), 480, 340)
+	requireCommandHighlight(t, r, "Close")
+	r.Key(ui.Super|ui.Alt, ui.KeyDown)
+	if last := requireCommandHighlight(t, r, "Paste"); last.Offscreen {
+		t.Fatalf("edge navigation failed to reveal last enabled command: %+v", last)
+	}
+	r.Key(ui.Super, ui.KeyUp)
+	requireCommandHighlight(t, r, "Open")
+	r.Key(ui.Super|ui.Shift, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open")
+	if query != "draft" {
+		t.Fatalf("edge navigation changed editor text: %q", query)
+	}
+	r.Compose("中文", 2)
+	r.Key(ui.Super, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open")
+	r.Compose("", 0)
+	queryAfterComposition := query
+	items[2].Binding = &CommandBinding{Modifiers: ui.Super, Key: ui.KeyDown}
+	r.Frame()
+	r.Key(ui.Super, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open")
+	if selected != "Close" || query != queryAfterComposition || !r.Focused("Search commands") {
+		t.Fatalf("edge navigation affected a binding or the editor: selection=%q query=%q", selected, query)
+	}
+}
+
+func TestCommandQueryChangeReportsNativeEditsBeforeFiltering(t *testing.T) {
+	query := ""
+	var edits, seen []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{AutoFocus: true, Items: []CommandItem{{Label: "Open"}, {Label: "日本"}},
+			OnQueryChange: func(value string) {
+				if query != value {
+					t.Fatalf("callback saw native value %q before binding %q", value, query)
+				}
+				edits = append(edits, value)
+				if value == "o" {
+					query = "open"
+				}
+			},
+			Filter: func(item CommandItem, value string) float64 {
+				seen = append(seen, value)
+				return CommandScore(item.Label, value)
+			}})
+	}), 480, 340)
+	r.Type("o")
+	if query != "open" || !slices.Equal(edits, []string{"o"}) || len(seen) == 0 || slices.Contains(seen, "o") {
+		t.Fatalf("filter did not use the accepted callback state: query=%q edits=%v filters=%v", query, edits, seen)
+	}
+	requireCommandHighlight(t, r, "Open")
+	query = ""
+	r.Frame()
+	r.Compose("にほん", 3)
+	if len(edits) != 1 {
+		t.Fatalf("programmatic update or IME preedit notified: %v", edits)
+	}
+	r.Type("日本")
+	if query != "日本" || !slices.Equal(edits, []string{"o", "日本"}) {
+		t.Fatalf("IME commit: query=%q edits=%v", query, edits)
+	}
+	requireCommandHighlight(t, r, "日本")
+}
+
 func TestCommandDynamicDisabledResultCannotStayHighlighted(t *testing.T) {
 	query := ""
 	items := []CommandItem{{Value: "first", Label: "First"}, {Value: "second", Label: "Second"}}

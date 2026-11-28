@@ -59,6 +59,12 @@ type CommandProps struct {
 	Width, MaxHeight, RowHeight         float32
 	AutoFocus, Disabled, Loading        bool
 	NoLoop, NoFilter, ShowScrollbar     bool
+	// OnQueryChange reports an accepted native edit to the bound search text
+	// before filtering. Programmatic updates to the binding are silent.
+	OnQueryChange func(string)
+	// DefaultActiveKey highlights a matching enabled command on the first
+	// nonempty result set. ActiveKey takes precedence when supplied.
+	DefaultActiveKey string
 	// ActiveKey makes the caller own the highlighted option. It uses an item's
 	// Key or, if absent, its effective Value. OnActiveChange requests a new
 	// key while ActiveKey is set. Choosing an option still calls OnSelect.
@@ -128,7 +134,7 @@ type commandState struct {
 	active, requested                               commandKey
 	hasActive, hasRequested                         bool
 	position                                        int
-	query                                           string
+	query, initialActiveKey                         string
 	initialized, enabled, noLoop, composing, reveal bool
 	vimBindings, controlled, requestReveal, repeat  bool
 	height                                          float32
@@ -276,14 +282,21 @@ func (s *commandState) setActive(i int) {
 	s.position, s.active, s.hasActive = i, s.items[i].key, true
 }
 
-func (s *commandState) applyActiveKey(key string) {
+func (s *commandState) activeIndex(key string) int {
 	for i := range s.items {
 		if s.items[i].key.highlightKey() == key && s.eligible(i) {
-			s.setActive(i)
-			return
+			return i
 		}
 	}
-	s.hasActive, s.reveal = false, false
+	return -1
+}
+
+func (s *commandState) applyActiveKey(key string) {
+	if i := s.activeIndex(key); i >= 0 {
+		s.setActive(i)
+	} else {
+		s.hasActive, s.reveal = false, false
+	}
 }
 
 func (s *commandState) requestActive(i int, reveal bool) {
@@ -320,7 +333,18 @@ func (s *commandState) takeActiveRequest() (string, bool) {
 
 func (s *commandState) ensureActive(query string) {
 	reset := !s.initialized || s.query != query
+	if s.initialized && reset {
+		s.initialActiveKey = ""
+	}
 	s.query, s.initialized = query, true
+	if s.initialActiveKey != "" && s.enabled && len(s.items) > 0 {
+		i := s.activeIndex(s.initialActiveKey)
+		s.initialActiveKey = ""
+		if i >= 0 {
+			s.setActive(i)
+			return
+		}
+	}
 	if !reset && s.hasActive {
 		for i := range s.items {
 			if s.items[i].key == s.active && s.eligible(i) {
@@ -506,6 +530,14 @@ func (s *commandState) textKey(input ui.TextKey) bool {
 			key, mods = ui.KeyUp, mods&^ui.Ctrl
 		}
 	}
+	if mods&^ui.Alt == ui.Super {
+		switch key {
+		case ui.KeyUp:
+			key, mods = ui.KeyHome, 0
+		case ui.KeyDown:
+			key, mods = ui.KeyEnd, 0
+		}
+	}
 	if mods != 0 && (mods != ui.Alt || key != ui.KeyDown && key != ui.KeyUp) {
 		return false
 	}
@@ -640,9 +672,10 @@ func commandBindingValid(binding *CommandBinding) bool {
 }
 
 // Command provides a native text input and virtual command list. The highlight
-// follows stable keys, skips disabled items and scrolls with arrows, Home/End and
-// Page Up/Down. Enter and Binding choose once. It returns the chosen Value in the
-// event frame, or an empty string; OnSelect is an alternative notification.
+// follows stable keys, skips disabled items and scrolls with arrows, Home/End,
+// Page Up/Down and Super+Up/Down. Enter and Binding choose once. Command returns
+// the chosen Value in the event frame, or an empty string; OnSelect is an
+// alternative notification.
 func Command(c *ui.Context, query *string, p CommandProps) string {
 	selected := command(c, query, p, false)
 	if selected.Value != "" && p.OnSelect != nil {
@@ -665,7 +698,9 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 	if !inDialog && p.Width > 0 && !math.IsInf(float64(p.Width), 0) {
 		root.Width(p.Width)
 	}
-	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
+	s := ui.Local(root, "shadcn.command", func() commandState {
+		return commandState{position: -1, initialActiveKey: p.DefaultActiveKey}
+	})
 	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
 	s.controlled = p.ActiveKey != nil
 	rowHeight := commandRowHeight(style, p.RowHeight, font)
@@ -748,7 +783,13 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 			}
 			// Commit native text, including a same-batch paste or typing,
 			// before filtering or acting on the user's key presses.
-			input.Changed()
+			if input.Changed() && p.OnQueryChange != nil {
+				accepted := *query
+				p.OnQueryChange(accepted)
+				if *query != accepted {
+					c.Invalidate()
+				}
+			}
 		})
 		if style.InputDivider {
 			ui.Box(c).Height(1).FillWidth().Background(t.Border).AccessHidden(true)
@@ -756,6 +797,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		var trailingSeparators int
 		s.items, trailingSeparators = commandEntries(p, *query)
 		if s.controlled {
+			s.initialActiveKey = ""
 			s.applyActiveKey(*p.ActiveKey)
 			if s.enabled && (s.initialized || len(s.items) > 0 || *p.ActiveKey != "") {
 				reset := s.initialized && s.query != *query || !s.initialized && *p.ActiveKey == ""

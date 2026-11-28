@@ -19,7 +19,11 @@ if choice == "open" { /* run the action */ }
 
 方向键跳过禁用项，Home/End和PageUp/PageDown会把真实活动项滚入视口，页面跳转计入说明、分组标题和分隔符高度。默认循环，`NoLoop` 禁止回绕。输入始终保留键盘焦点，ActiveDescendant仅关联已经构建的可见原生选项。
 
+`ui.Super` 加上／下方向键跳到首个／末个可用命令。在 macOS 上是 ⌘↑／⌘↓，其他平台仍可用 Home／End。组合键在搜索框内生效，尊重已注册的 `Binding`，输入法组字时交回原生编辑器处理。 [cmdk 1.1.1 首尾导航](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L507-L535)
+
 文字、方向键和 Enter 在同一批输入中到达时，命令列表先读取原生编辑器提交的查询，再按顺序处理导航和确认。后续编辑可以使这批输入中针对旧查询的按键失效。单独按 Enter 时，已高亮的命令若被异步禁用或移除，需要重新确认当前高亮。
+
+`OnQueryChange` 在原生编辑器提交文字后、过滤前收到新查询，可用于发起应用侧搜索。输入法候选文字和应用直接写入查询变量时保持静默。回调可改写绑定中的查询，过滤会使用改写后的值。 [cmdk 1.1.1 输入回调](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L66-L74)
 
 Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有可用命令的分组会跳过。当前项没有分组，或对应方向没有可用分组时，按普通方向键规则移动。自定义按键绑定和输入法组字优先处理。[cmdk 1.1.1 分组导航](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L491-L535)
 
@@ -28,6 +32,8 @@ Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有�
 `DisablePointerSelection` 让指针移动时保持当前高亮。点击可用项仍会更新高亮并执行命令，焦点留在搜索框。默认允许指针移动改变高亮。[cmdk 1.1.1 指针事件](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L661-L675)
 
 提供稳定且唯一的 `Key` 可在异步替换/重排结果时保留高亮和行状态，允许不同条目具有相同Value。未提供Key时用Value及其出现次序识别；空Value使用Label。结果的Value或Label应非空，以区别返回的“本帧没有选择”。
+
+`DefaultActiveKey` 指定初次显示结果时的高亮项。可以填条目的 `Key` 或没有显式键时的有效 `Value`。初始加载和空列表会等到结果出现，缺失或禁用的目标按普通规则落到首个可用项。改写查询后按新结果重新高亮。有 `ActiveKey` 时，高亮由调用方决定。 [cmdk 1.1.1 初始高亮](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L162-L178)
 
 给 `Command` 或 `CommandDialog` 传入 `ActiveKey`，可以由调用方指定高亮项。在下面的写法中，方向键、指针和搜索结果变化通过 `OnActiveChange` 提出新的高亮键。给变量赋值即可接受请求，也可以保持原值。用 `CommandItem.Key` 指定唯一项。没有 `Key` 时使用 `Value`，空 `Value` 则使用 `Label`。目标暂时被过滤或移除时，高亮会隐藏，目标恢复后会重新显示。Enter 执行当前高亮的命令，点击直接执行点中的命令，两者均通过 `OnSelect` 报告。[cmdk 1.1.1 受控值](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L204-L254)
 
