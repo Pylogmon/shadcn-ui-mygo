@@ -88,7 +88,16 @@ func accordionItemKey(it AccordionItem, i int) string {
 // headers. TabOnly uses document order alone and keeps unavailable headers in it.
 func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	t := theme.TokensOf(c)
+	style := accordionStyleOf(t.Style)
+	font := theme.ControlFontSize(c, style.font, 0)
+	triggerX, panelX := style.x, style.panelX
 	root := ui.Column(c).FillWidth().Gap(0)
+	if p.Bordered {
+		triggerX, panelX = max(16, triggerX), max(16, panelX)
+		root.Gap(8)
+	} else if style.rootRadius > 0 {
+		root.Border(1, t.Border).Radius(t.Radius * style.rootRadius).Clip()
+	}
 	s := ui.Local(root, "shadcn.accordion", func() accordionOpenState {
 		return accordionOpenState{
 			Open: make(map[string]bool), Triggers: make(map[string]*ui.Handle),
@@ -149,9 +158,6 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	if level < 1 || level > 6 {
 		level = 3
 	}
-	if p.Bordered {
-		root.Gap(8)
-	}
 	changed := false
 	root.Children(func() {
 		built := make([]accordionBuiltItem, 0, len(p.Items))
@@ -162,7 +168,11 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 			key := accordionItemKey(it, i)
 			item := ui.Column(c.Key(key)).FillWidth().Shrink(0)
 			if p.Bordered {
-				item.Border(1, t.Border).Radius(t.RadiusLG())
+				radius := style.rootRadius
+				if radius == 0 && style.triggerRadius > 0 {
+					radius = 1
+				}
+				item.Border(1, t.Border).Radius(t.Radius * radius).Clip()
 			} else if i != last {
 				item.InsetShadow(0, -1, 0, 0, t.Border)
 			}
@@ -173,20 +183,28 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 					tabDisabled := disabled && p.TabOnly
 					proposed := disclosureProposal(it.Open, disabled || managedKeys != nil || p.OnBeforeChange != nil)
 					part = ui.CollapsibleBase(c, proposed)
-					tr := motion.ApplyTransition(c, part.Trigger.FillWidth().Padding(16, 0).Gap(16).AlignItems(ui.Start).
-						Disabled(disabled && !tabDisabled).Label(it.Title).Description(it.Description).
-						TextColor(t.Foreground).FontSize(14).FontWeight(500).Radius(t.RadiusMD()))
+					tr := motion.ApplyTransition(c, part.Trigger.FillWidth().Padding(style.y, triggerX).Gap(style.gap).AlignItems(ui.Start).
+						Label(it.Title).Description(it.Description).TextColor(t.Foreground).FontSize(font).LineHeight(style.line).
+						FontWeight(style.weight).Radius(t.Radius*style.triggerRadius).Border(1, ui.Transparent).FocusRing(false))
+					inheritedDisabled := tr.IsDisabled()
+					tr.Disabled(disabled && !tabDisabled)
 					tr.Bind(s.Triggers[key])
-					if p.Bordered {
-						tr.PaddingX(16)
-					}
 					if tabDisabled {
 						disableFocusableDisclosure(tr)
 					}
 					if disabled {
-						tr.Opacity(.5)
+						tr.DimDisabled(false)
+						if !inheritedDisabled {
+							tr.Opacity(.5)
+						}
 					} else if !p.TabOnly {
 						accordionKeys(tr, key, enabled, s.Triggers, p.Loop)
+					}
+					if tr.FocusVisible() && !tr.IsDisabled() {
+						tr.Border(1, t.Ring)
+						if style.ring > 0 {
+							tr.Shadow(0, 0, 0, style.ring, t.Ring.Alpha(style.ringAlpha))
+						}
 					}
 					if !disabled && tr.Changed() {
 						var nextKeys []string
@@ -222,18 +240,24 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 		for _, section := range built {
 			it := section.item
 			disabled := p.Disabled || it.Disabled
+			itemFill := ui.Transparent
+			if *it.Open && style.rootRadius > 0 {
+				itemFill = t.Muted.Alpha(.5)
+				section.root.Background(itemFill)
+			}
 			tr := section.part.Trigger.Expanded(*it.Open)
 			tr.Children(func() {
 				if it.Trigger != nil {
 					ui.Box(c).Grow(1).MinWidth(0).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).
-						Children(func() { it.Trigger(c) })
+						Children(func() { theme.WithSurface(c, itemFill, func() { it.Trigger(c) }) })
 				} else {
 					text := ui.Text(c, it.Title).Grow(1).MinWidth(0).IgnoreInput(disabled && p.TabOnly)
 					if !disabled && tr.Hovered() {
 						text.Underline().UnderlineOffset(4)
 					}
 				}
-				chevron := indicator.ChevronDown(c).TextColor(t.MutedForeground)
+				chevron := indicator.ChevronDown(c).Size(style.icon, style.icon).FontSize(style.icon).
+					TextColor(t.MutedForeground).Shrink(0).IgnoreInput(true).AccessHidden(true)
 				if *it.Open {
 					chevron.Rotate(180)
 				}
@@ -243,10 +267,10 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 				if it.MountClosed != nil {
 					mountClosed = *it.MountClosed
 				}
-				panel := disclosurePanel(c, section.part, it.Open, it.KeepMounted, mountClosed, it.Title, it.Content)
-				if panel.Valid() && p.Bordered {
-					panel.PaddingX(16)
-				}
+				content := func() { theme.WithSurface(c, itemFill, it.Content) }
+				panel := disclosurePanel(c, section.part, it.Open, it.KeepMounted, mountClosed, it.Title, content, func(inner ui.Element) {
+					inner.Padding(0, panelX, style.panelBottom).FontSize(font).LineHeight(style.line)
+				})
 				if p.StyleItem != nil {
 					p.StyleItem(c, AccordionItemParts{Key: section.key, Open: *it.Open, Root: section.root, Trigger: tr, Content: panel})
 				}
@@ -392,7 +416,7 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 		}
 		changed := !p.Disabled && acceptDisclosureChange(tr, open, &proposed, p.OnBeforeOpenChange)
 		tr.Expanded(*open)
-		disclosurePanel(c, part, open, p.KeepMounted, p.MountClosed, p.Label, p.Content)
+		disclosurePanel(c, part, open, p.KeepMounted, p.MountClosed, p.Label, p.Content, nil)
 		if changed {
 			root.SetChanged()
 			if p.OnOpenChange != nil {
@@ -436,7 +460,7 @@ func disableFocusableDisclosure(trigger ui.Element) {
 	})
 }
 
-func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep, mountClosed bool, label string, content func()) ui.Element {
+func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep, mountClosed bool, label string, content func(), style func(ui.Element)) ui.Element {
 	mounted := ui.Local(part.Trigger, "has-opened", func() bool { return false })
 	if *open {
 		*mounted = true
@@ -456,7 +480,11 @@ func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep, 
 	height := ui.Local(clip, "natural-height", func() float32 { return 0 })
 	var inner ui.Element
 	clip.Children(func() {
-		inner = ui.Column(c).FillWidth().Shrink(0).Padding(0, 0, 16, 0).FontSize(14).Children(content)
+		inner = ui.Column(c).FillWidth().Shrink(0).Padding(0, 0, 16, 0).FontSize(14)
+		if style != nil {
+			style(inner)
+		}
+		inner.Children(content)
 		inner.Draw(func(_ *ui.Painter, r ui.Rect) {
 			if *height != r.H {
 				*height = r.H

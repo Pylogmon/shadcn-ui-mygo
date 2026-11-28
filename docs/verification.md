@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Accordion 接入八套共享样式。55 项折叠组件和 Gallery 定向检查通过，覆盖实际边框与打开态像素、触发器和面板尺寸、开合动画、换样式保留输入选区与焦点，以及键盘关闭的单次回调。macOS Gallery 构建通过。 [Accordion 样式](disclosure-composition.md)
 - Tabs 的两个入口接入八套共享样式。34 项定向检查通过，包含列表高度和内边距、横向与纵向 RTL 指示线像素、禁用只变暗一层、原生名称及换样式后的键盘焦点。macOS Gallery 和独立 Tabs 示例构建通过。 [Tabs 样式](tabs.md)
 - Card 的原有容器和 `CardWith` 接入八套共享样式。246 项定向检查通过，包含卡片大小、Nova 和 Lyra 的页脚布局、Nova 页脚的颜色继承、Sera 本地化标题、媒体贴边与 RTL，以及 Gallery 换样式后的输入焦点和草稿。macOS Gallery 构建通过。 [Card 样式](card.md)
 - Badge 接入八套共享样式。70 项定向检查通过，覆盖明暗主题的 Outline 底色和图标像素、Mira 紧凑尺寸、Sera 的本地化大写、样式切换保留原生链接焦点，以及 Gallery 中 RTL 链接的单次激活。macOS Gallery 构建通过。 [Badge 样式](badge.md)

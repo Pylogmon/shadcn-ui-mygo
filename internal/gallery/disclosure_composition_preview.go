@@ -321,14 +321,14 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 				ui.Column(current).FillWidth().Gap(16).Children(func() {
 					for index, paragraph := range question.paragraphs {
 						if question.annualLink && index == 1 {
-							ui.RichText(current).FillWidth().FontSize(14).LineHeight(1.5).Children(func() {
+							ui.RichText(current).FillWidth().Children(func() {
 								ui.Link(current, tr(current, "Annual billing is available"), "").
 									TextColor(t.Foreground).Underline().UnderlineOffset(3).
 									OnClick(func() { p.action = "Local annual-billing information" })
 								ui.Text(current, strings.TrimPrefix(paragraph, "Annual billing is available"))
 							})
 						} else {
-							ui.Text(current, paragraph).FontSize(14).LineHeight(1.5)
+							ui.Text(current, paragraph)
 						}
 					}
 					if question.plansButton {

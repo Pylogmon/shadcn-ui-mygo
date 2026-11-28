@@ -39,9 +39,11 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	backend := &creatorPopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
 	native, dark, visible := true, false, true
+	style := theme.StyleVega
 	var anchor, caret int
 	r := ui.NewTesterWith(func(c *ui.Context) {
 		tokens := theme.Preset("blue", dark)
+		tokens.Style = style
 		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
 			host.BeginFrame()
 			defer host.EndFrame()
@@ -197,6 +199,15 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	if access(ui.RoleDisclosure, "How do I reset my password?").Expanded || !access(ui.RoleDisclosure, "Can I change my subscription plan?").Expanded {
 		t.Fatal("single Accordion did not close the previous source question")
 	}
+	vegaHeader := access(ui.RoleDisclosure, "Can I change my subscription plan?")
+	style = theme.StyleMira
+	r.Frame()
+	miraHeader := access(ui.RoleDisclosure, "Can I change my subscription plan?")
+	if !miraHeader.Expanded || !miraHeader.Focused || miraHeader.Bounds.H >= vegaHeader.Bounds.H {
+		t.Fatalf("the current source section did not retain focus and adopt Mira's compact header: %+v", miraHeader)
+	}
+	style = theme.StyleVega
+	r.Frame()
 	choose("Preference questions")
 	click(ui.RoleDisclosure, "Privacy & Security")
 	if !access(ui.RoleDisclosure, "Notification Settings").Expanded || !access(ui.RoleDisclosure, "Privacy & Security").Expanded {

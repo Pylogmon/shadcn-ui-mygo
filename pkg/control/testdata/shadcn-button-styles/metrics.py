@@ -632,11 +632,46 @@ def tabs_metrics(source, digest):
     }
 
 
+def accordion_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-accordion" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        match = re.search(rule, source, re.M)
+        return match.group(1) if match else ""
+
+    def number(rule, pattern, factor=4, default=0):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else default
+
+    def rounded(rule):
+        match = re.search(r"(?:^| )rounded-(\w+)", rule)
+        return radius[match.group(1)] if match else 0
+
+    root, trigger, panel, inner = (classes(part) for part in ("", "-trigger", "-content", "-content-inner"))
+    padding = number(trigger, r"(?:^| )p-([\d.]+)")
+    font = 12 if "text-xs" in trigger else 14
+    return {
+        "sourceSHA256": digest,
+        "rootRadius": rounded(root),
+        "triggerRadius": rounded(trigger),
+        "x": padding,
+        "y": padding or number(trigger, r"(?:^| )py-([\d.]+)"),
+        "panelX": number(panel, r"(?:^| )px-([\d.]+)"),
+        "panelBottom": number(inner, r"(?:^| )pb-([\d.]+)"),
+        "gap": number(trigger, r"(?:^| )gap-([\d.]+)", default=16),
+        "font": font,
+        "line": 1.625 if "text-xs/relaxed" in trigger else 4 / 3 if font == 12 else 20 / 14,
+        "icon": number(trigger, r"\]:size-([\d.]+)"),
+        "ring": number(trigger, r"focus-visible:ring-(\d+)", 1),
+        "ringAlpha": number(trigger, r"focus-visible:ring-ring/(\d+)", .01),
+        "weight": 600 if "font-semibold" in trigger else 500,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
-    "card": card_metrics, "tabs": tabs_metrics,
+    "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

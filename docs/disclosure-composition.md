@@ -121,6 +121,13 @@ default Go mode adds Up/Down/Home/End shortcuts for enabled headers and supports
 The default chevron points up as soon as an item expands and down as soon as it
 collapses. The panel animates its height independently. [Pinned shadcn Accordion wrapper](../pkg/display/testdata/shadcn-disclosure/accordion.tsx)
 
+Accordion follows the eight profiles in `theme.Tokens.Style` for its trigger,
+panel padding, type size and chevron. Maia, Luma, Mira, and Rhea draw a border
+around the group and tint expanded items. `Bordered` gives each item its own
+outline with at least 16 DIPs of horizontal padding. `StyleItem` can override
+the resulting part styles. Restyling keeps the current open items and native
+editor selection. [Eight fixed style profiles](../pkg/display/testdata/shadcn-disclosure/style-metrics.json)
+
 Set `AccordionProps.DefaultOpenKeys` to give the Accordion its own selection.
 It reads the keys once when the component mounts. Use `[]string{}` to start
 with everything closed. Selection follows stable item keys, including when
