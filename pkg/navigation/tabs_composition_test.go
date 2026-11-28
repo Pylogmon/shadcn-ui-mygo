@@ -132,8 +132,8 @@ func TestTabsCompositionManualDisabledOrientationAndRTL(t *testing.T) {
 		t.Fatal("disabled trigger activated")
 	}
 
-	// Compound and legacy tabs apply source half-opacity exactly once, while
-	// inherited disabled still blocks real input and uses the native dim.
+	// Light idle foreground starts at 60% opacity. Explicit and inherited
+	// disabled states apply one half-opacity layer and block native input.
 	glyph := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M0 0h16v16H0z"/></svg>`))
 	for _, legacy := range []bool{false, true} {
 		explicit, inherited := false, false
@@ -165,13 +165,16 @@ func TestTabsCompositionManualDisabledOrientationAndRTL(t *testing.T) {
 				t.Fatalf("legacy=%v explicit=%v inherited=%v pixel=%v want=%d", legacy, explicit, inherited, p, want)
 			}
 		}
-		check(255)
+		check(153)
 		explicit = true
 		pixels.Frame()
-		check(128)
+		check(77)
 		explicit, inherited = false, true
 		pixels.Frame()
-		check(128)
+		check(77)
+		explicit = true
+		pixels.Frame()
+		check(77)
 		a := tabsAccess(t, pixels, ui.RoleTab, "Pixel disabled")
 		if !a.Disabled {
 			t.Fatal("ancestor disabled failed to reach the actual tab")

@@ -2,8 +2,6 @@ package navigation
 
 import (
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // TabsRootProps configures one independently composed single-selection group.
@@ -118,22 +116,11 @@ func TabsList(c *ui.Context, p TabsListProps, children func(*ui.Context)) ui.Ele
 	}
 	b.listBuilt = true
 	b.listVariant = p.Variant
-	t := theme.TokensOf(c)
-	orientation := ui.Horizontal
-	if b.props.Vertical {
-		orientation = ui.Vertical
-	}
 	label := p.Label
 	if label == "" {
 		label = b.props.Label
 	}
-	list := ui.Row(c).Shrink(0).Padding(3).Gap(2).Radius(t.Radius).Background(t.Muted).TextColor(t.MutedForeground).Role(ui.RoleTabList).Label(label).Orientation(orientation).FocusGroup(orientation).AlignSelf(p.AlignSelf)
-	if b.props.Vertical {
-		list.Column().AlignItems(ui.Stretch)
-	}
-	if p.Variant == TabsLine {
-		list.Background(ui.Transparent).Padding(0).Gap(8).Radius(0)
-	}
+	list := tabsAppearanceOf(c, b.props.Vertical, p.Variant).list(c, label, p.AlignSelf)
 	before := *b.value
 	list.Children(func() {
 		b.inList = true
@@ -175,52 +162,21 @@ func TabsTrigger(c *ui.Context, value string, p TabsTriggerProps) ui.Element {
 	if p.Key != "" {
 		key = p.Key
 	}
-	t := theme.TokensOf(c)
-	tab := motion.ApplyTransition(c, ui.ButtonBase(c.Key(tabsCompositionTriggerKey(key))).Role(ui.RoleTab).Label(label).Disabled(p.Disabled).Checked(value == *b.value).Cursor(ui.CursorPointer).Height(30).PaddingX(12).Gap(6).Radius(t.RadiusMD()).FontSize(14).FontWeight(500).TextColor(t.MutedForeground))
-	if b.props.Vertical {
-		tab.Justify(ui.Start)
-	}
+	appearance := tabsAppearanceOf(c, b.props.Vertical, b.listVariant)
+	tab := appearance.trigger(c.Key(tabsCompositionTriggerKey(key)), label, value == *b.value, p.Disabled, p.Content == nil && p.Icon != nil && !p.HideLabel)
 	b.triggers = append(b.triggers, tabsCompositionTrigger{value: value, element: tab})
 	b.state.keyboard.bind(c, tab, b.props.Vertical, b.props.Manual, b.props.NoLoop)
-	if !p.Disabled {
-		if tab.Clicked() {
-			b.selectTab(value)
-		}
-	} else {
-		tab.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
+	if tab.Clicked() && !tab.IsDisabled() {
+		b.selectTab(value)
 	}
 	tab.Children(func() {
 		if value == *b.value {
-			indicator := ui.Box(c).Absolute().ZIndex(-1).IgnoreInput(true)
-			if !motion.Reduced(c) {
-				transition := motion.Transition(c)
-				transition.Match = tabsCompositionIndicatorKey{b.state.root}
-				indicator.Transition(transition)
-			}
-			if b.listVariant == TabsLine {
-				if b.props.Vertical {
-					indicator.Right(0).Top(0).Bottom(0).Width(2)
-				} else {
-					indicator.Left(0).Right(0).Bottom(0).Height(2)
-				}
-				indicator.Background(t.Foreground)
-			} else {
-				indicator.Top(0).Bottom(0).Left(0).Right(0).Radius(t.RadiusMD()).Background(t.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .06))
-				if t.Dark {
-					indicator.Background(t.Input.Alpha(.3)).Border(1, t.Input)
-				}
-			}
-			tab.TextColor(t.Foreground)
+			appearance.indicator(c, tab, tabsCompositionIndicatorKey{b.state.root})
 		}
 		if p.Content != nil {
 			p.Content(c)
 		} else {
-			if p.Icon != nil {
-				ui.Icon(c, p.Icon).Size(16, 16)
-			}
-			if !p.HideLabel {
-				ui.Text(c, label).SingleLine()
-			}
+			appearance.caption(c, label, p.Icon, p.HideLabel)
 		}
 	})
 	return tab
@@ -246,7 +202,7 @@ func TabsContent(c *ui.Context, value string, p TabsContentProps, children func(
 	if label == "" {
 		label = value
 	}
-	region := ui.Column(c.Key(tabsCompositionContentKey(value))).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(label).Focusable().Hidden(!active)
+	region := tabsPanelStyle(c, ui.Column(c.Key(tabsCompositionContentKey(value))).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(label).Focusable().Hidden(!active))
 	handle := ui.Local(region, "shadcn.tabs.panel", func() ui.Handle { return ui.Handle{} })
 	region.Bind(handle)
 	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: region, handle: *handle, selected: active, keepMounted: p.KeepMounted})

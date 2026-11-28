@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorTabsCompositionSearchChoiceAndPageReturn(t *testing.T) {
@@ -49,6 +50,11 @@ func TestCreatorTabsCompositionSearchChoiceAndPageReturn(t *testing.T) {
 	r.Frame()
 	if !tab("Reports").Selected || s.tabsCompositions.drafts["demo"].value != "reports" || s.tabsCompositions.drafts["demo"].changes != 1 {
 		t.Fatal("the real Reports tab failed one source selection")
+	}
+	s.Config.Style = theme.StyleSera
+	r.Frame()
+	if reports := tab("Reports"); !reports.Selected || !reports.Focused || reports.Bounds.H != 31 {
+		t.Fatalf("the source tab did not keep focus and selection in Sera: %+v", reports)
 	}
 	r.Key(0, ui.KeyRight)
 	r.Frame()

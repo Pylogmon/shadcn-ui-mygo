@@ -26,6 +26,10 @@ Root 使用应用的 `*string`，空值不选中任何项；不匹配 trigger �
 
 `TabsListProps.AlignSelf` 对实际参与当前父布局的列表容器生效，零值保留 `ui.Start`。`ui.Center` 可用于横排 header 的垂直居中或纵排的水平居中，Center/End 保留列表自然宽度；返回列表仍可链式覆盖对齐。
 
+两种入口都跟随 `theme.Tokens.Style` 的八套样式。横向列表在 Nova、Lyra、Mira 和 Rhea 中高 32 DIP，Vega、Maia 和 Luma 高 36 DIP，Sera 高 40 DIP。纵向列表使用各样式的内边距和自然内容高度。Sera 按当前语言把默认标签文字显示为大写，辅助技术仍使用传入的原文。 [八套固定样式度量](../pkg/navigation/testdata/shadcn-tabs/style-metrics.json)
+
+`TabsLine` 的指示线位于横排标签下方，纵排时位于阅读方向的末侧。切换样式保留当前标签和原生焦点。切换标签时指示线继续跟随选中项移动，减少动态效果开启时立即到位。
+
 所有槽位必须在 Root 当前构建回调中调用，不能替换返回根元素的 Children 后继续调用槽位。槽位返回实际原生 Element，可在当前帧设置样式或绑定 Handle；同步 scope 支持兄弟与嵌套 Root，不跨帧保存 Context、Element 或应用内容回调。
 
 方向键按 orientation 和 RTL 导航，跳过禁用项；Manual 模式需 Enter/Space 激活。原生 tablist 的 Controls / LabelledBy 与当前面板关联，面板是可聚焦的 region。面板可在 List 前声明，当前输入通过原生 invalidation 收敛。

@@ -4,8 +4,6 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type TabItem struct {
@@ -173,25 +171,14 @@ func Tabs(c *ui.Context, selected *int, p TabsProps, panel func(int)) ui.Element
 	} else if *selected < 0 || *selected >= len(p.Items) || p.Items[*selected].Disabled {
 		*selected = nextTab(p.Items, -1, 1, false)
 	}
-	t := theme.TokensOf(c)
+	appearance := tabsAppearanceOf(c, p.Vertical, p.Variant)
 	root := ui.Column(c).Gap(8)
 	keyboard := ui.Local(root, "shadcn.tabs.keys", func() tabsNavigation { return tabsNavigation{} })
 	if p.Vertical {
 		root.Row()
 	}
 	root.Children(func() {
-		orientation := ui.Horizontal
-		if p.Vertical {
-			orientation = ui.Vertical
-		}
-		list := ui.Row(c).Shrink(0).Padding(3).Gap(2).Radius(t.Radius).Background(t.Muted).TextColor(t.MutedForeground).
-			Role(ui.RoleTabList).Label(p.Label).Orientation(orientation).FocusGroup(orientation).AlignSelf(ui.Start)
-		if p.Vertical {
-			list.Column().AlignItems(ui.Stretch)
-		}
-		if p.Variant == TabsLine {
-			list.Background(ui.Transparent).Padding(0).Gap(8).Radius(0)
-		}
+		list := appearance.list(c, p.Label, ui.Start)
 		tabs := make([]ui.Element, len(p.Items))
 		list.Children(func() {
 			for i, item := range p.Items {
@@ -199,40 +186,14 @@ func Tabs(c *ui.Context, selected *int, p TabsProps, panel func(int)) ui.Element
 				if item.Key != "" {
 					key = item.Key
 				}
-				tab := motion.ApplyTransition(c, ui.ButtonBase(c.Key(key)).Role(ui.RoleTab).Label(item.Label).Disabled(item.Disabled).Checked(i == *selected).Cursor(ui.CursorPointer).
-					Height(30).PaddingX(12).Gap(6).Radius(t.RadiusMD()).FontSize(14).FontWeight(500).TextColor(t.MutedForeground))
+				tab := appearance.trigger(c.Key(key), item.Label, i == *selected, item.Disabled, item.Icon != nil)
 				tabs[i] = tab
 				keyboard.bind(c, tab, p.Vertical, p.Manual, p.NoLoop)
-				if item.Disabled {
-					tab.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
-				}
 				tab.Children(func() {
 					if i == *selected {
-						indicator := ui.Box(c).Absolute().ZIndex(-1).IgnoreInput(true)
-						if !motion.Reduced(c) {
-							tr := motion.Transition(c)
-							tr.Match = tabsIndicatorKey{selected}
-							indicator.Transition(tr)
-						}
-						if p.Variant == TabsLine {
-							if p.Vertical {
-								indicator.Right(0).Top(0).Bottom(0).Width(2)
-							} else {
-								indicator.Left(0).Right(0).Bottom(0).Height(2)
-							}
-							indicator.Background(t.Foreground)
-						} else {
-							indicator.Top(0).Bottom(0).Left(0).Right(0).Radius(t.RadiusMD()).Background(t.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .06))
-							if t.Dark {
-								indicator.Background(t.Input.Alpha(.3)).Border(1, t.Input)
-							}
-						}
-						tab.TextColor(t.Foreground)
+						appearance.indicator(c, tab, tabsIndicatorKey{selected})
 					}
-					if item.Icon != nil {
-						ui.Icon(c, item.Icon).Size(16, 16)
-					}
-					ui.Text(c, item.Label).SingleLine()
+					appearance.caption(c, item.Label, item.Icon, false)
 				})
 			}
 		})
@@ -253,7 +214,7 @@ func Tabs(c *ui.Context, selected *int, p TabsProps, panel func(int)) ui.Element
 		}
 		if panel != nil && *selected >= 0 && *selected < len(p.Items) {
 			active := *selected
-			region := ui.Column(c.Key("panel")).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(p.Items[active].Label).Focusable().Children(func() { panel(active) })
+			region := tabsPanelStyle(c, ui.Column(c.Key("panel")).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(p.Items[active].Label).Focusable()).Children(func() { panel(active) })
 			relateTabPanel(c, tabs[active], region)
 		}
 	})

@@ -587,11 +587,56 @@ def card_metrics(source, digest):
     }
 
 
+def tabs_metrics(source, digest):
+    def classes(part):
+        rule = r"^  \.cn-tabs-" + re.escape(part) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=4, default=0):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else default
+
+    def rounded(rule, prefix="", default=0):
+        match = re.search(r"(?:^| )" + re.escape(prefix) + r"rounded-(\w+)", rule)
+        return {**radius, "full": -1}[match.group(1)] if match else default
+
+    tabs, trigger, panel = (classes(name) for name in ("list", "trigger", "content"))
+    vertical = r"group-data-vertical/tabs:"
+    pad = number(tabs, r"(?:^| )p-([\d.]+)", default=3)
+    x, y = (number(trigger, r"(?:^| )p" + axis + r"-([\d.]+)") for axis in "xy")
+    font, panel_font = (12 if "text-xs" in rule else 14 for rule in (trigger, panel))
+    return {
+        "sourceSHA256": digest,
+        "listHeight": number(tabs, r"group-data-horizontal/tabs:h-([\d.]+)"),
+        "listPad": pad,
+        "verticalListPad": number(tabs, vertical + r"p-([\d.]+)", default=pad),
+        "listRadius": rounded(tabs),
+        "verticalListRadius": rounded(tabs, vertical, default=rounded(tabs)),
+        "x": x,
+        "y": y,
+        "verticalX": number(trigger, vertical + r"px-([\d.]+)", default=x),
+        "verticalY": number(trigger, vertical + r"py-(?:\[calc\(--spacing\()?([\d.]+)", default=y),
+        "radius": rounded(trigger),
+        "verticalRadius": rounded(trigger, vertical, default=rounded(trigger)),
+        "gap": number(trigger, r"(?:^| )gap-([\d.]+)"),
+        "icon": number(trigger, r"\]:size-([\d.]+)"),
+        "iconStart": number(trigger, r"icon=inline-start\]:pl-([\d.]+)"),
+        "font": font,
+        "line": 4 / 3 if font == 12 else 20 / 14,
+        "panelFont": panel_font,
+        "panelLine": 1.625 if "text-xs/relaxed" in panel else 20 / 14,
+        "weight": 600 if "font-semibold" in trigger else 500,
+        "uppercase": "uppercase" in trigger.split(),
+        "shadow": "data-active:shadow-sm" in trigger,
+        "transparentBorder": "border-transparent!" in trigger.split(),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
-    "card": card_metrics,
+    "card": card_metrics, "tabs": tabs_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
