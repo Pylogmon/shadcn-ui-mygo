@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Progress 的自定义范围、数值格式和读屏文案对照固定 Base UI 1.6.0。两种入口验证原生最小值、最大值和当前值，像素检查覆盖负数范围、越界收敛和极大跨度。回归还覆盖未知进度、无效范围、窗口格式区域、显式区域和不同的可见与读屏文案。人工检查德语小数和阿拉伯语百分比的软件渲染。Gallery 的定时、滑块、RTL 和上传列表使用上游的 0–100 数值，专项连续三次通过。全库 4323 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Accordion `TabOnly` 对照固定 Base UI 1.6.0 的标题顺序和禁用语义。原生回归验证 Tab 与 Shift+Tab、打开面板内的控件顺序、禁用标题的状态和说明，以及鼠标、Enter、空格均无法打开禁用项。禁用整组后保留现有展开和标题焦点。Gallery 对照示例已启用该模式，组件默认模式继续支持方向键。人工检查浅色和深色下禁用标题的焦点环。专项连续三次通过。全库 4321 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Accordion 的默认箭头跟随已提交的展开状态。像素回归先复现箭头跟着面板旋转，再验证键盘展开和收起时箭头立即切换，以及面板仍能显示动画中间高度。Gallery 订阅卡片的年付链接采用主题前景色和常显下划线。人工检查浅色和深色的软件渲染，原生流程验证链接仍会触发本地动作。全库 4320 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Accordion 的默认展开和整组绑定对照固定 Base UI 1.6.0。Native Tester 验证默认只在挂载时读取、空默认项、单开按首键、重排后的焦点、暂时移除的键在其他项切换后仍保留，以及回调中的切片修改不污染组件状态。根绑定覆盖拒绝时保留原集合、一次提交、程序清空及逐项指针兼容。复合及旧式 Collapsible 验证 `DefaultOpen` 的首次读取、键盘重新展开、拒绝期间保留原状态及已挂载内容。Gallery 使用整组绑定，检查单开和多开在离页返回后的原生展开状态，并人工检查深色订阅卡的软件渲染。专项连续三次通过。全库 4319 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 Gallery 构建通过。

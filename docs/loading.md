@@ -34,16 +34,23 @@ Busy Button 与公开 Spinner 共用同一图形与动画；真实按钮继续�
 
 ## 进度条
 
-`ProgressWith` 可以在同一个组件里排标题、百分比和进度条。两种进度条 API 都接收 0 到 1 的比例。负数或 `Indeterminate` 表示未知进度。
+`ProgressWith` 可以在同一个组件里排标题、进度值和进度条。两种进度条 API 都默认接收 0 到 1 的比例。在默认范围里，负数表示未知进度。传入 `Range` 后，组件接收该范围的原始数值，读屏可获得同样的最小值、最大值和当前值。
 
 ```go
-parts := display.ProgressWith(c, .56, display.ProgressProps{Label: "Upload progress"}, display.ProgressSlots{
+parts := display.ProgressWith(c, 56, display.ProgressProps{
+    Label: "Upload progress",
+    Range: &display.ProgressRange{Min: 0, Max: 100},
+}, display.ProgressSlots{
     Label: display.ProgressLabel,
     Value: display.ProgressValue,
 })
 parts.Root.MaxWidth(384)
 ```
 
-返回的 `Track` 和 `Indicator` 可在当前帧内分别设置样式。可见标题与原生进度关联，`ValueText` 同时用于可见值和读屏值。实际数值立即更新，组合式进度的填充在 150 毫秒内过渡。开启减少动态效果后，填充立即到位，未知进度保持静止。原 `Progress` 入口保留 MyGo 原生进度条的行为。
+`Range` 支持负数，数值超出边界时贴近最近的端点。范围无效时使用默认比例。`Indeterminate` 可显式表示未知进度，自定义范围中的非有限数值也视为未知。填充宽度按完成比例计算。 [固定 Base UI 进度条范围与填充](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/progress/indicator/ProgressIndicator.tsx#L20-L31)
+
+默认显示完成百分比。`Locale` 可本地化百分号位置和数字。`Format` 接收 MyGo 的 `i18n.NumberOptions`，例如保留两位小数，按 `Locale` 或当前窗口的格式区域显示原始数值。启用任一选项时，可以用 `ValueText` 单独设置读屏文案。旧用法中的 `ValueText` 同时用于可见值和读屏值。 [固定 Base UI 进度值](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/progress/root/ProgressRoot.tsx#L26-L56)
+
+返回的 `Track` 和 `Indicator` 可在当前帧内分别设置样式。可见标题与原生进度关联。实际数值立即更新，组合式进度的填充在 150 毫秒内过渡。开启减少动态效果后，填充立即到位，未知进度保持静止。原 `Progress` 入口保留 MyGo 原生进度条的行为。
 
 在 Gallery 搜索 **Progress** 可找到 9 个配置，包括 500 毫秒后从 13% 跳至 66% 的演示、可用键盘调节的滑块、阿拉伯语和希伯来语布局，以及四项文件上传列表。示例中的数值和剩余时间来自固定上游版本。[上游清单](upstream.json)
