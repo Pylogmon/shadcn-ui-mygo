@@ -398,6 +398,7 @@ func (f *selectFrame) initialHighlight() {
 	}
 }
 func (s *selectRuntime) move(delta int, opening bool) {
+	s.arrowDirection = 0
 	items := []Option{}
 	for _, o := range s.options {
 		if !o.Separator {
@@ -601,6 +602,7 @@ func (s *selectRuntime) match(text string, now time.Time) {
 		s.typeaheadMatch = found
 		value := s.options[found].Value
 		if s.open {
+			s.arrowDirection = 0
 			s.active, s.hasActive, s.moveFocus, s.reveal = value, true, true, true
 		} else {
 			s.intents = append(s.intents, selectIntent{kind: "choose", value: value, reason: "typeahead"})
@@ -1018,7 +1020,8 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 	if !f.inContent {
 		panic("control.SelectScope: scroll buttons belong inside Content")
 	}
-	if f.hidden || f.s.touch {
+	s := f.s
+	if f.hidden || s.touch {
 		return ui.Element{}
 	}
 	visible := f.scroll.Y > 0
@@ -1026,6 +1029,9 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 		visible = f.scroll.Y < f.scroll.MaxY
 	}
 	if !visible {
+		if s.arrowDirection == direction {
+			s.arrowDirection = 0
+		}
 		return ui.Element{}
 	}
 	t := theme.TokensOf(c)
@@ -1044,31 +1050,46 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 			indicator.ChevronDown(c)
 		}
 	})
+	// Layout or keyboard reveal can put an arrow under a stationary pointer.
+	// Begin scrolling on pointer motion, as the source arrow does.
+	e.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputPointerMove && ev.Pointer != ui.PointerTouch && s.open && s.arrowDirection != direction {
+			s.arrowDirection, s.arrowAt = direction, ev.Time
+			return true
+		}
+		return false
+	})
 	hovered := e.Hovered()
-	press := f.s.mousePress
+	capturedHover := false
+	press := s.mousePress
 	if press.opening && press.moved && !press.released {
 		x, y := f.trigger.LocalToWindow(press.x, press.y)
-		hovered = selectPointerContains(e, x, y, 0)
+		capturedHover = selectPointerContains(e, x, y, 0)
+		hovered = capturedHover
 	}
 	if pointer := f.hostedPointer; pointer != nil && pointer.Moved && !pointer.Released {
-		hovered = selectPointerContains(e, pointer.Point.X, pointer.Point.Y, 0)
+		capturedHover = selectPointerContains(e, pointer.Point.X, pointer.Point.Y, 0)
+		hovered = capturedHover
 	}
-	if hovered {
-		if f.s.arrowDirection != direction {
-			f.s.arrowDirection, f.s.arrowAt = direction, c.Now()
-		}
-		remaining := 40*time.Millisecond - c.Now().Sub(f.s.arrowAt)
-		if remaining <= 0 {
-			f.s.hasActive = false
-			f.s.arrowAt = c.Now()
-			f.scroll.Y = selectArrowTarget(f.s.geometry, f.s.panelBox, direction, f.scroll.Y, f.scroll.MaxY, 24)
-			c.Invalidate()
-			remaining = 40 * time.Millisecond
-		}
-		c.After(remaining)
-	} else if f.s.arrowDirection == direction {
-		f.s.arrowDirection = 0
+	if capturedHover && s.arrowDirection != direction {
+		s.arrowDirection, s.arrowAt = direction, c.Now()
 	}
+	if s.arrowDirection != direction {
+		return e
+	}
+	if !hovered {
+		s.arrowDirection = 0
+		return e
+	}
+	remaining := 40*time.Millisecond - c.Now().Sub(s.arrowAt)
+	if remaining <= 0 {
+		s.hasActive = false
+		s.arrowAt = c.Now()
+		f.scroll.Y = selectArrowTarget(s.geometry, s.panelBox, direction, f.scroll.Y, f.scroll.MaxY, 24)
+		c.Invalidate()
+		remaining = 40 * time.Millisecond
+	}
+	c.After(remaining)
 	return e
 }
 func selectArrowTarget(items []selectItemGeometry, panel ui.Rect, direction int, y, maxY, arrowHeight float32) float32 {

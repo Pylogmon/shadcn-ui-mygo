@@ -395,8 +395,24 @@ func TestSelectSourceLargeListRevealAndHoverArrows(t *testing.T) {
 	if scroll.Y <= before || runtime.hasActive {
 		t.Fatalf("hover arrow did not scroll one item/clear highlight: before%v after%v active%v", before, scroll.Y, runtime.hasActive)
 	}
-	r.Move(390, 350)
+	r.Key(0, ui.KeyHome)
+	r.Advance(120 * time.Millisecond)
+	r.Frame()
+	if first := selectSourceOption(t, r, "Item 00"); !first.Focused || !runtime.hasActive || scroll.Y != 0 {
+		t.Fatalf("the parked pointer over the down arrow reclaimed Home: item=%+v scroll=%v active=%v", first, scroll.Y, runtime.hasActive)
+	}
+	r.Move(p.X+p.W/2+12, p.Y+p.H-12)
+	r.Advance(90 * time.Millisecond)
+	if scroll.Y <= 0 || runtime.hasActive {
+		t.Fatalf("pointer motion did not resume scrolling: scroll=%v active=%v", scroll.Y, runtime.hasActive)
+	}
+	r.Move(p.X+p.W/2, p.Y+12)
 	r.Key(0, ui.KeyEnd)
+	r.Advance(120 * time.Millisecond)
+	r.Frame()
+	if last := selectSourceOption(t, r, "Item 99"); !last.Focused || last.Offscreen || scroll.Y != scroll.MaxY {
+		t.Fatalf("the parked pointer over the up arrow reclaimed End: item=%+v scroll=%v", last, scroll)
+	}
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
 	if state.Value != (SelectSelection{"99", true}) || state.Open {
