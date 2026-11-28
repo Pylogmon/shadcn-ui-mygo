@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 )
 
 // PopoverAlign selects how the popup aligns to the edge of its trigger.
@@ -20,7 +21,53 @@ func finitePopupOffset(v float32) bool {
 	return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0)
 }
 
-func attachPopup(c *ui.Context, panel, anchor ui.Element, side Placement, align PopoverAlign, gap, offset float32) {
+type popupMotionKey struct {
+	anchor uint64
+	open   *bool
+}
+
+func animatedPopupBase(c *ui.Context, anchor ui.Element, state, shown *bool, build func(ui.Element)) ui.Element {
+	key := popupMotionKey{anchor: anchor.ID(), open: state}
+	animated := ui.Local(anchor, key, func() bool { return false })
+	reduced := motion.Reduced(c)
+	if !*shown && reduced && *animated {
+		// MyGo may still have a painted exit for this panel. A hidden
+		// transition under the same overlay key discards the old copy.
+		ui.Overlay(c, func() {
+			ui.Box(c).Key(key).Hidden(true).Transition(ui.ElementTransition{})
+		})
+		*animated = false
+	}
+	return ui.PopoverBase(c, anchor, shown, func(panel ui.Element) {
+		panel.Key(key)
+		*animated = !reduced
+		build(panel)
+	})
+}
+
+func popupEntryMotion(c *ui.Context, panel ui.Element, side Placement) {
+	if motion.Reduced(c) {
+		panel.Transition(ui.ElementTransition{Duration: -1, ExitDuration: -1})
+		return
+	}
+	entry := ui.Motion{Scale: .95, Flip: true}
+	switch side {
+	case Top:
+		entry.Y = 8
+	case Left:
+		entry.X = 8
+	case Right:
+		entry.X = -8
+	default:
+		entry.Y = -8
+	}
+	panel.Transition(ui.ElementTransition{
+		Duration: motion.Fast, ExitDuration: motion.Fast, Ease: ui.CubicBezier(.25, .1, .25, 1),
+		Enter: &entry, Exit: &ui.Motion{Scale: .95},
+	})
+}
+
+func attachPopup(c *ui.Context, panel, anchor ui.Element, side Placement, align PopoverAlign, gap, offset float32) Placement {
 	// MyGo inherits the trigger's direction when attaching. Read that
 	// direction even if the trigger itself overrides its parent's direction.
 	panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart)
@@ -74,4 +121,5 @@ func attachPopup(c *ui.Context, panel, anchor ui.Element, side Placement, align 
 		panel.AttachTo(anchor, bottom[edgeIndex], top[edgeIndex]).Margin(gap, 0, 0, offset)
 	}
 	panel.AttachedOrigin()
+	return side
 }

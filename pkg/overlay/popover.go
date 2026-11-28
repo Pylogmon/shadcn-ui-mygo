@@ -83,13 +83,14 @@ func InWindowPopover(c *ui.Context, anchor ui.Element, open *bool, p PopoverProp
 		popoverBackdrop(c, anchor)
 	}
 	var contents popoverContent
-	panel := ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
+	panel := animatedPopupBase(c, anchor, open, &shown, func(panel ui.Element) {
 		style := popupSurface(c, panel, popupstyle.Popover)
 		gap := float32(4)
 		if p.SideOffset != nil && finitePopupOffset(*p.SideOffset) {
 			gap = *p.SideOffset
 		}
-		attachPopup(c, panel, anchor, p.Placement, p.Align, gap, p.AlignOffset)
+		side := attachPopup(c, panel, anchor, p.Placement, p.Align, gap, p.AlignOffset)
+		popupEntryMotion(c, panel, side)
 		width := float32(288)
 		if p.Width > 0 {
 			width = p.Width

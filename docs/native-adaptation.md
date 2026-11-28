@@ -114,6 +114,8 @@ Navigation 页的 Project actions、File 和 Project workspace 右键菜单共�
 
 `InlineStart` 和 `InlineEnd` 按触发器的阅读方向选边。`PopoverProps.Align` 可沿共享边起始对齐、居中或末端对齐。`SideOffset` 可显式设为 0 DIPs，省略时留 4 DIPs。`AlignOffset` 正值从对齐边向内移动，居中时向阅读方向的末端移动。靠近窗口边缘时，MyGo 会调整位置并在必要时翻到另一侧。Gallery 的三种对齐、六个方向和 RTL 示例均可切换到同窗模式。 [Popover 示例](../examples/popup-composition/README.md)
 
+同窗 Popover 和 Hover Card 按固定 Vega 样式在 100 毫秒内淡入，从 95% 缩放至原尺寸，并沿实际展开方向从 8 DIP 外滑入。贴边翻向时，入场方向跟随原生布局。关闭时只淡出和缩小，退场像素会短暂保留，键盘、点击与读屏立即移出弹层。开启减少动态效果会立即完成当前过渡。 [固定 Vega 样式](../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css)
+
 日期组件对已实现；`NativeDatePicker` / `NativeDateRangePicker` 使用原生 Popover/Flyout 容器与平台主题的受约束 Go 日历，并不声称 MyGo 暴露了系统日期网格。原生版月份/年份下拉默认走系统菜单；`CalendarProps.CaptionSelect` 允许显式注入接收当前日历 Context 的选择器。普通选择提交一次；范围选择在完成有效端点对后才发布；`ShowTime` / `Confirm` 使用 Apply/Cancel 草稿。Footer 接受明确的子 Context，父窗口零参数 Calendar.Footer 不可跨窗口复用。
 
 `Tooltip` 默认立即显示，`HoverCard` 默认延迟700ms打开、300ms关闭；关闭时取消计时，Escape 后不会因触发器仍有焦点而立即重开。指针打开的 HoverCard 保持父窗口键盘焦点；触发器上的 Down/Tab 可以进入内容，Escape/反向 Tab 返回。`NativeTooltip` 和 `NativeHoverCard` 使用平台主题的普通原生 Flyout：MyGo 没有暴露系统 Tooltip/HoverCard 控件，macOS NSPopover 会抢焦点，也不适合指针预览。NativeTooltip 保留显式反色配置，缺省时沿用 MyGo 的平台文字/背景回退。

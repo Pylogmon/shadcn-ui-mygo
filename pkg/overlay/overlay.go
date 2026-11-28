@@ -28,7 +28,6 @@ func popupSurface(c *ui.Context, panel ui.Element, kind popupstyle.Kind) popupst
 	t := theme.TokensOf(c)
 	style := popupstyle.Of(t, kind)
 	style.Apply(panel, t, style.Padding, theme.ControlFontSize(c, style.Font, 0))
-	panel.Transition(motion.Popup(c))
 	return style
 }
 
@@ -115,9 +114,10 @@ func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, conte
 	}
 	wasOpen := s.open
 	s.panelHover = false
-	panel := ui.PopoverBase(c, anchor, &s.open, func(panel ui.Element) {
+	panel := animatedPopupBase(c, anchor, &s.open, &s.open, func(panel ui.Element) {
 		style := popupSurface(c, panel, popupstyle.HoverCard)
-		attachPopup(c, panel, anchor, p.Placement, PopoverAlignDefault, 4, 0)
+		side := attachPopup(c, panel, anchor, p.Placement, PopoverAlignDefault, 4, 0)
+		popupEntryMotion(c, panel, side)
 		width := p.Width
 		if width <= 0 {
 			width = float32(style.HoverWidth)
