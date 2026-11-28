@@ -97,7 +97,7 @@ func TestCarouselPhysicsNativeOfficialEngine(t *testing.T) {
 	if err = json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if fixture.SourceSHA256 != "a90f9c822bd7102e4b13c985c7926f910c13fc299a368f72c9c044eb730b2507" || len(fixture.Cases) != 12 || fixture.FrameNS != 16666666 {
+	if fixture.SourceSHA256 != "a90f9c822bd7102e4b13c985c7926f910c13fc299a368f72c9c044eb730b2507" || len(fixture.Cases) != 13 || fixture.FrameNS != 16666666 {
 		t.Fatal("unrecognized official engine fixture")
 	}
 	for _, tc := range fixture.Cases {
@@ -113,6 +113,8 @@ func TestCarouselPhysicsNativeOfficialEngine(t *testing.T) {
 			if tc.Pointer == "touch" {
 				r.UsePointer(ui.PointerTouch, .5)
 			}
+			withContacts := tc.Name == "drag-touch-to-pinch"
+			secondFinger := false
 			var events []carouselPhysicsState
 			listener := NewCarouselListener(func(a *CarouselController, e CarouselEventType) {
 				s := carouselPhysicsSample(a)
@@ -143,11 +145,30 @@ func TestCarouselPhysicsNativeOfficialEngine(t *testing.T) {
 				case "idle":
 					r.Advance(time.Duration(action.MS * float64(time.Millisecond)))
 				case "down":
+					if withContacts {
+						r.TouchDown(1, 64+action.X, 124)
+					}
 					r.Press(64+action.X, 124)
 				case "move":
+					if withContacts {
+						r.TouchMove(1, 64+action.X, 124)
+					}
 					r.Move(64+action.X, 124)
+				case "multi":
+					// The second finger starts outside the carousel. Only the contact
+					// stream sees it, as when a backend takes over pointer delivery.
+					r.TouchDown(2, 144, 10)
+					r.TouchMove(2, 104+action.X, 10)
+					secondFinger = true
 				case "up":
 					r.Release(64+action.X, 124)
+					if withContacts {
+						r.TouchUp(1, 64+action.X, 124)
+					}
+					if secondFinger {
+						r.TouchUp(2, 104+action.X, 10)
+						secondFinger = false
+					}
 				}
 				label := tc.Name + "/" + action.Kind
 				if len(events) != len(step.Events) {
@@ -277,6 +298,53 @@ func TestCarouselPhysicsCaptureCancelThresholdAndChildButton(t *testing.T) {
 	// click remains usable. No parent takeover or click suppression is claimed.
 	if !slices.Contains(api.SlidesInView(), 0) {
 		t.Fatal("cancel lost slide visibility")
+	}
+}
+
+func TestCarouselPhysicsPinchDoesNotRestartFromRemainingFinger(t *testing.T) {
+	api, err := NewCarouselController(CarouselOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := 0
+	r := carouselPhysicsTester(api, &selected, false, nil, nil, nil)
+	var events []CarouselEventType
+	listener := NewCarouselListener(func(_ *CarouselController, e CarouselEventType) { events = append(events, e) })
+	api.On(CarouselPointerDown, listener)
+	api.On(CarouselPointerUp, listener)
+	r.TouchDown(1, 514, 124)
+	r.FingerDown(514, 124)
+	r.Advance(20 * time.Millisecond)
+	r.TouchMove(1, 304, 124)
+	r.FingerMove(304, 124)
+	r.TouchDown(2, 344, 144)
+	if !api.EngineSnapshot().PointerDown {
+		t.Fatal("a stationary second contact ended the drag")
+	}
+	r.Advance(20 * time.Millisecond)
+	r.TouchMove(2, 380, 144)
+	if api.EngineSnapshot().PointerDown || !slices.Equal(events, []CarouselEventType{CarouselPointerDown, CarouselPointerUp}) {
+		t.Fatalf("pinch did not release exactly once: %v", events)
+	}
+	r.TouchUp(1, 304, 124)
+	r.FingerUp(304, 124)
+	r.FingerDown(380, 144)
+	r.TouchMove(2, 420, 144)
+	r.FingerMove(420, 144)
+	r.TouchUp(2, 420, 144)
+	r.FingerUp(420, 144)
+	if len(events) != 2 {
+		t.Fatalf("remaining finger restarted the drag: %v", events)
+	}
+	r.TouchDown(3, 514, 124)
+	r.FingerDown(514, 124)
+	if !api.EngineSnapshot().PointerDown {
+		t.Fatal("a fresh touch could not capture the viewport")
+	}
+	r.TouchCancel(3)
+	r.FingerCancel()
+	if api.EngineSnapshot().PointerDown || !slices.Equal(events, []CarouselEventType{CarouselPointerDown, CarouselPointerUp, CarouselPointerDown, CarouselPointerUp}) {
+		t.Fatalf("fresh touch did not complete its own lifecycle: %v", events)
 	}
 }
 

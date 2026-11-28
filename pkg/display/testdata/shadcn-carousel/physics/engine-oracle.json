@@ -28102,6 +28102,839 @@
           "events": []
         }
       ]
+    },
+    {
+      "name": "drag-touch-to-pinch",
+      "options": {
+        "watchDrag": true
+      },
+      "pointer": "touch",
+      "actions": [
+        {
+          "action": {
+            "kind": "down",
+            "x": 450
+          },
+          "state": {
+            "selected": 0,
+            "previous": 0,
+            "location": 0,
+            "offset": 0,
+            "previousLocation": 0,
+            "target": 0,
+            "velocity": 0,
+            "duration": 0,
+            "pointerDown": true
+          },
+          "events": [
+            {
+              "event": "pointerDown",
+              "selected": 0,
+              "previous": 0,
+              "location": 0,
+              "offset": 0,
+              "previousLocation": 0,
+              "target": 0,
+              "velocity": 0,
+              "duration": 0,
+              "pointerDown": true
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 0,
+            "previous": 0,
+            "location": 0,
+            "offset": 0,
+            "previousLocation": 0,
+            "target": 0,
+            "velocity": 0,
+            "duration": 0,
+            "pointerDown": true
+          },
+          "events": []
+        },
+        {
+          "action": {
+            "kind": "move",
+            "x": 240
+          },
+          "state": {
+            "selected": 0,
+            "previous": 0,
+            "location": 0,
+            "offset": 0,
+            "previousLocation": 0,
+            "target": -210,
+            "velocity": 0,
+            "duration": 0.75,
+            "pointerDown": true
+          },
+          "events": []
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 0,
+            "previous": 0,
+            "location": -159.6,
+            "offset": -84,
+            "previousLocation": -84,
+            "target": -210,
+            "velocity": -75.6,
+            "duration": 0.75,
+            "pointerDown": true
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 0,
+              "previous": 0,
+              "location": -159.6,
+              "offset": 0,
+              "previousLocation": -84,
+              "target": -210,
+              "velocity": -75.6,
+              "duration": 0.75,
+              "pointerDown": true
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 0,
+            "previous": 0,
+            "location": -159.6,
+            "offset": -159.59999697599997,
+            "previousLocation": -84,
+            "target": -210,
+            "velocity": -75.6,
+            "duration": 0.75,
+            "pointerDown": true
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 0,
+              "previous": 0,
+              "location": -159.6,
+              "offset": -84,
+              "previousLocation": -84,
+              "target": -210,
+              "velocity": -75.6,
+              "duration": 0.75,
+              "pointerDown": true
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "multi",
+            "x": 180
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -159.6,
+            "offset": -159.59999697599997,
+            "previousLocation": -84,
+            "target": -300,
+            "velocity": -75.6,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "select",
+              "selected": 1,
+              "previous": 0,
+              "location": -159.6,
+              "offset": -159.59999697599997,
+              "previousLocation": -84,
+              "target": -300,
+              "velocity": -75.6,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            },
+            {
+              "event": "pointerUp",
+              "selected": 1,
+              "previous": 0,
+              "location": -159.6,
+              "offset": -159.59999697599997,
+              "previousLocation": -84,
+              "target": -300,
+              "velocity": -75.6,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "move",
+            "x": 80
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -159.6,
+            "offset": -159.59999697599997,
+            "previousLocation": -84,
+            "target": -300,
+            "velocity": -75.6,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": []
+        },
+        {
+          "action": {
+            "kind": "up",
+            "x": 80
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -159.6,
+            "offset": -159.59999697599997,
+            "previousLocation": -84,
+            "target": -300,
+            "velocity": -75.6,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": []
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -218.75538621923613,
+            "offset": -218.75538148680522,
+            "previousLocation": -159.6,
+            "target": -300,
+            "velocity": -59.15538621923612,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -218.75538621923613,
+              "offset": -159.59999697599997,
+              "previousLocation": -159.6,
+              "target": -300,
+              "velocity": -59.15538621923612,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -263.75584958355205,
+            "offset": -263.75584418349644,
+            "previousLocation": -218.75538621923613,
+            "target": -300,
+            "velocity": -45.000463364315905,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -263.75584958355205,
+              "offset": -218.75538148680522,
+              "previousLocation": -218.75538621923613,
+              "target": -300,
+              "velocity": -45.000463364315905,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -296.83852932998485,
+            "offset": -296.83852403675604,
+            "previousLocation": -263.75584958355205,
+            "target": -300,
+            "velocity": -33.0826797464328,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -296.83852932998485,
+              "offset": -263.75584418349644,
+              "previousLocation": -263.75584958355205,
+              "target": -300,
+              "velocity": -33.0826797464328,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -320.10318926721817,
+            "offset": -320.1031846142861,
+            "previousLocation": -296.83852932998485,
+            "target": -300,
+            "velocity": -23.264659937233294,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -320.10318926721817,
+              "offset": -296.83852403675604,
+              "previousLocation": -296.83852932998485,
+              "target": -300,
+              "velocity": -23.264659937233294,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -335.4591123557305,
+            "offset": -335.4591086703089,
+            "previousLocation": -320.10318926721817,
+            "target": -300,
+            "velocity": -15.355923088512304,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -335.4591123557305,
+              "offset": -320.1031846142861,
+              "previousLocation": -320.10318926721817,
+              "target": -300,
+              "velocity": -15.355923088512304,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -344.5965532613076,
+            "offset": -344.5965507028241,
+            "previousLocation": -335.4591123557305,
+            "target": -300,
+            "velocity": -9.137440905577083,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -344.5965532613076,
+              "offset": -335.4591086703089,
+              "previousLocation": -335.4591123557305,
+              "target": -300,
+              "velocity": -9.137440905577083,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -348.97663948475844,
+            "offset": -348.97663808313087,
+            "previousLocation": -344.5965532613076,
+            "target": -300,
+            "velocity": -4.380086223450841,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -348.97663948475844,
+              "offset": -344.5965507028241,
+              "previousLocation": -344.5965532613076,
+              "target": -300,
+              "velocity": -4.380086223450841,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -349.8346210617274,
+            "offset": -349.834620752854,
+            "previousLocation": -348.97663948475844,
+            "target": -300,
+            "velocity": -0.8579815769689255,
+            "duration": 15.535714264285714,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -349.8346210617274,
+              "offset": -348.97663808313087,
+              "previousLocation": -348.97663948475844,
+              "target": -300,
+              "velocity": -0.8579815769689255,
+              "duration": 15.535714264285714,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "down",
+            "x": 360
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -349.8346210617274,
+            "offset": -349.834620752854,
+            "previousLocation": -348.97663948475844,
+            "target": -349.8346210617274,
+            "velocity": -0.8579815769689255,
+            "duration": 0,
+            "pointerDown": true
+          },
+          "events": [
+            {
+              "event": "pointerDown",
+              "selected": 1,
+              "previous": 0,
+              "location": -349.8346210617274,
+              "offset": -349.834620752854,
+              "previousLocation": -348.97663948475844,
+              "target": -349.8346210617274,
+              "velocity": -0.8579815769689255,
+              "duration": 0,
+              "pointerDown": true
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -349.8346210617274,
+            "offset": -349.8346210617274,
+            "previousLocation": -349.8346210617274,
+            "target": -349.8346210617274,
+            "velocity": 0,
+            "duration": 0,
+            "pointerDown": true
+          },
+          "events": []
+        },
+        {
+          "action": {
+            "kind": "move",
+            "x": 250
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -349.8346210617274,
+            "offset": -349.8346210617274,
+            "previousLocation": -349.8346210617274,
+            "target": -459.8346210617274,
+            "velocity": 0,
+            "duration": 0.75,
+            "pointerDown": true
+          },
+          "events": []
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 1,
+            "previous": 0,
+            "location": -393.8346210617274,
+            "offset": -393.8346017017271,
+            "previousLocation": -349.8346210617274,
+            "target": -459.8346210617274,
+            "velocity": -43.99999999999999,
+            "duration": 0.75,
+            "pointerDown": true
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 1,
+              "previous": 0,
+              "location": -393.8346210617274,
+              "offset": -349.8346210617274,
+              "previousLocation": -349.8346210617274,
+              "target": -459.8346210617274,
+              "velocity": -43.99999999999999,
+              "duration": 0.75,
+              "pointerDown": true
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "up",
+            "x": 250
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -393.8346210617274,
+            "offset": -393.8346017017271,
+            "previousLocation": -349.8346210617274,
+            "target": -600,
+            "velocity": -43.99999999999999,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "select",
+              "selected": 2,
+              "previous": 1,
+              "location": -393.8346210617274,
+              "offset": -393.8346017017271,
+              "previousLocation": -349.8346210617274,
+              "target": -600,
+              "velocity": -43.99999999999999,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            },
+            {
+              "event": "pointerUp",
+              "selected": 2,
+              "previous": 1,
+              "location": -393.8346210617274,
+              "offset": -393.8346017017271,
+              "previousLocation": -349.8346210617274,
+              "target": -600,
+              "velocity": -43.99999999999999,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -433.4989157569871,
+            "offset": -433.4988967181253,
+            "previousLocation": -393.8346210617274,
+            "target": -600,
+            "velocity": -39.664294695259755,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -433.4989157569871,
+              "offset": -393.8346017017271,
+              "previousLocation": -393.8346210617274,
+              "target": -600,
+              "velocity": -39.664294695259755,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -468.41403931443165,
+            "offset": -468.4140211585671,
+            "previousLocation": -433.4989157569871,
+            "target": -600,
+            "velocity": -34.91512355744452,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -468.41403931443165,
+              "offset": -433.4988967181253,
+              "previousLocation": -433.4989157569871,
+              "target": -600,
+              "velocity": -34.91512355744452,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -498.49779182525805,
+            "offset": -498.4977749783564,
+            "previousLocation": -468.41403931443165,
+            "target": -600,
+            "velocity": -30.08375251082639,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -498.49779182525805,
+              "offset": -468.4140211585671,
+              "previousLocation": -468.41403931443165,
+              "target": -600,
+              "velocity": -30.08375251082639,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -523.9027275395742,
+            "offset": -523.9027122966127,
+            "previousLocation": -498.49779182525805,
+            "target": -600,
+            "velocity": -25.40493571431625,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -523.9027275395742,
+              "offset": -498.4977749783564,
+              "previousLocation": -498.49779182525805,
+              "target": -600,
+              "velocity": -25.40493571431625,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -544.9386016940759,
+            "offset": -544.9385882311163,
+            "previousLocation": -523.9027275395742,
+            "target": -600,
+            "velocity": -21.035874154501688,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -544.9386016940759,
+              "offset": -523.9027122966127,
+              "previousLocation": -523.9027275395742,
+              "target": -600,
+              "velocity": -21.035874154501688,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -562.0114177220244,
+            "offset": -562.0114061125093,
+            "previousLocation": -544.9386016940759,
+            "target": -600,
+            "velocity": -17.072816027948477,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -562.0114177220244,
+              "offset": -544.9385882311163,
+              "previousLocation": -544.9386016940759,
+              "target": -600,
+              "velocity": -17.072816027948477,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -575.5767078314456,
+            "offset": -575.5766980644366,
+            "previousLocation": -562.0114177220244,
+            "target": -600,
+            "velocity": -13.565290109421174,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -575.5767078314456,
+              "offset": -562.0114061125093,
+              "previousLocation": -562.0114177220244,
+              "target": -600,
+              "velocity": -13.565290109421174,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        },
+        {
+          "action": {
+            "kind": "frame"
+          },
+          "state": {
+            "selected": 2,
+            "previous": 1,
+            "location": -586.1047766388922,
+            "offset": -586.1047686375599,
+            "previousLocation": -575.5767078314456,
+            "target": -600,
+            "velocity": -10.528068807446672,
+            "duration": 16.061858888876195,
+            "pointerDown": false
+          },
+          "events": [
+            {
+              "event": "scroll",
+              "selected": 2,
+              "previous": 1,
+              "location": -586.1047766388922,
+              "offset": -575.5766980644366,
+              "previousLocation": -575.5767078314456,
+              "target": -600,
+              "velocity": -10.528068807446672,
+              "duration": 16.061858888876195,
+              "pointerDown": false
+            }
+          ]
+        }
+      ]
     }
   ]
 }

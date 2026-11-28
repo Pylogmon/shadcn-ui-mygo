@@ -164,11 +164,12 @@ kernel files retain those exact hashes. The repository test changes only its
 fixture path. MIT attribution remains in THIRD_PARTY_NOTICES/Embla's license.
 
 `physics/generate-engine-oracle.cjs` reuses the archived C1 rect/DOM fixtures and
-executes the actual upstream Engine and DragHandler together. Its 12 native
-trajectories contain 985 action snapshots, including every scroll/select/settle
+executes the actual upstream Engine and DragHandler together. Its 13 trajectories
+contain 1014 action snapshots, including every scroll/select/settle
 and pointer event's intermediate vectors: default/40/0 Duration, retarget,
 in-flight jump, loop wrap, hidden reset, snap/free/skip drags, touch velocity,
-and loop dragging. Native tests compare these independent values at the source
+loop dragging and the first two-finger move during a single-finger drag. Native
+tests compare these independent values at the source
 60Hz timestamps and sample actual color pixels/visible AX groups. Additional
 native checks cover RTL/vertical, single/empty snap sets, cross-viewport release,
 cancellation, media/partial copies, reduced motion, and preserved child taps.

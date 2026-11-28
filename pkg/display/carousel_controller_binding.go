@@ -609,7 +609,8 @@ func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCom
 	e.epoch = c.Now()
 	e.lastTick = time.Time{}
 	e.captured, e.pressed = false, false
-	e.pointerMouse, e.suppressClick, e.preventScroll = false, false, false
+	e.pointerKind = ui.PointerMouse
+	e.suppressClick, e.preventScroll = false, false
 	e.inView, e.notInView = nil, nil
 	e.intersections = nil
 	*b.selected = e.selected
