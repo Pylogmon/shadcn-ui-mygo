@@ -4,6 +4,14 @@
 
 `CalendarWith`、`CalendarMultiple` 与 `CalendarRange` 共用 `CalendarProps.AlignSelf`，作用于整个日历的外层容器，零值保留 `ui.Start`。设置 `ui.Center` 可在横排中垂直居中、纵排中水平居中，并保留自然宽度；普通 `Calendar` 的默认布局保持不变，返回元素仍可链式配置对齐。
 
+## Gallery 上游示例
+
+搜索 **Calendar** 或「日历组合」可打开 13 个文档和 14 个 Create 配置。可选择单日、多日和日期范围，打开月份与年份菜单，查看已预订日期、平日与周末的每晚价格，以及波斯历、英阿希语言切换和西班牙语三个月布局。窄时多个月份纵向排列。日期选择器在独立窗口中显示日历，带下拉菜单的版本用「完成」关闭。带时间的示例使用原生时间编辑器和单独的秒数栏。[固定文档](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/calendar.mdx) · [Create 配置](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/calendar-example.tsx)
+
+用 `CalendarProps.CellSize` 设置日期格边长，默认 32 DIP。`DayDescription` 可以为读屏补充房价或已预订状态。`Locale` 单独设置一个日历的语言和 Gregorian 周起点。需要地区周数时，可用 `FirstWeekContainsDate` 指定一月第几日属于第一周，默认周数规则为 ISO。
+
+搜索 **Date Picker** 或「日期选择器」可打开固定指南的 9 个配置，包括内联用法、单日、范围、出生日期、可编辑日期、日期与时间、自然语言，以及英阿希方向切换。基础版和范围版选日后保留弹窗，出生日期和日期与时间版选日后关闭。范围版可调整已有范围的任一端，窄窗口会纵排两个月。时间使用原生时间输入与独立秒数栏，选日不改变时间。 [固定 Date Picker 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/date-picker.mdx) · [React DayPicker 范围规则](https://github.com/gpbl/react-day-picker/blob/v9.8.1/src/utils/addToRange.ts)
+
 ## CalendarSystem 与 PersianDate
 
 `CalendarProps.System` 默认为 `CalendarGregorian`。`CalendarPersian` 对应固定 shadcn 示例 `calendar-hijri.tsx` 实际导入的 `react-day-picker/persian`：它使用 Persian/Jalali 太阳历。该文件名不表示伊斯兰阴历。
@@ -77,12 +85,16 @@ control.Field(c, control.FieldProps{
 
 输入框原有选区、撤销、Field 标签和 `Input.OnSubmit` 路径保持可用。IME 预编辑期间不解析草稿，也不把组合输入的确认键当作应用提交；原生提交标记文本后再解析。正式 native 测试覆盖公开合成输入的组合/提交流程，尚未把真实 Cocoa 取消组合或屏幕阅读器公告计为通过。
 
-编辑器中无修饰键的 ArrowDown 打开日历。图标触发器可切换开关；Disabled 或 ReadOnly 输入不会打开它。弹出日历启用浏览模式：月导航不会修改文本或日期，选择某天才更新日期、格式化 Text、清除错误并关闭，焦点返回触发器。Escape 关闭并返回触发器；外点关闭保留外部目标焦点。日历自身的方向键、月份与年份键盘操作使用现有 Calendar 行为。
+编辑器中无修饰键的 ArrowDown 打开日历。图标触发器可切换开关，Disabled 或 ReadOnly 输入无法打开它。浏览月份时保留文本和日期。选日会更新日期、格式化 Text、清除错误并关闭，焦点返回触发器。对于同窗日历，Escape 关闭并返回触发器，点击外部时保留外部目标焦点。日历支持方向键以及月份和年份键盘操作。
 
-默认定位为 bottom-end，间距 10 DIP、对齐偏移 −8 DIP；显式 `SideOffset`、`AlignOffset` 可适配自然语言示例的 8/0。RTL 使用逻辑偏移。该弹层复用现有公开 Popover/motion 策略，没有新增跨窗口能力或宣称网页 DOM 的完整动画行为。
+默认使用逻辑末端对齐，间距 10 DIP、对齐偏移 −8 DIP。用 `SideOffset`、`AlignOffset` 可设置自然语言示例的 8 DIP 和 0 DIP。RTL 会镜像对齐偏移。
+
+`display.DatePickerInput` 在父窗口内打开日历。`desktop.DatePickerInput` 和 `desktop.NativeDatePickerInput` 共用同一原生编辑器与状态，在独立窗口渲染日历。两者接收 `desktop.DatePickerInputProps`，内嵌上面的输入属性并通过 `Popup` 配置浮层。传入父窗口的 `Host`，或在父 Context 中预先调用 `desktop.BindHost`。独立路线的 `parts.Popup` 为空，`parts.ValueChanged` 和 `OnChange` 由收到所选日期的父窗口构建发出。`NativeDatePickerInput` 使用子窗口的平台主题，月份和年份可用系统菜单。变更 `Calendar` 的自定义匹配器或渲染回调时，可递增 `Popup.Revision` 来刷新已打开的子窗口。
+
+对按钮触发的独立选择器，用 `desktop.DatePickerProps.FormatDate` 格式化选中值，用 `BuildTrigger` 返回真实按钮。`KeepOpenOnSelect` 允许在即时更新后继续浏览。对范围选择器，可配合 `LiveRange` 发布未完成的首端点或清除当前范围。`Calendar.ExtendRange` 启用已有范围端点的调整，与 `LiveRange` 可独立配置。开启 `Confirm` 或 `ShowTime` 时仍用显式 Apply 提交。
 
 ## 自然语言 recipe 的边界
 
-固定网页示例由应用导入 `chrono-node`，不是 Calendar 内置解析。Go 示例同样通过显式应用 `Parse` 接口组合：精确日期接受长英文日期与 ISO 日期；相对日期示范 `tomorrow`、`next week`、`in N days` 和精确日期，参考时间固定为 Asia/Tehran 的 June 10, 2025。
+固定网页示例使用 `chrono-node` 2.8.4。Go 示例通过应用的 `Parse` 回调识别长英文日期、ISO 日期，以及 `today`、`tomorrow`、`yesterday`、`next week`、`last week`、`in N days`、`N days ago`、相对周数和 `next Monday` 这类英文短语。Gallery 使用当前本地时间。独立程序使用 Asia/Tehran 的 June 10, 2025 作为参考时间。
 
-这个小语法用于演示真实编辑、解析、错误保留、月导航和选择反馈，不覆盖 `chrono-node` 的完整语法。应用可接入自己的本地化解析器、业务参考时钟或服务，无需替换原生 Editor 或 Calendar。Linux/Windows 已验证编译，真实操作系统窗口、IME 与 AT 仍需分别验证。
+这个示例语法只覆盖上述英文短语。应用可通过同一回调接入自己的本地化解析器、业务参考时钟或服务。Linux 和 Windows 已验证编译，真实窗口、输入法与辅助技术仍待实机验收。

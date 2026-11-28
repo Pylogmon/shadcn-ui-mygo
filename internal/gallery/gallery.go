@@ -66,6 +66,8 @@ type State struct {
 	contextMenuCompositions                                                        contextMenuCompositionPreviewState
 	menubarCompositions                                                            menubarCompositionPreviewState
 	tooltipCompositions                                                            tooltipCompositionPreviewState
+	calendarCompositions                                                           calendarCompositionPreviewState
+	datePickerCompositions                                                         datePickerCompositionPreviewState
 	badgeCompositions                                                              badgeCompositionPreviewState
 	buttonCompositions                                                             buttonCompositionPreviewState
 	switchCompositions                                                             switchCompositionPreviewState
@@ -148,7 +150,7 @@ type creatorPage struct {
 var pages = []creatorPage{
 	{Key: "overview", Label: "Cards", Keywords: []string{"Card", "CardSpacing", "Card compositions", "Meeting Notes"}},
 	{Key: "controls", Label: "Forms & controls", Keywords: []string{"Button", "Combobox", "MultiCombobox", "Autocomplete", "ButtonGroup", "RadioGroup", "Radio", "Field", "FieldComposition", "FieldSet", "FieldGroup", "Input", "InputGroup", "NumberInput", "DateInput", "TimeInput", "FileInput", "ColorPicker", "Color Picker", "颜色选择", "DatePickerInput", "Booking", "Jalali", "Persian", "Slider", "Switch", "Checkbox", "Textarea", "InputOTP", "Select", "Label", "Input Group compositions", "Toggle", "Toggle Group", "Native Select"}},
-	{Key: "display", Label: "Data & display", Keywords: []string{"Table", "DataTable", "Payments", "Payment", "Calendar", "Avatar", "AvatarDropdown", "Accordion", "Collapsible", "Disclosure", "RadiusSettings", "FileTree", "Chart", "BarChart", "LineChart", "AreaChart", "PieChart", "DonutChart", "RadarChart", "RadialChart", "Carousel", "Slides", "Slideshow", "Progress", "Skeleton"}},
+	{Key: "display", Label: "Data & display", Keywords: []string{"Table", "DataTable", "Payments", "Payment", "Calendar", "Avatar", "AvatarDropdown", "Accordion", "Collapsible", "Disclosure", "RadiusSettings", "FileTree", "Chart", "BarChart", "LineChart", "AreaChart", "PieChart", "DonutChart", "RadarChart", "RadialChart", "Carousel", "Slides", "Slideshow", "Progress", "Skeleton", "Calendar compositions", "Date Picker", "DatePicker", "Date Picker compositions", "日期选择器"}},
 	{Key: "content", Label: "Content & feedback", Keywords: []string{"Alert", "AlertColors", "Empty", "EmptySearch", "Item", "Badge"}},
 	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio"}},
 	{Key: "overlays", Label: "Overlays", Keywords: []string{"AlertDialog", "Alert Dialog", "Dialog", "Sheet", "Drawer", "Popover", "Tooltip", "HoverCard", "DropdownMenu", "Toast", "Sonner", "Command", "Command Palette", "Tooltip compositions"}},

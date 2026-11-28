@@ -33,6 +33,8 @@ var componentSearchTargets = []struct {
 	{"controls", "input-group", []string{"InputGroup", "Input Group compositions"}},
 	{"controls", "button-group", []string{"ButtonGroup"}},
 	{"display", "disclosure", []string{"Accordion", "Collapsible", "Disclosure"}},
+	{"display", "calendar", []string{"Calendar", "Calendar compositions"}},
+	{"display", "date-picker", []string{"Date Picker", "Date Picker compositions"}},
 	{"content", "alert", []string{"Alert", "AlertColors"}},
 	{"content", "empty", []string{"Empty", "EmptySearch"}},
 	{"content", "item", []string{"Item"}},

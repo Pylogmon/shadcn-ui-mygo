@@ -187,6 +187,8 @@ func (s *State) displays(c *ui.Context) {
 		display.CodeBlock(c, display.CodeBlockProps{Title: "main.go", Language: "go", Code: "func view(c *ui.Context) {\n    theme.Apply(c)\n    control.Button(c, \"Hello, Go\", control.ButtonProps{})\n}", LineNumbers: true, Height: 130})
 	})
 	s.componentPreview(c, "disclosure", func() { s.disclosureCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview(c, "calendar", func() { s.calendarCompositions.view(c, s.Popovers, s.Window, s.Config.NativeMenus) })
+	s.componentPreview(c, "date-picker", func() { s.datePickerCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.recipeProgressPreview(c)
 	s.recipeAvatarPreview(c)
 	s.recipeSkeletonPreview(c)
