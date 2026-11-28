@@ -39,7 +39,7 @@ Radar的图形、Legend与Tooltip按系列取色，切换分类不会改变系�
 
 默认Tooltip采用Vega的128DIP最小宽度、左右10/上下6DIP内边距、RadiusLG、Background及半透明Border，保留两层shadow-xl。标题继承父前景和字体，值采用等宽字体、500字重及tabular数字。缺少标题不会留下空行，空Items不显示内容；宽格式化值不再被旧280DIP上限截断。独立Legend使用8DIP色块、6DIP条目间距、16DIP外层间距和12DIP顶部留白，继承父前景/字体/字重。窄图表保留原生整项换行，避免类别名被裁切；空间充足时为单行。
 
-原生Text的行盒至少容纳字体度量，即使LineHeight设为1，系统字体仍可能高于CSS的12DIP行盒。组件不通过硬高度裁字来伪装一致。Tooltip的默认数字格式仍可由FormatValue替换；完整locale、图标和line/dashed指标组合继续跟踪。
+原生 Text 的行盒至少容纳字体度量，即使 `LineHeight` 设为 1，系统字体仍可能高于 CSS 的 12 DIP 行盒。默认数字格式跟随当前窗口的地区格式，未指定地区时使用界面语言。Tooltip 和无障碍读值按源用法最多显示三位小数，坐标刻度和数据标签保留原有精度与指数。格式化只改变文字，回调仍收到原始数值。`FormatValue`、`Cartesian.FormatValue` 和各标签的格式化回调保留优先级。
 
 Stacked使用正负分开的堆叠，Normalized沿MyGo的StackNormalized契约，按每个分类中全部有限值的绝对值总量计算比例；混合正负值分别保留方向，两侧不会各自变成100%。数值轴以实际几何单位格式化，Tooltip仍接收原始数据值；Cartesian.FormatValue可独立格式化数值轴，顶层FormatValue继续作为通用值格式入口。缺失、NaN和Infinity不伪造为测量值；极大或极小的有限值只缩放绘图计算，不改变检查回调中的原始值。
 

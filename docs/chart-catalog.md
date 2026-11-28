@@ -2,6 +2,8 @@
 
 `go run ./examples/chart-catalog` 提供固定 shadcn 源的70个 Chart 配置、8个文档示例及 Create 的6张图表卡片。Gallery 的 Data & display 页面使用同一份目录；原有图表探索器、Cartesian 与 Polar 独立应用继续保留。固定源与来源哈希见 [目录归档](../pkg/display/testdata/shadcn-chart/catalogue/manifest.json)，数据与运行方式见 [示例说明](../examples/chart-catalog/README.md)。
 
+目录示例中的交互总量、极坐标中心数字和默认 Tooltip 使用窗口地区格式。自定义格式化仍由示例自己的回调决定。
+
 高层 `Chart` 的 `Labels`、`Series.Values` 继续决定分类和绘图数值。可选 `ChartProps.Data` 按相同分类索引提供原始行，供 Tooltip formatter 读取日期、分组或其它字段。某个系列的非 nil `ChartSeries.Data` 覆盖该系列使用的原始行，包括显式空切片；适用于各自持有数据集的多环 Pie。它不替代该系列的 `Values`，也不会从原始行隐式推导数值。
 
 `ChartSeries.DataKey` 保留原始字段名或数值键，nil 时回退到系列名称；`TooltipName` 可独立覆盖 payload 的 Name，nil 时先使用 DataKey，再回退到系列名称。这样可分别持有可读的系列名称、数据字段和配置查找键。`ChartTooltipData` 保留已有的 Label、Items、FormatValue，并增加逻辑分类 `Index` 与 `Payload []ChartPayloadItem`。Payload 提供 Name、DataKey、当前原始 Value、颜色及原始行，可直接交给现有 `ChartTooltipContent`。
