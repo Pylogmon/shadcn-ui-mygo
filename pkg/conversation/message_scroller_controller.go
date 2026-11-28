@@ -3,6 +3,8 @@ package conversation
 import (
 	"math"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func scrollerValue(p *float32, fallback float32) float32 {
@@ -12,12 +14,25 @@ func scrollerValue(p *float32, fallback float32) float32 {
 	return *p
 }
 func (s *MessageScrollerState) userIntent() {
+	if s.smoothTarget != nil && s.Scroll.Scrolling() {
+		// A nested scroller can take the wheel or key before MyGo's default
+		// scroll reaches the transcript. Stop this jump at its accepted offset
+		// without consuming the input destined for the nested scroller.
+		s.stopScrollAnimation()
+		s.services.Invalidate()
+	}
 	s.mode = MessageScrollerFree
 	s.anchor = nil
 	s.restyle = messageScrollerReading{}
 	s.move = nil
 	s.smoothTarget = nil
 	s.request = nil
+}
+
+func (s *MessageScrollerState) stopScrollAnimation() {
+	// Keep the tracked state at the same address with the same native handle.
+	// A fresh ScrollState carries the offsets but none of the pending animation.
+	s.Scroll = ui.ScrollState{Handle: s.Scroll.Handle, X: s.Scroll.X, Y: s.Scroll.Y, MaxX: s.Scroll.MaxX, MaxY: s.Scroll.MaxY}
 }
 func (s *MessageScrollerState) setSpacer(v float32) {
 	v = float32(math.Ceil(float64(max(0, v))))

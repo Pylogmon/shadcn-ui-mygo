@@ -165,20 +165,19 @@ func MessageScrollerViewport(c *ui.Context, p MessageScrollerViewportProps, cont
 		s.edge(request.edge, request.options.Smooth)
 		s.request = nil
 	}
-	if motion.Reduced(c) && s.smoothTarget != nil && s.Scroll.Scrolling() {
+	if !s.Scroll.Scrolling() {
+		s.smoothTarget = nil
+	} else if s.move == nil && s.smoothTarget != nil && motion.Reduced(c) {
 		s.move = s.smoothTarget
 		s.moveSmooth = false
-		s.smoothTarget = nil
 	}
 	if s.move != nil {
 		target := *s.move
 		if !s.moveSmooth || motion.Reduced(c) {
-			// Retargeting a native glide to its accepted coordinate cancels
-			// its velocity before the immediate assignment is adopted.
 			if s.Scroll.Scrolling() {
-				s.Scroll.ScrollTo(s.Scroll.X, s.Scroll.Y, ui.Animation{Duration: time.Nanosecond})
-				viewport.TrackScroll(&s.Scroll)
+				s.stopScrollAnimation()
 			}
+			s.smoothTarget = nil
 			s.Scroll.Y = target
 			viewport.TrackScroll(&s.Scroll)
 			s.move = nil
@@ -291,7 +290,7 @@ func (s *MessageScrollerState) clearContent() {
 	s.request = nil
 	s.move, s.smoothTarget = nil, nil
 	s.autoUntil = time.Time{}
-	s.Scroll = ui.ScrollState{Handle: s.Scroll.Handle, X: s.Scroll.X, Y: s.Scroll.Y, MaxX: s.Scroll.MaxX, MaxY: s.Scroll.MaxY}
+	s.stopScrollAnimation()
 }
 
 func (o *messageScrollerViewportOwner) Close() error {
@@ -311,7 +310,6 @@ func (s *MessageScrollerState) unmountViewport() {
 	s.mode = MessageScrollerFree
 	s.scrollable = MessageScrollerScrollable{}
 	s.request = nil
-	s.Scroll = ui.ScrollState{Handle: s.Scroll.Handle, X: s.Scroll.X, Y: s.Scroll.Y, MaxX: s.Scroll.MaxX, MaxY: s.Scroll.MaxY}
 }
 
 func (o *messageScrollerOwner) Close() error {

@@ -35,6 +35,8 @@ Content 的默认行距随样式变化，Nova、Lyra 和 Mira 用 24 DIP，其�
 
 Viewport默认保留嵌套原生滚动与常规链式滚动。仅在没有嵌套Scroll的平面正文中，可显式设置`ContainScrollAtEdges`阻止边缘事件向外传播。MyGo先向祖先分发自定义输入，再执行子Scroll默认行为，公开API没有CSS overscroll-behavior或已处理wheel查询，不能对任意嵌套正文自动复刻该CSS规则。
 
+平滑跳转期间，在消息内的原生滚动区滚动会让外层消息列表停在当前位置，内层照常接收滚轮。开启减少动态效果的同时发出新跳转时，以新目标为准并直接定位。
+
 Content使用原生RoleLog，Viewport为有名称的Region；ARIA的独立relevant/live配置没有公开对应字段。真实读屏、触摸、跨平台及全部源示例视觉矩阵仍须验收。
 
 旧`MessageScroller(c, *ui.ListState, count, props, row)`保留MyGo可变高度虚拟列表接口，适合大列表；FollowEnd、HoldPlace及按索引跳转遵循原生ListState。新的回合锚定组合构建完整原生Scroll内容，没有声称提供虚拟化锚定或VirtualViewport。

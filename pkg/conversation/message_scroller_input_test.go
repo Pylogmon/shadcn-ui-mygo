@@ -65,7 +65,7 @@ func TestMessageScrollerCompoundButtonsNativeFocusAXAndPreventDefault(t *testing
 }
 
 func TestMessageScrollerCompoundSmoothInputCancellationAndRunningReducedMotion(t *testing.T) {
-	for _, action := range []string{"wheel", "key", "reduce", "hidden"} {
+	for _, action := range []string{"wheel", "key", "reduce", "reduce-with-new-command", "hidden"} {
 		t.Run(action, func(t *testing.T) {
 			var s MessageScrollerState
 			messages := scrollerRows(30)
@@ -104,6 +104,14 @@ func TestMessageScrollerCompoundSmoothInputCancellationAndRunningReducedMotion(t
 				if s.Scroll.Y != 2200 || s.Scroll.Scrolling() {
 					t.Fatalf("running reduce y%v moving%v", s.Scroll.Y, s.Scroll.Scrolling())
 				}
+			case "reduce-with-new-command":
+				if !s.ScrollToMessage("message-3", MessageScrollerScrollOptions{Smooth: true}) {
+					t.Fatal("replacement target rejected")
+				}
+				r.SetPreferences(ui.Preferences{ReduceMotion: true})
+				if s.Scroll.Y != 240 || s.Scroll.Scrolling() {
+					t.Fatalf("reduced motion restored the superseded target: y=%v moving=%v", s.Scroll.Y, s.Scroll.Scrolling())
+				}
 			case "hidden":
 				r.SetWindowHidden(true)
 				r.Advance(time.Second)
@@ -117,6 +125,51 @@ func TestMessageScrollerCompoundSmoothInputCancellationAndRunningReducedMotion(t
 			scrollerIdle(t, r)
 		})
 	}
+}
+
+func TestMessageScrollerCompoundNestedWheelStopsOnlyTheTranscriptJump(t *testing.T) {
+	var transcript MessageScrollerState
+	var nested ui.ScrollState
+	r := ui.NewTester(func(c *ui.Context) {
+		MessageScrollerWith(c, &transcript, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
+			MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
+				MessageScrollerContent(c, MessageScrollerContentProps{}, func(c *ui.Context) {
+					MessageScrollerItem(c, MessageScrollerItemProps{ID: "nested"}, func(c *ui.Context) {
+						ui.Scroll(c).FillWidth().Height(520).TrackScroll(&nested).Role(ui.RoleRegion).Label("Attachment details").Children(func() {
+							ui.Box(c).Height(800).Shrink(0)
+						})
+					})
+					MessageScrollerItem(c, MessageScrollerItemProps{ID: "result"}, func(c *ui.Context) { ui.Text(c, "Result").Height(900) })
+				})
+			})
+		})
+	}, 320, 200)
+	if !transcript.ScrollToMessage("result", MessageScrollerScrollOptions{Smooth: true}) {
+		t.Fatal("message jump rejected")
+	}
+	r.Frame()
+	r.Advance(45 * time.Millisecond)
+	y := transcript.Scroll.Y
+	if !transcript.Scroll.Scrolling() || y <= 0 || y >= 250 {
+		t.Fatalf("expected a running jump over the nested viewport: y=%v moving=%v", y, transcript.Scroll.Scrolling())
+	}
+	r.Scroll(80, 80, 0, 40)
+	if nested.Y != 40 || transcript.Mode() != MessageScrollerFree {
+		t.Fatalf("native wheel did not reach nested content or release jump mode: child=%v mode=%v", nested.Y, transcript.Mode())
+	}
+	r.Advance(time.Second)
+	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-y)) > .5 {
+		t.Fatalf("interrupted transcript kept gliding from %v to %v", y, transcript.Scroll.Y)
+	}
+	if !transcript.ScrollToEnd(MessageScrollerScrollOptions{Smooth: true}) {
+		t.Fatal("a new jump was rejected after the interruption")
+	}
+	r.Frame()
+	r.Advance(2 * time.Second)
+	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-transcript.Scroll.MaxY)) > .5 || nested.Y != 40 {
+		t.Fatalf("new jump failed to reach the end without moving the child: y=%v max=%v child=%v", transcript.Scroll.Y, transcript.Scroll.MaxY, nested.Y)
+	}
+	scrollerIdle(t, r)
 }
 
 func TestMessageScrollerCompoundEditorSelectionIMEAndKeyedReorder(t *testing.T) {
