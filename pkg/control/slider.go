@@ -390,7 +390,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		numberFormatter = i18n.NewNumberFormatter(locale, options)
 	}
 	root.Children(func() {
-		var front ui.Element
+		thumbs := make([]ui.Element, len(values))
 		for i := range values {
 			key := any(i)
 			if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
@@ -401,15 +401,13 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false).
 				Cursor(ui.CursorPointer).Radius(thumbRadius).Border(1, t.Primary).
 				Background(ui.RGB(255, 255, 255)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+			thumbs[i] = thumb
 			if thumb.Focused() && !st.focus {
 				st.focused = i
 			}
 			if st.focus && st.focused == i && !disabled {
 				thumb.Focus()
 				st.focus = false
-			}
-			if st.focused == i {
-				front = thumb
 			}
 			if !disabled {
 				back, forth := ui.KeyLeft, ui.KeyRight
@@ -450,7 +448,11 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 					}
 				}
 			}
-			from, to := d.bounds(values, i)
+		}
+		// A thumb edited late in the group can change an earlier thumb's
+		// range. Publish all metadata from the same accepted values.
+		for i, thumb := range thumbs {
+			from, to := d.reachableBounds(values, i)
 			thumb.Range(from, to, values[i]).Step(keyStep)
 			var text string
 			switch {
@@ -483,7 +485,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			}
 		}
 		if len(values) > 1 && st.focused >= 0 && st.focused < len(values) {
-			front.ZIndex(1)
+			thumbs[st.focused].ZIndex(1)
 		}
 	})
 	root.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -612,6 +614,14 @@ func (d sliderDomain) bounds(v []float64, i int) (float64, float64) {
 		to = min(to, v[i+1]-d.gap)
 	}
 	return min(from, to), max(from, to)
+}
+
+// reachableBounds uses the same snapping as move at the Home and End targets.
+// A neighboring thumb at an off-step endpoint can leave a fractional limit
+// that the keyboard cannot reach.
+func (d sliderDomain) reachableBounds(v []float64, i int) (float64, float64) {
+	from, to := d.bounds(v, i)
+	return d.snap(from, from, to), d.snap(to, from, to)
 }
 
 func (d sliderDomain) move(v []float64, i int, to float64) []float64 {

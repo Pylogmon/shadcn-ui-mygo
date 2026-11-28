@@ -43,7 +43,11 @@ fractional Temperature examples. [Pinned Base UI keyboard handling](https://gith
 Set `Locale` or `Format` to localize each thumb's accessible value text.
 `Format` accepts `i18n.NumberOptions` and uses the window's format locale
 when `Locale` is empty. `FormatValue` takes precedence when supplied. Native
-assistive technology still receives the raw numeric range, value and step.
+assistive technology receives the numeric value, step and the limits that
+Home and End can reach on each thumb. For example, a neighboring thumb at 95
+with a gap of 10 and step of 10 leaves 80 as the last reachable step for the
+lower thumb on a scale starting at zero. Limits update as neighboring thumbs
+move.
 [Pinned Base UI accessible value text](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L285-L307)
 
 `OnValueChange` reports applied edits as the user drags or uses the keyboard.

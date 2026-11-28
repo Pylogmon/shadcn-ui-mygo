@@ -511,6 +511,87 @@ func TestSliderLocalizedValueTextKeepsTheNativeRange(t *testing.T) {
 	check("1234.75", "1290.25")
 }
 
+func TestSliderReportsReachableEndpointsForOffStepBounds(t *testing.T) {
+	for _, fixture := range []struct {
+		name                         string
+		min, max, step, gap          float64
+		low, limit, nextUpperMinimum float64
+	}{
+		{name: "integer", max: 95, step: 10, gap: 10, low: 40, limit: 80, nextUpperMinimum: 90},
+		{name: "offset", min: -15, max: 94, step: 10, gap: 20, low: 25, limit: 65, nextUpperMinimum: 85},
+		{name: "decimal", min: .1, max: .95, step: .2, gap: .2, low: .3, limit: .7, nextUpperMinimum: .9},
+		{name: "continuous", max: 95, gap: 10, low: 40, limit: 85, nextUpperMinimum: 95},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			low, high := fixture.low, fixture.max
+			var committed []SliderChange
+			r := tester(func(c *ui.Context) {
+				RangeSlider(c, &low, &high, SliderProps{
+					Label: "Budget", Min: fixture.min, Max: fixture.max, Step: fixture.step, MinGap: fixture.gap,
+					OnValueCommitted: func(change SliderChange) { committed = append(committed, change) },
+				})
+			})
+			initial := sliderAccess(t, r, "Budget minimum")
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyEnd)
+			if low != initial.Max || math.Abs(low-fixture.limit) > 1e-12 {
+				t.Fatalf("End placed the lower thumb at %v, native range advertised %v, want %v", low, initial.Max, fixture.limit)
+			}
+			updated := sliderAccess(t, r, "Budget maximum")
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyHome)
+			if high != updated.Min || math.Abs(high-fixture.nextUpperMinimum) > 1e-12 {
+				t.Fatalf("Home placed the upper thumb at %v, native range advertised %v, want %v", high, updated.Min, fixture.nextUpperMinimum)
+			}
+			r.Key(0, ui.KeyEnd)
+			if high != fixture.max || sliderAccess(t, r, "Budget maximum").Max != high {
+				t.Fatalf("the last thumb lost the configured terminal endpoint: %v", high)
+			}
+			if len(committed) == 0 || committed[0].ThumbIndex != 0 || committed[0].Values[0] != low || committed[0].Reason != SliderChangeKeyboard {
+				t.Fatalf("commits did not preserve the accepted native value: %+v", committed)
+			}
+		})
+	}
+}
+
+func TestSliderReachableRangesFollowNeighborEdits(t *testing.T) {
+	values := []float64{.1, .5, .95}
+	var commits []SliderChange
+	r := tester(func(c *ui.Context) {
+		SliderValues(c, &values, SliderProps{
+			Min: .1, Max: .95, Step: .2, MinGap: .2,
+			ThumbLabels:      []string{"Low", "Middle", "High"},
+			OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
+		})
+	})
+	near := func(got, want float64) bool { return math.Abs(got-want) <= 1e-12 }
+	restored := sliderAccess(t, r, "Middle").Max
+	if !near(restored, .7) {
+		t.Fatalf("middle thumb advertises a value beyond its last step: %v", restored)
+	}
+	for range 3 {
+		r.Key(0, ui.KeyTab)
+	}
+	r.Key(0, ui.KeyHome)
+	if middle := sliderAccess(t, r, "Middle"); !near(middle.Max, .5) || !near(values[2], .7) || !r.Focused("High") {
+		t.Fatalf("moving the high thumb did not update the middle limit: layout=%v, middle=%+v", values, middle)
+	}
+	r.Key(0, ui.KeyEnd)
+	if maxAfter := sliderAccess(t, r, "Middle").Max; maxAfter != restored {
+		t.Fatalf("restoring the adjacent endpoint did not restore the middle limit: %v", maxAfter)
+	}
+	r.Key(ui.Shift, ui.KeyTab)
+	r.Key(0, ui.KeyEnd)
+	if values[1] != restored || !near(sliderAccess(t, r, "Low").Max, .5) || !near(sliderAccess(t, r, "High").Min, .9) {
+		t.Fatalf("editing the middle thumb did not refresh both adjacent ranges: %v", values)
+	}
+	r.Advance(200 * time.Millisecond) // Let the focus ring finish before checking idle behavior.
+	r.Key(0, ui.KeyRight)
+	if len(commits) != 3 || !slices.Equal(commits[2].Values, values) || r.FramePending() {
+		t.Fatalf("a blocked edit committed again or requested a frame: %+v", commits)
+	}
+}
+
 func TestSliderOrientationAndRTL(t *testing.T) {
 	for _, vertical := range []bool{false, true} {
 		t.Run(fmt.Sprintf("vertical=%v", vertical), func(t *testing.T) {
