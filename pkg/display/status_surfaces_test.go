@@ -261,9 +261,9 @@ func TestAlertOversizedActionStacksInsideBoundedNativeScroll(t *testing.T) {
 
 func TestAlertResponsiveActionKeepsLocalEditorStateAndFocus(t *testing.T) {
 	inits := 0
+	tokens := theme.Light()
 	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Padding(8).Children(func() {
+		theme.Scope(c, tokens).FillWidth().Padding(8).Children(func() {
 			AlertWith(c, AlertProps{Title: "Saved", Label: "Editable notice"}, AlertSlots{Action: func(child *ui.Context) {
 				owner := ui.Row(child)
 				draft := ui.Local(owner, "draft", func() string { inits++; return "Draft" })
@@ -274,6 +274,7 @@ func TestAlertResponsiveActionKeepsLocalEditorStateAndFocus(t *testing.T) {
 	displayClick(t, r, "Alert draft")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Edited")
+	tokens.Style = theme.StyleMira
 	r.SetSize(180, 300)
 	r.Frame()
 	input := surfaceAccess(t, r, ui.RoleTextField, "Alert draft")

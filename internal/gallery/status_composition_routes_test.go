@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorStatusCompositionSearchEditingAndPageReturn(t *testing.T) {
@@ -43,6 +44,11 @@ func TestCreatorStatusCompositionSearchEditingAndPageReturn(t *testing.T) {
 	r.Frame()
 	if s.statusCompositions.emptyRecipe != "search" || s.statusCompositions.queries["search"] == nil || *s.statusCompositions.queries["search"] != "local page" {
 		t.Fatal("the actual Empty search editor did not bind its application draft")
+	}
+	s.Config.Style = theme.StyleMira
+	r.Frame()
+	if input, ok := r.AccessByRole(ui.RoleTextField, "Search missing pages"); !ok || !input.Focused || input.Value != "local page" {
+		t.Fatalf("restyling Empty lost its active editor: %+v", input)
 	}
 	navigate("AlertDialog", "overlays")
 	navigate("EmptySearch", "content")

@@ -155,7 +155,7 @@ func statusLanguages() []control.Option {
 }
 
 func (p *statusCompositionPreviewState) inline(c *ui.Context, color ui.Color, parts ...statusInlinePart) ui.Element {
-	return ui.RichText(c).FillWidth().MinWidth(0).FontSize(14).LineHeight(1.5).TextColor(color).Children(func() {
+	return ui.RichText(c).FillWidth().MinWidth(0).TextColor(color).Children(func() {
 		for _, part := range parts {
 			if part.action == "" {
 				ui.Text(c, tr(c, part.text))
@@ -188,7 +188,7 @@ func (p *statusCompositionPreviewState) alert(c *ui.Context) {
 		}
 		props.Title, props.Icon = "Your subscription will expire in 3 days.", outlined.Warning()
 		slots.Description = func(child *ui.Context) {
-			ui.Text(child, tr(child, "Renew now to avoid service interruption or upgrade to a paid plan to continue using the service.")).FontSize(14).LineHeight(1.5).TextColor(foreground)
+			ui.Text(child, tr(child, "Renew now to avoid service interruption or upgrade to a paid plan to continue using the service.")).TextColor(foreground)
 		}
 		display.AlertWith(c, props, slots).MaxWidth(width).Border(1, border).Background(background).TextColor(foreground)
 		return
@@ -408,7 +408,7 @@ func (p *statusCompositionPreviewState) empty(c *ui.Context) {
 			if p.emptyRecipe != "search" || viewportWidth >= 640 {
 				group.WidthPercent(75)
 			}
-			ui.RichText(child).FillWidth().FontSize(14).LineHeight(1.625).TextAlign(ui.Center).TextColor(t.MutedForeground).Children(func() {
+			ui.RichText(child).FillWidth().TextAlign(ui.Center).TextColor(t.MutedForeground).Children(func() {
 				ui.Text(child, tr(child, "Need help? "))
 				if ui.Link(child, tr(child, "Contact support"), "").Underline().UnderlineOffset(4).TextColor(t.MutedForeground).Clicked() {
 					p.emptyAction = "Local help action: Contact support"
@@ -424,7 +424,7 @@ func (p *statusCompositionPreviewState) empty(c *ui.Context) {
 	case "posts":
 		props.Title, props.Icon, props.MediaVariant = "Nothing to see here", outlined.Folder(), display.EmptyMediaIcon
 		slots.Description = func(child *ui.Context) {
-			ui.RichText(child).FillWidth().FontSize(14).LineHeight(1.625).TextAlign(ui.Center).TextColor(t.MutedForeground).Children(func() {
+			ui.RichText(child).FillWidth().TextAlign(ui.Center).TextColor(t.MutedForeground).Children(func() {
 				ui.Text(child, tr(child, "No posts have been created yet. Get started by "))
 				if ui.Link(child, tr(child, "creating your first post"), "").TextColor(t.MutedForeground).Underline().UnderlineOffset(4).Clicked() {
 					p.emptyAction = "Local action: creating your first post"

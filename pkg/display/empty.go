@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type EmptyMediaVariant uint8
@@ -22,7 +24,7 @@ type EmptyProps struct {
 	Icon            *ui.SVG
 	MediaVariant    EmptyMediaVariant
 	Bordered, Muted bool
-	// Padding accepts an explicit zero; nil supplies the upstream 48 DIPs.
+	// Padding accepts an explicit zero; nil uses the current style's insets.
 	Padding *float32
 	// ContentWidth bounds the header/content, default 384 DIPs.
 	ContentWidth float32
@@ -53,7 +55,8 @@ func Empty(c *ui.Context, p EmptyProps) ui.Element { return EmptyWith(c, p, Empt
 // intentionally choose Status on the returned element when it announces news.
 func EmptyWith(c *ui.Context, p EmptyProps, slots EmptySlots) ui.Element {
 	t := theme.TokensOf(c)
-	padding := float32(48)
+	s := emptyStyleOf(t.Style)
+	padding := s.padding
 	if p.Padding != nil && emptyFinite(*p.Padding) {
 		padding = max(0, *p.Padding)
 	}
@@ -62,7 +65,8 @@ func EmptyWith(c *ui.Context, p EmptyProps, slots EmptySlots) ui.Element {
 		width = 384
 	}
 	root := ui.Column(c).FillWidth().Grow(1).MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Gap(16).Padding(padding).
-		Radius(t.RadiusLG()).BorderColor(t.Border).BorderStyle(ui.BorderDashed).TextColor(t.Foreground).FontSize(14).TextAlign(ui.Center)
+		Radius(t.Radius * s.radius).BorderColor(t.Border).BorderStyle(ui.BorderDashed).TextColor(t.Foreground).
+		FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.contentLine).TextAlign(ui.Center)
 	if p.Bordered {
 		root.Border(1, t.Border)
 	}
@@ -83,7 +87,7 @@ func EmptyWith(c *ui.Context, p EmptyProps, slots EmptySlots) ui.Element {
 					EmptyMedia(child.Key(emptyMediaKey), EmptyMediaProps{Variant: p.MediaVariant, Icon: p.Icon, Content: slots.Media})
 				}
 				if slots.Title != nil || p.Title != "" {
-					theme.StyleHeading(child, ui.Column(child.Key(emptyTitleKey)).FillWidth().MinWidth(0).AlignItems(ui.Center).FontSize(18).FontWeight(500)).Children(func() {
+					s.title(child, ui.Column(child.Key(emptyTitleKey)).FillWidth().MinWidth(0).AlignItems(ui.Center)).Children(func() {
 						if slots.Title != nil {
 							slots.Title(child)
 						} else {
@@ -117,7 +121,8 @@ func EmptyWith(c *ui.Context, p EmptyProps, slots EmptySlots) ui.Element {
 }
 
 func EmptyHeader(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Column(c).FillWidth().MaxWidth(384).MinWidth(0).AlignItems(ui.Center).Gap(8).TextAlign(ui.Center).Children(func() {
+	s := emptyStyleOf(theme.TokensOf(c).Style)
+	return ui.Column(c).FillWidth().MaxWidth(384).MinWidth(0).AlignItems(ui.Center).Gap(s.headerGap).TextAlign(ui.Center).Children(func() {
 		if content != nil {
 			content(c)
 		}
@@ -136,9 +141,12 @@ type EmptyMediaProps struct {
 
 func EmptyMedia(c *ui.Context, p EmptyMediaProps) ui.Element {
 	t := theme.TokensOf(c)
+	s := emptyStyleOf(t.Style)
+	iconSize := float32(24)
 	root := ui.Box(c).Shrink(0).Center().Margin(0, 0, 8, 0)
 	if p.Variant == EmptyMediaIcon {
-		root.Size(40, 40).Radius(t.RadiusLG()).Background(t.Muted).TextColor(t.Foreground)
+		iconSize = s.icon
+		root.Size(s.mediaSize, s.mediaSize).Radius(t.Radius * s.mediaRadius).Background(t.Muted).TextColor(t.Foreground)
 	}
 	decorative := p.Decorative || p.Label == "" && p.Icon != nil && p.Content == nil
 	if decorative {
@@ -155,7 +163,7 @@ func EmptyMedia(c *ui.Context, p EmptyMediaProps) ui.Element {
 			if p.Content != nil {
 				p.Content(c)
 			} else if p.Icon != nil {
-				ui.Icon(c, p.Icon).Size(24, 24).AccessHidden(true)
+				ui.Icon(c, p.Icon).Size(iconSize, iconSize).AccessHidden(true)
 			}
 		})
 	})
@@ -163,15 +171,30 @@ func EmptyMedia(c *ui.Context, p EmptyMediaProps) ui.Element {
 }
 
 func EmptyTitle(c *ui.Context, title string) ui.Element {
-	return theme.StyleHeading(c, ui.Text(c, title).FontSize(18).FontWeight(500).TextAlign(ui.Center))
+	s := emptyStyleOf(theme.TokensOf(c).Style)
+	caption := title
+	if s.uppercase {
+		caption = cases.Upper(language.Make(c.Locale())).String(title)
+	}
+	return s.title(c, ui.Text(c, caption).Label(title).TextAlign(ui.Center))
+}
+
+func (s emptyStyle) title(c *ui.Context, e ui.Element) ui.Element {
+	font := theme.ControlFontSize(c, s.titleFont, 0)
+	return theme.StyleHeading(c, e.FontSize(font).LineHeight(s.titleLine).FontWeight(s.titleWeight).LetterSpacing(font*s.tracking))
 }
 
 func EmptyDescription(c *ui.Context, description string) ui.Element {
-	return ui.Text(c, description).FontSize(14).LineHeight(1.625).TextColor(theme.TokensOf(c).MutedForeground).TextAlign(ui.Center)
+	t := theme.TokensOf(c)
+	s := emptyStyleOf(t.Style)
+	return ui.Text(c, description).FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(1.625).
+		Margin(s.descriptionTop, 0, 0, 0).TextColor(t.MutedForeground).TextAlign(ui.Center)
 }
 
 func EmptyContent(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Column(c).FillWidth().MaxWidth(384).MinWidth(0).AlignItems(ui.Center).Gap(16).FontSize(14).TextAlign(ui.Center).Children(func() {
+	s := emptyStyleOf(theme.TokensOf(c).Style)
+	return ui.Column(c).FillWidth().MaxWidth(384).MinWidth(0).AlignItems(ui.Center).Gap(s.contentGap).
+		FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.contentLine).TextAlign(ui.Center).Children(func() {
 		if content != nil {
 			content(c)
 		}

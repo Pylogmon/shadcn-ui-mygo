@@ -46,13 +46,15 @@ func Alert(c *ui.Context, p AlertProps) ui.Element { return AlertWith(c, p, Aler
 // than painting over text when it is wider than the usual upstream undo button.
 func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 	t := theme.TokensOf(c)
+	style := alertStyleOf(t.Style)
+	font := theme.ControlFontSize(c, style.font, 0)
 	foreground := t.CardForeground
 	if p.Destructive {
 		foreground = t.Destructive
 	}
-	root := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(16).Padding(12, 16).
-		Radius(t.RadiusLG()).Border(1, t.Border).Background(t.Card).TextColor(foreground).
-		FontSize(14).LineHeight(1.5).Role(ui.RoleAlert)
+	root := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(16).Padding(style.y, style.x).
+		Radius(t.Radius*style.radius).Border(1, t.Border).Background(t.Card).TextColor(foreground).
+		FontSize(font).LineHeight(style.line).Role(ui.RoleAlert)
 	if p.Label != "" {
 		root.Label(p.Label)
 	}
@@ -62,20 +64,32 @@ func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 	if hasBody {
 		minimumBody = 96
 	}
-	stacked := slots.Action != nil && s.width > 0 && s.width-34 < s.actionWidth+16+minimumBody
+	stacked := slots.Action != nil && s.width > 0 && s.width-2*(style.x+1) < s.actionWidth+16+minimumBody
 	if stacked {
 		root.Column().Gap(12)
 	}
-	if slots.Action != nil {
-		root.Draw(func(_ *ui.Painter, bounds ui.Rect) {
-			if s.width != bounds.W {
+	if slots.Action != nil || style.stripe {
+		rtl := c.Direction() == ui.RightToLeft
+		stripe := t.Foreground
+		if p.Destructive {
+			stripe = t.Destructive
+		}
+		root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+			if slots.Action != nil && s.width != bounds.W {
 				s.width = bounds.W
 				c.Invalidate()
+			}
+			if style.stripe {
+				x := bounds.X
+				if rtl {
+					x += bounds.W - 2
+				}
+				painter.Fill(ui.Rect{X: x, Y: bounds.Y, W: 2, H: bounds.H}, stripe, 0)
 			}
 		})
 	}
 	root.Children(func() {
-		body := ui.Row(c.Key(alertBodyKey)).MinWidth(0).AlignItems(ui.Start).Gap(10)
+		body := ui.Row(c.Key(alertBodyKey)).MinWidth(0).AlignItems(ui.Start).Gap(style.iconGap)
 		if stacked {
 			body.FillWidth().Shrink(0)
 		} else {
@@ -83,17 +97,17 @@ func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 		}
 		body.Children(func() {
 			if slots.Icon != nil || p.Icon != nil {
-				ui.Box(c.Key(alertIconKey)).Size(16, 16).Shrink(0).Margin(2, 0, 0, 0).IgnoreInput(true).AccessHidden(true).Children(func() {
+				ui.Box(c.Key(alertIconKey)).Size(style.icon, style.icon).Shrink(0).Margin(style.iconTop, 0, 0, 0).IgnoreInput(true).AccessHidden(true).Children(func() {
 					if slots.Icon != nil {
 						slots.Icon(c)
 					} else {
-						ui.Icon(c, p.Icon).Size(16, 16).AccessHidden(true)
+						ui.Icon(c, p.Icon).Size(style.icon, style.icon).AccessHidden(true)
 					}
 				})
 			}
-			ui.Column(c.Key(alertTextKey)).Basis(0).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Column(c.Key(alertTextKey)).Basis(0).Grow(1).MinWidth(0).Gap(style.gap).Children(func() {
 				if slots.Title != nil || p.Title != "" {
-					ui.Column(c.Key(alertTitleKey)).FillWidth().MinWidth(0).FontWeight(500).Children(func() {
+					ui.Column(c.Key(alertTitleKey)).FillWidth().MinWidth(0).FontWeight(style.weight).Children(func() {
 						if slots.Title != nil {
 							slots.Title(c)
 						} else {
@@ -102,7 +116,8 @@ func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 					})
 				}
 				if slots.Description != nil || p.Description != "" {
-					ui.Column(c.Key(alertDescriptionKey)).FillWidth().MinWidth(0).Gap(16).TextColor(alertDescriptionColor(c, p.Destructive)).Children(func() {
+					ui.Column(c.Key(alertDescriptionKey)).FillWidth().MinWidth(0).Gap(style.paragraphGap).LineHeight(style.descriptionLine).
+						TextColor(alertDescriptionColor(c, p.Destructive)).Children(func() {
 						if slots.Description != nil {
 							slots.Description(c)
 						} else {
@@ -129,7 +144,7 @@ func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 			if stacked {
 				actions.FillWidth()
 			} else {
-				actions.Width(max(44, s.actionWidth)).Margin(-2, 0, -1, 0).MarginEnd(-4)
+				actions.Width(max(44, s.actionWidth)).Margin(style.actionTop-style.y, 0, -1, 0).MarginEnd(style.actionEnd - style.x)
 			}
 			actions.Children(func() {
 				AlertAction(c.Key(alertActionContentKey), slots.Action).MinWidth(44).Draw(func(_ *ui.Painter, bounds ui.Rect) {
@@ -145,7 +160,8 @@ func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 }
 
 func AlertTitle(c *ui.Context, title string) ui.Element {
-	return ui.Text(c, title).FontSize(14).FontWeight(500).LineHeight(1.5)
+	s := alertStyleOf(theme.TokensOf(c).Style)
+	return ui.Text(c, title).FontSize(theme.ControlFontSize(c, s.font, 0)).FontWeight(s.weight).LineHeight(s.line)
 }
 
 func alertDescriptionColor(c *ui.Context, destructive bool) ui.Color {
@@ -158,7 +174,8 @@ func alertDescriptionColor(c *ui.Context, destructive bool) ui.Color {
 
 func AlertDescription(c *ui.Context, description string, destructive ...bool) ui.Element {
 	red := len(destructive) > 0 && destructive[0]
-	return ui.Text(c, description).FontSize(14).LineHeight(1.5).TextColor(alertDescriptionColor(c, red))
+	s := alertStyleOf(theme.TokensOf(c).Style)
+	return ui.Text(c, description).FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.descriptionLine).TextColor(alertDescriptionColor(c, red))
 }
 
 func AlertAction(c *ui.Context, content func(*ui.Context)) ui.Element {

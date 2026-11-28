@@ -667,11 +667,56 @@ def accordion_metrics(source, digest):
     }
 
 
+def status_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * 4 if match else 0
+
+    def space(rule, prefix):
+        return number(rule, r"(?:^| )" + re.escape(prefix) + r"(?:\[calc\(--spacing\()?([\d.]+)")
+
+    def rounded(rule):
+        match = re.search(r"(?:^| )rounded-(\w+)", rule)
+        return radius[match.group(1)] if match else 0
+
+    alert, alert_title, alert_description, action = (
+        classes(name) for name in ("alert", "alert-title", "alert-description", "alert-action")
+    )
+    empty, empty_header, media, empty_title, empty_description, content = (
+        classes(name) for name in ("empty", "empty-header", "empty-media-icon", "empty-title", "empty-description", "empty-content")
+    )
+    return {
+        "sourceSHA256": digest,
+        "alert": {
+            "radius": rounded(alert), "x": space(alert, "px-"), "y": space(alert, "py-"),
+            "gap": space(alert, "gap-"), "iconGap": number(alert, r"\]:gap-x-([\d.]+)"),
+            "icon": number(alert, r"\]:size-([\d.]+)"), "iconTop": number(alert, r"\]:translate-y-([\d.]+)"),
+            "font": 12 if "text-xs" in alert else 14, "weight": 600 if "font-semibold" in alert_title else 500,
+            "paragraphGap": number(alert_description, r"\]:mb-([\d.]+)"),
+            "actionTop": space(action, "top-"), "actionEnd": space(action, "right-"),
+            "stripe": "after:w-0.5" in alert.split(),
+        },
+        "empty": {
+            "radius": rounded(empty), "padding": space(empty, "p-"), "headerGap": space(empty_header, "gap-"),
+            "descriptionTop": space(empty_description, "mt-"), "mediaSize": space(media, "size-"),
+            "mediaRadius": rounded(media), "icon": number(media, r"\]:size-([\d.]+)"),
+            "font": 12 if "text-xs" in content else 14, "contentGap": space(content, "gap-"),
+            "titleFont": 18 if "text-lg" in empty_title else 14,
+            "weight": 600 if "font-semibold" in empty_title else 500,
+            "uppercase": "uppercase" in empty_title.split(),
+        },
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
-    "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics,
+    "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
