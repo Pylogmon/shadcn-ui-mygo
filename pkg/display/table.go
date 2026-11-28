@@ -36,6 +36,8 @@ type TableCellProps struct {
 	// runs once during the current build; do not retain the Element.
 	Style   func(ui.Element)
 	ColSpan int
+	// RowSpan covers consecutive rows in this section. Zero uses one row.
+	RowSpan int
 	Align   *ui.Align
 	// Checkbox is the public equivalent of CSS :has([role=checkbox]): it
 	// removes physical right padding, including in RTL. MyGo exposes no
@@ -123,6 +125,8 @@ type tableLayoutKey struct{}
 type tableLayout struct {
 	viewportWidth float32
 	widths        map[tableCellIdentity]float32
+	rowHeights    map[tableRowIdentity]float32
+	spanHeights   map[tableCellIdentity]float32
 	primed        bool
 }
 
@@ -173,20 +177,22 @@ func tableProbe(c *ui.Context, layout *tableLayout) {
 }
 
 type tablePreparedCell struct {
-	props     TableCellProps
-	key       tableCellIdentity
-	col, span int
+	props              TableCellProps
+	key                tableCellIdentity
+	col, span, rowSpan int
 }
 type tablePreparedRow struct {
-	props TableRowProps
-	key   tableIdentity
-	cells []tablePreparedCell
-	index int
+	props     TableRowProps
+	key       tableIdentity
+	cells     []tablePreparedCell
+	crossings []tableColumnRange
+	index     int
 }
 type tablePreparedSection struct {
-	kind tableSectionKind
-	key  tableIdentity
-	rows []tablePreparedRow
+	kind        tableSectionKind
+	key         tableIdentity
+	rows        []tablePreparedRow
+	hasRowSpans bool
 }
 
 func tableFinite(value float32) bool {
@@ -217,35 +223,93 @@ func tableIdentityFor(kind uint8, name string, index int, seen map[string]int) t
 }
 
 // TableWith is the static source table: natural-height rows, shared measured
-// columns, horizontal overflow, footer spans and real native cell contents.
+// columns, horizontal overflow, cell spans and real native cell contents.
 // It adds no selection, sorting, filtering or expansion behavior. Applications
 // own those states and actions. For large/lazy data use the virtualized Table.
 func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Element {
 	invalid := false
 	minimum := tableNonnegative(p.MinWidth, &invalid)
-	n := len(p.Columns)
-	if n == 0 {
-		for _, section := range sections {
-			for _, row := range section.rows {
-				count := 0
-				for _, cell := range row.Cells {
-					span := max(1, cell.ColSpan)
-					if span > 32767-count {
-						count = 32767
-						invalid = true
-						break
-					}
-					count += span
-				}
-				n = max(n, count)
-			}
-		}
-	}
 	// Grid cell indexes use int16 in the public runtime. Bound invalid inputs
 	// before passing them into native layout; static tables are not virtual data.
-	if n > 32767 {
-		n = 32767
-		invalid = true
+	const maxTracks = 32767
+	n := min(len(p.Columns), maxTracks)
+	invalid = invalid || len(p.Columns) > maxTracks
+	limit := n
+	if limit == 0 {
+		limit = maxTracks
+	}
+	prepared := make([]tablePreparedSection, 0, len(sections))
+	caption := ""
+	rowIndex := 0
+	sectionSeen := map[string]int{}
+	active := map[tableCellIdentity]bool{}
+	var activeSpanRows map[tableRowIdentity]bool
+	var activeSpans map[tableCellIdentity]bool
+	for _, section := range sections {
+		if section.kind == tableCaption {
+			caption = section.caption
+			continue
+		}
+		sk := tableIdentityFor(uint8(section.kind), strconv.Itoa(int(section.kind)), 0, sectionSeen)
+		ps := tablePreparedSection{kind: section.kind, key: sk}
+		rowSeen := map[string]int{}
+		var occupied []int
+		for i, row := range section.rows {
+			rk := tableIdentityFor(4, row.Key, i, rowSeen)
+			rowIndex++
+			pr := tablePreparedRow{props: row, key: rk, index: rowIndex}
+			cellSeen := map[string]int{}
+			col := 0
+			for j, cell := range row.Cells {
+				requested := max(1, cell.ColSpan)
+				var span int
+				col, span = tableCellSlot(occupied, i, col, requested, limit)
+				if span == 0 {
+					invalid = true
+					break
+				}
+				invalid = invalid || cell.ColSpan < 0 || cell.RowSpan < 0 || span < requested
+				rowSpan := min(max(1, cell.RowSpan), len(section.rows)-i, maxTracks)
+				if cell.Align != nil && *cell.Align > ui.End {
+					value := ui.Start
+					cell.Align = &value
+					invalid = true
+				}
+				name := cell.Key
+				if name == "" && col < len(p.Columns) {
+					name = p.Columns[col].Key
+				}
+				ck := tableCellIdentity{sk, rk, tableIdentityFor(5, name, j, cellSeen)}
+				pr.cells = append(pr.cells, tablePreparedCell{cell, ck, col, span, rowSpan})
+				active[ck] = true
+				if rowSpan > 1 {
+					ps.hasRowSpans = true
+					if activeSpans == nil {
+						activeSpans = make(map[tableCellIdentity]bool)
+					}
+					activeSpans[ck] = true
+					if end := col + span; len(occupied) < end {
+						occupied = append(occupied, make([]int, end-len(occupied))...)
+					}
+					for k := col; k < col+span; k++ {
+						occupied[k] = i + rowSpan
+					}
+				}
+				col += span
+			}
+			n = max(n, col)
+			pr.crossings = tableSpanCrossings(occupied, i)
+			ps.rows = append(ps.rows, pr)
+		}
+		if ps.hasRowSpans {
+			if activeSpanRows == nil {
+				activeSpanRows = make(map[tableRowIdentity]bool)
+			}
+			for _, row := range ps.rows {
+				activeSpanRows[tableRowIdentity{sk, row.key}] = true
+			}
+		}
+		prepared = append(prepared, ps)
 	}
 	columns := make([]TableColumn, n)
 	copy(columns, p.Columns)
@@ -262,60 +326,6 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			col.Align = ui.Start
 			invalid = true
 		}
-	}
-	prepared := make([]tablePreparedSection, 0, len(sections))
-	caption := ""
-	rowIndex := 0
-	sectionSeen := map[string]int{}
-	active := map[tableCellIdentity]bool{}
-	for _, section := range sections {
-		if section.kind == tableCaption {
-			caption = section.caption
-			continue
-		}
-		sk := tableIdentityFor(uint8(section.kind), strconv.Itoa(int(section.kind)), 0, sectionSeen)
-		ps := tablePreparedSection{kind: section.kind, key: sk}
-		rowSeen := map[string]int{}
-		for i, row := range section.rows {
-			rk := tableIdentityFor(4, row.Key, i, rowSeen)
-			rowIndex++
-			pr := tablePreparedRow{props: row, key: rk, index: rowIndex}
-			cellSeen := map[string]int{}
-			col := 0
-			for j, cell := range row.Cells {
-				if col >= n {
-					invalid = true
-					break
-				}
-				span := cell.ColSpan
-				if span < 0 {
-					span = 1
-					invalid = true
-				}
-				if span == 0 {
-					span = 1
-				}
-				if span > n-col {
-					span = n - col
-					invalid = true
-				}
-				if cell.Align != nil && *cell.Align > ui.End {
-					value := ui.Start
-					cell.Align = &value
-					invalid = true
-				}
-				name := cell.Key
-				if name == "" && columns[col].Key != "" {
-					name = columns[col].Key
-				}
-				ck := tableCellIdentity{sk, rk, tableIdentityFor(5, name, j, cellSeen)}
-				pr.cells = append(pr.cells, tablePreparedCell{cell, ck, col, span})
-				active[ck] = true
-				col += span
-			}
-			ps.rows = append(ps.rows, pr)
-		}
-		prepared = append(prepared, ps)
 	}
 	viewport := ui.ScrollHorizontal(c).FillWidth().MinWidth(0)
 	if p.Scroll != nil {
@@ -336,6 +346,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			delete(layout.widths, key)
 		}
 	}
+	layout.keepSpanMeasurements(activeSpanRows, activeSpans)
 	widths := make([]float32, n)
 	for i, col := range columns {
 		widths[i] = max(col.Width, col.MinWidth)
@@ -416,8 +427,10 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	// An empty table and capped columns still keep the source w-full surface.
 	total = available
 	tracks := make([]ui.Track, n)
+	offsets := make([]float32, n+1)
 	for i, width := range widths {
 		tracks[i] = ui.Fixed(width)
+		offsets[i+1] = offsets[i] + width
 	}
 	services := c.Services()
 	viewport.Draw(func(_ *ui.Painter, r ui.Rect) {
@@ -446,10 +459,14 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 						})
 					}
 					group.Children(func() {
+						rowOffsets := layout.spanRowOffsets(section)
 						for i, row := range section.rows {
 							r := ui.Grid(c.Key(row.key)).FillWidth().ColumnTracks(tracks...).Gap(0).AlignItems(ui.Stretch).Role(ui.RoleRow).RowIndex(row.index)
+							if section.hasRowSpans {
+								layout.placeSpanRow(c, r, section, row, i, rowOffsets)
+							}
 							border := section.kind == tableHeader || i < len(section.rows)-1
-							if border {
+							if border && len(row.crossings) == 0 {
 								r.InsetShadow(0, -1, 0, 0, t.Border)
 							}
 							if row.props.Selected {
@@ -464,6 +481,9 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 								row.props.Style(r)
 							}
 							r.Children(func() {
+								if border && len(row.crossings) > 0 {
+									tableSpanningRowBorder(c, t.Border, offsets, row.crossings)
+								}
 								for _, cell := range row.cells {
 									pc := cell.props
 									align := columns[cell.col].Align
@@ -479,6 +499,11 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 									}
 									box := ui.Column(c.Key(cell.key.Cell)).ColumnStart(cell.col + 1).ColumnSpan(cell.span).MinWidth(0).Padding(8).Justify(ui.Center).AlignItems(align).
 										Role(ui.RoleCell).RowIndex(row.index).ColumnIndex(cell.col + 1)
+									if cell.rowSpan > 1 {
+										left, right := offsets[cell.col], offsets[cell.col+cell.span]
+										height := rowOffsets[i+cell.rowSpan] - rowOffsets[i]
+										box.Absolute().Start(left).Top(0).Width(right - left).Height(max(height, layout.spanHeights[cell.key])).RowSpan(cell.rowSpan)
+									}
 									if pc.Checkbox {
 										box.Padding(8, 0, 8, 8)
 									}
@@ -508,6 +533,13 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 											}
 										})
 										key := cell.key
+										verticalPadding := float32(16)
+										if pc.kind != tableCell {
+											verticalPadding = 0
+										}
+										if cell.rowSpan > 1 {
+											layout.measureSpanHeight(services, cell, inner.LayoutBounds().H+verticalPadding)
+										}
 										// Draw is culled outside the viewport; committed native
 										// layout is still available while constructing this cell.
 										if width := inner.LayoutBounds().W; tableFinite(width) && math.Abs(float64(layout.widths[key]-width)) > .1 {
@@ -515,6 +547,9 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 											services.Invalidate()
 										}
 										inner.Draw(func(_ *ui.Painter, bounds ui.Rect) {
+											if cell.rowSpan > 1 {
+												layout.measureSpanHeight(services, cell, bounds.H+verticalPadding)
+											}
 											if tableFinite(bounds.W) && math.Abs(float64(layout.widths[key]-bounds.W)) > .1 {
 												layout.widths[key] = bounds.W
 												services.Invalidate()

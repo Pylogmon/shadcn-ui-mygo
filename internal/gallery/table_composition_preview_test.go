@@ -30,6 +30,7 @@ func TestCreatorTableSourceConfigurations(t *testing.T) {
 		{"Table Footer (docs)", caption, "INV003", 5, 4, true},
 		{"Table Actions (docs)", "Product actions", "USB-C Hub", 4, 3, false},
 		{"Translated Table", "قائمة بفواتيرك الأخيرة.", "INV007", 9, 4, true},
+		{"Table with Row Spans", "Weekly schedule", "Wednesday", 4, 3, false},
 		{"Create: Basic Table", caption, "INV003", 4, 4, false},
 		{"Create: Table with Footer", caption, "INV003", 5, 4, true},
 		{"Create: Simple Table", "Team members", "emily.watson@acme.com", 4, 3, false},
@@ -62,6 +63,12 @@ func TestCreatorTableSourceConfigurations(t *testing.T) {
 				t.Fatalf("%s: invalid footer span=%+v amount=%+v", tc.option, span, total)
 			}
 		}
+	}
+	choose("Table with Row Spans")
+	team := routeCompositionAccess(t, r, ui.RoleRowHeader, "Design")
+	tuesday := routeCompositionAccess(t, r, ui.RoleCell, "Tuesday")
+	if team.RowSpan != 2 || team.ColumnIndex != 1 || tuesday.ColumnIndex != 2 || tuesday.RowIndex != 3 {
+		t.Fatalf("schedule row span did not reserve its column: team=%+v Tuesday=%+v", team, tuesday)
 	}
 	choose("Create: Simple Table")
 	routeCompositionAccess(t, r, ui.RoleCell, "marcus.rodriguez@acme.com")

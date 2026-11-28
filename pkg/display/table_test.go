@@ -118,6 +118,94 @@ func TestTableStaticCompoundSectionsShareColumnsAndFooterSpan(t *testing.T) {
 	}
 }
 
+func TestTableStaticRowSpanReservesColumnsAndPreservesNativeControls(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			contentHeight := float32(124)
+			value := "draft"
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				TableWith(c, TableOptions{Label: "Schedules"},
+					TableHeader(TableRow(TableRowProps{}, TableHead("Team"), TableHead("Morning"), TableHead("Afternoon"))),
+					TableBody(
+						TableRow(TableRowProps{Key: "monday"},
+							TableRowHead("", TableCellProps{Key: "team", RowSpan: 2, Style: func(cell ui.Element) { cell.Label("Team A") },
+								Content: func(c *ui.Context) {
+									ui.Column(c).Width(110).Height(contentHeight).Justify(ui.End).Children(func() {
+										ui.TextInput(c, &value).FillWidth().Label("Team name")
+									})
+								}}), TableCell("Monday morning"), TableCell("Monday afternoon")),
+						TableRow(TableRowProps{Key: "tuesday", Selected: true}, TableCell("Tuesday", TableCellProps{ColSpan: 2}))),
+					TableFooter(TableRow(TableRowProps{}, TableCell("Total", TableCellProps{ColSpan: 3}))),
+				)
+				ui.Button(c, "After table")
+			}, 540, 400)
+			r.SetDirection(direction)
+			team := tableAccess(t, r, ui.RoleRowHeader, "Team A")
+			monday := tableAccess(t, r, ui.RoleCell, "Monday morning")
+			tuesday := tableAccess(t, r, ui.RoleCell, "Tuesday")
+			total := tableAccess(t, r, ui.RoleCell, "Total")
+			table := tableAccess(t, r, ui.RoleTable, "Schedules")
+			if table.Invalid || table.RowCount != 4 || table.ColumnCount != 3 || team.RowSpan != 2 || team.RowIndex != 2 || team.ColumnIndex != 1 ||
+				tuesday.RowIndex != 3 || tuesday.ColumnIndex != 2 || tuesday.ColumnSpan != 2 || total.ColumnIndex != 1 {
+				t.Fatalf("unexpected table coordinates or spans: table=%+v team=%+v Tuesday=%+v Total=%+v", table, team, tuesday, total)
+			}
+			if team.Bounds.H < contentHeight || math.Abs(float64(team.Bounds.Y+team.Bounds.H-tuesday.Bounds.Y-tuesday.Bounds.H)) > .25 ||
+				math.Abs(float64(monday.Bounds.Y+monday.Bounds.H-tuesday.Bounds.Y)) > .25 {
+				t.Fatalf("row heights did not cover the spanning cell: team=%v Monday=%v Tuesday=%v", team.Bounds, monday.Bounds, tuesday.Bounds)
+			}
+			if direction == ui.LeftToRight && team.Bounds.X+team.Bounds.W > tuesday.Bounds.X+.25 ||
+				direction == ui.RightToLeft && tuesday.Bounds.X+tuesday.Bounds.W > team.Bounds.X+.25 {
+				t.Fatalf("spanning cell overlaps the next logical column: team=%v Tuesday=%v", team.Bounds, tuesday.Bounds)
+			}
+			field := tableAccess(t, r, ui.RoleTextField, "Team name").Bounds
+			if field.Y+field.H/2 <= tuesday.Bounds.Y {
+				t.Fatalf("test editor never reached the next row: field=%v Tuesday=%v", field, tuesday.Bounds)
+			}
+			r.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+			if !r.Focused("Team name") {
+				t.Fatal("the next row intercepted a click in the spanning cell")
+			}
+			r.Key(ui.Cmd, ui.KeyA)
+			contentHeight = 44
+			r.Frame()
+			r.Type("updated")
+			if value != "updated" || !r.Focused("Team name") || tableAccess(t, r, ui.RoleRowHeader, "Team A").Bounds.H >= team.Bounds.H {
+				t.Fatalf("shrinking spanning content lost selection, focus or row reflow: value=%q", value)
+			}
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("After table") {
+				t.Fatal("the spanning control changed the table's Tab exit")
+			}
+			r.Advance(time.Second)
+			if r.FramePending() {
+				t.Fatal("settled spans kept the table drawing")
+			}
+		})
+	}
+}
+
+func TestTableStaticCombinedSpanFindsAFreeColumnRun(t *testing.T) {
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		TableWith(c, TableOptions{Label: "Combined spans"},
+			TableHeader(
+				TableRow(TableRowProps{}, TableHead("Name"), TableHead("Availability", TableCellProps{ColSpan: 2, RowSpan: 8})),
+				TableRow(TableRowProps{}, TableHead("Follow-up", TableCellProps{ColSpan: 2})),
+			),
+			TableBody(TableRow(TableRowProps{}, TableCell("First cell in body"))),
+		)
+	}, 500, 280)
+	table := tableAccess(t, r, ui.RoleTable, "Combined spans")
+	availability := tableAccess(t, r, ui.RoleColumnHeader, "Availability")
+	followup := tableAccess(t, r, ui.RoleColumnHeader, "Follow-up")
+	body := tableAccess(t, r, ui.RoleCell, "First cell in body")
+	if table.Invalid || table.ColumnCount != 5 || availability.ColumnIndex != 2 || availability.ColumnSpan != 2 || availability.RowSpan != 2 ||
+		followup.ColumnIndex != 4 || followup.ColumnSpan != 2 || body.ColumnIndex != 1 || availability.Bounds.Y+availability.Bounds.H > body.Bounds.Y+.25 {
+		t.Fatalf("combined span overlapped a slot or crossed a section: table=%+v availability=%+v follow-up=%+v body=%+v", table, availability, followup, body)
+	}
+}
+
 func TestTableStaticSelectedExpandedAndLastBorderPixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {

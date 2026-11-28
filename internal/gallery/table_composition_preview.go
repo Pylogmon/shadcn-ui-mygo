@@ -26,6 +26,7 @@ var tableCompositionRecipes = []control.Option{
 	{Value: "footer", Label: "Table Footer (docs)"},
 	{Value: "actions", Label: "Table Actions (docs)"},
 	{Value: "rtl", Label: "Translated Table"},
+	{Value: "row-span", Label: "Table with Row Spans"},
 	{Value: "create-basic", Label: "Create: Basic Table"},
 	{Value: "create-footer", Label: "Create: Table with Footer"},
 	{Value: "create-simple", Label: "Create: Simple Table"},
@@ -108,6 +109,16 @@ func (p *tableCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
 		right = ui.Start
 	}
 	switch p.recipe {
+	case "row-span":
+		opts.Label = tr(c, "Weekly schedule")
+		display.TableWith(c, opts,
+			display.TableHeader(display.TableRow(display.TableRowProps{}, display.TableHead(tr(c, "Workstream")), display.TableHead(tr(c, "Day")), display.TableHead(tr(c, "Status")))),
+			display.TableBody(
+				display.TableRow(display.TableRowProps{Key: "monday"}, display.TableRowHead(tr(c, "Design"), display.TableCellProps{RowSpan: 2}), display.TableCell(tr(c, "Monday")), display.TableCell(tr(c, "In Progress"))),
+				display.TableRow(display.TableRowProps{Key: "tuesday"}, display.TableCell(tr(c, "Tuesday")), display.TableCell(tr(c, "Pending"))),
+				display.TableRow(display.TableRowProps{Key: "wednesday"}, display.TableRowHead(tr(c, "Engineering")), display.TableCell(tr(c, "Wednesday")), display.TableCell(tr(c, "Done"))),
+			),
+		)
 	case "actions", "create-actions", "create-input":
 		p.products(c, h, opts, &right)
 	case "create-simple":
