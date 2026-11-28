@@ -1202,6 +1202,45 @@ def menu_metrics(source, digest):
     return {"sourceSHA256": digest, "panels": panels}
 
 
+def navigation_menu_metrics(source, digest):
+    def classes(part):
+        rule = r"^  \.cn-navigation-menu-" + re.escape(part) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def value(words, prefix, default=None):
+        return next((word.removeprefix(prefix) for word in words if word.startswith(prefix)), default)
+
+    def spacing(words, prefix):
+        return 4 * float(value(words, prefix))
+
+    trigger, link, content, panel, indicator = (classes(part) for part in ("trigger", "link", "content", "popup", "indicator-arrow"))
+    font, line = {"text-xs": (12, 4 / 3), "text-xs/relaxed": (12, 1.625), "text-sm": (14, 20 / 14)}[
+        next(word for word in trigger if word in ("text-xs", "text-xs/relaxed", "text-sm"))
+    ]
+    ring_alpha = float(value(panel, "ring-foreground/")) / 100
+    return {
+        "sourceSHA256": digest,
+        "font": font,
+        "line": line,
+        "triggerX": spacing(trigger, "px-"),
+        "triggerY": spacing(trigger, "py-"),
+        "triggerRadius": radius[value(trigger, "rounded-")],
+        "ring": int(re.search(r"focus-visible:ring-\[?(\d+)", " ".join(trigger))[1]),
+        "ringAlpha": float(value(trigger, "focus-visible:ring-ring/")) / 100,
+        "linkPad": 4 * float(value(link, "in-data-[slot=navigation-menu-content]:p-", value(link, "p-"))),
+        "linkRadius": radius[value(link, "in-data-[slot=navigation-menu-content]:rounded-")],
+        "icon": spacing(link, "[&_svg:not([class*='size-'])]:size-"),
+        "gap": spacing(link, "gap-"),
+        "contentPad": spacing(content, "p-"),
+        "contentEnd": 4 * float(value(content, "pr-", value(content, "p-"))),
+        "indicatorRadius": radius[value(indicator, "rounded-tl-", "none")],
+        "panelRadius": radius[value(panel, "rounded-")],
+        "panelRing": ring_alpha,
+        "darkPanelRing": float(value(panel, "dark:ring-foreground/", 100 * ring_alpha)) / 100,
+        "panelShadow": 2 if "shadow-lg" in panel else 1 if "shadow-md" in panel else 0,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1210,7 +1249,7 @@ extractors = {
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
-    "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics,
+    "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

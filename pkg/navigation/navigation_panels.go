@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -309,6 +310,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		return ui.Element{}, errors.New("navigation: NavigationMenuWith needs a live context, stable key and route pointer")
 	}
 	t := theme.TokensOf(c)
+	style := navigationMenuStyleOf(t.Style)
 	label := p.Label
 	if label == "" {
 		label = "Main navigation"
@@ -409,8 +411,10 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	}
 	root.Children(func() {
 		for i, it := range p.Items {
+			hasPanel := navigationHasPanel(it)
 			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(it.Key)).Bind(s.handles[it.Key]).Label(it.Label).Description(it.Description).Disabled(it.Disabled).DimDisabled(false).
-				Height(36).PaddingX(16).Gap(4).Radius(t.RadiusMD()).FontSize(14).FontWeight(500).TextColor(t.Foreground).AlignItems(ui.Center).Cursor(ui.CursorPointer))
+				AlignItems(ui.Center).Cursor(ui.CursorPointer))
+			style.applyTrigger(c, trigger, hasPanel)
 			trigger.Draw(func(_ *ui.Painter, bounds ui.Rect) {
 				if s.bounds[it.Key] != bounds {
 					s.bounds[it.Key] = bounds
@@ -418,7 +422,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				}
 			})
 			triggers = append(triggers, trigger)
-			if navigationHasPanel(it) {
+			if hasPanel {
 				trigger.HasPopup(ui.PopupDialog).Expanded(s.open && s.active == it.Key)
 				if navigationRoute(it.Links, *selected) {
 					trigger.Current(ui.CurrentPage)
@@ -426,7 +430,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			} else {
 				trigger.Role(ui.RoleLink).Current(ui.CurrentNone)
 				if it.Key == *selected {
-					trigger.Current(ui.CurrentPage)
+					trigger.Current(ui.CurrentPage).Background(t.Muted.Alpha(.5))
 				}
 			}
 			if trigger.IsDisabled() {
@@ -447,7 +451,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				focus = navigationNext(p.Items, -1, 1, false)
 			case trigger.Shortcut(0, ui.KeyEnd):
 				focus = navigationNext(p.Items, len(p.Items), -1, false)
-			case navigationHasPanel(it):
+			case hasPanel:
 				last := openLast != ui.KeyUnknown && trigger.Shortcut(0, openLast)
 				if trigger.Shortcut(0, openFirst) || last {
 					if s.requestOpen(p, i, NavigationMenuListNavigation, true, last) {
@@ -457,7 +461,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				}
 			}
 			if trigger.Clicked() && !trigger.IsDisabled() {
-				if navigationHasPanel(it) {
+				if hasPanel {
 					openKey = true
 					if s.open && s.active == it.Key {
 						s.requestClose(p, NavigationMenuTriggerPress, true, false)
@@ -470,19 +474,21 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			}
 			trigger.Children(func() {
 				if it.Icon != nil {
-					ui.Icon(c, it.Icon).Size(16, 16)
+					ui.Icon(c, it.Icon).Size(style.icon, style.icon)
 				}
 				ui.Text(c, it.Label).SingleLine()
-				if navigationHasPanel(it) {
+				if hasPanel {
 					angle := caretAngle
 					if s.open && s.active == it.Key {
 						angle += 180
 					}
-					ui.Icon(c, outlined.KeyboardArrowDown()).Size(12, 12).AccessHidden(true).Rotate(navigationAnimate(trigger, "caret", angle, navigationDuration(c, p)))
+					ui.Icon(c, outlined.KeyboardArrowDown()).Size(12, 12).Translate(0, 1).AccessHidden(true).
+						Rotate(navigationAnimate(trigger, "caret", angle, navigationDuration(c, p)))
 				}
 				if s.open && s.active == it.Key {
 					transition := ui.ElementTransition{Duration: navigationDuration(c, p), Match: navigationIndicatorKey{key}, Ease: motion.EaseOut, Colors: true}
-					marker := ui.Box(c).Absolute().Size(8, 8).Rotate(45).Background(t.Popover).Border(1, t.Border).IgnoreInput(true).AccessHidden(true).Transition(transition)
+					marker := ui.Box(c).Absolute().Size(8, 8).Rotate(45).Background(t.Border).
+						Radius(t.Radius*style.indicatorRadius, 0, 0, 0).IgnoreInput(true).AccessHidden(true).Transition(transition)
 					markerSide := s.observedSide
 					if markerSide == "" {
 						markerSide = side
@@ -616,7 +622,6 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	duration := navigationDuration(c, p)
 	w := navigationAnimate(root, "viewport-width", width, duration)
 	hh := navigationAnimate(root, "viewport-height", height, duration)
-	zero := float32(0)
 	gap := p.Gap
 	if gap == 0 {
 		gap = 8
@@ -638,14 +643,14 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	})
 	props := desktop.PopoverProps{Label: p.Items[active].Label, Width: max(1, int(math.Ceil(float64(w)))), Height: max(1, int(math.Ceil(float64(hh)))), Gap: gap,
 		Side: side, Align: align, AlignOffset: p.AlignOffset, SideOffset: p.SideOffset,
-		Plain: true, ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, Revision: s.revision,
+		ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentRole: ui.RoleGroup, Revision: s.revision,
 		OnBeforeDismiss: func() bool {
 			return !s.open || s.requestClose(p, NavigationMenuNativeDismiss, true, false)
 		},
 		OnDismiss: func() { s.requestClose(p, NavigationMenuNativeDismiss, true, false) },
 	}
 	s.popupOpen = s.open
-	err := host.Popover(c, key, anchor, &s.popupOpen, props, func(child *ui.Context) {
+	err := desktop.NavigationMenuPopover(c, host, key, anchor, &s.popupOpen, props, func(child *ui.Context) {
 		navPanelView(child, host, key, s, p, choose)
 	})
 	if err != nil {
@@ -726,6 +731,7 @@ func (s *navigationPanelState) observePointerDevice(ev ui.InputEvent) bool {
 
 func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPanelState, p NavigationMenuProps, choose func(string, bool)) {
 	t := theme.TokensOf(c)
+	style := navigationMenuStyleOf(t.Style)
 	active := navigationKey(p.Items, s.active)
 	if active < 0 {
 		return
@@ -740,7 +746,8 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 		s.observedSide = side
 		s.parent.Invalidate()
 	}
-	viewport := ui.Box(c).Fill().Clip().Role(ui.RoleNavigation).Label(p.Items[active].Label + " links")
+	radius := t.Radius * popupstyle.Of(t, popupstyle.NavigationMenu).Radius
+	viewport := ui.Box(c).Fill().Clip().ClipInset(0, 0, 0, 0, radius).Role(ui.RoleNavigation).Label(p.Items[active].Label + " links")
 	ownsFocus := ui.Local(viewport, "owns-window-focus", func() bool { return false })
 	leaveTab := func(backward bool) {
 		if s.requestClose(p, NavigationMenuFocusOut, true, true) && p.OnTab != nil {
@@ -801,8 +808,9 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				continue
 			}
 			visible := current && s.open && item.Key == s.active
-			body := ui.Column(c.Key(item.Key)).Absolute().Top(0).Left(0).Width(navigationWidth(p, item)).Padding(12).Gap(4).
-				Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(item.Label).Disabled(!visible).DimDisabled(false).AccessHidden(!visible).IgnoreInput(!visible).Focusable().TabStop(false)
+			body := ui.Column(c.Key(item.Key)).Absolute().Top(0).Left(0).Width(navigationWidth(p, item)).
+				Padding(style.contentPad).PaddingEnd(style.contentEnd).Role(ui.RoleGroup).Label(item.Label).
+				Disabled(!visible).DimDisabled(false).AccessHidden(!visible).IgnoreInput(!visible).Focusable().TabStop(false)
 			if item.Content == nil {
 				body.FocusGroup(ui.Vertical)
 			} else {
@@ -858,15 +866,16 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				}
 			}
 			body.Children(func() {
-				scroll := ui.Scroll(c).FillWidth().MaxHeight(maxHeight - 24).Gap(4)
+				verticalPadding := 2 * style.contentPad
+				scroll := ui.Scroll(c).FillWidth().MaxHeight(max(1, maxHeight-verticalPadding)).Gap(4)
 				if item.Height > 0 {
-					scroll.Height(max(16, item.Height-24))
+					scroll.Height(max(1, min(item.Height, maxHeight)-verticalPadding))
 				}
 				scroll.Children(func() {
 					if item.Content != nil {
 						item.Content(c, func(route string) { panelChoose(route, false) })
 					} else {
-						navigationLinks(c, item.Links, max(1, item.Columns), s.selected, panelChoose, &links, false)
+						navigationLinks(c, style, item.Links, max(1, item.Columns), s.selected, panelChoose, &links, false)
 					}
 				})
 			})
@@ -925,8 +934,9 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	}
 }
 
-func navigationLinks(c *ui.Context, items []NavItem, columns int, selected string, choose func(string, bool), links *[]ui.Element, disabled bool) {
+func navigationLinks(c *ui.Context, style navigationMenuStyle, items []NavItem, columns int, selected string, choose func(string, bool), links *[]ui.Element, disabled bool) {
 	t := theme.TokensOf(c)
+	font := theme.ControlFontSize(c, style.font, 0)
 	gap := float32(0)
 	if columns > 1 {
 		gap = 8
@@ -935,16 +945,17 @@ func navigationLinks(c *ui.Context, items []NavItem, columns int, selected strin
 		for _, item := range items {
 			if len(item.Children) > 0 {
 				ui.Column(c.Key(item.Key)).Gap(4).Disabled(disabled || item.Disabled).DimDisabled(false).Children(func() {
-					ui.Text(c, item.Label).FontSize(12).FontWeight(500).TextColor(t.MutedForeground).Padding(8)
-					navigationLinks(c, item.Children, 1, selected, choose, links, disabled || item.Disabled)
+					ui.Text(c, item.Label).FontSize(font).FontWeight(500).TextColor(t.MutedForeground).Padding(style.linkPad)
+					navigationLinks(c, style, item.Children, 1, selected, choose, links, disabled || item.Disabled)
 				})
 				continue
 			}
 			disabled := disabled || item.Disabled
 			link := motion.ApplyTransition(c, ui.ButtonBase(c.Key(item.Key)).Role(ui.RoleLink).Label(item.Label).Description(item.Description).Disabled(disabled).DimDisabled(false).
-				Column().AlignItems(ui.Start).Gap(4).Padding(8).Radius(t.RadiusSM()).TextColor(t.Foreground).Cursor(ui.CursorPointer)).MinWidth(0)
+				Column().AlignItems(ui.Start).Gap(4).Padding(style.linkPad).Radius(t.Radius*style.linkRadius).
+				FontSize(font).LineHeight(style.line).TextColor(t.PopoverForeground).Cursor(ui.CursorPointer).FocusRing(false)).MinWidth(0)
 			if item.Icon != nil && item.Description == "" {
-				link.Row().Gap(8).AlignItems(ui.Center)
+				link.Row().Gap(style.gap).AlignItems(ui.Center)
 			}
 			if !disabled {
 				*links = append(*links, link)
@@ -959,11 +970,12 @@ func navigationLinks(c *ui.Context, items []NavItem, columns int, selected strin
 			}
 			link.Children(func() {
 				if item.Icon != nil {
-					ui.Icon(c, item.Icon).Size(16, 16)
+					ui.Icon(c, item.Icon).Size(style.icon, style.icon)
 				}
-				ui.Text(c, item.Label).FontSize(14).FontWeight(500).LineHeight(1)
+				title := ui.Text(c, item.Label)
 				if item.Description != "" {
-					ui.Text(c, item.Description).FontSize(14).MaxLines(2).TextColor(t.MutedForeground)
+					title.FontWeight(500).LineHeight(1)
+					ui.Text(c, item.Description).MaxLines(2).TextColor(t.MutedForeground)
 				}
 			})
 			if link.Clicked() && !disabled {

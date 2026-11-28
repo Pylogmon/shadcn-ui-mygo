@@ -533,7 +533,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			h.finishExit(e)
 			return
 		}
-	} else if (e.props.appearance != 0 || e.props.tooltipSurface) && !e.props.SystemStyle && !e.spec.SystemPopover {
+	} else if (e.props.appearance != 0 && e.props.appearance != popupstyle.NavigationMenu || e.props.tooltipSurface) && !e.props.SystemStyle && !e.spec.SystemPopover {
 		attachment := e.observedAttachment(5)
 		duration := popupMotionDuration
 		if e.props.tooltipSurface {
@@ -665,6 +665,15 @@ func Popover(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, 
 	if p.menuMotion == menuMotionNone {
 		p.appearance = popupstyle.Popover
 	}
+	return h.Popover(c, key, anchor, open, p, content)
+}
+
+// NavigationMenuPopover hosts navigation content with the current shadcn
+// navigation panel surface. The caller controls content layout and transitions.
+func NavigationMenuPopover(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, p PopoverProps, content func(*ui.Context)) error {
+	p.Plain = true
+	p.SystemStyle = false
+	p.appearance = popupstyle.NavigationMenu
 	return h.Popover(c, key, anchor, open, p, content)
 }
 

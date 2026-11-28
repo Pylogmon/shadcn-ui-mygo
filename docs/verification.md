@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Navigation Menu 的触发项、链接、方向标记和弹出面板接入八套共享样式。148 项定向检查通过，覆盖固定 CSS 度量、面板的圆角和描边像素，以及 RTL 下切换样式后保留原窗口、编辑焦点和选区。固定 CSS 度量可重复生成，macOS Gallery 构建通过。Gallery 的 Hover Card 样式切换用例在改动前也会失败，本轮通过数未计入该项。 [导航菜单](navigation.md)
 - Dropdown Menu、Context Menu 和 Menubar 接入八套共享样式。212 项定向检查通过，覆盖固定 CSS 度量、菜单内容与窗口尺寸、RTL 下换样式保留同一个 Flyout 和键盘高亮，并验证 Select 共用路径。固定 CSS 度量可重复生成，macOS Gallery 构建通过。Gallery 的 `TestCreatorMenuPresetsNormalizeExportUndoAndRestoreSolidAccent` 在本次改动前已报 `ui: no context menu is shown`，本轮定向通过数未计入该项。 [菜单布局](menu-content.md)
 - Base Toast 和 Sonner 接入八套卡片圆角。188 项定向检查通过，覆盖 Base 按钮与图标尺寸、3 DIP 键盘焦点环、LTR 与 RTL 下扩展关闭区域的点击，以及换样式后保留原到期时间和 Gallery 的键盘撤销。固定 CSS 度量可重复生成，macOS Gallery 构建通过。 [通知样式](toast.md)
 - Sidebar 的两个入口接入八套共享样式。286 项定向检查通过，覆盖菜单行高与组间距、分组标题大小写、子菜单图标像素、焦点环、20 DIP 行操作以及 Gallery 切换样式后保留输入选区和当前路由。固定 CSS 度量可重复生成，macOS Gallery 与独立 Sidebar 示例构建通过。 [侧栏样式](sidebar.md)

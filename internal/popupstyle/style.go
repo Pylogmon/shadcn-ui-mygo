@@ -10,6 +10,7 @@ type Kind uint8
 const (
 	Popover Kind = iota + 1
 	HoverCard
+	NavigationMenu
 )
 
 type Style struct {
@@ -24,6 +25,9 @@ type Style struct {
 }
 
 func Of(t *theme.Tokens, kind Kind) Style {
+	if kind == NavigationMenu {
+		return navigationMenu(t.Style)
+	}
 	s := Style{
 		Padding: 16, Gap: 16, Radius: .8, Ring: .1, DarkRing: .1, Font: 14, Line: 20.0 / 14,
 		HoverWidth: 256, Shadow: 1, HeaderGap: 4, TitleFont: 14, TitleLine: 20.0 / 14,
@@ -63,6 +67,23 @@ func Of(t *theme.Tokens, kind Kind) Style {
 	return s
 }
 
+func navigationMenu(preset theme.Style) Style {
+	s := Style{Radius: 1, Ring: .1, DarkRing: .1, Font: 14, Line: 20.0 / 14}
+	switch preset {
+	case theme.StyleLyra:
+		s.Radius, s.Font, s.Line = 0, 12, 4.0/3
+	case theme.StyleMira:
+		s.Radius, s.Font, s.Line = 1.4, 12, 1.625
+	case theme.StyleMaia:
+		s.Radius, s.Ring, s.DarkRing = 1.8, .05, .05
+	case theme.StyleLuma, theme.StyleRhea:
+		s.Radius, s.Ring, s.Shadow = 2.2, .05, 2
+	case theme.StyleSera:
+		s.Radius, s.Shadow = 0, 1
+	}
+	return s
+}
+
 func (s Style) Apply(panel ui.Element, t *theme.Tokens, padding, font float32) {
 	radius := t.Radius * s.Radius
 	alpha := s.Ring
@@ -74,6 +95,8 @@ func (s Style) Apply(panel ui.Element, t *theme.Tokens, padding, font float32) {
 		TextColor(t.PopoverForeground).FontSize(font).LineHeight(s.Line).
 		DrawOver(func(p *ui.Painter, r ui.Rect) { p.Stroke(r, ring, radius, 1) })
 	switch s.Shadow {
+	case 0:
+		panel.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, .1))
 	case 3:
 		panel.Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, .25))
 	case 2:

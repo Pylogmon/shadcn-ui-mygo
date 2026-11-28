@@ -52,6 +52,8 @@ Content 必须使用传入的子 Context，不能引用父窗口某帧的 Elemen
 
 零 Height 自动测量内容，零 Width 使用组件默认宽度；各项可以有不同尺寸。标准 MyGo 后端在同一窗口内调整几何并保留已访问面板的局部状态；只有其他不可变原生选项变化才重建。注入后端若不实现 `desktop.SizeSurface`，保留原来的尺寸变化重建行为。`Duration` 为负或桌面减少动画时直接采用目标几何。
 
+自绘触发项、内容链接、方向标记和弹出面板会随八套共享样式更新。样式控制字号、内边距、圆角、描边和触发项焦点环，面板按新内距重新测量。切换样式时，标准后端保留同一个窗口以及里面的编辑焦点和选区。 [固定 CSS 度量](../pkg/navigation/testdata/navigation-menu-style-metrics.json)
+
 横排自绘面板默认在触发器下方，LTR 对齐左侧，RTL 对齐右侧。`Side` 可选上下左右，也可跟随阅读方向选择行首或行尾。`Align` 可沿贴合边选择开头、居中或末尾，`AlignOffset` 可在面板打开时沿这条边移动同一个窗口。`SideOffset` 可覆盖默认 8 DIP 的 `Gap`，显式传 `new(0)` 可消除间距，负值可让面板与触发器重叠。系统主题模式的间距和最终落位由平台决定。自绘面板的标记跟随可确认的实际落位，面板贴近屏幕边缘翻转时也会换边。更改侧边、对齐方式或间距时，后端可能重建窗口。 [固定 Navigation Menu 源码](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/navigation-menu.tsx#L103-L124)
 
 `DefaultOpenKey` 在自绘导航首次可用时打开指定面板。应用需要直接控制展开状态时，可以传入 `OpenKey`，其值是面板项的 `Key`，空字符串表示关闭。`OnOpenChange` 会报告交互请求及原因。应用可在回调中给 `OpenKey` 指向的变量赋值以立即接受，也可调用 `event.Cancel()` 保留当前面板。直接修改该变量时，在下一次父窗口渲染时同步，无需触发回调。`selected` 仍表示选中的路由，取消由链接激活发起的关闭请求时，链接照常提交。系统菜单的展开状态由平台管理。 [固定 Base UI 导航状态源码](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/root/NavigationMenuRoot.tsx)
