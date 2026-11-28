@@ -42,7 +42,9 @@ control.FileInput(c, &app.paths, control.FileInputProps{
 
 日期使用 MyGo 的本地化日期按钮和日历，支持系统键盘选择和 Escape 取消。更改日期保留 `time.Time` 的时钟字段与 Location。时间使用原生小时、分钟及 AM/PM 分段，按用户的 12/24 小时制显示。数字、Up/Down 和段间左右键由原生控件处理。
 
-Time 的 Handle、Invalid、描述和错误关联位于原生 group。Field 和 LabelFor 同时设置标签值与 LabelledBy，内部段会继承可读的标签前缀。SDK 未公开段部件、每段的 Field 元数据、指定段焦点或只读能力，因此 Time 不暴露 ReadOnly/AutoFocus；InputGroup 可以组合外观，但点击前缀不能指定内部时间段。内部段的焦点高亮由 SDK 负责。Date 支持实际按钮的 Handle 和 AutoFocus。
+可编辑的内联 Time 把 Handle、Invalid、描述和错误关联放在原生组上。Field 和 LabelFor 给组设置标签，内部时间段继承可读的标签前缀。用户可以通过 Tab 和方向键进入原生时间段。指定段的程序聚焦需要 MyGo 公开分段接口。Date 的 Handle 和 AutoFocus 作用于日期按钮。
+
+日期和时间的 `ReadOnly` 模式使用可选择、可复制的原生文本字段。文案按当前地区和 12／24 小时制格式化，Handle 与 Field 关联指向文本字段。应用可以直接更新显示值。切换到只读时会丢弃打开的选择器草稿。可在独立输入示例的 **Basic and Field states** 试用两个只读字段。
 
 ### 可选日期和时间
 
@@ -58,6 +60,8 @@ control.TimeInput(c, &app.time, control.TimeInputProps{
 ```
 
 空字段从保留值开始编辑，零 `time.Time` 使用本地当天和午夜作为草稿。当天或午夜都可以作为有效值确认。`OnEmptyChange` 在用户改变是否为空时先通知，有效值发生变化或从空变为有值时再调用 `OnChange`。应用可以在 `OnEmptyChange` 中拒绝这次切换，也可以同步替换值或空状态并关闭旧草稿。可选模式的 Handle 绑定触发按钮，`Label` 同时命名打开后的选择器。文案可通过 `Placeholder`、`ApplyLabel`、`CancelLabel`、`ClearLabel` 本地化。
+
+`Optional.AutoFocus` 在可选日期或时间字段首次出现时聚焦触发按钮。用户激活按钮后打开选择器，按 Escape 回到按钮。只读模式下，自动聚焦和空值占位文字都作用于文本字段。
 
 文件输入是主题化原生按钮，用户通过点击或键盘激活后才调用 `mygo.Dialog.Open`。对话框在 View 外运行；结果通过值和弱 Services 请求新构建，再使用当前属性中的 `OnChange` / `OnError`。取消保留原选择，等待时禁用并标记 Busy；卸载或换绑状态会丢弃旧结果。Filters 与回调路径均复制，默认单选只保留首个路径，Multiple 支持多选。应用也可提供长期拥有的 `FilePicker`，它只能携带值与原生 Window，不能捕获 Context 或 Element。绑定值是桌面本地路径，不是浏览器 File/Blob。
 

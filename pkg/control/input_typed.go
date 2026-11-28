@@ -294,23 +294,23 @@ func numberStepperSize(size Size) Size {
 
 // DateInputProps configures a native localized date field.
 type DateInputProps struct {
-	Label, Description           string
-	Size                         Size
-	Disabled, Invalid, AutoFocus bool
-	Handle                       *ui.Handle
-	OnChange                     func(time.Time)
-	Optional                     DateTimeOptionalProps
+	Label, Description                     string
+	Size                                   Size
+	Disabled, Invalid, AutoFocus, ReadOnly bool
+	Handle                                 *ui.Handle
+	OnChange                               func(time.Time)
+	Optional                               DateTimeOptionalProps
 }
 
 // TimeInputProps configures the native time field. Handle targets the inline
-// group or the optional picker's trigger.
+// group, the optional picker's trigger or the read-only text field.
 type TimeInputProps struct {
-	Label, Description string
-	Size               Size
-	Disabled, Invalid  bool
-	Handle             *ui.Handle
-	OnChange           func(time.Time)
-	Optional           DateTimeOptionalProps
+	Label, Description          string
+	Size                        Size
+	Disabled, Invalid, ReadOnly bool
+	Handle                      *ui.Handle
+	OnChange                    func(time.Time)
+	Optional                    DateTimeOptionalProps
 }
 
 func dateTimeAppearance(c *ui.Context, e ui.Element, p InputProps, handle *ui.Handle) ui.Element {
@@ -326,11 +326,16 @@ func dateTimeAppearance(c *ui.Context, e ui.Element, p InputProps, handle *ui.Ha
 
 // DateInput uses the native localized calendar and preserves the bound value's
 // time-of-day and Location. Optional.Empty enables a separate picker draft.
+// ReadOnly presents the localized value in a selectable native text field.
 func DateInput(c *ui.Context, value *time.Time, p DateInputProps) ui.Element {
 	if value == nil {
 		panic("control: DateInput requires date state")
 	}
-	appearance := InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus}
+	appearance := InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid,
+		AutoFocus: p.AutoFocus, ReadOnly: p.ReadOnly}
+	if p.ReadOnly {
+		return readOnlyDateTimeInput(c, *value, appearance, p.Handle, p.Optional, false)
+	}
 	if p.Optional.Empty != nil {
 		return optionalDateTimeInput(c, value, appearance, p.Handle, p.Optional, p.OnChange, false)
 	}
@@ -343,11 +348,15 @@ func DateInput(c *ui.Context, value *time.Time, p DateInputProps) ui.Element {
 
 // TimeInput uses native localized segments and preserves the date and Location.
 // Optional.Empty places the segments in a picker with an explicit Apply action.
+// ReadOnly presents the localized value in a selectable native text field.
 func TimeInput(c *ui.Context, value *time.Time, p TimeInputProps) ui.Element {
 	if value == nil {
 		panic("control: TimeInput requires time state")
 	}
-	appearance := InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid}
+	appearance := InputProps{Label: p.Label, Description: p.Description, Size: p.Size, Disabled: p.Disabled, Invalid: p.Invalid, ReadOnly: p.ReadOnly}
+	if p.ReadOnly {
+		return readOnlyDateTimeInput(c, *value, appearance, p.Handle, p.Optional, true)
+	}
 	if p.Optional.Empty != nil {
 		return optionalDateTimeInput(c, value, appearance, p.Handle, p.Optional, p.OnChange, true)
 	}

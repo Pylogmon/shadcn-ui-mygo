@@ -162,6 +162,12 @@ func (s *appState) states(c *ui.Context) {
 	field(c, "Disabled email", func() ui.Element {
 		return control.Input(c, &s.email, control.InputProps{Placeholder: "Email", Disabled: true, Traits: emailTraits})
 	})
+	field(c, "Scheduled date", func() ui.Element {
+		return control.DateInput(c, &s.date, control.DateInputProps{ReadOnly: true})
+	})
+	field(c, "Scheduled time", func() ui.Element {
+		return control.TimeInput(c, &s.clock, control.TimeInputProps{ReadOnly: true})
+	})
 }
 func (s *appState) composition(c *ui.Context) {
 	display.Typography(c, "With controls", display.H3)

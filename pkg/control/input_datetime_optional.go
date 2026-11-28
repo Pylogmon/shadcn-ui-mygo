@@ -19,6 +19,9 @@ type DateTimeOptionalProps struct {
 	Empty                               *bool
 	Placeholder                         string
 	ApplyLabel, CancelLabel, ClearLabel string
+	// AutoFocus focuses the optional field on mount. The picker opens only
+	// when activated.
+	AutoFocus bool
 	// OnEmptyChange runs for user changes, before the accepted OnChange.
 	OnEmptyChange func(bool)
 }
@@ -44,12 +47,12 @@ const (
 
 func optionalDateTimeInput(c *ui.Context, value *time.Time, p InputProps, handle *ui.Handle, opts DateTimeOptionalProps, onChange func(time.Time), clock bool) ui.Element {
 	tokens := theme.TokensOf(c)
-	placeholder, icon := "Select date", outlined.CalendarMonth
+	placeholder, icon := dateTimePlaceholder(opts, clock), outlined.CalendarMonth
 	if clock {
-		placeholder, icon = "Select time", outlined.Schedule
+		icon = outlined.Schedule
 	}
-	placeholder = cmp.Or(opts.Placeholder, placeholder)
 	p.Label = cmp.Or(p.Label, placeholder)
+	p.AutoFocus = p.AutoFocus || opts.AutoFocus
 	trigger := dateTimeAppearance(c, ui.ButtonBase(c), p, handle).
 		Role(ui.RolePopUpButton).HasPopup(ui.PopupDialog).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(8)
 	if !trigger.IsDisabled() {
@@ -141,19 +144,7 @@ func optionalDateTimeInput(c *ui.Context, value *time.Time, p InputProps, handle
 	}
 	text, color := placeholder, tokens.MutedForeground
 	if !*opts.Empty {
-		region := c.Region()
-		if region.HourCycle != 12 && region.HourCycle != 24 {
-			region = i18n.RegionFor(c.Locale())
-			region.Locale = ""
-		}
-		format := i18n.DateOptions{Skeleton: "yMd"}
-		if clock {
-			format = i18n.DateOptions{Skeleton: "jmm", HourCycle: region.HourCycle}
-			if region.HourCycle == 24 {
-				format.Skeleton = "HHmm"
-			}
-		}
-		text, color = i18n.FormatDate(region.FormatLocale(c.Locale()), *value, format), tokens.Foreground
+		text, color = formatDateTimeInput(c, *value, clock), tokens.Foreground
 		trigger.Value(text)
 	}
 	trigger.Expanded(state.open).Children(func() {
@@ -161,4 +152,54 @@ func optionalDateTimeInput(c *ui.Context, value *time.Time, p InputProps, handle
 		ui.Icon(c, icon()).Size(16, 16).Shrink(0).TextColor(tokens.MutedForeground).AccessHidden(true)
 	})
 	return trigger
+}
+
+type readOnlyDateTimeKey uint64
+
+func readOnlyDateTimeInput(c *ui.Context, value time.Time, p InputProps, handle *ui.Handle, opts DateTimeOptionalProps, clock bool) ui.Element {
+	label := "Date"
+	if clock {
+		label = "Time"
+	}
+	text := ""
+	if opts.Empty != nil {
+		p.Placeholder = dateTimePlaceholder(opts, clock)
+		p.AutoFocus = p.AutoFocus || opts.AutoFocus
+	}
+	p.Label = cmp.Or(p.Label, label)
+	if opts.Empty == nil || !*opts.Empty {
+		text = formatDateTimeInput(c, value, clock)
+	}
+	// Give the read-only field a different identity so a caller's stable key
+	// does not retain an open editable calendar or a stale picker draft.
+	root := ui.Box(c).FillWidth().MinWidth(0)
+	root.Key(readOnlyDateTimeKey(root.ID()))
+	var field ui.Element
+	root.Children(func() {
+		field = dateTimeAppearance(c, ui.TextInputBase(c, &text).FontFeatures("tnum"), p, handle)
+	})
+	return field
+}
+
+func dateTimePlaceholder(opts DateTimeOptionalProps, clock bool) string {
+	if clock {
+		return cmp.Or(opts.Placeholder, "Select time")
+	}
+	return cmp.Or(opts.Placeholder, "Select date")
+}
+
+func formatDateTimeInput(c *ui.Context, value time.Time, clock bool) string {
+	region := c.Region()
+	if region.HourCycle != 12 && region.HourCycle != 24 {
+		region = i18n.RegionFor(c.Locale())
+		region.Locale = ""
+	}
+	format := i18n.DateOptions{Skeleton: "yMd"}
+	if clock {
+		format = i18n.DateOptions{Skeleton: "jmm", HourCycle: region.HourCycle}
+		if region.HourCycle == 24 {
+			format.Skeleton = "HHmm"
+		}
+	}
+	return i18n.FormatDate(region.FormatLocale(c.Locale()), value, format)
 }

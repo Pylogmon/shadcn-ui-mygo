@@ -73,6 +73,11 @@ func TestFixedInputExamplesAndFieldStates(t *testing.T) {
 				if !a.Invalid || !b.Disabled {
 					t.Fatal("source states lost")
 				}
+				for _, label := range []string{"Scheduled date", "Scheduled time"} {
+					if field, ok := r.AccessByRole(ui.RoleTextField, label); !ok || !field.ReadOnly || field.Value == "" {
+						t.Fatalf("missing populated read-only field %q: %+v", label, field)
+					}
+				}
 			case "composition":
 				a, _ := r.AccessByRole(ui.RoleTextField, "Amount")
 				if a.Bounds.W <= 0 {

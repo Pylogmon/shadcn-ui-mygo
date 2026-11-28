@@ -112,6 +112,121 @@ func TestTimeInputOptionalNativeSegmentsAndReplacement(t *testing.T) {
 	}
 }
 
+func TestDateTimeReadOnlyFieldsCopyLocalizedValuesAndKeepPresence(t *testing.T) {
+	loc := time.FixedZone("wall clock", -8*3600)
+	seed := time.Date(2026, 11, 10, 7, 6, 4, 42, loc)
+	for _, tc := range []struct {
+		name, displayed, updated string
+		clock                    bool
+	}{
+		{name: "date", displayed: "10/11/2026", updated: "12/11/2026"},
+		{name: "time", displayed: "07:06", updated: "08:06", clock: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value, empty, changes, presence := seed, false, 0, 0
+			var handle ui.Handle
+			r := typedTester(func(c *ui.Context) {
+				control.Field(c, control.FieldProps{Label: "Scheduled", Description: "Local time", Error: "Check schedule"}, func() ui.Element {
+					changed := func(time.Time) { changes++ }
+					if tc.clock {
+						return control.TimeInput(c, &value, control.TimeInputProps{ReadOnly: true, Handle: &handle, OnChange: changed,
+							Optional: control.DateTimeOptionalProps{Empty: &empty, Placeholder: "No time set", AutoFocus: true, OnEmptyChange: func(bool) { presence++ }}})
+					}
+					return control.DateInput(c, &value, control.DateInputProps{ReadOnly: true, AutoFocus: true, Handle: &handle, OnChange: changed})
+				})
+			})
+			r.SetRegion(i18n.Region{Locale: "en-GB", HourCycle: 24, FirstWeekday: time.Monday})
+			field, ok := r.AccessByRole(ui.RoleTextField, "Scheduled")
+			if !ok || !field.ReadOnly || !field.Focused || !field.Invalid || field.Value != tc.displayed ||
+				!slices.Contains(field.DescribedBy, "Local time") || !slices.Contains(field.ErrorMessage, "Check schedule") {
+				t.Fatalf("read-only editor metadata: %+v", field)
+			}
+			r.Command("selectAll")
+			r.Command("copy")
+			if r.Clipboard() != tc.displayed {
+				t.Fatalf("native copy=%q want=%q", r.Clipboard(), tc.displayed)
+			}
+			r.SetClipboard("new value")
+			r.Command("paste")
+			r.Key(0, ui.KeyBackspace)
+			r.Key(0, ui.KeyEnter)
+			if value != seed || empty || changes != 0 || presence != 0 {
+				t.Fatalf("read-only input changed: value=%v empty=%t changes=%d presence=%d", value, empty, changes, presence)
+			}
+			if _, open := r.AccessByRole(ui.RoleButton, "Apply"); open {
+				t.Fatal("read-only field opened an editable picker")
+			}
+			value = seed.AddDate(0, 0, 2).Add(time.Hour)
+			r.Frame()
+			updated, _ := r.AccessByRole(ui.RoleTextField, "Scheduled")
+			if updated.Value != tc.updated || changes != 0 || presence != 0 {
+				t.Fatalf("model refresh left a stale native value or fired callbacks: %+v", updated)
+			}
+			if tc.clock {
+				empty = true
+				r.Frame()
+				placeholder, _ := r.AccessByRole(ui.RoleTextField, "Scheduled")
+				if placeholder.Value != "" || placeholder.Placeholder != "No time set" || value.IsZero() || presence != 0 {
+					t.Fatalf("read-only empty state lost its placeholder or retained time: %+v", placeholder)
+				}
+			}
+		})
+	}
+}
+
+func TestTimeInputOptionalAutoFocusOpensOnlyOnActivation(t *testing.T) {
+	value, empty := time.Time{}, true
+	r := typedTester(func(c *ui.Context) {
+		control.TimeInput(c, &value, control.TimeInputProps{Label: "Alarm", Optional: control.DateTimeOptionalProps{Empty: &empty, AutoFocus: true}})
+	})
+	trigger, ok := r.AccessByRole(ui.RolePopUpButton, "Alarm")
+	if !ok || !trigger.Focused || trigger.Expanded {
+		t.Fatalf("initial optional time trigger: %+v", trigger)
+	}
+	r.Key(0, ui.KeyEnter)
+	if _, open := r.AccessByRole(ui.RoleDialog, "Alarm"); !open {
+		t.Fatal("Enter did not open the time picker")
+	}
+	r.Key(0, ui.KeyEscape)
+	if trigger, ok = r.AccessByRole(ui.RolePopUpButton, "Alarm"); !ok || trigger.Expanded || !trigger.Focused || !empty || !value.IsZero() {
+		t.Fatalf("Escape did not restore focus and keep the empty value: %+v", trigger)
+	}
+}
+
+func TestDateInputReadOnlyDiscardsOpenPickerBeforeEditingResumes(t *testing.T) {
+	for _, optional := range []bool{false, true} {
+		name := "required"
+		if optional {
+			name = "optional"
+		}
+		t.Run(name, func(t *testing.T) {
+			value := time.Date(2026, 11, 10, 14, 35, 20, 123, time.UTC)
+			readOnly, empty := false, false
+			r := typedTester(func(c *ui.Context) {
+				p := control.DateInputProps{Label: "Date", ReadOnly: readOnly, AutoFocus: true}
+				if optional {
+					p.Optional.Empty = &empty
+				}
+				control.DateInput(c.Key("controlled date"), &value, p)
+			})
+			r.Key(0, ui.KeyEnter)
+			if field, ok := r.AccessByRole(ui.RolePopUpButton, "Date"); !ok || !field.Expanded {
+				t.Fatalf("failed to open date picker: %+v", field)
+			}
+			readOnly = true
+			r.Frame()
+			if field, ok := r.AccessByRole(ui.RoleTextField, "Date"); !ok || !field.ReadOnly {
+				t.Fatalf("failed to show read-only date: %+v", field)
+			}
+			readOnly = false
+			r.Frame()
+			if field, ok := r.AccessByRole(ui.RolePopUpButton, "Date"); !ok || field.Expanded {
+				t.Fatalf("return to editing reopened a discarded picker: %+v", field)
+			}
+		})
+	}
+}
+
 func TestDateInputOptionalZeroSeedAndPresenceVeto(t *testing.T) {
 	var value time.Time
 	empty, reject, changes := true, true, 0
