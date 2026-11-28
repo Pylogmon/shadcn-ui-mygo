@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Combobox 在 macOS 实窗用 MyGo `input` 注入同批文字与按键。旧版先输入再按 Escape 会重新打开列表，反过来会丢失新查询，输入后按下方向键不会高亮新匹配。修复后复验外部编辑器、同窗弹层、独立 Flyout 和平台主题弹窗，覆盖 Escape 关闭与焦点交还、输入重新打开、筛选后方向移动及上一轮 Enter 行为，共 14 条实窗流程通过。Go 回归验证两次连续移动、向上移动、禁用项跳过和当前网格行。Select 与 Combobox 专项三轮共 1035 项通过，全库 4488 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Combobox 复验用新编译的 macOS 原生窗口和 MyGo `input` 批次，把文字与 Enter 在重绘前送入同一编辑器。旧版无高亮时会先关闭再打开，有高亮时会提交旧查询的选项。修复后覆盖外部编辑器起始开关两态、旧查询高亮、正常选中、同窗弹层和带两种主题的独立弹窗。无有效高亮时保留一次原生提交并关闭列表，弹层焦点交还触发器。Go 回归补查高亮确认与取消关闭，已有组字测试通过。Select 与 Combobox 专项三轮共 1014 项通过，全库 4481 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Select 的焦点回归先复现 `Content.Anchor` 指向另一个元素时，焦点离开触发器却仍保留列表。修复后验证普通定位、选项对齐和自定义定位三种布局，关闭只请求一次。原生无障碍树随关闭移除列表及触发器的展开状态和列表关联，同时保留 Field 标签、说明和错误。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项三轮共 1008 项通过。全库 4479 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Select 的富内容回归先复现自定义值增加 Tab 停靠点、便捷 Flyout 和系统触发器的自定义内容截走点击，以及选项视觉暴露嵌套按钮。修复后验证可见值与选项仍绘制，点击和 Tab 由真实触发器或选项接收，读屏树把说明挂在选项本身，无显式标签时保留触发器占位和选值名称。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4475 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

@@ -99,6 +99,8 @@ type comboRuntime struct {
 	committedQuery, previousFilterQuery                       string
 	compositionCommit                                         bool
 	dismissOnSubmit                                           bool
+	editorKeys                                                []ui.Key
+	editorKeyQuery                                            string
 	pointerHighlight                                          bool
 	pointerMoved, pointerTouch                                bool
 	typeahead                                                 string
@@ -244,37 +246,10 @@ func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
 	if !s.enabled || s.composing || ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
 		return false
 	}
-	if s.gridMove(ev.Key) {
+	if (ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight) && s.gridMove(ev.Key) {
 		return true
 	}
 	switch ev.Key {
-	case ui.KeyDown, ui.KeyUp:
-		d := 1
-		if ev.Key == ui.KeyUp {
-			d = -1
-		}
-		if !s.open {
-			s.open = true
-			s.openKey = ev.Key
-			if s.grid || s.highlightSelected() {
-				return true
-			}
-		}
-		s.move(d)
-		return true
-	case ui.KeyEscape:
-		if s.open {
-			s.open = false
-			s.hasActive = false
-			if s.popupInput {
-				s.trigger.Focus()
-			}
-			return true
-		}
-		if len(s.selected) > 0 {
-			s.clear = true
-			return true
-		}
 	case ui.KeyBackspace:
 		if s.multiple && s.queryEmpty && len(s.selected) > 0 {
 			s.remove, s.hasRemove = s.selected[len(s.selected)-1], true
@@ -296,22 +271,70 @@ func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
 }
 
 func (s *comboRuntime) editorKey(key ui.TextKey) bool {
-	if key.Key != ui.KeyEnter || key.Mods != 0 {
+	if key.Key == ui.KeyEnter && key.Mods == 0 {
+		s.dismissOnSubmit = false
+	}
+	if key.Mods != 0 || !s.enabled || s.composing {
 		return false
 	}
-	s.dismissOnSubmit = false
-	if !s.enabled || s.composing {
-		return false
-	}
-	// TextKey has already applied queued edits. A highlight from an older
-	// query must not select an option on behalf of the new text.
-	if s.open && s.hasActive && key.Text() == s.committedQuery {
-		s.pending, s.hasPending = s.active, true
-		s.pendingRevealed = false
+	switch key.Key {
+	case ui.KeyEnter:
+		// TextKey has already applied queued edits. A highlight from an older
+		// query must not select an option on behalf of the new text.
+		if s.open && s.hasActive && key.Text() == s.committedQuery && !s.queuedEscape() {
+			s.pending, s.hasPending = s.active, true
+			s.pendingRevealed = false
+			return true
+		}
+		s.dismissOnSubmit = true
+	case ui.KeyEscape:
+		query := key.Text()
+		if s.open || query != s.committedQuery {
+			s.editorKeys, s.editorKeyQuery = append(s.editorKeys[:0], ui.KeyEscape), query
+			return true
+		}
+		if len(s.selected) > 0 {
+			s.clear = true
+			return true
+		}
+	case ui.KeyDown, ui.KeyUp:
+		query := key.Text()
+		if query == s.committedQuery {
+			if s.queuedEscape() {
+				s.open, s.hasActive = false, false
+			}
+			s.editorKeys, s.editorKeyQuery = nil, ""
+			s.moveEditor(key.Key)
+		} else {
+			if s.editorKeyQuery != query || s.queuedEscape() {
+				s.editorKeys = s.editorKeys[:0]
+			}
+			s.editorKeys, s.editorKeyQuery = append(s.editorKeys, key.Key), query
+		}
 		return true
 	}
-	s.dismissOnSubmit = true
 	return false
+}
+
+func (s *comboRuntime) queuedEscape() bool {
+	return len(s.editorKeys) > 0 && s.editorKeys[0] == ui.KeyEscape
+}
+
+func (s *comboRuntime) moveEditor(key ui.Key) {
+	if s.gridMove(key) {
+		return
+	}
+	if !s.open {
+		s.open, s.openKey = true, key
+		if s.grid || s.highlightSelected() {
+			return
+		}
+	}
+	delta := 1
+	if key == ui.KeyUp {
+		delta = -1
+	}
+	s.move(delta)
 }
 
 func (s *comboRuntime) chipEvent(value string, ev ui.InputEvent) bool {

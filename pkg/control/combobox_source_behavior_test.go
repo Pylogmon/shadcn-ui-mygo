@@ -159,6 +159,70 @@ func TestComboboxSourceLoopIncludesInputOnlyInManualMode(t *testing.T) {
 	}
 }
 
+func TestComboboxResolvesPendingEditorKeysAgainstCurrentInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, queryAtKey, wantQuery, wantHighlight string
+		keys                                       []ui.Key
+		wantOpen, grid                             bool
+	}{
+		{name: "Escape after editing", queryAtKey: "Ru", wantQuery: "Go", keys: []ui.Key{ui.KeyEscape}},
+		{name: "edit after Escape", queryAtKey: "Go", wantQuery: "Ru", keys: []ui.Key{ui.KeyEscape}, wantOpen: true},
+		{name: "two downward moves", queryAtKey: "Ru", wantQuery: "Ru", wantHighlight: "Run", keys: []ui.Key{ui.KeyDown, ui.KeyDown}, wantOpen: true},
+		{name: "up from filtered input", queryAtKey: "Ru", wantQuery: "Ru", wantHighlight: "Run", keys: []ui.Key{ui.KeyUp}, wantOpen: true},
+		{name: "two grid row moves", queryAtKey: "Ru", wantQuery: "Ru", wantHighlight: "Run", keys: []ui.Key{ui.KeyDown, ui.KeyDown}, wantOpen: true, grid: true},
+		{name: "edit after navigation", queryAtKey: "Go", wantQuery: "Ru", keys: []ui.Key{ui.KeyDown}, wantOpen: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected := ComboboxSelection[string]{Value: "Go", Valid: true}
+			state := ComboboxState[string]{Value: selected, Query: "Go"}
+			var runtime *comboRuntime
+			var openChanges []bool
+			adapter := ComboboxStringAdapter()
+			adapter.Disabled = func(value string) bool { return value == "Rust" }
+			r := tester(func(c *ui.Context) {
+				c.DisableAnimations()
+				ComboboxRoot(c, &state, ComboboxRootProps[string]{
+					Items: []string{"Go", "Rust", "Ruby", "Run"}, Adapter: adapter, Grid: tc.grid,
+					OnOpenChange: func(open bool, _ *ComboboxChange) { openChanges = append(openChanges, open) },
+				}, func(b *ComboboxScope[string]) {
+					runtime = b.f.s
+					b.Input(c, ComboboxInputProps{Label: "Language"})
+					b.Content(c, ComboboxContentProps{}, func() {
+						b.List(c, ComboboxListProps{}, func() {
+							b.Collection(c, func(c *ui.Context, value string, index int) {
+								if tc.grid {
+									b.Row(c, index, func() { b.Item(c, value, ComboboxItemProps{}, nil) })
+								} else {
+									b.Item(c, value, ComboboxItemProps{}, nil)
+								}
+							})
+						})
+					})
+				})
+			})
+			comboBehaviorOpen(t, r, "Language")
+			r.Key(ui.Cmd, ui.KeyA)
+			openChanges = nil
+			// Tester settles after each key. Seed the commands that a window's
+			// input batch leaves queued, then deliver the real edit to the editor.
+			runtime.editorKeys, runtime.editorKeyQuery = slices.Clone(tc.keys), tc.queryAtKey
+			r.Type("Ru")
+			highlight := ""
+			for _, n := range r.AccessAll() {
+				if n.Focused && (n.Role == ui.RoleOption || n.Role == ui.RoleCell) {
+					highlight = n.Name
+				}
+			}
+			if state.Open != tc.wantOpen || state.Query != tc.wantQuery || state.Value != selected || highlight != tc.wantHighlight {
+				t.Fatalf("state=%+v highlight=%q, want open=%t query=%q highlight=%q", state, highlight, tc.wantOpen, tc.wantQuery, tc.wantHighlight)
+			}
+			if tc.wantOpen && len(openChanges) != 0 || !tc.wantOpen && !slices.Equal(openChanges, []bool{false}) {
+				t.Fatalf("the visibility changed unexpectedly: %v", openChanges)
+			}
+		})
+	}
+}
+
 func TestComboboxSourceOpensAtSelectedValueAndReveals(t *testing.T) {
 	for _, openBy := range []string{"pointer", "down", "up"} {
 		t.Run(openBy, func(t *testing.T) {

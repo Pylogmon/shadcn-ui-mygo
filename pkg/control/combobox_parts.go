@@ -515,17 +515,25 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 		// when text and Enter arrive before the same frame.
 		dismiss := s.dismissOnSubmit
 		s.dismissOnSubmit = false
-		if dismiss && s.enabled && s.open {
-			if !f.hosted.detached {
-				s.captureClose(s.committedQuery)
-			}
-			s.open = false
-			if s.popupInput {
-				s.trigger.Focus()
-			}
+		if dismiss && f.dismissEditor() {
 			c.Invalidate()
 		}
 	})
+	if len(s.editorKeys) > 0 {
+		changed := input.Changed()
+		current := !changed || *f.query == s.editorKeyQuery
+		if changed {
+			commit()
+		}
+		// An edit after Escape can reopen suggestions in the external editor.
+		escape := s.queuedEscape()
+		if escape || !current {
+			s.editorKeys, s.editorKeyQuery = nil, ""
+		}
+		if escape && (current || inPopup) {
+			f.dismissEditor()
+		}
+	}
 	if f.s.compositionCommit || wasComposing && !f.s.composing {
 		commit()
 	}
@@ -540,6 +548,22 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 	}
 	return input
 }
+
+func (f *comboFrame) dismissEditor() bool {
+	s := f.s
+	if !s.enabled || !s.open {
+		return false
+	}
+	if !f.hosted.detached {
+		s.captureClose(s.committedQuery)
+	}
+	s.open, s.hasActive = false, false
+	if s.popupInput {
+		s.trigger.Focus()
+	}
+	return true
+}
+
 func (f *comboFrame) triggerIcon(c *ui.Context, label string) ui.Element {
 	t := theme.TokensOf(c)
 	height, _ := metrics(f.p.Size)
@@ -1117,6 +1141,16 @@ func (f *comboFrame) finish() {
 		f.s.lastBoundOpen = *f.boundOpen
 	}
 	f.s.gridCells = slices.Clone(f.gridCells)
+	if keys := f.s.editorKeys; len(keys) > 0 {
+		f.s.editorKeys, f.s.editorKeyQuery = nil, ""
+		if f.s.open && f.s.enabled && f.editorElement.Valid() {
+			f.syncItems()
+			for _, key := range keys {
+				f.s.moveEditor(key)
+			}
+			f.c.Invalidate()
+		}
+	}
 	openKey := f.s.openKey
 	f.s.openKey = ui.KeyUnknown
 	if f.grid && f.s.open && openKey != ui.KeyUnknown {
