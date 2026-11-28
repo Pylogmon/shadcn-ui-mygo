@@ -22,8 +22,9 @@ type attachmentGroupRuntime struct {
 }
 
 type attachmentGroupTouch struct {
-	active, scrolled, panInput bool
-	settleAt                   time.Time
+	finger             uint64
+	scrolled, panInput bool
+	settleAt           time.Time
 }
 
 type attachmentSnapFrame struct{ stops []ui.Element }
@@ -128,9 +129,9 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 		}
 		if delta != 0 {
 			switch {
-			case ev.Precise && (touch.active || ev.Momentum):
+			case ev.Precise && (touch.finger != 0 || ev.Momentum):
 				touch.panInput = true
-			case !touch.active:
+			case touch.finger == 0:
 				touch.settleAt = time.Time{}
 			}
 		}
@@ -152,22 +153,24 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 }
 
 func (t *attachmentGroupTouch) observe(touches []ui.Touch, now time.Time) {
-	wasActive := t.active
-	t.active = false
-	ended := false
 	for _, finger := range touches {
-		t.active = t.active || finger.Phase < ui.TouchEnded
-		ended = ended || finger.Phase == ui.TouchEnded
-	}
-	switch {
-	case t.active && !wasActive:
-		*t = attachmentGroupTouch{active: true}
-	case !t.active && wasActive:
-		if ended && (t.scrolled || t.panInput) {
+		if t.finger == 0 && finger.Phase == ui.TouchBegan {
+			// Touches are reported in landing order. The native pan follows
+			// its first contact, so a second finger cannot finish that pan.
+			*t = attachmentGroupTouch{finger: finger.ID}
+		}
+		if finger.ID != t.finger {
+			continue
+		}
+		if finger.Phase < ui.TouchEnded {
+			return
+		}
+		if finger.Phase == ui.TouchEnded && (t.scrolled || t.panInput) {
 			t.settleAt = now.Add(attachmentSnapWait)
 		}
-		t.scrolled = false
+		t.finger = 0
 	}
+	t.finger, t.scrolled = 0, false
 }
 
 // MyGo's native touch pan does not arm the viewport's snap timer. Observe
@@ -175,7 +178,7 @@ func (t *attachmentGroupTouch) observe(touches []ui.Touch, now time.Time) {
 func (t *attachmentGroupTouch) settle(p *ui.Painter, state *ui.ScrollState, moved bool, viewport ui.Rect, stops []ui.Element, rtl bool) bool {
 	panInput := t.panInput
 	t.panInput = false
-	if t.active {
+	if t.finger != 0 {
 		t.scrolled = t.scrolled || moved && panInput
 	}
 	if t.settleAt.IsZero() {

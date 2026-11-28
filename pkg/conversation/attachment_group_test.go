@@ -182,6 +182,45 @@ func TestAttachmentGroupNativeTouchSnapsAfterRelease(t *testing.T) {
 	}
 }
 
+func TestAttachmentGroupTouchSnapFollowsThePanningFinger(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("canceled=%v", canceled), func(t *testing.T) {
+			var state ui.ScrollState
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				attachmentStrip(c, &state, 4)
+			}, 400, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.TouchDown(1, 180, 30)
+			r.FingerDown(180, 30)
+			r.TouchMove(1, 160, 30)
+			r.FingerMove(160, 30)
+			r.TouchMove(1, 50, 30)
+			r.FingerMove(50, 30)
+			if state.X != 110 {
+				t.Fatalf("native pan did not reach the expected offset: %g", state.X)
+			}
+			r.TouchDown(2, 220, 30)
+			want := float32(188)
+			if canceled {
+				r.TouchCancel(1)
+				r.FingerCancel()
+				want = 110
+			} else {
+				r.TouchUp(1, 50, 30)
+				r.FingerUp(50, 30)
+			}
+			r.Advance(200 * time.Millisecond)
+			if state.X != want {
+				t.Errorf("finishing the pan with a second contact still down: offset=%g, want %g", state.X, want)
+			}
+			r.TouchUp(2, 220, 30)
+			r.Advance(time.Second)
+			if state.X != want || r.FramePending() {
+				t.Errorf("lifting the second contact changed the finished pan: offset=%g, want %g, pending=%v", state.X, want, r.FramePending())
+			}
+		})
+	}
+}
+
 func TestAttachmentGroupNativeTouchWaitsForFling(t *testing.T) {
 	var state ui.ScrollState
 	r := ui.NewTester(func(c *ui.Context) {
