@@ -40,6 +40,12 @@ one tenth of the range. Thumb limits and ordinary snapping apply to each edit.
 The Gallery uses the pinned Base UI increment of 10, including for the
 fractional Temperature examples. [Pinned Base UI keyboard handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L343-L403)
 
+Set `Locale` or `Format` to localize each thumb's accessible value text.
+`Format` accepts `i18n.NumberOptions` and uses the window's format locale
+when `Locale` is empty. `FormatValue` takes precedence when supplied. Native
+assistive technology still receives the raw numeric range, value and step.
+[Pinned Base UI accessible value text](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L285-L307)
+
 `OnValueChange` reports applied edits as the user drags or uses the keyboard.
 `OnValueCommitted` reports the last accepted pointer edit on release and reports
 each accepted keyboard edit immediately. Both callbacks run during the current
@@ -55,6 +61,11 @@ updates the binding directly.
 Pressing the track moves the nearest thumb. Grabbing a thumb preserves the
 distance between the pointer and the thumb center while dragging, including in
 RTL and vertical layouts. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
+
+`ThumbAlignment` defaults to `SliderThumbInset`, which keeps the whole thumb
+inside the track at both ends. Set `SliderThumbCenter` to place the thumb's
+center directly on each endpoint. Both modes support horizontal, RTL and
+vertical layouts. [Pinned Base UI thumb alignment](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/root/SliderRoot.tsx#L508-L515)
 
 Set `ThumbCollision` to control what happens as dragged thumbs meet.
 
