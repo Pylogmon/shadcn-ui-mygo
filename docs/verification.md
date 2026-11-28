@@ -115,6 +115,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - `TabsContentProps.KeepMounted` 可保留隐藏面板的局部状态，Gallery 提供草稿编辑示例。Tabs 定向检查覆盖面板先于列表声明、应用控制切换时的焦点交接、隐藏面板的布局与无障碍排除，以及编辑器选区和撤销记录。 [Tabs 保留面板状态](tabs.md)
 - `TableWith` 新增跨行单元格和 Gallery 每周安排示例。表格定向检查覆盖跨行跨列组合、占列推移、限制在区段内、LTR／RTL、动态高度、原生索引及跨到下一行的编辑器点击、焦点与选区。 [跨行表格](table.md)
 - Sidebar 的 `MobileSwipe` 接入边缘拖开及滑动关闭，Gallery 提供中英文演示。Sidebar 定向检查覆盖 LTR 和 RTL 的触控模拟、取消时保留焦点、单次开关通知、键鼠仍可打开、关闭回焦及切回桌面。全量回归在第五阶段收尾统一执行。 [移动侧栏手势](sidebar.md)
+- Sidebar 的 Cmd/Ctrl+B 定向检查覆盖主区打开、Sheet 和 Drawer 内关闭、保留独立的桌面折叠状态、单次开关通知、键盘回焦、移除原控件时的回退和 `NoShortcut`。Gallery 在窄窗口用两个修饰键跑通打开和关闭。 [侧栏快捷键](sidebar.md)
 - 自绘 Navigation Menu 默认按阅读起点对齐，支持侧边、对齐和偏移，Gallery 增加「导航面板定位」。定向检查覆盖 LTR／RTL、正负对齐偏移、零间距及重叠、同一窗口移动、Escape 回焦和 Gallery 配置生效。模拟后端报告面板翻转时，标记的像素随实际落位换边，位置未知时恢复到请求侧。 [导航面板定位](navigation.md)
 - 自绘 Navigation Menu 增加应用控制、初始展开项和可取消的展开请求。定向检查覆盖原生关闭拦截、拒绝 Escape 后继续编辑、接受关闭后的回焦、一次悬停只请求一次、键盘切换前后的当前面板、过期链接点击，以及 Gallery 按钮和锁定选项直接操作同一个窗口。 [导航面板状态](navigation.md)
 - Navigation Menu 增加纵向布局。定向检查覆盖 LTR／RTL 正确的侧向键、上下键区分父触发列表和子链接、Home／End 和 NoLoop、跳过禁用项、Escape 回焦，以及在同一窗口内纵向移动的几何和内容像素。系统菜单检查覆盖 RTL 测试环境下的上下键、Enter 选择和单一 Tab 停靠点。Gallery 的纵向示例通过路由选择检查。 [纵向导航菜单](navigation.md)

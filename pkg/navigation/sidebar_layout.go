@@ -91,6 +91,8 @@ type SidebarState struct {
 	dirty, toggleDirty        bool
 	desktopVisited            bool
 	mobileActive              bool
+	mobileOpenedByShortcut    bool
+	checkKeyboardReturn       bool
 }
 
 func (s *SidebarState) IsMobile() bool { return s != nil && s.mobile }
@@ -207,6 +209,11 @@ func sidebarLeft(side SidebarSide, direction ui.Direction) bool {
 		return direction != ui.RightToLeft
 	}
 }
+
+func sidebarShortcut(e ui.Element) bool {
+	return e.Shortcut(ui.Cmd, ui.KeyB) || e.Shortcut(ui.Ctrl, ui.KeyB)
+}
+
 func sidebarValidate(items []SidebarItem, keys map[string]bool) bool {
 	for _, item := range items {
 		if item.Key == "" || keys[item.Key] {
@@ -321,7 +328,9 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	if p.Variant == SidebarInset {
 		root.Background(t.Sidebar)
 	}
-	if !p.NoShortcut && p.Collapse != SidebarFixed && (root.Shortcut(ui.Cmd, ui.KeyB) || root.Shortcut(ui.Ctrl, ui.KeyB)) {
+	shortcuts := !p.NoShortcut && p.Collapse != SidebarFixed
+	if shortcuts && (!mobile || !state.MobileOpen) && sidebarShortcut(root) {
+		state.mobileOpenedByShortcut = mobile
 		state.Toggle()
 		c.Invalidate()
 	}
@@ -371,7 +380,9 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	insetNear = animate("sidebar-inset-near", insetNear)
 	restoreDesktop := off && state.desktopPanel.FocusWithin(c)
 	var popupErr error
-	restoreMobile := false
+	restoreMobile := state.checkKeyboardReturn && !state.MobileOpen && !root.FocusWithin()
+	state.checkKeyboardReturn = false
+	waitForKeyboardReturn := false
 	buildPane := func() {
 		if mobile {
 			return
@@ -480,6 +491,10 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 				// to apply this stable-handle request, then the flags settle.
 				c.Invalidate()
 			}
+			if waitForKeyboardReturn {
+				state.checkKeyboardReturn = true
+				c.Invalidate()
+			}
 			if state.available != r.W {
 				state.available = r.W
 				if p.AvailableWidth <= 0 && p.Mobile == nil {
@@ -525,9 +540,19 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	if modal.Valid() {
 		state.mobileActive = state.mobileActive || state.MobileOpen
 		modal.Background(t.Sidebar).TextColor(t.SidebarForeground)
+		// Native modal content is outside root's shortcut scope.
+		if shortcuts && state.MobileOpen && sidebarShortcut(modal) {
+			state.Toggle()
+			c.Invalidate()
+		}
 	} else if state.mobileActive {
 		state.mobileActive = false
-		restoreMobile = true
+		// MyGo already returns focus to the control that held it when the
+		// modal appeared. Check the next committed frame for that focus
+		// before falling back to an ordinary trigger.
+		waitForKeyboardReturn = state.mobileOpenedByShortcut
+		restoreMobile = restoreMobile || !waitForKeyboardReturn
+		state.mobileOpenedByShortcut = false
 	}
 	currentTriggers := state.triggers[:0]
 	for _, handle := range state.triggers {

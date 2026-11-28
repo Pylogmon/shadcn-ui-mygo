@@ -480,6 +480,69 @@ func TestSidebarShortcutsStayInTheFocusedLayout(t *testing.T) {
 	}
 }
 
+func TestSidebarMobileShortcutTogglesFromBothFocusScopes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		swipe bool
+	}{{"sheet", false}, {"drawer", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &SidebarState{Collapsed: true}
+			mobile, route := true, "home"
+			showOpener := true
+			var toggles []bool
+			p := SidebarLayoutProps{Items: sidebarTestItems(), Mobile: &mobile, MobileSwipe: tc.swipe,
+				OnToggle: func(collapsed, open bool) {
+					if !collapsed {
+						t.Fatal("the mobile shortcut changed desktop collapse")
+					}
+					toggles = append(toggles, open)
+				}}
+			r, _, _ := sidebarTestView(t, state, &p, &route, func(c *ui.Context) {
+				if showOpener {
+					ui.Button(c, "Editor action").AutoFocus()
+				}
+			}, true)
+			if !r.Focused("Editor action") {
+				t.Fatal("editor did not start focused")
+			}
+			r.Key(ui.Cmd, ui.KeyB)
+			if !state.MobileOpen || len(toggles) != 1 || !toggles[0] {
+				t.Fatalf("shortcut did not open the mobile popup once: events=%v", toggles)
+			}
+			r.Key(ui.Ctrl, ui.KeyB)
+			if state.MobileOpen || len(toggles) != 2 || toggles[1] {
+				t.Fatalf("shortcut did not close from within the mobile popup: events=%v", toggles)
+			}
+			if !r.Focused("Editor action") {
+				t.Fatalf("keyboard toggle did not return to the focused opener, trigger=%t region=%t",
+					r.Focused("Toggle sidebar"), r.Focused("Content"))
+			}
+			r.Key(ui.Cmd, ui.KeyB)
+			showOpener = false
+			r.Frame()
+			r.Key(ui.Ctrl, ui.KeyB)
+			if state.MobileOpen || !r.Focused("Toggle sidebar") || len(toggles) != 4 {
+				t.Fatalf("removed keyboard opener did not fall back to the trigger: events=%v", toggles)
+			}
+			p.NoShortcut = true
+			r.Frame()
+			r.Key(ui.Cmd, ui.KeyB)
+			if state.MobileOpen {
+				t.Fatal("NoShortcut let the parent shortcut through")
+			}
+			sidebarTestClick(t, r, "Toggle sidebar")
+			r.Key(ui.Ctrl, ui.KeyB)
+			if !state.MobileOpen || len(toggles) != 5 || !toggles[4] {
+				t.Fatalf("NoShortcut let the popup shortcut through: events=%v", toggles)
+			}
+			r.Key(0, ui.KeyEscape)
+			if state.MobileOpen || !r.Focused("Toggle sidebar") {
+				t.Fatal("ordinary trigger and Escape lost their focus behavior")
+			}
+		})
+	}
+}
+
 func TestSidebarInitiallyOffcanvasDoesNotMountHiddenAutofocus(t *testing.T) {
 	s := &SidebarState{Collapsed: true}
 	route := "home"

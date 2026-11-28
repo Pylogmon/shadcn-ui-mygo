@@ -191,11 +191,14 @@ func TestCreatorSidebarSourceResponsiveAndCreate(t *testing.T) {
 	if draft := p.drafts["create-default"]; draft.state.MobileOpen || !r.Focused("Toggle sidebar") || draft.selected != "doc-0-0" {
 		t.Fatal("mobile route selection did not close the sheet or restore the opener")
 	}
-	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
-	r.Key(0, ui.KeyEscape)
+	r.Key(ui.Cmd, ui.KeyB)
+	if !p.drafts["create-default"].state.MobileOpen {
+		t.Fatal("the mobile layout shortcut did not open the sheet")
+	}
+	r.Key(ui.Ctrl, ui.KeyB)
 	r.Frame()
 	if draft := p.drafts["create-default"]; draft.state.MobileOpen || !r.Focused("Toggle sidebar") {
-		t.Fatal("the source mobile sheet did not dismiss with Escape and return focus")
+		t.Fatal("the mobile sheet shortcut did not close and return focus")
 	}
 	choose("Sidebar Header (docs)")
 	native = false
