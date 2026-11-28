@@ -3,6 +3,7 @@ package navigation
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,7 +108,10 @@ func panelMove(t *testing.T, r *ui.Tester, label string) {
 	r.Move(b.X+b.W/2, b.Y+b.H/2)
 }
 
-type animatedPanelBackend struct{ panelBackend }
+type animatedPanelBackend struct {
+	panelBackend
+	last *animatedPanelSurface
+}
 type animatedPanelSurface struct {
 	*panelSurface
 	dismiss func() bool
@@ -118,7 +122,8 @@ func (b *animatedPanelBackend) Open(spec desktop.Spec, view func(*ui.Context), c
 	if err != nil {
 		return nil, err
 	}
-	return &animatedPanelSurface{panelSurface: s.(*panelSurface)}, nil
+	b.last = &animatedPanelSurface{panelSurface: s.(*panelSurface)}
+	return b.last, nil
 }
 func (s *animatedPanelSurface) SetDismissHandler(handler func() bool) { s.dismiss = handler }
 
@@ -473,6 +478,208 @@ func TestNavigationPanelPlacementIndicatorFollowsReportedFlip(t *testing.T) {
 	fallback := parent.Image()
 	if host.ObservedSide("nav") != "" || !bytes.Equal(fallback.Pix, below.Pix) {
 		t.Fatal("unknown geometry did not restore the requested placement indicator")
+	}
+}
+
+func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T) {
+	backend := &animatedPanelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route, openKey, draft := "intro", "", ""
+	changes, tabs := 0, 0
+	items := panelItems()
+	items[0].Content = func(c *ui.Context, _ func(string)) {
+		ui.TextInput(c, &draft).Label("Navigation draft")
+	}
+	var events []NavigationMenuOpenReason
+	accept, cancelNative := false, true
+	props := NavigationMenuProps{Items: items, OpenKey: &openKey, Duration: -1,
+		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
+			events = append(events, event.Reason)
+			if event.Reason == NavigationMenuNativeDismiss && cancelNative {
+				event.Cancel()
+			}
+			if accept && !event.Canceled() {
+				openKey = next
+			}
+		}, OnTab: func(bool) { tabs++ },
+	}
+	parent := panelParent(t, &backend.panelBackend, host, &route, &props, &changes, nil)
+	if err := parent.Click("Getting started"); err != nil {
+		t.Fatal(err)
+	}
+	if host.IsOpen("nav") || len(backend.surfaces) != 0 || !slices.Equal(events, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
+		t.Fatalf("the application declined opening: key=%q, surfaces=%d, requests=%v", openKey, len(backend.surfaces), events)
+	}
+	openKey = "start"
+	parent.Frame()
+	parent.Frame()
+	surface := backend.last
+	if surface == nil || !host.IsOpen("nav") || len(events) != 1 {
+		t.Fatalf("programmatic open did not show the panel silently: key=%q, requests=%v", openKey, events)
+	}
+	child := surface.child()
+	input, ok := child.AccessByRole(ui.RoleTextField, "Navigation draft")
+	if !ok {
+		t.Fatal("missing native draft input")
+	}
+	surface.Focus()
+	child.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
+	child.Type("draft")
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if !surface.dismiss() {
+		t.Fatal("native surface was allowed to dismiss after cancellation")
+	}
+	parent.Frame()
+	child.Type("!")
+	if draft != "draft!" || openKey != "start" || surface != backend.last || !host.IsOpen("nav") || tabs != 0 || route != "intro" || changes != 0 {
+		t.Fatalf("declined dismissal lost editing state: draft=%q open=%q route=%q changes=%d", draft, openKey, route, changes)
+	}
+	accept, cancelNative = true, false
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if openKey != "" || host.IsOpen("nav") || !parent.Focused("Getting started") {
+		t.Fatalf("accepted Escape failed to close and restore focus: open=%q focused=%v", openKey, parent.Focused("Getting started"))
+	}
+	openKey = "start"
+	parent.Frame()
+	surface = backend.last
+	child = surface.child()
+	if !surface.dismiss() {
+		surface.Close()
+	}
+	child.Advance(time.Second)
+	parent.Frame()
+	if host.IsOpen("nav") || openKey != "" {
+		t.Fatal("accepted native dismissal left the navigation panel open")
+	}
+	if want := []NavigationMenuOpenReason{NavigationMenuTriggerPress, NavigationMenuEscapeKey, NavigationMenuNativeDismiss, NavigationMenuEscapeKey, NavigationMenuNativeDismiss}; !slices.Equal(events, want) {
+		t.Fatalf("requests=%v, want %v", events, want)
+	}
+}
+
+func TestNavigationPanelControlledRetargetAndLinkRequestBeforeParentFrame(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route, openKey := "", ""
+	changes := 0
+	var keys []string
+	allowSwitch := false
+	props := NavigationMenuProps{Items: panelItems(), OpenKey: &openKey, Duration: -1,
+		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
+			keys = append(keys, next)
+			if next == "components" && !allowSwitch {
+				event.Cancel()
+				return
+			}
+			openKey = next
+		},
+	}
+	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	if err := parent.Click("Getting started"); err != nil {
+		t.Fatal(err)
+	}
+	child := backend.surfaces[0].child()
+	child.Key(0, ui.KeyRight)
+	if !child.Focused("Introduction") || openKey != "start" {
+		t.Fatal("declined sibling switch moved focus away from the current content")
+	}
+	allowSwitch = true
+	child.Key(0, ui.KeyRight)
+	if !child.Focused("Alert Dialog") || openKey != "components" || len(backend.surfaces) != 1 {
+		t.Fatal("accepted sibling switch did not move focus in the same child")
+	}
+	child.Key(0, ui.KeyEnter)
+	parent.Frame()
+	if !slices.Equal(keys, []string{"start", "components", "components", ""}) || route != "alert" || openKey != "" || changes != 1 || host.IsOpen("nav") {
+		t.Fatalf("requests=%q route=%q open=%q changes=%d", keys, route, openKey, changes)
+	}
+}
+
+func TestNavigationPanelDefaultOpenAndControlledInvalidItems(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route := "intro"
+	changes, requests := 0, 0
+	props := NavigationMenuProps{Items: panelItems(), DefaultOpenKey: "components", Duration: -1,
+		OnOpenChange: func(string, *NavigationMenuOpenChange) { requests++ },
+	}
+	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	parent.Advance(time.Second)
+	if len(backend.surfaces) != 1 || !backend.surfaces[0].child().HasText("Alert Dialog") || requests != 0 {
+		t.Fatal("default key did not open the panel or was treated as an interaction")
+	}
+	props.DefaultOpenKey = "start"
+	backend.surfaces[0].child().Key(0, ui.KeyEscape)
+	parent.Frame()
+	if host.IsOpen("nav") || requests != 1 {
+		t.Fatal("a later change to the default reopened the panel")
+	}
+	openKey := "components"
+	props.OpenKey = &openKey
+	props.Items[2].Disabled = true
+	parent.Frame()
+	if host.IsOpen("nav") || requests != 1 || openKey != "components" {
+		t.Fatal("a disabled panel was shown or the application key was overwritten")
+	}
+	props.Items[2].Disabled = false
+	parent.Frame()
+	if !host.IsOpen("nav") || requests != 1 {
+		t.Fatal("the requested panel did not open when it became available")
+	}
+	child := backend.surfaces[1].child()
+	oldLink, ok := child.AccessByRole(ui.RoleLink, "Alert Dialog")
+	if !ok {
+		t.Fatal("missing the current child's link before retargeting")
+	}
+	openKey = "start"
+	child.ClickAt(oldLink.Bounds.X+oldLink.Bounds.W/2, oldLink.Bounds.Y+oldLink.Bounds.H/2)
+	parent.Frame()
+	if len(backend.surfaces) != 2 || !backend.surfaces[1].child().HasText("Introduction") || route != "intro" || changes != 0 || requests != 1 {
+		t.Fatal("external retarget replaced the window, fired a request, or changed the route")
+	}
+}
+
+func TestNavigationPanelCanceledHoverRetriesOnlyOnNewEntry(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route := ""
+	changes := 0
+	var keys []string
+	veto := true
+	props := NavigationMenuProps{Items: panelItems(), Duration: -1,
+		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
+			if event.Reason != NavigationMenuTriggerHover {
+				t.Fatalf("hover produced reason %q", event.Reason)
+			}
+			keys = append(keys, next)
+			if veto {
+				event.Cancel()
+			}
+		},
+	}
+	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	panelMove(t, parent, "Getting started")
+	parent.Advance(time.Second)
+	parent.Frame()
+	parent.Advance(time.Second)
+	if !slices.Equal(keys, []string{"start"}) || host.IsOpen("nav") || parent.FramePending() {
+		t.Fatalf("canceling hover repeated the request or opened: keys=%q pending=%v", keys, parent.FramePending())
+	}
+	veto = false
+	parent.Move(850, 450)
+	panelMove(t, parent, "Getting started")
+	parent.Advance(time.Second)
+	if !host.IsOpen("nav") || !slices.Equal(keys, []string{"start", "start"}) {
+		t.Fatalf("new pointer entry did not submit a fresh request: keys=%q", keys)
+	}
+	veto = true
+	parent.Move(850, 450)
+	parent.Advance(time.Second)
+	parent.Frame()
+	parent.Advance(time.Second)
+	if !host.IsOpen("nav") || !slices.Equal(keys, []string{"start", "start", ""}) || parent.FramePending() {
+		t.Fatalf("canceling hover exit closed or repeated the request: keys=%q pending=%v", keys, parent.FramePending())
 	}
 }
 

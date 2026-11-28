@@ -28,11 +28,42 @@ type NavigationMenuItem struct {
 	Content                 func(child *ui.Context, choose func(string))
 }
 
+// NavigationMenuOpenReason identifies the input that requested a panel change.
+type NavigationMenuOpenReason string
+
+const (
+	NavigationMenuTriggerPress   NavigationMenuOpenReason = "trigger-press"
+	NavigationMenuTriggerHover   NavigationMenuOpenReason = "trigger-hover"
+	NavigationMenuListNavigation NavigationMenuOpenReason = "list-navigation"
+	NavigationMenuFocusOut       NavigationMenuOpenReason = "focus-out"
+	NavigationMenuEscapeKey      NavigationMenuOpenReason = "escape-key"
+	NavigationMenuLinkPress      NavigationMenuOpenReason = "link-press"
+	NavigationMenuNativeDismiss  NavigationMenuOpenReason = "native-dismiss"
+)
+
+// NavigationMenuOpenChange describes an interaction requesting a different
+// open panel. Cancel keeps the current panel and its local controls in place.
+type NavigationMenuOpenChange struct {
+	Reason   NavigationMenuOpenReason
+	canceled bool
+}
+
+func (e *NavigationMenuOpenChange) Cancel()        { e.canceled = true }
+func (e *NavigationMenuOpenChange) Canceled() bool { return e.canceled }
+
 type NavigationMenuProps struct {
 	Items            []NavigationMenuItem
 	Label            string
 	Width, MaxHeight float32
 	Gap              int
+	// OpenKey is application-owned. An empty string closes the panel. With
+	// nil OpenKey, DefaultOpenKey seeds the component's local state once.
+	// The selected route passed to NavigationMenuWith is separate.
+	OpenKey        *string
+	DefaultOpenKey string
+	// OnOpenChange reports interaction requests. In controlled mode assign
+	// the requested key to OpenKey in this callback to accept it immediately.
+	OnOpenChange func(key string, event *NavigationMenuOpenChange)
 	// Side and Align place the independent panel relative to its active
 	// trigger. Defaults are bottom and logical start.
 	Side  desktop.PopupSide
@@ -78,6 +109,10 @@ type navigationPanelState struct {
 	pointerHover                                                            string
 	selectLink                                                              func(string)
 	disabled                                                                bool
+	initialized, popupOpen, programmatic                                    bool
+	hoverAttempted, leaveAttempted, focusOut                                bool
+	failedKey                                                               string
+	failedHost                                                              *desktop.Host
 }
 
 type navigationIndicatorKey struct{ key string }
@@ -92,6 +127,10 @@ func navigationKey(items []NavigationMenuItem, key string) int {
 }
 func navigationHasPanel(item NavigationMenuItem) bool {
 	return item.Content != nil || len(item.Links) > 0
+}
+
+func navigationAvailable(items []NavigationMenuItem, index int) bool {
+	return index >= 0 && index < len(items) && !items[index].Disabled && navigationHasPanel(items[index])
 }
 
 func navigationHorizontalKeys(direction ui.Direction) (back, forward ui.Key) {
@@ -154,10 +193,76 @@ func (s *navigationPanelState) close(suppress, restore bool) {
 	s.observedSide = ""
 	s.parent.Invalidate()
 }
-func (s *navigationPanelState) activate(items []NavigationMenuItem, index int, keyboard bool) {
-	if index < 0 || index >= len(items) || items[index].Disabled || !navigationHasPanel(items[index]) {
+
+func (s *navigationPanelState) allowOpenChange(p NavigationMenuProps, key string, reason NavigationMenuOpenReason) bool {
+	if s.open && key == s.active {
+		return true
+	}
+	if p.OnOpenChange == nil {
+		return p.OpenKey == nil || *p.OpenKey == key
+	}
+	change := &NavigationMenuOpenChange{Reason: reason}
+	p.OnOpenChange(key, change)
+	s.parent.Invalidate()
+	return !change.Canceled() && (p.OpenKey == nil || *p.OpenKey == key)
+}
+
+func (s *navigationPanelState) requestOpen(p NavigationMenuProps, index int, reason NavigationMenuOpenReason, keyboard, last bool) bool {
+	if s.disabled || !navigationAvailable(p.Items, index) ||
+		!s.allowOpenChange(p, p.Items[index].Key, reason) {
+		return false
+	}
+	s.enterLast = last
+	s.activate(p.Items, index, keyboard)
+	s.programmatic = false
+	s.parent.Invalidate()
+	return true
+}
+
+func (s *navigationPanelState) requestClose(p NavigationMenuProps, reason NavigationMenuOpenReason, suppress, restore bool) bool {
+	if !s.open {
+		return false
+	}
+	if p.OpenKey != nil && *p.OpenKey != s.active {
+		s.parent.Invalidate()
+		return false
+	}
+	if !s.allowOpenChange(p, "", reason) {
+		return false
+	}
+	s.close(suppress, restore)
+	return true
+}
+
+func (s *navigationPanelState) syncOpen(p NavigationMenuProps, host *desktop.Host) {
+	if s.open && (s.disabled || !navigationAvailable(p.Items, navigationKey(p.Items, s.active))) {
+		s.close(false, false)
+	}
+	if s.disabled || s.initialized && p.OpenKey == nil {
 		return
 	}
+	wanted := p.DefaultOpenKey
+	if p.OpenKey != nil {
+		wanted = *p.OpenKey
+	}
+	s.initialized = true
+	if s.failedKey != "" && wanted == s.failedKey && host == s.failedHost {
+		return
+	}
+	s.failedKey, s.failedHost = "", nil
+	index := navigationKey(p.Items, wanted)
+	if !navigationAvailable(p.Items, index) {
+		if s.open {
+			s.close(true, s.childFocus || s.keyboardPending)
+		}
+	} else if !s.open || wanted != s.active {
+		s.enterLast = false
+		s.activate(p.Items, index, s.open && (s.childFocus || s.keyboardPending))
+		s.programmatic = true
+	}
+}
+
+func (s *navigationPanelState) activate(items []NavigationMenuItem, index int, keyboard bool) {
 	if s.active != items[index].Key {
 		previous := navigationKey(items, s.active)
 		s.direction = 1
@@ -170,6 +275,7 @@ func (s *navigationPanelState) activate(items []NavigationMenuItem, index int, k
 	s.open, s.keyboard = true, keyboard
 	s.mounted[items[index].Key] = true
 	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
+	s.leaveAttempted = false
 	if keyboard {
 		s.enter = true
 		s.focusWindow = true
@@ -196,7 +302,12 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		return navigationPanelState{handles: map[string]*ui.Handle{}, heights: map[string]float32{}, bounds: map[string]ui.Rect{}, mounted: map[string]bool{}}
 	})
 	s.parent = c.Services()
-	s.disabled = root.IsDisabled()
+	appActive, appKnown := false, false
+	if host != nil {
+		appActive, appKnown = host.ApplicationState()
+	}
+	suspended := c.WindowHidden() || appKnown && !appActive
+	s.disabled = root.IsDisabled() || suspended
 	router, parent := c.Router(), s.parent
 	s.selectLink = func(route string) {
 		if *selected != route {
@@ -247,16 +358,13 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			delete(s.mounted, k)
 		}
 	}
-	active := navigationKey(p.Items, s.active)
-	if s.open && (s.disabled || active < 0 || p.Items[active].Disabled || !navigationHasPanel(p.Items[active])) {
-		s.close(false, false)
-	}
+	s.syncOpen(p, host)
 	choose := func(route string) {
 		if route == "" || s.disabled {
 			return
 		}
 		s.selectLink(route)
-		s.close(true, s.keyboard)
+		s.requestClose(p, NavigationMenuLinkPress, true, s.keyboard || s.childFocus)
 	}
 	var triggers []ui.Element
 	hover := -1
@@ -306,19 +414,18 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			case trigger.Shortcut(0, ui.KeyEnd):
 				focus = navigationNext(p.Items, len(p.Items), -1, false)
 			case navigationHasPanel(it) && (fromDown || fromUp):
-				s.enterLast = fromUp
-				s.suppressed = ""
-				s.activate(p.Items, i, true)
+				if s.requestOpen(p, i, NavigationMenuListNavigation, true, fromUp) {
+					s.suppressed = ""
+				}
 				openKey = true
 			}
 			if trigger.Clicked() && !trigger.IsDisabled() {
 				if navigationHasPanel(it) {
+					openKey = true
 					if s.open && s.active == it.Key {
-						s.close(true, false)
-					} else {
+						s.requestClose(p, NavigationMenuTriggerPress, true, false)
+					} else if s.requestOpen(p, i, NavigationMenuTriggerPress, true, false) {
 						s.suppressed = ""
-						s.activate(p.Items, i, true)
-						openKey = true
 					}
 				} else {
 					choose(it.Key)
@@ -355,13 +462,14 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		triggers[focus].Focus()
 		if s.open {
 			if navigationHasPanel(p.Items[focus]) {
-				s.activate(p.Items, focus, true)
+				s.requestOpen(p, focus, NavigationMenuListNavigation, true, false)
 			} else {
-				s.close(false, false)
+				s.requestClose(p, NavigationMenuListNavigation, false, false)
 			}
+			openKey = true
 		}
 	}
-	active = navigationKey(p.Items, s.active)
+	active := navigationKey(p.Items, s.active)
 	hoverKey := ""
 	if hover >= 0 {
 		hoverKey = p.Items[hover].Key
@@ -372,28 +480,30 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	allowHover := !s.pointerLocked
 	s.pointerMoved, s.pointerHover = false, hoverKey
 	if s.open && root.Shortcut(0, ui.KeyEscape) {
-		s.close(true, s.keyboard)
+		s.requestClose(p, NavigationMenuEscapeKey, true, s.keyboard || s.childFocus)
+		openKey = true
 	}
 	if s.suppressed != "" && (hover < 0 || p.Items[hover].Key != s.suppressed) {
 		s.suppressed = ""
 	}
-	appActive, appKnown := false, false
-	if host != nil {
-		appActive, appKnown = host.ApplicationState()
-	}
 	transferred := s.keyboardPending && appKnown && appActive
-	inactive := c.WindowHidden() || appKnown && !appActive || !c.WindowActive() && !s.childFocus && !transferred
+	inactive := !c.WindowActive() && !s.childFocus && !transferred
 	if inactive {
-		if s.open {
-			s.close(false, false)
+		if s.open && !s.focusOut {
+			s.focusOut = true
+			s.requestClose(p, NavigationMenuFocusOut, false, false)
 		}
-	} else if !openKey {
+	} else {
+		s.focusOut = false
+	}
+	if !s.disabled && !inactive && !openKey {
 		childHot := s.childHover || s.childFocus || transferred
 		if allowHover && hover >= 0 && navigationHasPanel(p.Items[hover]) && p.Items[hover].Key != s.suppressed {
 			candidate := p.Items[hover].Key
 			if s.hoverCandidate != candidate {
 				s.hoverCandidate = candidate
 				s.enteredAt = c.Now()
+				s.hoverAttempted = false
 			}
 			delay := p.OpenDelay
 			if delay == 0 {
@@ -402,19 +512,20 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			if s.open && s.active != candidate {
 				delay = 0
 			}
-			if !s.open || s.active != candidate {
+			if (!s.open || s.active != candidate) && !s.hoverAttempted {
 				if delay < 0 || c.Now().Sub(s.enteredAt) >= delay {
-					s.activate(p.Items, hover, false)
+					s.hoverAttempted = true
+					s.requestOpen(p, hover, NavigationMenuTriggerHover, false, false)
 				} else {
 					c.After(delay - c.Now().Sub(s.enteredAt))
 				}
 			}
-			s.leftAt = time.Time{}
+			s.leftAt, s.leaveAttempted = time.Time{}, false
 		} else {
 			s.hoverCandidate = ""
 			s.enteredAt = time.Time{}
 			focusedTrigger := active >= 0 && triggers[active].Focused() && s.keyboard
-			if s.open && !childHot && !focusedTrigger {
+			if s.open && !s.programmatic && !childHot && !focusedTrigger {
 				delay := p.CloseDelay
 				if delay == 0 {
 					delay = 300 * time.Millisecond
@@ -422,13 +533,15 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				if s.leftAt.IsZero() {
 					s.leftAt = c.Now()
 				}
-				if delay < 0 || c.Now().Sub(s.leftAt) >= delay {
-					s.close(false, false)
-				} else {
-					c.After(delay - c.Now().Sub(s.leftAt))
+				remaining := delay - c.Now().Sub(s.leftAt)
+				if !s.leaveAttempted && remaining <= 0 {
+					s.leaveAttempted = true
+					s.requestClose(p, NavigationMenuTriggerHover, false, false)
+				} else if !s.leaveAttempted {
+					c.After(remaining)
 				}
 			} else {
-				s.leftAt = time.Time{}
+				s.leftAt, s.leaveAttempted = time.Time{}, false
 			}
 		}
 	}
@@ -446,6 +559,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	}
 	if host == nil {
 		if s.open {
+			s.failedKey, s.failedHost = s.active, host
 			s.close(true, false)
 			return root, errors.New("navigation: opening NavigationMenuWith requires a parent-bound Host")
 		}
@@ -457,6 +571,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		maxHeight = 480
 	}
 	if math.IsNaN(float64(width)) || math.IsInf(float64(width), 0) || math.IsNaN(float64(maxHeight)) || math.IsInf(float64(maxHeight), 0) {
+		s.failedKey, s.failedHost = s.active, host
 		s.close(true, false)
 		return root, errors.New("navigation: viewport sizes must be finite")
 	}
@@ -494,11 +609,17 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	props := desktop.PopoverProps{Label: p.Items[active].Label, Width: max(1, int(math.Ceil(float64(w)))), Height: max(1, int(math.Ceil(float64(hh)))), Gap: gap,
 		Side: p.Side, Align: align, AlignOffset: p.AlignOffset, SideOffset: p.SideOffset,
 		Plain: true, ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, Revision: s.revision,
-		OnDismiss: func() { s.close(true, s.keyboard) }}
-	err := host.Popover(c, key, anchor, &s.open, props, func(child *ui.Context) {
+		OnBeforeDismiss: func() bool {
+			return !s.open || s.requestClose(p, NavigationMenuNativeDismiss, true, false)
+		},
+		OnDismiss: func() { s.requestClose(p, NavigationMenuNativeDismiss, true, false) },
+	}
+	s.popupOpen = s.open
+	err := host.Popover(c, key, anchor, &s.popupOpen, props, func(child *ui.Context) {
 		navPanelView(child, host, key, s, p, choose)
 	})
 	if err != nil {
+		s.failedKey, s.failedHost = s.active, host
 		s.close(true, false)
 		return root, err
 	}
@@ -560,6 +681,12 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	if active < 0 {
 		return
 	}
+	current := s.open && (p.OpenKey == nil || *p.OpenKey == s.active)
+	if s.open && !current {
+		// The app retargeted the menu before this child frame. The parent must
+		// commit that key before the old child can accept further input.
+		s.parent.Invalidate()
+	}
 	if side := host.ObservedSide(key); s.observedSide != side {
 		s.observedSide = side
 		s.parent.Invalidate()
@@ -567,8 +694,7 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	viewport := ui.Box(c).Fill().Clip().Role(ui.RoleNavigation).Label(p.Items[active].Label + " links")
 	ownsFocus := ui.Local(viewport, "owns-window-focus", func() bool { return false })
 	leaveTab := func(backward bool) {
-		s.close(true, true)
-		if p.OnTab != nil {
+		if s.requestClose(p, NavigationMenuFocusOut, true, true) && p.OnTab != nil {
 			if handle := s.handles[s.active]; handle != nil {
 				handle.CancelFocus()
 			}
@@ -580,19 +706,19 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 			s.tabbed, s.tabBack = true, ev.Mods&ui.Shift != 0
 		}
 	})
-	if p.Items[active].Content == nil {
+	if current && p.Items[active].Content == nil {
 		backward := viewport.Shortcut(ui.Shift, ui.KeyTab)
 		forward := viewport.Shortcut(0, ui.KeyTab)
 		if backward || forward {
 			leaveTab(backward)
 		}
 	}
-	if c.Shortcut(0, ui.KeyEscape) {
-		s.close(true, s.keyboard)
+	if current && c.Shortcut(0, ui.KeyEscape) {
+		s.requestClose(p, NavigationMenuEscapeKey, true, s.keyboard || s.childFocus)
 	}
 	// Resolve sibling keys in the child frame. The next key may arrive before
 	// the parent can update the native anchor and size for the new panel.
-	if s.open && !s.disabled && !c.FocusTakesText() {
+	if current && s.open && !s.disabled && !c.FocusTakesText() {
 		back, forth := navigationHorizontalKeys(c.Direction())
 		delta := 0
 		switch {
@@ -605,14 +731,13 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 			next := navigationNext(p.Items, active, delta, !p.NoLoop)
 			if next >= 0 && next != active {
 				if navigationHasPanel(p.Items[next]) {
-					s.activate(p.Items, next, true)
-					active = next
-					viewport.Label(p.Items[active].Label + " links")
-					s.parent.Invalidate()
-				} else {
+					if s.requestOpen(p, next, NavigationMenuListNavigation, true, false) {
+						active = next
+						viewport.Label(p.Items[active].Label + " links")
+					}
+				} else if s.requestClose(p, NavigationMenuListNavigation, false, false) {
 					s.pointerLocked = true
 					s.handles[p.Items[next].Key].Focus()
-					s.close(false, false)
 				}
 			}
 		}
@@ -622,7 +747,7 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 			if !navigationHasPanel(item) || !s.mounted[item.Key] {
 				continue
 			}
-			visible := s.open && item.Key == s.active
+			visible := current && s.open && item.Key == s.active
 			body := ui.Column(c.Key(item.Key)).Absolute().Top(0).Left(0).Width(navigationWidth(p, item)).Padding(12).Gap(4).
 				Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(item.Label).Disabled(!visible).DimDisabled(false).AccessHidden(!visible).IgnoreInput(!visible).Focusable().TabStop(false)
 			if item.Content == nil {
@@ -671,7 +796,7 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 			})
 			var links []ui.Element
 			panelChoose := func(route string) {
-				if s.open && s.active == item.Key {
+				if s.open && s.active == item.Key && (p.OpenKey == nil || *p.OpenKey == item.Key) {
 					choose(route)
 				}
 			}
@@ -726,6 +851,9 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 		}
 	})
 	s.tabbed = false
+	if s.open && !current {
+		return
+	}
 	if viewport.FocusLeft() {
 		*ownsFocus = false
 	}

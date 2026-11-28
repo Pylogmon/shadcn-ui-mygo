@@ -40,9 +40,8 @@ type FocusSurface interface{ IsFocused() bool }
 type MaterialSurface interface{ SetVibrancy(mygo.Vibrancy) }
 
 // DismissInterceptor is an optional surface capability. The callback returns
-// true when Host retained the surface to animate its dismissal, so the native
-// close event must be prevented. Backends without it preserve immediate close
-// behavior; the native MyGo adapter implements it for plain Flyouts.
+// true when Host rejected the dismissal or retained the surface for its exit
+// animation. The native MyGo adapter implements it for plain Flyouts.
 type DismissInterceptor interface{ SetDismissHandler(func() bool) }
 
 // Backend is injectable so lifecycle and independent-context behavior can be
@@ -137,6 +136,9 @@ type PopoverProps struct {
 	// Revision invalidates the child when external content changes. Its own
 	// native controls redraw themselves, and theme/anchor changes are detected.
 	Revision uint64
+	// OnBeforeDismiss may reject a native close request on plain Flyouts with
+	// a DismissInterceptor. It does not guard explicit Close or anchor removal.
+	OnBeforeDismiss func() bool
 	// OnDismiss runs for native outside/Escape/parent closure, after open has
 	// become false. Programmatic Close and disappearing anchors do not call it.
 	OnDismiss func()
@@ -437,6 +439,11 @@ func (h *Host) configureDismiss(e *entry, surface Surface, generation uint64) {
 		interceptor.SetDismissHandler(func() bool {
 			if e.generation != generation || e.surface != surface {
 				return false
+			}
+			if !e.closing && e.open != nil && *e.open && e.props.OnBeforeDismiss != nil {
+				if !e.props.OnBeforeDismiss() || e.generation != generation || e.surface != surface {
+					return true
+				}
 			}
 			return h.beginClose(e, true, false)
 		})

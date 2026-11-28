@@ -16,9 +16,10 @@ type navigationMenuCompositionPreviewState struct {
 }
 
 type navigationMenuCompositionDraft struct {
-	selected, side, align string
-	offset                float64
-	router                *ui.Router
+	selected, side, align, openKey string
+	offset                         float64
+	ignoreDismissal                bool
+	router                         *ui.Router
 }
 
 const sourceNavigationMenu = "source-navigation-menu"
@@ -56,11 +57,18 @@ func (p *navigationMenuCompositionPreviewState) view(c *ui.Context, host *deskto
 			host.Close(sourceNavigationMenu + "-" + p.recipe)
 		}
 		p.native = native
+		if native && p.recipe == "controlled" {
+			p.recipe = "demo"
+		}
+	}
+	recipes := navigationMenuCompositionRecipes
+	if !p.native {
+		recipes = append(recipes, control.Option{Value: "controlled", Label: "Controlled navigation panel"})
 	}
 	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Navigation Menu compositions")}, display.CardSlots{
 		Title: tr(c, "Navigation Menu compositions"),
 		Content: func(child *ui.Context) {
-			p.choose(child, host, "configuration", &p.recipe, "Navigation Menu configuration", navigationMenuCompositionRecipes)
+			p.choose(child, host, "configuration", &p.recipe, "Navigation Menu configuration", recipes)
 			if p.recipe == "rtl" {
 				p.choose(child, host, "language", &p.language, "Navigation Menu language", statusLanguages())
 			}
@@ -91,11 +99,17 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 		direction, language = childDirection(p.language), p.language
 	}
 	width, _ := c.Size()
-	items := navigationMenuSourceItems(p.recipe, language, width)
 	props := navigation.NavigationMenuProps{
 		Label: tr(c, "Source navigation links"),
-		Items: items,
 		URL:   navigationSourceURL,
+	}
+	if p.recipe == "controlled" {
+		props.Items = []navigation.NavigationMenuItem{
+			{Key: "guides", Label: tr(c, "Guides"), Width: 220, Links: []navigation.NavItem{{Key: "installation", Label: tr(c, "Installation")}}},
+			{Key: "examples", Label: tr(c, "Examples"), Width: 220, Links: []navigation.NavItem{{Key: "tabs", Label: tr(c, "Tabs")}}},
+		}
+	} else {
+		props.Items = navigationMenuSourceItems(p.recipe, language, width)
 	}
 	if p.recipe == "placement" && !p.native {
 		p.choose(c, host, "panel-side", &draft.side, "Navigation panel side", navigationPanelSides)
@@ -106,6 +120,26 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 			control.Slider(c, &draft.offset, control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).MaxWidth(180)
 		})
 		props.Side, props.Align, props.AlignOffset = desktop.PopupSide(draft.side), desktop.PopupAlign(draft.align), float32(draft.offset)
+	}
+	if p.recipe == "controlled" {
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			for _, item := range []struct{ key, label string }{
+				{"guides", "Open guides"}, {"examples", "Open examples"}, {"", "Close navigation panel"},
+			} {
+				if control.Button(c, tr(c, item.label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+					draft.openKey = item.key
+				}
+			}
+		})
+		control.Checkbox(c, &draft.ignoreDismissal, tr(c, "Ignore menu dismissal"), control.CheckboxProps{})
+		props.OpenKey = &draft.openKey
+		props.OnOpenChange = func(next string, event *navigation.NavigationMenuOpenChange) {
+			if next == "" && draft.ignoreDismissal {
+				event.Cancel()
+				return
+			}
+			draft.openKey = next
+		}
 	}
 	ui.Column(c.Key(p.recipe)).FillWidth().MinWidth(0).Direction(direction).Children(func() {
 		draft.router.View(c, func(_ *ui.Route) {

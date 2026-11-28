@@ -115,6 +115,28 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	surface.tester.Key(0, ui.KeyEscape)
 	parent.Frame()
 
+	chooseFlyout("Navigation Menu configuration", "Controlled navigation panel")
+	click(parent, ui.RoleButton, "Open guides")
+	surface = backend.surfaces[len(backend.surfaces)-1]
+	if !surface.tester.HasText("Installation") {
+		t.Fatal("the controlled recipe did not open the requested panel")
+	}
+	click(parent, ui.RoleCheckBox, "Ignore menu dismissal")
+	surface.tester.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if !host.IsOpen(sourceNavigationMenu+"-controlled") || surface.didClose {
+		t.Fatal("the recipe dismissed the panel despite its checked option")
+	}
+	count := len(backend.surfaces)
+	click(parent, ui.RoleButton, "Open examples")
+	if len(backend.surfaces) != count || !surface.tester.HasText("Tabs") || preview.drafts["controlled"].selected != "" {
+		t.Fatal("the controlled switch replaced the panel or picked a route")
+	}
+	click(parent, ui.RoleButton, "Close navigation panel")
+	if !surface.didClose || host.IsOpen(sourceNavigationMenu+"-controlled") {
+		t.Fatal("the explicit close control did not update the application value")
+	}
+
 	native = true
 	parent.Frame()
 	choose("Navigation Menu configuration", "Create: Navigation Menu")
