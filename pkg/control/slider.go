@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -192,6 +193,27 @@ type sliderDomain struct {
 	invalid           bool
 }
 
+var sliderRingTransition = ui.Animation{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1)}
+
+func sliderRingProgress(thumb ui.Element, target float32, immediate bool) float32 {
+	const ring = "slider-ring"
+	previous := ui.Local(thumb, ring, func() float32 { return target })
+	if immediate {
+		*previous = target
+		return thumb.Jump(ring, target)
+	}
+	transition := sliderRingTransition
+	if *previous != target {
+		current := thumb.AnimateTo(ring, *previous, transition)
+		// The endpoints are 0 and 1, so the remaining distance is the CSS
+		// shortening factor when an in-flight transition reverses.
+		distance := max(target-current, current-target)
+		transition.Duration = max(time.Nanosecond, time.Duration(float64(transition.Duration)*float64(distance)))
+		*previous = target
+	}
+	return thumb.AnimateTo(ring, target, transition)
+}
+
 func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	t := theme.TokensOf(c)
 	root := ui.Box(c).Role(ui.RoleGroup).Label(p.Label).Shrink(0).Cursor(ui.CursorPointer)
@@ -238,6 +260,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		thumbInset = 0
 	}
 	count := len(values)
+	reduced := motion.Reduced(c)
 	// The native input engine supplies pointer capture, including cancellation
 	// and moves beyond the control. Only numeric state crosses frame boundaries.
 	root.HandleInput(func(ev ui.InputEvent) bool {
@@ -373,11 +396,11 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
 				key = p.ThumbIDs[i]
 			}
-			thumb := motion.ApplyTransition(c, ui.Box(c).Key(key).Absolute().Size(2*thumbRadius, 2*thumbRadius).Focusable().
+			thumb := ui.Box(c).Key(key).Absolute().Size(2*thumbRadius, 2*thumbRadius).Focusable().
 				Role(ui.RoleSlider).Label(sliderThumbLabel(p, i, len(values))).
 				Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false).
 				Cursor(ui.CursorPointer).Radius(thumbRadius).Border(1, t.Primary).
-				Background(ui.RGB(255, 255, 255)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05)))
+				Background(ui.RGB(255, 255, 255)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
 			if thumb.Focused() && !st.focus {
 				st.focused = i
 			}
@@ -448,8 +471,12 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				thumb.LeftPercent(frac*100).Margin(0, 0, 0, offset).
 					TopPercent(50).MarginY(-thumbRadius).Orientation(ui.Horizontal)
 			}
+			var ringTarget float32
 			if !disabled && (thumb.Hovered() || thumb.FocusVisible()) {
-				thumb.Shadow(0, 0, 0, 4, t.Ring.Alpha(.5))
+				ringTarget = 1
+			}
+			if ring := sliderRingProgress(thumb, ringTarget, disabled || reduced); ring > 0 {
+				thumb.Shadow(0, 0, 0, 4*ring, t.Ring.Alpha(.5*ring))
 			}
 		}
 	})

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -19,6 +20,68 @@ func sliderAccess(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
 		t.Fatalf("missing native slider thumb %q", label)
 	}
 	return info
+}
+
+func TestSliderThumbRingTransitionsThroughHoverAndFocus(t *testing.T) {
+	value := 50.0
+	r := ui.NewTester(func(c *ui.Context) {
+		tokens := theme.Preset("blue", false)
+		tokens.Background, tokens.Ring = ui.RGB(0, 0, 0), ui.RGB(255, 0, 255)
+		theme.Scope(c, tokens).Fill().Padding(24).Background(tokens.Background).Children(func() {
+			Slider(c, &value, SliderProps{Label: "Level", Step: 1}).Width(200)
+			Button(c, "After", ButtonProps{}).Absolute().Right(0).Bottom(0)
+		})
+	}, 260, 80)
+	bounds := sliderAccess(t, r, "Level").Bounds
+	x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
+	ring := func(offset int) uint8 {
+		p := r.Image().RGBAAt(int(x), int(bounds.Y)-offset)
+		return min(p.R, p.B) - min(p.R, p.B, p.G)
+	}
+	if initial := ring(1); initial != 0 {
+		t.Fatalf("ring before hover = %d", initial)
+	}
+	r.Move(x, y)
+	if start := ring(1); start != 0 {
+		t.Fatalf("ring jumped on hover to %d", start)
+	}
+	r.Advance(66 * time.Millisecond)
+	partial := ring(1)
+	if partial < 30 || partial > 95 || ring(4) != 0 {
+		t.Fatalf("mid-enter ring did not interpolate opacity and width: inner=%d outer=%d", partial, ring(4))
+	}
+	r.Move(1, 1)
+	if reversed := ring(1); reversed < partial || reversed >= 125 {
+		t.Fatalf("hover reversal did not continue from the displayed ring: before=%d after=%d", partial, reversed)
+	}
+	r.Advance(120 * time.Millisecond)
+	if ring(1) != 0 || r.FramePending() {
+		t.Fatal("shortened reversal did not finish and stop requesting frames")
+	}
+	r.Key(0, ui.KeyTab)
+	r.Advance(175 * time.Millisecond)
+	full := ring(1)
+	if !r.Focused("Level") || full < 125 || ring(4) < 120 || r.FramePending() {
+		t.Fatalf("keyboard focus ring did not settle at full size: inner=%d outer=%d", full, ring(4))
+	}
+	r.Move(x, y)
+	r.Key(0, ui.KeyTab) // Hover keeps the ring visible through loss of focus.
+	if ring(1) != full || r.Focused("Level") {
+		t.Fatal("hover did not hold the ring after moving keyboard focus")
+	}
+	r.Move(1, 1)
+	r.Advance(66 * time.Millisecond)
+	if exiting := ring(1); exiting == 0 || exiting >= full {
+		t.Fatalf("ring did not fade after hover left: %d", exiting)
+	}
+	r.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if ring(1) != 0 || r.FramePending() {
+		t.Fatal("reduced motion left an active exit")
+	}
+	r.Move(x, y)
+	if ring(1) != full || r.FramePending() || value != 50 {
+		t.Fatal("reduced-motion hover did not settle immediately or changed the value")
+	}
 }
 
 func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
