@@ -19,7 +19,7 @@
 
 窗口尺寸变化后会重新计算约束。当前已折叠的面板继续使用设定的折叠长度。布局仍可按百分比持久化，双击恢复的是按当前尺寸换算后的默认值。空间容不下约束时，分隔条会进入无效状态，空间恢复后可继续调整。 [固定版面板配置](https://www.npmjs.com/package/react-resizable-panels/v/4.5.8)
 
-把保存逻辑放在 `OnLayoutCommitted`，拖动松手时会收到一次最终布局，键盘完成调整时会立即收到。取消拖动会恢复起始比例，也保留面板原先记住的展开尺寸。初次显示、应用直接设置布局、取消拖动和松手时回到起始比例都不会触发提交回调。`OnLayout` 仍可用来刷新实时显示，两个回调各自收到独立的布局副本。[固定版布局回调](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L256-L277)
+把保存逻辑放在 `OnLayoutCommitted`，拖动松手时会收到一次最终布局，键盘完成调整时会立即收到。取消拖动会恢复起始比例，也保留面板原先记住的展开尺寸。拖动中禁用、重排或更改约束时，组件先恢复起始比例，再应用新配置。应用同时传入新布局时，新布局优先。初次显示、应用直接设置布局、取消拖动和松手时回到起始比例都不会触发提交回调。`OnLayout` 仍可用来刷新实时显示，两个回调各自收到独立的布局副本。[固定版布局回调](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L256-L277)
 
 在 `ResizablePanelProps.OnResize` 中可以读取单个面板的实际尺寸。事件包含面板 `ID`、沿调整轴测出的 DIPs，以及扣除分隔条空间后的占比。第一次测量的 `Previous` 为 `nil`，后续事件带上次读数。窗口变宽时，即使布局占比没变，实际宽度变化也会触发回调。这个回调也会报告滚动视口外已经参与布局的面板。 [固定版面板回调契约](https://www.npmjs.com/package/react-resizable-panels/v/4.5.8)
 

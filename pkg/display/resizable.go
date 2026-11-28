@@ -124,14 +124,28 @@ type panelLimit struct {
 type panelSeparatorKey struct{ pane any }
 
 type panelDrag struct {
-	boundary          int
-	start, room, sign float64
-	before            []float64
-	binding           *ResizableLayout
-	expanded          map[string]float64
-	releasing, reset  bool
-	release           float64
+	boundary            int
+	start, room, sign   float64
+	panels              []string
+	before              []float64
+	binding             *ResizableLayout
+	expanded, collapsed map[string]float64
+	releasing, reset    bool
+	release             float64
 }
+
+func (d *panelDrag) ownsPreview(layout *ResizableLayout, preview []float64) bool {
+	if layout == nil || layout != d.binding || len(preview) != len(d.panels) {
+		return false
+	}
+	for i, id := range d.panels {
+		if value, ok := (*layout)[id]; !ok || value != preview[i] {
+			return false
+		}
+	}
+	return true
+}
+
 type panelGroupState struct {
 	room           float64
 	lengthRoom     panelRoomKey
@@ -213,6 +227,24 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		s.layoutBinding = layout
 		clear(s.collapsed)
 	}
+	config = fmt.Sprintf("%t/%v/%s", p.Vertical, c.Direction(), config)
+	if drag := s.drag; drag != nil {
+		switch {
+		case !drag.ownsPreview(layout, s.last):
+			s.discardDrag()
+		case p.Disabled || !valid || len(p.Panels) < 2 || s.config != config:
+			// As with pointer cancellation, discard the uncommitted preview.
+			// Restore by ID before applying the new order and constraints.
+			if !panelEqual(drag.before, s.last) {
+				for i, id := range drag.panels {
+					(*layout)[id] = drag.before[i]
+				}
+				s.changed = true
+			}
+			s.collapsed = drag.collapsed
+			s.discardDrag()
+		}
+	}
 	values := panelStartingSizes(p.Panels, limits, layout, s.collapsed)
 	if valid {
 		var ok bool
@@ -236,10 +268,6 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	disabled := p.Disabled || !valid || len(values) < 2
 	invalid := layout == nil || !waitingForLengths && !valid
 	root.Invalid(invalid)
-	config = fmt.Sprintf("%t/%v/%s", p.Vertical, c.Direction(), config)
-	if s.config != config || disabled || s.drag != nil && (s.drag.binding != layout || !panelEqual(values, s.last)) {
-		s.discardDrag()
-	}
 	if valid {
 		// Bound layouts can collapse panes without going through an input handler.
 		s.rememberPanelSizes(p.Panels, limits, values)
@@ -426,9 +454,14 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 						if rtl {
 							sign = -1
 						}
+						ids := make([]string, len(p.Panels))
+						for i, panel := range p.Panels {
+							ids[i] = panel.ID
+						}
 						s.drag = &panelDrag{
-							boundary: boundary, start: at, room: s.room, sign: sign,
+							boundary: boundary, start: at, room: s.room, sign: sign, panels: ids,
 							before: slices.Clone(values), binding: layout, expanded: panelClone(s.expanded),
+							collapsed: panelClone(s.collapsed),
 						}
 						return true
 					case ui.InputPointerMove, ui.InputPointerUp:

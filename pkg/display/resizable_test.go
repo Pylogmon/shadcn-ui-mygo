@@ -1001,6 +1001,55 @@ func TestResizablePanelGroupResizesProportionallyAndCancelsStaleDrag(t *testing.
 	}
 }
 
+func TestResizablePanelReconfigurationRollsBackAnUncommittedDrag(t *testing.T) {
+	for _, mode := range []string{"disabled", "new limit", "reordered", "external layout"} {
+		t.Run(mode, func(t *testing.T) {
+			layout := ResizableLayout{"a": 40, "b": 60}
+			var changes, commits []ResizableLayout
+			props := ResizablePanelGroupProps{
+				Panels:            []ResizablePanelProps{{ID: "a"}, {ID: "b"}},
+				OnLayout:          func(l ResizableLayout) { changes = append(changes, l) },
+				OnLayoutCommitted: func(l ResizableLayout) { commits = append(commits, l) },
+			}
+			r := panelTester(&layout, &props, nil, true)
+			splitter := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+			x, y := splitter.X+splitter.W/2, splitter.Y+splitter.H/2
+			r.FingerDown(x, y)
+			r.FingerMove(x+60, y)
+			if layout["a"] <= 45 || len(changes) != 1 || len(commits) != 0 {
+				t.Fatalf("native drag did not preview a resize: layout=%v changes=%v commits=%v", layout, changes, commits)
+			}
+			want := ResizableLayout{"a": 40, "b": 60}
+			wantChanges := 2
+			switch mode {
+			case "disabled":
+				props.Disabled = true
+			case "new limit":
+				props.Panels[0].MaxSize = 45
+			case "reordered":
+				props.Panels[0], props.Panels[1] = props.Panels[1], props.Panels[0]
+			case "external layout":
+				layout = ResizableLayout{"a": 65, "b": 35}
+				props.Disabled = true
+				want = ResizableLayout{"a": 65, "b": 35}
+				wantChanges = 1
+			}
+			r.Frame()
+			if !maps.Equal(layout, want) || len(changes) != wantChanges {
+				t.Errorf("reconfiguration left a preview in the layout: got %v, want %v, changes=%v", layout, want, changes)
+			}
+			if wantChanges == 2 && !maps.Equal(changes[len(changes)-1], want) {
+				t.Errorf("layout callback did not receive the restored size: %v", changes)
+			}
+			r.FingerMove(x+80, y)
+			r.FingerUp(x+80, y)
+			if !maps.Equal(layout, want) || len(changes) != wantChanges || len(commits) != 0 {
+				t.Errorf("stale release changed or committed the layout: got %v, want %v, changes=%v, commits=%v", layout, want, changes, commits)
+			}
+		})
+	}
+}
+
 func TestResizablePanelRedistributionKeepsTotalAndEveryConstraint(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	for n := 2; n <= 6; n++ {
