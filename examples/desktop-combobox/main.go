@@ -21,7 +21,9 @@ type appState struct {
 	host                *desktop.Host
 	appearance          theme.Controller
 	single, multiple    control.ComboboxState[project]
-	projects            []project
+	catalog             control.ComboboxState[project]
+	projects, entries   []project
+	catalogScroll       ui.ScrollState
 	native, cancelClose bool
 	message             string
 }
@@ -74,6 +76,49 @@ func (a *appState) combo(c *ui.Context, key string, state *control.ComboboxState
 		a.message = err.Error()
 	}
 }
+
+func (a *appState) catalogCombobox(c *ui.Context) {
+	const rowHeight = 56
+	draw := desktop.ComboboxWith[project]
+	if a.native {
+		draw = desktop.NativeComboboxWith[project]
+	}
+	_, err := draw(c, a.host, "catalog", &a.catalog, desktop.ComboboxProps{
+		Label: "Project catalog", Placeholder: "Choose a catalog project", SearchPlaceholder: "Search 240 projects…",
+		Popup: desktop.PopoverProps{Width: 380, MaxHeight: 275},
+	}, func(window *ui.Context) control.ComboboxRootProps[project] {
+		root := a.props(window, false)
+		root.Items, root.Virtualized = a.entries, true
+		root.Reveal = func(index int) { a.catalogScroll.Y = float32(index * rowHeight) }
+		return root
+	}, desktop.ComboboxSlots[project]{
+		Popup: func(child *ui.Context, b *control.ComboboxScope[project], search control.ComboboxInputProps) control.ComboboxInputParts {
+			input := b.Input(child, search)
+			b.Empty(child, "No catalog projects found.")
+			b.List(child, control.ComboboxListProps{Scroll: &a.catalogScroll}, func() {
+				const window = 10
+				filtered := b.FilteredItems()
+				first := min(max(0, int(a.catalogScroll.Y/rowHeight)-1), max(0, len(filtered)-window))
+				end := min(len(filtered), first+window)
+				ui.Box(child).Height(float32(first * rowHeight))
+				for _, value := range filtered[first:end] {
+					b.Item(child, value, control.ComboboxItemProps{}, func() {
+						ui.Column(child).Children(func() {
+							ui.Text(child, value.Name).SingleLine()
+							ui.Text(child, value.Stack).SingleLine()
+						})
+					}).Height(rowHeight)
+				}
+				ui.Box(child).Height(float32((len(filtered) - end) * rowHeight))
+			})
+			return input
+		},
+	})
+	if err != nil {
+		a.message = err.Error()
+	}
+}
+
 func (a *appState) view(c *ui.Context) {
 	a.appearance.Apply(c)
 	a.host.BeginFrame()
@@ -99,6 +144,8 @@ func (a *appState) view(c *ui.Context) {
 				ids = append(ids, p.ID)
 			}
 			ui.Text(c, "Selected IDs: "+strings.Join(ids, ", ")).FontSize(13)
+			control.Label(c, "Project catalog")
+			a.catalogCombobox(c)
 			ui.Text(c, a.message).FontSize(13).TextColor(t.MutedForeground).Role(ui.RoleStatus)
 		})
 	})
@@ -116,12 +163,17 @@ func main() {
 	}}
 	a.single.Value = control.ComboboxSelection[project]{Value: a.projects[0], Valid: true}
 	a.multiple.Values = []project{a.projects[1], a.projects[4]}
+	for i := range 240 {
+		base := a.projects[i%len(a.projects)]
+		a.entries = append(a.entries, project{fmt.Sprintf("%s-%03d", base.ID, i+1), fmt.Sprintf("%s %03d", base.Name, i+1), base.Stack})
+	}
+	a.catalog.Value = control.ComboboxSelection[project]{Value: a.entries[160], Valid: true}
 	if *snapshot != "" {
 		f, err := os.Create(*snapshot)
 		if err != nil {
 			log.Fatal(err)
 		}
-		err = png.Encode(f, ui.Render(func(c *ui.Context) { c.DisableAnimations(); a.view(c) }, 520, 440, 1))
+		err = png.Encode(f, ui.Render(func(c *ui.Context) { c.DisableAnimations(); a.view(c) }, 520, 500, 1))
 		closeErr := f.Close()
 		if err != nil || closeErr != nil {
 			log.Fatal(err, closeErr)
@@ -129,7 +181,7 @@ func main() {
 		return
 	}
 	mygo.App.WhenReady(func() {
-		parentWindow := mygo.NewWindow(mygo.WindowOptions{Title: "Desktop Combobox", Width: 520, Height: 440, Hidden: true, Content: ui.View(a.view)})
+		parentWindow := mygo.NewWindow(mygo.WindowOptions{Title: "Desktop Combobox", Width: 520, Height: 500, Hidden: true, Content: ui.View(a.view)})
 		a.host = desktop.NewHost(parentWindow)
 		parentWindow.Show()
 	})

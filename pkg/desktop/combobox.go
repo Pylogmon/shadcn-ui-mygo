@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -19,6 +18,15 @@ import (
 // The returned adapters, filters and handlers are used synchronously in that
 // build and are never retained by the host's application model.
 type ComboboxView[T any] func(window *ui.Context) control.ComboboxRootProps[T]
+
+// ComboboxSlots supplies optional current-window rendering. Value runs in the
+// parent. Popup runs inside the child panel and can compose any ComboboxScope
+// slots there, including a tracked virtual list. Use the supplied search
+// defaults when creating an Input, and return its parts for SearchHandle.
+type ComboboxSlots[T any] struct {
+	Value func(*ui.Context, control.ComboboxValueView[T])
+	Popup func(*ui.Context, *control.ComboboxScope[T], control.ComboboxInputProps) control.ComboboxInputParts
+}
 
 type ComboboxProps struct {
 	Label, Placeholder, SearchPlaceholder, EmptyText string
@@ -48,11 +56,14 @@ type comboHostState[T any] struct {
 	valueChanged, requestDismiss, nativeClosed bool
 	session, closing                           bool
 	tab                                        int
+	openKey                                    ui.Key
 	selection                                  []string
 	child                                      comboChildProps
 }
 type comboHostFlags struct {
 	multiple, disabled, readonly, noLoop, controlled bool
+	grid, virtualized, customPopup, customValue      bool
+	columns                                          int
 	auto                                             control.ComboboxAutoHighlight
 	locale                                           string
 }
@@ -61,7 +72,7 @@ type comboHostFlags struct {
 // State is application-owned; selected typed values are updated in the child
 // event, while the parent trigger reports Changed once on its next build.
 func Combobox[T any](c *ui.Context, h *Host, key string, state *control.ComboboxState[T], p ComboboxProps, view ComboboxView[T]) (ui.Element, error) {
-	return hostedCombobox(c, h, key, state, p, view, false)
+	return hostedCombobox(c, h, key, state, p, view, ComboboxSlots[T]{}, false)
 }
 
 // NativeCombobox uses an independent plain Flyout with the child's platform
@@ -69,10 +80,20 @@ func Combobox[T any](c *ui.Context, h *Host, key string, state *control.Combobox
 // static OS menu. Standard MyGo Flyouts can intercept an outside dismissal,
 // allowing the current OnOpenChange handler to cancel without losing the editor.
 func NativeCombobox[T any](c *ui.Context, h *Host, key string, state *control.ComboboxState[T], p ComboboxProps, view ComboboxView[T]) (ui.Element, error) {
-	return hostedCombobox(c, h, key, state, p, view, true)
+	return hostedCombobox(c, h, key, state, p, view, ComboboxSlots[T]{}, true)
 }
 
-func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.ComboboxState[T], p ComboboxProps, view ComboboxView[T], native bool) (ui.Element, error) {
+// ComboboxWith composes a styled independent Combobox with optional slots.
+func ComboboxWith[T any](c *ui.Context, h *Host, key string, state *control.ComboboxState[T], p ComboboxProps, view ComboboxView[T], slots ComboboxSlots[T]) (ui.Element, error) {
+	return hostedCombobox(c, h, key, state, p, view, slots, false)
+}
+
+// NativeComboboxWith composes the same slots with the child platform theme.
+func NativeComboboxWith[T any](c *ui.Context, h *Host, key string, state *control.ComboboxState[T], p ComboboxProps, view ComboboxView[T], slots ComboboxSlots[T]) (ui.Element, error) {
+	return hostedCombobox(c, h, key, state, p, view, slots, true)
+}
+
+func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.ComboboxState[T], p ComboboxProps, view ComboboxView[T], slots ComboboxSlots[T], native bool) (ui.Element, error) {
 	if c == nil || !c.Valid() || key == "" || state == nil || view == nil {
 		return ui.Element{}, errors.New("desktop: Combobox needs a live Context, stable key, state and window-owned view")
 	}
@@ -89,12 +110,20 @@ func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.Co
 	if props.Adapter.Key == nil {
 		return ui.Element{}, errors.New("desktop: Combobox view must provide Adapter.Key")
 	}
-	if props.Grid || props.Virtualized {
-		return ui.Element{}, errors.New("desktop: Combobox window view uses the normal collection; compose Grid/Virtualized in control.ComboboxRoot")
+	if props.Virtualized && slots.Popup == nil {
+		state.Open = false
+		if h != nil {
+			h.Close(key)
+		}
+		return ui.Element{}, errors.New("desktop: a virtualized Combobox requires a Popup slot to render the visible range")
 	}
 	rows := comboHostDescriptors(props)
 	selection := comboHostSelection(props, state)
-	flags := comboHostFlags{props.Multiple, props.Disabled, props.ReadOnly, props.NoLoop, props.QueryControlled, props.AutoHighlight, props.Locale}
+	flags := comboHostFlags{
+		multiple: props.Multiple, disabled: props.Disabled, readonly: props.ReadOnly, noLoop: props.NoLoop, controlled: props.QueryControlled,
+		grid: props.Grid, virtualized: props.Virtualized, columns: props.GridColumns, customPopup: slots.Popup != nil, customValue: slots.Value != nil,
+		auto: props.AutoHighlight, locale: props.Locale,
+	}
 	if !slices.Equal(rows, s.rows) || !slices.Equal(selection, s.selection) || flags != s.flags || s.query != state.Query {
 		s.rows, s.flags, s.query, s.selection = rows, flags, state.Query, selection
 		s.revision++
@@ -110,6 +139,18 @@ func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.Co
 	parent := props
 	parent.Filter = func(T, string) bool { return true }
 	parent.OnHighlighted, parent.OnOpenChangeComplete = nil, nil
+	parent.Grid, parent.Virtualized, parent.Reveal = false, false, nil
+	parent.OnOpenChange = func(open bool, event *control.ComboboxChange) {
+		if props.OnOpenChange != nil {
+			props.OnOpenChange(open, event)
+		}
+		if !event.Canceled() {
+			s.openKey = ui.KeyUnknown
+			if open && props.Grid {
+				s.openKey = event.OpenKey()
+			}
+		}
+	}
 	var anchor ui.Element
 	var popupErr error
 	root.Children(func() {
@@ -131,7 +172,12 @@ func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.Co
 					if placeholder == "" {
 						placeholder = "Select an option"
 					}
-					b.Value(c, control.ComboboxValueProps{Placeholder: placeholder})
+					value := control.ComboboxValueProps{Placeholder: placeholder}
+					if slots.Value == nil {
+						b.Value(c, value)
+					} else {
+						b.Value(c, value, func(selected control.ComboboxValueView[T]) { slots.Value(c, selected) })
+					}
 				})
 			}).FillWidth()
 			if native {
@@ -161,14 +207,11 @@ func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.Co
 			if popup.Label == "" {
 				popup.Label = p.Label + " popup"
 			}
-			if popup.Placement == "" {
-				popup.Placement = mygo.PlacementBottomStart
-				if c.Direction() == ui.RightToLeft {
-					popup.Placement = mygo.PlacementBottomEnd
-				}
+			if popup.Placement == "" && popup.Align == "" {
+				popup.Align = PopupAlignStart
 			}
 			if popup.Width <= 0 {
-				popup.Width = max(280, int(math.Ceil(float64(anchor.LayoutBounds().W+28))))
+				popup.Width = max(280, int(math.Ceil(float64(anchor.Bounds().W*c.Zoom()+28))))
 			}
 			if popup.Height <= 0 {
 				popup.Height = 200
@@ -190,23 +233,27 @@ func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.Co
 			}
 			popup.NoFocusRestore = popup.NoFocusRestore || s.tab != 0 && p.OnTab != nil
 			popup.OnDismiss = func() { s.requestDismiss, s.nativeClosed = true, true }
-			// Only the explicit SDK-owned provider and pure view values cross this
-			// boundary. No returned parent props, Scope or Element is captured.
+			// Only the explicit provider, child slot and pure view values cross
+			// this boundary. The parent value renderer stays with its trigger.
 			childProps := comboChildProps{label: p.Label, search: p.SearchPlaceholder, empty: p.EmptyText, size: p.Size, invalid: p.Invalid, clear: p.ShowClear, height: float32(popup.MaxHeight), native: native, handle: p.SearchHandle}
 			if childProps != s.child {
 				s.child = childProps
 				s.revision++
 			}
 			popup.Revision += s.revision
+			popupView := slots.Popup
 			popupErr = h.Popover(c, key, anchor, &state.Open, popup, func(child *ui.Context) {
-				build := func() { buildHostedCombobox(child, state, s, childProps, view) }
+				build := func() { buildHostedCombobox(child, state, s, childProps, view, popupView) }
 				if native {
 					theme.NativeScope(child).Background(ui.Transparent).Children(build)
 				} else {
 					build()
 				}
 			})
-			installComboDismiss(h, key, s)
+			installSelectionDismiss(h, key, func() { s.requestDismiss = true })
+			if !state.Open {
+				s.openKey = ui.KeyUnknown
+			}
 			entry := h.entries[key]
 			gone := entry == nil || entry.surface == nil
 			if state.Open {
@@ -244,7 +291,7 @@ type comboChildProps struct {
 	handle                 *ui.Handle
 }
 
-func buildHostedCombobox[T any](c *ui.Context, state *control.ComboboxState[T], s *comboHostState[T], p comboChildProps, view ComboboxView[T]) {
+func buildHostedCombobox[T any](c *ui.Context, state *control.ComboboxState[T], s *comboHostState[T], p comboChildProps, view ComboboxView[T], popup func(*ui.Context, *control.ComboboxScope[T], control.ComboboxInputProps) control.ComboboxInputParts) {
 	props := view(c)
 	valueChange, valuesChange, complete := props.OnValueChange, props.OnValuesChange, props.OnOpenChangeComplete
 	props.OnValueChange = func(v control.ComboboxSelection[T], event *control.ComboboxChange) {
@@ -270,33 +317,25 @@ func buildHostedCombobox[T any](c *ui.Context, state *control.ComboboxState[T], 
 	}
 	control.ComboboxRoot(c, state, props, func(b *control.ComboboxScope[T]) {
 		frame := menuFrameOf(c)
-		panel := b.HostedContent(c, control.ComboboxHostedContentProps{Label: p.label, Native: p.native, MaxHeight: p.height, OpenComplete: p.native || !frame.active || frame.pose == menuPoseShown, OnTab: func(backward bool) {
+		openKey := s.openKey
+		s.openKey = ui.KeyUnknown
+		panel := b.HostedContent(c, control.ComboboxHostedContentProps{Label: p.label, Native: p.native, MaxHeight: p.height, OpenComplete: p.native || !frame.active || frame.pose == menuPoseShown, OpenKey: openKey, OnTab: func(backward bool) {
 			s.tab = 1
 			if backward {
 				s.tab = -1
 			}
 		}}, func() {
-			input := b.Input(c, control.ComboboxInputProps{Label: p.label + " search", Placeholder: p.search, Size: p.size, Invalid: p.invalid, HideTrigger: true, ShowClear: p.clear})
+			search := control.ComboboxInputProps{Label: p.label + " search", Placeholder: p.search, Size: p.size, Invalid: p.invalid, HideTrigger: true, ShowClear: p.clear}
+			var input control.ComboboxInputParts
+			if popup != nil {
+				input = popup(c, b, search)
+			} else {
+				input = b.Input(c, search)
+				buildHostedComboboxOptions(c, b, props, p)
+			}
 			if p.handle != nil {
 				input.Editor.Bind(p.handle)
 			}
-			empty := p.empty
-			if empty == "" {
-				empty = "No items found."
-			}
-			b.Empty(c, empty)
-			b.List(c, control.ComboboxListProps{Label: p.label + " options"}, func() {
-				if len(props.Groups) > 0 {
-					b.Groups(c, func(current *ui.Context, group control.ComboboxGroupData[T], _ int) {
-						b.Group(current, group, func() {
-							b.Label(current, group.Label)
-							b.Collection(current, func(current *ui.Context, value T, _ int) { b.Item(current, value, control.ComboboxItemProps{}, nil) })
-						})
-					})
-				} else {
-					b.Collection(c, func(current *ui.Context, value T, _ int) { b.Item(current, value, control.ComboboxItemProps{}, nil) })
-				}
-			})
 		})
 		if frame.active && !p.native {
 			if runtime.GOOS == "windows" && theme.MenuOf(c).Backdrop(c) == theme.MenuOpaque {
@@ -307,7 +346,48 @@ func buildHostedCombobox[T any](c *ui.Context, state *control.ComboboxState[T], 
 	})
 }
 
-func installComboDismiss[T any](h *Host, key string, s *comboHostState[T]) {
+func buildHostedComboboxOptions[T any](c *ui.Context, b *control.ComboboxScope[T], root control.ComboboxRootProps[T], p comboChildProps) {
+	empty := p.empty
+	if empty == "" {
+		empty = "No items found."
+	}
+	b.Empty(c, empty)
+	cols := root.GridColumns
+	if cols <= 0 {
+		cols = 2
+	}
+	row := 0
+	collection := func(c *ui.Context) {
+		if !root.Grid {
+			b.Collection(c, func(current *ui.Context, value T, _ int) { b.Item(current, value, control.ComboboxItemProps{}, nil) })
+			return
+		}
+		var items []T
+		b.Collection(c, func(_ *ui.Context, value T, _ int) { items = append(items, value) })
+		for group := range slices.Chunk(items, cols) {
+			b.Row(c, row, func() {
+				for _, value := range group {
+					b.Item(c, value, control.ComboboxItemProps{}, nil).WidthPercent(100 / float32(cols))
+				}
+			})
+			row++
+		}
+	}
+	b.List(c, control.ComboboxListProps{Label: p.label + " options"}, func() {
+		if len(root.Groups) == 0 {
+			collection(c)
+			return
+		}
+		b.Groups(c, func(current *ui.Context, group control.ComboboxGroupData[T], _ int) {
+			b.Group(current, group, func() {
+				b.Label(current, group.Label)
+				collection(current)
+			})
+		})
+	})
+}
+
+func installSelectionDismiss(h *Host, key string, request func()) {
 	e := h.entries[key]
 	if e == nil || e.surface == nil {
 		return
@@ -330,7 +410,7 @@ func installComboDismiss[T any](h *Host, key string, s *comboHostState[T]) {
 		if e.open == nil || !*e.open {
 			return false
 		}
-		s.requestDismiss = true
+		request()
 		h.backend.InvalidateParent()
 		return true
 	})

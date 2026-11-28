@@ -1,11 +1,12 @@
 # Desktop Combobox
 
-Run `go run ./examples/desktop-combobox`. The small parent window contains two
-independent `ComboboxState[project]` models: typed single selection and typed
-multiple selection. Open either trigger and search a project name or stack
-(for example, `go`). The editor and ordinary collection live in a real,
-independent Flyout window, so they can extend beyond the parent window. The
-parent shows the selected business IDs; callbacks only update local status.
+Run `go run ./examples/desktop-combobox`. The parent shows typed single
+selection, typed multiple selection, and a virtual catalog of 240 projects.
+Open a trigger and search by project name or stack, such as `go`. The editor
+and options live in a separate Flyout that can extend beyond the parent.
+**Project catalog** shows the project name and stack on each row. It opens
+near the preselected project and renders only a window of the filtered list.
+The parent shows the selected business IDs, and callbacks update local status.
 
 The platform-theme switch chooses `desktop.NativeCombobox`; the other setting
 uses `desktop.Combobox` and the shared shadcn theme. NativeCombobox uses MyGo's
