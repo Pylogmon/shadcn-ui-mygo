@@ -147,7 +147,7 @@ func calendarSourceRate(date time.Time) string {
 }
 
 func (p *calendarCompositionPreviewState) calendarProps(c *ui.Context, d *calendarRecipeDraft, width float32) display.CalendarProps {
-	props := display.CalendarProps{Label: tr(c, "Source calendar"), Location: time.Local, Month: &d.month, Browse: true, AlignSelf: ui.Center}
+	props := display.CalendarProps{Label: tr(c, "Source calendar"), Location: time.Local, Month: &d.month, Browse: true, AlignSelf: ui.Center, WeekBoundaryKeys: true}
 	if p.native {
 		props.CaptionSelect = func(ctx *ui.Context, choice *string, options control.SelectProps) ui.Element {
 			return control.NativeSelect(ctx, choice, options)

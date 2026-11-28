@@ -76,6 +76,7 @@ type pickerOptions struct {
 	CalendarSystem                                                   display.CalendarSystem
 	CalendarDirection                                                int
 	HideOutside, FixedWeeks, WeekNumbers, DisableNavigation          bool
+	WeekBoundaryKeys                                                 bool
 	Vertical, Reverse, Paged, Required, ExcludeDisabled, ExtendRange bool
 	Presets, RangePresets                                            string
 }
@@ -107,7 +108,8 @@ func pickerOptionsOf(p DatePickerProps) pickerOptions {
 		Month: month, DefaultMonth: q.DefaultMonth, StartMonth: q.StartMonth, EndMonth: q.EndMonth, MinDate: q.MinDate, MaxDate: q.MaxDate, Location: q.Location, WeekStartsOn: week,
 		NumberOfMonths: q.NumberOfMonths, Caption: int(q.Caption), Min: q.Min, Max: q.Max, CalendarSystem: q.System, CalendarDirection: direction,
 		HideOutside: q.HideOutsideDays, FixedWeeks: q.FixedWeeks, WeekNumbers: q.WeekNumbers, DisableNavigation: q.DisableNavigation,
-		Vertical: q.VerticalMonths, Reverse: q.ReverseMonths, Paged: q.PagedNavigation, Required: q.Required, ExcludeDisabled: q.ExcludeDisabled, ExtendRange: q.ExtendRange,
+		WeekBoundaryKeys: q.WeekBoundaryKeys,
+		Vertical:         q.VerticalMonths, Reverse: q.ReverseMonths, Paged: q.PagedNavigation, Required: q.Required, ExcludeDisabled: q.ExcludeDisabled, ExtendRange: q.ExtendRange,
 		Presets: string(presets), RangePresets: string(ranges)}
 }
 

@@ -35,7 +35,9 @@ midnight, err := (display.PersianDate{
 
 `CalendarProps.Location` 控制 Calendar 的本地民用日计算；未显式设置时沿用既有 Calendar 的选择值/本地区域规则。选择另一天保留原值在该 Location 的时分秒和纳秒，浏览月份或切换历法不会选择新日期。单选、多选、范围、约束与 DST 处理继续共用原来的真实时间路径。`Month`、`MinDate`、`MaxDate`、`StartMonth`、`EndMonth` 都仍是 `time.Time`，无需传入另一种日期对象。
 
-Persian 的 Home/End、PageUp/PageDown、Shift 加翻页键和月份/年份菜单使用 Persian 月年边界；左右方向键与导航按钮遵循实际方向。自定义日期单元仍接收真实 `CalendarDay.Date`。原生字体回退与辅助功能状态属于平台表现，不能据此宣称与网页字体或 DOM 逐字相同。
+Persian 的 PageUp/PageDown、Shift 加翻页键和月份/年份菜单使用 Persian 月年边界，左右方向键与导航按钮遵循实际方向。自定义日期单元仍接收真实 `CalendarDay.Date`。原生字体回退与辅助功能状态属于平台表现，不能据此宣称与网页字体或 DOM 逐字相同。
+
+`CalendarProps.WeekBoundaryKeys` 让 Home 和 End 跳到当前周的首日和末日，按下 Shift 时行为相同。周首取自日历显示使用的区域、Persian 默认值或显式 `WeekStartsOn`。周边界可以跨月，受月份和导航限制约束。目标被禁用或隐藏时，焦点留在当前日期。该选项已用于 Gallery 的上游日历与日期选择器示例。默认 Home 和 End 使用月首和月末。 [DayPicker 9.8.1 键盘映射](../pkg/display/testdata/shadcn-calendar/npm/react-day-picker/dist/esm/DayPicker.js#L139) · [周边界的源实现](https://github.com/gpbl/react-day-picker/blob/v9.8.1/src/helpers/getFocusableDate.ts)
 
 `CalendarWith`、`CalendarMultiple`、`CalendarRange` 和使用它们的日期选择器按到达顺序处理连续键盘输入。方向键按日或周移动，PageUp/PageDown 和 Shift 加左右键按月移动，Shift 加上下键或翻页键按年移动。左右方向跟随当前阅读方向。多月日历的日期网格只在当前月份停一次 Tab。翻月后紧接 Enter 或空格会提交新焦点上的日期，Escape 之后到达旧网格的确认键不再提交日期。 [固定 DayPicker 键盘映射](../pkg/display/testdata/shadcn-calendar/npm/react-day-picker/dist/esm/DayPicker.js#L139)
 

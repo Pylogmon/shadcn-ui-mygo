@@ -36,6 +36,24 @@ func calendarTestLabel(locale string, date time.Time) string {
 	return i18n.FormatDate(locale, date, i18n.DateOptions{Skeleton: "yMMMMd"})
 }
 
+func TestCreatorCalendarSourceHomeUsesWeekStart(t *testing.T) {
+	var p calendarCompositionPreviewState
+	native := true
+	r := calendarSourceTester(&p, &sourcePopupBackend{}, &native, 760, 800, false)
+	chooseRouteComposition(t, r, "Calendar configuration", "Calendar Week Numbers (docs)")
+	draft := p.drafts["weeks"]
+	draft.date = time.Date(2026, time.December, 3, 0, 0, 0, 0, time.Local)
+	draft.month = time.Date(2026, time.December, 1, 0, 0, 0, 0, time.Local)
+	r.Frame()
+	clickRouteComposition(t, r, ui.RoleButton, "December 2, 2026")
+	r.Key(0, ui.KeyHome)
+	r.Key(0, ui.KeyEnter)
+	want := time.Date(2026, time.November, 29, 0, 0, 0, 0, time.Local)
+	if draft.date != want {
+		t.Fatalf("Home selected %v, want the Sunday beginning the visible week %v", draft.date, want)
+	}
+}
+
 func TestCreatorCalendarSourceConfigurations(t *testing.T) {
 	var p calendarCompositionPreviewState
 	backend := &sourcePopupBackend{}

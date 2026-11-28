@@ -105,7 +105,7 @@ func TestCalendarAppliesBatchedNavigationBeforeSelection(t *testing.T) {
 			for _, event := range tc.keys {
 				event.Kind = ui.InputKeyDown
 				state.observeGridInput(event)
-				state.gridInput(&state.activeGrid, origin, false, event)
+				state.gridInput(&state.activeGrid, origin, false, false, event)
 			}
 			tt.Frame()
 			wantChanges := 1
@@ -157,7 +157,7 @@ func TestCalendarRangeCanCompleteBothEndpointsInOneInputBatch(t *testing.T) {
 		state = ui.Local(root, "calendar", func() calendarState { return calendarState{} })
 	})
 	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyPageDown, ui.KeyEnter, ui.KeyEnter} {
-		state.gridInput(&state.activeGrid, start, false, ui.InputEvent{Kind: ui.InputKeyDown, Key: key})
+		state.gridInput(&state.activeGrid, start, false, false, ui.InputEvent{Kind: ui.InputKeyDown, Key: key})
 	}
 	tt.Frame()
 	if !sameDate(value.From, start) || !sameDate(value.To, civil(2028, time.February, 1)) {
@@ -184,6 +184,46 @@ func TestCalendarCaptionCanMoveActiveGridToAnotherVisibleSlot(t *testing.T) {
 		if _, ok := tt.AccessByRole(ui.RoleGrid, name); !ok {
 			t.Fatalf("calendar lost %s after changing the caption", name)
 		}
+	}
+}
+
+func TestCalendarWeekBoundaryKeysFollowTheVisibleWeek(t *testing.T) {
+	dec := func(day int) time.Time { return civil(2026, time.December, day) }
+	sunday := time.Sunday
+	rtl := ui.RightToLeft
+	for _, tc := range []struct {
+		name  string
+		value time.Time
+		key   ui.Key
+		mods  ui.Modifiers
+		props CalendarProps
+		want  time.Time
+	}{
+		{name: "locale Monday crosses month", value: dec(1), key: ui.KeyHome, props: CalendarProps{Locale: "en-GB"}, want: civil(2026, time.November, 30)},
+		{name: "explicit Sunday with RTL", value: dec(1), key: ui.KeyEnd, props: CalendarProps{Locale: "en-GB", Direction: &rtl, WeekStartsOn: &sunday}, want: dec(5)},
+		{name: "Persian Saturday", value: civil(2025, time.June, 12), key: ui.KeyHome, props: CalendarProps{System: CalendarPersian}, want: civil(2025, time.June, 7)},
+		{name: "Persian Friday with Shift", value: civil(2025, time.June, 12), key: ui.KeyEnd, mods: ui.Shift, props: CalendarProps{System: CalendarPersian}, want: civil(2025, time.June, 13)},
+		{name: "disabled week start", value: dec(8), key: ui.KeyHome, props: CalendarProps{Locale: "en-GB", Disabled: func(day time.Time) bool { return day.Day() == 7 }}, want: dec(8)},
+		{name: "hidden week end", value: dec(8), key: ui.KeyEnd, props: CalendarProps{Locale: "en-GB", Hidden: func(day time.Time) bool { return day.Day() == 13 }}, want: dec(8)},
+		{name: "clamp to first allowed month", value: dec(2), key: ui.KeyHome, props: CalendarProps{Locale: "en-GB", StartMonth: dec(1)}, want: dec(1)},
+		{name: "clamp to last allowed month", value: dec(30), key: ui.KeyEnd, props: CalendarProps{Locale: "en-GB", EndMonth: dec(1)}, want: dec(31)},
+		{name: "stays inside disabled navigation", value: civil(2026, time.November, 30), key: ui.KeyEnd, props: CalendarProps{Locale: "en-GB", DisableNavigation: true}, want: civil(2026, time.November, 30)},
+		{name: "other visible month remains reachable", value: civil(2026, time.November, 30), key: ui.KeyEnd, props: CalendarProps{Locale: "en-GB", DisableNavigation: true, NumberOfMonths: 2}, want: dec(6)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := tc.value
+			props := tc.props
+			props.WeekBoundaryKeys, props.Browse, props.AutoFocus, props.Required = true, true, true, true
+			tt := displayTester(func(c *ui.Context) { CalendarWith(c, &value, props) })
+			tt.Key(tc.mods, tc.key)
+			if value != tc.value {
+				t.Fatalf("browsing changed selected date to %v", value)
+			}
+			tt.Key(0, ui.KeyEnter)
+			if value != tc.want {
+				t.Fatalf("selected %v, want %v", value, tc.want)
+			}
+		})
 	}
 }
 

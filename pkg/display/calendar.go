@@ -76,7 +76,10 @@ type CalendarProps struct {
 	// Single-date arrow navigation selects by default, matching Calendar.
 	// Browse moves the active day only; Enter/Space then commits selection.
 	Browse, AutoFocus bool
-	DayContent        func(*ui.Context, CalendarDay)
+	// WeekBoundaryKeys makes Home and End move to the first and last day of
+	// the displayed week. The default uses the current month's boundaries.
+	WeekBoundaryKeys bool
+	DayContent       func(*ui.Context, CalendarDay)
 	// DayDescription adds an accessible explanation, such as a rate or booking
 	// status, while preserving the civil date as the native accessible name.
 	DayDescription func(CalendarDay) string
@@ -109,6 +112,11 @@ func calendarNumber(locale string, number int) string {
 	return i18n.FormatNumber(locale, number, i18n.NumberOptions{Integer: true, NoGrouping: true})
 }
 
+func calendarWeekStart(date time.Time, first time.Weekday) time.Time {
+	days := (int(date.Weekday()) - int(first) + 7) % 7
+	return date.AddDate(0, 0, -days)
+}
+
 func calendarLocalWeek(date time.Time, first time.Weekday, contains int) int {
 	startOfYear := func(year int) time.Time {
 		jan := time.Date(year, time.January, contains, 0, 0, 0, 0, date.Location())
@@ -139,7 +147,7 @@ type calendarKey struct {
 	month time.Time
 }
 
-func (s *calendarState) gridInput(grid *ui.Handle, month time.Time, rtl bool, ev ui.InputEvent) bool {
+func (s *calendarState) gridInput(grid *ui.Handle, month time.Time, rtl, weekBoundaryKeys bool, ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown || ev.Mods&^ui.Shift != 0 {
 		return false
 	}
@@ -154,7 +162,11 @@ func (s *calendarState) gridInput(grid *ui.Handle, month time.Time, rtl bool, ev
 			}
 		}
 	case ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown:
-	case ui.KeyHome, ui.KeyEnd, ui.KeyEnter, ui.KeySpace:
+	case ui.KeyHome, ui.KeyEnd:
+		if shift && !weekBoundaryKeys {
+			return false
+		}
+	case ui.KeyEnter, ui.KeySpace:
 		if shift {
 			return false
 		}
@@ -451,6 +463,7 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		gridWidth += weekSize
 	}
 	model := modelFor(p.System)
+	firstWeekday := model.firstWeekday(c, p)
 	weekdayNames := model.weekdays(locale)
 	readableWeekdays := i18n.Weekdays(locale, i18n.Narrow, true)
 	for i, name := range weekdayNames {
@@ -602,7 +615,6 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		return changed
 	}
 	moveCursor := func(day time.Time, delta int) {
-		lo, hi := calendarBounds(p, loc)
 		attempt := dayDate(day)
 		if !model.valid(attempt) {
 			return
@@ -623,6 +635,9 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 			if model.valid(attempt) && !disabledDay(attempt, p) && (p.Hidden == nil || !p.Hidden(attempt)) {
 				break
 			}
+			if delta == 0 {
+				return
+			}
 			attempt = attempt.AddDate(0, 0, delta)
 			if tries == 3659 {
 				return
@@ -638,6 +653,31 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		if !p.Browse && !multiple && !selection(attempt).Selected {
 			commit(attempt)
 		}
+	}
+	moveBoundary := func(day time.Time, end bool) {
+		if !p.WeekBoundaryKeys {
+			first := model.start(day)
+			if end {
+				moveCursor(model.add(first, 1).AddDate(0, 0, -1), -1)
+			} else {
+				moveCursor(first, 1)
+			}
+			return
+		}
+		target := calendarWeekStart(day, firstWeekday)
+		if end {
+			target = target.AddDate(0, 0, 6)
+			if !hi.IsZero() {
+				if last := model.add(hi, 1).AddDate(0, 0, -1); target.After(last) {
+					target = last
+				}
+			}
+		} else if !lo.IsZero() && target.Before(lo) {
+			target = lo
+		}
+		// DayPicker leaves focus in place if the boundary is disabled or
+		// hidden. Month-boundary and directional movement still skip days.
+		moveCursor(target, 0)
 	}
 	if len(st.keys) > 0 {
 		keys, grid := st.keys, st.inputGrid
@@ -666,9 +706,9 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 					break keyboard
 				}
 			case ui.KeyHome:
-				moveCursor(model.start(cur), 1)
+				moveBoundary(cur, false)
 			case ui.KeyEnd:
-				moveCursor(model.add(model.start(cur), 1).AddDate(0, 0, -1), -1)
+				moveBoundary(cur, true)
 			default:
 				days, months, step := input.offset()
 				if months != 0 {
@@ -739,7 +779,7 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 				handle := ui.Local(grid, "calendar-grid-focus", func() ui.Handle { return ui.Handle{} })
 				rtl := c.Direction() == ui.RightToLeft
 				grid.Bind(handle).ObserveInput(st.observeGridInput).
-					HandleInput(func(ev ui.InputEvent) bool { return st.gridInput(handle, month, rtl, ev) })
+					HandleInput(func(ev ui.InputEvent) bool { return st.gridInput(handle, month, rtl, p.WeekBoundaryKeys, ev) })
 				if active {
 					grid.Bind(&st.activeGrid)
 					if autoFocus {
@@ -756,7 +796,7 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 					} else {
 						ui.Text(ctx, model.label(locale, month, true)).TextAlign(ui.Center).FontSize(14).FontWeight(500).Height(28)
 					}
-					first := model.firstWeekday(c, p)
+					first := firstWeekday
 					ui.Row(ctx).Role(ui.RoleRow).Children(func() {
 						if p.WeekNumbers {
 							ui.Text(ctx, "#").Width(weekSize).TextAlign(ui.Center).Role(ui.RoleColumnHeader).Label(labels.week)
@@ -766,7 +806,7 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 							ui.Text(ctx, readableWeekdays[index]).Width(cellSize).SingleLine().FontSize(12).TextColor(t.MutedForeground).TextAlign(ui.Center).Role(ui.RoleColumnHeader).Label(weekdayNames[index])
 						}
 					})
-					start := month.AddDate(0, 0, -((int(month.Weekday()) - int(first) + 7) % 7))
+					start := calendarWeekStart(month, first)
 					weeks := (calendarDaysBetween(start, model.add(month, 1).AddDate(0, 0, -1)) + 7) / 7
 					if p.FixedWeeks {
 						weeks = 6

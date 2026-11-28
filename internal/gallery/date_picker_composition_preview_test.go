@@ -166,6 +166,10 @@ func TestCreatorDatePickerSourceEditableAndRTL(t *testing.T) {
 	if surface.spec.Gap != 10 || surface.spec.Placement != mygo.PlacementBottomEnd || !routeCompositionAccess(t, surface.tester, ui.RoleButton, "September 21, 2025").Checked {
 		t.Fatal("keyboard did not open the independently positioned September calendar")
 	}
+	surface.tester.Key(0, ui.KeyEnd)
+	if !routeCompositionAccess(t, surface.tester, ui.RoleCell, "September 27, 2025").Focused {
+		t.Fatal("End did not focus the last day of the week in the editable date example")
+	}
 	clickRouteComposition(t, surface.tester, ui.RoleButton, "September 25, 2025")
 	r.Frame()
 	if initial.input.Text != "September 25, 2025" || initial.input.Error != "" || !surface.didClose || !r.Focused("Select date") {

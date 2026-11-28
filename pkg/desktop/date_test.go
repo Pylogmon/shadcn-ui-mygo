@@ -146,6 +146,32 @@ func TestDesktopDatePickerEscapeClosesBeforeAnotherSelection(t *testing.T) {
 	}
 }
 
+func TestDesktopDatePickerRefreshesWeekBoundaryKeysWhileOpen(t *testing.T) {
+	backend := &fakeBackend{}
+	host := NewHostWithBackend(backend)
+	value := desktopCivil(2026, time.December, 2)
+	props := DatePickerProps{Label: "Choose date", Calendar: display.CalendarProps{Locale: "en-GB"}}
+	parent := ui.NewTester(func(c *ui.Context) {
+		host.BeginFrame()
+		defer host.EndFrame()
+		if _, err := DatePicker(c, host, "date", &value, props); err != nil {
+			t.Fatal(err)
+		}
+	}, 400, 160)
+	pickerClickRole(t, parent, ui.RoleButton, "Choose date")
+	child := pickerChild(t, backend)
+	props.Calendar.WeekBoundaryKeys = true
+	parent.Frame()
+	if len(backend.surfaces) != 1 {
+		t.Fatal("switching boundary keys created a second popup")
+	}
+	child.Key(0, ui.KeyHome)
+	child.Key(0, ui.KeyEnter)
+	if want := desktopCivil(2026, time.November, 30); value != want {
+		t.Fatalf("open calendar committed %v, want %v", value, want)
+	}
+}
+
 func TestDesktopDateTimeDraftCancelConstraintsAndApply(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)

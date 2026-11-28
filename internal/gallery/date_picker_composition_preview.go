@@ -112,7 +112,7 @@ func (p *datePickerCompositionPreviewState) view(c *ui.Context, host *desktop.Ho
 }
 
 func datePickerPreviewCalendar(c *ui.Context, width, maxCell float32) display.CalendarProps {
-	return display.CalendarProps{Label: tr(c, "Source calendar"), Location: time.Local,
+	return display.CalendarProps{Label: tr(c, "Source calendar"), Location: time.Local, WeekBoundaryKeys: true,
 		CellSize: min(maxCell, max(8, float32(math.Floor(float64((width-26)/7)))))}
 }
 

@@ -90,7 +90,7 @@ func (s *appState) view(c *ui.Context) {
 				ui.Column(c).Gap(16).Children(func() {
 					display.Typography(c, "One instant, two civil calendars", display.H3)
 					ui.Row(c).Wrap().Gap(28).AlignItems(ui.Start).Children(func() {
-						props := display.CalendarProps{Label: "Civil calendar", Location: s.location, Month: &s.month, Browse: true}
+						props := display.CalendarProps{Label: "Civil calendar", Location: s.location, Month: &s.month, Browse: true, WeekBoundaryKeys: true}
 						if s.system == "persian" {
 							props.System = display.CalendarPersian
 						}
@@ -120,14 +120,14 @@ func (s *appState) view(c *ui.Context) {
 					ui.Row(c).Wrap().Gap(28).AlignItems(ui.Start).Children(func() {
 						ui.Column(c).Width(390).Gap(8).Children(func() {
 							control.Field(c, control.FieldProps{Label: "Subscription date", Description: "Type June 12, 2025 or 2025-06-12; ArrowDown opens the calendar.", Error: s.exact.Error}, func() ui.Element {
-								return display.DatePickerInput(c, &s.exactDate, &s.exact, display.DatePickerInputProps{Input: control.InputProps{Label: "Subscription query", Placeholder: "June 01, 2025"}, TriggerLabel: "Choose subscription date", Calendar: display.CalendarProps{Location: s.location}, Parse: s.parseExact, Format: formatDate, OnChange: func(date time.Time) { s.feedback = "Subscription: " + s.describe(date) }}).Root
+								return display.DatePickerInput(c, &s.exactDate, &s.exact, display.DatePickerInputProps{Input: control.InputProps{Label: "Subscription query", Placeholder: "June 01, 2025"}, TriggerLabel: "Choose subscription date", Calendar: display.CalendarProps{Location: s.location, WeekBoundaryKeys: true}, Parse: s.parseExact, Format: formatDate, OnChange: func(date time.Time) { s.feedback = "Subscription: " + s.describe(date) }}).Root
 							})
 							ui.Text(c, s.describe(s.exactDate)).TextColor(t.MutedForeground)
 						})
 						ui.Column(c).Width(390).Gap(8).Children(func() {
 							gap, offset := float32(8), float32(0)
 							control.Field(c, control.FieldProps{Label: "Schedule date", Description: "Try tomorrow, next week or in 2 days. Relative dates use June 10, 2025.", Error: s.natural.Error}, func() ui.Element {
-								return display.DatePickerInput(c, &s.naturalDate, &s.natural, display.DatePickerInputProps{Input: control.InputProps{Label: "Schedule query", Placeholder: "Tomorrow or next week"}, TriggerLabel: "Choose schedule date", Calendar: display.CalendarProps{Location: s.location, Caption: display.CalendarCaptionDropdown}, SideOffset: &gap, AlignOffset: &offset, Parse: s.parseRelative, Format: formatDate, OnChange: func(date time.Time) { s.feedback = "Schedule: " + s.describe(date) }}).Root
+								return display.DatePickerInput(c, &s.naturalDate, &s.natural, display.DatePickerInputProps{Input: control.InputProps{Label: "Schedule query", Placeholder: "Tomorrow or next week"}, TriggerLabel: "Choose schedule date", Calendar: display.CalendarProps{Location: s.location, Caption: display.CalendarCaptionDropdown, WeekBoundaryKeys: true}, SideOffset: &gap, AlignOffset: &offset, Parse: s.parseRelative, Format: formatDate, OnChange: func(date time.Time) { s.feedback = "Schedule: " + s.describe(date) }}).Root
 							})
 							ui.Text(c, s.describe(s.naturalDate)).TextColor(t.MutedForeground)
 						})
