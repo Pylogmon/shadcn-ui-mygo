@@ -196,18 +196,6 @@ func tableAction(c *ui.Context, label string, disabled bool) ui.Element {
 	}
 	return e.Children(func() { ui.Text(c, label).FontSize(13) })
 }
-func tableCheckbox(c *ui.Context, label string, on bool) ui.Element {
-	t := theme.TokensOf(c)
-	e := ui.ButtonBase(c).Role(ui.RoleCheckBox).Checked(on).Label(label).Size(16, 16).Padding(0).Radius(4).Border(1, t.Input).Center().FocusRingColor(t.Ring)
-	if on {
-		e.Background(t.Primary).Border(1, t.Primary).TextColor(t.PrimaryForeground)
-	}
-	return e.Children(func() {
-		if on {
-			ui.Text(c, "✓").FontSize(11)
-		}
-	})
-}
 func dataRecordKey[T any](p DataTableProps[T], row dataRecord[T]) any {
 	if p.Key != nil {
 		return p.Key(row.value)
@@ -274,6 +262,7 @@ func DataTableFacetFilter(c *ui.Context, state *DataTableState, column, label st
 
 func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T]) ui.Element {
 	t := theme.TokensOf(c)
+	style := tableStyleFor(t.Style)
 	root := ui.Column(c).FillWidth().Gap(12)
 	return root.Children(func() {
 		var columnsButton ui.Element
@@ -310,6 +299,12 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 		// header and body must both act on the resulting page.
 		rows, filtered := dataRecords(state, p)
 		total := len(filtered)
+		pageStart := state.Page * state.pageSize()
+		previousStart := ui.Local(root, "page-start", func() int { return pageStart })
+		if *previousStart != pageStart {
+			*previousStart = pageStart
+			state.List.ScrollTo(0, ui.Start)
+		}
 		columns := []ui.TableColumn{}
 		visible := []int{}
 		if p.Selectable {
@@ -339,8 +334,8 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 		}
 		if len(columns) > 0 {
 			height := p.Height
-			if height <= 0 {
-				height = float32(max(len(rows), 1)+1) * 40
+			if !tableFinite(height) || height <= 0 {
+				height = style.virtualHeight(max(len(rows), 1), &state.List)
 			}
 			headerCell := state.List.HeaderCell
 			defer func() { state.List.HeaderCell = headerCell }()
@@ -355,18 +350,18 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 					headerCell(cell, col)
 				}
 			}
-			ui.Table(c, &state.List, columns, len(rows), func(row, col int) {
+			virtualTable(c, &state.List, columns, len(rows), func(row, col int) {
 				record := rows[row]
 				index := visible[col]
 				if index < 0 {
 					key := dataRecordKey(p, record)
 					label := fmt.Sprintf("Select row %v", key)
-					b := tableCheckbox(c, label, state.Selection.Has(key))
-					if b.Clicked() {
-						if state.Selection.Has(key) {
-							state.Selection.Remove(key)
-						} else {
+					checked := state.Selection.Has(key)
+					if control.Checkbox(c, &checked, label, control.CheckboxProps{Content: func(*ui.Context) {}}).Changed() {
+						if checked {
 							state.Selection.Add(key)
+						} else {
+							state.Selection.Remove(key)
 						}
 					}
 					return
@@ -375,7 +370,7 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 				if column.Cell != nil {
 					column.Cell(c, record.value)
 				} else if column.Value != nil {
-					ui.Text(c, column.Value(record.value)).FontSize(14)
+					ui.Text(c, column.Value(record.value))
 				}
 			}).FillWidth().Height(height).Label(p.Label).Border(1, t.Border).Radius(t.Radius)
 		} else {

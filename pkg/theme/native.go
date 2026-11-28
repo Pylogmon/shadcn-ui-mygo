@@ -56,3 +56,18 @@ func NativeScope(c *ui.Context) ui.Element {
 	metadata.Store(key, m)
 	return ui.Themed(c, &copy)
 }
+
+// NativeAppearanceScope overrides runtime widget defaults inside a transparent
+// container while retaining the current semantic tokens, font and menu roles.
+func NativeAppearanceScope(c *ui.Context, configure func(*ui.Theme)) ui.Element {
+	base := c.Theme()
+	if base == nil {
+		base = ui.LightTheme()
+	}
+	native := *base
+	configure(&native)
+	tokens := TokensOf(c)
+	remember(&native, tokens)
+	metadata.Store(weak.Make(&native), themeMetadata{tokens: *tokens, menu: MenuOf(c), fonts: FontsOf(c)})
+	return ui.Themed(c, &native).Background(ui.Transparent)
+}

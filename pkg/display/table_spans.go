@@ -101,12 +101,9 @@ func (layout *tableLayout) placeSpanRow(c *ui.Context, element ui.Element, secti
 	}
 }
 
-func (layout *tableLayout) measureSpanHeight(services ui.Services, cell tablePreparedCell, height float32) {
-	if cell.props.kind != tableCell {
-		height = max(40, height)
-	}
-	if tableFinite(height) && math.Abs(float64(layout.spanHeights[cell.key]-height)) > .1 {
-		layout.spanHeights[cell.key] = height
+func (layout *tableLayout) measureSpanHeight(services ui.Services, key tableCellIdentity, height float32) {
+	if tableFinite(height) && math.Abs(float64(layout.spanHeights[key]-height)) > .1 {
+		layout.spanHeights[key] = height
 		services.Invalidate()
 	}
 }

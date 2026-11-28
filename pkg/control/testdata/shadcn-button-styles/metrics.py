@@ -1006,13 +1006,41 @@ def routes_metrics(source, digest):
     }
 
 
+def table_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-table" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        return next(float(word[len(prefix):]) * 4 for word in words if word.startswith(prefix))
+
+    sizes = {"text-xs": (12, 16), "text-sm": (14, 20)}
+
+    def text(words, default=None):
+        return next((sizes[word] for word in words if word in sizes), default)
+
+    head, cell, caption = classes("-head"), classes("-cell"), classes("-caption")
+    font = text(classes(""))
+    return {
+        "sourceSHA256": digest,
+        "bodyType": font,
+        "headType": text(head, font),
+        "captionType": text(caption, font),
+        "headHeight": spacing(head, "h-"),
+        "headInset": spacing(head, "px-"),
+        "cellInset": spacing(cell, "p-"),
+        "captionGap": spacing(caption, "mt-"),
+        "headUppercase": "uppercase" in head,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
-    "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics,
+    "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

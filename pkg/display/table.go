@@ -227,6 +227,10 @@ func tableIdentityFor(kind uint8, name string, index int, seen map[string]int) t
 // It adds no selection, sorting, filtering or expansion behavior. Applications
 // own those states and actions. For large/lazy data use the virtualized Table.
 func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Element {
+	t := theme.TokensOf(c)
+	style := tableStyleFor(t.Style)
+	font, headingFont := style.cellFont(c, false), style.cellFont(c, true)
+	padding := style.padding
 	invalid := false
 	minimum := tableNonnegative(p.MinWidth, &invalid)
 	// Grid cell indexes use int16 in the public runtime. Bound invalid inputs
@@ -354,9 +358,9 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	for _, section := range prepared {
 		for _, row := range section.rows {
 			for _, cell := range row.cells {
-				padding := float32(16)
+				horizontalPadding := 2 * padding
 				if cell.props.Checkbox {
-					padding = 8
+					horizontalPadding = padding
 				}
 				want, ok := layout.widths[cell.key]
 				if !ok && cell.props.Content == nil {
@@ -364,9 +368,16 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 					if cell.props.Medium || cell.props.kind != tableCell || section.kind == tableFooter {
 						weight = 500
 					}
-					want, _ = c.MeasureText(0, ui.Span{Text: cell.props.Text, Size: 14, Weight: weight, NoLetterSpacing: true})
+					text, size, tracking := cell.props.Text, font, float32(0)
+					if cell.props.kind != tableCell {
+						text, size = style.headerText(c, text), headingFont
+						if style.headerUppercase {
+							tracking = headingFont * .05
+						}
+					}
+					want, _ = c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight, LetterSpacing: tracking, NoLetterSpacing: tracking == 0})
 				}
-				want += padding
+				want += horizontalPadding
 				current := float32(0)
 				for j := cell.col; j < cell.col+cell.span; j++ {
 					current += widths[j]
@@ -439,14 +450,13 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			services.Invalidate()
 		}
 	})
-	t := theme.TokensOf(c)
 	result := viewport.Invalid(invalid).Children(func() {
 		ui.Column(c).Width(max(total, minimum)).MinWidth(0).Gap(0).Children(func() {
 			label := p.Label
 			if label == "" {
 				label = caption
 			}
-			table := ui.Column(c).FillWidth().Gap(0).FontSize(14).LineHeight(10.0 / 7).TextColor(t.Foreground).
+			table := ui.Column(c).FillWidth().Gap(0).FontSize(font).LineHeight(style.line).TextColor(t.Foreground).
 				Role(ui.RoleTable).Label(label).Description(p.Description).RowCount(rowIndex).ColumnCount(n).Invalid(invalid)
 			table.Children(func() {
 				for _, section := range prepared {
@@ -497,7 +507,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 									if pc.kind != tableCell && pc.Align == nil && columns[cell.col].Align == ui.Start && c.Direction() == ui.RightToLeft {
 										align = ui.End
 									}
-									box := ui.Column(c.Key(cell.key.Cell)).ColumnStart(cell.col + 1).ColumnSpan(cell.span).MinWidth(0).Padding(8).Justify(ui.Center).AlignItems(align).
+									box := ui.Column(c.Key(cell.key.Cell)).ColumnStart(cell.col + 1).ColumnSpan(cell.span).MinWidth(0).Padding(padding).Justify(ui.Center).AlignItems(align).
 										Role(ui.RoleCell).RowIndex(row.index).ColumnIndex(cell.col + 1)
 									if cell.rowSpan > 1 {
 										left, right := offsets[cell.col], offsets[cell.col+cell.span]
@@ -505,10 +515,15 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 										box.Absolute().Start(left).Top(0).Width(right - left).Height(max(height, layout.spanHeights[cell.key])).RowSpan(cell.rowSpan)
 									}
 									if pc.Checkbox {
-										box.Padding(8, 0, 8, 8)
+										box.Padding(padding, 0, padding, padding)
 									}
+									minimumHeight, verticalPadding := float32(0), 2*padding
 									if pc.kind != tableCell {
-										box.FontWeight(500).PaddingY(0).MinHeight(40)
+										minimumHeight, verticalPadding = style.header, 0
+										box.FontWeight(500).PaddingY(0).MinHeight(minimumHeight)
+										if style.headerUppercase {
+											box.FontSize(headingFont).LineHeight(16.0 / 12).LetterSpacing(headingFont * .05).TextColor(t.MutedForeground)
+										}
 										if pc.kind == tableHead {
 											box.Role(ui.RoleColumnHeader)
 										} else {
@@ -529,16 +544,16 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 											if pc.Content != nil {
 												pc.Content(c)
 											} else if pc.Text != "" {
-												ui.Text(c, pc.Text).NoWrap().MaxLines(1).Role(ui.RoleNone)
+												text := pc.Text
+												if pc.kind != tableCell {
+													text = style.headerText(c, text)
+												}
+												ui.Text(c, text).NoWrap().MaxLines(1).Role(ui.RoleNone)
 											}
 										})
 										key := cell.key
-										verticalPadding := float32(16)
-										if pc.kind != tableCell {
-											verticalPadding = 0
-										}
 										if cell.rowSpan > 1 {
-											layout.measureSpanHeight(services, cell, inner.LayoutBounds().H+verticalPadding)
+											layout.measureSpanHeight(services, cell.key, max(minimumHeight, inner.LayoutBounds().H+verticalPadding))
 										}
 										// Draw is culled outside the viewport; committed native
 										// layout is still available while constructing this cell.
@@ -548,7 +563,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 										}
 										inner.Draw(func(_ *ui.Painter, bounds ui.Rect) {
 											if cell.rowSpan > 1 {
-												layout.measureSpanHeight(services, cell, bounds.H+verticalPadding)
+												layout.measureSpanHeight(services, cell.key, max(minimumHeight, bounds.H+verticalPadding))
 											}
 											if tableFinite(bounds.W) && math.Abs(float64(layout.widths[key]-bounds.W)) > .1 {
 												layout.widths[key] = bounds.W
@@ -564,7 +579,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			})
 			if caption != "" {
 				ui.Box(c.Key(tableIdentity{Kind: 8})).Height(16)
-				ui.Text(c.Key(tableIdentity{Kind: 7}), caption).FillWidth().TextAlign(ui.Center).FontSize(14).LineHeight(10.0 / 7).TextColor(t.MutedForeground)
+				ui.Text(c.Key(tableIdentity{Kind: 7}), caption).FillWidth().TextAlign(ui.Center).FontSize(font).LineHeight(style.line).TextColor(t.MutedForeground)
 			}
 		})
 	})

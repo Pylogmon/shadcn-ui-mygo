@@ -37,7 +37,9 @@ Row与Cell的Style回调接收当前构建中真实的ui.Element，可继续设�
 
 Selected只标记应用已选择的行；Expanded为true时应用源中后代aria-expanded=true的背景。Checkbox为true时移除该cell的物理右内边距，RTL仍是right。这两项需要调用方标记，因为MyGo没有公开后代角色/属性查询；组件不会读取私有UI树，也不额外注入选择、展开、排序或过滤行为。没有数据时不自动插入提示，可自行提供跨全部列的空态内容。
 
-旧 `Table(c, TableProps)` 保持MyGo真实虚拟化入口，适合大数据。State接受调用方ListState（含Key、原生列尺寸与选择），RowCount配合CellContent按可见行构建，无需分配全部Rows；Height限制viewport。它的原生固定表头、选择和列交互保留运行时样式，不能将其视作静态CSS表格的完整视觉对照。更高阶过滤、排序和分页使用独立DataTable。
+`TableWith` 按八套 Create 风格设置表头高度、单元格内距、字号及标题样式。Lyra 和 Mira 用 12 DIP 正文，其他风格用 14 DIP。Maia、Luma 和 Sera 使用 48 DIP 表头和 12 DIP 内距，其余使用 40 DIP 表头和 8 DIP 内距。Sera 的内置表头文字以当前语言转为大写，辅助技术读取原始名称。
+
+`Table(c, TableProps)` 是适合大数据的 MyGo 虚拟表格。`State` 接受调用方的 `ListState`，包括行键、原生列尺寸与选择。`RowCount` 和 `CellContent` 按可见行构建，`Height` 限制视口。`Table` 和 `DataTable` 使用相同的风格字号、表头高度和行配色。MyGo 管理固定表头、列拖动和焦点，原生表头保留其内置字重和大小写。虚拟表格默认使用 MyGo 的正文行高下限，应用可用 `ListState.RowHeight` 指定固定行高。
 
 `TableWith` 提供真实的 Table、Row、Cell、ColumnHeader 及 RowHeader，并公开行列索引和跨度。跨行单元格里的编辑器和按钮保留原生输入、焦点和辅助技术行为。完整平台、屏幕阅读器、字体与视觉矩阵继续记录在 [parity.md](parity.md)。
 
@@ -51,7 +53,7 @@ Selected只标记应用已选择的行；Expanded为true时应用源中后代ari
 
 分页器默认提供 10、20、25、30、40、50 条。应用传入的当前条数也会在菜单中显示。切换条数后，新的一页会包含上一页的第一行，按行键保存的勾选会保留。找不到结果时显示 `Page 0 of 0` 并禁用翻页按钮。 [shadcn/ui 分页示例](https://ui.shadcn.com/docs/components/base/data-table#pagination) · [TanStack 分页实现](https://github.com/TanStack/table/blob/v8.21.3/packages/table-core/src/features/RowPagination.ts)
 
-上一页和下一页可用键盘操作。窗口宽度达到 1024 DIP 时会显示首页和末页按钮。焦点所在的按钮在边界禁用或因窗口缩小而隐藏时，焦点会移到页码。自定义分页器可以把 `DataRows` 返回的筛选后行数传给 `DataTableState.PageCount` 和 `SetPageSize`。
+上一页和下一页可用键盘操作。切换到不同的数据页时，视口回到该页首行。窗口宽度达到 1024 DIP 时会显示首页和末页按钮。焦点所在的按钮在边界禁用或因窗口缩小而隐藏时，焦点会移到页码。自定义分页器可以把 `DataRows` 返回的筛选后行数传给 `DataTableState.PageCount` 和 `SetPageSize`。
 
 ## Data Table 列操作
 

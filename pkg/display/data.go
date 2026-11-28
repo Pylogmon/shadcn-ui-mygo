@@ -27,6 +27,8 @@ type TableProps struct {
 // the source's composable static headers, footer, spans and arbitrary cells.
 func Table(c *ui.Context, p TableProps) ui.Element {
 	root := ui.Column(c).FillWidth().Gap(16)
+	t := theme.TokensOf(c)
+	style := tableStyleFor(t.Style)
 	state := p.State
 	if state == nil {
 		state = ui.Local(root, "table", func() ui.ListState { return ui.ListState{} })
@@ -38,7 +40,7 @@ func Table(c *ui.Context, p TableProps) ui.Element {
 	height := p.Height
 	invalid := p.RowCount < 0 || math.IsNaN(float64(height)) || math.IsInf(float64(height), 0) || height < 0 || height > tableMaxDimension
 	if height <= 0 || invalid {
-		height = float32(min(n, 10)+1) * 40
+		height = style.virtualHeight(min(n, 10), state)
 	}
 	columns := append([]ui.TableColumn(nil), p.Columns...)
 	for i := range columns {
@@ -53,17 +55,16 @@ func Table(c *ui.Context, p TableProps) ui.Element {
 			invalid = true
 		}
 	}
-	t := theme.TokensOf(c)
 	return root.Children(func() {
-		ui.Table(c, state, columns, n, func(row, col int) {
+		virtualTable(c, state, columns, n, func(row, col int) {
 			if p.CellContent != nil {
 				p.CellContent(c, row, col)
 			} else if row < len(p.Rows) && col < len(p.Rows[row]) {
-				ui.Text(c, p.Rows[row][col]).FontSize(14).SingleLine()
+				ui.Text(c, p.Rows[row][col]).SingleLine()
 			}
 		}).FillWidth().Height(height).Label(p.Label).Description(p.Description).Invalid(invalid)
 		if p.Caption != "" {
-			ui.Text(c, p.Caption).FontSize(14).LineHeight(10.0 / 7).TextColor(t.MutedForeground).AlignSelf(ui.Center)
+			ui.Text(c, p.Caption).FontSize(style.cellFont(c, false)).LineHeight(style.line).TextColor(t.MutedForeground).AlignSelf(ui.Center)
 		}
 	})
 }
