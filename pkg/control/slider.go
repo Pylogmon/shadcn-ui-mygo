@@ -166,6 +166,7 @@ type sliderBinding struct {
 
 type sliderState struct {
 	width, height float32
+	thumbInset    float32
 	dragging      int
 	dragStart     int
 	focused       int
@@ -193,16 +194,14 @@ type sliderDomain struct {
 	invalid           bool
 }
 
-var sliderRingTransition = ui.Animation{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1)}
-
-func sliderRingProgress(thumb ui.Element, target float32, immediate bool) float32 {
+func sliderRingProgress(thumb ui.Element, target float32, duration time.Duration) float32 {
 	const ring = "slider-ring"
 	previous := ui.Local(thumb, ring, func() float32 { return target })
-	if immediate {
+	if duration <= 0 {
 		*previous = target
 		return thumb.Jump(ring, target)
 	}
-	transition := sliderRingTransition
+	transition := ui.Animation{Duration: duration, Ease: ui.CubicBezier(.4, 0, .2, 1)}
 	if *previous != target {
 		current := thumb.AnimateTo(ring, *previous, transition)
 		// The endpoints are 0 and 1, so the remaining distance is the CSS
@@ -216,6 +215,7 @@ func sliderRingProgress(thumb ui.Element, target float32, immediate bool) float3
 
 func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	t := theme.TokensOf(c)
+	style := sliderStyleOf(t.Style)
 	root := ui.Box(c).Role(ui.RoleGroup).Label(p.Label).Shrink(0).Cursor(ui.CursorPointer)
 	if binding.read == nil {
 		local := ui.Local(root, "shadcn.slider.values", func() []float64 { return slices.Clone(binding.defaults) })
@@ -236,10 +236,11 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	disabled := p.Disabled || d.invalid || d.lo == d.hi || len(values) == 0
 	invalid := fieldInputInvalid(c, p.Invalid) || d.invalid
 	root.Disabled(disabled).Invalid(invalid)
+	crossSize := max(20, style.thumbCross+2*style.hitSlop)
 	if p.Vertical {
-		root.Width(20).Height(160).Orientation(ui.Vertical)
+		root.Width(crossSize).Height(160).Orientation(ui.Vertical)
 	} else {
-		root.Height(20).FillWidth().Orientation(ui.Horizontal)
+		root.Height(crossSize).FillWidth().Orientation(ui.Horizontal)
 	}
 	if disabled {
 		root.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -254,13 +255,34 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	}
 	rtl := c.Direction() == ui.RightToLeft && !p.Vertical
 	reversed := p.Vertical || rtl
-	const thumbRadius float32 = 8
-	thumbInset := thumbRadius
+	thumbAlong, thumbAcross := style.thumbLength/2, style.thumbCross/2
+	thumbRadius := sliderCorner(style.thumbRadius, t.Radius, min(style.thumbLength, style.thumbCross))
+	thumbInset := thumbAlong
 	if p.ThumbAlignment == SliderThumbCenter {
 		thumbInset = 0
 	}
+	position := func(value float64, size float32) float32 {
+		fraction := float32(d.fraction(value))
+		if reversed {
+			fraction = 1 - fraction
+		}
+		return thumbInset + fraction*(size-2*thumbInset)
+	}
+	if st.dragging >= 0 && st.thumbInset != thumbInset {
+		// A new thumb length changes the usable travel. Keep the pointer's
+		// current grip relative to the accepted value during a style change.
+		size := st.width
+		if p.Vertical {
+			size = st.height
+		}
+		st.grabOffset = st.lastPointer - position(values[st.dragging], size)
+	}
+	st.thumbInset = thumbInset
 	count := len(values)
-	reduced := motion.Reduced(c)
+	ringDuration := style.ringDuration
+	if disabled || motion.Reduced(c) {
+		ringDuration = 0
+	}
 	// The native input engine supplies pointer capture, including cancellation
 	// and moves beyond the control. Only numeric state crosses frame boundaries.
 	root.HandleInput(func(ev ui.InputEvent) bool {
@@ -317,16 +339,10 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			st.before = slices.Clone(current)
 			st.last = SliderChange{}
 			st.lastPointer = pointer
-			offset := func(value float64) float32 {
-				fraction := float32(d.fraction(value))
-				if reversed {
-					fraction = 1 - fraction
-				}
-				return pointer - (thumbInset + fraction*(size-2*thumbInset))
-			}
+			offset := func(value float64) float32 { return pointer - position(value, size) }
 			across := cross - crossSize/2
 			var grabbed bool
-			st.dragging, st.grabOffset, grabbed = sliderPressTarget(current, st.focused, d.hi, offset, thumbRadius*thumbRadius-across*across)
+			st.dragging, st.grabOffset, grabbed = sliderPressTarget(current, st.focused, d.hi, offset, style.grabLimit(across, thumbRadius))
 			st.dragStart = st.dragging
 			st.focused, st.focus = st.dragging, true
 			if !grabbed {
@@ -389,6 +405,17 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		}
 		numberFormatter = i18n.NewNumberFormatter(locale, options)
 	}
+	thumbWidth, thumbHeight := style.thumbLength, style.thumbCross
+	if p.Vertical {
+		thumbWidth, thumbHeight = thumbHeight, thumbWidth
+	}
+	thumbFill, thumbBorder := ui.RGB(255, 255, 255), t.Ring
+	if style.primaryFill {
+		thumbFill = t.Primary
+	}
+	if style.primaryBorder {
+		thumbBorder = t.Primary
+	}
 	root.Children(func() {
 		thumbs := make([]ui.Element, len(values))
 		for i := range values {
@@ -396,11 +423,19 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
 				key = p.ThumbIDs[i]
 			}
-			thumb := ui.Box(c).Key(key).Absolute().Size(2*thumbRadius, 2*thumbRadius).Focusable().
+			thumb := ui.Box(c).Key(key).Absolute().Size(thumbWidth, thumbHeight).Focusable().
 				Role(ui.RoleSlider).Label(sliderThumbLabel(p, i, len(values))).
 				Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false).
-				Cursor(ui.CursorPointer).Radius(thumbRadius).Border(1, t.Primary).
-				Background(ui.RGB(255, 255, 255)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+				Cursor(ui.CursorPointer).Radius(thumbRadius).Background(thumbFill)
+			if style.border {
+				thumb.Border(1, thumbBorder)
+			}
+			if style.raised {
+				thumb.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .1)).
+					Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .1))
+			} else if style.shadow {
+				thumb.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+			}
 			thumbs[i] = thumb
 			if thumb.Focused() && !st.focus {
 				st.focused = i
@@ -468,26 +503,31 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if reversed {
 				frac = 1 - frac
 			}
-			offset := thumbInset - thumbRadius - frac*(2*thumbInset)
+			offset := thumbInset - thumbAlong - frac*(2*thumbInset)
 			if p.Vertical {
 				thumb.TopPercent(frac*100).Margin(offset, 0, 0, 0).
-					LeftPercent(50).MarginX(-thumbRadius).Orientation(ui.Vertical)
+					LeftPercent(50).MarginX(-thumbAcross).Orientation(ui.Vertical)
 			} else {
 				thumb.LeftPercent(frac*100).Margin(0, 0, 0, offset).
-					TopPercent(50).MarginY(-thumbRadius).Orientation(ui.Horizontal)
+					TopPercent(50).MarginY(-thumbAcross).Orientation(ui.Horizontal)
 			}
 			var ringTarget float32
-			if !disabled && (thumb.Hovered() || thumb.FocusVisible()) {
+			if !disabled && (thumb.Hovered() || thumb.FocusVisible() || style.activeRing && st.dragging == i) {
 				ringTarget = 1
 			}
-			if ring := sliderRingProgress(thumb, ringTarget, disabled || reduced); ring > 0 {
-				thumb.Shadow(0, 0, 0, 4*ring, t.Ring.Alpha(.5*ring))
+			if ring := sliderRingProgress(thumb, ringTarget, ringDuration); ring > 0 {
+				thumb.Shadow(0, 0, 0, style.ringWidth*ring, t.Ring.Alpha(style.ringAlpha*ring))
 			}
 		}
 		if len(values) > 1 && st.focused >= 0 && st.focused < len(values) {
 			thumbs[st.focused].ZIndex(1)
 		}
 	})
+	trackColor := t.Muted
+	if style.trackAlpha > 0 {
+		trackColor = t.Input.Alpha(style.trackAlpha)
+	}
+	trackRadius := sliderCorner(style.trackRadius, t.Radius, style.trackSize)
 	root.Draw(func(pt *ui.Painter, r ui.Rect) {
 		st.width, st.height = r.W, r.H
 		f0, f1 := float32(0), float32(0)
@@ -497,14 +537,16 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				f0 = float32(d.fraction(values[0]))
 			}
 		}
+		var track, fill ui.Rect
+		halfTrack := style.trackSize / 2
 		if p.Vertical {
 			travel := max(float32(0), r.H-2*thumbInset)
 			y0, y1 := r.Y+thumbInset+(1-f1)*travel, r.Y+thumbInset+(1-f0)*travel
 			if len(values) == 1 {
 				y1 = r.Y + r.H
 			}
-			pt.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: r.Y, W: 6, H: r.H}, t.Muted, 3)
-			pt.Fill(ui.Rect{X: r.X + r.W/2 - 3, Y: y0, W: 6, H: y1 - y0}, t.Primary, 3)
+			track = ui.Rect{X: r.X + r.W/2 - halfTrack, Y: r.Y, W: style.trackSize, H: r.H}
+			fill = ui.Rect{X: track.X, Y: y0, W: track.W, H: y1 - y0}
 		} else {
 			if rtl {
 				f0, f1 = 1-f1, 1-f0
@@ -520,9 +562,11 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 					x0 = r.X
 				}
 			}
-			pt.Fill(ui.Rect{X: r.X, Y: r.Y + r.H/2 - 3, W: r.W, H: 6}, t.Muted, 3)
-			pt.Fill(ui.Rect{X: x0, Y: r.Y + r.H/2 - 3, W: x1 - x0, H: 6}, t.Primary, 3)
+			track = ui.Rect{X: r.X, Y: r.Y + r.H/2 - halfTrack, W: r.W, H: style.trackSize}
+			fill = ui.Rect{X: x0, Y: track.Y, W: x1 - x0, H: track.H}
 		}
+		pt.Fill(track, trackColor, trackRadius)
+		pt.Clip(track, trackRadius, func() { pt.Fill(fill, t.Primary, 0) })
 	})
 	notifications := st.notifications
 	st.notifications = nil

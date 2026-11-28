@@ -69,11 +69,18 @@ selects the later thumb in value order. On overlap, the last focused thumb
 stays in front. Grabbing a stack at the maximum picks its first thumb so it
 can be dragged back down the track. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
 
-The Vega thumb ring grows to 4 DIPs on pointer hover or keyboard focus.
-Its width and opacity animate over 150 ms. Reversing partway through starts
-from the current ring and shortens the remaining duration. Reduced motion
-applies the final appearance immediately.
-[Pinned Vega styles](../../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css)
+The track and thumb follow the eight profiles in `theme.Tokens.Style`. For
+example, Luma uses a 24 × 16 DIP horizontal thumb and a 16 × 24 DIP vertical
+thumb. Sera uses a 2 DIP track and a square thumb filled with `Primary`.
+Nova, Lyra, and Mira extend the grab area around their compact thumbs. Live
+style changes preserve the focused thumb and an active drag continues from
+the current pointer position.
+
+The Vega thumb ring grows to 4 DIPs on pointer hover or keyboard focus over
+150 ms. Rhea uses 200 ms, and Maia and Sera show the ring immediately.
+Reversing an animated ring starts from the current appearance and shortens
+the remaining duration. Reduced motion applies the final ring immediately.
+[Eight fixed style profiles](../../pkg/control/testdata/shadcn-slider/style-metrics.json)
 
 `ThumbAlignment` defaults to `SliderThumbInset`, which keeps the whole thumb
 inside the track at both ends. Set `SliderThumbCenter` to place the thumb's

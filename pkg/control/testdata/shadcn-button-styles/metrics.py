@@ -453,10 +453,45 @@ def command_metrics(source, digest):
     }
 
 
+def slider_metrics(source, digest):
+    def classes(part):
+        rule = r"^  \.cn-slider" + re.escape(part) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1, default=0):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else default
+
+    def rounded(rule):
+        match = re.search(r"(?:^| )rounded-(\w+)", rule)
+        return {**radius, "full": -1}.get(match.group(1), 0) if match else 0
+
+    track, thumb = classes("-track"), classes("-thumb")
+    size = number(thumb, r"(?:^| )size-([\d.]+)", 4)
+    ring_alpha = number(thumb, r"(?:^| )ring-ring/(\d+)", .01)
+    return {
+        "sourceSHA256": digest,
+        "trackSize": number(track, r"data-horizontal:h-([\d.]+)", 4),
+        "trackRadius": rounded(track),
+        "trackAlpha": number(track, r"bg-input/(\d+)", .01),
+        "thumbLength": size or number(thumb, r"(?:^| )w-([\d.]+)", 4),
+        "thumbCross": size or number(thumb, r"(?:^| )h-([\d.]+)", 4),
+        "thumbRadius": rounded(thumb),
+        "hitSlop": number(thumb, r"after:-inset-([\d.]+)", 4),
+        "ringWidth": number(thumb, r"hover:ring-(\d+)"),
+        "ringAlpha": ring_alpha or number(thumb, r"hover:ring-ring/(\d+)", .01),
+        "ringDuration": 0 if "transition-colors" in thumb.split() else int(number(thumb, r"duration-(\d+)", default=150)),
+        "primaryFill": "bg-primary" in thumb.split(),
+        "border": "border" in thumb.split(),
+        "primaryBorder": "border-primary" in thumb.split(),
+        "activeRing": "active:ring-" in thumb,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
-    "command": command_metrics,
+    "command": command_metrics, "slider": slider_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
