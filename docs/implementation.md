@@ -185,6 +185,7 @@
 ## 第六阶段验收与已知限制
 
 - Gallery 的原生窗口启动和缩窗已通过三平台 CI，Linux 使用 Xvfb 虚拟显示器。 [复跑命令](consumer-verification.md#gallery-实窗启动与缩窗)
+- Gallery 个人资料弹窗的键盘编辑和焦点回归已通过本地 macOS 实窗，同一检查接入三平台 CI。 [实窗弹窗键盘](consumer-verification.md#gallery-实窗弹窗键盘)
 - 继续验收各平台的读屏、输入法、触屏、多显示器和缩放，以及全组件完整视觉对照。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
 - 发布前需确认库代码的许可证及署名。第三方声明提到 MIT，仓库根目录尚无项目 `LICENSE`。 [第三方声明](../THIRD_PARTY_NOTICES.md)
 - Button、Input、Checkbox、Switch 和 Badge 已完成八套样式的明暗对照，包含 224 个样例。 [视觉对照记录](consumer-verification.md#八套样式明暗对照)

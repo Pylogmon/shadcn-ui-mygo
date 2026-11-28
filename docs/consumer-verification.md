@@ -142,6 +142,16 @@ GitHub Actions 的 `native-window` 在三个平台执行同一条命令。Linux 
 
 2026-11-28，候选提交 `61e7fa8` 在 macOS arm64、Windows amd64 和 Ubuntu amd64 的 CI 窗口任务均通过，三者均缩至 500 DIP 宽。Ubuntu 通过 Xvfb 验证 GTK 后端。后续仍需验证读屏、输入法、触屏与多显示器。 [三平台运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46140655019)
 
+### Gallery 实窗弹窗键盘
+
+在图形桌面运行以下命令，可复验个人资料弹窗的键盘流程。
+
+```sh
+go test -tags gallery_native_e2e -run '^TestNativeGalleryDialog$' -count=1 -v ./cmd/gallery
+```
+
+检查会打开独立的 Gallery 测试进程。通过 MyGo 发送 Enter、Tab、Shift+Tab、全选和文字提交，检查两个输入框的焦点和实际内容。Escape 关闭弹窗并把焦点还给打开按钮，再次打开时保留草稿。已在本地 macOS 实窗通过，Windows 和 Linux 同一流程已接入 CI。平台读屏器和真实输入法候选窗继续单独验收。
+
 ### macOS 键盘与文本输入
 
 同一模块制品在 macOS arm64 实窗通过了 AppKit 键盘和无障碍检查。窗内、独立 Flyout 和平台样式三个只读 Combobox 都能用 Tab 聚焦，系统无障碍接口报告 `AXComboBox`、当前选项 `Go` 和不可写的 `AXValue`。按下方向键、Enter 和空格后，焦点和选值都保持，弹层继续关闭。Tab 和 Shift+Tab 都跳过禁用触发器。
