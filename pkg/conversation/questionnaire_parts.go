@@ -79,6 +79,7 @@ type QuestionnaireParts struct {
 	c               *ui.Context
 	model           *QuestionnaireState
 	props           QuestionnaireProps
+	style           questionnaireStyle
 	disabled        bool
 	inactive        bool
 	choiceHandlers  map[string]func(bool)
@@ -139,7 +140,8 @@ func QuestionnaireWith(c *ui.Context, state *QuestionnaireState, p Questionnaire
 		panic("conversation: QuestionnaireWith requires caller-owned state")
 	}
 	state.prepare(p)
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(24).Role(ui.RoleGroup).Label("Questionnaire").Disabled(p.Disabled).DimDisabled(false)
+	style := questionnaireStyleOf(theme.TokensOf(c).Style)
+	root := ui.Column(c).FillWidth().MinWidth(0).Gap(style.rootGap).Role(ui.RoleGroup).Label("Questionnaire").Disabled(p.Disabled).DimDisabled(false)
 	owner := ui.Local(root, questionnaireOwnerKey{}, func() questionnaireOwner { return questionnaireOwner{} })
 	if owner.state != state {
 		owner.Close()
@@ -151,7 +153,7 @@ func QuestionnaireWith(c *ui.Context, state *QuestionnaireState, p Questionnaire
 		state.pendingName = ""
 		state.pendingInvalid = false
 	}
-	parts := QuestionnaireParts{Root: root, State: state.snapshot(p), c: c, model: state, props: p, disabled: p.Disabled, choiceHandlers: map[string]func(bool){}, inputValidators: map[string][]questionnaireInputValidator{}}
+	parts := QuestionnaireParts{Root: root, State: state.snapshot(p), c: c, model: state, props: p, style: style, disabled: p.Disabled, choiceHandlers: map[string]func(bool){}, inputValidators: map[string][]questionnaireInputValidator{}}
 	activeRuntime := state.runtime[parts.State.Item]
 	if !root.FocusWithin() && activeRuntime != nil {
 		activeRuntime.composing = false
@@ -211,10 +213,13 @@ func (p *QuestionnaireParts) Progress(options ...QuestionnaireProgressProps) ui.
 	if p.State.Total > 0 {
 		text = fmt.Sprintf("Question %d of %d", p.State.Current, p.State.Total)
 	}
-	font := ui.Font{Family: p.c.Theme().Font, Size: 12, Weight: 500}
+	size := theme.ControlFontSize(p.c, p.style.progress.font, 0)
+	font := ui.Font{Family: p.c.Theme().Font, Size: size, Weight: 500}
 	layout := ui.ShapeText("00000000000000", font, 0)
 	width, _ := layout.Size()
-	e := ui.Row(p.c.Key(qProgressSlot)).AlignSelf(ui.Start).MinWidth(width).MinHeight(16).FontSize(12).LineHeight(4.0 / 3).FontWeight(500).FontFeatures("tnum").TextColor(theme.TokensOf(p.c).MutedForeground).Role(ui.RoleProgress).Label(label)
+	e := ui.Row(p.c.Key(qProgressSlot)).AlignSelf(ui.Start).MinWidth(width).MinHeight(size * p.style.progress.line).
+		FontFeatures("tnum").TextColor(theme.TokensOf(p.c).MutedForeground).Role(ui.RoleProgress).Label(label)
+	p.style.progress.apply(p.c, e)
 	if p.State.Total > 0 {
 		e.Range(1, float64(p.State.Total), float64(p.State.Current)).Value(text)
 	}
@@ -228,7 +233,7 @@ func (p *QuestionnaireParts) Progress(options ...QuestionnaireProgressProps) ui.
 		if o.Content != nil {
 			o.Content(p.c, p.State)
 		} else {
-			ui.Text(p.c, text)
+			p.style.caption(p.c, text, p.style.progress)
 		}
 	})
 }
@@ -252,7 +257,7 @@ func (p *QuestionnaireParts) Item(id string, build func(*QuestionnaireItemParts)
 	if !active {
 		r.composing = false
 	}
-	root := ui.Column(p.c.Key(questionnaireItemKey(id))).FillWidth().MinWidth(0).Gap(20).Role(ui.RoleGroup).Label(q.Title).Focusable().TabStop(false).Bind(&r.item).Disabled(p.disabled || q.Disabled || !active).DimDisabled(false).Hidden(!active).AccessHidden(!active).IgnoreInput(!active).Invalid(p.invalid(q, index))
+	root := ui.Column(p.c.Key(questionnaireItemKey(id))).FillWidth().MinWidth(0).Gap(p.style.itemGap).Role(ui.RoleGroup).Label(q.Title).Focusable().TabStop(false).Bind(&r.item).Disabled(p.disabled || q.Disabled || !active).DimDisabled(false).Hidden(!active).AccessHidden(!active).IgnoreInput(!active).Invalid(p.invalid(q, index))
 	item := QuestionnaireItemParts{Root: root, Active: active, Status: status, Invalid: p.invalid(q, index), Disabled: p.disabled || q.Disabled, Question: q, c: p.c, root: p, runtime: r, index: index, id: id}
 	root.KeyShortcuts(ui.Super, ui.KeyEnter).KeyShortcuts(ui.Ctrl, ui.KeyEnter).KeyShortcuts(0, ui.KeyUp).KeyShortcuts(0, ui.KeyDown)
 	root.Children(func() {
@@ -300,17 +305,17 @@ func (p *QuestionnaireParts) Item(id string, build func(*QuestionnaireItemParts)
 	return root
 }
 func (i *QuestionnaireItemParts) Title(text string) ui.Element {
-	e := theme.StyleHeading(i.c, ui.Text(i.c, text).FontSize(16).LineHeight(1.5).FontWeight(600).Pretty())
+	e := theme.StyleHeading(i.c, i.root.style.caption(i.c, text, i.root.style.title).Pretty())
 	i.Root.LabelledBy(e)
 	return e
 }
 func (i *QuestionnaireItemParts) Description(text string) ui.Element {
-	e := ui.Text(i.c, text).FontSize(14).LineHeight(10.0 / 7).TextColor(theme.TokensOf(i.c).MutedForeground).Pretty()
+	e := i.root.style.description.apply(i.c, ui.Text(i.c, text)).TextColor(theme.TokensOf(i.c).MutedForeground).Pretty()
 	i.Root.DescribedBy(e)
 	return e
 }
 func (i *QuestionnaireItemParts) Choices(content func(*ui.Context)) ui.Element {
-	return ui.Column(i.c.Key(qChoicesSlot)).FillWidth().MinWidth(0).Gap(12).Children(func() {
+	return ui.Column(i.c.Key(qChoicesSlot)).FillWidth().MinWidth(0).Gap(i.root.style.choicesGap).Children(func() {
 		if content != nil {
 			content(i.c)
 		}
@@ -398,7 +403,11 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 		}
 		button = ui.RadioBase(i.c.Key(questionnaireChoiceKey(value)), &i.runtime.radio, questionnaireRadioValue{value: value, selected: true})
 	}
-	button.Bind(&controlState.handle).Label(props.Label).Description(props.Description).Disabled(controlState.disabled || !i.Active).DimDisabled(false).FocusRing(false).FillWidth().MinWidth(0).MinHeight(44).Padding(14, 16).Gap(12).AlignItems(ui.Start).FontSize(14).LineHeight(1.375).Radius(theme.TokensOf(i.c).RadiusMD())
+	style, tk := i.root.style, theme.TokensOf(i.c)
+	button.Bind(&controlState.handle).Label(props.Label).Description(props.Description).Disabled(controlState.disabled || !i.Active).DimDisabled(false).
+		FocusRing(false).FillWidth().MinWidth(0).MinHeight(44).Padding(style.choiceY, style.choiceX).Gap(style.choiceGap).
+		AlignItems(ui.Start).Radius(tk.Radius * style.choiceRadius)
+	style.choice.apply(i.c, button)
 	if props.Handle != nil {
 		button.Bind(props.Handle)
 	}
@@ -444,25 +453,8 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 	controlState.selected = checked
 	button.Checked(checked)
 
-	tk := theme.TokensOf(i.c)
 	invalid := i.root.invalid(i.Question, i.index)
-	bg, border := ui.Transparent, tk.Input
-	if tk.Dark {
-		bg = tk.Input.Alpha(.2)
-	}
-	if button.Hovered() && !controlState.disabled {
-		bg = tk.Muted.Alpha(.5)
-	}
-	if checked {
-		bg, border = tk.Muted, tk.Primary.Alpha(.4)
-	}
-	if invalid {
-		border = tk.Destructive
-	}
-	button.Background(bg).Border(1, border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05)).Invalid(invalid)
-	if button.FocusVisible() {
-		button.Border(1, tk.Ring).Shadow(0, 0, 0, 3, tk.Ring.Alpha(.5))
-	}
+	style.paintChoice(button, tk, checked, invalid)
 	if controlState.disabled && i.Active {
 		button.Opacity(.5)
 	}
@@ -475,30 +467,21 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 		button.KeyShortcuts(0, ui.KeyEnter)
 	}
 	button.Children(func() {
-		size := float32(4)
-		if !i.Question.Multiple {
-			size = 8
-		}
-		indicator := ui.Box(i.c.Key(qIndicatorSlot)).Size(16, 16).Shrink(0).Radius(size).Border(1, tk.Input).Background(ui.Transparent).Center().Translate(0, 1.8).IgnoreInput(true).AccessHidden(true)
+		offset := float32(1.8)
 		if props.Description != "" {
-			indicator.Translate(0, 2)
+			offset = 2
 		}
-		if tk.Dark {
-			indicator.Background(tk.Input.Alpha(.3))
-		}
-		if checked {
-			indicator.Background(tk.Primary).Border(1, tk.Primary)
-		}
+		indicator, ink, dotSize := style.indicator(i.c.Key(qIndicatorSlot), i.Question.Multiple, checked, offset)
 		indicator.Children(func() {
 			if checked {
 				if i.Question.Multiple {
-					ui.Icon(i.c, attachmentDefaultIcon("check")).Size(14, 14).TextColor(tk.PrimaryForeground)
+					ui.Icon(i.c, attachmentDefaultIcon("check")).Size(14, 14).TextColor(ink)
 				} else {
-					ui.Box(i.c).Size(8, 8).Radius(4).Background(tk.PrimaryForeground)
+					ui.Box(i.c).Size(dotSize, dotSize).Radius(dotSize / 2).Background(ink)
 				}
 			}
 		})
-		ui.Column(i.c.Key(qLabelSlot)).Grow(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Column(i.c.Key(qLabelSlot)).Grow(1).MinWidth(0).Gap(style.labelGap).LineHeight(1.375).Children(func() {
 			if props.Content != nil {
 				props.Content(i.c, checked)
 			} else {
@@ -509,7 +492,7 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 			}
 		})
 		if shortcut != "" {
-			ui.Box(i.c.Key(qShortcutSlot)).Size(20, 20).Shrink(0).Center().Translate(0, 1.8).Radius(tk.RadiusMD()).Border(1, tk.Input).Background(tk.Background).TextColor(tk.MutedForeground).Font("monospace").FontSize(10).FontWeight(500).LineHeight(1).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05)).IgnoreInput(true).AccessHidden(true).Children(func() { ui.Text(i.c, shortcut) })
+			style.shortcut(i.c.Key(qShortcutSlot), shortcut, offset)
 		}
 	})
 	i.controls = append(i.controls, button)
@@ -611,10 +594,10 @@ func (i *QuestionnaireItemParts) Input(options ...QuestionnaireInputProps) ui.El
 	var e ui.Element
 	if p.Editor != nil {
 		e = p.Editor(inputContext, &controlState.text)
+		questionnaireTransition(i.c, e)
 	} else {
 		e = control.Input(inputContext, &controlState.text, control.InputProps{Label: p.Label, Placeholder: p.Placeholder, Disabled: controlState.disabled || !i.Active, ReadOnly: p.ReadOnly, Password: p.Password, Search: p.Search, Invalid: i.root.invalid(i.Question, i.index)})
 	}
-	questionnaireTransition(i.c, e)
 	if p.ReadOnly {
 		e.ReadOnly(true)
 	}
@@ -624,12 +607,10 @@ func (i *QuestionnaireItemParts) Input(options ...QuestionnaireInputProps) ui.El
 	if p.Search {
 		e.Search()
 	}
-	e.Bind(&controlState.handle).Label(p.Label).Disabled(controlState.disabled || !i.Active).DimDisabled(false).Invalid(i.root.invalid(i.Question, i.index)).MinWidth(0).FillWidth().FontSize(14).MinHeight(36).Padding(4, 10)
+	e.Bind(&controlState.handle).Label(p.Label).Disabled(controlState.disabled || !i.Active).DimDisabled(false).Invalid(i.root.invalid(i.Question, i.index)).MinWidth(0).FillWidth()
 	width, _ := i.c.Size()
 	if width < 640 {
-		e.MinHeight(44).FontSize(16)
-	} else if width < 768 {
-		e.FontSize(16)
+		e.MinHeight(44)
 	}
 	if p.Handle != nil {
 		e.Bind(p.Handle)
@@ -701,10 +682,11 @@ func (i *QuestionnaireItemParts) Error(text ...string) ui.Element {
 			message = "Choose an answer or skip this question."
 		}
 	}
-	e := ui.Text(i.c.Key(struct {
+	e := i.root.style.errorText.apply(i.c, ui.Text(i.c.Key(struct {
 		Slot  questionnaireSlot
 		Index int
-	}{qErrorSlot, i.errorCount}), message).FontSize(14).TextColor(theme.TokensOf(i.c).Destructive).Hidden(!invalid).AccessHidden(!invalid)
+	}{qErrorSlot, i.errorCount}), message)).Margin(i.root.style.errorTop, 0, 0, 0).
+		TextColor(theme.TokensOf(i.c).Destructive).Hidden(!invalid).AccessHidden(!invalid)
 	if invalid {
 		e.Role(ui.RoleAlert)
 		i.Root.ErrorMessage(e)
@@ -766,7 +748,11 @@ func (p *QuestionnaireParts) invalid(q Question, index int) bool {
 	return !q.Disabled && !(p.model.Status(q, index) == QuestionnaireSkipped && !q.Required) && (q.Invalid || p.model.Errors[questionID(q, index)] != "")
 }
 func (p *QuestionnaireParts) Actions(content func(*ui.Context)) ui.Element {
-	return ui.Grid(p.c.Key(qActionsSlot)).ColumnTracks(ui.Fr(1), ui.FitContent(), ui.FitContent()).FillWidth().MinWidth(0).MinHeight(36).Gap(8).AlignItems(ui.Center).Children(func() {
+	height := p.style.actionsHeight
+	if width, _ := p.c.Size(); width < 640 {
+		height = 44
+	}
+	return ui.Grid(p.c.Key(qActionsSlot)).ColumnTracks(ui.Fr(1), ui.FitContent(), ui.FitContent()).FillWidth().MinWidth(0).MinHeight(height).Gap(p.style.actionsGap).AlignItems(ui.Center).Children(func() {
 		if content != nil {
 			content(p.c)
 		}

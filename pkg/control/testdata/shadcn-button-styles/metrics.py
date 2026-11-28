@@ -1412,6 +1412,60 @@ def trace_marker_metrics(source, digest):
     }
 
 
+def questionnaire_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-questionnaire" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def value(words, prefix, default=None):
+        return next((word.removeprefix(prefix) for word in words if word.startswith(prefix)), default)
+
+    def spacing(words, prefix, default=None):
+        return 4 * float(value(words, prefix, default))
+
+    def font(words):
+        sizes = {
+            "base": (16, 1.5), "sm": (14, 20 / 14), "xs": (12, 4 / 3),
+            "xs/relaxed": (12, 1.625), "[0.625rem]": (10, 1.5), "[0.5625rem]": (9, 1.5),
+        }
+        size, line = next(sizes[word[5:]] for word in words if word.startswith("text-") and word[5:] in sizes)
+        return size, 1.375 if "leading-snug" in words else line
+
+    root, item, title, description, progress, error, actions, choices, choice, content, badge, shortcut, editor = (
+        classes(suffix) for suffix in ("", "-item", "-title", "-description", "-progress", "-error", "-actions",
+                                        "-choices", "-choice", "-choice-content", "-choice-indicator", "-shortcut", "-input")
+    )
+    indicator = value(badge, "rounded-", "none")
+    return {
+        "sourceSHA256": digest,
+        "rootGap": spacing(root, "gap-"),
+        "itemGap": spacing(item, "gap-"),
+        "choicesGap": spacing(choices, "gap-"),
+        "labelGap": spacing(content, "gap-"),
+        "title": [*font(title), 600 if "font-semibold" in title else 500],
+        "description": font(description),
+        "progress": font(progress),
+        "errorFont": font(error),
+        "errorTop": spacing(error, "mt-", 0),
+        "uppercase": "uppercase tracking-wide" in " ".join(title),
+        "actionsGap": spacing(actions, "gap-"),
+        "actionsHeight": spacing(actions, "sm:min-h-"),
+        "choiceX": spacing(choice, "px-"),
+        "choiceY": spacing(choice, "py-"),
+        "choiceGap": spacing(choice, "gap-"),
+        "choiceRadius": radius[value(choice, "rounded-")],
+        "choiceFont": font(choice),
+        "choiceRing": int(re.search(r"focus-visible\]:ring-\[?(\d+)", " ".join(choice))[1]),
+        "choiceRingAlpha": int(re.search(r"focus-visible\]:ring-ring/(\d+)", " ".join(choice))[1]) / 100,
+        "indicatorSize": spacing(badge, "size-"),
+        "indicatorRadius": 0 if indicator == "none" else float(indicator[1:-3]),
+        "shortcutSize": spacing(shortcut, "size-"),
+        "shortcutFont": font(shortcut)[0],
+        "shortcutRadius": radius.get(value(shortcut, "rounded-"), 0),
+        "inputHeight": spacing(editor, "h-"),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1422,7 +1476,7 @@ extractors = {
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
     "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics, "attachment": attachment_metrics,
-    "trace-marker": trace_marker_metrics,
+    "trace-marker": trace_marker_metrics, "questionnaire": questionnaire_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

@@ -18,6 +18,7 @@ func Questionnaire(c *ui.Context, state *QuestionnaireState, p QuestionnaireProp
 	}
 	state.init()
 	tk := theme.TokensOf(c)
+	style := questionnaireStyleOf(tk.Style)
 	return ui.Column(c).Padding(20).Gap(14).Radius(tk.Radius).Border(1, tk.Border).Background(tk.Card).Role(ui.RoleGroup).Label("Questionnaire").Children(func() {
 		if len(p.Questions) == 0 {
 			ui.Text(c, "No questions").TextColor(tk.MutedForeground)
@@ -26,12 +27,12 @@ func Questionnaire(c *ui.Context, state *QuestionnaireState, p QuestionnaireProp
 		state.Index = max(0, min(state.Index, len(p.Questions)-1))
 		q := p.Questions[state.Index]
 		id := questionID(q, state.Index)
-		ui.Text(c, fmt.Sprintf("Question %d of %d", state.Index+1, len(p.Questions))).FontSize(12).TextColor(tk.MutedForeground).Role(ui.RoleStatus)
-		theme.StyleHeading(c, ui.Text(c, q.Title).FontSize(18).FontWeight(600))
+		style.caption(c, fmt.Sprintf("Question %d of %d", state.Index+1, len(p.Questions)), style.progress).TextColor(tk.MutedForeground).Role(ui.RoleStatus)
+		theme.StyleHeading(c, style.caption(c, q.Title, style.title))
 		if q.Description != "" {
-			ui.Text(c, q.Description).TextColor(tk.MutedForeground)
+			style.description.apply(c, ui.Text(c, q.Description)).TextColor(tk.MutedForeground)
 		}
-		ui.Column(c.Key(id)).Gap(10).Children(func() {
+		ui.Column(c.Key(id)).Gap(style.choicesGap).Children(func() {
 			a := state.Answers[id]
 			if q.Multiple {
 				for _, option := range q.Choices {
@@ -68,10 +69,10 @@ func Questionnaire(c *ui.Context, state *QuestionnaireState, p QuestionnaireProp
 				}
 			}
 			if err := state.Errors[id]; err != "" {
-				ui.Text(c, err).TextColor(tk.Destructive).FontSize(12).Role(ui.RoleAlert)
+				style.errorText.apply(c, ui.Text(c, err)).TextColor(tk.Destructive).Role(ui.RoleAlert)
 			}
 		})
-		ui.Row(c).Gap(8).Children(func() {
+		ui.Row(c).Gap(style.actionsGap).Children(func() {
 			if control.Button(c, "Previous", control.ButtonProps{Variant: control.Outline, Disabled: p.Disabled || state.Index == 0}).Clicked() {
 				state.Previous()
 			}

@@ -34,6 +34,8 @@ Required题不能跳过。可选题也必须回答或显式Skip，直接Next/Sub
 
 自定义构建通过`Parts.Item(id, ...)`提供每题内容，用Item.Header、Title、Description、Choices、Choice、Input、Error组合；Parts.Progress、Actions、Previous、Skip、Next、Submit、Reset提供独立部件。所有步骤应保持构建，仅让组件处理inactive状态。复查、结果编辑和条件问题列表由应用用受控步骤、状态及Card/Dialog组合，固定源没有单独Review/Edit部件。
 
+问卷的标题、进度文字、选项卡、快捷键提示和操作区使用当前的共享样式。Sera 的标题与进度按当前语言显示大写，原无障碍名称和进度值保留。切换样式时，已选答案和原生编辑器选区继续可用。窄窗口的标准输入框和导航按钮至少高 44 DIP。 [固定 CSS 度量](../pkg/conversation/testdata/questionnaire-style-metrics.json)
+
 Choice使用实际原生Radio或Checkbox，可以提供描述、装饰性Content、Handle及可取消OnChange。空字符串也是有效选项值。Input默认使用原生文本编辑器，支持ReadOnly、Password、Search及Handle；Editor可返回应用自定义的真实可聚焦原生编辑器，例如Textarea。内部字符串模型持续存在，保留原生IME、选择与编辑行为。
 
 同题可以声明多个Input。可选的`QuestionnaireInputProps.Key`在重排或条件内容中保持编辑器身份，同题显式Key必须唯一；省略时按未命名输入的声明顺序分配独立槽位，第一项继续使用兼容的`Answer.Text`。独立草稿及选中状态保存在`Answer.Inputs []QuestionnaireInputValue`，固定选项仍保存在Values。单选题选择一个输入或固定选项，多选题可以同时选择多个输入与固定选项。`Result`只返回成功输入的独立副本，`FormValues`按实际声明顺序输出各控件；不同输入之间、输入与固定选项之间的相同文本都保留。
