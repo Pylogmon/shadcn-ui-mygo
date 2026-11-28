@@ -27,6 +27,18 @@ Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有�
 
 提供稳定且唯一的 `Key` 可在异步替换/重排结果时保留高亮和行状态，允许不同条目具有相同Value。未提供Key时用Value及其出现次序识别；空Value使用Label。结果的Value或Label应非空，以区别返回的“本帧没有选择”。
 
+给 `Command` 或 `CommandDialog` 传入 `ActiveKey`，可以由调用方指定高亮项。在下面的写法中，方向键、指针和搜索结果变化通过 `OnActiveChange` 提出新的高亮键。给变量赋值即可接受请求，也可以保持原值。用 `CommandItem.Key` 指定唯一项。没有 `Key` 时使用 `Value`，空 `Value` 则使用 `Label`。目标暂时被过滤或移除时，高亮会隐藏，目标恢复后会重新显示。Enter 执行当前高亮的命令，点击直接执行点中的命令，两者均通过 `OnSelect` 报告。[cmdk 1.1.1 受控值](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L204-L254)
+
+```go
+// active 和 query 由调用方跨帧持有。
+overlay.Command(c, &query, overlay.CommandProps{
+    Items: items,
+    ActiveKey: &active,
+    OnActiveChange: func(key string) { active = key },
+    OnSelect: executeCommand,
+})
+```
+
 默认使用cmdk 1.1.1的模糊评分：支持缩写、词边界优先、轻度相邻交换/重复输入容错，以及大小写和跳过距离的细微排序。原生API以显示Label为主要搜索文本，独立Value作为额外别名，Keywords继续追加；不会因路由ID与显示名称不同而搜不到可见名称。
 
 `CommandScore(value, query, keywords...)` 也可独立使用，与固定上游函数的字符串/别名规则对应。若应用要精确按Value而非显示Label评分，可提供 `Filter: func(item overlay.CommandItem, query string) float64 { return overlay.CommandScore(item.Value, query, item.Keywords...) }`。
@@ -34,6 +46,8 @@ Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有�
 `Filter` 返回正数匹配分数，组内按分数稳定排序，分组按最高分排序，未分组结果位于分组之前。空查询保持注册顺序并绕过过滤器，清空后恢复原顺序。`NoFilter` 让应用自行提供过滤后的结果。`Loading` 显示加载状态并暂停选择，`Disabled` 禁止输入/选择，`EmptyContent` / `LoadingContent` 可自定义状态内容。
 
 给 `CommandItem` 设置 `ForceMount: true`，可以在过滤时保留「打开帮助」之类的常驻动作。带分组的常驻项保留组标题，整组常驻时为各项设置这个选项。搜索排序时常驻项位于组内的匹配项之后，彼此保留原顺序。普通命令都未匹配时，空状态与常驻动作一起显示，并共享 `MaxHeight`。常驻项仍遵守禁用和加载状态。[cmdk 1.1.1 常驻项](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L625-L644)
+
+使用 `CommandItem{Separator: true, AlwaysRender: true}` 可以在搜索时保留分隔线。分隔线和结果一起滚动，普通选项继续按实际命令编号和导航。空结果时会一并显示分隔线和空状态。[cmdk 1.1.1 分隔线](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L723-L733)
 
 `Loading` 保留搜索框编辑，并提供原生进度条语义。`LoadingProgress` 可传入 0 至 100 的百分比指针，nil、负数和非有限值表示进度未知，大于 100 的数值按 100 处理。`LoadingLabel` 指定辅助技术读取的名称，默认沿用可见的 `LoadingText`。使用 `LoadingContent` 时，自定义内容负责显示，进度和名称由外层进度条统一提供。[cmdk 1.1.1 加载状态](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L848-L867)
 
