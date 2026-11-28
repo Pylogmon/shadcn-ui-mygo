@@ -118,6 +118,56 @@ func TestTableStaticCompoundSectionsShareColumnsAndFooterSpan(t *testing.T) {
 	}
 }
 
+func TestTableStaticCaptionReservesOnlyItsUnbreakableWidth(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			const large = "InvoiceMeasurementReferenceIdentifier"
+			const wrapper = "The last invoice is awaiting a reply from the account owner."
+			const viewportWidth = 150
+			caption := large
+			var scroll ui.ScrollState
+			var intrinsic float32
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c)
+				intrinsic, _ = c.MeasureText(0, ui.Span{Text: large, Size: 14})
+				TableWith(c, TableOptions{Label: "Invoices", Scroll: &scroll},
+					TableBody(TableRow(TableRowProps{}, TableCell("One"), TableCell("Two"))),
+					TableCaption(caption),
+				)
+			}, viewportWidth, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.SetDirection(direction)
+			captionBounds, ok := r.Find(large)
+			if !ok {
+				t.Fatal("caption did not render")
+			}
+			visibleCaptions := 0
+			for _, text := range r.Texts() {
+				if text == large {
+					visibleCaptions++
+				}
+			}
+			if visibleCaptions != 1 {
+				t.Fatalf("expected one visible caption, got %d", visibleCaptions)
+			}
+			table := tableAccess(t, r, ui.RoleTable, "Invoices")
+			first := tableAccess(t, r, ui.RoleCell, "One")
+			second := tableAccess(t, r, ui.RoleCell, "Two")
+			if math.Abs(float64(table.Bounds.W-intrinsic)) > .1 || math.Abs(float64(scroll.MaxX-(intrinsic-viewportWidth))) > .1 ||
+				math.Abs(float64(first.Bounds.W+second.Bounds.W-intrinsic)) > .1 || captionBounds.H > 22 {
+				t.Errorf("unbreakable caption did not widen the table: caption=%+v table=%+v reach=%v intrinsic=%v", captionBounds, table.Bounds, scroll.MaxX, intrinsic)
+			}
+			scroll.X = scroll.MaxX
+			r.Frame()
+			caption = wrapper
+			r.Frame()
+			wrapped, ok := r.Find(wrapper)
+			if table := tableAccess(t, r, ui.RoleTable, "Invoices"); !ok || wrapped.H <= 22 || table.Bounds.W != viewportWidth || scroll.X != 0 || scroll.MaxX != 0 {
+				t.Errorf("ordinary caption should wrap in the viewport: caption=%+v table=%+v scroll=%+v", wrapped, table.Bounds, scroll)
+			}
+		})
+	}
+}
+
 func TestTableStaticRowSpanReservesColumnsAndPreservesNativeControls(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {

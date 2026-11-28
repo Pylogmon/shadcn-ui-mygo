@@ -1,6 +1,6 @@
 # Table 组合与原生虚拟表格
 
-`TableWith` 对应固定源的静态表格组合。标题在底部，Header、Body、Footer 共享列宽。行高随原生内容调整，较宽的表格支持水平滚动。单元格支持跨列、跨行和真实原生控件。
+`TableWith` 对应固定源的静态表格组合。标题在底部，Header、Body、Footer 共享列宽。行高随原生内容调整，较宽的表格支持水平滚动。单元格支持跨列、跨行和真实原生控件。标题可以换行，无法换行的部分会撑宽表格，横向滚动时可查看完整内容。 [CSS 表格标题宽度](https://www.w3.org/TR/CSS22/tables.html#auto-table-layout)
 
 ```go
 display.TableWith(c, display.TableOptions{

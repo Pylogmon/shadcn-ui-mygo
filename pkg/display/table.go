@@ -124,8 +124,10 @@ type tableIdentity struct {
 }
 type tableCellIdentity struct{ Section, Row, Cell tableIdentity }
 type tableLayoutKey struct{}
+type tableCaptionMeasureKey struct{}
 type tableLayout struct {
 	viewportWidth float32
+	captionWidth  float32
 	widths        map[tableCellIdentity]float32
 	rowHeights    map[tableRowIdentity]float32
 	spanHeights   map[tableCellIdentity]float32
@@ -149,7 +151,7 @@ type tableProbeWave struct {
 // it carries no drawing, input or accessibility content. A repeated table
 // before painting marks another native build pass, and invalidates callbacks
 // from the abandoned pass. Only the latest wave may request one follow-up.
-func tableProbe(c *ui.Context, layout *tableLayout) {
+func tableProbe(c *ui.Context, layout *tableLayout, captionMeasure ui.Element) {
 	coordinator := ui.Local(c.Root(), tableProbeCoordinatorKey{}, func() tableProbeCoordinator { return tableProbeCoordinator{} })
 	wave := coordinator.wave
 	if wave == nil || wave.drawn || wave.seen[layout] {
@@ -166,7 +168,16 @@ func tableProbe(c *ui.Context, layout *tableLayout) {
 		ui.Box(c).Key(tableProbeSentinelKey{layout}).Absolute().Left(0).Top(0).Size(1, 1).
 			Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true).PassThrough().
 			Draw(func(_ *ui.Painter, _ ui.Rect) {
-				if coordinator.wave != wave || wave.drawn {
+				if coordinator.wave != wave {
+					return
+				}
+				if captionMeasure.Valid() {
+					if width := captionMeasure.LayoutBounds().W; tableFinite(width) && math.Abs(float64(layout.captionWidth-width)) > .1 {
+						layout.captionWidth = width
+						services.Invalidate()
+					}
+				}
+				if wave.drawn {
 					return
 				}
 				wave.drawn = true
@@ -422,6 +433,9 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 		viewport.TrackScroll(p.Scroll)
 	}
 	layout := ui.Local(viewport, tableLayoutKey{}, func() tableLayout { return tableLayout{widths: map[tableCellIdentity]float32{}} })
+	if caption == "" {
+		layout.captionWidth = 0
+	}
 	if width := viewport.LayoutBounds().W; tableFinite(width) && width > 0 {
 		layout.viewportWidth = width
 	}
@@ -505,7 +519,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	for _, width := range widths {
 		total += width
 	}
-	available := max(minimum, layout.viewportWidth, total)
+	available := max(minimum, layout.viewportWidth, layout.captionWidth, total)
 	if total < available && n > 0 {
 		growth := tableGrowEvenly
 		if slices.ContainsFunc(columns, func(col TableColumn) bool { return col.Width == 0 }) {
@@ -528,6 +542,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			services.Invalidate()
 		}
 	})
+	var captionMeasure ui.Element
 	result := viewport.Invalid(invalid).Children(func() {
 		ui.Column(c).Width(max(total, minimum)).MinWidth(0).Gap(0).Children(func() {
 			label := p.Label
@@ -654,11 +669,16 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 				}
 			})
 			if caption != "" {
+				// The text shrinks to its native min-content width in a zero-width
+				// row. Keep this measurement out of the actual table and AX tree.
+				ui.Row(c.Key(tableCaptionMeasureKey{})).Absolute().Start(0).Top(0).Size(0, 0).Invisible().Children(func() {
+					captionMeasure = ui.Text(c, caption).Shrink(1).FontSize(font)
+				})
 				ui.Box(c.Key(tableIdentity{Kind: 8})).Height(16)
 				ui.Text(c.Key(tableIdentity{Kind: 7}), caption).FillWidth().TextAlign(ui.Center).FontSize(font).LineHeight(style.line).TextColor(t.MutedForeground)
 			}
 		})
 	})
-	tableProbe(c, layout)
+	tableProbe(c, layout, captionMeasure)
 	return result
 }
