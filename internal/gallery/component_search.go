@@ -76,6 +76,7 @@ var componentSearchTargets = []struct {
 	{"conversation", "bubble", []string{"Bubble", "Bubble compositions"}},
 	{"conversation", "message", []string{"Message", "Message compositions"}},
 	{"conversation", "message-scroller", []string{"Message Scroller", "MessageScroller", "Message Scroller compositions"}},
+	{"conversation", "questionnaire", []string{"Questionnaire", "Questionnaire compositions"}},
 }
 
 func componentSearchName(name string) string {

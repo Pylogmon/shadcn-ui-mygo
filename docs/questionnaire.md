@@ -46,8 +46,16 @@ Input.OnInput的PreventDefault取消回答的激活状态更新。对于非受�
 
 Question.Validate、Input.Validate和ValidateAll分别提供单题、输入与跨题Go校验，返回错误文字。外部Invalid/Error可表达服务端错误。验证失败会返回首个无效题，并把Error关联到问题与实际控件；原生RoleAlert处理错误播报，Progress变化另作一次polite通知。实际读屏验证仍须进行。
 
-浏览器的email/date/number等HTML类型、ValidityState和约束验证气泡没有MyGo公开等价API；可用Go校验与自定义Editor表达应用需要的输入。隐藏内容中的无条件显式Focus/AutoFocus同样受原生运行时限制，自定义编辑器应只在Item.Active时请求焦点。完整源示例、字体/主题/缩放、跨平台、读屏与视觉矩阵继续跟踪。
+浏览器的email/date/number等HTML类型、ValidityState和约束验证气泡没有MyGo公开等价API；可用Go校验与自定义Editor表达应用需要的输入。隐藏内容中的无条件显式Focus/AutoFocus同样受原生运行时限制，自定义编辑器应只在Item.Active时请求焦点。字体、主题、缩放、跨平台、读屏与完整视觉对照继续跟踪。
 
 旧`Questionnaire`及State.Next/Submit/Skip保留原便利向导的required-only验证契约。新的源组合入口使用上述严格导航语义；现有调用方可按所需行为迁移。
 
 固定primitive的完整14份源码、测试、说明和MIT许可归档于`pkg/conversation/testdata/questionnaire`，校验与来源见[固定上游](upstream.md)。
+
+## Gallery 示例
+
+在 Gallery 搜索 **Questionnaire** 或「问卷组合」，可切换 20 个固定版本配置，包括 14 个指南预览、一个内联用法和全部五个 Create 示例。各配置持有独立问卷状态。页面上的问卷在切换配置时保留已填答案，对话框每次打开都从首题开始。 [固定源码清单](upstream.json)
+
+多选按表单控件顺序提交。选固定选项后，尚未提交的自由输入草稿仍可编辑。条件题根据所选运行环境出现，校验失败会带读者回到需要修改的回答。恢复示例从保存的步骤和答案开始，也可一键重置到该草稿。
+
+指南中的问卷对话框提交后关闭，并把键盘焦点还给打开它的按钮。Create 对话框提交后保持打开，便于继续查看选择。窄窗口把取消操作排到单独一行。入场动画遵循系统减少动画设置。读屏和触控仍待实机验收。
