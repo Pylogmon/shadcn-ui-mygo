@@ -420,6 +420,45 @@ func TestSelectSourceLargeListRevealAndHoverArrows(t *testing.T) {
 	}
 }
 
+func TestSelectSourcePointerMoveFocusesEnabledOption(t *testing.T) {
+	state := SelectState{Value: SelectSelection{"0", true}}
+	options := selectSourceOptions(4)
+	options[2].Disabled = true
+	ordinaryPlacement := false
+	r := tester(func(c *ui.Context) {
+		c.DisableAnimations()
+		SelectWith(c, &state, SelectWithProps{
+			Root:    SelectRootProps{Options: options},
+			Trigger: SelectTriggerProps{Label: "Choose item"},
+			Content: SelectContentProps{AlignItemWithTrigger: &ordinaryPlacement},
+		}).Width(180)
+	})
+	selectSourceOpen(t, r, "Choose item")
+	for _, step := range []struct{ hovered, focused string }{
+		{"Item 01", "Item 01"},
+		{"Item 02", "Item 01"},
+		{"Item 03", "Item 03"},
+	} {
+		bounds := selectSourceOption(t, r, step.hovered).Bounds
+		r.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+		if !selectSourceOption(t, r, step.focused).Focused || state.Value.Value != "0" || !state.Open {
+			t.Fatalf("moving over %s did not leave the expected focus on %s with the original selection: %+v",
+				step.hovered, step.focused, state)
+		}
+	}
+	r.Key(0, ui.KeyHome)
+	r.Frame()
+	if !selectSourceOption(t, r, "Item 00").Focused {
+		t.Fatal("keyboard navigation did not take over from the parked pointer")
+	}
+	bounds := selectSourceOption(t, r, "Item 03").Bounds
+	r.Move(bounds.X+bounds.W/2+4, bounds.Y+bounds.H/2)
+	r.Key(0, ui.KeyEnter)
+	if state.Open || state.Value != (SelectSelection{"3", true}) {
+		t.Fatalf("Enter did not select the pointer-focused option: %+v", state)
+	}
+}
+
 func TestSelectSourceClosedTypeaheadDisabledAndComposition(t *testing.T) {
 	state := SelectState{Value: SelectSelection{"a", true}}
 	options := []Option{{Value: "a", Label: "Apple"}, {Value: "ap", Label: "Apricot", Disabled: true}, {Value: "b", Label: "Blueberry"}, {Value: "bl", Label: "Blackberry"}, {Value: "n", Label: "New York"}}

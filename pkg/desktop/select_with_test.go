@@ -236,6 +236,12 @@ func TestSelectWithRichMultiSelectAcrossWindows(t *testing.T) {
 	if !peach.Focused || peach.Bounds.H <= 32 || !comboFlowAccess(t, child, ui.RoleOption, "Beans").Disabled {
 		t.Fatal("opening focus, rich row height or disabled option was lost")
 	}
+	apple := comboFlowAccess(t, child, ui.RoleOption, "Apple").Bounds
+	child.Move(apple.X+apple.W/2, apple.Y+apple.H/2)
+	if !comboFlowAccess(t, child, ui.RoleOption, "Apple").Focused || len(state.Values) != 0 {
+		t.Fatal("moving over a child row did not focus it without selecting")
+	}
+	child.Key(0, ui.KeyHome)
 	child.Key(0, ui.KeySpace)
 	parent.Frame()
 	if !slices.Equal(state.Values, []string{""}) || requests != 1 || changed != 1 || !state.Open || !comboFlowAccess(t, child, ui.RoleOption, "Peach").Selected {

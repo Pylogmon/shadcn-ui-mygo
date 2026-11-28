@@ -131,7 +131,7 @@ type selectMousePress struct {
 }
 type selectRuntime struct {
 	initialized, closed, open, enabled, multiple     bool
-	legacySkipDisabled, touch, pointerActive         bool
+	legacySkipDisabled, touch                        bool
 	active                                           string
 	hasActive                                        bool
 	options                                          []Option
@@ -421,7 +421,7 @@ func (s *selectRuntime) move(delta int, opening bool) {
 		if (opening || s.legacySkipDisabled) && items[at].Disabled {
 			continue
 		}
-		s.active, s.hasActive, s.moveFocus, s.reveal, s.pointerActive = items[at].Value, true, true, true, false
+		s.active, s.hasActive, s.moveFocus, s.reveal = items[at].Value, true, true, true
 		return
 	}
 }
@@ -980,18 +980,21 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 	menu := theme.MenuOf(c).ForScene()
 	t := &menu.Tokens
 	item := ui.ButtonBase(c.Key(selectItemKey{value})).Role(ui.RoleOption).Label(optionLabel(o)).TabStop(false).MinHeight(32).Padding(6, 8).PaddingEnd(32).Gap(8).AlignSelf(ui.Stretch).AlignItems(ui.Center).Radius(t.RadiusSM()).LineHeight(20.0 / 14).AccessDisabled(o.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorDefault)
-	item.HandleInput(f.s.input)
 	if o.Disabled {
 		item.Opacity(.5)
 	}
-	if !o.Disabled {
-		runtime := f.s
-		item.ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind == ui.InputPointerMove && ev.Pointer != ui.PointerTouch && runtime.open && runtime.enabled {
-				runtime.active, runtime.hasActive, runtime.moveFocus, runtime.pointerActive = value, true, true, true
-			}
-		})
-	}
+	runtime := f.s
+	item.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputPointerMove {
+			return runtime.input(ev)
+		}
+		if ev.Pointer == ui.PointerTouch || o.Disabled || !runtime.open || !runtime.enabled ||
+			(runtime.hasActive && runtime.active == value) {
+			return false
+		}
+		runtime.active, runtime.hasActive, runtime.moveFocus, runtime.reveal = value, true, true, false
+		return true
+	})
 
 	var text, check ui.Element
 	item.Children(func() {
@@ -1366,7 +1369,7 @@ func (f *selectFrame) applyPointer(x, y float32, released, held, dragged bool) {
 		key := item.option.Value
 		if !released {
 			if !s.hasActive || s.active != key {
-				s.active, s.hasActive, s.moveFocus, s.pointerActive = key, true, true, true
+				s.active, s.hasActive, s.moveFocus = key, true, true
 			}
 		} else if held || (dragged && !slices.Contains(s.selected, key)) {
 			f.choose(key, "item-press")
@@ -1540,9 +1543,9 @@ func (f *selectFrame) updateOptionFocus(previous []Option) {
 	}
 	if next >= 0 {
 		s.active, s.hasActive = s.options[next].Value, true
-		s.moveFocus, s.reveal, s.pointerActive = true, true, false
+		s.moveFocus, s.reveal = true, true
 	} else {
-		s.hasActive, s.pointerActive = false, false
+		s.hasActive = false
 		if !f.panel.Focused() {
 			f.panel.Focus()
 		}

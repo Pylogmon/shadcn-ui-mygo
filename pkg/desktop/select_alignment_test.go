@@ -173,7 +173,9 @@ func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {
 	}
 	beforeScroll := surface.origins
 	first := comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y
-	child.Scroll(110, 80, 0, -160)
+	// Scroll from the list padding to isolate scrolling from row hover.
+	scrollX := comboFlowAccess(t, child, ui.RoleListBox, "Align choice").Bounds.X + 2
+	child.Scroll(scrollX, 80, 0, -160)
 	after := comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y
 	child.Frame()
 	if after == first || comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y != after || surface.origins != beforeScroll {
@@ -189,7 +191,7 @@ func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {
 	if surface.content.Y != oldY || comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y != after || backend.surface != surface {
 		t.Fatalf("direction change did not preserve manual scroll and vertical origin: origin=%+v oldY=%v", surface.content, oldY)
 	}
-	child.Scroll(110, 80, 0, 160)
+	child.Scroll(scrollX, 80, 0, 160)
 	if dx := horizontalError(); math.Abs(float64(dx)) > 1 {
 		t.Fatalf("the opening option and trigger start did not align after the direction change: dx=%.2f", dx)
 	}
