@@ -28,12 +28,54 @@ overlay.Dialog(c, &open, overlay.DialogProps{
 
 `AlertDialog` 的确认返回值只在可用的动作激活时为true，调用方决定何时关闭。异步工作中设置 `Pending` 防止重复确认；默认同时锁定取消和Escape，`AllowCancelWhilePending` 可允许取消。`ActionDisabled`、`CancelDisabled` 可独立控制按钮。`Small` 提供小号布局，`Media` / `Content` 可补充图标和正文。
 
+`DescriptionContent` 可以在说明中构建原生链接，`Description` 仍提供整个确认框的无障碍说明。`StyleCancel`、`StyleAction` 和 `StyleMedia` 可以在当前构建中调整按钮和媒体样式。
+
 `Sheet` 支持四边，`Left` / `Right` 默认是物理边；`LogicalSide=true` 时根据RTL解释为逻辑起止边。正文真实滚动，页脚保持可操作。`ContentPadding` / `ContentGap` 的nil使用默认值，传指针可明确指定0。
 
+`Header` 可自定义固定标题区，`Title` 和 `Description` 为原生面板提供无障碍名称和说明。内置关闭图标跟随文字方向，显示在标题区的末端。
+
 `Drawer` 支持相同的边/焦点/页脚约定、原生指针捕获、取消回滚与速度投影。`SnapPoints` 中的 `Size` 是DIP，`Fraction` 是当前窗口沿滑动轴的比例，每个点只设一种单位；解析后的点受MaxSize（默认窗口轴长减16）限制，必须严格递增，裁剪后重复也视为无效。`ActiveSnap` 是从0开始的调用方索引，有效点列下越界会夹到合法范围，用户改变吸附点时触发 `OnSnapChange`；无效点列显示Invalid并禁用拖动，不会默默排序或覆盖错误索引。
+
+指定吸附点后，可设置 `SnapToSequentialPoints: true`，让抽屉按实际拖动距离选择最近的停靠位置。短快划可以推进到相邻一档，实际拖得够远时仍可跨档。在最小一档向外快划可以关闭抽屉，慢拖超过该档可见高度或宽度的一半也可以关闭。`DismissThreshold` 可调整位移阈值，`PreventSwipeDismiss` 可禁用滑动关闭。 [Base UI 1.6.0 抽屉手势](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/viewport/DrawerViewport.tsx)
+
+手势决定关闭后，抽屉根据松手时向外的速度和剩余距离，在 40 至 400 毫秒内滑出。面板与遮罩同时退场，焦点随后返回。退场中重新打开会从当前画面反向移动。开启减少动态效果时立即完成退出。 [Base UI 1.6.0 松手速度与退场时长](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/viewport/DrawerViewport.tsx)
+
+`DrawerSwipeArea` 和 `Drawer` 共用同一个 `*bool`。手势区默认是父容器边缘一条透明的 24 DIP 区域，可用 `Side`、`LogicalSide`、`Thickness` 和返回的原生元素调整。向内拖动会露出预览，松手达到抽屉尺寸的一半，或向内速度达到 100 DIP/s 时确认打开。未测到抽屉尺寸时使用 40 DIP 距离门槛。短慢拖、取消和失去捕获会退回。预览期间焦点留在原控件，确认后交由抽屉管理。为键盘和辅助技术同时提供普通打开按钮，并把它的句柄传给抽屉的 `ReturnFocus`。 [Base UI 滑动打开](https://base-ui.com/react/components/drawer#swipe-to-open)
+
+`DrawerProvider` 可以让同组抽屉和页面背景联动。在 provider 内先放 `DrawerIndentBackground`，再用 `DrawerIndent` 包住页面内容。默认缩放到 96%、上移 12 DIP，并使用当前主题的圆角，也可用 `DrawerIndentProps` 调整。打开、关闭、边缘预览和取消都会更新页面；只要组内还有一个抽屉打开，页面就保持缩进。嵌套 provider 各自管理自己的页面。需要滑动入口时，把 `DrawerSwipeArea` 放在缩进页面旁边，让抓取区域固定。 [Base UI 背景缩进](https://base-ui.com/react/components/drawer#indent-effect)
+
+顶部或底部抽屉设置 `FitContent: true` 后，会按标题、正文和页脚的实际高度布局。默认上限为窗口高度减 96 DIP，也可以用 `MaxSize` 指定。超过上限时，默认正文区域可以滚动，标题和页脚留在面板中。手势距离和入场位置使用测量到的高度。内容变化时，抽屉沿固定边以 450 毫秒过渡到新高度。拖动和离场期间沿用当时画出的高度。开启减少动态效果后，直接采用新高度。显式 `Size`、`Height` 和吸附点优先。 [上游 Drawer 尺寸文档](https://ui.shadcn.com/docs/components/base/drawer#custom-sizes)
 
 捕获期间改变尺寸、边、滑动模式、吸附点或受控索引会取消旧手势并回到目标，保留正文编辑器身份。
 
 `HandleOnly` 仅允许从可见拖动柄滑动，拖动柄也支持方向键/Home/End；`ShowSwipeHandle` 在整面板模式显示拖动柄。`DisableSwipe` 禁用滑动，`PreventSwipeDismiss` 保留吸附但禁止滑动关闭。`NonModal` 允许背景继续接收输入。
 
+`TrapFocus: true` 让 Tab 和 Shift+Tab 留在抽屉内，同时允许指针点击和滚动背景。它优先于 `NonModal`。抽屉开启时，底层页面从可访问树中隐藏。点击外部默认关闭最上面的焦点锁定抽屉，焦点留在实际接收点击的控件上。设置 `PreventOutsideDismiss` 可让抽屉继续打开，背景仍能响应指针。 [Base UI Drawer 模式](https://base-ui.com/react/components/drawer#root)
+
+模态抽屉的遮罩会随向外拖动变淡，取消拖动时随抽屉恢复。配置吸附点后，打开期间保留至少一半遮罩浓度，关闭时淡出。嵌套抽屉共用外层遮罩，点外部仍只关闭最上面的抽屉。 [Base UI Drawer 遮罩](https://base-ui.com/react/components/drawer#backdrop)
+
+向外拖动最上层抽屉时，后面的抽屉跟着展开。取消拖动会恢复原来的叠放位置，滑动关闭则继续展开到少一层的位置。开启减少动态效果后，抽屉仍跟手移动，松手后直接回到停靠位置。 [Base UI 1.6.0 嵌套手势](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/viewport/DrawerViewport.tsx)
+
+从同一条顶部或底部边缘打开的嵌套抽屉，后层跟随最上层面板的高度，并遵守各自的 `MaxSize`。不同方向的抽屉沿用各自的尺寸。逐层关闭时，按内容定高的抽屉会根据最新内容重新布局，编辑草稿仍保留。 [Base UI 1.6.0 嵌套高度](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/popup/DrawerPopup.tsx)
+
+模态子抽屉打开时，后层内容在 300 毫秒内淡出，滑柄在 200 毫秒内淡出。向外拖动子抽屉时，后层内容会重新显露，输入仍由前层模态抽屉接收。非模态和焦点锁定子抽屉会保留背景操作的可见性。开启减少动态效果时，内容和滑柄直接切换可见状态。 [Base UI 嵌套内容](https://base-ui.com/react/components/drawer#stacking-and-animations)
+
+有子抽屉时，后层面板以 95% 的亮度显示，子抽屉退出后恢复。拖动、点击外部和 Escape 由最上层抽屉处理。打开子抽屉会取消后层正在进行的拖动。子抽屉允许背景点击时，后层的普通按钮仍可操作。 [Base UI 1.6.0 嵌套手势](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/viewport/DrawerViewport.tsx)
+
+有多个吸附点且显示拖动柄时，Tab 可以把焦点移到柄上，再用方向键或 Home/End 切换位置。指针仍可从未被子控件占用的面板区域拖动。`NoScroll` 适合由调用方管理滚动或无需滚动的正文，`Header` 可自定义标题区。嵌套抽屉可以放在正文或页脚中，前面的抽屉关闭后会显露后面的抽屉。
+
 当前 MyGo Draggable 不把子按钮、编辑器或滚动视图的按压交给父级。整面板模式可从未被子控件占用的背景/拖动柄开始滑动，子控件保留自己的交互；滚动边界上的触摸接力仍是未完成的运行时能力。真实触屏、全平台及完整上游视觉矩阵仍待验收。
+
+## Gallery 抽屉
+
+搜索 **Drawer** 或 **抽屉** 可试用 16 个配置，包括配送时段、四边和自定义尺寸、可滚动正文、键盘吸附、最多四层嵌套及非模态抽屉。配送和资料表单的底部抽屉按内容定高。响应式资料表单在 768 DIP 以下使用底部抽屉，在较宽窗口使用居中对话框。调整宽度时保留当前草稿。
+
+另有 **Drawer Focus Trap（抽屉焦点锁定）** 配置。打开后可用 Tab 在备注框和关闭按钮之间切换，同时用鼠标操作背景开关。
+
+**Drawer Sequential Snaps（抽屉顺序吸附）** 提供三档停靠位置。拖动手柄体验顺序吸附，打开「惯性投射」可切换到默认投射行为。
+
+**Drawer Swipe to Open（滑动打开抽屉）** 提供标记的右侧手势区和键盘打开按钮。
+
+**Drawer Indent Effect（抽屉背景缩进）** 可通过通知抽屉查看页面缩放和恢复。
+
+吸附示例在窗口足够高时提供 496 DIP 的紧凑位置和接近全高的位置。短窗口会缩小紧凑位置，两个停靠位置依然可选。配送确认通过本地通知显示所选时段。
