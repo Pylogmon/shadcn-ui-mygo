@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Breadcrumb 对照清单中的固定组件源码与 Vega 图标尺寸。152 DIP 父栏回归先复现英文长词、阿拉伯语、生成及组合入口的名称被截成单行。修复后验证链接和当前页在栏内换行，原生链接可用 Tab/Enter 激活且最后一行可点击，当前页保持单一不可激活语义。像素检查验证 14 DIP 分隔箭头在 RTL 中镜像，Gallery 验证三点省略图标、系统与 Flyout 菜单以及本地片段导航。导航与 Gallery 专项连续三次通过。全库 4434 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Pagination 对照清单中的固定组件源码及 Vega Button 的 Outline/Ghost 样式。回归先复现边界箭头禁用后仍持有焦点，修复后用原生按钮和链接验证 Enter 翻到首页和末页、当前页获得焦点、Tab 正向与反向离开、回调和链接各执行一次。明暗像素检查覆盖当前页描边、填充、浅阴影、页码悬停与 RTL 箭头。Gallery 读取实际画面确认省略号有三个点，并验证连续翻页和路由返回。导航与 Gallery 专项连续三次通过。全库 4427 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Toggle 与 ToggleGroup 的反馈对照固定 Vega 样式与清单中的两个组件源码 SHA-256。像素回归先复现独立 Toggle 的首帧背景滞后、焦点环没有过渡，以及两种入口的焦点环与错误环叠色和深色错误边框过深。修复后验证悬停及按下背景首帧、焦点与错误环中间帧、运行中启用减少动态效果、移走焦点后的单层错误环、明暗描边及空闲收敛。控件与 Gallery 专项连续三次通过。全库 4424 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - ToggleGroup 的单选更新对照固定 Base UI 1.6.0 和 Vega。回归先复现提交回调中旧图标仍按下，再验证普通和减少动态效果下，旧项与新项的默认填充、图标、原生按下状态和 ItemStyle 使用同一份选择。拒绝不触发提交，往返选择各提交一次，内容保留挂载身份。消费者像素探针验证焦点阴影仍有过渡，自定义选中背景立即生效。控件及 Gallery 专项连续三次通过。全库 4418 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

@@ -89,6 +89,105 @@ func TestBreadcrumbCompoundHelpersUseNativeURLAndEmptyScopes(t *testing.T) {
 	}
 }
 
+func TestBreadcrumbLongNamesWrapInsideTheirParent(t *testing.T) {
+	for _, compound := range []bool{false, true} {
+		for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+			t.Run(fmt.Sprintf("compound=%t/direction=%v", compound, direction), func(t *testing.T) {
+				ancestor, current := strings.Repeat("ReleaseCandidate", 6), strings.Repeat("Current work ", 4)+"item"
+				if direction == ui.RightToLeft {
+					ancestor, current = strings.Repeat("إصدارمرشح", 8), strings.Repeat("مهمة البحث ", 5)+"الحالية"
+				}
+				const target = "https://example.com/releases"
+				r := ui.NewTester(func(c *ui.Context) {
+					theme.Apply(c)
+					ui.Column(c).Fill().Padding(24).Direction(direction).Children(func() {
+						ui.Column(c).Width(152).Role(ui.RoleGroup).Label("Narrow column").Children(func() {
+							if !compound {
+								Breadcrumb(c, []BreadcrumbItem{{Key: "release", Label: ancestor, URL: target}, {Key: "current", Label: current}})
+								return
+							}
+							BreadcrumbNav(c, "Breadcrumb", func(nav *ui.Context) {
+								BreadcrumbList(nav, func(list *ui.Context) {
+									BreadcrumbListItem(list, func(item *ui.Context) { BreadcrumbLink(item, ancestor, target) })
+									BreadcrumbSeparator(list)
+									BreadcrumbListItem(list, func(item *ui.Context) { BreadcrumbPage(item, current) })
+								})
+							})
+						})
+					})
+				}, 380, 420)
+				parent := routeAccess(t, r, ui.RoleGroup, "Narrow column").Bounds
+				link := routeAccess(t, r, ui.RoleLink, ancestor)
+				page := routeAccess(t, r, ui.RoleLink, current)
+				for _, box := range []ui.Rect{link.Bounds, page.Bounds} {
+					if box.X < parent.X-.5 || box.X+box.W > parent.X+parent.W+.5 || box.H < 32 {
+						t.Errorf("label didn't wrap within %v: %v", parent, box)
+					}
+				}
+				if page.Current != ui.CurrentPage || page.Focusable {
+					t.Fatal("wrapping removed current-page semantics")
+				}
+				r.Key(0, ui.KeyTab)
+				if !r.Focused(ancestor) {
+					t.Fatal("native link could not receive keyboard focus")
+				}
+				r.Key(0, ui.KeyEnter)
+				r.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H-4)
+				if !slices.Equal(r.OpenedURLs(), []string{target, target}) {
+					t.Fatalf("native link did not cover the wrapped lines: %v", r.OpenedURLs())
+				}
+			})
+		}
+	}
+}
+
+func TestBreadcrumbCurrentVisualHasOneAccessibleLink(t *testing.T) {
+	r := routeTester(func(c *ui.Context) {
+		Breadcrumb(c, []BreadcrumbItem{{Key: "home", Label: "Home"}, {Key: "current", Label: "Current", Content: func(child *ui.Context) {
+			ui.Link(child, "Decorative text", "https://example.com/visual")
+		}}})
+		ui.Button(c, "After breadcrumb")
+	})
+	page := routeAccess(t, r, ui.RoleLink, "Current")
+	if _, exists := r.AccessByRole(ui.RoleLink, "Decorative text"); exists {
+		t.Error("decorative current content created a second accessible link")
+	}
+	r.ClickAt(page.Bounds.X+page.Bounds.W/2, page.Bounds.Y+page.Bounds.H/2)
+	if len(r.OpenedURLs()) != 0 {
+		t.Fatal("decorative current content handled a click")
+	}
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("After breadcrumb") {
+		t.Fatal("current content appeared in the keyboard order")
+	}
+}
+
+func TestBreadcrumbChevronIsFixedAndMirrorsInRTL(t *testing.T) {
+	var box ui.Rect
+	r := routeTester(func(c *ui.Context) {
+		BreadcrumbSeparator(c).AlignSelf(ui.Start).Draw(func(_ *ui.Painter, bounds ui.Rect) { box = bounds })
+	})
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		r.SetDirection(direction)
+		if box.W != 14 || box.H != 14 {
+			t.Fatalf("separator size=%v, want 14×14", box)
+		}
+		image := r.Image()
+		x, y := int(box.X+box.W/2), int(box.Y+box.H/2)
+		background := image.RGBAAt(x, y-8)
+		tip := 0
+		for dx := -6; dx <= 6; dx++ {
+			if image.RGBAAt(x+dx, y) != background {
+				tip += dx
+			}
+		}
+		if direction == ui.LeftToRight && tip <= 0 || direction == ui.RightToLeft && tip >= 0 {
+			t.Errorf("separator pointed the wrong way in %v: %d", direction, tip)
+		}
+	}
+}
+
 func TestPaginationHugePageCountRendersBoundedWindow(t *testing.T) {
 	page := math.MaxInt
 	r := routeTester(func(c *ui.Context) { Pagination(c, &page, PaginationProps{Pages: math.MaxInt}) })

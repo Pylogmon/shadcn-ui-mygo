@@ -76,9 +76,11 @@ _ = err
 
 URL 祖先是真实原生 Link，按 Enter 导航；相对 URL 优先使用当前 MyGo Router，绝对 URL 使用原生 OpenURL。没有 URL 的祖先是原生 Button。当前页始终为不可激活的 CurrentPage Link，即使提供 URL 也不会导航。MaxItems 折叠中间祖先并保留首项和当前页；小于三时按三项处理。Separator 和 Item.Content 是非交互视觉槽位，语义目标由原生控件持有。
 
-选择以返回 Key 或 OnSelect 通知，避免同时把两条通知当成两个业务事件。Flyout 结果在当前父帧重查祖先：已移除、禁用、变为当前页或 URL 改变的旧结果不会触发路由。菜单内容变化自动增加 Revision；Host 的 BeginFrame/EndFrame 负责离页清理。系统菜单的 tracking/cancel 能力取决于 MyGo 平台接口。
+选择以返回 Key 或 OnSelect 通知，避免同时把两条通知当成两个业务事件。Flyout 在当前父帧重查选中的祖先，仍有效时使用当前 URL。已移除、禁用或变为当前页的祖先会被忽略。菜单内容变化自动增加 Revision，Host 的 BeginFrame/EndFrame 负责离页清理。系统菜单的 tracking/cancel 能力取决于 MyGo 平台接口。
 
 完全自定义组合可用 BreadcrumbNav/List/ListItem/Link/Page/Separator/Ellipsis。BreadcrumbLink 的可选 Handle 绑定真实 Link，返回值是可继续设置样式的视觉容器。需要交互省略号时，把 `BreadcrumbEllipsis` 放入实际菜单触发器。单独的 `BreadcrumbEllipsis` 是装饰。
+
+生成和组合式面包屑都按父容器的可用宽度换行。默认标签中的长词也会在需要时折行，原生链接的点击范围覆盖整块标签，读屏仍可获取全名。默认分隔箭头为 14 DIP，随 RTL 镜像。折叠菜单与独立省略号使用同一个 16 DIP 三点图标。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L120)
 
 在 Gallery 搜索 **Breadcrumb** 可打开 11 个配置，包括点分隔符、独立菜单、装饰性省略号、链接和阿拉伯语及希伯来语布局。示例链接走预览内的 Router。链接组件示例的 `#link-component` 会滚动到当前预览，MyGo Router 的历史记录保存路径和查询参数。
 

@@ -40,9 +40,11 @@ func TestCreatorBreadcrumbSourceWorkflow(t *testing.T) {
 	}
 	choose("Collapsed Breadcrumb (docs)")
 	current := routeCompositionAccess(t, r, ui.RoleLink, "Breadcrumb")
-	if current.Current != ui.CurrentPage || !current.Disabled || current.Focusable || !r.HasText("…") {
-		t.Fatalf("collapsed source route lost its current page or ellipsis: %+v", current)
+	if current.Current != ui.CurrentPage || !current.Disabled || current.Focusable {
+		t.Fatalf("collapsed source route lost its current page: %+v", current)
 	}
+	assertRouteEllipsis(t, r, routeCompositionAccess(t, r, ui.RoleLink, "Home").Bounds,
+		routeCompositionAccess(t, r, ui.RoleLink, "Components").Bounds)
 	if _, ok := r.AccessByRole(ui.RoleMenuButton, "Toggle menu"); ok {
 		t.Fatal("the standalone ellipsis became an interactive menu")
 	}
@@ -124,24 +126,8 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 	if page := routeCompositionAccess(t, r, ui.RoleLink, "Page 2"); page.Current != ui.CurrentPage {
 		t.Fatalf("demo initial active page lost: %+v", page)
 	}
-	last := routeCompositionAccess(t, r, ui.RoleLink, "Page 3").Bounds
-	next := routeCompositionAccess(t, r, ui.RoleLink, "Next").Bounds
-	image, midY := r.Image(), int(last.Y+last.H/2)
-	maxDots := 0
-	for y := midY - 3; y <= midY+3; y++ {
-		dots, insideDot := 0, false
-		for x := int(last.X+last.W) + 8; x < int(next.X)-8; x++ {
-			ink := image.RGBAAt(x, y) != image.RGBAAt(x, midY-6)
-			if ink && !insideDot {
-				dots++
-			}
-			insideDot = ink
-		}
-		maxDots = max(maxDots, dots)
-	}
-	if maxDots != 3 {
-		t.Fatalf("trailing pagination ellipsis painted %d dots, want 3", maxDots)
-	}
+	assertRouteEllipsis(t, r, routeCompositionAccess(t, r, ui.RoleLink, "Page 3").Bounds,
+		routeCompositionAccess(t, r, ui.RoleLink, "Next").Bounds)
 	clickRouteComposition(t, r, ui.RoleLink, "Next")
 	r.Key(0, ui.KeyEnter)
 	if p.drafts["demo"].page != 4 || !r.Focused("Next") || len(r.OpenedURLs()) > 0 {
@@ -207,5 +193,26 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 	}
 	if p.drafts["demo"].page != 4 || p.drafts["simple"].page != 5 {
 		t.Fatal("switching source configurations reset independent page state")
+	}
+}
+
+func assertRouteEllipsis(t *testing.T, r *ui.Tester, before, after ui.Rect) {
+	t.Helper()
+	image := r.Image()
+	midX, midY := int((before.X+before.W+after.X)/2), int(before.Y+before.H/2)
+	maxDots := 0
+	for y := midY - 3; y <= midY+3; y++ {
+		dots, insideDot := 0, false
+		for x := midX - 9; x <= midX+9; x++ {
+			ink := image.RGBAAt(x, y) != image.RGBAAt(x, midY-6)
+			if ink && !insideDot {
+				dots++
+			}
+			insideDot = ink
+		}
+		maxDots = max(maxDots, dots)
+	}
+	if maxDots != 3 {
+		t.Fatalf("route ellipsis painted %d dots, want 3", maxDots)
 	}
 }

@@ -8,7 +8,9 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -73,20 +75,10 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 		return "", errors.New("navigation: Breadcrumb needs a live context")
 	}
 	t := theme.TokensOf(c)
-	label := p.Label
-	if label == "" {
-		label = "Breadcrumb"
-	}
-	root := ui.Row(c).MinWidth(0).Wrap().AlignItems(ui.Center).Role(ui.RoleNavigation).Label(label)
+	root := breadcrumbNav(c, p.Label)
 	if key != "" {
 		root.Key(breadcrumbKey{0, key})
 	}
-	gap := float32(10)
-	w, _ := c.Size()
-	if w < 640 {
-		gap = 6
-	}
-	root.Gap(gap).FontSize(14).TextColor(t.MutedForeground)
 	s := ui.Local(root, "breadcrumb", func() breadcrumbState { return breadcrumbState{} })
 	ids := make([]string, len(items))
 	occurrences := map[string]int{}
@@ -139,7 +131,7 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 		}
 	}
 	root.Children(func() {
-		ui.Row(c).Gap(gap).Wrap().AlignItems(ui.Center).Role(ui.RoleList).Children(func() {
+		BreadcrumbList(c, func(c *ui.Context) {
 			first := true
 			separator := func() {
 				if first {
@@ -167,7 +159,7 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 							if trigger.Hovered() {
 								trigger.TextColor(t.Foreground)
 							}
-							trigger.Children(func() { ui.Text(c, "…").AccessHidden(true) })
+							trigger.Center().Children(func() { BreadcrumbEllipsis(c) })
 						}
 						if native {
 							menuChoice, resultErr = desktop.NativeMenu(c, overlay.MenuProps{Items: menuItems}, style)
@@ -186,7 +178,7 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 				}
 				separator()
 				current := i == len(items)-1
-				ui.Row(c).Key(breadcrumbKey{2, ids[i]}).Gap(6).MinWidth(0).Role(ui.RoleListItem).Children(func() {
+				BreadcrumbListItem(c.Key(breadcrumbKey{2, ids[i]}), func(c *ui.Context) {
 					if current {
 						ui.Row(c).Gap(6).MinWidth(0).Role(ui.RoleLink).Label(item.Label).Description(item.Description).Current(ui.CurrentPage).Disabled(true).DimDisabled(false).TextColor(t.Foreground).Children(func() { breadcrumbVisual(c, item) })
 						return
@@ -229,7 +221,7 @@ func breadcrumbVisual(c *ui.Context, item BreadcrumbItem) {
 	if item.Icon != nil {
 		ui.Icon(c, item.Icon).Size(14, 14).AccessHidden(true)
 	}
-	ui.Text(c, item.Label).FontSize(14).SingleLine()
+	ui.Text(c, item.Label).FontSize(14).MinWidth(0)
 }
 
 func breadcrumbNavigate(c *ui.Context, target string) {
@@ -252,14 +244,18 @@ func navigateURL(router *ui.Router, services ui.Services, target string) {
 // Content callbacks build in their actual container; empty content never leaves
 // a pending Context.Key for a following sibling.
 func BreadcrumbNav(c *ui.Context, label string, content func(*ui.Context)) ui.Element {
-	if label == "" {
-		label = "Breadcrumb"
-	}
-	return ui.Row(c).MinWidth(0).Role(ui.RoleNavigation).Label(label).Children(func() {
+	return breadcrumbNav(c, label).Children(func() {
 		if content != nil {
 			content(c)
 		}
 	})
+}
+
+func breadcrumbNav(c *ui.Context, label string) ui.Element {
+	if label == "" {
+		label = "Breadcrumb"
+	}
+	return ui.Row(c).MinWidth(0).MaxWidthPercent(100).Role(ui.RoleNavigation).Label(label)
 }
 
 func BreadcrumbList(c *ui.Context, content func(*ui.Context)) ui.Element {
@@ -268,7 +264,7 @@ func BreadcrumbList(c *ui.Context, content func(*ui.Context)) ui.Element {
 	if width < 640 {
 		gap = 6
 	}
-	return ui.Row(c).MinWidth(0).Wrap().Gap(gap).AlignItems(ui.Center).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground).Role(ui.RoleList).Children(func() {
+	return ui.Row(c).MinWidth(0).MaxWidthPercent(100).Wrap().Gap(gap).AlignItems(ui.Center).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground).Role(ui.RoleList).Children(func() {
 		if content != nil {
 			content(c)
 		}
@@ -278,7 +274,7 @@ func BreadcrumbList(c *ui.Context, content func(*ui.Context)) ui.Element {
 // BreadcrumbListItem wraps a link, a current page or a custom native control
 // in the breadcrumb's list semantics.
 func BreadcrumbListItem(c *ui.Context, content func(*ui.Context)) ui.Element {
-	item := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Role(ui.RoleListItem)
+	item := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Gap(6).AlignItems(ui.Center).Role(ui.RoleListItem)
 	if content != nil {
 		item.Children(func() { content(c) })
 	}
@@ -297,7 +293,7 @@ func BreadcrumbLink(c *ui.Context, label, url string, handle ...*ui.Handle) ui.E
 		if len(handle) > 0 && handle[0] != nil {
 			target.Bind(handle[0])
 		}
-		ui.Text(c, label).SingleLine().IgnoreInput(true).AccessHidden(true)
+		ui.Text(c, label).MinWidth(0).IgnoreInput(true).AccessHidden(true)
 	})
 	if target.Hovered() {
 		root.TextColor(t.Foreground)
@@ -312,7 +308,7 @@ func BreadcrumbLink(c *ui.Context, label, url string, handle ...*ui.Handle) ui.E
 }
 
 func BreadcrumbPage(c *ui.Context, label string) ui.Element {
-	return ui.Text(c, label).FontSize(14).FontWeight(400).TextColor(theme.TokensOf(c).Foreground).Role(ui.RoleLink).Label(label).Current(ui.CurrentPage).Disabled(true).DimDisabled(false)
+	return ui.Text(c, label).FontSize(14).FontWeight(400).MinWidth(0).TextColor(theme.TokensOf(c).Foreground).Role(ui.RoleLink).Label(label).Current(ui.CurrentPage).Disabled(true).DimDisabled(false)
 }
 
 func BreadcrumbSeparator(c *ui.Context, content ...func(*ui.Context)) ui.Element {
@@ -321,14 +317,16 @@ func BreadcrumbSeparator(c *ui.Context, content ...func(*ui.Context)) ui.Element
 			content[0](c)
 			return
 		}
-		arrow := "›"
+		angle := float32(-90)
 		if c.Direction() == ui.RightToLeft {
-			arrow = "‹"
+			angle = -angle
 		}
-		ui.Text(c, arrow).FontSize(14)
+		indicator.ChevronDown(c).Size(14, 14).FontSize(14).Rotate(angle)
 	})
 }
 
 func BreadcrumbEllipsis(c *ui.Context) ui.Element {
-	return ui.Box(c).Size(20, 20).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() { ui.Text(c, "…").FontSize(16) })
+	return ui.Box(c).Size(20, 20).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
+		ui.Icon(c, outlined.MoreHoriz()).Size(16, 16).FontSize(16)
+	})
 }
