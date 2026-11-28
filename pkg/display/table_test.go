@@ -206,6 +206,67 @@ func TestTableStaticCombinedSpanFindsAFreeColumnRun(t *testing.T) {
 	}
 }
 
+func TestTableStaticSpanRedistributesWidthAroundCappedColumns(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			var scroll ui.ScrollState
+			wideFirst, allCapped := true, false
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				columns := []TableColumn{{Width: 54, MaxWidth: 54}, {MaxWidth: 100}, {}}
+				if allCapped {
+					columns[2].MaxWidth = 70
+				}
+				wide := TableRow(TableRowProps{Key: "wide"}, TableCell("", TableCellProps{ColSpan: 3,
+					Style: func(cell ui.Element) { cell.Label("Wide cell") },
+					Content: func(c *ui.Context) {
+						ui.Button(c, "Wide action").Width(270).Shrink(0)
+					},
+				}))
+				regular := TableRow(TableRowProps{Key: "regular"}, TableCell("A"), TableCell("B", TableCellProps{
+					Style:   func(cell ui.Element) { cell.Label("Middle cell") },
+					Content: func(c *ui.Context) { ui.Box(c).Width(110).Shrink(0) },
+				}), TableCell("Last cell"))
+				rows := []TableRowProps{wide, regular}
+				if !wideFirst {
+					rows[0], rows[1] = rows[1], rows[0]
+				}
+				TableWith(c, TableOptions{Columns: columns, Scroll: &scroll}, TableBody(rows...))
+			}, 214, 200)
+			r.SetDirection(direction)
+			assertWidth := func(expected float32) {
+				t.Helper()
+				wide := tableAccess(t, r, ui.RoleCell, "Wide cell")
+				if math.Abs(float64(wide.Bounds.W-expected)) > .5 || math.Abs(float64(scroll.MaxX-(expected-214))) > .5 {
+					t.Fatalf("width=%v scroll reach=%v, want %v and %v", wide.Bounds.W, scroll.MaxX, expected, expected-214)
+				}
+				for label, width := range map[string]float32{"A": 54, "Middle cell": 100, "Last cell": expected - 154} {
+					if cell := tableAccess(t, r, ui.RoleCell, label); math.Abs(float64(cell.Bounds.W-width)) > .5 {
+						t.Fatalf("%s width=%v want %v", label, cell.Bounds.W, width)
+					}
+				}
+			}
+			assertWidth(286)
+			wideFirst = false
+			r.Frame()
+			assertWidth(286)
+			before := tableAccess(t, r, ui.RoleButton, "Wide action").Bounds
+			scroll.X = scroll.MaxX
+			r.Frame()
+			after := tableAccess(t, r, ui.RoleButton, "Wide action").Bounds
+			if math.Abs(math.Abs(float64(after.X-before.X))-72) > .5 {
+				t.Fatalf("horizontal scroll did not expose the other end of the action: before=%v after=%v", before, after)
+			}
+			allCapped = true
+			r.Frame()
+			assertWidth(224)
+			if math.Abs(float64(scroll.X-10)) > .5 {
+				t.Fatalf("scroll position was not clamped after the columns narrowed: x=%v", scroll.X)
+			}
+		})
+	}
+}
+
 func TestTableStaticSelectedExpandedAndLastBorderPixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {

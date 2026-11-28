@@ -2,6 +2,7 @@ package display
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -195,6 +196,50 @@ type tablePreparedSection struct {
 	hasRowSpans bool
 }
 
+type tableWidthConstraint struct{ start, span int }
+
+// growTableColumns divides extra width evenly among the eligible columns.
+// When a column reaches its cap, the remaining columns share the shortfall.
+func growTableColumns(columns []TableColumn, widths []float32, extra float32, autoOnly bool) {
+	if extra <= 0 {
+		return
+	}
+	flexible := 0
+	var caps []float32
+	for i, col := range columns {
+		if autoOnly && col.Width != 0 || col.MaxWidth > 0 && widths[i] >= col.MaxWidth {
+			continue
+		}
+		flexible++
+		if col.MaxWidth > 0 {
+			caps = append(caps, col.MaxWidth-widths[i])
+		}
+	}
+	if flexible == 0 {
+		return
+	}
+	share := extra / float32(flexible)
+	slices.Sort(caps)
+	for _, room := range caps {
+		if room >= share || flexible == 1 {
+			break
+		}
+		extra -= room
+		flexible--
+		share = extra / float32(flexible)
+	}
+	for i, col := range columns {
+		if autoOnly && col.Width != 0 {
+			continue
+		}
+		width := widths[i] + share
+		if col.MaxWidth > 0 {
+			width = min(width, col.MaxWidth)
+		}
+		widths[i] = width
+	}
+}
+
 func tableFinite(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
@@ -326,6 +371,9 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			col.MaxWidth = col.MinWidth
 			invalid = true
 		}
+		if col.MaxWidth > 0 {
+			col.MaxWidth = max(1, col.MaxWidth)
+		}
 		if col.Align > ui.End {
 			col.Align = ui.Start
 			invalid = true
@@ -353,8 +401,12 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	layout.keepSpanMeasurements(activeSpanRows, activeSpans)
 	widths := make([]float32, n)
 	for i, col := range columns {
-		widths[i] = max(col.Width, col.MinWidth)
+		widths[i] = max(1, col.Width, col.MinWidth)
+		if col.MaxWidth > 0 {
+			widths[i] = min(widths[i], col.MaxWidth)
+		}
 	}
+	var spanWidths map[tableWidthConstraint]float32
 	for _, section := range prepared {
 		for _, row := range section.rows {
 			for _, cell := range row.cells {
@@ -378,62 +430,51 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 					want, _ = c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight, LetterSpacing: tracking, NoLetterSpacing: tracking == 0})
 				}
 				want += horizontalPadding
-				current := float32(0)
-				for j := cell.col; j < cell.col+cell.span; j++ {
-					current += widths[j]
-				}
-				if want > current {
-					extra := (want - current) / float32(cell.span)
-					for j := cell.col; j < cell.col+cell.span; j++ {
-						widths[j] += extra
+				if cell.span == 1 {
+					if cap := columns[cell.col].MaxWidth; cap > 0 {
+						want = min(want, cap)
 					}
+					widths[cell.col] = max(widths[cell.col], want)
+					continue
 				}
+				if spanWidths == nil {
+					spanWidths = make(map[tableWidthConstraint]float32)
+				}
+				span := tableWidthConstraint{start: cell.col, span: cell.span}
+				spanWidths[span] = max(spanWidths[span], want)
 			}
 		}
 	}
-	total := float32(0)
-	for i, col := range columns {
-		if col.MaxWidth > 0 {
-			widths[i] = max(col.MinWidth, min(widths[i], col.MaxWidth))
+	// Resolve narrower spans first. Shared column sizes are independent of
+	// the order of rows and sections, including where spans overlap.
+	spans := make([]tableWidthConstraint, 0, len(spanWidths))
+	for span := range spanWidths {
+		spans = append(spans, span)
+	}
+	slices.SortFunc(spans, func(a, b tableWidthConstraint) int {
+		if a.span == b.span {
+			return a.start - b.start
 		}
-		widths[i] = max(widths[i], 1)
-		total += widths[i]
+		return a.span - b.span
+	})
+	for _, span := range spans {
+		end := span.start + span.span
+		tracks := widths[span.start:end]
+		extra := spanWidths[span]
+		for _, width := range tracks {
+			extra -= width
+		}
+		growTableColumns(columns[span.start:end], tracks, extra, false)
+	}
+
+	total := float32(0)
+	for _, width := range widths {
+		total += width
 	}
 	available := max(minimum, layout.viewportWidth, total)
 	if total < available && n > 0 {
-		auto := false
-		for _, col := range columns {
-			auto = auto || col.Width == 0
-		}
-		remaining := available - total
-		for remaining > .1 {
-			flex := 0
-			for i, col := range columns {
-				if (!auto || col.Width == 0) && (col.MaxWidth == 0 || widths[i] < col.MaxWidth) {
-					flex++
-				}
-			}
-			if flex == 0 {
-				break
-			}
-			share := remaining / float32(flex)
-			used := float32(0)
-			for i, col := range columns {
-				if auto && col.Width != 0 {
-					continue
-				}
-				add := share
-				if col.MaxWidth > 0 {
-					add = min(add, max(float32(0), col.MaxWidth-widths[i]))
-				}
-				widths[i] += add
-				used += add
-			}
-			if used <= .01 {
-				break
-			}
-			remaining -= used
-		}
+		auto := slices.ContainsFunc(columns, func(col TableColumn) bool { return col.Width == 0 })
+		growTableColumns(columns, widths, available-total, auto)
 	}
 	// An empty table and capped columns still keep the source w-full surface.
 	total = available

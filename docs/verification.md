@@ -118,6 +118,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - Accordion 和 Collapsible 的 `MountClosed` 从第一帧创建并保留隐藏面板。Accordion 可设置根默认值和单项覆盖，Gallery 的圆角设置预先创建附加编辑器。折叠组件定向检查覆盖首次展开的中间高度、隐藏面板的布局和无障碍排除、关闭回焦，以及重新展开时的原生选区和撤销记录。 [折叠面板挂载](disclosure-composition.md)
 - `TabsContentProps.KeepMounted` 可保留隐藏面板的局部状态，Gallery 提供草稿编辑示例。Tabs 定向检查覆盖面板先于列表声明、应用控制切换时的焦点交接、隐藏面板的布局与无障碍排除，以及编辑器选区和撤销记录。 [Tabs 保留面板状态](tabs.md)
 - `TableWith` 新增跨行单元格和 Gallery 每周安排示例。表格定向检查覆盖跨行跨列组合、占列推移、限制在区段内、LTR／RTL、动态高度、原生索引及跨到下一行的编辑器点击、焦点与选区。 [跨行表格](table.md)
+- `TableWith` 将跨列内容需要的宽度重新分给尚未达到上限的列。LTR／RTL 定向检查中，跨三列的原生按钮所在单元格从约 231 DIP 增到所需的 286 DIP。行重排保留列宽，全部列设上限后收窄并同步限制横向滚动位置。 [表格列宽](table.md)
 - Sidebar 的 `MobileSwipe` 接入边缘拖开及滑动关闭，Gallery 提供中英文演示。Sidebar 定向检查覆盖 LTR 和 RTL 的触控模拟、取消时保留焦点、单次开关通知、键鼠仍可打开、关闭回焦及切回桌面。全量回归在第五阶段收尾统一执行。 [移动侧栏手势](sidebar.md)
 - Sidebar 的 Cmd/Ctrl+B 定向检查覆盖主区打开、Sheet 和 Drawer 内关闭、保留独立的桌面折叠状态、单次开关通知、键盘回焦、移除原控件时的回退和 `NoShortcut`。Gallery 在窄窗口用两个修饰键跑通打开和关闭。 [侧栏快捷键](sidebar.md)
 - Sidebar 的桌面受控定向检查覆盖布局前后的触发器、轨道、键盘、应用接受与忽略请求、静默的程序更新和独立的移动状态。Gallery 的受控配置直接验证应用绑定值随展开按钮更新。 [受控侧栏](sidebar.md)
