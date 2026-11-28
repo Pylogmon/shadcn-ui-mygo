@@ -60,8 +60,12 @@ func (p *datePickerCompositionPreviewState) draft(now time.Time) *datePickerReci
 		draft.date = time.Date(2025, time.June, 1, 0, 0, 0, 0, now.Location())
 		draft.input = display.DatePickerInputState{Text: "June 01, 2025", Month: draft.date}
 	case "natural":
-		draft.date = now.AddDate(0, 0, 2)
-		draft.input = display.DatePickerInputState{Text: "In 2 days", Month: draft.date}
+		draft.input.Text = "In 2 days"
+		date, err := datedemo.Relative(draft.input.Text, now)
+		if err != nil {
+			draft.input.Error = err.Error()
+		}
+		draft.date, draft.input.Month = date, date
 	case "time":
 		draft.clock = time.Date(now.Year(), now.Month(), now.Day(), 10, 30, 0, 0, now.Location())
 	}
@@ -296,7 +300,7 @@ func (p *datePickerCompositionPreviewState) editable(c *ui.Context, host *deskto
 			}
 			return parts.Root
 		})
-		if natural {
+		if natural && !draft.date.IsZero() {
 			ui.Text(c, trf(c, "Your post will be published on %s.", draft.date.Format("January 02, 2006"))).Role(ui.RoleStatus).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground)
 		}
 	})

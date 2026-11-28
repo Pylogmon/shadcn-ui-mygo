@@ -1,0 +1,17 @@
+{
+  "shadcnCommit": "8ab27715521cbd4f87ae6886cd989cbb678f6de7",
+  "lockfileGitBlob": "5e588df5ffb2bfaec0673b426fb657d44200560b",
+  "lockfileSHA256": "5d1903905c5020aec5062fc18b4d1856a91914f9adb9226a9c069c0b4754bf82",
+  "versions": {
+    "chrono-node": "2.8.4",
+    "dayjs": "1.11.13",
+    "esbuild": "0.28.1"
+  },
+  "npmIntegrity": {
+    "chrono-node": "sha512-F+Rq88qF3H2dwjnFrl3TZrn5v4ZO57XxeQ+AhuL1C685So1hdUV/hT/q8Ja5UbmPYEZfx8VrxFDa72Dgldcxpg==",
+    "dayjs": "sha512-oaMBel6gjolK862uaPQOVTA7q3TZhuSvuMQAAglQDOWYO9A91IrAOUJEyKVlqJlHE0vq5p5UXxzdPfMH/x6xNg==",
+    "@esbuild/darwin-arm64": "sha512-TZbWkQY7kvTAXbXUT7uVACR5cMHsDiSz9z7ZKAX/RTq/WJEk3QyRr0wZpNhBDX+/0CtdqUIJlOiodQcta6tY3Q=="
+  },
+  "chronoNodeGitHead": "179445e0a0e298c931735f4c8c7e37159c0ce58e",
+  "bundleSHA256": "13220563a78ef81773d6bc3f7091f91a58548a1e8a24f22aa195c881dcda0b8b"
+}

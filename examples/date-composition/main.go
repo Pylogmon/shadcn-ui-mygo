@@ -37,7 +37,12 @@ func newState() *appState {
 	}
 	reference := time.Date(2025, 6, 10, 14, 35, 0, 0, loc)
 	selected := reference.AddDate(0, 0, 2)
-	return &appState{appearance: theme.Controller{Preset: "blue", Mode: theme.LightMode}, system: "persian", location: loc, selected: selected, month: selected, exactDate: selected, naturalDate: selected, reference: reference, exact: display.DatePickerInputState{Text: formatDate(selected)}, natural: display.DatePickerInputState{Text: "In 2 days"}}
+	const schedule = "In 2 days"
+	natural, err := datedemo.Relative(schedule, reference)
+	if err != nil {
+		panic(err)
+	}
+	return &appState{appearance: theme.Controller{Preset: "blue", Mode: theme.LightMode}, system: "persian", location: loc, selected: selected, month: selected, exactDate: selected, naturalDate: natural, reference: reference, exact: display.DatePickerInputState{Text: formatDate(selected)}, natural: display.DatePickerInputState{Text: schedule, Month: natural}}
 }
 func formatDate(date time.Time) string {
 	if date.IsZero() {
@@ -52,8 +57,6 @@ func (s *appState) parseExact(text string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("Use June 12, 2025 or 2025-06-12.")
 }
 
-// This deliberately small application parser demonstrates the public callback.
-// It neither depends on nor claims the complete chrono-node language grammar.
 func (s *appState) parseRelative(text string) (time.Time, error) {
 	if value, err := datedemo.Relative(text, s.reference); err == nil {
 		return value, nil

@@ -102,4 +102,8 @@ func TestDateCompositionEditableExactAndApplicationRelativeParser(t *testing.T) 
 	if !s.naturalDate.Equal(s.reference.AddDate(0, 0, 7)) || s.natural.Error != "" || !strings.HasPrefix(s.feedback, "Schedule:") {
 		t.Fatalf("relative feedback %+v %q", s.natural, s.feedback)
 	}
+	dateType(t, r, "Schedule date", "in 3 hours and 12 minutes")
+	if !s.naturalDate.Equal(s.reference.Add(3*time.Hour+12*time.Minute)) || s.natural.Error != "" {
+		t.Fatalf("combined time units did not reach the native example: %+v / %v", s.natural, s.naturalDate)
+	}
 }

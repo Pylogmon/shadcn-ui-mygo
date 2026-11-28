@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/datedemo"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/gallery"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 )
@@ -44,6 +45,11 @@ func main() {
 		}
 		return
 	}
+	go func() {
+		if err := datedemo.Warm(); err != nil {
+			log.Printf("Natural-language date picker: %v", err)
+		}
+	}()
 	mygo.App.WhenReady(func() {
 		if locale != "" {
 			mygo.App.SetLocale(locale)

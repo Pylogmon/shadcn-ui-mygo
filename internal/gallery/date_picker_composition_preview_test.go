@@ -186,6 +186,12 @@ func TestCreatorDatePickerSourceEditableAndRTL(t *testing.T) {
 	if calendar.date.YearDay() != future.YearDay() || calendar.date.Year() != future.Year() || !r.HasText("Your post will be published on "+future.Format("January 02, 2006")+".") {
 		t.Fatalf("relative date status did not use the parent clock: %v / %v", calendar.date, future)
 	}
+	phrase := "Publish on July 16, 2028 at 6:45pm UTC"
+	edit("Schedule Date", phrase)
+	future = time.Date(2028, time.July, 16, 18, 45, 0, 0, time.UTC).In(time.Local)
+	if !calendar.date.Equal(future) || calendar.input.Error != "" || !r.HasText("Your post will be published on "+future.Format("January 02, 2006")+".") {
+		t.Fatalf("date and explicit time zone did not reach the native preview: %v / %v", calendar.date, calendar.input.Error)
+	}
 	clickRouteComposition(t, r, ui.RoleButton, "Select date")
 	surface = backend.surfaces[len(backend.surfaces)-1]
 	if surface.spec.Gap != 8 || !routeCompositionAccess(t, surface.tester, ui.RoleButton, calendarTestLabel("en-US", future)).Checked {
@@ -194,7 +200,7 @@ func TestCreatorDatePickerSourceEditableAndRTL(t *testing.T) {
 	popupCompositionSnapshot(t, r, "date-picker-natural-dark")
 	surface.Close()
 	r.Frame()
-	if calendar.input.Open || calendar.input.Text != "next week" || !r.Focused("Select date") || initial.input.Text != "September 25, 2025" {
+	if calendar.input.Open || calendar.input.Text != phrase || !r.Focused("Select date") || initial.input.Text != "September 25, 2025" {
 		t.Fatal("native dismissal or switching recipes changed an independent date draft")
 	}
 

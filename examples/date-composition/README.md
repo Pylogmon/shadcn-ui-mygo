@@ -10,7 +10,7 @@ choosing a day preserves the local clock.
 | --- | --- |
 | `calendar-hijri.tsx` | Persian/Jalali model, original Vazirmatn font, faIR digits, RTL and month/year menus; toggle Gregorian without changing the selected date. |
 | `date-picker-input.tsx` | Edit an ISO or long English date, open with ArrowDown, browse and choose a day. |
-| `date-picker-natural-language.tsx` | Parse explicit dates, `tomorrow`, `next week`, `in N days`, `N days ago`, or a weekday such as `next Monday` with the application's callback. |
+| `date-picker-natural-language.tsx` | Parse English with the bundled Chrono engine, including `tomorrow at noon`, `in 3 hours and 12 minutes` and `next Friday at 7pm EST`. |
 
 Keep `DatePickerInputState` at a stable address, initialize `Text` explicitly,
 and supply `Parse`. `Format` controls the text published after calendar
@@ -20,11 +20,10 @@ editor and supports `OnSubmit`; `parts.Root` composes with `control.Field`.
 `parts.ValueChanged` reports accepted date changes, while the root's native
 `Changed` also reports raw text edits. Callbacks are read from the current build.
 
-The relative parser is deliberately small application code, not a replacement
-for the source's complete `chrono-node` grammar. Applications can connect a
-different parser without changing the editor or calendar. Persian conversion
-follows the pinned source's arithmetic solar model, rather than a lunar Hijri
-or astronomical calendar.
+The application runs the fixed `chrono-node` 2.8.4 English parser offline
+through its `Parse` callback. Applications can connect a different parser
+through the same callback. Persian conversion follows the pinned source's
+arithmetic solar model. [Parser archive](../../internal/datedemo/chrono/README.md)
 
 For a native render, use `-snapshot /tmp/dates.png`; add `-dark` and/or `-open`
 to show dark appearance or the exact-date popup. The tests cover editing,

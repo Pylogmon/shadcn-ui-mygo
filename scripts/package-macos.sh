@@ -112,6 +112,12 @@ cp pkg/desktop/testdata/shadcn-menu/npm/tw-animate-css/LICENSE "$bundle/Contents
 cp pkg/icons/material/sources/LICENSE "$bundle/Contents/Resources/licenses/material-symbols.txt"
 cp pkg/display/testdata/shadcn-calendar/npm/date-fns-jalali/LICENSE.md "$bundle/Contents/Resources/licenses/date-fns-jalali.txt"
 cp pkg/display/testdata/shadcn-calendar/npm/react-day-picker/LICENSE "$bundle/Contents/Resources/licenses/react-day-picker.txt"
+case "$package" in
+    './cmd/gallery'|'./examples/date-composition')
+        mkdir -p "$bundle/Contents/Resources/licenses/chrono"
+        cp internal/datedemo/chrono/licenses/*.txt "$bundle/Contents/Resources/licenses/chrono/"
+        ;;
+esac
 # Font binaries are embedded by Go. Preserve every original text notice beside
 # its family ID, including the notices for any supplemental static faces.
 for font_dir in pkg/fonts/assets/*; do

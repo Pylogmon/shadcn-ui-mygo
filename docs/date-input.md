@@ -99,8 +99,8 @@ control.Field(c, control.FieldProps{
 
 对按钮触发的独立选择器，用 `desktop.DatePickerProps.FormatDate` 格式化选中值，用 `BuildTrigger` 返回真实按钮。`KeepOpenOnSelect` 允许在即时更新后继续浏览。对范围选择器，可配合 `LiveRange` 发布未完成的首端点或清除当前范围。`Calendar.ExtendRange` 启用已有范围端点的调整，与 `LiveRange` 可独立配置。开启 `Confirm` 或 `ShowTime` 时仍用显式 Apply 提交。
 
-## 自然语言 recipe 的边界
+## 英文自然语言示例
 
-固定网页示例使用 `chrono-node` 2.8.4。Go 示例通过应用的 `Parse` 回调识别长英文日期、ISO 日期，以及 `today`、`tomorrow`、`yesterday`、`next week`、`last week`、`in N days`、`N days ago`、相对周数和 `next Monday` 这类英文短语。Gallery 使用当前本地时间。独立程序使用 Asia/Tehran 的 June 10, 2025 作为参考时间。
+Gallery 和独立日期示例通过 `Parse` 回调运行固定上游的 Chrono 2.8.4 英文解析器。可输入 `tomorrow at noon`、`in 3 hours and 12 minutes`、`next Friday at 7pm EST` 或带日期范围的句子。行为沿用上游 `parseDate`，返回首个匹配的起始日期和时间。无匹配时保留已接受的日期，输入框仍可继续编辑。Gallery 使用当前本地时间，独立程序使用 Asia/Tehran 的 June 10, 2025 作为参考时间。 [固定上游示例](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/examples/base/date-picker-natural-language.tsx)
 
-这个示例语法只覆盖上述英文短语。应用可通过同一回调接入自己的本地化解析器、业务参考时钟或服务。Linux 和 Windows 已验证编译，真实窗口、输入法与辅助技术仍待实机验收。
+解析资源随应用打包，由进程内的 Goja 执行，可离线运行。应用仍可通过同一回调接入自己的解析器、业务时钟或服务。固定 npm 版本、生成步骤、许可证及 Node 对照用例见[解析器归档](../internal/datedemo/chrono/README.md)。真实窗口、输入法与辅助技术仍待完整验收。
