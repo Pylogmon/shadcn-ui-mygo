@@ -73,6 +73,8 @@ const (
 	traceInnerSlot
 	traceDetailSlot
 	traceNestedSlot
+	traceLinkTarget
+	traceLinkVisual
 )
 
 type traceNodeKey string
@@ -175,13 +177,19 @@ func traceControl(c *ui.Context, e ui.Element, p TraceLineProps) ui.Element {
 	if p.Label != "" {
 		e.Label(p.Label)
 	}
-	if e.FocusVisible() {
-		color, radius := t.Ring.Alpha(.5), t.RadiusMD()
-		e.DrawOver(func(painter *ui.Painter, r ui.Rect) {
-			painter.Stroke(ui.Rect{X: r.X - 1.5, Y: r.Y - 1.5, W: r.W + 3, H: r.H + 3}, color, radius+1.5, 3)
-		})
-	}
+	drawTraceFocus(c, e, e.FocusVisible())
 	return e
+}
+
+func drawTraceFocus(c *ui.Context, e ui.Element, visible bool) {
+	if !visible {
+		return
+	}
+	t := theme.TokensOf(c)
+	color, radius := t.Ring.Alpha(.5), t.RadiusMD()
+	e.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+		painter.Stroke(ui.Rect{X: r.X - 1.5, Y: r.Y - 1.5, W: r.W + 3, H: r.H + 3}, color, radius+1.5, 3)
+	})
 }
 
 // TraceAction returns a native button; inspect Clicked in the live build.
@@ -231,8 +239,7 @@ func TraceDescription(c *ui.Context, text string) ui.Element {
 	return description
 }
 
-// TraceLink keeps the actual native URL action. Native Link has no compound
-// LinkBase and owns its hover underline; decorative siblings belong in a Line.
+// TraceLink creates a native text link for use inside a TraceLine.
 func TraceLink(c *ui.Context, text, url string, props ...TraceLineProps) ui.Element {
 	p := TraceLineProps{}
 	if len(props) > 0 {
@@ -252,6 +259,30 @@ func TraceLink(c *ui.Context, text, url string, props ...TraceLineProps) ui.Elem
 	}
 	link.TextColor(traceAnimatedColor(c, link, base))
 	return link
+}
+
+// TraceLinkWith creates one native link across the icon, title, description and
+// suffix. p.Label names the link and defaults to the URL. The returned row
+// reports Changed when the native link activates.
+func TraceLinkWith(c *ui.Context, url string, p TraceLineProps, content func(*ui.Context)) ui.Element {
+	face := traceControl(c, ui.Row(c).Role(ui.RoleNone), TraceLineProps{})
+	label := p.Label
+	if label == "" {
+		label = url
+	}
+	var link ui.Element
+	face.Children(func() {
+		link = ui.Link(c.Key(traceLinkTarget), "", url).Label(label).
+			Absolute().Left(0).Top(0).Right(0).Bottom(0).Disabled(p.Disabled).DimDisabled(false).FocusRing(false)
+		p.hovered = link.Hovered()
+		ui.Row(c.Key(traceLinkVisual)).MinWidth(0).Shrink(1).IgnoreInput(true).
+			Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() { TraceLine(c, p, content) })
+	})
+	drawTraceFocus(c, face, link.FocusVisible())
+	if link.Clicked() {
+		face.SetChanged()
+	}
+	return face
 }
 
 // TraceCollapsibleTrigger styles an existing native trigger. Its content is

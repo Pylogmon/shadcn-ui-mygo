@@ -289,6 +289,43 @@ func TestTraceActionsLinksDialogsAndCodeBlockUseActualNativeCapabilities(t *test
 	}
 }
 
+func TestTraceCompoundLinkActivatesAcrossNativeRow(t *testing.T) {
+	const label, url = "Read the reference", "https://example.com/trace"
+	disabled, activations := false, 0
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		row := TraceLinkWith(c, url, TraceLineProps{Label: label, Disabled: disabled}, func(child *ui.Context) {
+			TraceIcon(child, traceChevronIcon)
+			TraceTitle(child, label)
+			TraceDescription(child, "2 pages")
+			TraceIcon(child, traceChevronIcon, TraceIconProps{Suffix: true})
+		})
+		if row.Changed() {
+			activations++
+		}
+	}, 350, 100)
+	link := traceAccess(t, r, ui.RoleLink, label)
+	for _, node := range r.AccessAll() {
+		if node.Role != ui.RoleLink && node.Name == label {
+			t.Fatal("the inert visual title duplicated the link in accessibility")
+		}
+	}
+	b := link.Bounds
+	r.ClickAt(b.X+5, b.Y+b.H/2)
+	r.ClickAt(b.X+b.W-5, b.Y+b.H/2)
+	r.Key(0, ui.KeySpace)
+	if activations != 2 || len(r.OpenedURLs()) != 2 {
+		t.Fatalf("the leading and trailing icon hit areas did not activate exactly once: %d / %v", activations, r.OpenedURLs())
+	}
+	r.Key(0, ui.KeyEnter)
+	disabled = true
+	r.Frame()
+	r.ClickAt(b.X+5, b.Y+b.H/2)
+	if activations != 3 || len(r.OpenedURLs()) != 3 || !traceAccess(t, r, ui.RoleLink, label).Disabled {
+		t.Fatalf("native Enter or disabled behavior was lost: %d / %v", activations, r.OpenedURLs())
+	}
+}
+
 func TestTraceRunningTitleInheritsShimmerAndStopsWithoutPendingFrames(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
