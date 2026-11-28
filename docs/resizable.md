@@ -31,4 +31,6 @@ if ui.Button(c, "Expand tools").Clicked() {
 
 分隔条的抓取范围以分隔线为中心。系统主指针为鼠标、触控板或笔时默认宽 10 DIP，触屏等低精度指针默认宽 20 DIP。可通过 `ResizeTargetMinimumSize` 的 `Fine` 和 `Coarse` 分别指定宽度。抓取范围限制在面板组内，分隔线仍占 1 DIP。平行分隔条的抓取范围重叠时，取画面中偏右或偏下的分隔条。滚动容器里，从抓取区域开始的触摸拖动由分隔条接收，松手提交，系统取消时恢复起始比例。[固定版默认尺寸](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L48-L52) · [固定版抓取区域](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/global/dom/calculateHitRegions.ts)
 
+`DisableCursor` 关闭分隔条专用的调整尺寸光标，拖动和键盘调整仍可使用。 [固定版面板组配置](https://www.npmjs.com/package/react-resizable-panels/v/4.5.8)
+
 真实触摸、读屏和完整平台视觉验收见 [验收清单](parity.md#cross-cutting-acceptance-gates)。

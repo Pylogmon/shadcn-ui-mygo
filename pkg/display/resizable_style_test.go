@@ -151,3 +151,44 @@ func TestResizableFingerCaptureInScrollingPanelCommitsAndCancels(t *testing.T) {
 		t.Fatalf("touch outside the splitter did not scroll normally: layout=%v commits=%v scrollY=%g", layout, commits, scroll.Y)
 	}
 }
+
+func TestResizableDisableCursorPreservesPointerAndKeyboardResize(t *testing.T) {
+	for _, axis := range []string{"horizontal", "vertical"} {
+		t.Run(axis, func(t *testing.T) {
+			layout := ResizableLayout{"a": 50, "b": 50}
+			p := ResizablePanelGroupProps{
+				Panels:   []ResizablePanelProps{{ID: "a"}, {ID: "b"}},
+				Vertical: axis == "vertical",
+			}
+			r := panelTester(&layout, &p, nil, false)
+			bounds := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+			x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
+			outX, outY := x+20, y
+			cursor, key := ui.CursorResizeEW, ui.KeyRight
+			if p.Vertical {
+				outX, outY = x, y+20
+				cursor, key = ui.CursorResizeNS, ui.KeyDown
+			}
+			r.Move(x, y)
+			if got := r.Cursor(); got != cursor {
+				t.Fatalf("splitter cursor is %v, want %v", got, cursor)
+			}
+			p.DisableCursor = true
+			r.Frame()
+			if got := r.Cursor(); got != ui.CursorDefault {
+				t.Fatalf("resize cursor is still active: %v", got)
+			}
+			r.Press(x, y)
+			r.Move(outX, outY)
+			r.Release(outX, outY)
+			size := layout["a"]
+			if size <= 50 || !r.Focused("Resize a") {
+				t.Fatalf("drag failed with the cursor disabled: %v", layout)
+			}
+			r.Key(0, key)
+			if layout["a"] != size+2 {
+				t.Fatalf("keyboard resize failed with the cursor disabled: %v", layout)
+			}
+		})
+	}
+}

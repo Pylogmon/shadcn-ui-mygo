@@ -84,6 +84,8 @@ type ResizablePanelGroupProps struct {
 	Label                          string
 	Vertical, Disabled, WithHandle bool
 	ResizeTargetMinimumSize        ResizableTargetSize
+	// DisableCursor keeps the ordinary pointer cursor over the resize target.
+	DisableCursor bool
 	// Step is the percentage moved by an arrow key, default 2. Shift moves ten
 	// steps. Enter collapses/restores the preceding pane if collapsible. F6 and
 	// Shift+F6 move focus among the splitters in the current group.
@@ -318,12 +320,17 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				}
 				sep := ui.Box(c.Key("separator:" + panel.ID)).Shrink(0).Focusable().PassThrough().Role(ui.RoleSplitter).
 					Label(label).Controls(pane).Disabled(disabled).Invalid(!valid).FocusRing(false)
+				cursor := ui.CursorResizeEW
 				if p.Vertical {
-					sep.Height(8).MarginY(-3.5).Orientation(ui.Horizontal).Cursor(ui.CursorResizeNS).Direction(ui.LeftToRight)
+					sep.Height(8).MarginY(-3.5).Orientation(ui.Horizontal).Direction(ui.LeftToRight)
+					cursor = ui.CursorResizeNS
 				} else {
-					sep.Width(8).MarginX(-3.5).Orientation(ui.Vertical).Cursor(ui.CursorResizeEW)
+					sep.Width(8).MarginX(-3.5).Orientation(ui.Vertical)
 				}
 				if !disabled {
+					if !p.DisableCursor {
+						sep.Cursor(cursor)
+					}
 					// Keep the hit area above both neighboring panes. When hit
 					// areas overlap, prefer the later one in physical order.
 					layer := 1
