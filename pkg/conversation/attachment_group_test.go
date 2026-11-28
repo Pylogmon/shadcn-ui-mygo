@@ -182,6 +182,81 @@ func TestAttachmentGroupNativeTouchSnapsAfterRelease(t *testing.T) {
 	}
 }
 
+func TestAttachmentGroupTouchUsesTheSamePaddedViewportAsTheWheel(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(map[ui.Direction]string{ui.LeftToRight: "LTR", ui.RightToLeft: "RTL"}[direction], func(t *testing.T) {
+			const start = 22
+			var state ui.ScrollState
+			firstWidth, end := float32(180), float32(11)
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				AttachmentGroupWith(c, AttachmentGroupProps{State: &state, Label: "Files", PaddingStart: start, PaddingEnd: end}, func(c *ui.Context) {
+					AttachmentWith(c.Key("first"), AttachmentProps{Name: "First file"}, nil).Root.Size(firstWidth, 50)
+					AttachmentWith(c.Key("second"), AttachmentProps{Name: "Second file"}, nil).Root.Size(180, 50)
+					AttachmentWith(c.Key("third"), AttachmentProps{Name: "Third file"}, nil).Root.Size(180, 50)
+				}).Size(260, 70)
+			}, 400, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.SetDirection(direction)
+			bounds, ok := r.Find("Files")
+			if !ok {
+				t.Fatal("missing scroll viewport")
+			}
+			x, y, sign := bounds.X+130, bounds.Y+30, float32(1)
+			if direction == ui.RightToLeft {
+				sign = -1
+			}
+			checkSecond := func(source string) {
+				t.Helper()
+				card, ok := r.AccessByRole(ui.RoleGroup, "Second file")
+				leading := card.Bounds.X - bounds.X
+				if direction == ui.RightToLeft {
+					leading = bounds.X + bounds.W - card.Bounds.X - card.Bounds.W
+				}
+				if !ok || state.X != 188 || leading != start+attachmentSnapInset {
+					t.Errorf("%s aligned the second card at X=%g, leading=%g", source, state.X, leading)
+				}
+			}
+			pan := func(id uint64, distance float32) {
+				t.Helper()
+				x1, x2 := x-sign*20, x-sign*(20+distance)
+				r.TouchDown(id, x, y)
+				r.FingerDown(x, y)
+				r.TouchMove(id, x1, y)
+				r.FingerMove(x1, y)
+				r.TouchMove(id, x2, y)
+				r.FingerMove(x2, y)
+				if state.X != distance {
+					t.Fatalf("native pan stopped at %g, want %g", state.X, distance)
+				}
+				r.TouchUp(id, x2, y)
+				r.FingerUp(x2, y)
+				r.Advance(200 * time.Millisecond)
+			}
+			r.Wheel(x, y, 100*sign, 0)
+			r.Advance(200 * time.Millisecond)
+			checkSecond("wheel")
+			state.X = 0
+			r.Frame()
+			pan(1, 110)
+			checkSecond("touch")
+
+			// The first snap area is 248 DIPs wide in a 227-DIP content
+			// viewport. It covers the viewport at scroll offsets 0 through 17.
+			firstWidth, state.X = 240, 0
+			r.Frame()
+			pan(2, 15)
+			if state.X != 15 {
+				t.Errorf("touch moved an oversized card within its valid snap range to %g", state.X)
+			}
+			end, state.X = 0, 0
+			r.Frame()
+			pan(3, 15)
+			if state.X != 6 {
+				t.Errorf("touch did not use the new padded viewport width: offset=%g, want 6", state.X)
+			}
+		})
+	}
+}
+
 func TestAttachmentGroupTouchSnapFollowsThePanningFinger(t *testing.T) {
 	for _, canceled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("canceled=%v", canceled), func(t *testing.T) {

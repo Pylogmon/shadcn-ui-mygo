@@ -36,6 +36,8 @@ conversation.AttachmentWith(c, props, func(a *conversation.AttachmentParts) {
 
 `AttachmentGroup` 和 `AttachmentGroupWith` 提供原生横向视口、吸附和边缘渐隐，调用方可持有 `ScrollState`。默认视口按 Vega 的 4 DIP 留白吸附，LTR 用左侧，RTL 用右侧。滚轮、键盘聚焦和触屏滑动都能停靠到附件卡片。触屏在拖动的手指正常松开且惯性滚动结束后吸附。手势取消时保留当前滚动位置。竖向手势仍可滚动外层。附件 ID 让重排后的焦点和停靠位置跟着原卡片走。首尾受实际可滚动范围限制。 [固定 Vega 样式](../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css#L1568)
 
+通过 `AttachmentGroupProps.PaddingStart` 和 `PaddingEnd` 可以设置横向内边距，滚轮、焦点和触屏会按同一内容区域吸附。卡片比内容区域宽时，可以停在卡片仍盖满该区域的任意位置。触屏吸附从这两个参数读取内边距，直接给返回的 `ui.Element` 设置内边距的路径仍需要 MyGo 提供度量接口。
+
 Home 和 End 在视口自身聚焦时滚至首尾。内层编辑器继续处理自己的光标按键。纯水平越界滚动被包含，普通竖直滚动交给外层。边界处混合横向和竖向的输入仍受 `HandleInput` 整包转发限制。
 
 OnDropFiles是可选的原生文件拖入组合；应用收到路径副本并负责验证、传输与持久状态。源Attachment本身也不是上传引擎或自动dropzone。所有回调都在UI构建线程中处理；异步任务通过窗口Update更改应用模型。

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,6 +11,9 @@ type AttachmentGroupProps struct {
 	State    *ui.ScrollState
 	Label    string
 	Disabled bool
+	// PaddingStart and PaddingEnd set the viewport's logical horizontal
+	// padding in DIPs. They also define the space available to touch snapping.
+	PaddingStart, PaddingEnd float32
 }
 
 type attachmentGroupStateKey struct{}
@@ -53,8 +57,9 @@ func AttachmentGroup(c *ui.Context, content func()) ui.Element {
 // AttachmentGroupWith returns the native viewport with scrolling and snapping
 // by wheel, touchpad, touchscreen or keyboard.
 func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui.Context)) ui.Element {
-	root := ui.ScrollHorizontal(c).MinWidth(0).Gap(12).PaddingY(4).Scrollbars(false).
-		ScrollSnap(ui.SnapMandatory).Disabled(p.Disabled).DimDisabled(false)
+	start, end := attachmentGroupPadding(p.PaddingStart), attachmentGroupPadding(p.PaddingEnd)
+	root := ui.ScrollHorizontal(c).MinWidth(0).Gap(12).PaddingY(4).PaddingStart(start).PaddingEnd(end).Scrollbars(false).
+		ScrollSnap(ui.SnapMandatory).Disabled(p.Disabled).DimDisabled(false).Invalid(start != p.PaddingStart || end != p.PaddingEnd)
 	state := p.State
 	if state == nil {
 		state = ui.Local(root, attachmentGroupStateKey{}, func() ui.ScrollState { return ui.ScrollState{} })
@@ -93,7 +98,13 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 	}
 	services := c.Services()
 	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		if touch.settle(painter, state, state.X != geometry.offset, bounds, frame.stops, rtl) {
+		// Native wheel and focus snapping align to the content box, inside
+		// the viewport's padding. Use the same box for the touch fallback.
+		snapBounds := ui.Rect{X: bounds.X + start, W: max(0, bounds.W-start-end)}
+		if rtl {
+			snapBounds.X = bounds.X + bounds.W - start - snapBounds.W
+		}
+		if touch.settle(painter, state, state.X != geometry.offset, snapBounds, frame.stops, rtl) {
 			services.Invalidate()
 		}
 		if geometry.width != bounds.W || geometry.offset != state.X || geometry.reach != state.MaxX {
@@ -150,6 +161,13 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 			content(c)
 		}
 	})
+}
+
+func attachmentGroupPadding(v float32) float32 {
+	if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+		return 0
+	}
+	return max(0, v)
 }
 
 func (t *attachmentGroupTouch) observe(touches []ui.Touch, now time.Time) {
