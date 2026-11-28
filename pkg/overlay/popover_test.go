@@ -121,3 +121,78 @@ func TestInWindowPopoverManualTriggerAndProgrammaticState(t *testing.T) {
 		t.Fatalf("Escape: open=%t visible=%t requests=%v", open, r.HasText("Done"), changes)
 	}
 }
+
+func TestInWindowPopoverFocusTargetsAndCloseButton(t *testing.T) {
+	var open, blockClose bool
+	showReturn := true
+	var editor, destination ui.Handle
+	var closeReasons []PopoverChangeReason
+	var draft string
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		trigger := ui.Button(c, "Open editor")
+		InWindowPopover(c, trigger, &open, PopoverProps{
+			InitialFocus: &editor,
+			ReturnFocus:  &destination,
+			OnOpenChange: func(next bool, reason PopoverChangeReason) bool {
+				if !next {
+					closeReasons = append(closeReasons, reason)
+				}
+				return next || !blockClose
+			},
+		}, func() {
+			ui.Button(c, "Preview")
+			ui.TextInput(c, &draft).Label("Edit value").Bind(&editor)
+			InWindowPopoverClose(c, ui.Button(c, "Done"))
+		})
+		ui.Button(c, "Outside").Absolute().Left(24).Top(260)
+		if !open && showReturn {
+			ui.Button(c, "Reset value").Absolute().Left(120).Top(260).Bind(&destination)
+		}
+	}), 480, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	click := func(label string) {
+		t.Helper()
+		if err := r.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("Open editor")
+	if !r.Focused("Edit value") {
+		t.Fatal("opening did not focus the specified editor")
+	}
+	r.Type("draft")
+	click("Preview")
+	r.Frame()
+	if !r.Focused("Preview") {
+		t.Fatal("rebuilding moved focus back to the editor")
+	}
+	blockClose = true
+	click("Done")
+	if !open || !r.Focused("Done") || draft != "draft" || !slices.Equal(closeReasons, []PopoverChangeReason{PopoverClosePress}) {
+		t.Fatalf("vetoed close: open=%t focused=%t draft=%q reasons=%v", open, r.Focused("Done"), draft, closeReasons)
+	}
+	blockClose = false
+	r.Key(0, ui.KeyEnter)
+	if open || !r.Focused("Reset value") || !slices.Equal(closeReasons, []PopoverChangeReason{PopoverClosePress, PopoverClosePress}) {
+		t.Fatalf("keyboard close: open=%t focused=%t reasons=%v", open, r.Focused("Reset value"), closeReasons)
+	}
+	open = true
+	r.Frame()
+	if !r.Focused("Edit value") {
+		t.Fatal("programmatic opening did not focus the editor")
+	}
+	click("Outside")
+	if open || !r.Focused("Outside") {
+		t.Fatal("return target stole focus from the outside button")
+	}
+	showReturn = false
+	click("Open editor")
+	r.Key(0, ui.KeyEscape)
+	if open || !r.Focused("Open editor") {
+		t.Fatal("missing destination prevented native focus restoration")
+	}
+	showReturn = true
+	r.Frame()
+	if r.Focused("Reset value") {
+		t.Fatal("missing destination received stale focus on a later mount")
+	}
+}

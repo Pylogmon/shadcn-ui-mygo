@@ -106,7 +106,9 @@ Navigation 页的 Project actions、File 和 Project workspace 右键菜单共�
 
 `pkg/overlay` 保留 `InWindowDropdownMenu`、`InWindowContextMenu`、`InWindowMenubar`、`InWindowPopover`、`InWindowTooltip`、`InWindowHoverCard`，专门用于明确需要父窗口内表面的场景。第一版同名简写已标记 Deprecated。没有 Host 时，桌面组件可以绘制关闭状态的触发器，但尝试打开会报错，不会静默退回窗口内浮层。
 
-`InWindowPopover` 的 `OnOpenChange(next, reason)` 在触发器激活、Escape 或外部按下时先询问调用方。返回 `false` 会保留当前状态，可用于拦住有未保存改动的表单。外部按下仍传给指针下的控件。直接设置 `open` 会静默更新，`ManualTrigger` 允许完全由调用方处理触发器激活。返回面板的 `Dismissed()` 表示 MyGo 收到过关闭请求，实际开关状态读取 `open`。 [Base UI Popover Root](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/root/PopoverRoot.tsx)
+`InWindowPopover` 的 `OnOpenChange(next, reason)` 在触发器激活、Escape、外部按下或 `InWindowPopoverClose` 按钮激活时先询问调用方。返回 `false` 会保留当前状态，可用于拦住有未保存改动的表单。`InWindowPopoverClose(c, ui.Button(c, "完成"))` 在内容回调中使用，也可传入已有样式的按钮。直接设置 `open` 会静默更新，`ManualTrigger` 允许完全由调用方处理触发器激活。返回面板的 `Dismissed()` 表示 MyGo 收到过原生关闭请求，实际开关状态读取 `open`。 [Base UI Popover Root](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/root/PopoverRoot.tsx)
+
+`InitialFocus` 绑定首帧可见的弹层控件，`ReturnFocus` 绑定关闭后可见的同窗控件。留空交由 MyGo 处理。外部按下仍传给指针下的控件，并保留该控件收到的焦点。 [Base UI Popover 焦点规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/popup/PopoverPopup.tsx)
 
 日期组件对已实现；`NativeDatePicker` / `NativeDateRangePicker` 使用原生 Popover/Flyout 容器与平台主题的受约束 Go 日历，并不声称 MyGo 暴露了系统日期网格。原生版月份/年份下拉默认走系统菜单；`CalendarProps.CaptionSelect` 允许显式注入接收当前日历 Context 的选择器。普通选择提交一次；范围选择在完成有效端点对后才发布；`ShowTime` / `Confirm` 使用 Apply/Cancel 草稿。Footer 接受明确的子 Context，父窗口零参数 Calendar.Footer 不可跨窗口复用。
 
