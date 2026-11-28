@@ -44,7 +44,7 @@ Provider 是与 Popover 子 View 类似的显式窗口构建工厂。只捕获�
 
 标准 MyGo plain Flyout 提供 `DismissInterceptor`：外点关闭先排队一个纯值请求，当前父构建用最新 `OnOpenChange` 决定接受或 Cancel。Cancel 保留同一个子窗口、编辑器、IME 和选区；接受后沿用 Host 的退出与回焦。若自定义 Backend 不支持该公开拦截能力，原生关闭已经发生后才能处理通知；Cancel 可以重新打开，但不能恢复已销毁窗口的 IME/光标。这是 Backend 能力边界。
 
-MyGo 没有公开的跨窗口 Tab 顺序操作。提供 `OnTab(backward)` 时，组件在接受关闭、子窗口释放后的当前父构建调用它；应用用相邻控件的公开 Handle 选定前后目标。未提供时回到触发器。取消关闭时不会调用 OnTab。
+跨窗口的 Tab 目标由应用指定。提供 `OnTab(backward)` 时，组件在接受关闭、子窗口释放后的当前父构建调用它，应用用相邻控件的公开 Handle 选定前后目标。默认回到触发器。组件先把最后一次文字编辑交给查询回调。取消关闭会保留子窗口原来的焦点、输入和选区，再次按 Tab 会重新请求关闭。
 
 父构建会比较 Items/Groups 的公开描述、选择相等性、Locale、Disabled、ReadOnly、查询和内容配置，刷新同一子窗口。只有处理器、Filter 策略或自定义渲染改变时，递增 `Popup.Revision`，或显式调用 `Host.Refresh(key)`。数据加载与请求调度由应用负责。
 

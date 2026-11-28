@@ -56,6 +56,100 @@ func comboFlowAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.A
 	return a
 }
 
+func TestHostedComboboxCanceledTabKeepsTheFocusedChild(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		focusedChild string
+		modifiers    ui.Modifiers
+		native       bool
+	}{
+		{name: "styled forward from the editor", focusedChild: "Language search"},
+		{name: "platform backward from a popup action", focusedChild: "Popup action", modifiers: ui.Shift, native: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &comboFlowBackend{}
+			host := NewHostWithBackend(backend)
+			state := control.ComboboxState[string]{}
+			var before, after ui.Handle
+			var transfers []bool
+			closes, cancel := 0, true
+			var selection [2]int
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.DisableAnimations()
+				host.BeginFrame()
+				defer host.EndFrame()
+				ui.Column(c).Children(func() {
+					ui.Button(c, "Before").Bind(&before)
+					draw := ComboboxWith[string]
+					if tc.native {
+						draw = NativeComboboxWith[string]
+					}
+					_, err := draw(c, host, "language", &state, ComboboxProps{Label: "Language", OnTab: func(backward bool) {
+						transfers = append(transfers, backward)
+						if backward {
+							before.Focus(c)
+						} else {
+							after.Focus(c)
+						}
+					}}, func(*ui.Context) control.ComboboxRootProps[string] {
+						return control.ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: control.ComboboxStringAdapter(),
+							OnOpenChange: func(open bool, e *control.ComboboxChange) {
+								if !open {
+									closes++
+									if cancel {
+										e.Cancel()
+									}
+								}
+							},
+						}
+					}, ComboboxSlots[string]{Popup: func(c *ui.Context, b *control.ComboboxScope[string], search control.ComboboxInputProps) control.ComboboxInputParts {
+						input := b.Input(c, search)
+						selection[0], selection[1] = input.Editor.TextSelection()
+						ui.Button(c, "Popup action")
+						return input
+					}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					ui.Button(c, "After").Bind(&after)
+				})
+			}, 280, 180)
+			if err := parent.Click("Language"); err != nil || len(backend.surfaces) != 1 {
+				t.Fatalf("opening Combobox: surfaces=%d error=%v", len(backend.surfaces), err)
+			}
+			surface := backend.surfaces[0]
+			child := ui.NewTester(surface.view, 250, 160)
+			child.Type("Rust")
+			child.Key(ui.Shift, ui.KeyLeft)
+			if tc.focusedChild == "Popup action" {
+				if err := child.Click(tc.focusedChild); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantSelection := selection
+			if !child.Focused(tc.focusedChild) || state.Query != "Rust" {
+				t.Fatalf("invalid starting focus or query: query=%q tree=%v", state.Query, child.AccessAll())
+			}
+			child.Key(tc.modifiers, ui.KeyTab)
+			parent.Frame()
+			if !state.Open || closes != 1 || len(transfers) != 0 || surface.closes != 0 || !child.Focused(tc.focusedChild) || state.Query != "Rust" || selection != wantSelection {
+				t.Errorf("canceled Tab lost child input state: open=%t closes=%d transfers=%v focused=%t query=%q selection=%v", state.Open, closes, transfers, child.Focused(tc.focusedChild), state.Query, selection)
+			}
+			cancel = false
+			child.Key(tc.modifiers, ui.KeyTab)
+			parent.Frame()
+			backward := tc.modifiers == ui.Shift
+			focus := "After"
+			if backward {
+				focus = "Before"
+			}
+			if state.Open || closes != 2 || !slices.Equal(transfers, []bool{backward}) || !parent.Focused(focus) || state.Query != "" || surface.closes != 1 {
+				t.Errorf("accepted Tab did not transfer once: state=%+v closes=%d transfers=%v parent focus=%t", state, closes, transfers, parent.Focused(focus))
+			}
+		})
+	}
+}
+
 // One real two-context flow exercises typed single/multiple application values,
 // current-window filters/handlers, cancellation, editor lifetime and both themes.
 func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {

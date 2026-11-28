@@ -11,7 +11,8 @@ type ComboboxHostedContentProps struct {
 	Label     string
 	Native    bool
 	MaxHeight float32
-	OnTab     func(backward bool)
+	// OnTab reports an accepted Tab dismissal after the current Root updates Open.
+	OnTab func(backward bool)
 	// OpenComplete is the owning host's current entry completion, not a timer
 	// retained by the control. The host owns presence and close query cleanup.
 	OpenComplete bool
@@ -19,7 +20,11 @@ type ComboboxHostedContentProps struct {
 	OpenKey ui.Key
 }
 
-type comboHostedFrame struct{ detached, parent, native, openComplete bool }
+type comboHostedFrame struct {
+	detached, parent, native, openComplete bool
+	tab                                    int
+	onTab                                  func(bool)
+}
 
 // HostedTrigger is for a window host, not a second in-window popup. It keeps
 // closed typeahead, publishes accepted open changes before the host registers,
@@ -80,20 +85,25 @@ func (b *ComboboxScope[T]) HostedContent(c *ui.Context, p ComboboxHostedContentP
 	}
 	f.panel = panel
 	f.contentHeight = p.MaxHeight
-	runtime := f.s
-	panel.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab && ev.Mods & ^ui.Shift == 0 && !runtime.composing {
-			runtime.open = false
-			if p.OnTab != nil {
-				p.OnTab(ev.Mods&ui.Shift != 0)
-			}
+	// Claim Tab for the popup so a veto leaves the current child focused.
+	// More specific shortcuts on the child's own controls still take precedence.
+	if f.s.open && f.s.enabled && !f.s.composing {
+		if panel.Shortcut(0, ui.KeyTab) {
+			f.hosted.tab = 1
 		}
-	})
+		if panel.Shortcut(ui.Shift, ui.KeyTab) {
+			f.hosted.tab = -1
+		}
+	}
 
 	previous := f.inContent
 	f.inContent = true
 	panel.Children(children)
 	f.inContent = previous
+	if f.hosted.tab != 0 && f.s.open && f.s.enabled && !f.s.composing {
+		f.s.open = false
+		f.hosted.onTab = p.OnTab
+	}
 	if f.s.open && (f.justMounted || !f.s.wasOpen) && f.editorElement.Valid() {
 		f.editorElement.Focus()
 	}

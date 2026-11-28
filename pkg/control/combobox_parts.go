@@ -519,7 +519,9 @@ func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips 
 			c.Invalidate()
 		}
 	})
-	if len(s.editorKeys) > 0 {
+	// A native Tab can already have moved focus out by the time this editor
+	// builds. Commit its last edit before the root settles that focus change.
+	if len(s.editorKeys) > 0 || f.hosted.tab != 0 || !f.hosted.detached && !input.Focused() {
 		changed := input.Changed()
 		current := !changed || *f.query == s.editorKeyQuery
 		if changed {
@@ -1123,6 +1125,7 @@ func (f *comboFrame) finish() {
 		f.label = nil
 		f.groupLabel = nil
 		f.resolveSelection = nil
+		f.hosted.onTab = nil
 		f.manualEmpty, f.manualItems = nil, nil
 	}()
 	f.reconcileManual()
@@ -1139,6 +1142,9 @@ func (f *comboFrame) finish() {
 	if f.boundOpen != nil {
 		*f.boundOpen = f.s.open
 		f.s.lastBoundOpen = *f.boundOpen
+	}
+	if !f.s.open && f.hosted.onTab != nil {
+		f.hosted.onTab(f.hosted.tab < 0)
 	}
 	f.s.gridCells = slices.Clone(f.gridCells)
 	if keys := f.s.editorKeys; len(keys) > 0 {
