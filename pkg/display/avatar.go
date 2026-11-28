@@ -54,7 +54,7 @@ type avatarState struct {
 }
 
 func avatarDiameter(size float32, scale AvatarSize) float32 {
-	if size > 0 && !math.IsNaN(float64(size)) && !math.IsInf(float64(size), 0) {
+	if validAvatarDiameter(size) {
 		return size
 	}
 	switch scale {
@@ -65,6 +65,10 @@ func avatarDiameter(size float32, scale AvatarSize) float32 {
 	default:
 		return 32
 	}
+}
+
+func validAvatarDiameter(size float32) bool {
+	return size > 0 && !math.IsNaN(float64(size)) && !math.IsInf(float64(size), 0)
 }
 
 func avatarStatus(p AvatarProps) AvatarImageStatus {
@@ -124,30 +128,34 @@ func avatar(c *ui.Context, p AvatarProps, grouped bool) ui.Element {
 		if status != AvatarImageLoaded && s.delayPassed {
 			background = t.Muted
 		}
-		ui.Box(c).Fill().Radius(size / 2).Clip().Background(background).TextColor(t.MutedForeground).Center().AccessHidden(true).Children(func() {
+		face := ui.Box(c).Fill().Radius(size / 2).Clip().Background(background).Center().AccessHidden(true)
+		if status != AvatarImageLoaded && s.delayPassed {
+			font, line := float32(14), float32(20.0/14)
+			if p.Scale == AvatarSmall {
+				font, line = 12, 16.0/12
+			}
+			if validAvatarDiameter(p.Size) {
+				font = size * .35
+			}
+			face.TextColor(t.MutedForeground).FontSize(theme.ControlFontSize(c, font, 0)).LineHeight(line)
+		}
+		face.Children(func() {
 			if status == AvatarImageLoaded {
 				ui.Image(c, p.Image).Fill().Fit(ui.Cover).AccessHidden(true)
 			} else if s.delayPassed {
 				if p.FallbackContent != nil {
 					p.FallbackContent(c)
 				} else {
-					font := float32(14)
-					if p.Scale == AvatarSmall {
-						font = 12
-					}
-					if p.Size > 0 && !math.IsNaN(float64(p.Size)) && !math.IsInf(float64(p.Size), 0) {
-						font = size * .35
-					}
-					ui.Text(c, p.Fallback).FontSize(font).FontWeight(500).SingleLine().AccessHidden(true)
+					ui.Text(c, p.Fallback).SingleLine().AccessHidden(true)
 				}
 			}
 		})
 		// The ring is a separate visual layer, preserving the image's native
 		// clip and keeping a corner badge outside the circular crop.
-		ui.Box(c).Absolute().Fill().Radius(size/2).Border(1, t.Border).IgnoreInput(true).AccessHidden(true)
+		avatarEdge(c, t)
 		if p.Badge != nil {
 			badge := *p.Badge
-			if badge.Size <= 0 {
+			if !validAvatarDiameter(badge.Size) {
 				badge.Size = 10
 				if size <= 24 {
 					badge.Size = 8
@@ -176,7 +184,7 @@ func AvatarBadge(c *ui.Context, p AvatarBadgeProps) ui.Element { return avatarBa
 func avatarBadge(c *ui.Context, p AvatarBadgeProps, showIcon bool) ui.Element {
 	t := theme.TokensOf(c)
 	size := p.Size
-	if size <= 0 || math.IsNaN(float64(size)) || math.IsInf(float64(size), 0) {
+	if !validAvatarDiameter(size) {
 		size = 10
 	}
 	background, foreground := t.Primary, t.PrimaryForeground
@@ -224,7 +232,7 @@ func AvatarGroup(c *ui.Context, p AvatarGroupProps) ui.Element {
 	total := max(len(p.Items), p.Total)
 	more := total - visible
 	overlap := p.Overlap
-	if overlap <= 0 || math.IsNaN(float64(overlap)) || math.IsInf(float64(overlap), 0) {
+	if !validAvatarDiameter(overlap) {
 		overlap = 8
 	}
 	root := ui.Row(c).AlignItems(ui.Center).Gap(-overlap).Role(ui.RoleGroup).Label(p.Label)
@@ -233,7 +241,7 @@ func AvatarGroup(c *ui.Context, p AvatarGroupProps) ui.Element {
 			if p.Scale != AvatarDefault {
 				item.Scale = p.Scale
 			}
-			if p.Size > 0 {
+			if validAvatarDiameter(p.Size) {
 				item.Size = p.Size
 			}
 			key := any(i)
@@ -247,14 +255,31 @@ func AvatarGroup(c *ui.Context, p AvatarGroupProps) ui.Element {
 			if p.CountLabel != nil {
 				label = p.CountLabel(more)
 			}
-			scale, size := p.Scale, p.Size
-			if visible > 0 && scale == AvatarDefault && size <= 0 {
-				scale, size = p.Items[0].Scale, p.Items[0].Size
-			}
+			scale, size := avatarGroupCountSize(p, visible)
 			AvatarGroupCount(c.Key(avatarGroupCountKey{}), more, AvatarGroupCountProps{Label: label, Scale: scale, Size: size, Icon: p.CountIcon, Content: p.CountContent})
 		}
 	})
 	return root
+}
+
+func avatarGroupCountSize(p AvatarGroupProps, visible int) (AvatarSize, float32) {
+	if validAvatarDiameter(p.Size) || p.Scale != AvatarDefault || visible == 0 {
+		return p.Scale, p.Size
+	}
+	scale := AvatarDefault
+	for _, member := range p.Items[:visible] {
+		// The source's small descendant rule follows the large rule.
+		if member.Scale == AvatarSmall {
+			return AvatarSmall, 0
+		}
+		if member.Scale == AvatarLarge {
+			scale = AvatarLarge
+		}
+	}
+	if scale != AvatarDefault {
+		return scale, 0
+	}
+	return scale, p.Items[0].Size
 }
 
 type AvatarGroupCountProps struct {
@@ -268,28 +293,21 @@ type AvatarGroupCountProps struct {
 func AvatarGroupCount(c *ui.Context, count int, p AvatarGroupCountProps) ui.Element {
 	t := theme.TokensOf(c)
 	size := avatarDiameter(p.Size, p.Scale)
+	font, line := avatarCountFont(t.Style)
 	label := p.Label
 	if label == "" {
 		label = fmt.Sprintf("%d more people", max(0, count))
 	}
 	return ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).Background(t.Muted).TextColor(t.MutedForeground).
+		FontSize(theme.ControlFontSize(c, font, 0)).LineHeight(line).
 		Shadow(0, 0, 0, 2, t.Background).Center().Role(ui.RoleImage).Label(label).Children(func() {
 		if p.Content != nil {
 			p.Content(c, count)
 		} else if p.Icon != nil {
-			iconSize := float32(16)
-			if size <= 24 {
-				iconSize = 12
-			} else if size >= 40 {
-				iconSize = 20
-			}
+			iconSize := avatarCountIconSize(size)
 			ui.Icon(c, p.Icon).Size(iconSize, iconSize).AccessHidden(true)
 		} else {
-			font := float32(14)
-			if size <= 24 {
-				font = 12
-			}
-			ui.Textf(c, "+%d", max(0, count)).FontSize(font).AccessHidden(true)
+			ui.Textf(c, "+%d", max(0, count)).AccessHidden(true)
 		}
 	})
 }

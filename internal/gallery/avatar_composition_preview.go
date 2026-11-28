@@ -181,7 +181,7 @@ func avatarSourceGroup(c *ui.Context, scale display.AvatarSize, gray bool, more 
 	if language == "ar" {
 		p.Label = "مجموعة الصور الشخصية"
 		p.CountLabel = func(int) string { return "٣ أشخاص آخرون" }
-		p.CountContent = func(child *ui.Context, _ int) { ui.Text(child, "+٣").FontSize(14).AccessHidden(true) }
+		p.CountContent = func(child *ui.Context, _ int) { ui.Text(child, "+٣").AccessHidden(true) }
 	} else if language == "he" {
 		p.Label = "קבוצת תמונות פרופיל"
 		p.CountLabel = func(n int) string { return fmt.Sprintf("עוד %d אנשים", n) }

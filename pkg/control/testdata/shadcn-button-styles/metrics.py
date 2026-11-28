@@ -951,13 +951,35 @@ def item_metrics(source, digest):
     }
 
 
+def avatar_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-avatar" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        return next(float(word[len(prefix):]) * 4 for word in words if word.startswith(prefix))
+
+    avatar, count = classes(""), classes("-group-count")
+    small, large = ("group-has-data-[size=" + size + "]/avatar-group:" for size in ("sm", "lg"))
+    font = re.search(r"text-(xs|sm)(/relaxed)?", " ".join(count))
+    size, line = {"xs": (12, 16), "sm": (14, 20)}[font[1]]
+    return {
+        "sourceSHA256": digest,
+        "diameters": [spacing(avatar, key) for key in ("size-", "data-[size=sm]:size-", "data-[size=lg]:size-")],
+        "countDiameters": [spacing(count, key + "size-") for key in ("", small, large)],
+        "countIconSizes": [spacing(count, key + "[&>svg]:size-") for key in ("", small, large)],
+        "countFont": size,
+        "countLine": 1.625 if font[2] else line / size,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
-    "item": item_metrics,
+    "item": item_metrics, "avatar": avatar_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
