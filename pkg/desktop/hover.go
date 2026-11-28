@@ -35,8 +35,14 @@ type TooltipProps struct {
 	// opens the tooltip. Keyboard-opened tips use the trigger's bounds.
 	TrackCursorAxis TooltipCursorAxis
 	// Group optionally coordinates handoff and the warm delay across triggers.
-	Group        *TooltipGroup
-	Revision     uint64
+	Group    *TooltipGroup
+	Revision uint64
+	// Open binds application state. DefaultOpen seeds a tooltip without a binding.
+	// A directly opened tooltip uses the trigger as its anchor.
+	Open        *bool
+	DefaultOpen bool
+	// OnOpenChange reports interaction and native dismissal. Setting Open
+	// directly applies the state without reporting a user event.
 	OnOpenChange func(bool)
 }
 
@@ -107,16 +113,59 @@ type hoverFlyoutState struct {
 	tooltipInstant                             bool
 	tooltipFromPointer, tooltipPointKnown      bool
 	tooltipPoint                               ui.Point
-}
-
-type hoverCardState struct {
-	hoverFlyoutState
 	// Host may close the native surface before its OnDismiss callback runs.
 	// Keep the logical state independent so the binding is updated once.
 	surfaceOpen, registeredOpen bool
 }
 
-func (s *hoverCardState) dismissFromSurface() {
+func initialHoverState(binding *bool, defaultOpen bool) hoverFlyoutState {
+	open := binding == nil && defaultOpen
+	return hoverFlyoutState{open: open, heldOpen: open}
+}
+
+func (s *hoverFlyoutState) bindOpen(binding *bool, onChange func(bool)) {
+	s.onOpenChange = func(open bool) {
+		if !open {
+			s.surfaceOpen = false
+		}
+		if binding != nil {
+			*binding = open
+		}
+		if onChange != nil {
+			onChange(open)
+		}
+	}
+	if binding != nil && *binding != s.open {
+		// A new application value supersedes activity on the old surface.
+		s.registeredOpen = false
+		s.open = *binding
+		if s.open {
+			s.suppressed, s.heldOpen = false, true
+			s.tooltipFromPointer, s.tooltipPointKnown = false, false
+		} else {
+			s.dismiss()
+		}
+	}
+	if s.registeredOpen && !s.surfaceOpen {
+		s.dismissFromSurface()
+	}
+}
+
+func (s *hoverFlyoutState) prepareSurface() *bool {
+	s.surfaceOpen, s.registeredOpen = s.open, s.open
+	return &s.surfaceOpen
+}
+
+func (s *hoverFlyoutState) removeAnchor(binding *bool) {
+	// Structural removal closes the binding, as Host does for Popover.
+	s.open, s.childWindowFocus, s.keyboardPending = false, false, false
+	s.dismiss()
+	if binding != nil {
+		*binding = false
+	}
+}
+
+func (s *hoverFlyoutState) dismissFromSurface() {
 	if s.open {
 		s.childWindowFocus, s.keyboardPending = false, false
 		s.dismiss()
@@ -258,7 +307,10 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	if err != nil {
 		return err
 	}
-	s := ui.Local(anchor, hoverKey{"tooltip", key}, func() hoverFlyoutState { return hoverFlyoutState{} })
+	s := ui.Local(anchor, hoverKey{"tooltip", key}, func() hoverFlyoutState {
+		return initialHoverState(p.Open, p.DefaultOpen)
+	})
+	s.bindOpen(p.Open, p.OnOpenChange)
 	if s.tooltipGroup != p.Group {
 		if s.tooltipGroup != nil {
 			s.tooltipGroup.detached(s)
@@ -275,7 +327,6 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 			p.Group.activate(h, key, s)
 		}
 	}
-	s.onOpenChange = p.OnOpenChange
 	if s.text != text || s.lastRevision != p.Revision {
 		s.text, s.lastRevision = text, p.Revision
 		s.renderRevision++
@@ -307,18 +358,14 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	if !native {
 		windowWidth += 2 * tooltipArrowInset
 	}
-	var onAnchorRemoved func()
 	if p.Group != nil {
 		if s.open {
 			if p.Group.active != s {
+				s.tooltipInstant = warm
 				p.Group.activate(h, key, s)
 			}
 		} else {
 			p.Group.closed(s, now)
-		}
-		onAnchorRemoved = func() {
-			p.Group.detached(s)
-			s.cancel()
 		}
 	}
 	cursor := tooltipCursorAnchor{}
@@ -335,14 +382,23 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		}
 	}
 	zero := float32(0)
-	err = h.Popover(c, key, anchor, &s.open, PopoverProps{
+	err = h.Popover(c, key, anchor, s.prepareSurface(), PopoverProps{
 		Label: text, Placement: placement, AlignOffset: p.AlignOffset, Width: windowWidth, Height: 32, Gap: p.Gap,
 		FitContent: true, MaxWidth: windowWidth, NonFocusable: true, Plain: true,
 		SystemStyle: native, IgnoreMouseEvents: true, ShowInactive: true,
 		tooltipSurface: true, tooltipInstant: p.Group != nil && s.tooltipInstant,
 		tooltipCursor:  cursor,
 		ContentPadding: &zero, ContentRole: ui.RoleTooltip, ManualTrigger: true,
-		Revision: s.renderRevision, OnDismiss: s.dismiss, NoFocusRestore: true, onAnchorRemoved: onAnchorRemoved,
+		Revision: s.renderRevision, OnDismiss: s.dismissFromSurface, NoFocusRestore: true,
+		onAnchorRemoved: func() {
+			if p.Group != nil {
+				p.Group.detached(s)
+				if p.Open == nil {
+					s.cancel()
+				}
+			}
+			s.removeAnchor(p.Open)
+		},
 	}, func(child *ui.Context) {
 		var background, foreground ui.Color
 		if native {
@@ -393,33 +449,11 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		return err
 	}
 	h = resolveHost(c, h)
-	s := ui.Local(anchor, hoverKey{"hover-card", key}, func() hoverCardState {
-		open := p.Open == nil && p.DefaultOpen
-		return hoverCardState{hoverFlyoutState: hoverFlyoutState{open: open, heldOpen: open}}
+	s := ui.Local(anchor, hoverKey{"hover-card", key}, func() hoverFlyoutState {
+		return initialHoverState(p.Open, p.DefaultOpen)
 	})
 	anchor.Bind(&s.anchor)
-	s.onOpenChange = func(open bool) {
-		if !open {
-			s.surfaceOpen = false
-		}
-		if p.Open != nil {
-			*p.Open = open
-		}
-		if p.OnOpenChange != nil {
-			p.OnOpenChange(open)
-		}
-	}
-	if p.Open != nil && *p.Open != s.open {
-		s.open = *p.Open
-		if s.open {
-			s.suppressed, s.heldOpen = false, true
-		} else {
-			s.dismiss()
-		}
-	}
-	if s.registeredOpen && !s.surfaceOpen {
-		s.dismissFromSurface()
-	}
+	s.bindOpen(p.Open, p.OnOpenChange)
 	if p.Description != "" {
 		anchor.Description(p.Description)
 	}
@@ -442,7 +476,7 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 			s.suppressed = false
 			s.enterChild, s.keyboardChild, s.keyboardPending = true, true, true
 		}
-		advanceHover(c, &s.hoverFlyoutState, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h), nil)
+		advanceHover(c, s, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h), nil)
 	}
 	if h == nil {
 		if s.open {
@@ -471,16 +505,10 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		ContentRole:     ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
 		OnDismiss: s.dismissFromSurface,
 		onAnchorRemoved: func() {
-			// Structural removal closes the binding, as Host does for Popover.
-			s.open, s.childWindowFocus, s.keyboardPending = false, false, false
-			s.dismiss()
-			if p.Open != nil {
-				*p.Open = false
-			}
+			s.removeAnchor(p.Open)
 		},
 	}
-	s.surfaceOpen, s.registeredOpen = s.open, s.open
-	err := h.Popover(c, key, anchor, &s.surfaceOpen, props, func(child *ui.Context) {
+	err := h.Popover(c, key, anchor, s.prepareSurface(), props, func(child *ui.Context) {
 		body := ui.Column(child).FillWidth().Gap(8).Role(ui.RoleGroup).Label(label).Disabled(!interactive)
 		if interactive {
 			// The explicit keyboard-entry group is a real focus target, not a

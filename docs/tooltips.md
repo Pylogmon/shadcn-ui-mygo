@@ -25,6 +25,8 @@ Tooltip 不抢焦点，整个窗口穿透鼠标。悬停或键盘聚焦触发器
 
 `AlignOffset` 沿提示与触发器共享的边移动窗口，可与 `TrackCursorAxis` 一起使用。能够读取实际窗口位置时，样式提示的箭头仍朝向原来的触发器或指针。 [方向与偏移](direction.md#弹出层悬停卡片和工具提示)
 
+样式和平台主题入口都可用 `TooltipProps.Open` 绑定应用中的 `*bool`。直接改值可以开关提示，`OnOpenChange` 则报告悬停、Escape、组内切换或原生窗口关闭。省略 `Open` 时，`DefaultOpen` 只在首次创建时生效。应用直接打开的提示跟随触发控件，指针进入触发控件或控件获得键盘焦点后恢复普通延迟规则。组内仍同时显示一条提示，切换时旧提示的绑定会先更新。Gallery 的「应用控制的工具提示」可以用按钮试用。 [Base UI Tooltip 打开状态](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/tooltip/root/TooltipRoot.tsx#L31-L58)
+
 把同一个 `desktop.TooltipGroup` 传给同一父窗口内各提示的 `TooltipProps.Group`，它们就会互相接替。组内提示显示时，或关闭后 400 毫秒内，移向同组另一个触发器会立即显示提示。可以用 `TooltipGroup.Timeout` 调整这段时间。设为负数时，从已显示的提示直接移到同组触发器仍会立即切换；先移出提示组，再悬停则使用原来的打开延迟。切换时清除旧提示的退场画面，并先报告旧提示关闭，再报告新提示打开。构建触发器的先后顺序不影响这些行为。[Base UI 提示组](https://base-ui.com/react/components/tooltip#provider)
 
 `Placement` 接受十二种物理位置。可用 `Side` 选择物理侧或阅读方向的起始／结束侧，已有的 `TooltipTop` 到 `TooltipInlineEnd` 仍可使用。`Align` 接受 `PopupAlignStart`、`PopupAlignCenter` 和 `PopupAlignEnd`，指定后会覆盖 `Placement` 中的对齐方式。独立窗口由系统翻转或移动后，箭头根据后端实际几何朝向触发器。几何未知或有歧义时省略箭头。箭头由 10 DIP 的圆角方形旋转 45 度形成。原生窗口四周保留 7 DIP 透明空间，`Gap` 量到外窗口边缘。 [方向与对齐](direction.md)

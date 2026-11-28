@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -88,6 +89,18 @@ func TestCreatorTooltipDocsAndCreateConfigurations(t *testing.T) {
 	r.Move(x, y)
 	if got, want := surface.spec.Anchor, (ui.Rect{X: x, Y: y}); got != want || len(backend.surfaces) != before {
 		t.Fatalf("the Gallery cursor recipe did not move its existing surface: got %+v, want %+v", got, want)
+	}
+
+	chooseRouteComposition(t, r, "Tooltip configuration", "Application-controlled tooltip")
+	clickRouteComposition(t, r, ui.RoleButton, "Show hint")
+	r.Advance(500 * time.Millisecond)
+	if !p.hintOpen || !host.IsOpen("source-tooltip-controlled") || !r.Focused("Hide hint") {
+		t.Fatal("the application button did not keep a pointer-transparent hint visible")
+	}
+	routeCompositionAccess(t, backend.surfaces[len(backend.surfaces)-1].tester, ui.RoleTooltip, "This hint can be opened from the application.")
+	r.Key(0, ui.KeyEscape)
+	if p.hintOpen || host.IsPresent("source-tooltip-controlled") || !r.Focused("Show hint") {
+		t.Fatal("Escape did not update the application button while keeping its focus")
 	}
 }
 

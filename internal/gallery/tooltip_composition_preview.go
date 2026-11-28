@@ -10,7 +10,8 @@ import (
 
 type tooltipCompositionPreviewState struct {
 	sourceRecipePicker
-	group desktop.TooltipGroup
+	group    desktop.TooltipGroup
+	hintOpen bool
 }
 
 var tooltipCompositionRecipes = []control.Option{
@@ -29,6 +30,7 @@ var tooltipCompositionRecipes = []control.Option{
 	{Value: "create-link", Label: "Create: Tooltip on a Link"},
 	{Value: "create-formatted", Label: "Create: Formatted Tooltip"},
 	{Value: "cursor", Label: "Tooltip cursor tracking"},
+	{Value: "controlled", Label: "Application-controlled tooltip"},
 }
 
 const tooltipLongDescription = "To learn more about how this works, check out the docs. If you have any questions, please reach out to us."
@@ -140,6 +142,19 @@ func (p *tooltipCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
 					Description: tr(c, "Tooltip follows the pointer"), TrackCursorAxis: sample.axis, Group: &p.group,
 				}, nil)
 			}
+		})
+	case "controlled":
+		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			label := "Show hint"
+			if p.hintOpen {
+				label = "Hide hint"
+			}
+			if button(label).Clicked() {
+				p.hintOpen = !p.hintOpen
+			}
+			p.showTooltip(c, h, "source-tooltip-controlled", button("Hint target"), desktop.TooltipProps{
+				Open: &p.hintOpen, Description: tr(c, "This hint can be opened from the application."), Group: &p.group,
+			}, nil)
 		})
 	}
 }

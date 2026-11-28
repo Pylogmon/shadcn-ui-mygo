@@ -69,6 +69,81 @@ func TestTooltipGroupActiveOnlyHandoffDoesNotDependOnBuildOrder(t *testing.T) {
 	}
 }
 
+func TestTooltipGroupProgrammaticHandoffSynchronizesBoundMembers(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reverse=%t", reverse), func(t *testing.T) {
+			backend := &presenceBackend{}
+			host := NewHostWithBackend(backend)
+			group := TooltipGroup{Timeout: -1}
+			first, second, visible := false, false, true
+			names := []string{"First bound", "Second bound"}
+			if reverse {
+				slices.Reverse(names)
+			}
+			var closed []string
+			parent := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				ui.Row(c).Padding(20).Gap(28).Children(func() {
+					for _, name := range names {
+						if !visible && name == "Second bound" {
+							continue
+						}
+						bound := &first
+						if name == "Second bound" {
+							bound = &second
+						}
+						p := TooltipProps{Group: &group, Open: bound, DefaultOpen: true, TrackCursorAxis: TooltipCursorBoth,
+							OpenDelay: 200 * time.Millisecond, OnOpenChange: func(open bool) {
+								if open || *bound {
+									t.Fatal("application opening or a stale binding reached the dismissal callback")
+								}
+								closed = append(closed, name)
+							}}
+						if err := Tooltip(c, host, name, ui.Button(c.Key(name), name), name+" details", p); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			}, 480, 140)
+			if len(backend.surfaces) != 0 {
+				t.Fatal("default opening superseded a bound closed value")
+			}
+			first = true
+			parent.Frame()
+			parent.Advance(time.Second)
+			bound, _ := parent.AccessByRole(ui.RoleButton, "First bound")
+			if len(backend.surfaces) != 1 || !host.IsOpen("First bound") || backend.surfaces[0].spec.Anchor != bound.Bounds {
+				t.Fatal("application opening did not remain attached to its real trigger")
+			}
+			removed := backend.surfaces[0]
+			second = true
+			parent.Frame()
+			if first || !second || host.IsPresent("First bound") || !host.IsOpen("Second bound") || removed.closes != 1 || !slices.Equal(closed, []string{"First bound"}) {
+				t.Fatalf("group handoff lost state or notification: first=%t second=%t closed=%v", first, second, closed)
+			}
+			first = true
+			parent.Frame()
+			removed.onClosed()
+			parent.Frame()
+			if !first || second || !host.IsOpen("First bound") || host.IsPresent("Second bound") || !slices.Equal(closed, []string{"First bound", "Second bound"}) {
+				t.Fatal("old native state reversed a new opening or emitted a duplicate close")
+			}
+			parent.Key(0, ui.KeyEscape)
+			if first || !slices.Equal(closed, []string{"First bound", "Second bound", "First bound"}) {
+				t.Fatalf("Escape did not synchronize the newly active binding: %v", closed)
+			}
+			second = true
+			parent.Frame()
+			visible = false
+			parent.Frame()
+			if second || host.IsPresent("Second bound") || group.active != nil || len(closed) != 3 {
+				t.Fatal("removing the active anchor left a binding or a group member alive")
+			}
+		})
+	}
+}
+
 func TestTooltipGroupReplacesRetainedExitPixelsWithAnInstantSibling(t *testing.T) {
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)

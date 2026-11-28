@@ -715,6 +715,34 @@ func TestHoverCardBoundOpenTracksInteractionAndNativeDismissal(t *testing.T) {
 	}
 }
 
+func TestNativeTooltipDefaultOpenAndNativeClose(t *testing.T) {
+	backend := &presenceBackend{}
+	host := NewHostWithBackend(backend)
+	defaultOpen := true
+	var events []bool
+	parent := ui.NewTester(func(c *ui.Context) {
+		host.BeginFrame()
+		defer host.EndFrame()
+		if err := NativeTooltip(c, host, "default", ui.Button(c, "Hint anchor"), "Helpful tip", TooltipProps{
+			DefaultOpen: defaultOpen, OnOpenChange: func(next bool) { events = append(events, next) },
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}, 420, 220)
+	parent.Advance(time.Second)
+	if len(backend.surfaces) != 1 || !host.IsOpen("default") || len(events) != 0 {
+		t.Fatal("mount default did not open a stable, quiet native tooltip")
+	}
+	backend.surfaces[0].dismiss()
+	defaultOpen = false
+	parent.Frame()
+	defaultOpen = true
+	parent.Frame()
+	if host.IsPresent("default") || !slices.Equal(events, []bool{false}) {
+		t.Fatalf("native close replayed the default or failed to notify: %v", events)
+	}
+}
+
 func TestHoverCardDefaultOpenSeedsOnlyTheFirstMount(t *testing.T) {
 	backend := &fakeBackend{}
 	host := NewHostWithBackend(backend)
