@@ -3,6 +3,8 @@ package control
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type ButtonGroupProps struct {
@@ -12,10 +14,24 @@ type ButtonGroupProps struct {
 	Gap float32
 }
 type groupItem struct {
-	element   ui.Element
-	separator bool
-	nested    bool
+	element                   ui.Element
+	kind                      groupItemKind
+	outline, focused, invalid bool
 }
+
+type groupItemKind uint8
+
+const (
+	groupPlain groupItemKind = iota
+	groupCaption
+	groupInput
+	groupInputBox
+	groupSelect
+	groupComboboxTrigger
+	groupSeparator
+	groupNested
+)
+
 type groupBuild struct {
 	props ButtonGroupProps
 	items []groupItem
@@ -28,10 +44,16 @@ func groupScope(c *ui.Context) *groupStack {
 	return ui.Local(c.Root(), "shadcn.control.button-groups", func() groupStack { return groupStack{} })
 }
 
-// ButtonGroup joins its buttons into one shape, preserving native focus and
-// activation. Nested groups are separated with an 8-DIP gap. The optional props retain
-// compatibility with ButtonGroup(c, content). Use ButtonGroupItem to include
-// an input, select or custom native trigger in the same joined shape.
+func (s *groupStack) current() *groupBuild {
+	if len(s.active) == 0 {
+		return nil
+	}
+	return s.active[len(s.active)-1]
+}
+
+// ButtonGroup joins its buttons and fields into one shape, preserving native
+// focus and activation. Nested groups are separated with an 8-DIP gap. Use
+// ButtonGroupItem to join a custom native child to the same shape.
 func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.Element {
 	p := ButtonGroupProps{}
 	if len(props) > 0 {
@@ -44,19 +66,22 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 		orientation = ui.Vertical
 	}
 	root.FocusGroup(orientation).Orientation(orientation)
-	parentScope := groupScope(c)
-	if len(parentScope.active) > 0 {
-		parent := parentScope.active[len(parentScope.active)-1]
-		parent.items = append(parent.items, groupItem{element: root, nested: true})
-	}
 	stack := groupScope(c)
+	if parent := stack.current(); parent != nil {
+		parent.items = append(parent.items, groupItem{element: root, kind: groupNested})
+	}
 	current := &groupBuild{props: p}
 	stack.active = append(stack.active, current)
 	defer func() { last := len(stack.active) - 1; stack.active[last] = nil; stack.active = stack.active[:last] }()
 	root.Children(content)
-	nested := false
+	nested, outline := false, false
 	for _, item := range current.items {
-		nested = nested || item.nested
+		nested = nested || item.kind == groupNested
+		outline = outline || item.outline
+	}
+	tokens := theme.TokensOf(c)
+	for _, item := range current.items {
+		styleGroupItem(item, tokens, outline)
 	}
 	if p.Gap > 0 || nested {
 		if p.Gap == 0 {
@@ -64,11 +89,10 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 		}
 		return root
 	}
-	tokens := theme.TokensOf(c)
 	radius := tokens.Radius * buttonStyleProfiles[tokens.EffectiveButtonStyle()].groupRadius
 	for i, item := range current.items {
 		e := item.element
-		if item.separator {
+		if item.kind == groupSeparator {
 			continue
 		}
 		r := [4]float32{}
@@ -79,7 +103,7 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 			if i == len(current.items)-1 {
 				r[2], r[3] = radius, radius
 			}
-			if i > 0 && !current.items[i-1].separator {
+			if i > 0 && current.items[i-1].kind != groupSeparator {
 				e.Margin(-1, 0, 0, 0)
 			}
 		} else {
@@ -93,7 +117,7 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 			if last {
 				r[1], r[2] = radius, radius
 			}
-			if i > 0 && !current.items[i-1].separator {
+			if i > 0 && current.items[i-1].kind != groupSeparator {
 				e.MarginStart(-1)
 			}
 		}
@@ -108,41 +132,127 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 // ButtonGroupItem registers a custom group child. Buttons register themselves.
 // A repeated registration of the same element is harmless.
 func ButtonGroupItem(c *ui.Context, e ui.Element) ui.Element {
-	s := groupScope(c)
-	if len(s.active) == 0 {
+	return registerButtonGroupItem(c, e, groupItem{})
+}
+
+// ButtonGroupSelectItem joins a styled native Select trigger, including the
+// outline shared by a Select and its adjacent buttons in some presets.
+func ButtonGroupSelectItem(c *ui.Context, e ui.Element, invalid bool) ui.Element {
+	return registerButtonGroupItem(c, e, groupItem{kind: groupSelect, focused: e.FocusVisible(), invalid: invalid})
+}
+
+func registerButtonGroupItem(c *ui.Context, e ui.Element, item groupItem) ui.Element {
+	g := groupScope(c).current()
+	if g == nil {
 		return e
 	}
-	g := s.active[len(s.active)-1]
-	for _, item := range g.items {
-		if item.element == e {
+	if item.kind == groupInput && !g.props.Vertical {
+		e.Grow(1)
+	}
+	for i, existing := range g.items {
+		if existing.element == e {
+			if item.kind == groupPlain {
+				g.items[i].outline = existing.outline || item.outline
+			} else {
+				item.element, item.outline = e, existing.outline || item.outline
+				g.items[i] = item
+			}
 			return e
 		}
 	}
-	g.items = append(g.items, groupItem{element: e})
+	item.element = e
+	g.items = append(g.items, item)
 	return e
+}
+
+func styleGroupItem(item groupItem, tokens *theme.Tokens, outline bool) {
+	style, e := tokens.Style.Normalized(), item.element
+	if item.kind == groupCaption && outline && tokens.EffectiveButtonStyle() == theme.ButtonSera {
+		e.Padding(0, 10).Border(1, tokens.Border)
+	}
+	if style == theme.StyleSera {
+		switch item.kind {
+		case groupInput:
+			e.PaddingX(16)
+		case groupSelect, groupComboboxTrigger, groupInputBox:
+			if outline {
+				e.PaddingX(10)
+			}
+		}
+	}
+	if !outline || (style != theme.StyleLuma && style != theme.StyleRhea && style != theme.StyleSera) {
+		return
+	}
+	switch item.kind {
+	case groupInput, groupInputBox, groupSelect:
+		e.BorderWidth(1)
+		if item.invalid {
+			return
+		}
+		border := tokens.Border
+		if item.focused {
+			border = tokens.Ring
+		}
+		e.BorderColor(border)
+	}
 }
 
 func ButtonGroupSeparator(c *ui.Context) ui.Element {
-	s := groupScope(c)
-	vertical := false
-	if len(s.active) > 0 {
-		vertical = s.active[len(s.active)-1].props.Vertical
-	}
-	e := ui.Box(c).Background(theme.TokensOf(c).Border).Shrink(0).AccessHidden(true)
-	if vertical {
-		e.Height(1).AlignSelf(ui.Stretch)
+	g := groupScope(c).current()
+	e := ui.Box(c).Background(theme.TokensOf(c).Input).Shrink(0).AlignSelf(ui.Stretch).AccessHidden(true)
+	if g != nil && g.props.Vertical {
+		e.Height(1).Margin(0, 1)
 	} else {
-		e.Width(1).AlignSelf(ui.Stretch)
+		e.Width(1).Margin(1, 0)
 	}
-	if len(s.active) > 0 {
-		g := s.active[len(s.active)-1]
-		g.items = append(g.items, groupItem{element: e, separator: true})
+	if g != nil {
+		g.items = append(g.items, groupItem{element: e, kind: groupSeparator})
 	}
 	return e
 }
 
+// ButtonGroupText adds a styled text segment such as a label or a unit.
 func ButtonGroupText(c *ui.Context, text string) ui.Element {
+	return ButtonGroupTextWith(c, ButtonGroupTextProps{Text: text})
+}
+
+type ButtonGroupTextProps struct {
+	Text, Label string
+	Icon        *ui.SVG
+}
+
+// ButtonGroupTextWith adds a text or icon-and-text segment to a joined group.
+// Label names the segment for accessibility and relations such as LabelledBy.
+func ButtonGroupTextWith(c *ui.Context, p ButtonGroupTextProps) ui.Element {
 	t := theme.TokensOf(c)
-	e := ui.Row(c).MinHeight(36).PaddingX(12).Border(1, t.Input).Background(t.Muted).TextColor(t.MutedForeground).AlignItems(ui.Center).Children(func() { ui.Text(c, text).FontSize(14) })
-	return ButtonGroupItem(c, e)
+	style := t.EffectiveButtonStyle()
+	profile := buttonStyleProfiles[style]
+	font, line := profile.sizes[DefaultSize].font, profile.sizes[DefaultSize].lineHeight
+	weight, iconSize := 500, float32(16)
+	text, label := p.Text, p.Label
+	e := ui.Row(c).Shrink(0).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(t.Radius*profile.groupRadius).
+		Border(1, t.Border).Background(t.Muted).TextColor(t.Foreground)
+	if style == theme.ButtonVega {
+		e.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+	}
+	if style == theme.ButtonSera {
+		text = cases.Upper(language.Make(c.Locale())).String(text)
+		if label == "" {
+			label = p.Text
+		}
+		weight, iconSize = 600, 14
+		e.Padding(1, 11, 0, 11).BorderWidth(0, 0, 1, 0).BorderColor(t.Input).Background(ui.Transparent)
+	}
+	if label != "" {
+		e.Role(ui.RoleText).Label(label)
+	}
+	e.FontSize(theme.ControlFontSize(c, font, 0)).LineHeight(line).FontWeight(weight).Children(func() {
+		if p.Icon != nil {
+			ui.Icon(c, p.Icon).Size(iconSize, iconSize).IgnoreInput(true).AccessHidden(true)
+		}
+		if text != "" {
+			ui.Text(c, text).SingleLine().AccessHidden(label != "")
+		}
+	})
+	return registerButtonGroupItem(c, e, groupItem{kind: groupCaption})
 }

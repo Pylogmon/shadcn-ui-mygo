@@ -309,7 +309,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 	if parent != nil {
 		parent.items = parent.items[:before]
 	}
-	return ButtonGroupItem(c, root)
+	return registerButtonGroupItem(c, root, groupItem{kind: groupInputBox, focused: input.FocusVisible(), invalid: p.Invalid})
 }
 
 func InputGroupButton(c *ui.Context, label string, props ...ButtonProps) ui.Element {

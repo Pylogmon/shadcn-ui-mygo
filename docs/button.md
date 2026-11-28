@@ -12,7 +12,13 @@ design.Apply(c)
 control.Button(c, "应用", control.ButtonProps{})
 ```
 
-局部预览可设置 `theme.Tokens.Style` 并用 `theme.Scope` 应用。未指定时使用 Vega。应用仍可以设置 `ButtonStyle`，为按钮及按钮组外角单独覆盖共享样式。 [固定样式对照](../pkg/control/testdata/shadcn-button-styles/README.md)
+局部预览可设置 `theme.Tokens.Style` 并用 `theme.Scope` 应用。未指定时使用 Vega。应用仍可以设置 `ButtonStyle`，为按钮及按钮组的文字和外角单独覆盖共享样式。 [固定样式对照](../pkg/control/testdata/shadcn-button-styles/README.md)
+
+## 按钮组
+
+`ButtonGroup` 拼接组内的按钮、`Input`、`InputGroup` 和 Select，保留原生焦点与输入。独立原生控件可用 `ButtonGroupItem` 加入。`ButtonGroupText` 可作为标签、单位或前缀，`ButtonGroupTextWith` 还可带图标和显式的辅助技术名称。分隔线跟随组的方向和输入边框色，两端各留 1 DIP。
+
+Luma、Rhea 和 Sera 的组内有 Outline 按钮时，相邻字段使用同一套描边，焦点与错误仍使用各自的语义色。Sera 的组内文字按当前语言显示大写，辅助技术读取原名称。Sera 的普通输入框带 16 DIP 水平内距。 [按钮组 Gallery 示例](../examples/control-compounds/README.md)
 
 ## 颜色与变体
 

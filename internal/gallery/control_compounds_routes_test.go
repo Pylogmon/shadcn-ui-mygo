@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorControlCompoundsSearchEditingAndPageReturn(t *testing.T) {
@@ -36,6 +37,10 @@ func TestCreatorControlCompoundsSearchEditingAndPageReturn(t *testing.T) {
 	}
 	r.Frame()
 	click("Forms & controls", ui.RoleTextField, "Grouped search")
+	r.Type("initial text")
+	r.Key(ui.Cmd, ui.KeyA)
+	s.Config.Style = theme.StyleSera
+	r.Frame()
 	r.Type("local group")
 	click("Forms & controls", ui.RoleButton, "Search grouped text")
 	if s.controlCompounds.query != "local group" || s.controlCompounds.action != "Local search: local group" || s.controlCompounds.error != "" {

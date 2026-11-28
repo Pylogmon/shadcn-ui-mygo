@@ -721,6 +721,9 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		f.s.openDirection = 0
 		f.setOpen(!f.s.open, "trigger-press")
 	}
+	if p.Render == nil {
+		return ButtonGroupSelectItem(c, tr, invalid)
+	}
 	return ButtonGroupItem(c, tr)
 }
 

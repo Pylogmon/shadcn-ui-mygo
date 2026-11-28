@@ -1034,6 +1034,34 @@ def table_metrics(source, digest):
     }
 
 
+def button_group_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-button-group" + suffix + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        return next((float(word[len(prefix):]) * 4 for word in words if word.startswith(prefix)), 0)
+
+    text, group = classes("-text"), classes("")
+    font = next(match for word in text if (match := re.fullmatch(r"text-(xs|sm)(/relaxed)?", word)))
+    size, line = {"xs": (12, 16), "sm": (14, 20)}[font[1]]
+    outline = "has-[>[data-variant=outline]]:"
+    return {
+        "sourceSHA256": digest,
+        "textFont": size,
+        "textLine": 1.625 if font[2] else line / size,
+        "textWeight": 600 if "font-semibold" in text else 500,
+        "textInset": spacing(text, "px-"),
+        "textGap": spacing(text, "gap-"),
+        "textIcon": spacing(text, "[&_svg:not([class*='size-'])]:size-"),
+        "textUppercase": "uppercase" in text,
+        "textFill": "bg-muted" in text,
+        "textUnderline": "border-b-input" in text,
+        "outlineFields": outline + "[&>input]:border-border" in group,
+        "inputInset": spacing(group, "*:data-[slot=input]:px-"),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1041,6 +1069,7 @@ extractors = {
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
+    "button-group": button_group_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

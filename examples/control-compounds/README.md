@@ -37,8 +37,8 @@ editor widget.
 
 Original Git blobs, SHA-256 values and source/native adaptations are recorded
 in [source-map.json](source-map.json), against shadcn commit
-`8ab27715521cbd4f87ae6886cd989cbb678f6de7`. The kit retains its Vega styling
-and Material Symbols; no additional source icon assets are copied.
+`8ab27715521cbd4f87ae6886cd989cbb678f6de7`. The groups follow the Gallery's
+current style and use Material Symbols. [Button group styles](../../docs/button.md#按钮组)
 
 One concentrated native workflow covers real joined editing and action reads,
 voice disable/restore, clipboard refusal/success, separate task-child editing,

@@ -189,7 +189,7 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 		}
 	})
 	c.SetMenuPresentation(previousPresentation)
-	return ButtonGroupItem(c, tr)
+	return ButtonGroupSelectItem(c, tr, invalid)
 }
 
 func selectReferenceFont(profile selectstyle.Profile, size Size) float32 {

@@ -67,7 +67,7 @@ func Select(c *ui.Context, host *Host, key string, selected *string, p control.S
 	if anchor.IsDisabled() {
 		anchor.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
-	control.ButtonGroupItem(c, anchor)
+	control.ButtonGroupSelectItem(c, anchor, p.Invalid)
 	if p.Label != "" {
 		anchor.Label(p.Label)
 	}

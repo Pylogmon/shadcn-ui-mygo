@@ -115,7 +115,7 @@ func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon
 			}
 		}
 	})
-	return ButtonGroupItem(c, b)
+	return registerButtonGroupItem(c, b, groupItem{outline: p.Variant == Outline})
 }
 
 // StyleButtonSurface applies button appearance to a composed surface using a

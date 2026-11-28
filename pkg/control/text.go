@@ -266,7 +266,8 @@ func Input(c *ui.Context, value *string, p InputProps) ui.Element {
 			p.Traits.ReturnKey = ui.ReturnSearch
 		}
 	}
-	return configureTextInput(c, e, value, p)
+	configureTextInput(c, e, value, p)
+	return registerButtonGroupItem(c, e, groupItem{kind: groupInput, focused: e.FocusVisible(), invalid: fieldInputInvalid(c, p.Invalid)})
 }
 
 type TextareaProps struct {

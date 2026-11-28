@@ -438,7 +438,7 @@ func (f *comboFrame) input(c *ui.Context, p ComboboxInputProps) ComboboxInputPar
 		}
 		return false
 	})
-	ButtonGroupItem(c, root)
+	registerButtonGroupItem(c, root, groupItem{kind: groupInputBox, focused: focused, invalid: invalid})
 	return ComboboxInputParts{root, editor}
 }
 func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips bool) ui.Element {
@@ -648,7 +648,7 @@ func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children fun
 		f.s.toggle(*f.query)
 		f.itemsSynced = false
 	}
-	ButtonGroupItem(c, root)
+	registerButtonGroupItem(c, root, groupItem{kind: groupComboboxTrigger})
 	return root
 }
 func (f *comboFrame) clear(c *ui.Context, label string) ui.Element {
@@ -686,14 +686,15 @@ func (f *comboFrame) chips(c *ui.Context, p ComboboxChipsProps, children func())
 		handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
 		f.editorElement.Bind(handle)
 	}
-	style.field.paint(c, root, t, root.FocusWithin(), fieldInputInvalid(c, p.Invalid), root.IsDisabled())
+	focused, invalid := root.FocusWithin(), fieldInputInvalid(c, p.Invalid)
+	style.field.paint(c, root, t, focused, invalid, root.IsDisabled())
 	root.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputPointerDown && ev.Button == 0 && f.s.enabled {
 			f.s.input.Focus()
 		}
 		return false
 	})
-	ButtonGroupItem(c, root)
+	registerButtonGroupItem(c, root, groupItem{kind: groupInputBox, focused: focused, invalid: invalid})
 	return root
 }
 func (f *comboFrame) chip(c *ui.Context, key, label string, p ComboboxChipProps, children func()) ui.Element {
@@ -1271,9 +1272,16 @@ func (f *comboFrame) finish() {
 		f.s.typeahead, f.s.typeaheadSpace = "", false
 	}
 	if f.parentGroup != nil {
+		primary := groupItem{}
+		for _, item := range f.parentGroup.items[f.beforeGroupItems:] {
+			if item.element == f.primary {
+				primary = item
+				break
+			}
+		}
 		f.parentGroup.items = f.parentGroup.items[:f.beforeGroupItems]
 		if f.primary.Valid() {
-			ButtonGroupItem(f.c, f.primary)
+			registerButtonGroupItem(f.c, f.primary, primary)
 		}
 	}
 }
