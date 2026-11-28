@@ -20,25 +20,39 @@ type DrawerProps struct {
 	Title, Description string
 	// Height preserves the original vertical API; Size works for every side.
 	Height, Width, Size, MaxSize float32
-	Side                         Placement
-	LogicalSide                  bool
-	SnapPoints                   []DrawerSnapPoint
+	// FitContent sizes a top or bottom drawer from its content when neither
+	// an explicit height nor snap points are supplied.
+	FitContent  bool
+	Side        Placement
+	LogicalSide bool
+	SnapPoints  []DrawerSnapPoint
+	// SnapToSequentialPoints chooses stops by drag distance. A fast short
+	// swipe can advance to the adjacent stop without projecting past it.
+	SnapToSequentialPoints bool
 	// ActiveSnap indexes SnapPoints (or the single default point), starting at 0.
 	// Controlled changes animate without reporting OnSnapChange.
 	ActiveSnap *int
 	// HandleOnly limits swiping to the real visible handle. Otherwise the
 	// panel's unclaimed background also swipes. Interactive children retain
 	// their own gestures; MyGo does not hand their presses to parent draggables.
-	HandleOnly, ShowSwipeHandle, DisableSwipe                        bool
-	HideClose, HideHeader, NonModal                                  bool
+	HandleOnly, ShowSwipeHandle, DisableSwipe bool
+	HideClose, HideHeader, NonModal           bool
+	// TrapFocus keeps keyboard focus in the drawer while allowing pointer
+	// input outside it. It takes precedence over NonModal.
+	TrapFocus                                                        bool
 	PreventOutsideDismiss, PreventEscapeDismiss, PreventSwipeDismiss bool
 	InitialFocus, ReturnFocus                                        *ui.Handle
 	ContentPadding, ContentGap                                       *float32
-	Footer                                                           func()
-	OnSnapChange                                                     func(index int)
-	OnOpenChange                                                     func(bool)
+	// Header replaces the visible heading. Title and Description still label
+	// the native drawer. NoScroll lets the body provide its own scrolling.
+	Header       func()
+	NoScroll     bool
+	Footer       func()
+	OnSnapChange func(index int)
+	OnOpenChange func(bool)
 	// DismissThreshold is the fraction below the smallest snap needed to close,
-	// default 1/3. Native velocity projection also recognizes a fast flick.
+	// default 1/3, or 1/2 with sequential snapping. A fast flick may also
+	// close the drawer.
 	DismissThreshold float32
 }
 
@@ -46,14 +60,40 @@ type drawerState struct {
 	offset, shown                           ui.Point
 	index                                   int
 	initialized, wasOpen, entering, present bool
+	fitHeight                               float32
+	fitting, fitOpening                     bool
+	backdropShade                           float32
+	followingSwipe                          bool
+	swipeExitFrom                           float32
+	swipeExitDuration                       time.Duration
+	openingSwipe                            *drawerOpeningSwipe
+	previewing                              bool
 	configuration                           string
 	nested                                  int
+	frontmost                               drawerFront
+	resizingStack                           bool
+	nestedSwipeProgress                     float32
+	nestedSwiping, coveredByModal           bool
 	held, handleDriver                      bool
 	cancelGesture, cancelHandle             bool
 	cancelStarted                           bool
 	suspendedFrames                         int
 }
 type drawerStack struct{ rendering []*drawerState }
+type drawerPresenceKey uint64
+type drawerFront struct {
+	side   Placement
+	height float32
+}
+
+func (s *drawerState) Close() error {
+	if s.openingSwipe != nil {
+		s.openingSwipe.occupied = false
+		s.openingSwipe.release()
+		s.openingSwipe = nil
+	}
+	return nil
+}
 
 func drawerAxis(p ui.Point, side Placement) float32 {
 	switch side {
@@ -131,29 +171,150 @@ func drawerPoints(p DrawerProps, extent float32, side Placement) (full float32, 
 }
 func drawerFinite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) }
 
+// drawerSequentialRelease uses the unprojected release position. A fast
+// swipe can reach the adjacent stop even if it falls short of its midpoint.
+func drawerSequentialRelease(full float32, points []float32, index int, release, velocity float32) (position float32, fastClose bool) {
+	position = max(0, min(full, release))
+	delta := release - (full - points[index])
+	// The source's .5 CSS pixels/ms maps to 500 DIPs/s in MyGo.
+	if !drawerFinite(velocity) || math.Abs(float64(velocity)) < 500 || velocity*delta <= 0 {
+		return position, false
+	}
+	if delta > 0 {
+		if index == 0 {
+			return position, true
+		}
+		return max(position, full-points[index-1]), false
+	}
+	if index+1 < len(points) {
+		return min(position, full-points[index+1]), false
+	}
+	return position, false
+}
+
+func drawerSwipeProgress(full float32, points []float32, offset float32) float32 {
+	start, span := float32(0), full
+	if len(points) > 1 {
+		last := len(points) - 1
+		start, span = full-points[last], points[last]-points[last-1]
+	}
+	return max(0, min(1, (offset-start)/span))
+}
+
+func drawerBackdropShade(full float32, points []float32, offset float32) float32 {
+	shade := 1 - drawerSwipeProgress(full, points, offset)
+	if len(points) > 0 {
+		return max(.5, shade)
+	}
+	return shade
+}
+
+func drawerSwipeExitTiming(remaining, velocity float32) time.Duration {
+	const defaultDuration = 400 * time.Millisecond
+	if !drawerFinite(remaining) || remaining <= 0 || !drawerFinite(velocity) || velocity <= 200 {
+		return defaultDuration
+	}
+	// Base UI estimates the travel time at 0.2–4 DIP/ms, clamps it to
+	// 80–360 ms, and maps this range to 0.1–1 of the default exit time.
+	estimate := max(80, min(360, remaining*1000/min(velocity, 4000)))
+	return time.Duration(float32(defaultDuration) * (.1 + .9*(estimate-80)/280))
+}
+
+var (
+	drawerFitEase      = ui.CubicBezier(.22, 1, .36, 1)
+	drawerBackdropEase = ui.CubicBezier(.32, .72, 0, 1)
+	drawerContentEase  = ui.CubicBezier(.45, 1.005, 0, 1.005)
+	drawerHandleEase   = ui.CubicBezier(.4, 0, .2, 1)
+)
+
 // Drawer is an independently controlled edge panel inside the parent window.
 // A native draggable sheet supplies capture, velocity projection and cancelled
-// gesture rollback. Its backdrop stays stationary. HandleOnly uses that same
-// native gesture on the actual handle while moving the whole panel with it.
+// gesture rollback. Its backdrop fades as the panel moves. HandleOnly uses the
+// same native gesture on the actual handle while moving the whole panel with it.
 func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
 	t := theme.TokensOf(c)
+	indent := *drawerIndentScope(c)
+	stack := ui.Local(c.Root(), "shadcn.drawer-stack", func() drawerStack { return drawerStack{} })
+	for _, parent := range stack.rendering {
+		if parent.previewing {
+			return ui.Element{}
+		}
+	}
 	side := logicalSide(p.Side, p.LogicalSide, c.Direction())
 	width, height := c.Size()
+	vertical := side != Left && side != Right
 	extent := height
-	if side == Left || side == Right {
+	if !vertical {
 		extent = width
 	}
 	full, points, valid := drawerPoints(p, extent, side)
 	marker := ui.Box(c).Absolute().Size(0, 0).AccessHidden(true).IgnoreInput(true)
 	s := ui.Local(marker, "shadcn.drawer", func() drawerState { return drawerState{} })
-	stack := ui.Local(c.Root(), "shadcn.drawer-stack", func() drawerStack { return drawerStack{} })
+	fit := p.FitContent && (side == Top || side == Bottom) && p.Height <= 0 && p.Size <= 0 && len(p.SnapPoints) == 0
+	if fit != s.fitting {
+		s.fitting, s.fitHeight, s.fitOpening = fit, 0, false
+	}
+	var fitLimit float32
+	measuring := fit && s.fitHeight == 0
+	if fit {
+		maximum, good := modalDimension(p.MaxSize, max(float32(1), extent-96))
+		valid = valid && good
+		fitLimit = min(max(float32(1), extent), maximum)
+		full = fitLimit
+		if !measuring {
+			full = min(fitLimit, s.fitHeight)
+		}
+		points[0] = full
+	}
+	sequential := p.SnapToSequentialPoints && len(p.SnapPoints) > 0
+	swipe := drawerSwipeFor(c, open)
+	if s.openingSwipe != swipe {
+		_ = s.Close()
+		s.openingSwipe = swipe
+		swipe.users++
+	}
+	swipe.extent = full
+	if measuring {
+		swipe.extent = 0
+	}
+	committedSwipe := *open && swipe.committed
+	distance := swipe.distance
+	if !*open && !swipe.returnAt.IsZero() {
+		elapsed := min(1, max(0, float32(c.Now().Sub(swipe.returnAt))/float32(drawerSwipeOpenReturn)))
+		if elapsed == 1 || motion.Reduced(c) || distance <= 0 {
+			distance = 0
+			swipe.distance, swipe.returnAt = 0, time.Time{}
+		} else {
+			distance *= 1 - drawerFitEase(elapsed)
+			c.AnimationFrame()
+		}
+	}
+	travel := min(full, distance)
+	swipe.shown = travel
+	preview := !*open && travel > 0
+	s.previewing = preview
+	if *open {
+		swipe.committed, swipe.distance, swipe.shown, swipe.returnAt = false, 0, 0, time.Time{}
+	}
+	modal := !p.NonModal && !p.TrapFocus
+	paintBackdrop := modal && len(stack.rendering) == 0
+	var visualSnapPoints []float32
+	if valid && len(p.SnapPoints) > 0 {
+		visualSnapPoints = points
+	}
+	hadNested := s.nested > 0
+	disableSwipe := p.DisableSwipe || hadNested
 	s.nested = 0
-	if *open || s.present {
+	s.frontmost = drawerFront{}
+	s.nestedSwipeProgress, s.nestedSwiping = 0, false
+	s.coveredByModal = false
+	if *open || swipe.occupied {
 		for _, parent := range stack.rendering {
 			parent.nested++
+			parent.coveredByModal = parent.coveredByModal || modal
 		}
 	}
 	index := s.index
@@ -169,12 +330,20 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		index = 0
 	}
 	var config strings.Builder
-	fmt.Fprintf(&config, "%v/%v/%t/%t/%t/", side, full, p.HandleOnly, p.DisableSwipe, valid)
+	fmt.Fprintf(&config, "%v/%v/%t/%t/%t/%t/%t/", side, full, p.HandleOnly, disableSwipe, valid, fit, sequential)
 	for _, point := range points {
 		fmt.Fprintf(&config, "%g,", point)
 	}
 	rest := full - points[index]
 	opening := *open && !s.wasOpen
+	measuredOpening := *open && !measuring && s.fitOpening
+	if !*open {
+		s.fitOpening = false
+	} else if measuring && opening && !s.present {
+		s.fitOpening = true
+	} else if measuredOpening {
+		opening, s.fitOpening = true, false
+	}
 	configurationChanged := s.initialized && s.configuration != config.String()
 	if (configurationChanged || p.ActiveSnap != nil && index != s.index) && s.held {
 		// Stop registering the native gesture until the old capture is over.
@@ -187,8 +356,21 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		s.configuration = config.String()
 		s.offset = drawerPoint(rest, side)
 	}
-	if opening {
-		if !s.present && !motion.Reduced(c) {
+	reopeningSwipe := *open && s.swipeExitDuration > 0
+	if reopeningSwipe {
+		s.swipeExitDuration = 0
+	}
+	if (opening || reopeningSwipe || committedSwipe) && !measuring {
+		s.followingSwipe = false
+		if committedSwipe && !motion.Reduced(c) {
+			s.offset = drawerPoint(full-travel, side)
+			s.entering = true
+		} else if reopeningSwipe && s.present && !motion.Reduced(c) {
+			// The native driver was paused during the swipe exit. Restart it
+			// from the painted pose, then send it back to its snap point.
+			s.offset = s.shown
+			s.entering = true
+		} else if (!s.present || measuredOpening) && !motion.Reduced(c) {
 			s.offset = drawerPoint(full, side)
 			s.entering = true
 		} else {
@@ -208,31 +390,72 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	closeThreshold := p.DismissThreshold
 	if !drawerFinite(closeThreshold) || closeThreshold <= 0 || closeThreshold >= 1 {
 		closeThreshold = 1.0 / 3
+		if sequential {
+			closeThreshold = .5
+		}
 	}
 	padding := modalSpace(p.ContentPadding, 16)
 	gap := modalSpace(p.ContentGap, 16)
+	exitingSwipe := !*open && s.swipeExitDuration > 0
+	presenceDuration := 450 * time.Millisecond
+	if exitingSwipe {
+		presenceDuration = s.swipeExitDuration
+	}
 	var shownOffset ui.Point
-	result := present(c, open, modalOptions{preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss, nonModal: p.NonModal, duration: 450 * time.Millisecond, initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange}, func(back, panel ui.Element, progress float32) {
-		if p.NonModal {
-			back.Background(ui.Transparent)
-		} else {
-			back.Background(ui.RGBA(0, 0, 0, .1*progress))
-		}
+	var previewProgress, entranceProgress float32
+	if preview {
+		previewProgress = travel / full
+	}
+	if committedSwipe {
+		entranceProgress = travel / full
+	}
+	result := present(c.Key(drawerPresenceKey(marker.ID())), open, modalOptions{
+		preventOutside: p.PreventOutsideDismiss, preventEscape: p.PreventEscapeDismiss,
+		nonModal: p.NonModal, trapFocus: p.TrapFocus, duration: presenceDuration,
+		initialFocus: p.InitialFocus, returnFocus: p.ReturnFocus, onOpenChange: p.OnOpenChange,
+		allowDismiss: func() bool { return s.nested == 0 },
+		preview:      previewProgress, entranceProgress: entranceProgress,
+	}, func(back, panel ui.Element, progress float32) {
 		panel.Column().Gap(gap).Padding(padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
 			Label(p.Title).Description(p.Description).Absolute().Opacity(progress).Invalid(!valid).Border(1, t.Border)
 		radius := t.RadiusXL()
+		if fit {
+			panel.MaxHeight(fitLimit)
+			if side == Top {
+				panel.BorderWidth(0, 0, 1, 0)
+			} else {
+				panel.BorderWidth(1, 0, 0, 0)
+			}
+			if p.HideHeader && content == nil && p.Footer == nil && !p.HideClose {
+				panel.MinHeight(min(fitLimit, 2*padding+33))
+			}
+			if measuring && s.fitOpening && !motion.Reduced(c) {
+				panel.TranslatePercent(0, drawerPoint(100, side).Y)
+			}
+		} else if vertical {
+			panel.Height(full)
+		}
+		var radii [4]float32
 		switch side {
 		case Top:
-			panel.Top(0).Left(0).Right(0).Height(full).Radius(0, 0, radius, radius)
+			panel.Top(0).Left(0).Right(0)
+			radii = [4]float32{0, 0, radius, radius}
 		case Left:
-			panel.Left(0).Top(0).Bottom(0).Width(full).Radius(0, radius, radius, 0)
+			panel.Left(0).Top(0).Bottom(0).Width(full)
+			radii = [4]float32{0, radius, radius, 0}
 		case Right:
-			panel.Right(0).Top(0).Bottom(0).Width(full).Radius(radius, 0, 0, radius)
+			panel.Right(0).Top(0).Bottom(0).Width(full)
+			radii = [4]float32{radius, 0, 0, radius}
 		default:
-			panel.Bottom(0).Left(0).Right(0).Height(full).Radius(radius, radius, 0, 0)
+			panel.Bottom(0).Left(0).Right(0)
+			radii = [4]float32{radius, radius, 0, 0}
 		}
+		panel.Radius(radii[:]...)
 		if !*open {
 			s.offset = drawerPoint(full, side)
+		}
+		if reopeningSwipe {
+			panel.Jump("drawer-offset", drawerAxis(s.offset, side))
 		}
 		bounds := drawerBounds(full, side)
 		axis := ui.Vertical
@@ -240,7 +463,8 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			axis = ui.Horizontal
 		}
 		animation := ui.Animation{Duration: 450 * time.Millisecond, Ease: motion.EaseOut}
-		_, panelHeld := panel.PressedButton()
+		panelButton, panelHeld := panel.PressedButton()
+		var handleButton int
 		handleHeld := false
 		if s.cancelGesture {
 			if !s.cancelStarted {
@@ -254,20 +478,45 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			if !*open {
 				return drawerPoint(full, side)
 			}
+			released := drawerAxis(s.offset, side)
+			if math.Abs(float64(released-(full-points[s.index]))) > .1 {
+				s.followingSwipe = true
+			}
 			if draggable.PressCanceled() || !c.WindowActive() {
 				return drawerPoint(full-points[s.index], side)
 			}
+			vx, vy, _ := draggable.DragEnded()
+			velocity := drawerAxis(ui.Point{X: vx, Y: vy}, side)
 			position := drawerAxis(projected, side)
 			smallestOffset := full - points[0]
-			if !p.PreventSwipeDismiss && position >= smallestOffset+points[0]*closeThreshold {
+			closeAt := smallestOffset + points[0]*closeThreshold
+			passedClose := position >= closeAt
+			if sequential {
+				var fastClose bool
+				// MyGo writes the unprojected drag offset before invoking Snap.
+				position, fastClose = drawerSequentialRelease(full, points, s.index, released, velocity)
+				passedClose = fastClose || position > closeAt
+			}
+			if !p.PreventSwipeDismiss && passedClose {
+				if paintBackdrop {
+					// Continue the exit from the visible shade at release.
+					shade := drawerBackdropShade(full, visualSnapPoints, released)
+					s.backdropShade = panel.Jump("drawer-backdrop", shade)
+				}
+				s.followingSwipe = true
+				s.swipeExitFrom = max(0, min(full, released))
+				s.swipeExitDuration = drawerSwipeExitTiming(full-s.swipeExitFrom, velocity)
+				panel.Jump("drawer-swipe-exit", 0)
 				*open = false
 				c.Invalidate()
-				return drawerPoint(full, side)
+				// Hold the release pose. The next build starts both the timed
+				// translation and the shared modal exit from this frame.
+				return drawerPoint(s.swipeExitFrom, side)
 			}
 			best := 0
 			distance := float32(math.Inf(1))
 			for i, point := range points {
-				if d := float32(math.Abs(float64(position - (full - point)))); d < distance {
+				if d := float32(math.Abs(float64(position - (full - point)))); d < distance || sequential && d == distance {
 					best, distance = i, d
 				}
 			}
@@ -283,18 +532,29 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			}
 			return drawerPoint(full-points[best], side)
 		}
-		canDrag := valid && !p.DisableSwipe && !s.cancelGesture
+		canDrag := valid && !disableSwipe && !s.cancelGesture && !measuring && !exitingSwipe && !preview
 		dragEnabled := canDrag && *open
-		if !p.HandleOnly && canDrag {
+		if preview {
+			shownOffset = drawerPoint(full-travel, side)
+			panel.Translate(shownOffset.X, shownOffset.Y)
+		} else if exitingSwipe {
+			fraction := panel.AnimateWith("drawer-swipe-exit", 1, presenceDuration, drawerFitEase)
+			shownOffset = drawerPoint(s.swipeExitFrom+(full-s.swipeExitFrom)*fraction, side)
+			panel.Translate(shownOffset.X, shownOffset.Y)
+		} else if !p.HandleOnly && canDrag {
 			draggable = panel
 			panel.Draggable(&s.offset, ui.DraggableOptions{Axis: axis, Bounds: &bounds, Animation: animation, Snap: snap})
 			shownOffset = panel.DragOffset()
-		} else if !p.HandleOnly {
+		} else if !p.HandleOnly && !measuring {
 			shownOffset = drawerPoint(panel.AnimateWith("drawer-offset", drawerAxis(s.offset, side), 450*time.Millisecond, motion.EaseOut), side)
 			panel.Translate(shownOffset.X, shownOffset.Y)
 		}
+		var grip, contents, closeButton ui.Element
 		panel.Children(func() {
+			stack.rendering = append(stack.rendering, s)
+			defer func() { stack.rendering = stack.rendering[:len(stack.rendering)-1] }()
 			if p.ShowSwipeHandle || p.HandleOnly {
+				keyboardHandle := p.HandleOnly || valid && len(points) > 1
 				handle := ui.Box(c).Shrink(0).Center()
 				if side == Left || side == Right {
 					handle.Absolute().Top(0).Bottom(0).Width(20)
@@ -308,27 +568,28 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				} else {
 					handle.FillWidth().Height(20)
 				}
-				if p.HandleOnly {
+				if keyboardHandle {
 					handle.Label("Resize drawer").Focusable().Role(ui.RoleSlider).Orientation(axis).
 						Range(0, float64(len(points)-1), float64(s.index)).Step(1).Value(fmt.Sprintf("Snap %d of %d", s.index+1, len(points)))
-				} else {
-					handle.PassThrough().AccessHidden(true)
+				}
+				if !p.HandleOnly {
+					handle.PassThrough().AccessHidden(!keyboardHandle)
 				}
 				if p.HandleOnly || s.cancelGesture && s.cancelHandle {
-					_, handleHeld = handle.PressedButton()
+					handleButton, handleHeld = handle.PressedButton()
 				}
 				if !dragEnabled {
 					handle.Disabled(true)
 				}
 				handle.Children(func() {
-					pill := ui.Box(c).Radius(999).Background(t.Muted).AccessHidden(true)
+					grip = ui.Box(c).Radius(999).Background(t.Muted).PassThrough().AccessHidden(true)
 					if side == Left || side == Right {
-						pill.Size(6, 100)
+						grip.Size(6, 100)
 					} else {
-						pill.Size(100, 6)
+						grip.Size(100, 6)
 					}
 				})
-				if p.HandleOnly {
+				if p.HandleOnly && !measuring && !exitingSwipe && !preview {
 					if canDrag {
 						draggable = handle
 						handle.Draggable(&s.offset, ui.DraggableOptions{Axis: axis, Bounds: &bounds, Animation: animation, Snap: snap})
@@ -347,7 +608,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 					}
 					panel.Translate(shownOffset.X, shownOffset.Y)
 				}
-				if dragEnabled && p.HandleOnly {
+				if dragEnabled && keyboardHandle {
 					next := s.index
 					switch {
 					case handle.Shortcut(0, ui.KeyUp), handle.Shortcut(0, ui.KeyRight):
@@ -373,25 +634,153 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 					}
 				}
 			}
-			if !p.HideHeader {
-				dialogHeader(c, p.Title, p.Description)
-			}
-			if content != nil {
-				ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Label("Drawer content").Children(func() {
-					ui.Column(c).FillWidth().Shrink(0).Gap(12).Children(func() {
-						stack.rendering = append(stack.rendering, s)
-						defer func() { stack.rendering = stack.rendering[:len(stack.rendering)-1] }()
-						content()
-					})
+			if !p.HideHeader || content != nil || p.Footer != nil {
+				contents = ui.Column(c).Grow(1).MinHeight(0).FillWidth().Gap(gap).Children(func() {
+					if !p.HideHeader {
+						if p.Header != nil {
+							p.Header()
+						} else {
+							dialogHeader(c, p.Title, p.Description)
+						}
+					}
+					if content != nil {
+						if p.NoScroll {
+							ui.Column(c).Grow(1).MinHeight(0).FillWidth().Gap(12).Clip().Children(content)
+						} else {
+							body := ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Label("Drawer content")
+							if fit {
+								body.MaxHeight(fitLimit)
+							}
+							body.Children(func() {
+								ui.Column(c).FillWidth().Shrink(0).Gap(12).Children(content)
+							})
+						}
+					}
+					if p.Footer != nil {
+						modalFooter(c, p.Footer)
+					}
 				})
 			}
-			if p.Footer != nil {
-				modalFooter(c, p.Footer)
-			}
 			if !p.HideClose {
-				modalClose(c, open, "Close drawer", 16)
+				closeButton = modalClose(c, open, "Close drawer", 16)
 			}
 		})
+		// The nested modal still owns input while the rear content is revealed.
+		// A pass-through drawer leaves the background actions visible.
+		visibility := float32(1)
+		if s.coveredByModal && s.nestedSwipeProgress <= 0 {
+			visibility = 0
+		}
+		if contents.Valid() || closeButton.Valid() {
+			if alpha := panel.AnimateWith("drawer-content-opacity", visibility, 300*time.Millisecond, drawerContentEase); alpha < 1 {
+				if contents.Valid() {
+					contents.Opacity(alpha)
+				}
+				if closeButton.Valid() {
+					closeButton.Opacity(alpha)
+				}
+			}
+		}
+		if grip.Valid() {
+			if alpha := panel.AnimateWith("drawer-grip-opacity", visibility, 200*time.Millisecond, drawerHandleEase); alpha < 1 {
+				grip.Opacity(alpha)
+			}
+		}
+		stop := full - points[s.index]
+		shown := drawerAxis(shownOffset, side)
+		swiping := dragEnabled && draggable.Dragging()
+		s.followingSwipe = s.followingSwipe || swiping
+		atRest := *open && !swiping && math.Abs(float64(shown-stop)) <= .1
+		if atRest {
+			shown = stop
+		}
+		if indent != nil {
+			switch {
+			case preview:
+				indent.track(progress)
+			case s.followingSwipe:
+				indent.track(min(progress, max(0, (full-shown)/points[s.index])))
+			case *open:
+				indent.active = true
+			}
+		}
+		if s.followingSwipe && s.nested == 0 && len(stack.rendering) > 0 {
+			// The foremost drawer releases one level. Every ancestor is still
+			// rendering, so they can use its actual position in this frame.
+			progress := drawerSwipeProgress(full, visualSnapPoints, shown)
+			for _, parent := range stack.rendering {
+				parent.nestedSwiping = true
+				parent.nestedSwipeProgress = max(parent.nestedSwipeProgress, progress)
+			}
+			if atRest && progress > 0 {
+				c.Invalidate() // A settled compact snap gives the stack back its full depth.
+			}
+		}
+		if paintBackdrop {
+			if preview {
+				s.backdropShade = 1
+			} else if *open {
+				shade := drawerBackdropShade(full, visualSnapPoints, stop)
+				if s.followingSwipe {
+					s.backdropShade = panel.Jump("drawer-backdrop", drawerBackdropShade(full, visualSnapPoints, shown))
+				} else if motion.Reduced(c) || opening && !s.present {
+					s.backdropShade = panel.Jump("drawer-backdrop", shade)
+				} else {
+					s.backdropShade = panel.AnimateWith("drawer-backdrop", shade, 450*time.Millisecond, drawerBackdropEase)
+				}
+			}
+			back.Background(ui.RGBA(0, 0, 0, .1*progress*s.backdropShade))
+		} else {
+			back.Background(ui.Transparent)
+		}
+		if atRest {
+			s.followingSwipe = false
+		}
+		if *open && len(stack.rendering) > 0 {
+			front := s.frontmost
+			if front.height == 0 && !measuring {
+				front = drawerFront{side: side, height: height}
+				if vertical {
+					front.height = full
+				}
+			}
+			if front.height > 0 {
+				stack.rendering[len(stack.rendering)-1].frontmost = front
+			}
+		}
+		if vertical {
+			// Align drawers sharing an edge. Drawers on another edge keep their
+			// own size and leave unrelated background targets reachable.
+			stacked := s.frontmost.height > 0 && s.frontmost.side == side && !measuring
+			duration := time.Duration(-1)
+			if stacked {
+				limit := fitLimit
+				if !fit {
+					maximum, _ := modalDimension(p.MaxSize, max(float32(1), height-16))
+					limit = min(max(float32(1), height), maximum)
+				}
+				panel.Height(min(limit, s.frontmost.height)).Clip()
+			} else if fit {
+				measureDrawerHeight(c, panel, s, !s.resizingStack)
+			}
+			s.resizingStack = stacked || s.resizingStack && !configurationChanged && math.Abs(float64(panel.LayoutBounds().H-full)) > .1
+			if fit || s.resizingStack {
+				duration = 450 * time.Millisecond
+			}
+			if fit && !stacked && s.fitHeight > 0 {
+				holding := dragEnabled && (p.HandleOnly && handleHeld && handleButton == 0 || !p.HandleOnly && panelHeld && panelButton == 0)
+				if !*open && !preview || holding {
+					// Use the painted height for both this capture and the exit distance.
+					panel.Height(min(fitLimit, s.fitHeight))
+					duration = -1
+				}
+			}
+			// Interpolate the position with the height so the anchored edge
+			// stays fixed. Keep the layout record for the first stack change.
+			if !motion.Reduced(c) {
+				panel.Transition(ui.ElementTransition{Position: true, Height: true, Duration: duration, Ease: drawerFitEase})
+			}
+		}
 		if s.cancelGesture {
 			s.held = panelHeld
 			if s.cancelHandle {
@@ -410,21 +799,81 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			}
 		}
 		s.shown = shownOffset
+		depth := float32(s.nested)
+		dim := float32(0)
 		if s.nested > 0 {
-			scale := panel.AnimateWith("drawer-stack", max(float32(.8), 1-float32(s.nested)*.05), 450*time.Millisecond, motion.EaseOut)
-			panel.Scale(scale, scale)
+			dim = .05
+		}
+		if shade := panel.AnimateWith("drawer-stack-shade", dim, 450*time.Millisecond, drawerFitEase); shade > 0 {
+			panel.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
+				painter.FillRadii(bounds, radii, ui.RGBA(0, 0, 0, shade))
+			})
+		}
+		if s.nestedSwiping {
+			depth = panel.Jump("drawer-stack", max(0, depth-s.nestedSwipeProgress))
+		} else if motion.Reduced(c) {
+			depth = panel.Jump("drawer-stack", depth)
 		} else {
-			scale := panel.AnimateWith("drawer-stack", 1, 450*time.Millisecond, motion.EaseOut)
-			panel.Scale(scale, scale)
+			depth = panel.AnimateWith("drawer-stack", depth, 450*time.Millisecond, motion.EaseOut)
+		}
+		if depth > 0 {
+			scale := max(float32(.8), 1-depth*.05)
+			x, y := float32(.5), float32(.5)
+			switch side {
+			case Top:
+				y = 0
+			case Left:
+				x = 0
+			case Right:
+				x = 1
+			default:
+				y = 1
+			}
+			// Compensate for the scaled edge before revealing a strip of
+			// each parent behind the frontmost drawer.
+			peek := drawerPoint(-16*depth, side)
+			shrink := drawerPoint(-100*(1-scale), side)
+			panel.TransformOrigin(x, y).Scale(scale, scale).Translate(peek.X, peek.Y).TranslatePercent(shrink.X, shrink.Y)
 		}
 		if s.entering {
 			c.Invalidate()
 		}
 	})
 	nowPresent := result.Valid()
+	if occupied := nowPresent && !preview; occupied != swipe.occupied {
+		swipe.occupied = occupied
+		c.Invalidate()
+	}
+	if !nowPresent {
+		s.fitHeight, s.fitOpening = 0, false
+		s.swipeExitDuration = 0
+	}
 	if s.present != nowPresent {
 		s.present = nowPresent
 		c.Invalidate()
 	}
+	if hadNested != (s.nested > 0) {
+		c.Invalidate() // Child overlays are discovered while building the panel contents.
+	}
+	if committedSwipe && *open && p.OnOpenChange != nil {
+		p.OnOpenChange(true)
+	}
 	return result
+}
+
+func measureDrawerHeight(c *ui.Context, panel ui.Element, state *drawerState, seedFromLayout bool) {
+	services := c.Services()
+	measure := func(height float32) {
+		if height > 0 && math.Abs(float64(state.fitHeight-height)) > .1 {
+			state.fitHeight = height
+			services.Invalidate()
+		}
+	}
+	if state.fitHeight == 0 {
+		if seedFromLayout {
+			measure(panel.LayoutBounds().H)
+		}
+		c.Invalidate() // The first animated frame can be entirely offscreen.
+	}
+	panel.Draw(func(_ *ui.Painter, bounds ui.Rect) { measure(bounds.H) })
 }

@@ -9,6 +9,260 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestDrawerFitContentGrowsAndClampsWithStableBodyFocus(t *testing.T) {
+	open := true
+	draft := "Draft"
+	bodyHeight := float32(44)
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		Drawer(c, &open, DrawerProps{Title: "Fit drawer", FitContent: true, Footer: func() { ui.Button(c, "Pinned footer") }}, func() {
+			ui.TextInput(c, &draft).Label("Drawer draft")
+			ui.Box(c).Height(bodyHeight)
+			ui.Button(c, "Last body action")
+		})
+	}), 620, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	panel := func() ui.Rect {
+		t.Helper()
+		d, ok := r.AccessByRole(ui.RoleDialog, "Fit drawer")
+		if !ok {
+			t.Fatal("fit drawer is missing")
+		}
+		return d.Bounds
+	}
+	initial := panel()
+	if initial.H >= 290 || initial.Y+initial.H != 500 {
+		t.Fatalf("short drawer should hug its content and bottom edge: %v", initial)
+	}
+	if err := r.Click("Drawer draft"); err != nil {
+		t.Fatal(err)
+	}
+	r.Type("x")
+	bodyHeight += 70
+	r.Frame()
+	if grown := panel(); grown.H != initial.H+70 || grown.Y+grown.H != 500 || !r.Focused("Drawer draft") || draft == "Draft" {
+		t.Fatalf("content change lost natural geometry or editor identity: start=%v now=%v draft=%q", initial, grown, draft)
+	}
+	bodyHeight = 750
+	r.Frame()
+	if capped := panel(); capped.H != 404 || capped.Y != 96 {
+		t.Fatalf("tall drawer should leave the source's 96 DIP clearance: %v", capped)
+	}
+	footer, ok := r.AccessByRole(ui.RoleButton, "Pinned footer")
+	if !ok || footer.Bounds.Y+footer.Bounds.H >= 500 {
+		t.Fatalf("footer should remain outside the scrolling body: %v", footer)
+	}
+	r.SetSize(620, 380)
+	if capped := panel(); capped.H != 284 || capped.Y != 96 {
+		t.Fatalf("window resize should update the cap: %v", capped)
+	}
+	body, ok := r.AccessByRole(ui.RoleScroll, "Drawer content")
+	if !ok || body.Bounds.H <= 0 {
+		t.Fatalf("body should still provide a real scroll viewport: %v", body)
+	}
+	r.Scroll(body.Bounds.X+20, body.Bounds.Y+20, 0, 1200)
+	last, ok := r.AccessByRole(ui.RoleButton, "Last body action")
+	if !ok || last.Bounds.Y < body.Bounds.Y || last.Bounds.Y+last.Bounds.H > body.Bounds.Y+body.Bounds.H {
+		t.Fatalf("scrolling could not reveal the final action: last=%v body=%v", last.Bounds, body.Bounds)
+	}
+}
+
+func TestDrawerFitContentUsesMeasuredSwipeExtent(t *testing.T) {
+	open := true
+	changes := 0
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Drawer(c, &open, DrawerProps{Title: "Measured drawer", FitContent: true, HandleOnly: true, Side: Top,
+			HideHeader: true, HideClose: true, NoScroll: true, OnOpenChange: func(bool) { changes++ }}, func() {
+			ui.Box(c).Height(80)
+		})
+	}), 600, 500)
+	r.Advance(650 * time.Millisecond)
+	d, ok := r.AccessByRole(ui.RoleDialog, "Measured drawer")
+	resize, resizeOK := r.AccessByRole(ui.RoleSlider, "Resize drawer")
+	if !ok || !resizeOK || d.Bounds.Y != 0 || d.Bounds.H != 113 {
+		t.Fatalf("top drawer should use native body height plus chrome: dialog=%v handle=%v", d.Bounds, resize.Bounds)
+	}
+	x, y := resize.Bounds.X+resize.Bounds.W/2, resize.Bounds.Y+resize.Bounds.H/2
+	r.Press(x, y)
+	r.Advance(300 * time.Millisecond)
+	r.Move(x, y-52)
+	r.Advance(300 * time.Millisecond)
+	r.CancelPress()
+	r.Advance(500 * time.Millisecond)
+	if d, ok := r.AccessByRole(ui.RoleDialog, "Measured drawer"); !ok || d.Bounds.Y != 0 || !open || changes != 0 {
+		t.Fatalf("canceling the measured swipe did not restore its origin: %v", d.Bounds)
+	}
+	r.Press(x, y)
+	r.Advance(300 * time.Millisecond)
+	r.Move(x, y-52)
+	r.Advance(300 * time.Millisecond)
+	r.Release(x, y-52)
+	if open || changes != 1 {
+		t.Fatalf("slow swipe beyond a third of the measured height should close once: open=%v changes=%d", open, changes)
+	}
+	r.Advance(550 * time.Millisecond)
+	if _, ok := r.AccessByRole(ui.RoleDialog, "Measured drawer"); ok || r.FramePending() {
+		t.Fatal("closing a fitted drawer retained a surface or an idle frame")
+	}
+}
+
+func TestDrawerFitContentEntersFromItsMeasuredEdge(t *testing.T) {
+	open := false
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Drawer(c, &open, DrawerProps{Title: "Fitted entrance", FitContent: true, HideHeader: true, HideClose: true, NoScroll: true}, func() {
+			ui.Box(c).Height(120)
+		})
+	}), 600, 500)
+	open = true
+	r.Frame()
+	if first, ok := r.AccessByRole(ui.RoleDialog, "Fitted entrance"); ok && first.Bounds.Y < 499 {
+		t.Fatalf("fitted drawer flashed before the first measured animation frame: %v", first.Bounds)
+	}
+	r.Advance(100 * time.Millisecond)
+	if middle, ok := r.AccessByRole(ui.RoleDialog, "Fitted entrance"); !ok || middle.Bounds.Y <= 347 || middle.Bounds.Y >= 500 {
+		t.Fatalf("fitted drawer should paint an intermediate pose from the bottom: %v", middle.Bounds)
+	}
+	r.Advance(430 * time.Millisecond)
+	if end, ok := r.AccessByRole(ui.RoleDialog, "Fitted entrance"); !ok || end.Bounds.Y != 347 || end.Bounds.H != 153 || r.FramePending() {
+		t.Fatalf("fitted entrance did not settle to the real height and stop frames: %v", end.Bounds)
+	}
+}
+
+func TestDrawerFitHeightAnimatesAndReversesAroundFixedEdge(t *testing.T) {
+	for _, side := range []Placement{Top, Bottom} {
+		t.Run(fmt.Sprint(side), func(t *testing.T) {
+			open := true
+			draft, spacer := "Draft", float32(42)
+			r := ui.NewTester(view(func(c *ui.Context) {
+				Drawer(c, &open, DrawerProps{Title: "Fitted resize", FitContent: true, Side: side,
+					Footer: func() { ui.Button(c, "Footer action") }}, func() {
+					ui.TextInput(c, &draft).Label("Fitted editor")
+					ui.Box(c).Height(spacer)
+				})
+			}), 670, 540)
+			r.Advance(600 * time.Millisecond)
+			if err := r.Click("Fitted editor"); err != nil {
+				t.Fatal(err)
+			}
+			r.Type("x")
+			panel := func() ui.Rect {
+				t.Helper()
+				n, ok := r.AccessByRole(ui.RoleDialog, "Fitted resize")
+				if !ok {
+					t.Fatal("fitted drawer is missing")
+				}
+				edge := n.Bounds.Y
+				if side == Bottom {
+					edge = n.Bounds.Y + n.Bounds.H - 540
+				}
+				if math.Abs(float64(edge)) > .1 {
+					t.Fatalf("resize moved the fixed edge: %v", n.Bounds)
+				}
+				return n.Bounds
+			}
+			initial := panel()
+			spacer += 190
+			r.Frame()
+			if first := panel(); first != initial {
+				t.Fatalf("height change skipped the already painted pose: before=%v after=%v", initial, first)
+			}
+			r.Advance(115 * time.Millisecond)
+			r.Frame()
+			mid := panel()
+			if mid.H <= initial.H || mid.H >= initial.H+190 {
+				t.Fatalf("drawer did not show an intermediate height: %v", mid)
+			}
+			footer, ok := r.AccessByRole(ui.RoleButton, "Footer action")
+			if !ok || footer.Bounds.Y+footer.Bounds.H > mid.Y+mid.H {
+				t.Fatalf("footer did not lay out inside the animated height: %+v", footer)
+			}
+			spacer = 42
+			r.Frame()
+			if reversed := panel(); reversed != mid {
+				t.Fatalf("reversal jumped away from the current height: before=%v after=%v", mid, reversed)
+			}
+			r.Advance(500 * time.Millisecond)
+			if got := panel(); got != initial || !r.Focused("Fitted editor") || draft == "Draft" || r.FramePending() {
+				t.Fatalf("height reversal lost focus, draft or idle state: bounds=%v draft=%q pending=%v", got, draft, r.FramePending())
+			}
+			spacer = 800
+			r.Frame()
+			r.Advance(120 * time.Millisecond)
+			if got := panel(); got.H <= initial.H || got.H >= 444 {
+				t.Fatalf("the cap should be approached during motion: %v", got)
+			}
+			r.SetPreferences(ui.Preferences{ReduceMotion: true})
+			if got := panel(); got.H != 444 || r.FramePending() {
+				t.Fatalf("reduced motion should use the final capped height immediately: %v pending=%v", got, r.FramePending())
+			}
+		})
+	}
+}
+
+func TestDrawerFitHeightDoesNotCancelSwipeMidTransition(t *testing.T) {
+	open, spacer := true, float32(70)
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Drawer(c, &open, DrawerProps{Title: "Fitted swipe", FitContent: true, HandleOnly: true, NoScroll: true,
+			HideHeader: true, HideClose: true}, func() { ui.Box(c).Height(spacer) })
+	}), 620, 550)
+	r.Advance(580 * time.Millisecond)
+	spacer = 270
+	r.Frame()
+	r.Advance(125 * time.Millisecond)
+	r.Frame()
+	before, ok := r.AccessByRole(ui.RoleDialog, "Fitted swipe")
+	handle, handleOK := r.AccessByRole(ui.RoleSlider, "Resize drawer")
+	if !ok || !handleOK || before.Bounds.H <= 139 || before.Bounds.H >= 339 {
+		t.Fatalf("expected to press while height was moving: panel=%v handle=%v", before.Bounds, handle.Bounds)
+	}
+	x, y := handle.Bounds.X+handle.Bounds.W/2, handle.Bounds.Y+handle.Bounds.H/2
+	r.Press(x, y)
+	r.Move(x, y+35)
+	r.Advance(150 * time.Millisecond)
+	held, ok := r.AccessByRole(ui.RoleDialog, "Fitted swipe")
+	if !ok || math.Abs(float64(held.Bounds.H-before.Bounds.H)) > .1 || math.Abs(float64(held.Bounds.Y+held.Bounds.H-585)) > .2 {
+		t.Fatalf("captured swipe changed height or lost the pointer: before=%v held=%v", before.Bounds, held.Bounds)
+	}
+	r.CancelPress()
+	r.Advance(520 * time.Millisecond)
+	settled, ok := r.AccessByRole(ui.RoleDialog, "Fitted swipe")
+	if !ok || !open || settled.Bounds.Y != 211 || settled.Bounds.H != 339 || r.FramePending() {
+		t.Fatalf("cancel did not restore the edge and finish the height change: %v pending=%v", settled.Bounds, r.FramePending())
+	}
+}
+
+func TestDrawerFitHeightKeepsPaintedHeightDuringExit(t *testing.T) {
+	open, spacer := true, float32(100)
+	var drawn ui.Rect
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Drawer(c, &open, DrawerProps{Title: "Fitted exit", FitContent: true, NoScroll: true, HideHeader: true, HideClose: true}, func() {
+			ui.Box(c).Height(spacer)
+		}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { drawn = bounds })
+	}), 620, 550)
+	r.Advance(550 * time.Millisecond)
+	spacer = 290
+	r.Frame()
+	r.Advance(90 * time.Millisecond)
+	r.Frame()
+	before := drawn
+	if before.H <= 133 || before.H >= 323 {
+		t.Fatalf("expected to close partway through the height change: %v", before)
+	}
+	open = false
+	r.Frame()
+	if drawn.H != before.H {
+		t.Fatalf("exit jumped to a height that was never shown: before=%v after=%v", before, drawn)
+	}
+	r.Advance(90 * time.Millisecond)
+	if drawn.H != before.H {
+		t.Fatalf("exit continued changing the drawer height: before=%v after=%v", before, drawn)
+	}
+	open = true
+	r.Frame()
+	r.Advance(515 * time.Millisecond)
+	if pane, ok := r.AccessByRole(ui.RoleDialog, "Fitted exit"); !ok || pane.Bounds.H != 323 || pane.Bounds.Y != 227 || r.FramePending() {
+		t.Fatalf("reopening should settle at the new content height: %v pending=%v", pane.Bounds, r.FramePending())
+	}
+}
+
 func TestDrawerNativeDragCancelClickAndVelocity(t *testing.T) {
 	for _, handleOnly := range []bool{false, true} {
 		t.Run(fmt.Sprint("handleOnly=", handleOnly), func(t *testing.T) {
@@ -259,9 +513,10 @@ func TestDrawerNestedAndExitReversal(t *testing.T) {
 }
 
 func TestDrawerReconfigurationCancelsCapturedNativeDrag(t *testing.T) {
-	for _, change := range []string{"disable", "handle", "panel", "snap", "controlled"} {
+	for _, change := range []string{"disable", "handle", "panel", "snap", "controlled", "sequential"} {
 		t.Run(change, func(t *testing.T) {
 			open, disabled, handleOnly, index, callbacks := true, false, false, 1, 0
+			sequential := false
 			if change == "panel" {
 				handleOnly = true
 			}
@@ -269,7 +524,7 @@ func TestDrawerReconfigurationCancelsCapturedNativeDrag(t *testing.T) {
 			points := []DrawerSnapPoint{{Size: 180}, {Size: 360}}
 			r := ui.NewTester(view(func(c *ui.Context) {
 				Drawer(c, &open, DrawerProps{Title: "Dynamic drawer", Size: 360, ShowSwipeHandle: true, DisableSwipe: disabled, HandleOnly: handleOnly,
-					SnapPoints: points, ActiveSnap: &index, OnSnapChange: func(int) { callbacks++ }}, func() {
+					SnapPoints: points, SnapToSequentialPoints: sequential, ActiveSnap: &index, OnSnapChange: func(int) { callbacks++ }}, func() {
 					editor := ui.TextInputBase(c, &draft).Label("Dynamic draft").Height(32)
 					ui.Local(editor, "draft-state", func() int { draftInitializations++; return 0 })
 					ui.Button(c, "Dynamic action")
@@ -296,6 +551,8 @@ func TestDrawerReconfigurationCancelsCapturedNativeDrag(t *testing.T) {
 				points = []DrawerSnapPoint{{Size: 150}, {Size: 300}}
 			case "controlled":
 				index = 0
+			case "sequential":
+				sequential = true
 			}
 			r.Frame()
 			// Re-enable before release as well: old native capture must not
