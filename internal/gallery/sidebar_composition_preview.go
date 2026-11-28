@@ -53,6 +53,7 @@ var sidebarCompositionRecipes = []control.Option{
 	{Value: "rsc", Label: "Sidebar Loading (docs)"},
 	{Value: "controlled", Label: "Controlled Sidebar (docs)"},
 	{Value: "rtl", Label: "Translated Sidebar"},
+	{Value: "mobile-swipe", Label: "Mobile Sidebar Swipe"},
 	{Value: "create-default", Label: "Create: Standard Sidebar"},
 	{Value: "create-inset", Label: "Create: Inset Sidebar"},
 	{Value: "create-floating", Label: "Create: Floating Sidebar"},
@@ -94,6 +95,9 @@ func (p *sidebarCompositionPreviewState) draw(c *ui.Context, host *desktop.Host,
 				bar.BorderWidth(0, 0, 1, 0).BorderColor(theme.TokensOf(ctx).Border)
 			}
 			bar.Children(func() { p.trigger(ctx, &draft.state) })
+			if p.recipe == "mobile-swipe" {
+				ui.Text(ctx, tr(ctx, "Swipe in from the sidebar edge to open. Swipe the panel back toward the same edge to close.")).PaddingX(16)
+			}
 			if draft.last != "" {
 				ui.Text(ctx, draft.last).Role(ui.RoleStatus).FontSize(14).PaddingX(16)
 			}
@@ -165,6 +169,11 @@ func (p *sidebarCompositionPreviewState) configure(c *ui.Context, host *desktop.
 		}
 		props.Groups = []navigation.SidebarGroup{section}
 	case "menu", "controlled":
+		props.Groups = []navigation.SidebarGroup{projects()}
+	case "mobile-swipe":
+		mobile := true
+		props.Mobile, props.MobileSwipe = &mobile, true
+		props.HideMobileClose = false
 		props.Groups = []navigation.SidebarGroup{projects()}
 	case "menu-action":
 		section := projects()

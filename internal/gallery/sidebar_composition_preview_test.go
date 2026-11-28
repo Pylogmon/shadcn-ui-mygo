@@ -29,8 +29,8 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 	native := true
 	r := sidebarSourceTester(&p, &sourcePopupBackend{}, &native, 950, 680, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Sidebar configuration", label) }
-	if len(sidebarCompositionRecipes) != 19 {
-		t.Fatal("expected 14 docs files, inline usage and four Create configurations")
+	if len(sidebarCompositionRecipes) != 20 {
+		t.Fatal("expected 14 docs files, inline usage, four Create configurations and the mobile swipe demo")
 	}
 	for _, recipe := range sidebarCompositionRecipes {
 		choose(recipe.Label)

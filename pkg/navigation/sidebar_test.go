@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +239,81 @@ func TestSidebarMobileTrapSelectionAndViewportTransition(t *testing.T) {
 	}
 	if _, ok := r.AccessByRole(ui.RoleNavigation, "Workspace"); !ok {
 		t.Fatal("desktop navigation not restored")
+	}
+}
+
+func TestSidebarMobileSwipeOpensAndDismissesOnLogicalEdge(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(map[ui.Direction]string{ui.LeftToRight: "LTR", ui.RightToLeft: "RTL"}[direction], func(t *testing.T) {
+			state := &SidebarState{Collapsed: true}
+			mobile := true
+			route, draft := "home", "draft"
+			var toggles []bool
+			props := SidebarLayoutProps{Label: "Workspace", Mobile: &mobile, MobileSwipe: true, Items: sidebarTestItems(),
+				OnToggle: func(_ bool, open bool) { toggles = append(toggles, open) }}
+			r, _, _ := sidebarTestView(t, state, &props, &route, func(c *ui.Context) { ui.TextInput(c, &draft).Label("Main editor") }, true)
+			r.SetSize(420, 360)
+			r.SetDirection(direction)
+			sidebarTestClick(t, r, "Main editor")
+			r.UsePointer(ui.PointerTouch, .5)
+			edge, inward := float32(6), float32(1)
+			if direction == ui.RightToLeft {
+				edge, inward = 414, -1
+			}
+			const y = 180
+			r.Press(edge, y)
+			r.Move(edge+80*inward, y)
+			if _, exposed := r.AccessByRole(ui.RoleDialog, "Workspace"); exposed || state.MobileOpen {
+				t.Fatal("the swipe preview should stay out of accessibility and state")
+			}
+			r.CancelPress()
+			if !r.Focused("Main editor") || len(toggles) != 0 {
+				t.Fatalf("canceling the gesture moved focus or reported a toggle: %v", toggles)
+			}
+
+			r.Press(edge, y)
+			r.Advance(200 * time.Millisecond)
+			r.Move(edge+180*inward, y)
+			r.Release(edge+180*inward, y)
+			panel := sidebarTestAccess(t, r, ui.RoleDialog, "Workspace").Bounds
+			if !state.MobileOpen || !state.Collapsed || !slices.Equal(toggles, []bool{true}) || r.Focused("Main editor") {
+				t.Fatalf("opening swipe did not take modal focus once: state=%+v changes=%v", state, toggles)
+			}
+			if panel.W != 288 || inward > 0 && panel.X != 0 || inward < 0 && panel.X+panel.W != 420 {
+				t.Fatalf("drawer opened on the wrong edge or width: %v", panel)
+			}
+			grip := panel.X + panel.W - 10
+			if inward < 0 {
+				grip = panel.X + 10
+			}
+			r.Press(grip, y)
+			r.Advance(200 * time.Millisecond)
+			r.Move(grip-180*inward, y)
+			r.Release(grip-180*inward, y)
+			if state.MobileOpen || !r.Focused("Toggle sidebar") || !slices.Equal(toggles, []bool{true, false}) {
+				t.Fatalf("closing swipe did not restore the trigger: open=%v changes=%v", state.MobileOpen, toggles)
+			}
+			r.Key(0, ui.KeyEnter)
+			r.Key(0, ui.KeyEscape)
+			if state.MobileOpen || !r.Focused("Toggle sidebar") || !slices.Equal(toggles, []bool{true, false, true, false}) {
+				t.Fatalf("keyboard no longer opens and closes the same modal: open=%v changes=%v", state.MobileOpen, toggles)
+			}
+			opener := sidebarTestAccess(t, r, ui.RoleButton, "Toggle sidebar").Bounds
+			x := opener.X + 2
+			if inward < 0 {
+				x = opener.X + opener.W - 2
+			}
+			r.ClickAt(x, opener.Y+opener.H/2)
+			if !state.MobileOpen {
+				t.Fatal("edge gesture area covered the sidebar's normal trigger")
+			}
+			mobile = false
+			r.Frame()
+			if _, exposed := r.AccessByRole(ui.RoleDialog, "Workspace"); exposed || state.MobileOpen || !state.Collapsed ||
+				!slices.Equal(toggles, []bool{true, false, true, false, true, false}) {
+				t.Fatalf("widening the layout retained an open modal or changed desktop state: state=%+v changes=%v", state, toggles)
+			}
+		})
 	}
 }
 

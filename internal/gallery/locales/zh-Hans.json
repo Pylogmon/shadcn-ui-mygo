@@ -2945,6 +2945,8 @@
   "Sidebar Loading (docs)": "侧栏加载（文档）",
   "Controlled Sidebar (docs)": "受控侧栏（文档）",
   "Translated Sidebar": "多语言侧栏",
+  "Mobile Sidebar Swipe": "移动侧栏滑动手势",
+  "Swipe in from the sidebar edge to open. Swipe the panel back toward the same edge to close.": "从侧栏所在侧的边缘向内滑动即可打开，向同一侧滑回即可关闭。",
   "Source sidebar": "示例侧栏",
   "Sidebar main content": "侧栏主内容",
   "Toggle sidebar": "切换侧栏",

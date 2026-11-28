@@ -118,13 +118,16 @@ type SidebarLayoutProps struct {
 	// Mobile overrides breakpoint detection when non-nil, e.g. an embedded demo.
 	Mobile                            *bool
 	HideTrigger, HideRail, NoShortcut bool
-	// HideMobileClose lets an embedded mobile Sheet use its backdrop, keyboard
+	// HideMobileClose lets an embedded mobile panel use its backdrop, keyboard
 	// or route selection for dismissal.
 	HideMobileClose bool
-	Header, Footer  func(*ui.Context)
-	OnSelect        func(string)
-	OnToggle        func(collapsed, mobileOpen bool)
-	OnGroupChange   func(key string, open bool)
+	// MobileSwipe allows opening from the sidebar edge and swiping the mobile
+	// panel closed. The regular keyboard trigger and desktop layout also work.
+	MobileSwipe    bool
+	Header, Footer func(*ui.Context)
+	OnSelect       func(string)
+	OnToggle       func(collapsed, mobileOpen bool)
+	OnGroupChange  func(key string, open bool)
 }
 
 // SidebarTrigger toggles the instance using its current responsive mode. It is
@@ -296,6 +299,10 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	}
 	dir := c.Direction()
 	left := sidebarLeft(p.Side, dir)
+	mobileSide := overlay.Right
+	if left {
+		mobileSide = overlay.Left
+	}
 	t := theme.TokensOf(c)
 	label := p.Label
 	if label == "" {
@@ -419,6 +426,9 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 			buildMain()
 			buildPane()
 		}
+		if mobile && p.MobileSwipe {
+			overlay.DrawerSwipeArea(c.Key("mobile-swipe-area"), &state.MobileOpen, overlay.DrawerSwipeAreaProps{Side: mobileSide, Thickness: 12})
+		}
 		// Draw the rail after main, so its hover line remains above the inset
 		// surface even when offcanvas collapse has reduced the sidebar gap to 0.
 		if !mobile && !p.HideRail && p.Collapse != SidebarFixed {
@@ -474,16 +484,40 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	if !mobile {
 		state.MobileOpen = false
 	}
+	const mobileDescription = "Mobile navigation"
 	zero := float32(0)
-	modal := overlay.Sheet(c.Key("sidebar-mobile:"+key), &state.MobileOpen, overlay.SheetProps{Title: label, Description: "Mobile navigation", HideHeader: true,
-		Side: map[bool]overlay.Placement{true: overlay.Left, false: overlay.Right}[left], Size: mobileWidth, HideClose: p.HideMobileClose,
-		ContentPadding: &zero, ContentGap: &zero}, func() {
-		ui.Column(c.Key("mobile-panel")).Fill().Clip().Direction(dir).Background(t.Sidebar).TextColor(t.SidebarForeground).Role(ui.RoleNavigation).Label(label).Bind(&state.mobilePanel).
-			Children(func() { sidebarBody(c, host, key, state, selected, p, false, left, &popupErr) })
-	})
+	buildMobile := func() {
+		pane := ui.Column(c.Key("mobile-panel")).Fill().Clip().Direction(dir).TextColor(t.SidebarForeground).Role(ui.RoleNavigation).Label(label).Bind(&state.mobilePanel)
+		if p.MobileSwipe {
+			// Leave the drawer's inward grip uncovered by navigation items.
+			if left {
+				pane.Padding(0, 20, 0, 0)
+			} else {
+				pane.Padding(0, 0, 0, 20)
+			}
+		} else {
+			pane.Background(t.Sidebar)
+		}
+		pane.Children(func() { sidebarBody(c, host, key, state, selected, p, false, left, &popupErr) })
+	}
+	var modal ui.Element
+	if p.MobileSwipe {
+		windowWidth, _ := c.Size()
+		modal = overlay.Drawer(c.Key("sidebar-mobile:"+key), &state.MobileOpen, overlay.DrawerProps{
+			Title: label, Description: mobileDescription, Side: mobileSide, Size: mobileWidth, MaxSize: max(1, windowWidth*.9),
+			NoScroll: true, DisableSwipe: !mobile, ShowSwipeHandle: true, HideHeader: true, HideClose: p.HideMobileClose,
+			ContentPadding: &zero, ContentGap: &zero,
+			OnOpenChange: func(bool) { state.dirty, state.toggleDirty = true, true },
+		}, buildMobile)
+	} else {
+		modal = overlay.Sheet(c.Key("sidebar-mobile:"+key), &state.MobileOpen, overlay.SheetProps{
+			Title: label, Description: mobileDescription, Side: mobileSide, Size: mobileWidth, HideHeader: true, HideClose: p.HideMobileClose,
+			ContentPadding: &zero, ContentGap: &zero,
+		}, buildMobile)
+	}
 	if modal.Valid() {
-		state.mobileActive = true
-		modal.Padding(0).Gap(0).Label(label).Description("Mobile navigation").Background(t.Sidebar).TextColor(t.SidebarForeground)
+		state.mobileActive = state.mobileActive || state.MobileOpen
+		modal.Background(t.Sidebar).TextColor(t.SidebarForeground)
 	} else if state.mobileActive {
 		state.mobileActive = false
 		restoreMobile = true
