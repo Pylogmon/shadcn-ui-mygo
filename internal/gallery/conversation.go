@@ -12,6 +12,8 @@ func (s *State) conversation(c *ui.Context) {
 	s.componentPreview(c, "trace", func() { s.traceCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "marker", func() { s.markerCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.toastPreview) })
 	s.componentPreview(c, "attachment", func() { s.attachmentCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview(c, "bubble", func() { s.bubbleCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.toastPreview) })
+	s.componentPreview(c, "message", func() { s.messageCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.conversationComposition(c)
 	s.conversationPreviewDialogs(c)
 }

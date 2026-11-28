@@ -29,4 +29,8 @@ Bubble、Header/Footer会自动采用Message的End规则。其它直接组件可
 
 Label命名整个原生Article；Sender同时生成默认Header，是兼容入口。只需要无可见Header的语义名称时使用Label。稳定Key保留消息重排/前插后的编辑器身份、焦点与选区；回调和返回的Element只在当前构建中使用。流式内容、动作、分支与错误展示由应用模型组合，不自动启动AI或上传服务。
 
-固定primitive、Vega样式、registry示例及八个独立Message示例均记录在upstream.json。真实原生输入、IME、可选择文字、URL、附件动作和组合已验证；全字体、平台、辅助技术及完整示例视觉矩阵继续跟踪。
+## Gallery 示例
+
+在 Gallery 搜索 **Message** 或「消息组合」，通过「消息配置」切换固定版本的 19 个配置。包括六个指南预览、三个内联用法、两个独立示例以及八个 Create 示例。固定 primitive、Vega 样式和示例源码都有校验记录。 [上游清单](upstream.json) [离线头像来源](../internal/gallery/message-assets/README.md)
+
+群聊示例保留消息侧向、头像占位、消息分组和状态提示。附件组分别横向滚动图片与文件。消息交互示例可复制完整 Markdown 回复，成功后显示两秒确认，也可切换或撤销赞踩。下载、重试和其他演示按钮的实际业务行为由应用接入。平台实机、读屏、触控和完整视觉对照仍待验收。

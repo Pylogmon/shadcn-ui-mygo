@@ -2,6 +2,8 @@
 
 `Bubble` 保留原来的单内容面便利入口。`BubbleWith`、`BubbleContent`、`BubbleGroup` 和 `BubbleReactions` 对应固定源中的独立组合槽位，可在一个外壳中放多个内容面与独立反应层。
 
+在 Gallery 搜索 **Bubble** 或「消息气泡组合」可试用 21 个配置。这包括指南的 9 个预览、一个独立的 Markdown 示例、3 个内联配置与 Create 的 8 个示例。长消息可展开与收起，已读提示和失败详情使用独立弹层。快捷回复和反应按钮显示示例通知，反应位置示例的最后一组按实际布局标为上方末端。 [固定 Bubble 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/bubble.mdx) [固定 Create 示例](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/bubble-example.tsx)
+
 ```go
 conversation.BubbleWith(c, conversation.BubbleProps{
     Key: "reply-1", Variant: conversation.Secondary,
@@ -50,3 +52,5 @@ conversation.BubbleContent(c, conversation.BubbleContentProps{
 仅包含原生文字时，可显式设置`BubbleTrigger.TextOnly: true`，直接使用MyGo的文字Link并从文字获得自然名称。该入口不能放Box、Row、Column或Icon；它保留MyGo的hover下划线，quiet变体使用语义Foreground，可在返回Element上显式TextColor覆盖。
 
 Muted、Outline、Ghost的普通内容、Button及默认组合Link继承祖先文字颜色和字重。默认组合Link不额外添加文字下划线。Tinted与hover按源的OKLCH相对色和混色计算；输入token已转为sRGB，不能恢复其原始广色域坐标。
+
+实机读屏、触控和跨平台视觉对照仍待验收。
