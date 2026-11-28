@@ -17,6 +17,9 @@ type SliderProps struct {
 	Min, Max, Step float64
 	Label          string
 	Disabled       bool
+	// DefaultValues is read once when mounting without a binding. Slider
+	// needs one value, RangeSlider needs two, and SliderValues uses the list.
+	DefaultValues []float64
 	// Invalid marks application validation independently of impossible numeric
 	// constraints. It preserves keyboard/pointer editing of a valid domain.
 	Invalid  bool
@@ -84,19 +87,21 @@ func allowSliderChange(current []float64, edit SliderChange, before func(SliderC
 
 // Slider is a single native focusable slider thumb with shadcn styling.
 func Slider(c *ui.Context, value *float64, p SliderProps) ui.Element {
+	if value == nil {
+		return slider(c, sliderDefaults(p.DefaultValues, 1), p)
+	}
 	return slider(c, sliderBinding{
-		read: func() []float64 {
-			if value == nil {
-				return nil
-			}
-			return []float64{*value}
-		},
+		read:  func() []float64 { return []float64{*value} },
 		write: func(v []float64) { *value = v[0] },
 	}, p)
 }
 
-// RangeSlider selects two ordered endpoints. Both pointers must be distinct.
+// RangeSlider selects two ordered endpoints. A bound range requires two
+// distinct pointers. Two nil pointers allow component-owned defaults.
 func RangeSlider(c *ui.Context, low, high *float64, p SliderProps) ui.Element {
+	if low == nil && high == nil {
+		return slider(c, sliderDefaults(p.DefaultValues, 2), p)
+	}
 	return slider(c, sliderBinding{
 		read: func() []float64 {
 			if low == nil || high == nil || low == high {
@@ -113,20 +118,30 @@ func RangeSlider(c *ui.Context, low, high *float64, p SliderProps) ui.Element {
 // slice renders an inert track. Impossible gap constraints are disabled and
 // exposed as invalid rather than silently reducing the requested gap.
 func SliderValues(c *ui.Context, values *[]float64, p SliderProps) ui.Element {
-	return slider(c, sliderBinding{
-		read: func() []float64 {
-			if values == nil {
-				return nil
-			}
-			return slices.Clone(*values)
-		},
+	if values == nil {
+		return slider(c, sliderBinding{defaults: p.DefaultValues}, p)
+	}
+	return slider(c, boundSliderSlice(values), p)
+}
+
+func sliderDefaults(values []float64, count int) sliderBinding {
+	if len(values) != count {
+		return sliderBinding{}
+	}
+	return sliderBinding{defaults: values}
+}
+
+func boundSliderSlice(values *[]float64) sliderBinding {
+	return sliderBinding{
+		read:  func() []float64 { return slices.Clone(*values) },
 		write: func(v []float64) { copy(*values, v) },
-	}, p)
+	}
 }
 
 type sliderBinding struct {
-	read  func() []float64
-	write func([]float64)
+	read     func() []float64
+	write    func([]float64)
+	defaults []float64
 }
 
 type sliderState struct {
@@ -160,6 +175,11 @@ type sliderDomain struct {
 
 func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	t := theme.TokensOf(c)
+	root := ui.Box(c).Role(ui.RoleGroup).Label(p.Label).Shrink(0).Cursor(ui.CursorPointer)
+	if binding.read == nil {
+		local := ui.Local(root, "shadcn.slider.values", func() []float64 { return slices.Clone(binding.defaults) })
+		binding = boundSliderSlice(local)
+	}
 	values := binding.read()
 	d := sliderLimits(p, len(values))
 	if !d.invalid && len(values) > 0 {
@@ -174,8 +194,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	}
 	disabled := p.Disabled || d.invalid || d.lo == d.hi || len(values) == 0
 	invalid := fieldInputInvalid(c, p.Invalid) || d.invalid
-	root := ui.Box(c).Role(ui.RoleGroup).Label(p.Label).Disabled(disabled).
-		Invalid(invalid).Shrink(0).Cursor(ui.CursorPointer)
+	root.Disabled(disabled).Invalid(invalid)
 	if p.Vertical {
 		root.Width(20).Height(160).Orientation(ui.Vertical)
 	} else {
