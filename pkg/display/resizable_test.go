@@ -285,6 +285,96 @@ func TestResizablePanelGroupCommitsOnlyCompletedUserChanges(t *testing.T) {
 	}
 }
 
+func TestResizablePanelOnResizeReportsNativeAxisAndPreviousSize(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		t.Run(fmt.Sprintf("vertical=%v", vertical), func(t *testing.T) {
+			layout := ResizableLayout{"a": 25, "b": 75}
+			var events []ResizablePanelResize
+			var groupEdits, commits int
+			panelA := ResizablePanelProps{ID: "a", Label: "Tools", MinSize: 25, Collapsible: true, OnResize: func(event ResizablePanelResize) {
+				events = append(events, event)
+			}}
+			panels := []ResizablePanelProps{panelA, {ID: "b", Label: "Work area"}}
+			r := ui.NewTester(func(c *ui.Context) {
+				ResizablePanelGroup(c, &layout, ResizablePanelGroupProps{Vertical: vertical, Panels: panels,
+					OnLayout: func(ResizableLayout) { groupEdits++ }, OnLayoutCommitted: func(ResizableLayout) { commits++ }})
+			}, 401, 401)
+			assert := func(count int, pct float64, dips float32, previous *ResizablePanelSize) {
+				t.Helper()
+				if len(events) != count {
+					t.Fatalf("got %d size events, want %d: %+v", len(events), count, events)
+				}
+				last := events[count-1]
+				if last.ID != "a" || last.Size != (ResizablePanelSize{Percentage: pct, DIPs: dips}) ||
+					(last.Previous == nil) != (previous == nil) || previous != nil && *last.Previous != *previous {
+					t.Fatalf("event %+v (previous %v), want %g%%, %g DIPs, previous %v", last, last.Previous, pct, dips, previous)
+				}
+			}
+			initial := &ResizablePanelSize{Percentage: 25, DIPs: 100}
+			resized := &ResizablePanelSize{Percentage: 25, DIPs: 150}
+			assert(1, 25, 100, nil)
+			r.SetSize(601, 601)
+			assert(2, 25, 150, initial)
+			events[1].Previous.DIPs = -1 // The callback owns this copy.
+			if vertical {
+				r.SetSize(701, 601)
+			} else {
+				r.SetSize(601, 701)
+			}
+			if len(events) != 2 || groupEdits != 0 || commits != 0 {
+				t.Fatalf("parent-only resize reported layout edits or repeated notifications: events=%v edits=%d commits=%d", events, groupEdits, commits)
+			}
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyEnter)
+			assert(3, 0, 0, resized)
+			if groupEdits != 1 || commits != 1 || r.FramePending() {
+				t.Fatalf("collapsed measurement repeated or did not settle: edits=%d commits=%d pending=%t", groupEdits, commits, r.FramePending())
+			}
+			r.Key(0, ui.KeyEnter)
+			assert(4, 25, 150, &ResizablePanelSize{})
+			separator := panelTestAccess(t, r, ui.RoleSplitter, "Resize Tools").Bounds
+			x, y := separator.X+separator.W/2, separator.Y+separator.H/2
+			r.Press(x, y)
+			if vertical {
+				y += 150
+			} else {
+				x += 150
+			}
+			r.Move(x, y)
+			assert(5, 50, 300, resized)
+			if groupEdits != 3 || commits != 2 {
+				t.Fatalf("live drag reported resize/commit out of order: edits=%d commits=%d", groupEdits, commits)
+			}
+			r.Release(x, y)
+			panels[0], panels[1] = panels[1], panels[0]
+			r.Frame()
+			assert(5, 50, 300, resized)
+			if commits != 3 {
+				t.Fatalf("released drag made %d commits, want 3", commits)
+			}
+		})
+	}
+}
+
+func TestResizablePanelOnResizeMeasuresClippedGroup(t *testing.T) {
+	layout := ResizableLayout{"a": 25, "b": 75}
+	var events []ResizablePanelResize
+	r := ui.NewTester(func(c *ui.Context) {
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Box(c).Height(900).Shrink(0)
+			ResizablePanelGroup(c, &layout, ResizablePanelGroupProps{Panels: []ResizablePanelProps{
+				{ID: "a", OnResize: func(event ResizablePanelResize) { events = append(events, event) }}, {ID: "b"},
+			}}).Height(160).Shrink(0)
+		})
+	}, 401, 300)
+	r.SetSize(601, 300)
+	r.Frame()
+	if len(events) != 2 || events[0].Size.DIPs != 100 || events[1].Size.DIPs != 150 ||
+		events[1].Previous == nil || *events[1].Previous != events[0].Size || r.FramePending() {
+		t.Fatalf("clipped pane did not report each native size exactly once: %+v, pending=%t", events, r.FramePending())
+	}
+}
+
 func TestResizablePanelCommitIgnoresStaleDragAndExternalLayouts(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string

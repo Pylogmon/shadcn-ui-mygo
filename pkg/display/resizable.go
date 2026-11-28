@@ -61,6 +61,22 @@ type ResizablePanelProps struct {
 	Collapsible                   bool
 	CollapsedSize                 float64
 	Content                       func(*ui.Context)
+	// OnResize reports the first native measurement and subsequent size changes,
+	// including when the group changes size at the same layout percentage.
+	OnResize func(ResizablePanelResize)
+}
+
+// ResizablePanelSize describes the pane along the group's resize axis.
+// Percentage excludes the space occupied by separators.
+type ResizablePanelSize struct {
+	Percentage float64
+	DIPs       float32
+}
+
+type ResizablePanelResize struct {
+	ID       string
+	Size     ResizablePanelSize
+	Previous *ResizablePanelSize // nil on the first measurement
 }
 
 type ResizablePanelGroupProps struct {
@@ -217,24 +233,20 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	targetSize := p.ResizeTargetMinimumSize.width(c.Preferences().Pointer)
 	root.Children(func() {
 		row := ui.Row(c).Fill().MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
+		var measurements []panelMeasurement
+		separatorCount := max(0, len(values)-1)
 		if p.Vertical {
 			row.Column()
 		}
 		row.Draw(func(_ *ui.Painter, r ui.Rect) {
 			s.bounds = r
-			room := float64(r.W) - float64(max(0, len(values)-1))
-			if p.Vertical {
-				room = float64(r.H) - float64(max(0, len(values)-1))
-			}
-			room = max(0, room)
-			if room != s.room {
+			if room := panelGroupRoom(r, separatorCount, p.Vertical); room != s.room {
 				s.room = room
 				c.Invalidate()
 			}
 		})
 		row.Children(func() {
 			var previousSeparator ui.Element
-			separatorCount := max(0, len(values)-1)
 			separators := make([]ui.Element, 0, separatorCount)
 			nextFocus := -1
 			for i, panel := range p.Panels {
@@ -245,6 +257,9 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				collapsed := valid && limits[i].collapsible && values[i] <= limits[i].collapsed+1e-7 || values[i] <= 1e-7
 				pane := ui.Box(c.Key(key)).Basis(0).Grow(float32(values[i] / 100)).Shrink(1).MinWidth(0).MinHeight(0).Clip().
 					Role(ui.RoleGroup).Label(panelLabel(panel)).AccessHidden(collapsed).IgnoreInput(collapsed)
+				if panel.OnResize != nil {
+					measurements = append(measurements, observePanelSize(pane, panel))
+				}
 				pane.Children(func() {
 					if panel.Content != nil {
 						panel.Content(c)
@@ -437,6 +452,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				separators[nextFocus].Focus()
 			}
 		})
+		watchPanelMeasurements(c, row, measurements, separatorCount, p.Vertical)
 	})
 	commits := s.commits
 	s.commits = nil

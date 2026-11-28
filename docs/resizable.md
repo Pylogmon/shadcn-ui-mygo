@@ -10,6 +10,8 @@
 
 把保存逻辑放在 `OnLayoutCommitted`，拖动松手时会收到一次最终布局，键盘完成调整时会立即收到。取消拖动会恢复起始比例，也保留面板原先记住的展开尺寸。初次显示、应用直接设置布局、取消拖动和松手时回到起始比例都不会触发提交回调。`OnLayout` 仍可用来刷新实时显示，两个回调各自收到独立的布局副本。[固定版布局回调](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L256-L277)
 
+在 `ResizablePanelProps.OnResize` 中可以读取单个面板的实际尺寸。事件包含面板 `ID`、沿调整轴测出的 DIPs，以及扣除分隔条空间后的占比。第一次测量的 `Previous` 为 `nil`，后续事件带上次读数。窗口变宽时，即使布局占比没变，实际宽度变化也会触发回调。这个回调也会报告滚动视口外已经参与布局的面板。 [固定版面板回调契约](https://www.npmjs.com/package/react-resizable-panels/v/4.5.8)
+
 `Vertical` 切换纵向布局，`WithHandle` 显示手柄，`Step` 调整键盘步长，默认每次移动 2 个百分点。F6 和 Shift+F6 在当前组的分隔条之间循环。可用 `SeparatorLabel` 给面板后方的分隔条提供适合当前语言的可访问名称。
 
 分隔线和手柄使用主题的边框色。手柄为 4 × 24 DIP，随分隔线方向旋转。Lyra 与 Sera 使用方角，其余六套共享样式使用主题的 `rounded-lg` 圆角。键盘聚焦时，1 DIP 焦点环沿分隔线绘制。原有 `Resizable` 双面板入口使用 MyGo 原生 Split 外观。
