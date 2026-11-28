@@ -185,6 +185,7 @@
 ## 第六阶段验收与已知限制
 
 - 验证 Windows 和 Linux 实际窗口，以及各平台的读屏、输入法、触屏、多显示器和缩放。完成全组件视觉对照和最终制品的独立消费者复验。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
+- Gallery 的实窗启动和缩窗检查已接入三平台 CI，本地 macOS 实窗已通过。 [复跑命令](consumer-verification.md#gallery-实窗启动与缩窗)
 - Button、Input、Checkbox、Switch 和 Badge 已完成八套样式的明暗对照，包含 224 个样例。 [视觉对照记录](consumer-verification.md#八套样式明暗对照)
 - Gallery 的 66 个组件均已通过搜索定位和明暗截图检查。 [组件图集](consumer-verification.md#gallery-组件明暗图集)
 - 66 项示例另在 500 DIP 窄窗口和 125% 字号下通过入口可见性检查，实际编辑、键盘选择与折叠也已复验。 [窄窗口与放大文字](consumer-verification.md#窄窗口与放大文字)

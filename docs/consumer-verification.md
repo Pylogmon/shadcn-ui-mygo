@@ -118,6 +118,20 @@ Root核验14命令日志、全部Git／ZIP原文、消费者与图片哈希及�
 
 证据保留在 `build/consumer-verification/run-2545679452`。标准收据 `receipt.json` 的 SHA-256 为 `8f30308305c0129b18652e5dcc737eda03dabbf0eab13a7e64a6ce4957e02172`，实窗和平台构建日志在同目录的 `platform` 下。
 
+### Gallery 实窗启动与缩窗
+
+在有图形桌面的 macOS、Linux 或 Windows 上执行：
+
+```sh
+go run ./cmd/gallery -verify-window -lang en
+```
+
+命令打开 Gallery，确认原生窗口可见、取到尺寸吻合的非空画面，再重复检查 500 DIP 窄窗口并自动退出。启动和缩窗均通过时退出码为 0。验证模式使用临时设计状态。
+
+GitHub Actions 的 `native-window` 在三个平台执行同一条命令。Linux 步骤用 Ubuntu 24.04 的 GTK 环境和 Xvfb 虚拟显示器，软件绘制即可执行这项检查。
+
+2026-11-28 在本地 macOS arm64 实窗通过，内容区从 1280 × 827 DIP 缩至 500 × 720 DIP。Linux amd64 和 Windows amd64 已构建，运行结果待 CI 验证。读屏、输入法、触屏与多显示器继续按最终验收清单检查。
+
 ### macOS 键盘与文本输入
 
 同一模块制品在 macOS arm64 实窗通过了 AppKit 键盘和无障碍检查。窗内、独立 Flyout 和平台样式三个只读 Combobox 都能用 Tab 聚焦，系统无障碍接口报告 `AXComboBox`、当前选项 `Go` 和不可写的 `AXValue`。按下方向键、Enter 和空格后，焦点和选值都保持，弹层继续关闭。Tab 和 Shift+Tab 都跳过禁用触发器。

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"log"
 	"os"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -20,7 +21,11 @@ func main() {
 	page := flag.String("page", "overview", "overview, controls, display, content, text-layout, overlays, conversation, navigation or themes")
 	preset := flag.String("preset", "", "load a creator preset JSON file")
 	lang := flag.String("lang", "", "interface language: en or zh-Hans (default: saved or system language)")
+	verifyWindow := flag.Bool("verify-window", false, "check native window startup and resize, then exit")
 	flag.Parse()
+	if *verifyWindow && *snapshot != "" {
+		log.Fatal("-verify-window requires a native window and cannot be combined with -snapshot")
+	}
 	locale := *lang
 	switch locale {
 	case "", gallery.LocaleEnglish, gallery.LocaleChinese:
@@ -29,7 +34,7 @@ func main() {
 	default:
 		log.Fatalf("unsupported Gallery language %q; use en or zh-Hans", locale)
 	}
-	state, err := newGalleryState(*preset, *dark, *snapshot != "")
+	state, err := newGalleryState(*preset, *dark, *snapshot != "" || *verifyWindow)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -50,6 +55,13 @@ func main() {
 			log.Printf("Natural-language date picker: %v", err)
 		}
 	}()
+	result := make(chan error, 1)
+	if *verifyWindow {
+		watchdog := time.AfterFunc(time.Minute, func() {
+			log.Fatal("Gallery native verification timed out waiting for the application")
+		})
+		defer watchdog.Stop()
+	}
 	mygo.App.WhenReady(func() {
 		if locale != "" {
 			mygo.App.SetLocale(locale)
@@ -58,9 +70,25 @@ func main() {
 		state.Window = window
 		state.Popovers = desktop.NewHost(window)
 		window.Show()
+		if *verifyWindow {
+			go func() {
+				result <- checkNativeWindow(window)
+				mygo.App.Quit()
+			}()
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if *verifyWindow {
+		select {
+		case err := <-result:
+			if err != nil {
+				log.Fatal(err)
+			}
+		default:
+			log.Fatal("Gallery closed before native verification finished")
+		}
 	}
 }
 

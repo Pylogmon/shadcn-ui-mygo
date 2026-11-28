@@ -16,7 +16,7 @@ import (
 const presetLoadWarning = "Could not open your saved design. Using defaults."
 const presetSaveWarning = "Could not save your design changes."
 
-func newGalleryState(presetPath string, dark, snapshot bool) (*gallery.State, error) {
+func newGalleryState(presetPath string, dark, isolated bool) (*gallery.State, error) {
 	var state *gallery.State
 	switch {
 	case presetPath != "":
@@ -25,7 +25,7 @@ func newGalleryState(presetPath string, dark, snapshot bool) (*gallery.State, er
 			return nil, err
 		}
 		state = loaded
-	case dark || snapshot:
+	case dark || isolated:
 		state = gallery.New()
 	default:
 		dir, err := mygo.App.Path(mygo.PathAppData)

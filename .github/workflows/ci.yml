@@ -37,3 +37,28 @@ jobs:
           CGO_ENABLED: '0'
           GOOS: '${{ matrix.target.os }}'
           GOARCH: '${{ matrix.target.arch }}'
+  native-window:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04, windows-latest]
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth dbus-x11 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+      - name: Verify Gallery on a virtual display
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session -- go run ./cmd/gallery -verify-window -lang en
+      - name: Verify Gallery on the desktop
+        if: runner.os != 'Linux'
+        run: go run ./cmd/gallery -verify-window -lang en
