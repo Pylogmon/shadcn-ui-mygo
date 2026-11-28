@@ -191,6 +191,7 @@ func (s *State) displays(c *ui.Context) {
 	s.componentPreview(c, "date-picker", func() { s.datePickerCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.recipeProgressPreview(c)
 	s.recipeAvatarPreview(c)
+	s.componentPreview(c, "avatar", func() { s.avatarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.recipeSkeletonPreview(c)
 	s.componentPreview(c, "table", func() { s.tableCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.tableCompositionPreview(c)
