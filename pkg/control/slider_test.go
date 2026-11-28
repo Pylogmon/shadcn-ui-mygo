@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -328,6 +329,51 @@ func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
 	if !slices.Equal(commits, []float64{65, 80, 65, 60, 45, 55}) {
 		t.Fatalf("large step committed an unexpected sequence: %v", commits)
 	}
+}
+
+func TestSliderLocalizedValueTextKeepsTheNativeRange(t *testing.T) {
+	low, high := 1234.5, 1290.25
+	p := SliderProps{Label: "Bandwidth", Max: 2000, Step: .25,
+		Format: &i18n.NumberOptions{MinFractionDigits: 2, MaxFractionDigits: 2},
+	}
+	var committed []float64
+	p.OnValueCommitted = func(change SliderChange) { committed = change.Values }
+	r := tester(func(c *ui.Context) {
+		RangeSlider(c, &low, &high, p)
+	})
+	check := func(lower, upper string) {
+		t.Helper()
+		first := sliderAccess(t, r, "Bandwidth minimum")
+		last := sliderAccess(t, r, "Bandwidth maximum")
+		if first.Value != lower || last.Value != upper || first.Now != low || last.Now != high ||
+			first.Min != 0 || first.Max != high || last.Min != low || last.Max != 2000 || first.Step != .25 || last.Step != .25 {
+			t.Fatalf("localized native thumbs: lower=%+v upper=%+v, expected %q and %q", first, last, lower, upper)
+		}
+	}
+	r.SetLocale("en-US")
+	r.SetRegion(i18n.Region{Locale: "de-DE"})
+	check("1.234,50", "1.290,25")
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyRight)
+	check("1.234,75", "1.290,25")
+	if !slices.Equal(committed, []float64{1234.75, 1290.25}) {
+		t.Fatalf("localized keyboard edit committed text or changed the raw values: %v", committed)
+	}
+	r.SetRegion(i18n.Region{Locale: "fa-IR"})
+	check("۱٬۲۳۴٫۷۵", "۱٬۲۹۰٫۲۵")
+	p.Locale = "en-US"
+	r.Frame()
+	check("1,234.75", "1,290.25")
+	p.FormatValue = func(index int, _ float64) string { return []string{"Lower rate", "Upper rate"}[index] }
+	r.Frame()
+	check("Lower rate", "Upper rate")
+	p.FormatValue, p.Format = nil, nil
+	p.Locale = "de-DE"
+	r.Frame()
+	check("1.234,75", "1.290,25")
+	p.Locale = ""
+	r.Frame()
+	check("1234.75", "1290.25")
 }
 
 func TestSliderOrientationAndRTL(t *testing.T) {

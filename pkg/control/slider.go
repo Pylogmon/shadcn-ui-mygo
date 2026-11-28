@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -38,6 +39,10 @@ type SliderProps struct {
 	// optionally give slots explicit, unique identities across list edits.
 	ThumbIDs    []string
 	ThumbLabels []string
+	// Locale and Format opt into localized accessible value text. Format
+	// uses the window's format locale when Locale is empty.
+	Locale string
+	Format *i18n.NumberOptions
 	// FormatValue supplies accessible value text; the numeric range remains
 	// available to assistive technology independently of this text.
 	FormatValue func(index int, value float64) string
@@ -331,6 +336,21 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	if !finite(largeStep) || largeStep <= 0 {
 		largeStep = max(keyStep, d.hi/10-d.lo/10)
 	}
+	var numberFormatter *i18n.NumberFormatter
+	if p.FormatValue == nil && (p.Locale != "" || p.Format != nil) {
+		locale := p.Locale
+		if locale == "" {
+			locale = c.Region().Locale
+			if locale == "" {
+				locale = c.Locale()
+			}
+		}
+		var options i18n.NumberOptions
+		if p.Format != nil {
+			options = *p.Format
+		}
+		numberFormatter = i18n.NewNumberFormatter(locale, options)
+	}
 	root.Children(func() {
 		for i := range values {
 			key := any(i)
@@ -390,9 +410,14 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			}
 			from, to := d.bounds(values, i)
 			thumb.Range(from, to, values[i]).Step(keyStep)
-			text := strconv.FormatFloat(values[i], 'f', -1, 64)
-			if p.FormatValue != nil {
+			var text string
+			switch {
+			case p.FormatValue != nil:
 				text = p.FormatValue(i, values[i])
+			case numberFormatter != nil:
+				text = numberFormatter.Format(values[i])
+			default:
+				text = strconv.FormatFloat(values[i], 'f', -1, 64)
 			}
 			thumb.Value(text)
 			frac := float32(d.fraction(values[i]))
