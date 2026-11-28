@@ -2,8 +2,9 @@
 
 In the Gallery Navigation page, choose **Context menu configuration**, then
 secondary-click the bordered target or focus it and press the Context Menu
-key / Shift+F10. The target's accessible name is **Context menu target**;
-side examples append `: inline-start`, `: left`, etc. **Open Dialog** opens
+key / Shift+F10. In Flyout mode, a touch hold also opens the menu. The target's
+accessible name is **Context menu target**. Side examples append
+`: inline-start`, `: left`, etc. **Open Dialog** opens
 the actual parent Dialog for the Create dialog example.
 
 This module maps all eleven docs examples and all eleven Create sections at
@@ -29,9 +30,9 @@ byte lengths and SHA-256 values in [source-map.json](source-map.json).
 
 The docs targets use their dashed 16:9 geometry, radius 12 and maximum width
 320 DIPs. Create uses solid 4:1 targets with radius 8. Side target grids adapt
-to available space. Desktop fine-pointer text is shown; source long-press
-strings are retained in target accessibility descriptions and the RTL model,
-without adding a touch long-press recognizer.
+to available space. The visible captions use the desktop source text. Source
+long-press strings are retained in target accessibility descriptions and the
+RTL model.
 
 **Flyout** uses `desktop.ContextMenu`, with the kit's unified shadcn theme in
 an independent native child window. Nested panels contribute to the child
@@ -43,6 +44,8 @@ actions close it. The Gallery uses the source's 192-DIP root and 176-DIP
 submenus for Demo and RTL, and 176 DIPs for the With Inset root. Other
 standard panels measure their content with 144-DIP root and 128-DIP submenu
 minimums. Nested panels remain 4 DIPs apart in both reading directions.
+The touch gesture opens after 500 ms at the original contact point. Early
+release, system cancellation and movement over 10 DIPs end a pending hold.
 
 **Native** uses `desktop.NativeContextMenu` and the operating system's menu
 tracking, painting and placement. Source item labels, selection/disabled
@@ -59,7 +62,7 @@ application values and public menu/focus/image handles, never a frame Context
 or Element. Child callbacks mutate application data only.
 
 `TestContextMenuCompositionsSourceWorkflow` exercises all 22 real configuration
-choices, secondary-click and Context key, disabled actions, submenu paths,
+choices, secondary-click, Context key and a touch hold, disabled actions, submenu paths,
 checkbox/radio values, real parent Dialog, translated RTL, all six styled side
 requests, both routes and page-return state. Set
 `GALLERY_CONTEXT_MENU_COMPOSITION_SNAPSHOT_DIR` to export representative parent

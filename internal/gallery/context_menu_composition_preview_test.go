@@ -383,8 +383,10 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("releasing the opening touch dismissed the menu")
 	}
 	contextCompositionSnapshot(t, s.tester, "context-basic-touch-flyout-dark")
-	s.tester.Key(0, ui.KeyEnd)
-	s.tester.Key(0, ui.KeyEnter)
+	s.tester.UsePointer(ui.PointerTouch, .5)
+	if err := s.tester.Click("Reload"); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	if p.action != "Local context action: Reload" || !r.Focused("Context menu target") {
 		t.Fatal("touch-opened menu did not dispatch Reload and restore target focus")

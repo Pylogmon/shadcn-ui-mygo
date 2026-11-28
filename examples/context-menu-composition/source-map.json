@@ -314,7 +314,7 @@
     }
   ],
   "adaptations": [
-    "Desktop fine-pointer trigger strings are shown; all source long-press strings are retained in target accessibility descriptions and the RTL translation model. No touch long-press recognizer is added.",
+    "Desktop fine-pointer trigger strings are shown. Source long-press strings are retained in target accessibility descriptions and the RTL model. Flyout opens on a 500 ms touch hold and uses a 10-DIP contact anchor at the original point. Native follows system gesture handling.",
     "Docs triggers preserve dashed radius-12 16:9 max-width-320 geometry; Create triggers preserve solid radius-8 4:1 geometry, with responsive side grid.",
     "Material Symbols outline SVGs replace equivalent source icon placeholders; Native route uses shared template native menu images through NewMenuIconSVG. No icon font or network asset.",
     "Flyout uses desktop.ContextMenu in an independent child window; Native uses desktop.NativeContextMenu and keeps OS styling and placement. NativeOS ignores requested CSS width/inset/side.",
