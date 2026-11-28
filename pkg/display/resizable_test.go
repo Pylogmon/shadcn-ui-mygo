@@ -176,6 +176,38 @@ func TestResizablePanelGroupKeyboardRTLVerticalAndAccess(t *testing.T) {
 	}
 }
 
+func TestResizablePanelGroupCyclesSplitterFocusWithF6(t *testing.T) {
+	var layout ResizableLayout
+	p := ResizablePanelGroupProps{Panels: []ResizablePanelProps{
+		{ID: "a", Label: "First", SeparatorLabel: "Resize navigation pane"},
+		{ID: "b", Label: "Second"},
+		{ID: "c", Label: "Third"},
+		{ID: "d", Label: "Fourth"},
+	}}
+	r := panelTester(&layout, &p, nil, false)
+	expectFocus := func(want string) {
+		t.Helper()
+		if !panelTestAccess(t, r, ui.RoleSplitter, want).Focused {
+			t.Fatalf("expected splitter focus on %q", want)
+		}
+		for _, size := range layout {
+			if size != 25 {
+				t.Fatalf("focus navigation resized panes: %v", layout)
+			}
+		}
+	}
+	r.Key(0, ui.KeyTab)
+	expectFocus("Resize navigation pane")
+	r.Key(0, ui.KeyF6)
+	expectFocus("Resize Second")
+	r.Key(0, ui.KeyF6)
+	expectFocus("Resize Third")
+	r.Key(0, ui.KeyF6)
+	expectFocus("Resize navigation pane")
+	r.Key(ui.Shift, ui.KeyF6)
+	expectFocus("Resize Third")
+}
+
 func TestResizablePanelCollapsePreservesContentAndRestoresWithKeyboardAndDrag(t *testing.T) {
 	layout := ResizableLayout{"nav": 30, "body": 70}
 	created := 0

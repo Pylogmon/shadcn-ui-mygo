@@ -52,6 +52,9 @@ type ResizableLayout map[string]float64
 
 type ResizablePanelProps struct {
 	ID, Label string
+	// SeparatorLabel names the splitter following this pane. It defaults to
+	// "Resize " followed by the pane's label, or its ID when unnamed.
+	SeparatorLabel string
 	// All sizes are percentages. MaxSize == 0 means 100; absent layout entries
 	// use DefaultSize, or an equal share when DefaultSize is zero.
 	DefaultSize, MinSize, MaxSize float64
@@ -65,7 +68,8 @@ type ResizablePanelGroupProps struct {
 	Label                          string
 	Vertical, Disabled, WithHandle bool
 	// Step is the percentage moved by an arrow key, default 2. Shift moves ten
-	// steps. Enter collapses/restores an adjacent collapsible panel.
+	// steps. Enter collapses/restores an adjacent collapsible panel. F6 and
+	// Shift+F6 move focus among the splitters in the current group.
 	Step     float64
 	OnLayout func(ResizableLayout)
 }
@@ -177,6 +181,9 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		})
 		row.Children(func() {
 			var previousSeparator ui.Element
+			separatorCount := max(0, len(values)-1)
+			separators := make([]ui.Element, 0, separatorCount)
+			nextFocus := -1
 			for i, panel := range p.Panels {
 				key := any(panel.ID)
 				if !valid {
@@ -197,7 +204,10 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					continue
 				}
 				boundary := i
-				label := "Resize " + panelLabel(panel)
+				label := panel.SeparatorLabel
+				if label == "" {
+					label = "Resize " + panelLabel(panel)
+				}
 				sep := ui.Box(c.Key("separator:" + panel.ID)).Shrink(0).Focusable().Role(ui.RoleSplitter).
 					Label(label).Controls(pane).Disabled(disabled).Invalid(!valid).FocusRingColor(t.Ring).FocusRingOffset(0)
 				if p.Vertical {
@@ -228,11 +238,11 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 						painter.Fill(ui.Rect{X: r.X + (r.W-1)/2, Y: r.Y, W: 1, H: r.H}, line, 0)
 					}
 					if p.WithHandle {
-						w, h := float32(3), float32(12)
+						w, h := float32(4), float32(24)
 						if p.Vertical {
 							w, h = h, w
 						}
-						painter.Fill(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h}, line, 1)
+						painter.Fill(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h}, line, 2)
 					}
 				})
 				sep.HandleInput(func(ev ui.InputEvent) bool {
@@ -275,6 +285,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				if disabled {
 					continue
 				}
+				separators = append(separators, sep)
 				back, forth := ui.KeyLeft, ui.KeyRight
 				if rtl {
 					back, forth = forth, back
@@ -300,6 +311,10 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					delta = minimum - now
 				case sep.Shortcut(0, ui.KeyEnd):
 					delta = maximum - now
+				case sep.Shortcut(0, ui.KeyF6):
+					nextFocus = (boundary + 1) % separatorCount
+				case sep.Shortcut(ui.Shift, ui.KeyF6):
+					nextFocus = (boundary + separatorCount - 1) % separatorCount
 				case sep.Shortcut(0, ui.KeyEnter):
 					target := i
 					if !limits[target].collapsible {
@@ -319,6 +334,9 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				if delta != 0 {
 					write(panelResize(values, limits, boundary, panelKeyboardDelta(values, limits, boundary, delta)))
 				}
+			}
+			if nextFocus >= 0 {
+				separators[nextFocus].Focus()
 			}
 		})
 	})
@@ -394,11 +412,17 @@ func panelLimits(panels []ResizablePanelProps) ([]panelLimit, string, bool) {
 func panelNormalize(values []float64, limits []panelLimit) ([]float64, bool) {
 	v := slices.Clone(values)
 	lo, hi := make([]float64, len(v)), make([]float64, len(v))
+	fits := math.Abs(panelSum(v)-100) <= 1e-10
 	for i, l := range limits {
 		lo[i], hi[i] = l.min, l.max
 		if l.collapsible && v[i] < (l.collapsed+l.min)/2 {
 			lo[i], hi[i] = l.collapsed, l.collapsed
 		}
+		fits = fits && v[i] >= lo[i] && v[i] <= hi[i]
+	}
+	if fits {
+		// Avoid shifting an already valid layout by floating-point roundoff.
+		return v, true
 	}
 	if panelSum(lo) > 100+1e-7 || panelSum(hi) < 100-1e-7 {
 		// Collapsible panes have two valid ranges, not a continuous minimum.
