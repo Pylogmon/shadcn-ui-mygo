@@ -12,6 +12,38 @@ type renderer struct {
 	show func(*ui.Context, ui.Element, string) error
 }
 
+type hoverContactKey struct{}
+type hoverContact struct {
+	blocked bool
+	point   ui.Point
+}
+
+// HoverAllowed distinguishes a hover-capable pointer from the compatibility
+// pointer events sent with a touch contact. Keyboard focus is independent.
+func HoverAllowed(c *ui.Context, anchor ui.Element) bool {
+	if !c.Preferences().AnyHover() {
+		return false
+	}
+	contact := len(anchor.Touches()) != 0
+	s := ui.Local(anchor, hoverContactKey{}, func() hoverContact { return hoverContact{} })
+	if !contact && (!s.blocked || !anchor.Hovered()) {
+		s.blocked = false
+		return true
+	}
+	root := c.Root()
+	x, y, over := root.PointerPosition()
+	x, y = root.LocalToWindow(x, y)
+	point := ui.Point{X: x, Y: y}
+	if contact {
+		s.blocked, s.point = true, point
+		return false
+	}
+	// Some backends leave the compatibility pointer over the trigger after
+	// lifting the finger. New pointer movement can resume hover there.
+	s.blocked = over && point == s.point
+	return !s.blocked
+}
+
 // Bind associates compound-control tooltips with this window's native host.
 // The callback may retain the host, but never a Context or Element. Nil clears
 // the binding; independent child windows start with their own empty binding.
@@ -46,9 +78,10 @@ func InWindow(c *ui.Context, anchor ui.Element, text string, hoverOnly bool, pos
 	}
 	anchor.Description(text)
 	hovered := anchor.Hovered()
+	hoverAllowed := HoverAllowed(c, anchor)
 	var tip ui.Element
 	ui.TooltipBase(c, anchor, func(panel ui.Element) {
-		if hoverOnly && !hovered {
+		if hoverOnly && (!hovered || !hoverAllowed) || hovered && !hoverAllowed && !anchor.FocusVisible() {
 			panel.Size(0, 0).AccessHidden(true)
 			return
 		}

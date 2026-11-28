@@ -354,6 +354,72 @@ func TestTooltipPressCancelsOpeningAndRearmsAfterPointerReentry(t *testing.T) {
 	}
 }
 
+func TestTooltipTouchDoesNotOpenBeforeButtonActivation(t *testing.T) {
+	for _, scenario := range []string{"touch only", "mouse and touch"} {
+		t.Run(scenario, func(t *testing.T) {
+			backend := &fakeBackend{}
+			h := NewHostWithBackend(backend)
+			var changes []bool
+			clicks := 0
+			prefs := ui.Preferences{NoHover: true, NoAnyHover: scenario == "touch only", Pointer: ui.PointerCoarse}
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				c.DisableAnimations()
+				h.BeginFrame()
+				defer h.EndFrame()
+				anchor := ui.Button(c, "Share")
+				if anchor.Clicked() {
+					clicks++
+				}
+				if err := Tooltip(c, h, "share", anchor, "Share details", TooltipProps{
+					TrackCursorAxis: TooltipCursorBoth, OnOpenChange: func(open bool) { changes = append(changes, open) },
+				}); err != nil {
+					t.Fatal(err)
+				}
+				ui.Button(c, "After")
+			}, 360, 180, ui.TesterOptions{Preferences: prefs})
+			trigger, ok := r.AccessByRole(ui.RoleButton, "Share")
+			if !ok || trigger.Description != "Share details" {
+				t.Fatalf("missing accessible description: %+v", trigger)
+			}
+			x, y := trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2
+			r.TouchDown(1, x, y)
+			touchOnly := scenario == "touch only"
+			if touchOnly {
+				r.FingerDown(x, y)
+			} else {
+				// This backend keeps its compatibility pointer at the tap
+				// location instead of synthesizing a pointer-leave event.
+				r.UsePointer(ui.PointerTouch, .5)
+				r.Press(x, y)
+			}
+			r.Advance(time.Second)
+			r.TouchUp(1, x, y)
+			if touchOnly {
+				r.FingerUp(x, y)
+			} else {
+				r.Release(x, y)
+			}
+			r.Advance(time.Second)
+			if clicks != 1 || len(changes) != 0 || len(backend.surfaces) != 0 {
+				t.Fatalf("tap emitted tooltip activity: clicks=%d changes=%v surfaces=%d", clicks, changes, len(backend.surfaces))
+			}
+			r.Key(0, ui.KeyTab)
+			r.Key(ui.Shift, ui.KeyTab)
+			if !h.IsOpen("share") || !r.Focused("Share") {
+				t.Fatal("keyboard focus did not open the tooltip")
+			}
+			r.Key(0, ui.KeyTab)
+			if !touchOnly {
+				r.UsePointer(ui.PointerMouse, 0)
+				r.Move(x+2, y)
+				if !h.IsOpen("share") {
+					t.Fatal("an attached mouse did not open the tooltip after a touch")
+				}
+			}
+		})
+	}
+}
+
 func TestTooltipKeepOpenOnPressPreservesActivationAndEscape(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {

@@ -47,6 +47,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - Message 与 Message Scroller 接入八套共享样式。195 项定向检查通过，覆盖消息行距、页眉和页脚字体、Sera 土耳其语大写及原无障碍名称，以及 RTL 自由阅读、跟随底部和样式切换时按新布局跳转。固定 CSS 度量可重复生成，macOS Gallery 构建通过。本轮排除了上次已在基线复现的 Gallery 聊天输入法测试。 [消息布局](message.md) · [聊天滚动区](message-scroller.md)
 - Message Scroller 的定向检查验证嵌套滚动区仍接收滚轮，同时外层平滑跳转停在当前坐标，后续跳转可正常到达末端。切换到减少动态效果与新命令同帧发生时，新目标覆盖原有动画目标。 [聊天滚动区](message-scroller.md)
 - Message Scroller 按固定源码的触摸移动规则解除回合锚定和自动跳转。MyGo Tester 验证触点刚落下时保持锚定、手指移动后保留自由阅读位置、流式增长不拉回读者，以及消息内原生编辑器继续滑动时外层跳转停止。 [聊天滚动区](message-scroller.md)
+- Tooltip 定向检查先复现触屏轻点前创建独立提示窗口，以及不支持悬停的设备弹出窗内提示。修复后覆盖纯触屏、同时接鼠标的设备、触摸松手后指针仍停在按钮上、正常点击、无障碍描述和键盘显示。 [Tooltip](tooltips.md)
 - 同窗 Popover 和 Hover Card 对照归档的 Vega 样式使用 100 毫秒过渡。Tester 读取实际变换坐标，验证上下、左右、贴边翻向和 RTL。像素与输入检查验证退场淡出时背景仍可点击、弹层脱离读屏树、开启减少动态效果后剩余退场像素立即消失。 [同窗弹层](native-adaptation.md#窗口内与迁移)
 - 平台主题弹层取消了继承自父设计的窗口圆角裁切，子控件使用子窗口实际底色。定向检查验证 NativeHoverCard 在父窗口修改圆角和配色后保留子窗口、输入焦点和选区。先前失败的 Gallery Hover Card 换样式用例通过，覆盖共享复选框刷新与离页后关窗。 [独立窗口弹层](native-adaptation.md)
 - 两个 Tabs 入口接入 MyGo 的 `RoleTabPanel`。定向检查覆盖面板名称、选中标签的 `Controls`、键盘进入和离开、Tab 切换后更新关联，以及 `KeepMounted` 面板隐藏时退出无障碍树。 [Tabs](tabs.md)

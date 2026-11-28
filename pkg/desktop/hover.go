@@ -335,7 +335,8 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		s.text, s.lastRevision = text, p.Revision
 		s.renderRevision++
 	}
-	anchorHot := anchor.Hovered() || focus
+	hoverAllowed := tooltipstyle.HoverAllowed(c, anchor)
+	anchorHot := hoverAllowed && anchor.Hovered() || focus
 	if p.Disabled || text == "" {
 		s.cancel()
 	} else {
@@ -373,7 +374,7 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		}
 	}
 	cursor := tooltipCursorAnchor{}
-	if p.TrackCursorAxis != TooltipCursorNone && s.open && s.tooltipFromPointer {
+	if p.TrackCursorAxis != TooltipCursorNone && s.open && s.tooltipFromPointer && hoverAllowed {
 		// Track the window's point so transforms on the trigger do not skew
 		// it, and a pending CloseDelay can still follow pointer movement.
 		root := c.Root()

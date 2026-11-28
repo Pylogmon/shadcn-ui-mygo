@@ -63,3 +63,24 @@ func TestInWindowTooltipUsesSharedInverseBubble(t *testing.T) {
 		t.Fatalf("window tooltip did not preserve inverse color and focus across corners: Vega %v %v, Lyra %v", vegaCorner, vegaCenter, lyraCorner)
 	}
 }
+
+func TestInWindowTooltipRespectsTouchOnlyPreferencesAndKeepsKeyboard(t *testing.T) {
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		anchor := ui.Button(c, "Share")
+		InWindowTooltip(c, anchor, "Share details", TooltipProps{})
+	}), 400, 220, ui.TesterOptions{Preferences: ui.Preferences{NoHover: true, NoAnyHover: true, Pointer: ui.PointerCoarse}})
+	trigger, ok := r.AccessByRole(ui.RoleButton, "Share")
+	if !ok || trigger.Description != "Share details" {
+		t.Fatalf("missing accessible description: %+v", trigger)
+	}
+	r.Move(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	r.Advance(time.Second)
+	if r.HasText("Share details") {
+		t.Fatal("pointer hover opened a tooltip on a device without hover")
+	}
+	r.Key(0, ui.KeyTab)
+	r.Advance(time.Second)
+	if !r.HasText("Share details") || !r.Focused("Share") {
+		t.Fatal("keyboard focus did not open the tooltip")
+	}
+}
