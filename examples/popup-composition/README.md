@@ -20,6 +20,10 @@ Alignments content intentionally shares one configuration.
 | Popover in Dialog | A real parent Dialog and separate editable popup Context |
 | Translated dimensions | English/Arabic/Hebrew headings, physical/logical sides and source two-row layout |
 
+The Gallery adds **Custom focus**. Opening the preview focuses its Height
+editor. Closing it focuses **Reset preview dimensions**, which can be
+activated with Enter. The preview has its own Width and Height draft.
+
 | HoverCard | Source behavior |
 | --- | --- |
 | Next.js profile | `@nextjs`, framework description, Joined December 2021; 10-ms pointer opening and 100-ms closing |

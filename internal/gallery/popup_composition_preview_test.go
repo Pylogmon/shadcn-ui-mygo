@@ -184,6 +184,35 @@ func TestPopupCompositionsIndependentSourceWorkflow(t *testing.T) {
 	}
 	popupCompositionSnapshot(t, s.tester, "popup-native-form-dark")
 	closeChild(s)
+	choose("Popover configuration", "Custom focus")
+	click("Edit preview dimensions")
+	s = latest()
+	if !s.tester.Focused("Height") {
+		t.Fatal("custom focus did not enter the requested height editor")
+	}
+	s.tester.Key(ui.Cmd, ui.KeyA)
+	s.tester.Type("60px")
+	if p.focusDimensions[1] != "60px" || p.form[1] != "40px" {
+		t.Fatal("typing into the initially focused editor changed the wrong draft")
+	}
+	closeChild(s)
+	if !r.Focused("Reset preview dimensions") {
+		t.Fatal("custom focus did not return to the requested parent action")
+	}
+	r.Key(0, ui.KeyEnter)
+	if p.focusDimensions[1] != "25px" {
+		t.Fatal("the parent action did not accept keyboard input after return")
+	}
+	click("Edit preview dimensions")
+	s = latest()
+	choose("Popover configuration", "Three alignments")
+	if !s.didClose {
+		t.Fatal("changing recipes did not remove the custom-focus popup")
+	}
+	choose("Popover configuration", "Custom focus")
+	if r.Focused("Reset preview dimensions") {
+		t.Fatal("returning to the recipe replayed focus from an unmounted popup")
+	}
 	choose("Popover configuration", "Three alignments")
 	for _, pair := range []struct {
 		label     string

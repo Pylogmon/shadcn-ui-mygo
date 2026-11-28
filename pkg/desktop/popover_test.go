@@ -218,6 +218,137 @@ func TestPopoverNativeDismissalAndDisappearingAnchor(t *testing.T) {
 	}
 }
 
+func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		native, reduced bool
+	}{
+		{name: "styled"},
+		{name: "styled reduced", reduced: true},
+		{name: "platform", native: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &presenceBackend{}
+			host := NewHostWithBackend(backend)
+			build := Popover
+			if tc.native {
+				build = NativePopover
+			}
+			var initial, restored ui.Handle
+			var first, second string
+			open, visible, suppressReturn := true, true, false
+			dismissals := 0
+			options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduced}}
+			parent := ui.NewTesterWith(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				ui.Button(c, "Parent action").Bind(&initial)
+				if visible {
+					anchor := ui.Button(c, "Popover opener")
+					err := build(c, host, "focus", anchor, &open, PopoverProps{
+						InitialFocus: &initial, ReturnFocus: &restored, NoFocusRestore: suppressReturn,
+						OnDismiss: func() { dismissals++ },
+					}, func(child *ui.Context) {
+						ui.TextInput(child, &first).Label("First field").Bind(&restored)
+						ui.TextInput(child, &second).Label("Second field").Bind(&initial)
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				// These handles also bind in the child. Each request must
+				// address the specified window, even with several bindings.
+				ui.Button(c, "Restore here").Bind(&restored)
+			}, 400, 240, options)
+			click := func(tester *ui.Tester, label string) {
+				t.Helper()
+				if err := tester.Click(label); err != nil {
+					t.Fatal(err)
+				}
+			}
+			surface := backend.surfaces[0]
+			child := ui.NewTesterWith(surface.view, 288, 200, options)
+			if !child.Focused("Second field") || parent.Focused("Parent action") {
+				t.Fatal("initial focus did not target the child binding")
+			}
+			child.Type("second")
+			click(child, "First field")
+			parent.Frame()
+			child.Advance(150 * time.Millisecond)
+			child.Type("first")
+			if first != "first" || second != "second" {
+				t.Fatalf("initial focus repeated or selected the wrong editor: %q, %q", first, second)
+			}
+
+			click(parent, "Parent action")
+			surface.dismiss()
+			if !tc.native && !tc.reduced {
+				child.Frame()
+				child.Advance(30 * time.Millisecond)
+				parent.Frame()
+				if !parent.Focused("Parent action") || dismissals != 0 || surface.closes != 0 {
+					t.Fatal("return focus ran before the styled exit")
+				}
+				open = true
+				parent.Frame()
+				child.Frame()
+				child.Advance(150 * time.Millisecond)
+				if !child.Focused("Second field") || !parent.Focused("Parent action") || dismissals != 0 {
+					t.Fatal("a reversed exit did not reenter the child or incorrectly restored parent focus")
+				}
+				surface.dismiss()
+				child.Frame()
+				child.Advance(150 * time.Millisecond)
+			}
+			parent.Frame()
+			if open || !parent.Focused("Restore here") || dismissals != 1 || surface.closes != 1 {
+				t.Fatal("completed dismissal failed to restore the parent binding once")
+			}
+
+			open = true
+			parent.Frame()
+			next := backend.surfaces[1]
+			child = ui.NewTesterWith(next.view, 288, 200, options)
+			if !child.Focused("Second field") {
+				t.Fatal("a fresh child surface did not receive initial focus")
+			}
+			click(parent, "Parent action")
+			open = false
+			parent.Frame()
+			child.Frame()
+			child.Advance(150 * time.Millisecond)
+			parent.Frame()
+			if !parent.Focused("Restore here") || next.closes != 1 || dismissals != 1 {
+				t.Fatal("a controlled close did not restore focus to the current parent control")
+			}
+
+			open, suppressReturn = true, true
+			parent.Frame()
+			suppressed := backend.surfaces[2]
+			child = ui.NewTesterWith(suppressed.view, 288, 200, options)
+			click(parent, "Parent action")
+			host.Close("focus")
+			child.Frame()
+			child.Advance(150 * time.Millisecond)
+			parent.Frame()
+			if open || !parent.Focused("Parent action") || suppressed.closes != 1 || dismissals != 1 {
+				t.Fatal("explicit close failed to honor NoFocusRestore")
+			}
+
+			open, suppressReturn = true, false
+			parent.Frame()
+			removed := backend.surfaces[3]
+			visible = false
+			parent.Frame()
+			removed.onClosed()
+			parent.Frame()
+			if open || !parent.Focused("Parent action") || removed.closes != 1 || dismissals != 1 {
+				t.Fatal("unmount or an obsolete native notification stole focus or closed again")
+			}
+		})
+	}
+}
+
 func TestPopoverReplacedSurfaceRejectsLateNativeCloseAndTransfersOpenState(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)

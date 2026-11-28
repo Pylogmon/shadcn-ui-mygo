@@ -22,10 +22,11 @@ type popupCompositionPreviewState struct {
 	alignmentOffset                      float64
 	lastPopover, lastHover, lastLanguage string
 	dimensions                           [4]string
-	form                                 [2]string
+	form, focusDimensions                [2]string
 	opens                                map[string]*bool
 	popoverDialog, hoverDialog           bool
 	popoverReturn, hoverReturn           ui.Handle
+	initialHeight, resetDimensions       ui.Handle
 	popupError                           string
 }
 
@@ -33,6 +34,7 @@ var popupPopoverRecipes = []control.Option{
 	{Value: "dimensions", Label: "Four dimensions"},
 	{Value: "basic", Label: "Basic header"},
 	{Value: "form", Label: "Dimensions form"},
+	{Value: "focus", Label: "Custom focus"},
 	{Value: "alignments", Label: "Three alignments"},
 	{Value: "sides", Label: "Six sides"},
 	{Value: "dialog", Label: "Popover in Dialog"},
@@ -60,6 +62,7 @@ func (p *popupCompositionPreviewState) initialize(native bool) {
 	p.lastPopover, p.lastHover, p.lastLanguage = p.popoverRecipe, p.hoverRecipe, p.language
 	p.dimensions = [4]string{"100%", "300px", "25px", "none"}
 	p.form = [2]string{"100%", "25px"}
+	p.focusDimensions = p.form
 	p.opens = map[string]*bool{}
 }
 
@@ -79,7 +82,7 @@ func (p *popupCompositionPreviewState) close(h *desktop.Host, prefix string) {
 		}
 	}
 	if h != nil {
-		for _, suffix := range []string{"dimensions", "basic", "form", "dialog", "profile", "left", "top", "bottom", "right", "inline-start", "inline-end", "start", "center", "end", "controlled"} {
+		for _, suffix := range []string{"dimensions", "basic", "form", "focus", "dialog", "profile", "left", "top", "bottom", "right", "inline-start", "inline-end", "start", "center", "end", "controlled"} {
 			h.Close(prefix + suffix)
 		}
 	}
@@ -265,7 +268,7 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	if kind == "dimensions" {
 		width, height = 320, 300
 	}
-	if kind == "form" {
+	if kind == "form" || kind == "focus" {
 		width, height = 256, 240
 	}
 	if kind == "side" || kind == "alignment" {
@@ -275,6 +278,9 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	props := desktop.PopoverProps{Label: label + " popup", Side: popupSide, Align: align, Width: width, Height: height, FitContent: true, MaxHeight: 480, Gap: 4, ContentRole: ui.RoleNone}
 	if kind == "alignment" {
 		props.AlignOffset = float32(p.alignmentOffset)
+	}
+	if kind == "focus" {
+		props.InitialFocus, props.ReturnFocus = &p.initialHeight, &p.resetDimensions
 	}
 	draw := desktop.Popover
 	if native {
@@ -294,7 +300,7 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 			title, description = "Popover in Dialog", "This popover appears inside a dialog. Click the button to open it."
 		}
 		popupHeader(child, native, title, description, ui.RoleDialog, kind == "dimensions", func(current *ui.Context) {
-			if kind == "dimensions" || kind == "form" {
+			if kind == "dimensions" || kind == "form" || kind == "focus" {
 				p.fields(current, native, kind)
 			}
 		})
@@ -314,11 +320,15 @@ func popupFont(c *ui.Context, native bool) float32 {
 func (p *popupCompositionPreviewState) fields(c *ui.Context, native bool, kind string) {
 	labels := []string{"Width", "Max. width", "Height", "Max. height"}
 	values := []*string{&p.dimensions[0], &p.dimensions[1], &p.dimensions[2], &p.dimensions[3]}
-	if kind == "form" {
-		labels, values = []string{"Width", "Height"}, []*string{&p.form[0], &p.form[1]}
+	if kind != "dimensions" {
+		dimensions := &p.form
+		if kind == "focus" {
+			dimensions = &p.focusDimensions
+		}
+		labels, values = []string{"Width", "Height"}, []*string{&dimensions[0], &dimensions[1]}
 	}
 	gap := float32(8)
-	if kind == "form" {
+	if kind != "dimensions" {
 		gap = 16
 	}
 	ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Children(func() {
@@ -339,6 +349,9 @@ func (p *popupCompositionPreviewState) fields(c *ui.Context, native bool, kind s
 					input = control.Input(c, values[i], control.InputProps{Label: tr(c, name)})
 				}
 				input.LabelledBy(caption).MinWidth(0)
+				if kind == "focus" && i == 1 {
+					input.Bind(&p.initialHeight)
+				}
 				if kind == "dimensions" {
 					input.ColumnSpan(2).FillWidth()
 					if !native {
@@ -367,6 +380,13 @@ func (p *popupCompositionPreviewState) popoverExamples(c *ui.Context, h *desktop
 			align = "center"
 		}
 		p.popover(c, h, native, "source-popover:"+p.popoverRecipe, label, p.popoverRecipe, align, "en")
+	case "focus":
+		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			p.popover(c, h, native, "source-popover:focus", tr(c, "Edit preview dimensions"), "focus", "start", "en")
+			if control.Button(c, tr(c, "Reset preview dimensions"), control.ButtonProps{Variant: control.Outline}).Bind(&p.resetDimensions).Clicked() {
+				p.focusDimensions = [2]string{"100%", "25px"}
+			}
+		})
 	case "alignments":
 		p.choose(c, h, native, "source-popover-alignment-direction", &p.alignmentDirection, control.SelectProps{
 			Label: tr(c, "Popover alignment direction"), Options: localizedOptions(c, []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}),

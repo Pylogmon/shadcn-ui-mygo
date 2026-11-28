@@ -10,6 +10,7 @@ import (
 	"math"
 	"runtime"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -98,6 +99,12 @@ type PopoverProps struct {
 	FitContent                               bool
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
 	NonFocusable                             bool
+	// InitialFocus identifies a control in the child window. It is focused
+	// once when the control is built during the first visible child frame.
+	InitialFocus *ui.Handle
+	// ReturnFocus identifies a control in the parent window to focus after
+	// dismissal. Nil returns focus to the anchor. NoFocusRestore takes precedence.
+	ReturnFocus *ui.Handle
 	// NoFocusRestore leaves the parent's existing keyboard focus unchanged on
 	// dismissal. Hover-opened inactive windows use it to avoid turning a
 	// pointer-only preview into anchor focus (and immediately reopening it).
@@ -147,6 +154,7 @@ type entry struct {
 	reduced                                  bool
 	fontSize                                 float32
 	anchor                                   ui.Handle
+	parent                                   weak.Pointer[ui.Context]
 	surface                                  Surface
 	generation                               uint64
 	seen                                     uint64
@@ -158,8 +166,9 @@ type entry struct {
 	presentation                             ui.MenuPresentation
 	direction                                ui.Direction
 	closing, nativeDismiss, removeAfterClose bool
-	presented                                bool
+	presented, initialFocusHandled           bool
 }
+type popupReturnFocusKey struct{ popup *entry }
 
 // NewHostWithBackend creates an isolated host, primarily for backend adapters
 // and deterministic tests. A nil backend returns an error from Popover.
@@ -184,7 +193,7 @@ func (h *Host) EndFrame() {
 			if e.props.onAnchorRemoved != nil {
 				e.props.onAnchorRemoved()
 			}
-			h.closeEntry(e)
+			h.discardEntry(e)
 			delete(h.entries, key)
 		}
 	}
@@ -218,7 +227,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	}
 	e := h.entries[key]
 	if e == nil {
-		e = &entry{}
+		e = &entry{parent: weak.Make(c)}
 		h.entries[key] = e
 	}
 	e.seen = h.frame
@@ -367,7 +376,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		e.generation++
 		e.surface = nil
 		remove := e.removeAfterClose
-		e.presented = false
+		e.presented, e.initialFocusHandled = false, false
 		e.closing, e.nativeDismiss, e.removeAfterClose = false, false, false
 		if remove {
 			h.deleteEntry(e)
@@ -375,9 +384,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		if e.open != nil {
 			*e.open = false
 		}
-		if !e.props.NonFocusable && !e.props.NoFocusRestore {
-			e.anchor.Focus()
-		}
+		e.restoreFocus()
 		if e.props.OnDismiss != nil {
 			e.props.OnDismiss()
 		}
@@ -562,6 +569,19 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			})
 		}
 	})
+	target := e.props.InitialFocus
+	if e.closing {
+		// The exit makes the child tree inert. If that exit reverses, the
+		// newly interactive child needs its opening focus again.
+		e.initialFocusHandled = false
+	} else if !e.initialFocusHandled && e.open != nil && *e.open && (target == nil || !c.WindowHidden()) {
+		e.initialFocusHandled = true
+		if target != nil && !e.props.NonFocusable {
+			if element := c.Resolve(*target); element.Valid() && !element.IsDisabled() {
+				target.Focus(c)
+			}
+		}
+	}
 	// Native input arrives before controls process their Clicked/Changed
 	// state. Notify the parent only after the child content has applied it.
 	// Closing itself by writing *open=false is also observed here; the parent
@@ -685,7 +705,7 @@ func (h *Host) releaseSurface(e *entry) {
 	e.generation++
 	surface := e.surface
 	e.surface = nil
-	e.presented = false
+	e.presented, e.initialFocusHandled = false, false
 	e.closing, e.nativeDismiss, e.removeAfterClose = false, false, false
 	if surface != nil {
 		if interceptor, ok := surface.(DismissInterceptor); ok {
@@ -695,11 +715,54 @@ func (h *Host) releaseSurface(e *entry) {
 	}
 }
 func (h *Host) closeEntry(e *entry) {
+	if e.surface != nil {
+		e.restoreFocus()
+	}
+	h.discardEntry(e)
+}
+
+func (e *entry) restoreFocus() {
+	if e.props.NonFocusable || e.props.NoFocusRestore {
+		return
+	}
+	parent := e.parent.Value()
+	if parent == nil {
+		return
+	}
+	target := e.props.ReturnFocus
+	if target == nil {
+		e.anchor.Focus(parent)
+		return
+	}
+	if !parent.Valid() {
+		if bounds := target.Bounds(parent); bounds.W > 0 && bounds.H > 0 {
+			target.Focus(parent)
+		}
+		return
+	}
+	// A close during the parent build may remove the destination or build it
+	// later in the same frame. Check the committed parent before requesting focus.
+	parent.Root().Children(func() {
+		ui.Box(parent.Key(popupReturnFocusKey{e})).Absolute().Left(0).Top(0).Size(1, 1).IgnoreInput(true).AccessHidden(true).
+			Draw(func(_ *ui.Painter, _ ui.Rect) {
+				if e.open != nil && *e.open {
+					return
+				}
+				element := parent.Resolve(*target)
+				if !element.Valid() || element.IsDisabled() {
+					return
+				}
+				if bounds := element.Bounds(); bounds.W > 0 && bounds.H > 0 {
+					target.Focus(parent)
+				}
+			})
+	})
+}
+
+// An unmounted anchor has no active focus destination.
+func (h *Host) discardEntry(e *entry) {
 	if e.open != nil {
 		*e.open = false
-	}
-	if e.surface != nil && !e.props.NonFocusable && !e.props.NoFocusRestore {
-		e.anchor.Focus()
 	}
 	e.awaitedAnchor = false
 	h.releaseSurface(e)
