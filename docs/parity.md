@@ -115,10 +115,10 @@ composition; they do not automatically supply missing upstream behavior.
    chart/sidebar pairs, nested custom themes, alpha compositing, gamut mapping,
    contrast, live system appearance changes and saved explicit modes. The 24 registry presets and 26 full Tailwind scales are now generated
    from archived, SHA-256-pinned upstream sources; partial brand overrides merge
-   onto Neutral exactly as recorded in the source manifest. Native macOS
-   Gallery restarts restore the chosen mode and design settings. A tester
-   exercises live appearance changes in the restored system mode. Per-component
-   visual checks and Windows/Linux native preference restoration remain.
+   onto Neutral exactly as recorded in the source manifest. Gallery restores
+   explicit dark appearance in a fresh process on macOS, Windows and Linux
+   in CI. A tester exercises live appearance changes in the restored system
+   mode. Per-component visual checks and live native system changes remain.
 4. **Motion completeness:** verify enter/exit, state changes, reversal,
    interruption, matched indicators, layout/drag animations and zero animation
    under reduced motion for every affected component. The existence of motion

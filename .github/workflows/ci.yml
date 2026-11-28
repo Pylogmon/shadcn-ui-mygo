@@ -62,11 +62,11 @@ jobs:
       - name: Verify Gallery on the desktop
         if: runner.os != 'Linux'
         run: go run ./cmd/gallery -verify-window -lang en
-      - name: Verify Gallery keyboard and theme on a virtual display
+      - name: Verify Gallery interactions on a virtual display
         if: runner.os == 'Linux'
         run: >-
           xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session --
-          go test -tags gallery_native_e2e -run '^TestNativeGallery(Dialog|Preferences)$' -count=1 -v ./cmd/gallery
-      - name: Verify Gallery keyboard and theme on the desktop
+          go test -tags gallery_native_e2e -run '^TestNativeGallery(Dialog|Popover|Preferences)$' -count=1 -v ./cmd/gallery
+      - name: Verify Gallery interactions on the desktop
         if: runner.os != 'Linux'
-        run: go test -tags gallery_native_e2e -run '^TestNativeGallery(Dialog|Preferences)$' -count=1 -v ./cmd/gallery
+        run: go test -tags gallery_native_e2e -run '^TestNativeGallery(Dialog|Popover|Preferences)$' -count=1 -v ./cmd/gallery

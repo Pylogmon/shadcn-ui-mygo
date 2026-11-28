@@ -150,7 +150,15 @@ GitHub Actions 的 `native-window` 在三个平台执行同一条命令。Linux 
 go test -tags gallery_native_e2e -run '^TestNativeGalleryDialog$' -count=1 -v ./cmd/gallery
 ```
 
-检查会打开独立的 Gallery 测试进程。通过 MyGo 发送 Enter、Tab、Shift+Tab、全选和文字提交，检查两个输入框的焦点和实际内容。Escape 关闭弹窗并把焦点还给打开按钮，再次打开时保留草稿。已在本地 macOS 实窗通过，Windows 和 Linux 同一流程已接入 CI。平台读屏器和真实输入法候选窗继续单独验收。
+检查会打开独立的 Gallery 测试进程。通过 MyGo 发送 Enter、Tab、Shift+Tab、全选和文字提交，检查两个输入框的焦点和实际内容。Escape 关闭弹窗并把焦点还给打开按钮，再次打开时保留草稿。macOS、Windows 和 Linux 的实窗任务均通过。平台读屏器和真实输入法候选窗继续单独验收。 [三平台运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46142265190)
+
+### Gallery 独立浮层键盘
+
+```sh
+go test -tags gallery_native_e2e -run '^TestNativeGalleryPopover$' -count=1 -v ./cmd/gallery
+```
+
+检查从主窗口按 Enter 打开独立的 Popover 窗口，编辑其中的输入框，再按 Escape。检查会确认浮层窗口关闭、焦点回到主窗口的打开按钮，以及重新打开后仍能读取编辑过的文字。本地 macOS 实窗通过，Windows 和 Linux 的同项结果待 CI 验证。
 
 ### Gallery 实窗主题保存
 
@@ -158,7 +166,7 @@ go test -tags gallery_native_e2e -run '^TestNativeGalleryDialog$' -count=1 -v ./
 go test -tags gallery_native_e2e -run '^TestNativeGalleryPreferences$' -count=1 -v ./cmd/gallery
 ```
 
-检查使用临时配置目录启动 Gallery，读取浅色设置，操作界面里的主题按钮切到深色，并核对写入的设计文件。随后启动一个新进程，确认界面从该文件恢复深色。已在本地 macOS 连续通过两轮，Windows 和 Linux 同一流程已接入 CI。
+检查使用临时配置目录启动 Gallery，读取浅色设置，操作界面里的主题按钮切到深色，并核对写入的设计文件。随后启动一个新进程，确认界面从该文件恢复深色。macOS、Windows 和 Linux 的实窗任务均通过。 [三平台运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46142265190)
 
 ### macOS 键盘与文本输入
 

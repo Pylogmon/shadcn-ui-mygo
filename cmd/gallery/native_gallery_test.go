@@ -116,6 +116,58 @@ func TestNativeGalleryPreferences(t *testing.T) {
 	})
 }
 
+func TestNativeGalleryPopover(t *testing.T) {
+	d := launchNativeGallery(t, t.TempDir(), "-dark", "-page", "overlays")
+	d.waitForWindow(t)
+	parent := d.window
+	trigger := d.tree(t).find("button", "Popover")
+	if trigger.ID == "" || slices.Contains(trigger.States, "offscreen") {
+		t.Fatal("Popover button is missing from the native window")
+	}
+	open := func() {
+		t.Helper()
+		d.keys(t, "Enter")
+		d.window = d.findWindow(t, func(w nativeGalleryWindow) bool {
+			return w.Visible && w.Kind == "content" && w.ID != parent
+		})
+		d.idle(t)
+	}
+	d.call(t, "act", map[string]any{"window": parent, "id": trigger.ID, "action": "focus"}, nil)
+	open()
+
+	field := d.tree(t).find("textField", "Layer name")
+	if field.ID == "" || field.Value != "Sofia Davis" {
+		t.Fatalf("unexpected Layer name in the separate popover window: %+v", field)
+	}
+	d.call(t, "act", map[string]any{"window": d.window, "id": field.ID, "action": "focus"}, nil)
+	d.keys(t, "CmdOrCtrl+A")
+	const draft = "Layer edited in the popover"
+	d.input(t, map[string]string{"type": "text", "text": draft})
+	if got := d.tree(t).find("textField", "Layer name").Value; got != draft {
+		t.Fatalf("popover text is %q, want %q", got, draft)
+	}
+
+	child := d.window
+	d.call(t, "input", map[string]any{"window": child, "events": []map[string]string{{"type": "key", "key": "Escape"}}}, nil)
+	d.window = parent
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		windows := d.windows(t)
+		closed := !slices.ContainsFunc(windows, func(w nativeGalleryWindow) bool { return w.ID == child })
+		if closed && d.tree(t).Focus == trigger.ID {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Escape did not close the popover window and restore focus to its opener")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	open()
+	if got := d.tree(t).find("textField", "Layer name").Value; got != draft {
+		t.Fatalf("reopened popover text is %q, want %q", got, draft)
+	}
+}
+
 type nativeGalleryDriver struct {
 	conn   net.Conn
 	send   *json.Encoder
@@ -164,22 +216,32 @@ func launchNativeGallery(t *testing.T, appData string, args ...string) *nativeGa
 
 func (d *nativeGalleryDriver) waitForWindow(t *testing.T) {
 	t.Helper()
+	d.window = d.findWindow(t, func(w nativeGalleryWindow) bool {
+		return w.Visible && w.Title == "shadcn/ui — Native Go" && w.Kind == "content"
+	})
+	d.idle(t)
+}
+
+type nativeGalleryWindow struct {
+	ID          int
+	Visible     bool
+	Title, Kind string
+}
+
+func (d *nativeGalleryDriver) windows(t *testing.T) []nativeGalleryWindow {
+	t.Helper()
+	var result struct{ Windows []nativeGalleryWindow }
+	d.call(t, "windows", nil, &result)
+	return result.Windows
+}
+
+func (d *nativeGalleryDriver) findWindow(t *testing.T, match func(nativeGalleryWindow) bool) int {
+	t.Helper()
 	stop := time.Now().Add(20 * time.Second)
 	for {
-		var result struct {
-			Windows []struct {
-				ID      int
-				Visible bool
-				Title   string
-				Kind    string
-			}
-		}
-		d.call(t, "windows", nil, &result)
-		for _, window := range result.Windows {
-			if window.Visible && window.Title == "shadcn/ui — Native Go" && window.Kind == "content" {
-				d.window = window.ID
-				d.idle(t)
-				return
+		for _, window := range d.windows(t) {
+			if match(window) {
+				return window.ID
 			}
 		}
 		if time.Now().After(stop) {
