@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -17,12 +18,17 @@ import (
 // identical in both styles.
 type DatePickerProps struct {
 	Placeholder, Label, Format string
-	Disabled                   bool
-	Calendar                   display.CalendarProps
-	ShowTime                   bool
-	TimeLabel                  string
-	Presets                    []display.DatePreset
-	RangePresets               []display.DateRangePreset
+	// FormatDate optionally localizes the trigger's selected dates. It takes
+	// precedence over the Go Format layout.
+	FormatDate func(time.Time) string
+	// BuildTrigger optionally builds the real parent-window button.
+	BuildTrigger func(*ui.Context, string) ui.Element
+	Disabled     bool
+	Calendar     display.CalendarProps
+	ShowTime     bool
+	TimeLabel    string
+	Presets      []display.DatePreset
+	RangePresets []display.DateRangePreset
 	// Popup controls the independent window. Structural calendar options and
 	// controlled values refresh automatically; increment Popup.Revision when
 	// mutable matcher/renderer closures change without structural data changes.
@@ -31,6 +37,12 @@ type DatePickerProps struct {
 	// date can be chosen and its time edited before the window closes.
 	Confirm                 bool
 	ApplyLabel, CancelLabel string
+	// KeepOpenOnSelect leaves an immediately published selection open. Apply
+	// and Cancel always close a confirming picker.
+	KeepOpenOnSelect bool
+	// LiveRange publishes the first endpoint as well as complete ranges when
+	// KeepOpenOnSelect is enabled and the picker does not require confirmation.
+	LiveRange bool
 	// Footer receives the CHILD context. Calendar.Footer is deliberately
 	// rejected because a zero-argument callback may retain a parent frame.
 	Footer        func(*ui.Context)
@@ -51,18 +63,21 @@ type desktopDateState struct {
 // Structural configuration changes refresh an open child without causing
 // idle redraws. Mutable matcher/content closures use Popup.Revision explicitly.
 type pickerOptions struct {
-	Placeholder, Label, Format, TimeLabel, ApplyLabel, CancelLabel string
-	Disabled, ShowTime, Confirm                                    bool
-	CalendarLabel                                                  string
-	Month, DefaultMonth, StartMonth, EndMonth, MinDate, MaxDate    time.Time
-	Location                                                       *time.Location
-	WeekStartsOn                                                   int
-	NumberOfMonths, Caption, Min, Max                              int
-	CalendarSystem                                                 display.CalendarSystem
-	CalendarDirection                                              int
-	HideOutside, FixedWeeks, WeekNumbers, DisableNavigation        bool
-	Vertical, Reverse, Paged, Required, ExcludeDisabled            bool
-	Presets, RangePresets                                          string
+	Placeholder, Label, Format, TimeLabel, ApplyLabel, CancelLabel   string
+	Disabled, ShowTime, Confirm                                      bool
+	KeepOpenOnSelect, LiveRange                                      bool
+	CalendarLabel, CalendarLocale                                    string
+	CalendarCellSize                                                 uint32
+	FirstWeekContainsDate                                            int
+	Month, DefaultMonth, StartMonth, EndMonth, MinDate, MaxDate      time.Time
+	Location                                                         *time.Location
+	WeekStartsOn                                                     int
+	NumberOfMonths, Caption, Min, Max                                int
+	CalendarSystem                                                   display.CalendarSystem
+	CalendarDirection                                                int
+	HideOutside, FixedWeeks, WeekNumbers, DisableNavigation          bool
+	Vertical, Reverse, Paged, Required, ExcludeDisabled, ExtendRange bool
+	Presets, RangePresets                                            string
 }
 
 func pickerOptionsOf(p DatePickerProps) pickerOptions {
@@ -87,11 +102,12 @@ func pickerOptionsOf(p DatePickerProps) pickerOptions {
 		ranges = fmt.Appendf(ranges, "%q/%v/%s/%v/%s/%t;", preset.Label, preset.Range.From, preset.Range.From.Location(), preset.Range.To, preset.Range.To.Location(), preset.Disabled)
 	}
 	return pickerOptions{Placeholder: p.Placeholder, Label: p.Label, Format: p.Format, TimeLabel: p.TimeLabel, ApplyLabel: p.ApplyLabel, CancelLabel: p.CancelLabel,
-		Disabled: p.Disabled, ShowTime: p.ShowTime, Confirm: p.Confirm, CalendarLabel: q.Label,
+		Disabled: p.Disabled, ShowTime: p.ShowTime, Confirm: p.Confirm, KeepOpenOnSelect: p.KeepOpenOnSelect, LiveRange: p.LiveRange,
+		CalendarLabel: q.Label, CalendarLocale: q.Locale, CalendarCellSize: math.Float32bits(q.CellSize), FirstWeekContainsDate: q.FirstWeekContainsDate,
 		Month: month, DefaultMonth: q.DefaultMonth, StartMonth: q.StartMonth, EndMonth: q.EndMonth, MinDate: q.MinDate, MaxDate: q.MaxDate, Location: q.Location, WeekStartsOn: week,
 		NumberOfMonths: q.NumberOfMonths, Caption: int(q.Caption), Min: q.Min, Max: q.Max, CalendarSystem: q.System, CalendarDirection: direction,
 		HideOutside: q.HideOutsideDays, FixedWeeks: q.FixedWeeks, WeekNumbers: q.WeekNumbers, DisableNavigation: q.DisableNavigation,
-		Vertical: q.VerticalMonths, Reverse: q.ReverseMonths, Paged: q.PagedNavigation, Required: q.Required, ExcludeDisabled: q.ExcludeDisabled,
+		Vertical: q.VerticalMonths, Reverse: q.ReverseMonths, Paged: q.PagedNavigation, Required: q.Required, ExcludeDisabled: q.ExcludeDisabled, ExtendRange: q.ExtendRange,
 		Presets: string(presets), RangePresets: string(ranges)}
 }
 
@@ -107,8 +123,8 @@ func NativeDatePicker(c *ui.Context, h *Host, key string, date *time.Time, p Dat
 	return datePicker(c, h, key, date, nil, p, true)
 }
 
-// DateRangePicker isolates an incomplete range in the child. The caller's
-// value changes only after both endpoints are valid, or after explicit Apply.
+// DateRangePicker isolates an incomplete range in the child by default.
+// Set LiveRange and KeepOpenOnSelect to publish intermediate selections.
 func DateRangePicker(c *ui.Context, h *Host, key string, date *display.DateRange, p DatePickerProps) (ui.Element, error) {
 	return datePicker(c, h, key, nil, date, p, false)
 }
@@ -143,19 +159,28 @@ func datePicker(c *ui.Context, h *Host, key string, date *time.Time, dates *disp
 	}
 	var anchor ui.Element
 	var popupErr error
+	buildTrigger := p.BuildTrigger
+	p.BuildTrigger = nil
 	root.Children(func() {
 		text := pickerText(date, dates, p, loc)
 		label := p.Label
 		if label == "" {
 			label = text
 		}
-		if native {
+		if buildTrigger != nil {
+			anchor = buildTrigger(c, text)
+			if !anchor.Valid() {
+				popupErr = errors.New("desktop: date picker trigger must return a live button")
+				return
+			}
+			anchor.Disabled(p.Disabled || anchor.IsDisabled()).Label(label)
+		} else if native {
 			anchor = ui.Button(c, text).Disabled(p.Disabled).Label(label)
 		} else {
 			anchor = control.Button(c, text, control.ButtonProps{Variant: control.Outline, Disabled: p.Disabled, Label: label})
 		}
 		anchor.Value(text).HasPopup(ui.PopupDialog)
-		if anchor.Clicked() && !p.Disabled {
+		if anchor.Clicked() && !anchor.IsDisabled() {
 			s.Open = !s.Open
 			if s.Open {
 				s.Committed, s.CancelReported = false, false
@@ -167,7 +192,7 @@ func datePicker(c *ui.Context, h *Host, key string, date *time.Time, dates *disp
 				s.Revision++
 			}
 		}
-		if p.Disabled {
+		if anchor.IsDisabled() {
 			s.Open = false
 		}
 		anchor.Expanded(s.Open)
@@ -230,7 +255,7 @@ func datePicker(c *ui.Context, h *Host, key string, date *time.Time, dates *disp
 					p.OnChange(*date)
 				}
 			} else {
-				if !pickerValidRange(s.Range, p.Calendar, loc) {
+				if !pickerRangePublishable(s.Range, p, loc) {
 					return
 				}
 				changed = !pickerRangeEqual(*dates, s.Range)
@@ -239,7 +264,10 @@ func datePicker(c *ui.Context, h *Host, key string, date *time.Time, dates *disp
 					p.OnRangeChange(*dates)
 				}
 			}
-			s.Committed, s.Open, s.RestoreFocus = true, false, true
+			s.Committed = true
+			if !p.KeepOpenOnSelect || p.Confirm || p.ShowTime {
+				s.Open, s.RestoreFocus = false, true
+			}
 			s.Pending = s.Pending || changed
 		}
 		cancel := func() {
@@ -340,7 +368,7 @@ func datePickerContent(c *ui.Context, s *desktopDateState, p DatePickerProps, lo
 					if !next.To.IsZero() {
 						s.Clocks.To = next.To
 					}
-					if !confirm && pickerValidRange(s.Range, p.Calendar, loc) {
+					if !confirm && pickerRangePublishable(s.Range, p, loc) {
 						commit()
 					}
 				}
@@ -431,15 +459,19 @@ func pickerText(date *time.Time, dates *display.DateRange, p DatePickerProps, lo
 	if format == "" {
 		format = "Jan 2, 2006"
 	}
+	formatDate := p.FormatDate
+	if formatDate == nil {
+		formatDate = func(value time.Time) string { return value.Format(format) }
+	}
 	text := p.Placeholder
 	if dates != nil {
 		if text == "" {
 			text = "Pick a date range"
 		}
 		if !dates.From.IsZero() {
-			text = dates.From.In(loc).Format(format)
+			text = formatDate(dates.From.In(loc))
 			if !dates.To.IsZero() {
-				text += " – " + dates.To.In(loc).Format(format)
+				text += " – " + formatDate(dates.To.In(loc))
 			}
 		}
 	} else {
@@ -447,10 +479,17 @@ func pickerText(date *time.Time, dates *display.DateRange, p DatePickerProps, lo
 			text = "Pick a date"
 		}
 		if !date.IsZero() {
-			text = date.In(loc).Format(format)
+			text = formatDate(date.In(loc))
 		}
 	}
 	return text
+}
+
+func pickerRangePublishable(value display.DateRange, p DatePickerProps, loc *time.Location) bool {
+	if p.LiveRange && p.KeepOpenOnSelect && !p.Confirm && !p.ShowTime {
+		return pickerValidDraftRange(value, p.Calendar, loc)
+	}
+	return pickerValidRange(value, p.Calendar, loc)
 }
 func pickerLocation(p display.CalendarProps, date *time.Time, dates *display.DateRange) *time.Location {
 	if p.Location != nil {

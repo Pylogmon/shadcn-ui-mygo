@@ -6,12 +6,11 @@ import (
 	"image/png"
 	"log"
 	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/datedemo"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/fonts"
@@ -47,10 +46,8 @@ func formatDate(date time.Time) string {
 	return date.Format("January 02, 2006")
 }
 func (s *appState) parseExact(text string) (time.Time, error) {
-	for _, layout := range []string{"January 02, 2006", "2006-01-02"} {
-		if date, err := time.ParseInLocation(layout, strings.TrimSpace(text), s.location); err == nil {
-			return date, nil
-		}
+	if value, err := datedemo.Exact(text, s.location); err == nil {
+		return value, nil
 	}
 	return time.Time{}, fmt.Errorf("Use June 12, 2025 or 2025-06-12.")
 }
@@ -58,20 +55,7 @@ func (s *appState) parseExact(text string) (time.Time, error) {
 // This deliberately small application parser demonstrates the public callback.
 // It neither depends on nor claims the complete chrono-node language grammar.
 func (s *appState) parseRelative(text string) (time.Time, error) {
-	query := strings.ToLower(strings.TrimSpace(text))
-	switch query {
-	case "tomorrow":
-		return s.reference.AddDate(0, 0, 1), nil
-	case "next week":
-		return s.reference.AddDate(0, 0, 7), nil
-	}
-	words := strings.Fields(query)
-	if len(words) == 3 && words[0] == "in" && (words[2] == "day" || words[2] == "days") {
-		if count, err := strconv.Atoi(words[1]); err == nil && count >= 0 && count <= 365 {
-			return s.reference.AddDate(0, 0, count), nil
-		}
-	}
-	if value, err := s.parseExact(text); err == nil {
+	if value, err := datedemo.Relative(text, s.reference); err == nil {
 		return value, nil
 	}
 	return time.Time{}, fmt.Errorf("Try tomorrow, next week, in 2 days, or an exact date.")

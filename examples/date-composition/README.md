@@ -10,7 +10,7 @@ choosing a day preserves the local clock.
 | --- | --- |
 | `calendar-hijri.tsx` | Persian/Jalali model, original Vazirmatn font, faIR digits, RTL and month/year menus; toggle Gregorian without changing the selected date. |
 | `date-picker-input.tsx` | Edit an ISO or long English date, open with ArrowDown, browse and choose a day. |
-| `date-picker-natural-language.tsx` | Parse `tomorrow`, `next week`, `in N days`, or an exact date using the application's explicit callback. |
+| `date-picker-natural-language.tsx` | Parse explicit dates, `tomorrow`, `next week`, `in N days`, `N days ago`, or a weekday such as `next Monday` with the application's callback. |
 
 Keep `DatePickerInputState` at a stable address, initialize `Text` explicitly,
 and supply `Parse`. `Format` controls the text published after calendar
