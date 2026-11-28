@@ -41,6 +41,10 @@ Spacing 为 nil 使用 8 DIP，指向零则合并边框和外角；Vertical 支�
 
 Toggle 可用 Icon/EndIcon 或 Content 定制视觉。所有 Content/ItemContent 槽位为非交互内容；真实输入和可访问性由外围原生控件承担。图标按钮应提供明确 Label，Rich Content 仍应同时提供可访问名称与描述。
 
+`ToggleGroupProps.ItemStyle` 接收当前帧的原生按钮、对应选项以及更新后的按下状态。它在默认样式和合并边框之后运行，可以调整按钮尺寸、圆角或按下时的背景。Gallery 的字重选择器用它将 `Aa` 和说明放入 64 × 64 DIP 按钮，星标、爱心和书签组合用它保留透明背景并切换图标填充。
+
+在 Gallery 搜索 **Toggle** 或 **Toggle Group** 可直接打开对应配置区。Toggle 有 7 个文档配置（含 Usage）和 8 个 Create 配置。Toggle Group 有 9 个文档配置（含 Usage）和 15 个 Create 配置，包括竖排组合、筛选、日期范围、排序，以及输入框和下拉菜单并排的例子。每个配置有独立状态。RTL 示例保留上游的英文、阿拉伯语和希伯来语，并默认使用阿拉伯语。窄窗口可横向滚动按钮组，方向键、Home 和 End 会将获得焦点的选项带入视口。图标沿用库中的 Material Symbols，组合示例中的菜单遵循 Gallery 的 Flyout 或系统菜单设置。固定文档、示例及 Create 源文件的校验值见 [上游清单](upstream.json)。
+
 Select的窗口内、独立Flyout和系统菜单入口使用同一个16×16DIP SVG下箭头，保持主题MutedForeground。图标尺寸独立于字体与行高，长标签不压缩图标，RTL位于逻辑末端；自定义Trigger内容仍由外围真实控件处理点击与名称。独立窗口与系统菜单的组件对见[桌面浮层](native-adaptation.md)。
 
 可搜索单选/多选、清除、分组、自定义建议、共框标签与弹层内部搜索见[Combobox](combobox.md)。With入口区分选值和搜索文本；旧自由文本入口继续兼容。

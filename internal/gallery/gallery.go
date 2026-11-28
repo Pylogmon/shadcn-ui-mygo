@@ -48,11 +48,13 @@ type State struct {
 	DateRange                                                                      display.DateRange
 	Table                                                                          display.DataTableState
 	tablePreview                                                                   tablePreviewState
+	nativeSelectCompositions                                                       nativeSelectCompositionPreviewState
 	payments                                                                       paymentsPreviewState
 	recipes                                                                        recipeCompositionState
 	typedInputs                                                                    typedInputPreviewState
 	colorPicker                                                                    colorPickerPreviewState
 	inputGroups                                                                    inputGroupPreviewState
+	inputGroupCompositions                                                         inputGroupCompositionPreviewState
 	controlCompounds                                                               controlCompoundsPreviewState
 	cardCompositions                                                               cardCompositionPreviewState
 	fieldCompositions                                                              fieldCompositionPreviewState
@@ -67,6 +69,8 @@ type State struct {
 	badgeCompositions                                                              badgeCompositionPreviewState
 	buttonCompositions                                                             buttonCompositionPreviewState
 	switchCompositions                                                             switchCompositionPreviewState
+	toggleCompositions                                                             toggleCompositionPreviewState
+	toggleGroupCompositions                                                        toggleGroupCompositionPreviewState
 	checkboxCompositions                                                           checkboxCompositionPreviewState
 	radioCompositions                                                              radioCompositionPreviewState
 	textareaCompositions                                                           textareaCompositionPreviewState
@@ -143,7 +147,7 @@ type creatorPage struct {
 
 var pages = []creatorPage{
 	{Key: "overview", Label: "Cards", Keywords: []string{"Card", "CardSpacing", "Card compositions", "Meeting Notes"}},
-	{Key: "controls", Label: "Forms & controls", Keywords: []string{"Button", "Combobox", "MultiCombobox", "Autocomplete", "ButtonGroup", "RadioGroup", "Radio", "Field", "FieldComposition", "FieldSet", "FieldGroup", "Input", "InputGroup", "NumberInput", "DateInput", "TimeInput", "FileInput", "ColorPicker", "Color Picker", "颜色选择", "DatePickerInput", "Booking", "Jalali", "Persian", "Slider", "Switch", "Checkbox", "Textarea", "InputOTP", "Select", "Label"}},
+	{Key: "controls", Label: "Forms & controls", Keywords: []string{"Button", "Combobox", "MultiCombobox", "Autocomplete", "ButtonGroup", "RadioGroup", "Radio", "Field", "FieldComposition", "FieldSet", "FieldGroup", "Input", "InputGroup", "NumberInput", "DateInput", "TimeInput", "FileInput", "ColorPicker", "Color Picker", "颜色选择", "DatePickerInput", "Booking", "Jalali", "Persian", "Slider", "Switch", "Checkbox", "Textarea", "InputOTP", "Select", "Label", "Input Group compositions", "Toggle", "Toggle Group", "Native Select"}},
 	{Key: "display", Label: "Data & display", Keywords: []string{"Table", "DataTable", "Payments", "Payment", "Calendar", "Avatar", "AvatarDropdown", "Accordion", "Collapsible", "Disclosure", "RadiusSettings", "FileTree", "Chart", "BarChart", "LineChart", "AreaChart", "PieChart", "DonutChart", "RadarChart", "RadialChart", "Carousel", "Slides", "Slideshow", "Progress", "Skeleton"}},
 	{Key: "content", Label: "Content & feedback", Keywords: []string{"Alert", "AlertColors", "Empty", "EmptySearch", "Item", "Badge"}},
 	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio"}},

@@ -97,31 +97,34 @@ func (p *controlCompoundsPreviewState) choose(c *ui.Context, h *desktop.Host, na
 }
 
 func (p *controlCompoundsPreviewState) menu(c *ui.Context, h *desktop.Host, native bool, key, label string, state *controlCompoundMenu, items []overlay.MenuItem, decorate func(ui.Element)) string {
-	var chosen string
-	var err error
+	width := float32(160)
+	if key == "compound-follow" {
+		width = 176
+	} else if key == "compound-avatar" {
+		width = 128
+	}
 	render := func(e ui.Element) {
 		decorate(e)
 		if e.Clicked() {
 			p.error = ""
 		}
 	}
-	if native {
-		chosen, err = desktop.NativeMenu(c, overlay.MenuProps{Items: items}, render)
-	} else {
-		anchor := ui.ButtonBase(c).Label(tr(c, label))
-		render(anchor)
-		width := float32(160)
-		if key == "compound-follow" {
-			width = 176
-		} else if key == "compound-avatar" {
-			width = 128
-		}
-		chosen, err = desktop.Menu(c, h, key, anchor, &state.open, &state.state, desktop.MenuProps{Label: tr(c, label), Items: items, Width: width, Placement: mygo.PlacementBottomEnd, Gap: 6})
-	}
+	chosen, err := state.popup(c, h, native, key, desktop.MenuProps{
+		Label: tr(c, label), Items: items, Width: width, Placement: mygo.PlacementBottomEnd, Gap: 6,
+	}, render)
 	if err != nil {
 		p.error = err.Error()
 	}
 	return chosen
+}
+
+func (m *controlCompoundMenu) popup(c *ui.Context, h *desktop.Host, native bool, key string, props desktop.MenuProps, render func(ui.Element)) (string, error) {
+	if native {
+		return desktop.NativeMenu(c, overlay.MenuProps{Items: props.Items}, render)
+	}
+	anchor := ui.ButtonBase(c).Label(props.Label)
+	render(anchor)
+	return desktop.Menu(c, h, key, anchor, &m.open, &m.state, props)
 }
 
 func (p *controlCompoundsPreviewState) iconMenu(c *ui.Context, h *desktop.Host, native bool, key, label string, state *controlCompoundMenu, icon *ui.SVG, items []overlay.MenuItem) string {

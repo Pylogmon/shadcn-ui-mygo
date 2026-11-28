@@ -3,7 +3,6 @@ package gallery
 import (
 	"fmt"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
@@ -18,6 +17,13 @@ import (
 )
 
 const inputGroupInitialDraft = "console.log('Hello, world!');"
+
+func inputGroupCaret(c *ui.Context, handle ui.Handle, text string) (line, column int) {
+	_, caret := c.Resolve(handle).TextAnchorCaret()
+	runes := []rune(text)
+	before := string(runes[:max(0, min(caret, len(runes)))])
+	return strings.Count(before, "\n") + 1, utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
+}
 
 // App-owned values survive Gallery page changes; only Handle/MenuState values
 // cross frames. Popup builders use their own live child Context, and clipboard
@@ -256,11 +262,7 @@ func (p *inputGroupPreviewState) view(c *ui.Context, h *desktop.Host, native boo
 								p.copy(c, p.draft, "draft")
 							}
 						}, BlockEnd: func() {
-							_, end := c.Resolve(p.draftHandle).TextSelection()
-							units := utf16.Encode([]rune(p.draft))
-							prefix := string(utf16.Decode(units[:max(0, min(end, len(units)))]))
-							line := strings.Count(prefix, "\n") + 1
-							column := utf8.RuneCountInString(prefix[strings.LastIndex(prefix, "\n")+1:]) + 1
+							line, column := inputGroupCaret(c, p.draftHandle, p.draft)
 							ui.Text(c, fmt.Sprintf(tr(c, "Line %d, Column %d"), line, column)).FontSize(12).TextColor(t.MutedForeground).Grow(1)
 							if control.InputGroupButton(c, "Preview draft", control.ButtonProps{Variant: control.Default, Icon: outlined.Preview()}).Clicked() {
 								p.preview, p.previewed = p.draft, true

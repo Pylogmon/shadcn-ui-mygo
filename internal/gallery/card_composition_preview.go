@@ -246,7 +246,7 @@ func (p *cardCompositionPreviewState) card(c *ui.Context) {
 	}
 	build := func(current *ui.Context) { display.CardWith(current, props, slots).MaxWidth(maxWidth) }
 	if p.recipe == "rtl" {
-		ui.Column(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Direction(childDirection(p.language)).Children(func() { build(c) })
+		display.Direction(c, childDirection(p.language), func() { build(c) }).FillWidth().MinWidth(0).AlignItems(ui.Center)
 	} else {
 		build(c)
 	}
@@ -333,7 +333,11 @@ func (p *cardCompositionPreviewState) loginSlots(d *cardLoginDraft, headerAction
 				row := ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Gap(8).AlignItems(ui.Center)
 				row.Children(func() {
 					label = control.Label(c, w.password)
-					if control.Button(c, w.forgot, control.ButtonProps{Variant: control.Link, Size: control.Small}).Height(20).Padding(0).Clicked() {
+					link := ui.Link(c, w.forgot, "").FontSize(14).UnderlineOffset(4).TextColor(theme.TokensOf(c).Foreground)
+					if link.Hovered() || link.FocusVisible() {
+						link.Underline()
+					}
+					if link.Clicked() {
 						p.action = "Local password-recovery preview"
 					}
 				})
