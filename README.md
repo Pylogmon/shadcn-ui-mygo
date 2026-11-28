@@ -1,7 +1,13 @@
 <p align="center">
   <img src="docs/static/mark.svg" width="56" height="56" alt="shadcn/ui for MyGo 图标">
 </p>
-<h1 align="center">shadcn/ui for MyGo</h1>
+
+<div align="center">
+
+# shadcn/ui for MyGo
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/ui)
+
+</div>
 
 ![shadcn/ui for MyGo 封面，展示由 MyGo 渲染的桌面发布工作台、图表和进度通知](docs/static/banner.png)
 
