@@ -56,6 +56,7 @@ var tabsSourceRecipes = []tabsSourceRecipe{
 	{id: "create-dropdown", label: "Create: With Dropdown", values: []string{"overview", "analytics", "reports"}, content: "dashboard"},
 	{id: "create-vertical", label: "Create: Vertical", values: []string{"account", "password", "notifications"}, vertical: true, content: "vertical"},
 	{id: "create-input", label: "Create: With Input and Button", values: []string{"overview", "analytics"}, content: "dashboard"},
+	{id: "retained", label: "Retained panels", values: []string{"draft", "settings"}, content: "draft"},
 }
 
 func tabsCompositionOptions() []control.Option {
@@ -238,7 +239,7 @@ func (p *tabsCompositionPreviewState) group(c *ui.Context, h *desktop.Host, nati
 					values = []string{"overview", "analytics", "reports"}
 				}
 				for _, v := range values {
-					nav.TabsContent(current, v, nav.TabsContentProps{}, func(current *ui.Context) { p.panel(current, r, v) })
+					nav.TabsContent(current, v, nav.TabsContentProps{KeepMounted: r.id == "retained"}, func(current *ui.Context) { p.panel(current, r, v) })
 				}
 			})
 		}
@@ -250,6 +251,14 @@ func (p *tabsCompositionPreviewState) group(c *ui.Context, h *desktop.Host, nati
 	}
 }
 func (p *tabsCompositionPreviewState) panel(c *ui.Context, r tabsSourceRecipe, value string) {
+	if r.content == "draft" {
+		if value == "draft" {
+			control.Input(c, &p.draft(r).query, control.InputProps{Label: tr(c, "Draft editor"), Placeholder: tr(c, "Write a draft…")})
+		} else {
+			ui.Text(c, tr(c, "Switch back to Draft to keep editing.")).FontSize(14)
+		}
+		return
+	}
 	if r.content == "cards" {
 		language := "en"
 		if r.id == "rtl" {

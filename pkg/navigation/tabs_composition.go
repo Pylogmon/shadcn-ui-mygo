@@ -28,7 +28,12 @@ type TabsTriggerProps struct {
 	// accessible name; the callback is used only during the current build.
 	Content func(*ui.Context)
 }
-type TabsContentProps struct{ Label string }
+type TabsContentProps struct {
+	Label string
+	// KeepMounted builds the panel even when unselected. Hidden panels retain
+	// local state and do not participate in layout, input, or accessibility.
+	KeepMounted bool
+}
 
 type tabsCompositionScopeKey struct{}
 type tabsCompositionScope struct{ build *tabsCompositionBuild }
@@ -46,9 +51,11 @@ type tabsCompositionTrigger struct {
 	element ui.Element
 }
 type tabsCompositionPanel struct {
-	value   string
-	element ui.Element
-	handle  ui.Handle
+	value       string
+	element     ui.Element
+	handle      ui.Handle
+	selected    bool
+	keepMounted bool
 }
 type tabsCompositionBuild struct {
 	root              ui.Element
@@ -219,10 +226,9 @@ func TabsTrigger(c *ui.Context, value string, p TabsTriggerProps) ui.Element {
 	return tab
 }
 
-// TabsContent builds only the active panel. Application models retain drafts;
-// inactive child closures are not called, so hidden controls cannot steal focus.
-// The real panel and trigger are linked after all slots have been collected,
-// including when a panel is composed before its list. Inactive returns zero.
+// TabsContent builds the selected panel. An inactive slot returns a zero Element
+// unless KeepMounted is set, in which case it builds a real, hidden panel.
+// The selected panel and its trigger are linked after all slots are collected.
 func TabsContent(c *ui.Context, value string, p TabsContentProps, children func(*ui.Context)) ui.Element {
 	b := currentTabs(c)
 	if b.inList {
@@ -232,17 +238,18 @@ func TabsContent(c *ui.Context, value string, p TabsContentProps, children func(
 		panic("navigation: duplicate TabsContent value")
 	}
 	b.panelValues[value] = true
-	if value == "" || value != *b.value {
+	active := value == *b.value
+	if value == "" || (!active && !p.KeepMounted) {
 		return ui.Element{}
 	}
 	label := p.Label
 	if label == "" {
 		label = value
 	}
-	region := ui.Column(c.Key(tabsCompositionContentKey(value))).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(label).Focusable()
+	region := ui.Column(c.Key(tabsCompositionContentKey(value))).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(label).Focusable().Hidden(!active)
 	handle := ui.Local(region, "shadcn.tabs.panel", func() ui.Handle { return ui.Handle{} })
 	region.Bind(handle)
-	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: region, handle: *handle})
+	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: region, handle: *handle, selected: active, keepMounted: p.KeepMounted})
 	region.Children(func() {
 		if children != nil {
 			children(c)
@@ -259,24 +266,36 @@ func (b *tabsCompositionBuild) selectTab(value string) {
 }
 
 func (b *tabsCompositionBuild) finish(c *ui.Context) {
-	for _, trigger := range b.triggers {
-		trigger.element.Checked(trigger.value == *b.value)
-		for _, panel := range b.panels {
-			if panel.value == trigger.value {
-				relateTabPanel(c, trigger.element, panel.element)
-			}
+	var active tabsCompositionPanel
+	for _, panel := range b.panels {
+		selected := panel.value == *b.value
+		// A list declared after its panels can change the selection during this build.
+		if selected != panel.selected {
+			panel.element.Hidden(!selected)
+		}
+		if selected {
+			active = panel
 		}
 	}
-	b.state.panel = ui.Handle{}
+	for _, trigger := range b.triggers {
+		selected := trigger.value == *b.value
+		trigger.element.Checked(selected)
+		if selected && active.element.Valid() {
+			relateTabPanel(c, trigger.element, active.element)
+		}
+	}
+	var focusLeavingPanel bool
 	for _, panel := range b.panels {
-		if panel.value == *b.value {
-			b.state.panel = panel.handle
-			if b.state.enterPanel == panel.value {
-				b.state.enterPanel = ""
-				if !panel.element.IsDisabled() {
-					panel.element.Focus()
-				}
-			}
+		if panel.keepMounted && panel.value != *b.value && panel.handle == b.state.panel && panel.handle.FocusWithin(c) {
+			focusLeavingPanel = true
+			break
+		}
+	}
+	b.state.panel = active.handle
+	if active.element.Valid() && (b.state.enterPanel == active.value || focusLeavingPanel) {
+		b.state.enterPanel = ""
+		if !active.element.IsDisabled() {
+			active.element.Focus()
 		}
 	}
 	if b.state.enterPanel != *b.value || !b.panelValues[*b.value] {

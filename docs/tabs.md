@@ -16,7 +16,7 @@ navigation.TabsRoot(c, &selected, navigation.TabsRootProps{Label: "Workspace"},
         navigation.TabsContent(c, "overview", navigation.TabsContentProps{}, func(c *ui.Context) {
             ui.Text(c, "Overview content")
         })
-        navigation.TabsContent(c, "analytics", navigation.TabsContentProps{}, func(c *ui.Context) {
+        navigation.TabsContent(c, "analytics", navigation.TabsContentProps{KeepMounted: true}, func(c *ui.Context) {
             ui.Text(c, "Analytics content")
         })
     })
@@ -28,7 +28,9 @@ Root 使用应用的 `*string`，空值不选中任何项；不匹配 trigger �
 
 所有槽位必须在 Root 当前构建回调中调用，不能替换返回根元素的 Children 后继续调用槽位。槽位返回实际原生 Element，可在当前帧设置样式或绑定 Handle；同步 scope 支持兄弟与嵌套 Root，不跨帧保存 Context、Element 或应用内容回调。
 
-方向键按 orientation 和 RTL 导航，跳过禁用项；Manual 模式需 Enter/Space 激活。原生 tablist 的 Controls / LabelledBy 与当前面板关联，面板是可聚焦的 region。面板可在 List 前声明，当前输入通过原生 invalidation 收敛。Inactive Content 的 builder 不调用，草稿应保存在应用模型中；不提供保留隐藏交互子树的选项。
+方向键按 orientation 和 RTL 导航，跳过禁用项；Manual 模式需 Enter/Space 激活。原生 tablist 的 Controls / LabelledBy 与当前面板关联，面板是可聚焦的 region。面板可在 List 前声明，当前输入通过原生 invalidation 收敛。
+
+`TabsContentProps.KeepMounted` 可按面板启用，对应 Base UI 的 `Tabs.Panel.keepMounted`。启用后切走会隐藏面板，同时保留子控件的局部状态，例如编辑器的选区和撤销记录。隐藏面板不占布局空间，不参与 Tab 导航和无障碍树。隐藏期间仍会运行构建回调，显式调用 `Element.Focus()` 或 `AutoFocus()` 时应以应用的选中值为条件。默认只构建当前面板，跨面板保留的草稿可放在应用模型里。Gallery 的 Tabs 配置可选「保留面板状态」试用。 [Base UI Tabs.Panel](https://base-ui.com/react/components/tabs#panel)
 
 方向键和确认键在同一批输入中到达时，Enter 或 Space 激活按到该键时聚焦的标签。自动激活后立即按 Tab 或 Shift+Tab，若焦点进入面板，会交接给新选中的面板。两个入口都保留 `NoLoop` 的边界和原生的禁用跳过。
 

@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- `TabsContentProps.KeepMounted` 可保留隐藏面板的局部状态，Gallery 提供草稿编辑示例。Tabs 定向检查覆盖面板先于列表声明、应用控制切换时的焦点交接、隐藏面板的布局与无障碍排除，以及编辑器选区和撤销记录。 [Tabs 保留面板状态](tabs.md)
 - `TableWith` 新增跨行单元格和 Gallery 每周安排示例。表格定向检查覆盖跨行跨列组合、占列推移、限制在区段内、LTR／RTL、动态高度、原生索引及跨到下一行的编辑器点击、焦点与选区。 [跨行表格](table.md)
 - Sidebar 的 `MobileSwipe` 接入边缘拖开及滑动关闭，Gallery 提供中英文演示。Sidebar 定向检查覆盖 LTR 和 RTL 的触控模拟、取消时保留焦点、单次开关通知、键鼠仍可打开、关闭回焦及切回桌面。全量回归在第五阶段收尾统一执行。 [移动侧栏手势](sidebar.md)
 - 自绘 Popover 和 HoverCard 对照固定 Vega 样式及 `tw-animate-css` 1.4.0，核对两份归档的 SHA-256。两者复用 100 毫秒缩放与淡入淡出动画，从原生窗口实际落位的一侧入场。Go 原生渲染检查四个方向和未知位置、50 毫秒像素及位置、100 毫秒收尾、退出无障碍排除和一次性关闭。macOS 实窗修复前复现 7 条差异，修复后 9 条流程通过，涵盖四侧、贴边翻转、RTL、HoverCard 和减少动态效果。相关组件及 Gallery 专项三轮共 651 项通过，全库 4605 项通过，跳过一项 Windows 专用测试。竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [原生弹出层动画](native-adaptation.md#父窗口与生命周期)

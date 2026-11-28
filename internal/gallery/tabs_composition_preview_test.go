@@ -107,7 +107,7 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatalf("configuration %q reached %q error=%q", key, p.recipe, p.popupError)
 		}
 	}
-	if len(tabsSourceRecipes) != 20 || p.recipe != "demo" || !access(ui.RoleTab, "Overview").Selected || !r.HasText("You have 12 active projects and 3 pending tasks.") {
+	if len(tabsSourceRecipes) != 21 || p.recipe != "demo" || !access(ui.RoleTab, "Overview").Selected || !r.HasText("You have 12 active projects and 3 pending tasks.") {
 		t.Fatal("the complete source catalogue or docs dashboard default was lost")
 	}
 	click(ui.RoleTab, "Analytics")
@@ -122,6 +122,19 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	tabsCompositionSnapshot(t, r, "tabs-dashboard-light")
 	for _, recipe := range tabsSourceRecipes {
 		choose(recipe.id)
+	}
+	choose("retained")
+	click(ui.RoleTextField, "Draft editor")
+	r.Type("draft text")
+	click(ui.RoleTab, "Settings")
+	if _, ok := r.AccessByRole(ui.RoleTextField, "Draft editor"); ok {
+		t.Fatal("retained Gallery draft stayed exposed on the settings tab")
+	}
+	click(ui.RoleTab, "Draft")
+	click(ui.RoleTextField, "Draft editor")
+	r.Key(ui.Cmd, ui.KeyZ)
+	if p.drafts["retained"].query != "" {
+		t.Fatal("the Gallery example did not retain native undo history")
 	}
 	choose("usage")
 	click(ui.RoleTab, "Password")

@@ -227,6 +227,77 @@ func TestTabsCompositionNestedSiblingScopesAndPanelBeforeList(t *testing.T) {
 		t.Fatal("scope restoration lost sibling or outer state")
 	}
 }
+
+func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
+	value := "draft"
+	var editor ui.Handle
+	var draftMounts, settingsMounts, defaultBuilds int
+	var draft, selection string
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		nav.TabsRoot(c, &value, nav.TabsRootProps{}, func(c *ui.Context) {
+			nav.TabsContent(c, "draft", nav.TabsContentProps{Label: "Draft panel", KeepMounted: true}, func(c *ui.Context) {
+				input := control.Input(c, &draft, control.InputProps{Label: "Draft editor"}).Bind(&editor)
+				ui.Local(input, "mount", func() struct{} { draftMounts++; return struct{}{} })
+				start, end := input.TextSelection()
+				selection = string([]rune(draft)[start:end])
+			})
+			settings := nav.TabsContent(c, "settings", nav.TabsContentProps{Label: "Settings panel", KeepMounted: true}, func(c *ui.Context) {
+				ui.Button(c, "Settings action")
+			}).Height(140)
+			ui.Local(settings, "mount", func() struct{} { settingsMounts++; return struct{}{} })
+			nav.TabsContent(c, "preview", nav.TabsContentProps{}, func(c *ui.Context) { defaultBuilds++ })
+			nav.TabsList(c, nav.TabsListProps{Label: "Workspace"}, func(c *ui.Context) {
+				nav.TabsTrigger(c, "draft", nav.TabsTriggerProps{Label: "Draft"})
+				nav.TabsTrigger(c, "settings", nav.TabsTriggerProps{Label: "Settings"})
+			})
+		})
+	}, 500, 250, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if draftMounts != 1 || settingsMounts != 1 || defaultBuilds != 0 {
+		t.Fatalf("initial builders: draft=%d settings=%d default=%d", draftMounts, settingsMounts, defaultBuilds)
+	}
+	if _, visible := r.AccessByRole(ui.RoleButton, "Settings action"); visible || len(tabsAccess(t, r, ui.RoleTab, "Settings").Controls) != 0 {
+		t.Fatal("inactive settings panel remained exposed")
+	}
+	if tabsAccess(t, r, ui.RoleTabList, "Workspace").Bounds.Y >= 140 {
+		t.Fatal("inactive settings panel occupied layout space")
+	}
+	if err := r.Click("Draft editor"); err != nil {
+		t.Fatal(err)
+	}
+	r.Type("draft")
+	r.Key(ui.Shift, ui.KeyLeft)
+	value = "settings"
+	r.Frame()
+	settingsTab := tabsAccess(t, r, ui.RoleTab, "Settings")
+	if !tabsAccess(t, r, ui.RoleRegion, "Settings").Focused || !slices.Equal(settingsTab.Controls, []string{"Settings"}) {
+		t.Fatal("controlled selection did not move focus and the tab relation to the visible panel")
+	}
+	if _, visible := r.AccessByRole(ui.RoleTextField, "Draft editor"); visible {
+		t.Fatal("inactive editor remained exposed")
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Settings action") {
+		t.Fatal("keyboard traversal did not stay in the visible panel")
+	}
+	if err := r.Click("Draft"); err != nil {
+		t.Fatal(err)
+	}
+	draftTab := tabsAccess(t, r, ui.RoleTab, "Draft")
+	if !draftTab.Focused || !slices.Equal(draftTab.Controls, []string{"Draft"}) {
+		t.Fatal("pointer activation did not restore the draft panel and keep focus on the clicked tab")
+	}
+	editor.Focus()
+	r.Frame()
+	if !r.Focused("Draft editor") || draft != "draft" || selection != "t" || draftMounts != 1 || settingsMounts != 1 {
+		t.Fatalf("retained draft=%q selection=%q, draft mounts=%d settings mounts=%d", draft, selection, draftMounts, settingsMounts)
+	}
+	r.Key(ui.Cmd, ui.KeyZ)
+	if draft != "" {
+		t.Fatalf("editor lost its undo history on switching tabs: %q", draft)
+	}
+}
+
 func TestTabsCompositionIconLabelReorderAndIndicator(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		t.Run(map[bool]string{false: "motion", true: "reduced"}[reduced], func(t *testing.T) {
