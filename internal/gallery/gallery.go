@@ -147,6 +147,7 @@ type State struct {
 	attachmentCompositions                                                         attachmentCompositionPreviewState
 	bubbleCompositions                                                             bubbleCompositionPreviewState
 	messageCompositions                                                            messageCompositionPreviewState
+	scrollerCompositions                                                           scrollerCompositionPreviewState
 	articleScroll                                                                  ui.ScrollState
 	toastPreview                                                                   overlay.ToasterState
 	toastKind, toastPosition, toastUploadID, toastResult                           string
@@ -175,7 +176,7 @@ var pages = []creatorPage{
 	{Key: "content", Label: "Content & feedback", Keywords: []string{"Alert", "AlertColors", "Empty", "EmptySearch", "Item", "Badge"}},
 	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio", "Separator", "Scroll Area", "Aspect Ratio", "Direction", "DirectionProvider", "Code Block", "Code Block compositions"}},
 	{Key: "overlays", Label: "Overlays", Keywords: []string{"AlertDialog", "Alert Dialog", "Dialog", "Sheet", "Drawer", "Popover", "Tooltip", "HoverCard", "DropdownMenu", "Toast", "Sonner", "Command", "Command Palette", "Tooltip compositions"}},
-	{Key: "conversation", Label: "Messages & questions", Keywords: []string{"Bubble", "Attachment", "Trace", "Message", "Marker", "MessageScroller", "Questionnaire", "Questionnaire workflows", "Migration", "Conditional", "Trace compositions", "Marker compositions", "Attachment compositions", "Bubble compositions", "Message compositions"}},
+	{Key: "conversation", Label: "Messages & questions", Keywords: []string{"Bubble", "Attachment", "Trace", "Message", "Marker", "MessageScroller", "Questionnaire", "Questionnaire workflows", "Migration", "Conditional", "Trace compositions", "Marker compositions", "Attachment compositions", "Bubble compositions", "Message compositions", "Message Scroller compositions"}},
 	{Key: "navigation", Label: "Navigation", Keywords: []string{"Tabs", "ContextMenu", "Menubar", "Navigation Menu", "Breadcrumb", "Pagination", "Sidebar", "Sidebar compositions"}},
 	{Key: "themes", Label: "Colors & themes"},
 }

@@ -40,3 +40,9 @@ Content使用原生RoleLog，Viewport为有名称的Region；ARIA的独立releva
 旧`MessageScroller(c, *ui.ListState, count, props, row)`保留MyGo可变高度虚拟列表接口，适合大列表；FollowEnd、HoldPlace及按索引跳转遵循原生ListState。新的回合锚定组合构建完整原生Scroll内容，没有声称提供虚拟化锚定或VirtualViewport。
 
 完整primitive、几何/控制器/命令源码及测试固定归档于`pkg/conversation/testdata/message-scroller`；文件校验与许可随归档保存，来源索引见[固定上游](upstream.md)。
+
+## Gallery 示例
+
+在 Gallery 搜索 **Message Scroller** 或「消息滚动组合」，可切换固定版本的 13 个配置。组件指南有 11 个预览，其中包括用户或助手回合锚定、群聊加入标记、可调的上一回合留白、流式跟随、已保存对话的三种打开位置、历史前插、七种消息入场动画、指定消息跳转、当前回合目录与滚动方向提示。此外还有独立滚动状态示例和一个 Create 聊天示例。 [固定源码清单](upstream.json)
+
+模拟聊天使用固定原文、等待时间和按词输出节奏。Create 示例可以停止当前回复并保留已经收到的文字。入场动画作用于消息的视觉层，原生滚动组件继续测量稳定的行尺寸。阅读目录使用独立原生 HoverCard，遵循桌面弹层的非负间距。读屏、触控和完整的跨平台视觉对照仍待验收。
