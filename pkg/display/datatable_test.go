@@ -317,6 +317,50 @@ func TestDataTableColumnVisibilityAndCustomRowAction(t *testing.T) {
 	}
 }
 
+func TestDataTableCustomCellKeepsTheValueAndControlsAccessible(t *testing.T) {
+	p := records()
+	p.Rows = p.Rows[:1]
+	inspected := 0
+	draft, units := "draft", "kg"
+	p.Columns[0].RowHeader = true
+	p.Columns[0].Cell = func(c *ui.Context, row testRecord) {
+		if ui.Button(c, "Inspect").Clicked() {
+			inspected = row.ID
+		}
+	}
+	p.Columns[1].Value = func(row testRecord) string { return fmt.Sprintf("%d %s", row.Size, units) }
+	p.Columns[1].Cell = func(c *ui.Context, _ testRecord) { ui.TextInput(c, &draft).Label("Edit amount") }
+	state := DataTableState{}
+	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	if _, ok := tt.AccessByRole(ui.RoleRowHeader, "Bee"); !ok {
+		t.Error("the custom row header lost its record name")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "Bee"); ok {
+		t.Error("the row header repeated its record name in a second accessible node")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "2 kg"); !ok {
+		t.Error("the custom cell lost its canonical value")
+	}
+	displayClick(t, tt, "Inspect")
+	if inspected != 1 {
+		t.Fatal("the row header action was not usable")
+	}
+	displayClick(t, tt, "Edit amount")
+	units = "lb"
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "2 lb"); !ok || !tt.Focused("Edit amount") {
+		t.Error("the accessible value did not update independently of the focused editor")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "2 kg"); ok {
+		t.Error("the cell retained its previous accessible value")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("ready")
+	if draft != "ready" {
+		t.Fatalf("the cell editor stopped receiving input: %q", draft)
+	}
+}
+
 func TestDataTableColumnActionsAreKeyboardOperableAndRestoreFocus(t *testing.T) {
 	p := records()
 	p.ShowColumnToggle, p.Selectable = true, true

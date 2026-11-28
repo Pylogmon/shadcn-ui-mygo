@@ -42,7 +42,7 @@ func (s tableStyle) headerText(c *ui.Context, text string) string {
 
 // virtualTable updates native paint and header metrics without replacing the
 // ListState, which MyGo also uses when building rows during layout.
-func virtualTable(c *ui.Context, state *ui.ListState, columns []ui.TableColumn, count int, content func(int, int)) ui.Element {
+func virtualTable(c *ui.Context, state *ui.ListState, columns []ui.TableColumn, count int, content func(ui.Element, int, int)) ui.Element {
 	tokens := theme.TokensOf(c)
 	style := tableStyleFor(tokens.Style)
 	nativeParent := c.Theme()
@@ -88,7 +88,7 @@ func virtualTable(c *ui.Context, state *ui.ListState, columns []ui.TableColumn, 
 				body.Justify(align)
 			}
 			body.Grow(1).MinWidth(0).Margin(vertical, horizontal).AlignItems(ui.Center).
-				FontSize(font).LineHeight(style.line).Children(func() { content(row, column) })
+				FontSize(font).LineHeight(style.line).Children(func() { content(body, row, column) })
 		}).FillWidth().FontSize(font).LineHeight(style.line)
 	})
 	return table

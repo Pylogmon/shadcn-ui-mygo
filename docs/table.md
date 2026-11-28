@@ -59,6 +59,8 @@ Selected只标记应用已选择的行；Expanded为true时应用源中后代ari
 
 ## Data Table 列操作
 
+`DataColumn.Cell` 可以渲染徽标、按钮或编辑器。只要 `Value` 返回了非空文本，辅助技术就能读到这个值。自定义行标题会直接使用它作为名称，普通单元格通过内部原生分组提供它。单元格中的控件仍可分别聚焦和操作。
+
 列头末端的选项按钮支持 Tab、Enter、空格和方向键。可排序列提供升序和降序，列头会向辅助技术报告当前方向。启用 `ShowColumnToggle` 后，允许隐藏的列还有 Hide。从列头菜单隐藏一列后，焦点会转到 `Columns`，可从那里恢复该列。`AlwaysVisible` 列会保留。用鼠标点击列标题仍可切换排序。 [shadcn/ui 列头示例](https://ui.shadcn.com/docs/components/base/data-table#column-header)
 
 应用可用 `List.SortBy` 提供按优先级排列的多个排序条件。相同值会继续按下一列比较，所有条件都相同时保持输入顺序。菜单中的升序或降序会将排序切到该列。选择按行键保留。

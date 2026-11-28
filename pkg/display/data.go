@@ -56,7 +56,7 @@ func Table(c *ui.Context, p TableProps) ui.Element {
 		}
 	}
 	return root.Children(func() {
-		virtualTable(c, state, columns, n, func(row, col int) {
+		virtualTable(c, state, columns, n, func(_ ui.Element, row, col int) {
 			if p.CellContent != nil {
 				p.CellContent(c, row, col)
 			} else if row < len(p.Rows) && col < len(p.Rows[row]) {

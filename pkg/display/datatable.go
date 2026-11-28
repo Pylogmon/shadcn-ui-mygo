@@ -348,7 +348,7 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 					headerCell(cell, col)
 				}
 			}
-			virtualTable(c, &state.List, columns, len(rows), func(row, col int) {
+			virtualTable(c, &state.List, columns, len(rows), func(body ui.Element, row, col int) {
 				record := rows[row]
 				index := visible[col]
 				if index < 0 {
@@ -366,6 +366,16 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 				}
 				column := p.Columns[index]
 				if column.Cell != nil {
+					if column.Value != nil {
+						if label := column.Value(record.value); label != "" {
+							role := ui.RoleGroup
+							if column.RowHeader {
+								// The native row header takes its name from this label.
+								role = ui.RoleNone
+							}
+							body.Role(role).Label(label)
+						}
+					}
 					column.Cell(c, record.value)
 				} else if column.Value != nil {
 					ui.Text(c, column.Value(record.value))
