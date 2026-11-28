@@ -54,13 +54,13 @@ func (s *drawerOpeningSwipe) release() {
 }
 
 type drawerSwipeCapture struct {
-	swipe                    *drawerOpeningSwipe
-	edge                     Placement
-	start, window            ui.Point
-	thickness                float32
-	base, prior, peak, speed float32
-	sampled                  time.Time
-	started, rejected        bool
+	swipe                      *drawerOpeningSwipe
+	edge                       Placement
+	delta, window              ui.Point
+	thickness                  float32
+	base, prior, peak, speed   float32
+	sampled                    time.Time
+	started, rejected, blocked bool
 }
 
 func (s *drawerSwipeCapture) Close() error {
@@ -80,12 +80,13 @@ func (s *drawerSwipeCapture) finish(now time.Time) {
 	s.swipe.returnAt = now
 }
 
-func (s *drawerSwipeCapture) move(ev ui.InputEvent) {
-	delta := ui.Point{X: ev.X - s.start.X, Y: ev.Y - s.start.Y}
-	inward := -drawerAxis(delta, s.edge)
-	cross := delta.X
+func (s *drawerSwipeCapture) move(dx, dy float32, now time.Time) {
+	s.delta.X += dx
+	s.delta.Y += dy
+	inward := -drawerAxis(s.delta, s.edge)
+	cross := s.delta.X
 	if s.edge == Left || s.edge == Right {
-		cross = delta.Y
+		cross = s.delta.Y
 	}
 	if !s.started && !s.rejected && max(float32(math.Abs(float64(inward))), float32(math.Abs(float64(cross)))) >= 1 {
 		s.started = inward >= 1 && inward > float32(math.Abs(float64(cross)))
@@ -95,9 +96,9 @@ func (s *drawerSwipeCapture) move(ev ui.InputEvent) {
 		return
 	}
 	if inward != s.prior {
-		deltaTime := max(16*time.Millisecond, ev.Time.Sub(s.sampled))
+		deltaTime := max(16*time.Millisecond, now.Sub(s.sampled))
 		s.speed = (inward - s.prior) / float32(deltaTime.Seconds())
-		s.prior, s.sampled = inward, ev.Time
+		s.prior, s.sampled = inward, now
 	}
 	s.peak = max(s.peak, inward)
 	s.swipe.distance = max(0, s.base+inward)
@@ -129,8 +130,13 @@ func DrawerSwipeArea(c *ui.Context, open *bool, p DrawerSwipeAreaProps) ui.Eleme
 	width, height := c.Size()
 	window := ui.Point{X: width, Y: height}
 	enabled := !*open && !swipe.occupied && !p.Disabled && valid && edge >= Bottom && edge <= Right && c.WindowActive()
+	_, held := area.PressedButton()
+	if !held {
+		s.blocked = false
+	}
 	if s.swipe != nil && s.swipe.capture == s && (!enabled || s.swipe != swipe || s.edge != edge || s.thickness != thickness || s.window != window) {
 		s.finish(c.Now())
+		s.blocked = held
 		c.Invalidate()
 	}
 	if s.swipe != swipe {
@@ -141,41 +147,38 @@ func DrawerSwipeArea(c *ui.Context, open *bool, p DrawerSwipeAreaProps) ui.Eleme
 	if !enabled {
 		return area.IgnoreInput(true)
 	}
-	return area.HandleInput(func(ev ui.InputEvent) bool {
-		switch ev.Kind {
-		case ui.InputPointerDown:
-			if ev.Button != 0 || *open || swipe.capture != nil {
-				return false
-			}
-			*s = drawerSwipeCapture{swipe: swipe, edge: edge, thickness: thickness, window: window,
-				start: ui.Point{X: ev.X, Y: ev.Y}, base: swipe.shown, sampled: ev.Time}
-			swipe.capture, swipe.distance, swipe.returnAt = s, swipe.shown, time.Time{}
-			return true
-		case ui.InputPointerMove:
-			if swipe.capture == s {
-				s.move(ev)
-				return true
-			}
-		case ui.InputPointerUp:
-			if swipe.capture != s {
-				return false
-			}
-			if !ev.Canceled {
-				s.move(ev)
-				threshold := float32(40)
-				if swipe.extent > 0 {
-					threshold = swipe.extent / 2
-				}
-				fast := ev.Time.Sub(s.sampled) <= 80*time.Millisecond && s.speed >= 100 && s.peak-s.prior < 10
-				if !*open && s.started && s.prior >= 1 && (swipe.distance >= threshold || fast) {
-					swipe.capture, swipe.committed = nil, true
-					*open = true
-					return true
-				}
-			}
-			s.finish(ev.Time)
-			return true
-		}
-		return false
-	})
+	// Register the axis with MyGo so a touch can start this drag inside
+	// a scroll view. The gesture area stays fixed while the drawer moves.
+	axis := ui.Vertical
+	if edge == Left || edge == Right {
+		axis = ui.Horizontal
+	}
+	area.Draggable(nil, ui.DraggableOptions{Axis: axis, Bounds: &ui.Rect{}, Rigid: true})
+	dx, dy, dragging := area.Dragged()
+	now := c.Now()
+	if swipe.capture == nil && dragging && !s.blocked {
+		*s = drawerSwipeCapture{swipe: swipe, edge: edge, thickness: thickness, window: window, base: swipe.shown, sampled: now}
+		swipe.capture, swipe.distance, swipe.returnAt = s, swipe.shown, time.Time{}
+	}
+	if swipe.capture != s {
+		return area
+	}
+	if dragging {
+		s.move(dx, dy, now)
+		return area
+	}
+	_, _, released := area.DragEnded()
+	threshold := float32(40)
+	if swipe.extent > 0 {
+		threshold = swipe.extent / 2
+	}
+	fast := now.Sub(s.sampled) <= 80*time.Millisecond && s.speed >= 100 && s.peak-s.prior < 10
+	if released && s.started && s.prior >= 1 && (swipe.distance >= threshold || fast) {
+		swipe.capture, swipe.committed = nil, true
+		*open = true
+	} else {
+		s.finish(now)
+	}
+	c.Invalidate()
+	return area
 }

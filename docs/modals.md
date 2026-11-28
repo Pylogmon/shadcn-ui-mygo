@@ -65,6 +65,8 @@ Drawer 跟随八套共享样式的标题、圆角、滑柄、边框和遮罩。M
 
 `DrawerSwipeArea` 和 `Drawer` 共用同一个 `*bool`。手势区默认是父容器边缘一条透明的 24 DIP 区域，可用 `Side`、`LogicalSide`、`Thickness` 和返回的原生元素调整。向内拖动会露出预览，松手达到抽屉尺寸的一半，或向内速度达到 100 DIP/s 时确认打开。未测到抽屉尺寸时使用 40 DIP 距离门槛。短慢拖、取消和失去捕获会退回。预览期间焦点留在原控件，确认后交由抽屉管理。为键盘和辅助技术同时提供普通打开按钮，并把它的句柄传给抽屉的 `ReturnFocus`。 [Base UI 滑动打开](https://base-ui.com/react/components/drawer#swipe-to-open)
 
+在滚动区内，触屏沿抽屉轴向从边缘拖动时可打开抽屉，垂直于抽屉轴向的滑动继续交给原生滚动区。例如，竖向列表右侧的手势区可以横向拉开抽屉，竖向滑动则继续浏览列表。 [固定 Base UI 手势区](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/drawer/swipe-area/DrawerSwipeArea.tsx)
+
 `DrawerProvider` 可以让同组抽屉和页面背景联动。在 provider 内先放 `DrawerIndentBackground`，再用 `DrawerIndent` 包住页面内容。默认缩放到 96%、上移 12 DIP，并使用当前主题的圆角，也可用 `DrawerIndentProps` 调整。打开、关闭、边缘预览和取消都会更新页面；只要组内还有一个抽屉打开，页面就保持缩进。嵌套 provider 各自管理自己的页面。需要滑动入口时，把 `DrawerSwipeArea` 放在缩进页面旁边，让抓取区域固定。 [Base UI 背景缩进](https://base-ui.com/react/components/drawer#indent-effect)
 
 顶部或底部抽屉设置 `FitContent: true` 后，会按标题、正文和页脚的实际高度布局。默认上限为窗口高度减 96 DIP，也可以用 `MaxSize` 指定。超过上限时，默认正文区域可以滚动，标题和页脚留在面板中。手势距离和入场位置使用测量到的高度。内容变化时，抽屉沿固定边以 450 毫秒过渡到新高度。拖动和离场期间沿用当时画出的高度。开启减少动态效果后，直接采用新高度。显式 `Size`、`Height` 和吸附点优先。 [上游 Drawer 尺寸文档](https://ui.shadcn.com/docs/components/base/drawer#custom-sizes)

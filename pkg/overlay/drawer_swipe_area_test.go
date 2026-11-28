@@ -113,6 +113,58 @@ func TestDrawerSwipeAreaSlowDistanceOnAllEdges(t *testing.T) {
 	}
 }
 
+func TestDrawerSwipeAreaNativeTouchSharesAxisWithScroll(t *testing.T) {
+	open := false
+	opens := 0
+	var scroll ui.ScrollState
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
+			ui.Box(c).Height(1200).Shrink(0)
+			DrawerSwipeArea(c, &open, DrawerSwipeAreaProps{Side: Right})
+		})
+		Drawer(c, &open, DrawerProps{
+			Title: "From the scroll edge", Side: Right, Size: 240,
+			OnOpenChange: func(value bool) {
+				if value {
+					opens++
+				}
+			},
+		}, nil).Background(ui.RGB(80, 130, 180))
+	}), 640, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.FingerDown(610, 340)
+	r.FingerMove(610, 320)
+	r.FingerMove(610, 260)
+	r.FingerUp(610, 260)
+	if open || scroll.Y != 60 {
+		t.Fatalf("vertical touch should scroll the page: open=%v Y=%v", open, scroll.Y)
+	}
+	drag := func() {
+		r.FingerDown(610, 340)
+		r.FingerMove(590, 340)
+		r.Advance(20 * time.Millisecond)
+		r.FingerMove(470, 340)
+		r.Advance(200 * time.Millisecond)
+	}
+	pixel := func() color.RGBA { return r.Image().RGBAAt(570, 340) }
+	background := pixel()
+	drag()
+	if pixel() == background {
+		t.Fatal("a long drag should reveal the preview while the finger is held")
+	}
+	r.FingerCancel()
+	if open || opens != 0 || pixel() != background {
+		t.Fatalf("canceling a long swipe should retract it: open=%v callbacks=%d", open, opens)
+	}
+	drag()
+	if open || opens != 0 {
+		t.Fatal("dragging should preview the drawer until release")
+	}
+	r.FingerUp(470, 340)
+	if !open || opens != 1 || scroll.Y != 60 {
+		t.Fatalf("horizontal touch should open the drawer once: open=%v callbacks=%d Y=%v", open, opens, scroll.Y)
+	}
+}
+
 func TestDrawerSwipeAreaRejectsCrossAxisCancelAndReconfiguration(t *testing.T) {
 	open, disabled := false, false
 	pageClicks := 0
