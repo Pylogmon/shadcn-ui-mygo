@@ -28,6 +28,9 @@ type SliderProps struct {
 	// constraints. It preserves keyboard/pointer editing of a valid domain.
 	Invalid  bool
 	Vertical bool
+	// ThumbAlignment defaults to SliderThumbInset, which keeps the whole thumb
+	// inside the track. SliderThumbCenter centers it on the endpoints.
+	ThumbAlignment SliderThumbAlignment
 	// Ordered values keep the larger of these two gaps;
 	// a positive Step rounds the gap up to a whole number of steps.
 	MinGap                float64
@@ -55,6 +58,14 @@ type SliderProps struct {
 	OnValueChange    func(SliderChange)
 	OnValueCommitted func(SliderChange)
 }
+
+// SliderThumbAlignment controls the thumb's alignment to the track endpoints.
+type SliderThumbAlignment uint8
+
+const (
+	SliderThumbInset SliderThumbAlignment = iota
+	SliderThumbCenter
+)
 
 // SliderThumbCollision describes how pointer edits interact with adjacent thumbs.
 type SliderThumbCollision uint8
@@ -220,6 +231,12 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		st.endDrag()
 	}
 	rtl := c.Direction() == ui.RightToLeft && !p.Vertical
+	reversed := p.Vertical || rtl
+	const thumbRadius float32 = 8
+	thumbInset := thumbRadius
+	if p.ThumbAlignment == SliderThumbCenter {
+		thumbInset = 0
+	}
 	count := len(values)
 	// The native input engine supplies pointer capture, including cancellation
 	// and moves beyond the control. Only numeric state crosses frame boundaries.
@@ -236,9 +253,8 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		if p.Vertical {
 			pointer, size, cross, crossSize = ev.Y, st.height, ev.X, st.width
 		}
-		reversed := p.Vertical || rtl
 		at := func() float64 {
-			f := float64((pointer - st.grabOffset - 8) / max(float32(1), size-16))
+			f := float64((pointer - st.grabOffset - thumbInset) / max(float32(1), size-2*thumbInset))
 			if reversed {
 				f = 1 - f
 			}
@@ -286,9 +302,9 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if reversed {
 				fraction = 1 - fraction
 			}
-			center := 8 + fraction*(size-16)
+			center := thumbInset + fraction*(size-2*thumbInset)
 			along, across := pointer-center, cross-crossSize/2
-			if along*along+across*across <= 8*8 {
+			if along*along+across*across <= thumbRadius*thumbRadius {
 				// Keep the grab point on the thumb for the whole drag.
 				st.grabOffset = along
 				return true
@@ -357,10 +373,10 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
 				key = p.ThumbIDs[i]
 			}
-			thumb := motion.ApplyTransition(c, ui.Box(c).Key(key).Absolute().Size(16, 16).Focusable().
+			thumb := motion.ApplyTransition(c, ui.Box(c).Key(key).Absolute().Size(2*thumbRadius, 2*thumbRadius).Focusable().
 				Role(ui.RoleSlider).Label(sliderThumbLabel(p, i, len(values))).
 				Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false).
-				Cursor(ui.CursorPointer).Radius(8).Border(1, t.Primary).
+				Cursor(ui.CursorPointer).Radius(thumbRadius).Border(1, t.Primary).
 				Background(ui.RGB(255, 255, 255)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05)))
 			if thumb.Focused() && !st.focus {
 				st.focused = i
@@ -421,16 +437,16 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			}
 			thumb.Value(text)
 			frac := float32(d.fraction(values[i]))
-			if p.Vertical {
+			if reversed {
 				frac = 1 - frac
-				thumb.TopPercent(frac*100).Margin(frac*-16, 0, 0, 0).
-					LeftPercent(50).MarginX(-8).Orientation(ui.Vertical)
+			}
+			offset := thumbInset - thumbRadius - frac*(2*thumbInset)
+			if p.Vertical {
+				thumb.TopPercent(frac*100).Margin(offset, 0, 0, 0).
+					LeftPercent(50).MarginX(-thumbRadius).Orientation(ui.Vertical)
 			} else {
-				if rtl {
-					frac = 1 - frac
-				}
-				thumb.LeftPercent(frac*100).Margin(0, 0, 0, frac*-16).
-					TopPercent(50).MarginY(-8).Orientation(ui.Horizontal)
+				thumb.LeftPercent(frac*100).Margin(0, 0, 0, offset).
+					TopPercent(50).MarginY(-thumbRadius).Orientation(ui.Horizontal)
 			}
 			if !disabled && (thumb.Hovered() || thumb.FocusVisible()) {
 				thumb.Shadow(0, 0, 0, 4, t.Ring.Alpha(.5))
@@ -447,7 +463,8 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			}
 		}
 		if p.Vertical {
-			y0, y1 := r.Y+8+(1-f1)*max(float32(0), r.H-16), r.Y+8+(1-f0)*max(float32(0), r.H-16)
+			travel := max(float32(0), r.H-2*thumbInset)
+			y0, y1 := r.Y+thumbInset+(1-f1)*travel, r.Y+thumbInset+(1-f0)*travel
 			if len(values) == 1 {
 				y1 = r.Y + r.H
 			}
@@ -457,9 +474,10 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if rtl {
 				f0, f1 = 1-f1, 1-f0
 			}
-			x0, x1 := r.X+8+f0*max(float32(0), r.W-16), r.X+8+f1*max(float32(0), r.W-16)
-			// A single-value fill starts at the track edge, not the inset
-			// thumb center used for the endpoints of a multi-thumb range.
+			travel := max(float32(0), r.W-2*thumbInset)
+			x0, x1 := r.X+thumbInset+f0*travel, r.X+thumbInset+f1*travel
+			// A single-value fill starts at the track edge. A range fill
+			// runs between the thumb centers.
 			if len(values) == 1 {
 				if rtl {
 					x1 = r.X + r.W

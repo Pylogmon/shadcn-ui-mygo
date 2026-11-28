@@ -196,6 +196,78 @@ func TestSliderGrabPreservesThumbOffset(t *testing.T) {
 	}
 }
 
+func TestSliderCenteredThumbEndpointsAndPointerCapture(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		vertical, rtl bool
+	}{{name: "horizontal"}, {name: "RTL", rtl: true}, {name: "vertical", vertical: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			value, alignment := 0.0, SliderThumbCenter
+			var commits []SliderChange
+			r := tester(func(c *ui.Context) {
+				root := Slider(c, &value, SliderProps{Label: "Level", Step: 1, Vertical: tc.vertical, ThumbAlignment: alignment,
+					OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
+				})
+				if tc.vertical {
+					root.Height(240)
+				} else {
+					root.Width(240)
+				}
+			})
+			if tc.rtl {
+				r.SetDirection(ui.RightToLeft)
+			}
+			group := choiceAccess(t, r, ui.RoleGroup, "Level").Bounds
+			start, length, cross := group.X, group.W, group.Y+group.H/2
+			if tc.vertical {
+				start, length, cross = group.Y, group.H, group.X+group.W/2
+			}
+			direction := float32(1)
+			if tc.rtl || tc.vertical {
+				start += length
+				direction = -1
+			}
+			point := func(axis float32) (float32, float32) {
+				if tc.vertical {
+					return cross, axis
+				}
+				return axis, cross
+			}
+			check := func(want float64, axis float32) {
+				t.Helper()
+				thumb := sliderAccess(t, r, "Level")
+				x, y := point(axis)
+				if value != want || thumb.Now != want || math.Abs(float64(thumb.Bounds.X+thumb.Bounds.W/2-x)) > .03 ||
+					math.Abs(float64(thumb.Bounds.Y+thumb.Bounds.H/2-y)) > .03 {
+					t.Fatalf("value=%v thumb=%+v, expected %v centered on (%v, %v)", value, thumb, want, x, y)
+				}
+			}
+			check(0, start)
+			// Grab the part of the thumb extending past the track. The original
+			// grab point should stay under the pointer through the whole drag.
+			grab := start - 5*direction
+			r.Press(point(grab))
+			check(0, start)
+			r.Move(point(grab + direction*length/4))
+			check(25, start+direction*length/4)
+			r.Release(point(grab + direction*length/4))
+			if len(commits) != 1 || commits[0].Reason != SliderChangeDrag || !r.Focused("Level") {
+				t.Fatalf("outer-thumb grab did not capture or commit once: %v", commits)
+			}
+			r.ClickAt(point(start + direction*length*.75))
+			check(75, start+direction*length*.75)
+			r.Key(0, ui.KeyEnd)
+			check(100, start+direction*length)
+			alignment = SliderThumbInset
+			r.Frame()
+			check(100, start+direction*(length-8))
+			if !r.Focused("Level") || len(commits) != 3 {
+				t.Fatalf("geometry change lost focus or committed an edit: %v", commits)
+			}
+		})
+	}
+}
+
 func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
 	low, high, changes := 20.0, 80.0, 0
 	tt := tester(func(c *ui.Context) {
