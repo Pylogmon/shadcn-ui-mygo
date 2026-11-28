@@ -184,7 +184,8 @@
 
 ## 下一轮的明确缺口
 
-- Combobox九类Base交互差距及原生组合API已在5.CI/5.CL交付：Content定位/anchor宽度、Empty/List、可取消状态事件/Always/Grid/虚拟窗口及12+20例配置完成。菜单可选translucent preset已在5.CO交付；独立越窗普通搜索集合由desktop组件对提供，任意跨窗槽位/Grid/虚拟窗口、完整locale/Unicode及平台IME/AT继续验收。
+- 独立 Select 富内容单选和多选已接入 `desktop.SelectWith`，可运行独立窗口的附加服务示例。选中文字对齐已接入能可靠报告屏幕坐标和工作区的后端。实际桌面窗口覆盖、多显示器、触摸和读屏仍待完整验收。 [Select 接入](select.md)
+- Combobox 的 12+20 例、Content 定位、Empty/List、可取消状态、Always、Grid 和虚拟窗口已接入。独立弹窗提供默认分组网格，也可通过 `desktop.ComboboxWith`／`NativeComboboxWith` 定制当前窗口槽位并渲染虚拟列表或统一列数的虚拟网格。默认搜索已通过 121 条固定 Intl 对照，关闭态前缀跳选使用键盘实际输入的 Unicode 字符。完整语言矩阵及平台输入法、辅助技术仍待验收。 [独立 Combobox](combobox-hosted.md)
 - macOS实窗无active Enter复验：本轮自动化出现旧bundle/AX目标失效及首次Return仍留列表的观测。补充12项公开settled输入检查全绿；Tester无公开batch接口，无帧输入时序仍未证实。先辨明实际进程、IME与事件时序，再依据实证修正。
 - Carousel多项布局、controller/options/events及源物理/数值选项/背景拖动已在5.CG/5.CK/5.CN完成；Autoplay/插件与源Gallery配置已在5.CQ交付。从任意子控件起拖并抑制其click、完整多触点信息仍缺MyGo公开能力；保持原生子控件正常输入，未计完整源gesture闭环。按parity表补齐Chart高级配置及所有组件例子；Windows/Linux实际窗口、真实AT/IME、多显示器/缩放和完整视觉矩阵仍是最终验收要求。
 - Chart按[固定源需求清单](chart-source-coverage.json)实施三个完整模块：Cartesian30例的margin/曲线/渐变/标记/LabelList与既有动画已在5.CP交付；Polar31例的角度/半径/网格/扇区/中心内容已在5.CU交付；Tooltip9例及交互、docs/RTL/Create与Gallery目录整合在5.CX交付。Brush、ReferenceLine和额外显式动画参数未在132份固定原文中使用，列为Recharts扩展能力，不以其替代真正缺失的源例功能。该清单记录`1d50ec2`时的静态差距，不能当通过计数。
