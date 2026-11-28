@@ -1,9 +1,9 @@
 package chartcatalog
 
 import (
-	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -11,6 +11,14 @@ import (
 )
 
 const SourceCommit = "8ab27715521cbd4f87ae6886cd989cbb678f6de7"
+
+func catalogNumber(c *ui.Context, value float64) string {
+	locale := c.Region().Locale
+	if locale == "" {
+		locale = c.Locale()
+	}
+	return i18n.FormatNumber(locale, value, i18n.NumberOptions{})
+}
 
 type Entry struct{ ID, Title, Family, Section, Source string }
 
@@ -222,7 +230,7 @@ func (s *State) controls(c *ui.Context, e Entry) {
 					v, _ := row[key].(float64)
 					total += v
 				}
-				if control.Button(c, fmt.Sprintf("%s · %.0f", s.text(c, title(key)), total), control.ButtonProps{Variant: control.Outline}).Clicked() {
+				if control.Button(c, s.text(c, title(key))+" · "+catalogNumber(c, total), control.ButtonProps{Variant: control.Outline}).Clicked() {
 					m.Series = key
 					c.Invalidate()
 				}

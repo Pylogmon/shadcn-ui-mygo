@@ -15,6 +15,7 @@ func chartPolarAnchor(c *ui.Context, bounds ui.Rect, x, y float32, h, v ui.Align
 }
 func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame, selected, selectedSeries int, bounds ui.Rect) {
 	t := theme.TokensOf(c)
+	locale := chartNumberLocale(c)
 	box := chartSourcePolarBox(p, ui.Rect{W: bounds.W, H: bounds.H})
 	start, end := chartPolarAngles(p)
 	inner, outer := chartPolarRadii(p, 0)
@@ -70,9 +71,11 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 				value := frame.maximum * float64(i) / 4
 				radius := chartRadiusMix(inner, outer, float32(i)/4).resolve(box.maximum)
 				x, y := chartPolarPoint(box.cx, box.cy, radius, axisAngle)
-				text := chartFormat(value)
+				var text string
 				if axis.Formatter != nil {
 					text = axis.Formatter(value)
+				} else {
+					text = chartNumberLabel(locale, chartFormat(value))
 				}
 				chartPolarAnchor(c.Key(chartPolarLabelKey{-2, i, 0}), bounds, x, y, axis.TextAlign, ui.Center, func() { ui.Text(c, text).NoWrap().FontSize(12).TextColor(color) }).IgnoreInput(true)
 			}
@@ -134,9 +137,11 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 				if font <= 0 || !finite(float64(font)) {
 					font = 12
 				}
-				text := chartFormat(d.Value)
+				var text string
 				if label.Formatter != nil {
 					text = label.Formatter(d)
+				} else {
+					text = chartNumberLabel(locale, chartFormat(d.Value))
 				}
 				if label.Position == ChartPolarLabelInsideStart {
 					margin := ChartInsets{Top: 5, Right: 5, Bottom: 5, Left: 5}

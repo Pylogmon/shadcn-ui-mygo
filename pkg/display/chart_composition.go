@@ -4,11 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
-	"golang.org/x/text/number"
 )
 
 // ChartConfig is caller-owned metadata for independently composed native plots.
@@ -345,8 +343,7 @@ func chartPayloadKey(explicit string, present bool, values ...any) string {
 func chartDefaultPayloadValue(c *ui.Context, value any) string {
 	switch value.(type) {
 	case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
-		locale := c.Region().FormatLocale(c.Locale())
-		return message.NewPrinter(language.Make(locale)).Sprint(number.Decimal(value, number.MaxFractionDigits(3)))
+		return i18n.FormatNumber(chartNumberLocale(c), value, i18n.NumberOptions{})
 	default:
 		return chartPayloadString(value)
 	}

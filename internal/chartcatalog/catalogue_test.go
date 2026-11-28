@@ -1,11 +1,11 @@
 package chartcatalog
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -128,7 +128,8 @@ func TestSourceInteractiveControlsAndDocsDatasetRemainDistinct(t *testing.T) {
 			}
 		}
 	}
-	if err := r.Click(fmt.Sprintf("Mobile · %.0f", total)); err != nil {
+	r.SetRegion(i18n.Region{Locale: "de-DE"})
+	if err := r.Click("Mobile · " + i18n.FormatNumber("de-DE", total, i18n.NumberOptions{})); err != nil {
 		t.Fatal(err)
 	}
 	focusPlot(t, r, e.Title)

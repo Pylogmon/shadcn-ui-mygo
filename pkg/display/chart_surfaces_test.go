@@ -21,7 +21,7 @@ func chartTooltipSourceReference(c *ui.Context, t *theme.Tokens) ui.Element {
 			ui.Box(c).Size(10, 10).Shrink(0).Radius(2).Background(ui.RGB(180, 40, 80)).AccessHidden(true)
 			ui.Row(c).Grow(1).MinWidth(0).Justify(ui.SpaceBetween).AlignItems(ui.Center).LineHeight(1).Children(func() {
 				ui.Text(c, "A").TextColor(t.MutedForeground)
-				ui.Text(c, "1111").Font("monospace").FontWeight(500).FontFeatures("tnum").TextColor(t.Foreground)
+				ui.Text(c, "1,111").Font("monospace").FontWeight(500).FontFeatures("tnum").TextColor(t.Foreground)
 			})
 		})
 	})

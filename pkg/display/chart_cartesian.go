@@ -302,9 +302,11 @@ func chartBuildLabels(c *ui.Context, p ChartProps, j int, plan chartGeometryPlan
 					if spec.Content != nil {
 						spec.Content(c, d)
 					} else {
-						text := chartFormat(d.Value)
+						var text string
 						if spec.Formatter != nil {
 							text = spec.Formatter(d)
+						} else {
+							text = chartNumberLabel(chartNumberLocale(c), chartFormat(d.Value))
 						}
 						ui.Text(c, text).NoWrap()
 					}

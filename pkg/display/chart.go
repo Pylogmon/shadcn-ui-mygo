@@ -122,7 +122,9 @@ type ChartProps struct {
 	// preserves the original fixed upper-left placement.
 	TooltipFollowInspection bool
 	// HideTooltip hides visual content without disabling keyboard inspection.
-	HideTooltip    bool
+	HideTooltip bool
+	// FormatValue overrides the localized tooltip and inspection format and
+	// also supplies Cartesian axis text when no axis formatter is configured.
 	FormatValue    func(float64) string
 	TooltipContent func(ChartTooltipData)
 	// InnerRadius is the donut hole fraction (default .6), clamped to 0.. .9.
@@ -182,10 +184,7 @@ func ChartTooltip(c *ui.Context, data ChartTooltipData) ui.Element {
 		return ui.Box(c).Size(0, 0).Hidden(true).IgnoreInput(true).AccessHidden(true)
 	}
 	t := theme.TokensOf(c)
-	format := data.FormatValue
-	if format == nil {
-		format = chartFormat
-	}
+	format := chartTooltipFormat(c, data.FormatValue)
 	return ui.Column(c).Gap(6).MinWidth(128).Padding(6, 10).Radius(t.RadiusLG()).FontSize(12).LineHeight(4.0/3).
 		Background(t.Background).Border(1, t.Border.Alpha(.5)).
 		Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, .1)).Children(func() {
@@ -327,10 +326,7 @@ func tooltipData(c *ui.Context, p ChartProps, index int) ChartTooltipData {
 }
 func describeChart(c *ui.Context, p ChartProps, index int) string {
 	d := tooltipData(c, p, index)
-	format := d.FormatValue
-	if format == nil {
-		format = chartFormat
-	}
+	format := chartTooltipFormat(c, d.FormatValue)
 	parts := []string{d.Label}
 	for _, v := range d.Items {
 		parts = append(parts, v.Label+": "+format(v.Value))

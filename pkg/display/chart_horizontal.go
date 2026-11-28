@@ -98,6 +98,12 @@ func cartesianAxes(c *ui.Context, p ChartProps, band chart.Band, value chart.Lin
 	var valueTicks []chart.Tick
 	if !p.Cartesian.HideValueAxis {
 		valueTicks = value.Ticks(chartTickCount(p))
+		if p.Cartesian.FormatValue == nil && p.FormatValue == nil {
+			locale := chartNumberLocale(c)
+			for i := range valueTicks {
+				valueTicks[i].Label = chartNumberLabel(locale, valueTicks[i].Label)
+			}
+		}
 	}
 	axes := chart.Axes{Left: valueTicks, Bottom: categoryTicks}
 	if horizontalBars(p) {

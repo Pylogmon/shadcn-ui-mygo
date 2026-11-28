@@ -4,12 +4,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
-	"strings"
 )
 
 //go:embed polar.json
@@ -255,7 +254,7 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 
 func center(c *ui.Context, value float64, label string, size float32) {
 	ui.Column(c).AlignItems(ui.Center).Gap(2).Children(func() {
-		ui.Text(c, message.NewPrinter(language.English).Sprintf("%.0f", value)).FontSize(size).FontWeight(700)
+		ui.Text(c, catalogNumber(c, value)).FontSize(size).FontWeight(700)
 		ui.Text(c, label).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
 	})
 }
