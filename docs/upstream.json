@@ -6,8 +6,125 @@
   "primaryVisualProfile": "vega",
   "files": [
     {
+      "path": "apps/v4/examples/base/data-table-demo.tsx",
+      "gitBlob": "4eea8626161ac6dbe35e526fc0621d2de4af66f1",
+      "sha256": "0c866650c361ca0ebc6745ccb2993eef6fb88520abb772a41e631d1ef3505e4e",
+      "bytes": 9468
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/data-table.mdx",
+      "gitBlob": "e1b9addf24a5a5c6f3201fe94b79c3842c7243fd",
+      "sha256": "a502d72b8242cb77f724a723a83c684a7738ba9b784b64db6df79111724bc41e",
+      "bytes": 24295
+    },
+    {
+      "path": "apps/v4/examples/base/data-table-rtl.tsx",
+      "gitBlob": "197c62015a7dc073dc34e1a8c9715a637fc5b4b0",
+      "sha256": "5634f5b725092e93a5e8e7acc3f41ab44268499216e0de4a36f8e64263e635fc",
+      "bytes": 13335
+    },
+    {
+      "path": "apps/v4/app/(app)/examples/tasks/components/data-table-column-header.tsx",
+      "gitBlob": "7c750c46b87c836e78429a505dbdc20e33fe7af7",
+      "sha256": "d4080a3bae2c83f83e8439e8f10b4e5436afde749f9fc7e9e287d91f230b805f",
+      "bytes": 2047
+    },
+    {
+      "path": "apps/v4/app/(app)/examples/tasks/components/data-table-pagination.tsx",
+      "gitBlob": "942b3340e69119d24f0e3c9f4822f7984f0dd329",
+      "sha256": "61dab49419a93660f4e6ed30272b083c1e21116a627a92f6125856fa625769bd",
+      "bytes": 3377
+    },
+    {
+      "path": "apps/v4/app/(app)/examples/tasks/components/data-table-view-options.tsx",
+      "gitBlob": "a5978019562e87984b8ccf335fcc3204b6a788ca",
+      "sha256": "862c1cc187d56078bfd68f55e7d61862654bea8aeac4b3f0d740ec6dba123e08",
+      "bytes": 1636
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/date-picker.mdx",
+      "sha256": "3a39e4274f247f1f0d6f8f0c7029ca3161db37cf5026f48de3f5e2831fb82b17"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-basic.tsx",
+      "sha256": "3a362e0d7d7458fe3a1a6b1267841d83145fa7028d48c14062ccab5c9a168aa2"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-demo.tsx",
+      "sha256": "6e2e2191ee17d699aa3821c6fef0ef14401ef0c7a9c59241d3c50b67d71591df"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-dob.tsx",
+      "sha256": "55148d52178286a57bca51a6911a76fe2dd568d155e43ddc256f778f14ae6723"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-input.tsx",
+      "sha256": "3f9601a170b0dc21996e761f097462bed504e3195fa801d6bcd549b3011a04a6"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-natural-language.tsx",
+      "sha256": "cab7dd423fa2fe787417204d839edbea27935637e171ea0a72c11abbc0c3de22"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-range.tsx",
+      "sha256": "d3a623938f4dc9f66cc89295af62947e00ba8813fd845b0fb45f395770bbe140"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-rtl.tsx",
+      "sha256": "68343f94eaa5e7cf69d7cac4a9388eefebb54a5da7cda0be4621ace06bfe772d"
+    },
+    {
+      "path": "apps/v4/examples/base/date-picker-time.tsx",
+      "sha256": "4a65399ebf3ddebad365e04d7a876236311fd099dcf67fd64712fc2f704b72a2"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/accordion.tsx",
       "sha256": "2322a35cef124ca359476584e209bb21bc5c4b233b4dfdffc1a2c7a7839cad4f"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-basic.tsx",
+      "gitBlob": "d08253cb06e0f99f16f78a4e4aa9ab238487220a",
+      "sha256": "11b8e501b92b71f8979beb6c52992a77743f0b95dcd5bbe39375f2519e04a802"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-demo.tsx",
+      "gitBlob": "aa307e0008daee33093c34d09ef359c8c2f574e2",
+      "sha256": "4f18add6f4ac6afde2a4c8fb346a4da16694c0e83fc2cb7158a4fafee066bb7a"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-destructive.tsx",
+      "gitBlob": "5a3d89d19bd827f9323cac7a7f12f5e6bb3f245b",
+      "sha256": "08ccec27cbccf332a9f294ccf867b7dcaad2bde6e52eb5483ac720de6e24989c"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/alert-dialog-example.tsx",
+      "gitBlob": "718d685161252b554ab2dbed486c638d4731813d",
+      "sha256": "d6ac5f3c57c5ebe0c2d74446ebb001aa06eb3de43529530a62c318ca176d7e18"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-media.tsx",
+      "gitBlob": "1228cbc2ebac55d72c28d5882c0c6aa8de98764a",
+      "sha256": "d5bda4a56826c197b3e14d9fa6156d51ac9db22a4601c3b04850684834737e66"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-rtl.tsx",
+      "gitBlob": "dbe7b7aad9564c96680866047654d6d7467878b1",
+      "sha256": "406696bd62aa706c455dca4f385c009417328fe4921311c058a35d52dc14d711"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-small-media.tsx",
+      "gitBlob": "4ac3f3e6933a694d480f41f2805c638aa88b3ac1",
+      "sha256": "b82393c176c9c86fbf5533077c5ff446e52f6ecf8d1c34e185952aaff0396681"
+    },
+    {
+      "path": "apps/v4/examples/base/alert-dialog-small.tsx",
+      "gitBlob": "9b34af3bba1756b74e24c0e97f55cc5f9ff51e26",
+      "sha256": "34aeae38dbf15917865d5afd675cc2b9f4e00763a92d16ad7cfe021b63e0d9dc"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/alert-dialog.mdx",
+      "gitBlob": "d05eb135e292e0279812c11a03f3979a057b2297",
+      "sha256": "bb4b918855c5bbea6a6bcf0082eb93ceea21a6973ee7e2ba24d40dfe83b5e04a"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/alert-dialog.tsx",
@@ -23,11 +140,78 @@
     },
     {
       "path": "apps/v4/registry/bases/base/ui/attachment.tsx",
+      "gitBlob": "be31b4b73bb15e7e080e0b63681a8cae1793261e",
       "sha256": "8990c8ba1b1737acdbaf847aae6360ae544700beac7f3f53e559a57b04a48bfe"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/avatar.tsx",
+      "gitBlob": "d46f2e9392747cd065e6e760092a7a2b500b4634",
       "sha256": "d9850dc6f9aaccf9f7aab3c730c3aef62b42ef8cd9404b2d7133f771e14a6cbd"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/avatar.mdx",
+      "gitBlob": "78e25030ce5b5bd05954aa5e397e622b433131ec",
+      "sha256": "f0e7a35ef6d6bcd3c74c356e62bec85d071891de7054e525379cbe080b389c12"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/avatar-example.tsx",
+      "gitBlob": "bbcacd149a86631aadd261f5756ad70b49a3fc5f",
+      "sha256": "78f6fb795d33ef90fa2c4790b5ee3db29ca2b4ff62110941c23807ba8e0eda62"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-basic.tsx",
+      "gitBlob": "5ed3f80c99de3c22e7f8ab43de7bf92a0fadd317",
+      "sha256": "55c47c83c4f9fa3629bf1dc2183fef62f9ca88ec20703acae7d8708b1677cbd0"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-demo.tsx",
+      "gitBlob": "9708099af00900c1e38a0e4654deb57155e2115e",
+      "sha256": "2d96b83d39927d78489565d6f9afb87a6f0eb77c1cd211afd34801eecdedd15e"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-badge.tsx",
+      "gitBlob": "60fc256b97d515134608aa2c94b8389961d1b75f",
+      "sha256": "ebbc373c5460fcf66d9ae1a58fe6b57a7adb532edc710de1c29c805fc5208084"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-badge-icon.tsx",
+      "gitBlob": "dbec018e6ffb738e40bfad948acc55e5b59fa6c2",
+      "sha256": "f9e0ff0936d61dcd2bf2f6bf0e5aedc7dbf328bcf317443628f831e569e7353b"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-group.tsx",
+      "gitBlob": "def22827f9dd34d0b401ef6d46803f2dc8a5276e",
+      "sha256": "da325a98cec9e5c76ef9e5e53729c0d0a7788711a4f77afa0471dbabdcb75133"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-group-count.tsx",
+      "gitBlob": "aa25e2607fba7d86d2fe558b26abdbbdebdc0f6b",
+      "sha256": "2e37cc0da1cecc625d25f0c3664c0c069c154f3e45aec19c5197b41732341ede"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-group-count-icon.tsx",
+      "gitBlob": "4d596c711b9655f19fd603ebe65a6481d56e09f5",
+      "sha256": "d2662cf083ec5fd9de2a98bfa934b51bfcbda138beab8b91ae5f164bb9a0b50a"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-size.tsx",
+      "gitBlob": "108ea23ec404938bf23e4aff12188f6b044f8511",
+      "sha256": "2179028c2eceab4061691e7085f9ea4745957df294f2e4644e7cc8d3d6dbf5a7"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-dropdown.tsx",
+      "gitBlob": "034ffd46a17132ef2983a976d6493a88e7a1bc28",
+      "sha256": "23ad4bb4a84e895ac1efe13755fbd7cd746b09e7dd2fd7e7a2b9c3df46020643"
+    },
+    {
+      "path": "apps/v4/examples/base/avatar-rtl.tsx",
+      "gitBlob": "9905adaf402dc51eb2b1a5d872466b90d08c6b05",
+      "sha256": "b9d2a45edf746219d67d4c8e8d5747bbe2019fb8ec9d71633ae8892ad8230604"
+    },
+    {
+      "path": "packages/registry/src/transformers/transform-rtl.ts",
+      "gitBlob": "cf2548ec65554a8c89fc6d740cca5b58f6cc3d0f",
+      "sha256": "4c1e542d2e23fec14442034f5dc32c21115848d386bc3c89baf63de2671e872c"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/badge.tsx",
@@ -39,6 +223,7 @@
     },
     {
       "path": "apps/v4/registry/bases/base/ui/bubble.tsx",
+      "gitBlob": "0b5a88bcce7ee588094c255e823d69950f841138",
       "sha256": "7b997c07146c49b4d3371272b937bc4f1b9852b3c47150de1537997de0ea85a0"
     },
     {
@@ -51,7 +236,73 @@
     },
     {
       "path": "apps/v4/registry/bases/base/ui/calendar.tsx",
+      "gitBlob": "568ab9fd00a03d1651d1b42cb8915eed282cf1a4",
       "sha256": "0a492edf3888b88a5505786c48165159285cfde7e6c52eb5e4c2fdc44b09ba21"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/calendar.mdx",
+      "gitBlob": "efb7a532ee3cc9907c11722b5b54e941c9d19084",
+      "sha256": "c9d22ce8f5c3e2229e792099cc5f542f79c715966573887f867035d2c3bc35ff"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/calendar-example.tsx",
+      "gitBlob": "2bce0ddfa08727fdfa6cc8aec9ee4e7e3636af73",
+      "sha256": "12e806d3568ee4c3b960766a7bd45f5437967bebe4c32dbcb0d3875bb2355993"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-demo.tsx",
+      "gitBlob": "f2a047238b177c669e0b608b9e4afe2f9fb6f2b4",
+      "sha256": "44d94271b4a9db359e9839ebbb04ad9b0b6f4bd865ad602592fa4b35c54b07c5"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-hijri.tsx",
+      "gitBlob": "44ef99307f2317ce8aa68043b77e8fca6c8b2b33",
+      "sha256": "e715a8b0003b1a5ffa924c96e0c1aa9e635ce5cb4bd0a7414074389496943a05"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-basic.tsx",
+      "gitBlob": "9d2631302698fbdb57bac482373ae6681011adf6",
+      "sha256": "25ea2299bdd3d12a47c243751fde9501b764b675bff0c056d09ff3f481321f20"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-range.tsx",
+      "gitBlob": "de0599becb9b114e83cef7383137853427fb3ea9",
+      "sha256": "3b351b58e636f8217a322ea25c983f4cb2081b2e64247f7b7cd70e975395fac9"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-caption.tsx",
+      "gitBlob": "2313a71db0db25c6ae07b6528ba7ea0de1e5030b",
+      "sha256": "26d7e7cd2c35d14e66d3627e0ecbf3f34cb1cb9760bc5da19428c862b88c9584"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-presets.tsx",
+      "gitBlob": "4dfb8cf904972372df326198210e668aa0758b03",
+      "sha256": "bc22d26cef3332e03b2780ac10b5a91ac3eab559b8fdc6fe2699b20a5249ae09"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-time.tsx",
+      "gitBlob": "dcf59f6cd02f2584385ca72a53577e95ab2fd3d4",
+      "sha256": "e37be5ba3337e3240673205b29445c5fd856fa0ac06a6b61adba3765e45bbf64"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-booked-dates.tsx",
+      "gitBlob": "9b57c6e5b22507461206f7a38c78220114bf96f2",
+      "sha256": "d6274e34b293a4ef2806128ed956fa8607e78e0751d62348cb2443b3667a4a98"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-custom-days.tsx",
+      "gitBlob": "621e927c6c3d6057b56ca83359b4559b12300c22",
+      "sha256": "3c02d04e7bf38a28e76f9b1af92294d07e9b247f38d3dc8bc6dfd12c5a80de28"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-week-numbers.tsx",
+      "gitBlob": "d0e78f26e6b42510203bb787dc423c2dfc661f0b",
+      "sha256": "bac39e488b8ceffc030f1bd121cb591b456d347f3569d70d9b52ddd701e9c101"
+    },
+    {
+      "path": "apps/v4/examples/base/calendar-rtl.tsx",
+      "gitBlob": "b37333afd2fc78921f9d914aabd574d106aa2532",
+      "sha256": "21e380b7362cfd621c5d68edc199114e1fdcebe8f5b6a11f9c6bc0330dc309c3"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/card.tsx",
@@ -71,8 +322,144 @@
       "sha256": "67d7935d6fd74b026cd464acd0c4f60dd8519667364b4ca2c584c0c486c72f3a"
     },
     {
+      "path": "apps/v4/content/docs/components/base/code-block.mdx",
+      "sha256": "04be53ab7d0a34e71a91e9f9fb87d32ead27ca7c108107c0249e1c0ea40e1712",
+      "gitBlob": "a3c98f4be17a0880b3a2084ca63556b034c228e5"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-actions.tsx",
+      "sha256": "a37e82f97c562790d363b0af1d4a243bb7b5404cb93be8db911a21df6c9cb288",
+      "gitBlob": "ad7aa9b4b05859b7dc4b58a84d91d4c6048ef05b"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-ansi.tsx",
+      "sha256": "e2de1206a3d382fa0be8483a0d1acf986e5e6261b2aa53e918817b09157756e2",
+      "gitBlob": "e8ee533fa98d4717504192a6d4ec9e768aabadce"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-basic.tsx",
+      "sha256": "fd74fc0cc06b032494f36490c757ffa0a9490d15da259ee4564ea8c7c870206a",
+      "gitBlob": "9d51f53c6695c8eeac1fd2e71281bb9f9865516a"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-chat.tsx",
+      "sha256": "dd08ba4b8baa455b6d28d9e7ce3efbd19efc4c3c8820579e429864e3d2d3c34d",
+      "gitBlob": "5a8704101f13ccfee279c4d8bf114b486303d9c3"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-demo.tsx",
+      "sha256": "d9eafd0a6fdfb18064d80873dd7d86b8d2f5ecc6e2fcd276d06d0e886a7bb49e",
+      "gitBlob": "d41378bca7925f0c77806204b2d20b3ae1d71352"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-destructive.tsx",
+      "sha256": "a334142991f020f6e291f68692a87d6667e885ff363e8ef02392fe4a31cf7dce",
+      "gitBlob": "ec42a5f64d99f10facb17709aef8e7d223ef31f5"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-diff.tsx",
+      "sha256": "a9bc9de8784c03152d460a66ac8667884c0c11193cbddaaac44a72772d00e753",
+      "gitBlob": "fdf8385ced20690dc6e3ec366cc1601fc2ed9001"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-floating-actions.tsx",
+      "sha256": "93205c2b04ea6ce91a12d385ee1f9bf3ffbb4f37bd672dfbfa5e16b4de9b28c8",
+      "gitBlob": "7a42947044715de36e163f14d24d61711db653cf"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-header.tsx",
+      "sha256": "88e1f0468c8661df1f3fe8ad2171baf1e0c2db4550c6f6920d720ba06b3ffc94",
+      "gitBlob": "0c3612533d54655adefac82b791a49df849834f8"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-height.tsx",
+      "sha256": "4c7a871a0d746644b6c77cb2c9035d4dde9d38a6f37723cbce69958e063ec8c3",
+      "gitBlob": "5f826191c86a1352707e8ac3df51b680c05a9612"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-highlighted-lines.tsx",
+      "sha256": "088502382869fa7131b1dda77702e0da3eb2bd2d48e83105487c22ca6e245841",
+      "gitBlob": "dc9119fb8f2609fd843e5ca60ac718ebe4037496"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-highlighting.tsx",
+      "sha256": "fa42ea041c4641e2429687ed002722e8611b11e583e5db9ebf2782bb82c044a5",
+      "gitBlob": "153b88f51bbfd057a91e7cab0d72a1a6202c807f"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-languages.tsx",
+      "sha256": "ad34f1713ba01c919b2149683ec7c3031cd828262bc05c9aac4314e08a5cec66",
+      "gitBlob": "820e6ae3a115d87005dbbf93e383fa3d2d50f335"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-line-numbers.tsx",
+      "sha256": "96baec4d57ed8ddfb7607b05f3a73ec180610de69d7932575091c07bee4626de",
+      "gitBlob": "26cbc34708d313a08f94bef42982cc9509332097"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-markdown.tsx",
+      "sha256": "788d62d338488fc81345039432dba823aa2c31e7d1b9ae0545cc6df270067bc3",
+      "gitBlob": "458923b9d4432afc07af14146f0967a19ba5cfad"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-rtl.tsx",
+      "sha256": "e18a7dd62abbf888fc98352aa39f5f8e407cb527aef42b0e6d405b539a53600e",
+      "gitBlob": "33e92644d0642ce8850619191fdb004002c93fef"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-show-more-scroll.tsx",
+      "sha256": "fea79accc3ecd9f0926f7b7d57c10dcb7492bb22a485a7f9a2f5ebc0f69fb552",
+      "gitBlob": "aa609bfc4a2154dc85aab511ae2513f760aca1a9"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-show-more.tsx",
+      "sha256": "578d6cae8231291a73d5dcae438a5c4b1ee6b4104d2bc4afd6a998b1e296975f",
+      "gitBlob": "3fb7156c556ccdc2fdd9c1bebe16af805a2a5d7f"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-size.tsx",
+      "sha256": "22f3eeb38fe445f0de045e239739767174e3947b2efd0298cec3526605612ced",
+      "gitBlob": "0b0184c915be6af7380d9d869da940de9ecfc5d2"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-start-line.tsx",
+      "sha256": "23dc6a6d8ab6b4aef92f5b1e2cf26bf589b336c126497452d59f11656502f713",
+      "gitBlob": "ac335b67ab195ce11b43ce2c8781311a97584031"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-streaming.tsx",
+      "sha256": "53bfe5aaa2a23b107b133eec674a4a3eea3a6e0a38d680bf973001984b80e9a9",
+      "gitBlob": "4819d9d89419bc86f5250a00290441a9f39a0a85"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-tabs.tsx",
+      "sha256": "b978a75bfe4d0904a9b63a876ce86a23d309babddfb8947ad6964839ae17a73b",
+      "gitBlob": "3e29ba9be25f237e56b2d811d775023f9af62b84"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-trace.tsx",
+      "sha256": "8530e58c4ec718e23990704fb6e76a0b66477c66f94441c6874ddd68b1d42474",
+      "gitBlob": "850e51595791caced244bf7e3f9a9918e87c97a9"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-typeset.tsx",
+      "sha256": "860edb5efda8d5d422d7d1c41a842a1c192561f97e88157da230c7ba8178ea91",
+      "gitBlob": "6e1656eeeee3a3f3ccd5b5504d67bb7f60722c43"
+    },
+    {
+      "path": "apps/v4/examples/base/code-block-wrap.tsx",
+      "sha256": "eea3f558425c349b6df94cfb0110617ccaaab4aadeec04fa2ef5d98f24fb6cc2",
+      "gitBlob": "eff46a4a1ec9585ab4e73f2ca668b387369d51f2"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/code-block-example.tsx",
+      "sha256": "1539c6d60b09effbedcc51c5b986a02c8ee46b227addaff6eca7e871734b403e",
+      "gitBlob": "439e71ab0d49f2b4d004d7a854adeff3d71d0b1d"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/code-block.tsx",
-      "sha256": "66ae50e6a08ca54a0ffd8be7f71cb4f60002a0e0cb592910d85e8e2d839cca0a"
+      "sha256": "66ae50e6a08ca54a0ffd8be7f71cb4f60002a0e0cb592910d85e8e2d839cca0a",
+      "gitBlob": "ecb191d6122e9011a6cf2b172bf283f2e1524341"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/collapsible.tsx",
@@ -81,6 +468,46 @@
     {
       "path": "apps/v4/registry/bases/base/ui/combobox.tsx",
       "sha256": "214523dfe45facff2d8ddf4e07fe048a963278431bea997387fd5d21466e19fc"
+    },
+    {
+      "path": "apps/v4/examples/base/command-basic.tsx",
+      "gitBlob": "3c43cee352147dacd801022dd5d7c19ea119aa25",
+      "sha256": "dea002832db68402ea3d33cc977330478c528dcc9e862f099c153e2ee13952ef"
+    },
+    {
+      "path": "apps/v4/examples/base/command-demo.tsx",
+      "gitBlob": "f482adf3f18f75942113afee3fe29dafa0347500",
+      "sha256": "94e0c12b815dba06479e6547fb4cd6f00d01ca0731ac03d3e4eb1f05665a1800"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/command-example.tsx",
+      "gitBlob": "438a3340c91fb76461dea18431cbaf59cc19c7ce",
+      "sha256": "e118eb5c70fb7aca6cd08dd833fb0d1216a805df0b7b360c2a30c1776fe56aa9"
+    },
+    {
+      "path": "apps/v4/examples/base/command-groups.tsx",
+      "gitBlob": "f437a5fa6a899d2ef8b25d321cee80e41b3ea114",
+      "sha256": "3295a2aebdff29479bea05dd46c1348bd3a5fbcc80b450de6797b8cebac0a1e9"
+    },
+    {
+      "path": "apps/v4/examples/base/command-rtl.tsx",
+      "gitBlob": "f8dd1ec8021b86d5833518f61927a5ca4c040943",
+      "sha256": "6efc3c200c8b8c9d25936e1f219fe61b1961b11f77c9bc01cf613449db523a45"
+    },
+    {
+      "path": "apps/v4/examples/base/command-scrollable.tsx",
+      "gitBlob": "5d35fca613977acd73544f88fa831da3c2b030f6",
+      "sha256": "88b78d2047fdbbe8facd25b04882eea196ddda039a38045599153541f15cedff"
+    },
+    {
+      "path": "apps/v4/examples/base/command-shortcuts.tsx",
+      "gitBlob": "2f668e2866b07ab364661d5ab0dd737ad9f40fd5",
+      "sha256": "538f88c0e1d11e5bd0866cf74888dde6949a1510c3f0c45b91cd76ed7025d90e"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/command.mdx",
+      "gitBlob": "a8e86905f2c3270fc8972d23b1c4c372ff4c66b6",
+      "sha256": "44bc1f723bda05d7954a9268697d42c6bf91054d76802fd401ec547ee2bb56c0"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/command.tsx",
@@ -96,7 +523,59 @@
     },
     {
       "path": "apps/v4/registry/bases/base/ui/direction.tsx",
-      "sha256": "661ff5b9c0dc26edde1226bfedc0ab50976d84f8bae42ca83a38dc3b478fd4d4"
+      "sha256": "661ff5b9c0dc26edde1226bfedc0ab50976d84f8bae42ca83a38dc3b478fd4d4",
+      "gitBlob": "d8cf134614ac38b4fbc6c902e6e2cf770ba389c1",
+      "bytes": 103
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-demo.tsx",
+      "gitBlob": "14502278ac23a31632922a1287ce743c1d583b3a",
+      "sha256": "3fcf66184aa1380634f511eb3d7de1b4f14736da9ba92ab96d70c2b56e0680da"
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-dialog.tsx",
+      "gitBlob": "2f845993a134c741f9eeecf8616e1b3cbc289ff9",
+      "sha256": "ce4f1225115ef2142e72c6320d1a7077fea312bc8edfe0e6a41026161a624a0f"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/drawer-example.tsx",
+      "gitBlob": "1312d87d80703d8a3e0cdab0467f78c0abd76f07",
+      "sha256": "eb76b83c16db78286f92aae1042c547550fe57d8f430c12272e52141817088f4"
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-nested.tsx",
+      "gitBlob": "034497de030131daa903fcda3c8fcabd00508b54",
+      "sha256": "d55550c364aa242c48d5ecb42f174c97dd087831f70b6207d4f5bbb632458f6f"
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-non-modal.tsx",
+      "gitBlob": "e1fb00c200f01a8a3fb84df73403ad45328db386",
+      "sha256": "970a91babd69d579af84929b878a54eddc24ff317b5a0af6da8ea1628a125ff3"
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-sides.tsx",
+      "gitBlob": "7e53743c67ccd5c9edaaa13dcbdfbbfa28ed41b3",
+      "sha256": "f701482bdf0872dd240dd7672abcf71feb1fc110707585a741a8a40768022aed"
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-snap-points.tsx",
+      "gitBlob": "7e2ce41d9dca1bd65eb813a02c2d6bd3fd398ea9",
+      "sha256": "f5c7f1c46db617d614dd50642accec450436b347d4fa7de6e6cd30c9fb2b560f"
+    },
+    {
+      "path": "apps/v4/examples/base/drawer-swipe-handle.tsx",
+      "gitBlob": "1047bd0ef33f8bd83624c2e3df91cecdff50723c",
+      "sha256": "b21d5f0c1093a617eec57ec580230ed0484c970fdf812e1b9b34d2e4869d4d9a"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/drawer.mdx",
+      "gitBlob": "5b6e832235eff570480326c4d983c5044995b0bf",
+      "sha256": "4f0474a675c714681cbb24f4521556d15f7a3c1d96c2ae1387e5b65505c3a3c3"
+    },
+    {
+      "path": "apps/v4/hooks/use-mobile.ts",
+      "gitBlob": "29c7c8749b0474f6563b332d93bc9f3e36060101",
+      "sha256": "ff44ea76ec603273e44dc66adfa816749812ca174414bce67aa7fbcf95336854"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/drawer.tsx",
@@ -120,7 +599,88 @@
     },
     {
       "path": "apps/v4/registry/bases/base/ui/input-group.tsx",
+      "gitBlob": "cb328462c7c372f1b22342b25d396704d87247c1",
       "sha256": "b1ed344e05b4161c240fff21b6e224fcc61cbe35d5a3aaa997de02c8fb25e1fe"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/input-group.mdx",
+      "gitBlob": "b97ecbc190f547963dbfbe43a3a9607849ecc28f",
+      "sha256": "4d128cc0ff287ed88396d686c73f2ed02b67fdd8aa1d73a0ab32f34b102f26bb"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/input-group-example.tsx",
+      "gitBlob": "28213666b7ffb96e7f1223eab3e5513aae0f68b2",
+      "sha256": "52d34e3f375eff925391b0a30fb6c667ac0b7f65a00d2046b61e394dc368aad8"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-demo.tsx",
+      "gitBlob": "7e04f1ed4043f4328b8dc98c5dcc1a6b7ca37764",
+      "sha256": "0467890a0bea6e7f1530a3ec112c934fb34a1dfe0ccce106f4c885ac39c4302e"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-inline-start.tsx",
+      "gitBlob": "f1de7c3dc332ffc8a327d2027fa2342da7589af8",
+      "sha256": "cf21dcf6d7f5125105979a1170f792220cd9157d65abdea90b5a26fcc40345a2"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-inline-end.tsx",
+      "gitBlob": "376fbcb2841d8de9a1f5ac671eea60d08f2f5ad8",
+      "sha256": "d4434b01a459be517c6eb57b4d33a5d7cdd4b4b0f12e6f54ccc17f0b12d5c55c"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-block-start.tsx",
+      "gitBlob": "cab7e241769fd760ecabfa281431b29989c15626",
+      "sha256": "9eaa76463283845ecc92716e20c6518c798c425eeea1b8c54b0bd1008daf0ac9"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-block-end.tsx",
+      "gitBlob": "ad4ac4c2d2fefed694dd8ff76aa9325098f24a26",
+      "sha256": "e24a2939f6047ea5010ce484d61b1e6c3e793159a5b03f62e3b9a59aae0a3ffd"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-icon.tsx",
+      "gitBlob": "75a1e6a8900bc17cd478419c1330dca9d1f69361",
+      "sha256": "39d641604af6689ae8fe63d449699bf4bc8d14aa63e827f15498510e96e1db0b"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-text.tsx",
+      "gitBlob": "a989b224de193fb64591659f4b11ae01872f101d",
+      "sha256": "4f9ba8d35764469727deef3a1ada752eadf589b2a28da5a2b1856d4643314490"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-button.tsx",
+      "gitBlob": "33cdcdaa3d4491cdd19760c5b1ce36fed8c0591a",
+      "sha256": "322e95a18440c816ba21bcefae608a853cf84e38bd036f3a36c80404f93a700c"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-kbd.tsx",
+      "gitBlob": "b97f16654cfdb542d4e7eab00a23d9404e6b8adc",
+      "sha256": "3ea08c8225fa384d7ae5da35c9cc28462d8d9f15968a4f727aa1402c1603652a"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-dropdown.tsx",
+      "gitBlob": "378a96870652bdae7465a1ac6e0eafac26b9cf31",
+      "sha256": "33e4a5e332babcc0a1a40d9cbdb8f4c1835905233d2f0e65ffbe27ac31da0142"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-spinner.tsx",
+      "gitBlob": "bf9af4f8a7aedddc199041ec04b6e5a7c09cddf1",
+      "sha256": "10d27b818b4191382b5f1dc252af7053935ba37efad242f255d401d218f4c68c"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-textarea.tsx",
+      "gitBlob": "66d41f11cb991ef7ff841de23b88c9189ffec921",
+      "sha256": "de3e2c46ca12b0a2bba30cbaf1235991b05cecfa6133c86d2c3bf62737468d4d"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-custom.tsx",
+      "gitBlob": "1990bea1814b92f8b8883a9885768c2858a64a1a",
+      "sha256": "298c10caab67021320956f494c6c55dd331161832cbcf72db8a3a5effe4cf3ce"
+    },
+    {
+      "path": "apps/v4/examples/base/input-group-rtl.tsx",
+      "gitBlob": "05f11ce2d151737a9288120afedf52d285339489",
+      "sha256": "87d5e95c1bd5640268843682a6cf8a1dabd891d3a58371d380cdeec76b1a4c9c"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/input-otp.tsx",
@@ -167,12 +727,154 @@
       "sha256": "a96068a0bf403eac169f8b1e605f314dd268dde7ee2841ed72ff2b41cd944875"
     },
     {
+      "path": "apps/v4/content/docs/components/base/native-select.mdx",
+      "gitBlob": "da6ce0047b0df4864913454b2567d659b2d2b0dc",
+      "sha256": "8a802399bb9b6de9a663caad3d505acb280d1490774c631f7a60c54767914948"
+    },
+    {
+      "path": "apps/v4/examples/base/native-select-demo.tsx",
+      "gitBlob": "4d00092bbc8136ba1c2a39f3389815e34397f4cb",
+      "sha256": "e0c8a7178b4bcbab9069e84bacc71cfee0109458ca2fabde0587cd5e4f0a45e8"
+    },
+    {
+      "path": "apps/v4/examples/base/native-select-groups.tsx",
+      "gitBlob": "0120cee0a8ab84b4cde0c7a9331443ddbf9eab83",
+      "sha256": "7b0556bb3d571b0cb25a86a64ba62f297330e516845bb5e1ef99f278f188e152"
+    },
+    {
+      "path": "apps/v4/examples/base/native-select-disabled.tsx",
+      "gitBlob": "34896ddabefadb3acfabff99a628d02e6a39a51f",
+      "sha256": "95e647f26fa1aa3181e024503df666c7a7ac429a99235bbfebafb5ba1ce84b93"
+    },
+    {
+      "path": "apps/v4/examples/base/native-select-invalid.tsx",
+      "gitBlob": "fbd48c57f064c8afde914f7c1a933620e8cc5df0",
+      "sha256": "7883fdef19650ce9e025ea355981e4f4717e7a8601d05aad401417244dbe4fbc"
+    },
+    {
+      "path": "apps/v4/examples/base/native-select-rtl.tsx",
+      "gitBlob": "4fdf73066614e52510cc4992430c37f0dd483bf1",
+      "sha256": "217a14fd048ea5ef9781a68d55f76de157efa3a80814d3644e288821f71d6dd6"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/native-select-example.tsx",
+      "gitBlob": "fc625f058fb8002f502c7fdc3e5123e573edb6f1",
+      "sha256": "67366f6c3785982b683b2541bc68b7e7a4562a227850fdb798dc79ba147ea453"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/direction.mdx",
+      "gitBlob": "895c790e84b559965778f066378f0ef000395c2d",
+      "sha256": "8d589ea68ae084d4d25cf0077be47504b5ef773120b7107017ef0cf9516afe8f",
+      "bytes": 1993
+    },
+    {
+      "path": "apps/v4/examples/base/card-rtl.tsx",
+      "gitBlob": "76035b46cbda2c5492c8c1bf469c5badd82d7c0a",
+      "sha256": "2fc2119646dcea0a631e5692e6418086cf8343be402f4dc178939cfbd974ff1c",
+      "bytes": 3467
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/navigation-menu.tsx",
       "sha256": "37074909a349319adc1f90ab122c46730103b5bf752915de27fb10ab25b90f65"
     },
     {
+      "path": "apps/v4/content/docs/components/base/navigation-menu.mdx",
+      "gitBlob": "f2a8f03d295cef3c6bb2b9c0622b27051b4f3f41",
+      "sha256": "dd2698a2b4d07e0ddecf51415640205b843464cd9802492ee58837b05df88412"
+    },
+    {
+      "path": "apps/v4/examples/base/navigation-menu-demo.tsx",
+      "gitBlob": "202ee0a90becbb32e66984ad7d99603855107b5b",
+      "sha256": "b801ab39c314dd6f7de2e1e32ddc8fadfed6d9d3e1b9978512f8ed27829d3b0e"
+    },
+    {
+      "path": "apps/v4/examples/base/navigation-menu-rtl.tsx",
+      "gitBlob": "21753ce3a82bcdcec37ee697f7bea0104e2a2e7b",
+      "sha256": "b758255d0338f0bab219d6948d68e013062a030617db6109ee1f6210ea55712b"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/navigation-menu-example.tsx",
+      "gitBlob": "056c331d382893ad8e85b3c8919b9ae5049409ad",
+      "sha256": "4a2fd068c7b5c3543500d82a37cd115951e2657e4926ade4cdfa5f06ec2c752a"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/pagination.tsx",
       "sha256": "71bc2c0a87e62898ddb261af9b9f66959dbd806dd231704c4b54c7452fc725c7"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-basic.tsx",
+      "gitBlob": "86593d749d2a9f9edd9827d28a31172244da3968",
+      "sha256": "72ab286a32e5cd8add0be0769876aabd7eddc04dc6eb2210447b2ec25bffa85d"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-demo.tsx",
+      "gitBlob": "133500504dc6dbfbd5a890c181d91d0da7e9cc26",
+      "sha256": "61483bbd0ac23692234c6c99b0b1f16e583a03b2dfdac52242b73bb7f390ef8c"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-dropdown.tsx",
+      "gitBlob": "5b325730d7ed069bb4876fa7279ba8aa764d4041",
+      "sha256": "9b8ae994581605185fbcf69ed257b6299dcc931cce6682f05237de4c382a5c42"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-ellipsis.tsx",
+      "gitBlob": "bd2953a37cdb1d50999df2157a9d1b5d9ba226a0",
+      "sha256": "d6bf6bd9e66f87436804f996702214fdd27a729a755ec9b1c286b04fc57112e1"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/breadcrumb-example.tsx",
+      "gitBlob": "3a84bcd691e78fb8b0a8924de42a5141b3bfcba1",
+      "sha256": "3880b085f86ee868367576aec07f021b955c14b72aa27d0749849d812032e34b"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-link.tsx",
+      "gitBlob": "2fee29fb299675bcfb9a53a8780d80f928c6e05c",
+      "sha256": "a9820e4ee862da930dfc2db4c3c3c9de870c67cd82bc971296c2d92fb266e360"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-rtl.tsx",
+      "gitBlob": "5fce1eab3b7fc704d6e0c5a86d02343e0fea2313",
+      "sha256": "e505980b57cfa2dfd0f0b57deb1cb1ce7d993dd61f0fb8572948fb3ba77a4405"
+    },
+    {
+      "path": "apps/v4/examples/base/breadcrumb-separator.tsx",
+      "gitBlob": "6003caf12dd601fe33e8cdb6a410a4b2180046e3",
+      "sha256": "c179d2c2893ecb19b6eaac906ff07c9f889240702eca1b071fd4780257a5f27d"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/breadcrumb.mdx",
+      "gitBlob": "1f8a07151ac39b6ce5302d7141c174ae0f63b87d",
+      "sha256": "1a2c9d53bb192c9cee5ac9e6544a8f464d61f58ef4e0913be41bb0fce7aa7bf1"
+    },
+    {
+      "path": "apps/v4/examples/base/pagination-demo.tsx",
+      "gitBlob": "f091c58518c517827903095816291b250bc4f73f",
+      "sha256": "83d56ff42774402c843e1c9209c266ce366a5321c0912b20c6c560dec697ce12"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/pagination-example.tsx",
+      "gitBlob": "484139c7c111c6220eabd1a6a3a7dfa78b5205c1",
+      "sha256": "2cc67f36da0b0f3cf9dbbd224e4c60d568f825672b72496a68a0e53db97b0f94"
+    },
+    {
+      "path": "apps/v4/examples/base/pagination-icons-only.tsx",
+      "gitBlob": "2004e4e05859d7b4d014e68ec10d5e231daa678c",
+      "sha256": "5b72b44a4c67bb34ed6621e71be9fbe5bb3d07a4ae59c6724bbaec4379a44ec7"
+    },
+    {
+      "path": "apps/v4/examples/base/pagination-rtl.tsx",
+      "gitBlob": "d0128ae05ceca774e87a9996f3e626275e2ab877",
+      "sha256": "c93af52b8bbf4a9d67492e41ee64715a2fe5347ed1d157668a1739ae80ff86fb"
+    },
+    {
+      "path": "apps/v4/examples/base/pagination-simple.tsx",
+      "gitBlob": "d68a28733ad11f8cc4cc06522782976d0ba9f287",
+      "sha256": "035d4d94925492ef044dbff20070f508ae1d097b83eab41e13e8b137c0accce6"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/pagination.mdx",
+      "gitBlob": "0462e72d25adc1f15aeec198f805e2ed0fa22224",
+      "sha256": "d362b24d2370df4b957d0f90969d1a1fb13472ea9fb445310dea41d39778742d"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/popover.tsx",
@@ -194,11 +896,102 @@
     },
     {
       "path": "apps/v4/registry/bases/base/ui/resizable.tsx",
+      "gitBlob": "76d7a0e2dc9e2ea70b7d01bc286f7cde64fbe6c8",
       "sha256": "7971b48619d5e322ca95e29b2a2ff72eacb95b730d1fcbdead94511dae056e83"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/resizable.mdx",
+      "gitBlob": "0c3017f8f49aa2b6f1706e5003aa4df387e85b0c",
+      "sha256": "4d8a3f17dd10ecc0c97ef8e8a7fefd2062af5d3527b2a9d1143b13f15599d24b"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/resizable-example.tsx",
+      "gitBlob": "f243393cc772c389e54f0f986474a6f5ac7defcd",
+      "sha256": "6076eabb0585591cb286be56359172dfde616e5cf3847916b422e1526a2940ab"
+    },
+    {
+      "path": "apps/v4/examples/base/resizable-demo.tsx",
+      "gitBlob": "ae2301d8dc12eac8d8587b9a26854fb47832b9a4",
+      "sha256": "61ecdc315a40344562af9cc7f96250e9ba0b2f7f140a2be24d4d654bf657c733"
+    },
+    {
+      "path": "apps/v4/examples/base/resizable-vertical.tsx",
+      "gitBlob": "c8ddfd42a106adfb70af605d3ba07d7d632ca98b",
+      "sha256": "eede13dbec1c352ebf363fa79751b94239dc95d99af1e4820ddd55991955dec7"
+    },
+    {
+      "path": "apps/v4/examples/base/resizable-handle.tsx",
+      "gitBlob": "24af344863435ae03785ff9400c1b95377ac8ffd",
+      "sha256": "57067dd190003a415c5022810c41a73608e7726d2c3d3236cc8580bf360882b8"
+    },
+    {
+      "path": "apps/v4/examples/base/resizable-rtl.tsx",
+      "gitBlob": "bd5881f3cda5aa16cc77e65df3bdb436058b7971",
+      "sha256": "5d55a5b2ded8dca429318429ad401d59040e501a9bb45cb86cbf62d4963f0c81"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "gitBlob": "5e588df5ffb2bfaec0673b426fb657d44200560b",
+      "sha256": "5d1903905c5020aec5062fc18b4d1856a91914f9adb9226a9c069c0b4754bf82"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/scroll-area.tsx",
       "sha256": "7e49845827447091a6493473779a05ba45cb8302e3703a6f9e4225dd6315cce2"
+    },
+    {
+      "path": "apps/v4/examples/base/aspect-ratio-demo.tsx",
+      "gitBlob": "2e4623d7827eeefb1bb6234ca128acf8ce5515fd",
+      "sha256": "6def4e7d7dc5e030275abb0c00ed44ec9ad289e1c2b198f6961d4c53aa37f156"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/aspect-ratio-example.tsx",
+      "gitBlob": "0f19f7b6bb5f063aa30677723985f8506452c2ef",
+      "sha256": "d81a6912343f21f28f6939a20012f3033edb523e64fd892c3c9148246df4ef6a"
+    },
+    {
+      "path": "apps/v4/examples/base/aspect-ratio-portrait.tsx",
+      "gitBlob": "93424bd141a8e225d00c99e59177d6815d550b9a",
+      "sha256": "504074c9c37d462b6c87e1f052a49e82b3903dba4ec2d61bc6ce1359b10c2bbd"
+    },
+    {
+      "path": "apps/v4/examples/base/aspect-ratio-rtl.tsx",
+      "gitBlob": "8356a4fed8fcb41de3075000da224014aea3449b",
+      "sha256": "50bef354657f87260007109b815a684e06166c5f33476bc8f8d4ddf4c52a2fbb"
+    },
+    {
+      "path": "apps/v4/examples/base/aspect-ratio-square.tsx",
+      "gitBlob": "27b3700e199e879b85fd8966e66590e84a9467f3",
+      "sha256": "d3a5434a5b85111307bb5aa385cebdd2403e23c4a10745bf5e7681bac7b8d0b3"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/aspect-ratio.mdx",
+      "gitBlob": "e3b800779e390253513569016bd2737a7e01ee30",
+      "sha256": "0a248906c3ee2ec5e9f5dc8272b07ce546914114d00fcce6c1912507e3526639"
+    },
+    {
+      "path": "apps/v4/examples/base/scroll-area-demo.tsx",
+      "gitBlob": "52c46b5d9d5370ac4c1e581476863b09f08134aa",
+      "sha256": "42798039376e6e4a12a03e43619e80fa80a509b33222b23e3ac23c9526e4ac83"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/scroll-area-example.tsx",
+      "gitBlob": "66462b50f71597ddea806dc0d83b91bc09120c48",
+      "sha256": "6cf563576388bf298a71e164e1d9b3bb1b869bcfe75851cb17111a728352f06e"
+    },
+    {
+      "path": "apps/v4/examples/base/scroll-area-horizontal-demo.tsx",
+      "gitBlob": "73d2479685168e1942dd722f36a3792db33a658c",
+      "sha256": "018d58754aa961711cf163c734f38f84b34c729aab5b965b0b88d8cc8ceae515"
+    },
+    {
+      "path": "apps/v4/examples/base/scroll-area-rtl.tsx",
+      "gitBlob": "c2b19130a47a17a749156f6bddfde906434ef84d",
+      "sha256": "f7264584c800be476c46204c4f37d7f2c3bf2813db3868ab0ffe82950537bff4"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/scroll-area.mdx",
+      "gitBlob": "2058388c029a0573ebf75e0e0cdb0b74c41d0a44",
+      "sha256": "4572c57f1f068afb74ee7253a28cdd4ee89256067a805bacb9cee53eced52ebb"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/select.tsx",
@@ -209,8 +1002,203 @@
       "sha256": "9a80ff8c110e0c55489509f4f82ebcc929c0174b59544047147b7134f86a54e7"
     },
     {
+      "path": "apps/v4/examples/base/progress-controlled.tsx",
+      "gitBlob": "6275e36b10f05078e453e7ba88e46008ffa18227",
+      "sha256": "6cc9730406838b8cd1c70693b92483a6db7bcf5ddb4246cbed9a150882707afb"
+    },
+    {
+      "path": "apps/v4/examples/base/progress-demo.tsx",
+      "gitBlob": "b88e5b41060fa1e4db483c7fbe8d13472bc49294",
+      "sha256": "649b235601426323bbab0a9b73245c88eb6e46db90847bc843396bfac2573787"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/progress-example.tsx",
+      "gitBlob": "233f62bcf60a844d6aa4055f48b0eff557d60506",
+      "sha256": "0774c7a6bc4c241f22b4f53ae910ad3bba9b8a558d1c293c75d7e90fc7bc187a"
+    },
+    {
+      "path": "apps/v4/examples/base/progress-label.tsx",
+      "gitBlob": "4648483e52ce9dd6b288e71905cd52eb62b989fb",
+      "sha256": "102789f83117fea9819ae490d57421470f74a1ad0e33d65d6391fd28b9b231e0"
+    },
+    {
+      "path": "apps/v4/examples/base/progress-rtl.tsx",
+      "gitBlob": "93169a3c93e7a7a99095b7b36a224a7e69b70d07",
+      "sha256": "5affb7c0cf83c1231d4af4d89fb217cffc54c00aa2561c48e45b1e407b6b76cc"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/progress.mdx",
+      "gitBlob": "b43cdf02d2e3174750210256d7d2cb3abeebfb2a",
+      "sha256": "41f1a5e3bc0527d2638f5abf12e623d022d1a1ae5d68cfc62eacc0c1ff703372"
+    },
+    {
+      "path": "apps/v4/examples/base/separator-demo.tsx",
+      "gitBlob": "4b42d87cee99f29181d6debb5049c00f94c54ddb",
+      "sha256": "c47774ff54446a0afee5ff56dd28918758135b9bd150f10aee38de8ab0b6186a"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/separator-example.tsx",
+      "gitBlob": "c703724c973fd8e0989d0d4bda7ff69ef87c97b4",
+      "sha256": "88f72bb831d292634125fd7ffa1839d68087295639b6f0f248f029488938973b"
+    },
+    {
+      "path": "apps/v4/examples/base/separator-list.tsx",
+      "gitBlob": "e5e4f94860f0a4bdf3ee4cffe82cb8415defadad",
+      "sha256": "6a7b4c6d7921178948ac5261f3271833800d453bff68878985c0098b9878f8bd"
+    },
+    {
+      "path": "apps/v4/examples/base/separator-menu.tsx",
+      "gitBlob": "6bda4f042c819efd0ca8d57d791cbfc9fd16e79b",
+      "sha256": "924c79db3687841eb63435160448a066c7cc78c4a18e64051663c06bdcb90077"
+    },
+    {
+      "path": "apps/v4/examples/base/separator-rtl.tsx",
+      "gitBlob": "4502b1c102dae47c9196052b195430cc9a08af3e",
+      "sha256": "a38d4944e6e416fee4c8993f24b36aff0be8a1a145be716187e96313e6026ba5"
+    },
+    {
+      "path": "apps/v4/examples/base/separator-vertical.tsx",
+      "gitBlob": "3dbde42883dda0eaf2de26f4c8195d28d85828ca",
+      "sha256": "8f19e98cc69362e00ca27e82096aed94587cb4172c6863d84b97471a6c1ee742"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/separator.mdx",
+      "gitBlob": "6a12b90dc3fb06d703cfd85e6207a9f5828b20a5",
+      "sha256": "eae95ff0c0e1545b27ce8ab0fc405a7ad9156764a2cc4409ce722e80f92cdd19"
+    },
+    {
+      "path": "apps/v4/examples/base/sheet-demo.tsx",
+      "gitBlob": "57d07a882fe5d5c0de542396262cb90033db5d72",
+      "sha256": "f1909656ba0d543433f92e8c05e7a794a5fcac01ac31145bebdb4d09faa5ab6b"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/sheet-example.tsx",
+      "gitBlob": "05d6037234570c34c52f776d907ae3a2871a9d7b",
+      "sha256": "380fc3aa16a9750431bfc0ea5763c7359b72c0c76f18d362d1d430b68092cab0"
+    },
+    {
+      "path": "apps/v4/examples/base/sheet-no-close-button.tsx",
+      "gitBlob": "de23bb5d1fe9e76d4600a85a03895881eb4766e9",
+      "sha256": "ca9bad93ef78fae6bea625ba806a928a77ef8367fc70ee628eaa3e586c1b7003"
+    },
+    {
+      "path": "apps/v4/examples/base/sheet-rtl.tsx",
+      "gitBlob": "4a1ff1cd4cf5eb655bf88f232a4779ee15818dc1",
+      "sha256": "4be67efdca43f6c8805db6f3100652601cdde913358c54d89ac6001b587522e8"
+    },
+    {
+      "path": "apps/v4/examples/base/sheet-side.tsx",
+      "gitBlob": "0a351b896d0f1a16467b14b659d05ec0cbbc4c59",
+      "sha256": "6cf5c159aa8e8427a46027de4ce10c5c93333feb616c1b60b8ce43c321761e5c"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/sheet.mdx",
+      "gitBlob": "367b03f28fc8066bdc6ea1ae4acabeacdb139f30",
+      "sha256": "039bf46b0e5bc7a2b7a28831670c41775502b1cf6b40cae60148791892aa62e1"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/sheet.tsx",
       "sha256": "5816119da5f3468b0b91d2c65bcf6befe1d769b7867e236b9f18db83908581cb"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/sidebar.mdx",
+      "sha256": "e4d8e1f352dea28d4365e5a07c3326bb55d6fdade459e10e8ca4aba2a0733802",
+      "gitBlob": "381616ab3248c2424b076bf99cb0f174c8f76b59"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-controlled.tsx",
+      "sha256": "b92440683ea32b1064ec7ca4a82109a72c5720f103c8fbf8736286630dc8ca50",
+      "gitBlob": "9bf4c0dec485a22aef51bd9dd9081a2130cecd8c"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-demo.tsx",
+      "sha256": "14bfec1e374257b63c62c6a21f8f7882e2c3a0422d6c02579f91f810e1139c3e",
+      "gitBlob": "1d12451e0f7dd93f9b583ccbe16a337ca3c801ed"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-footer.tsx",
+      "sha256": "9eb12e27374ffbf9e3c3afc6be22d6ac1550a229df51f7ac251f02d3352439f2",
+      "gitBlob": "3a6211d89b0090fcbe14cf7f8e969b5669f1207c"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-group-action.tsx",
+      "sha256": "552a401cfe90fc0d29c38e2d737af29615dcc2a0dac4f1f1cca79e4b26a4f2c0",
+      "gitBlob": "a2fa459675e23ab262e444c9779baffe8585397b"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-group-collapsible.tsx",
+      "sha256": "5b17fdee1b046caba7656db9ca8e2b22a3ed8d9b7051aa58b367e32c61698af2",
+      "gitBlob": "92cdc35861578dbd320610c47cc19bff2302a319"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-group.tsx",
+      "sha256": "e05ab47fe578d2a3665150cd3ed047afa1c91b77375f17d1256e72c24224eff3",
+      "gitBlob": "eb39e1f7132db5ef3d3201912b589d4957c8da13"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-header.tsx",
+      "sha256": "fb3aea345cf0d391b020d72b9c129a4fa52e631fdf1304662ab6e977cea8d493",
+      "gitBlob": "f0f96f88b4c92e3a87456986f10bcb29f378ab6c"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-menu-action.tsx",
+      "sha256": "b308d44019ef10dfb0c8b933cdc43ff64f91c9fbf68f2b1631706241dddd1823",
+      "gitBlob": "30df082de2e76655f15e50cea95d19bf39be837c"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-menu-badge.tsx",
+      "sha256": "bc219697315517c81c596319e9b8de14caa760b3d066ba8a6a0b7a9c40ec7ac9",
+      "gitBlob": "d639c977dec71da2056fcb2d4eb06c253927dbc8"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-menu-collapsible.tsx",
+      "sha256": "7c279d98fb9872bcdcf58633e4f0ba9628c0914706b5b2e2cdb06cf64ead17f2",
+      "gitBlob": "bbb7c1e27e3ff2b3554a07ad217692dd8c014782"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-menu-sub.tsx",
+      "sha256": "cf3b47e9525138b98a0a37e97328e5647609c0b121e70ff1e03a0a58c093678c",
+      "gitBlob": "8454426e403433d719c29d62e443d1ce87c82691"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-menu.tsx",
+      "sha256": "962e09ede499e4342e7a644b0f52f7fbc7bd5e46bd489e7c9233ffdedd18f962",
+      "gitBlob": "38652a8ea8de12ca10b94e767e6140f01d5b9ab8"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-rsc.tsx",
+      "sha256": "7ae208c1b6eb4a2b66e8328a493f48fd3942cc731229d23d5731f5fa0cefecbb",
+      "gitBlob": "d9b839f4c8f0e2629d0f257d808421d80ad3d580"
+    },
+    {
+      "path": "apps/v4/examples/base/sidebar-rtl.tsx",
+      "sha256": "e942a88e6e40ed293c855cd22c9448343883e507af210098ae5b2fb13a6d81de",
+      "gitBlob": "bfaa56e668814bf9db78c313bdac1026043015c8"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/sidebar-example.tsx",
+      "sha256": "098cd742d7f8df6ccf983f103f49bd9a6bcc44e6c4576dc5b62d2d68d3784f49",
+      "gitBlob": "4c87d74b3033ccf05bf914f8dcd03bfb24e9a9e0"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/sidebar-floating-example.tsx",
+      "sha256": "db28dfe6a837858e0095d3024b05d593653bb64169a016a450e1966741d64fd6",
+      "gitBlob": "15d5efe06e0e4304bd55b1043de6513deefa2088"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/sidebar-icon-example.tsx",
+      "sha256": "d908d0a6d481b1f43a9da3f435ab7d3484b1641b3388e55a86df470fdf0ad796",
+      "gitBlob": "0bd87b3750ea7994cbf16d648e2b24b459316c2c"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/sidebar-inset-example.tsx",
+      "sha256": "5e22f9ec066cf0f8ac6e03e0d2d51771f8ec421bb2dbaae3ae134d4aa0c773c5",
+      "gitBlob": "529b64160b6a9d205ec5a834852c9c2ddd695bf4"
+    },
+    {
+      "path": "apps/v4/public/avatars/shadcn.jpg",
+      "sha256": "c080d627acdedca5ba0b7d8e30ddf4ddcc15aa56c896f67037c273233cde18c3",
+      "gitBlob": "7d3b7a4dab848d8c6a7b289d6e8b6ca04896ce0c"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/sidebar.tsx",
@@ -225,12 +1213,137 @@
       "sha256": "0255828e9c4477580d1428ae633f322434d2d652939272720d6980736465d712"
     },
     {
+      "path": "apps/v4/examples/radix/sonner-demo.tsx",
+      "gitBlob": "0343015cb52782f0af313be21e33ecb017e21acf",
+      "sha256": "23b09ce4414d44937dcf0ca0250b1219cd3a15d5b26291f2e30fc69ca220be26"
+    },
+    {
+      "path": "apps/v4/examples/radix/sonner-description.tsx",
+      "gitBlob": "961cd17d44c74df6f2d93c6c8ab57af0f9a2336a",
+      "sha256": "0b10d22db8672edd7432accfaa62c22ec3f453d99aad96888f3e35959cc5e708"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/sonner-example.tsx",
+      "gitBlob": "626d1ff86508cb02d7cf1c65a5c9ed0f34fc3a22",
+      "sha256": "43627fc677ef32387e313ff12a620068b9e18dc77a184a24a5a15d3eea506676"
+    },
+    {
+      "path": "apps/v4/examples/radix/sonner-position.tsx",
+      "gitBlob": "932dc408a066b48bd9efdf84464a81b7b8c9c843",
+      "sha256": "26e136e1ee835c82cb32bd3fb586af928de48f64b371562e4b16f42478bce116"
+    },
+    {
+      "path": "apps/v4/examples/radix/sonner-types.tsx",
+      "gitBlob": "4125816a0dada44222e885e63c9fa381e9ce306e",
+      "sha256": "27aa277ec2ea5520097c8757a44c9b4ec14dfa04bff9adecf33fc120c59ef226"
+    },
+    {
+      "path": "apps/v4/content/docs/components/radix/sonner.mdx",
+      "gitBlob": "d2aa70f42991e90803658a07e8f8478f03ab9b8e",
+      "sha256": "061c19d612c3552fd259abc34dd3ea1150e67c23d9c041e1e8c2208e8c304250"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/sonner.tsx",
       "sha256": "d5178ce4c7834d3f46d261698395b498b8f45fef29975585df7e26cb43aa3cc7"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/spinner.tsx",
       "sha256": "494f71fd2733709d0e43be44e3353d9df215b370137af0195251cbdfdcc9e17b"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-avatar.tsx",
+      "gitBlob": "15d639a4764f1feda2e74e840c3cd6d9ac66c38c",
+      "sha256": "47a5204f14e2941fd94abfdb053cce738319b71ecbe1574497f16decc5dec251"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-card.tsx",
+      "gitBlob": "90906cf24e1ddf6dc32f8cdd3b826faebf9c6593",
+      "sha256": "30d81cfcd7d5ab9f35fef4e8be89dbb87776abecec6e7b78d887d4a55f5065ff"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-demo.tsx",
+      "gitBlob": "d0a00a409add8f79ca3a0d4a390f836afed21a52",
+      "sha256": "fa5eeeb6df4fe7b82785d3919f32d5c28eab357f7818f61ea18045392f9362af"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/skeleton-example.tsx",
+      "gitBlob": "1f56f9ead9b1ed0b7309967c5c8cd49e544a0615",
+      "sha256": "848b6c79fecadd25362f816a5223efb767cb890d337eb7f9650570798673e800"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-form.tsx",
+      "gitBlob": "90a4be56ac227f800296723b5dcb2c7bdfe7cd7a",
+      "sha256": "49ac8cf65ef29a5cadd75dbf507df747fb1adc64b4c10972e311f8a15cc42936"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-rtl.tsx",
+      "gitBlob": "a278081d9b1bc169b57c6369eaf76f7f18935640",
+      "sha256": "9c0b8453cd9d7315f1afce275a8bd424051573a72c3fd3dd9f2dc428d601af6c"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-table.tsx",
+      "gitBlob": "28a14ab89db88628c2eb7233adafcc1ed77100a4",
+      "sha256": "9527111993cfbf10bf769912f99a6e6f6deb922bb62557c86c6721660e1e9928"
+    },
+    {
+      "path": "apps/v4/examples/base/skeleton-text.tsx",
+      "gitBlob": "3b6435e25169e2490e7253cc9a6a976187a66b95",
+      "sha256": "8171dc0a18496e63267abed7c5da0b21fa6e65986c8376d29f261546719b0fab"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/skeleton.mdx",
+      "gitBlob": "b8119431b646549ca7d03aee9a9945ab1ee2e566",
+      "sha256": "445325cbc6d390ee38c5a1f3ea38fa4eaaf610d4cc0618e7eb748238815cddee"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-badge.tsx",
+      "gitBlob": "d90960e4142f68b76ee0ed3fc93a8448eb902f32",
+      "sha256": "c491ade855393ed60432db7c82a07ad47973a0e3350992c2f565f2688e3fc134"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-button.tsx",
+      "gitBlob": "c112a36214fd59e69a216a9f8d04d82a886e095c",
+      "sha256": "686aaf5aca0bd7d2a80041abf18dd868ab04f5919954bcb96a448b3c3c816ab3"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-custom.tsx",
+      "gitBlob": "23efe4fab83bb6db95db4f60c238641e5ab96a6a",
+      "sha256": "dc53a72966ce9a8bbf60d75dc2980a8609ad4f87e631bab8c167091f3a5c26fa"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-demo.tsx",
+      "gitBlob": "e3eb5167cb4c5b417fc9f2bd13fc1e7656ae4261",
+      "sha256": "b03276e58d55e0c3c3a9a693ad235d9241d910f1496c76d585fbd354df3cce07"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-empty.tsx",
+      "gitBlob": "94083383accf7e3fedc01a36d755725726380889",
+      "sha256": "ad90307a58a4a9b0b556b97b9263ac211261f4ff4261df4151ea253c1a96baf1"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/spinner-example.tsx",
+      "gitBlob": "29089de5f45ae26fefb0c72428d3e580c3f94192",
+      "sha256": "e6737fcd144925ba7569e60ef169168cf5fd2a7cfa9d0cbc0003ccafc635e844"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-input-group.tsx",
+      "gitBlob": "913549a6846a15ef86860fe63561542a10e7d8b8",
+      "sha256": "251873610e1e3ae811fe1c9968f9b4c937f84ceb0bc2b49ba4360ce320cecf4e"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-rtl.tsx",
+      "gitBlob": "c441a83c3a56f53582ea44343c4ecabec9da4673",
+      "sha256": "46d292204de33280f5e4324c6cb9a51c78382d8bcf187df12775a602d882aa11"
+    },
+    {
+      "path": "apps/v4/examples/base/spinner-size.tsx",
+      "gitBlob": "be0d9d97e793760cc7bce4290dbad526e346ae8d",
+      "sha256": "7223c2224fc9046bf9967378a511b0347446c44bde663c5aa1717b395233819f"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/spinner.mdx",
+      "gitBlob": "3d7efd0a2365a30865cc652e2e2598b4e36e90a1",
+      "sha256": "98c7f77cc0e6f359a23f97a569d965bc76e23e4b5d6ebdaa7a80701cc61865d6"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/switch.tsx",
@@ -241,12 +1354,62 @@
       "sha256": "77d15e11fcf1fb2f5e1b814aa64868e7644bb59c5e1498ecb93bcbdca1c7a070"
     },
     {
+      "path": "apps/v4/content/docs/components/base/table.mdx",
+      "gitBlob": "cc5f56f728d5e12639a1532a799268825ce709b6",
+      "sha256": "f37ea1e03c099986ec946cdc9eaebbbeee3c4b86bbcefe36a09ed5a96bfb40c5"
+    },
+    {
+      "path": "apps/v4/examples/base/table-demo.tsx",
+      "gitBlob": "b8e8f908eb4df57317201aed6a545869c2e41b9c",
+      "sha256": "96834b31d74c322372c4ffe5763fee79e765318d0a0c61cbdebc5f18c2cc080d"
+    },
+    {
+      "path": "apps/v4/examples/base/table-footer.tsx",
+      "gitBlob": "da214dac22be8a44b29b8883278063927c26d161",
+      "sha256": "fc2e11409475ef821841276401cb0fa5c847e9a0bafc29af540e641336e735f4"
+    },
+    {
+      "path": "apps/v4/examples/base/table-actions.tsx",
+      "gitBlob": "be6ae7fb6f47f0dd746e48f0070be8bc6e3dd126",
+      "sha256": "9803eb54ae6d127a5015401fa025c72591ba7cde8cebbabde04be77937814e7d"
+    },
+    {
+      "path": "apps/v4/examples/base/table-rtl.tsx",
+      "gitBlob": "a32c40a4d6a4e42e240e8c13ec475c6d4b123a9e",
+      "sha256": "9613172920146ba37bd9e48ed9e36fca4aa663f6a691e92c771c29a5358f544f"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/tabs.tsx",
       "sha256": "1eda25325a7aae9184224247d837b94f98f162d4f697740cc2b1bd53bd35cec6"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/textarea.tsx",
       "sha256": "8f527c89dec40a9b372376dc93d2ebb149bfd82f209856d110ead1aabec19c6a"
+    },
+    {
+      "path": "apps/v4/examples/base/toast-demo.tsx",
+      "gitBlob": "4defe82f25d6e03cfb3e08d3f12a3bbce13ca8c3",
+      "sha256": "a59ce6cb148570f2352395943b0801b3c674b528166841ef30ba14c3abda548b"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/toast-example.tsx",
+      "gitBlob": "a1291777a6b71bb756a9a314461fa5205c1f741c",
+      "sha256": "664bf58972f6779baa3e6ed383ca5759392b7824dac44cc09b74be55070f3e6a"
+    },
+    {
+      "path": "apps/v4/examples/base/toast-promise.tsx",
+      "gitBlob": "8f1351571a3e635408a756bc20b11f1e1903f96c",
+      "sha256": "89eb816749682e650a247d6a14a43b55e3bc1f1151c9ca116c8d9fff9624b0ff"
+    },
+    {
+      "path": "apps/v4/examples/base/toast-types.tsx",
+      "gitBlob": "c009d74a845d3b073f5a2e9f0716c5ab5f3cb768",
+      "sha256": "3701d095cce2403c244eed822d55a38168be4f7d349d9e87643226e0f1eaf6d1"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/toast.mdx",
+      "gitBlob": "b0005f4c98848dce86616d1d4c1c350b53c65974",
+      "sha256": "282db7dad6c7a9abf562aa998f89cf9088e136868fbea9d41fd06ef9615f2ecc"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/toast.tsx",
@@ -261,8 +1424,134 @@
       "sha256": "b53df3a8d6ad7ae3853a5e72f8bbf11e39daababfc8b0e369347b355eb9af120"
     },
     {
+      "path": "apps/v4/examples/base/toggle-demo.tsx",
+      "gitBlob": "128fbf62dde5e7106fbc7a9b3d9a694e9c946e83",
+      "sha256": "dcca7a53c5f4e1a27b45c75f6457905f5413181673a9122361f000452cce1d6e"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-disabled.tsx",
+      "gitBlob": "10885aae26d76e1c69a3f752fa74181cbf62b219",
+      "sha256": "94ebf5312bb486ef1f4a1764b016e4f4b533239a9aff87b56f0ec2728a4d0545"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/toggle-example.tsx",
+      "gitBlob": "20c2509b6cb5645acb39d2c85da023fd1f95576e",
+      "sha256": "8033aa988070b03a9692aca63329ffbfe7f848960fbc63652ba9361295d8d64d"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-demo.tsx",
+      "gitBlob": "af0ebbf075d4d32315d1a6bdca5872de6b72d818",
+      "sha256": "05cd86b04d3da9b666433a0d2ac078c2fcfeea004e5133f9235fe6fa8e703ca4"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-disabled.tsx",
+      "gitBlob": "f5c9685c4477955887814303adb715dec919a6b1",
+      "sha256": "5ef8081856fd8029c45bdb42ba741b3550d472dd09efe2b403dfa0435109ce11"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/toggle-group-example.tsx",
+      "gitBlob": "af83bdb2c7c1e17b798520ae18539218d9bc404a",
+      "sha256": "a8408862275ace9b42e45199b2aaab45e5aa48134b36d52a5e84d6b4d5baecee"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-font-weight-selector.tsx",
+      "gitBlob": "cf018cf8737bfd22e05944a9fa8306f1b9474d2b",
+      "sha256": "63b34b46744a736bea96532b72f97bc5335322b13b0b70dedd00874e090ebf97"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-outline.tsx",
+      "gitBlob": "97450630300d44c30cdfb8f9c6ac96ea279ea209",
+      "sha256": "7994e70d7a366fea09fea17ca8cb0291ffb8f5b38ba0f98b6457deb4cd10a1cd"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-rtl.tsx",
+      "gitBlob": "cbad14050f872fd0b7cabc11160e3db3a620c1b2",
+      "sha256": "da7544277a68edea7d4a15f78f2032fb6ffac52d18c159e7fbfb94a97dff0ad1"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-sizes.tsx",
+      "gitBlob": "b08ae7525dad2e2e2e68b48563723ff3d9d22872",
+      "sha256": "58f56733a02c06897123f2f463029e80493031478fb18d90d74d11eb26c19bba"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-spacing.tsx",
+      "gitBlob": "ab7bbd85d3734eca6723003b2b01805a6c266863",
+      "sha256": "dc4ad4d2a04af0669683125ad54435b14793731ecc5c99dec01e474404624df2"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-group-vertical.tsx",
+      "gitBlob": "f048f2cfbe00920e2813915e267e4ec972dfa143",
+      "sha256": "19901b038dd6c9d7f94e30b82b7c3861a5e9db8dd4f77fe95889f7e57e9403ca"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/toggle-group.mdx",
+      "gitBlob": "5552c46bdf94ef7192d333d005a60ef8a103d7c0",
+      "sha256": "7be06167d743c4454bea5a8ec24d7ebbb8f330c749aa2fabfc31d537e2e2e1e6"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-outline.tsx",
+      "gitBlob": "e87284fe5b007c50e0f39ab9936735f2fcc2e462",
+      "sha256": "23ca8e678582dca0e8f7b459e94b2283ef5fe96ac88e81fb395be48d5115b77d"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-rtl.tsx",
+      "gitBlob": "a0be7b680d99f5647bb07a289964dc7c8c61e625",
+      "sha256": "e329e6d9afee2ab10551337430218aadc99d3181cdc1d5a3adb7018483fe6625"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-sizes.tsx",
+      "gitBlob": "cf7c92c651c230c557ffec4f40c94b79c42c2e76",
+      "sha256": "e0bcb25205ce381b6965b1230c744b14c50a2b74aa28be35489d2cc64de5b028"
+    },
+    {
+      "path": "apps/v4/examples/base/toggle-text.tsx",
+      "gitBlob": "5939f8a2400c30f38d659e2df39563e57c1410a1",
+      "sha256": "b5cefa8ebebb30cc700fa151037868723b6a1766522fd3684ae99a00901403bd"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/toggle.mdx",
+      "gitBlob": "f16c5de22a85c9bce1efa56665dd9233e7c987d9",
+      "sha256": "a5268565d3c8fa8479a45fec832dbd5870db58a592a3a729ee469d6f26bb10a3"
+    },
+    {
       "path": "apps/v4/registry/bases/base/ui/tooltip.tsx",
+      "gitBlob": "8fbd22dacb65913e7e31cde7ad800dce6f889116",
       "sha256": "dc5ec917d8276af9d66e7c951b0608d67c149bcb311072166bc8ce67ee2b7488"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/tooltip-example.tsx",
+      "gitBlob": "1353c9e4a8d31bbb6e739a90467e3b2a30c1521b",
+      "sha256": "c60557bd5445d1f6bf7065764d0323fe903d9ee49df702d7c56b2b3a16435d12"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/tooltip.mdx",
+      "gitBlob": "3117913fd7fbc629551d0e24e8714583de6fc496",
+      "sha256": "04e47f5e1b8300ce162e00968760a4c5628feda1cf6682c363e230d176cd68a9"
+    },
+    {
+      "path": "apps/v4/examples/base/tooltip-demo.tsx",
+      "gitBlob": "d021d2cabe2daccef2f88f163bb2e671382ec1f5",
+      "sha256": "dfffd745f48178c6a1d35cac206ec87b902f09c25f16ad8288e20ed1fbfea606"
+    },
+    {
+      "path": "apps/v4/examples/base/tooltip-sides.tsx",
+      "gitBlob": "91aaa9e016208980dc809ea775f3766cec0e090d",
+      "sha256": "b74fa2335fafddf37a8246b6b18bf34acfabca08376ef189fa4c16be81a4aaa9"
+    },
+    {
+      "path": "apps/v4/examples/base/tooltip-keyboard.tsx",
+      "gitBlob": "41cf16f6a7a077da494856d1d654e3a3f882e54b",
+      "sha256": "53996e470b756ad3a0b2c36e8b84cb7ef60299a049f76a0888270bd78d99c550"
+    },
+    {
+      "path": "apps/v4/examples/base/tooltip-disabled.tsx",
+      "gitBlob": "15df922c63f6e0d40c6817def21a7f2318dc2870",
+      "sha256": "1f24acffa00c35a82067829015dec40172bc319aed123e5e56e2ff8a3c9fee73"
+    },
+    {
+      "path": "apps/v4/examples/base/tooltip-rtl.tsx",
+      "gitBlob": "5390fbd8539626d6d4f8fe0300cd1081c8c80c53",
+      "sha256": "cbbfdf182d8468b77e3be64d6b0ad028eb5d4582b810c45e059273e8ea6a133d"
     },
     {
       "path": "apps/v4/registry/bases/base/ui/trace.tsx",
@@ -303,7 +1592,8 @@
     },
     {
       "path": "apps/v4/content/docs/components/base/typography.mdx",
-      "sha256": "94675f629d08d41feca386477ee4b66f7e3db551980ea9061ac66d2c699cfd70"
+      "sha256": "94675f629d08d41feca386477ee4b66f7e3db551980ea9061ac66d2c699cfd70",
+      "gitBlob": "21953c1ed037c79181e7ca03e1898f31eefe4901"
     },
     {
       "path": "apps/v4/app/globals.css",
@@ -311,63 +1601,78 @@
     },
     {
       "path": "apps/v4/examples/base/typography-blockquote.tsx",
-      "sha256": "91e4005ae86a5df1c80d71e97249b860c2729bfae721d10ea1b66d0481e056b6"
+      "sha256": "91e4005ae86a5df1c80d71e97249b860c2729bfae721d10ea1b66d0481e056b6",
+      "gitBlob": "0b1d7c5eca5dbe7d340aa088dc0b069d13f0712c"
     },
     {
       "path": "apps/v4/examples/base/typography-muted.tsx",
-      "sha256": "f0dfc348b866bcec400d74230aa0ec67e1a0c67e2c4917887381209b5453cbc0"
+      "sha256": "f0dfc348b866bcec400d74230aa0ec67e1a0c67e2c4917887381209b5453cbc0",
+      "gitBlob": "f737f5664b0702616c50e7b8cea8bbe8c647870e"
     },
     {
       "path": "apps/v4/examples/base/typography-demo.tsx",
-      "sha256": "4fb115115db5f65215a302c5c167ce642ef7f787b6250bf2795029239a7437e6"
+      "sha256": "4fb115115db5f65215a302c5c167ce642ef7f787b6250bf2795029239a7437e6",
+      "gitBlob": "effec043b59649c0b97afd45ed9e60fa1f4d2a32"
     },
     {
       "path": "apps/v4/examples/base/typography-list.tsx",
-      "sha256": "b2c2d829405df2950ee050f92ebf12731b990853a4f0fb09af8bcd19ec97b638"
+      "sha256": "b2c2d829405df2950ee050f92ebf12731b990853a4f0fb09af8bcd19ec97b638",
+      "gitBlob": "068b343500b87200a5ec02a42d29915f478df9ec"
     },
     {
       "path": "apps/v4/examples/base/typography-h2.tsx",
-      "sha256": "52b9ba6c96baa968433bd0e364c7cab439f6e375f7e3bce278d3d4dfad06659e"
+      "sha256": "52b9ba6c96baa968433bd0e364c7cab439f6e375f7e3bce278d3d4dfad06659e",
+      "gitBlob": "6ed625bff7af9bcd7c2f2a0d28a4c0ed89a48f23"
     },
     {
       "path": "apps/v4/examples/base/typography-rtl.tsx",
-      "sha256": "0068016227cdbfb39e1f851b54f62c768fa76fcec1093fb0ca02bd841213f676"
+      "sha256": "0068016227cdbfb39e1f851b54f62c768fa76fcec1093fb0ca02bd841213f676",
+      "gitBlob": "266e1918ab110b0974d52294182240f24b42d384"
     },
     {
       "path": "apps/v4/examples/base/typography-h3.tsx",
-      "sha256": "b7ce0fe42def3d440b0365657bdfb766fdad7b0a489a0d4e9f99bcb823f99d51"
+      "sha256": "b7ce0fe42def3d440b0365657bdfb766fdad7b0a489a0d4e9f99bcb823f99d51",
+      "gitBlob": "ca55c0a2ed2690d120afafdf8c790586813b0838"
     },
     {
       "path": "apps/v4/examples/base/typography-h1.tsx",
-      "sha256": "dc9143fa11f2450a3e16b570c63be782381a802413d51e040e176b1ad77a078f"
+      "sha256": "dc9143fa11f2450a3e16b570c63be782381a802413d51e040e176b1ad77a078f",
+      "gitBlob": "b94a364eb8087050ff4a98ab297f441a33362277"
     },
     {
       "path": "apps/v4/examples/base/typography-h4.tsx",
-      "sha256": "346c7b646ef34a7829c1506206b47687c5ebcad29bc7ea681f696dd7ffebf044"
+      "sha256": "346c7b646ef34a7829c1506206b47687c5ebcad29bc7ea681f696dd7ffebf044",
+      "gitBlob": "7003cd4e263320a99576ff74fe459d3b984b1d1c"
     },
     {
       "path": "apps/v4/examples/base/typography-table.tsx",
-      "sha256": "916d4bad2b4b3f13ed4d8aac680c7eab8550e8a91b63fa8bb30ebf46e48715b7"
+      "sha256": "916d4bad2b4b3f13ed4d8aac680c7eab8550e8a91b63fa8bb30ebf46e48715b7",
+      "gitBlob": "5995a087ae71cd0cceea0fbffe0766465f50838c"
     },
     {
       "path": "apps/v4/examples/base/typography-inline-code.tsx",
-      "sha256": "1c584644b11f6dddf958feaf73d1ffc677bb9e7c72cfd92f8b4a434a395ad2ab"
+      "sha256": "1c584644b11f6dddf958feaf73d1ffc677bb9e7c72cfd92f8b4a434a395ad2ab",
+      "gitBlob": "7679b87d6d1c2cbbbc95763e31e968c28ddcd6e0"
     },
     {
       "path": "apps/v4/examples/base/typography-small.tsx",
-      "sha256": "0a7156d1aa9533d1d99856ec0ac98cb35d8dc0b6b392fed810d8130862149268"
+      "sha256": "0a7156d1aa9533d1d99856ec0ac98cb35d8dc0b6b392fed810d8130862149268",
+      "gitBlob": "e27f22511f1109fbefd063da331b17fc16d14190"
     },
     {
       "path": "apps/v4/examples/base/typography-p.tsx",
-      "sha256": "7df2b94e75a622f01506d479e443f878e432ecac7ed814337c938a84cf79d8ef"
+      "sha256": "7df2b94e75a622f01506d479e443f878e432ecac7ed814337c938a84cf79d8ef",
+      "gitBlob": "9f85b049e98ccac4cf768cafc0db3edea87444e3"
     },
     {
       "path": "apps/v4/examples/base/typography-large.tsx",
-      "sha256": "a1b93e6aadafcb1d7eae51476293be622439ffcc3b7a7b7496969e1dbc679be3"
+      "sha256": "a1b93e6aadafcb1d7eae51476293be622439ffcc3b7a7b7496969e1dbc679be3",
+      "gitBlob": "734aefa889625f3788d8ce6900d9defec48a918c"
     },
     {
       "path": "apps/v4/examples/base/typography-lead.tsx",
-      "sha256": "656f642e35581509659f87cd8a950e73ce8f1dabfdd6f2d0fa7bef425a7f104a"
+      "sha256": "656f642e35581509659f87cd8a950e73ce8f1dabfdd6f2d0fa7bef425a7f104a",
+      "gitBlob": "b6609a5cadb7787508cba2c18438bec1f352932e"
     },
     {
       "path": "packages/shadcn/src/tailwind.css",
@@ -380,6 +1685,61 @@
       "sha256": "9a269ebb0d5bb33bfdef6e003ed36bed65d605103611a78db3fc92c18d7044c0"
     },
     {
+      "path": "apps/v4/examples/base/bubble-alignment.tsx",
+      "gitBlob": "f85e4ad46d8624d2739be0e247beae0dc037b764",
+      "sha256": "790f53f55b6e56e3ba33475fd5d1c222cdbd03b7cd580304ced49fb33b495586"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-collapsible.tsx",
+      "gitBlob": "a09497f843363aa3c57ed4a8029553a1168b15a8",
+      "sha256": "e9978c9ada0f76fdac6118b65921bd7bcef83a83ec2f63c2274c57cb5c9817a8"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-demo.tsx",
+      "gitBlob": "c939f1cfb6411202262423c08610f236ff0f9e5e",
+      "sha256": "b0585b169d28e1ec0b1db3fe92aefb98a6af1a4edccd23ac8413b910ebe19f68"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-group-demo.tsx",
+      "gitBlob": "179395da469b586938a394aa6d02347ab94f5927",
+      "sha256": "e6d71cb95a53c380f54bfd949b1a51ea6e7bc215ca8015c66bfaae3830e4afba"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-link-button.tsx",
+      "gitBlob": "9a415c69418d8e64ffd704628a4ae2dfc9bef97e",
+      "sha256": "63ea05e5eb6285b36e3ec4f0acd4951e5cf61a9cc8ede28ba0c0ce58d4596da7"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-markdown.tsx",
+      "gitBlob": "6e885ff52d17025986024d22384ef78609ed670e",
+      "sha256": "3d8cd18357bcf0ff47a51afbd5a992372a6af56b390711fa2e3e248cfb1c3ba1"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-popover.tsx",
+      "gitBlob": "9d16a5cbefae290436ebe2877c9ee93f237ba419",
+      "sha256": "91c8f012836334ca012a86ab2125c65bce244ad6b386b937003b4ae1027da133"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-reactions.tsx",
+      "gitBlob": "37eba0b4fd2c8c32551f7206363f1e44504e4f3e",
+      "sha256": "57cbb4a6f23838226fa2cb5332ff11ce72c09944aa4577ace70e1b27833f394b"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-tooltip.tsx",
+      "gitBlob": "ad8699099d0ce9f1b7f83480750d7be63bd14f93",
+      "sha256": "402c05aa2fd8fff6ffa9f24f0d2e0ef6b297f5be6b29420c714591943f2b9019"
+    },
+    {
+      "path": "apps/v4/examples/base/bubble-variants.tsx",
+      "gitBlob": "7cca748a5ed46f07dab53987c1da5f918a7615e0",
+      "sha256": "30b5b79ca7fe88298a44cf54b8dbd9d63ea8e6703eb24273a96c3ae3666a51d0"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/bubble.mdx",
+      "gitBlob": "8be5e0ad7856a72871680fc1ebf71d38d46da78d",
+      "sha256": "78594d2f236f5618aacd4f9525e95b60d8ea4ff17ddfdfdeb687b967330e379e"
+    },
+    {
       "path": "apps/v4/registry/bases/base/examples/bubble-example.tsx",
       "gitBlob": "1e9f435b3cd50182d5c55b841acc50dc8ec01de6",
       "sha256": "9164d600a337d988bfca1124916ceaecb14c95bbb129ae0291d230dbdec61361"
@@ -390,9 +1750,84 @@
       "sha256": "dcfd2fa9f630c6fc5440f1f0af57e8c8b9062a31879e1fc0be29ee8621ccf0c2"
     },
     {
+      "path": "apps/v4/examples/base/attachment-demo.tsx",
+      "gitBlob": "c3d368030cdeee39267d2fef0b0c45f3edf7c7e1",
+      "sha256": "a8a93864f678d5a6d99a1dfd68534cd121edb85391592df6d1e98ce73f5b9e7f"
+    },
+    {
+      "path": "apps/v4/examples/base/attachment-group.tsx",
+      "gitBlob": "c3de86ebbe77f9f2b8cacecc9e12115e39324ff8",
+      "sha256": "e150440d29054b35db7678d6602db30813148eca1ac66f0175ff2541329728c6"
+    },
+    {
+      "path": "apps/v4/examples/base/attachment-image.tsx",
+      "gitBlob": "e8117a0c8b598086735fb9c5c9861bb2257f3025",
+      "sha256": "182a59fc489d3f725147cbddda83670beabf22dc99f99f93894e2caf037eff25"
+    },
+    {
+      "path": "apps/v4/examples/base/attachment-sizes.tsx",
+      "gitBlob": "e8262b0a4faf99c3920408aeb25b91d506b0d5ef",
+      "sha256": "c876bceb4ab182d5104d0efcbbb3caed20e9e0f0e3bbc5c8aef346c2fd5f5435"
+    },
+    {
+      "path": "apps/v4/examples/base/attachment-states.tsx",
+      "gitBlob": "73394fb91e4d37bc999ff53c74c2175b34a5fb9e",
+      "sha256": "c3a38e333741b26ff5c229ae5a7504abe8dabb2f49927e17e02a10bed469334a"
+    },
+    {
+      "path": "apps/v4/examples/base/attachment-trigger.tsx",
+      "gitBlob": "470f7c0af09e298ce9d7413e843bdee76d5d10d9",
+      "sha256": "6e086fb3eeaeabbed821307b469a623ba1aa1ab0ee6cb60b51f8d2e8cf300dd4"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/attachment.mdx",
+      "gitBlob": "34e4eefa109c8117c705d20fcc9ad54e14716727",
+      "sha256": "1fe065378f7929d12d4b85c0472cc72543173d206e691ac32aaec07a25d95764"
+    },
+    {
       "path": "apps/v4/registry/bases/base/examples/attachment-example.tsx",
       "gitBlob": "f21f75579820d94e5078e3f2b9cfe2ee043d7e26",
       "sha256": "39fbf1843c0941ad3dffe4978209902b6b552f96884f6d3687335c87b1c8c16f"
+    },
+    {
+      "path": "apps/v4/content/docs/components/base/trace.mdx",
+      "gitBlob": "f29eae4fbddf790a14dce51c5d91de50510d5af8",
+      "sha256": "6adacdc8fc42d563040f9bc57b023d6ffd533108f877d50f5de19df85aa52fe4"
+    },
+    {
+      "path": "apps/v4/registry/bases/base/examples/trace-example.tsx",
+      "gitBlob": "62d8d5a7a071af4d59b2592dd5f72ad7cbc22ec5",
+      "sha256": "d43fc53306f5eea26323f225e733c7d8d4c53ba20c17de3758be6b6a29052069"
+    },
+    {
+      "path": "apps/v4/lib/ai.ts",
+      "gitBlob": "ee4560cd66c6e2ec6d159221009baf4882e8f9b0",
+      "sha256": "48f952151d1b5001014f47b185048b4226c16e9872fe045693506f76fb5076d0"
+    },
+    {
+      "path": "packages/helpers/src/ai-sdk/chat.ts",
+      "gitBlob": "3e07a3bb2644a66bd4f90cdfc64e74a95d18bb72",
+      "sha256": "9d912c8d3da96996e92fbbbee265fec585199948553fe115a9383bae1f042f06"
+    },
+    {
+      "path": "packages/helpers/src/core/chat.ts",
+      "gitBlob": "35637f99d90bfd576448f4e80318aca138c67379",
+      "sha256": "57319b96d8a3164151e6564ae29714eb53da58ebb8768fc7514db887bcfe6562"
+    },
+    {
+      "path": "packages/helpers/src/core/lower.ts",
+      "gitBlob": "929d38b5db962f057dc6572b5a5ff4b09469c113",
+      "sha256": "585f237e4a285f2a2650d712c688bb3558dc2ae22a201dd03004c9a2cc0d7046"
+    },
+    {
+      "path": "packages/helpers/src/core/stream.ts",
+      "gitBlob": "b56a3d12e36119837a7f4167b3dbdc340962cc68",
+      "sha256": "31b3d52c123e079495b4c2952d22c257e3e73a81b8c8977f19c72f1bd5f34799"
+    },
+    {
+      "path": "packages/helpers/src/core/utils.ts",
+      "gitBlob": "8450bc2e037b5e67859b767a14360a01215d5a1f",
+      "sha256": "ce2a35a972eafac3f1d6695788f27928faa668da78056ff270ef3355a339e5b7"
     },
     {
       "path": "apps/v4/examples/base/trace-collapsible.tsx",
@@ -573,6 +2008,18 @@
       "path": "apps/v4/examples/base/marker-variants.tsx",
       "gitBlob": "64609a002c910ac065f72f92365062bf04791ba1",
       "sha256": "59c617b087cdfe7b6441c4ac47161bcc143eee75b437989a964e5c1f8d7e685b"
+    },
+    {
+      "path": "apps/v4/components/message-animated.tsx",
+      "gitBlob": "a345d92377c03f0e7b6a65c043210c3b0eed1644",
+      "sha256": "e2edda8611f14bf15aaa070123d3716525d54cc0c43e7da12a6f7e89b93e792f",
+      "bytes": 5246
+    },
+    {
+      "path": "apps/v4/lib/message-animations.ts",
+      "gitBlob": "2e125004eb5685df830f8f9d6ce4133adaacf41b",
+      "sha256": "707774ef9839da290df0533c80b43b9fc42eb5cedbc66015d4d3ed842389d205",
+      "bytes": 2966
     },
     {
       "path": "apps/v4/content/docs/components/base/message-scroller.mdx",
@@ -1204,7 +2651,7 @@
     },
     {
       "name": "Toast",
-      "reference": "apps/v4/registry/bases/base/ui/sonner.tsx"
+      "reference": "apps/v4/registry/bases/base/ui/toast.tsx"
     },
     {
       "name": "Toggle",
