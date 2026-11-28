@@ -345,9 +345,11 @@ type RadioGroupProps struct {
 	// starts with no selection, and a pointer to an empty string selects it.
 	DefaultValue *string
 	// ReadOnly keeps keyboard navigation and the current selection.
-	ReadOnly      bool
-	ItemContent   func(*ui.Context, Option, bool)
-	OnValueChange func(string)
+	ReadOnly    bool
+	ItemContent func(*ui.Context, Option, bool)
+	// OnBeforeValueChange can reject a proposed selection from user input.
+	OnBeforeValueChange func(next string) bool
+	OnValueChange       func(string)
 }
 
 type radioGroupValue struct {
@@ -386,6 +388,21 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 		return radioGroupValue{value: *selected, present: true}
 	}
 	before := current()
+	accepted := false
+	var resolveSelection func(radioGroupValue) radioGroupValue
+	if p.OnBeforeValueChange != nil && !p.ReadOnly {
+		resolveSelection = func(next radioGroupValue) radioGroupValue {
+			if p.OnBeforeValueChange(next.value) {
+				if local != nil {
+					*local = next
+				} else {
+					*selected = next.value
+				}
+				accepted = true
+			}
+			return current()
+		}
+	}
 	occurrences := map[string]int{}
 	g.Children(func() {
 		for i, option := range p.Options {
@@ -400,9 +417,15 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 				props.Content = func(child *ui.Context) { p.ItemContent(child, option, current() == choice) }
 			}
 			var radio ui.Element
-			if local != nil {
-				radio = radioWith(c.Key(key), local, choice, optionLabel(option), props)
-			} else {
+			switch {
+			case resolveSelection != nil:
+				// Native input writes its proposal before the constructor returns.
+				// Keep the actual group value bound until the proposal is accepted.
+				proposal := current()
+				radio = radioWith(c.Key(key), &proposal, choice, optionLabel(option), props, resolveSelection)
+			case local != nil:
+				radio = radioWith(c.Key(key), local, choice, optionLabel(option), props, nil)
+			default:
 				radio = RadioWith(c.Key(key), selected, option.Value, optionLabel(option), props)
 			}
 			if p.NoLoop {
@@ -416,7 +439,7 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 	if p.Orientation == ui.Horizontal || p.Orientation == ui.Vertical {
 		g.Orientation(p.Orientation)
 	}
-	if value := current(); before != value {
+	if value := current(); before != value && (resolveSelection == nil || accepted) {
 		g.SetChanged()
 		if p.OnValueChange != nil {
 			p.OnValueChange(value.value)
@@ -439,12 +462,13 @@ func Radio(c *ui.Context, selected *string, value, label string, disabled bool) 
 	return RadioWith(c, selected, value, label, RadioProps{Disabled: disabled})
 }
 func RadioWith(c *ui.Context, selected *string, value, label string, p RadioProps) ui.Element {
-	return radioWith(c, selected, value, label, p)
+	return radioWith(c, selected, value, label, p, nil)
 }
 
-func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, p RadioProps) ui.Element {
+func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, p RadioProps, resolveSelection func(T) T) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
+	before := *selected
 	var root ui.Element
 	if p.ReadOnly {
 		root = readOnlyChoice(c, ui.RoleRadio).Checked(*selected == value)
@@ -452,6 +476,14 @@ func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, 
 		root = ui.RadioBase(c, selected, value)
 	}
 	rich := choiceControl(root, p.AlignSelf, label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
+	if resolveSelection != nil && root.Changed() {
+		if root.IsDisabled() {
+			*selected = before
+		} else {
+			*selected = resolveSelection(*selected)
+		}
+		root.Checked(*selected == value)
+	}
 	root.Children(func() {
 		visual := ui.Box(c.Key(choiceIndicator)).Size(16, 16).Shrink(0).Radius(8).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
 		if rich {
