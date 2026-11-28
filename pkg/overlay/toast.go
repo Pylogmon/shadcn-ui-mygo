@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -371,7 +372,8 @@ func ToasterWith(c *ui.Context, props ToasterProps) ui.Element {
 						}
 					}
 					if isBase {
-						toastStyle(c, root, e, props, false, parts, state, row.back)
+						keyboardVisit := local.focusPhase == toastFocusVisiting && !local.pointerFocus
+						toastStyle(c, root, e, props, false, parts, row.back, keyboardVisit)
 						wasSwiping := e.swiping
 						toastSwipe(c, root, e, props, pos)
 						if wasSwiping && !e.swiping && local.interacting {
@@ -435,7 +437,7 @@ func ToasterWith(c *ui.Context, props ToasterProps) ui.Element {
 							}
 						}
 					}
-					toastStyle(c, root, e, props, item.native, parts, state, row.back)
+					toastStyle(c, root, e, props, item.native, parts, row.back, false)
 					if !item.native {
 						toastSwipe(c, root, e, props, pos)
 						root.Translate(e.drag.X, e.drag.Y+exitY)
@@ -482,6 +484,7 @@ func ToasterWith(c *ui.Context, props ToasterProps) ui.Element {
 		}
 		if firstRow.Valid() && local.focusPhase == toastFocusVisiting {
 			firstRow.Focus(ui.FocusOptions{PreventScroll: true})
+			c.Invalidate() // Repaint the card now that the keyboard focus has moved.
 		}
 		state.announceAlerts(c)
 	})
@@ -522,7 +525,7 @@ func toastStackMetrics(windowWidth float32, props ToasterProps, base bool) (widt
 	return width, gap, offset
 }
 
-func toastStyle(c *ui.Context, root ui.Element, e *toastEntry, props ToasterProps, native bool, parts ui.ToastParts, state *ToasterState, back bool) {
+func toastStyle(c *ui.Context, root ui.Element, e *toastEntry, props ToasterProps, native bool, parts ui.ToastParts, back, keyboardVisit bool) {
 	t := theme.TokensOf(c)
 	bg, fg, border, desc := toastColors(t, e, props)
 	family := c.Theme().Font
@@ -543,16 +546,23 @@ func toastStyle(c *ui.Context, root ui.Element, e *toastEntry, props ToasterProp
 		return
 	}
 	fontSize, gap, textGap := float32(13), float32(6), float32(2)
+	titleLine, descLine := float32(1.5), float32(1.4)
 	if base {
-		fontSize, gap, textGap = 14, 12, 4
+		fontSize, gap, textGap = theme.ControlFontSize(c, 14, 0), 12, 4
+		titleLine, descLine = 20.0/14, 20.0/14
 		desc = t.MutedForeground
 	}
 	showClose := toastBool(e.options.CloseButton, base || props.CloseButton) && (base || e.model.Type != "loading" && !back)
-	root.FocusRingColor(ui.RGBA(0, 0, 0, .2)).FocusRingOffset(0).Radius(t.Radius*1.8).Border(1, border).Background(bg).TextColor(fg).Font(family).FontSize(fontSize).LineHeight(1.5).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .1))
+	root.Radius(toastCornerRadius(t)).Border(1, border).Background(bg).TextColor(fg).Font(family).FontSize(fontSize).LineHeight(titleLine)
 	if base {
-		root.Column()
+		shadow := ui.RGBA(0, 0, 0, .1)
+		root.Column().FocusRing(false).Shadow(0, 10, 15, -3, shadow).Shadow(0, 4, 6, -4, shadow)
+		if !root.IsDisabled() && (root.FocusVisible() || keyboardVisit && root.Focused()) {
+			root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+		}
 	} else {
-		root.Row().AlignItems(ui.Center).Gap(gap).Padding(16)
+		root.Row().AlignItems(ui.Center).Gap(gap).Padding(16).
+			FocusRingColor(ui.RGBA(0, 0, 0, .2)).FocusRingOffset(0).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .1))
 	}
 	root.Children(func() {
 		content := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(gap)
@@ -596,10 +606,10 @@ func toastStyle(c *ui.Context, root ui.Element, e *toastEntry, props ToasterProp
 					e.options.Content(c)
 				} else {
 					if e.model.Title != "" {
-						ui.Text(c, e.model.Title).FontSize(fontSize).FontWeight(500).LineHeight(1.5)
+						ui.Text(c, e.model.Title).FontSize(fontSize).FontWeight(500).LineHeight(titleLine)
 					}
 					if e.model.Description != "" {
-						ui.Text(c, e.model.Description).FontSize(fontSize).FontWeight(400).LineHeight(1.4).TextColor(desc)
+						ui.Text(c, e.model.Description).FontSize(fontSize).FontWeight(400).LineHeight(descLine).TextColor(desc)
 					}
 				}
 			})
@@ -629,12 +639,10 @@ func toastStyle(c *ui.Context, root ui.Element, e *toastEntry, props ToasterProp
 				} else {
 					b = ui.ButtonBase(c)
 				}
-				b = toastActionButton(c, b, e.model.Action, bg, fg)
 				if base {
-					b.Height(32).PaddingX(10).Radius(t.RadiusMD()).Border(1, border).Background(bg).TextColor(fg).FontSize(14)
-					if b.Hovered() {
-						b.Background(t.Muted)
-					}
+					control.StyleButton(c, b, e.model.Action, control.ButtonProps{Label: e.model.Action, Variant: control.Outline, Size: control.Small}).Shrink(0)
+				} else {
+					toastActionButton(c, b, e.model.Action, bg, fg)
 				}
 				if !native && b.Clicked() {
 					model, options := e.model, e.options
@@ -684,15 +692,30 @@ func toastCloseButton(c *ui.Context, e *toastEntry, props ToasterProps, native b
 	if label == "" {
 		label = "Close toast"
 	}
-	close.Label(label).FocusRingColor(ui.RGBA(0, 0, 0, .2)).FocusRingOffset(0).Center().Disabled(!toastBool(e.options.Dismissible, true)).DimDisabled(false)
-	size := float32(12)
+	dismissible := toastBool(e.options.Dismissible, true)
+	icon := props.Icons.Close
+	if icon == nil {
+		icon = toastCloseIcon
+	}
+	var expandedTarget ui.Element
 	if e.options.Layout == ToastLayoutBase {
-		size = 16
-		close.Size(32, 32).Shrink(0).Radius(t.RadiusMD()).Background(ui.Transparent).TextColor(t.MutedForeground)
-		if close.Hovered() {
-			close.Background(t.Muted).TextColor(fg)
+		control.StyleButton(c, close, "", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.IconSmall, Icon: icon, Disabled: !dismissible}).Shrink(0)
+		close.TextColor(t.MutedForeground)
+		if !close.IsDisabled() && close.Hovered() {
+			close.TextColor(t.Foreground)
+		}
+		if !native && dismissible {
+			close.Children(func() {
+				const slop = 8
+				expandedTarget = ui.Box(c).Absolute().Left(-slop).Right(-slop).Top(-slop).Bottom(-slop).
+					AccessHidden(true).Cursor(ui.CursorPointer).HitTest(func(x, y float32, r ui.Rect) bool {
+					button := ui.Rect{X: r.X + slop, Y: r.Y + slop, W: r.W - 2*slop, H: r.H - 2*slop}
+					return !button.Contains(x, y)
+				})
+			})
 		}
 	} else {
+		close.Label(label).FocusRingColor(ui.RGBA(0, 0, 0, .2)).FocusRingOffset(0).Center().Disabled(!dismissible).DimDisabled(false)
 		closeFg, closeBorder := fg, border
 		rich := toastBool(e.options.RichColors, props.RichColors) && (e.model.Type == "success" || e.model.Type == "info" || e.model.Type == "warning" || e.model.Type == "error")
 		if !t.Dark && !rich {
@@ -706,13 +729,9 @@ func toastCloseButton(c *ui.Context, e *toastEntry, props ToasterProps, native b
 				close.Background(ui.RGB(31, 31, 31)).Border(1, ui.RGB(64, 64, 64))
 			}
 		}
+		close.Children(func() { ui.Icon(c, icon).Size(12, 12).AccessHidden(true) })
 	}
-	icon := props.Icons.Close
-	if icon == nil {
-		icon = toastCloseIcon
-	}
-	close.Children(func() { ui.Icon(c, icon).Size(size, size).AccessHidden(true) })
-	if !native && close.Clicked() {
+	if !native && (close.Clicked() || expandedTarget.Clicked()) {
 		e.pending = toastDismiss
 		c.Invalidate()
 	}

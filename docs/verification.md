@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Base Toast 和 Sonner 接入八套卡片圆角。188 项定向检查通过，覆盖 Base 按钮与图标尺寸、3 DIP 键盘焦点环、LTR 与 RTL 下扩展关闭区域的点击，以及换样式后保留原到期时间和 Gallery 的键盘撤销。固定 CSS 度量可重复生成，macOS Gallery 构建通过。 [通知样式](toast.md)
 - Sidebar 的两个入口接入八套共享样式。286 项定向检查通过，覆盖菜单行高与组间距、分组标题大小写、子菜单图标像素、焦点环、20 DIP 行操作以及 Gallery 切换样式后保留输入选区和当前路由。固定 CSS 度量可重复生成，macOS Gallery 与独立 Sidebar 示例构建通过。 [侧栏样式](sidebar.md)
 - ResizablePanelGroup 接入八套分隔条样式。132 项定向检查通过，覆盖横竖布局的手柄方角和圆角、1 DIP 键盘焦点环、触摸从滚动容器内抓取和取消后的比例恢复，以及窄窗口 RTL 换样式后继续用方向键调整。固定 CSS 度量可重复生成，macOS Gallery 构建通过。 [可调整面板](resizable.md)
 - Carousel 的组合入口和原有入口接入八套导航按钮样式。140 项定向检查通过，覆盖尺寸、圆角与箭头像素、加载期间的自定义预览和禁用状态，以及窄窗口 RTL 换样式后保留当前页和方向键焦点。固定 CSS 度量可重复生成，macOS Gallery 构建通过。 [轮播组件](carousel.md)

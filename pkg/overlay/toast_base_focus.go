@@ -28,6 +28,7 @@ func (s *toastViewportState) moveClosedBaseFocus(c *ui.Context, state *ToasterSt
 	s.focusHandoff = 0
 	if next.Valid() {
 		next.Focus(ui.FocusOptions{PreventScroll: true})
+		c.Invalidate()
 		return
 	}
 	if s.focusPhase == toastFocusVisiting {

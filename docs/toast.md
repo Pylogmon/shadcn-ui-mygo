@@ -1,8 +1,10 @@
 # Toast 与 Sonner 通知
 
-`Toaster` 使用固定 shadcn/Sonner 的通知样式：默认中性色与 Popover 语义色，错误通知通过图标表达状态；`RichColors` 才启用状态配色。Vega 圆角跟随当前 radius×1.8，默认右下、宽356 DIP、间隔14 DIP，桌面边距24 DIP、窄窗口边距16 DIP。关闭按钮默认隐藏。
+`Toaster` 使用固定 shadcn/Sonner 的通知样式。默认使用 Popover 语义色，错误通知通过图标表达状态，`RichColors` 可启用状态配色。默认右下、宽 356 DIP、间隔 14 DIP，桌面边距 24 DIP，窄窗口边距 16 DIP。关闭按钮默认隐藏。
 
 `ToastOptions{Layout: overlay.ToastLayoutBase}` 使用 Base Toast 的卡片外观。它在卡片内显示描边动作和关闭按钮，错误图标采用警示色，仅有说明的通知也有可访问名称。纯 Base 通知堆栈默认宽 384 DIP、间距 12 DIP、边距 16 DIP，窄窗口居中。同一位置混合两种卡片时共享 Sonner 堆栈尺寸。
+
+两种卡片都随八套主题切换圆角。Lyra 和 Sera 用方角，Mira 用主题的 `rounded-md`，其余用 `rounded-2xl`。Base 的动作和关闭按钮使用共享 Button 的小号描边和小号图标样式。关闭按钮的可点区域向四周延伸 8 DIP，键盘聚焦卡片时使用 3 DIP 主题焦点环。正在显示的通知切换样式后保留键盘焦点和原有计时。
 
 `ToastOptions.Priority` 默认使用 `ToastPriorityLow`，让读屏软件读完当前内容后再播报。需要立即提醒时，传入 `ToastOptions{Priority: overlay.ToastPriorityHigh}`，组件会用标题和说明请求紧急播报。窗口隐藏或焦点位于通知区时，仍有效的紧急提醒会等到窗口可见且焦点离开通知区后再播报。同一条紧急提醒的正文更新会播报新内容，播报记录随队列跨页面保留。播报优先级可独立于卡片样式和状态配色设置。 [Base UI 1.6.0 源码](https://github.com/mui/base-ui/blob/b34551d644f2e58ebf8fc1050d949f6654ceca6c/packages/react/src/toast/viewport/ToastViewport.tsx)
 

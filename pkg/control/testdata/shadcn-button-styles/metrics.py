@@ -1136,6 +1136,19 @@ def sidebar_metrics(source, digest):
     }
 
 
+def toast_metrics(source, digest):
+    rule = r"^  \.cn-toast \{\n    @apply rounded-([\w-]+)!?;"
+    corner = re.search(rule, source, re.M)[1]
+    sizes = button_metrics(source, digest)["sizes"]
+    return {
+        "sourceSHA256": digest,
+        "radiusScale": radius[corner],
+        "actionHeight": sizes["sm"]["height"],
+        "closeSize": sizes["icon-sm"]["height"],
+        "closeIcon": sizes["icon-sm"]["icon"],
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1144,7 +1157,7 @@ extractors = {
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
-    "sidebar": sidebar_metrics,
+    "sidebar": sidebar_metrics, "toast": toast_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

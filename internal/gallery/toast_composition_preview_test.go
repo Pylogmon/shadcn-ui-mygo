@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func toastSourceTester(base bool) (*State, *ui.Tester) {
@@ -13,14 +14,16 @@ func toastSourceTester(base bool) (*State, *ui.Tester) {
 	s.Page, s.Config.NativeMenus = "overlays", true
 	r := ui.NewTesterWith(func(c *ui.Context) {
 		s.Theme.Apply(c)
-		if s.Page == "overlays" {
-			if base {
-				s.baseToastCompositions.view(c, s, true)
-			} else {
-				s.sonnerCompositions.view(c, s, false)
+		theme.Scope(c, s.Config.Tokens(c.Theme().Dark)).Fill().Children(func() {
+			if s.Page == "overlays" {
+				if base {
+					s.baseToastCompositions.view(c, s, true)
+				} else {
+					s.sonnerCompositions.view(c, s, false)
+				}
 			}
-		}
-		s.notificationViewport(c)
+			s.notificationViewport(c)
+		})
 	}, 900, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	return s, r
 }
@@ -148,6 +151,11 @@ func TestCreatorBaseToastUndoByKeyboard(t *testing.T) {
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Undo") {
 		t.Fatal("Tab did not reach the Base toast action")
+	}
+	s.Config.Style = theme.StyleSera
+	r.Frame()
+	if action := routeCompositionAccess(t, r, ui.RoleButton, "Undo"); !action.Focused || action.Bounds.H != 36 || !r.HasText("UNDO") {
+		t.Fatalf("theme switch did not retain and restyle the focused toast action: %+v", action)
 	}
 	r.Key(0, ui.KeyEnter)
 	if len(s.toastPreview.Toasts()) != 0 || !r.Focused("Show Toast") {
