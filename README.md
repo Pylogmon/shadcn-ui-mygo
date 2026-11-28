@@ -1,6 +1,9 @@
-# shadcn/ui for MyGo
+<p align="center">
+  <img src="docs/static/mark.svg" width="56" height="56" alt="shadcn/ui for MyGo 图标">
+</p>
+<h1 align="center">shadcn/ui for MyGo</h1>
 
-![shadcn/ui for MyGo，展示由 MyGo 渲染的设置表单和柱状图](docs/static/banner.png)
+![shadcn/ui for MyGo 封面，展示由 MyGo 渲染的桌面发布工作台、图表和进度通知](docs/static/banner.png)
 
 用 Go 构建原生桌面界面。将 [shadcn/ui](https://ui.shadcn.com/) 的设计语言带到 [MyGo](https://github.com/egoist/mygo)，提供可组合的组件、明暗主题和独立桌面浮层。
 

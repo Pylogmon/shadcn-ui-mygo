@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"image/png"
 	"io"
 	"io/fs"
 	"log"
@@ -16,11 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type sitePage struct {
@@ -128,28 +122,4 @@ func writeFile(name string, write func(io.Writer) error) error {
 		return err
 	}
 	return errors.Join(write(f), f.Close())
-}
-
-func renderBanner(name string) error {
-	s := newPreview()
-	s.static = true
-	view := func(c *ui.Context) {
-		appearance := theme.Controller{Mode: theme.DarkMode, Preset: "blue"}
-		appearance.Apply(c)
-		t := theme.TokensOf(c)
-		ui.Row(c).Fill().Padding(54).Gap(42).AlignItems(ui.Center).Background(t.Background).Children(func() {
-			ui.Column(c).Width(432).Gap(18).Children(func() {
-				display.Badge(c, "BUILT WITH MYGO", display.BadgeSoft)
-				ui.Text(c, "shadcn/ui").FontSize(82).FontWeight(700).TextColor(t.Foreground)
-				ui.Text(c, "for MyGo").FontSize(82).FontWeight(700).TextColor(t.Chart1)
-				ui.Text(c, "Native UI components for Go.").FontSize(24).TextColor(t.MutedForeground)
-				ui.Row(c).Gap(8).Children(func() {
-					control.Button(c, "Get started", control.ButtonProps{})
-					control.Button(c, "Browse components", control.ButtonProps{Variant: control.Outline})
-				})
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(14).Children(func() { s.showcase(c) })
-		})
-	}
-	return writeFile(name, func(w io.Writer) error { return png.Encode(w, ui.Render(view, 1080, 560, 1.5)) })
 }

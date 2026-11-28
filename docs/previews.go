@@ -15,7 +15,6 @@ import (
 )
 
 type previewState struct {
-	static                                 bool
 	saved, enabled, checked, bold, details bool
 	dialog, popover, drawer, sheet         bool
 	menu, confirm, command                 bool
@@ -72,7 +71,7 @@ func (s *previewState) view(c *ui.Context, name string) {
 
 func (s *previewState) showcase(c *ui.Context) {
 	width, _ := c.Size()
-	if s.static || width < 640 {
+	if width < 640 {
 		s.projectCard(c)
 		s.activityCard(c)
 		return
@@ -185,7 +184,7 @@ func (s *previewState) activityCard(c *ui.Context) {
 		Title: "Weekly activity", Description: "Deployments by day.",
 		Action: func(c *ui.Context) { display.Badge(c, "6 days", display.BadgeOutline) },
 		Content: func(c *ui.Context) {
-			activityChart(c, 126, s.static)
+			activityChart(c, 126)
 		},
 	}).FillWidth()
 }
@@ -280,19 +279,18 @@ func (s *previewState) content(c *ui.Context) {
 	display.CodeBlock(c, display.CodeBlockProps{Title: "main.go", Language: "go", Code: "theme.Apply(c)", FitContent: true})
 }
 
-func activityChart(c *ui.Context, height float32, static bool) {
+func activityChart(c *ui.Context, height float32) {
 	display.Chart(c, display.ChartProps{
 		Kind: display.BarChart, Label: "Deployments", Height: height,
 		Labels:                  []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
 		Series:                  []display.ChartSeries{{Name: "Deployments", Values: []float64{10, 18, 13, 24, 20, 28}}},
 		Cartesian:               display.ChartCartesianProps{HideValueAxis: true},
 		TooltipFollowInspection: true,
-		Animation:               display.ChartAnimationProps{Disabled: static},
 	})
 }
 
 func (s *previewState) data(c *ui.Context) {
-	activityChart(c, 176, false)
+	activityChart(c, 176)
 	display.TableWith(c, display.TableOptions{},
 		display.TableHeader(display.TableRow(display.TableRowProps{},
 			display.TableHead("Environment"), display.TableHead("Status"))),
