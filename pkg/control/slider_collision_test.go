@@ -13,7 +13,7 @@ func TestSliderPushReservesFiniteExtremeGaps(t *testing.T) {
 	d := sliderLimits(SliderProps{Min: -limit, Max: limit, MinGap: gap}, 4)
 	start := []float64{-limit, -gap, 0, gap}
 	want := []float64{-gap, 0, gap, limit}
-	if got := d.push(start, 0, limit); d.invalid || !slices.Equal(got, want) || !slices.Equal(start, []float64{-limit, -gap, 0, gap}) {
+	if got := d.push(start, 0, limit, nil); d.invalid || !slices.Equal(got, want) || !slices.Equal(start, []float64{-limit, -gap, 0, gap}) {
 		t.Fatalf("finite extreme push = %v, input=%v, invalid=%v", got, start, d.invalid)
 	}
 }
@@ -59,5 +59,106 @@ func TestSliderPushKeepsDisplacedNeighborsAndRestoresOnCancel(t *testing.T) {
 	check([]float64{80, 90, 100}, "High")
 	if len(commits) != 2 || commits[1].Reason != SliderChangeKeyboard {
 		t.Fatalf("a canceled push committed: %v", commits)
+	}
+}
+
+func TestSliderSwapTransfersFocusOnlyForAcceptedChanges(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		name := "LTR"
+		if rtl {
+			name = "RTL"
+		}
+		t.Run(name, func(t *testing.T) {
+			values := []float64{20, 50, 80}
+			allow := false
+			var proposed, edits, commits []SliderChange
+			r := tester(func(c *ui.Context) {
+				SliderValues(c, &values, SliderProps{Label: "Bands", Step: 5, MinGap: 10, ThumbCollision: SliderThumbSwap,
+					ThumbIDs:    []string{"low", "mid", "high"},
+					ThumbLabels: []string{"Low", "Middle", "High"},
+					OnBeforeValueChange: func(change SliderChange) bool {
+						proposed = append(proposed, change)
+						return allow
+					},
+					OnValueChange:    func(change SliderChange) { edits = append(edits, change) },
+					OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
+				}).Width(240)
+			})
+			if rtl {
+				r.SetDirection(ui.RightToLeft)
+			}
+			group := choiceAccess(t, r, ui.RoleGroup, "Bands").Bounds
+			x := func(percent float32) float32 {
+				if rtl {
+					percent = 100 - percent
+				}
+				return group.X + 8 + (group.W-16)*percent/100
+			}
+			y := group.Y + group.H/2
+			check := func(want []float64, focused string) {
+				t.Helper()
+				if !slices.Equal(values, want) || !r.Focused(focused) {
+					t.Fatalf("values=%v expected %v, focus expected on %s", values, want, focused)
+				}
+				for i, name := range []string{"Low", "Middle", "High"} {
+					if info := sliderAccess(t, r, name); info.Now != want[i] {
+						t.Fatalf("%s exposed %v, expected %v", name, info.Now, want[i])
+					}
+				}
+			}
+			r.Press(x(20), y)
+			r.Move(x(60), y)
+			check([]float64{20, 50, 80}, "Low")
+			if len(proposed) != 1 || proposed[0].ThumbIndex != 1 || !slices.Equal(proposed[0].Values, []float64{40, 60, 80}) || len(edits) != 0 {
+				t.Fatalf("rejected swap proposal or focus: proposed=%v applied=%v", proposed, edits)
+			}
+			allow = true
+			r.Move(x(65), y)
+			check([]float64{40, 65, 80}, "Middle")
+			r.Move(x(95), y)
+			check([]float64{40, 70, 95}, "High")
+			r.CancelPress()
+			check([]float64{20, 50, 80}, "Low")
+			if len(commits) != 0 || len(edits) != 3 || edits[0].ThumbIndex != 1 || edits[1].ThumbIndex != 2 ||
+				edits[2].Reason != SliderChangeCancel || edits[2].ThumbIndex != 0 {
+				t.Fatalf("swap cancellation notifications: edits=%v commits=%v", edits, commits)
+			}
+			r.Press(x(20), y)
+			r.Move(x(60), y)
+			r.Move(x(95), y)
+			r.Move(x(65), y)
+			check([]float64{40, 65, 80}, "Middle")
+			r.Move(x(25), y)
+			check([]float64{25, 50, 80}, "Low")
+			r.Release(x(25), y)
+			if len(commits) != 1 || commits[0].ThumbIndex != 0 || !slices.Equal(commits[0].Values, values) {
+				t.Fatalf("swap did not commit once at the final slot: %v", commits)
+			}
+		})
+	}
+}
+
+func TestSliderSwapStopsUsingOldValuesWhenThumbCountChanges(t *testing.T) {
+	values := []float64{20, 50, 80}
+	commits := 0
+	r := tester(func(c *ui.Context) {
+		SliderValues(c, &values, SliderProps{Label: "Bands", Step: 5, MinGap: 10, ThumbCollision: SliderThumbSwap,
+			OnValueCommitted: func(SliderChange) { commits++ },
+		}).Width(240)
+	})
+	group := choiceAccess(t, r, ui.RoleGroup, "Bands").Bounds
+	x := func(percent float32) float32 { return group.X + 8 + (group.W-16)*percent/100 }
+	y := group.Y + group.H/2
+	r.Press(x(20), y)
+	r.Move(x(60), y)
+	if !slices.Equal(values, []float64{40, 60, 80}) {
+		t.Fatalf("initial handoff did not happen: %v", values)
+	}
+	values = []float64{5, 25, 45, 85}
+	r.Frame()
+	r.Move(x(95), y)
+	r.CancelPress()
+	if !slices.Equal(values, []float64{5, 25, 45, 85}) || commits != 0 {
+		t.Fatalf("old gesture changed the new thumb list: values=%v commits=%d", values, commits)
 	}
 }

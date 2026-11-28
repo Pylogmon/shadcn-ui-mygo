@@ -51,6 +51,7 @@ type SliderThumbCollision uint8
 const (
 	SliderThumbStop SliderThumbCollision = iota
 	SliderThumbPush
+	SliderThumbSwap
 )
 
 // SliderChangeReason identifies what produced a slider value.
@@ -131,6 +132,7 @@ type sliderBinding struct {
 type sliderState struct {
 	width, height float32
 	dragging      int
+	dragStart     int
 	focused       int
 	focus         bool
 	changed       bool
@@ -187,7 +189,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		root.SetChanged()
 		st.changed = false
 	}
-	if disabled || st.dragging >= len(values) {
+	if disabled || st.dragging >= 0 && len(st.before) != len(values) {
 		st.endDrag()
 	}
 	rtl := c.Direction() == ui.RightToLeft && !p.Vertical
@@ -216,11 +218,14 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			f = max(0, min(1, f))
 			return d.lo*(1-f) + d.hi*f
 		}
-		change := func(v []float64, reason SliderChangeReason) {
-			edit := SliderChange{Values: v, ThumbIndex: st.dragging, Reason: reason}
+		change := func(v []float64, thumb int, reason SliderChangeReason) {
+			edit := SliderChange{Values: v, ThumbIndex: thumb, Reason: reason}
 			if allowSliderChange(current, edit, p.OnBeforeValueChange) {
 				binding.write(v)
 				st.changed = true
+				if thumb != st.dragging {
+					st.dragging, st.focused, st.focus = thumb, thumb, true
+				}
 				if p.OnValueChange != nil {
 					st.notifications = append(st.notifications, sliderNotification{change: edit})
 				}
@@ -230,10 +235,15 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			}
 		}
 		move := func(reason SliderChangeReason) {
-			if p.ThumbCollision == SliderThumbPush && count > 1 {
-				change(d.push(current, st.dragging, at()), reason)
-			} else {
-				change(d.move(current, st.dragging, at()), reason)
+			index, target := st.dragging, at()
+			switch p.ThumbCollision {
+			case SliderThumbPush:
+				change(d.push(current, index, target, nil), index, reason)
+			case SliderThumbSwap:
+				values, index := d.swap(current, st.before, index, target)
+				change(values, index, reason)
+			default:
+				change(d.move(current, index, target), index, reason)
 			}
 		}
 		switch ev.Kind {
@@ -243,6 +253,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			st.lastPointer = pointer
 			st.grabOffset = 0
 			st.dragging = nearestSliderThumb(current, at(), st.focused, d)
+			st.dragStart = st.dragging
 			st.focused, st.focus = st.dragging, true
 			fraction := float32(d.fraction(current[st.dragging]))
 			if reversed {
@@ -271,7 +282,10 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				return false
 			}
 			if ev.Canceled {
-				change(st.before, SliderChangeCancel)
+				change(st.before, st.dragStart, SliderChangeCancel)
+				if st.focused != st.dragStart {
+					st.focused, st.focus = st.dragStart, true
+				}
 			} else {
 				// Native release can follow a move to the same coordinate.
 				// Keep a rejected last proposal from being offered twice.
@@ -510,7 +524,7 @@ func (d sliderDomain) move(v []float64, i int, to float64) []float64 {
 	return result
 }
 
-func (d sliderDomain) push(values []float64, index int, target float64) []float64 {
+func (d sliderDomain) push(values []float64, index int, target float64, restore []float64) []float64 {
 	from, to := d.lo, d.hi
 	// Reserve room for every other thumb. Repeated additions and subtractions
 	// keep room calculations finite even when multiplying a gap would overflow.
@@ -523,12 +537,37 @@ func (d sliderDomain) push(values []float64, index int, target float64) []float6
 	next := slices.Clone(values)
 	next[index] = d.snap(target, from, to)
 	for i := index + 1; i < len(next); i++ {
+		if restore != nil {
+			next[i] = min(next[i], restore[i])
+		}
 		next[i] = max(next[i], next[i-1]+d.gap)
 	}
 	for i := index - 1; i >= 0; i-- {
+		if restore != nil {
+			next[i] = max(next[i], restore[i])
+		}
 		next[i] = min(next[i], next[i+1]-d.gap)
 	}
 	return d.normalize(next)
+}
+
+func (d sliderDomain) swap(values, start []float64, index int, target float64) ([]float64, int) {
+	target = d.snap(target, d.lo, d.hi)
+	next := d.move(values, index, target)
+	adjacent := index
+	switch {
+	case index+1 < len(values) && target > values[index] && target >= values[index+1]:
+		adjacent++
+	case index > 0 && target < values[index] && target <= values[index-1]:
+		adjacent--
+	default:
+		return next, index
+	}
+	// Keep the departing thumb at its constrained position. Other slots can
+	// recover space from the start of the drag as the active thumb moves back.
+	restore := slices.Clone(start)
+	restore[index] = next[index]
+	return d.push(next, adjacent, target, restore), adjacent
 }
 
 func (d sliderDomain) snap(v, from, to float64) float64 {
