@@ -23,32 +23,58 @@ type ProgressProps struct {
 	// With either option, ValueText can override the spoken text separately.
 	Locale string
 	Format *i18n.NumberOptions
+	// DescribeValue supplies accessible text from the current reading.
+	// An explicit ValueText takes precedence. An empty result uses the caption.
+	DescribeValue func(ProgressReading) string
 }
 
 // ProgressRange is a finite interval with Min strictly less than Max.
 type ProgressRange struct{ Min, Max float64 }
 
+// ProgressStatus describes whether the task has a known value or has completed.
+type ProgressStatus uint8
+
+const (
+	ProgressIndeterminate ProgressStatus = iota
+	ProgressRunning
+	ProgressComplete
+)
+
+// ProgressReading contains the accepted value and formatted visual caption.
+// When Status is ProgressIndeterminate, Value is Min and represents no measurement.
+type ProgressReading struct {
+	Status          ProgressStatus
+	Min, Max, Value float64
+	Caption         string
+}
+
 type progressReading struct {
-	min, max, now, fraction float64
-	caption                 string
+	ProgressReading
+	now, fraction float64
 }
 
 func progressValues(c *ui.Context, value float64, p ProgressProps) (progressReading, ProgressProps) {
-	r := progressReading{min: 0, max: 1, now: -1, fraction: -1}
+	r := progressReading{ProgressReading: ProgressReading{Max: 1}, now: -1, fraction: -1}
 	customRange := p.Range != nil && finite(p.Range.Min) && finite(p.Range.Max) && p.Range.Min < p.Range.Max
 	if customRange {
-		r.min, r.max = p.Range.Min, p.Range.Max
+		r.Min, r.Max = p.Range.Min, p.Range.Max
 		// MyGo reports indeterminate progress with a value below its minimum.
-		r.now = math.Nextafter(r.min, math.Inf(-1))
+		r.now = math.Nextafter(r.Min, math.Inf(-1))
 		p.Indeterminate = p.Indeterminate || !finite(value)
 	} else {
 		p.Indeterminate = p.Indeterminate || math.IsNaN(value) || value < 0
 	}
+	r.Value = r.Min
 	if !p.Indeterminate {
-		r.now = max(r.min, min(r.max, value))
-		span, distance := r.max-r.min, r.now-r.min
+		r.now = max(r.Min, min(r.Max, value))
+		r.Value = r.now
+		r.Status = ProgressRunning
+		if r.now == r.Max {
+			r.Status = ProgressComplete
+		}
+		span, distance := r.Max-r.Min, r.now-r.Min
 		if math.IsInf(span, 1) {
-			span, distance = r.max/2-r.min/2, r.now/2-r.min/2
+			span, distance = r.Max/2-r.Min/2, r.now/2-r.Min/2
 		}
 		r.fraction = distance / span
 	}
@@ -58,9 +84,12 @@ func progressValues(c *ui.Context, value float64, p ProgressProps) (progressRead
 	if p.Label == "" {
 		p.Label = "Progress"
 	}
-	r.caption = progressCaption(c, r, p)
+	r.Caption = progressCaption(c, r, p)
+	if p.ValueText == "" && p.DescribeValue != nil {
+		p.ValueText = p.DescribeValue(r.ProgressReading)
+	}
 	if p.ValueText == "" {
-		p.ValueText = r.caption
+		p.ValueText = r.Caption
 	}
 	return r, p
 }
@@ -83,7 +112,7 @@ func progressCaption(c *ui.Context, r progressReading, p ProgressProps) string {
 		}
 	}
 	if p.Format != nil {
-		return i18n.FormatNumber(locale, r.now, *p.Format)
+		return i18n.FormatNumber(locale, r.Value, *p.Format)
 	}
 	return i18n.FormatNumber(locale, r.fraction, i18n.NumberOptions{Percent: true})
 }
@@ -99,7 +128,7 @@ func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
 	r, p := progressValues(c, value, p)
 	t := theme.TokensOf(c)
 	e := ui.Progress(c, r.fraction).Height(p.Height).Radius(999).Background(t.Muted).TextColor(t.Primary).
-		Range(r.min, r.max, r.now).Label(p.Label).Value(p.ValueText)
+		Range(r.Min, r.Max, r.now).Label(p.Label).Value(p.ValueText)
 	if p.Reverse {
 		e.Reverse()
 	}
@@ -116,10 +145,13 @@ func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
 // range already announces its own value text.
 type ProgressSlots struct {
 	Label, Value func(*ui.Context, string) ui.Element
+	// ValueContent receives the whole reading and takes precedence over Value.
+	ValueContent func(*ui.Context, ProgressReading) ui.Element
 }
 
 type ProgressParts struct {
 	Root, Label, Value, Track, Indicator ui.Element
+	Reading                              ProgressReading
 }
 
 type progressSlot uint8
@@ -143,23 +175,28 @@ var progressEase = ui.CubicBezier(.4, 0, .2, 1)
 func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressSlots) ProgressParts {
 	r, p := progressValues(c, value, p)
 	t := theme.TokensOf(c)
-	parts := ProgressParts{Root: ui.Column(c).FillWidth().MinWidth(0).Gap(12)}
+	parts := ProgressParts{Root: ui.Column(c).FillWidth().MinWidth(0).Gap(12), Reading: r.ProgressReading}
+	hasValue := slots.Value != nil || slots.ValueContent != nil
 	parts.Root.Children(func() {
-		if slots.Label != nil || slots.Value != nil {
+		if slots.Label != nil || hasValue {
 			ui.Row(c.Key(progressCaptionSlot)).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Start).Children(func() {
 				if slots.Label != nil {
 					parts.Label = slots.Label(c.Key(progressLabelSlot), p.Label)
 				}
-				if slots.Value != nil {
+				if hasValue {
 					ui.Box(c.Key(progressValueSlot)).Grow(1).MinWidth(0).AlignItems(ui.End).Children(func() {
-						parts.Value = slots.Value(c, r.caption)
+						if slots.ValueContent != nil {
+							parts.Value = slots.ValueContent(c, r.ProgressReading)
+						} else {
+							parts.Value = slots.Value(c, r.Caption)
+						}
 						parts.Value.AccessHidden(true)
 					})
 				}
 			})
 		}
 		parts.Track = ui.Box(c.Key(progressTrackSlot)).FillWidth().MinWidth(0).Height(p.Height).Radius(p.Height/2).Clip().
-			Background(t.Muted).Role(ui.RoleProgress).Range(r.min, r.max, r.now).Label(p.Label).Value(p.ValueText)
+			Background(t.Muted).Role(ui.RoleProgress).Range(r.Min, r.Max, r.now).Label(p.Label).Value(p.ValueText)
 		if parts.Label.Valid() {
 			parts.Track.LabelledBy(parts.Label)
 		}

@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Progress 的公开读数、可见值和读屏文案对照固定 Base UI 1.6.0。原生回归验证未知、进行中和完成三态，自定义范围、越界后的值、德语小数、显式读屏文案优先级、空回调回退和可见值的无障碍隐藏。消费者探针验证三态读屏数据、独立的完成文案及随完成启用的原生按钮。组件及 Gallery 专项连续三次通过。全库 4410 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - ScrollArea 停稳回调对照固定 Base UI 1.6.0 的 100 毫秒滚动结束判断。原生回归验证双轴连续滚轮、键盘滚动、最终位置的原生限位、静止期间的范围更新、延迟启动的 ScrollTo 动画，以及更换绑定或卸载时丢弃旧通知。消费者探针验证停稳后只保存一次，界面在下一帧显示保存结果。组件及 Gallery 专项连续三次通过。全库 4409 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - ScrollArea 溢出边缘对照固定 Base UI 1.6.0。原生回归验证横纵两轴、RTL 横向逻辑起点、隐藏滚动条、严格阈值、非有限值回退和阈值变化。内容或视口尺寸变化会更新边缘，滚动坐标不变时保持滚动回调和 Root.Changed 静默。消费者探针用原生按钮验证滚到末端后的禁用和内容变高后的恢复。组件及 Gallery 专项连续三次通过。全库 4407 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Resizable 分隔条的无障碍读数和键盘操作对照固定 `react-resizable-panels` 4.5.8 与 WAI 分隔条规范。三面板回归在横向、RTL 和竖向验证第二条分隔线报告所控制面板的比例、文本与受相邻约束限制的可达范围。Home 和 End 到达报告的两端，外部调整其他面板后重新计算范围。Enter 验证折叠及恢复受控面板、跳过不可折叠面板、首次展开使用最小尺寸，并检查提交次数。组件及 Gallery 专项连续三次通过。全库 4403 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

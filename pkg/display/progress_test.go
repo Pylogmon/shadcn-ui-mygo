@@ -1,6 +1,7 @@
 package display
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"testing"
@@ -10,6 +11,85 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
+
+func TestProgressExposesStatusAndIndependentValueRenderers(t *testing.T) {
+	value := 35.5
+	var current, captionReading ProgressReading
+	var described []ProgressReading
+	props := ProgressProps{
+		Label: "Backup", Range: &ProgressRange{Min: 10, Max: 110},
+		Locale: "de-DE", Format: &i18n.NumberOptions{MinFractionDigits: 2, MaxFractionDigits: 2},
+		DescribeValue: func(reading ProgressReading) string {
+			described = append(described, reading)
+			switch reading.Status {
+			case ProgressComplete:
+				return "Backup finished"
+			case ProgressIndeterminate:
+				return "Backup waiting"
+			default:
+				return fmt.Sprintf("Copied %s units", reading.Caption)
+			}
+		},
+	}
+	r := displayTester(func(c *ui.Context) {
+		Progress(c, value, props)
+		parts := ProgressWith(c, value, props, ProgressSlots{
+			Label: ProgressLabel,
+			Value: func(c *ui.Context, _ string) ui.Element { return ProgressValue(c, "Fallback visual") },
+			ValueContent: func(c *ui.Context, reading ProgressReading) ui.Element {
+				captionReading = reading
+				return ProgressValue(c, "Status "+reading.Caption)
+			},
+		})
+		current = parts.Reading
+	})
+	check := func(want ProgressReading, spoken string) {
+		t.Helper()
+		if current != want || captionReading != want || !r.HasText("Status "+want.Caption) || r.HasText("Fallback visual") {
+			t.Fatalf("reading=%+v value slot=%+v labels=%v, want=%+v", current, captionReading, r.Texts(), want)
+		}
+		count := 0
+		for _, info := range r.AccessAll() {
+			if info.Name == "Status "+want.Caption {
+				t.Fatal("visual value was also exposed as a separate accessible label")
+			}
+			if info.Role == ui.RoleProgress && info.Name == "Backup" {
+				count++
+				if info.Value != spoken || info.Min != want.Min || info.Max != want.Max ||
+					want.Status == ProgressIndeterminate && !(info.Now < info.Min) ||
+					want.Status != ProgressIndeterminate && info.Now != want.Value {
+					t.Fatalf("native progress data %+v, want %+v spoken as %q", info, want, spoken)
+				}
+			}
+		}
+		if count != 2 {
+			t.Fatalf("expected two native progress bars, found %d", count)
+		}
+	}
+	check(ProgressReading{Status: ProgressRunning, Min: 10, Max: 110, Value: 35.5, Caption: "35,50"}, "Copied 35,50 units")
+	if len(described) < 2 || described[len(described)-1] != current {
+		t.Fatalf("description callback did not receive the accepted reading: %v", described)
+	}
+	value = 180
+	r.Frame()
+	complete := ProgressReading{Status: ProgressComplete, Min: 10, Max: 110, Value: 110, Caption: "110,00"}
+	check(complete, "Backup finished")
+	describedBefore := len(described)
+	props.ValueText = "Ready to open"
+	r.Frame()
+	check(complete, "Ready to open")
+	if len(described) != describedBefore {
+		t.Fatal("explicit spoken text still evaluated the description")
+	}
+	props.ValueText = ""
+	value = math.NaN()
+	r.Frame()
+	check(ProgressReading{Status: ProgressIndeterminate, Min: 10, Max: 110, Value: 10, Caption: "Loading"}, "Backup waiting")
+	value = -100
+	props.DescribeValue = func(ProgressReading) string { return "" }
+	r.Frame()
+	check(ProgressReading{Status: ProgressRunning, Min: 10, Max: 110, Value: 10, Caption: "10,00"}, "10,00")
+}
 
 func TestProgressFormatsTheVisibleValueSeparatelyFromSpokenText(t *testing.T) {
 	value := 1250.5
