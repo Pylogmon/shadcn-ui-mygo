@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Select 的前缀输入对照固定 Base UI 1.6.0。回归先复现空格误开或关闭列表、一次多字符提交触发多次选值、选项重排后按旧索引循环及焦点离开后残留旧前缀。修复后用原生按键和文本事件验证含空格的名称匹配、禁用项跳过、打开列表只移动焦点、关闭单选一次提交、有效空值、重排与 Unicode 大小写。Control、Desktop 和 Gallery 的 Select 与 Combobox 专项连续三次通过。全库 4449 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Collapsible 对照固定 Base UI 1.6.0 的禁用焦点和保留面板。回归先复现禁用触发器丢失 Tab 停靠点、两种入口在面板应用展开状态前通知，以及旧入口的保留面板完全收起后留下 12 DIP 间距。修复后验证根与触发器级禁用、Tab 离开、鼠标与 Enter/空格抑制、面板与回调一致、完全收起的布局及保留挂载身份。Display、Gallery 和 Conversation 的折叠专项连续三次通过。全库 4445 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Accordion 的单开切换对照固定 Base UI 1.6.0 的整组状态。回归先复现提交回调读到旧项标题和样式，以及自定义标题中的控件截走指针输入。修复后验证根绑定与逐项绑定下拒绝后保留状态、往返各提交一次、同一次构建中标题、面板输入状态与 `StyleItem` 一致，以及面板保留挂载身份。普通点击由原生标题接收，Tab 直接进入已打开面板。Accordion、Collapsible 与 Gallery 的 Marker 专项连续三次通过。全库 4438 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Breadcrumb 对照清单中的固定组件源码与 Vega 图标尺寸。152 DIP 父栏回归先复现英文长词、阿拉伯语、生成及组合入口的名称被截成单行。修复后验证链接和当前页在栏内换行，原生链接可用 Tab/Enter 激活且最后一行可点击，当前页保持单一不可激活语义。像素检查验证 14 DIP 分隔箭头在 RTL 中镜像，Gallery 验证三点省略图标、系统与 Flyout 菜单以及本地片段导航。导航与 Gallery 专项连续三次通过。全库 4434 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

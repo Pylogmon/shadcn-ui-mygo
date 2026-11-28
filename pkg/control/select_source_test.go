@@ -593,6 +593,76 @@ func TestSelectSourceClosedTypeaheadDisabledAndComposition(t *testing.T) {
 	assertPixels(128)
 }
 
+func TestSelectTypeaheadTreatsSpaceAsPartOfThePrefix(t *testing.T) {
+	for _, open := range []bool{false, true} {
+		t.Run(fmt.Sprint(open), func(t *testing.T) {
+			state := SelectState{Open: open}
+			choices := []Option{{Value: "newcastle", Label: "Newcastle"}, {Value: "disabled", Label: "New York", Disabled: true},
+				{Value: "nz", Label: "New Zealand"}, {Value: "ny", Label: "New York Harbor"}}
+			var events []string
+			r := tester(func(c *ui.Context) {
+				SelectWith(c, &state, SelectWithProps{
+					Root: SelectRootProps{Options: choices, OnValueChange: func(value SelectSelection, _ *SelectChange) {
+						events = append(events, value.Value)
+					}},
+					Trigger: SelectTriggerProps{Label: "City"},
+				}).Width(180)
+			})
+			if !open {
+				r.Key(0, ui.KeyTab)
+			}
+			r.Type("new")
+			if !open && !slices.Equal(events, []string{"newcastle"}) {
+				t.Errorf("one text commit delivered multiple selections: %v", events)
+			}
+			r.TypeKey(0, ui.KeySpace, " ")
+			r.Type("y")
+			if state.Open != open {
+				t.Fatalf("Space activated the select during typeahead: %+v", state)
+			}
+			if open {
+				if !selectSourceOption(t, r, "New York Harbor").Focused || len(events) != 0 {
+					t.Fatal("typing did not focus the enabled multiword option without committing")
+				}
+				r.Key(0, ui.KeyEnter)
+			}
+			if state.Open || state.Value != (SelectSelection{"ny", true}) {
+				t.Fatalf("multiword prefix did not select the enabled match: %+v", state)
+			}
+		})
+	}
+}
+
+func TestSelectTypeaheadUsesCurrentKeysAndResetsOnFocusLeave(t *testing.T) {
+	state := SelectState{Value: SelectSelection{"alpha", true}}
+	options := []Option{{Value: "alpha", Label: "Alpha"}, {Value: "", Label: "Bali"}, {Value: "boston", Label: "Boston"},
+		{Value: "berlin", Label: "Berlin"}, {Value: "istanbul", Label: "Istanbul"}, {Value: "izmir", Label: "İzmir"}}
+	r := tester(func(c *ui.Context) {
+		SelectWith(c, &state, SelectWithProps{Root: SelectRootProps{Options: options}, Trigger: SelectTriggerProps{Label: "City"}})
+		ui.Button(c, "Following action")
+	})
+	r.Key(0, ui.KeyTab)
+	r.Type("b")
+	if state.Value != (SelectSelection{"", true}) {
+		t.Fatalf("empty option identity did not match: %+v", state.Value)
+	}
+	options = append(append([]Option{}, options[1:3]...), options[0], options[3], options[4], options[5])
+	r.Frame()
+	r.Type("b")
+	if state.Value.Value != "boston" {
+		t.Errorf("cycling used the old row index after reordering: %+v", state.Value)
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Following action") {
+		t.Fatal("focus did not leave the trigger")
+	}
+	r.Key(ui.Shift, ui.KeyTab)
+	r.Type("İ")
+	if state.Value.Value != "izmir" || state.Open {
+		t.Errorf("returning focus kept an old prefix or lost Unicode casing: %+v", state)
+	}
+}
+
 func TestSelectKeyboardUsesCurrentRenderedOptions(t *testing.T) {
 	for _, mode := range []string{"catalog", "manual"} {
 		t.Run(mode, func(t *testing.T) {

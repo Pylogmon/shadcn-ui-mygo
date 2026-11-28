@@ -4,11 +4,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // SelectSelection distinguishes no selection from a selected empty identity.
@@ -129,6 +132,9 @@ type selectMousePress struct {
 	opening, moved, dragged  bool
 	released, canceled, held bool
 }
+
+const selectTypeaheadTimeout = 750 * time.Millisecond
+
 type selectRuntime struct {
 	initialized, closed, open, enabled, multiple     bool
 	legacySkipDisabled, touch                        bool
@@ -141,9 +147,9 @@ type selectRuntime struct {
 	moveFocus, reveal, opening                       bool
 	openDirection                                    int
 	typeahead                                        string
-	typeaheadStart, typeaheadMatch                   int
+	typeaheadStart, typeaheadMatch                   SelectSelection
 	typeaheadAt                                      time.Time
-	composing                                        bool
+	composing, typeaheadSpace                        bool
 	scroll                                           ui.ScrollState
 	motion                                           comboMotion
 	positionItem                                     SelectSelection
@@ -215,9 +221,7 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 	if identity != nil {
 		mount.Key(selectMountKey{identity})
 	}
-	s := ui.Local(mount, "shadcn.control.select", func() selectRuntime {
-		return selectRuntime{typeaheadStart: -1, typeaheadMatch: -1}
-	})
+	s := ui.Local(mount, "shadcn.control.select", func() selectRuntime { return selectRuntime{} })
 	if localOpen {
 		state.Open = s.open
 	}
@@ -236,6 +240,7 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 			s.opening, s.moveFocus, s.reveal = true, true, true
 		}
 	} else if state.Open != s.open {
+		s.resetTypeahead()
 		if !state.Open {
 			s.mousePress.opening = false
 			s.trigger.Focus()
@@ -331,6 +336,7 @@ func (f *selectFrame) setOpen(open bool, reason string) {
 		return
 	}
 	f.state.Open, f.s.open = open, open
+	f.s.resetTypeahead()
 	f.s.opening, f.s.moveFocus, f.s.reveal = open, open, open
 	if open {
 		f.s.measured, f.s.alignedScroll = false, false
@@ -468,11 +474,18 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	}
 	if ev.Kind == ui.InputText {
 		s.composing = false
+		if s.typeaheadSpace && ev.Text == " " {
+			s.typeaheadSpace = false
+			return true
+		}
 		if ev.Text != "" && ev.Mods&^(ui.Shift) == 0 && (s.open || !s.multiple) {
 			s.match(ev.Text, ev.Time)
 			return true
 		}
 		return false
+	}
+	if ev.Kind == ui.InputKeyUp && ev.Key == ui.KeySpace {
+		s.typeaheadSpace = false
 	}
 	if ev.Kind == ui.InputKeyDown && s.composing {
 		return ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace || ev.Key == ui.KeyDown || ev.Key == ui.KeyUp
@@ -498,12 +511,15 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	if ev.Mods != 0 {
 		return false
 	}
+	if ev.Key == ui.KeySpace && s.typeahead != "" && ev.Time.Sub(s.typeaheadAt) < selectTypeaheadTimeout {
+		// Match once before the native button can treat Space as activation.
+		s.match(" ", ev.Time)
+		s.typeaheadSpace = true
+		return true
+	}
 	if !s.open {
 		switch ev.Key {
 		case ui.KeyDown, ui.KeyUp, ui.KeyEnter, ui.KeySpace:
-			if ev.Key == ui.KeySpace && s.typeahead != "" && ev.Time.Sub(s.typeaheadAt) < 750*time.Millisecond {
-				return false
-			}
 			s.openDirection = 1
 			if ev.Key == ui.KeyUp {
 				s.openDirection = -1
@@ -532,9 +548,6 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 		s.move(delta, true)
 		return true
 	case ui.KeyEnter, ui.KeySpace:
-		if ev.Key == ui.KeySpace && s.typeahead != "" && ev.Time.Sub(s.typeaheadAt) < 750*time.Millisecond {
-			return false
-		}
 		if s.hasActive {
 			s.intents = append(s.intents, selectIntent{kind: "choose", value: s.active, reason: "item-press"})
 		}
@@ -543,70 +556,55 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	return false
 }
 
+func (s *selectRuntime) resetTypeahead() {
+	s.typeahead, s.typeaheadSpace, s.composing = "", false, false
+	s.typeaheadStart, s.typeaheadMatch = SelectSelection{}, SelectSelection{}
+}
+
 func (s *selectRuntime) match(text string, now time.Time) {
-	if now.Sub(s.typeaheadAt) >= 750*time.Millisecond {
-		s.typeahead = ""
+	if now.Sub(s.typeaheadAt) >= selectTypeaheadTimeout {
+		s.resetTypeahead()
 	}
 	s.typeaheadAt = now
-	for _, typed := range text {
-		letter := strings.ToLower(string(typed))
-		if s.typeahead == "" {
-			s.typeaheadStart = -1
-			value := ""
-			valid := false
-			if len(s.selected) > 0 {
-				value, valid = s.selected[len(s.selected)-1], true
-			} else if s.open && s.hasActive {
-				value, valid = s.active, true
-			}
-			if valid {
-				for i, o := range s.options {
-					if !o.Separator && o.Value == value {
-						s.typeaheadStart = i
-						break
-					}
-				}
-			}
+	lower := cases.Lower(language.Und)
+	if s.typeahead == "" {
+		s.typeaheadStart = SelectSelection{s.active, s.open && s.hasActive}
+		if n := len(s.selected); n > 0 {
+			s.typeaheadStart = SelectSelection{s.selected[n-1], true}
 		}
-		rapid := true
-		for _, o := range s.options {
-			if o.Separator || o.Disabled {
-				continue
-			}
-			r := []rune(strings.ToLower(optionLabel(o)))
-			if len(r) > 1 && r[0] == r[1] {
-				rapid = false
-				break
-			}
+	} else if s.typeahead == text && utf8.RuneCountInString(text) == 1 && !slices.ContainsFunc(s.options, func(o Option) bool {
+		if o.Separator || o.Disabled {
+			return false
 		}
-		if rapid && s.typeahead == letter {
-			s.typeahead = ""
-			s.typeaheadStart = s.typeaheadMatch
-		}
-		s.typeahead += letter
-		found := -1
-		for j := 0; j < len(s.options); j++ {
-			i := (s.typeaheadStart + 1 + j + len(s.options)) % len(s.options)
-			o := s.options[i]
-			if !o.Separator && !o.Disabled && strings.HasPrefix(strings.ToLower(optionLabel(o)), s.typeahead) {
-				found = i
-				break
-			}
-		}
-		if found < 0 {
-			if letter != " " {
-				s.typeahead = ""
-			}
+		label := optionLabel(o)
+		first, width := utf8.DecodeRuneInString(label)
+		second, _ := utf8.DecodeRuneInString(label[width:])
+		return width < len(label) && lower.String(string(first)) == lower.String(string(second))
+	}) {
+		s.typeahead = ""
+		s.typeaheadStart = s.typeaheadMatch
+	}
+	s.typeahead += text
+	prefix := lower.String(s.typeahead)
+	start := slices.IndexFunc(s.options, func(o Option) bool {
+		return s.typeaheadStart.Valid && !o.Separator && o.Value == s.typeaheadStart.Value
+	})
+	for offset := range len(s.options) {
+		option := s.options[(start+1+offset)%len(s.options)]
+		if option.Separator || option.Disabled || !strings.HasPrefix(lower.String(optionLabel(option)), prefix) {
 			continue
 		}
-		s.typeaheadMatch = found
-		value := s.options[found].Value
+		s.typeaheadMatch = SelectSelection{option.Value, true}
 		if s.open {
 			s.arrowDirection = 0
-			s.active, s.hasActive, s.moveFocus, s.reveal = value, true, true, true
+			s.active, s.hasActive, s.moveFocus, s.reveal = option.Value, true, true, true
 		} else {
-			s.intents = append(s.intents, selectIntent{kind: "choose", value: value, reason: "typeahead"})
+			s.intents = append(s.intents, selectIntent{kind: "choose", value: option.Value, reason: "typeahead"})
 		}
+		return
+	}
+	if text != " " {
+		s.resetTypeahead()
 	}
 }
 
@@ -1474,8 +1472,12 @@ func (f *selectFrame) finish() {
 			f.trigger.SetChanged()
 		}
 	}
-	if !s.hosted && s.open && f.panel.Valid() && f.panel.FocusLeft() && !f.trigger.FocusWithin() && !f.panel.FocusWithin() {
-		f.setOpen(false, "focus-out")
+	leftPanel := f.panel.FocusLeft()
+	if (leftPanel || f.trigger.FocusLeft()) && !f.trigger.FocusWithin() && !f.panel.FocusWithin() {
+		s.resetTypeahead()
+		if !s.hosted && s.open && leftPanel {
+			f.setOpen(false, "focus-out")
+		}
 	}
 	if !s.open && f.panel.Valid() {
 		f.panel.AccessHidden(true).IgnoreInput(true)

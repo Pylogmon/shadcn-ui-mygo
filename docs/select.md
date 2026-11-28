@@ -26,6 +26,8 @@ Root 不添加视觉布局，Scope 只在当前构建回调中有效。手写 Co
 
 鼠标移动到可用选项时，选项会高亮并获得焦点，当前选值会保留到点击或按 Enter。移动到滚动箭头可以连续滚动。方向键、Home、End 和匹配的前缀输入会停掉箭头的滚动，之后可再次移动鼠标来继续。
 
+按名称输入时，750 毫秒内的空格会接在前缀后面。列表打开时只移动焦点，关闭的单选每次文本提交最多更新一次选值。匹配会跳过禁用项，支持 Unicode 大小写，选项重排后仍按当前顺序循环。焦点离开整个 Select 后，下一次输入从新前缀开始。 [固定 Base UI typeahead](../pkg/control/testdata/shadcn-select/npm/base-ui-react/floating-ui-react/hooks/useTypeahead.js)
+
 弹层打开后，修改宽度、切换阅读方向或横向移动触发器时，会根据打开时的选项重新对齐文字。弹层高度保持稳定，当前滚动位置会在新范围内保留。窗口边缘会限制横向位置，宽度恢复后会重新贴齐。修改窗口高度或 `MaxHeight` 时，组件重新限制弹层高度，并尝试重新露出当前活动项一次。显式禁用的 Trigger 采用单层 50% 透明度，继承的禁用状态由原生祖先负责绘制和输入阻止。
 
 新 Root 保留 source 的无循环键盘导航及可聚焦的 aria-disabled 项（不可提交）；旧 Select 便捷入口保留跳过 disabled 的行为。触发器使用原生 ComboBox / PopupListBox 语义，消费测试或自动化应按新角色定位。便捷 Select / MultiSelect 允许每次构建重建临时绑定，挂载身份沿用原生位置/调用方 key；显式 Root 的状态地址仍需稳定。
