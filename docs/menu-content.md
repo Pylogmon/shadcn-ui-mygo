@@ -8,6 +8,8 @@ Styled desktop action rows close after activation. Checkbox and radio rows remai
 
 Keyboard navigation and typeahead reveal the highlighted row once. Pointer hover and clicks update the highlight without requesting a reveal, so long menus and `desktop.Select` preserve manual scrolling even when the previous highlight is offscreen.
 
+When several keys arrive before the next render, submenu navigation and Menubar switching update the target for the next key immediately. Closing a hosted menu prevents the rest of that input batch from acting on its old rows. Selecting a checkbox that stays open and then dismissing the menu sends both the selection and dismissal callbacks.
+
 NativeOS menus and legacy `overlay.InWindow*` menus retain MyGo's menu-selection tracking; `CloseOnSelect` does not override that lifecycle. Legacy styled rows share the inset and indicator geometry. Business actions should update application-owned data through the current callback. Persist models and public handles; never retain a frame Context or Element.
 
 The source defaults and originals are recorded in `pkg/desktop/testdata/shadcn-menu/close-on-click/manifest.json`. This API adds no font dependency.

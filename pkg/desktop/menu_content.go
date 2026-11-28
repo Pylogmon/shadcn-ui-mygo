@@ -42,6 +42,8 @@ type MenuContentProps struct {
 	selectList       bool
 	fontSize         float32
 	submenuMinWidth  float32
+	inputItems       func() ([]overlay.MenuItem, bool)
+	onClose          func(selected bool)
 	Label            string
 	Width, MaxHeight float32
 	// ItemHeight is the full row height in DIPs, including custom ItemContent.
@@ -62,6 +64,14 @@ type MenuContentProps struct {
 	// to restore its parent focus and then select an explicit adjacent target.
 	OnTab       func(backward bool)
 	ItemContent func(*ui.Context, overlay.MenuItem)
+}
+
+func (p MenuContentProps) close(selected bool) {
+	if p.onClose != nil {
+		p.onClose(selected)
+	} else if p.OnClose != nil {
+		p.OnClose()
+	}
 }
 
 const (
@@ -256,12 +266,24 @@ func menuActivate(state *MenuState, items []overlay.MenuItem, depth int, p MenuC
 	if item.CloseOnSelect != nil {
 		closeOnSelect = *item.CloseOnSelect
 	}
-	if closeOnSelect && !p.KeepOpenOnSelect && p.OnClose != nil {
-		p.OnClose()
+	if closeOnSelect && !p.KeepOpenOnSelect {
+		p.close(true)
 	}
 }
 
 func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps, rtl bool, ev ui.InputEvent) bool {
+	if p.inputItems != nil {
+		var open bool
+		items, open = p.inputItems()
+		if !open {
+			return ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText
+		}
+	}
+	// MyGo keeps routing to the committed panel until the next build. Follow
+	// the focus requested by an earlier event in this batch.
+	if state.focus {
+		depth = state.ActiveDepth
+	}
 	levels := menuLevels(state, items)
 	depth = max(0, min(depth, len(levels)-1))
 	list := levels[depth]
@@ -379,15 +401,15 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 		if depth > 0 {
 			state.ActiveDepth = depth
 			menuCloseChild(state)
-		} else if p.OnClose != nil {
-			p.OnClose()
+		} else {
+			p.close(false)
 		}
 		return true
 	case ui.KeyTab:
 		if p.OnTab != nil {
 			p.OnTab(ev.Mods&ui.Shift != 0)
-		} else if p.OnClose != nil {
-			p.OnClose()
+		} else {
+			p.close(false)
 		}
 		return true
 	}
@@ -698,10 +720,16 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 							c.Invalidate()
 						}
 						if live && row.Clicked() && !item.Disabled {
-							menuHighlight(state, depth, key, false)
-							panel.Focus()
-							menuActivate(state, items, depth, p)
-							c.Invalidate()
+							open := true
+							if p.inputItems != nil {
+								_, open = p.inputItems()
+							}
+							if open {
+								menuHighlight(state, depth, key, false)
+								panel.Focus()
+								menuActivate(state, items, depth, p)
+								c.Invalidate()
+							}
 						}
 					}
 				})

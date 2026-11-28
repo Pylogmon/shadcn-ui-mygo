@@ -332,20 +332,25 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 			return
 		}
 		currentWidth := menubarPanelWidth(child, currentItem, p, fontSize)
-		selectedInEvent := false
 		MenuContent(child.Key("menubar-menu:"+s.Active), &s.menu, currentItem.Items, MenuContentProps{
 			Label: currentItem.Label, Width: currentWidth, MaxHeight: maxHeight,
 			fontSize: fontSize, submenuMinWidth: submenuMinWidth,
 			KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
+			inputItems: func() ([]overlay.MenuItem, bool) {
+				active := menubarIndex(p.Items, s.Active)
+				if !s.Open || active < 0 || p.Items[active].Disabled {
+					return nil, false
+				}
+				return p.Items[active].Items, true
+			},
 			OnChoose: func(value string) {
-				selectedInEvent = true
 				s.chosen = value
 				if p.OnChoose != nil {
 					p.OnChoose(value)
 				}
 				h.backend.InvalidateParent()
 			},
-			OnClose: func() { closeMenu(!selectedInEvent) },
+			onClose: func(selected bool) { closeMenu(!selected) },
 			OnTab: func(backward bool) {
 				closeMenu(true)
 				if p.OnTab != nil {

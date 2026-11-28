@@ -213,13 +213,12 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 				p.OnDismiss()
 			}
 		}}
-	chose := false
-	closeMenu := func() {
+	closeMenu := func(selected bool) {
 		*open = false
 		state.wasOpen = false
 		h.Close(key)
 		state.contextFocus.Focus()
-		if !chose && p.OnDismiss != nil {
+		if !selected && p.OnDismiss != nil {
 			p.OnDismiss()
 		}
 	}
@@ -227,7 +226,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		// An independently scheduled child may render changed item data before
 		// the parent can report its normal dimensions error.
 		if !menuDimensionsFinite(width, maxHeight, p.Items) {
-			closeMenu()
+			closeMenu(false)
 			return
 		}
 		currentWidth := width
@@ -235,13 +234,13 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 			currentWidth = menuPanelIntrinsicWidth(child, p.Items, fontSize, contextMinimumWidth)
 		}
 		MenuContent(child, state, p.Items, MenuContentProps{selectList: p.selectList, fontSize: fontSize, submenuMinWidth: submenuMinWidth, Label: p.Label, Width: currentWidth, MaxHeight: maxHeight, ItemHeight: itemHeight, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
+			inputItems: func() ([]overlay.MenuItem, bool) { return p.Items, *open },
 			OnChoose: func(value string) {
-				chose = true
 				if p.OnChoose != nil {
 					p.OnChoose(value)
 				}
 				h.backend.InvalidateParent()
-			}, OnClose: closeMenu})
+			}, onClose: closeMenu})
 	})
 	anchor.HasPopup(menuPopup(p)).Expanded(*open)
 	if err != nil {

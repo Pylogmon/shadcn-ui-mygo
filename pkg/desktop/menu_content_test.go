@@ -24,6 +24,71 @@ func contentTester(state *MenuState, items []overlay.MenuItem, p MenuContentProp
 		container.Children(func() { MenuContent(c, state, items, p) })
 	}, 700, 600)
 }
+
+func TestMenuContentRoutesBatchedKeysBeforeNextBuild(t *testing.T) {
+	check := false
+	items := []overlay.MenuItem{
+		{Key: "run", Label: "Run"},
+		{Key: "more", Label: "More", Children: []overlay.MenuItem{
+			{Key: "leaf", Label: "Leaf"},
+			{Key: "toggle", Label: "Toggle", Checked: &check},
+		}},
+	}
+	for _, tc := range []struct {
+		name      string
+		setup     []ui.Key
+		batch     []ui.Key
+		rtl       bool
+		want      []string
+		wantCheck bool
+		wantOpen  bool
+	}{
+		{name: "dismiss then enter", batch: []ui.Key{ui.KeyEscape, ui.KeyEnter, ui.KeyEscape}, want: []string{"dismiss"}},
+		{name: "tab then enter", batch: []ui.Key{ui.KeyTab, ui.KeyEnter}, want: []string{"dismiss"}},
+		{name: "two closing activations", batch: []ui.Key{ui.KeyEnter, ui.KeyEnter}, want: []string{"run"}},
+		{name: "open submenu and choose", batch: []ui.Key{ui.KeyEnd, ui.KeyRight, ui.KeyEnter}, want: []string{"leaf"}},
+		{name: "open RTL submenu and choose", batch: []ui.Key{ui.KeyEnd, ui.KeyLeft, ui.KeyEnter}, rtl: true, want: []string{"leaf"}},
+		{name: "close submenu and choose root", setup: []ui.Key{ui.KeyEnd, ui.KeyRight}, batch: []ui.Key{ui.KeyEscape, ui.KeyDown, ui.KeyEnter}, want: []string{"run"}},
+		{name: "check then dismiss", setup: []ui.Key{ui.KeyEnd, ui.KeyRight, ui.KeyEnd}, batch: []ui.Key{ui.KeyEnter, ui.KeyEscape, ui.KeyEscape, ui.KeyEnter}, want: []string{"toggle", "dismiss"}, wantCheck: true},
+		{name: "two keep-open activations", setup: []ui.Key{ui.KeyEnd, ui.KeyRight, ui.KeyEnd}, batch: []ui.Key{ui.KeyEnter, ui.KeyEnter}, want: []string{"toggle", "toggle"}, wantOpen: true},
+		{name: "switch root then choose", batch: []ui.Key{ui.KeyRight, ui.KeyEnter}, want: []string{"edit"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check = false
+			state := MenuState{}
+			current, open := items, true
+			var got []string
+			p := MenuContentProps{
+				inputItems: func() ([]overlay.MenuItem, bool) { return current, open },
+				OnChoose:   func(key string) { got = append(got, key) },
+				onClose: func(selected bool) {
+					open = false
+					if !selected {
+						got = append(got, "dismiss")
+					}
+				},
+				OnSwitch: func(int) {
+					current = []overlay.MenuItem{{Key: "edit", Label: "Edit"}}
+					state.Reset()
+				},
+			}
+			for _, key := range tc.setup {
+				menuInput(&state, items, state.ActiveDepth, p, tc.rtl, ui.InputEvent{Kind: ui.InputKeyDown, Key: key})
+				state.focus = false // Focus committed by a build between setup keys.
+			}
+			depth := state.ActiveDepth
+			for _, key := range tc.batch {
+				if !menuInput(&state, items, depth, p, tc.rtl, ui.InputEvent{Kind: ui.InputKeyDown, Key: key}) {
+					t.Fatalf("key %v escaped the menu", key)
+				}
+			}
+			if !slices.Equal(got, tc.want) || check != tc.wantCheck || open != tc.wantOpen {
+				t.Fatalf("events=%v checked=%v open=%v, want %v, %v, %v", got, check, open, tc.want, tc.wantCheck, tc.wantOpen)
+			}
+		})
+	}
+}
+
 func TestMenuContentKeyboardTypeaheadAndDisabledSkipping(t *testing.T) {
 	state := MenuState{}
 	items := []overlay.MenuItem{{Key: "open", Label: "Open"}, {Key: "separator", Separator: true}, {Key: "blocked", Label: "Unavailable", Disabled: true}, {Key: "save", Label: "Save"}, {Key: "settings", Label: "Settings"}}
