@@ -106,8 +106,8 @@ function Header({ page }: { page: DocPage }) {
     <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
       <div className="wrap flex min-h-14 items-center gap-3 sm:gap-6">
         <a className="inline-flex shrink-0 items-center gap-2 font-semibold tracking-tight" href={page.Root} aria-label="shadcn/ui for MyGo 首页">
-          <span className="logo-mark hidden sm:grid" aria-hidden="true">Go</span>
-          <span>shadcn/ui <span className="hidden text-sm font-normal text-muted-foreground sm:inline">for MyGo</span></span>
+          <img className="size-7 shrink-0 rounded-md ring-1 ring-border" src={page.Root + "assets/mark.svg"} width={28} height={28} alt="" />
+          <span className="hidden min-[375px]:inline">shadcn/ui <span className="hidden text-sm font-normal text-muted-foreground sm:inline">for MyGo</span></span>
         </a>
         <nav className="flex items-center gap-3 text-sm sm:gap-5" aria-label="主导航">
           <a className="nav-link" href={page.Root + "quickstart/"}>指南</a>
@@ -126,6 +126,29 @@ function Header({ page }: { page: DocPage }) {
 }
 
 function Preview({ page, snippet }: { page: DocPage; snippet?: string }) {
+  const frame = (
+    <iframe
+      title={page.Title + "的 MyGo 实时预览"}
+      src={page.Root + "assets/preview.html?demo=" + page.Demo}
+      height={Number(page.DemoHeight)}
+      className={cn("block w-full border-0 bg-background", page.Home && "home-gallery-frame")}
+      loading={page.Home ? "eager" : "lazy"}
+      data-preview
+    />
+  )
+  if (page.Home) {
+    return (
+      <section id="preview" className="home-gallery pb-8 sm:pb-12" aria-label="MyGo 实时预览">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <h2 className="font-medium">MyGo 实时预览</h2>
+          <a className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={page.Source}>查看 Go 源码</a>
+        </div>
+        {frame}
+        <noscript><p>启用 JavaScript 后即可运行 WebAssembly 预览。</p></noscript>
+      </section>
+    )
+  }
+
   return (
     <section id="preview" className="scroll-mt-20" aria-label={page.Title + "的组件预览"}>
       <Card size="sm" className="gap-0 overflow-hidden bg-background py-0">
@@ -133,14 +156,7 @@ function Preview({ page, snippet }: { page: DocPage; snippet?: string }) {
           <Badge variant="secondary" className="text-xs sm:text-sm">MyGo 实时预览</Badge>
           <a className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={page.Source}>预览源码</a>
         </CardHeader>
-        <iframe
-          title={page.Title + "的 MyGo 实时预览"}
-          src={page.Root + "assets/preview.html?demo=" + page.Demo}
-          height={Number(page.DemoHeight)}
-          className={cn("block w-full border-0 bg-background", page.Home && "min-[810px]:h-[320px]")}
-          loading={page.Home ? "eager" : "lazy"}
-          data-preview
-        />
+        {frame}
         <noscript><p className="px-4 py-2">启用 JavaScript 后即可运行 WebAssembly 预览。</p></noscript>
         {snippet && (
           <Collapsible className="border-t bg-muted/50">
@@ -168,22 +184,20 @@ function CodeSample({ id, code, label }: { id: string; code: string; label: stri
   )
 }
 
-function Catalog({ page, searchable = false }: { page: DocPage; searchable?: boolean }) {
+function Catalog({ page }: { page: DocPage }) {
   const [search, setSearch] = useState("")
   const query = normalize(search)
   const items = page.Catalog.filter(item => normalize(item.Title + " " + item.Components).includes(query))
   return (
     <>
-      {searchable && (
-        <form className="mb-5 max-w-md" role="search" onSubmit={(event: FormEvent) => event.preventDefault()}>
-          <label className="mb-1.5 block text-sm font-medium" htmlFor="component-search">查找组件</label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input id="component-search" className="h-10 scroll-mt-20 pl-9" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索 Button、图表、Tooltip…" />
-          </div>
-        </form>
-      )}
-      <div className={cn("grid gap-3 sm:grid-cols-2", page.Home && "lg:grid-cols-4")}>
+      <form className="mb-5 max-w-md" role="search" onSubmit={(event: FormEvent) => event.preventDefault()}>
+        <label className="mb-1.5 block text-sm font-medium" htmlFor="component-search">查找组件</label>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input id="component-search" className="h-10 scroll-mt-20 pl-9" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索 Button、图表、Tooltip…" />
+        </div>
+      </form>
+      <div className="grid gap-3 sm:grid-cols-2">
         {items.map(item => (
           <a className="group rounded-xl" href={page.Root + "components/" + item.Slug + "/"} key={item.Slug}>
             <Card size="sm" className="h-full transition-shadow group-hover:ring-primary/55">
@@ -232,13 +246,6 @@ function Home({ page }: { page: DocPage }) {
         </div>
       </section>
       <Preview page={page} />
-      <section className="py-9 sm:py-12" aria-labelledby="catalog-title">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 id="catalog-title" className="text-2xl font-semibold tracking-tight">组件目录</h2>
-          <a className={buttonVariants({ variant: "ghost", size: "sm" })} href={page.Root + "components/"}>搜索组件</a>
-        </div>
-        <Catalog page={page} />
-      </section>
     </main>
   )
 }
@@ -263,7 +270,7 @@ function Doc({ page }: { page: DocPage }) {
         </nav>
         <h1 className="text-[clamp(2rem,4vw,2.65rem)] leading-tight font-semibold tracking-tight">{page.Title}</h1>
         <p className="mb-6 mt-2 text-lg text-muted-foreground">{page.Description}</p>
-        {page.Index ? <Catalog page={page} searchable /> : (
+        {page.Index ? <Catalog page={page} /> : (
           <>
             {page.Demo && <Preview page={page} snippet={sections[previewCode]?.Code} />}
             {page.Components && <p className="mt-3 break-words text-sm text-muted-foreground">{page.Components}</p>}

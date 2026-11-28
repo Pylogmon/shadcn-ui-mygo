@@ -20,7 +20,7 @@ const module = "github.com/pylogmon/shadcn-ui-mygo"
 
 var home = page{
 	Title: "用 Go 构建原生界面", Description: "面向 MyGo 的 shadcn/ui 组件库。用 Go 组合表单、对话框、图表和聊天界面，并让它们共享一套主题。",
-	Demo: "home", DemoHeight: "515",
+	Demo: "home", DemoHeight: "530",
 }
 
 var guides = []page{

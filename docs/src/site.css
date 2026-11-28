@@ -76,7 +76,13 @@
 
 @layer components {
   .wrap { width: min(100% - 2rem, 1320px); margin-inline: auto; }
-  .logo-mark { place-items: center; width: 1.85rem; height: 1.85rem; border-radius: .42rem; font-size: .75rem; background: var(--foreground); color: var(--background); }
+  .home-gallery { container-type: inline-size; }
+  @container (width >= 640px) {
+    .home-gallery-frame { height: 575px; }
+  }
+  @container (width >= 1080px) {
+    .home-gallery-frame { height: 430px; }
+  }
   .nav-link { @apply transition-colors hover:text-primary; }
   .side-link { @apply rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground; }
   .side-link[aria-current="page"] { @apply bg-accent font-medium text-accent-foreground; }

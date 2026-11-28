@@ -11,6 +11,7 @@ for (const page of pages) {
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <meta name="description" content={page.Description} />
       <title>{page.Home ? "shadcn/ui for MyGo" : page.Title + " · shadcn/ui for MyGo"}</title>
+      <link rel="icon" type="image/svg+xml" href={page.Root + "assets/mark.svg"} />
       <link rel="stylesheet" href={page.Root + "assets/site.css"} />
     </head>
   )

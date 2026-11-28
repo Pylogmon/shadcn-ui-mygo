@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -46,17 +47,23 @@ var previews = map[string]func(*previewState, *ui.Context){
 
 func (s *previewState) view(c *ui.Context, name string) {
 	appearance := theme.Controller{Preset: s.preset}
+	if name == "home" {
+		appearance.Radius = 14
+	}
 	appearance.Apply(c)
-	t := theme.TokensOf(c)
-	padding := float32(20)
+	padding, maxWidth := float32(20), float32(620)
 	if width, _ := c.Size(); width < 360 {
 		padding = 12
 	}
-	maxWidth := float32(620)
+	t := theme.TokensOf(c)
+	background := t.Background
 	if name == "home" {
-		maxWidth = 1180
+		padding, maxWidth = 4, 1320
+		if t.Dark {
+			background = ui.Hex("#101010")
+		}
 	}
-	ui.Column(c).Fill().Padding(padding).Background(t.Background).Children(func() {
+	ui.Column(c).Fill().Padding(padding).Background(background).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(maxWidth).AlignSelf(ui.Center).Gap(12).Children(func() {
 			previews[name](s, c)
 		})
@@ -64,16 +71,90 @@ func (s *previewState) view(c *ui.Context, name string) {
 }
 
 func (s *previewState) showcase(c *ui.Context) {
-	if width, _ := c.Size(); width >= 760 && !s.static {
-		ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Basis(0).Grow(1).MinWidth(0).Children(func() { s.projectCard(c) })
-			ui.Column(c).Basis(0).Grow(1).MinWidth(0).Children(func() { s.activityCard(c) })
-			ui.Column(c).Basis(0).Grow(1).MinWidth(0).Children(func() { s.buildCard(c) })
-		})
+	width, _ := c.Size()
+	if s.static || width < 640 {
+		s.projectCard(c)
+		s.activityCard(c)
 		return
 	}
-	s.projectCard(c)
-	s.activityCard(c)
+	columns := [][]func(*ui.Context){
+		{s.projectCard, s.buildCard},
+		{s.activityCard, s.chatCard},
+	}
+	if width >= 1080 {
+		columns = [][]func(*ui.Context){
+			{s.editorCard, s.buildCard},
+			{s.activityCard, s.codeCard},
+			{s.projectCard},
+			{s.chatCard},
+		}
+	}
+	ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Start).Children(func() {
+		for index, column := range columns {
+			ui.Column(c.Key(index)).Basis(0).Grow(1).MinWidth(0).Gap(16).Children(func() {
+				for _, show := range column {
+					show(c)
+				}
+			})
+		}
+	})
+}
+
+func (s *previewState) editorCard(c *ui.Context) {
+	display.CardWith(c, display.CardProps{Spacing: 18}, display.CardSlots{
+		Title: "Editor controls",
+		Content: func(c *ui.Context) {
+			ui.Column(c).FillWidth().Gap(12).Children(func() {
+				ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+					control.Toggle(c, &s.bold, "Bold", control.ToggleProps{AlignSelf: ui.Center, Outline: true})
+					control.Checkbox(c, &s.checked, "Auto-save", control.CheckboxProps{AlignSelf: ui.Center})
+				})
+				display.Separator(c, false)
+				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
+					ui.Text(c, "Zoom")
+					ui.Text(c, fmt.Sprintf("%.0f%%", s.volume)).TextColor(theme.TokensOf(c).MutedForeground)
+				})
+				control.Slider(c, &s.volume, control.SliderProps{Min: 50, Max: 150, Step: 5, Label: "Zoom"}).FillWidth()
+			})
+		},
+	}).FillWidth()
+}
+
+func (s *previewState) codeCard(c *ui.Context) {
+	display.CodeBlock(c, display.CodeBlockProps{
+		Title: "main.go", Language: "go", Code: "theme.Apply(c)\ncontrol.Button(c, \"Save\",\n    control.ButtonProps{})",
+		FitContent: true, Wrap: true, Size: display.CodeBlockSmall,
+	}).FillWidth()
+}
+
+func (s *previewState) chatCard(c *ui.Context) {
+	display.CardWith(c, display.CardProps{Spacing: 18, HeaderBorder: true}, display.CardSlots{
+		Title: "Team chat",
+		Content: func(c *ui.Context) {
+			conversation.MessageGroup(c, func(c *ui.Context) {
+				conversation.Message(c, conversation.MessageProps{Sender: "Build bot"}, func() {
+					conversation.Bubble(c, conversation.BubbleProps{Variant: conversation.Secondary}, func() {
+						ui.Text(c, "The desktop build is ready.").Wrap()
+					})
+				})
+				reply := s.message
+				if reply == "" {
+					reply = "I’ll review it now."
+				}
+				conversation.Bubble(c, conversation.BubbleProps{Align: conversation.End}, func() {
+					ui.Text(c, reply).Wrap().MaxLines(2)
+				})
+			})
+		},
+		Footer: func(c *ui.Context) {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				control.Input(c, &s.notes, control.InputProps{Label: "Reply", Placeholder: "Write a reply"}).Basis(0).Grow(1).MinWidth(0)
+				if control.Button(c, "Send", control.ButtonProps{Disabled: strings.TrimSpace(s.notes) == ""}).Clicked() {
+					s.message, s.notes = strings.TrimSpace(s.notes), ""
+				}
+			})
+		},
+	}).FillWidth()
 }
 
 func (s *previewState) projectCard(c *ui.Context) {
@@ -111,7 +192,7 @@ func (s *previewState) activityCard(c *ui.Context) {
 
 func (s *previewState) buildCard(c *ui.Context) {
 	display.CardWith(c, display.CardProps{}, display.CardSlots{
-		Title: "Build status", Description: "Current desktop release.",
+		Title: "Build status",
 		Content: func(c *ui.Context) {
 			ui.Column(c).FillWidth().Gap(12).Children(func() {
 				display.Progress(c, .68, display.ProgressProps{Label: "Upload artifacts"})
