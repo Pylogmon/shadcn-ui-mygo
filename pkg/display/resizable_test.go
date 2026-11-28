@@ -1050,6 +1050,59 @@ func TestResizablePanelReconfigurationRollsBackAnUncommittedDrag(t *testing.T) {
 	}
 }
 
+func TestResizablePanelUnmountRestoresOnlyItsOwnDragPreview(t *testing.T) {
+	for _, mode := range []string{"unmount", "unmount and reorder", "replace with shared layout", "external layout"} {
+		t.Run(mode, func(t *testing.T) {
+			layout := ResizableLayout{"a": 40, "b": 60}
+			visible, group := true, 0
+			changes, commits := 0, 0
+			props := ResizablePanelGroupProps{
+				Panels:            []ResizablePanelProps{{ID: "a"}, {ID: "b"}},
+				OnLayout:          func(ResizableLayout) { changes++ },
+				OnLayoutCommitted: func(ResizableLayout) { commits++ },
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				if visible {
+					ResizablePanelGroup(c.Key(group), &layout, props)
+				}
+			}, 401, 240)
+			splitter := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+			x, y := splitter.X+splitter.W/2, splitter.Y+splitter.H/2
+			r.Press(x, y)
+			r.Move(x+60, y)
+			if layout["a"] != 55 || changes != 1 || commits != 0 {
+				t.Fatalf("native drag did not preview a resize: layout=%v changes=%d commits=%d", layout, changes, commits)
+			}
+			want := ResizableLayout{"a": 40, "b": 60}
+			visible = false
+			switch mode {
+			case "unmount and reorder":
+				props.Panels[0], props.Panels[1] = props.Panels[1], props.Panels[0]
+			case "replace with shared layout":
+				visible, group = true, 1
+			case "external layout":
+				want = ResizableLayout{"a": 65, "b": 35}
+				layout = maps.Clone(want)
+			}
+			r.Frame()
+			if !maps.Equal(layout, want) {
+				t.Errorf("unmount left a stale preview before release: layout=%v want=%v", layout, want)
+			}
+			r.Move(x+80, y)
+			r.Release(x+80, y)
+			if !maps.Equal(layout, want) || changes != 1 || commits != 0 {
+				t.Fatalf("unmount left a stale preview or notified the removed view: layout=%v want=%v changes=%d commits=%d", layout, want, changes, commits)
+			}
+			if visible {
+				pane := panelTestAccess(t, r, ui.RoleGroup, "a")
+				if pane.Bounds.W != 160 {
+					t.Errorf("the replacement pane did not adopt the restored layout: width=%g", pane.Bounds.W)
+				}
+			}
+		})
+	}
+}
+
 func TestResizablePanelRedistributionKeepsTotalAndEveryConstraint(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	for n := 2; n <= 6; n++ {

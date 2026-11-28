@@ -147,6 +147,7 @@ func (d *panelDrag) ownsPreview(layout *ResizableLayout, preview []float64) bool
 }
 
 type panelGroupState struct {
+	services       ui.Services
 	room           float64
 	lengthRoom     panelRoomKey
 	bounds         ui.Rect
@@ -167,6 +168,30 @@ func (s *panelGroupState) discardDrag() {
 	if s.drag != nil {
 		s.expanded, s.drag = s.drag.expanded, nil
 	}
+}
+
+func (s *panelGroupState) rollbackDrag(layout *ResizableLayout) bool {
+	drag := s.drag
+	s.discardDrag()
+	if drag == nil || !drag.ownsPreview(layout, s.last) {
+		return false
+	}
+	s.collapsed = drag.collapsed
+	if panelEqual(drag.before, s.last) {
+		return false
+	}
+	for i, id := range drag.panels {
+		(*layout)[id] = drag.before[i]
+	}
+	s.last, s.changed = drag.before, true
+	return true
+}
+
+func (s *panelGroupState) Close() error {
+	if s.rollbackDrag(s.layoutBinding) {
+		s.services.Invalidate()
+	}
+	return nil
 }
 
 func (s *panelGroupState) rememberPanelSizes(panels []ResizablePanelProps, limits []panelLimit, values []float64) {
@@ -208,7 +233,7 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	gripRadius := resizableGripRadius(t)
 	root := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup).Label(p.Label)
 	s := ui.Local(root, "shadcn.resizable", func() panelGroupState {
-		return panelGroupState{origins: make(map[int]float64), expanded: make(map[string]float64)}
+		return panelGroupState{services: c.Services(), origins: make(map[int]float64), expanded: make(map[string]float64)}
 	})
 	width, height := c.Size()
 	roomKey := panelRoomKey{width: width, height: height, separators: max(0, len(p.Panels)-1), vertical: p.Vertical}
@@ -230,18 +255,10 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	config = fmt.Sprintf("%t/%v/%s", p.Vertical, c.Direction(), config)
 	if drag := s.drag; drag != nil {
 		switch {
-		case !drag.ownsPreview(layout, s.last):
-			s.discardDrag()
 		case p.Disabled || !valid || len(p.Panels) < 2 || s.config != config:
-			// As with pointer cancellation, discard the uncommitted preview.
 			// Restore by ID before applying the new order and constraints.
-			if !panelEqual(drag.before, s.last) {
-				for i, id := range drag.panels {
-					(*layout)[id] = drag.before[i]
-				}
-				s.changed = true
-			}
-			s.collapsed = drag.collapsed
+			s.rollbackDrag(layout)
+		case !drag.ownsPreview(layout, s.last):
 			s.discardDrag()
 		}
 	}
@@ -427,9 +444,12 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				}
 				finish := func(canceled bool) {
 					if canceled {
-						write(slices.Clone(s.drag.before))
+						if s.rollbackDrag(layout) {
+							values = s.last
+						}
+						return
 					}
-					if canceled || panelEqual(values, s.drag.before) {
+					if panelEqual(values, s.drag.before) {
 						s.discardDrag()
 					} else {
 						commit()
@@ -468,6 +488,10 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 						if s.drag == nil || s.drag.boundary != boundary {
 							return false
 						}
+						if ev.Canceled {
+							finish(true)
+							return true
+						}
 						// An application can update the binding before the next
 						// frame has a chance to cancel the captured gesture.
 						if !panelMatchesLayout(*layout, p.Panels, s.last) {
@@ -475,8 +499,6 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 							return true
 						}
 						switch {
-						case ev.Canceled:
-							finish(true)
 						case ev.Kind == ui.InputPointerUp:
 							s.drag.releasing, s.drag.release = true, at
 							// Captured presses report the runtime's click count on release.
