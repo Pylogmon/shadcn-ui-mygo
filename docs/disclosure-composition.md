@@ -82,8 +82,14 @@ after the 200ms animation completes. Draw continues tracking later size changes.
 `AccordionProps.StyleItem` is a synchronous current-build style callback receiving
 `AccordionItemParts{Key,Open,Root,Trigger,Content}`. Content is the actual inner
 panel, invalid while not mounted. It allows a single outer border, explicit
-trigger/panel padding or per-item open color while preserving the same native
-Up/Down/Home/End header navigation. Do not retain Parts or callbacks in a model.
+trigger/panel padding or per-item open color. Do not retain Parts or callbacks
+in a model.
+
+Set `AccordionProps.TabOnly` to follow Base UI 1.6.0. Tab and Shift+Tab traverse
+headers and open panel controls in document order. Disabled headers are also
+focusable and announced as unavailable. Activation leaves them unchanged. The
+default Go mode adds Up/Down/Home/End shortcuts for enabled headers and supports
+`Loop` at the ends. [Pinned Base UI root](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/root/AccordionRoot.tsx#L195-L224) · [Pinned Base UI trigger](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/trigger/AccordionTrigger.tsx#L30-L37)
 
 The default chevron points up as soon as an item expands and down as soon as it
 collapses. The panel animates its height independently. [Pinned shadcn Accordion wrapper](../pkg/display/testdata/shadcn-disclosure/accordion.tsx)

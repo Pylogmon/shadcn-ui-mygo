@@ -43,7 +43,9 @@ keyboard-navigation group.
 
 Each Accordion configuration keeps its open keys in an `OpenKeys` binding.
 Switching recipes or leaving the page preserves the selection. The first visit
-uses that source configuration's initial keys.
+uses that source configuration's initial keys. The source configurations use
+`TabOnly`. Tab reaches disabled headers and announces them as unavailable.
+Enabled headers still activate with Enter or Space.
 
 Arabic/Hebrew/English selectors reproduce both translated source examples. Native
 and styled recipe selectors follow the Gallery menu preference; the styled route
