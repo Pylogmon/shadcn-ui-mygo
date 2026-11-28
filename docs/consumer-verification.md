@@ -160,6 +160,8 @@ go test -tags gallery_native_e2e -run '^TestNativeGalleryDialog$' -count=1 -v ./
 
 探针源码、二进制元数据和运行日志保留在 `build/consumer-verification/run-2545679452/appkit`。元数据确认使用 `995b059` 的模块制品和 MyGo v0.10.0。
 
+候选模块 `61e7fa8` 的独立应用还通过了弹窗表单的 AppKit 检查。Enter 打开弹窗后，AppKit 报告 `AXDialog` 子角色、弹窗名称和获得焦点的 `AXTextField`。错误状态下，字段同时公开提示文字、`AXInvalid` 和一条 `AXErrorMessageElements` 关联。通过 Cocoa 提交有效文字后，应用只收到一次更改，AppKit 同步更新值并清除错误状态及错误关联，保留原有帮助文字。Tab 到达保存按钮，Escape 移除弹窗并归还焦点。证据保留在 `build/consumer-verification/run-3231232515/appkit-dialog`。
+
 ### 八套样式明暗对照
 
 同一模块制品和 WebKit 分别渲染五类控件。每套样式在浅色、深色各比较 14 个样例，涵盖 Button 的三种尺寸和禁用状态、Input 的正常／禁用／错误状态、Checkbox 的两种选中状态、Switch 的两种尺寸以及 Badge 的实心和描边变体。
