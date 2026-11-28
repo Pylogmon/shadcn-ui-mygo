@@ -504,7 +504,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 											if pc.Content != nil {
 												pc.Content(c)
 											} else if pc.Text != "" {
-												ui.Text(c, pc.Text).SingleLine().Role(ui.RoleNone)
+												ui.Text(c, pc.Text).NoWrap().MaxLines(1).Role(ui.RoleNone)
 											}
 										})
 										key := cell.key

@@ -304,6 +304,35 @@ func TestTableStaticOverflowScrollsWithoutWrappingCells(t *testing.T) {
 	}
 }
 
+func TestTableStaticRendersWholeArabicCell(t *testing.T) {
+	const transfer = "تحويل بنكي"
+	render := func(reference bool) *ui.Tester {
+		r := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c)
+			cell := TableCell(transfer)
+			if reference {
+				cell.Content = func(child *ui.Context) {
+					ui.Text(child, transfer).NoWrap().Role(ui.RoleNone)
+				}
+			}
+			TableWith(c, TableOptions{Columns: []TableColumn{{Width: 140}, {Width: 100}}},
+				TableBody(TableRow(TableRowProps{}, cell, TableCell("$350.00"))))
+		}, 240, 80)
+		r.SetDirection(ui.RightToLeft)
+		return r
+	}
+	actual := render(false)
+	bounds := tableAccess(t, actual, ui.RoleCell, transfer).Bounds
+	got, want := actual.Image(), render(true).Image()
+	for y := int(bounds.Y); y < int(bounds.Y+bounds.H); y++ {
+		for x := int(bounds.X); x < int(bounds.X+bounds.W); x++ {
+			if got.RGBAAt(x, y) != want.RGBAAt(x, y) {
+				t.Fatalf("the RTL cell differed from the full unwrapped Arabic text at (%d, %d)", x, y)
+			}
+		}
+	}
+}
+
 func TestTableStaticColumnMaximumSurvivesSurplusSpace(t *testing.T) {
 	r := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c)
