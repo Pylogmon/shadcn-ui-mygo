@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -365,6 +366,29 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	}
 	click(ui.RoleButton, "Close dialog")
 	choose("Context menu configuration", "Basic context menu")
+	touchTarget := access(ui.RoleGroup, "Context menu target")
+	x, y := touchTarget.Bounds.X+touchTarget.Bounds.W/2, touchTarget.Bounds.Y+touchTarget.Bounds.H/2
+	surfacesBeforeTouch := len(b.surfaces)
+	r.UsePointer(ui.PointerTouch, .5)
+	r.Press(x, y)
+	r.Advance(500 * time.Millisecond)
+	r.Frame()
+	s = latest()
+	if len(b.surfaces) != surfacesBeforeTouch+1 || s.spec.Anchor != (ui.Rect{X: x, Y: y, W: 10, H: 10}) {
+		t.Fatalf("Gallery long press did not open at its contact point: anchor=%+v surfaces=%d", s.spec.Anchor, len(b.surfaces))
+	}
+	r.Release(x, y)
+	r.UsePointer(ui.PointerMouse, 0)
+	if !h.IsOpen("source-context:basic:target") {
+		t.Fatal("releasing the opening touch dismissed the menu")
+	}
+	contextCompositionSnapshot(t, s.tester, "context-basic-touch-flyout-dark")
+	s.tester.Key(0, ui.KeyEnd)
+	s.tester.Key(0, ui.KeyEnter)
+	r.Frame()
+	if p.action != "Local context action: Reload" || !r.Focused("Context menu target") {
+		t.Fatal("touch-opened menu did not dispatch Reload and restore target focus")
+	}
 	click(ui.RoleGroup, "Context menu target")
 	target := access(ui.RoleGroup, "Context menu target")
 	r.Key(0, ui.KeyContextMenu)
