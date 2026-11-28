@@ -138,13 +138,15 @@ func traceMeasurementFont(c *ui.Context) ui.Font {
 	if family == "" {
 		family = "system-ui"
 	}
-	return ui.Font{Family: family, Size: 14, Weight: 400, LineHeight: 10.0 / 7}
+	style := traceStyleOf(theme.TokensOf(c).Style)
+	return ui.Font{Family: family, Size: theme.ControlFontSize(c, style.font, 0), Weight: 400, LineHeight: style.line}
 }
 
 // TraceGroup creates the source's min-width-zero vertical group, without
 // automatic actions, status icons, or live announcements.
 func TraceGroup(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
+	style := traceStyleOf(theme.TokensOf(c).Style)
+	return ui.Column(c).FillWidth().MinWidth(0).Gap(style.gap).Children(func() {
 		if content != nil {
 			content(c)
 		}
@@ -155,8 +157,9 @@ func TraceGroup(c *ui.Context, content func(*ui.Context)) ui.Element {
 // actual native interaction independently of its visual status.
 func TraceLine(c *ui.Context, p TraceLineProps, content func(*ui.Context)) ui.Element {
 	base := traceColor(c, p.Status, p.hovered)
+	style := traceStyleOf(theme.TokensOf(c).Style)
 	line := ui.Row(c).AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).Gap(8).AlignItems(ui.Center).
-		FontSize(14).LineHeight(10.0 / 7).TextColor(base)
+		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).TextColor(base)
 	base = traceAnimatedColor(c, line, base)
 	line.TextColor(base)
 	if p.Status == Pending {
@@ -172,7 +175,8 @@ func traceAnimatedColor(c *ui.Context, e ui.Element, target ui.Color) ui.Color {
 }
 func traceControl(c *ui.Context, e ui.Element, p TraceLineProps) ui.Element {
 	t := theme.TokensOf(c)
-	e.Row().AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).Radius(t.RadiusMD()).
+	style := traceStyleOf(t.Style)
+	e.Row().AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).Radius(t.Radius * style.radius).
 		DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer)
 	if p.Label != "" {
 		e.Label(p.Label)
@@ -182,14 +186,12 @@ func traceControl(c *ui.Context, e ui.Element, p TraceLineProps) ui.Element {
 }
 
 func drawTraceFocus(c *ui.Context, e ui.Element, visible bool) {
-	if !visible {
+	if !visible || e.IsDisabled() {
 		return
 	}
 	t := theme.TokensOf(c)
-	color, radius := t.Ring.Alpha(.5), t.RadiusMD()
-	e.DrawOver(func(painter *ui.Painter, r ui.Rect) {
-		painter.Stroke(ui.Rect{X: r.X - 1.5, Y: r.Y - 1.5, W: r.W + 3, H: r.H + 3}, color, radius+1.5, 3)
-	})
+	style := traceStyleOf(t.Style)
+	e.Shadow(0, 0, 0, style.focusRing, t.Ring.Alpha(style.focusAlpha))
 }
 
 // TraceAction returns a native button; inspect Clicked in the live build.
@@ -203,13 +205,14 @@ func TraceIcon(c *ui.Context, icon *ui.SVG, props ...TraceIconProps) ui.Element 
 	if len(props) > 0 {
 		p = props[0]
 	}
-	root := ui.Box(c).Size(16, 16).Shrink(0).Center().AccessHidden(true).IgnoreInput(true)
+	size := traceStyleOf(theme.TokensOf(c).Style).icon
+	root := ui.Box(c).Size(size, size).Shrink(0).Center().AccessHidden(true).IgnoreInput(true)
 	if p.Suffix {
 		root.Margin(0, 0, 0, -4)
 	}
 	return root.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).AccessHidden(true).IgnoreInput(true)
+			ui.Icon(c, icon).Size(size, size).AccessHidden(true).IgnoreInput(true)
 		}
 	})
 }
@@ -246,7 +249,8 @@ func TraceLink(c *ui.Context, text, url string, props ...TraceLineProps) ui.Elem
 		p = props[0]
 	}
 	status, base := traceInheritedStyle(c, p.Status)
-	link := ui.Link(c, text, url).FontSize(14).LineHeight(10.0 / 7).TextColor(base).
+	style := traceStyleOf(theme.TokensOf(c).Style)
+	link := ui.Link(c, text, url).FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).TextColor(base).
 		MinWidth(0).Shrink(1).SingleLine().Disabled(p.Disabled).DimDisabled(false)
 	if p.Label != "" {
 		link.Label(p.Label)
@@ -278,7 +282,7 @@ func TraceLinkWith(c *ui.Context, url string, p TraceLineProps, content func(*ui
 		ui.Row(c.Key(traceLinkVisual)).MinWidth(0).Shrink(1).IgnoreInput(true).
 			Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() { TraceLine(c, p, content) })
 	})
-	drawTraceFocus(c, face, link.FocusVisible())
+	drawTraceFocus(c, face, link.FocusVisible() && !link.IsDisabled())
 	if link.Clicked() {
 		face.SetChanged()
 	}
@@ -293,13 +297,14 @@ func TraceCollapsibleTrigger(c *ui.Context, trigger ui.Element, status TraceStat
 	}
 	progress = max(0, min(1, progress))
 	p := TraceLineProps{Status: status}
+	size := traceStyleOf(theme.TokensOf(c).Style).icon
 	traceControl(c, trigger, p).Gap(4)
 	p.hovered = trigger.Hovered()
 	trigger.TextColor(traceAnimatedColor(c, trigger, traceColor(c, status, p.hovered)))
 	return trigger.Children(func() {
 		TraceLine(c.Key(traceLineSlot), p, content)
-		ui.Box(c.Key(traceChevronSlot)).Size(16, 16).Shrink(0).Center().AccessHidden(true).IgnoreInput(true).Children(func() {
-			ui.Icon(c, traceChevronIcon).Size(16, 16).Rotate(90 * progress).AccessHidden(true).IgnoreInput(true)
+		ui.Box(c.Key(traceChevronSlot)).Size(size, size).Shrink(0).Center().AccessHidden(true).IgnoreInput(true).Children(func() {
+			ui.Icon(c, traceChevronIcon).Size(size, size).Rotate(90 * progress).AccessHidden(true).IgnoreInput(true)
 		})
 	})
 }
@@ -308,13 +313,18 @@ func TraceCollapsibleTrigger(c *ui.Context, trigger ui.Element, status TraceStat
 // border remain physically left in RTL. The main component owns animated clip.
 func TraceCollapsibleContent(c *ui.Context, content func(*ui.Context)) ui.Element {
 	t := theme.TokensOf(c)
-	return ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Margin(8, 0, 4, 7).BorderWidth(0, 0, 0, 1).BorderColor(t.Border).
-		Padding(0, 4, 0, 16).LineHeight(1.625).TextColor(t.MutedForeground).
-		Children(func() {
-			if content != nil {
-				content(c)
-			}
-		})
+	style := traceStyleOf(t.Style)
+	inner := ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).
+		Margin(style.panelTop, 0, tracePanelBottomMargin, style.panelLeft).BorderWidth(0, 0, 0, 1).BorderColor(t.Border).
+		Padding(0, 4, 0, style.panelPadding).TextColor(t.MutedForeground)
+	if style.panelLine > 0 {
+		inner.LineHeight(style.panelLine)
+	}
+	return inner.Children(func() {
+		if content != nil {
+			content(c)
+		}
+	})
 }
 
 // TraceCollapsible is controlled by caller state. KeepMounted is lazy until
@@ -325,6 +335,7 @@ func TraceCollapsible(c *ui.Context, open *bool, p TraceCollapsibleProps) ui.Ele
 		panic("conversation: TraceCollapsible requires caller-owned open state")
 	}
 	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(0)
+	panelMargin := traceStyleOf(theme.TokensOf(c).Style).panelTop + tracePanelBottomMargin
 	return root.Children(func() {
 		part := ui.CollapsibleBase(c, open)
 		trigger := part.Trigger.Role(ui.RoleButton).Disabled(p.Disabled).DimDisabled(false).Label(p.Label)
@@ -357,12 +368,12 @@ func TraceCollapsible(c *ui.Context, open *bool, p TraceCollapsibleProps) ui.Ele
 			// A zero-height clip does not paint its child, so its Draw cannot
 			// seed the first opening. Bounds reads the preceding native layout
 			// while this Element is still live; only the number survives.
-			if measured := inner.LayoutBounds().H; measured >= 0 && math.Abs(float64(*height-measured-12)) > .1 {
-				*height = measured + 12
+			if measured := inner.LayoutBounds().H; measured >= 0 && math.Abs(float64(*height-measured-panelMargin)) > .1 {
+				*height = measured + panelMargin
 			}
 			inner.Draw(func(_ *ui.Painter, r ui.Rect) {
-				// Bounds exclude margins; mt8+mb4 belong in animated panel height.
-				natural := r.H + 12
+				// Bounds exclude the profile's margins.
+				natural := r.H + panelMargin
 				if math.Abs(float64(*height-natural)) > .1 {
 					*height = natural
 					services.Invalidate()

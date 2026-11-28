@@ -61,10 +61,10 @@ type MarkerTextProps struct {
 }
 type markerScopeKey struct{}
 type markerScope struct {
-	active  bool
-	variant MarkerVariant
-	base    ui.Color
-	text    string
+	active, uppercase bool
+	variant           MarkerVariant
+	base              ui.Color
+	text              string
 }
 type markerIdentity string
 type markerPart uint8
@@ -112,6 +112,8 @@ func Marker(c *ui.Context, text string, p MarkerProps) ui.Element {
 // binds the actual native focus target; Label also names that target.
 func MarkerWith(c *ui.Context, p MarkerProps, content func(*ui.Context)) ui.Element {
 	t := theme.TokensOf(c)
+	style := markerStyleOf(t.Style)
+	font := theme.ControlFontSize(c, style.font, 0)
 	var root, target ui.Element
 	anchor := p.Trigger != nil && p.Trigger.Kind == MarkerAnchor
 	if p.Trigger == nil || anchor {
@@ -120,8 +122,11 @@ func MarkerWith(c *ui.Context, p MarkerProps, content func(*ui.Context)) ui.Elem
 		root = ui.ButtonBase(c)
 		target = root
 	}
-	root.Row().FillWidth().MinHeight(16).Gap(8).AlignItems(ui.Center).FontSize(14).LineHeight(10.0 / 7).TextColor(t.MutedForeground).
+	root.Row().FillWidth().MinHeight(16).Gap(8).AlignItems(ui.Center).FontSize(font).LineHeight(style.line).TextColor(t.MutedForeground).
 		TextAlign(ui.Start).Disabled(p.Disabled).DimDisabled(false).Busy(p.Busy)
+	if style.tracking > 0 {
+		root.LetterSpacing(font * style.tracking)
+	}
 	if c.Direction() == ui.RightToLeft {
 		root.TextAlign(ui.End)
 	}
@@ -156,7 +161,7 @@ func MarkerWith(c *ui.Context, p MarkerProps, content func(*ui.Context)) ui.Elem
 		if p.Variant == Separator {
 			ui.Box(c.Key(markerBefore)).Grow(1).Shrink(1).MinWidth(0).Height(1).Background(t.Border).Margin(0, 4, 0, 0).AccessHidden(true).IgnoreInput(true)
 		}
-		natural := withMarkerScope(c, markerScope{active: true, variant: p.Variant, base: base}, content)
+		natural := withMarkerScope(c, markerScope{active: true, variant: p.Variant, base: base, uppercase: style.tracking > 0}, content)
 		if anchor && label == "" {
 			label = natural
 			if label == "" {
@@ -203,14 +208,15 @@ func MarkerIcon(c *ui.Context, icon *ui.SVG, props ...MarkerIconProps) ui.Elemen
 	if len(props) > 0 {
 		p = props[0]
 	}
-	return ui.Box(c).Size(16, 16).Shrink(0).Center().AccessHidden(true).IgnoreInput(true).Children(func() {
+	size := markerStyleOf(theme.TokensOf(c).Style).icon
+	return ui.Box(c).Size(size, size).Shrink(0).Center().AccessHidden(true).IgnoreInput(true).Children(func() {
 		scope := ui.Local(c.Root(), markerScopeKey{}, func() markerScope { return markerScope{} })
 		previousText := scope.text
 		defer func() { scope.text = previousText }()
 		if p.Content != nil {
 			p.Content(c)
 		} else if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).AccessHidden(true).IgnoreInput(true)
+			ui.Icon(c, icon).Size(size, size).AccessHidden(true).IgnoreInput(true)
 		}
 	})
 }
@@ -229,33 +235,38 @@ func MarkerContent(c *ui.Context, content func(*ui.Context)) ui.Element {
 
 func MarkerText(c *ui.Context, text string, props ...MarkerTextProps) ui.Element {
 	markerCollectText(c, text)
+	scope := markerInherited(c)
+	display := markerDisplayText(c, text, scope.uppercase)
 	p := MarkerTextProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
+	var root ui.Element
 	if !p.Shimmer {
-		root := ui.Text(c, text).MinWidth(0)
+		root = ui.Text(c, display)
 		if p.Color != nil {
 			root.TextColor(*p.Color)
 		}
-		if text == "" {
-			root.Size(0, 0)
+	} else {
+		tokens := theme.TokensOf(c)
+		base := tokens.MutedForeground
+		if scope.active {
+			base = scope.base
 		}
-		return root
+		if p.Color != nil {
+			base = *p.Color
+		}
+		measure := p.MeasureFont
+		if measure == nil {
+			style := markerStyleOf(tokens.Style)
+			measure = &ui.Font{Family: c.Theme().Font, Size: theme.ControlFontSize(c, style.font, 0), Weight: 400, LineHeight: style.line}
+		}
+		root = shimmer.Text(c, display, shimmer.Props{Active: text != "", Base: base, MeasureFont: measure})
 	}
-	scope := markerInherited(c)
-	base := theme.TokensOf(c).MutedForeground
-	if scope.active {
-		base = scope.base
+	root.MinWidth(0)
+	if display != text {
+		root.Label(text)
 	}
-	if p.Color != nil {
-		base = *p.Color
-	}
-	measure := p.MeasureFont
-	if measure == nil {
-		measure = &ui.Font{Family: c.Theme().Font, Size: 14, Weight: 400, LineHeight: 10.0 / 7}
-	}
-	root := shimmer.Text(c, text, shimmer.Props{Active: text != "", Base: base, MeasureFont: measure}).MinWidth(0)
 	if text == "" {
 		root.Size(0, 0)
 	}
@@ -266,11 +277,16 @@ func MarkerText(c *ui.Context, text string, props ...MarkerTextProps) ui.Element
 // stay underlined, with a three-DIP offset, including before hover.
 func MarkerLink(c *ui.Context, text, url string) ui.Element {
 	markerCollectText(c, text)
+	scope := markerInherited(c)
 	base := theme.TokensOf(c).MutedForeground
-	if scope := markerInherited(c); scope.active {
+	if scope.active {
 		base = scope.base
 	}
-	link := ui.Link(c, text, url).TextColor(base).Underline().UnderlineOffset(3)
+	display := markerDisplayText(c, text, scope.uppercase)
+	link := ui.Link(c, display, url).TextColor(base).Underline().UnderlineOffset(3)
+	if display != text {
+		link.Label(text)
+	}
 	if link.Hovered() {
 		link.TextColor(theme.TokensOf(c).Foreground)
 	}

@@ -208,8 +208,8 @@ func markerRecipeCreateMarkers(c *ui.Context, draft *markerCompositionDraft, que
 	conversation.MarkerWith(c, conversation.MarkerProps{}, func(child *ui.Context) {
 		conversation.MarkerContent(child, func(content *ui.Context) {
 			ui.RichText(content).Children(func() {
-				ui.Text(content, "Olivia Rose").FontWeight(500)
-				ui.Text(content, " left the chat")
+				conversation.MarkerText(content, "Olivia Rose").FontWeight(500)
+				conversation.MarkerText(content, " left the chat")
 			})
 		})
 	}).Justify(ui.Center)
@@ -225,7 +225,7 @@ func markerRecipeCreateSeparator(c *ui.Context, draft *markerCompositionDraft) {
 	conversation.MarkerWith(c, separator, func(child *ui.Context) {
 		conversation.MarkerContent(child, func(content *ui.Context) {
 			ui.RichText(content).Children(func() {
-				ui.Text(content, "With a ")
+				conversation.MarkerText(content, "With a ")
 				if conversation.MarkerLink(content, "link to learn more", "#").Clicked() {
 					draft.reveal = true
 				}

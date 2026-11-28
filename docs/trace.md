@@ -29,11 +29,11 @@ conversation.TraceGroup(c, func(c *ui.Context) {
 
 Running使直接Title使用共享Shimmer；Pending降低整行透明度，Error使用Destructive，Complete保持源的MutedForeground。Description为MutedForeground的70%并使用等宽数字。Title默认继承所在Line的状态；传TraceTitleProps可显式覆盖。静态Title不自动增加live announcement。
 
-Line固定源的14DIP字号与行高，其余槽位按源继承祖先字体/字重；Description还继承字号和行高，Content继承字号并使用1.625行高。MyGo没有计算祖先字体getter，Running标题默认3ch带宽只能用原生Theme字体估值；自定义祖先字体不影响实际字形。需要精确带宽时可组合公开ShimmerText并显式传MeasureFont或Spread。
+八套共享样式决定步骤间距、图标尺寸、键盘焦点环和展开面板的内外缩进。Lyra 与 Mira 的步骤文本为 12 DIP，其余为 14 DIP。Description 继承所在行的字号与行高。展开面板继承字号，Mira 延续父级行高，其余样式使用 1.625 倍行高。Running 标题默认用当前主题字号估算 3ch 扫光宽度。需要精确带宽时可组合 `ShimmerText` 并显式传入 `MeasureFont` 或 `Spread`。 [固定 CSS 度量](../pkg/conversation/testdata/trace-marker-style-metrics.json)
 
 `TraceAction` 返回原生按钮，可以在当前构建中读取 `Clicked`。`TraceLink` 提供文字链接。`TraceLinkWith` 将图标、标题、说明和末端图标放进同一个可点击的原生链接。用 `TraceLineProps.Label` 指定朗读名称，整行激活时可读取 `Changed`。两种链接均支持原生 URL 或 Router 导航与 Enter 激活。
 
-TraceCollapsible由调用方持有open；OnOpenChange报告原生触发。KeepMounted在首次展开前保持惰性，关闭后立即从输入/AX排除正文，并在需要时把焦点返回Trigger。200ms高度与箭头动画可反转，减少动画时直接切换。正文可以组合真实输入、可选择文字、CodeBlock、Dialog、Sheet或嵌套Trace，不保存帧Context/Element。
+`TraceCollapsible` 由调用方持有展开状态，`OnOpenChange` 报告原生触发。使用 `KeepMounted` 时，正文在首次展开时创建，关闭时立即退出输入和无障碍导航，必要时焦点回到触发项。200 ms 的高度与箭头动画可以反转，切换样式后按新的面板尺寸展开。减少动画时直接切换。正文可以组合原生输入、可选择文字、CodeBlock、Dialog、Sheet 或嵌套 Trace。
 
 自定义Trigger中的Error状态应同时传入TraceCollapsibleProps.Status，使外层箭头应用错误色；原生公开API没有后代属性查询。旧TraceStep便利入口已自动传播Status。
 

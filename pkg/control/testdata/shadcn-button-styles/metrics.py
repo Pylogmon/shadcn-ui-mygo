@@ -1369,6 +1369,49 @@ def attachment_metrics(source, digest):
     return {"sourceSHA256": digest, "sizes": sizes}
 
 
+def trace_marker_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1]
+
+    def token(rule, prefix):
+        return next(word.removeprefix(prefix) for word in rule.split() if word.startswith(prefix))
+
+    def spacing(rule, prefix):
+        return 4 * float(token(rule, prefix))
+
+    def typography(rule):
+        return {"sm": (14, 20 / 14), "xs": (12, 4 / 3), "xs/relaxed": (12, 1.625)}[token(rule, "text-")]
+
+    marker, marker_icon, trace, line, trace_icon, trigger, panel = map(classes, (
+        "marker", "marker-icon", "trace", "trace-line", "trace-icon", "trace-collapsible-trigger", "trace-collapsible-content-inner"
+    ))
+    marker_font, marker_line = typography(marker)
+    trace_font, trace_line = typography(line)
+    return {
+        "sourceSHA256": digest,
+        "marker": {
+            "font": marker_font,
+            "line": marker_line,
+            "icon": spacing(marker_icon, "size-"),
+            "tracking": .025 if "uppercase tracking-wide" in marker else 0,
+        },
+        "trace": {
+            "font": trace_font,
+            "line": trace_line,
+            "icon": spacing(trace_icon, "size-"),
+            "gap": spacing(trace, "gap-"),
+            "radius": radius[token(trigger, "rounded-")],
+            "focusRing": int(re.search(r"focus-visible:ring-\[?(\d+)", trigger)[1]),
+            "focusAlpha": int(token(trigger, "focus-visible:ring-ring/")) / 100,
+            "panelTop": spacing(panel, "mt-"),
+            "panelLeft": 4 * float(re.search(r"ml-\[calc\(--spacing\(([\d.]+)\)-1px\)\]", panel)[1]) - 1,
+            "panelPadding": spacing(panel, "pl-"),
+            "panelLine": 1.625 if "leading-relaxed" in panel else 0,
+        },
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1379,6 +1422,7 @@ extractors = {
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
     "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics, "attachment": attachment_metrics,
+    "trace-marker": trace_marker_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

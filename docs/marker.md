@@ -23,7 +23,9 @@ conversation.MarkerWith(c, conversation.MarkerProps{
 })
 ```
 
-三种变体为MarkerDefault、MarkerBorder和MarkerSeparator；旧名Inline、Bordered、Separator保持可用。根行占满可用宽度，字号14DIP、行高20DIP、最小高度16DIP、间距8DIP，使用MutedForeground并继承原生字体与字重。图标槽为16×16DIP，只作装饰，不进入辅助技术或指针目标。普通长文本自然换行，可在MarkerText返回值上启用原生Selectable。
+三种变体为 MarkerDefault、MarkerBorder 和 MarkerSeparator，旧名 Inline、Bordered、Separator 仍可用。根行占满可用宽度，最小高度为 16 DIP，间距为 8 DIP。Lyra 和 Mira 使用 12 DIP 文字与 14 DIP 图标，Sera 使用 12 DIP 文字与 16 DIP 图标，其余样式用 14 DIP 文字与 16 DIP 图标。图标槽是装饰，普通长文本自然换行，可在 `MarkerText` 返回值上启用原生 `Selectable`。 [固定 CSS 度量](../pkg/conversation/testdata/trace-marker-style-metrics.json)
+
+Sera 中，`Marker`、`MarkerText` 和 `MarkerLink` 按当前语言显示大写，保留原无障碍名称。自定义富文本可用 `MarkerText` 带入这一处理。
 
 Border按源只绘制底边框，并增加8DIP底部padding；旧版的全边框、圆角和12DIP字号已修正。Separator用两侧可收缩的1DIP线条包围内容，保留源中的物理右/左4DIP附加间距，内容不收缩并居中。其它布局可在返回Element上用Column、AlignItems等公开方法组合，例如竖排图标与文字。
 
@@ -38,9 +40,9 @@ conversation.Marker(c, "View the pull request", conversation.MarkerProps{
 conversation.MarkerWith(c, conversation.MarkerProps{}, func(c *ui.Context) {
     conversation.MarkerContent(c, func(c *ui.Context) {
         ui.RichText(c).Children(func() {
-            ui.Text(c, "Preview at ")
+            conversation.MarkerText(c, "Preview at ")
             conversation.MarkerLink(c, "example.com", "https://example.com")
-            ui.Text(c, " is ready.")
+            conversation.MarkerText(c, " is ready.")
         })
     })
 })
