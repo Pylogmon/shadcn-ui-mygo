@@ -21,11 +21,11 @@ func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, background
 	outer := ui.Column(c).MinWidth(0).MaxWidth(float32(maxWidth + 2*tooltipArrowInset))
 	if arrow {
 		outer.Padding(tooltipArrowInset)
-		attachment := menuAttachment{}
+		attachment := popupAttachment{}
 		if entry := h.entries[key]; entry != nil {
 			if geometry, ok := entry.surface.(GeometrySurface); ok {
 				if anchor, window, known := geometry.Geometry(); known {
-					attachment = menuActualAttachment(anchor, window, tooltipArrowInset+6)
+					attachment = popupActualAttachment(anchor, window, tooltipArrowInset+6)
 				}
 			}
 		}
@@ -37,13 +37,13 @@ func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, background
 			}
 			x, y := r.X+r.W*attachment.x, r.Y+r.H*attachment.y
 			switch attachment.side {
-			case menuSideTop:
+			case popupSideTop:
 				y = r.Y + r.H - tooltipArrowInset
-			case menuSideBottom:
+			case popupSideBottom:
 				y = r.Y + tooltipArrowInset
-			case menuSideLeft:
+			case popupSideLeft:
 				x = r.X + r.W - tooltipArrowInset
-			case menuSideRight:
+			case popupSideRight:
 				x = r.X + tooltipArrowInset
 			}
 			p.Transform(ui.Rotation(45), x, y, func() {

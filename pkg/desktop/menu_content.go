@@ -512,9 +512,9 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 	}
 	seenAnchors := make(map[string]bool)
 	panels.sync(state, len(levels), frame.closing)
-	subAttachment := menuAttachment{side: menuSideRight, x: .5, y: .5}
+	subAttachment := popupAttachment{side: popupSideRight, x: .5, y: .5}
 	if rtl {
-		subAttachment.side, subAttachment.x = menuSideLeft, 1
+		subAttachment.side, subAttachment.x = popupSideLeft, 1
 	}
 	// Resolve retained paths against today's items. A removed/disabled ancestor
 	// cancels that panel immediately; no old item or callback is kept alive.
@@ -534,7 +534,7 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 		if !valid {
 			continue
 		}
-		presence.pose = presence.tween.update(c, presence.live, subAttachment)
+		presence.pose = presence.tween.update(c, presence.live, subAttachment, !theme.MenuOf(c).Animated())
 		if !presence.live && presence.pose.opacity <= 0 {
 			continue
 		}
@@ -604,9 +604,9 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 					if geometry.context {
 						padding = 0
 					}
-					attachment = menuAttachmentForSide(geometry.anchor, geometry.content, frame.attachment.side, padding)
+					attachment = popupAttachmentForSide(geometry.anchor, geometry.content, frame.attachment.side, padding)
 				}
-				menuApplyPose(panel, frame.pose, attachment)
+				popupApplyPose(panel, frame.pose, attachment)
 			}
 			if depth == 0 {
 				rootPanelBounds = panel.LayoutBounds()
@@ -635,9 +635,9 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 				}
 				content.W = panelWidth
 				if anchor, ok := panels.anchors[pathKey]; ok {
-					attachment = menuAttachmentForSide(anchor, content, subAttachment.side, 5)
+					attachment = popupAttachmentForSide(anchor, content, subAttachment.side, 5)
 				}
-				menuApplyPose(panel, presence.pose, attachment)
+				popupApplyPose(panel, presence.pose, attachment)
 				if bounds := panel.LayoutBounds(); bounds.W > 0 && bounds.H > 0 {
 					if !presence.live {
 						// Keep the full retiring envelope even if its owner is

@@ -473,9 +473,9 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		anchor = ui.Box(c).Absolute().Left(x).Top(y).Width(aw).Height(ah).IgnoreInput(true).AccessHidden(true)
 	})
 	props := desktop.PopoverProps{Label: p.Items[active].Label, Width: max(1, int(math.Ceil(float64(w)))), Height: max(1, int(math.Ceil(float64(hh)))), Gap: gap,
-		ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, Revision: s.revision,
+		Plain: true, ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, Revision: s.revision,
 		OnDismiss: func() { s.close(true, s.keyboard) }}
-	err := desktop.Popover(c, host, key, anchor, &s.open, props, func(child *ui.Context) {
+	err := host.Popover(c, key, anchor, &s.open, props, func(child *ui.Context) {
 		navPanelView(child, host, key, s, p, choose)
 	})
 	if err != nil {

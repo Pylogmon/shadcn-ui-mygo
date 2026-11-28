@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"bytes"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -420,6 +422,67 @@ func TestStyledPopoverEntranceAndReducedMotion(t *testing.T) {
 			child.Advance(300 * time.Millisecond)
 			if child.FramePending() {
 				t.Fatal("native content entrance never settled")
+			}
+		})
+	}
+}
+
+func TestStyledPopoverMotionFollowsObservedAttachment(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		window ui.Rect
+		dx, dy float64
+		known  bool
+	}{
+		{"bottom", ui.Rect{X: 120, Y: 148, W: 160, H: 100}, 0, -2.12, true},
+		{"flipped top", ui.Rect{X: 120, Y: 16, W: 160, H: 100}, 0, 2.12, true},
+		{"left", ui.Rect{X: 16, Y: 82, W: 160, H: 100}, 2.41, 0, true},
+		{"right", ui.Rect{X: 224, Y: 82, W: 160, H: 100}, -2.41, 0, true},
+		{"unknown", ui.Rect{}, 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &motionNativeGeometryBackend{anchor: ui.Rect{X: 180, Y: 120, W: 40, H: 24}, content: tc.window}
+			h := NewHostWithBackend(b)
+			open, dismissed := true, 0
+			parent := ui.NewTester(func(c *ui.Context) {
+				anchor := ui.Button(c, "Open")
+				err := Popover(c, h, "motion", anchor, &open, PopoverProps{Side: PopupBottom, OnDismiss: func() { dismissed++ }}, func(child *ui.Context) {
+					ui.Box(child).Absolute().Left(70).Top(40).Size(20, 20).Role(ui.RoleGroup).Label("Marker").Background(ui.RGB(255, 0, 0))
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}, 400, 250)
+			b.last.unknown = !tc.known
+			child := ui.NewTester(b.last.view, 160, 100)
+			child.Advance(50 * time.Millisecond)
+			r, ok := child.AccessByRole(ui.RoleGroup, "Marker")
+			if !ok || math.Abs(float64(r.Bounds.X+r.Bounds.W/2)-80-tc.dx) > .6 ||
+				math.Abs(float64(r.Bounds.Y+r.Bounds.H/2)-50-tc.dy) > .6 {
+				t.Errorf("midpoint marker at %+v, want offset (%.2f,%.2f)", r.Bounds, tc.dx, tc.dy)
+			}
+			if _, _, pixel := motionNativeRed(t, child); pixel.A < 201 || pixel.A > 208 {
+				t.Errorf("50ms entry alpha %d, want about 205", pixel.A)
+			}
+			child.Advance(50 * time.Millisecond)
+			settled := bytes.Clone(child.Image().Pix)
+			child.Advance(60 * time.Millisecond)
+			if !bytes.Equal(settled, child.Image().Pix) || child.FramePending() {
+				t.Error("entry did not settle at 100ms")
+			}
+			b.last.dismiss()
+			parent.Frame()
+			child.Frame()
+			if _, ok := child.AccessByRole(ui.RoleGroup, "Marker"); ok {
+				t.Error("exit retained accessible content")
+			}
+			child.Advance(50 * time.Millisecond)
+			if _, _, pixel := motionNativeRed(t, child); pixel.A < 47 || pixel.A > 54 || dismissed != 0 {
+				t.Errorf("50ms exit alpha %d, want about 50; dismissed %d times", pixel.A, dismissed)
+			}
+			child.Advance(50 * time.Millisecond)
+			if h.IsPresent("motion") || dismissed != 1 {
+				t.Errorf("exit did not close once at 100ms; dismissed %d times", dismissed)
 			}
 		})
 	}

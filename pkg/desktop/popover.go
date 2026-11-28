@@ -72,6 +72,7 @@ type Spec struct {
 type PopoverProps struct {
 	// Tooltip owns its inverse bubble and transparent arrow gutter.
 	tooltipSurface, tooltipInstant bool
+	vegaPopupMotion                bool
 	// Grouped tooltips release their active trigger when its view unmounts.
 	onAnchorRemoved func()
 	// A composed control can offset its own native anchor in content DIPs.
@@ -309,7 +310,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	presentation := c.MenuPresentation()
 	menuSnapshot := theme.MenuOf(c)
 	fontSize := theme.ControlFontSize(c, 14, 0)
-	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.props.menuPointAnchor != p.menuPointAnchor || e.direction != direction || !p.SystemStyle && e.presentation != presentation
+	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.vegaPopupMotion != p.vegaPopupMotion || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.props.menuPointAnchor != p.menuPointAnchor || e.direction != direction || !p.SystemStyle && e.presentation != presentation
 	if e.nativeTheme == nil || e.tokens != tokens || previousMenu != menuSnapshot {
 		e.tokens = tokens
 		e.nativeTheme = tokens.ThemeWithMenus(menuSnapshot.ForNativeWindow())
@@ -454,7 +455,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		if state.identity != e.props.menuIdentity {
 			*state = menuRootMotion{identity: e.props.menuIdentity}
 		}
-		attachment := menuAttachment{x: .5, y: .5}
+		attachment := popupAttachment{x: .5, y: .5}
 		observed := menuGeometry{context: e.props.menuContext}
 		if geometry, ok := e.surface.(GeometrySurface); ok {
 			if anchor, content, known := geometry.Geometry(); known {
@@ -466,11 +467,11 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 				if e.props.menuPointAnchor {
 					attachment = menuPointAttachment(anchor, content, e.spec.Placement)
 				} else {
-					attachment = menuActualAttachment(anchor, content, padding)
+					attachment = popupActualAttachment(anchor, content, padding)
 				}
 			}
 		}
-		pose := state.tween.update(c, !e.closing, attachment)
+		pose := state.tween.update(c, !e.closing, attachment, !theme.MenuOf(c).Animated())
 		frame = menuFrame{active: true, closing: e.closing, pose: pose, attachment: attachment, geometry: observed}
 		e.presented = true
 		if e.closing {
@@ -479,6 +480,24 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		if e.closing && pose.opacity <= 0 {
 			h.finishExit(e)
 			return
+		}
+	} else if e.props.vegaPopupMotion && !e.props.SystemStyle && !e.spec.SystemPopover {
+		attachment := popupAttachment{x: .5, y: .5}
+		if geometry, ok := e.surface.(GeometrySurface); ok {
+			if anchor, content, known := geometry.Geometry(); known {
+				attachment = popupActualAttachment(anchor, content, 5)
+			}
+		}
+		tween := ui.Local(root, popupTweenKey{}, func() popupTween { return popupTween{} })
+		pose := tween.update(c, !e.closing, attachment, false)
+		popupApplyPose(root, pose, attachment)
+		e.presented = true
+		if e.closing {
+			root.IgnoreInput(true).AccessHidden(true)
+			if pose.opacity <= 0 {
+				h.finishExit(e)
+				return
+			}
 		}
 	} else if !e.props.SystemStyle && !e.spec.SystemPopover {
 		// Seed one reversible animation on the final content tree. Combining a
@@ -569,6 +588,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 func Popover(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, p PopoverProps, content func(*ui.Context)) error {
 	p.Plain = true
 	p.SystemStyle = false
+	p.vegaPopupMotion = true
 	return h.Popover(c, key, anchor, open, p, content)
 }
 

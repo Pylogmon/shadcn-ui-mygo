@@ -397,7 +397,8 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, Width: width, Height: p.Height, Gap: p.Gap,
 		FitContent: true, MinWidth: minWidth, MinHeight: p.MinHeight, MaxWidth: maxWidth, MaxHeight: p.MaxHeight,
 		NonFocusable: !interactive, Plain: true, SystemStyle: native, ShowInactive: true, IgnoreMouseEvents: !interactive,
-		ContentRole: ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
+		vegaPopupMotion: !native,
+		ContentRole:     ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
 		OnDismiss: func() {
 			// Native destruction can precede the child's blur frame. The closed
 			// surface no longer owns the keyboard; preserve whichever parent

@@ -337,7 +337,7 @@ func buildHostedSelect(c *ui.Context, state *control.SelectState, s *hostedSelec
 			if runtime.GOOS == "windows" && theme.MenuOf(c).Backdrop(c) == theme.MenuOpaque {
 				panel.Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12))
 			}
-			menuApplyPose(panel, frame.pose, frame.attachment)
+			popupApplyPose(panel, frame.pose, frame.attachment)
 		}
 	})
 	s.changed = s.changed || before != state.Value || !slices.Equal(values, state.Values)

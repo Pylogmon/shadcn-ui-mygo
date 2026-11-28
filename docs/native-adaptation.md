@@ -72,6 +72,8 @@ err := desktop.Popover(c, host, "settings", anchor, &open,
 
 上述组件共享的独立窗口根层保持透明，背景由实际内容面板绘制。普通 Flyout 在同一棵内容树上使用一套可逆的进退动画，进入时不再更换测量／可见节点，因此编辑器和局部状态从首帧起保持同一身份。关闭完成及过期回调也不补画窗口背景。菜单各面板独立绘制，主题容器和子菜单间隙保持透明。
 
+自绘 Popover 和 HoverCard 使用固定 Vega 的 100 毫秒进退动画。打开时从实际贴近触发器的一侧滑入 8 DIP，同时从 95% 缩放并淡入。关闭时缩小淡出，并立即移出键盘操作范围和无障碍树。能读取原生窗口坐标时，缩放围绕实际锚点，屏幕边缘翻转后也使用落位的一侧。窗口位置未知时，保持居中缩放和淡入淡出。系统减少动态效果启用时立即完成进退。 [固定 Vega 样式](../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css#L926)
+
 Windows 的自绘 Flyout 关闭系统窗口阴影：MyGo 的该选项在 Windows 11 上还会给整个窗口加圆角轮廓，包住 Tooltip 箭头留白和菜单透明间隙，且不会随内容淡出。Tooltip、Popover、菜单及其他自绘弹出组件统一采用此策略；Popover、HoverCard 和日期面板自行绘制主题细边框，菜单与 Combobox 保留面板原有边框，面板阴影也跟随内容动画。Tooltip 保留反色气泡，不额外加框。Native 系列的平台窗口装饰以及 macOS/Linux 的现有配置保留。
 
 当 `child.Vibrancy()` 确认系统材质可用时，NativePopover 及原生日期／范围日历不再叠加实色底板，箭头与主体使用同一系统材质。原生日期和 Combobox 的主题包装也保持透明；没有系统材质的平台继续绘制平台主题背景。Tooltip 保留自己的反色气泡和透明箭头区域。

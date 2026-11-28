@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- 自绘 Popover 和 HoverCard 对照固定 Vega 样式及 `tw-animate-css` 1.4.0，核对两份归档的 SHA-256。两者复用 100 毫秒缩放与淡入淡出动画，从原生窗口实际落位的一侧入场。Go 原生渲染检查四个方向和未知位置、50 毫秒像素及位置、100 毫秒收尾、退出无障碍排除和一次性关闭。macOS 实窗修复前复现 7 条差异，修复后 9 条流程通过，涵盖四侧、贴边翻转、RTL、HoverCard 和减少动态效果。相关组件及 Gallery 专项三轮共 651 项通过，全库 4605 项通过，跳过一项 Windows 专用测试。竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [原生弹出层动画](native-adaptation.md#父窗口与生命周期)
 - Resizable 记住应用折叠面板前实际显示的比例，Enter 在当前约束下恢复该比例。核对锁定的 `react-resizable-panels` 4.5.8 发布包 SHA-512，直接执行其中的布局状态更新函数并通过 4 条记忆尺寸对照。macOS 实窗修复前复现 8 条失败，修复后 32 条流程通过，覆盖初次布局、重新载入、连续键盘操作、横向、纵向和 RTL。Go 回归另检查非零折叠尺寸、编辑器回焦和回调次数。组件及 Gallery 专项三轮共 114 项通过，全库 4599 项通过，跳过一项 Windows 专用测试。竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [Resizable 键盘操作](resizable.md)
 - 轮播翻到首尾时，如果当前翻页按钮变为禁用，焦点回到轮播区域，可以用反方向键继续翻页。普通翻页保留按钮焦点，翻页按钮和旧版圆点通过无障碍关系指向实际视口。macOS 实窗通过 27 条流程，覆盖旧版、组合和控制器入口的首尾、连续方向键、RTL、垂直、循环、页内编辑与按钮操作。Go 回归另检查先声明翻页按钮的组合。轮播专项三轮共 327 项通过，全库 4596 项通过，跳过一项 Windows 专用测试。轮播竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [轮播键盘操作](carousel.md)
 - `CalendarProps.WeekBoundaryKeys` 支持 Home 和 End 跳周首、周末，Gallery 上游日历与日期选择器示例及独立日期示例已启用。校验固定 DayPicker 9.8.1 tarball 的 SHA-512，直接执行源函数核对 9 条日期、月份边界和禁用目标。macOS 实窗通过 16 条流程，覆盖地区周首、RTL、Persian、禁止翻月、多月并排、独立日期选择器和默认月边界。Go 回归另验证已打开的弹窗即时采用配置，以及 Gallery 中同窗和可编辑示例的真实焦点。日期专项三轮共 246 项通过，全库 4592 项通过，跳过一项 Windows 专用测试。竞态检查、`make vet`、`git diff --check`、三平台 Gallery 编译和 macOS 日期示例编译通过。 [周边界键盘规则](date-input.md)

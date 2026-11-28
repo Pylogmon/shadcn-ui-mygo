@@ -9,12 +9,9 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-// These are the fixed Vega menu utilities, rather than the generic Popover
-// preset. Base Menubar composes DropdownMenuContent, including its closed
-// utilities; the separate Radix Menubar wrapper has a different class contract.
+// Base Menubar composes DropdownMenuContent, including its closed utilities.
 type menuMotionKind uint8
 
 const (
@@ -22,22 +19,24 @@ const (
 	menuMotionPopup
 	menuMotionBar
 )
-const menuMotionDuration = 100 * time.Millisecond
 
-var menuMotionEase = ui.CubicBezier(.25, .1, .25, 1)
+// Vega uses the same fade, scale and entry slide on these popup surfaces.
+const popupMotionDuration = 100 * time.Millisecond
 
-type menuSide uint8
+var popupMotionEase = ui.CubicBezier(.25, .1, .25, 1)
+
+type popupSide uint8
 
 const (
-	menuSideUnknown menuSide = iota
-	menuSideBottom
-	menuSideTop
-	menuSideLeft
-	menuSideRight
+	popupSideUnknown popupSide = iota
+	popupSideBottom
+	popupSideTop
+	popupSideLeft
+	popupSideRight
 )
 
-type menuAttachment struct {
-	side        menuSide
+type popupAttachment struct {
+	side        popupSide
 	x, y        float32
 	originKnown bool
 }
@@ -47,8 +46,8 @@ type menuAttachment struct {
 // main-axis origin is beyond the facing edge by the actual gap. Only separated
 // rectangles prove a side. Overlap is explicitly unknown: no requested side
 // is substituted for a compositor's unobservable collision decision.
-func menuActualAttachment(anchor, content ui.Rect, padding float32) menuAttachment {
-	a := menuAttachment{x: .5, y: .5}
+func popupActualAttachment(anchor, content ui.Rect, padding float32) popupAttachment {
+	a := popupAttachment{x: .5, y: .5}
 	for _, v := range []float32{anchor.X, anchor.Y, anchor.W, anchor.H, content.X, content.Y, content.W, content.H} {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 			return a
@@ -59,27 +58,27 @@ func menuActualAttachment(anchor, content ui.Rect, padding float32) menuAttachme
 	}
 	// Diagonal disjoint rectangles can be explained by two sides. They do
 	// not prove which placement the native compositor selected.
-	sides := []menuSide{}
+	sides := []popupSide{}
 	if content.Y >= anchor.Y+anchor.H {
-		sides = append(sides, menuSideBottom)
+		sides = append(sides, popupSideBottom)
 	}
 	if content.Y+content.H <= anchor.Y {
-		sides = append(sides, menuSideTop)
+		sides = append(sides, popupSideTop)
 	}
 	if content.X+content.W <= anchor.X {
-		sides = append(sides, menuSideLeft)
+		sides = append(sides, popupSideLeft)
 	}
 	if content.X >= anchor.X+anchor.W {
-		sides = append(sides, menuSideRight)
+		sides = append(sides, popupSideRight)
 	}
 	if len(sides) != 1 {
 		return a
 	}
-	return menuAttachmentForSide(anchor, content, sides[0], padding)
+	return popupAttachmentForSide(anchor, content, sides[0], padding)
 }
 
-func menuPointAttachment(anchor, content ui.Rect, placement mygo.Placement) menuAttachment {
-	observed := menuActualAttachment(anchor, content, 0)
+func menuPointAttachment(anchor, content ui.Rect, placement mygo.Placement) popupAttachment {
+	observed := popupActualAttachment(anchor, content, 0)
 	if observed.originKnown || anchor.W != 0 || anchor.H != 0 || content.W <= 0 || content.H <= 0 {
 		return observed
 	}
@@ -89,33 +88,33 @@ func menuPointAttachment(anchor, content ui.Rect, placement mygo.Placement) menu
 		(anchor.Y != content.Y && anchor.Y != content.Y+content.H) {
 		return observed
 	}
-	var side menuSide
+	var side popupSide
 	switch placement {
 	case mygo.PlacementLeftStart, mygo.PlacementLeft, mygo.PlacementLeftEnd,
 		mygo.PlacementRightStart, mygo.PlacementRight, mygo.PlacementRightEnd:
-		side = menuSideLeft
+		side = popupSideLeft
 		if anchor.X == content.X {
-			side = menuSideRight
+			side = popupSideRight
 		}
 	case mygo.PlacementTopStart, mygo.PlacementTop, mygo.PlacementTopEnd,
 		mygo.PlacementBottomStart, mygo.PlacementBottom, mygo.PlacementBottomEnd:
-		side = menuSideTop
+		side = popupSideTop
 		if anchor.Y == content.Y {
-			side = menuSideBottom
+			side = popupSideBottom
 		}
 	default:
 		return observed
 	}
-	return menuAttachmentForSide(anchor, content, side, 0)
+	return popupAttachmentForSide(anchor, content, side, 0)
 }
 
-func menuAttachmentForSide(anchor, content ui.Rect, side menuSide, padding float32) menuAttachment {
-	a := menuAttachment{side: side, x: .5, y: .5}
-	if side == menuSideUnknown || content.W <= 0 || content.H <= 0 {
+func popupAttachmentForSide(anchor, content ui.Rect, side popupSide, padding float32) popupAttachment {
+	a := popupAttachment{side: side, x: .5, y: .5}
+	if side == popupSideUnknown || content.W <= 0 || content.H <= 0 {
 		return a
 	}
-	if a.side == menuSideBottom || a.side == menuSideTop {
-		if a.side == menuSideBottom {
+	if a.side == popupSideBottom || a.side == popupSideTop {
+		if a.side == popupSideBottom {
 			a.y = (anchor.Y + anchor.H - content.Y) / content.H
 		} else {
 			a.y = (anchor.Y - content.Y) / content.H
@@ -123,7 +122,7 @@ func menuAttachmentForSide(anchor, content ui.Rect, side menuSide, padding float
 		pad := min(padding, content.W/2-1)
 		a.x = max(pad, min(content.W-pad, anchor.X+anchor.W/2-content.X)) / content.W
 	} else {
-		if a.side == menuSideRight {
+		if a.side == popupSideRight {
 			a.x = (anchor.X + anchor.W - content.X) / content.W
 		} else {
 			a.x = (anchor.X - content.X) / content.W
@@ -135,56 +134,58 @@ func menuAttachmentForSide(anchor, content ui.Rect, side menuSide, padding float
 	return a
 }
 
-type menuPose struct{ opacity, scale, x, y float32 }
+type popupPose struct{ opacity, scale, x, y float32 }
 
-var menuPoseShown = menuPose{opacity: 1, scale: 1}
+var popupPoseShown = popupPose{opacity: 1, scale: 1}
 
-func menuPoseHidden(a menuAttachment, enter bool) menuPose {
-	p := menuPose{scale: .95}
+func popupPoseHidden(a popupAttachment, enter bool) popupPose {
+	p := popupPose{scale: .95}
 	if enter {
 		switch a.side {
-		case menuSideBottom:
+		case popupSideBottom:
 			p.y = -8
-		case menuSideTop:
+		case popupSideTop:
 			p.y = 8
-		case menuSideLeft:
+		case popupSideLeft:
 			p.x = 8
-		case menuSideRight:
+		case popupSideRight:
 			p.x = -8
 		}
 	}
 	return p
 }
 
-type menuTween struct {
+type popupTween struct {
 	initialized bool
 	entering    bool
-	from, to    menuPose
+	from, to    popupPose
 	at          time.Time
 }
 
-func (s *menuTween) sample(now time.Time) menuPose {
+type popupTweenKey struct{}
+
+func (s *popupTween) sample(now time.Time) popupPose {
 	if !s.initialized {
-		return menuPoseShown
+		return popupPoseShown
 	}
-	f := float32(now.Sub(s.at)) / float32(menuMotionDuration)
+	f := float32(now.Sub(s.at)) / float32(popupMotionDuration)
 	if f >= 1 {
 		return s.to
 	}
 	if f <= 0 {
 		return s.from
 	}
-	f = menuMotionEase(f)
+	f = popupMotionEase(f)
 	lerp := func(a, b float32) float32 { return a + (b-a)*f }
-	return menuPose{lerp(s.from.opacity, s.to.opacity), lerp(s.from.scale, s.to.scale), lerp(s.from.x, s.to.x), lerp(s.from.y, s.to.y)}
+	return popupPose{lerp(s.from.opacity, s.to.opacity), lerp(s.from.scale, s.to.scale), lerp(s.from.x, s.to.x), lerp(s.from.y, s.to.y)}
 }
-func (s *menuTween) update(c *ui.Context, shown bool, a menuAttachment) menuPose {
-	target := menuPoseShown
+func (s *popupTween) update(c *ui.Context, shown bool, a popupAttachment, instant bool) popupPose {
+	target := popupPoseShown
 	if !shown {
-		target = menuPoseHidden(a, false)
+		target = popupPoseHidden(a, false)
 	}
 	if !s.initialized {
-		*s = menuTween{initialized: true, entering: shown, from: menuPoseHidden(a, true), to: target, at: c.Now()}
+		*s = popupTween{initialized: true, entering: shown, from: popupPoseHidden(a, true), to: target, at: c.Now()}
 	}
 	if target != s.to {
 		s.from = s.sample(c.Now())
@@ -196,10 +197,10 @@ func (s *menuTween) update(c *ui.Context, shown bool, a menuAttachment) menuPose
 		// FitContent may reveal or flip the actual side after the first
 		// layout. CSS's data-side entry variables update without restarting
 		// the animation; an interrupted/reversed pose must not be reseeded.
-		seed := menuPoseHidden(a, true)
+		seed := popupPoseHidden(a, true)
 		s.from.x, s.from.y = seed.x, seed.y
 	}
-	if motion.Reduced(c) || c.WindowHidden() || !theme.MenuOf(c).Animated() {
+	if motion.Reduced(c) || c.WindowHidden() || instant {
 		s.from, s.to = target, target
 		s.entering = false
 	}
@@ -211,7 +212,7 @@ func (s *menuTween) update(c *ui.Context, shown bool, a menuAttachment) menuPose
 	}
 	return p
 }
-func menuApplyPose(e ui.Element, p menuPose, a menuAttachment) ui.Element {
+func popupApplyPose(e ui.Element, p popupPose, a popupAttachment) ui.Element {
 	if a.originKnown {
 		e.TransformOrigin(a.x, a.y)
 	}
@@ -226,8 +227,8 @@ type menuGeometry struct {
 type menuFrameKey struct{}
 type menuFrame struct {
 	active, closing bool
-	pose            menuPose
-	attachment      menuAttachment
+	pose            popupPose
+	attachment      popupAttachment
 	geometry        menuGeometry
 }
 
@@ -244,7 +245,7 @@ func withMenuFrame(c *ui.Context, value menuFrame, build func()) {
 
 type menuRootMotionKey struct{}
 type menuRootMotion struct {
-	tween    menuTween
+	tween    popupTween
 	identity string
 }
 
@@ -253,10 +254,10 @@ type menuDepthKey int
 type menuPanelsKey struct{}
 type menuPanelPresence struct {
 	path      []string
-	tween     menuTween
+	tween     popupTween
 	live      bool
 	highlight string
-	pose      menuPose
+	pose      popupPose
 	bounds    ui.Rect
 }
 type menuPanels struct {

@@ -20,12 +20,12 @@ func TestContextMenuPointAttachmentUsesObservedEdgeAfterFlip(t *testing.T) {
 		name      string
 		placement mygo.Placement
 		content   ui.Rect
-		want      menuAttachment
+		want      popupAttachment
 	}{
-		{"right", mygo.PlacementRightStart, ui.Rect{X: 140, Y: 120, W: 160, H: 60}, menuAttachment{side: menuSideRight, originKnown: true}},
-		{"flipped left", mygo.PlacementRightStart, ui.Rect{X: -20, Y: 120, W: 160, H: 60}, menuAttachment{side: menuSideLeft, x: 1, originKnown: true}},
-		{"flipped top", mygo.PlacementBottomStart, ui.Rect{X: 140, Y: 60, W: 160, H: 60}, menuAttachment{side: menuSideTop, y: 1, originKnown: true}},
-		{"diagonal remains unknown", mygo.PlacementRightStart, ui.Rect{X: 140, Y: 122, W: 160, H: 60}, menuAttachment{x: .5, y: .5}},
+		{"right", mygo.PlacementRightStart, ui.Rect{X: 140, Y: 120, W: 160, H: 60}, popupAttachment{side: popupSideRight, originKnown: true}},
+		{"flipped left", mygo.PlacementRightStart, ui.Rect{X: -20, Y: 120, W: 160, H: 60}, popupAttachment{side: popupSideLeft, x: 1, originKnown: true}},
+		{"flipped top", mygo.PlacementBottomStart, ui.Rect{X: 140, Y: 60, W: 160, H: 60}, popupAttachment{side: popupSideTop, y: 1, originKnown: true}},
+		{"diagonal remains unknown", mygo.PlacementRightStart, ui.Rect{X: 140, Y: 122, W: 160, H: 60}, popupAttachment{x: .5, y: .5}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := menuPointAttachment(point, tc.content, tc.placement); got != tc.want {

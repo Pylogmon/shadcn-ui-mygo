@@ -319,7 +319,7 @@ func buildHostedCombobox[T any](c *ui.Context, state *control.ComboboxState[T], 
 		frame := menuFrameOf(c)
 		openKey := s.openKey
 		s.openKey = ui.KeyUnknown
-		panel := b.HostedContent(c, control.ComboboxHostedContentProps{Label: p.label, Native: p.native, MaxHeight: p.height, OpenComplete: p.native || !frame.active || frame.pose == menuPoseShown, OpenKey: openKey, OnTab: func(backward bool) {
+		panel := b.HostedContent(c, control.ComboboxHostedContentProps{Label: p.label, Native: p.native, MaxHeight: p.height, OpenComplete: p.native || !frame.active || frame.pose == popupPoseShown, OpenKey: openKey, OnTab: func(backward bool) {
 			s.tab = 1
 			if backward {
 				s.tab = -1
@@ -341,7 +341,7 @@ func buildHostedCombobox[T any](c *ui.Context, state *control.ComboboxState[T], 
 			if runtime.GOOS == "windows" && theme.MenuOf(c).Backdrop(c) == theme.MenuOpaque {
 				panel.Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12))
 			}
-			menuApplyPose(panel, frame.pose, frame.attachment)
+			popupApplyPose(panel, frame.pose, frame.attachment)
 		}
 	})
 }
