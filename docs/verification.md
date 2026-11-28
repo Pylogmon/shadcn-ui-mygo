@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- AttachmentGroup 对齐固定 Vega 的 4 DIP 吸附留白。180 DIP 卡片加 12 DIP 间距的第二个停靠位置从 192 变为 188 DIP，实际可滚动范围仍为 496 DIP。定向检查覆盖左右阅读方向、滚轮、焦点滚入、重排、视口变宽、自定义卡间距及 Gallery 窄窗的真实卡片位置。 [附件分组](attachment.md)
 - Code Block 可从 Tab 顺序跳过正文。定向检查覆盖两个入口、双向遍历、指针和显式聚焦、原生选区与复制。ANSI 对照固定 Shiki 发布包的 16 种明暗终端色、240 种扩展色和淡色透明度，检查 CRLF、逐行样式、未完成控制序列及乱序读取。Gallery 验证跳过终端正文时仍可用键盘进入复制按钮。 [Code Block](code-block.md)
 - 可选 Shiki 进程为实时输入加载 13 种固定上游语言。用固定 Shiki 3.23.0 与 TextMate 10.0.2 验证并发请求、取消、缺失依赖、原生字形、UTF-8 和流式追加。另将 24 个分段快照与 Shiki 整段着色逐个对照，Gallery 数据通过同一进程重生成且字节一致。 [Code Block 运行时高亮](code-block.md#在应用内使用-shiki)
 - Code Block 可接收预计算语法样式。定向检查覆盖 UTF-8 与换行、跨行颜色、原生选区与复制、流式代码上的过期样式、ANSI 和样式数量上限。Gallery 的 JSON、CSS、Python 示例用固定 Shiki 版本生成明暗数据，核对了重生成字节及原生字形颜色。 [Code Block 预计算高亮](code-block.md#预计算高亮)

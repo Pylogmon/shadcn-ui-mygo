@@ -118,6 +118,26 @@ func attachmentMetrics(size AttachmentSize) (media, gap, font, px, py float32) {
 // content or actions. Trigger makes the surface a real native button while
 // child controls keep their own hit testing, keys and accessibility identities.
 func AttachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentParts)) AttachmentParts {
+	scope := attachmentSnapScope(c)
+	if !*scope {
+		return attachmentWith(c, p, build, true)
+	}
+	// Expand the native snap area without changing the card's painted box
+	// or its space in the strip. Focus reveal uses this same snap ancestor.
+	const inset = attachmentSnapInset
+	stop := ui.Row(c).MinWidth(0).Shrink(0).AlignSelf(p.AlignSelf).
+		MarginStart(-inset).MarginEnd(-inset).PaddingStart(inset).PaddingEnd(inset).SnapAlignX(ui.Start)
+	if p.ID != "" {
+		stop.Key(attachmentIdentity{p.ID})
+	}
+	var parts AttachmentParts
+	*scope = false
+	defer func() { *scope = true }()
+	stop.Children(func() { parts = attachmentWith(c, p, build, false) })
+	return parts
+}
+
+func attachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentParts), snap bool) AttachmentParts {
 	state, valid := attachmentState(p.State)
 	if p.Size > AttachmentExtraSmall {
 		p.Size, valid = AttachmentDefault, false
@@ -138,8 +158,11 @@ func AttachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentPart
 	root := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Shrink(0).AlignSelf(p.AlignSelf).Wrap().Gap(gap).
 		Radius(radius).Border(1, t.Border).Background(t.Card).TextColor(t.CardForeground).
 		FontSize(font).Role(ui.RoleGroup).Label(p.Name).Disabled(p.Disabled).DimDisabled(false).
-		Invalid(!valid).FocusRing(false).SnapAlignX(ui.Start).
+		Invalid(!valid).FocusRing(false).
 		Busy(state == AttachmentUploading || state == AttachmentProcessing)
+	if snap {
+		root.SnapAlignX(ui.Start)
+	}
 	if p.ID != "" {
 		root.Key(attachmentIdentity{p.ID})
 	}

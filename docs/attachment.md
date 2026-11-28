@@ -32,7 +32,9 @@ conversation.AttachmentWith(c, props, func(a *conversation.AttachmentParts) {
 })
 ```
 
-AttachmentGroup/AttachmentGroupWith提供真实原生横向viewport、snap和边缘渐隐；调用方可持有ScrollState。附件ID保持重排后的编辑器、焦点与选区身份。Home/End仅在viewport自身聚焦时滚至首尾，内层编辑器保留自己的按键。纯水平越界滚动被包含，普通竖直滚动仍交给外层；在边界混合轴事件中，公开HandleInput不能只转发其中一个轴，这一差异明确保留。源的4 DIP scroll-padding目前也没有公开原生对应项。
+`AttachmentGroup` 和 `AttachmentGroupWith` 提供原生横向视口、吸附和边缘渐隐，调用方可持有 `ScrollState`。按 Vega 的 4 DIP 留白吸附，LTR 用左侧，RTL 用右侧。滚轮和键盘聚焦使用同一个停靠位置，附件 ID 让重排后的焦点和停靠位置跟着原卡片走。首尾受实际可滚动范围限制。 [固定 Vega 样式](../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css#L1568)
+
+Home 和 End 在视口自身聚焦时滚至首尾。内层编辑器继续处理自己的光标按键。纯水平越界滚动被包含，普通竖直滚动交给外层。边界处混合横向和竖向的输入仍受 `HandleInput` 整包转发限制。
 
 OnDropFiles是可选的原生文件拖入组合；应用收到路径副本并负责验证、传输与持久状态。源Attachment本身也不是上传引擎或自动dropzone。所有回调都在UI构建线程中处理；异步任务通过窗口Update更改应用模型。
 

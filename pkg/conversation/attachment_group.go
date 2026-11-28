@@ -10,9 +10,16 @@ type AttachmentGroupProps struct {
 
 type attachmentGroupStateKey struct{}
 type attachmentGroupRuntimeKey struct{}
+type attachmentSnapScopeKey struct{}
 type attachmentGroupRuntime struct{ width, offset, reach float32 }
 
+const attachmentSnapInset = 4
+
 var attachmentFadeEase = ui.CubicBezier(.42, 0, .58, 1)
+
+func attachmentSnapScope(c *ui.Context) *bool {
+	return ui.Local(c.Root(), attachmentSnapScopeKey{}, func() bool { return false })
+}
 
 // AttachmentGroup is a horizontally scrolling native strip. Attachment
 // roots mark their own snap starts; supply IDs when reordering attachments.
@@ -97,6 +104,10 @@ func AttachmentGroupWith(c *ui.Context, p AttachmentGroupProps, content func(*ui
 	})
 	return root.Children(func() {
 		if content != nil {
+			scope := attachmentSnapScope(c)
+			previous := *scope
+			*scope = true
+			defer func() { *scope = previous }()
 			content(c)
 		}
 	})

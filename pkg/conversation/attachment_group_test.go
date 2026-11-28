@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"testing"
@@ -13,7 +14,8 @@ import (
 func attachmentStrip(c *ui.Context, state *ui.ScrollState, count int) ui.Element {
 	return AttachmentGroupWith(c, AttachmentGroupProps{State: state, Label: "Attachment strip"}, func(c *ui.Context) {
 		for i := 0; i < count; i++ {
-			AttachmentWith(c.Key(i), AttachmentProps{}, nil).Root.Size(180, 50).Radius(0).Border(0, ui.Transparent).Background(ui.RGB(200, 40, 60))
+			AttachmentWith(c.Key(i), AttachmentProps{Name: fmt.Sprintf("Attachment %d", i+1)}, nil).
+				Root.Size(180, 50).Radius(0).Border(0, ui.Transparent).Background(ui.RGB(200, 40, 60))
 		}
 	}).Size(260, 70)
 }
@@ -71,8 +73,16 @@ func TestAttachmentGroupNativeWheelSnapsAndKeyboardScrolls(t *testing.T) {
 			}
 			r.Scroll(bounds.X+100, bounds.Y+30, delta, 0)
 			r.Advance(151 * time.Millisecond)
-			if math.Abs(float64(state.X-192)) > .1 {
-				t.Fatalf("real native wheel did not snap to next180+12 card: X=%v", state.X)
+			if math.Abs(float64(state.X-188)) > .1 || state.MaxX != 496 {
+				t.Fatalf("expected a 4-DIP snap inset with unchanged scroll reach: X=%v max=%v", state.X, state.MaxX)
+			}
+			card, ok := r.AccessByRole(ui.RoleGroup, "Attachment 2")
+			leading := card.Bounds.X - bounds.X
+			if direction == ui.RightToLeft {
+				leading = bounds.X + bounds.W - card.Bounds.X - card.Bounds.W
+			}
+			if !ok || math.Abs(float64(leading-4)) > .1 || card.Bounds.W != 180 {
+				t.Fatalf("snap shifted the card's visible width or failed to inset it: card=%+v, leading=%v", card.Bounds, leading)
 			}
 			state.Handle.Focus()
 			r.Frame()
@@ -84,6 +94,52 @@ func TestAttachmentGroupNativeWheelSnapsAndKeyboardScrolls(t *testing.T) {
 			if state.X != 0 {
 				t.Fatalf("native Home did not return to strip start: X=%v", state.X)
 			}
+		})
+	}
+}
+
+func TestAttachmentGroupFocusSnapKeepsInsetAfterReorderAndResize(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(map[ui.Direction]string{ui.LeftToRight: "LTR", ui.RightToLeft: "RTL"}[direction], func(t *testing.T) {
+			var target ui.Handle
+			var scroll ui.ScrollState
+			width := float32(260)
+			ids := []string{"a", "b", "c", "d"}
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				AttachmentGroupWith(c, AttachmentGroupProps{State: &scroll, Label: "Files"}, func(c *ui.Context) {
+					for _, id := range ids {
+						AttachmentWith(c, AttachmentProps{ID: id, Name: "File " + id}, func(card *AttachmentParts) {
+							button := card.ButtonTrigger("Open " + id)
+							if id == "b" {
+								button.Bind(&target)
+							}
+						}).Root.Size(180, 60)
+					}
+				}).Size(width, 80).Gap(20)
+			}, 410, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.SetDirection(direction)
+			target.Focus()
+			r.Frame()
+			check := func(offset float32) {
+				t.Helper()
+				group, groupOK := r.AccessByRole(ui.RoleScroll, "Files")
+				card, cardOK := r.AccessByRole(ui.RoleGroup, "File b")
+				button, buttonOK := r.AccessByRole(ui.RoleButton, "Open b")
+				leading := card.Bounds.X - group.Bounds.X
+				if direction == ui.RightToLeft {
+					leading = group.Bounds.X + group.Bounds.W - card.Bounds.X - card.Bounds.W
+				}
+				if !groupOK || !cardOK || !buttonOK || !button.Focused || math.Abs(float64(leading-4)) > .1 || math.Abs(float64(scroll.X-offset)) > .1 {
+					t.Fatalf("focus reveal lost its inset or card identity: offset=%v leading=%v focused=%v", scroll.X, leading, button.Focused)
+				}
+			}
+			check(196)
+			ids = append([]string{"new"}, ids...)
+			r.Frame()
+			check(396)
+			width = 275
+			r.Frame()
+			check(396)
 		})
 	}
 }

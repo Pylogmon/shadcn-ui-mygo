@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -110,6 +111,12 @@ func TestCreatorAttachmentCreateStripsAndSeparateTriggers(t *testing.T) {
 		}
 		if i == 0 && draft.scrolls[1].X != 0 {
 			t.Fatal("scrolling the horizontal cards moved the vertical card strip")
+		}
+		if i == 0 {
+			card := routeCompositionAccess(t, r, ui.RoleGroup, "workspace.png").Bounds
+			if math.Abs(float64(card.X-b.X-4)) > .1 {
+				t.Fatalf("the second card did not keep the source inset: group=%+v card=%+v", b, card)
+			}
 		}
 	}
 	popupCompositionSnapshot(t, r, "attachment-create-strips")
