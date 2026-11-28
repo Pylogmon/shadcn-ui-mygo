@@ -23,6 +23,7 @@ const (
 	choiceTogglePressed
 	choiceToggleValues
 	choiceSwitchChecked
+	choiceCheckboxState
 )
 
 type choiceOptionKey struct {
@@ -39,15 +40,22 @@ type CheckboxProps struct {
 	Description                      string
 	// Content replaces the visual label/description. It is non-interactive;
 	// label and Description still name the actual native checkbox.
-	Content         func(*ui.Context)
+	Content func(*ui.Context)
+	// DefaultChecked seeds component-owned state when the binding is nil.
+	DefaultChecked bool
+	// ReadOnly keeps the checkbox focusable and exposes its current value.
+	ReadOnly        bool
 	OnCheckedChange func(bool)
 	OnStateChange   func(ui.CheckState)
 }
 
 // Checkbox preserves the boolean API. Indeterminate is a caller-controlled
 // display flag; OnStateChange can clear it after activation. CheckboxState
-// supplies a single fully controlled native three-state value instead.
+// supplies a single native three-state value.
 func Checkbox(c *ui.Context, checked *bool, label string, p CheckboxProps) ui.Element {
+	if checked == nil {
+		return checkboxState(c, nil, label, p, p.Indeterminate)
+	}
 	state := ui.CheckOff
 	if *checked {
 		state = ui.CheckOn
@@ -73,8 +81,46 @@ func Checkbox(c *ui.Context, checked *bool, label string, p CheckboxProps) ui.El
 // CheckboxState is a real native mixed checkbox. Mixed activation chooses On;
 // another activation chooses Off. Props.Indeterminate only applies to Checkbox.
 func CheckboxState(c *ui.Context, state *ui.CheckState, label string, p CheckboxProps) ui.Element {
+	return checkboxState(c, state, label, p, false)
+}
+
+func checkboxState(c *ui.Context, state *ui.CheckState, label string, p CheckboxProps, mixed bool) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	root := ui.CheckboxStateBase(c, state)
+	var root ui.Element
+	var activation ui.CheckState
+	switch {
+	case p.ReadOnly:
+		root = readOnlyChoice(c, ui.RoleCheckBox)
+	case state == nil:
+		root = ui.CheckboxStateBase(c, &activation)
+	default:
+		root = ui.CheckboxStateBase(c, state)
+	}
+	if state == nil {
+		state = ui.Local(root, choiceCheckboxState, func() ui.CheckState {
+			if p.DefaultChecked {
+				return ui.CheckOn
+			}
+			return ui.CheckOff
+		})
+		if root.Changed() {
+			if *state == ui.CheckOn && !mixed {
+				*state = ui.CheckOff
+			} else {
+				*state = ui.CheckOn
+			}
+			mixed = false
+		}
+	}
+	current := *state
+	if mixed {
+		current = ui.CheckMixed
+	}
+	if current == ui.CheckMixed {
+		root.Mixed()
+	} else {
+		root.Checked(current == ui.CheckOn)
+	}
 	rich := choiceControl(root, p.AlignSelf, label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
 	t := theme.TokensOf(c)
 	root.Children(func() {
@@ -83,11 +129,11 @@ func CheckboxState(c *ui.Context, state *ui.CheckState, label string, p Checkbox
 		if rich {
 			visual.Margin(2, 0, 0, 0)
 		}
-		choiceIndicatorStyle(c, root, visual, *state != ui.CheckOff, p.Invalid)
+		choiceIndicatorStyle(c, root, visual, current != ui.CheckOff, p.Invalid)
 		visual.TextColor(t.PrimaryForeground).Children(func() {
-			if *state == ui.CheckOn {
+			if current == ui.CheckOn {
 				ui.Icon(c, check).Size(14, 14)
-			} else if *state == ui.CheckMixed {
+			} else if current == ui.CheckMixed {
 				ui.Icon(c, minus).Size(14, 14)
 			}
 		})
