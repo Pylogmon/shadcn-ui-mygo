@@ -135,7 +135,7 @@ func hoverArgs(c *ui.Context, key string, anchor ui.Element) error {
 // advanceHover runs the timer only in the parent Context. Child windows report
 // transitions, not timestamps or parent-frame Elements, so clocked tests and
 // native frames both cancel/re-enter the same state machine without idle loops.
-func advanceHover(c *ui.Context, s *hoverFlyoutState, anchorHot, immediate bool, openDelay, closeDelay time.Duration, interactive bool, application hoverApplicationState) {
+func advanceHover(c *ui.Context, s *hoverFlyoutState, anchorHot, immediate bool, openDelay, closeDelay time.Duration, interactive bool, application hoverApplicationState, beforeOpen func()) {
 	keyboardActive := interactive && s.keyboardPending && application.known && application.active
 	childHot := interactive && (s.childHover || s.childFocus || s.childWindowFocus || keyboardActive)
 	hot := anchorHot || childHot
@@ -160,6 +160,9 @@ func advanceHover(c *ui.Context, s *hoverFlyoutState, anchorHot, immediate bool,
 			s.enteredAt = now
 		}
 		if s.open || immediate || openDelay <= 0 || now.Sub(s.enteredAt) >= openDelay {
+			if !s.open && beforeOpen != nil {
+				beforeOpen()
+			}
 			s.setOpen(true)
 			return
 		}
@@ -231,8 +234,14 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		s.tooltipGroup = p.Group
 	}
 	now := c.Now()
-	warm := p.Group != nil && p.Group.warm(now)
-	wasOpen := s.open
+	warm := p.Group != nil && p.Group.warm(h, now)
+	var beforeOpen func()
+	if p.Group != nil && h != nil {
+		beforeOpen = func() {
+			s.tooltipInstant = warm && p.Group.active != s
+			p.Group.activate(h, key, s)
+		}
+	}
 	s.onOpenChange = p.OnOpenChange
 	if s.text != text || s.lastRevision != p.Revision {
 		s.text, s.lastRevision = text, p.Revision
@@ -248,7 +257,7 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		if escape || pressed {
 			s.dismiss()
 		}
-		advanceHover(c, s, anchorHot, focus || warm, max(0, p.OpenDelay), max(0, p.CloseDelay), false, hoverApplicationState{})
+		advanceHover(c, s, anchorHot, focus || warm, max(0, p.OpenDelay), max(0, p.CloseDelay), false, hoverApplicationState{}, beforeOpen)
 	}
 	if h == nil {
 		if s.open {
@@ -269,10 +278,9 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	var onAnchorRemoved func()
 	if p.Group != nil {
 		if s.open {
-			if !wasOpen {
-				s.tooltipInstant = warm && p.Group.active != s
+			if p.Group.active != s {
+				p.Group.activate(h, key, s)
 			}
-			p.Group.activate(h, key, s)
 		} else {
 			p.Group.closed(s, now)
 		}
@@ -364,7 +372,7 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 			s.suppressed = false
 			s.enterChild, s.keyboardChild, s.keyboardPending = true, true, true
 		}
-		advanceHover(c, s, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h))
+		advanceHover(c, s, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h), nil)
 	}
 	if h == nil {
 		if s.open {

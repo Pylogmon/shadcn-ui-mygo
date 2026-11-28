@@ -2,12 +2,72 @@ package desktop
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestTooltipGroupActiveOnlyHandoffDoesNotDependOnBuildOrder(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reverse=%t", reverse), func(t *testing.T) {
+			backend := &presenceBackend{}
+			host := NewHostWithBackend(backend)
+			group := TooltipGroup{Timeout: -1}
+			var events []string
+			names := []string{"First", "Second"}
+			if reverse {
+				slices.Reverse(names)
+			}
+			parent := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				ui.Row(c).Padding(20).Gap(30).Children(func() {
+					for _, name := range names {
+						anchor := ui.Button(c.Key(name), name)
+						p := TooltipProps{Group: &group, OpenDelay: 180 * time.Millisecond, OnOpenChange: func(open bool) {
+							sign := "-"
+							if open {
+								sign = "+"
+							}
+							events = append(events, sign+name)
+						}}
+						if err := Tooltip(c, host, name, anchor, name+" details", p); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			}, 380, 140)
+			moveOver(t, parent, "First")
+			parent.Advance(180 * time.Millisecond)
+			if !host.IsOpen("First") {
+				t.Fatal("first tooltip did not open")
+			}
+			first := backend.surfaces[0]
+			child := ui.NewTester(first.view, 250, 90)
+			child.Advance(200 * time.Millisecond)
+			moveOver(t, parent, "Second")
+			if host.IsPresent("First") || !host.IsOpen("Second") || first.closes != 1 {
+				t.Fatalf("direct handoff waited for the full delay: %v", events)
+			}
+			if want := []string{"+First", "-First", "+Second"}; !slices.Equal(events, want) {
+				t.Fatalf("handoff callback order was %v, want %v", events, want)
+			}
+			parent.Move(375, 130)
+			moveOver(t, parent, "First")
+			parent.Advance(179 * time.Millisecond)
+			if host.IsOpen("First") {
+				t.Fatal("the group stayed warm after an idle frame")
+			}
+			parent.Advance(time.Millisecond)
+			if !host.IsOpen("First") {
+				t.Fatal("the cold tooltip did not open at its delay")
+			}
+		})
+	}
+}
 
 func TestTooltipGroupReplacesRetainedExitPixelsWithAnInstantSibling(t *testing.T) {
 	backend := &presenceBackend{}
@@ -82,7 +142,7 @@ func TestTooltipGroupHandoffSkipsDelayAndDoesNotRestoreOldFocusHint(t *testing.T
 	if host.IsPresent("Second") || host.IsPresent("First") || !parent.Focused("First") {
 		t.Fatal("a displaced tooltip reopened under resting keyboard focus")
 	}
-	if !slices.Equal(events, []string{"+First", "+Second", "-First", "-Second"}) {
+	if !slices.Equal(events, []string{"+First", "-First", "+Second", "-Second"}) {
 		t.Fatalf("group callbacks were duplicated or dropped: %v", events)
 	}
 }
