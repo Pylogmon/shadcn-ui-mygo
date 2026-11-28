@@ -1,0 +1,109 @@
+name: Release Gallery
+
+on:
+  push:
+    tags: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gallery-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Gallery (${{ matrix.os }}/${{ matrix.arch }})
+    if: ${{ !github.event.deleted }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - {os: darwin, arch: amd64, runner: macos-latest}
+          - {os: darwin, arch: arm64, runner: macos-latest}
+          - {os: linux, arch: amd64, runner: ubuntu-latest}
+          - {os: linux, arch: arm64, runner: ubuntu-latest}
+          - {os: windows, arch: amd64, runner: ubuntu-latest}
+          - {os: windows, arch: arm64, runner: ubuntu-latest}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and package Gallery
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p build/release
+          archive="$PWD/build/release/gallery-$GOOS-$GOARCH.zip"
+          git archive --format=zip --output="$archive" HEAD -- \
+            LICENSE THIRD_PARTY_NOTICES.md licenses/ \
+            'pkg/theme/sources/LICENSE.*' internal/indicator/LICENSE.lucide \
+            pkg/icons/material/sources/LICENSE 'pkg/fonts/assets/**/*.txt' \
+            internal/datedemo/chrono/README.md internal/datedemo/chrono/licenses/ \
+            'internal/gallery/*-assets/README.md' internal/gallery/scroll-area-assets/manifest.json
+
+          if [[ "$GOOS" == darwin ]]; then
+            make GOCACHE="$(go env GOCACHE)" app
+            codesign --force --sign - 'build/Shadcn Gallery.app'
+            (cd build && zip -qry "$archive" 'Shadcn Gallery.app')
+          else
+            binary=build/gallery
+            if [[ "$GOOS" == windows ]]; then
+              binary+=.exe
+            fi
+            go build -trimpath -o "$binary" ./cmd/gallery
+            zip -qj "$archive" "$binary"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-${{ matrix.os }}-${{ matrix.arch }}
+          path: build/release/gallery-${{ matrix.os }}-${{ matrix.arch }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gallery-*
+          path: release
+          merge-multiple: true
+      - name: Publish Gallery to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          archives=(release/gallery-*.zip)
+          if (( ${#archives[@]} == 0 )); then
+            echo 'No Gallery archives were downloaded.' >&2
+            exit 1
+          fi
+
+          if release=$(gh release view --repo "$GITHUB_REPOSITORY" --json isDraft,assets -- "$GITHUB_REF_NAME"); then
+            missing=()
+            for archive in "${archives[@]}"; do
+              if ! jq -e --arg name "${archive##*/}" 'any(.assets[]?; .name == $name and .state == "uploaded")' <<<"$release" >/dev/null; then
+                missing+=("$archive")
+              fi
+            done
+            if (( ${#missing[@]} )); then
+              gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$GITHUB_REF_NAME" "${missing[@]}"
+            fi
+            if jq -e '.isDraft' <<<"$release" >/dev/null; then
+              gh release edit --repo "$GITHUB_REPOSITORY" --draft=false -- "$GITHUB_REF_NAME"
+            fi
+          else
+            gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes -- "$GITHUB_REF_NAME" "${archives[@]}"
+          fi

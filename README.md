@@ -7,15 +7,8 @@
 
 用 Go 构建原生桌面界面。将 [shadcn/ui](https://ui.shadcn.com/) 的设计语言带到 [MyGo](https://github.com/egoist/mygo)，提供可组合的组件、明暗主题和独立桌面浮层。
 
-[文档](#文档) · [快速开始](#快速开始) · [Go API](https://pkg.go.dev/github.com/pylogmon/shadcn-ui-mygo) · [反馈问题](https://github.com/Pylogmon/shadcn-ui-mygo/issues)
+[快速开始](#快速开始) · [Go API](https://pkg.go.dev/github.com/pylogmon/shadcn-ui-mygo) · [反馈问题](https://github.com/Pylogmon/shadcn-ui-mygo/issues)
 
-## 文档
-
-[在线文档](https://pylogmon.github.io/shadcn-ui-mygo/)由 GitHub Actions 在每次推送到 `main` 后构建并发布。
-
-安装 Node.js 22.12 或更新版本后，在仓库根目录运行 `make docs-serve`，打开 [本地文档站](http://127.0.0.1:4173/)。文档界面使用 shadcn/ui。可以搜索组件、复制 Go 示例，在浏览器里试用由 MyGo 通过 WebAssembly 渲染的组件。
-
-`make docs` 将静态网站构建到 `build/docs/`。
 
 ## 快速开始
 
