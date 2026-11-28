@@ -166,6 +166,32 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 					} else {
 						accordionKeys(tr, key, enabled, s.Triggers, p.Loop)
 					}
+					if tr.Changed() {
+						var nextKeys []string
+						if managedKeys != nil {
+							nextKeys = accordionToggleKey(selectedKeys, key, *proposed, p.Single)
+						} else if p.OnBeforeChange != nil {
+							nextKeys = accordionOpenKeys(p, it.Open, *proposed)
+						}
+						if p.OnBeforeChange == nil || p.OnBeforeChange(slices.Clone(nextKeys)) {
+							if managedKeys != nil {
+								selectedKeys = nextKeys
+								*managedKeys = nextKeys
+							}
+							*it.Open = *proposed
+							// Native input is delivered as the trigger constructor
+							// returns. Normalize again before reporting the user edit.
+							if p.Single && *it.Open {
+								for _, other := range p.Items {
+									if other.Open != nil && other.Open != it.Open {
+										*other.Open = false
+									}
+								}
+							}
+							changed = true
+						}
+					}
+					tr.Expanded(*it.Open)
 					tr.Children(func() {
 						if it.Trigger != nil {
 							ui.Box(c).Grow(1).MinWidth(0).Children(func() { it.Trigger(c) })
@@ -175,36 +201,11 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 								text.Underline().UnderlineOffset(4)
 							}
 						}
-						indicator.ChevronDown(c).Rotate(180 * part.Progress()).TextColor(t.MutedForeground)
+						chevron := indicator.ChevronDown(c).TextColor(t.MutedForeground)
+						if *it.Open {
+							chevron.Rotate(180)
+						}
 					})
-					if tr.Changed() {
-						var nextKeys []string
-						if managedKeys != nil {
-							nextKeys = accordionToggleKey(selectedKeys, key, *proposed, p.Single)
-						} else if p.OnBeforeChange != nil {
-							nextKeys = accordionOpenKeys(p, it.Open, *proposed)
-						}
-						if p.OnBeforeChange != nil && !p.OnBeforeChange(slices.Clone(nextKeys)) {
-							tr.Expanded(*it.Open)
-							return
-						}
-						if managedKeys != nil {
-							selectedKeys = nextKeys
-							*managedKeys = nextKeys
-						}
-						*it.Open = *proposed
-						// Native input is delivered as the trigger constructor
-						// returns. Normalize again before reporting the user edit.
-						if p.Single && *it.Open {
-							for _, other := range p.Items {
-								if other.Open != nil && other.Open != it.Open {
-									*other.Open = false
-								}
-							}
-						}
-						changed = true
-					}
-					tr.Expanded(*it.Open)
 				})
 				panel := disclosurePanel(c, part, it.Open, it.KeepMounted, it.Title, it.Content)
 				if panel.Valid() && p.Bordered {

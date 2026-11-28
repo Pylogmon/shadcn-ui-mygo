@@ -1,6 +1,7 @@
 package display
 
 import (
+	"image/color"
 	"math"
 	"slices"
 	"strings"
@@ -46,6 +47,45 @@ func TestAccordionSkipsDisabledHeaderAndReportsChanges(t *testing.T) {
 	r.Frame()
 	if changes != 1 {
 		t.Fatal("activation reported more than once")
+	}
+}
+
+func TestAccordionChevronFollowsExpandedStateDuringPanelMotion(t *testing.T) {
+	open := false
+	r := displayTester(func(c *ui.Context) {
+		Accordion(c, AccordionProps{Items: []AccordionItem{{Title: "Details", Open: &open, Content: func() {
+			ui.Text(c, "Panel content")
+		}}}})
+	})
+	icon := func() [12 * 12]color.RGBA {
+		bounds := disclosureAccess(t, r, "Details").Bounds
+		x, y := int(bounds.X+bounds.W)-14, int(bounds.Y+bounds.H/2)-6
+		frame := r.Image()
+		var pixels [12 * 12]color.RGBA
+		for i := range pixels {
+			pixels[i] = frame.RGBAAt(x+i%12, y+i/12)
+		}
+		return pixels
+	}
+	r.Key(0, ui.KeyTab)
+	closedIcon := icon()
+	r.Key(0, ui.KeySpace)
+	openingIcon := icon()
+	r.Advance(80 * time.Millisecond)
+	openingPanel, ok := r.AccessByRole(ui.RoleRegion, "Details")
+	midwayIcon := icon()
+	r.Advance(160 * time.Millisecond)
+	openedPanel, settled := r.AccessByRole(ui.RoleRegion, "Details")
+	if !ok || !settled || openingPanel.Bounds.H <= 0 || openingPanel.Bounds.H >= openedPanel.Bounds.H {
+		t.Fatalf("panel height did not animate: midway=%v settled=%v", openingPanel.Bounds.H, openedPanel.Bounds.H)
+	}
+	openedIcon := icon()
+	if openedIcon == closedIcon || openingIcon != openedIcon || midwayIcon != openedIcon {
+		t.Fatal("chevron should point up throughout the opening animation")
+	}
+	r.Key(0, ui.KeySpace)
+	if icon() != closedIcon {
+		t.Fatal("chevron should point down as soon as closing begins")
 	}
 }
 
