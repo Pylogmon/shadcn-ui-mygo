@@ -106,6 +106,16 @@ Root核验14命令日志、全部Git／ZIP原文、消费者与图片哈希及�
 
 ## 当前制品验证
 
+### 第六阶段候选制品
+
+2026-11-28 验证了 `61e7fa8`，版本为 `v0.0.0-20261128113328-61e7fa8b25fd`。独立应用从空模块和构建缓存开始，以普通 `require` 加载模块 ZIP，关闭 `GOWORK`，依赖图无 `replace`。标准八步通过，第二次启动渲染恢复了保存的主题。
+
+在仓库之外用 `go install` 安装同一模块版本的 Gallery。二进制元数据确认模块版本和 MyGo v0.10.0，macOS arm64 实窗从 1280 × 827 DIP 缩到 500 × 720 DIP 后仍有画面，并自动退出。此轮使用本地模块代理。
+
+模块 ZIP 的 SHA-256 为 `217956bad82d1ba0424683875f53a2d65408a4585e8826a0f0b6513eef3c38b0`。收据、截图和实窗日志保留在 `build/consumer-verification/run-3231232515`。
+
+按从候选提交导出的 56 个 Go 包核对本地回归，31 个包通过测试，25 个包没有测试。另在干净源码目录执行了 `go vet ./...`，结果通过。工作区回归还扫到了旧图集的两个临时测试目录，造成命令退出码为 1。已隔离该本地证据目录，`go list ./...` 与干净源码的包清单一致。
+
 ### 第五阶段收尾制品
 
 2026-11-28 验证了提交 `995b059c2a0c6fd3fc128a7f639484a8d16900a5`，伪版本为 `v0.0.0-20261128111923-995b059c2a0c`。模块 ZIP 的 1737 个文件与 Git 归档逐字节一致，SHA-256 为 `418ba5190378edd02ec4dce9a39208fda458e825fe8506ce7db081ad5dfa1d6f`。
@@ -130,7 +140,7 @@ go run ./cmd/gallery -verify-window -lang en
 
 GitHub Actions 的 `native-window` 在三个平台执行同一条命令。Linux 步骤用 Ubuntu 24.04 的 GTK 环境和 Xvfb 虚拟显示器，软件绘制即可执行这项检查。
 
-2026-11-28 在本地 macOS arm64 实窗通过，内容区从 1280 × 827 DIP 缩至 500 × 720 DIP。Linux amd64 和 Windows amd64 已构建，运行结果待 CI 验证。读屏、输入法、触屏与多显示器继续按最终验收清单检查。
+2026-11-28，候选提交 `61e7fa8` 在 macOS arm64、Windows amd64 和 Ubuntu amd64 的 CI 窗口任务均通过，三者均缩至 500 DIP 宽。Ubuntu 通过 Xvfb 验证 GTK 后端。后续仍需验证读屏、输入法、触屏与多显示器。 [三平台运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46140655019)
 
 ### macOS 键盘与文本输入
 

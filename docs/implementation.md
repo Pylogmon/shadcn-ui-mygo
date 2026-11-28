@@ -11,7 +11,7 @@
 | 3 | `display`、`overlay`、`navigation` | 展示、数据与浮层导航第一版；日期提交、排序分页、异常数据、焦点/关闭/键盘测试 | 已验收，阶段 3 提交 |
 | 4 | `conversation`、原生 Gallery | 消息与问卷第一版；原生窗口、浅深色截图、Gallery 联动与跨平台编译 | 已验收，阶段 4 提交 |
 | 5 | 完整行为与变体对齐 | 对照 66 项上游组件逐一补齐变体、复杂行为、可访问性关联及动画；每一模块独立提交 | 已收尾。66 项均有原生实现和可搜索直达的 Gallery 示例。已运行全库回归并复验失败项 |
-| 6 | 最终验收与发布准备 | 全量组件示例、视觉对照、平台运行验证、独立消费者、文档和完整范围审计 | 进行中。收尾制品通过独立消费者、macOS 实窗和三平台构建检查。 [制品验证](consumer-verification.md#第五阶段收尾制品) |
+| 6 | 最终验收与发布准备 | 全量组件示例、视觉对照、平台运行验证、独立消费者、文档和完整范围审计 | 进行中。候选模块通过干净环境的独立消费者验证，三平台通过原生窗口启动与缩窗检查。 [制品验证](consumer-verification.md#第六阶段候选制品) |
 
 各阶段实际执行的验证见 [verification.md](verification.md)。原生平台差异和仍待验证的行为保留在 [parity.md](parity.md)，供第六阶段验收时核对。
 
@@ -184,8 +184,9 @@
 
 ## 第六阶段验收与已知限制
 
-- 验证 Windows 和 Linux 实际窗口，以及各平台的读屏、输入法、触屏、多显示器和缩放。完成全组件视觉对照和最终制品的独立消费者复验。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
-- Gallery 的实窗启动和缩窗检查已接入三平台 CI，本地 macOS 实窗已通过。 [复跑命令](consumer-verification.md#gallery-实窗启动与缩窗)
+- Gallery 的原生窗口启动和缩窗已通过三平台 CI，Linux 使用 Xvfb 虚拟显示器。 [复跑命令](consumer-verification.md#gallery-实窗启动与缩窗)
+- 继续验收各平台的读屏、输入法、触屏、多显示器和缩放，以及全组件完整视觉对照。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
+- 发布前需确认库代码的许可证及署名。第三方声明提到 MIT，仓库根目录尚无项目 `LICENSE`。 [第三方声明](../THIRD_PARTY_NOTICES.md)
 - Button、Input、Checkbox、Switch 和 Badge 已完成八套样式的明暗对照，包含 224 个样例。 [视觉对照记录](consumer-verification.md#八套样式明暗对照)
 - Gallery 的 66 个组件均已通过搜索定位和明暗截图检查。 [组件图集](consumer-verification.md#gallery-组件明暗图集)
 - 66 项示例另在 500 DIP 窄窗口和 125% 字号下通过入口可见性检查，实际编辑、键盘选择与折叠也已复验。 [窄窗口与放大文字](consumer-verification.md#窄窗口与放大文字)

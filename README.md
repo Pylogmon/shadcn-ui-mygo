@@ -2,7 +2,7 @@
 
 基于 [MyGo](https://github.com/egoist/mygo) 的原生 Go UI Kit，移植 shadcn/ui 的组件和设计系统。采用 Go UI 树和 GPU 渲染，可组合、可主题化。
 
-项目按模块、分阶段实施，每阶段验证后独立提交。**目前处于组件第一版和行为对齐阶段，完整复刻尚未完成。** 进度与完整目标见 [实施阶段](docs/implementation.md)，具体差异见 [对齐记录](docs/parity.md)。
+**组件实现阶段已收尾，正在做发布前验收。** 固定清单的 66 个组件都有可搜索直达的 Gallery 示例。Gallery 已通过 macOS、Windows 和 Linux 的原生窗口启动及缩窗检查。 [实施阶段](docs/implementation.md) · [已知差异](docs/parity.md)
 
 Gallery 参考 [shadcn/create](https://ui.shadcn.com/create)：紧凑配置面板搭配独立实时预览，支持基础色、强调色、图表色、字体、圆角、外观、严格预设导入导出与撤销重做。默认菜单使用 shadcn Flyout，可切换系统原生样式。
 
@@ -16,6 +16,7 @@ Gallery 支持中文和英文，点击顶部的「中文」／「English」切�
 make test       # 原生交互和模型测试
 make vet
 make run        # 原生 Gallery
+go run ./cmd/gallery -verify-window -lang en  # 实窗启动、缩窗和退出检查
 make snapshots  # 浅色、深色和主题页 PNG，输出 artifacts/
 make build     # CGO_ENABLED=0 构建
 make app       # macOS .app 输出 build/Shadcn Gallery.app
