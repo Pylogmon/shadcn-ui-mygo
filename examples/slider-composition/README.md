@@ -28,6 +28,22 @@ orientation and disabled state; they handle keyboard and captured pointer
 input. Range values remain ordered. The example does not add a submit, save or
 network action where the source only edits local numbers.
 
+`OnValueChange` reports applied edits as the user drags or uses the keyboard.
+`OnValueCommitted` reports the last accepted pointer edit on release and reports
+each accepted keyboard edit immediately. Both callbacks run during the current
+build and receive an independent `SliderChange` snapshot with the ordered
+values, thumb index and reason. [Pinned Base UI Slider callbacks](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/root/SliderRoot.tsx#L531-L567)
+
+`OnBeforeValueChange` can reject a proposed edit. It runs synchronously with
+input and can consult application state. Pointer cancellation restores the
+values from before the press, reports a `SliderChangeCancel` update if the
+values changed, and leaves the gesture uncommitted. External normalization
+updates the binding directly.
+
+Pressing the track moves the nearest thumb. Grabbing a thumb preserves the
+distance between the pointer and the thumb center while dragging, including in
+RTL and vertical layouts. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
+
 Disabled styling applies one half-opacity layer to both track and thumb. The
 fixed source Control uses `data-disabled:opacity-50`; Base UI1.6.0 renders the
 visible Thumb as a div, so its `disabled:opacity-50` class does not add a second
