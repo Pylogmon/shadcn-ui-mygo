@@ -37,7 +37,9 @@ Radar的图形、Legend与Tooltip按系列取色，切换分类不会改变系�
 
 未堆叠的Pie、Donut和Radial只绘制第一个Series；额外系列也不会进入数值域、指针命中、Tooltip或无障碍检查值。堆叠模式及Radar保留所有实际绘制系列。独立ChartTooltip/ChartLegend的空内容不参与父布局，不额外占用Gap；非空内容恢复显示时仍保留相邻原生编辑器的身份。
 
-默认Tooltip采用Vega的128DIP最小宽度、左右10/上下6DIP内边距、RadiusLG、Background及半透明Border，保留两层shadow-xl。标题继承父前景和字体，值采用等宽字体、500字重及tabular数字。缺少标题不会留下空行，空Items不显示内容；宽格式化值不再被旧280DIP上限截断。独立Legend使用8DIP色块、6DIP条目间距、16DIP外层间距和12DIP顶部留白，继承父前景/字体/字重。窄图表保留原生整项换行，避免类别名被裁切；空间充足时为单行。
+默认和自由组合的 Tooltip 共用八套样式的外观。最小宽度为 128 DIP，横向内边距为 10 DIP，纵向为 6 DIP。Vega、Nova、Maia、Lyra 和 Mira 使用背景色、半透明边框和两层阴影。Luma、Rhea 和 Sera 使用 `Popover` 底色、`PopoverForeground` 标题色和外描边。Lyra 和 Sera 为直角，Mira 的标题行高为 1.625。数值采用前景色、等宽字体、500 字重和等宽数字。省略标题会收起标题行，空 `Items` 会隐藏 Tooltip，宽格式化值可撑开布局。
+
+独立 Legend 使用 8 DIP 色块、6 DIP 条目间距、16 DIP 外层间距和 12 DIP 顶部留白，继承父前景、字体与字重。窄图表按整项换行，空间充足时排成单行。
 
 原生 Text 的行盒至少容纳字体度量，即使 `LineHeight` 设为 1，系统字体仍可能高于 CSS 的 12 DIP 行盒。默认数字格式跟随当前窗口的地区格式，未指定地区时使用界面语言。Tooltip 和无障碍读值按源用法最多显示三位小数，坐标刻度和数据标签保留原有精度与指数。格式化只改变文字，回调仍收到原始数值。`FormatValue`、`Cartesian.FormatValue` 和各标签的格式化回调保留优先级。
 

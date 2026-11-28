@@ -1501,6 +1501,33 @@ def code_block_metrics(source, digest):
     }
 
 
+def chart_tooltip_metrics(source, digest):
+    chart = repo / "pkg/display/testdata/shadcn-chart"
+    tailwind = json.loads((chart / "manifest.json").read_text())["tailwind"]
+    css = read_verified(chart / tailwind["themeArchive"], tailwind["themeSHA256"])
+    rule = re.search(r"^  \.cn-chart-tooltip \{\n    @apply ([^;]+);", source, re.M)[1].split()
+
+    def suffix(prefix, default=None):
+        return next((word[len(prefix):] for word in rule if word.startswith(prefix)), default)
+
+    shadow = re.search(r"--shadow-" + suffix("shadow-") + r": ([^;]+);", css)[1]
+    layers = re.findall(r"(\d+) (-?\d+)px (-?\d+)px (-?\d+)(?:px)? rgb\(0 0 0 / ([.\d]+)\)", shadow)
+    assert len(layers) == 2
+    return {
+        "sourceSHA256": digest,
+        "paddingX": float(suffix("px-")) * 4,
+        "paddingY": float(suffix("py-")) * 4,
+        "gap": float(suffix("gap-")) * 4,
+        "radius": radius[suffix("rounded-", "none")],
+        "leading": float(re.search(r"--leading-relaxed: ([.\d]+);", css)[1]) if "text-xs/relaxed" in rule else 4 / 3,
+        "popover": "bg-popover" in rule and "text-popover-foreground" in rule,
+        "borderAlpha": int(suffix("border-border/", "0")) / 100,
+        "lightRingAlpha": int(suffix("ring-foreground/", "0")) / 100,
+        "darkRingAlpha": int(suffix("dark:ring-foreground/", suffix("ring-foreground/", "0"))) / 100,
+        "shadows": [[float(value) for value in layer] for layer in layers],
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1512,6 +1539,7 @@ extractors = {
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
     "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics, "attachment": attachment_metrics,
     "trace-marker": trace_marker_metrics, "questionnaire": questionnaire_metrics, "code-block": code_block_metrics,
+    "chart-tooltip": chart_tooltip_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

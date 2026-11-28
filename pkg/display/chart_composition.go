@@ -404,8 +404,7 @@ func ChartTooltipContent(c *ui.Context, p ChartTooltipContentProps) ui.Element {
 		})
 	}
 	nest := len(p.Payload) == 1 && p.Indicator != ChartIndicatorDot
-	return ui.Column(c).MinWidth(128).Gap(6).Padding(6, 10).Radius(t.RadiusLG()).FontSize(12).LineHeight(4.0/3).Background(t.Background).Border(1, t.Border.Alpha(.5)).
-		Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, .1)).Children(func() {
+	return chartTooltipSurface(c, t).Children(func() {
 		if !nest && showHeading {
 			renderHeading(c)
 		}

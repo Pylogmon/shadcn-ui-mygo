@@ -185,9 +185,7 @@ func ChartTooltip(c *ui.Context, data ChartTooltipData) ui.Element {
 	}
 	t := theme.TokensOf(c)
 	format := chartTooltipFormat(c, data.FormatValue)
-	return ui.Column(c).Gap(6).MinWidth(128).Padding(6, 10).Radius(t.RadiusLG()).FontSize(12).LineHeight(4.0/3).
-		Background(t.Background).Border(1, t.Border.Alpha(.5)).
-		Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, .1)).Children(func() {
+	return chartTooltipSurface(c, t).Children(func() {
 		if data.Label != "" {
 			ui.Text(c, data.Label).FontWeight(500)
 		}
