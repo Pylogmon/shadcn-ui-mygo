@@ -84,6 +84,58 @@ func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
 	}
 }
 
+func TestSliderCanRejectPointerAndKeyboardChanges(t *testing.T) {
+	value := 50.0
+	var proposed, applied, committed []float64
+	changed := 0
+	r := tester(func(c *ui.Context) {
+		root := Slider(c, &value, SliderProps{Label: "Level", Step: 10,
+			OnBeforeValueChange: func(change SliderChange) bool {
+				next := change.Values[0]
+				if value == next || change.ThumbIndex != 0 {
+					t.Fatalf("guard observed an already applied or wrong-thumb edit: value=%v proposal=%+v", value, change)
+				}
+				proposed = append(proposed, next)
+				change.Values[0] = -100
+				return next == 60
+			},
+			OnValueChange:    func(change SliderChange) { applied = append(applied, change.Values[0]) },
+			OnValueCommitted: func(change SliderChange) { committed = append(committed, change.Values[0]) },
+		}).Width(240)
+		if root.Changed() {
+			changed++
+		}
+	})
+	group := choiceAccess(t, r, ui.RoleGroup, "Level").Bounds
+	x := func(percent float32) float32 { return group.X + 8 + (group.W-16)*percent/100 }
+	y := group.Y + group.H/2
+	r.Press(x(60), y)
+	r.Move(x(90), y)
+	r.Release(x(100), y)
+	if value != 60 || !slices.Equal(proposed, []float64{60, 90, 100}) ||
+		!slices.Equal(applied, []float64{60}) || !slices.Equal(committed, []float64{60}) || changed != 1 {
+		t.Fatalf("guard did not retain only the last accepted drag value: value=%v proposed=%v applied=%v committed=%v changes=%d", value, proposed, applied, committed, changed)
+	}
+	value = 50
+	r.Frame()
+	r.Press(x(60), y)
+	r.Move(x(80), y)
+	r.CancelPress()
+	if value != 50 || !slices.Equal(proposed, []float64{60, 90, 100, 60, 80}) ||
+		!slices.Equal(applied, []float64{60, 60, 50}) || !slices.Equal(committed, []float64{60}) || changed != 3 {
+		t.Fatalf("canceled drag did not restore its origin independently of the guard: value=%v proposed=%v applied=%v committed=%v changes=%d", value, proposed, applied, committed, changed)
+	}
+	value = 70
+	r.Frame()
+	r.Key(0, ui.KeyRight)
+	r.Key(0, ui.KeyLeft)
+	r.Frame()
+	if value != 60 || !slices.Equal(proposed, []float64{60, 90, 100, 60, 80, 80, 60}) ||
+		!slices.Equal(applied, []float64{60, 60, 50, 60}) || !slices.Equal(committed, []float64{60, 60}) || changed != 4 {
+		t.Fatalf("guard or normalization changed the keyboard notification contract: value=%v proposed=%v applied=%v committed=%v changes=%d", value, proposed, applied, committed, changed)
+	}
+}
+
 func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
 	low, high, changes := 20.0, 80.0, 0
 	tt := tester(func(c *ui.Context) {

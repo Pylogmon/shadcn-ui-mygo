@@ -32,6 +32,9 @@ type SliderProps struct {
 	// FormatValue supplies accessible value text; the numeric range remains
 	// available to assistive technology independently of this text.
 	FormatValue func(index int, value float64) string
+	// OnBeforeValueChange decides whether to apply a user proposal. Pointer
+	// proposals are decided during input, before the next build.
+	OnBeforeValueChange func(SliderChange) bool
 	// OnValueChange reports each applied edit, including a canceled drag's
 	// restoration. OnValueCommitted reports the final pointer edit on release
 	// or an applied keyboard edit. Both run in the current build.
@@ -55,6 +58,16 @@ type SliderChange struct {
 	Values     []float64
 	ThumbIndex int
 	Reason     SliderChangeReason
+}
+
+func (edit SliderChange) snapshot() SliderChange {
+	edit.Values = slices.Clone(edit.Values)
+	return edit
+}
+
+func allowSliderChange(current []float64, edit SliderChange, before func(SliderChange) bool) bool {
+	return !slices.Equal(current, edit.Values) &&
+		(before == nil || edit.Reason == SliderChangeCancel || before(edit.snapshot()))
 }
 
 // Slider is a single native focusable slider thumb with shadcn styling.
@@ -112,6 +125,7 @@ type sliderState struct {
 	changed       bool
 	before        []float64
 	last          SliderChange
+	lastPointer   float32
 	notifications []sliderNotification
 }
 
@@ -176,12 +190,12 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			st.endDrag()
 			return false
 		}
+		pointer, size := ev.X, st.width
+		if p.Vertical {
+			pointer, size = ev.Y, st.height
+		}
 		at := func() float64 {
-			axis, size := ev.X, st.width
-			if p.Vertical {
-				axis, size = ev.Y, st.height
-			}
-			f := float64((axis - 8) / max(float32(1), size-16))
+			f := float64((pointer - 8) / max(float32(1), size-16))
 			if p.Vertical || rtl {
 				f = 1 - f
 			}
@@ -189,10 +203,10 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			return d.lo*(1-f) + d.hi*f
 		}
 		change := func(v []float64, reason SliderChangeReason) {
-			if !slices.Equal(current, v) {
+			edit := SliderChange{Values: v, ThumbIndex: st.dragging, Reason: reason}
+			if allowSliderChange(current, edit, p.OnBeforeValueChange) {
 				binding.write(v)
 				st.changed = true
-				edit := SliderChange{Values: v, ThumbIndex: st.dragging, Reason: reason}
 				if p.OnValueChange != nil {
 					st.notifications = append(st.notifications, sliderNotification{change: edit})
 				}
@@ -205,6 +219,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		case ui.InputPointerDown:
 			st.before = slices.Clone(current)
 			st.last = SliderChange{}
+			st.lastPointer = pointer
 			st.dragging = nearestSliderThumb(current, at(), st.focused, d)
 			st.focused, st.focus = st.dragging, true
 			change(d.move(current, st.dragging, at()), SliderChangeTrackPress)
@@ -213,6 +228,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if st.dragging < 0 {
 				return false
 			}
+			st.lastPointer = pointer
 			change(d.move(current, st.dragging, at()), SliderChangeDrag)
 			return true
 		case ui.InputPointerUp:
@@ -222,7 +238,11 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if ev.Canceled {
 				change(st.before, SliderChangeCancel)
 			} else {
-				change(d.move(current, st.dragging, at()), SliderChangeDrag)
+				// Native release can follow a move to the same coordinate.
+				// Keep a rejected last proposal from being offered twice.
+				if pointer != st.lastPointer {
+					change(d.move(current, st.dragging, at()), SliderChangeDrag)
+				}
 				if st.last.Values != nil && p.OnValueCommitted != nil {
 					st.notifications = append(st.notifications, sliderNotification{change: st.last, committed: true})
 				}
@@ -280,11 +300,11 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				}
 				if handled {
 					updated := d.move(values, i, next)
-					if !slices.Equal(values, updated) {
+					edit := SliderChange{Values: updated, ThumbIndex: i, Reason: SliderChangeKeyboard}
+					if allowSliderChange(values, edit, p.OnBeforeValueChange) {
 						values = updated
 						binding.write(values)
 						root.SetChanged()
-						edit := SliderChange{Values: values, ThumbIndex: i, Reason: SliderChangeKeyboard}
 						if p.OnValueChange != nil {
 							st.notifications = append(st.notifications, sliderNotification{change: edit})
 						}
@@ -364,9 +384,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			notify = p.OnValueCommitted
 		}
 		if notify != nil {
-			edit := note.change
-			edit.Values = slices.Clone(edit.Values)
-			notify(edit)
+			notify(note.change.snapshot())
 		}
 	}
 	return root
