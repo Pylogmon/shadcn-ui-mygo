@@ -131,7 +131,7 @@ func (p *menubarCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, na
 					p.close(h)
 				}
 			},
-		}, func() { p.bar(c, h, native, "dialog", p.items("dialog"), "", 224) })
+		}, func() { p.bar(c, h, native, "dialog", p.items("dialog"), "") })
 		return
 	}
 	if p.recipe == "sides" {
@@ -142,13 +142,13 @@ func (p *menubarCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, na
 		ui.Row(c).FillWidth().Direction(direction).Wrap().Justify(ui.Center).Gap(8).Children(func() {
 			for _, side := range []string{"inline-start", "left", "top", "bottom", "right", "inline-end"} {
 				label := map[string]string{"inline-start": "Inline Start", "left": "Left", "top": "Top", "bottom": "Bottom", "right": "Right", "inline-end": "Inline End"}[side]
-				p.bar(c, h, native, "side:"+side, []overlay.MenubarItem{{Key: side, Label: tr(c, label), Items: []overlay.MenuItem{menubarAction("New Tab", ""), menubarAction("New Window", ""), menubarAction("New Incognito Window", "")}}}, popupPlacement(side, direction), 192)
+				p.bar(c, h, native, "side:"+side, []overlay.MenubarItem{{Key: side, Label: tr(c, label), Items: []overlay.MenuItem{menubarAction("New Tab", ""), menubarAction("New Window", ""), menubarAction("New Incognito Window", "")}}}, popupPlacement(side, direction))
 			}
 		})
 		return
 	}
 	build := func() {
-		p.bar(c, h, native, p.recipe, p.items(p.recipe), "", 224)
+		p.bar(c, h, native, p.recipe, p.items(p.recipe), "")
 	}
 	if p.recipe == "rtl" {
 		ui.Column(c).FillWidth().MinWidth(0).Direction(childDirection(p.language)).Children(build)
@@ -184,7 +184,7 @@ func (p *menubarCompositionPreviewState) withNativeIcons(items []overlay.Menubar
 	return items
 }
 
-func (p *menubarCompositionPreviewState) bar(c *ui.Context, h *desktop.Host, native bool, key string, items []overlay.MenubarItem, placement mygo.Placement, width float32) {
+func (p *menubarCompositionPreviewState) bar(c *ui.Context, h *desktop.Host, native bool, key string, items []overlay.MenubarItem, placement mygo.Placement) {
 	items = localizedMenubarItems(c, items)
 	if native {
 		chosen, err := desktop.NativeMenubar(c.Key(key), p.withNativeIcons(items))
@@ -202,7 +202,7 @@ func (p *menubarCompositionPreviewState) bar(c *ui.Context, h *desktop.Host, nat
 		p.bars[key] = bar
 	}
 	_, err := desktop.Menubar(c, h, "source-menubar:"+key, bar, desktop.MenubarProps{
-		Items: items, Label: tr(c, "Source menubar"), Placement: placement, Width: width, MaxHeight: 480, Gap: 4,
+		Items: items, Label: tr(c, "Source menubar"), Placement: placement, MaxHeight: 480, Gap: 4,
 		Revision: uint64(p.commandCount), OnChoose: func(value string) { p.dispatch(items, value) },
 	})
 	if err != nil {

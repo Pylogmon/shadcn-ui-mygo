@@ -38,10 +38,15 @@ sides from the direction selector; the platform may flip the final placement
 to fit the work area.
 
 `overlay.MenubarItem.Width` gives each top-level styled menu its own panel
-width. A positive finite value overrides `desktop.MenubarProps.Width`;
-nonpositive values inherit that fallback, whose default remains 144 DIPs.
-Styled desktop menus reject non-finite widths on any candidate. The source's
-explicit widths now map directly:
+width. A positive finite item width takes precedence over a positive
+`desktop.MenubarProps.Width`. With both widths unset, built-in menus measure
+their labels, icons, shortcuts, and group captions at the current text size.
+Top-level panels use a 144-DIP minimum, and measured submenus use a 128-DIP
+minimum. A positive `MenuItem.SubmenuWidth` sets a specific submenu width.
+Custom item renderers use the supplied menu width or the 144-DIP default.
+Styled desktop menus reject non-finite widths on any candidate.
+
+The Gallery uses the following explicit source widths.
 
 | Source menu | Source and Gallery width |
 | --- | --- |
@@ -51,12 +56,10 @@ explicit widths now map directly:
 | Create Destructive: File | 160 DIPs |
 | Create With Inset: View | 176 DIPs |
 
-Checkboxes' Format has no explicit source width and retains the 224-DIP Gallery
-fallback. Other unspecified widths also retain 224, and side previews retain 192.
-The fixed Vega source uses a 144-DIP minimum with natural CSS content sizing;
-these Gallery fallbacks are native fixed-width adaptations, not source pixel
-measurements. Intrinsic content sizing and the complete font/platform visual
-matrix remain acceptance work.
+Checkboxes' Format and the side previews use measured widths. The panel
+minimums come from the [pinned Vega styles](../../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css).
+Text measurements depend on the active native font. The complete
+font and platform visual matrix remains acceptance work.
 
 The child reads the current sibling's width before the parent's next reanchor
 frame. The standard native adapter implements `desktop.SizeSurface`, so a

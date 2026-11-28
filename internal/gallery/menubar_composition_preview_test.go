@@ -247,12 +247,20 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("source radio failed to keep its menu open and refresh selection")
 	}
 	closeChild()
-	// These are the fixed source's explicit per-menu w-64/w-44/w-40 values;
-	// Checkbox's Format has no explicit width and must retain the224 fallback.
+	choose("Menubar configuration", "With Checkboxes")
+	click("Format")
+	s = latest()
+	format := compoundAccess(t, s.tester, ui.RoleMenu, "Format")
+	if s.spec.Width < 144 || s.spec.Width >= 224 || format.Bounds.W != float32(s.spec.Width) {
+		t.Fatalf("Format did not size to its content: panel=%v spec=%d", format.Bounds, s.spec.Width)
+	}
+	menubarCompositionSnapshot(t, s.tester, "menubar-format-natural-dark")
+	closeChild()
+	// Preserve the fixed source's explicit per-menu w-64/w-44/w-40 values.
 	for _, example := range []struct {
 		configuration, trigger string
 		width                  int
-	}{{"With Checkboxes", "View", 256}, {"With Checkboxes", "Format", 224}, {"Insert", "Tools", 176}, {"Destructive", "File", 160}} {
+	}{{"With Checkboxes", "View", 256}, {"Insert", "Tools", 176}, {"Destructive", "File", 160}} {
 		choose("Menubar configuration", example.configuration)
 		click(example.trigger)
 		s = latest()

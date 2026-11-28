@@ -271,9 +271,9 @@
     "nativeLimits": "System popup positioning, tracking and styling are retained; no Flyout inset, custom six-side placement or cross-popup sibling switching during OS tracking is claimed for Native.",
     "closeOnSelect": "Flyout checkbox/radio items follow Base UI keep-open defaults; ordinary actions close. OS popup dismissal follows the platform.",
     "popupWidths": {
-      "api": "A positive finite overlay.MenubarItem.Width overrides desktop.MenubarProps.Width for that top-level styled menu. Nonpositive item values use the bar fallback; its default remains144DIPs. NaN/Inf on styled candidates are rejected. Native OS ignores visual widths.",
-      "fallbackDIPs": 224,
-      "sidesFallbackDIPs": 192,
+      "api": "A positive finite overlay.MenubarItem.Width takes precedence over a positive desktop.MenubarProps.Width. Built-in content is measured when both widths are unset. Custom item renderers use a supplied width or the 144-DIP default. Styled menus reject NaN and Inf. The OS controls system popup widths.",
+      "standardMinDIPs": 144,
+      "submenuMinDIPs": 128,
       "explicitSourceWidths": [
         {
           "recipe": "demo",
@@ -321,8 +321,8 @@
           "galleryDIPs": 176
         }
       ],
-      "checkboxFormat": "Source has no explicit width; Gallery Format falls back to224DIPs rather than inheriting View256.",
-      "naturalSizingBoundary": "Vega cn-menubar-content uses min-w-36=144DIPs with natural CSS content sizing. Unspecified Gallery menus retain native fixed224DIP fallback (sides192), which is not a measured source width. Intrinsic sizing and complete font/platform visual acceptance remain.",
+      "checkboxFormat": "Gallery Format uses measured content width. View uses its explicit 256-DIP source width.",
+      "naturalSizingBoundary": "Pinned Vega styles use min-w-36 for root menus and min-w-32 for submenus. Gallery measures standard content with the active native font and applies those minimums. Explicit submenu widths take precedence. The complete font and platform visual matrix remains acceptance work.",
       "lifecycle": "Child sibling events use the current item width before the parent reanchor. A SizeSurface backend resizes the same native surface; the standard MyGo adapter implements it. Custom backends lacking that optional capability retain Host replacement behavior.",
       "legacy": "Finite item widths forward to the existing InWindow minimum-width API; non-finite values use its safe default."
     }
