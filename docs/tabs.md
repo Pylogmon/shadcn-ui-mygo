@@ -30,4 +30,6 @@ Root 使用应用的 `*string`，空值不选中任何项；不匹配 trigger �
 
 方向键按 orientation 和 RTL 导航，跳过禁用项；Manual 模式需 Enter/Space 激活。原生 tablist 的 Controls / LabelledBy 与当前面板关联，面板是可聚焦的 region。面板可在 List 前声明，当前输入通过原生 invalidation 收敛。Inactive Content 的 builder 不调用，草稿应保存在应用模型中；不提供保留隐藏交互子树的选项。
 
+方向键和确认键在同一批输入中到达时，Enter 或 Space 激活按到该键时聚焦的标签。自动激活后立即按 Tab 或 Shift+Tab，若焦点进入面板，会交接给新选中的面板。两个入口都保留 `NoLoop` 的边界和原生的禁用跳过。
+
 运行 `go run ./examples/tabs-composition` 或 `make tabs-app` 可操作固定源的13种配置，包含实际 header 菜单、输入/动作与独立面板草稿。示例菜单显式选择同窗适配器；同一槽位也可放入 desktop Flyout 或 NativeMenu。来源与边界见 [source archive](../pkg/navigation/testdata/shadcn-tabs/README.md)。完整平台、字体与辅助技术验收仍待完成。

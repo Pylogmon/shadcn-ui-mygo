@@ -68,7 +68,7 @@ func TestTabsCompositionHeaderControlsExternalPanelAndNativeAX(t *testing.T) {
 		t.Fatal("header action became a tab")
 	}
 	r.Click("Settings")
-	if value != "settings" || changes != 1 || !r.HasText("Settings panel") {
+	if value != "settings" || changes != 1 || !r.HasText("Settings panel") || !r.Focused("Settings") {
 		t.Fatal("independent trigger did not activate panel")
 	}
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Home draft"); ok {

@@ -18,6 +18,63 @@ func tabView(selected *int, p *TabsProps) func(*ui.Context) {
 		})
 	}
 }
+
+func TestTabsKeyboardQueuesChoicesInNativeFocusOrder(t *testing.T) {
+	press := func(key ui.Key) ui.InputEvent { return ui.InputEvent{Kind: ui.InputKeyDown, Key: key} }
+	for _, manual := range []bool{false, true} {
+		s := tabsNavigation{enabled: []uint64{1, 3, 4}}
+		if s.key(press(ui.KeyRight), 1, ui.KeyLeft, ui.KeyRight, manual, true) {
+			t.Fatal("navigation consumed a key that should move native focus")
+		}
+		if !s.key(press(ui.KeyEnter), 3, ui.KeyLeft, ui.KeyRight, manual, true) {
+			t.Fatal("batched Enter did not use the newly focused tab")
+		}
+		repeat := press(ui.KeyEnter)
+		repeat.Repeat = true
+		s.key(repeat, 3, ui.KeyLeft, ui.KeyRight, manual, true)
+		if s.key(press(ui.KeyRight), 3, ui.KeyLeft, ui.KeyRight, manual, true) {
+			t.Fatal("second movement did not reach the native focus group")
+		}
+		if !s.key(press(ui.KeyRight), 4, ui.KeyLeft, ui.KeyRight, manual, true) {
+			t.Fatal("NoLoop did not stop focus at the last enabled tab")
+		}
+		want := []uint64{3, 3, 4}
+		if manual {
+			want = []uint64{3}
+		}
+		if !slices.Equal(s.choices, want) {
+			t.Fatalf("manual=%t choices=%v want %v", manual, s.choices, want)
+		}
+	}
+	s := tabsNavigation{enabled: []uint64{1, 3}}
+	s.key(press(ui.KeyRight), 1, ui.KeyLeft, ui.KeyRight, false, false)
+	s.confirmFocus(2) // A surrounding focus group moved to one of its own controls.
+	if len(s.choices) != 0 {
+		t.Fatalf("focus outside the tab list selected a tab: %v", s.choices)
+	}
+}
+
+func TestTabsKeyboardRevalidatesStableTargetsAfterReorderAndDisable(t *testing.T) {
+	keys := tabsNavigation{}
+	var chosen []string
+	order := []string{"a", "b", "c", "d"}
+	disabled := ""
+	r := ui.NewTester(func(c *ui.Context) {
+		tabs := make([]ui.Element, 0, len(order))
+		for _, key := range order {
+			tabs = append(tabs, ui.ButtonBase(c.Key(key)).Label(key).Disabled(key == disabled))
+		}
+		keys.finish(tabs, func(i int) { chosen = append(chosen, order[i]) })
+	}, 480, 250)
+	keys.choices = append(keys.choices, keys.enabled[1], keys.enabled[2], keys.enabled[3])
+	order = []string{"c", "b", "a"}
+	disabled = "c"
+	r.Frame()
+	if !slices.Equal(chosen, []string{"b"}) || len(keys.choices) != 0 || r.FramePending() {
+		t.Fatalf("queued choices followed an old index, disabled or removed tab: %v", chosen)
+	}
+}
+
 func TestTabsManualActivationAndPanelRelationships(t *testing.T) {
 	selected := 0
 	p := TabsProps{Label: "Settings", Manual: true, Items: []TabItem{{Label: "Account"}, {Label: "Unavailable", Disabled: true}, {Label: "Security"}}}

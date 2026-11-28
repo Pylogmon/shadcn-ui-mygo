@@ -36,15 +36,19 @@ type tabsCompositionRootKey string
 type tabsCompositionTriggerKey string
 type tabsCompositionContentKey string
 type tabsCompositionIndicatorKey struct{ root ui.Handle }
-type tabsCompositionState struct{ root ui.Handle }
+type tabsCompositionState struct {
+	root, panel ui.Handle
+	keyboard    tabsNavigation
+	enterPanel  string
+}
 type tabsCompositionTrigger struct {
-	value    string
-	disabled bool
-	element  ui.Element
+	value   string
+	element ui.Element
 }
 type tabsCompositionPanel struct {
 	value   string
 	element ui.Element
+	handle  ui.Handle
 }
 type tabsCompositionBuild struct {
 	root              ui.Element
@@ -58,8 +62,7 @@ type tabsCompositionBuild struct {
 	panels            []tabsCompositionPanel
 	values            map[string]bool
 	panelValues       map[string]bool
-	focus, step       int
-	userChanged       bool
+	changes           []string
 }
 
 func currentTabs(c *ui.Context) *tabsCompositionBuild {
@@ -88,7 +91,7 @@ func TabsRoot(c *ui.Context, value *string, p TabsRootProps, children func(*ui.C
 	}
 	state := ui.Local(root, "shadcn.tabs.composition", func() tabsCompositionState { return tabsCompositionState{} })
 	root.Bind(&state.root)
-	build := &tabsCompositionBuild{root: root, state: state, value: value, props: p, initial: *value, values: map[string]bool{}, panelValues: map[string]bool{}, focus: -1}
+	build := &tabsCompositionBuild{root: root, state: state, value: value, props: p, initial: *value, values: map[string]bool{}, panelValues: map[string]bool{}}
 	root.Children(func() {
 		scope := ui.Local(c.Root(), tabsCompositionScopeKey{}, func() tabsCompositionScope { return tabsCompositionScope{} })
 		previous := *scope
@@ -124,6 +127,7 @@ func TabsList(c *ui.Context, p TabsListProps, children func(*ui.Context)) ui.Ele
 	if p.Variant == TabsLine {
 		list.Background(ui.Transparent).Padding(0).Gap(8).Radius(0)
 	}
+	before := *b.value
 	list.Children(func() {
 		b.inList = true
 		defer func() { b.inList = false }()
@@ -131,6 +135,16 @@ func TabsList(c *ui.Context, p TabsListProps, children func(*ui.Context)) ui.Ele
 			children(c)
 		}
 	})
+	tabs := make([]ui.Element, len(b.triggers))
+	for i, trigger := range b.triggers {
+		tabs[i] = trigger.element
+	}
+	b.state.keyboard.finish(tabs, func(i int) { b.selectTab(b.triggers[i].value) })
+	// With batched navigation and Tab, MyGo may enter the still-mounted
+	// previous panel before the selected panel is built.
+	if before != *b.value && b.state.panel.Focused(c) {
+		b.state.enterPanel = *b.value
+	}
 	return list
 }
 
@@ -159,29 +173,11 @@ func TabsTrigger(c *ui.Context, value string, p TabsTriggerProps) ui.Element {
 	if b.props.Vertical {
 		tab.Justify(ui.Start)
 	}
-	index := len(b.triggers)
-	b.triggers = append(b.triggers, tabsCompositionTrigger{value: value, disabled: p.Disabled, element: tab})
+	b.triggers = append(b.triggers, tabsCompositionTrigger{value: value, element: tab})
+	b.state.keyboard.bind(c, tab, b.props.Vertical, b.props.Manual, b.props.NoLoop)
 	if !p.Disabled {
-		back, forth := ui.KeyLeft, ui.KeyRight
-		if c.Direction() == ui.RightToLeft {
-			back, forth = forth, back
-		}
-		if b.props.Vertical {
-			back, forth = ui.KeyUp, ui.KeyDown
-		}
-		switch {
-		case tab.Shortcut(0, back):
-			b.focus, b.step = index, -1
-		case tab.Shortcut(0, forth):
-			b.focus, b.step = index, 1
-		case tab.Shortcut(0, ui.KeyHome):
-			b.focus, b.step = -2, 1
-		case tab.Shortcut(0, ui.KeyEnd):
-			b.focus, b.step = -3, -1
-		}
 		if tab.Clicked() {
-			*b.value = value
-			b.userChanged = true
+			b.selectTab(value)
 		}
 	} else {
 		tab.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -244,7 +240,9 @@ func TabsContent(c *ui.Context, value string, p TabsContentProps, children func(
 		label = value
 	}
 	region := ui.Column(c.Key(tabsCompositionContentKey(value))).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(label).Focusable()
-	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: region})
+	handle := ui.Local(region, "shadcn.tabs.panel", func() ui.Handle { return ui.Handle{} })
+	region.Bind(handle)
+	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: region, handle: *handle})
 	region.Children(func() {
 		if children != nil {
 			children(c)
@@ -252,52 +250,46 @@ func TabsContent(c *ui.Context, value string, p TabsContentProps, children func(
 	})
 	return region
 }
-func (b *tabsCompositionBuild) finish(c *ui.Context) {
-	if b.step != 0 {
-		items := make([]TabItem, len(b.triggers))
-		for i, t := range b.triggers {
-			items[i].Disabled = t.disabled
-		}
-		from := b.focus
-		loop := !b.props.NoLoop
-		if from == -2 {
-			from = -1
-			loop = false
-		}
-		if from == -3 {
-			from = len(items)
-			loop = false
-		}
-		target := nextTab(items, from, b.step, loop)
-		if target >= 0 && target < len(b.triggers) {
-			b.triggers[target].element.Focus()
-			if !b.props.Manual {
-				*b.value = b.triggers[target].value
-				b.userChanged = true
-			}
-		}
+
+func (b *tabsCompositionBuild) selectTab(value string) {
+	if *b.value != value {
+		*b.value = value
+		b.changes = append(b.changes, value)
 	}
+}
+
+func (b *tabsCompositionBuild) finish(c *ui.Context) {
 	for _, trigger := range b.triggers {
-		// SDK LabelledBy also activates a caption click. A tab is the keyboard
-		// target itself, so retain its native focus after publishing that link.
-		retainFocus := trigger.element.Focused() || trigger.element.Clicked()
 		trigger.element.Checked(trigger.value == *b.value)
 		for _, panel := range b.panels {
 			if panel.value == trigger.value {
-				trigger.element.Controls(panel.element)
-				panel.element.LabelledBy(trigger.element)
+				relateTabPanel(c, trigger.element, panel.element)
 			}
 		}
-		if retainFocus && !trigger.disabled {
-			trigger.element.Focus()
+	}
+	b.state.panel = ui.Handle{}
+	for _, panel := range b.panels {
+		if panel.value == *b.value {
+			b.state.panel = panel.handle
+			if b.state.enterPanel == panel.value {
+				b.state.enterPanel = ""
+				if !panel.element.IsDisabled() {
+					panel.element.Focus()
+				}
+			}
 		}
 	}
-	if *b.value != b.initial {
+	if b.state.enterPanel != *b.value || !b.panelValues[*b.value] {
+		b.state.enterPanel = ""
+	}
+	if *b.value != b.initial || len(b.changes) > 0 {
 		c.Invalidate()
-		if b.userChanged {
+		if len(b.changes) > 0 {
 			b.root.SetChanged()
 			if b.props.OnValueChange != nil {
-				b.props.OnValueChange(*b.value)
+				for _, value := range b.changes {
+					b.props.OnValueChange(value)
+				}
 			}
 		}
 	}
