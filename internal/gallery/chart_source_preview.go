@@ -7,5 +7,5 @@ import "github.com/egoist/mygo/ui"
 func (s *State) chartSourcePreview(c *ui.Context) {
 	s.chartCatalogue.Initialize()
 	s.chartCatalogue.Translate = tr
-	s.chartCatalogue.View(c)
+	s.componentPreview(c, "chart", func() { s.chartCatalogue.View(c) })
 }

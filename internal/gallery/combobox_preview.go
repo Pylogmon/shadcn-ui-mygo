@@ -54,7 +54,7 @@ func (s *State) comboboxPreview(c *ui.Context) {
 	p := &s.comboboxes
 	p.initialize()
 	columns(c, func() {
-		display.Card(c.Key("combobox-basic"), func() {
+		framework := display.Card(c.Key("combobox-basic"), func() {
 			s.cardHeader(c, "Combobox", "Search a framework, choose one, or clear your selection.")
 			control.Field(c, control.FieldProps{Label: tr(c, "Framework search")}, func() ui.Element {
 				return control.ComboboxWith(c, &p.framework, &p.frameworkQuery, control.ComboboxWithProps{
@@ -63,6 +63,7 @@ func (s *State) comboboxPreview(c *ui.Context) {
 			})
 			ui.Text(c, tr(c, "Selected: ")+comboboxChoiceLabel(p.frameworks, p.framework)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
 		}).Role(ui.RoleGroup).Label(tr(c, "Framework selection"))
+		s.revealComponent("combobox", framework)
 		display.Card(c.Key("combobox-groups"), func() {
 			s.cardHeader(c, "Grouped suggestions", "Find a destination by country or city.")
 			control.Field(c, control.FieldProps{Label: tr(c, "Destination country")}, func() ui.Element {
@@ -91,7 +92,7 @@ func (s *State) comboboxPreview(c *ui.Context) {
 				})
 			})
 		}).Role(ui.RoleGroup).Label(tr(c, "Office selection"))
-		display.Card(c.Key("combobox-multiple"), func() {
+		multiple := display.Card(c.Key("combobox-multiple"), func() {
 			s.cardHeader(c, "Multiple selection", "Add technologies or use the arrow keys to move between selected items.")
 			control.Field(c, control.FieldProps{Label: tr(c, "Project technologies")}, func() ui.Element {
 				return control.MultiComboboxWith(c, &p.technologies, &p.technologyQuery, control.ComboboxWithProps{
@@ -99,6 +100,7 @@ func (s *State) comboboxPreview(c *ui.Context) {
 				})
 			})
 		}).Role(ui.RoleGroup).Label(tr(c, "Technology selection"))
+		s.revealComponent("multi-combobox", multiple)
 	})
 	display.Card(c.Key("combobox-states"), func() {
 		s.cardHeader(c, "Selection states", "Required choices and editing permissions.")

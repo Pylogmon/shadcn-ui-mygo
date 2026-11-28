@@ -126,7 +126,7 @@ Button 的[主要、描边、柔和、链接和幽灵变体](docs/button.md)可�
 同页的 [Select 源组合](examples/select-composition/README.md) 提供22个配置，保留分组／时区、100项、多选、富计划内容、逐项对齐、六侧与Dialog；源列表使用完整同窗Select，配置菜单随Flyout／Native设置切换。
 Navigation页的 [Tabs 源组合](examples/tabs-composition/README.md) 提供20个配置，包含完整Dashboard内容、两种样式、垂直／图标／禁用、双Root对照及真实header输入、动作和双路菜单。
 
-Gallery 搜索已登记的源组合名称（例如 Input、Switch、Empty、HoverCard、Menubar）后，会直接滚动到该组件的配置区；同页搜索也能重新定位。定位只执行一次，随后可正常滚动和编辑，跨页草稿保留。其他关键词继续用于查找所属页面。
+Gallery 搜索固定清单中的任一组件名称，会直达它的示例区。轮播打开交互演示，图表打开样例目录，组合框定位到可编辑的框架选择器。同页搜索也能重新定位，随后可正常滚动和编辑，跨页草稿保留。模糊关键词也可用于查找所属页面。
 该页还可配置Combobox定位/RTL/高亮，试用对象多选表单、Dialog内搜索、Grid及100项滚动窗口。
 通知的应用队列、六位置堆叠、loading更新、可阻止关闭的动作、原生滑动及完整自定义正文见 [Toast/Sonner](docs/toast.md)。
 在 Gallery 搜索 **Toast** 或 **Sonner** 可试用 15 个上游配置，包括撤销、异步更新和六种位置。[通知示例](docs/toast.md#gallery-通知示例)

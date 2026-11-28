@@ -70,7 +70,7 @@ func (s *State) carouselPreview(c *ui.Context) {
 	}
 	horizontalOptions := display.CarouselOptions{Align: &display.CarouselAlignment{Mode: align}, Loop: &p.loop, Duration: &attraction, DragFree: &p.free, SkipSnaps: &p.skip}
 	ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(20).Children(func() {
-		display.Card(c.Key("carousel-explorer"), func() {
+		explorer := display.Card(c.Key("carousel-explorer"), func() {
 			s.cardHeader(c, "Carousel", "Browse projects, change the layout and keep a note with each card.")
 			control.RadioGroup(c, &p.layout, control.RadioGroupProps{Label: tr(c, "Carousel layout"), Horizontal: true, Options: localizedOptions(c, []control.Option{
 				{Value: "full", Label: "One card"}, {Value: "half", Label: "Two cards"}, {Value: "third", Label: "Three cards"},
@@ -154,6 +154,7 @@ func (s *State) carouselPreview(c *ui.Context) {
 				ui.Text(c, tr(c, "This layout needs more projects to loop.")).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
 			}
 		}).Label(tr(c, "Carousel explorer")).Shrink(0)
+		s.revealComponent("carousel", explorer)
 
 		display.Card(c.Key("carousel-autoplay"), func() {
 			s.cardHeader(c, "Autoplay carousel", "Cards advance every two seconds. Hover or interact to pause, then press Play to resume.")

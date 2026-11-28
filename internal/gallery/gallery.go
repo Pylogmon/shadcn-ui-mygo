@@ -527,6 +527,10 @@ func (s *State) preview(c *ui.Context, t *theme.Tokens) {
 // Each component name is an alternative way to find its page. Scoring a long
 // concatenation lets unrelated names jointly outrank an actual page title.
 func creatorPageScore(item overlay.CommandItem, query string) float64 {
+	if componentSearchTarget(item.Value, query) != "" {
+		// A registered component should outrank fuzzy matches on other pages.
+		return 2
+	}
 	score := max(overlay.CommandScore(item.Label, query), overlay.CommandScore(item.Value, query))
 	for _, keyword := range item.Keywords {
 		score = max(score, overlay.CommandScore(keyword, query))

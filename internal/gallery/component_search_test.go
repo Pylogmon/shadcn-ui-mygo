@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -8,6 +9,81 @@ import (
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestCreatorComponentSearchCoversPinnedInventory(t *testing.T) {
+	data, err := os.ReadFile("../../docs/upstream.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upstream struct {
+		Components []struct{ Name string } `json:"components"`
+	}
+	if err := json.Unmarshal(data, &upstream); err != nil {
+		t.Fatal(err)
+	}
+	if len(upstream.Components) == 0 {
+		t.Fatal("pinned inventory is empty")
+	}
+	for _, component := range upstream.Components {
+		var matches []string
+		for _, page := range pages {
+			if componentSearchTarget(page.Key, component.Name) != "" {
+				matches = append(matches, page.Key)
+			}
+		}
+		if len(matches) != 1 {
+			t.Errorf("component %q needs exactly one direct preview, found %v", component.Name, matches)
+		}
+	}
+}
+
+func TestCreatorComponentSearchRevealsInteractiveExplorers(t *testing.T) {
+	s := New()
+	s.Config.ReduceMotion = true
+	r := ui.NewTester(s.View, 500, 900)
+	r.SetDirection(ui.RightToLeft)
+	for _, example := range []struct {
+		query, page, label string
+		role               ui.Role
+	}{
+		{"Combobox", "controls", "Framework search", ui.RoleComboBox},
+		{"Chart", "display", "Find chart example", ui.RoleTextField},
+		{"轮播", "display", "Carousel layout", ui.RoleRadioGroup},
+		{"组合框", "controls", "Framework search", ui.RoleComboBox},
+		{"多选组合框", "controls", "Project technologies", ui.RoleComboBox},
+		{"ChartCatalogue", "display", "Find chart example", ui.RoleTextField},
+		{"Slideshow", "display", "Carousel layout", ui.RoleRadioGroup},
+	} {
+		r.Key(ui.Cmd, ui.KeyK)
+		r.Key(ui.Cmd, ui.KeyA)
+		r.Type(example.query)
+		r.Key(0, ui.KeyEnter)
+		r.Frame()
+		if s.Page != example.page || s.Command || s.pendingPreview != "" {
+			t.Errorf("search %q reached page=%q open=%v pending=%q", example.query, s.Page, s.Command, s.pendingPreview)
+			continue
+		}
+		panel, panelFound := r.AccessByRole(ui.RoleRegion, pages[s.previewIndex].Label)
+		control, controlFound := r.AccessByRole(example.role, example.label)
+		if !panelFound || !controlFound || control.Bounds.H <= 0 || control.Bounds.Y < panel.Bounds.Y || control.Bounds.Y+control.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
+			t.Errorf("search %q did not reveal %q: %v (found %v) in %v", example.query, example.label, control.Bounds, controlFound, panel.Bounds)
+			continue
+		}
+		switch example.query {
+		case "Chart":
+			b := control.Bounds
+			r.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			r.Type("chart-bar-stacked")
+			if s.chartCatalogue.Query != "chart-bar-stacked" {
+				t.Fatal("revealed chart filter did not accept native input")
+			}
+		case "ChartCatalogue":
+			if control.Value != "chart-bar-stacked" {
+				t.Fatal("chart filter lost its draft after leaving and returning to its page")
+			}
+		}
+	}
+}
 
 // One actual narrow RTL search/edit/scroll workflow exercises the post-layout
 // reveal, including same-page searches and independently built sibling cards.
