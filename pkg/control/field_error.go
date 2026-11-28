@@ -55,11 +55,12 @@ func renderFieldError(c *ui.Context, p fieldErrorContent) ui.Element {
 	if !p.present() {
 		return ui.Element{}
 	}
-	color := theme.TokensOf(c).Destructive
+	t := theme.TokensOf(c)
+	typography := fieldStyleOf(t.Style).message
 	if p.build == nil && len(p.messages) == 1 {
-		return ui.Text(c, p.messages[0]).MinWidth(0).FontSize(14).LineHeight(20.0 / 14).FontWeight(400).TextColor(color).Role(ui.RoleAlert).Label(p.label)
+		return typography.text(c, p.messages[0]).MinWidth(0).TextColor(t.Destructive).Role(ui.RoleAlert).Label(p.label)
 	}
-	return ui.Column(c).FillWidth().MinWidth(0).FontSize(14).LineHeight(20.0 / 14).FontWeight(400).TextColor(color).Role(ui.RoleAlert).Label(p.label).Children(func() {
+	return typography.apply(ui.Column(c)).FillWidth().MinWidth(0).TextColor(t.Destructive).Role(ui.RoleAlert).Label(p.label).Children(func() {
 		if p.build != nil {
 			p.build(c)
 			return

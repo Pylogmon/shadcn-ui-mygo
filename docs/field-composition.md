@@ -1,6 +1,6 @@
 # Field 独立组合
 
-`control.FieldWith` 允许按当前界面所需的顺序组合 Label、Content、Description、真实 Control 与 Error。旧 `Field`、`FieldSet`、`FieldGroup` 便利入口保持现有布局；新的组合入口对应固定 Base/Vega 的 12 DIP Field 间距、4 DIP Content 间距和两种 Legend 字号。
+`control.FieldWith` 允许按当前界面所需的顺序组合 Label、Content、Description、真实 Control 与 Error。Field、FieldSet、FieldGroup 和独立部件跟随 `theme.Tokens.Style`。Vega 的 Field 间距是 12 DIP，Content 是 4 DIP。Lyra、Nova 和 Mira 的 Field 间距是 8 DIP，Content 是 2 DIP。顶层 FieldGroup 的间距从 Mira 的 16 DIP 到 Sera 的 40 DIP。 [八套固定样式度量](../pkg/control/testdata/shadcn-field/style-metrics.json)
 
 ```go
 control.FieldWith(c, control.FieldProps{
@@ -23,13 +23,15 @@ Scope 只在 `FieldWith` 构建回调内有效，离开后使用会 panic。可�
 
 `Label` 的 `Text` 是默认可见文字，`Label` 是自定义原生子内容的可访问名称。回调可组合 `FieldTitle` 与 Badge。整个 Choice 卡片可使用 `Choice: true`，并在回调内声明 `Content` 和 `Control`；`Selected` 由应用传入，决定外框和淡色填充。组件通过 MyGo 公开 `LabelledBy` 把实际控件命名并转发点击，不创建额外的 Radio、Checkbox 或 Tab stop。键盘与 checked 状态仍属于真实选择控件。`FieldProps.Disabled` 禁用整个组。
 
+键盘焦点进入可选卡片里的 Checkbox、Radio 或 Switch 时，整张卡片绘制当前样式的焦点环，实际控件负责键盘输入和状态。Sera 卡片使用直角和 2 DIP 焦点环。Sera 的普通标签和 Legend 按界面语言显示大写，辅助技术仍使用原文。与库内选择控件关联的简短标签使用正文大小写。
+
 `Description` 可以在 Control 前，也可以在后；`DescriptionWith` 接受完整可访问摘要和当前构建的原生内容，可包含真实 Link。未显式声明 Description 时，`FieldProps.Description` 在正文末尾作为便利回退。未声明 Label 时，`FieldProps.Label` 只作目标的可访问名称；需要可见标签时应明确调用 Label。Error 默认追加在最后，也可显式调用 `f.Error(c)` 放在任意位置；复用既有单条、多条去重列表和自定义 ErrorContent，并准确关联实际控制。
 
 `FieldProps.Invalid` 允许没有错误正文的验证状态；不会凭空创建 alert。Input、Radio、Checkbox、Switch、Select 等读取既有 Field 外观作用域。Slider 的应用 Invalid 也传给真实 thumb；它与不可能的数值约束分开，验证失败时有效范围仍可用指针和键盘调整。
 
-独立部件包括 `FieldContent`、`FieldLabel`、`FieldTitle`、`FieldDescription` / `FieldDescriptionWith`、`FieldLegend` 与 `FieldSeparator`。独立 Label 的 `Target` 只接受当前构建的真实 Element；Scope 中改用 Control 注册，以支持任意声明顺序。Legend 的 `FieldLegendDefault` 为 16 DIP，`FieldLegendLabel` 为 14 DIP；带文字 Separator 保留真实文本，线条是装饰内容。
+独立部件包括 `FieldContent`、`FieldLabel`、`FieldTitle`、`FieldDescription` / `FieldDescriptionWith`、`FieldLegend` 与 `FieldSeparator`。独立 Label 的 `Target` 接受当前构建的真实 Element。在 Scope 中用 Control 注册，支持任意声明顺序。Vega 的 `FieldLegendDefault` 为 16 DIP，`FieldLegendLabel` 为 14 DIP。带文字的 Separator 暴露真实文本，线条为装饰。
 
-`FieldSetWith` 接受 `FieldSetSlots`：Legend、Description 返回实际 Element，Content 接受当前 Context。原生 group 与这两部分建立名称/描述关系；单独 Legend 的后间距为 12 DIP，Legend 后 Description 采用源 -6 DIP 调整，之后才进入 24 DIP 内容间距。原生组合不会注入网页的后代 CSS；源 FieldGroup 的 28 DIP、紧凑选择组 12 DIP、嵌套组 16 DIP 可在返回的原生组上显式设置 Gap。
+`FieldSetWith` 的 Legend、Description 返回实际 Element，Content 接受当前 Context。原生组与这两部分建立名称和描述关系。Vega 的单独 Legend 后间距为 12 DIP，默认 Legend 后接 Description 时上移 6 DIP，之后进入 24 DIP 内容间距。调用方可以在原生组上用 `.Gap(12)` 组合紧凑选择组，或用 `.Gap(16)` 组合嵌套组。
 
 Gallery 的[源组合说明](../examples/field-composition/README.md)映射 13 个文档示例和 Create 的 10 个分区。固定 shadcn 版本为 `8ab27715521cbd4f87ae6886cd989cbb678f6de7`，已有组件/文档原文及 Vega 样式保存在 [`testdata/shadcn-field`](../pkg/control/testdata/shadcn-field/README.md)，新增应用映射在对应 source-map 中记录原文 Git blob 与 SHA。主题、菜单、校验和保存均是当前应用组合，不发送业务数据。
 

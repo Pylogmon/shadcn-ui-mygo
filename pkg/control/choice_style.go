@@ -153,5 +153,5 @@ func (s choiceMarkStyle) paint(c *ui.Context, control, visual ui.Element, checke
 		}
 	}
 	visual.Background(fill)
-	s.ring.paint(c, visual, 1, border, invalidBorder, control.FocusVisible(), invalid, s.shadow)
+	s.ring.paint(c, visual, 1, border, invalidBorder, fieldChoiceFocus(c, control), invalid, s.shadow)
 }

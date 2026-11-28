@@ -234,7 +234,50 @@ def choice_metrics(source, digest):
     }
 
 
-extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics}
+def field_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1):
+        result = re.search(pattern, rule)
+        return float(result.group(1)) * factor if result else 0
+
+    def gap(name):
+        return number(classes(name), r"(?:^| )gap-([\d.]+)", 4)
+
+    def font(rule, prefix=""):
+        match = re.search(r"(?:^| )" + re.escape(prefix) + r"text-(xs|sm|base)", rule)
+        return {"xs": 12, "sm": 14, "base": 16}[match.group(1)]
+
+    label, card, legend = [classes(name) for name in ("label", "field-label", "field-legend")]
+    radius_name = re.search(r":rounded-([\w]+)", card).group(1)
+    return {
+        "sourceSHA256": digest,
+        "gap": gap("field"),
+        "groupGap": gap("field-group"),
+        "setGap": gap("field-set"),
+        "contentGap": gap("field-content"),
+        "legendMargin": number(legend, r"(?:^| )mb-([\d.]+)", 4),
+        "legendSize": font(legend, "data-[variant=legend]:"),
+        "legendLabelSize": font(legend, "data-[variant=label]:"),
+        "labelSize": font(label),
+        "titleSize": font(classes("field-title")),
+        "descriptionSize": font(classes("field-description")),
+        "errorSize": font(classes("field-error")),
+        "uppercase": "uppercase" in label.split(),
+        "cardPadding": number(card, r"\*:data-\[slot=field\]:p-([\d.]+)", 4),
+        "cardRadius": radius[radius_name],
+        "cardRingWidth": number(card, r":ring-(?:\[)?(\d+)"),
+        "cardRingAlpha": number(card, r":ring-ring/(\d+)", .01),
+        "cardFocusBorder": ":focus-visible]:border-ring" in card,
+        "cardInputFill": "has-data-checked:bg-input/30" in card.split(),
+        "cardInputHover": ":hover:bg-input/40" in card,
+        "cardSelectedBorder": "has-data-checked:border-primary/30" in card.split(),
+    }
+
+
+extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics}
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):

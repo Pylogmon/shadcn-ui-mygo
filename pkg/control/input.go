@@ -8,7 +8,12 @@ import (
 )
 
 func Label(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(14).FontWeight(500).LineHeight(1).TextColor(theme.TokensOf(c).Foreground).Unselectable()
+	return fieldCaption(c, text, false)
+}
+
+func fieldCaption(c *ui.Context, text string, choice bool) ui.Element {
+	t := theme.TokensOf(c)
+	return fieldStyleOf(t.Style).labelForChoice(choice).text(c, text).TextColor(t.Foreground).Unselectable()
 }
 
 type FieldProps struct {
@@ -47,7 +52,7 @@ type fieldGroupLayout struct {
 // fields. A changed layout requests one correction frame; stable groups do not
 // schedule an idle render loop.
 func FieldGroup(c *ui.Context, content func()) ui.Element {
-	root := ui.Column(c).FillWidth().Gap(28)
+	root := ui.Column(c).FillWidth().Gap(fieldStyleOf(theme.TokensOf(c).Style).groupGap)
 	s := ui.Local(c.Root(), "shadcn.control.field-group", func() fieldGroupLayout { return fieldGroupLayout{} })
 	previous := *s
 	measured := ui.Local(root, "responsive-width", func() float32 { return 0 })
@@ -73,15 +78,14 @@ type FieldSetProps struct {
 }
 
 func FieldSet(c *ui.Context, p FieldSetProps, content func()) ui.Element {
-	t := theme.TokensOf(c)
-	root := ui.Column(c).FillWidth().Gap(16).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.Disabled)
+	style := fieldStyleOf(theme.TokensOf(c).Style)
+	root := ui.Column(c).FillWidth().Gap(style.setGap).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.Disabled)
 	return root.Children(func() {
 		if p.Legend != "" {
-			ui.Text(c, p.Legend).FontSize(16).FontWeight(500)
+			style.legend.text(c, p.Legend)
 		}
 		if p.Description != "" {
-			d := ui.Text(c, p.Description).FontSize(14).TextColor(t.MutedForeground)
-			root.DescribedBy(d)
+			root.DescribedBy(FieldDescription(c, p.Description))
 		}
 		if content != nil {
 			content()
@@ -92,8 +96,8 @@ func FieldSet(c *ui.Context, p FieldSetProps, content func()) ui.Element {
 // LabelFor associates an independently built label with its editor. Native
 // label activation focuses text fields and toggles checkboxes/radios/switches.
 func LabelFor(c *ui.Context, text string, editor ui.Element) ui.Element {
-	label := Label(c, text)
 	target := fieldTarget(c, editor)
+	label := fieldCaption(c, text, isFieldChoiceTarget(target))
 	if target.IsDisabled() {
 		label.Cursor(ui.CursorNotAllowed)
 		// A normally disabled ancestor already supplies the native dim layer.
@@ -116,27 +120,16 @@ func fieldTarget(c *ui.Context, root ui.Element) ui.Element {
 
 // Field links its label and helper text to the returned editor for assistive technology.
 func Field(c *ui.Context, p FieldProps, editor func() ui.Element) ui.Element {
-	t := theme.TokensOf(c)
+	style := fieldStyleOf(theme.TokensOf(c).Style)
 	messages := p.Errors
 	if p.Error != "" {
 		messages = append([]string{p.Error}, messages...)
 	}
 	errorContent := resolveFieldError(FieldErrorProps{Errors: messages, Label: p.ErrorLabel, Content: p.ErrorContent})
-	root := ui.Column(c).Gap(7).FillWidth().Disabled(p.Disabled).Role(ui.RoleGroup)
-	horizontal := p.Orientation == FieldHorizontal
-	if p.Orientation == FieldResponsive {
-		width := p.ResponsiveWidth
-		s := ui.Local(c.Root(), "shadcn.control.field-group", func() fieldGroupLayout { return fieldGroupLayout{} })
-		if width <= 0 && s.active {
-			width = s.width
-		}
-		if width <= 0 {
-			width, _ = c.Size()
-		}
-		horizontal = width >= 448
-	}
+	root := ui.Column(c).Gap(style.gap).FillWidth().Disabled(p.Disabled).Role(ui.RoleGroup)
+	horizontal := fieldIsHorizontal(c, p)
 	if horizontal {
-		root.Row().AlignItems(ui.Start).Gap(16)
+		root.Row().AlignItems(ui.Start)
 	}
 	return root.Children(func() {
 		label := p.Label
@@ -145,7 +138,7 @@ func Field(c *ui.Context, p FieldProps, editor func() ui.Element) ui.Element {
 		}
 		var title ui.Element
 		if label != "" {
-			title = Label(c, label)
+			title = ui.Row(c).Role(ui.RoleText).Label(label)
 			if horizontal {
 				width := p.LabelWidth
 				if width <= 0 {
@@ -154,20 +147,20 @@ func Field(c *ui.Context, p FieldProps, editor func() ui.Element) ui.Element {
 				title.Width(width).Shrink(0).PaddingY(8)
 			}
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(7).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(style.contentGap).Children(func() {
 			input := fieldTarget(c, fieldEditor(c, p.Invalid || errorContent.present(), editor))
 			if p.Invalid {
 				input.Invalid(true)
 			}
 			if label != "" {
+				title.Children(func() { fieldCaption(c, label, isFieldChoiceTarget(input)).AccessHidden(true) })
 				input.Label(label).LabelledBy(title)
 			}
 			if p.Required {
 				input.Description("Required")
 			}
 			if p.Description != "" {
-				desc := ui.Text(c, p.Description).FontSize(14).TextColor(t.MutedForeground)
-				input.DescribedBy(desc)
+				input.DescribedBy(FieldDescription(c, p.Description))
 			}
 			if errorContent.present() {
 				desc := renderFieldError(c, errorContent)

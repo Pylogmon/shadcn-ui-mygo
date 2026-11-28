@@ -17,7 +17,10 @@ type FieldScope struct {
 	label            ui.Element
 	target           ui.Element
 	described        []ui.Element
-	choices          []ui.Element
+	labelText        string
+	labelTheme       *theme.Tokens
+	choiceLabel      bool
+	choiceFocused    bool
 	alive            bool
 	horizontal       bool
 	hasContent       bool
@@ -37,7 +40,7 @@ func FieldWith(c *ui.Context, p FieldProps, build func(*FieldScope)) ui.Element 
 	}
 	f := &FieldScope{c: c, p: p, error: resolveFieldError(FieldErrorProps{Errors: messages, Label: p.ErrorLabel, Content: p.ErrorContent}), alive: true}
 	f.horizontal = fieldIsHorizontal(c, p)
-	f.root = ui.Column(c).FillWidth().MinWidth(0).Gap(12).Role(ui.RoleGroup).Disabled(p.Disabled).DimDisabled(false)
+	f.root = ui.Column(c).FillWidth().MinWidth(0).Gap(fieldStyleOf(theme.TokensOf(c).Style).gap).Role(ui.RoleGroup).Disabled(p.Disabled).DimDisabled(false)
 	if f.horizontal {
 		f.root.Row().AlignItems(ui.Center)
 	}
@@ -124,16 +127,22 @@ func (f *FieldScope) Label(c *ui.Context, p FieldLabelProps, build func()) ui.El
 	if f.p.Required && build == nil && p.Text != "" {
 		p.Text += " *"
 	}
-	label := FieldLabel(c, p, build)
+	t := theme.TokensOf(c)
+	style := fieldStyleOf(t.Style)
+	label := newFieldLabel(c, p, style, build != nil)
+	f.label, f.labelTheme, f.choiceLabel = label, t, p.Choice
+	if build != nil {
+		f.choiceFocused = fieldLabelChildren(c, label, p.Choice, build)
+	} else {
+		// Control may be declared before or after Label. Defer its text
+		// until the native target is known so either order gets peer styling.
+		f.labelText = p.Text
+	}
 	if f.horizontal && !p.Choice {
 		label.Grow(1)
 	}
 	if f.p.Invalid || f.error.present() {
-		label.TextColor(theme.TokensOf(c).Destructive)
-	}
-	f.label = label
-	if p.Choice {
-		f.choices = append(f.choices, label)
+		label.TextColor(t.Destructive)
 	}
 	return label
 }
@@ -180,6 +189,15 @@ func (f *FieldScope) finish() {
 	if f.horizontal && f.hasContent {
 		f.root.AlignItems(ui.Start)
 	}
+	if f.labelText != "" {
+		typography := fieldStyleOf(f.labelTheme.Style).composedLabel(!f.choiceLabel && isFieldChoiceTarget(f.target))
+		f.label.Children(func() {
+			typography.text(f.c, f.labelText).Unselectable()
+		})
+	}
+	if f.choiceLabel && (f.choiceFocused || f.target.Valid() && f.target.FocusVisible()) {
+		fieldStyleOf(f.labelTheme.Style).focusCard(f.labelTheme, f.label)
+	}
 	if !f.target.Valid() {
 		return
 	}
@@ -200,12 +218,6 @@ func (f *FieldScope) finish() {
 	if f.error.present() {
 		f.target.Invalid(true).ErrorMessage(f.errorNode)
 	}
-	for _, card := range f.choices {
-		if f.target.FocusVisible() {
-			t := theme.TokensOf(f.c)
-			card.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		}
-	}
 }
 
 // FieldLabelProps explicitly supplies the pure selection state for a choice
@@ -220,56 +232,78 @@ type FieldLabelProps struct {
 }
 
 func FieldContent(c *ui.Context, build func()) ui.Element {
-	return ui.Column(c).Grow(1).MinWidth(0).Gap(4).LineHeight(1.375).Children(build)
+	style := fieldStyleOf(theme.TokensOf(c).Style)
+	return ui.Column(c).Grow(1).MinWidth(0).Gap(style.contentGap).LineHeight(1.375).Children(build)
 }
 
 func FieldLabel(c *ui.Context, p FieldLabelProps, build func()) ui.Element {
-	name := p.Label
-	if name == "" {
-		name = p.Text
-	}
-	if name == "" && build != nil {
-		panic("control.FieldLabel: rich content needs Label or Text")
-	}
 	t := theme.TokensOf(c)
-	e := ui.Row(c).MinWidth(0).Gap(8).AlignItems(ui.Center).FontSize(14).FontWeight(500).LineHeight(1.375).Label(name).Disabled(p.Disabled).DimDisabled(false)
-	if p.Choice {
-		e.Column().FillWidth().Padding(12).Radius(t.RadiusMD()).Border(1, t.Border)
-		if p.Selected {
-			alpha, border := float32(.05), float32(.3)
-			if t.Dark {
-				alpha, border = .1, .2
-			}
-			e.Background(t.Primary.Alpha(alpha)).Border(1, t.Primary.Alpha(border))
-		} else if e.Hovered() && !p.Disabled {
-			e.Background(t.Muted.Alpha(.5))
-		}
+	style := fieldStyleOf(t.Style)
+	e := newFieldLabel(c, p, style, build != nil)
+	target := p.Target
+	if target.Valid() {
+		target = fieldTarget(c, target)
 	}
-	if p.Disabled {
-		e.Opacity(.5)
+	if build == nil && p.Text != "" {
+		typography := style.composedLabel(!p.Choice && isFieldChoiceTarget(target))
+		build = func() { typography.text(c, p.Text).Unselectable() }
 	}
-	e.Children(func() {
-		if build != nil {
-			build()
-		} else if p.Text != "" {
-			ui.Text(c, p.Text)
-		}
-	})
-	if p.Target.Valid() {
-		fieldTarget(c, p.Target).LabelledBy(e)
+	focused := fieldLabelChildren(c, e, p.Choice, build)
+	if target.Valid() {
+		target.LabelledBy(e)
+		focused = focused || p.Choice && target.FocusVisible()
+	}
+	if focused {
+		style.focusCard(t, e)
 	}
 	return e
 }
 
+func newFieldLabel(c *ui.Context, p FieldLabelProps, style fieldStyle, rich bool) ui.Element {
+	name := p.Label
+	if name == "" {
+		name = p.Text
+	}
+	if name == "" && rich {
+		panic("control.FieldLabel: rich content needs Label or Text")
+	}
+	e := style.composedLabel(false).apply(ui.Row(c)).MinWidth(0).Gap(8).AlignItems(ui.Center).Label(name).Disabled(p.Disabled).DimDisabled(false)
+	if p.Choice {
+		style.card(c, e, p)
+	}
+	if p.Disabled {
+		e.Opacity(.5)
+	}
+	return e
+}
+
+func fieldLabelChildren(c *ui.Context, e ui.Element, card bool, build func()) bool {
+	if build == nil {
+		return false
+	}
+	if !card {
+		e.Children(build)
+		return false
+	}
+	focused := false
+	scope := ui.Local(c.Root(), fieldChoiceCardKey{}, func() *bool { return nil })
+	previous := *scope
+	*scope = &focused
+	defer func() { *scope = previous }()
+	e.Children(build)
+	return focused
+}
+
 func FieldTitle(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).MinWidth(0).FontSize(14).FontWeight(500).LineHeight(1.375)
+	return fieldStyleOf(theme.TokensOf(c).Style).title.text(c, text).MinWidth(0)
 }
 
 func FieldDescription(c *ui.Context, text string) ui.Element {
 	if text == "" {
 		return ui.Element{}
 	}
-	return ui.Text(c, text).MinWidth(0).FontSize(14).FontWeight(400).LineHeight(1.5).TextColor(theme.TokensOf(c).MutedForeground)
+	t := theme.TokensOf(c)
+	return fieldStyleOf(t.Style).description.text(c, text).MinWidth(0).TextColor(t.MutedForeground)
 }
 
 func FieldDescriptionWith(c *ui.Context, label string, build func()) ui.Element {
@@ -279,7 +313,8 @@ func FieldDescriptionWith(c *ui.Context, label string, build func()) ui.Element 
 	if label == "" {
 		panic("control.FieldDescriptionWith: rich content needs an accessible label")
 	}
-	return ui.Column(c).MinWidth(0).Gap(4).FontSize(14).FontWeight(400).LineHeight(1.5).TextColor(theme.TokensOf(c).MutedForeground).Label(label).Children(build)
+	t := theme.TokensOf(c)
+	return fieldStyleOf(t.Style).description.apply(ui.Column(c)).MinWidth(0).Gap(4).TextColor(t.MutedForeground).Label(label).Children(build)
 }
 
 type FieldLegendVariant uint8
@@ -290,12 +325,18 @@ const (
 )
 
 func FieldLegend(c *ui.Context, text string, variant ...FieldLegendVariant) ui.Element {
-	font := float32(16)
-	if len(variant) > 0 && variant[0] == FieldLegendLabel {
-		font = 14
+	style := fieldStyleOf(theme.TokensOf(c).Style)
+	isLabel := len(variant) > 0 && variant[0] == FieldLegendLabel
+	typography := style.legend
+	if isLabel {
+		typography = style.legendLabel
 	}
-	return ui.Text(c, text).FontSize(font).FontWeight(500).LineHeight(1.5).Margin(0, 0, 12, 0)
+	legend := typography.text(c, text).Margin(0, 0, style.legendMargin, 0)
+	*ui.Local(legend, fieldLegendLabelKey{}, func() bool { return false }) = isLabel
+	return legend
 }
+
+type fieldLegendLabelKey struct{}
 
 type FieldSetSlots struct {
 	Legend, Description func(*ui.Context) ui.Element
@@ -305,7 +346,8 @@ type FieldSetSlots struct {
 // FieldSetWith allows native rich legend/description content while keeping
 // the group named and described. Callbacks are consumed in this build only.
 func FieldSetWith(c *ui.Context, p FieldSetProps, slots FieldSetSlots) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(24).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.Disabled).DimDisabled(false)
+	setGap := fieldStyleOf(theme.TokensOf(c).Style).setGap
+	root := ui.Column(c).FillWidth().MinWidth(0).Gap(setGap).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.Disabled).DimDisabled(false)
 	root.Children(func() {
 		if slots.Legend != nil || slots.Description != nil || p.Legend != "" || p.Description != "" {
 			// HTML's legend is outside the fieldset's flex formatting context.
@@ -327,11 +369,11 @@ func FieldSetWith(c *ui.Context, p FieldSetProps, slots FieldSetSlots) ui.Elemen
 					description = FieldDescription(c, p.Description)
 				}
 				if description.Valid() {
-					if legend.Valid() {
+					if legend.Valid() && !*ui.Local(legend, fieldLegendLabelKey{}, func() bool { return false }) {
 						description.Margin(-6, 0, 0, 0)
 					}
 					root.DescribedBy(description)
-				} else if legend.Valid() {
+				} else {
 					// A lone HTML legend's margin is the only spacing before
 					// the fieldset body; it is not also a flex-gap participant.
 					root.Gap(0)
@@ -339,7 +381,7 @@ func FieldSetWith(c *ui.Context, p FieldSetProps, slots FieldSetSlots) ui.Elemen
 			})
 		}
 		if slots.Content != nil {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(24).Children(func() { slots.Content(c) })
+			ui.Column(c).FillWidth().MinWidth(0).Gap(setGap).Children(func() { slots.Content(c) })
 		}
 	})
 	return root
@@ -348,11 +390,12 @@ func FieldSetWith(c *ui.Context, p FieldSetProps, slots FieldSetSlots) ui.Elemen
 // FieldSeparator draws a decorative rule, optionally interrupted by real text.
 func FieldSeparator(c *ui.Context, text string) ui.Element {
 	t := theme.TokensOf(c)
+	typography := fieldStyleOf(t.Style).message
 	line := func() { ui.Box(c).Height(1).Grow(1).Background(t.Border).AccessHidden(true).IgnoreInput(true) }
 	return ui.Row(c).FillWidth().MinWidth(0).Height(20).MarginY(-8).AlignItems(ui.Center).Children(func() {
 		line()
 		if text != "" {
-			ui.Text(c, text).PaddingX(8).FontSize(14).FontWeight(400).TextColor(t.MutedForeground).Background(t.Background).Shrink(0)
+			typography.text(c, text).PaddingX(8).TextColor(t.MutedForeground).Background(t.Background).Shrink(0)
 			line()
 		}
 	})

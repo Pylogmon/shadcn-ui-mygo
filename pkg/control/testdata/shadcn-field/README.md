@@ -24,7 +24,10 @@ Control target and deferred label/description/error associations; this allows
 description-before-editor, horizontal content columns and whole choice labels
 without retaining frame objects. `FieldSetWith` provides native legend and
 description elements. Choice selection colors are explicit application values
-instead of CSS descendant queries. The legacy convenience layouts remain.
+instead of CSS descendant queries. Field spacing, type and choice-card
+metrics follow the shared visual profile. `style-metrics.json` is generated
+from the eight verified stylesheets by
+`../shadcn-button-styles/metrics.py <css-directory> field`.
 
 FieldProps.Invalid propagates validation without requiring an error message;
 Slider now carries this state to actual native thumbs while keeping valid

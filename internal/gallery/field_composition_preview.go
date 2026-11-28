@@ -166,7 +166,7 @@ func (p *fieldCompositionPreviewState) previewWidth() float32 {
 }
 
 func fieldCompositionGroup(c *ui.Context, build func()) ui.Element {
-	return control.FieldGroup(c, build).Gap(28)
+	return control.FieldGroup(c, build)
 }
 
 func fieldSet(c *ui.Context, title, description string, label bool, content func(*ui.Context)) ui.Element {

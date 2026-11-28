@@ -162,6 +162,7 @@ func checkboxState(c *ui.Context, state *ui.CheckState, label string, p Checkbox
 // choiceControl keeps the native control as the only keyboard/AX target. The
 // visual children can be rich labels without creating nested native controls.
 func choiceControl(root ui.Element, alignSelf ui.Align, label, description string, disabled, invalid, custom bool) bool {
+	*ui.Local(root, fieldChoiceTargetKey{}, func() bool { return false }) = true
 	root.AlignSelf(alignSelf).MinWidth(0).MaxWidthPercent(100).Gap(8).AlignItems(ui.Center).
 		Label(label).Description(description).Disabled(disabled).DimDisabled(false).Invalid(invalid).
 		FocusRing(false).Cursor(ui.CursorPointer).FontSize(14).LineHeight(1.375)
@@ -262,7 +263,7 @@ func Switch(c *ui.Context, on *bool, p SwitchProps) ui.Element {
 		if rich {
 			track.Margin(2, 0, 0, 0)
 		}
-		style.ring.paint(c, track, style.borderWidth, border, choiceInvalidBorder(t), root.FocusVisible(), p.Invalid, style.trackShadow)
+		style.ring.paint(c, track, style.borderWidth, border, choiceInvalidBorder(t), fieldChoiceFocus(c, root), p.Invalid, style.trackShadow)
 		track.Children(func() {
 			thumb := ui.Box(c).Size(size.thumbWidth, size.thumbHeight).Shrink(0).Radius(radius).Background(knob)
 			if style.thumbShadow {
