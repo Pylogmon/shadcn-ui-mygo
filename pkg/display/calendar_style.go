@@ -1,0 +1,108 @@
+package display
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+)
+
+type calendarStyle struct {
+	padding, cell, radius                         float32
+	captionHeight, captionStart, captionEnd       float32
+	captionRing, captionRingAlpha                 float32
+	captionShadow, captionFill, captionBorderless bool
+	captionUppercase                              bool
+}
+
+func calendarStyleOf(preset theme.Style) calendarStyle {
+	s := calendarStyle{padding: 12, cell: 32, radius: .8, captionHeight: 32, captionStart: 8, captionEnd: 4, captionRing: 3, captionRingAlpha: .5}
+	switch preset.Normalized() {
+	case theme.StyleVega:
+		s.captionShadow = true
+	case theme.StyleNova, theme.StyleLyra:
+		s.padding, s.cell, s.captionHeight, s.captionStart = 8, 28, 24, 6
+		if preset == theme.StyleLyra {
+			s.radius, s.captionRing = 0, 1
+		}
+	case theme.StyleMira:
+		s.cell, s.captionHeight, s.captionEnd, s.captionRing, s.captionRingAlpha = 24, 28, 6, 2, .3
+		s.captionFill = true
+	case theme.StyleMaia, theme.StyleLuma, theme.StyleRhea, theme.StyleSera:
+		s.captionStart, s.captionEnd = 12, 8
+		switch preset {
+		case theme.StyleMaia:
+			s.radius = 2.6
+		case theme.StyleLuma:
+			s.radius, s.captionRingAlpha = 2.6, .3
+		case theme.StyleRhea:
+			s.radius, s.captionRingAlpha, s.captionBorderless = 1.8, .3, true
+		case theme.StyleSera:
+			s.radius, s.captionRing, s.captionRingAlpha, s.captionUppercase = 0, 2, .3, true
+		}
+	}
+	return s
+}
+
+// CalendarCellSize reports the default day square for the current shared style.
+// Responsive layouts may use it as an upper bound for CalendarProps.CellSize.
+func CalendarCellSize(c *ui.Context) float32 { return calendarStyleOf(theme.TokensOf(c).Style).cell }
+
+func (s calendarStyle) captionText(c *ui.Context, title, locale string) ui.Element {
+	font, weight, tracking := float32(14), 500, float32(0)
+	display := title
+	if s.captionUppercase {
+		display = cases.Upper(language.Make(locale)).String(title)
+		font, weight, tracking = 12, 600, .025
+	}
+	font = theme.ControlFontSize(c, font, 0)
+	return ui.Text(c, display).Label(title).FontSize(font).FontWeight(weight).LetterSpacing(font * tracking).SingleLine()
+}
+
+func (s calendarStyle) captionSelect(c *ui.Context, trigger ui.Element) ui.Element {
+	t := theme.TokensOf(c)
+	border, fill := t.Input, ui.Transparent
+	if s.captionBorderless {
+		border = ui.Transparent
+	}
+	if s.captionFill {
+		opacity := float32(.2)
+		if t.Dark {
+			opacity = .3
+		}
+		fill = t.Input.Alpha(opacity)
+	}
+	height := max(s.captionHeight, theme.ControlFontSize(c, 14, 0)+8)
+	trigger.Height(height).MinHeight(height).PaddingX(s.captionEnd).PaddingStart(s.captionStart).Gap(4).
+		Background(fill).Radius(t.Radius * s.radius).FocusRing(false).NoShadow()
+	if s.captionShadow {
+		trigger.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+	}
+	if trigger.FocusVisible() && !trigger.IsDisabled() {
+		border = t.Ring
+		trigger.Shadow(0, 0, 0, s.captionRing, t.Ring.Alpha(s.captionRingAlpha))
+	}
+	return trigger.Border(1, border)
+}
+
+func calendarNavVariant(p CalendarProps) control.Variant {
+	if p.NavigationVariant != nil {
+		return *p.NavigationVariant
+	}
+	return control.Ghost
+}
+
+func (s calendarStyle) navigationButton(c *ui.Context, label string, disabled, previous bool, size float32, variant control.Variant) ui.Element {
+	button := ui.ButtonBase(c).Label(label).Absolute().Top(s.padding).ZIndex(1)
+	control.StyleButtonSurface(c, button, button, control.ButtonProps{Variant: variant, Size: control.Icon, Disabled: disabled})
+	return button.Size(size, size).Padding(0).Children(func() {
+		angle := float32(-90)
+		if previous != (c.Direction() == ui.RightToLeft) {
+			angle = 90
+		}
+		icon := min(size, float32(16))
+		indicator.ChevronDown(c).Size(icon, icon).Rotate(angle)
+	})
+}

@@ -2,13 +2,15 @@
 
 `pkg/display` 的 Calendar 和日期输入都使用真实的 `time.Time`。历法决定民用年月日的划分与显示；解析规则由应用提供。可运行示例见 [date-composition](../examples/date-composition/README.md)，运行 `go run ./examples/date-composition` 或 `make dates-app`（`build/Shadcn Dates.app`）。
 
-`CalendarWith`、`CalendarMultiple` 与 `CalendarRange` 共用 `CalendarProps.AlignSelf`，作用于整个日历的外层容器，零值保留 `ui.Start`。设置 `ui.Center` 可在横排中垂直居中、纵排中水平居中，并保留自然宽度；普通 `Calendar` 的默认布局保持不变，返回元素仍可链式配置对齐。
+`CalendarWith`、`CalendarMultiple` 与 `CalendarRange` 共用 `CalendarProps.AlignSelf`，作用于整个日历的外层容器，零值为 `ui.Start`。设置 `ui.Center` 可在横排中垂直居中、纵排中水平居中，并保留自然宽度。普通 `Calendar` 是带有 `Browse()` 的 MyGo 原生日历，外层内边距随样式变化。
+
+组合日历和自绘日期选择器跟随八套共享样式。样式决定日期格、翻月按钮、周数列、月份下拉框和日期范围圆角。`CellSize` 可覆盖日期格边长，默认由 `CalendarCellSize(c)` 提供，Mira 为 24 DIP，Nova 和 Lyra 为 28 DIP，其余为 32 DIP。`NavigationVariant` 可指定翻月按钮的按钮变体，省略时使用 Ghost。打开后切换样式可保留浏览的月份、键盘焦点和已选日期。 [固定日历源码](../pkg/display/testdata/shadcn-calendar/shadcn/calendar.tsx) · [固定 CSS 度量](../pkg/display/testdata/shadcn-calendar/style-metrics.json)
 
 ## Gallery 上游示例
 
 搜索 **Calendar** 或「日历组合」可打开 13 个文档和 14 个 Create 配置。可选择单日、多日和日期范围，打开月份与年份菜单，查看已预订日期、平日与周末的每晚价格，以及波斯历、英阿希语言切换和西班牙语三个月布局。窄时多个月份纵向排列。日期选择器在独立窗口中显示日历，带下拉菜单的版本用「完成」关闭。带时间的示例使用原生时间编辑器和单独的秒数栏。[固定文档](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/calendar.mdx) · [Create 配置](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/calendar-example.tsx)
 
-用 `CalendarProps.CellSize` 设置日期格边长，默认 32 DIP。`DayDescription` 可以为读屏补充房价或已预订状态。`Locale` 单独设置一个日历的语言和 Gregorian 周起点。需要地区周数时，可用 `FirstWeekContainsDate` 指定一月第几日属于第一周，默认周数规则为 ISO。
+`DayDescription` 可以为读屏补充房价或已预订状态。`Locale` 单独设置一个日历的语言和 Gregorian 周起点。需要地区周数时，可用 `FirstWeekContainsDate` 指定一月第几日属于第一周，默认周数规则为 ISO。
 
 搜索 **Date Picker** 或「日期选择器」可打开固定指南的 9 个配置，包括内联用法、单日、范围、出生日期、可编辑日期、日期与时间、自然语言，以及英阿希方向切换。基础版和范围版选日后保留弹窗，出生日期和日期与时间版选日后关闭。范围版可调整已有范围的任一端，窄窗口会纵排两个月。时间使用原生时间输入与独立秒数栏，选日不改变时间。 [固定 Date Picker 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/date-picker.mdx) · [React DayPicker 范围规则](https://github.com/gpbl/react-day-picker/blob/v9.8.1/src/utils/addToRange.ts)
 

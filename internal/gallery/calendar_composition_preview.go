@@ -153,7 +153,7 @@ func (p *calendarCompositionPreviewState) calendarProps(c *ui.Context, d *calend
 			return control.NativeSelect(ctx, choice, options)
 		}
 	}
-	size, columns := float32(32), float32(7)
+	size, columns := display.CalendarCellSize(c), float32(7)
 	switch p.recipe {
 	case "caption", "create-single", "create-date-dropdowns":
 		props.Caption = display.CalendarCaptionDropdown
@@ -344,12 +344,19 @@ func (p *calendarCompositionPreviewState) popup(c *ui.Context, h *desktop.Host, 
 	}
 	recipe := p.recipe
 	settings := p.calendarProps(c, d, width)
-	popupWidth := 260
-	if settings.NumberOfMonths > 1 && !settings.VerticalMonths {
-		popupWidth = 506
+	popupWidth, popupHeight := 36+int(7*settings.CellSize), 344
+	if recipe == "create-date-dropdowns" {
+		popupHeight += 56
+	}
+	if settings.NumberOfMonths > 1 {
+		if settings.VerticalMonths {
+			popupHeight = 680
+		} else {
+			popupWidth = 58 + int(14*settings.CellSize)
+		}
 	}
 	zero := float32(0)
-	if err := build(c, h, key, anchor, &d.open, desktop.PopoverProps{Label: label, Width: popupWidth, Height: 300, FitContent: true,
+	if err := build(c, h, key, anchor, &d.open, desktop.PopoverProps{Label: label, Width: popupWidth, Height: popupHeight, FitContent: true,
 		Placement: mygo.PlacementBottomStart, ContentPadding: &zero, Revision: uint64(popupWidth)}, func(child *ui.Context) {
 		if recipe == "create-date-range" {
 			calendar := display.CalendarRange(child, &d.rangeValue, settings).Border(0, ui.Transparent).Background(ui.Transparent)

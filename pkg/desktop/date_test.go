@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -29,6 +30,56 @@ func pickerChild(t *testing.T, b *fakeBackend) *ui.Tester {
 	r := ui.NewTester(b.surfaces[len(b.surfaces)-1].view, 680, 500)
 	r.Advance(250 * time.Millisecond)
 	return r
+}
+
+func TestDesktopDatePickerRestylesCalendarAndNavigationInPlace(t *testing.T) {
+	b := &fakeBackend{}
+	host := NewHostWithBackend(b)
+	tokens := theme.Light()
+	tokens.Primary = ui.RGB(220, 20, 40)
+	value := desktopCivil(2032, time.January, 6)
+	variant := control.Ghost
+	p := DatePickerProps{Label: "Styled date", Calendar: display.CalendarProps{NavigationVariant: &variant}}
+	opts := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Scope(c, tokens).Padding(12).Children(func() {
+			host.BeginFrame()
+			defer host.EndFrame()
+			if _, err := DatePicker(c, host, "styled", &value, p); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}, 420, 180, opts)
+	if err := parent.Click("Styled date"); err != nil {
+		t.Fatal(err)
+	}
+	child := pickerChild(t, b)
+	nav := func(width float32, filled bool) {
+		t.Helper()
+		button, ok := child.AccessByRole(ui.RoleButton, "Previous month")
+		r := button.Bounds
+		pixel := child.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+4))
+		if !ok || r.W != width || (pixel.R == 220 && pixel.G == 20) != filled {
+			t.Fatalf("previous button bounds=%+v pixel=%v, want width %v and filled=%v", r, pixel, width, filled)
+		}
+	}
+	nav(32, false)
+	surface := b.surfaces[0]
+	invalidates := surface.invalidates
+	variant = control.Default
+	parent.Frame()
+	child.Frame()
+	nav(32, true)
+	if surface.invalidates <= invalidates {
+		t.Fatal("changing the navigation variant did not refresh the open child")
+	}
+	tokens.Style = theme.StyleMira
+	parent.Frame()
+	child.Frame()
+	nav(24, true)
+	if len(b.surfaces) != 1 || surface.closes != 0 || value != desktopCivil(2032, time.January, 6) {
+		t.Fatal("style change reopened the window or committed a date")
+	}
 }
 
 func TestDesktopDatePickerPairsSeparateContextAndCommitOnce(t *testing.T) {

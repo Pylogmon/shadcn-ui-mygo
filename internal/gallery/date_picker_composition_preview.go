@@ -123,18 +123,19 @@ func datePickerPreviewCalendar(c *ui.Context, width, maxCell float32) display.Ca
 func (p *datePickerCompositionPreviewState) selectDate(c *ui.Context, host *desktop.Host, draft *datePickerRecipeDraft, width float32) {
 	label, placeholder, locale := "", tr(c, "Pick a date"), c.Locale()
 	triggerWidth, popupWidth, popupHeight := float32(212), 260, 300
-	calendar := datePickerPreviewCalendar(c, width, 32)
+	calendar := datePickerPreviewCalendar(c, width, display.CalendarCellSize(c))
 	var leading, trailing *ui.SVG
 	keepOpen, rangeMode := true, p.recipe == "range"
 	if rangeMode {
 		label, triggerWidth, leading = tr(c, "Date Picker Range"), 240, outlined.CalendarToday()
 		calendar.NumberOfMonths = 2
 		calendar.ExtendRange = true
-		calendar.VerticalMonths = width < 506
+		rangeWidth := 58 + 14*display.CalendarCellSize(c)
+		calendar.VerticalMonths = width < rangeWidth
 		if calendar.VerticalMonths {
 			popupHeight = 560
 		} else {
-			popupWidth = 506
+			popupWidth = int(rangeWidth)
 		}
 	}
 	formatOptions := i18n.DateOptions{Skeleton: "yMMMMd"}
@@ -265,7 +266,7 @@ func (p *datePickerCompositionPreviewState) editable(c *ui.Context, host *deskto
 	natural := p.recipe == "natural"
 	label, placeholder := tr(c, "Subscription Date"), "June 01, 2025"
 	fieldWidth := float32(192)
-	calendar := datePickerPreviewCalendar(c, width, 32)
+	calendar := datePickerPreviewCalendar(c, width, display.CalendarCellSize(c))
 	parse := func(text string) (time.Time, error) { return datedemo.Exact(text, now.Location()) }
 	parseError := tr(c, "Enter a date like June 01, 2025 or 2025-06-01.")
 	props := display.DatePickerInputProps{TriggerLabel: tr(c, "Select date")}

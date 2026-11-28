@@ -1241,6 +1241,35 @@ def navigation_menu_metrics(source, digest):
     }
 
 
+def calendar_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-calendar" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        return 4 * float(next(word.removeprefix(prefix) for word in words if word.startswith(prefix)))
+
+    root, dropdown, caption = (classes(suffix) for suffix in ("", "-dropdown-root", "-caption-label"))
+    corners = next((re.fullmatch(r"\[--cell-radius:var\(--radius-([\w-]+)\)\]", word) for word in root
+                    if word.startswith("[--cell-radius:var(")), None)
+    fill = "bg-input/20" in caption
+    return {
+        "sourceSHA256": digest,
+        "padding": spacing(root, "p-"),
+        "cell": 4 * int(re.search(r"--cell-size:--spacing\((\d+)\)", " ".join(root))[1]),
+        "radius": radius[corners[1]] if corners else 0,
+        "captionHeight": spacing(caption, "h-"),
+        "captionStart": spacing(caption, "pl-"),
+        "captionEnd": spacing(caption, "pr-"),
+        "captionRing": int(re.search(r"has-focus:ring-\[?(\d+)", " ".join(dropdown))[1]),
+        "captionRingAlpha": int(re.search(r"has-focus:ring-ring/(\d+)", " ".join(dropdown))[1]) / 100,
+        "captionShadow": "shadow-xs" in dropdown,
+        "captionFill": fill,
+        "captionBorderless": "border-transparent" in dropdown,
+        "captionUppercase": "uppercase" in caption,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1250,6 +1279,7 @@ extractors = {
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
+    "calendar": calendar_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

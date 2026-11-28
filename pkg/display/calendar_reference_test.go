@@ -25,7 +25,7 @@ func TestCalendarFixedReferenceArchive(t *testing.T) {
 	if err = json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Commit != "8ab27715521cbd4f87ae6886cd989cbb678f6de7" || len(m.Files) != 31 {
+	if m.Commit != "8ab27715521cbd4f87ae6886cd989cbb678f6de7" || len(m.Files) != 32 {
 		t.Fatal("wrong fixed calendar references")
 	}
 	for _, file := range m.Files {

@@ -3,6 +3,13 @@
   "commit": "8ab27715521cbd4f87ae6886cd989cbb678f6de7",
   "files": [
     {
+      "archive": "shadcn/calendar.tsx",
+      "sourcePath": "apps/v4/registry/bases/base/ui/calendar.tsx",
+      "gitBlob": "568ab9fd00a03d1651d1b42cb8915eed282cf1a4",
+      "sha256": "0a492edf3888b88a5505786c48165159285cfde7e6c52eb5e4c2fdc44b09ba21",
+      "origin": "https://raw.githubusercontent.com/shadcn-ui/ui/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/calendar.tsx"
+    },
+    {
       "archive": "shadcn/examples/calendar-hijri.tsx",
       "sourcePath": "apps/v4/examples/base/calendar-hijri.tsx",
       "gitBlob": "44ef99307f2317ce8aa68043b77e8fca6c8b2b33",

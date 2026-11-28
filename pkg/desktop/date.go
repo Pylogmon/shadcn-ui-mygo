@@ -68,6 +68,7 @@ type pickerOptions struct {
 	KeepOpenOnSelect, LiveRange                                      bool
 	CalendarLabel, CalendarLocale                                    string
 	CalendarCellSize                                                 uint32
+	CalendarNavigationVariant                                        control.Variant
 	FirstWeekContainsDate                                            int
 	Month, DefaultMonth, StartMonth, EndMonth, MinDate, MaxDate      time.Time
 	Location                                                         *time.Location
@@ -91,6 +92,10 @@ func pickerOptionsOf(p DatePickerProps) pickerOptions {
 	if q.Direction != nil {
 		direction = int(*q.Direction)
 	}
+	variant := control.Ghost
+	if q.NavigationVariant != nil {
+		variant = *q.NavigationVariant
+	}
 	var month time.Time
 	if q.Month != nil {
 		month = *q.Month
@@ -104,7 +109,7 @@ func pickerOptionsOf(p DatePickerProps) pickerOptions {
 	}
 	return pickerOptions{Placeholder: p.Placeholder, Label: p.Label, Format: p.Format, TimeLabel: p.TimeLabel, ApplyLabel: p.ApplyLabel, CancelLabel: p.CancelLabel,
 		Disabled: p.Disabled, ShowTime: p.ShowTime, Confirm: p.Confirm, KeepOpenOnSelect: p.KeepOpenOnSelect, LiveRange: p.LiveRange,
-		CalendarLabel: q.Label, CalendarLocale: q.Locale, CalendarCellSize: math.Float32bits(q.CellSize), FirstWeekContainsDate: q.FirstWeekContainsDate,
+		CalendarLabel: q.Label, CalendarLocale: q.Locale, CalendarCellSize: math.Float32bits(q.CellSize), CalendarNavigationVariant: variant, FirstWeekContainsDate: q.FirstWeekContainsDate,
 		Month: month, DefaultMonth: q.DefaultMonth, StartMonth: q.StartMonth, EndMonth: q.EndMonth, MinDate: q.MinDate, MaxDate: q.MaxDate, Location: q.Location, WeekStartsOn: week,
 		NumberOfMonths: q.NumberOfMonths, Caption: int(q.Caption), Min: q.Min, Max: q.Max, CalendarSystem: q.System, CalendarDirection: direction,
 		HideOutside: q.HideOutsideDays, FixedWeeks: q.FixedWeeks, WeekNumbers: q.WeekNumbers, DisableNavigation: q.DisableNavigation,
