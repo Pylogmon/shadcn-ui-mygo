@@ -39,6 +39,16 @@ control.ToggleGroup(c, &formatting, control.ToggleGroupProps{
 
 Spacing 为 nil 使用 8 DIP，指向零则合并边框和外角；Vertical 支持竖向组合。单选组允许取消当前值。`Changed()` 与值回调在同一次用户事件中报告，空闲帧不重复；回调得到独立的 slice。
 
+传入 `nil` 作为状态绑定时，Toggle 和 Toggle Group 会在组件内保存状态。
+`DefaultPressed` 与 `DefaultValues` 只在挂载时读取。传入指针时，以调用方的值为准。
+例如 `control.Toggle(c, nil, "Bookmark", control.ToggleProps{DefaultPressed: true})`
+会从按下状态开始。 [固定 Base UI Toggle](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toggle/Toggle.tsx#L27-L66) · [固定 Base UI Toggle Group](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toggle-group/ToggleGroup.tsx#L27-L59)
+
+用 `OnBeforePressedChange` 判断是否接受一次切换，或用 `OnBeforeValueChange`
+判断整组拟议值。例如，组的回调 `func(next []string) bool { return len(next) > 0 }`
+会保留最后一个选中项。拦截和通知各收到独立的切片。拒绝时保留原状态，
+`Changed()` 和成功回调只报告已接受的用户输入。 [固定 Base UI 组变更规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toggle-group/ToggleGroup.tsx#L60-L83)
+
 Toggle 可用 Icon/EndIcon 或 Content 定制视觉。所有 Content/ItemContent 槽位为非交互内容；真实输入和可访问性由外围原生控件承担。图标按钮应提供明确 Label，Rich Content 仍应同时提供可访问名称与描述。
 
 `ToggleGroupProps.ItemStyle` 接收当前帧的原生按钮、对应选项以及更新后的按下状态。它在默认样式和合并边框之后运行，可以调整按钮尺寸、圆角或按下时的背景。Gallery 的字重选择器用它将 `Aa` 和说明放入 64 × 64 DIP 按钮，星标、爱心和书签组合用它保留透明背景并切换图标填充。
