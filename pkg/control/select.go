@@ -24,7 +24,9 @@ type SelectProps struct {
 	OnChange func(string)
 	// ItemContent customizes option content without replacing native option
 	// behavior or its accessible text label.
-	ItemContent    func(*ui.Context, Option)
+	ItemContent func(*ui.Context, Option)
+	// TriggerContent draws the selected option. NativeSelect keeps the option's
+	// accessible value and uses it as the name when no label is supplied.
 	TriggerContent func(*ui.Context, Option)
 	// Content configures styled listbox placement. NativeSelect uses OS placement.
 	Content SelectContentProps
@@ -129,12 +131,14 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 	if label == "" {
 		label = "Select an option"
 	}
-	if p.Label != "" {
-		tr.Label(p.Label)
+	customTrigger := found && p.TriggerContent != nil
+	name := p.Label
+	if name == "" && customTrigger {
+		name = label
 	}
-	tr.Value(label).Children(func() {
-		if found && p.TriggerContent != nil {
-			ui.Row(c).Grow(1).MinWidth(0).IgnoreInput(true).Children(func() { p.TriggerContent(c, chosen) })
+	tr.Label(name).Value(label).Children(func() {
+		if customTrigger {
+			ui.Row(c).Grow(1).MinWidth(0).IgnoreInput(true).AccessHidden(true).Children(func() { p.TriggerContent(c, chosen) })
 		} else {
 			text := ui.Text(c, label).Grow(1).SingleLine()
 			if !found {

@@ -474,6 +474,66 @@ func TestNativeSelectUsesFieldAppearanceAndKeyboardFocus(t *testing.T) {
 	}
 }
 
+func TestNativeSelectCustomTriggerKeepsOneAccessibleControl(t *testing.T) {
+	for _, name := range []string{"value", "explicit label", "field label"} {
+		t.Run(name, func(t *testing.T) {
+			selected := "go"
+			changes, artworkActions := 0, 0
+			wantName := "Go"
+			if name != "value" {
+				wantName = "Language"
+			}
+			r := tester(func(c *ui.Context) {
+				props := SelectProps{Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}},
+					TriggerContent: func(c *ui.Context, _ Option) {
+						if ui.Button(c, "Artwork").Clicked() {
+							artworkActions++
+						}
+					}, OnChange: func(string) { changes++ }}
+				if name == "field label" {
+					FieldWith(c, FieldProps{}, func(field *FieldScope) {
+						field.Label(c, FieldLabelProps{Text: "Language"}, nil)
+						field.Control(c, func() ui.Element { return NativeSelect(c, &selected, props) })
+					})
+				} else {
+					if name == "explicit label" {
+						props.Label = "Language"
+					}
+					NativeSelect(c, &selected, props)
+				}
+				ui.Button(c, "After select")
+			})
+			checkTrigger := func(label, value string) {
+				t.Helper()
+				trigger, ok := r.AccessByRole(ui.RoleMenuButton, label)
+				if !ok || trigger.Value != value {
+					t.Errorf("expected native trigger %q with value %q, got %+v", label, value, r.AccessAll())
+				}
+				if _, exposed := r.AccessByRole(ui.RoleButton, "Artwork"); exposed {
+					t.Error("custom artwork exposed a second accessible button")
+				}
+			}
+			checkTrigger(wantName, "Go")
+			r.Key(0, ui.KeyTab)
+			if !r.Focused(wantName) {
+				t.Error("Tab did not focus the select")
+			}
+			r.Key(0, ui.KeyEnter)
+			if err := r.ChooseMenuItem("Rust"); err != nil {
+				t.Fatal(err)
+			}
+			if name == "value" {
+				wantName = "Rust"
+			}
+			checkTrigger(wantName, "Rust")
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("After select") || changes != 1 || artworkActions != 0 {
+				t.Fatalf("expected one native selection and Tab to the next control, changes=%d artwork actions=%d", changes, artworkActions)
+			}
+		})
+	}
+}
+
 func TestMultiComboboxSelectionRemovalAndLimit(t *testing.T) {
 	selected := []string{}
 	query := ""
