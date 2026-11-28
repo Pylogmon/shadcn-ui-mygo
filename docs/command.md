@@ -47,7 +47,22 @@ overlay.Command(c, &query, overlay.CommandProps{
 
 `Filter` 返回正数匹配分数，组内按分数稳定排序，分组按最高分排序，未分组结果位于分组之前。空查询保持注册顺序并绕过过滤器，清空后恢复原顺序。`NoFilter` 让应用自行提供过滤后的结果。`Loading` 显示加载状态并暂停选择，`Disabled` 禁止输入/选择，`EmptyContent` / `LoadingContent` 可自定义状态内容。
 
-给 `CommandItem` 设置 `ForceMount: true`，可以在过滤时保留「打开帮助」之类的常驻动作。带分组的常驻项保留组标题，整组常驻时为各项设置这个选项。搜索排序时常驻项位于组内的匹配项之后，彼此保留原顺序。普通命令都未匹配时，空状态与常驻动作一起显示，并共享 `MaxHeight`。常驻项仍遵守禁用和加载状态。[cmdk 1.1.1 常驻项](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L625-L644)
+给 `CommandItem` 设置 `ForceMount: true`，可以在过滤时保留「打开帮助」之类的常驻动作。搜索排序时常驻项位于组内的匹配项之后，彼此保留原顺序。普通命令都未匹配时，空状态与常驻动作一起显示，并共享 `MaxHeight`。常驻项仍遵守禁用和加载状态。[cmdk 1.1.1 常驻项](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L625-L644)
+
+在 `CommandProps.Groups` 中设置 `ForceMount: true`，可以让同组命令默认常驻。单个命令可通过 `FilterInForcedGroup: true` 继续按查询过滤。分组项在 `Items` 中按组排列，`GroupKey` 用于排序和键盘导航，`CommandGroup.Label` 用于展示标题。省略 `GroupKey` 时沿用 `CommandItem.Group` 作为分组键和默认标题，因此已有用法照常工作。翻译标题时可以保留键，同名组也可以用不同的键。组标题随可见命令一起显示。[cmdk 1.1.1 常驻分组](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L685-L718)
+
+```go
+overlay.Command(c, &query, overlay.CommandProps{
+    Groups: map[string]overlay.CommandGroup{
+        "help": {Label: "Help", ForceMount: true},
+    },
+    Items: []overlay.CommandItem{
+        {Value: "open", Label: "Open project"},
+        {Value: "help", Label: "Open help", GroupKey: "help"},
+        {Value: "contact", Label: "Contact support", GroupKey: "help", FilterInForcedGroup: true},
+    },
+})
+```
 
 使用 `CommandItem{Separator: true, AlwaysRender: true}` 可以在搜索时保留分隔线。分隔线和结果一起滚动，普通选项继续按实际命令编号和导航。空结果时会一并显示分隔线和空状态。[cmdk 1.1.1 分隔线](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L723-L733)
 
@@ -61,7 +76,7 @@ overlay.Command(c, &query, overlay.CommandProps{
 
 ## Gallery 命令面板
 
-搜索 **Command** 或 **命令面板** 可试用 12 个上游配置，包括内嵌搜索、禁用选项、分组、快捷键提示、23 项虚拟列表和英阿希三语。各配置分别保存查询和所选命令。本地状态会显示选中的命令，弹窗可用 Escape 关闭并回到打开按钮。
+搜索 **Command** 或 **命令面板** 可试用 12 个上游配置，包括内嵌搜索、禁用选项、分组、快捷键提示、23 项虚拟列表和英阿希三语。「常驻命令分组」另有帮助和快捷键操作示例。各配置分别保存查询和所选命令。本地状态会显示选中的命令，弹窗可用 Escape 关闭并回到打开按钮。
 
 示例里的快捷键文字沿用上游展示。Backspace 和剪贴板按键保留原生编辑行为。需要让快捷键执行应用动作时，可传入 `CommandBinding`。
 

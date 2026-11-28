@@ -36,6 +36,7 @@ var commandCompositionRecipes = []control.Option{
 	{Value: "create-shortcuts", Label: "Create: Command with Shortcuts"},
 	{Value: "create-groups", Label: "Create: Command with Groups"},
 	{Value: "create-many", Label: "Create: Many Command Groups and Items"},
+	{Value: "retained-groups", Label: "Retained command groups"},
 }
 
 const (
@@ -131,6 +132,13 @@ func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, b
 		return commandSourceSettings, true
 	case "scrollable", "create-many":
 		return commandSourceMany, true
+	case "retained-groups":
+		return []overlay.CommandItem{
+			{Value: "Open project", GroupKey: "workspace", Icon: outlined.Folder()},
+			{Value: "Calendar", GroupKey: "workspace", Icon: outlined.CalendarToday()},
+			{Value: "Help & Support", GroupKey: "help", Icon: outlined.Help()},
+			{Value: "Keyboard shortcuts", GroupKey: "help", Icon: outlined.Keyboard()},
+		}, false
 	}
 	items := slices.Concat(commandSourceSuggestions, []overlay.CommandItem{{Separator: true}}, commandSourceSettings)
 	switch p.recipe {
@@ -162,6 +170,16 @@ func (p *commandCompositionPreviewState) draw(c *ui.Context) {
 			draft.selected = item.Value
 		},
 	}
+	if p.recipe == "retained-groups" {
+		props.Groups = map[string]overlay.CommandGroup{
+			"workspace": {Label: tr(c, "Suggestions")},
+			"help":      {Label: tr(c, "Always available"), ForceMount: true},
+		}
+		props.Placeholder, props.EmptyText = tr(c, commandSourcePlaceholder), tr(c, commandSourceEmpty)
+		for i := range items {
+			items[i].Label = tr(c, items[i].Value)
+		}
+	}
 	root := ui.Column(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(12)
 	root.Children(func() {
 		if dialog {
@@ -181,7 +199,11 @@ func (p *commandCompositionPreviewState) draw(c *ui.Context) {
 			frame.Children(func() { overlay.Command(c, &draft.query, props) })
 		}
 		if draft.selected != "" {
-			ui.Text(c, trf(c, "Selected command: %s", p.translate(draft.selected))).FontSize(13).Role(ui.RoleStatus)
+			label := p.translate(draft.selected)
+			if p.recipe == "retained-groups" {
+				label = tr(c, label)
+			}
+			ui.Text(c, trf(c, "Selected command: %s", label)).FontSize(13).Role(ui.RoleStatus)
 		}
 	})
 }

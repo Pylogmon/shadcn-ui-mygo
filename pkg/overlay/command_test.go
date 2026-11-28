@@ -737,6 +737,90 @@ func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
 	requireCommandHighlight(t, r, "Open help")
 }
 
+func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T) {
+	query, heading := "", "Workspace"
+	items := []CommandItem{
+		{Label: "Open project", GroupKey: "projects"},
+		{Label: "Close project", GroupKey: "projects"},
+		{Label: "Open folder", GroupKey: "files"},
+		{Label: "Browse folders", GroupKey: "files"},
+		{Label: "Open help", GroupKey: "help"},
+		{Label: "Locked help", GroupKey: "help", Disabled: true},
+		{Label: "Contact support", GroupKey: "help", FilterInForcedGroup: true},
+		{Label: "File history", GroupKey: "history"},
+		{Label: "Recent commands", GroupKey: "history"},
+		{Label: "Clear selection", GroupKey: "finish", Group: "Finish"},
+	}
+	var chosen string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			Items: items, AutoFocus: true, MaxHeight: 480, NoLoop: true,
+			Groups: map[string]CommandGroup{
+				"projects": {Label: heading},
+				"files":    {Label: heading},
+				"help":     {Label: "Help", ForceMount: true},
+			},
+			Filter: func(item CommandItem, query string) float64 {
+				if item.GroupKey == "help" && !item.FilterInForcedGroup {
+					t.Fatal("a retained group action reached the filter")
+				}
+				if query == "support" && item.Label == "Contact support" {
+					return 1
+				}
+				return 0
+			},
+			OnSelect: func(item CommandItem) { chosen = item.Value },
+		})
+	}), 360, 580)
+	requireCommandHighlight(t, r, "Open project")
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open folder")
+	heading = "Translated workspace"
+	r.Frame()
+	requireCommandHighlight(t, r, "Open folder")
+	headings := 0
+	for _, info := range r.AccessAll() {
+		if info.Role == ui.RoleHeading && info.Name == heading {
+			headings++
+		}
+	}
+	if headings != 2 {
+		t.Fatalf("same heading should label two groups, found %d", headings)
+	}
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open help")
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "File history")
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "Clear selection")
+	r.Key(ui.Alt, ui.KeyUp)
+	requireCommandHighlight(t, r, "File history")
+	r.Key(ui.Alt, ui.KeyUp)
+	requireCommandHighlight(t, r, "Open help")
+
+	query = "unmatched"
+	r.Frame()
+	if help := requireCommandHighlight(t, r, "Open help"); help.SetSize != 2 {
+		t.Fatalf("only the two retained group commands should remain: %+v", help)
+	}
+	if _, found := r.AccessByRole(ui.RoleStatus, "No results found."); !found {
+		t.Fatal("retained group commands incorrectly counted as matches")
+	}
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyEnter)
+	if chosen != "Open help" || !r.Focused("Search commands") {
+		t.Fatalf("expected native keyboard access to the retained enabled command, got %q", chosen)
+	}
+	query = "support"
+	r.Frame()
+	if match := requireCommandHighlight(t, r, "Contact support"); match.SetSize != 3 || match.PosInSet != 1 {
+		t.Fatalf("item-specific filtering did not rank the matching support item first: %+v", match)
+	}
+	if _, found := r.AccessByRole(ui.RoleStatus, "No results found."); found {
+		t.Fatal("a real match did not remove the empty status")
+	}
+}
+
 func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
 	query, chosen := "", ""
 	always := CommandItem{Separator: true, AlwaysRender: true}

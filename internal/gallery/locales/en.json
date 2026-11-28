@@ -2330,6 +2330,8 @@
   "Command Palette": "Command Palette",
   "Command compositions": "Command compositions",
   "Command configuration": "Command configuration",
+  "Retained command groups": "Retained command groups",
+  "Always available": "Always available",
   "Command language": "Command language",
   "Inline Command (docs)": "Inline Command (docs)",
   "Command usage (docs)": "Command usage (docs)",

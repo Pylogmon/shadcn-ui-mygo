@@ -79,6 +79,19 @@ func TestCreatorCommandSourceConfigurations(t *testing.T) {
 	if p.drafts["create-inline"].selected != "Calculator" || p.drafts["demo"].selected != "Profile" {
 		t.Fatal("pointer choice changed another recipe's selection")
 	}
+	choose("Retained command groups")
+	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
+	r.Type("zzzzzzzz")
+	routeCompositionAccess(t, r, ui.RoleStatus, "No results found.")
+	routeCompositionAccess(t, r, ui.RoleHeading, "Always available")
+	if help := routeCompositionAccess(t, r, ui.RoleOption, "Help & Support"); help.SetSize != 2 {
+		t.Fatalf("unmatched search left the wrong set of commands: %+v", help)
+	}
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyEnter)
+	if p.drafts["retained-groups"].selected != "Keyboard shortcuts" {
+		t.Fatal("retained command could not be executed from the keyboard")
+	}
 }
 
 func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {

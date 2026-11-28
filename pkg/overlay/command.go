@@ -21,19 +21,35 @@ type CommandItem struct {
 	// Key keeps highlight and row state stable when duplicate values are reordered.
 	// Without it identity is Value and its occurrence in Items.
 	Key, Value, Label, Description, Group, Shortcut string
-	Keywords                                        []string
-	Icon                                            *ui.SVG
-	Disabled, Separator, Checked                    bool
-	Binding                                         *CommandBinding
+	// GroupKey identifies a group independently of its visible Group label.
+	// An empty key uses Group for both identity and the default heading.
+	GroupKey                     string
+	Keywords                     []string
+	Icon                         *ui.SVG
+	Disabled, Separator, Checked bool
+	Binding                      *CommandBinding
 	// ForceMount keeps this command in the virtual list during filtering.
 	// It stays selectable but is excluded from the matching result count.
 	ForceMount bool
+	// FilterInForcedGroup uses normal search ranking for this item when its
+	// group is force-mounted. An item with ForceMount always stays visible.
+	FilterInForcedGroup bool
 	// AlwaysRender keeps this separator visible during search.
 	AlwaysRender bool
 }
 
+type CommandGroup struct {
+	// Label overrides the heading supplied by the first visible item's Group.
+	Label string
+	// ForceMount retains the group's commands during filtering. Retained
+	// commands do not count as search matches, even when selectable.
+	ForceMount bool
+}
+
 type CommandProps struct {
-	Items                               []CommandItem
+	Items []CommandItem
+	// Groups configures headings and retention by each item's group key.
+	Groups                              map[string]CommandGroup
 	Label, InputLabel, ListLabel        string
 	Placeholder, EmptyText, LoadingText string
 	Width, MaxHeight, RowHeight         float32
@@ -85,12 +101,12 @@ func (k commandKey) highlightKey() string {
 }
 
 type commandEntry struct {
-	item             CommandItem
-	key              commandKey
-	score            float64
-	heading          string
-	separator        bool
-	alwaysSeparators int
+	item              CommandItem
+	key               commandKey
+	score             float64
+	group, heading    string
+	separator, forced bool
+	alwaysSeparators  int
 }
 
 func (entry commandEntry) separators() int {
@@ -151,9 +167,14 @@ func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 		}
 		key.ordinal = occurrences[key]
 		occurrences[commandKey{explicit: key.explicit, value: key.value}]++
+		group := item.GroupKey
+		if group == "" {
+			group = item.Group
+		}
+		forced := item.ForceMount || group != "" && p.Groups[group].ForceMount && !item.FilterInForcedGroup
 		score := 1.0
 		if filtering {
-			if item.ForceMount {
+			if forced {
 				score = 0
 			} else if p.Filter != nil {
 				score = p.Filter(item, query)
@@ -161,9 +182,9 @@ func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 				score = commandDefaultScore(item, query)
 			}
 		}
-		if item.ForceMount || score > 0 && !math.IsNaN(score) {
+		if forced || score > 0 && !math.IsNaN(score) {
 			entries = append(entries, commandEntry{
-				item: item, key: key, score: score,
+				item: item, key: key, score: score, group: group, forced: forced,
 				separator: separator && len(entries) > 0, alwaysSeparators: alwaysSeparators,
 			})
 			separator = false
@@ -176,7 +197,7 @@ func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 		groupSeparators := make(map[string]bool)
 		groupAlwaysSeparators := make(map[string]int)
 		for i, entry := range entries {
-			group := entry.item.Group
+			group := entry.group
 			if _, exists := groupOrder[group]; !exists {
 				groupOrder[group] = i
 			}
@@ -184,29 +205,29 @@ func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 			groupSeparators[group] = groupSeparators[group] || entry.separator
 			// A separator before a group follows its heading when sorting
 			// changes which option appears first in the group.
-			if entry.alwaysSeparators > 0 && group != "" && (i == 0 || entries[i-1].item.Group != group) {
+			if entry.alwaysSeparators > 0 && group != "" && (i == 0 || entries[i-1].group != group) {
 				groupAlwaysSeparators[group] += entry.alwaysSeparators
 				entries[i].alwaysSeparators = 0
 			}
 		}
 		sort.SliceStable(entries, func(i, j int) bool {
 			a, b := entries[i], entries[j]
-			if a.item.Group == b.item.Group {
+			if a.group == b.group {
 				return a.score > b.score
 			}
 			// cmdk keeps ungrouped results before the ranked group sections.
-			if a.item.Group == "" || b.item.Group == "" {
-				return a.item.Group == ""
+			if a.group == "" || b.group == "" {
+				return a.group == ""
 			}
-			if groupScores[a.item.Group] != groupScores[b.item.Group] {
-				return groupScores[a.item.Group] > groupScores[b.item.Group]
+			if groupScores[a.group] != groupScores[b.group] {
+				return groupScores[a.group] > groupScores[b.group]
 			}
-			return groupOrder[a.item.Group] < groupOrder[b.item.Group]
+			return groupOrder[a.group] < groupOrder[b.group]
 		})
 		for i := range entries {
-			group := entries[i].item.Group
+			group := entries[i].group
 			if group != "" {
-				start := i == 0 || entries[i-1].item.Group != group
+				start := i == 0 || entries[i-1].group != group
 				entries[i].separator = i > 0 && start && groupSeparators[group]
 				if start {
 					entries[i].alwaysSeparators += groupAlwaysSeparators[group]
@@ -219,9 +240,17 @@ func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 	}
 	group := ""
 	for i := range entries {
-		if entries[i].item.Group != group {
-			group = entries[i].item.Group
-			entries[i].heading = group
+		entry := &entries[i]
+		if entry.group == group {
+			continue
+		}
+		group = entry.group
+		if group == "" {
+			continue
+		}
+		entry.heading = p.Groups[group].Label
+		if entry.heading == "" {
+			entry.heading = entry.item.Group
 		}
 	}
 	return entries, alwaysSeparators
@@ -339,20 +368,21 @@ func (s *commandState) move(delta int, wrap bool) {
 }
 
 func (s *commandState) moveGroup(delta int) {
-	if s.hasActive && s.items[s.position].item.Group != "" {
-		group := s.items[s.position].item.Group
+	if s.hasActive && s.items[s.position].group != "" {
+		group := s.items[s.position].group
 		i := s.position + delta
-		for ; i >= 0 && i < len(s.items) && s.items[i].item.Group == group; i += delta {
+		for ; i >= 0 && i < len(s.items) && s.items[i].group == group; i += delta {
 		}
 		candidate := -1
 		for ; i >= 0 && i < len(s.items); i += delta {
 			entry := s.items[i]
-			if entry.item.Group != "" && s.eligible(i) {
+			if entry.group != "" && s.eligible(i) {
 				candidate = i
 			}
 			// Scanning backward remembers the earliest enabled row until
-			// it reaches this section's heading.
-			if candidate >= 0 && (delta > 0 || entry.heading != "") {
+			// it reaches the start of this group, including an unlabeled group.
+			start := i == 0 || s.items[i-1].group != entry.group
+			if candidate >= 0 && (delta > 0 || start) {
 				s.requestActive(candidate, true)
 				return
 			}
@@ -691,7 +721,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		hasMatch := false
 		for _, entry := range s.items {
 			height += commandEntryHeight(entry, s.rowHeight)
-			hasMatch = hasMatch || !entry.item.ForceMount
+			hasMatch = hasMatch || !entry.forced
 		}
 		count := len(s.items)
 		if trailingSeparators > 0 {

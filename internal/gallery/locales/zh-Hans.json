@@ -2330,6 +2330,8 @@
   "Command Palette": "命令面板",
   "Command compositions": "命令面板组合",
   "Command configuration": "命令面板配置",
+  "Retained command groups": "常驻命令分组",
+  "Always available": "始终可用",
   "Command language": "命令面板语言",
   "Inline Command (docs)": "内嵌命令面板（文档）",
   "Command usage (docs)": "命令面板用法（文档）",
