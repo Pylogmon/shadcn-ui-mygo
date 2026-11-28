@@ -50,6 +50,76 @@ func TestAccordionSkipsDisabledHeaderAndReportsChanges(t *testing.T) {
 	}
 }
 
+func TestAccordionTabOnlyKeepsDisabledHeadersReachable(t *testing.T) {
+	keys := []string{"first"}
+	groupDisabled := false
+	proposals, changes, disabledTriggerChanges := 0, 0, 0
+	r := displayTester(func(c *ui.Context) {
+		Accordion(c, AccordionProps{
+			OpenKeys: &keys, Single: true, TabOnly: true, Loop: true, Disabled: groupDisabled,
+			Items: []AccordionItem{
+				{Key: "first", Title: "First", Content: func() { ui.Button(c, "Panel action") }},
+				{Key: "off", Title: "Unavailable", Description: "Requires a paid plan", Disabled: true},
+				{Key: "last", Title: "Last"},
+			},
+			OnBeforeChange: func([]string) bool { proposals++; return true },
+			OnChange:       func([]string) { changes++ },
+			StyleItem: func(_ *ui.Context, parts AccordionItemParts) {
+				if parts.Key == "off" && parts.Trigger.Changed() {
+					disabledTriggerChanges++
+				}
+			},
+		})
+	})
+	r.Key(0, ui.KeyTab)
+	for _, key := range []ui.Key{ui.KeyDown, ui.KeyUp, ui.KeyHome, ui.KeyEnd} {
+		r.Key(0, key)
+		if !disclosureAccess(t, r, "First").Focused {
+			t.Fatalf("%v moved focus in TabOnly mode", key)
+		}
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Panel action") {
+		t.Fatal("open panel action was skipped in document order")
+	}
+	r.Key(0, ui.KeyTab)
+	unavailable := disclosureAccess(t, r, "Unavailable")
+	if !unavailable.Disabled || !unavailable.Focusable || !unavailable.Focused || unavailable.Description != "Requires a paid plan" {
+		t.Fatalf("disabled header was not reachable and described: %+v", unavailable)
+	}
+	r.Key(0, ui.KeyEnter)
+	r.Key(0, ui.KeySpace)
+	r.Key(0, ui.KeyTab)
+	if !disclosureAccess(t, r, "Last").Focused {
+		t.Fatal("Tab could not leave the unavailable header")
+	}
+	r.Key(ui.Shift, ui.KeyTab)
+	if !disclosureAccess(t, r, "Unavailable").Focused {
+		t.Fatal("Shift+Tab skipped the unavailable header")
+	}
+	r.Key(0, ui.KeyTab)
+	r.ClickAt(unavailable.Bounds.X+8, unavailable.Bounds.Y+unavailable.Bounds.H/2)
+	if disclosureAccess(t, r, "Unavailable").Focused || proposals != 0 || changes != 0 || disabledTriggerChanges != 0 || !slices.Equal(keys, []string{"first"}) {
+		t.Fatalf("unavailable header accepted input: keys=%v proposals=%d changes=%d trigger changes=%d", keys, proposals, changes, disabledTriggerChanges)
+	}
+	if err := r.Click("Last"); err != nil {
+		t.Fatal(err)
+	}
+	if proposals != 1 || changes != 1 || !slices.Equal(keys, []string{"last"}) {
+		t.Fatalf("enabled header did not commit: keys=%v proposals=%d changes=%d", keys, proposals, changes)
+	}
+	groupDisabled = true
+	r.Frame()
+	last := disclosureAccess(t, r, "Last")
+	if !last.Disabled || !last.Expanded || !last.Focused {
+		t.Fatalf("disabling the group changed the section or its focus: %+v", last)
+	}
+	r.Key(0, ui.KeyEnter)
+	if proposals != 1 || changes != 1 || !slices.Equal(keys, []string{"last"}) {
+		t.Fatal("a disabled group allowed a focused header to close")
+	}
+}
+
 func TestAccordionChevronFollowsExpandedStateDuringPanelMotion(t *testing.T) {
 	open := false
 	r := displayTester(func(c *ui.Context) {

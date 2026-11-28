@@ -38,6 +38,9 @@ type AccordionProps struct {
 	// HeadingLevel defaults to 3. Loop optionally wraps Up/Down at the ends.
 	HeadingLevel int
 	Loop         bool
+	// TabOnly follows Base UI's document-order navigation. Disabled headers
+	// remain reachable and are announced as unavailable. Loop is ignored.
+	TabOnly bool
 	// OnBeforeChange can reject the full proposed set of open items before
 	// any trigger change is applied. External updates do not call it.
 	OnBeforeChange func(nextOpenKeys []string) bool
@@ -69,7 +72,8 @@ func accordionItemKey(it AccordionItem, i int) string {
 }
 
 // Accordion uses native disclosure inputs with stable item identities.
-// Only enabled headers take Up/Down/Home/End; Tab retains normal document order.
+// Tab follows document order. By default, Up/Down/Home/End move between enabled
+// headers. TabOnly uses document order alone and keeps unavailable headers in it.
 func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 	t := theme.TokensOf(c)
 	root := ui.Column(c).FillWidth().Gap(0)
@@ -118,7 +122,7 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 		if s.Triggers[key] == nil {
 			s.Triggers[key] = &ui.Handle{}
 		}
-		if !p.Disabled && !it.Disabled {
+		if !p.TabOnly && !p.Disabled && !it.Disabled {
 			enabled = append(enabled, key)
 		}
 		last = i
@@ -152,21 +156,30 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 			item.Children(func() {
 				var part ui.CollapsibleParts
 				ui.Row(c).Role(ui.RoleHeading).Level(level).FillWidth().Children(func() {
-					proposed := disclosureProposal(it.Open, managedKeys != nil || p.OnBeforeChange != nil)
+					disabled := p.Disabled || it.Disabled
+					tabDisabled := disabled && p.TabOnly
+					proposed := disclosureProposal(it.Open, disabled || managedKeys != nil || p.OnBeforeChange != nil)
 					part = ui.CollapsibleBase(c, proposed)
 					tr := motion.ApplyTransition(c, part.Trigger.FillWidth().Padding(16, 0).Gap(16).AlignItems(ui.Start).
-						Disabled(p.Disabled || it.Disabled).Label(it.Title).Description(it.Description).
+						Disabled(disabled && !tabDisabled).Label(it.Title).Description(it.Description).
 						TextColor(t.Foreground).FontSize(14).FontWeight(500).Radius(t.RadiusMD()))
 					tr.Bind(s.Triggers[key])
 					if p.Bordered {
 						tr.PaddingX(16)
 					}
-					if p.Disabled || it.Disabled {
+					if tabDisabled {
+						// AccessDisabled blocks assistive activation and preserves Tab focus.
+						// Suppress native pointer and keyboard activation as well.
+						tr.AccessDisabled(true).PassThrough().HandleInput(func(event ui.InputEvent) bool {
+							return event.Kind == ui.InputKeyDown && event.Mods == 0 && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace)
+						})
+					}
+					if disabled {
 						tr.Opacity(.5)
-					} else {
+					} else if !p.TabOnly {
 						accordionKeys(tr, key, enabled, s.Triggers, p.Loop)
 					}
-					if tr.Changed() {
+					if !disabled && tr.Changed() {
 						var nextKeys []string
 						if managedKeys != nil {
 							nextKeys = accordionToggleKey(selectedKeys, key, *proposed, p.Single)
@@ -194,10 +207,10 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 					tr.Expanded(*it.Open)
 					tr.Children(func() {
 						if it.Trigger != nil {
-							ui.Box(c).Grow(1).MinWidth(0).Children(func() { it.Trigger(c) })
+							ui.Box(c).Grow(1).MinWidth(0).IgnoreInput(tabDisabled).Children(func() { it.Trigger(c) })
 						} else {
-							text := ui.Text(c, it.Title).Grow(1).MinWidth(0)
-							if tr.Hovered() {
+							text := ui.Text(c, it.Title).Grow(1).MinWidth(0).IgnoreInput(tabDisabled)
+							if !disabled && tr.Hovered() {
 								text.Underline().UnderlineOffset(4)
 							}
 						}
