@@ -163,6 +163,66 @@ func TestCodeBlockNativeWrapAndBoundedAutoHeight(t *testing.T) {
 	}
 }
 
+func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			var state CodeBlockState
+			var fade CodeBlockScrollFade
+			tokens := theme.Light()
+			if dark {
+				tokens = theme.Dark()
+			}
+			tokens.Muted = ui.RGB(35, 80, 165)
+			source := strings.Repeat("row\n", 49) + "row"
+			lines := make([]CodeBlockLine, 50)
+			for i := range lines {
+				lines[i] = CodeBlockLine{Index: i, Variant: CodeLineHighlighted}
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
+					CodeBlockWith(c, CodeBlockProps{Title: "Logs", Code: source, Height: 200, State: &state,
+						LineNumbers: true, Lines: lines, HideCopy: true, ScrollFade: fade}, CodeBlockSlots{})
+				})
+			}, 400, 300)
+			view := codeBlockField(t, r, "Logs").Bounds
+			sample := func() [3]color.RGBA {
+				image, x, y := r.Image(), int(view.X+90), int(view.Y)
+				return [3]color.RGBA{image.RGBAAt(x, y+2), image.RGBAAt(x, y+100), image.RGBAAt(x, y+197)}
+			}
+			plain := sample()
+			fade = CodeBlockScrollFadeVertical
+			r.Frame()
+			r.Frame()
+			if pixels := sample(); pixels[0] != plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
+				t.Fatalf("top offset should leave the top and center intact and fade the bottom: plain=%v faded=%v", plain, pixels)
+			}
+			r.Scroll(view.X+90, view.Y+90, 0, 250)
+			r.Frame()
+			if pixels := sample(); state.Editor.ScrollY() < 96 || pixels[0] == plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
+				t.Fatalf("native scrolling should fade both edges and leave the center intact: offset=%g plain=%v faded=%v", state.Editor.ScrollY(), plain, pixels)
+			}
+			state.Editor.SetScrollY(5000)
+			r.Frame()
+			r.Frame()
+			if pixels := sample(); pixels[0] == plain[0] || pixels[1] != plain[1] || pixels[2] != plain[2] {
+				t.Fatalf("bottom offset should fully reveal the bottom: plain=%v faded=%v", plain, pixels)
+			}
+			fade = CodeBlockScrollFadeBottom
+			r.Frame()
+			if pixels := sample(); pixels[0] != plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
+				t.Fatalf("fixed excerpt should fade only at the bottom: plain=%v faded=%v", plain, pixels)
+			}
+			if info := codeBlockField(t, r, "Logs"); !info.ReadOnly || info.Value != source || info.Bounds != view {
+				t.Fatal("the painter mask changed the native editor's geometry or accessible value")
+			}
+			r.Advance(2 * time.Second)
+			if r.FramePending() {
+				t.Fatal("a settled scroll fade requested an idle frame")
+			}
+		})
+	}
+}
+
 func TestCodeBlockVariantSizePixelsAndEmptyContentGeometry(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, small := range []bool{false, true} {

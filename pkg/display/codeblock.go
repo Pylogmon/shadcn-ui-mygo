@@ -28,6 +28,17 @@ const (
 	CodeBlockSmall
 )
 
+type CodeBlockScrollFade uint8
+
+const (
+	CodeBlockScrollFadeNone CodeBlockScrollFade = iota
+	// CodeBlockScrollFadeVertical reveals the top and bottom fades according
+	// to the native editor's vertical scroll position and remaining content.
+	CodeBlockScrollFadeVertical
+	// CodeBlockScrollFadeBottom marks a fixed excerpt with more content below.
+	CodeBlockScrollFadeBottom
+)
+
 type CodeBlockLineVariant uint8
 
 const (
@@ -48,9 +59,13 @@ type CodeBlockLine struct {
 // editor across owner removal. Code is controlled by CodeBlockProps, while the
 // native Editor owns selections, scroll position and find state.
 type CodeBlockState struct {
-	Editor editor.State
-	source string
-	ready  bool
+	Editor            editor.State
+	source            string
+	ready             bool
+	ansi              *codeANSIDocument
+	ansiActive        bool
+	ansiBackgrounds   []editor.TextBackground
+	callerBackgrounds []editor.TextBackground
 }
 
 type CodeBlockProps struct {
@@ -64,6 +79,7 @@ type CodeBlockProps struct {
 	HideCopy, HideHeader         bool
 	Variant                      CodeBlockVariant
 	Size                         CodeBlockSize
+	ScrollFade                   CodeBlockScrollFade
 	Label, Description           string
 	StartLine                    int
 	Lines                        []CodeBlockLine
@@ -84,6 +100,7 @@ type CodeBlockContentProps struct {
 	Wrap, LineNumbers            bool
 	StartLine                    int
 	Height, MinHeight, MaxHeight float32
+	ScrollFade                   CodeBlockScrollFade
 	Lines                        []CodeBlockLine
 	State                        *CodeBlockState
 	Handle                       *ui.Handle
@@ -165,6 +182,13 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		bg = ui.Transparent
 	}
 	root := ui.Column(c).FillWidth().MinWidth(0).Radius(t.RadiusLG()).Border(1, border).Clip().Background(bg).TextColor(foreground)
+	if p.State == nil {
+		p.State = ui.Local(root, codeBlockContentStateKey{}, func() CodeBlockState { return CodeBlockState{} })
+	}
+	copyValue := p.Code
+	if codeANSILanguage(p.Language) {
+		copyValue = p.State.ansiDocument(p.Code).text
+	}
 	font, leading := float32(14), float32(20.0/14.0)
 	if p.Size == CodeBlockSmall {
 		font, leading = 12, 16.0/12.0
@@ -184,7 +208,7 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		if slots.Actions != nil {
 			slots.Actions(child)
 		} else if !p.HideCopy {
-			CodeBlockCopyButton(child, p.Code, CodeBlockCopyProps{Label: "Copy code", OnCopy: p.OnCopy, OnError: p.OnCopyError})
+			CodeBlockCopyButton(child, copyValue, CodeBlockCopyProps{Label: "Copy code", OnCopy: p.OnCopy, OnError: p.OnCopyError})
 		}
 	}
 	root.Children(func() {
@@ -216,7 +240,7 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		}
 		body = CodeBlockContent(c.Key(codeContent), p.Code, CodeBlockContentProps{Language: p.Language, Label: label, Description: p.Description,
 			Wrap: p.Wrap, LineNumbers: p.LineNumbers, StartLine: p.StartLine, Height: height, MinHeight: p.MinHeight, MaxHeight: p.MaxHeight,
-			Lines: p.Lines, State: p.State, Handle: p.Handle})
+			ScrollFade: p.ScrollFade, Lines: p.Lines, State: p.State, Handle: p.Handle})
 		if slots.Footer != nil {
 			CodeBlockFooter(c.Key(codeFooter), slots.Footer)
 		}
@@ -371,15 +395,18 @@ func CodeBlockCopyButton(c *ui.Context, value string, options ...CodeBlockCopyPr
 }
 
 type codeContentGeometry struct {
-	height  float32
-	invalid bool
+	height              float32
+	fadeTop, fadeBottom float32
+	invalid             bool
 }
+
+var codeScrollFadeEase = ui.CubicBezier(.42, 0, .58, 1)
 
 func codeFinite(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
-func codeSync(s *CodeBlockState, code, language string) {
+func codeSync(s *CodeBlockState, code string, language *editor.Language) {
 	normalized := strings.ReplaceAll(code, "\r\n", "\n")
 	if s.Editor.Buffer == nil {
 		s.Editor.Buffer = editor.NewBuffer(code)
@@ -404,7 +431,7 @@ func codeSync(s *CodeBlockState, code, language string) {
 		}
 	}
 	s.source, s.ready = code, true
-	s.Editor.Buffer.SetLanguage(editor.LanguageNamed(language))
+	s.Editor.Buffer.SetLanguage(language)
 }
 
 var codeAppearanceBindings = func() []editor.Binding {
@@ -444,7 +471,15 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 		s = ui.Local(root, codeBlockContentStateKey{}, func() CodeBlockState { return CodeBlockState{} })
 	}
 	geometry := ui.Local(root, codeBlockGeometryKey{}, func() codeContentGeometry { return codeContentGeometry{} })
-	codeSync(s, code, p.Language)
+	language := editor.LanguageNamed(p.Language)
+	var ansi *codeANSIDocument
+	if codeANSILanguage(p.Language) {
+		ansi = s.ansiDocument(code)
+		code, language = ansi.text, &ansi.language
+	} else {
+		s.ansi = nil
+	}
+	codeSync(s, code, language)
 	scale := c.Preferences().TextScale
 	if !codeFinite(scale) || scale <= 0 {
 		scale = 1
@@ -496,6 +531,15 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	// default resolver and leaves the actual themed parent surface visible.
 	ct.Background = ui.RGB(1, 1, 1).Alpha(0)
 	ct.Text, ct.LineNumber, ct.ActiveLineNumber = codeForeground(c), t.MutedForeground, t.MutedForeground
+	if ansi != nil {
+		surface := theme.SurfaceOf(c)
+		if t.Dark && scope.variant != CodeBlockDestructive {
+			surface = theme.Composite(t.Input.Alpha(.3), surface)
+		}
+		s.applyANSI(ansi, ct, surface, t.Dark)
+	} else if s.ansiActive {
+		st.TextBackgrounds, s.callerBackgrounds, s.ansiActive = s.callerBackgrounds, nil, false
+	}
 	st.Theme = ct
 	st.LineBackgrounds = st.LineBackgrounds[:0]
 	start := p.StartLine
@@ -525,6 +569,27 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	}
 	// The native editor already reserves eight DIPs before its text.
 	root.Padding(top, pad-8, bottom).Invalid(!valid || geometry.invalid)
+	fadeTop, fadeBottom := float32(0), float32(0)
+	totalHeight := top + height + bottom
+	fadeLimit := min(.12, 40/totalHeight)
+	switch p.ScrollFade {
+	case CodeBlockScrollFadeBottom:
+		fadeBottom = fadeLimit
+	case CodeBlockScrollFadeVertical:
+		fadeTop, fadeBottom = fadeLimit*geometry.fadeTop, fadeLimit*geometry.fadeBottom
+	}
+	if fadeTop > 0 || fadeBottom > 0 {
+		stops := make([]ui.GradientStop, 0, 4)
+		if fadeTop > 0 {
+			stops = append(stops, ui.GradientStop{Color: ui.Transparent})
+		}
+		opaque := ui.RGB(0, 0, 0)
+		stops = append(stops, ui.GradientStop{Color: opaque, At: fadeTop}, ui.GradientStop{Color: opaque, At: 1 - fadeBottom})
+		if fadeBottom > 0 {
+			stops = append(stops, ui.GradientStop{Color: ui.Transparent, At: 1})
+		}
+		root.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: stops})
+	}
 	target := ui.Local(root, codeBlockTargetKey{}, func() ui.Handle { return ui.Handle{} })
 	root.Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).Direction(ui.LeftToRight).Children(func() {
@@ -580,11 +645,23 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 		})
 	})
 	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		if auto {
+		if auto || p.ScrollFade == CodeBlockScrollFadeVertical {
 			next := float32(st.LineTop(st.Buffer.LineCount()))
-			if codeFinite(next) && math.Abs(float64(next-geometry.height)) > .25 {
-				geometry.height = next
-				c.Invalidate()
+			if codeFinite(next) {
+				if auto && math.Abs(float64(next-geometry.height)) > .25 {
+					geometry.height = next
+					c.Invalidate()
+				}
+				if p.ScrollFade == CodeBlockScrollFadeVertical {
+					// The source reveals each edge over 24 four-DIP spacing units.
+					scroll := float32(st.ScrollY())
+					before := codeScrollFadeEase(min(1, max(0, scroll)/96))
+					after := codeScrollFadeEase(min(1, max(0, next-scroll-float32(st.ViewportHeight()))/96))
+					if before != geometry.fadeTop || after != geometry.fadeBottom {
+						geometry.fadeTop, geometry.fadeBottom = before, after
+						c.Invalidate()
+					}
+				}
 			}
 		}
 		painter.Clip(ui.Rect{X: bounds.X, Y: bounds.Y + top, W: bounds.W, H: height}, 0, func() {
