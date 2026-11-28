@@ -50,8 +50,9 @@ type TooltipProps struct {
 
 // HoverCardProps configures an interactive preview in an independent window.
 // Zero delays use 700 ms open / 300 ms close; negative delays mean immediate.
-// A pointer-opened card does not take keyboard focus. Down or Tab while its
-// trigger is focused enters the card, and Escape closes it to the trigger.
+// A hover-opened card does not take keyboard focus. Keyboard focus on the
+// trigger opens the preview. Down or Tab enters the card, and Escape closes
+// it to the trigger.
 type HoverCardProps struct {
 	Label, Description string
 	Placement          mygo.Placement
@@ -448,7 +449,8 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 	if p.Description != "" {
 		anchor.Description(p.Description)
 	}
-	anchorHot := anchor.Hovered() || anchor.FocusWithin()
+	anchorHover := tooltipstyle.HoverAllowed(c, anchor) && anchor.Hovered()
+	anchorFocus := anchor.FocusVisible()
 	interactive := !p.NonInteractive
 	openDelay, closeDelay := p.OpenDelay, p.CloseDelay
 	if openDelay == 0 {
@@ -467,7 +469,8 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 			s.suppressed = false
 			s.enterChild, s.keyboardChild, s.keyboardPending = true, true, true
 		}
-		advanceHover(c, s, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h), nil)
+		keyboardOpen := anchorFocus || s.enterChild
+		advanceHover(c, s, anchorHover || keyboardOpen, keyboardOpen, openDelay, closeDelay, interactive, hoverApplication(h), nil)
 	}
 	if h == nil {
 		if s.open {
@@ -527,7 +530,8 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		// WindowActive may stay true for both owner and inactive child. This
 		// dependency schedules the child frame that reports a real focus change.
 		focusLeft := body.FocusLeft()
-		hover, windowFocus := body.Hovered(), hoverWindowFocused(h, key, body, s.childWindowFocus, focusLeft)
+		hover := tooltipstyle.HoverAllowed(child, body) && body.Hovered()
+		windowFocus := hoverWindowFocused(h, key, body, s.childWindowFocus, focusLeft)
 		focus := windowFocus && body.FocusWithin()
 		if !interactive {
 			focus, windowFocus = false, false

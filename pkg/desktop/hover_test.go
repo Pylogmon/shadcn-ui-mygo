@@ -781,6 +781,76 @@ func TestHoverCardBoundOpenTracksInteractionAndNativeDismissal(t *testing.T) {
 	}
 }
 
+func TestHoverCardTouchActivatesLinkWithoutPreview(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
+			backend := &hoverBackend{}
+			host := NewHostWithBackend(backend)
+			router := ui.NewRouter("/")
+			build := HoverCard
+			if native {
+				build = NativeHoverCard
+			}
+			var changes []bool
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.DisableAnimations()
+				host.BeginFrame()
+				defer host.EndFrame()
+				router.View(c, func(_ *ui.Route) {
+					ui.Column(c).Padding(24).Gap(12).Children(func() {
+						trigger := ui.Link(c, "Read profile", "/profile")
+						if err := build(c, host, "profile", trigger, HoverCardProps{OpenDelay: 60 * time.Millisecond, CloseDelay: -1,
+							OnOpenChange: func(next bool) { changes = append(changes, next) }}, func(child *ui.Context) {
+							ui.Button(child, "Profile action")
+						}); err != nil {
+							t.Fatal(err)
+						}
+						ui.Button(c, "After link")
+					})
+				})
+			}, 420, 220)
+			link, ok := parent.AccessByRole(ui.RoleLink, "Read profile")
+			if !ok {
+				t.Fatal("missing link")
+			}
+			x, y := link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2
+			parent.Move(x, y)
+			parent.Advance(30 * time.Millisecond)
+			parent.TouchDown(1, x, y)
+			parent.FingerDown(x, y)
+			parent.Advance(100 * time.Millisecond)
+			parent.TouchUp(1, x, y)
+			parent.FingerUp(x, y)
+			if router.Location() != "/profile" || len(changes) != 0 || len(backend.surfaces) != 0 {
+				t.Fatalf("tap routed to %q and showed preview activity %v", router.Location(), changes)
+			}
+			parent.Key(0, ui.KeyTab)
+			if !parent.Focused("Read profile") {
+				parent.Key(ui.Shift, ui.KeyTab)
+			}
+			if !host.IsOpen("profile") || !parent.Focused("Read profile") {
+				t.Fatal("keyboard focus did not open the preview")
+			}
+			parent.Key(0, ui.KeyDown)
+			if backend.focuses != 1 {
+				t.Fatal("keyboard input could not enter the child window")
+			}
+			child := ui.NewTester(backend.surfaces[0].view, 320, 180)
+			child.Key(0, ui.KeyEscape)
+			parent.Frame()
+			parent.Key(0, ui.KeyTab)
+			parent.Move(x+2, y)
+			if host.IsOpen("profile") {
+				t.Fatal("mouse movement bypassed the hover delay")
+			}
+			parent.Advance(60 * time.Millisecond)
+			if !host.IsOpen("profile") {
+				t.Fatal("mouse hover did not open after the touch and keyboard use")
+			}
+		})
+	}
+}
+
 func TestNativeTooltipDefaultOpenAndNativeClose(t *testing.T) {
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)

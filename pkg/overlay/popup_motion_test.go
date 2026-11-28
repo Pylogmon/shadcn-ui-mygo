@@ -73,7 +73,9 @@ func TestInWindowPopupsFadeOutWithoutKeepingInputAndStopForReducedMotion(t *test
 					panel.Label("Popup").Background(ui.RGB(25, 70, 180))
 				})
 			}, 380, 250)
-			if err := r.Click("Trigger"); err != nil {
+			if kind == "hover card" {
+				r.Key(0, ui.KeyTab)
+			} else if err := r.Click("Trigger"); err != nil {
 				t.Fatal(err)
 			}
 			r.Advance(100 * time.Millisecond)

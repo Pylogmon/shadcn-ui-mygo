@@ -75,11 +75,12 @@ type hoverState struct {
 }
 
 // InWindowHoverCard keeps interactive content open while the pointer travels from the
-// trigger to its panel; focus opens immediately, Escape dismisses it.
+// trigger to its panel. Keyboard focus opens immediately, and Escape dismisses it.
 func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, content func()) ui.Element {
 	s := ui.Local(anchor, "shadcn.hover-card", func() hoverState { return hoverState{} })
 	now := c.Now()
-	over := anchor.Hovered() || anchor.FocusWithin() || s.panelHover
+	keyboardFocus := anchor.FocusVisible()
+	over := tooltip.HoverAllowed(c, anchor) && anchor.Hovered() || keyboardFocus || s.panelHover
 	if !over {
 		s.suppressed = false
 	}
@@ -92,7 +93,7 @@ func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, conte
 		if delay <= 0 {
 			delay = 700 * time.Millisecond
 		}
-		if anchor.FocusWithin() || now.Sub(s.enter) >= delay {
+		if keyboardFocus || now.Sub(s.enter) >= delay {
 			s.open = true
 		} else {
 			c.After(delay - now.Sub(s.enter))
@@ -123,7 +124,7 @@ func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, conte
 			width = float32(style.HoverWidth)
 		}
 		panel.Width(width).MaxWidthPercent(100).Children(func() { theme.WithSurface(c, theme.TokensOf(c).Popover, content) })
-		s.panelHover = panel.Hovered() || panel.FocusWithin()
+		s.panelHover = tooltip.HoverAllowed(c, panel) && panel.Hovered() || panel.FocusWithin()
 	})
 	if wasOpen && !s.open {
 		s.suppressed = true

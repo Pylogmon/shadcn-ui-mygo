@@ -31,9 +31,7 @@ func TestInWindowPopoverAndHoverCardUseSharedStyles(t *testing.T) {
 				})
 			}, 620, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			if hover {
-				if err := r.Click("Trigger"); err != nil {
-					t.Fatal(err)
-				}
+				r.Key(0, ui.KeyTab)
 			}
 			check := func(width, padding float32) {
 				t.Helper()
