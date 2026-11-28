@@ -4,6 +4,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type BadgeVariant int
@@ -32,7 +34,7 @@ type BadgeProps struct {
 	InheritForeground  bool
 	Label, Description string
 	Icon, EndIcon      *ui.SVG
-	// Leading and Trailing replace their icons inside 12-DIP visual slots.
+	// Leading and Trailing replace their icons inside style-sized visual slots.
 	// Content replaces text. Callbacks build non-interactive content; provide
 	// Label when their meaning differs from text or no text is supplied.
 	Leading, Trailing, Content func(*ui.Context)
@@ -63,10 +65,13 @@ func Badge(c *ui.Context, text string, variant BadgeVariant) ui.Element {
 	return BadgeWith(c, text, BadgeProps{Variant: variant})
 }
 
-// BadgeWith supports all Vega variants, visual slots and native button/link
+// BadgeWith supports the shared styles, visual slots and native button/link
 // composition. Its returned element styles the whole badge; Changed reports a
 // primary activation. Handle identifies the actual focus target of a URL badge.
 func BadgeWith(c *ui.Context, text string, p BadgeProps) ui.Element {
+	t := theme.TokensOf(c)
+	style := badgeStyleOf(t.Style)
+	font := theme.ControlFontSize(c, style.font, 0)
 	label := p.Label
 	if label == "" {
 		label = text
@@ -85,37 +90,46 @@ func BadgeWith(c *ui.Context, text string, p BadgeProps) ui.Element {
 		}
 	}
 	disabled := p.Disabled || p.Busy && interactive
-	motion.ApplyTransition(c, root.AlignSelf(p.AlignSelf).Shrink(0).Height(20).Radius(999).Gap(4).Padding(2, 8).Clip().
-		AlignItems(ui.Center).Justify(ui.Center).FontSize(12).LineHeight(4.0/3.0).FontWeight(500).Label(label).Description(p.Description).
+	motion.ApplyTransition(c, root.AlignSelf(p.AlignSelf).Shrink(0).Radius(style.radius(t.Radius)).Gap(style.gap).Padding(style.paddingY, style.paddingX).Clip().
+		AlignItems(ui.Center).Justify(ui.Center).FontSize(font).LineHeight(style.line).FontWeight(style.weight).Label(label).Description(p.Description).
 		Disabled(disabled).DimDisabled(false).Busy(p.Busy).Invalid(p.Invalid).FocusRing(false))
+	if style.height > 0 {
+		root.Height(style.height + max(0, (font-style.font)*style.line))
+	} else {
+		root.LetterSpacing(font * .1)
+	}
 	start, end := p.Icon != nil || p.Leading != nil, p.EndIcon != nil || p.Trailing != nil
 	if start {
-		root.PaddingStart(6)
+		root.PaddingStart(style.iconSide)
 	}
 	if end {
-		root.PaddingEnd(6)
+		root.PaddingEnd(style.iconSide)
 	}
 	buildContent := func() {
 		if start {
-			ui.Box(c.Key(badgeLeading)).Size(12, 12).Shrink(0).Center().Children(func() {
+			ui.Box(c.Key(badgeLeading)).Size(style.icon, style.icon).Shrink(0).Center().Children(func() {
 				if p.Leading != nil {
 					p.Leading(c)
 				} else {
-					ui.Icon(c, p.Icon).Size(12, 12)
+					ui.Icon(c, p.Icon).Size(style.icon, style.icon)
 				}
 			})
 		}
 		if p.Content != nil {
 			ui.Row(c.Key(badgeContent)).MinWidth(0).Center().Children(func() { p.Content(c) })
 		} else if text != "" {
-			ui.Text(c.Key(badgeContent), text).SingleLine()
+			caption := text
+			if style.textOnly {
+				caption = cases.Upper(language.Make(c.Locale())).String(text)
+			}
+			ui.Text(c.Key(badgeContent), caption).SingleLine()
 		}
 		if end {
-			ui.Box(c.Key(badgeTrailing)).Size(12, 12).Shrink(0).Center().Children(func() {
+			ui.Box(c.Key(badgeTrailing)).Size(style.icon, style.icon).Shrink(0).Center().Children(func() {
 				if p.Trailing != nil {
 					p.Trailing(c)
 				} else {
-					ui.Icon(c, p.EndIcon).Size(12, 12)
+					ui.Icon(c, p.EndIcon).Size(style.icon, style.icon)
 				}
 			})
 		}
@@ -127,7 +141,7 @@ func BadgeWith(c *ui.Context, text string, p BadgeProps) ui.Element {
 			target = ui.Link(c.Key(badgeTarget), "", p.URL).Label(label).Description(p.Description).Absolute().Left(-1).Top(-1).Right(-1).Bottom(-1).SingleLine().
 				Disabled(disabled).DimDisabled(false).Busy(p.Busy).Invalid(p.Invalid).FocusRing(false)
 		}
-		ui.Row(c.Key(badgeVisual)).Gap(4).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(buildContent)
+		ui.Row(c.Key(badgeVisual)).Gap(style.gap).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(buildContent)
 	})
 	if p.Handle != nil && target.Valid() {
 		target.Bind(p.Handle)
@@ -136,7 +150,7 @@ func BadgeWith(c *ui.Context, text string, p BadgeProps) ui.Element {
 		target.Cursor(ui.CursorPointer)
 	}
 	disabled = disabled || root.IsDisabled()
-	badgeAppearance(c, root, target, p, disabled)
+	badgeAppearance(c, root, target, p, style, disabled)
 	if target.Valid() && target.Clicked() && !disabled {
 		root.SetChanged()
 		if p.OnActivate != nil {
@@ -146,7 +160,7 @@ func BadgeWith(c *ui.Context, text string, p BadgeProps) ui.Element {
 	return root
 }
 
-func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, disabled bool) {
+func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, style badgeStyle, disabled bool) {
 	variant, color, invalid := p.Variant, p.Color, p.Invalid
 	t := theme.TokensOf(c)
 	accent := t.Primary
@@ -164,8 +178,13 @@ func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, disab
 		bg, fg = t.Secondary, t.SecondaryForeground
 	case BadgeOutline:
 		bg, fg, border = ui.Transparent, t.Foreground, t.Border
+		if t.Dark {
+			bg = t.Input.Alpha(style.darkOutlineFill)
+		} else {
+			bg = t.Input.Alpha(style.outlineFill)
+		}
 		if customColor {
-			fg, border = accent, accent
+			bg, fg, border = ui.Transparent, accent, accent
 		}
 	case BadgeSoft:
 		bg, fg = accent.Alpha(.1), accent
@@ -227,7 +246,27 @@ func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, disab
 		}
 	}
 	surface := theme.ResolveSurface(c, p.Surface)
-	if variant == BadgeSoft || variant == BadgeLink || customColor && (variant == BadgeGhost || variant == BadgeOutline) {
+	if style.textOnly {
+		bg, border = ui.Transparent, ui.Transparent
+		fg = t.Foreground
+		if variant == BadgeSoft || customColor {
+			fg = accent
+		} else if variant == BadgeSecondary || variant == BadgeGhost {
+			fg = t.MutedForeground
+		}
+		if hovered {
+			if variant == BadgeSecondary || variant == BadgeGhost && !customColor {
+				if target.Valid() || variant == BadgeGhost {
+					fg = t.Foreground
+				}
+			} else if target.Valid() && (variant == BadgeDefault || variant == BadgeOutline || variant == BadgeSoft) {
+				fg = fg.Alpha(.7)
+			}
+		}
+		if variant == BadgeSoft || customColor {
+			fg = theme.ReadableForeground(c, fg, surface)
+		}
+	} else if variant == BadgeSoft || variant == BadgeLink || customColor && (variant == BadgeGhost || variant == BadgeOutline) {
 		quiet, active := ui.Transparent, ui.Transparent
 		if variant != BadgeLink {
 			tint := float32(.1)
@@ -250,7 +289,7 @@ func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, disab
 			}
 		}
 	}
-	if customColor && variant == BadgeDefault {
+	if !style.textOnly && customColor && variant == BadgeDefault {
 		// Choose readable text against the fill composited over the theme page.
 		fill := theme.Composite(bg, surface)
 		fg = ui.RGB(255, 255, 255)
@@ -258,12 +297,16 @@ func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, disab
 			fg = ui.RGB(0, 0, 0)
 		}
 	}
-	root.Background(bg).Border(1, border)
+	root.Background(bg).Border(style.border, border)
 	if !p.InheritForeground || variant != BadgeOutline && variant != BadgeGhost && variant != BadgeLink {
 		root.TextColor(fg)
 	}
 	if invalid {
-		root.Border(1, t.Destructive)
+		if style.border > 0 {
+			root.Border(style.border, t.Destructive)
+		} else {
+			root.Shadow(0, 0, 0, 1, t.Destructive.Alpha(.4))
+		}
 	}
 	if target.Valid() && target.FocusVisible() {
 		ring := t.Ring.Alpha(.5)
@@ -281,7 +324,7 @@ func badgeAppearance(c *ui.Context, root, target ui.Element, p BadgeProps, disab
 		if c.Preferences().HighContrast && !invalid {
 			border, ring = t.Ring, t.Ring.Alpha(.5)
 		}
-		root.Border(1, border).Shadow(0, 0, 0, 3, ring)
+		root.Border(style.border, border).Shadow(0, 0, 0, 3, ring)
 	}
 	if disabled {
 		root.Opacity(.5)

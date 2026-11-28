@@ -521,10 +521,37 @@ def loading_metrics(source, digest):
     }
 
 
+def badge_metrics(source, digest):
+    base = re.search(r"^  \.cn-badge \{\n    @apply ([^;]+);", source, re.M).group(1)
+    outline = re.search(r"^  \.cn-badge-variant-outline \{\n    @apply ([^;]+);", source, re.M).group(1)
+
+    def number(rule, pattern, factor=4):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else 0
+
+    rounded = re.search(r"\brounded-(\w+)", base).group(1)
+    return {
+        "sourceSHA256": digest,
+        "height": number(base, r"(?:^| )h-([\d.]+)"),
+        "radiusScale": {**radius, "full": -1}[rounded],
+        "border": int("border" in base.split()),
+        "paddingX": number(base, r"(?:^| )px-([\d.]+)"),
+        "paddingY": number(base, r"(?:^| )py-([\d.]+)"),
+        "iconSide": number(base, r"icon=inline-start\]:pl-([\d.]+)"),
+        "font": 10 if "text-[0.625rem]" in base else 12,
+        "weight": 600 if "font-semibold" in base else 500,
+        "gap": number(base, r"(?:^| )gap-([\d.]+)"),
+        "icon": number(base, r"\[&>svg\]:size-([\d.]+)"),
+        "textOnly": "uppercase" in base.split(),
+        "outlineFill": number(outline, r"(?:^| )bg-input/(\d+)", .01),
+        "darkOutlineFill": number(outline, r"dark:bg-input/(\d+)", .01) or number(outline, r"(?:^| )bg-input/(\d+)", .01),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
-    "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics,
+    "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

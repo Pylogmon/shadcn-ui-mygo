@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorBadgeCompositionSearchLinkAndPageReturn(t *testing.T) {
@@ -34,6 +35,13 @@ func TestCreatorBadgeCompositionSearchLinkAndPageReturn(t *testing.T) {
 	}
 	r.Frame()
 	a = revealPreviewPart(t, r, "Content & feedback", ui.RoleLink, "Open Link")
+	vegaHeight := a.Bounds.H
+	s.Config.Style = theme.StyleSera
+	r.Frame()
+	a = revealPreviewPart(t, r, "Content & feedback", ui.RoleLink, "Open Link")
+	if a.Bounds.H <= 0 || a.Bounds.H >= vegaHeight {
+		t.Fatalf("the source link did not adopt Sera's compact layout: %+v", a)
+	}
 	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
 	r.Frame()
 	if s.badgeCompositions.action != "Local badge action: Open Link" || s.badgeCompositions.activations != 1 || len(r.OpenedURLs()) != 0 || s.badgeCompositions.router.Path() != "/badge-examples" {

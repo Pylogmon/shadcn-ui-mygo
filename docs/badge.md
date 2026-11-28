@@ -28,7 +28,7 @@ display.BadgeWith(c, "Documentation", display.BadgeProps{
 })
 ```
 
-`BadgeProps.Color` 类型为 `*ui.Color`，支持主要（BadgeDefault）、描边（BadgeOutline）、柔和（BadgeSoft）、链接（BadgeLink）和幽灵（BadgeGhost）变体。nil 使用各变体主题配色，彩色文字仍参与可读性校正；BadgeSecondary 继续使用主题次要色。可显式指定黑色、透明色或半透明色，静态、按钮和 URL 徽章均支持。
+`BadgeProps.Color` 类型为 `*ui.Color`，支持主要（BadgeDefault）、描边（BadgeOutline）、柔和（BadgeSoft）、链接（BadgeLink）和幽灵（BadgeGhost）变体。nil 使用各变体主题配色，彩色文字仍参与可读性校正，BadgeSecondary 继续使用主题次要色。可显式指定黑色、透明色或半透明色，静态、按钮和 URL 徽章均支持。Sera 把颜色用于文字和图标，其余样式按下表应用颜色。
 
 | 变体 | 自定义颜色的作用 |
 | --- | --- |
@@ -46,7 +46,9 @@ display.BadgeWith(c, "Documentation", display.BadgeProps{
 
 `BadgeProps.AlignSelf` 作用于整个徽章，包括组合链接的外层容器；零值保留 `ui.Start`。设置 `ui.Center` 可在横排中垂直居中、纵排中水平居中，并保留内容自适应宽度。原 `Badge` 入口与返回元素的链式对齐继续可用。
 
-高度固定20 DIP、文字12 DIP，图标槽12 DIP；逻辑起止图标使对应内边距缩为6 DIP，RTL自动换边。`Leading` / `Trailing` 覆盖图标，`Content` 覆盖文字，只应构建非交互视觉内容。没有文字或含义不同的自定义内容应提供Label。Disabled/Busy禁止动作，Invalid与键盘可见焦点使用语义边框/光环。
+徽章的高度、字号、圆角、图标和间距跟随 `theme.Tokens.Style`。Vega 使用 20 DIP 高度与 12 DIP 图标槽，Mira 使用 10 DIP 文字和图标。Maia 与 Mira 的 Outline 有样式专属底色。Sera 使用贴合内容的透明布局，自带文字按当前语言显示为大写，原生名称沿用原文。 [八套固定样式度量](../pkg/display/testdata/shadcn-badge/style-metrics.json)
+
+图标按逻辑起止边布局，RTL 时自动换边。`Leading` / `Trailing` 覆盖图标，`Content` 覆盖文字，自定义槽应构建非交互内容。没有文字或含义不同的自定义内容应提供 `Label`。`Disabled` 和 `Busy` 禁止动作，`Invalid` 与键盘可见焦点使用语义边框或光环。
 
 Link变体悬停为默认和自定义文字提供继承下划线。原生字体采用1 DIP基线偏移；照搬CSS的4 DIP偏移会让下划线被20 DIP容器裁掉，此处按原生绘制适配。
 
