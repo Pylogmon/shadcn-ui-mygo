@@ -110,9 +110,9 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		*open = true
 	}
 	if willOpen && !state.wasOpen {
-		focus, point, keyboard := state.contextFocus, state.contextPoint, state.contextKeyboard
+		focus, anchor, keyboard := state.contextFocus, state.contextAnchor, state.contextKeyboard
 		state.Reset()
-		state.contextFocus, state.contextPoint, state.contextKeyboard = focus, point, keyboard
+		state.contextFocus, state.contextAnchor, state.contextKeyboard = focus, anchor, keyboard
 		if fromUp {
 			for i := len(p.Items) - 1; i >= 0; i-- {
 				if menuEnabled(p.Items[i]) {
@@ -270,9 +270,9 @@ func menuItemsStamp(items []overlay.MenuItem) uint64 {
 
 const contextMenuAnchorSize = 1
 
-// ContextMenu opens the themed Flyout at the secondary-click position, or
-// follows the target's bottom start corner when opened with the keyboard. A
-// stable native handle restores target focus.
+// ContextMenu opens the themed Flyout at a secondary click or touch long
+// press. Keyboard opening tracks the target's bottom start corner. A stable
+// native handle restores target focus.
 func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
 	if state == nil || open == nil {
 		return "", errors.New("desktop: ContextMenu needs caller-owned open state and MenuState")
@@ -282,25 +282,34 @@ func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bo
 	}
 	target.Bind(&state.contextFocus)
 	keyboard := target.Shortcut(ui.Shift, ui.KeyF10) || target.Shortcut(0, ui.KeyContextMenu)
-	controlClick := target.Clicked() && target.ClickModifiers()&ui.Ctrl != 0
-	if target.RightClicked() || keyboard || controlClick {
+	pointer := target.RightClicked() || target.Clicked() && target.ClickModifiers()&ui.Ctrl != 0
+	press := ui.Local(target, contextTouchKey{key}, func() contextTouchPress { return contextTouchPress{} })
+	touchAnchor, touch := press.advance(c, target, *open || keyboard || pointer)
+	if keyboard || pointer || touch {
 		state.contextKeyboard = keyboard
-		if !keyboard {
+		switch {
+		case touch:
+			state.contextAnchor = touchAnchor
+		case !keyboard:
 			r := target.Bounds()
-			state.contextPoint = ui.Point{X: r.X, Y: r.Y + r.H}
-			if x, y, over := target.PointerPosition(); over {
-				x, y = target.LocalToWindow(x, y)
-				state.contextPoint = ui.Point{X: x, Y: y}
+			x, y := r.X, r.Y+r.H
+			if localX, localY, over := target.PointerPosition(); over {
+				x, y = target.LocalToWindow(localX, localY)
 			}
+			state.contextAnchor = ui.Rect{X: x, Y: y, W: contextMenuAnchorSize, H: contextMenuAnchorSize}
 		}
 		*open = true
 		state.wasOpen = false
 	}
 	anchor := target
 	if *open && !state.contextKeyboard {
+		bounds := state.contextAnchor
+		if bounds.W <= 0 {
+			bounds.W, bounds.H = contextMenuAnchorSize, contextMenuAnchorSize
+		}
 		ui.Overlay(c.Key("context-menu-anchor:"+key), func() {
-			anchor = ui.Box(c).Absolute().Left(state.contextPoint.X).Top(state.contextPoint.Y).
-				Size(contextMenuAnchorSize, contextMenuAnchorSize).IgnoreInput(true).AccessHidden(true)
+			anchor = ui.Box(c).Absolute().Left(bounds.X).Top(bounds.Y).
+				Size(bounds.W, bounds.H).IgnoreInput(true).AccessHidden(true)
 		})
 	}
 	value, err := menu(c, h, key, anchor, open, state, p, contextMenu)

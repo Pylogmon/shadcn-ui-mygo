@@ -31,7 +31,7 @@ type MenuState struct {
 	pointerOver        bool
 	pointerX, pointerY float32
 	wasOpen            bool
-	contextPoint       ui.Point
+	contextAnchor      ui.Rect
 	contextKeyboard    bool
 	contextFocus       ui.Handle
 }
