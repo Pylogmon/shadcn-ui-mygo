@@ -22,6 +22,7 @@ const (
 	choiceToggleEndIcon
 	choiceTogglePressed
 	choiceToggleValues
+	choiceSwitchChecked
 )
 
 type choiceOptionKey struct {
@@ -168,15 +169,37 @@ type SwitchProps struct {
 	// AlignSelf positions the control across its parent's axis; zero is Start.
 	AlignSelf ui.Align
 	// Small maps to the source's 24×14-DIP switch; other sizes use 32×18.4.
-	Size            Size
-	Content         func(*ui.Context)
+	Size    Size
+	Content func(*ui.Context)
+	// DefaultChecked seeds component-owned state when the binding is nil.
+	DefaultChecked bool
+	// ReadOnly keeps the switch focusable and exposes its current value.
+	ReadOnly        bool
 	OnCheckedChange func(bool)
 }
 
 func Switch(c *ui.Context, on *bool, p SwitchProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
-	root := ui.SwitchBase(c, on)
+	var root ui.Element
+	var activation bool
+	switch {
+	case p.ReadOnly:
+		root = readOnlyChoice(c, ui.RoleSwitch)
+	case on == nil:
+		root = ui.SwitchBase(c, &activation)
+	default:
+		root = ui.SwitchBase(c, on)
+	}
+	if on == nil {
+		// Keep the native input and label activation. Its Changed event flips
+		// the value stored on the mounted element, independent of the default.
+		on = ui.Local(root, choiceSwitchChecked, func() bool { return p.DefaultChecked })
+		if root.Changed() {
+			*on = !*on
+		}
+	}
+	root.Checked(*on)
 	rich := choiceControl(root, p.AlignSelf, p.Label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
 	width, height, diameter := float32(32), float32(18.4), float32(16)
 	if p.Size == Small {
@@ -239,6 +262,12 @@ func Switch(c *ui.Context, on *bool, p SwitchProps) ui.Element {
 		p.OnCheckedChange(*on)
 	}
 	return root
+}
+
+// A read-only choice keeps its focus, label and native role. It takes no
+// activation, so the same label can focus it without changing its value.
+func readOnlyChoice(c *ui.Context, role ui.Role) ui.Element {
+	return ui.Row(c).Role(role).Focusable().Shrink(0).ReadOnly(true)
 }
 
 // Option is a stable value/label pair used by choice controls.
