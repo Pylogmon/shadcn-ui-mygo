@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,18 +17,18 @@ import (
 // Application drafts, open values and public handles only. Every child view
 // receives its own current Context and builds its own native relationships.
 type popupCompositionPreviewState struct {
-	ready, native                        bool
-	popoverRecipe, hoverRecipe, language string
-	alignmentDirection                   string
-	alignmentOffset                      float64
-	lastPopover, lastHover, lastLanguage string
-	dimensions                           [4]string
-	form, focusDimensions                [2]string
-	opens                                map[string]*bool
-	popoverDialog, hoverDialog           bool
-	popoverReturn, hoverReturn           ui.Handle
-	initialHeight, resetDimensions       ui.Handle
-	popupError                           string
+	ready, native                            bool
+	popoverRecipe, hoverRecipe, language     string
+	alignmentDirection                       string
+	alignmentOffset                          float64
+	lastPopover, lastHover, lastLanguage     string
+	dimensions                               [4]string
+	form, focusDimensions, appliedDimensions [2]string
+	opens                                    map[string]*bool
+	popoverDialog, hoverDialog               bool
+	popoverReturn, hoverReturn               ui.Handle
+	initialHeight, resetDimensions           ui.Handle
+	popupError                               string
 }
 
 var popupPopoverRecipes = []control.Option{
@@ -63,6 +64,7 @@ func (p *popupCompositionPreviewState) initialize(native bool) {
 	p.dimensions = [4]string{"100%", "300px", "25px", "none"}
 	p.form = [2]string{"100%", "25px"}
 	p.focusDimensions = p.form
+	p.appliedDimensions = p.focusDimensions
 	p.opens = map[string]*bool{}
 }
 
@@ -281,6 +283,11 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	}
 	if kind == "focus" {
 		props.InitialFocus, props.ReturnFocus = &p.initialHeight, &p.resetDimensions
+		props.OnOpenChangeComplete = func(open bool) {
+			if !open && p.popoverRecipe == "focus" {
+				p.appliedDimensions = p.focusDimensions
+			}
+		}
 	}
 	draw := desktop.Popover
 	if native {
@@ -385,8 +392,11 @@ func (p *popupCompositionPreviewState) popoverExamples(c *ui.Context, h *desktop
 			p.popover(c, h, native, "source-popover:focus", tr(c, "Edit preview dimensions"), "focus", "start", "en")
 			if control.Button(c, tr(c, "Reset preview dimensions"), control.ButtonProps{Variant: control.Outline}).Bind(&p.resetDimensions).Clicked() {
 				p.focusDimensions = [2]string{"100%", "25px"}
+				p.appliedDimensions = p.focusDimensions
 			}
 		})
+		ui.Text(c, fmt.Sprintf(tr(c, "Applied dimensions %s × %s"), p.appliedDimensions[0], p.appliedDimensions[1])).
+			Role(ui.RoleStatus).TextColor(theme.TokensOf(c).MutedForeground)
 	case "alignments":
 		p.choose(c, h, native, "source-popover-alignment-direction", &p.alignmentDirection, control.SelectProps{
 			Label: tr(c, "Popover alignment direction"), Options: localizedOptions(c, []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}),

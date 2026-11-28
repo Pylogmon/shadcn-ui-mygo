@@ -437,15 +437,17 @@ func TestPopoverImmediateDismissDuringOpenAndBackendErrors(t *testing.T) {
 			h := NewHostWithBackend(b)
 			open := true
 			var got error
-			dismissed := 0
+			dismissed, completed := 0, 0
 			ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c)
 				anchor := control.Button(c, "Open", control.ButtonProps{})
-				if err := h.Popover(c, "error", anchor, &open, PopoverProps{OnDismiss: func() { dismissed++ }}, nil); err != nil {
+				if err := h.Popover(c, "error", anchor, &open, PopoverProps{
+					OnDismiss: func() { dismissed++ }, OnOpenChangeComplete: func(bool) { completed++ },
+				}, nil); err != nil {
 					got = err
 				}
 			}, 400, 200)
-			if open || h.IsOpen("error") {
+			if open || h.IsOpen("error") || completed != 0 {
 				t.Fatal("failed/immediately dismissed open retained live model")
 			}
 			if immediate {

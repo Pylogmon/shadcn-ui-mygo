@@ -195,7 +195,13 @@ func TestPopupCompositionsIndependentSourceWorkflow(t *testing.T) {
 	if p.focusDimensions[1] != "60px" || p.form[1] != "40px" {
 		t.Fatal("typing into the initially focused editor changed the wrong draft")
 	}
+	if _, ok := r.AccessByRole(ui.RoleStatus, "Applied dimensions 100% × 25px"); !ok {
+		t.Fatal("editing should keep the prior applied dimensions until the popup closes")
+	}
 	closeChild(s)
+	if _, ok := r.AccessByRole(ui.RoleStatus, "Applied dimensions 100% × 60px"); !ok {
+		t.Fatal("the completed dismissal did not publish the new dimensions")
+	}
 	if !r.Focused("Reset preview dimensions") {
 		t.Fatal("custom focus did not return to the requested parent action")
 	}

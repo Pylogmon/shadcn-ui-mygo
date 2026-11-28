@@ -47,7 +47,8 @@ type DismissInterceptor interface{ SetDismissHandler(func() bool) }
 
 // Backend is injectable so lifecycle and independent-context behavior can be
 // tested without a desktop session. Open must install onClosed before showing
-// the surface. It supplies a NEW Context to view, never the parent's context.
+// the surface. OnOpenChangeComplete requires onClosed after programmatic Close.
+// Open supplies a NEW Context to view, never the parent's context.
 type Backend interface {
 	Open(Spec, func(*ui.Context), func()) (Surface, error)
 	InvalidateParent()
@@ -136,6 +137,10 @@ type PopoverProps struct {
 	// OnDismiss runs for native outside/Escape/parent closure, after open has
 	// become false. Programmatic Close and disappearing anchors do not call it.
 	OnDismiss func()
+	// OnOpenChangeComplete reports a committed entrance or native window
+	// closure. Styled entrances wait for the animation. System popovers
+	// report their first visible content frame since the OS owns their motion.
+	OnOpenChangeComplete func(bool)
 }
 
 type Host struct {
@@ -167,6 +172,8 @@ type entry struct {
 	direction                                ui.Direction
 	closing, nativeDismiss, removeAfterClose bool
 	presented, initialFocusHandled           bool
+	openPainted, openReported                bool
+	closeCompletion                          *popupCloseCompletion
 }
 type popupReturnFocusKey struct{ popup *entry }
 
@@ -193,6 +200,7 @@ func (h *Host) EndFrame() {
 			if e.props.onAnchorRemoved != nil {
 				e.props.onAnchorRemoved()
 			}
+			e.closeCompletion = nil
 			h.discardEntry(e)
 			delete(h.entries, key)
 		}
@@ -254,6 +262,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		h.beginClose(e, false, false)
 		return nil
 	}
+	e.closeCompletion = nil
 	tokens := *theme.TokensOf(c)
 	anchorBounds, zoom := anchor.Bounds(), c.Zoom()
 	spec, err := normalize(p, anchorBounds, tokens.Radius, direction, zoom)
@@ -371,12 +380,15 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	generation := e.generation
 	surface, err := h.backend.Open(spec, func(child *ui.Context) { h.view(child, e, generation) }, func() {
 		if e.generation != generation {
+			h.observeClosed(e, generation)
 			return
 		}
+		wasOpen := e.surface != nil
 		e.generation++
 		e.surface = nil
 		remove := e.removeAfterClose
 		e.presented, e.initialFocusHandled = false, false
+		e.openPainted, e.openReported = false, false
 		e.closing, e.nativeDismiss, e.removeAfterClose = false, false, false
 		if remove {
 			h.deleteEntry(e)
@@ -387,6 +399,9 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		e.restoreFocus()
 		if e.props.OnDismiss != nil {
 			e.props.OnDismiss()
+		}
+		if wasOpen {
+			e.reportClose()
 		}
 		h.backend.InvalidateParent()
 	})
@@ -404,6 +419,9 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	}
 	e.surface = surface
 	h.configureDismiss(e, surface, generation)
+	if e.openPainted {
+		surface.Invalidate()
+	}
 	return nil
 }
 
@@ -450,6 +468,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12))
 	}
 	frame := menuFrame{}
+	entered := true
 	if e.props.menuMotion != menuMotionNone && !e.props.SystemStyle && !e.spec.SystemPopover {
 		root.Background(ui.Transparent).Gap(0).Padding(0)
 		state := ui.Local(root, menuRootMotionKey{}, func() menuRootMotion { return menuRootMotion{identity: e.props.menuIdentity} })
@@ -473,6 +492,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			}
 		}
 		pose := state.tween.update(c, !e.closing, attachment, !theme.MenuOf(c).Animated())
+		entered = pose == popupPoseShown
 		frame = menuFrame{active: true, closing: e.closing, pose: pose, attachment: attachment, geometry: observed}
 		e.presented = true
 		if e.closing {
@@ -486,6 +506,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		attachment := e.observedAttachment(5)
 		tween := ui.Local(root, popupTweenKey{}, func() popupTween { return popupTween{} })
 		pose := tween.update(c, !e.closing, attachment, false)
+		entered = pose == popupPoseShown
 		popupApplyPose(root, pose, attachment)
 		e.presented = true
 		if e.closing {
@@ -500,10 +521,10 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		// keyed enter transition with AnimateWith remounted native editors and
 		// applied two independent animations to the same pixels.
 		const presence = "shadcn.desktop.presence"
-		entered := ui.Local(root, "shadcn.desktop.entered", func() bool { return false })
-		if !*entered {
+		seeded := ui.Local(root, "shadcn.desktop.entered", func() bool { return false })
+		if !*seeded {
 			root.Jump(presence, 0)
-			*entered = true
+			*seeded = true
 		}
 		// Keep one measurable native surface alive while its styled content
 		// exits. Input and accessibility leave immediately, pixels leave over
@@ -516,6 +537,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			root.Jump(presence, target)
 		}
 		progress := root.AnimateWith(presence, target, duration, motion.EaseOut)
+		entered = progress >= 1 && root.Settled(presence)
 		root.Opacity(progress).Scale(.95+.05*progress, .95+.05*progress).Translate(0, -4*(1-progress))
 		e.presented = true
 		if e.closing {
@@ -581,6 +603,9 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 				target.Focus(c)
 			}
 		}
+	}
+	if entered && e.isOpening(generation) {
+		h.observeEntrance(c, e, generation)
 	}
 	// Native input arrives before controls process their Clicked/Changed
 	// state. Notify the parent only after the child content has applied it.
@@ -659,6 +684,7 @@ func (h *Host) beginClose(e *entry, native, remove bool) bool {
 	if e.open != nil {
 		*e.open = false
 	}
+	e.openPainted, e.openReported = false, false
 	if e.closing {
 		e.nativeDismiss = e.nativeDismiss || native
 		e.removeAfterClose = e.removeAfterClose || remove
@@ -674,10 +700,7 @@ func (h *Host) beginClose(e *entry, native, remove bool) bool {
 	if native {
 		return false
 	}
-	h.closeEntry(e)
-	if remove {
-		h.deleteEntry(e)
-	}
+	h.closeAfterTransition(e, false, remove)
 	return false
 }
 func (h *Host) deleteEntry(e *entry) {
@@ -691,13 +714,7 @@ func (h *Host) deleteEntry(e *entry) {
 func (h *Host) finishExit(e *entry) {
 	native, remove := e.nativeDismiss, e.removeAfterClose
 	e.closing, e.nativeDismiss, e.removeAfterClose = false, false, false
-	h.closeEntry(e)
-	if remove {
-		h.deleteEntry(e)
-	}
-	if native && e.props.OnDismiss != nil {
-		e.props.OnDismiss()
-	}
+	h.closeAfterTransition(e, native, remove)
 	h.backend.InvalidateParent()
 }
 
@@ -706,6 +723,7 @@ func (h *Host) releaseSurface(e *entry) {
 	surface := e.surface
 	e.surface = nil
 	e.presented, e.initialFocusHandled = false, false
+	e.openPainted = false
 	e.closing, e.nativeDismiss, e.removeAfterClose = false, false, false
 	if surface != nil {
 		if interceptor, ok := surface.(DismissInterceptor); ok {
@@ -788,6 +806,7 @@ func (h *Host) CloseAll() {
 		if e.props.onAnchorRemoved != nil {
 			e.props.onAnchorRemoved()
 		}
+		e.closeCompletion = nil
 		h.closeEntry(e)
 		delete(h.entries, key)
 	}

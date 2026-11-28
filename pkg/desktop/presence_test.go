@@ -20,6 +20,7 @@ type presenceSurface struct {
 	onClosed            func()
 	onDismiss           func() bool
 	closes, invalidates int
+	deferClosed         bool
 }
 
 func (b *presenceBackend) Open(s Spec, view func(*ui.Context), closed func()) (Surface, error) {
@@ -31,7 +32,12 @@ func (b *presenceBackend) InvalidateParent()                     { b.invalidates
 func (f *presenceSurface) SetAnchor(r ui.Rect)                   { f.spec.Anchor = r }
 func (f *presenceSurface) Invalidate()                           { f.invalidates++ }
 func (f *presenceSurface) SetDismissHandler(handler func() bool) { f.onDismiss = handler }
-func (f *presenceSurface) Close()                                { f.closes++; f.onClosed() }
+func (f *presenceSurface) Close() {
+	f.closes++
+	if !f.deferClosed {
+		f.onClosed()
+	}
+}
 func (f *presenceSurface) dismiss() {
 	if f.onDismiss == nil || !f.onDismiss() {
 		f.Close()

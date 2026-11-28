@@ -22,7 +22,8 @@ Alignments content intentionally shares one configuration.
 
 The Gallery adds **Custom focus**. Opening the preview focuses its Height
 editor. Closing it focuses **Reset preview dimensions**, which can be
-activated with Enter. The preview has its own Width and Height draft.
+activated with Enter. The preview has its own Width and Height draft. The
+applied dimensions update when the native window confirms dismissal.
 
 | HoverCard | Source behavior |
 | --- | --- |
