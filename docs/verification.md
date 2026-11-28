@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Slider 推挤和交换对照固定 Base UI 1.6.0。原生回归验证推过多枚滑块、反拖时保留被推位置、LTR/RTL 交换焦点、拒绝后保留活动位置、取消恢复原值与起始焦点，以及滑块数量变化后停止处理旧手势。小数边界测试验证最后一个有效步长和提交值一致，极值测试覆盖连续保留间距时的溢出。临时数值探针检查 44400 组推挤与交换结果的顺序、范围及间距。Gallery 的 Create 范围示例使用推挤模式，组件及 Gallery 专项连续三次通过。全库 4357 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Slider 的变更、提交和抓取位置对照固定 Base UI 1.6.0。原生回归验证拖动中的更新、松手时提交末次有效值、键盘每次有效编辑提交一次、取消回滚和回调快照隔离。拒绝变更时保留原值，松手与最后一次移动坐标相同时只检查一次。横向 LTR、RTL 与竖向均从圆钮边缘按下并拖动，确认静止和垂直于轨道的移动保持原值。组件及 Gallery 专项连续三次通过。全库 4350 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Radio Group 的默认值、只读与选择拦截对照固定 Base UI 1.6.0。原生测试区分无选中项和合法空字符串，验证晚出现的选项、指针绑定优先，以及只读时方向键、Home 和标签移动焦点。选择拦截覆盖鼠标、方向键和 Space，确认拒绝时保留原选中项和焦点落点、接受后仅报告一次变更。明暗与 LTR/RTL 像素对照确认只读和可编辑状态的选中项及 Tab 焦点显示一致。组件及 Gallery 专项连续三次通过。全库 4344 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。
 - Switch、Checkbox 与 CheckboxState 的默认选中和只读行为对照固定 Base UI 1.6.0。原生回归验证本地默认值只读一次、指针绑定优先、标签可以切换可编辑控件，以及进入和退出只读时保留焦点。只读下点击标签、点击控件及按 Space 都保留当前值，应用更新仍会反映到界面。Checkbox 保留 Mixed 语义和原有 `Indeterminate` 行为。明暗主题像素对照确认，同值的只读与可编辑控件在 Tab 前后显示一致。组件及 Gallery 专项连续三次通过。全库 4335 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 macOS arm64、Linux amd64、Windows amd64 的 Gallery 编译通过。

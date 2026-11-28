@@ -44,6 +44,21 @@ Pressing the track moves the nearest thumb. Grabbing a thumb preserves the
 distance between the pointer and the thumb center while dragging, including in
 RTL and vertical layouts. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
 
+Set `ThumbCollision` to control what happens as dragged thumbs meet.
+
+- `SliderThumbStop` keeps the current thumb between its neighbors. This is the
+  zero value for existing Go callers.
+- `SliderThumbPush` moves neighbors out of the way, keeping the minimum gap and
+  the positions reached by pushed thumbs when the pointer reverses. The Gallery
+  uses this mode to match the pinned Base UI default.
+- `SliderThumbSwap` hands the drag and focus to the adjacent thumb when the
+  pointer reaches it. `ThumbIDs`, labels and values remain in ordered slots.
+  Rejection keeps the current drag slot and cancellation restores the starting
+  values and thumb focus.
+
+Keyboard edits stay within the focused thumb's available range in all modes.
+[Pinned Base UI collision rules](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/utils/resolveThumbCollision.ts#L33-L159)
+
 Disabled styling applies one half-opacity layer to both track and thumb. The
 fixed source Control uses `data-disabled:opacity-50`; Base UI1.6.0 renders the
 visible Thumb as a div, so its `disabled:opacity-50` class does not add a second
