@@ -2,13 +2,10 @@
 package display
 
 import (
-	"fmt"
-	"math"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -59,55 +56,6 @@ func Separator(c *ui.Context, vertical bool, props ...SeparatorProps) ui.Element
 		return e.Width(1).AlignSelf(ui.Stretch)
 	}
 	return e.Height(1).FillWidth()
-}
-
-type ProgressProps struct {
-	Label, ValueText       string
-	Height                 float32
-	Indeterminate, Reverse bool
-}
-
-// Progress accepts fractions in 0..1; a negative value or Indeterminate shows
-// activity of unknown length without pretending zero percent is known.
-func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
-	t := theme.TokensOf(c)
-	p := ProgressProps{}
-	if len(props) > 0 {
-		p = props[0]
-	}
-	if p.Indeterminate || math.IsNaN(value) || value < 0 {
-		value = -1
-	} else {
-		value = min(1, value)
-	}
-	height := p.Height
-	if height <= 0 || math.IsNaN(float64(height)) || math.IsInf(float64(height), 0) {
-		height = 6
-	}
-	label := p.Label
-	if label == "" {
-		label = "Progress"
-	}
-	text := p.ValueText
-	if text == "" {
-		if value < 0 {
-			text = "Loading"
-		} else {
-			text = fmt.Sprintf("%.0f%%", value*100)
-		}
-	}
-	e := ui.Progress(c, value).Height(height).Radius(999).Background(t.Muted).TextColor(t.Primary).Label(label).Value(text)
-	if p.Reverse {
-		e.Reverse()
-	}
-	if value < 0 && motion.Reduced(c) {
-		// A stable segment retains the unknown-progress cue without time-based
-		// movement on unrelated UI refreshes or scheduling any animation frames.
-		e.Draw(func(painter *ui.Painter, r ui.Rect) {
-			painter.Fill(ui.Rect{X: r.X + r.W*.35, Y: r.Y, W: r.W * .3, H: r.H}, t.Primary, r.H/2)
-		})
-	}
-	return e
 }
 
 // Initials uses Unicode words and runes so names need not be Latin text.
