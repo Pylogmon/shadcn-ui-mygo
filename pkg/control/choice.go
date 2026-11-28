@@ -517,7 +517,6 @@ type ToggleProps struct {
 
 func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
 	root, pressed := toggleButton(c, on, label, p, true)
-	motion.ApplyTransition(c, root)
 	styleTogglePressed(root, theme.TokensOf(c).Muted, pressed)
 	buildToggleContent(c, root, label, p)
 	if root.Changed() && p.OnPressedChange != nil {
@@ -576,15 +575,21 @@ func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, outlineS
 		}
 		root.PaddingEnd(edge)
 	}
-	if root.FocusVisible() {
-		root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-	}
 	if p.Invalid {
+		border := t.Destructive
 		alpha := float32(.2)
 		if t.Dark {
+			border = border.Alpha(.5)
 			alpha = .4
 		}
-		root.BorderColor(t.Destructive).Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
+		root.BorderColor(border).Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
+	} else if root.FocusVisible() {
+		root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+	}
+	if !motion.Reduced(c) {
+		// MyGo groups background and border colors into one transition.
+		// Keep Vega's immediate fills and animate the feedback shadow alone.
+		root.Transition(toggleShadowTransition)
 	}
 	if root.IsDisabled() {
 		root.Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -623,7 +628,7 @@ func toggleOutlineShadow(element ui.Element) {
 	element.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
 }
 
-var toggleGroupShadowTransition = ui.ElementTransition{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1), Shadows: true}
+var toggleShadowTransition = ui.ElementTransition{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1), Shadows: true}
 
 type ToggleGroupProps struct {
 	// AlignSelf positions the group across its parent's axis; zero is Start.
@@ -669,7 +674,6 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 	}
 	direction := c.Direction()
 	tokens := theme.TokensOf(c)
-	animateShadows := !motion.Reduced(c)
 	var controls []ui.Element
 	var items []Option
 	changed := false
@@ -692,9 +696,6 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 			}
 			button, pressed := toggleButton(c.Key(key), &on, optionLabel(item), props, gap != 0)
 			button.Shrink(0)
-			if animateShadows {
-				button.Transition(toggleGroupShadowTransition)
-			}
 			if p.NoLoop {
 				button.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Items, axis, direction) })
 			}

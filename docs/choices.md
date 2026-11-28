@@ -72,9 +72,11 @@ Spacing 为 nil 使用 8 DIP，指向零则合并边框和外角；Vertical 支�
 
 Toggle 可用 Icon/EndIcon 或 Content 定制视觉。所有 Content/ItemContent 槽位为非交互内容；真实输入和可访问性由外围原生控件承担。图标按钮应提供明确 Label，Rich Content 仍应同时提供可访问名称与描述。
 
+独立 Toggle 和 Toggle Group 使用同样的视觉反馈。悬停和按下背景立即生效，焦点环与错误环在 150 毫秒内过渡。错误状态只显示一层错误环，深色模式使用半透明错误描边。启用减少动态效果时，环也立即更新。MyGo 将背景与边框颜色作为同一项过渡，Toggle 因此让边框颜色和背景同步切换，同时保留阴影的单独过渡。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1341)
+
 `ToggleGroupProps.ItemStyle` 接收当前帧的原生按钮、对应选项以及更新后的按下状态。它在默认样式和合并边框之后运行，可以调整按钮尺寸、圆角或按下时的背景。Gallery 的字重选择器用它将 `Aa` 和说明放入 64 × 64 DIP 按钮，星标、爱心和书签组合用它保留透明背景并切换图标填充。
 
-ToggleGroup 在渲染 `ItemContent` 和 `ItemStyle` 前先完成本次选择。一次操作中，旧项和新项的默认背景、图标及读屏按下状态都使用同一组选中值。默认背景立即切换，焦点阴影保留过渡。[固定版选中规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toggle-group/ToggleGroup.tsx#L60-L83) · [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1341)
+ToggleGroup 在渲染 `ItemContent` 和 `ItemStyle` 前先完成本次选择。一次操作中，旧项和新项的默认背景、图标及读屏按下状态都使用同一组选中值。 [固定版选中规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toggle-group/ToggleGroup.tsx#L60-L83)
 
 在 Gallery 搜索 **Toggle** 或 **Toggle Group** 可直接打开对应配置区。Toggle 有 7 个文档配置（含 Usage）和 8 个 Create 配置。Toggle Group 有 9 个文档配置（含 Usage）和 15 个 Create 配置，包括竖排组合、筛选、日期范围、排序，以及输入框和下拉菜单并排的例子。每个配置有独立状态。RTL 示例保留上游的英文、阿拉伯语和希伯来语，并默认使用阿拉伯语。窄窗口可横向滚动按钮组，方向键、Home 和 End 会将获得焦点的选项带入视口。图标沿用库中的 Material Symbols，组合示例中的菜单遵循 Gallery 的 Flyout 或系统菜单设置。固定文档、示例及 Create 源文件的校验值见 [上游清单](upstream.json)。
 

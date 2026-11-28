@@ -406,6 +406,103 @@ func TestChoiceDefaultToggleIconSizeAndActualHoverFill(t *testing.T) {
 	}
 }
 
+func TestToggleVegaFillAndFeedbackMotion(t *testing.T) {
+	for _, grouped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("grouped=%t", grouped), func(t *testing.T) {
+			var selected []string
+			pressed, invalid := false, false
+			white := color.RGBA{255, 255, 255, 255}
+			muted := color.RGBA{0, 128, 0, 255}
+			r := ui.NewTester(func(c *ui.Context) {
+				tokens := theme.Preset("blue", false)
+				tokens.Muted = ui.RGB(muted.R, muted.G, muted.B)
+				tokens.Ring, tokens.Destructive = ui.RGB(255, 0, 0), ui.RGB(0, 0, 255)
+				theme.Scope(c, tokens).Fill().Padding(24).Background(ui.RGB(255, 255, 255)).Children(func() {
+					if grouped {
+						ToggleGroup(c, &selected, ToggleGroupProps{Invalid: invalid, Items: []Option{{Value: "tool", Label: "Tool"}},
+							ItemContent: func(*ui.Context, Option, bool) {}})
+					} else {
+						Toggle(c, &pressed, "Tool", ToggleProps{Invalid: invalid, Content: func(*ui.Context) {}})
+					}
+				})
+			}, 160, 90)
+			bounds := choiceAccess(t, r, ui.RoleToggleButton, "Tool").Bounds
+			x, y := int(bounds.X+bounds.W/2), int(bounds.Y+bounds.H/2)
+			fill := func() color.RGBA { return r.Image().RGBAAt(x, y) }
+			ring := func() color.RGBA { return r.Image().RGBAAt(x, int(bounds.Y)-1) }
+			r.Move(float32(x), float32(y))
+			if got := fill(); got != muted {
+				t.Errorf("first hover frame = %v, want %v", got, muted)
+			}
+			r.Move(5, 5)
+			pressed, selected = true, []string{"tool"}
+			r.Frame()
+			if got := fill(); got != muted || !choiceAccess(t, r, ui.RoleToggleButton, "Tool").Checked {
+				t.Errorf("first pressed frame = %v, want %v with native pressed state", got, muted)
+			}
+			pressed, selected = false, nil
+			r.Frame()
+			if got := fill(); got != white {
+				t.Errorf("first released frame = %v, want %v", got, white)
+			}
+			r.Key(0, ui.KeyTab)
+			r.Advance(70 * time.Millisecond)
+			middle := ring()
+			r.Advance(160 * time.Millisecond)
+			focus := ring()
+			if middle.R != 255 || middle.G <= focus.G || middle.G >= 255 || focus.G >= 200 {
+				t.Errorf("focus ring has no intermediate frame: middle=%v end=%v", middle, focus)
+			}
+			invalid = true
+			r.Frame()
+			r.Advance(70 * time.Millisecond)
+			invalidMiddle := ring()
+			r.SetPreferences(ui.Preferences{ReduceMotion: true})
+			invalidEnd := ring()
+			if invalidMiddle == focus || invalidMiddle == invalidEnd || invalidEnd.B != 255 || invalidEnd.R != invalidEnd.G || invalidEnd.R >= 255 {
+				t.Errorf("invalid ring did not replace focus or settle: focus=%v middle=%v end=%v", focus, invalidMiddle, invalidEnd)
+			}
+			r.ClickAt(5, 5)
+			if got := ring(); got != invalidEnd || r.FramePending() {
+				t.Errorf("blur changed the invalid ring or kept redrawing: before=%v after=%v pending=%t", invalidEnd, got, r.FramePending())
+			}
+		})
+	}
+}
+
+func TestToggleVegaInvalidOutlineUsesDarkBorderAlpha(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
+			var pressed bool
+			var selected []string
+			white, red := ui.RGB(255, 255, 255), ui.RGB(255, 0, 0)
+			alpha := float32(1)
+			if dark {
+				alpha = .5
+			}
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				tokens := theme.Preset("blue", dark)
+				tokens.Destructive = red
+				theme.Scope(c, tokens).Fill().Padding(24).Gap(12).Background(white).Children(func() {
+					Toggle(c, &pressed, "Standalone", ToggleProps{Outline: true, Invalid: true, Content: func(*ui.Context) {}})
+					ToggleGroup(c, &selected, ToggleGroupProps{Outline: true, Invalid: true, Items: []Option{{Value: "grouped", Label: "Grouped"}},
+						ItemContent: func(*ui.Context, Option, bool) {}})
+					ui.Box(c).Size(36, 36).Border(1, red.Alpha(alpha)).Radius(tokens.RadiusMD()).Role(ui.RoleGroup).Label("Reference")
+				})
+			}, 160, 190, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			pixel := func(a ui.AccessInfo) color.RGBA {
+				return r.Image().RGBAAt(int(a.Bounds.X+a.Bounds.W/2), int(a.Bounds.Y))
+			}
+			want := pixel(choiceAccess(t, r, ui.RoleGroup, "Reference"))
+			for _, label := range []string{"Standalone", "Grouped"} {
+				if got := pixel(choiceAccess(t, r, ui.RoleToggleButton, label)); got != want {
+					t.Errorf("%s invalid border = %v, want %v", label, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestJoinedOutlineToggleGroupPaintsOneShadowAndKeepsFocusRing(t *testing.T) {
 	for _, direction := range []string{"LTR", "RTL", "vertical"} {
 		t.Run(direction, func(t *testing.T) {
