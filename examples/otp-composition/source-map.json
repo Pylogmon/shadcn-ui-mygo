@@ -202,6 +202,6 @@
     "links": "Original href=# uses real native links inside a public local Router; Enter/pointer activate, Space does not. The SDK keeps path/query and drops fragment; no HTML anchor scroll or OS URL is claimed.",
     "appearance": "InputOTP public Invalid also marks the real native editor; original aria-invalid slots keep their invalid visuals. Create Invalid label remains normal foreground and explicit source FieldError describes the editor.",
     "scope": "Only app strings, integer selections/counters and snapshots persist; no Context/Element/FieldScope/callback is retained. Menus follow Gallery Flyout/Native setting. No icon font, font asset or dependency introduced.",
-    "verification": "One public native input workflow and four software PNGs. Real IME per-slot candidate placement, native AT/window/platform/font/visual matrices remain separate; existing empty-clipboard paste-transform undo SDK limitation is not expanded or claimed."
+    "verification": "One public native input workflow and four software PNGs. Public InputOTP records accepted empty-clipboard transforms as one native undo step. Real IME per-slot candidate placement, native AT/window/platform/font/visual matrices remain separate."
   }
 }

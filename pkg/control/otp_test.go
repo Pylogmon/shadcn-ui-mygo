@@ -865,8 +865,16 @@ func TestOTPPasteTransformNotifiesWhenNativeTextWasUnchanged(t *testing.T) {
 			if !ok || field.Value != want {
 				t.Fatalf("transform did not reach native editor: %+v", field)
 			}
+			r.Command("undo")
+			if value != "abcd" || changes != 2 {
+				t.Fatalf("native undo=%q changes=%d", value, changes)
+			}
+			r.Command("redo")
+			if value != want || changes != 3 {
+				t.Fatalf("native redo=%q want=%q changes=%d", value, want, changes)
+			}
 			r.Advance(time.Second)
-			if r.FramePending() || changes != 1 {
+			if r.FramePending() || changes != 3 {
 				t.Fatal("transformed paste retained frames or repeated its callback")
 			}
 		})
@@ -894,6 +902,38 @@ func TestOTPTransformedMiddlePasteSelectsEndAsUpstream142(t *testing.T) {
 	r.Command("undo")
 	if value != "ABCD" {
 		t.Fatalf("native transformed-paste undo=%q", value)
+	}
+}
+
+func TestOTPEmptyClipboardTransformValidatesBeforeRecordingUndo(t *testing.T) {
+	value, replacement, completed := "", "X", 0
+	pattern := regexp.MustCompile(`^[0-9]+$`)
+	var changes []string
+	r := tester(func(c *ui.Context) {
+		InputOTP(c, &value, InputOTPProps{
+			Length: 3, Pattern: pattern, PasteTransform: func(string) string { return replacement },
+			OnChange: func(v string) { changes = append(changes, v) }, OnComplete: func(string) { completed++ },
+		})
+	})
+	r.Key(0, ui.KeyTab)
+	r.Type("12")
+	r.SetClipboard("")
+	r.Command("paste")
+	if value != "12" || !slices.Equal(changes, []string{"12"}) || completed != 0 {
+		t.Fatalf("invalid empty-clipboard transform changed the code: value=%q edits=%v completed=%d", value, changes, completed)
+	}
+	replacement = "3"
+	r.Command("paste")
+	if value != "123" || completed != 1 {
+		t.Fatalf("valid transform did not complete the code: value=%q completed=%d", value, completed)
+	}
+	r.Command("undo")
+	if value != "12" {
+		t.Fatalf("first undo=%q, want the text before the accepted paste", value)
+	}
+	r.Command("undo")
+	if value != "" || !slices.Equal(changes, []string{"12", "123", "12", ""}) {
+		t.Fatalf("rejected paste entered native history: value=%q edits=%v", value, changes)
 	}
 }
 

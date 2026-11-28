@@ -33,7 +33,6 @@ type InputOTPProps struct {
 	Pattern *regexp.Regexp
 	// PasteTransform follows input-otp 1.4.2: after replacing the native
 	// selected range, selection moves to the final slot/end of the code.
-	// Transforming an empty clipboard cannot create a MyGo undo transaction.
 	PasteTransform                         func(string) string
 	Disabled, Invalid, ReadOnly, AutoFocus bool
 	// Groups splits the slots; when Length is zero it supplies the total.
@@ -360,7 +359,7 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 		})
 		candidate := s.editValue
 		anchor, caret := input.TextAnchorCaret()
-		pasteApplied := false
+		pasteApplied, pasteNeedsUndo := false, false
 		if paste := s.paste; paste != nil {
 			s.paste = nil
 			raw := []rune(candidate)
@@ -382,6 +381,7 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 				// paste, even when it replaced a slot in the middle.
 				anchor, caret = len([]rune(candidate)), len([]rune(candidate))
 				pasteApplied = true
+				pasteNeedsUndo = len(inserted) == 0
 			}
 		}
 		composing := input.Composing()
@@ -404,6 +404,11 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 			if p.Pattern != nil && clean != "" && !p.Pattern.MatchString(clean) && s.initialized && !external {
 				clean = s.previous
 				anchor, caret = s.selection.anchor, s.selection.caret
+			}
+			if pasteNeedsUndo && clean != s.editValue && !external && !s.disabled && !p.ReadOnly {
+				// MyGo records no edit for an empty clipboard. Apply the accepted
+				// transform as a single native undo step after validating it.
+				input.ReplaceText(0, math.MaxInt, clean)
 			}
 			if clean != s.editValue {
 				s.editValue = clean

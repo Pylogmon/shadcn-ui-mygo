@@ -65,9 +65,7 @@ Field associations, full form dimensions/actions/links, Hebrew/narrow layout,
 page return and style changes. Set `GALLERY_OTP_COMPOSITION_SNAPSHOT_DIR` to
 export four representative software PNGs.
 
-Software images and injected selector windows do not prove real OS/AT/IME,
-font, multi-display or full platform/visual acceptance. Native indices use
-runes rather than browser UTF-16 units. The existing public SDK does not place
-an IME candidate window at each painted slot, and its empty-clipboard-to-text
-paste-transform transaction cannot guarantee one-step native undo. These
-examples do not expand or claim to resolve those documented SDK boundaries.
+Native indices count runes. The public InputOTP API uses MyGo undo and redo
+for accepted paste transforms, including transforms from an empty clipboard.
+Precise IME candidate placement at the painted slots and the platform, font,
+multi-display, and assistive-technology matrices still require acceptance.
