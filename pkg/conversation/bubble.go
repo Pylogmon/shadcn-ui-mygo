@@ -222,6 +222,8 @@ func BubbleWith(c *ui.Context, p BubbleProps, slots BubbleSlots) ui.Element {
 // OnActivate and Handle refer to its real native target. Compound URL faces
 // preserve native routing while their inert visuals can contain native boxes.
 func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Element {
+	t := theme.TokensOf(c)
+	style := bubbleStyleOf(t.Style)
 	var face, target ui.Element
 	compoundLink := p.Trigger != nil && p.Trigger.Kind == BubbleLink && !p.Trigger.TextOnly
 	if p.Trigger == nil {
@@ -235,7 +237,10 @@ func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Eleme
 		face = ui.ButtonBase(c)
 		target = face
 	}
-	face.Column().MinWidth(0).MaxWidthPercent(100).AlignItems(ui.Stretch).TextAlign(ui.Start).Gap(0).Padding(8, 12).Radius(theme.TokensOf(c).RadiusXL()).Border(1, ui.Transparent).FontSize(14).LineHeight(1.625).Clip().Disabled(p.Disabled).DimDisabled(false).FocusRing(false)
+	face.Column().MinWidth(0).MaxWidthPercent(100).AlignItems(ui.Stretch).TextAlign(ui.Start).Gap(0).
+		Padding(style.y, style.x).Radius(t.Radius*style.radius).Border(1, ui.Transparent).
+		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(1.625).
+		Clip().Disabled(p.Disabled).DimDisabled(false).FocusRing(false)
 	if p.Align == End {
 		face.AlignSelf(ui.End)
 	} else {
@@ -273,8 +278,7 @@ func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Eleme
 	if p.Trigger != nil && p.Trigger.Handle != nil {
 		target.Bind(p.Trigger.Handle)
 	}
-	t := theme.TokensOf(c)
-	interactive := p.Trigger != nil && !p.Disabled && !p.Trigger.Disabled
+	interactive := p.Trigger != nil && !target.IsDisabled()
 	hover := interactive && target.Hovered()
 	bg, fg, border := bubbleColors(t, p.Variant, hover)
 	face.Background(bg).Border(1, border)
@@ -287,8 +291,8 @@ func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Eleme
 	}
 	if p.Trigger != nil {
 		motion.ApplyTransition(c, face)
-		if target.FocusVisible() {
-			face.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+		if interactive && target.FocusVisible() {
+			face.Border(1, t.Ring).Shadow(0, 0, 0, style.focusRing, t.Ring.Alpha(style.focusAlpha))
 		}
 	}
 	if p.Trigger != nil && target.Clicked() {
@@ -304,7 +308,15 @@ func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Eleme
 // source align classes are physical left/right even inside an RTL bubble.
 func BubbleReactions(c *ui.Context, p BubbleReactionsProps, content func()) ui.Element {
 	t := theme.TokensOf(c)
-	root := ui.Row(c).Absolute().ZIndex(10).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Gap(4).Padding(2, 6).Radius(999).Background(t.Muted).TextColor(t.Foreground).FontSize(14).LineHeight(1.5).Shadow(0, 0, 0, 3, t.Card)
+	style := bubbleStyleOf(t.Style)
+	radius := float32(999)
+	if style.squareReaction {
+		radius = 0
+	}
+	root := ui.Row(c).Absolute().ZIndex(10).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Gap(4).
+		Padding(2, style.reactionX).Radius(radius).Background(t.Muted).TextColor(t.Foreground).
+		FontSize(theme.ControlFontSize(c, style.reactionFont, 0)).LineHeight(style.reactionLine).
+		Shadow(0, 0, 0, style.reactionRing, t.Card)
 	if p.Interactive {
 		root.Padding(0)
 	}

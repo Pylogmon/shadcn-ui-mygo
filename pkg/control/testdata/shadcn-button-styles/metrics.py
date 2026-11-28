@@ -1270,6 +1270,33 @@ def calendar_metrics(source, digest):
     }
 
 
+def bubble_metrics(source, digest):
+    def classes(part):
+        rule = r"^  \.cn-bubble-" + part + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def value(words, prefix):
+        return next(word.removeprefix(prefix) for word in words if word.startswith(prefix))
+
+    face, reactions = classes("content"), classes("reactions")
+    reaction_font, reaction_line = (12, 4 / 3) if "text-xs" in reactions else (14, 20 / 14)
+    focus = " ".join(face)
+    return {
+        "sourceSHA256": digest,
+        "x": 4 * float(value(face, "px-")),
+        "y": 4 * float(value(face, "py-")),
+        "font": 12 if any(word in ("text-xs", "text-xs/relaxed") for word in face) else 14,
+        "radius": radius[value(face, "rounded-")],
+        "focusRing": int(re.search(r"focus-visible:ring-\[?(\d+)", focus)[1]),
+        "focusAlpha": int(re.search(r"focus-visible:ring-ring/(\d+)", focus)[1]) / 100,
+        "reactionX": 4 * float(value(reactions, "px-")),
+        "reactionFont": reaction_font,
+        "reactionLine": reaction_line,
+        "reactionRing": int(re.search(r" ring-(\d+) ", " ".join(reactions))[1]),
+        "squareReaction": "rounded-none" in reactions,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1279,7 +1306,7 @@ extractors = {
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
-    "calendar": calendar_metrics,
+    "calendar": calendar_metrics, "bubble": bubble_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

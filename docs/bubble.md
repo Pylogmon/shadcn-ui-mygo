@@ -26,9 +26,9 @@ conversation.BubbleWith(c, conversation.BubbleProps{
 
 七种变体为Primary（BubbleDefault）、Secondary、Muted、Tinted、Outline、Ghost、Destructive。默认最大宽度80%，Ghost为100%；长文字自然换行，MaxWidth可附加DIP上限。Align沿文本方向，Message的End祖先规则也传入子Bubble。源中没有单独的尾巴或size API；大小示例通过内容和组合实现。
 
-内容面保留祖先字体和字重继承；固定14DIP字号、1.625行高与源一致。普通内容、Button和Link都不额外重置为400字重。
+八套共享样式分别设置内容面的字号、内边距、圆角和键盘焦点环。Lyra、Mira 使用 12 DIP，其余样式使用 14 DIP，行高比例为 1.625。普通内容、Button 和 Link 都继承祖先的字体与字重。 [固定 CSS 度量](../pkg/conversation/testdata/bubble-style-metrics.json)
 
-Reaction为调用方控制的真实原生pressed按钮。Key保留重排后的焦点与按下状态。反应层不占正文高度，支持Top/Bottom和Start/End；这里Start/End对应源中的物理left/right，RTL也保持物理侧。被动pill保留内边距，包含按钮时设置Interactive。
+Reaction 是由调用方控制的原生切换按钮。使用稳定的 `Key` 可在样式切换和重排时保留焦点与按下状态。反应层不占正文高度，支持 Top、Bottom、Start 和 End。Start 与 End 对应物理左右两侧，RTL 时也按物理方向定位。Lyra 和 Sera 使用方角反应条，其余样式使用圆角。仅展示反应时使用样式内边距，包含按钮时设置 `Interactive`。
 
 BubbleTrigger选择真实Button或Link；可提供Label、Handle及OnActivate。Link保留原生URL/Router与Enter语义，Button保留Space/Enter。`BubbleContent`返回内容面，激活后其`Changed()`为true；Handle绑定实际的原生交互目标，OnActivate也由该目标驱动。交互控件宜放在普通内容面中，避免把按钮嵌入另一个按钮。Bubble的Expanded/Summary便利接口仍由调用方控制。
 

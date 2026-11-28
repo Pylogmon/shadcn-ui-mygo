@@ -212,16 +212,19 @@ func TestBubbleReactionsFourPlacementsRemainPhysicalInRTL(t *testing.T) {
 	}
 }
 func TestBubbleKeyedReactionsKeepFocusAndNativePressedState(t *testing.T) {
+	tokens := theme.Light()
 	selected := false
 	reverse := false
 	count := 1
 	calls := 0
 	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		reactions := []Reaction{{Key: "like", Label: "Like", Count: count, Selected: selected, OnSelectedChange: func(on bool) { selected = on; calls++ }}, {Key: "fire", Label: "Fire"}}
-		if reverse {
-			slices.Reverse(reactions)
-		}
-		Bubble(c, BubbleProps{Key: "message", Reactions: reactions}, func() { ui.Text(c, "Text") })
+		theme.Scope(c, tokens).Direction(ui.RightToLeft).Children(func() {
+			reactions := []Reaction{{Key: "like", Label: "Like", Count: count, Selected: selected, OnSelectedChange: func(on bool) { selected = on; calls++ }}, {Key: "fire", Label: "Fire"}}
+			if reverse {
+				slices.Reverse(reactions)
+			}
+			Bubble(c, BubbleProps{Key: "message", Reactions: reactions}, func() { ui.Text(c, "Text") })
+		})
 	}), 500, 260, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	if err := r.Click("Like 1"); err != nil {
 		t.Fatal(err)
@@ -231,9 +234,10 @@ func TestBubbleKeyedReactionsKeepFocusAndNativePressedState(t *testing.T) {
 	}
 	reverse = true
 	count = 7
+	tokens.Style = theme.StyleLyra
 	r.Frame()
-	if !r.Focused("Like 7") {
-		t.Fatal("reaction reorder/count update lost native focus")
+	if !r.Focused("Like 7") || !bubbleNode(t, r, ui.RoleToggleButton, "Like 7").Checked {
+		t.Fatal("restyling and reordering reactions lost native focus or pressed state")
 	}
 	r.Key(0, ui.KeySpace)
 	if selected || calls != 2 || bubbleNode(t, r, ui.RoleToggleButton, "Like 7").Checked {
@@ -281,19 +285,22 @@ func finiteBubbleRect(r ui.Rect) bool {
 }
 
 func TestBubbleStreamAppendAndKeyedPrependPreserveNativeEditorSelection(t *testing.T) {
+	tokens := theme.Light()
 	text := "Short message"
 	draft := "draft"
 	prepend := false
 	initializations := 0
 	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		BubbleGroup(c, func() {
-			if prepend {
-				Bubble(c, BubbleProps{Key: "history", Variant: Muted}, func() { ui.Text(c, "Older history") })
-			}
-			Bubble(c, BubbleProps{Key: "live", Variant: Secondary}, func() {
-				ui.Text(c, text)
-				input := control.Input(c, &draft, control.InputProps{Label: "Reply editor"})
-				ui.Local(input, "mount", func() int { initializations++; return 0 })
+		theme.Scope(c, tokens).FillWidth().Children(func() {
+			BubbleGroup(c, func() {
+				if prepend {
+					Bubble(c, BubbleProps{Key: "history", Variant: Muted}, func() { ui.Text(c, "Older history") })
+				}
+				Bubble(c, BubbleProps{Key: "live", Variant: Secondary}, func() {
+					ui.Text(c, text)
+					input := control.Input(c, &draft, control.InputProps{Label: "Reply editor"})
+					ui.Local(input, "mount", func() int { initializations++; return 0 })
+				})
 			})
 		})
 	}), 600, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
@@ -303,9 +310,10 @@ func TestBubbleStreamAppendAndKeyedPrependPreserveNativeEditorSelection(t *testi
 	r.Key(ui.Cmd, ui.KeyA)
 	text += strings.Repeat(" appended stream content", 20)
 	prepend = true
+	tokens.Style = theme.StyleMira
 	r.Frame()
 	if !r.Focused("Reply editor") || initializations != 1 {
-		t.Fatalf("stream/prepend remounted native editor: focus=%v mounts=%d", r.Focused("Reply editor"), initializations)
+		t.Fatalf("stream, prepend and restyle remounted native editor: focus=%v mounts=%d", r.Focused("Reply editor"), initializations)
 	}
 	r.Type("replacement")
 	if draft != "replacement" {

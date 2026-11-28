@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Bubble 的内容面和反应条接入八套共享样式。182 项定向检查通过，覆盖固定 CSS 度量、圆角与焦点环像素、RTL 中重排和切换样式后的反应按钮焦点与按下状态，以及追加消息和切换样式后的草稿选区。macOS Gallery 构建通过。Gallery 的聊天输入法用例在改动前也会丢失候选词，本轮通过数未计入该项。 [消息气泡](bubble.md)
 - 组合 Calendar 与日期选择器接入八套共享样式。106 项定向检查通过，覆盖日期格、周数列、选中圆角像素、月份下拉尺寸、打开后修改翻月按钮变体，以及 RTL 下换样式仍能继续浏览并只提交一次。Gallery 的「完成」按钮在较高的日历布局中仍可点击并恢复触发器焦点。固定 CSS 度量可重复生成，macOS Gallery 与独立日期示例构建通过。 [日历与日期输入](date-input.md)
 - Navigation Menu 的触发项、链接、方向标记和弹出面板接入八套共享样式。148 项定向检查通过，覆盖固定 CSS 度量、面板的圆角和描边像素，以及 RTL 下切换样式后保留原窗口、编辑焦点和选区。固定 CSS 度量可重复生成，macOS Gallery 构建通过。Gallery 的 Hover Card 样式切换用例在改动前也会失败，本轮通过数未计入该项。 [导航菜单](navigation.md)
 - Dropdown Menu、Context Menu 和 Menubar 接入八套共享样式。212 项定向检查通过，覆盖固定 CSS 度量、菜单内容与窗口尺寸、RTL 下换样式保留同一个 Flyout 和键盘高亮，并验证 Select 共用路径。固定 CSS 度量可重复生成，macOS Gallery 构建通过。Gallery 的 `TestCreatorMenuPresetsNormalizeExportUndoAndRestoreSolidAccent` 在本次改动前已报 `ui: no context menu is shown`，本轮定向通过数未计入该项。 [菜单布局](menu-content.md)
