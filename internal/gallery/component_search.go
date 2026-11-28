@@ -54,6 +54,7 @@ var componentSearchTargets = []struct {
 	{"navigation", "menubar", []string{"Menubar"}},
 	{"navigation", "tabs", []string{"Tabs"}},
 	{"text-layout", "kbd", []string{"Kbd", "Keyboard"}},
+	{"text-layout", "code-block", []string{"Code Block", "Code Block compositions"}},
 	{"text-layout", "spinner", []string{"Spinner"}},
 	{"display", "skeleton", []string{"Skeleton"}},
 	{"display", "table", []string{"Table"}},

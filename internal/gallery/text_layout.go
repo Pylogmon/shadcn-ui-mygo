@@ -14,6 +14,7 @@ const previewCode = "package main\n\nfunc main() {\n    println(\"Hello, native 
 func (s *State) textLayout(c *ui.Context) {
 	s.heading(c, "Words, code and space.", "Readable documents, native code editing and considered loading states.")
 	columns(c, func() { s.typographyPreview(c) }, func() { s.codePreview(c) })
+	s.componentPreview(c, "code-block", func() { s.codeBlockCompositions.view(c, s.Popovers, s.Window, s.Config.NativeMenus) })
 	s.loadingPreview(c)
 	s.componentPreview(c, "spinner", func() { s.spinnerCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.loadingStatic) })
 	s.componentPreview(c, "separator", func() { s.separatorCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
