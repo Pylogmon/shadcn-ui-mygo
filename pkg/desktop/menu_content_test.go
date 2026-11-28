@@ -165,6 +165,109 @@ func TestMenuContentKeyboardTypeaheadAndDisabledSkipping(t *testing.T) {
 	}
 }
 
+func TestMenuContentTypeaheadFollowsPanelFocus(t *testing.T) {
+	items := []overlay.MenuItem{
+		{Key: "run", Label: "Run"},
+		{Key: "more", Label: "More", Children: []overlay.MenuItem{
+			{Key: "leaf", Label: "Leaf"},
+			{Key: "arabic", Label: "مرحبا بالعالم"},
+			{Key: "family", Label: "👩‍💻 Developer"},
+		}},
+	}
+	for name, open := range map[string]ui.Key{"arrow": ui.KeyRight, "activation": ui.KeyEnter, "RTL arrow": ui.KeyLeft} {
+		t.Run(name, func(t *testing.T) {
+			state := MenuState{}
+			tt := contentTester(&state, items, MenuContentProps{}, name == "RTL arrow")
+			tt.Type("m")
+			tt.Key(0, open)
+			tt.Type("مر")
+			if !slices.Equal(state.Highlighted, []string{"more", "arabic"}) {
+				t.Fatalf("committed Arabic search used the previous panel: %v", state.Highlighted)
+			}
+			tt.Key(0, ui.KeyHome)
+			tt.Type("👩‍💻")
+			if state.Highlighted[1] != "family" {
+				t.Fatalf("joined Unicode text was split: %v", state.Highlighted)
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Type("r")
+			if !slices.Equal(state.Highlighted, []string{"run"}) {
+				t.Fatalf("search leaked back to the root: %v", state.Highlighted)
+			}
+		})
+	}
+}
+
+func TestMenuContentTypeaheadWordsAndRepeatedInitials(t *testing.T) {
+	state := MenuState{}
+	items := []overlay.MenuItem{
+		{Key: "intro", Label: "Introduction"},
+		{Key: "about", Label: "About"},
+		{Key: "apply", Label: "Apply"},
+		{Key: "aaron", Label: "Aaron"},
+		{Key: "save", Label: "Save"},
+		{Key: "save-as", Label: "Save As"},
+		{Key: "save-all", Label: "Save All"},
+	}
+	var chosen []string
+	tt := contentTester(&state, items, MenuContentProps{OnChoose: func(key string) { chosen = append(chosen, key) }}, false)
+	tt.Type("z")
+	tt.Type("save")
+	tt.TypeKey(0, ui.KeySpace, " ")
+	if len(chosen) != 0 || state.Highlighted[0] != "save-as" {
+		t.Fatalf("Space did not continue the search once: chosen=%v highlight=%v", chosen, state.Highlighted)
+	}
+	tt.Type("all")
+	tt.Key(0, ui.KeyEnter)
+	if !slices.Equal(chosen, []string{"save-all"}) {
+		t.Fatalf("multi-word match chose %v", chosen)
+	}
+	tt.Key(0, ui.KeyHome)
+	tt.Type("a")
+	tt.Type("a")
+	if state.Highlighted[0] != "aaron" {
+		t.Fatalf("repeated keys did not spell the double initial: %v", state.Highlighted)
+	}
+	items[3].Disabled = true
+	tt.Key(0, ui.KeyHome)
+	tt.Type("a")
+	tt.Type("a")
+	if state.Highlighted[0] != "apply" {
+		t.Fatalf("disabled item prevented cycling: %v", state.Highlighted)
+	}
+}
+
+func TestMenuContentTypeaheadUsesMenuAndSelectTimeouts(t *testing.T) {
+	items := []overlay.MenuItem{
+		{Key: "run", Label: "Run"},
+		{Key: "save", Label: "Save"},
+		{Key: "save-as", Label: "Save As"},
+	}
+	for _, tc := range []struct {
+		name       string
+		selectList bool
+		timeout    time.Duration
+	}{
+		{name: "menu", timeout: 500 * time.Millisecond},
+		{name: "select", selectList: true, timeout: 750 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Unix(1, 0)
+			for _, elapsed := range []time.Duration{tc.timeout - time.Millisecond, tc.timeout} {
+				state := MenuState{}
+				menuInput(&state, items, 0, MenuContentProps{selectList: tc.selectList}, false, ui.InputEvent{Kind: ui.InputText, Text: "save", Time: start})
+				menuInput(&state, items, 0, MenuContentProps{selectList: tc.selectList}, false, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeySpace, Time: start.Add(elapsed)})
+				if elapsed < tc.timeout && (state.Chosen != "" || state.Highlighted[0] != "save-as") {
+					t.Fatalf("space before expiry: chosen=%q highlighted=%v", state.Chosen, state.Highlighted)
+				}
+				if elapsed == tc.timeout && state.Chosen != "save" {
+					t.Fatalf("space at expiry did not activate: chosen=%q", state.Chosen)
+				}
+			}
+		})
+	}
+}
+
 func TestMenuContentScopedSubmenusChecksAndFocus(t *testing.T) {
 	left, right := false, false
 	state := MenuState{}

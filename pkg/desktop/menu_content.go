@@ -8,12 +8,15 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // MenuState belongs to the application. Path identifies open submenu parents;
@@ -25,8 +28,7 @@ type MenuState struct {
 	ActiveDepth        int
 	Chosen             string
 	ChosenPath         []string
-	search             string
-	searchAt           time.Time
+	search             menuTypeahead
 	focus, reveal      bool
 	pointerOver        bool
 	pointerX, pointerY float32
@@ -37,6 +39,12 @@ type MenuState struct {
 }
 
 func (s *MenuState) Reset() { *s = MenuState{focus: true} }
+
+type menuTypeahead struct {
+	prefix, panel, start string
+	at                   time.Time
+	ignoreSpaceText      bool
+}
 
 type MenuContentProps struct {
 	selectList       bool
@@ -195,6 +203,9 @@ func menuHighlight(state *MenuState, depth int, key string, reveal bool) {
 		state.Highlighted = append(state.Highlighted, "")
 	}
 	state.Highlighted[depth] = key
+	if !reveal && state.ActiveDepth != depth {
+		state.search.prefix = ""
+	}
 	state.ActiveDepth = depth
 	if len(state.Path) > depth && state.Path[depth] != key {
 		state.Path = state.Path[:depth]
@@ -222,6 +233,7 @@ func menuOpenChild(state *MenuState, items []overlay.MenuItem, depth int, focus 
 	if focus {
 		state.ActiveDepth = depth + 1
 		state.focus, state.reveal = true, true
+		state.search.prefix = ""
 	}
 }
 func menuCloseChild(state *MenuState) {
@@ -232,7 +244,7 @@ func menuCloseChild(state *MenuState) {
 	state.ActiveDepth--
 	state.Highlighted = state.Highlighted[:state.ActiveDepth+1]
 	state.focus, state.reveal = true, true
-	state.search = ""
+	state.search.prefix = ""
 }
 func menuActivate(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps) {
 	list := menuAtPath(items, state.Path, depth)
@@ -271,6 +283,42 @@ func menuActivate(state *MenuState, items []overlay.MenuItem, depth int, p MenuC
 	}
 }
 
+func (s *MenuState) matchTypeahead(list []overlay.MenuItem, depth int, panel, text string, now time.Time) {
+	search := &s.search
+	// A double-letter label has to remain spellable. Disabled items and
+	// separators are already excluded from navigation and matching.
+	cycle := search.prefix == text && utf8.RuneCountInString(text) == 1 && !slices.ContainsFunc(list, menuDoubleInitial)
+	if search.prefix == "" || cycle {
+		search.prefix = ""
+		search.start = s.Highlighted[depth]
+		search.panel = panel
+	}
+	search.prefix += text
+	search.at = now
+	lower := cases.Lower(language.Und)
+	prefix := lower.String(search.prefix)
+	start := menuItemIndex(list, search.start) + 1
+	for offset := range len(list) {
+		index := (start + offset) % len(list)
+		if menuEnabled(list[index]) && strings.HasPrefix(lower.String(list[index].Label), prefix) {
+			menuHighlight(s, depth, menuItemKey(list[index], index), true)
+			return
+		}
+	}
+	if text != " " {
+		search.prefix = ""
+	}
+}
+
+func menuDoubleInitial(item overlay.MenuItem) bool {
+	if !menuEnabled(item) {
+		return false
+	}
+	first, width := utf8.DecodeRuneInString(item.Label)
+	second, _ := utf8.DecodeRuneInString(item.Label[width:])
+	return width < len(item.Label) && unicode.ToLower(first) == unicode.ToLower(second)
+}
+
 func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps, rtl bool, ev ui.InputEvent) bool {
 	if p.inputItems != nil {
 		var open bool
@@ -278,6 +326,12 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 		if !open {
 			return ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText
 		}
+	}
+	if ev.Kind == ui.InputKeyUp && ev.Key == ui.KeySpace {
+		state.search.ignoreSpaceText = false
+	}
+	if ev.Kind != ui.InputKeyDown && ev.Kind != ui.InputText {
+		return false
 	}
 	// MyGo keeps routing to the committed panel until the next build. Follow
 	// the focus requested by an earlier event in this batch.
@@ -287,58 +341,43 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 	levels := menuLevels(state, items)
 	depth = max(0, min(depth, len(levels)-1))
 	list := levels[depth]
+	timeout := 500 * time.Millisecond // Base UI Menu passes TYPEAHEAD_RESET_MS.
+	if p.selectList {
+		timeout = 750 * time.Millisecond
+	}
+	search := &state.search
+	panel := ""
+	if depth > 0 {
+		panel = menuPathKey(state.Path[:depth])
+	}
+	if elapsed := ev.Time.Sub(search.at); elapsed < 0 || elapsed >= timeout || panel != search.panel {
+		search.prefix = ""
+	}
+	if ev.Kind == ui.InputText {
+		if search.ignoreSpaceText && ev.Text == " " {
+			search.ignoreSpaceText = false
+			return true
+		}
+		search.ignoreSpaceText = false
+		text := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, ev.Text)
+		if text == "" || search.prefix == "" && strings.TrimSpace(text) == "" {
+			return false
+		}
+		state.matchTypeahead(list, depth, panel, text, ev.Time)
+		return true
+	}
+	if ev.Mods != 0 && !(ev.Key == ui.KeyTab && ev.Mods == ui.Shift) {
+		return false
+	}
 	current := menuItemIndex(list, state.Highlighted[depth])
 	openKey, closeKey := ui.KeyRight, ui.KeyLeft
 	if rtl {
 		openKey, closeKey = closeKey, openKey
-	}
-	if ev.Kind == ui.InputText {
-		text := strings.ToLower(strings.TrimSpace(ev.Text))
-		text = strings.Map(func(r rune) rune {
-			if unicode.IsPrint(r) {
-				return r
-			}
-			return -1
-		}, text)
-		if text == "" {
-			return false
-		}
-		if ev.Time.Sub(state.searchAt) > 700*time.Millisecond || ev.Time.Before(state.searchAt) {
-			state.search = ""
-		}
-		old := state.search
-		state.search += text
-		state.searchAt = ev.Time
-		prefix := state.search
-		runes := []rune(prefix)
-		repeat := len(runes) > 1
-		for _, r := range runes {
-			if r != runes[0] {
-				repeat = false
-				break
-			}
-		}
-		if repeat {
-			prefix = string(runes[0])
-		}
-		start := current + 1
-		if old != "" && !repeat {
-			start = max(0, current)
-		}
-		for offset := range len(list) {
-			index := (max(0, start) + offset) % len(list)
-			if menuEnabled(list[index]) && strings.HasPrefix(strings.ToLower(list[index].Label), prefix) {
-				menuHighlight(state, depth, menuItemKey(list[index], index), true)
-				break
-			}
-		}
-		return true
-	}
-	if ev.Kind != ui.InputKeyDown {
-		return false
-	}
-	if ev.Mods != 0 && !(ev.Key == ui.KeyTab && ev.Mods == ui.Shift) {
-		return false
 	}
 	switch ev.Key {
 	case ui.KeyUp, ui.KeyDown:
@@ -361,7 +400,7 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 				break
 			}
 		}
-		state.search = ""
+		search.prefix = ""
 		return true
 	case ui.KeyHome, ui.KeyEnd:
 		index, delta := 0, 1
@@ -375,7 +414,7 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 			}
 			index += delta
 		}
-		state.search = ""
+		search.prefix = ""
 		return true
 	case openKey:
 		if current >= 0 && menuEnabled(list[current]) && len(list[current].Children) > 0 {
@@ -394,7 +433,15 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 			p.OnSwitch(-1)
 			return true
 		}
-	case ui.KeyEnter, ui.KeySpace:
+	case ui.KeySpace:
+		if search.prefix != "" {
+			// Consume the key before activation and ignore its paired text event.
+			state.matchTypeahead(list, depth, panel, " ", ev.Time)
+			search.ignoreSpaceText = true
+			return true
+		}
+		fallthrough
+	case ui.KeyEnter:
 		menuActivate(state, items, depth, p)
 		return true
 	case ui.KeyEscape:

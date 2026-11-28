@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- 桌面菜单按面板维护跳选，输入无匹配时清除前缀，空格在搜索中继续匹配多词名称。重复首字母可轮选，启用的双首字母名称仍可拼写。对照固定 Base UI 1.6.0 的 Menu 500 毫秒及 Select 750 毫秒；Go 回归验证精确超时边界、禁用项、RTL 和包含连接符的 Unicode 文本。macOS 实窗复验 13 条流程，覆盖下拉、右键、菜单栏、桌面 Select 和已提交的阿拉伯语文本。Menu 与 Select 专项三轮共 1080 项通过，全库 4560 项通过，跳过一项 Windows 专用测试。菜单竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。 [跳选规则与来源](menu-content.md)
 - 桌面下拉菜单、右键菜单和菜单栏按顺序处理同批键盘输入。macOS 实窗先复现关闭后执行旧菜单项、重复执行、子菜单打开后确认仍落在父面板，以及菜单栏切换后确认旧项目。修复后 16 条流程通过，覆盖启用与关闭动画、RTL、菜单栏 Shift+Tab、连续勾选和勾选后关闭，以及共用菜单内容的桌面 Select 关闭与单次提交。Go 回归验证同批事件中的当前菜单、子菜单深度、关闭状态及回调顺序。菜单和 Select 专项三轮共 1437 项通过，全库 4552 项通过，跳过一项 Windows 专用测试。菜单竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - TooltipGroup 在负数 `Timeout` 下直接切换提示仍会跳过延迟。先离开组后再悬停会按完整延迟打开。macOS 实窗先复现构建顺序改变打开时机和回调顺序，再通过样式与平台主题的正反顺序，以及鼠标悬停转键盘聚焦，共五条流程。Go 回归验证旧提示的退场表面只关闭一次，关闭回调先于打开回调。Tooltip、HoverCard 和 NumberInput 步进按钮专项三轮共 222 项通过，全库 4542 项通过，跳过一项 Windows 专用测试。Tooltip 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Tooltip 默认在按下触发器时取消等待中的提示或关闭独立窗口，重新悬停恢复正常延迟。macOS 实窗先复现按住时提示仍开，再通过样式和平台主题的四条流程，验证按下、松手、重新悬停及 `KeepOpenOnPress`。Go 回归另验证长关闭延迟、按下包装容器内的真实按钮、键盘激活和 Escape、回调计数与空闲帧。Tooltip、HoverCard 与 NumberInput 步进按钮专项三轮共 213 项通过，全库 4539 项通过，跳过一项 Windows 专用测试。Tooltip 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。

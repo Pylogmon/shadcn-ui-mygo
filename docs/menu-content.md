@@ -8,6 +8,8 @@ Styled desktop action rows close after activation. Checkbox and radio rows remai
 
 Keyboard navigation and typeahead reveal the highlighted row once. Pointer hover and clicks update the highlight without requesting a reveal, so long menus and `desktop.Select` preserve manual scrolling even when the previous highlight is offscreen.
 
+Typeahead follows the focused panel, accepts committed text, and clears an unmatched prefix before the next attempt. During a search, Space extends the prefix so names such as “Save As” can be typed. Outside a search, Space activates the highlighted item. Repeated initials cycle through enabled items unless an enabled label starts with a double letter. Desktop menus use a 500 ms timeout, and the menu-backed `desktop.Select` uses 750 ms. [Base UI 1.6.0 typeahead](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/floating-ui-react/hooks/useTypeahead.ts) · [Menu timeout](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/internals/constants.ts#L3)
+
 When several keys arrive before the next render, submenu navigation and Menubar switching update the target for the next key immediately. Closing a hosted menu prevents the rest of that input batch from acting on its old rows. Selecting a checkbox that stays open and then dismissing the menu sends both the selection and dismissal callbacks.
 
 NativeOS menus and legacy `overlay.InWindow*` menus retain MyGo's menu-selection tracking; `CloseOnSelect` does not override that lifecycle. Legacy styled rows share the inset and indicator geometry. Business actions should update application-owned data through the current callback. Persist models and public handles; never retain a frame Context or Element.
