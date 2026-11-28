@@ -142,6 +142,21 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	r.Key(0, ui.KeyLeft)
 	r.Frame()
 	sliderCompositionSnapshot(t, r, "slider-range-light")
+	choose("create-range")
+	group = access(ui.RoleGroup, "Slider")
+	lower := access(ui.RoleSlider, "Slider minimum").Bounds
+	y := group.Bounds.Y + group.Bounds.H/2
+	x := func(fraction float32) float32 { return group.Bounds.X + 8 + (group.Bounds.W-16)*fraction }
+	r.Press(lower.X+lower.W/2, y)
+	r.Move(x(.8), y)
+	if !slices.Equal(p.draft().values, []float64{80, 80}) || !access(ui.RoleSlider, "Slider minimum").Focused {
+		t.Fatalf("the source's default pointer mode did not push the upper thumb: %v", p.draft().values)
+	}
+	r.Move(x(.4), y)
+	r.Release(x(.4), y)
+	if !slices.Equal(p.draft().values, []float64{40, 80}) || access(ui.RoleSlider, "Slider maximum").Now != 80 {
+		t.Fatalf("the pushed thumb did not keep its new position: %v", p.draft().values)
+	}
 	choose("multiple")
 	clickThumb("Slider Thumb 2")
 	r.Key(0, ui.KeyRight)

@@ -127,7 +127,8 @@ func (p *sliderCompositionPreviewState) draw(c *ui.Context) {
 			})
 			return
 		}
-		props := control.SliderProps{Label: tr(c, "Slider"), Max: 100, Step: 1, Disabled: kind == "disabled"}
+		props := control.SliderProps{Label: tr(c, "Slider"), Max: 100, Step: 1, Disabled: kind == "disabled",
+			ThumbCollision: control.SliderThumbPush}
 		var label ui.Element
 		if kind == "controlled" {
 			props.Label, props.Max, props.Step = "Temperature", 1, .1
