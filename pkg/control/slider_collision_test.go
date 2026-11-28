@@ -8,6 +8,71 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSliderPressChoosesTheVisibleThumbAndCanLeaveTheMaximum(t *testing.T) {
+	for _, layout := range []string{"LTR", "RTL", "vertical"} {
+		t.Run(layout, func(t *testing.T) {
+			for _, tc := range []struct {
+				name         string
+				initial      []float64
+				tabs, index  int
+				press, delta float32
+				want         []float64
+			}{
+				{"shared minimum", []float64{0, 0, 0}, 0, 2, 0, 25, []float64{0, 0, 25}},
+				{"shared maximum", []float64{100, 100, 100}, 3, 0, 100, -25, []float64{75, 100, 100}},
+				{"overlap", []float64{40, 45, 80}, 0, 1, 42, 20, []float64{40, 65, 80}},
+				{"focused overlap", []float64{40, 45, 80}, 1, 0, 42, -20, []float64{20, 45, 80}},
+				{"track tie", []float64{25, 75, 90}, 1, 1, 50, 0, []float64{25, 50, 90}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					values := slices.Clone(tc.initial)
+					var commits []SliderChange
+					labels := []string{"Low", "Middle", "High"}
+					r := tester(func(c *ui.Context) {
+						slider := SliderValues(c, &values, SliderProps{Label: "Bands", Step: 1, Vertical: layout == "vertical",
+							ThumbLabels: labels, OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
+						})
+						if layout == "vertical" {
+							slider.Height(240)
+						} else {
+							slider.Width(240)
+						}
+					})
+					if layout == "RTL" {
+						r.SetDirection(ui.RightToLeft)
+					}
+					for range tc.tabs {
+						r.Key(0, ui.KeyTab)
+					}
+					bounds := choiceAccess(t, r, ui.RoleGroup, "Bands").Bounds
+					point := func(value float32) (float32, float32) {
+						switch layout {
+						case "RTL":
+							return bounds.X + bounds.W - 8 - (bounds.W-16)*(value/100), bounds.Y + bounds.H/2
+						case "vertical":
+							return bounds.X + bounds.W/2, bounds.Y + bounds.H - 8 - (bounds.H-16)*(value/100)
+						default:
+							return bounds.X + 8 + (bounds.W-16)*(value/100), bounds.Y + bounds.H/2
+						}
+					}
+					r.Press(point(tc.press))
+					want, reason := tc.want, SliderChangeTrackPress
+					if tc.delta != 0 {
+						want, reason = tc.initial, SliderChangeDrag
+					}
+					if !slices.Equal(values, want) || !r.Focused(labels[tc.index]) || len(commits) != 0 {
+						t.Fatalf("press values=%v want=%v focus=%s commits=%v", values, want, labels[tc.index], commits)
+					}
+					r.Release(point(tc.press + tc.delta))
+					if !slices.Equal(values, tc.want) || len(commits) != 1 || commits[0].ThumbIndex != tc.index || commits[0].Reason != reason {
+						t.Fatalf("release values=%v want=%v thumb=%d reason=%v commits=%v", values, tc.want, tc.index, reason, commits)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestSliderPushReservesFiniteExtremeGaps(t *testing.T) {
 	limit, gap := math.MaxFloat64, math.MaxFloat64/2
 	d := sliderLimits(SliderProps{Min: -limit, Max: limit, MinGap: gap}, 4)

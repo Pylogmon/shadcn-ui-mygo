@@ -244,7 +244,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	if disabled {
 		root.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
-	st := ui.Local(root, "shadcn.slider", func() sliderState { return sliderState{dragging: -1} })
+	st := ui.Local(root, "shadcn.slider", func() sliderState { return sliderState{dragging: -1, focused: -1} })
 	if st.changed {
 		root.SetChanged()
 		st.changed = false
@@ -317,22 +317,21 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			st.before = slices.Clone(current)
 			st.last = SliderChange{}
 			st.lastPointer = pointer
-			st.grabOffset = 0
-			st.dragging = nearestSliderThumb(current, at(), st.focused, d)
+			offset := func(value float64) float32 {
+				fraction := float32(d.fraction(value))
+				if reversed {
+					fraction = 1 - fraction
+				}
+				return pointer - (thumbInset + fraction*(size-2*thumbInset))
+			}
+			across := cross - crossSize/2
+			var grabbed bool
+			st.dragging, st.grabOffset, grabbed = sliderPressTarget(current, st.focused, d.hi, offset, thumbRadius*thumbRadius-across*across)
 			st.dragStart = st.dragging
 			st.focused, st.focus = st.dragging, true
-			fraction := float32(d.fraction(current[st.dragging]))
-			if reversed {
-				fraction = 1 - fraction
+			if !grabbed {
+				move(SliderChangeTrackPress)
 			}
-			center := thumbInset + fraction*(size-2*thumbInset)
-			along, across := pointer-center, cross-crossSize/2
-			if along*along+across*across <= thumbRadius*thumbRadius {
-				// Keep the grab point on the thumb for the whole drag.
-				st.grabOffset = along
-				return true
-			}
-			move(SliderChangeTrackPress)
 			return true
 		case ui.InputPointerMove:
 			if st.dragging < 0 {
@@ -391,6 +390,7 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		numberFormatter = i18n.NewNumberFormatter(locale, options)
 	}
 	root.Children(func() {
+		var front ui.Element
 		for i := range values {
 			key := any(i)
 			if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
@@ -407,6 +407,9 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if st.focus && st.focused == i && !disabled {
 				thumb.Focus()
 				st.focus = false
+			}
+			if st.focused == i {
+				front = thumb
 			}
 			if !disabled {
 				back, forth := ui.KeyLeft, ui.KeyRight
@@ -478,6 +481,9 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if ring := sliderRingProgress(thumb, ringTarget, disabled || reduced); ring > 0 {
 				thumb.Shadow(0, 0, 0, 4*ring, t.Ring.Alpha(.5*ring))
 			}
+		}
+		if len(values) > 1 && st.focused >= 0 && st.focused < len(values) {
+			front.ZIndex(1)
 		}
 	})
 	root.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -693,15 +699,36 @@ func (d sliderDomain) fraction(v float64) float64 {
 	return max(0, min(1, (v/scale-d.lo/scale)/span))
 }
 
-func nearestSliderThumb(v []float64, at float64, focused int, d sliderDomain) int {
-	nearest, distance := 0, math.Inf(1)
-	for i, value := range v {
-		dist := math.Abs(d.fraction(at) - d.fraction(value))
-		if dist < distance || dist == distance && i == focused {
-			nearest, distance = i, dist
+func sliderPressTarget(values []float64, front int, maximum float64, offset func(float64) float32, grabLimit float32) (int, float32, bool) {
+	grabbed := -1
+	var grabOffset float32
+	if front >= 0 && front < len(values) {
+		along := offset(values[front])
+		if along*along <= grabLimit {
+			grabbed, grabOffset = front, along
 		}
 	}
-	return nearest
+	if grabbed < 0 {
+		nearest, distance := len(values)-1, float32(math.Inf(1))
+		for i := len(values) - 1; i >= 0; i-- {
+			along := offset(values[i])
+			if along*along <= grabLimit {
+				grabbed, grabOffset = i, along
+				break
+			}
+			if dist := max(along, -along); dist < distance {
+				nearest, distance = i, dist
+			}
+		}
+		if grabbed < 0 {
+			return nearest, 0, false
+		}
+	}
+	// The first thumb at a shared maximum can move back down the track.
+	for grabbed > 0 && values[grabbed] == maximum && values[grabbed-1] == maximum {
+		grabbed--
+	}
+	return grabbed, grabOffset, true
 }
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

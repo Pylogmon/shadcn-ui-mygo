@@ -60,7 +60,16 @@ updates the binding directly.
 
 Pressing the track moves the nearest thumb. Grabbing a thumb preserves the
 distance between the pointer and the thumb center while dragging, including in
-RTL and vertical layouts. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
+RTL and vertical layouts. A track press that is equally close to two thumbs
+selects the later thumb in value order. On overlap, the last focused thumb
+stays in front. Grabbing a stack at the maximum picks its first thumb so it
+can be dragged back down the track. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
+
+The Vega thumb ring grows to 4 DIPs on pointer hover or keyboard focus.
+Its width and opacity animate over 150 ms. Reversing partway through starts
+from the current ring and shortens the remaining duration. Reduced motion
+applies the final appearance immediately.
+[Pinned Vega styles](../../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css)
 
 `ThumbAlignment` defaults to `SliderThumbInset`, which keeps the whole thumb
 inside the track at both ends. Set `SliderThumbCenter` to place the thumb's
