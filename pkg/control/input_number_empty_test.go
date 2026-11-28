@@ -108,8 +108,12 @@ func TestNumberInputControlledEmptyNativeWorkflow(t *testing.T) {
 		t.Fatal("marked replacement transiently cleared or committed the optional model")
 	}
 	r.Key(0, ui.KeyEnter)
+	if empty || n != 6 || len(presence) != before || len(submits) != 1 {
+		t.Fatal("candidate Enter reached the optional number editor")
+	}
+	r.Type("8")
 	if empty || n != 8 || len(submits) != 1 {
-		t.Fatal("candidate Enter did not commit without submitting")
+		t.Fatal("native candidate text did not commit without submitting")
 	}
 	clear()
 	if !empty || n != 8 {

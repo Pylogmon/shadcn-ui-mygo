@@ -42,6 +42,7 @@ type NumberInputProps struct {
 	Stepper                                *NumberInputStepperProps
 	Disabled, Invalid, ReadOnly, AutoFocus bool
 	Handle                                 *ui.Handle
+	Traits                                 TextInputTraits
 	Min, Max                               *float64
 	// Empty optionally controls whether the field has a numeric value. While
 	// true, the native editor starts empty and the numeric storage is retained.
@@ -206,7 +207,7 @@ func NumberInput(c *ui.Context, value *float64, p NumberInputProps) ui.Element {
 		s.focused = focused
 		_, draftValid := parseInputNumber(s.draft, lo, hi)
 		invalid := p.Invalid || !configurationValid || (!isEmpty() && !finiteNumber(*value)) || (!composing && strings.TrimSpace(s.draft) != "" && !draftValid)
-		common := InputProps{Label: p.Label, Placeholder: p.Placeholder, Description: p.Description, Size: p.Size, FontSize: p.FontSize, Disabled: p.Disabled, Invalid: invalid, ReadOnly: p.ReadOnly || !configurationValid, AutoFocus: p.AutoFocus, Handle: p.Handle}
+		common := InputProps{Label: p.Label, Placeholder: p.Placeholder, Description: p.Description, Size: p.Size, FontSize: p.FontSize, Disabled: p.Disabled, Invalid: invalid, ReadOnly: p.ReadOnly || !configurationValid, AutoFocus: p.AutoFocus, Handle: p.Handle, Traits: p.Traits}
 		common.OnSubmit = func(string) {
 			n, ok := parseInputNumber(s.draft, lo, hi)
 			if ok && editable {

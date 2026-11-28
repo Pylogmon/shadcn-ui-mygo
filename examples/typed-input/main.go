@@ -99,6 +99,12 @@ func (s *appState) view(c *ui.Context) {
 func field(c *ui.Context, label string, editor func() ui.Element) {
 	control.Field(c, control.FieldProps{Label: label}, editor)
 }
+
+var (
+	emailTraits = control.TextInputTraits{Keyboard: ui.KeyboardEmail, Autofill: ui.AutofillEmail, Capitalize: ui.CapitalizeNone}
+	phoneTraits = control.TextInputTraits{Keyboard: ui.KeyboardPhone, Autofill: ui.AutofillPhone}
+)
+
 func (s *appState) types(c *ui.Context) {
 	display.Typography(c, "Input Types", display.H3)
 	ui.Row(c).FillWidth().Gap(24).AlignItems(ui.Start).Children(func() {
@@ -107,10 +113,10 @@ func (s *appState) types(c *ui.Context) {
 				return control.Input(c, &s.password, control.InputProps{Password: true, Placeholder: "Password"})
 			})
 			field(c, "Phone", func() ui.Element {
-				return control.Input(c, &s.phone, control.InputProps{Placeholder: "+1 (555) 123-4567"})
+				return control.Input(c, &s.phone, control.InputProps{Placeholder: "+1 (555) 123-4567", Traits: phoneTraits})
 			})
 			control.Field(c, control.FieldProps{Label: "URL", Error: websiteError(s.website)}, func() ui.Element {
-				return control.Input(c, &s.website, control.InputProps{Placeholder: "https://example.com"})
+				return control.Input(c, &s.website, control.InputProps{Placeholder: "https://example.com", Traits: control.TextInputTraits{Keyboard: ui.KeyboardURL, Capitalize: ui.CapitalizeNone}})
 			})
 			field(c, "Search", func() ui.Element {
 				return control.Input(c, &s.query, control.InputProps{Search: true, Placeholder: "Search", OnSubmit: func(v string) { s.status = "Search: " + v }})
@@ -118,7 +124,7 @@ func (s *appState) types(c *ui.Context) {
 		})
 		ui.Column(c).Basis(0).Grow(1).MinWidth(0).Gap(20).Children(func() {
 			field(c, "Number", func() ui.Element {
-				return control.NumberInput(c, &s.number, control.NumberInputProps{Placeholder: "123"})
+				return control.NumberInput(c, &s.number, control.NumberInputProps{Placeholder: "123", Traits: control.TextInputTraits{Keyboard: ui.KeyboardDecimal}})
 			})
 			field(c, "Date", func() ui.Element { return control.DateInput(c, &s.date, control.DateInputProps{}) })
 			field(c, "Time", func() ui.Element { return control.TimeInput(c, &s.clock, control.TimeInputProps{}) })
@@ -133,16 +139,16 @@ func (s *appState) types(c *ui.Context) {
 }
 func (s *appState) states(c *ui.Context) {
 	display.Typography(c, "Basic and Field states", display.H3)
-	control.Input(c, &s.email, control.InputProps{Label: "Basic email", Placeholder: "Email"})
+	control.Input(c, &s.email, control.InputProps{Label: "Basic email", Placeholder: "Email", Traits: emailTraits})
 	control.Input(c, &s.username, control.InputProps{Label: "Invalid input", Placeholder: "Error", Invalid: true})
 	field(c, "Email", func() ui.Element {
-		return control.Input(c, &s.email, control.InputProps{Placeholder: "name@example.com"})
+		return control.Input(c, &s.email, control.InputProps{Placeholder: "name@example.com", Traits: emailTraits})
 	})
 	control.Field(c, control.FieldProps{Label: "Username", Description: "Choose a unique username for your account."}, func() ui.Element {
 		return control.Input(c, &s.username, control.InputProps{Placeholder: "Enter your username"})
 	})
 	field(c, "Disabled email", func() ui.Element {
-		return control.Input(c, &s.email, control.InputProps{Placeholder: "Email", Disabled: true})
+		return control.Input(c, &s.email, control.InputProps{Placeholder: "Email", Disabled: true, Traits: emailTraits})
 	})
 }
 func (s *appState) composition(c *ui.Context) {
@@ -159,7 +165,7 @@ func (s *appState) composition(c *ui.Context) {
 		}
 	})
 	ui.Row(c).Gap(8).Children(func() {
-		control.Input(c, &s.phone, control.InputProps{Label: "Phone number", Placeholder: "(555) 123-4567"})
+		control.Input(c, &s.phone, control.InputProps{Label: "Phone number", Placeholder: "(555) 123-4567", Traits: phoneTraits})
 		control.NativeSelect(c, &s.dialCode, control.SelectProps{Label: "Country code", Options: []control.Option{{Value: "+1", Label: "+1"}, {Value: "+44", Label: "+44"}, {Value: "+46", Label: "+46"}}}).Width(90)
 	})
 	control.Field(c, control.FieldProps{Label: "Picture", Description: "Select a picture to upload."}, func() ui.Element {
@@ -178,11 +184,11 @@ func (s *appState) form(c *ui.Context) {
 		}
 		control.Field(c, control.FieldProps{Label: "Name", Error: nameError}, func() ui.Element { return control.Input(c, &s.name, control.InputProps{Placeholder: "John Doe"}) })
 		control.Field(c, control.FieldProps{Label: "Email", Description: "We'll never share your email with anyone.", Error: emailErr}, func() ui.Element {
-			return control.Input(c, &s.email, control.InputProps{Placeholder: "john@example.com"})
+			return control.Input(c, &s.email, control.InputProps{Placeholder: "john@example.com", Traits: emailTraits})
 		})
 		ui.Row(c).Gap(16).Children(func() {
 			field(c, "Phone", func() ui.Element {
-				return control.Input(c, &s.phone, control.InputProps{Placeholder: "+1 (555) 123-4567"})
+				return control.Input(c, &s.phone, control.InputProps{Placeholder: "+1 (555) 123-4567", Traits: phoneTraits})
 			})
 			field(c, "Country", func() ui.Element {
 				return control.NativeSelect(c, &s.country, control.SelectProps{Options: []control.Option{{Value: "us", Label: "United States"}, {Value: "uk", Label: "United Kingdom"}, {Value: "ca", Label: "Canada"}}})

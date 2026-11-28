@@ -46,6 +46,6 @@ Time 的 Handle、Invalid、描述和错误关联位于原生 group。Field 和 
 
 文件输入是主题化原生按钮，用户通过点击或键盘激活后才调用 `mygo.Dialog.Open`。对话框在 View 外运行；结果通过值和弱 Services 请求新构建，再使用当前属性中的 `OnChange` / `OnError`。取消保留原选择，等待时禁用并标记 Busy；卸载或换绑状态会丢弃旧结果。Filters 与回调路径均复制，默认单选只保留首个路径，Multiple 支持多选。应用也可提供长期拥有的 `FilePicker`，它只能携带值与原生 Window，不能捕获 Context 或 Element。绑定值是桌面本地路径，不是浏览器 File/Blob。
 
-固定源实际使用的 email、tel、URL 继续使用字符串 Input；示例由应用校验 email/URL 并显示 Field 错误，不承诺网页自动填充、移动键盘提示或浏览器约束气泡。`StyleInput` 只改变实际传入根节点的外观，不会取得复合 SDK 控件的私有编辑器部件。
+固定源的 email、tel、URL 使用字符串 Input，并通过 `Traits` 请求对应的原生软键盘。邮件和电话示例也为支持的平台提供填充提示。应用仍在 Field 中显示校验错误。`NumberInputProps.Traits` 将同一设置转给内部编辑器，示例请求小数键盘。硬件键盘和粘贴仍可输入带符号、带小数或使用指数的数值。`StyleInput` 负责传入根节点的外观。 [软键盘与系统填充](text-input.md#软键盘与系统填充)
 
 运行 `go run ./examples/typed-input` 或 `make inputs-app`。Input Types、Basic and Field states、With controls、Form 四个区域覆盖固定源输入类型、独立文件例、Field/InputGroup、选择器、搜索按钮与表单校验/提交/取消。可用 `-section types|states|composition|form`、`-dark`、`-snapshot /path/input.png` 生成实际原生画面。来源、18 份原文摘要与原生边界见 [源归档](../pkg/control/testdata/shadcn-input/README.md)；真实系统文件选择器、输入法候选窗和辅助技术仍属于平台验收。

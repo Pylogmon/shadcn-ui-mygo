@@ -24,6 +24,8 @@ control.Field(c, control.FieldProps{
 
 默认不限制字符类型，与 input-otp 1.4.2 保持一致。数字验证码应显式设置 DigitsOnly；旧 Alphanumeric 兼容 ASCII 数字与 Unicode 字母。AllowRune 覆盖预设，Pattern 验证经过粘贴转换、清理和长度截取后的候选值；需要整串匹配时为正则加首尾锚点。长度与选择使用原生 rune 索引，区别于网页的 UTF-16 code-unit 索引。
 
+`Traits` 省略时，原生编辑器请求数字键盘和系统的一次性验证码填充。需要用户在软键盘键入字母时，可设置 `Traits: &control.TextInputTraits{Autofill: ui.AutofillOneTimeCode}`，使用默认的文字键盘并保留填充提示。Gallery 的字母数字示例使用这项设置。系统填充进入同一编辑器，并沿用字符和长度校验。键盘提示不限制硬件输入与粘贴内容。[软键盘与系统填充](text-input.md#软键盘与系统填充)
+
 Groups 控制分组，未设置 Length 时可由组大小推导总长。默认槽位 36×36 DIP，组间 Gap 为 8 DIP，可覆盖分隔符、SlotContent、宽高和间距。自定义槽位收到实际字符、活动选择、caret、错误与组首末状态；视觉槽位不创建额外键盘停靠点或可访问目标。
 
 OnChange 报告接受的原生文字变化，应用直接替换值不报告；OnComplete 仅在变化前不满、变化后满长时触发。初始满值及满值替换不重复完成；应用把不满值改为满值也符合上游完成契约。回调在当前父帧执行，回调自己替换的受控值会在下一帧同步。

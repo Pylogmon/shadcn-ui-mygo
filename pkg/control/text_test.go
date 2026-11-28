@@ -72,15 +72,84 @@ func TestInputCompositionDoesNotSubmitUntilNativeCommit(t *testing.T) {
 	if value != "" || submitted != 0 || changed != 0 {
 		t.Fatalf("marked text escaped into committed state or submitted early: value=%q submit=%d changes=%d", value, submitted, changed)
 	}
-	// The raw native key may choose/commit a candidate, but that gesture must
-	// never also submit the form. A second Enter is an ordinary submission.
+	// MyGo's Tester gives this key to the input method. Type supplies the commit.
 	r.Key(0, ui.KeyEnter)
+	if value != "" || changed != 0 || submitted != 0 {
+		t.Fatalf("candidate key reached the editor: value=%q changes=%d submissions=%d", value, changed, submitted)
+	}
+	r.Type("你好")
 	if value != "你好" || changed != 1 || submitted != 0 {
 		t.Fatalf("native candidate commit = %q changes=%d submissions=%d", value, changed, submitted)
 	}
 	r.Key(0, ui.KeyEnter)
 	if submitted != 1 {
 		t.Fatal("committed native input did not submit")
+	}
+}
+
+func TestInputTraitsUseNativeReturnFocusAndKeepIMEPrivate(t *testing.T) {
+	var email, skipped, notes string
+	returnKey := ui.ReturnNext
+	var submitted []string
+	r := tester(func(c *ui.Context) {
+		Input(c, &email, InputProps{
+			Label: "Email", Search: true, AutoFocus: true,
+			Traits:   TextInputTraits{Keyboard: ui.KeyboardEmail, ReturnKey: returnKey, Autofill: ui.AutofillEmail, Capitalize: ui.CapitalizeNone},
+			OnSubmit: func(value string) { submitted = append(submitted, value) },
+		})
+		Input(c, &skipped, InputProps{Label: "Skipped", Disabled: true})
+		Textarea(c, &notes, TextareaProps{Label: "Notes", Traits: TextInputTraits{ReturnKey: ui.ReturnNext}})
+	})
+	r.Compose("朋友", 2)
+	r.Key(0, ui.KeyEnter)
+	if !r.Focused("Email") || email != "" || len(submitted) != 0 {
+		t.Fatalf("candidate key moved focus or submitted: %q %v", email, submitted)
+	}
+	r.Type("friend@example.com")
+	r.Key(0, ui.KeyEnter)
+	if !r.Focused("Notes") || !slices.Equal(submitted, []string{"friend@example.com"}) {
+		t.Fatalf("native Next did not submit and advance: focus=%t submits=%v", r.Focused("Notes"), submitted)
+	}
+	r.Type("First line")
+	r.Key(0, ui.KeyEnter)
+	r.Type("Second line")
+	if !r.Focused("Notes") || notes != "First line\nSecond line" {
+		t.Fatalf("multiline field lost native newline or focus: %q", notes)
+	}
+	returnKey = ui.ReturnDone
+	r.Frame()
+	r.Key(ui.Shift, ui.KeyTab)
+	r.Key(0, ui.KeyEnter)
+	if !r.Focused("Email") || !slices.Equal(submitted, []string{"friend@example.com", "friend@example.com"}) {
+		t.Fatalf("changed return trait was stale: focus=%t submits=%v", r.Focused("Email"), submitted)
+	}
+}
+
+func TestInputTraitsReachNumberAndOTPEditors(t *testing.T) {
+	amount, code := 2.5, ""
+	var submissions []float64
+	var completions []string
+	r := tester(func(c *ui.Context) {
+		NumberInput(c, &amount, NumberInputProps{
+			Label: "Amount", AutoFocus: true, Traits: TextInputTraits{Keyboard: ui.KeyboardDecimal, ReturnKey: ui.ReturnNext},
+			OnSubmit: func(value float64) { submissions = append(submissions, value) },
+		})
+		InputOTP(c, &code, InputOTPProps{
+			Label: "Code", Length: 2, Traits: &TextInputTraits{Autofill: ui.AutofillOneTimeCode, ReturnKey: ui.ReturnNext},
+			OnComplete: func(value string) { completions = append(completions, value) },
+		})
+		Button(c, "Continue", ButtonProps{})
+	})
+	r.Key(ui.Cmd, ui.KeyA)
+	r.Type("-12.5")
+	r.Key(0, ui.KeyEnter)
+	if !r.Focused("Code") || amount != -12.5 || !slices.Equal(submissions, []float64{-12.5}) {
+		t.Fatalf("numeric editor lost native Next or its signed value: %g %v", amount, submissions)
+	}
+	r.Type("A7")
+	r.Key(0, ui.KeyEnter)
+	if !r.Focused("Continue") || code != "A7" || !slices.Equal(completions, []string{"A7"}) {
+		t.Fatalf("OTP editor lost native Next or completion: %q %v", code, completions)
 	}
 }
 

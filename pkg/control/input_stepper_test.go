@@ -161,8 +161,13 @@ func TestNumberInputStepperSharesNativeCommitAndBoundaryRules(t *testing.T) {
 		t.Fatal("IME preedit was committed")
 	}
 	r.Key(0, ui.KeyEnter)
+	assertDisabled(true, true)
+	if n != 1 || len(changes) != before || submitted != 0 {
+		t.Fatal("candidate Enter reached the numeric editor")
+	}
+	r.Type("3")
 	if n != 3 || len(changes) != before+1 || submitted != 0 {
-		t.Fatal("candidate Enter stepped or submitted instead of committing once")
+		t.Fatal("native candidate text stepped or submitted instead of committing once")
 	}
 	assertDisabled(false, false)
 }

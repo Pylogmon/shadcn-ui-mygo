@@ -8,6 +8,23 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+// TextInputTraits configures the native keyboard and system suggestions.
+// These hints do not validate or rewrite the application's text.
+type TextInputTraits struct {
+	Keyboard    ui.KeyboardType
+	ReturnKey   ui.ReturnKeyType // Single-line editors only.
+	Autofill    ui.AutofillKind
+	Capitalize  ui.Capitalization
+	Autocorrect *bool // Nil uses the platform default.
+}
+
+func applyTextInputTraits(e ui.Element, traits TextInputTraits) {
+	e.Keyboard(traits.Keyboard).ReturnKey(traits.ReturnKey).Autofill(traits.Autofill).Capitalize(traits.Capitalize)
+	if traits.Autocorrect != nil {
+		e.Autocorrect(*traits.Autocorrect)
+	}
+}
+
 type InputProps struct {
 	Placeholder, Label, Description string
 	Size                            Size
@@ -15,6 +32,7 @@ type InputProps struct {
 	FontSize                              float32
 	Disabled, Invalid, ReadOnly, Password bool
 	Search, AutoFocus                     bool
+	Traits                                TextInputTraits
 	// MaxLength uses the native editor's UTF-16 limit for typed/pasted/IME text.
 	// Application-owned values are not truncated; zero means no limit.
 	MaxLength int
@@ -141,6 +159,7 @@ func styleInput(c *ui.Context, e ui.Element, p InputProps) ui.Element {
 
 func configureTextInput(c *ui.Context, e ui.Element, value *string, p InputProps) ui.Element {
 	e.MaxLength(p.MaxLength).OnPaste(p.OnPaste)
+	applyTextInputTraits(e, p.Traits)
 	var composition *textCompositionState
 	if p.OnSubmit != nil || p.OnTextKey != nil {
 		composition = ui.Local(e, textCompositionKey{}, func() textCompositionState { return textCompositionState{} })
@@ -197,6 +216,12 @@ func Input(c *ui.Context, value *string, p InputProps) ui.Element {
 	}
 	if p.Search {
 		e.Search()
+		if p.Traits.Keyboard == ui.KeyboardDefault {
+			p.Traits.Keyboard = ui.KeyboardSearch
+		}
+		if p.Traits.ReturnKey == ui.ReturnDefault {
+			p.Traits.ReturnKey = ui.ReturnSearch
+		}
 	}
 	return configureTextInput(c, e, value, p)
 }
@@ -208,6 +233,7 @@ type TextareaProps struct {
 	Rows, MinRows, MaxRows      int
 	Disabled, Invalid, ReadOnly bool
 	AutoFocus                   bool
+	Traits                      TextInputTraits
 	MaxLength                   int
 	Handle                      *ui.Handle
 	OnChange                    func(string)
@@ -224,7 +250,8 @@ func Textarea(c *ui.Context, value *string, p TextareaProps) ui.Element {
 	if p.Rows > 0 {
 		lo, hi = p.Rows, p.Rows
 	}
-	input := InputProps{Placeholder: p.Placeholder, Label: p.Label, Description: p.Description, Disabled: p.Disabled,
+	p.Traits.ReturnKey = ui.ReturnDefault
+	input := InputProps{Placeholder: p.Placeholder, Label: p.Label, Description: p.Description, Disabled: p.Disabled, Traits: p.Traits,
 		Invalid: p.Invalid, ReadOnly: p.ReadOnly, AutoFocus: p.AutoFocus, MaxLength: p.MaxLength, Handle: p.Handle,
 		OnChange: p.OnChange, OnPaste: p.OnPaste, OnTextKey: p.OnTextKey}
 	e := styleInput(c, ui.TextAreaBase(c, value).Lines(lo, hi), input).Padding(8, 10).MinHeight(64)

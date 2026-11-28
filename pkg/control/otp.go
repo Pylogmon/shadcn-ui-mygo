@@ -25,6 +25,9 @@ type InputOTPProps struct {
 	// optional scrubbing presets; AllowRune replaces either preset.
 	DigitsOnly, Alphanumeric bool
 	AllowRune                func(rune) bool
+	// Nil requests a numeric keyboard and one-time-code autofill, as upstream.
+	// A provided value replaces both hints, without changing accepted runes.
+	Traits *TextInputTraits
 	// Pattern gates the complete candidate after paste transformation,
 	// optional scrubbing and truncation. Anchor it to validate the whole code.
 	Pattern *regexp.Regexp
@@ -296,6 +299,11 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 	root.Children(func() {
 		input = ui.TextInputBase(c.Key(otpInputKey{}), &s.editValue).Absolute().Fill().Opacity(0).Padding(0).Font("monospace").FontSize(14).
 			FocusRing(false).Disabled(p.Disabled).ReadOnly(p.ReadOnly).Invalid(p.Invalid || !valid).CaretWidth(0)
+		traits := TextInputTraits{Keyboard: ui.KeyboardNumber, Autofill: ui.AutofillOneTimeCode}
+		if p.Traits != nil {
+			traits = *p.Traits
+		}
+		applyTextInputTraits(input, traits)
 		label := p.Label
 		if label == "" {
 			label = "One-time code"

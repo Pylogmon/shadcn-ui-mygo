@@ -134,11 +134,24 @@ type inputSourceField struct {
 	disabled, fieldDisabled, invalid, required, requiredMarker, badge bool
 }
 
+func inputSourceTraits(kind string) control.TextInputTraits {
+	switch kind {
+	case "email":
+		return control.TextInputTraits{Keyboard: ui.KeyboardEmail, Autofill: ui.AutofillEmail, Capitalize: ui.CapitalizeNone}
+	case "tel":
+		return control.TextInputTraits{Keyboard: ui.KeyboardPhone, Autofill: ui.AutofillPhone}
+	case "url":
+		return control.TextInputTraits{Keyboard: ui.KeyboardURL, Capitalize: ui.CapitalizeNone}
+	default:
+		return control.TextInputTraits{}
+	}
+}
+
 func (p *inputCompositionPreviewState) editor(c *ui.Context, window *mygo.Window, d *inputCompositionDraft, s inputSourceField) ui.Element {
 	changed := func() { d.changes++; p.action = "Local input edit: " + s.label }
 	switch s.kind {
 	case "number":
-		return control.NumberInput(c, &d.number, control.NumberInputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Empty: &d.numberEmpty, OnEmptyChange: func(empty bool) {
+		return control.NumberInput(c, &d.number, control.NumberInputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Empty: &d.numberEmpty, Traits: control.TextInputTraits{Keyboard: ui.KeyboardDecimal}, OnEmptyChange: func(empty bool) {
 			if empty {
 				changed()
 			}
@@ -150,7 +163,7 @@ func (p *inputCompositionPreviewState) editor(c *ui.Context, window *mygo.Window
 	case "file":
 		return control.FileInput(c, &d.files, control.FileInputProps{Label: tr(c, s.label), Parent: window, Picker: p.picker, OnChange: func([]string) { changed() }, OnError: func(err error) { p.action = "File selection error: " + err.Error() }})
 	}
-	return control.Input(c, d.text(s.key), control.InputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Disabled: s.disabled, Invalid: s.invalid, Password: s.kind == "password", Search: s.kind == "search", Handle: d.target(s.key), OnChange: func(string) { changed() }})
+	return control.Input(c, d.text(s.key), control.InputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Disabled: s.disabled, Invalid: s.invalid, Password: s.kind == "password", Search: s.kind == "search", Traits: inputSourceTraits(s.kind), Handle: d.target(s.key), OnChange: func(string) { changed() }})
 }
 func (p *inputCompositionPreviewState) field(c *ui.Context, window *mygo.Window, d *inputCompositionDraft, s inputSourceField) {
 	control.FieldWith(c.Key(s.key), control.FieldProps{Required: s.required, Disabled: s.fieldDisabled, Invalid: s.invalid}, func(f *control.FieldScope) {

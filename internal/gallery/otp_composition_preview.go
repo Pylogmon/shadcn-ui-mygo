@@ -154,6 +154,7 @@ func (p *otpCompositionPreviewState) draw(c *ui.Context) {
 		}
 	case "alphanumeric", "create-alphanumeric":
 		props.Groups, props.Pattern = []int{3, 3}, otpSourceAlphanumeric
+		props.Traits = &control.TextInputTraits{Autofill: ui.AutofillOneTimeCode, Capitalize: ui.CapitalizeNone}
 		if p.recipe == "create-alphanumeric" {
 			label, description, field = "Alphanumeric", "Accepts both letters and numbers.", true
 		}

@@ -92,8 +92,12 @@ func TestNumberInputCompositionCandidateEnterAndNativeUndo(t *testing.T) {
 		t.Fatal("marked numeric text committed early")
 	}
 	r.Key(0, ui.KeyEnter)
+	if n != 1 || submits != 0 {
+		t.Fatalf("candidate Enter reached the numeric editor: %v %d", n, submits)
+	}
+	r.Type("25")
 	if n != 25 || submits != 0 {
-		t.Fatalf("candidate Enter also submitted: %v %d", n, submits)
+		t.Fatalf("native candidate text did not commit without submitting: %v %d", n, submits)
 	}
 	r.Key(0, ui.KeyEnter)
 	if submits != 1 {

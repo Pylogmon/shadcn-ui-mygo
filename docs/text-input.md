@@ -20,6 +20,24 @@ control.Field(c, control.FieldProps{
 
 `OnSubmit` 只报告普通回车。用于提交 IME 候选文字的同一次回车不会同时提交表单；随后再按回车才提交。`Password` 使用原生受保护文本，不向可访问性值或复制操作暴露内容；`Search` 使用原生搜索框语义。`ReadOnly` 保留选择与复制。
 
+## 软键盘与系统填充
+
+通过 `InputProps.Traits` 为原生编辑器指定 `Keyboard`、`Autofill`、`Capitalize`、`Autocorrect` 或 `ReturnKey`。例如邮件字段可使用 `ui.KeyboardEmail`、`ui.AutofillEmail` 和 `ui.CapitalizeNone`。`Autocorrect` 省略时沿用平台偏好。`Search` 默认请求搜索键盘和搜索回车键，调用方可以用 `Traits` 覆盖。
+
+```go
+control.Input(c, &email, control.InputProps{
+    Label: "Email",
+    Traits: control.TextInputTraits{
+        Keyboard: ui.KeyboardEmail, Autofill: ui.AutofillEmail,
+        Capitalize: ui.CapitalizeNone, ReturnKey: ui.ReturnNext,
+    },
+})
+```
+
+单行编辑器的 `ui.ReturnNext` 提交当前值后把焦点交给下一个可用控件。`TextareaProps.Traits` 支持键盘、填充和文字建议设置，回车继续输入换行。键盘和填充提示交由支持它们的平台处理。桌面硬件输入、粘贴和应用校验继续使用相同的原生路径。Gallery 和独立输入示例为邮件、电话、网址、搜索及数值字段设置相应的键盘。
+
+## 多行输入与表单
+
 ```go
 control.Textarea(c, &notes, control.TextareaProps{
     Label: "Notes", MinRows: 2, MaxRows: 6,
