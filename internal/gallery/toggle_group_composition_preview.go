@@ -197,13 +197,15 @@ func (p *toggleGroupCompositionPreviewState) group(c *ui.Context, value *[]strin
 		props.Items = append(props.Items, control.Option{Value: item.value, Label: item.name})
 		byValue[item.value] = item
 	}
-	props.ItemContent = func(child *ui.Context, option control.Option, pressed bool) {
-		item := byValue[option.Value]
-		if item.icon != nil {
-			ui.Icon(child, item.icon(toggleIconFill(fillIcons && pressed))).Size(16, 16)
-		}
-		if item.text != "" {
-			ui.Text(child, item.text).SingleLine()
+	if slices.ContainsFunc(items, func(item toggleGroupSourceItem) bool { return item.icon != nil || item.text != item.name }) {
+		props.ItemContent = func(child *ui.Context, option control.Option, pressed bool) {
+			item := byValue[option.Value]
+			if item.icon != nil {
+				ui.Icon(child, item.icon(toggleIconFill(fillIcons && pressed))).Size(16, 16)
+			}
+			if item.text != "" {
+				ui.Text(child, item.text).SingleLine()
+			}
 		}
 	}
 	if fillIcons {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func togglePreviewAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
@@ -205,8 +206,9 @@ func TestCreatorToggleSourceConfigurations(t *testing.T) {
 
 func TestCreatorToggleGroupNarrowKeyboardReveal(t *testing.T) {
 	group := toggleGroupCompositionPreviewState{sourceRecipePicker: sourceRecipePicker{recipe: "create-date"}}
+	tokens := theme.Light()
 	r := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() { group.view(c, nil, true) })
+		theme.Scope(c, tokens).FillWidth().MinWidth(0).Children(func() { group.view(c, nil, true) })
 	}, 240, 300)
 	clickTogglePreview(t, r, "Today")
 	r.Key(0, ui.KeyEnd)
@@ -218,6 +220,15 @@ func TestCreatorToggleGroupNarrowKeyboardReveal(t *testing.T) {
 	r.Key(0, ui.KeySpace)
 	if !slices.Equal(*group.values["create-date:main"], []string{"year"}) {
 		t.Fatal("the revealed toggle could not be activated")
+	}
+	tokens.Style = theme.StyleSera
+	r.Frame()
+	restyled := togglePreviewAccess(t, r, ui.RoleToggleButton, "This Year")
+	if restyled.Bounds.H != 36 || !restyled.Focused || !restyled.Checked || restyled.Bounds.X < 0 || restyled.Bounds.X+restyled.Bounds.W > 240 {
+		t.Fatalf("Sera lost the existing focus or pressed state in the Gallery: %+v", restyled)
+	}
+	if !r.HasText("THIS YEAR") {
+		t.Fatal("Sera styles did not apply to the text in the Gallery toggle group")
 	}
 	clickTogglePreview(t, r, "This Year")
 	if len(*group.values["create-date:main"]) != 0 {

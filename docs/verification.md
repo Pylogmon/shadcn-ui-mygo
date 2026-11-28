@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Toggle 和 ToggleGroup 接入共享样式。八套固定 CSS 对照覆盖三档尺寸、图标、合并组内边距、端角与反馈过渡。定向检查验证原生零间距描边接缝、Sera 悬停过渡和减少动态效果，以及 Gallery 窄视口换样式后保留选中状态、键盘焦点和可见位置。 [切换按钮样式](choices.md#切换按钮与切换按钮组样式)
 - Field、FieldGroup、FieldSet 和 Label 接入八套共享样式。固定 CSS 对照覆盖间距、字号、卡片内边距和焦点环。定向检查验证 Vega 和 Sera 的整卡焦点像素、卡片内外的原生 Tab 顺序和激活，以及 Gallery 的 Lyra 文案间距及跨页草稿。 [Field 组合与样式](field-composition.md)
 - Checkbox、Radio 和 Switch 接入共享样式。八套固定 CSS 对照覆盖控件尺寸、纵向单选组间距、填充、圆角、焦点环和开关行程。原生定向检查覆盖 Luma 宽拇指、Sera 暗色单选圆点、开关动画中切样式并保留焦点和 RTL 落点，以及 Gallery 返回时保留已选值。 [选择控件样式](choices.md#复选框单选框与开关样式)
 - Input OTP 跟随 Gallery 共享样式。八份固定 CSS 的槽位尺寸、间距、圆角、底色和焦点环通过定向对照。原生检查覆盖 Sera 的底边焦点和错误像素、RTL 命中和切换样式时保留选区，以及 Gallery 返回验证码页面时同时恢复草稿和样式。 [验证码槽位与样式](input-otp.md#槽位与样式)

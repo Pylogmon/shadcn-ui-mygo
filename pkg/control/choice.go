@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 var check = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>`))
@@ -513,18 +515,19 @@ type ToggleProps struct {
 }
 
 func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
-	root, pressed := toggleButton(c, on, label, p, true)
-	styleTogglePressed(root, theme.TokensOf(c).Muted, pressed)
-	buildToggleContent(c, root, label, p)
+	t := theme.TokensOf(c)
+	style := toggleStyleOf(t.Style, p.Size)
+	root, pressed := toggleButton(c, on, label, p, t, style, style.outlineShadow)
+	styleTogglePressed(root, t.Muted, pressed)
+	buildToggleContent(c, root, label, p, style)
 	if root.Changed() && p.OnPressedChange != nil {
 		p.OnPressedChange(pressed)
 	}
 	return ButtonGroupItem(c, root)
 }
 
-func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow bool) (ui.Element, bool) {
+func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, t *theme.Tokens, style toggleStyle, outlineShadow bool) (ui.Element, bool) {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	t := theme.TokensOf(c)
 	var root ui.Element
 	manual := on == nil || p.OnBeforePressedChange != nil
 	if manual {
@@ -537,14 +540,20 @@ func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, outlineS
 	} else {
 		root = ui.ToggleBase(c, on)
 	}
-	height, padding := metrics(p.Size)
+	m := style.size
+	font := theme.ControlFontSize(c, m.font, 0)
+	linePadding := min(8, max(0, m.height-m.font*m.lineHeight))
+	height := max(m.height, font*m.lineHeight+linePadding)
 	name := label
 	if p.Label != "" {
 		name = p.Label
 	}
-	root.AlignSelf(p.AlignSelf).MinWidth(height).Height(height).PaddingX(padding).Gap(4).Radius(t.RadiusMD()).AlignItems(ui.Center).Justify(ui.Center).
-		FontSize(14).FontWeight(500).Label(name).Description(p.Description).TextColor(t.Foreground).Background(ui.Transparent).Border(0, ui.Transparent).
+	root.AlignSelf(p.AlignSelf).MinWidth(height).Height(height).PaddingX(m.padding).Gap(m.gap).Radius(style.radius(t)).AlignItems(ui.Center).Justify(ui.Center).
+		FontSize(font).LineHeight(m.lineHeight).FontWeight(500).Label(name).Description(p.Description).TextColor(t.Foreground).Background(ui.Transparent).Border(0, ui.Transparent).
 		Disabled(p.Disabled).DimDisabled(false).Invalid(p.Invalid).FocusRing(false).Cursor(ui.CursorPointer)
+	if style.uppercase {
+		root.FontWeight(600).LetterSpacing(font * .1)
+	}
 	if manual {
 		next := !*on
 		if !root.IsDisabled() && root.Clicked() && (p.OnBeforePressedChange == nil || p.OnBeforePressedChange(next)) {
@@ -559,18 +568,10 @@ func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, outlineS
 		}
 	}
 	if p.Icon != nil && label != "" {
-		edge := float32(8)
-		if p.Size == Small {
-			edge = 6
-		}
-		root.PaddingStart(edge)
+		root.PaddingStart(m.leading)
 	}
 	if p.EndIcon != nil && label != "" {
-		edge := float32(8)
-		if p.Size == Small {
-			edge = 6
-		}
-		root.PaddingEnd(edge)
+		root.PaddingEnd(m.leading)
 	}
 	if p.Invalid {
 		border := t.Destructive
@@ -581,12 +582,10 @@ func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, outlineS
 		}
 		root.BorderColor(border).Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
 	} else if root.FocusVisible() {
-		root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+		root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(style.ringAlpha))
 	}
 	if !motion.Reduced(c) {
-		// MyGo groups background and border colors into one transition.
-		// Keep Vega's immediate fills and animate the feedback shadow alone.
-		root.Transition(toggleShadowTransition)
+		root.Transition(style.transition)
 	}
 	if root.IsDisabled() {
 		root.Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -601,21 +600,25 @@ func styleTogglePressed(button ui.Element, muted ui.Color, pressed bool) {
 	}
 }
 
-func buildToggleContent(c *ui.Context, root ui.Element, label string, p ToggleProps) {
+func buildToggleContent(c *ui.Context, root ui.Element, label string, p ToggleProps, style toggleStyle) {
 	root.Children(func() {
-		ui.Row(c.Key(choiceToggleContent)).Gap(4).AlignItems(ui.Center).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
+		ui.Row(c.Key(choiceToggleContent)).Gap(style.size.gap).AlignItems(ui.Center).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
 			if p.Content != nil {
 				p.Content(c)
 				return
 			}
 			if p.Icon != nil {
-				ui.Icon(c.Key(choiceToggleIcon), p.Icon).Size(16, 16)
+				ui.Icon(c.Key(choiceToggleIcon), p.Icon).Size(style.size.icon, style.size.icon).Shrink(0)
 			}
 			if label != "" {
-				ui.Text(c, label).SingleLine()
+				caption := label
+				if style.uppercase {
+					caption = cases.Upper(language.Make(c.Locale())).String(label)
+				}
+				ui.Text(c, caption).SingleLine()
 			}
 			if p.EndIcon != nil {
-				ui.Icon(c.Key(choiceToggleEndIcon), p.EndIcon).Size(16, 16)
+				ui.Icon(c.Key(choiceToggleEndIcon), p.EndIcon).Size(style.size.icon, style.size.icon).Shrink(0)
 			}
 		})
 	})
@@ -624,8 +627,6 @@ func buildToggleContent(c *ui.Context, root ui.Element, label string, p TogglePr
 func toggleOutlineShadow(element ui.Element) {
 	element.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
 }
-
-var toggleShadowTransition = ui.ElementTransition{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1), Shadows: true}
 
 type ToggleGroupProps struct {
 	// AlignSelf positions the group across its parent's axis; zero is Start.
@@ -648,6 +649,13 @@ type ToggleGroupProps struct {
 	OnValueChange       func([]string)
 }
 
+type toggleGroupStyleKey struct{}
+
+type toggleGroupLayout struct {
+	style theme.Style
+	size  Size
+}
+
 func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	axis := ui.Horizontal
@@ -659,9 +667,24 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		gap = *p.Spacing
 	}
 	root := ui.Row(c).Gap(gap).AlignSelf(p.AlignSelf).FocusGroup(axis).Orientation(axis).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Invalid(p.Invalid)
+	tokens := theme.TokensOf(c)
+	style := toggleStyleOf(tokens.Style, p.Size)
+	currentLayout := toggleGroupLayout{tokens.Style.Normalized(), p.Size}
+	previousLayout := ui.Local(root, toggleGroupStyleKey{}, func() toggleGroupLayout { return currentLayout })
+	restyled := *previousLayout != currentLayout
+	*previousLayout = currentLayout
+	if !style.joinedGroupOnly || gap == 0 && p.Outline {
+		radius := tokens.Radius * style.groupRadius
+		if style.groupRadiusMax > 0 {
+			radius = min(radius, style.groupRadiusMax)
+		}
+		root.Radius(radius)
+	}
 	if gap == 0 && p.Outline {
-		root.Radius(theme.TokensOf(c).RadiusMD()).DimDisabled(false)
-		toggleOutlineShadow(root)
+		root.DimDisabled(false)
+		if style.outlineShadow {
+			toggleOutlineShadow(root)
+		}
 	}
 	if selected == nil {
 		selected = ui.Local(root, choiceToggleValues, func() []string { return slices.Clone(p.DefaultValues) })
@@ -670,7 +693,6 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		root.Column().AlignItems(ui.Stretch)
 	}
 	direction := c.Direction()
-	tokens := theme.TokensOf(c)
 	var controls []ui.Element
 	var items []Option
 	changed := false
@@ -691,8 +713,14 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 					return p.OnBeforeValueChange(slices.Clone(next))
 				}
 			}
-			button, pressed := toggleButton(c.Key(key), &on, optionLabel(item), props, gap != 0)
+			button, pressed := toggleButton(c.Key(key), &on, optionLabel(item), props, tokens, style, gap != 0 && style.outlineShadow)
 			button.Shrink(0)
+			if button.Focused() {
+				button.ZIndex(1)
+				if restyled {
+					button.ScrollIntoView()
+				}
+			}
 			if p.NoLoop {
 				button.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Items, axis, direction) })
 			}
@@ -710,7 +738,7 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		}
 	})
 	if gap == 0 {
-		joinChoiceButtons(c, controls, p.Vertical, p.Outline)
+		joinToggleButtons(controls, p.Vertical, p.Outline, direction, tokens.Radius*style.joinedRadius, style.joinedPadding)
 	}
 	// Use one accepted selection for every item, including items built
 	// before the native activation was handled.
@@ -723,7 +751,7 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		if p.ItemContent != nil {
 			props.Content = func(child *ui.Context) { p.ItemContent(child, item, pressed) }
 		}
-		buildToggleContent(c, button, optionLabel(item), props)
+		buildToggleContent(c, button, optionLabel(item), props, style)
 		ButtonGroupItem(c, button)
 		if p.ItemStyle != nil {
 			p.ItemStyle(button, item, pressed)
@@ -776,8 +804,7 @@ func choiceStopsLoop(event ui.InputEvent, index int, items []Option, axis ui.Ori
 	next := event.Key == forth && axis&ui.Horizontal != 0 || event.Key == ui.KeyDown && axis&ui.Vertical != 0
 	return previous && index == first || next && index == last
 }
-func joinChoiceButtons(c *ui.Context, buttons []ui.Element, vertical, outline bool) {
-	radius := theme.TokensOf(c).RadiusMD()
+func joinToggleButtons(buttons []ui.Element, vertical, outline bool, direction ui.Direction, radius, padding float32) {
 	for i, button := range buttons {
 		first, last := i == 0, i == len(buttons)-1
 		corners := [4]float32{}
@@ -792,7 +819,7 @@ func joinChoiceButtons(c *ui.Context, buttons []ui.Element, vertical, outline bo
 				button.BorderWidth(0, 1, 1, 1)
 			}
 		} else {
-			if c.Direction() == ui.RightToLeft {
+			if direction == ui.RightToLeft {
 				first, last = last, first
 			}
 			if first {
@@ -802,16 +829,13 @@ func joinChoiceButtons(c *ui.Context, buttons []ui.Element, vertical, outline bo
 				corners[1], corners[2] = radius, radius
 			}
 			if outline && i > 0 {
-				if c.Direction() == ui.RightToLeft {
+				if direction == ui.RightToLeft {
 					button.BorderWidth(1, 0, 1, 1)
 				} else {
 					button.BorderWidth(1, 1, 1, 0)
 				}
 			}
 		}
-		button.Radius(corners[0], corners[1], corners[2], corners[3]).PaddingX(8)
-		if button.Focused() {
-			button.ZIndex(1)
-		}
+		button.Radius(corners[0], corners[1], corners[2], corners[3]).PaddingX(padding)
 	}
 }

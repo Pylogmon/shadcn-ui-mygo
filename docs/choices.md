@@ -51,6 +51,10 @@ control.RadioGroup(c, &plan, control.RadioGroupProps{
 方向键仍将焦点移到目标选项。`Changed()` 和 `OnValueChange` 只报告已接受的用户
 选择，应用直接更新绑定值会立即生效。
 
+## 切换按钮与切换按钮组样式
+
+Toggle 和 ToggleGroup 跟随 `theme.Tokens.Style`。八套样式决定三档尺寸、图标、内边距和圆角。Sera 使用直角和大写文案，辅助技术仍读取原名称。应用可以用 Content 或 ItemContent 自行绘制内容。 [固定样式度量](../pkg/control/testdata/shadcn-toggle/style-metrics.json)
+
 ```go
 gap := float32(0)
 control.ToggleGroup(c, &formatting, control.ToggleGroupProps{
@@ -62,7 +66,7 @@ control.ToggleGroup(c, &formatting, control.ToggleGroupProps{
 
 Spacing 为 nil 使用 8 DIP，指向零则合并边框和外角；Vertical 支持竖向组合。单选组允许取消当前值。`Changed()` 与值回调在同一次用户事件中报告，空闲帧不重复；回调得到独立的 slice。
 
-描边按钮合并时，整组使用一层外阴影。留有间距时，每个描边按钮有自己的阴影。组内按钮保留自身内容宽度，获得焦点的合并按钮会绘制在邻项上方，让焦点环经过接缝时仍清楚可见。[固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1370)
+Vega 描边按钮合并时，整组使用一层外阴影。有间距时，阴影由各按钮绘制。合并组的内边距和两端圆角由当前样式决定。组内按钮保留自身内容宽度，获得焦点的按钮绘制在邻项上方。在窄视口切换样式或尺寸时，焦点项会滚动到可见位置。 [固定 Toggle Group 源码](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/toggle-group.tsx)
 
 传入 `nil` 作为状态绑定时，Toggle 和 Toggle Group 会在组件内保存状态。
 `DefaultPressed` 与 `DefaultValues` 只在挂载时读取。传入指针时，以调用方的值为准。
@@ -76,7 +80,7 @@ Spacing 为 nil 使用 8 DIP，指向零则合并边框和外角；Vertical 支�
 
 Toggle 可用 Icon/EndIcon 或 Content 定制视觉。所有 Content/ItemContent 槽位为非交互内容；真实输入和可访问性由外围原生控件承担。图标按钮应提供明确 Label，Rich Content 仍应同时提供可访问名称与描述。
 
-独立 Toggle 和 Toggle Group 使用同样的视觉反馈。悬停和按下背景立即生效，焦点环与错误环在 150 毫秒内过渡。错误状态只显示一层错误环，深色模式使用半透明错误描边。启用减少动态效果时，环也立即更新。MyGo 将背景与边框颜色作为同一项过渡，Toggle 因此让边框颜色和背景同步切换，同时保留阴影的单独过渡。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1341)
+Vega 的悬停和按下背景立即生效，焦点环与错误环在 150 毫秒内过渡。其他七套样式会过渡背景和边框颜色，其中 Nova、Lyra 和 Mira 也过渡焦点环。错误状态使用错误环，深色描边使用半透明错误色。启用减少动态效果时，颜色和焦点提示立即更新。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1341)
 
 `ToggleGroupProps.ItemStyle` 接收当前帧的原生按钮、对应选项以及更新后的按下状态。它在默认样式和合并边框之后运行，可以调整按钮尺寸、圆角或按下时的背景。Gallery 的字重选择器用它将 `Aa` 和说明放入 64 × 64 DIP 按钮，星标、爱心和书签组合用它保留透明背景并切换图标填充。
 

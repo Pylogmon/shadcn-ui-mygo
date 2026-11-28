@@ -277,7 +277,63 @@ def field_metrics(source, digest):
     }
 
 
-extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics}
+def toggle_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-toggle" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1, default=0):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else default
+
+    def corner(rule, default):
+        named = re.search(r"(?:^| )rounded-(\w+)", rule)
+        cap = re.search(r"rounded-\[min\(var\(--radius-md\),(\d+)px\)\]", rule)
+        if cap:
+            return min(radius["md"] * 20, int(cap.group(1)))
+        return radius[named.group(1)] * 20 if named else default
+
+    def font(rule, fallback):
+        named = re.search(r"(?:^| )text-(xs|sm)(?: |$)", rule)
+        custom = re.search(r"text-\[([\d.]+)rem\]", rule)
+        if custom:
+            return float(custom.group(1)) * 16
+        return {"xs": 12, "sm": 14}[named.group(1)] if named else fallback
+
+    base, group, item = [classes(suffix) for suffix in ("", "-group", "-group-item")]
+    base_icon = number(base, r"\]:size-([\d.]+)", 4)
+    base_radius = corner(base, 0)
+    group_radius = re.search(r"(?:^|[: ])rounded-(\w+)", group).group(1)
+    joined_radius = re.search(r"first:rounded-(?:l-)?(\w+)", item).group(1)
+    sizes = {}
+    for size in ("default", "sm", "lg"):
+        rule = classes("-size-" + size)
+        sizes[size] = {
+            "height": number(rule, r"(?:^| )h-(\d+)", 4),
+            "padding": number(rule, r"(?:^| )px-([\d.]+)", 4),
+            "leading": number(rule, r"has-data-\[icon=inline-start\]:pl-([\d.]+)", 4),
+            "font": font(rule, font(base, 14)),
+            "icon": number(rule, r"\]:size-([\d.]+)", 4, base_icon),
+            "radiusAt20": corner(rule, base_radius),
+            "groupRadiusAt20": corner(group.split("data-[size=sm]:", 1)[-1], radius[group_radius] * 20)
+            if size == "sm" and "data-[size=sm]:" in group else radius[group_radius] * 20,
+        }
+    transition = "all" if "transition-all" in base else "colors" if "transition-colors" in base else "shadow"
+    return {
+        "sourceSHA256": digest,
+        "gap": number(base, r"(?:^| )gap-([\d.]+)", 4),
+        "joinedPadding": number(item, r"group-data-\[spacing=0\]/toggle-group:px-([\d.]+)", 4),
+        "joinedRadiusAt20": radius[joined_radius] * 20,
+        "groupRadiusOnlyJoinedOutline": "data-[spacing=0]:data-[variant=outline]:rounded-" in group,
+        "ringAlpha": number(base, r"focus-visible:ring-ring/(\d+)", .01),
+        "uppercase": "uppercase" in base.split(),
+        "outlineShadow": "shadow-xs" in classes("-variant-outline").split(),
+        "transition": transition,
+        "sizes": sizes,
+    }
+
+
+extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics, "toggle": toggle_metrics}
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):
