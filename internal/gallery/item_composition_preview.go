@@ -124,12 +124,12 @@ func itemInbox() *display.ItemMediaProps {
 func itemLinkContent(title, description string, icon *ui.SVG) func(*ui.Context) {
 	return func(c *ui.Context) {
 		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Basis(0).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				display.ItemTitle(c, tr(c, title))
+			display.ItemContent(c, func(child *ui.Context) {
+				display.ItemTitle(child, tr(child, title))
 				if description != "" {
-					display.ItemDescription(c, tr(c, description))
+					display.ItemDescription(child, tr(child, description))
 				}
-			})
+			}).Basis(0)
 			material.Icon(c, icon, material.Props{Size: 16}).Shrink(0)
 		})
 	}
@@ -265,13 +265,15 @@ func (p *itemCompositionPreviewState) peopleMenu(c *ui.Context, h *desktop.Host,
 	} else {
 		anchor := ui.ButtonBase(c)
 		render(anchor)
-		chosen, err = desktop.Menu(c, h, "item-people", anchor, &p.menuOpen, &p.menu, desktop.MenuProps{Label: tr(c, "Item people menu"), Items: items, Width: 192, ItemHeight: 60, MaxHeight: 320, Placement: mygo.PlacementBottomEnd, Gap: 6, ItemContent: func(child *ui.Context, item overlay.MenuItem) {
+		chosen, err = desktop.DropdownMenu(c, h, "item-people", anchor, &p.menuOpen, &p.menu, desktop.MenuProps{Label: tr(c, "Item people menu"), Items: items, Width: 192, ItemHeight: 60, MaxHeight: 320, Placement: mygo.PlacementBottomEnd, Gap: 6, ItemContent: func(child *ui.Context, item overlay.MenuItem) {
 			for i, person := range itemPeople {
 				if person.name == item.Key {
 					display.Item(child, display.ItemProps{Key: person.name, Size: display.ItemExtraSmall, Media: itemAvatar(i, true, 26), Content: func(current *ui.Context) {
-						display.ItemTitle(current, person.name)
-						display.ItemDescription(current, person.email, display.ItemExtraSmall).LineHeight(1)
-					}}).Padding(8).FillWidth()
+						display.ItemContent(current, func(body *ui.Context) {
+							display.ItemTitle(body, person.name)
+							display.ItemDescription(body, person.email).LineHeight(1)
+						}).Gap(0)
+					}}).Padding(8)
 				}
 			}
 		}})
@@ -450,14 +452,14 @@ func (p *itemCompositionPreviewState) music(c *ui.Context) {
 		i, song := i, song
 		items = append(items, display.ItemProps{Key: song.title, Title: tr(c, song.title), Description: song.artist + " · " + song.album + " · " + song.duration, Variant: display.ItemOutline, Primary: p.primary(song.title), Media: &display.ItemMediaProps{Variant: display.ItemMediaImage, Image: itemSongImages[i], Label: tr(c, song.title)}, Content: func(child *ui.Context) {
 			ui.Row(child).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Column(child).Basis(0).Grow(1).MinWidth(0).Gap(4).Children(func() {
-					ui.RichText(child).MinWidth(0).FontSize(14).FontWeight(500).MaxLines(1).Children(func() {
-						ui.Text(child, song.title+" - ")
-						ui.Text(child, song.album).TextColor(theme.TokensOf(child).MutedForeground)
+				display.ItemContent(child, func(body *ui.Context) {
+					ui.RichText(body).MinWidth(0).MaxLines(1).Children(func() {
+						display.ItemTitle(body, song.title+" - ")
+						display.ItemTitle(body, song.album).TextColor(theme.TokensOf(body).MutedForeground)
 					})
-					display.ItemDescription(child, song.artist)
-				})
-				ui.Text(child, song.duration).Shrink(0).FontSize(14).TextColor(theme.TokensOf(child).MutedForeground).TextAlign(ui.Center)
+					display.ItemDescription(body, song.artist)
+				}).Basis(0)
+				display.ItemDescription(child, song.duration).Shrink(0).TextAlign(ui.Center)
 			})
 		}})
 	}

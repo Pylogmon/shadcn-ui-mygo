@@ -4,8 +4,11 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/itemlayout"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type ItemVariant uint8
@@ -76,25 +79,45 @@ const (
 
 type itemKey struct{ key string }
 
-func itemMetrics(size ItemSize) (horizontal, vertical, gap float32) {
-	switch size {
-	case ItemSmall:
-		return 12, 10, 10
-	case ItemExtraSmall:
-		return 10, 8, 8
-	default:
-		return 16, 14, 14
-	}
+type itemFrameKey struct{}
+type itemFrame struct {
+	size           ItemSize
+	hasDescription bool
 }
+
+func itemScope(c *ui.Context) **itemFrame {
+	return ui.Local(c.Root(), itemFrameKey{}, func() *itemFrame { return nil })
+}
+
+func itemPartSize(frame *itemFrame, sizes []ItemSize) ItemSize {
+	if len(sizes) > 0 {
+		return sizes[0]
+	}
+	if frame != nil {
+		return frame.size
+	}
+	return ItemDefaultSize
+}
+
+var itemColorEase = ui.CubicBezier(.4, 0, .2, 1)
 
 // Item is a composed surface. Its returned outer Element reports Changed when
 // the optional Primary activates; use Primary.OnActivate or Changed once, rather
 // than treating the outer non-interactive container as a clickable button.
 func Item(c *ui.Context, p ItemProps) ui.Element {
 	t := theme.TokensOf(c)
-	px, py, gap := itemMetrics(p.Size)
-	root := motion.ApplyTransition(c, ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Padding(py, px).Radius(t.RadiusMD()).
-		Border(1, ui.Transparent).TextColor(t.Foreground).FontSize(14).Disabled(p.Disabled).Invalid(p.Invalid).DimDisabled(false))
+	style := itemStyleOf(t.Style)
+	dimensions := style.size(p.Size)
+	if p.Size == ItemExtraSmall && itemlayout.InDropdown(c) {
+		dimensions.x, dimensions.y = 0, 0
+	}
+	gap := dimensions.gap
+	root := ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Padding(dimensions.y, dimensions.x).Radius(t.Radius*style.radius).
+		Border(1, ui.Transparent).TextColor(t.Foreground).FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).
+		Disabled(p.Disabled).Invalid(p.Invalid).DimDisabled(false)
+	if !motion.Reduced(c) {
+		root.Transition(ui.ElementTransition{Duration: motion.Fast, Ease: itemColorEase, Colors: true})
+	}
 	if p.Key != "" {
 		root.Key(itemKey{p.Key})
 	}
@@ -112,6 +135,12 @@ func Item(c *ui.Context, p ItemProps) ui.Element {
 	}
 	var primary ui.Element
 	root.Children(func() {
+		scope := itemScope(c)
+		previous := *scope
+		frame := itemFrame{size: p.Size}
+		*scope = &frame
+		defer func() { *scope = previous }()
+		var media ui.Element
 		if p.Header != nil {
 			ItemHeader(c.Key(itemHeaderSlot), p.Header)
 		}
@@ -145,19 +174,16 @@ func Item(c *ui.Context, p ItemProps) ui.Element {
 					// The real native target occupies this region. Decorative
 					// children must not replace it as a pointer/AX target.
 					visual.IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-					if p.Primary.Disabled {
+					if p.Primary.Disabled && !p.Disabled {
 						visual.Opacity(.5)
 					}
 				}
 				visual.Children(func() {
 					if p.Media != nil || p.Leading != nil {
-						media := ui.Box(c).Key(itemMediaSlot).Shrink(0)
-						if p.Description != "" {
-							media.AlignSelf(ui.Start).Translate(0, 2)
-						}
+						media = ui.Box(c).Key(itemMediaSlot).Shrink(0)
 						media.Children(func() {
 							if p.Media != nil {
-								ItemMedia(c, *p.Media, p.Size)
+								ItemMedia(c, *p.Media)
 							} else {
 								p.Leading()
 							}
@@ -171,10 +197,10 @@ func Item(c *ui.Context, p ItemProps) ui.Element {
 								ItemTitle(child, p.Title)
 							}
 							if p.Description != "" {
-								ItemDescription(child, p.Description, p.Size)
+								ItemDescription(child, p.Description)
 							}
 						}
-					}, p.Size)
+					})
 				})
 			})
 			if p.Actions != nil || p.Trailing != nil {
@@ -189,6 +215,9 @@ func Item(c *ui.Context, p ItemProps) ui.Element {
 		})
 		if p.Footer != nil {
 			ItemFooter(c.Key(itemFooterSlot), p.Footer)
+		}
+		if media.Valid() && frame.hasDescription {
+			media.AlignSelf(ui.Start).Translate(0, 2)
 		}
 	})
 	if p.Invalid {
@@ -245,15 +274,8 @@ func ItemMedia(c *ui.Context, p ItemMediaProps, size ...ItemSize) ui.Element {
 		root.IgnoreInput(true).AccessHidden(true)
 	}
 	if p.Variant == ItemMediaImage {
-		diameter := float32(40)
-		if len(size) > 0 {
-			if size[0] == ItemSmall {
-				diameter = 32
-			} else if size[0] == ItemExtraSmall {
-				diameter = 24
-			}
-		}
-		root.Size(diameter, diameter).Radius(t.RadiusSM()).Clip()
+		style := itemStyleOf(t.Style).size(itemPartSize(*itemScope(c), size))
+		root.Size(style.imageSize, style.imageSize).Radius(t.Radius * style.imageRadius).Clip()
 	}
 	root.Children(func() {
 		visual := ui.Box(c).Center()
@@ -284,11 +306,8 @@ func ItemMedia(c *ui.Context, p ItemMediaProps, size ...ItemSize) ui.Element {
 }
 
 func ItemContent(c *ui.Context, content func(*ui.Context), size ...ItemSize) ui.Element {
-	gap := float32(4)
-	if len(size) > 0 && size[0] == ItemExtraSmall {
-		gap = 0
-	}
-	return ui.Column(c).Grow(1).MinWidth(0).Gap(gap).Children(func() {
+	style := itemStyleOf(theme.TokensOf(c).Style).size(itemPartSize(*itemScope(c), size))
+	return ui.Column(c).Grow(1).MinWidth(0).Gap(style.contentGap).Children(func() {
 		if content != nil {
 			content(c)
 		}
@@ -296,15 +315,28 @@ func ItemContent(c *ui.Context, content func(*ui.Context), size ...ItemSize) ui.
 }
 
 func ItemTitle(c *ui.Context, title string) ui.Element {
-	return ui.Text(c, title).FontSize(14).FontWeight(500).LineHeight(1.375).MaxLines(1)
+	style := itemStyleOf(theme.TokensOf(c).Style)
+	visible := title
+	if style.titleUppercase {
+		visible = cases.Upper(language.Make(c.Locale())).String(title)
+	}
+	return ui.Text(c, visible).Label(title).FontSize(theme.ControlFontSize(c, style.titleFont, 0)).
+		FontWeight(style.titleWeight).LineHeight(style.titleLine).MaxLines(1)
 }
 
 func ItemDescription(c *ui.Context, description string, size ...ItemSize) ui.Element {
-	font := float32(14)
-	if len(size) > 0 && size[0] == ItemExtraSmall {
-		font = 12
+	t := theme.TokensOf(c)
+	frame := *itemScope(c)
+	if frame != nil {
+		frame.hasDescription = true
 	}
-	return ui.Text(c, description).FontSize(font).LineHeight(1.5).MaxLines(2).TextColor(theme.TokensOf(c).MutedForeground)
+	style := itemStyleOf(t.Style).size(itemPartSize(frame, size))
+	element := ui.Text(c, description).FontSize(theme.ControlFontSize(c, style.descriptionFont, 0)).
+		LineHeight(style.descriptionLine).MaxLines(2).TextColor(t.MutedForeground)
+	if c.Direction() == ui.RightToLeft {
+		element.TextAlign(ui.End) // The pinned description uses physical text-left.
+	}
+	return element
 }
 
 func ItemActions(c *ui.Context, content func(*ui.Context)) ui.Element {

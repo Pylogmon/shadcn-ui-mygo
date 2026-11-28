@@ -49,9 +49,9 @@ func TestItemVariantSizeMediaCoverPixelsAndRTL(t *testing.T) {
 				}, 500, 250)
 				root := itemAccess(t, r, ui.RoleGroup, "File item")
 				media := itemAccess(t, r, ui.RoleImage, "Document cover")
-				px, py, _ := itemMetrics(size)
+				pad := [3][2]float32{{16, 14}, {12, 10}, {10, 8}}[size]
 				want := map[ItemSize]float32{ItemDefaultSize: 40, ItemSmall: 32, ItemExtraSmall: 24}[size]
-				if media.Bounds.X != root.Bounds.X+px+1 || media.Bounds.Y != root.Bounds.Y+py+3 || media.Bounds.W != want || media.Bounds.H != want {
+				if media.Bounds.X != root.Bounds.X+pad[0]+1 || media.Bounds.Y != root.Bounds.Y+pad[1]+3 || media.Bounds.W != want || media.Bounds.H != want {
 					t.Fatalf("media metrics root=%+v media=%+v", root.Bounds, media.Bounds)
 				}
 				left := r.Image().RGBAAt(int(media.Bounds.X+want/4), int(media.Bounds.Y+want/2))

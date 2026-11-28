@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/itemlayout"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -237,7 +238,13 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		if fitContextWidth {
 			currentWidth = menuPanelIntrinsicWidth(child, p.Items, fontSize, contextMinimumWidth)
 		}
-		MenuContent(child, state, p.Items, MenuContentProps{selectList: p.selectList, fontSize: fontSize, submenuMinWidth: submenuMinWidth, Label: p.Label, Width: currentWidth, MaxHeight: maxHeight, ItemHeight: itemHeight, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
+		itemContent := p.ItemContent
+		if kind == dropdownMenu && itemContent != nil {
+			itemContent = func(current *ui.Context, item overlay.MenuItem) {
+				itemlayout.WithDropdown(current, func() { p.ItemContent(current, item) })
+			}
+		}
+		MenuContent(child, state, p.Items, MenuContentProps{selectList: p.selectList, fontSize: fontSize, submenuMinWidth: submenuMinWidth, Label: p.Label, Width: currentWidth, MaxHeight: maxHeight, ItemHeight: itemHeight, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: itemContent,
 			inputItems: func() ([]overlay.MenuItem, bool) { return p.Items, *open },
 			OnChoose: func(value string) {
 				if p.OnChoose != nil {

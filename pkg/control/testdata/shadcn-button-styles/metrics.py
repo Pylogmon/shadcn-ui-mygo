@@ -897,12 +897,67 @@ def tooltip_metrics(source, digest):
     }
 
 
+def item_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-item" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix, default=None):
+        value = next((word[len(prefix):] for word in words if word.startswith(prefix)), None)
+        return float(value) * 4 if value is not None else default
+
+    def rounded(words, prefix, default=0):
+        value = next((word[len(prefix):] for word in words if word.startswith(prefix)), None)
+        return radius[value] if value is not None else default
+
+    def text(words):
+        match = next(match for word in words if (match := re.fullmatch(r"text-(xs|sm)(/relaxed)?", word)))
+        size, line = {"xs": (12, 16), "sm": (14, 20)}[match[1]]
+        for flag, value in (("leading-snug", 1.375), ("leading-normal", 1.5), ("leading-relaxed", 1.625)):
+            if flag in words:
+                return size, value
+        return size, 1.625 if match[2] else line / size
+
+    root, title, description = classes(""), classes("-title"), classes("-description")
+    content, media = classes("-content"), classes("-media-variant-image")
+    body_font, body_line = text(root)
+    title_font, title_line = text(title)
+    sizes = []
+    for size in ("default", "sm", "xs"):
+        words = classes("-size-" + size)
+        override = "group-data-[size=" + size + "]/item:"
+        description_override = [word.removeprefix(override) for word in description if word.startswith(override)]
+        desc_font, desc_line = text(description_override + description)
+        sizes.append({
+            "x": spacing(words, "px-"),
+            "y": spacing(words, "py-"),
+            "gap": spacing(words, "gap-"),
+            "contentGap": spacing(content, override + "gap-", spacing(content, "gap-")),
+            "descriptionFont": desc_font,
+            "descriptionLine": desc_line,
+            "imageSize": spacing(media, override + "size-", spacing(media, "size-")),
+            "imageRadius": rounded(media, override + "rounded-", rounded(media, "rounded-")),
+        })
+    return {
+        "sourceSHA256": digest,
+        "sizes": sizes,
+        "radius": rounded(root, "rounded-"),
+        "font": body_font,
+        "line": body_line,
+        "titleFont": title_font,
+        "titleLine": title_line,
+        "titleWeight": 600 if "font-semibold" in title else 500,
+        "titleUppercase": "uppercase" in title,
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
+    "item": item_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
