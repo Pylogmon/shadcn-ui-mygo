@@ -10,6 +10,71 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+func TestProgressCustomRangeKeepsNativeUnitsAndScalesFill(t *testing.T) {
+	value, unknown := -4.0, false
+	limits := ProgressRange{Min: -20, Max: 60}
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		tokens := theme.Light()
+		tokens.Primary = ui.RGB(25, 100, 220)
+		theme.Scope(c, tokens).Children(func() {
+			Progress(c, value, ProgressProps{Range: &limits, Indeterminate: unknown, Label: "Simple"}).Width(200)
+			ProgressWith(c, value, ProgressProps{Range: &limits, Indeterminate: unknown, Label: "Compound"}, ProgressSlots{
+				Value: ProgressValue,
+			}).Root.Width(200)
+		})
+	}, 250, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	check := func(minimum, maximum, current float64, caption string, width int) {
+		t.Helper()
+		wantUnknown := math.IsNaN(current)
+		if !r.HasText(caption) {
+			t.Fatalf("missing caption %q", caption)
+		}
+		for _, label := range []string{"Simple", "Compound"} {
+			info, ok := r.AccessByRole(ui.RoleProgress, label)
+			if !ok || info.Min != minimum || info.Max != maximum || info.Value != caption ||
+				!wantUnknown && info.Now != current || wantUnknown && !(info.Now < minimum) {
+				t.Fatalf("%s did not expose its native range: %+v", label, info)
+			}
+			if wantUnknown {
+				continue
+			}
+			bounds, pixels := info.Bounds, r.Image()
+			fill := color.RGBA{R: 25, G: 100, B: 220, A: 255}
+			count := 0
+			for x := int(bounds.X); x < int(bounds.X+bounds.W); x++ {
+				if pixels.RGBAAt(x, int(bounds.Y+bounds.H/2)) == fill {
+					count++
+				}
+			}
+			if count < width-2 || count > width {
+				t.Fatalf("%s painted %d DIP, expected %d", label, count, width)
+			}
+		}
+	}
+	check(-20, 60, -4, "20%", 40)
+	value = -100
+	r.Frame()
+	check(-20, 60, -20, "0%", 0)
+	value = 100
+	r.Frame()
+	check(-20, 60, 60, "100%", 200)
+	unknown = true
+	r.Frame()
+	check(-20, 60, math.NaN(), "Loading", 0)
+	unknown = false
+	value = math.Inf(1)
+	r.Frame()
+	check(-20, 60, math.NaN(), "Loading", 0)
+	limits = ProgressRange{Min: -math.MaxFloat64, Max: math.MaxFloat64}
+	value = 0
+	r.Frame()
+	check(-math.MaxFloat64, math.MaxFloat64, 0, "50%", 100)
+	limits = ProgressRange{Min: 1, Max: 1}
+	value = .3
+	r.Frame()
+	check(0, 1, .3, "30%", 60)
+}
+
 func TestProgressWithTransitionsPaintAndKeepsCurrentNativeRange(t *testing.T) {
 	value := .25
 	reverse := false

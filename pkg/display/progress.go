@@ -14,13 +14,36 @@ type ProgressProps struct {
 	Label, ValueText       string
 	Height                 float32
 	Indeterminate, Reverse bool
+	// Range gives the value's units and the native minimum and maximum.
+	// A nil or invalid Range preserves the default 0..1 fraction input.
+	Range *ProgressRange
 }
 
-func progressValues(value float64, p ProgressProps) (float64, ProgressProps) {
-	if p.Indeterminate || math.IsNaN(value) || value < 0 {
-		value = -1
+// ProgressRange is a finite interval with Min strictly less than Max.
+type ProgressRange struct{ Min, Max float64 }
+
+type progressReading struct {
+	min, max, now, fraction float64
+}
+
+func progressValues(value float64, p ProgressProps) (progressReading, ProgressProps) {
+	r := progressReading{min: 0, max: 1, now: -1, fraction: -1}
+	customRange := p.Range != nil && finite(p.Range.Min) && finite(p.Range.Max) && p.Range.Min < p.Range.Max
+	if customRange {
+		r.min, r.max = p.Range.Min, p.Range.Max
+		// MyGo reports indeterminate progress with a value below its minimum.
+		r.now = math.Nextafter(r.min, math.Inf(-1))
+		p.Indeterminate = p.Indeterminate || !finite(value)
 	} else {
-		value = min(1, value)
+		p.Indeterminate = p.Indeterminate || math.IsNaN(value) || value < 0
+	}
+	if !p.Indeterminate {
+		r.now = max(r.min, min(r.max, value))
+		span, distance := r.max-r.min, r.now-r.min
+		if math.IsInf(span, 1) {
+			span, distance = r.max/2-r.min/2, r.now/2-r.min/2
+		}
+		r.fraction = distance / span
 	}
 	if p.Height <= 0 || math.IsNaN(float64(p.Height)) || math.IsInf(float64(p.Height), 0) {
 		p.Height = 6
@@ -29,29 +52,31 @@ func progressValues(value float64, p ProgressProps) (float64, ProgressProps) {
 		p.Label = "Progress"
 	}
 	if p.ValueText == "" {
-		if value < 0 {
+		if p.Indeterminate {
 			p.ValueText = "Loading"
 		} else {
-			p.ValueText = fmt.Sprintf("%.0f%%", value*100)
+			p.ValueText = fmt.Sprintf("%.0f%%", r.fraction*100)
 		}
 	}
-	return value, p
+	return r, p
 }
 
-// Progress accepts fractions in 0..1; a negative value or Indeterminate shows
-// activity of unknown length without pretending zero percent is known.
+// Progress accepts 0..1 fractions by default or the units set by Range.
+// Indeterminate shows activity of unknown length. A negative fraction or a
+// nonfinite value in a custom range also shows unknown progress.
 func Progress(c *ui.Context, value float64, props ...ProgressProps) ui.Element {
 	p := ProgressProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	value, p = progressValues(value, p)
+	r, p := progressValues(value, p)
 	t := theme.TokensOf(c)
-	e := ui.Progress(c, value).Height(p.Height).Radius(999).Background(t.Muted).TextColor(t.Primary).Label(p.Label).Value(p.ValueText)
+	e := ui.Progress(c, r.fraction).Height(p.Height).Radius(999).Background(t.Muted).TextColor(t.Primary).
+		Range(r.min, r.max, r.now).Label(p.Label).Value(p.ValueText)
 	if p.Reverse {
 		e.Reverse()
 	}
-	if value < 0 && motion.Reduced(c) {
+	if p.Indeterminate && motion.Reduced(c) {
 		e.Draw(func(painter *ui.Painter, r ui.Rect) {
 			painter.Fill(ui.Rect{X: r.X + r.W*.35, Y: r.Y, W: r.W * .3, H: r.H}, t.Primary, r.H/2)
 		})
@@ -89,7 +114,7 @@ var progressEase = ui.CubicBezier(.4, 0, .2, 1)
 // The native range always reflects the current value, while the painted fill
 // transitions to it. Returned Elements belong to the current build.
 func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressSlots) ProgressParts {
-	value, p = progressValues(value, p)
+	r, p := progressValues(value, p)
 	t := theme.TokensOf(c)
 	parts := ProgressParts{Root: ui.Column(c).FillWidth().MinWidth(0).Gap(12)}
 	parts.Root.Children(func() {
@@ -107,11 +132,11 @@ func ProgressWith(c *ui.Context, value float64, p ProgressProps, slots ProgressS
 			})
 		}
 		parts.Track = ui.Box(c.Key(progressTrackSlot)).FillWidth().MinWidth(0).Height(p.Height).Radius(p.Height/2).Clip().
-			Background(t.Muted).Role(ui.RoleProgress).Range(0, 1, value).Label(p.Label).Value(p.ValueText)
+			Background(t.Muted).Role(ui.RoleProgress).Range(r.min, r.max, r.now).Label(p.Label).Value(p.ValueText)
 		if parts.Label.Valid() {
 			parts.Track.LabelledBy(parts.Label)
 		}
-		amount, offset := progressFill(c, parts.Track, value)
+		amount, offset := progressFill(c, parts.Track, r.fraction)
 		fromRight := p.Reverse != (c.Direction() == ui.RightToLeft)
 		parts.Track.Children(func() {
 			fill := ui.Box(c.Key(progressIndicatorSlot)).Absolute().Top(0).FillHeight().WidthPercent(amount).
