@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -368,8 +369,9 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	r.Key(0, ui.KeyContextMenu)
 	r.Frame()
 	s = latest()
-	if s.spec.Anchor.W != 1 || s.spec.Anchor.H != 1 || s.spec.Anchor.X != target.Bounds.X || s.spec.Anchor.Y != target.Bounds.Y+target.Bounds.H {
-		t.Fatal("styled Context key lost point anchoring")
+	point := s.spec.Anchor
+	if s.spec.Placement != mygo.PlacementBottomEnd || point.W != 1 || point.H != 1 || point.X+point.W != target.Bounds.X+target.Bounds.W || point.Y != target.Bounds.Y+target.Bounds.H {
+		t.Fatalf("styled Context key did not open at the RTL target's bottom-right point: anchor=%+v target=%+v", point, target.Bounds)
 	}
 	click(ui.RoleButton, "Leave context examples")
 	if h.IsPresent("source-context:basic:target") {

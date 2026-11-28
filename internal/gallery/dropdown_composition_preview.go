@@ -274,9 +274,12 @@ func (p *dropdownCompositionPreviewState) menu(c *ui.Context, h *desktop.Host, n
 	if avatar == "account" {
 		width = max(224, anchor.LayoutBounds().W)
 	}
-	placement := popupPlacement(side, c.Direction())
-	if avatar == "top" {
+	var placement mygo.Placement
+	switch {
+	case avatar == "top":
 		placement = mygo.PlacementTopEnd
+	case side != "start":
+		placement = popupPlacement(side, c.Direction())
 	}
 	_, err := desktop.DropdownMenu(c, h, key, anchor, &m.open, &m.state, desktop.MenuProps{Label: r.Title + " menu", Items: items, Width: width, MaxHeight: 600, Placement: placement, Gap: 4, OnChoose: func(key string) { p.selected(r, key) }})
 	if err != nil {

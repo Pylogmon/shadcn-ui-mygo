@@ -15,7 +15,7 @@ Alignments content intentionally shares one configuration.
 | Four dimensions | Width, Max. width, Height, Max. height; actual child editors, 320-DIP window, centered below trigger |
 | Basic header | Visible Dimensions heading and description, start alignment, 288 DIPs |
 | Dimensions form | Separate two-field Width/Height drafts, half-width labels, 256 DIPs |
-| Three alignments | Start/center/end, 160 DIPs and 24-DIP trigger gaps |
+| Three alignments | Start, center and end, 160 DIPs and 24-DIP trigger gaps. The Gallery adds a reading-direction control. |
 | Six sides | Two source trigger rows, including inline start/end |
 | Popover in Dialog | A real parent Dialog and separate editable popup Context |
 | Translated dimensions | English/Arabic/Hebrew headings, physical/logical sides and source two-row layout |
@@ -28,9 +28,10 @@ Alignments content intentionally shares one configuration.
 | Hover card in Dialog | Real parent Dialog, independent preview, 100-ms delays |
 | Translated product | Headphone name and price in English/Arabic/Hebrew, two trigger rows, 10/100-ms delays |
 
-Logical placement resolves from the current reading direction. Popovers use
-the source 4-DIP gap. Native window collision handling may flip the final side;
-the configuration is the requested placement, not a claim about every display.
+`Side` and `Align` resolve from the current reading direction. Popovers use
+the source 4-DIP gap. Native window collision handling may flip the final side.
+On macOS the system popover centers its arrow on the requested edge. Styled
+Flyouts use the requested start, center or end alignment.
 
 Styled content uses the kit's theme. **Native** chooses `NativePopover`'s
 platform container/theme and real `ui.TextInput` controls. Native HoverCard uses

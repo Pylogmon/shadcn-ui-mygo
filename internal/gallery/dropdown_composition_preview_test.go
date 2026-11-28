@@ -216,6 +216,9 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	rtl := b.surfaces[len(b.surfaces)-1]
+	if rtl.spec.Placement != mygo.PlacementBottomEnd {
+		t.Fatalf("Arabic dropdown placement = %q, want the trigger's right edge", rtl.spec.Placement)
+	}
 	rtl.tester.Advance(time.Second)
 	rtl.tester.Key(0, ui.KeyHome)
 	rtl.tester.Key(0, ui.KeyLeft)

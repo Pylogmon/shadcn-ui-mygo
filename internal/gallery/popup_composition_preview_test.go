@@ -196,6 +196,18 @@ func TestPopupCompositionsIndependentSourceWorkflow(t *testing.T) {
 		}
 		closeChild(s)
 	}
+	choose("Popover alignment direction", "Right to left")
+	for _, pair := range []struct {
+		label     string
+		placement mygo.Placement
+	}{{"Start", mygo.PlacementBottomEnd}, {"Center", mygo.PlacementBottom}, {"End", mygo.PlacementBottomStart}} {
+		click(pair.label)
+		s = latest()
+		if s.spec.Placement != pair.placement || !s.tester.HasText("Aligned to "+stringLower(pair.label)) {
+			t.Fatalf("RTL alignment %s: %+v", pair.label, s.spec)
+		}
+		closeChild(s)
+	}
 	choose("Popover configuration", "Six sides")
 	for _, side := range popupSides {
 		click(popupSideLabel(side, "en"))

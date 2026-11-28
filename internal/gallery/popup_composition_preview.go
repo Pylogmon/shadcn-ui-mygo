@@ -18,6 +18,7 @@ import (
 type popupCompositionPreviewState struct {
 	ready, native                        bool
 	popoverRecipe, hoverRecipe, language string
+	alignmentDirection                   string
 	lastPopover, lastHover, lastLanguage string
 	dimensions                           [4]string
 	form                                 [2]string
@@ -53,6 +54,7 @@ func (p *popupCompositionPreviewState) initialize(native bool) {
 	}
 	p.ready, p.native = true, native
 	p.popoverRecipe, p.hoverRecipe, p.language = "dimensions", "profile", "ar"
+	p.alignmentDirection = "ltr"
 	p.lastPopover, p.lastHover, p.lastLanguage = p.popoverRecipe, p.hoverRecipe, p.language
 	p.dimensions = [4]string{"100%", "300px", "25px", "none"}
 	p.form = [2]string{"100%", "25px"}
@@ -97,6 +99,7 @@ func (p *popupCompositionPreviewState) sync(h *desktop.Host, native bool) {
 		h.Close("source-popover-config")
 		h.Close("source-hover-config")
 		h.Close("source-popup-language")
+		h.Close("source-popover-alignment-direction")
 	}
 	p.native, p.lastPopover, p.lastHover, p.lastLanguage = native, p.popoverRecipe, p.hoverRecipe, p.language
 }
@@ -167,6 +170,15 @@ func popupPlacement(side string, direction ui.Direction) mygo.Placement {
 		return mygo.PlacementBottomEnd
 	default:
 		return mygo.PlacementBottom
+	}
+}
+
+func popupSideAlignment(side string) (desktop.PopupSide, desktop.PopupAlign) {
+	switch desktop.PopupAlign(side) {
+	case desktop.PopupAlignStart, desktop.PopupAlignCenter, desktop.PopupAlignEnd:
+		return desktop.PopupBottom, desktop.PopupAlign(side)
+	default:
+		return desktop.PopupSide(side), desktop.PopupAlignCenter
 	}
 }
 
@@ -257,7 +269,8 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	if kind == "side" || kind == "alignment" {
 		width, height = 160, 100
 	}
-	props := desktop.PopoverProps{Label: label + " popup", Placement: popupPlacement(side, c.Direction()), Width: width, Height: height, FitContent: true, MaxHeight: 480, Gap: 4, ContentRole: ui.RoleNone}
+	popupSide, align := popupSideAlignment(side)
+	props := desktop.PopoverProps{Label: label + " popup", Side: popupSide, Align: align, Width: width, Height: height, FitContent: true, MaxHeight: 480, Gap: 4, ContentRole: ui.RoleNone}
 	draw := desktop.Popover
 	if native {
 		draw = desktop.NativePopover
@@ -350,7 +363,14 @@ func (p *popupCompositionPreviewState) popoverExamples(c *ui.Context, h *desktop
 		}
 		p.popover(c, h, native, "source-popover:"+p.popoverRecipe, label, p.popoverRecipe, align, "en")
 	case "alignments":
-		ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(24).Children(func() {
+		p.choose(c, h, native, "source-popover-alignment-direction", &p.alignmentDirection, control.SelectProps{
+			Label: tr(c, "Popover alignment direction"), Options: localizedOptions(c, []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}),
+		})
+		direction := ui.LeftToRight
+		if p.alignmentDirection == "rtl" {
+			direction = ui.RightToLeft
+		}
+		ui.Row(c).Direction(direction).FillWidth().MinWidth(0).Wrap().Gap(24).Children(func() {
 			for _, align := range []string{"start", "center", "end"} {
 				p.popover(c, h, native, "source-popover:"+align, strings.ToUpper(align[:1])+align[1:], "alignment", align, "en")
 			}
@@ -417,7 +437,8 @@ func (p *popupCompositionPreviewState) hover(c *ui.Context, h *desktop.Host, nat
 	if kind == "product" {
 		description = popupProductName(language) + " " + popupProductPrice(language)
 	}
-	props := desktop.HoverCardProps{Label: tr(c, "Source hover card"), Description: tr(c, description), Placement: popupPlacement(side, c.Direction()), Width: 256, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
+	popupSide, align := popupSideAlignment(side)
+	props := desktop.HoverCardProps{Label: tr(c, "Source hover card"), Description: tr(c, description), Side: popupSide, Align: align, Width: 256, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
 	draw := desktop.HoverCard
 	if native {
 		draw = desktop.NativeHoverCard

@@ -19,8 +19,14 @@ Tooltip 不抢焦点，整个窗口穿透鼠标；hover 或触发器获得焦点
 
 设置 `TooltipProps{HoverOnly: true}` 可仅由悬停触发视觉提示，焦点不会打开或维持提示，也不会跳过 `OpenDelay`；指针离开后按 `CloseDelay` 关闭，Escape 后移出再移入可重新触发。默认 `false` 保留键盘聚焦显示，所有模式都保留触发器的无障碍描述和正常键盘焦点。该选项适用于 `Tooltip`、`TooltipWith` 及对应的 Native 入口；`overlay.InWindowTooltip` 和兼容入口也接受 `HoverOnly`，继续使用 MyGo 的原生 Tooltip 延迟与关闭策略。
 
-`Placement` 保留十二种物理 side/alignment。可用 `Side` 选择 `TooltipTop`、`TooltipBottom`、`TooltipLeft`、`TooltipRight`、`TooltipInlineStart`、`TooltipInlineEnd`；逻辑侧按父内容方向解析，Placement 的 start/end 后缀保留。独立窗口由系统翻转或移动后，箭头根据后端实际几何朝向触发器；未知或歧义几何时省略箭头。10 DIP 的圆角方形旋转45度形成箭头，原生窗口四周保留7 DIP透明空间，Gap 量到外窗口边缘。字体度量及布局继续由 MyGo 完成。
+把同一个 `desktop.TooltipGroup` 传给同一父窗口内各提示的 `TooltipProps.Group`，它们就会互相接替。组内提示显示时，或关闭后 400 毫秒内，移向同组另一个触发器会立即显示提示。可以用 `TooltipGroup.Timeout` 调整这段时间。快捷切换时清除旧提示的退场画面，样式提示直接显示新内容。[Base UI 提示组](https://base-ui.com/react/components/tooltip#provider)
+
+`Placement` 接受十二种物理位置。可用 `Side` 选择物理侧或阅读方向的起始／结束侧，已有的 `TooltipTop` 到 `TooltipInlineEnd` 仍可使用。`Align` 接受 `PopupAlignStart`、`PopupAlignCenter` 和 `PopupAlignEnd`，指定后会覆盖 `Placement` 中的对齐方式。独立窗口由系统翻转或移动后，箭头根据后端实际几何朝向触发器。几何未知或有歧义时省略箭头。箭头由 10 DIP 的圆角方形旋转 45 度形成。原生窗口四周保留 7 DIP 透明空间，`Gap` 量到外窗口边缘。 [方向与对齐](direction.md)
 
 `NativeTooltipWith` 接受相同的富内容与描述，保留独立窗口的平台主题，不绘制 styled 箭头。MyGo 没有 OS Tooltip widget 接口，因此它是平台主题的 Flyout。原有 `NativeTooltip`、同窗兼容 API 与 HoverCard 行为保留；菜单透明预设不会改变 Tooltip 自己的动画。
 
 运行 `go run ./examples/tooltip-composition` 或 `make tooltips-app`，可操作固定源的八种配置（含六个侧向按钮）、状态更新与平台主题切换。Disabled 例使用外层容器承载提示。原文、许可、SHA 与配置映射见 [source archive](../pkg/desktop/testdata/shadcn-tooltip/README.md)。真实平台的完整辅助技术与多显示器验收仍需完成。
+
+## Gallery 上游示例
+
+搜索 **Tooltip** 或「工具提示组合」可打开六个文档和八个 Create 配置。可试用四个物理位置、两个随语言镜像的位置、英阿希翻译、禁用按钮说明、带快捷键提示、图标按钮、本地链接以及长文和分段提示。平台主题使用方括号显示快捷键，样式主题显示原生键帽。用 Tab 聚焦时，按 Escape 可关闭提示并保留焦点。[固定文档](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/tooltip.mdx) · [Create 配置](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/tooltip-example.tsx)

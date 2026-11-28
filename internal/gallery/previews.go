@@ -245,6 +245,7 @@ func (s *State) overlays(c *ui.Context) {
 	s.componentPreview(c, "drawer", func() { s.drawerCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "toast", func() { s.baseToastCompositions.view(c, s, true) })
 	s.componentPreview(c, "sonner", func() { s.sonnerCompositions.view(c, s, false) })
+	s.componentPreview(c, "tooltip", func() { s.tooltipCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "command", func() { s.commandCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "alert-dialog", func() { s.alertDialogCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "sheet", func() { s.sheetCompositions.view(c, s.Popovers, s.Config.NativeMenus) })

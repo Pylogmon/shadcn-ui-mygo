@@ -131,7 +131,7 @@ func (p *menubarCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, na
 					p.close(h)
 				}
 			},
-		}, func() { p.bar(c, h, native, "dialog", p.items("dialog"), mygo.PlacementBottomStart, 224) })
+		}, func() { p.bar(c, h, native, "dialog", p.items("dialog"), "", 224) })
 		return
 	}
 	if p.recipe == "sides" {
@@ -148,12 +148,7 @@ func (p *menubarCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, na
 		return
 	}
 	build := func() {
-		width := float32(224)
-		placement := mygo.PlacementBottomStart
-		if c.Direction() == ui.RightToLeft {
-			placement = mygo.PlacementBottomEnd
-		}
-		p.bar(c, h, native, p.recipe, p.items(p.recipe), placement, width)
+		p.bar(c, h, native, p.recipe, p.items(p.recipe), "", 224)
 	}
 	if p.recipe == "rtl" {
 		ui.Column(c).FillWidth().MinWidth(0).Direction(childDirection(p.language)).Children(build)
