@@ -429,8 +429,11 @@ type ToggleGroupProps struct {
 	Size                        Size
 	Vertical, NoLoop, Invalid   bool
 	// Spacing is in DIPs. Nil uses the source's 2×4-DIP gap; zero joins items.
-	Spacing       *float32
-	ItemContent   func(*ui.Context, Option, bool)
+	Spacing     *float32
+	ItemContent func(*ui.Context, Option, bool)
+	// ItemStyle can style the current native button after group spacing and
+	// selection are applied. The button is valid for this build only.
+	ItemStyle     func(ui.Element, Option, bool)
 	OnValueChange func([]string)
 }
 
@@ -450,7 +453,7 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 	}
 	direction := c.Direction()
 	var controls []ui.Element
-	var values []string
+	var items []Option
 	changed := false
 	occurrences := map[string]int{}
 	root.Children(func() {
@@ -487,14 +490,19 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 					*selected = slices.DeleteFunc(*selected, func(value string) bool { return value == item.Value })
 				}
 			}
-			controls, values = append(controls, button), append(values, item.Value)
+			controls, items = append(controls, button), append(items, item)
 		}
 	})
-	for i, button := range controls {
-		button.Checked(slices.Contains(*selected, values[i]))
-	}
 	if gap == 0 {
 		joinChoiceButtons(c, controls, p.Vertical, p.Outline)
+	}
+	for i, button := range controls {
+		item := items[i]
+		pressed := slices.Contains(*selected, item.Value)
+		button.Checked(pressed)
+		if p.ItemStyle != nil {
+			p.ItemStyle(button, item, pressed)
+		}
 	}
 	if changed {
 		root.SetChanged()
