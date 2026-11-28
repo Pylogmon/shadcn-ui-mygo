@@ -202,16 +202,16 @@ func TabsContent(c *ui.Context, value string, p TabsContentProps, children func(
 	if label == "" {
 		label = value
 	}
-	region := tabsPanelStyle(c, ui.Column(c.Key(tabsCompositionContentKey(value))).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(label).Focusable().Hidden(!active))
-	handle := ui.Local(region, "shadcn.tabs.panel", func() ui.Handle { return ui.Handle{} })
-	region.Bind(handle)
-	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: region, handle: *handle, selected: active, keepMounted: p.KeepMounted})
-	region.Children(func() {
+	panel := tabsPanel(c.Key(tabsCompositionContentKey(value)), label).Hidden(!active)
+	handle := ui.Local(panel, "shadcn.tabs.panel", func() ui.Handle { return ui.Handle{} })
+	panel.Bind(handle)
+	b.panels = append(b.panels, tabsCompositionPanel{value: value, element: panel, handle: *handle, selected: active, keepMounted: p.KeepMounted})
+	panel.Children(func() {
 		if children != nil {
 			children(c)
 		}
 	})
-	return region
+	return panel
 }
 
 func (b *tabsCompositionBuild) selectTab(value string) {

@@ -164,7 +164,7 @@ func nextTab(items []TabItem, from, direction int, loop bool) int {
 
 // Tabs uses native buttons and a roving focus group. Only the orientation's
 // arrows move between tabs; disabled tabs are skipped. The selected trigger
-// controls and labels a focusable native region representing its tab panel.
+// controls and labels a focusable native tab panel.
 func Tabs(c *ui.Context, selected *int, p TabsProps, panel func(int)) ui.Element {
 	if len(p.Items) == 0 {
 		*selected = -1
@@ -214,8 +214,8 @@ func Tabs(c *ui.Context, selected *int, p TabsProps, panel func(int)) ui.Element
 		}
 		if panel != nil && *selected >= 0 && *selected < len(p.Items) {
 			active := *selected
-			region := tabsPanelStyle(c, ui.Column(c.Key("panel")).Grow(1).MinWidth(0).Role(ui.RoleRegion).RoleDescription("tab panel").Label(p.Items[active].Label).Focusable()).Children(func() { panel(active) })
-			relateTabPanel(c, tabs[active], region)
+			content := tabsPanel(c.Key("panel"), p.Items[active].Label).Children(func() { panel(active) })
+			relateTabPanel(c, tabs[active], content)
 		}
 	})
 	return root

@@ -49,8 +49,9 @@ and one style reference with byte lengths, SHA-256, Git blobs and pinned URLs.
 | With Input and Button | Actual176DIP native Search input, opposite-edge Action,512DIP maximum and the source's untriggered Reports content declaration |
 
 The Gallery uses public `navigation.TabsRoot`, `TabsList`, `TabsTrigger` and
-`TabsContent`. A real native tablist owns keys, focus, selected state and
-Controls/LabelledBy relationships. Only the active source panel is built.
+`TabsContent`. A real native tablist owns keys, focus and selected state.
+The active content exposes `ui.RoleTabPanel` with native Controls and
+LabelledBy relationships. Only the active source panel is built.
 Icon-only triggers keep useful native Home/Search/Settings names without
 showing text. Existing on-demand Material SVG equivalents replace source icon
 placeholders; no icon font or new asset is introduced.

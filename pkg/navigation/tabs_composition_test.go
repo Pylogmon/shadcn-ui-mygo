@@ -53,8 +53,8 @@ func TestTabsCompositionHeaderControlsExternalPanelAndNativeAX(t *testing.T) {
 		t.Fatal("slots did not produce independent real layout/handles")
 	}
 	tab := tabsAccess(t, r, ui.RoleTab, "Home")
-	region := tabsAccess(t, r, ui.RoleRegion, "Home")
-	if !slices.Equal(tab.Controls, []string{"Home"}) || !region.Focusable || region.RoleDescription != "tab panel" {
+	accessPanel := tabsAccess(t, r, ui.RoleTabPanel, "Home")
+	if !slices.Equal(tab.Controls, []string{"Home"}) || !accessPanel.Focusable || accessPanel.RoleDescription != "" {
 		t.Fatal("native panel relations missing")
 	}
 	r.Click("Header search")
@@ -73,6 +73,10 @@ func TestTabsCompositionHeaderControlsExternalPanelAndNativeAX(t *testing.T) {
 	}
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Home draft"); ok {
 		t.Fatal("inactive panel controls remained exposed")
+	}
+	settingsTab := tabsAccess(t, r, ui.RoleTab, "Settings")
+	if panel := tabsAccess(t, r, ui.RoleTabPanel, "Settings"); !slices.Equal(settingsTab.Controls, []string{panel.Name}) {
+		t.Fatal("switching tabs did not associate the new tab panel")
 	}
 	r.Click("Home")
 	if tabsAccess(t, r, ui.RoleTextField, "Home draft").Value != "kept" {
@@ -262,6 +266,11 @@ func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
 	if _, visible := r.AccessByRole(ui.RoleButton, "Settings action"); visible || len(tabsAccess(t, r, ui.RoleTab, "Settings").Controls) != 0 {
 		t.Fatal("inactive settings panel remained exposed")
 	}
+	for _, node := range r.AccessAll() {
+		if node.Role == ui.RoleTabPanel && node.Name != "Draft" {
+			t.Fatalf("inactive panel remained in the accessibility tree: %+v", node)
+		}
+	}
 	if tabsAccess(t, r, ui.RoleTabList, "Workspace").Bounds.Y >= 140 {
 		t.Fatal("inactive settings panel occupied layout space")
 	}
@@ -273,7 +282,7 @@ func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
 	value = "settings"
 	r.Frame()
 	settingsTab := tabsAccess(t, r, ui.RoleTab, "Settings")
-	if !tabsAccess(t, r, ui.RoleRegion, "Settings").Focused || !slices.Equal(settingsTab.Controls, []string{"Settings"}) {
+	if !tabsAccess(t, r, ui.RoleTabPanel, "Settings").Focused || !slices.Equal(settingsTab.Controls, []string{"Settings"}) {
 		t.Fatal("controlled selection did not move focus and the tab relation to the visible panel")
 	}
 	if _, visible := r.AccessByRole(ui.RoleTextField, "Draft editor"); visible {

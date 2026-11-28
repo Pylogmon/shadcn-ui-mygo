@@ -44,7 +44,7 @@ func TestCreatorPrimitiveCompositionsShareApplicationModels(t *testing.T) {
 		t.Fatal("composed tabs did not update the existing application selection")
 	}
 	tab := advancedAccess(t, r, ui.RoleTab, "Activity")
-	panel := advancedAccess(t, r, ui.RoleRegion, "Activity")
+	panel := advancedAccess(t, r, ui.RoleTabPanel, "Activity")
 	if !slices.Equal(tab.Controls, []string{panel.Name}) {
 		t.Fatal("external panel lost its native tab relation")
 	}
@@ -78,7 +78,7 @@ func TestCreatorComposedTabsFitNarrowAndPreserveNativeKeys(t *testing.T) {
 	for _, roleAndName := range []struct {
 		role ui.Role
 		name string
-	}{{ui.RoleTabList, "Project view"}, {ui.RoleButton, "Show current view"}, {ui.RoleRegion, "Activity"}} {
+	}{{ui.RoleTabList, "Project view"}, {ui.RoleButton, "Show current view"}, {ui.RoleTabPanel, "Activity"}} {
 		bounds := advancedAccess(t, r, roleAndName.role, roleAndName.name).Bounds
 		if bounds.X < 19.5 || bounds.X+bounds.W > 340.5 {
 			t.Fatalf("narrow composition escaped its parent: %s %+v", roleAndName.name, bounds)

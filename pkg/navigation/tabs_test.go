@@ -92,12 +92,12 @@ func TestTabsManualActivationAndPanelRelationships(t *testing.T) {
 	if !ok || !tab.Selected || !slices.Equal(tab.Controls, []string{"Security"}) {
 		t.Fatalf("tab relations %+v", tab)
 	}
-	region, ok := r.AccessByRole(ui.RoleRegion, "Security")
-	if !ok || region.RoleDescription != "tab panel" || !region.Focusable {
-		t.Fatalf("panel %+v", region)
+	panel, ok := r.AccessByRole(ui.RoleTabPanel, "Security")
+	if !ok || panel.RoleDescription != "" || !panel.Focusable {
+		t.Fatalf("native tab panel %+v", panel)
 	}
 	r.Key(0, ui.KeyTab)
-	if info, _ := r.AccessByRole(ui.RoleRegion, "Security"); !info.Focused {
+	if info, _ := r.AccessByRole(ui.RoleTabPanel, "Security"); !info.Focused {
 		t.Fatalf("Tab did not enter active panel %+v", info)
 	}
 	r.Key(0, ui.KeyTab)

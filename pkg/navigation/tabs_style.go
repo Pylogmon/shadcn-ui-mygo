@@ -192,7 +192,8 @@ func (a tabsAppearance) caption(c *ui.Context, label string, icon *ui.SVG, hide 
 	}
 }
 
-func tabsPanelStyle(c *ui.Context, region ui.Element) ui.Element {
+func tabsPanel(c *ui.Context, label string) ui.Element {
 	s := tabsStyleOf(theme.TokensOf(c).Style)
-	return region.FontSize(theme.ControlFontSize(c, s.panelFont, 0)).LineHeight(s.panelLine)
+	return ui.Column(c).Grow(1).MinWidth(0).Role(ui.RoleTabPanel).Label(label).Focusable().
+		FontSize(theme.ControlFontSize(c, s.panelFont, 0)).LineHeight(s.panelLine)
 }
