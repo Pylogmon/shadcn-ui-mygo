@@ -215,6 +215,60 @@ func TestCommandKeyboardLoopBoundsPagesAndNativeEditing(t *testing.T) {
 	}
 }
 
+func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
+	query := ""
+	chosen := ""
+	noLoop := false
+	items := []CommandItem{
+		{Label: "Quick action"},
+		{Label: "Open", Group: "File"},
+		{Label: "Close", Group: "File"},
+		{Label: "Disabled tool", Group: "Tools", Disabled: true},
+		{Label: "Edit locked", Group: "Edit", Disabled: true},
+		{Label: "Copy", Group: "Edit"},
+		{Label: "Paste", Group: "Edit"},
+	}
+	r := ui.NewTester(view(func(c *ui.Context) {
+		if value := Command(c, &query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 112, NoFilter: true, NoLoop: noLoop}); value != "" {
+			chosen = value
+		}
+	}), 480, 340)
+	for _, step := range []struct {
+		key  ui.Key
+		want string
+	}{
+		{ui.KeyDown, "Open"}, // An ungrouped row uses ordinary navigation.
+		{ui.KeyDown, "Copy"}, // Skip a disabled section and disabled first row.
+		{ui.KeyUp, "Open"},   // Backward motion also lands on the first row.
+		{ui.KeyDown, "Copy"},
+		{ui.KeyDown, "Paste"}, // Last section falls back to one row.
+		{ui.KeyDown, "Quick action"},
+	} {
+		r.Key(ui.Alt, step.key)
+		if active := requireCommandHighlight(t, r, step.want); active.Offscreen {
+			t.Fatalf("Alt arrow did not reveal %q", step.want)
+		}
+	}
+	noLoop = true
+	r.Frame()
+	r.Key(ui.Alt, ui.KeyUp)
+	requireCommandHighlight(t, r, "Quick action")
+	r.Compose("中文", 2)
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "Quick action")
+	r.Compose("", 0)
+	r.Key(ui.Alt, ui.KeyDown)
+	r.Key(ui.Alt|ui.Shift, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open")
+	items[0].Binding = &CommandBinding{Modifiers: ui.Alt, Key: ui.KeyDown}
+	r.Frame()
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open")
+	if !r.Focused("Search commands") || chosen != "Quick action" {
+		t.Fatalf("group navigation affected editor focus or the explicit binding: %q", chosen)
+	}
+}
+
 func TestCommandBindingsCompositionDisabledAndOnce(t *testing.T) {
 	query := ""
 	items := []CommandItem{{Value: "first", Label: "First"}, {Value: "run", Label: "Run", Shortcut: "⌘K", Binding: &CommandBinding{Modifiers: ui.Super, Key: ui.KeyK}}, {Label: "Disabled", Disabled: true, Binding: &CommandBinding{Modifiers: ui.Super, Key: ui.KeyD}}}

@@ -226,6 +226,30 @@ func (s *commandState) move(delta int, wrap bool) {
 		}
 	}
 }
+
+func (s *commandState) moveGroup(delta int) {
+	if s.hasActive && s.items[s.position].item.Group != "" {
+		group := s.items[s.position].item.Group
+		i := s.position + delta
+		for ; i >= 0 && i < len(s.items) && s.items[i].item.Group == group; i += delta {
+		}
+		candidate := -1
+		for ; i >= 0 && i < len(s.items); i += delta {
+			entry := s.items[i]
+			if entry.item.Group != "" && s.eligible(i) {
+				candidate = i
+			}
+			// Scanning backward remembers the earliest enabled row until
+			// it reaches this section's heading.
+			if candidate >= 0 && (delta > 0 || entry.heading != "") {
+				s.setActive(candidate)
+				return
+			}
+		}
+	}
+	s.move(delta, !s.noLoop)
+}
+
 func (s *commandState) edge(last bool) {
 	start, delta := 0, 1
 	if last {
@@ -291,14 +315,20 @@ func (s *commandState) input(ev ui.InputEvent) bool {
 			return true
 		}
 	}
-	if ev.Mods != 0 {
+	if ev.Mods != 0 && (ev.Mods != ui.Alt || ev.Key != ui.KeyDown && ev.Key != ui.KeyUp) {
 		return false
 	}
 	switch ev.Key {
-	case ui.KeyDown:
-		s.move(1, !s.noLoop)
-	case ui.KeyUp:
-		s.move(-1, !s.noLoop)
+	case ui.KeyDown, ui.KeyUp:
+		delta := 1
+		if ev.Key == ui.KeyUp {
+			delta = -1
+		}
+		if ev.Mods == ui.Alt {
+			s.moveGroup(delta)
+		} else {
+			s.move(delta, !s.noLoop)
+		}
 	case ui.KeyHome:
 		s.edge(false)
 	case ui.KeyEnd:
