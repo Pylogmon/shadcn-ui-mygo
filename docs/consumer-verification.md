@@ -103,3 +103,13 @@ Root核验14命令日志、全部Git／ZIP原文、消费者与图片哈希及�
 独审查看8PNG，Root实际查看恢复消费者、Gallery深色、外部表单浅色、可编辑child和Menubar深色5图。
 首次受限网络失败与两处消费者AX locator诊断独立保留，修正后正常require使用全新缓存完成，不计失败为通过。
 此记录仅覆盖9674a81，不包含后续NumberInput空值API或Input／Textarea候选，也不替代公共发布、OS窗口／AT／IME或三平台运行时验收。
+
+## 当前制品验证
+
+2026-11-28 验证提交 `09d04e00ec28036f72dba5e871e3c6e4907df71d`，伪版本为 `v0.0.0-20261128061250-09d04e00ec28`。模块 ZIP 的 SHA-256 为 `3b85274be48ca7195c5df0f3d13485b11a3075907c1ee40ee7e26cce17165f17`，其中 1566 个文件与该提交的 Git 归档逐字节一致。两个外部模块都使用独立空缓存，关闭 `GOWORK`，依赖图无 `replace`。标准八步通过。新进程恢复主题后的主区域像素一致，已查看消费者两张图和 Gallery 明暗两张图。
+
+第二个外部模块 `example.invalid/native-kit-release-check` 在 macOS arm64 实窗通过编辑项目名、打开独立 Select 后取消并重新选择、切换并保存主题、新进程恢复主题。轮播、可调整面板和弹出层从同一 ZIP 构建，在 macOS 实窗分别通过 27、32 和 9 条流程。两个外部模块的临时缓存已清理。
+
+外部应用和 Gallery 的 Linux amd64、Windows amd64 构建均通过。另从同一 ZIP 构建 macOS arm64 Gallery，构建复用了本地编译缓存，经系统窗口列表确认窗口实际显示。安装使用本地模块代理。Linux 和 Windows 实窗、读屏与输入法矩阵仍待验收。
+
+收据、命令日志、外部源码和渲染图保留在 `build/consumer-verification/run-3419951209`，汇总收据 `release-verification.json` 的 SHA-256 为 `f6ac739001eb61c444c7b59b8ece4daad387cc6d58974a017c4e919c328d9f5e`。
