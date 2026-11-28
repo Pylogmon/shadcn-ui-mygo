@@ -71,6 +71,21 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 			t.Fatalf("recipe %s built %s err=%s", key, p.recipe, p.popupError)
 		}
 	}
+	fitPanels := func(surface *creatorPopupSurface, labels ...string) int {
+		t.Helper()
+		// The injected backend omits the native FitContent fitter.
+		width := 4 * (len(labels) - 1)
+		for _, label := range labels {
+			panel, ok := surface.tester.AccessByRole(ui.RoleMenu, label)
+			if !ok || panel.Bounds.W <= 0 {
+				t.Fatalf("missing measured panel %q: %+v", label, panel)
+			}
+			width += int(panel.Bounds.W)
+		}
+		surface.tester.SetSize(width, surface.spec.Height)
+		surface.tester.Advance(time.Second)
+		return width
+	}
 	if p.recipe != "demo" || len(dropdownSourceRecipes) != 27 {
 		t.Fatal("source default or complete collection missing")
 	}
@@ -127,7 +142,7 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	}
 	inset := b.surfaces[len(b.surfaces)-1]
 	inset.tester.Advance(time.Second)
-	if inset.spec.SystemPopover || parent.HasText("Bookmarks") || !inset.tester.HasText("Bookmarks") {
+	if inset.spec.SystemPopover || inset.spec.Width != 176 || parent.HasText("Bookmarks") || !inset.tester.HasText("Bookmarks") {
 		t.Fatal("styled source menu was not an independent Flyout")
 	}
 	bookmarks, ok := inset.tester.AccessByRole(ui.RoleMenuItemCheckBox, "Bookmarks")
@@ -144,11 +159,8 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if !inset.tester.HasText("Save Page...") {
 		t.Fatal("inset submenu omitted source actions")
 	}
-	// This injected backend does not implement the native window fitter. Size
-	// its software viewport explicitly to the two measured panel widths.
-	inset.tester.SetSize(356, inset.spec.Height)
-	inset.tester.Advance(time.Second)
-	if a, ok := inset.tester.AccessByRole(ui.RoleMenuItem, "Save Page..."); !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > 356 {
+	insetWidth := fitPanels(inset, "Create: With Inset menu", "More Options")
+	if a, ok := inset.tester.AccessByRole(ui.RoleMenuItem, "Save Page..."); !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > float32(insetWidth) {
 		t.Fatal("inset submenu outside expanded software viewport")
 	}
 	dropdownSnapshot(t, inset.tester, "dropdown-inset-light")
@@ -164,6 +176,9 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	icons := b.surfaces[len(b.surfaces)-1]
+	if icons.spec.Width != 192 {
+		t.Fatalf("docs Notifications lost its explicit width: %d", icons.spec.Width)
+	}
 	icons.tester.Advance(time.Second)
 	dropdownSnapshot(t, icons.tester, "dropdown-checkbox-icons-dark")
 	icons.tester.Key(0, ui.KeyEscape)
@@ -201,9 +216,8 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if !complex.tester.HasText("Project Gamma") {
 		t.Fatal("docs complex omitted its third panel")
 	}
-	complex.tester.SetSize(536, complex.spec.Height)
-	complex.tester.Advance(time.Second)
-	if a, ok := complex.tester.AccessByRole(ui.RoleMenuItem, "Project Gamma"); !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > 536 {
+	complexWidth := fitPanels(complex, "Complex menu", "Open Recent", "More Projects")
+	if a, ok := complex.tester.AccessByRole(ui.RoleMenuItem, "Project Gamma"); !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > float32(complexWidth) {
 		t.Fatal("third panel outside expanded software viewport")
 	}
 	dropdownSnapshot(t, complex.tester, "dropdown-complex-dark")
@@ -225,9 +239,8 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if !rtl.tester.HasText("الملف الشخصي") {
 		t.Fatal("source RTL submenu did not use logical keyboard direction")
 	}
-	rtl.tester.SetSize(292, rtl.spec.Height)
-	rtl.tester.Advance(time.Second)
-	if a, ok := rtl.tester.AccessByRole(ui.RoleMenuItem, "الملف الشخصي"); !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > 292 {
+	rtlWidth := fitPanels(rtl, "Rtl menu", "الحساب")
+	if a, ok := rtl.tester.AccessByRole(ui.RoleMenuItem, "الملف الشخصي"); !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > float32(rtlWidth) {
 		t.Fatal("RTL panel outside expanded software viewport")
 	}
 	dropdownSnapshot(t, rtl.tester, "dropdown-rtl-dark")
@@ -264,13 +277,24 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	docsAvatar.tester.Key(0, ui.KeyEscape)
 	parent.Frame()
 	choose("create-with-avatar")
+	if err := parent.Click("Open shadcn account menu"); err != nil {
+		t.Fatal(err)
+	}
+	account := b.surfaces[len(b.surfaces)-1]
+	if account.spec.Width != 224 {
+		t.Fatalf("account dropdown did not apply the source 224-DIP minimum: %d", account.spec.Width)
+	}
+	account.tester.Key(0, ui.KeyEscape)
+	parent.Frame()
 	if err := parent.Click("Open shadcn avatar menu above"); err != nil {
 		t.Fatal(err)
 	}
 	avatar := b.surfaces[len(b.surfaces)-1]
-	if avatar.spec.Placement != mygo.PlacementTopEnd {
-		t.Fatal("source top/end avatar placement lost")
+	if avatar.spec.Placement != mygo.PlacementTopEnd || avatar.spec.Width != 128 {
+		t.Fatalf("top avatar lost its default width or placement: %+v", avatar.spec)
 	}
+	avatar.tester.Advance(time.Second)
+	dropdownSnapshot(t, avatar.tester, "dropdown-avatar-auto-width-dark")
 	avatar.tester.Key(0, ui.KeyEscape)
 	parent.Frame()
 	choose("create-in-dialog")

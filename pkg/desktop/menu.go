@@ -20,6 +20,8 @@ type MenuProps struct {
 	// ContextMenu measures standard rows and DropdownMenu follows its trigger.
 	// Menu and custom rows default to 192.
 	Width, MaxHeight float32
+	// MinWidth raises the automatic or default root width when Width is unset.
+	MinWidth float32
 	// ItemHeight is the full height of each themed row, including ItemContent.
 	// Non-positive or non-finite values use a font-aware row of at least 32 DIPs. NativeMenu
 	// uses the operating system's own metrics and has no custom row-height path.
@@ -86,7 +88,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	h = resolveHost(c, h)
 	result := state.Chosen
 	state.Chosen = ""
-	if !menuDimensionsFinite(p.Width, p.MaxHeight, p.Items) {
+	if !menuDimensionFinite(p.MinWidth) || !menuDimensionsFinite(p.Width, p.MaxHeight, p.Items) {
 		*open, state.wasOpen = false, false
 		if h != nil {
 			h.Close(key)
@@ -132,7 +134,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	}
 	width, maxHeight := p.Width, p.MaxHeight
 	fontSize := theme.ControlFontSize(c, 14, p.FontSize)
-	const contextMinimumWidth = 144
+	contextMinimumWidth := max(144, p.MinWidth)
 	fitContextWidth := manual && p.Width <= 0 && p.ItemContent == nil
 	var submenuMinWidth float32
 	if p.ItemContent == nil {
@@ -149,6 +151,9 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	}
 	if width <= 0 {
 		width = 192
+	}
+	if p.Width <= 0 {
+		width = max(width, p.MinWidth)
 	}
 	if fitContextWidth && willOpen {
 		width = menuPanelIntrinsicWidth(c, p.Items, fontSize, contextMinimumWidth)
@@ -222,8 +227,12 @@ func menuPopup(p MenuProps) ui.Popup {
 	return ui.PopupMenu
 }
 
+func menuDimensionFinite(value float32) bool {
+	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
+}
+
 func menuDimensionsFinite(width, height float32, items []overlay.MenuItem) bool {
-	if math.IsNaN(float64(width)) || math.IsInf(float64(width), 0) || math.IsNaN(float64(height)) || math.IsInf(float64(height), 0) {
+	if !menuDimensionFinite(width) || !menuDimensionFinite(height) {
 		return false
 	}
 	for _, item := range items {

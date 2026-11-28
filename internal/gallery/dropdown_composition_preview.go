@@ -22,7 +22,7 @@ type dropdownSourceItem struct {
 }
 type dropdownSourceRecipe struct {
 	Key, Title, Trigger string
-	Width               float32
+	Width, MinWidth     float32
 	Items               []dropdownSourceItem
 	Checks              map[string]bool
 	Radios              map[string]string
@@ -270,9 +270,9 @@ func (p *dropdownCompositionPreviewState) menu(c *ui.Context, h *desktop.Host, n
 		return
 	}
 	anchor := p.trigger(c, ui.ButtonBase(c.Key(id)), label, avatar)
-	width := r.Width
+	minWidth := r.MinWidth
 	if avatar == "account" {
-		width = max(224, anchor.LayoutBounds().W)
+		minWidth = 224
 	}
 	var placement mygo.Placement
 	switch {
@@ -281,7 +281,7 @@ func (p *dropdownCompositionPreviewState) menu(c *ui.Context, h *desktop.Host, n
 	case side != "start":
 		placement = popupPlacement(side, c.Direction())
 	}
-	_, err := desktop.DropdownMenu(c, h, key, anchor, &m.open, &m.state, desktop.MenuProps{Label: r.Title + " menu", Items: items, Width: width, MaxHeight: 600, Placement: placement, Gap: 4, OnChoose: func(key string) { p.selected(r, key) }})
+	_, err := desktop.DropdownMenu(c, h, key, anchor, &m.open, &m.state, desktop.MenuProps{Label: r.Title + " menu", Items: items, Width: r.Width, MinWidth: minWidth, MaxHeight: 600, Placement: placement, Gap: 4, OnChoose: func(key string) { p.selected(r, key) }})
 	if err != nil {
 		p.popupError = err.Error()
 	}
@@ -337,12 +337,12 @@ func dropdownTranslation(language, key string) string {
 
 // Source menu data is derived from the pinned docs and Create examples.
 var dropdownSourceRecipes = []dropdownSourceRecipe{
-	{Key: "avatar", Title: "Avatar", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Account", Icon: outlined.Verified()},
+	{Key: "avatar", Title: "Avatar", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Account", Icon: outlined.Verified()},
 		{Label: "Billing", Icon: outlined.CreditCard()},
 		{Label: "Notifications", Icon: outlined.Notifications()},
 		{Separator: true},
 		{Label: "Sign Out", Icon: outlined.Logout()}}},
-	{Key: "basic", Title: "Basic", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account"},
+	{Key: "basic", Title: "Basic", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account"},
 		{Label: "Billing"},
 		{Label: "Settings"},
 		{Separator: true},
@@ -402,11 +402,11 @@ var dropdownSourceRecipes = []dropdownSourceRecipe{
 		{Label: "API", Disabled: true},
 		{Separator: true},
 		{Label: "Log out", Shortcut: "⇧⌘Q"}}},
-	{Key: "destructive", Title: "Destructive", Trigger: "Actions", Width: 128, Items: []dropdownSourceItem{{Label: "Edit", Icon: outlined.Edit()},
+	{Key: "destructive", Title: "Destructive", Trigger: "Actions", Items: []dropdownSourceItem{{Label: "Edit", Icon: outlined.Edit()},
 		{Label: "Share", Icon: outlined.Share()},
 		{Separator: true},
 		{Label: "Delete", Destructive: true, Icon: outlined.Delete()}}},
-	{Key: "icons", Title: "Icons", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile", Icon: outlined.Person()},
+	{Key: "icons", Title: "Icons", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile", Icon: outlined.Person()},
 		{Label: "Billing", Icon: outlined.CreditCard()},
 		{Label: "Settings", Icon: outlined.Settings()},
 		{Separator: true},
@@ -414,7 +414,7 @@ var dropdownSourceRecipes = []dropdownSourceRecipe{
 	{Key: "radio-group", Title: "Radio Group", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Top", Group: "Panel Position", Radio: "position", Value: "top"},
 		{Label: "Bottom", Radio: "position", Value: "bottom"},
 		{Label: "Right", Radio: "position", Value: "right"}}, Radios: map[string]string{"position": "bottom"}},
-	{Key: "radio-icons", Title: "Radio Icons", Trigger: "Payment Method", Width: 224, Items: []dropdownSourceItem{{Label: "Credit Card", Group: "Select Payment Method", Radio: "paymentMethod", Value: "card", Icon: outlined.CreditCard()},
+	{Key: "radio-icons", Title: "Radio Icons", Trigger: "Payment Method", MinWidth: 224, Items: []dropdownSourceItem{{Label: "Credit Card", Group: "Select Payment Method", Radio: "paymentMethod", Value: "card", Icon: outlined.CreditCard()},
 		{Label: "PayPal", Radio: "paymentMethod", Value: "paypal", Icon: outlined.AccountBalanceWallet()},
 		{Label: "Bank Transfer", Radio: "paymentMethod", Value: "bank", Icon: outlined.AccountBalance()}}, Radios: map[string]string{"paymentMethod": "card"}},
 	{Key: "rtl", Title: "Rtl", Trigger: "Open", Width: 144, Items: []dropdownSourceItem{{Label: "{t.account}", Children: []dropdownSourceItem{{Label: "{t.profile}", Icon: outlined.Person()},
@@ -442,12 +442,12 @@ var dropdownSourceRecipes = []dropdownSourceRecipe{
 		{Label: "{t.left}", Radio: "position", Value: "left"},
 		{Separator: true},
 		{Label: "{t.logout}", Destructive: true}}, Checks: map[string]bool{"showStatusBar": true, "showActivityBar": false, "showPanel": false}, Radios: map[string]string{"position": "bottom"}},
-	{Key: "shortcuts", Title: "Shortcuts", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account", Shortcut: "⇧⌘P"},
+	{Key: "shortcuts", Title: "Shortcuts", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account", Shortcut: "⇧⌘P"},
 		{Label: "Billing", Shortcut: "⌘B"},
 		{Label: "Settings", Shortcut: "⌘S"},
 		{Separator: true},
 		{Label: "Log out", Shortcut: "⇧⌘Q"}}},
-	{Key: "submenu", Title: "Submenu", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Team"},
+	{Key: "submenu", Title: "Submenu", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Team"},
 		{Label: "Invite users", Children: []dropdownSourceItem{{Label: "Email"},
 			{Label: "Message"},
 			{Label: "More options", Children: []dropdownSourceItem{{Label: "Calendly"},
@@ -457,56 +457,56 @@ var dropdownSourceRecipes = []dropdownSourceRecipe{
 			{Separator: true},
 			{Label: "Advanced..."}}},
 		{Label: "New Team", Shortcut: "⌘+T"}}},
-	{Key: "create-basic", Title: "Create: Basic", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account"},
+	{Key: "create-basic", Title: "Create: Basic", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account"},
 		{Label: "Billing"},
 		{Label: "Settings"},
 		{Separator: true},
 		{Label: "GitHub"},
 		{Label: "Support"},
 		{Label: "API", Disabled: true}}},
-	{Key: "create-sides", Title: "Create: Sides", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile"},
+	{Key: "create-sides", Title: "Create: Sides", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile"},
 		{Label: "Billing"},
 		{Label: "Settings"}}},
-	{Key: "create-with-icons", Title: "Create: With Icons", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile", Icon: outlined.Person()},
+	{Key: "create-with-icons", Title: "Create: With Icons", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile", Icon: outlined.Person()},
 		{Label: "Billing", Icon: outlined.CreditCard()},
 		{Label: "Settings", Icon: outlined.Settings()},
 		{Separator: true},
 		{Label: "Log out", Destructive: true, Icon: outlined.Logout()}}},
-	{Key: "create-with-shortcuts", Title: "Create: With Shortcuts", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account", Shortcut: "⇧⌘P"},
+	{Key: "create-with-shortcuts", Title: "Create: With Shortcuts", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Profile", Group: "My Account", Shortcut: "⇧⌘P"},
 		{Label: "Billing", Shortcut: "⌘B"},
 		{Label: "Settings", Shortcut: "⌘S"},
 		{Label: "Keyboard shortcuts", Shortcut: "⌘K"},
 		{Separator: true},
 		{Label: "Log out", Shortcut: "⇧⌘Q"}}},
-	{Key: "create-with-submenu", Title: "Create: With Submenu", Trigger: "Open", Width: 128, Items: []dropdownSourceItem{{Label: "Team"},
+	{Key: "create-with-submenu", Title: "Create: With Submenu", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Team"},
 		{Label: "Invite users", Children: []dropdownSourceItem{{Label: "Email"},
 			{Label: "Message"},
 			{Separator: true},
 			{Label: "More..."}}},
 		{Label: "New Team", Shortcut: "⌘+T"}}},
-	{Key: "create-with-checkboxes", Title: "Create: With Checkboxes", Trigger: "Checkboxes", Width: 160, Items: []dropdownSourceItem{{Label: "Status Bar", Group: "Appearance", Check: "showStatusBar", Icon: outlined.Dashboard()},
+	{Key: "create-with-checkboxes", Title: "Create: With Checkboxes", Trigger: "Checkboxes", MinWidth: 160, Items: []dropdownSourceItem{{Label: "Status Bar", Group: "Appearance", Check: "showStatusBar", Icon: outlined.Dashboard()},
 		{Label: "Activity Bar", Check: "showActivityBar", Disabled: true, Icon: outlined.VitalSigns()},
 		{Label: "Panel", Check: "showPanel", Icon: outlined.ViewSidebar()}}, Checks: map[string]bool{"showStatusBar": true, "showActivityBar": false, "showPanel": false}},
-	{Key: "create-with-radio", Title: "Create: With Radio Group", Trigger: "Radio Group", Width: 128, Items: []dropdownSourceItem{{Label: "Top", Group: "Panel Position", Radio: "position", Value: "top", Icon: outlined.ArrowUpward()},
+	{Key: "create-with-radio", Title: "Create: With Radio Group", Trigger: "Radio Group", Items: []dropdownSourceItem{{Label: "Top", Group: "Panel Position", Radio: "position", Value: "top", Icon: outlined.ArrowUpward()},
 		{Label: "Bottom", Radio: "position", Value: "bottom", Icon: outlined.ArrowDownward()},
 		{Label: "Right", Radio: "position", Value: "right", Disabled: true, Icon: outlined.ArrowForward()}}, Radios: map[string]string{"position": "bottom"}},
-	{Key: "create-with-checkboxes-icons", Title: "Create: Checkboxes with Icons", Trigger: "Notifications", Width: 224, Items: []dropdownSourceItem{{Label: "Email notifications", Group: "Notification Preferences", Check: "notifications.email", Icon: outlined.Mail()},
+	{Key: "create-with-checkboxes-icons", Title: "Create: Checkboxes with Icons", Trigger: "Notifications", MinWidth: 224, Items: []dropdownSourceItem{{Label: "Email notifications", Group: "Notification Preferences", Check: "notifications.email", Icon: outlined.Mail()},
 		{Label: "SMS notifications", Check: "notifications.sms", Icon: outlined.Chat()},
 		{Label: "Push notifications", Check: "notifications.push", Icon: outlined.Notifications()}}, Checks: map[string]bool{"notifications.email": true, "notifications.sms": false, "notifications.push": true}},
-	{Key: "create-with-radio-icons", Title: "Create: Radio with Icons", Trigger: "Payment Method", Width: 224, Items: []dropdownSourceItem{{Label: "Credit Card", Group: "Select Payment Method", Radio: "paymentMethod", Value: "card", Icon: outlined.CreditCard()},
+	{Key: "create-with-radio-icons", Title: "Create: Radio with Icons", Trigger: "Payment Method", MinWidth: 224, Items: []dropdownSourceItem{{Label: "Credit Card", Group: "Select Payment Method", Radio: "paymentMethod", Value: "card", Icon: outlined.CreditCard()},
 		{Label: "PayPal", Radio: "paymentMethod", Value: "paypal", Icon: outlined.AccountBalanceWallet()},
 		{Label: "Bank Transfer", Radio: "paymentMethod", Value: "bank", Icon: outlined.AccountBalance()}}, Radios: map[string]string{"paymentMethod": "card"}},
-	{Key: "create-with-destructive", Title: "Create: With Destructive Items", Trigger: "Actions", Width: 128, Items: []dropdownSourceItem{{Label: "Edit", Icon: outlined.Edit()},
+	{Key: "create-with-destructive", Title: "Create: With Destructive Items", Trigger: "Actions", Items: []dropdownSourceItem{{Label: "Edit", Icon: outlined.Edit()},
 		{Label: "Share", Icon: outlined.Share()},
 		{Separator: true},
 		{Label: "Archive", Icon: outlined.Archive()},
 		{Label: "Delete", Destructive: true, Icon: outlined.Delete()}}},
-	{Key: "create-with-avatar", Title: "Create: With Avatar", Trigger: "Open", Width: 224, Items: []dropdownSourceItem{{Label: "Account", Icon: outlined.Verified()},
+	{Key: "create-with-avatar", Title: "Create: With Avatar", Trigger: "Open", Items: []dropdownSourceItem{{Label: "Account", Icon: outlined.Verified()},
 		{Label: "Billing", Icon: outlined.CreditCard()},
 		{Label: "Notifications", Icon: outlined.Notifications()},
 		{Separator: true},
 		{Label: "Sign Out", Icon: outlined.Logout()}}},
-	{Key: "create-in-dialog", Title: "Create: In Dialog", Trigger: "Open Menu", Width: 128, Items: []dropdownSourceItem{{Label: "Copy", Icon: outlined.ContentCopy()},
+	{Key: "create-in-dialog", Title: "Create: In Dialog", Trigger: "Open Menu", Items: []dropdownSourceItem{{Label: "Copy", Icon: outlined.ContentCopy()},
 		{Label: "Cut", Icon: outlined.ContentCut()},
 		{Label: "Paste", Icon: outlined.ContentPaste()},
 		{Separator: true},

@@ -123,6 +123,12 @@ func TestDropdownMenuUsesLiveNativeTriggerWidth(t *testing.T) {
 	if surface.spec.Anchor.W != triggerWidth*zoom {
 		t.Fatalf("native trigger width=%v want=%v", surface.spec.Anchor.W, triggerWidth*zoom)
 	}
+	props.MinWidth = 280
+	parent.Frame()
+	checkWidth(280)
+	triggerWidth = 240
+	parent.Frame()
+	checkWidth(300)
 	props.Width = 164
 	parent.Frame()
 	checkWidth(164)
@@ -133,7 +139,7 @@ func TestDropdownMenuUsesLiveNativeTriggerWidth(t *testing.T) {
 	if panel, ok := surface.tester.AccessByRole(ui.RoleMenu, "More"); !ok || panel.Bounds.W != 96 {
 		t.Fatalf("dropdown submenu did not use its own 96-DIP minimum: %+v", panel)
 	}
-	props.Width = 0
+	props.Width, props.MinWidth = 0, 0
 	props.ItemContent = func(c *ui.Context, item overlay.MenuItem) { ui.Text(c, item.Label) }
 	props.Revision++
 	parent.Frame()
