@@ -46,6 +46,8 @@ jobs:
         os: [macos-latest, ubuntu-24.04, windows-latest]
     env:
       CGO_ENABLED: '0'
+      GOFLAGS: '-trimpath -buildvcs=false'
+      GOWORK: 'off'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -56,12 +58,36 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb xauth dbus-x11 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
-      - name: Verify Gallery on a virtual display
+      - name: Build and verify the Linux candidate
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session -- go run ./cmd/gallery -verify-window -lang en
-      - name: Verify Gallery on the desktop
-        if: runner.os != 'Linux'
-        run: go run ./cmd/gallery -verify-window -lang en
+        run: |
+          mkdir -p build
+          candidate=build/gallery-linux-amd64
+          go build -o "$candidate" ./cmd/gallery
+          go version -m "$candidate"
+          sha256sum "$candidate"
+          xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session -- "$candidate" -verify-window -lang en
+      - name: Build and verify the macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          make GOCACHE="$(go env GOCACHE)" app
+          candidate='build/Shadcn Gallery.app/Contents/MacOS/gallery'
+          go version -m "$candidate"
+          shasum -a 256 "$candidate"
+          "$candidate" -verify-window -lang en
+      - name: Build and verify the Windows candidate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $candidate = './build/gallery-windows-amd64.exe'
+          go build -o $candidate ./cmd/gallery
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go version -m $candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "$hash  $candidate"
+          & $candidate -verify-window -lang en
       - name: Verify Gallery interactions on a virtual display
         if: runner.os == 'Linux'
         run: >-

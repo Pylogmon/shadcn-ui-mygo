@@ -146,7 +146,9 @@ go run ./cmd/gallery -verify-window -lang en
 
 命令打开 Gallery，确认原生窗口可见、取到尺寸吻合的非空画面，再重复检查 500 DIP 窄窗口并自动退出。启动和缩窗均通过时退出码为 0。验证模式使用临时设计状态。
 
-GitHub Actions 的 `native-window` 在三个平台执行同一条命令。Linux 步骤用 Ubuntu 24.04 的 GTK 环境和 Xvfb 虚拟显示器，软件绘制即可执行这项检查。
+GitHub Actions 的 `native-window` 使用与候选打包一致的编译参数。macOS 用 `make app` 生成应用包，Linux 和 Windows 生成各自的候选可执行文件。任务先记录该文件的构建信息和 SHA-256，再运行同一个文件的 `-verify-window` 检查。Linux 使用 Ubuntu 24.04 的 GTK 环境和 Xvfb 虚拟显示器。比较本地和 CI 校验值时需要使用相同的源码、Go 版本和目标架构。
+
+本地用 CI 同版本的 Go 1.27.3 从 `3959377` 构建了三份比对文件，并验证 macOS 应用启动与缩窗。构建信息和 SHA-256 保存在 `build/consumer-verification/ci-candidate-go1.27.3`。
 
 2026-11-28，候选提交 `61e7fa8` 在 macOS arm64、Windows amd64 和 Ubuntu amd64 的 CI 窗口任务均通过，三者均缩至 500 DIP 宽。Ubuntu 通过 Xvfb 验证 GTK 后端。后续仍需验证读屏、输入法、触屏与多显示器。 [三平台运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46140655019)
 
