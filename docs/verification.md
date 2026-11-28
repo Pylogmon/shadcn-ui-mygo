@@ -43,6 +43,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 - 独立窗口 Select（`desktop.SelectWith`）：两条双 Context 原生 Tester 流程覆盖富内容多选、空字符串值、键盘和按名称导航、末项滚动后点击、可取消选择和外点关闭、Tab 与 Escape 回焦、替换或移除触发器后的旧窗口输入。`make test`、`make vet` 和 Select 示例的 macOS arm64、Linux amd64、Windows amd64 构建通过。系统窗口实际定位和真实辅助技术仍待验收。
 - 独立窗口 Select 逐项对齐：在双 Context Tester 中用真实布局测量选中文字，覆盖 LTR／RTL、1.25 倍缩放、负屏幕原点、父窗口移动和自由滚动。工作区边缘、未知坐标时保留普通定位、以及重复拒绝移动时停稳均有回归检查。另测通用 Host 在 1.5 倍及 0.75 倍缩放下换算原生锚点。macOS 实窗探针绘制了父窗口，但父窗口未获得焦点且更新后未观察到子窗口，因此这次未验证实际系统对齐。
+- Select 鼠标与键盘交接对照固定 Base UI 的滚动箭头和选项高亮。macOS 实窗用鼠标打开套餐附加项列表，复现 End 后末项被滚动箭头盖住、回车丢失选值。修复后复验末项完整可见、Home 与 End 各选一项、两个值留在触发器，以及 Escape 关闭后原生焦点返回。Native Tester 复现鼠标静止在箭头时抢走 Home 焦点，修复后覆盖上下箭头、键盘导航和恢复鼠标滚动。窗口内与独立窗口测试验证指针移动焦点、禁用项和回车选值。Select 专项连续三次通过。全库 4269 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和 Select 示例的 macOS arm64、Linux amd64、Windows amd64 构建通过。多显示器实际对齐、物理触控和读屏仍待验收。
 - 独立窗口 Combobox 网格与槽位：双 Context Tester 检查 RTL 分组网格、非齐整行的方向键导航、同窗改变列数，以及在 shadcn 和平台主题下组合富内容虚拟网格。240 项流程验证实际渲染窗口、完整无障碍行数、手动滚动后键盘带回未挂载项、缩小筛选范围及选值回传。示例父窗的 PNG 已生成并检查。真实系统窗口、输入法和读屏仍需实机验收。
 - Combobox Unicode：用未改动的 Base UI 筛选源码及固定 Node／ICU 重新生成 121 条对照，JSON 逐字节吻合。Native Tester 验证阿拉伯语输入保留原 query、筛选后只高亮匹配项及 Enter 提交原标签。关闭态跳选检查实际输入字符与按键代号不一致、带点 İ 展开、希腊语词尾 sigma、一次输入只触发一次选值。Gallery 在 macOS arm64、Linux amd64、Windows amd64 编译通过，实机输入法与读屏仍待验收。
 - Chart 数字格式：Native Tester 验证默认提示和无障碍读值显示相同的地区格式，德语地区可与英文界面组合，波斯语及显式拉丁数字偏好会刷新内容，Cartesian 和 Polar 刻度保留精度，显式 formatter 仍优先。原始 payload 未改动。目录互动流程验证地区格式化后的按钮仍可选择原始系列。
