@@ -356,6 +356,12 @@ func TestCreatorDrawerSequentialSnapPreviewTogglesMomentumProjection(t *testing.
 	if got := handle().Value; got != "Snap 2 of 3" {
 		t.Fatalf("short inward flick reached %q", got)
 	}
+	clickRouteComposition(t, r, ui.RoleSwitch, "Block compact stop")
+	flick(32)
+	if got := handle().Value; got != "Snap 2 of 3" {
+		t.Fatalf("the disabled compact stop changed the preview to %q", got)
+	}
+	clickRouteComposition(t, r, ui.RoleSwitch, "Block compact stop")
 	clickRouteComposition(t, r, ui.RoleSwitch, "Momentum projection")
 	if sw := routeCompositionAccess(t, r, ui.RoleSwitch, "Momentum projection"); !sw.Checked {
 		t.Fatal("preview did not enable momentum projection")

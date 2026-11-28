@@ -16,6 +16,14 @@ import (
 // Resolved points must be strictly increasing; closing is a separate outcome.
 type DrawerSnapPoint struct{ Size, Fraction float32 }
 
+// DrawerSnapChangeReason identifies the input requesting another snap point.
+type DrawerSnapChangeReason uint8
+
+const (
+	DrawerSnapSwipe DrawerSnapChangeReason = iota + 1
+	DrawerSnapKeyboard
+)
+
 type DrawerProps struct {
 	Title, Description string
 	// Height preserves the original vertical API; Size works for every side.
@@ -32,6 +40,9 @@ type DrawerProps struct {
 	// ActiveSnap indexes SnapPoints (or the single default point), starting at 0.
 	// Controlled changes animate without reporting OnSnapChange.
 	ActiveSnap *int
+	// DefaultSnap selects the initial index when ActiveSnap is nil.
+	// It is read once, when a valid nonempty list is first available.
+	DefaultSnap int
 	// HandleOnly limits swiping to the real visible handle. Otherwise the
 	// panel's unclaimed background also swipes. Interactive children retain
 	// their own gestures; MyGo does not hand their presses to parent draggables.
@@ -45,10 +56,13 @@ type DrawerProps struct {
 	ContentPadding, ContentGap                                       *float32
 	// Header replaces the visible heading. Title and Description still label
 	// the native drawer. NoScroll lets the body provide its own scrolling.
-	Header       func()
-	NoScroll     bool
-	Footer       func()
-	OnSnapChange func(index int)
+	Header   func()
+	NoScroll bool
+	Footer   func()
+	// OnBeforeSnapChange may reject a user-requested stop. Rejected swipes
+	// settle back to the current stop. Programmatic changes bypass the guard.
+	OnBeforeSnapChange func(index int, reason DrawerSnapChangeReason) bool
+	OnSnapChange       func(index int)
 	// OnBeforeDismiss can reject a user dismissal, including a swipe to close.
 	OnBeforeDismiss      func(ModalDismissReason) bool
 	OnOpenChange         func(bool)
@@ -62,6 +76,7 @@ type DrawerProps struct {
 type drawerState struct {
 	offset, shown                           ui.Point
 	index                                   int
+	snapInitialized                         bool
 	initialized, wasOpen, entering, present bool
 	fitHeight                               float32
 	fitting, fitOpening                     bool
@@ -173,6 +188,17 @@ func drawerPoints(p DrawerProps, extent, available float32, side Placement) (ful
 	return full, points, true
 }
 func drawerFinite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) }
+
+func (p DrawerProps) acceptSnap(s *drawerState, next int, reason DrawerSnapChangeReason) bool {
+	if next == s.index || p.OnBeforeSnapChange != nil && !p.OnBeforeSnapChange(next, reason) {
+		return false
+	}
+	s.index = next
+	if p.ActiveSnap != nil {
+		*p.ActiveSnap = next
+	}
+	return true
+}
 
 type drawerTravel struct{ full, inset float32 }
 
@@ -344,8 +370,11 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 	index := s.index
 	if p.ActiveSnap != nil {
 		index = *p.ActiveSnap
+	} else if !s.snapInitialized {
+		index = p.DefaultSnap
 	}
 	if valid {
+		s.snapInitialized = s.snapInitialized || len(p.SnapPoints) > 0
 		index = max(0, min(index, len(points)-1))
 		if p.ActiveSnap != nil {
 			*p.ActiveSnap = index
@@ -538,17 +567,13 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 					best, distance = i, d
 				}
 			}
-			if s.index != best {
-				s.index = best
-				if p.ActiveSnap != nil {
-					*p.ActiveSnap = best
-				}
+			if p.acceptSnap(s, best, DrawerSnapSwipe) {
 				if p.OnSnapChange != nil {
 					p.OnSnapChange(best)
 				}
 				c.Invalidate()
 			}
-			return drawerPoint(positions.stop(points[best]), side)
+			return drawerPoint(positions.stop(points[s.index]), side)
 		}
 		canDrag := valid && !disableSwipe && !s.cancelGesture && !measuring && !exitingSwipe && !preview
 		dragEnabled := canDrag && *open
@@ -620,11 +645,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 						next = len(points) - 1
 					}
 					next = max(0, min(next, len(points)-1))
-					if next != s.index {
-						s.index = next
-						if p.ActiveSnap != nil {
-							*p.ActiveSnap = next
-						}
+					if p.acceptSnap(s, next, DrawerSnapKeyboard) {
 						s.offset = drawerPoint(positions.stop(points[next]), side)
 						if p.OnSnapChange != nil {
 							p.OnSnapChange(next)

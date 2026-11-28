@@ -9,6 +9,79 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestDrawerSnapDefaultAndCancelableUserChanges(t *testing.T) {
+	for _, controlled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("controlled=%v", controlled), func(t *testing.T) {
+			open, accept := true, false
+			initial, index := 1, 1
+			var binding *int
+			if controlled {
+				initial, binding = 2, &index
+			}
+			var committed []int
+			type change struct {
+				index  int
+				reason DrawerSnapChangeReason
+			}
+			var requested []change
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				Drawer(c, &open, DrawerProps{Title: "Guarded stops", HandleOnly: true, HideClose: true,
+					SnapPoints:  []DrawerSnapPoint{{Size: 120}, {Size: 250}, {Size: 400}},
+					DefaultSnap: initial, ActiveSnap: binding, PreventSwipeDismiss: true, SnapToSequentialPoints: true,
+					OnBeforeSnapChange: func(next int, reason DrawerSnapChangeReason) bool {
+						requested = append(requested, change{next, reason})
+						if binding != nil && *binding == next {
+							t.Fatal("the requested index was committed before its guard")
+						}
+						return accept
+					},
+					OnSnapChange: func(next int) { committed = append(committed, next) },
+				}, nil)
+			}), 640, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			handle := func(want int) ui.AccessInfo {
+				t.Helper()
+				info, ok := r.AccessByRole(ui.RoleSlider, "Resize drawer")
+				if !ok || info.Value != fmt.Sprintf("Snap %d of 3", want+1) ||
+					controlled && index != want {
+					t.Fatalf("visible stop=%q bound=%d, want index %d", info.Value, index, want)
+				}
+				return info
+			}
+			initial = 0
+			r.Frame()
+			start := handle(1)
+			r.Key(0, ui.KeyEnd)
+			handle(1)
+			x, y := start.Bounds.X+start.Bounds.W/2, start.Bounds.Y+start.Bounds.H/2
+			r.Press(x, y)
+			r.Advance(250 * time.Millisecond)
+			r.Move(x, y+110)
+			r.Advance(250 * time.Millisecond)
+			r.Release(x, y+110)
+			if after := handle(1); after.Bounds != start.Bounds || !r.Focused("Resize drawer") {
+				t.Fatalf("rejected swipe missed its starting position or focus: start=%v after=%v", start.Bounds, after.Bounds)
+			}
+			if !slices.Equal(requested, []change{{2, DrawerSnapKeyboard}, {0, DrawerSnapSwipe}}) || len(committed) != 0 {
+				t.Fatalf("rejected requests=%v committed=%v", requested, committed)
+			}
+			accept = true
+			r.Key(0, ui.KeyEnd)
+			handle(2)
+			if !slices.Equal(committed, []int{2}) {
+				t.Fatalf("accepted key produced commits %v", committed)
+			}
+			if controlled {
+				index = 0
+				r.Frame()
+				handle(0)
+				if len(requested) != 3 || len(committed) != 1 {
+					t.Fatalf("programmatic changes reported input: requests=%v committed=%v", requested, committed)
+				}
+			}
+		})
+	}
+}
+
 func TestDrawerSequentialFlickStepsThroughVisiblePositions(t *testing.T) {
 	for _, test := range []struct {
 		name   string

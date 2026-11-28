@@ -26,6 +26,7 @@ type drawerSourceMount struct {
 	active       int
 	snap         int
 	projectSnaps bool
+	holdOpenSnap bool
 }
 
 var drawerCompositionRecipes = []control.Option{
@@ -342,8 +343,12 @@ func (p *drawerCompositionPreviewState) sequentialSnaps(c *ui.Context, mount *dr
 	props.ActiveSnap, props.ReturnFocus, props.HandleOnly = &mount.snap, opener, true
 	props.SnapToSequentialPoints = !mount.projectSnaps
 	props.NoScroll = true
+	props.OnBeforeSnapChange = func(index int, _ overlay.DrawerSnapChangeReason) bool {
+		return !mount.holdOpenSnap || index > 0
+	}
 	overlay.Drawer(c, open, props, func() {
 		control.Switch(c, &mount.projectSnaps, control.SwitchProps{Label: tr(c, "Momentum projection")})
+		control.Switch(c, &mount.holdOpenSnap, control.SwitchProps{Label: tr(c, "Block compact stop")})
 		if control.Button(c, tr(c, "Close"), control.ButtonProps{Variant: control.Outline}).Clicked() {
 			*open = false
 		}
