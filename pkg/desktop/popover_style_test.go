@@ -167,6 +167,52 @@ func TestPopoverAndHoverCardRestyleWithoutReplacingChild(t *testing.T) {
 	}
 }
 
+func TestNativeHoverCardUsesItsOwnSurfaceAndKeepsEditorAcrossParentRestyle(t *testing.T) {
+	tokens := theme.Light()
+	tokens.Radius = 24
+	tokens.Popover = ui.RGB(12, 22, 42)
+	backend := &fakeBackend{}
+	host := NewHostWithBackend(backend)
+	open, draft := true, "original draft"
+	var renderedSurface, platformSurface ui.Color
+	options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Scope(c, tokens).Fill().Children(func() {
+			anchor := ui.Button(c, "Open details")
+			err := NativeHoverCard(c, host, "details", anchor, HoverCardProps{Open: &open}, func(child *ui.Context) {
+				renderedSurface, platformSurface = theme.SurfaceOf(child), child.Theme().Surface
+				ui.TextInput(child, &draft).Label("Draft").FillWidth()
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}, 480, 320, options)
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("expected one native window, got %d", len(backend.surfaces))
+	}
+	window := backend.surfaces[0]
+	child := ui.NewTesterWith(window.view, 320, 120, options)
+	if err := child.Click("Draft"); err != nil {
+		t.Fatal(err)
+	}
+	child.Command("selectAll")
+	tokens.Radius = 3
+	tokens.Popover = ui.RGB(230, 120, 100)
+	parent.Frame()
+	child.Frame()
+	if len(backend.surfaces) != 1 || window.closes != 0 || !open || !child.Focused("Draft") {
+		t.Fatalf("parent restyle replaced the native card: windows=%d closes=%d open=%t", len(backend.surfaces), window.closes, open)
+	}
+	if window.spec.CornerRadius != 0 || renderedSurface != platformSurface {
+		t.Fatalf("native card used parent style: native clip=%d surface=%v platform=%v", window.spec.CornerRadius, renderedSurface, platformSurface)
+	}
+	child.Type("replacement")
+	if draft != "replacement" {
+		t.Fatalf("restyle lost native editor selection: %q", draft)
+	}
+}
+
 func popupStyleBounds(t *testing.T, tester *ui.Tester, role ui.Role, label string) ui.Rect {
 	t.Helper()
 	node, found := tester.AccessByRole(role, label)

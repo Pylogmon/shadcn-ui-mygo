@@ -30,6 +30,13 @@ func TestNativeFlyoutDecorationsFollowSurfaceStyle(t *testing.T) {
 			if options.Shadow != wantShadow {
 				t.Fatalf("native shadow/outline = %v, want %v on %s", options.Shadow, wantShadow, runtime.GOOS)
 			}
+			wantRadius := 6
+			if tc.props.SystemStyle {
+				wantRadius = 0
+			}
+			if options.CornerRadius != wantRadius {
+				t.Fatalf("native window clip radius = %d, want %d", options.CornerRadius, wantRadius)
+			}
 			if !options.Hidden || options.Focusable == tc.props.NonFocusable {
 				t.Fatal("decoration policy changed initial visibility or keyboard ownership")
 			}

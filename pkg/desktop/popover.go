@@ -485,6 +485,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		c.DisableAnimations()
 	}
 	t := e.tokens
+	surfaceColor := t.Popover
 	root := ui.Column(c).Direction(e.direction)
 	if e.props.appearance != 0 {
 		popupstyle.Of(&t, e.props.appearance).Apply(root, &t, e.padding, e.fontSize)
@@ -586,7 +587,8 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 	}
 	if e.props.SystemStyle {
 		native := c.Theme()
-		root.Background(native.Surface).TextColor(native.Text).FontSize(native.FontSize).Radius(native.Radius)
+		surfaceColor = native.Surface
+		root.Background(surfaceColor).TextColor(native.Text).FontSize(native.FontSize).Radius(native.Radius)
 	}
 	if e.props.tooltipSurface {
 		root.Background(ui.Transparent).Radius(0).Gap(0).IgnoreInput(true).Disabled(true).DimDisabled(false)
@@ -620,7 +622,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		}
 	}).Children(func() {
 		if e.content != nil {
-			theme.WithSurface(c, t.Popover, func() {
+			theme.WithSurface(c, surfaceColor, func() {
 				if frame.active {
 					withMenuFrame(c, frame, func() { e.content(c) })
 				} else if e.props.appearance == popupstyle.Popover && role != ui.RoleNone {
@@ -702,8 +704,9 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32, direction ui.Dire
 			return Spec{}, errors.New("desktop: nonfinite anchor or radius")
 		}
 	}
-	if p.appearance != 0 || p.tooltipSurface && !p.SystemStyle {
-		// The painted corner can change without recreating the native window.
+	if p.appearance != 0 || p.tooltipSurface || p.SystemStyle {
+		// These surfaces get their corners from their own content or the OS.
+		// A parent preset change should not alter the native window clip.
 		radius = 0
 	}
 	if p.ContentPadding != nil {
