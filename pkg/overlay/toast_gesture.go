@@ -40,6 +40,10 @@ func toastSwipe(c *ui.Context, root ui.Element, entry *toastEntry, props Toaster
 	if entry == nil {
 		return
 	}
+	if entry.options.Layout == ToastLayoutBase {
+		baseToastSwipe(c, root, entry, toastSwipeDirections(props, position))
+		return
+	}
 	s := ui.Local(root, toastSwipeKey{}, func() toastSwipeRuntime {
 		return toastSwipeRuntime{entry: entry, version: entry.version}
 	})
@@ -112,14 +116,14 @@ func toastSwipe(c *ui.Context, root ui.Element, entry *toastEntry, props Toaster
 		if math.Abs(float64(amount)) >= 45 || velocity > .11 {
 			entry.swipeExit = true
 			s.outFrom, s.outAt = entry.drag, c.Now()
+			entry.pending = toastDismiss
+			c.Invalidate()
 			bounds := root.Bounds()
 			if entry.swipeAxis == 1 {
 				s.outTravel.X = float32(math.Copysign(float64(bounds.W), float64(amount)))
 			} else {
 				s.outTravel.Y = float32(math.Copysign(float64(bounds.H), float64(amount)))
 			}
-			entry.pending = toastDismiss
-			c.Invalidate()
 			toastSwipeProgress(c, s.outAt, 200*time.Millisecond)
 			return
 		}

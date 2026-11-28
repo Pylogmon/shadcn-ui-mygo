@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +145,136 @@ func TestToasterTimersPauseHiddenWithoutInactiveConflation(t *testing.T) {
 		t.Fatal("inactive window incorrectly treated as hidden")
 	}
 }
+
+func TestToasterOnlyBasePausesWhileWindowInactive(t *testing.T) {
+	var s ToasterState
+	var closed []string
+	opts := ToastOptions{Layout: ToastLayoutBase}
+	show := func(id string, options ...ToastOptions) {
+		s.Show(ui.Toast{ID: id, Title: id, Timeout: time.Second, OnClose: func() { closed = append(closed, id) }}, options...)
+	}
+	show("Sonner")
+	show("Original Base", opts)
+	p := ToasterProps{}
+	r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.Advance(300 * time.Millisecond)
+	r.SetWindowActive(false)
+	r.Advance(2 * time.Second)
+	if !slices.Equal(closed, []string{"Sonner"}) {
+		t.Fatalf("inactive window did not pause Base independently: %v", closed)
+	}
+	show("Late Base", opts)
+	loading := ui.Toast{ID: "Finished while inactive", Title: "Working", Type: "loading", Timeout: time.Second,
+		OnClose: func() { closed = append(closed, "Finished while inactive") }}
+	s.Show(loading, opts)
+	r.Frame()
+	r.Advance(500 * time.Millisecond)
+	loading.Title, loading.Type = "Finished", "success"
+	s.Update(loading.ID, loading)
+	r.Frame()
+	r.Advance(1500 * time.Millisecond)
+	if len(s.Toasts()) != 3 {
+		t.Fatalf("new or completed Base toast used its timer while inactive: %v", closed)
+	}
+	r.SetWindowActive(true)
+	r.Advance(620 * time.Millisecond)
+	if len(s.Toasts()) != 3 {
+		t.Fatal("Base expired before its remaining time elapsed")
+	}
+	r.Advance(150 * time.Millisecond)
+	if !slices.Equal(closed, []string{"Sonner", "Original Base"}) {
+		t.Fatalf("resuming did not use the old toast's remaining time: %v", closed)
+	}
+	r.Advance(300 * time.Millisecond)
+	if !slices.Equal(closed, []string{"Sonner", "Original Base", "Late Base", "Finished while inactive"}) {
+		t.Fatalf("new and completed toasts did not use their entire timers on resume: %v", closed)
+	}
+}
+
+func TestToasterBaseTimerTracksKeyboardFocusAndPointerLeave(t *testing.T) {
+	for _, keyboard := range []bool{true, false} {
+		t.Run(fmt.Sprintf("keyboard=%v", keyboard), func(t *testing.T) {
+			var s ToasterState
+			s.Show(ui.Toast{Title: "Base timer", Action: "Inspect", Timeout: time.Second}, ToastOptions{
+				Layout: ToastLayoutBase,
+				Action: func(e *ToastActionEvent) { e.PreventDefault() },
+			})
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c)
+				ui.Button(c, "Editor")
+				ToasterWith(c, ToasterProps{State: &s})
+			}, 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			click := func(label string) {
+				t.Helper()
+				if err := r.Click(label); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if keyboard {
+				click("Editor")
+				r.Key(0, ui.KeyTab)
+				if !r.Focused("Base timer") {
+					t.Fatal("Tab did not enter the Base toast")
+				}
+			} else {
+				click("Inspect")
+			}
+			r.Move(20, 200)
+			r.Advance(1500 * time.Millisecond)
+			if alive := len(s.Toasts()) == 1; alive != keyboard {
+				t.Fatalf("timer used the wrong focus transition (keyboard %t): %v", keyboard, s.Toasts())
+			}
+			if keyboard {
+				click("Editor")
+				r.Advance(1100 * time.Millisecond)
+				if len(s.Toasts()) != 0 {
+					t.Fatal("Base timer did not resume when focus left the viewport")
+				}
+			}
+		})
+	}
+}
+
+func TestToasterBaseLayoutKeepsInlineControlsAndDescriptionName(t *testing.T) {
+	var state ToasterState
+	props := ToasterProps{}
+	state.Show(ui.Toast{Description: "Description only", Action: "Undo", Timeout: -1}, ToastOptions{Layout: ToastLayoutBase})
+	r := ui.NewTesterWith(toastTestView(&state, &props), 800, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	notice := toastTestNode(t, r, "Description only").Bounds
+	find := func(label string) ui.Rect {
+		t.Helper()
+		button, ok := r.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing toast button %q", label)
+		}
+		return button.Bounds
+	}
+	action, close := find("Undo"), find("Close toast")
+	if notice.W != 384 || notice.X+notice.W != 784 || notice.Y+notice.H != 384 ||
+		action.H != 32 || close.H != 32 || action.X >= close.X || close.X+close.W > notice.X+notice.W {
+		t.Fatalf("Base toast did not use its source width and inline controls: toast=%v action=%v close=%v", notice, action, close)
+	}
+	sonnerID := state.Show(ui.Toast{Title: "Shared lane", Timeout: -1})
+	r.Frame()
+	if toastTestNode(t, r, "Shared lane").Bounds.W != 356 {
+		t.Fatal("a mixed lane stopped using the existing Sonner viewport dimensions")
+	}
+	state.Dismiss(sonnerID)
+	r.Advance(250 * time.Millisecond)
+	r.SetDirection(ui.RightToLeft)
+	r.SetSize(600, 400)
+	notice = toastTestNode(t, r, "Description only").Bounds
+	action, close = find("Undo"), find("Close toast")
+	if notice.X != 108 || close.X < notice.X || close.X+close.W > action.X {
+		t.Fatalf("Base toast did not center or move the inline close to RTL end: toast=%v action=%v close=%v", notice, action, close)
+	}
+	if err := r.Click("Close toast"); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Toasts()) != 0 {
+		t.Fatal("inline close did not dismiss the actual application notification")
+	}
+}
 func TestToasterLoadingUpdateKeepsNativeActionIdentity(t *testing.T) {
 	var state ToasterState
 	p := ToasterProps{CloseButton: true}
@@ -264,6 +395,281 @@ func TestToasterHotkeyEscapeCollapsesAndRestoresExplicitFocus(t *testing.T) {
 	}
 	if !r.Focused("Trigger") {
 		t.Fatal("explicit return handle not restored")
+	}
+}
+
+func TestToasterBaseF6NavigatesAndRestoresOriginalEditor(t *testing.T) {
+	var state ToasterState
+	var fallback ui.Handle
+	draft := "Draft"
+	opts := ToastOptions{Layout: ToastLayoutBase}
+	state.Show(ui.Toast{Title: "Earlier update", Timeout: -1}, opts)
+	state.Show(ui.Toast{Title: "Latest update", Action: "Review", Timeout: time.Second}, opts)
+	state.Show(ui.Toast{Title: "Sonner update", Timeout: -1}, ToastOptions{Position: ToastTopLeft})
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.TextInput(c, &draft).Label("Draft editor").Width(140)
+		ui.Button(c, "Fallback trigger").Bind(&fallback)
+		ToasterWith(c, ToasterProps{State: &state, ReturnFocus: &fallback})
+	}, 800, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if err := r.Click("Draft editor"); err != nil {
+		t.Fatal(err)
+	}
+	region, ok := r.AccessByRole(ui.RoleRegion, "Notifications")
+	if !ok || !strings.Contains(region.KeyShortcuts, "F6") || !strings.Contains(region.KeyShortcuts, "T") {
+		t.Fatalf("mixed viewport did not advertise both shortcuts: %+v", region)
+	}
+	r.Key(0, ui.KeyF6)
+	region, _ = r.AccessByRole(ui.RoleRegion, "Notifications")
+	if !region.Focused || !state.expanded {
+		t.Fatalf("F6 did not enter and expand the notification region: %+v", region)
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Latest update") {
+		t.Fatal("Tab from the region did not focus the newest Base toast")
+	}
+	row := toastTestNode(t, r, "Latest update").Bounds
+	r.Move(row.X+row.W/2, row.Y+row.H/2)
+	r.Move(20, 200)
+	r.Advance(2 * time.Second)
+	if len(state.Toasts()) != 3 {
+		t.Fatal("a toast expired while the keyboard was in the region")
+	}
+	r.Key(0, ui.KeyF6)
+	if !r.Focused("Draft editor") || state.expanded {
+		t.Fatal("second F6 did not restore the actual previously focused editor")
+	}
+	r.Type("!")
+	if !strings.Contains(draft, "!") {
+		t.Fatalf("the restored input did not receive text: %q", draft)
+	}
+	r.Key(0, ui.KeyF6)
+	r.Key(ui.Shift, ui.KeyTab)
+	if !r.Focused("Draft editor") {
+		t.Fatal("Shift+Tab from the viewport did not return to the editor")
+	}
+	r.Key(0, ui.KeyF6)
+	r.Key(0, ui.KeyEscape)
+	if !r.Focused("Draft editor") || len(state.Toasts()) != 3 {
+		t.Fatal("Escape did not return to the editor while retaining the notifications")
+	}
+}
+
+func TestBaseToastEscapeClosesFocusedCardAndMovesFocus(t *testing.T) {
+	var state ToasterState
+	var dismissed []string
+	base := ToastOptions{Layout: ToastLayoutBase, OnDismiss: func(notice ui.Toast) { dismissed = append(dismissed, notice.ID) }}
+	state.Show(ui.Toast{ID: "outside", Title: "Unfocused lane", Timeout: -1}, ToastOptions{Layout: ToastLayoutBase, Position: ToastTopRight})
+	state.Show(ui.Toast{ID: "old", Title: "Older", Timeout: -1}, base)
+	state.Show(ui.Toast{ID: "middle", Title: "Middle", Action: "Details", Timeout: -1}, base)
+	state.Show(ui.Toast{ID: "new", Title: "Newest", Timeout: -1}, base)
+	state.Show(ui.Toast{Title: "Sonner", Timeout: -1}, ToastOptions{Position: ToastTopLeft})
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Button(c, "Work")
+		ToasterWith(c, ToasterProps{State: &state})
+	}, 800, 450, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if err := r.Click("Work"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyF6)
+	for _, title := range []string{"Newest", "Close toast", "Middle", "Details"} {
+		r.Key(0, ui.KeyTab)
+		if !r.Focused(title) {
+			t.Fatalf("expected keyboard focus on %q", title)
+		}
+	}
+	state.Dismiss("outside")
+	r.Frame()
+	if !r.Focused("Details") {
+		t.Fatal("closing an unfocused Base toast moved the current focus")
+	}
+	r.Key(0, ui.KeyEscape)
+	if !r.Focused("Older") || !slices.Equal(dismissed, []string{"middle"}) {
+		t.Fatalf("Escape from the action should dismiss its card and focus the next older one: %v", dismissed)
+	}
+	r.Key(0, ui.KeyEscape)
+	if !r.Focused("Newest") || !slices.Equal(dismissed, []string{"middle", "old"}) {
+		t.Fatalf("dismissing the oldest card should focus the next newer one: %v", dismissed)
+	}
+	r.Key(0, ui.KeyEscape)
+	if !r.Focused("Work") || !slices.Equal(dismissed, []string{"middle", "old", "new"}) || len(state.Toasts()) != 1 {
+		t.Fatalf("dismissing the last Base card should return to work and leave Sonner: %v", dismissed)
+	}
+}
+
+func TestBaseToastKeyboardClosePromotesFirstLimitedCard(t *testing.T) {
+	var state ToasterState
+	opts := ToastOptions{Layout: ToastLayoutBase}
+	state.Show(ui.Toast{ID: "older", Title: "Waiting", Timeout: -1}, opts)
+	state.Show(ui.Toast{ID: "front", Title: "Front", Timeout: -1}, opts)
+	state.Show(ui.Toast{ID: "other", Title: "Other lane", Timeout: -1}, ToastOptions{Layout: ToastLayoutBase, Position: ToastTopLeft})
+	limit := 1
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Button(c, "Work")
+		ToasterWith(c, ToasterProps{State: &state, VisibleToasts: &limit})
+	}, 800, 450)
+	r.Advance(520 * time.Millisecond)
+	if err := r.Click("Work"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyF6)
+	for _, title := range []string{"Other lane", "Close toast", "Front", "Close toast"} {
+		r.Key(0, ui.KeyTab)
+		if !r.Focused(title) {
+			t.Fatalf("expected keyboard focus on %q", title)
+		}
+	}
+	r.Key(0, ui.KeyEnter)
+	if !r.Focused("Waiting") {
+		t.Fatal("close button left focus behind instead of promoting the next card")
+	}
+	state.Dismiss("older")
+	r.Frame()
+	if !r.Focused("Other lane") {
+		t.Fatal("programmatic dismissal should choose a newer visible card in another position")
+	}
+	state.Dismiss("other")
+	r.Frame()
+	if !r.Focused("Work") || len(state.Toasts()) != 0 {
+		t.Fatal("programmatic dismissal of the focused last card did not restore its opener")
+	}
+}
+
+func TestBaseToastEscapePreservesDismissPolicyAndChildShortcut(t *testing.T) {
+	var state ToasterState
+	locked := false
+	childKeys := 0
+	state.Show(ui.Toast{Title: "Protected", Timeout: -1}, ToastOptions{
+		Layout: ToastLayoutBase, Dismissible: &locked,
+		Content: func(c *ui.Context) {
+			if ui.Button(c, "Local action").Shortcut(0, ui.KeyEscape) {
+				childKeys++
+			}
+		},
+	})
+	r := ui.NewTesterWith(toastTestView(&state, &ToasterProps{}), 800, 450, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.Key(0, ui.KeyF6)
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyEscape)
+	if !r.Focused("Protected") || len(state.Toasts()) != 1 {
+		t.Fatal("Escape bypassed the card's dismissal policy")
+	}
+	locked = true
+	r.Frame()
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyEscape)
+	if !r.Focused("Local action") || childKeys != 1 || len(state.Toasts()) != 1 {
+		t.Fatalf("Escape did not respect the focused child's shortcut: child calls=%d cards=%v", childKeys, state.Toasts())
+	}
+}
+
+func TestToasterBaseF6TabThroughStackAndReturn(t *testing.T) {
+	var state ToasterState
+	opts := ToastOptions{Layout: ToastLayoutBase}
+	state.Show(ui.Toast{Title: "Older notice", Timeout: -1}, opts)
+	state.Show(ui.Toast{Title: "Latest notice", Action: "Review", Timeout: -1}, opts)
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		c.DisableAnimations()
+		ui.Button(c, "Unrelated button")
+		ui.Button(c, "Previous control")
+		ToasterWith(c, ToasterProps{State: &state})
+	}, 700, 360)
+	if err := r.Click("Previous control"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyF6)
+	for _, label := range []string{"Latest notice", "Review", "Close toast", "Older notice", "Close toast", "Previous control"} {
+		r.Key(0, ui.KeyTab)
+		if !r.Focused(label) {
+			t.Fatalf("Tab did not focus %q: %v", label, r.AccessAll())
+		}
+	}
+	r.Key(0, ui.KeyF6)
+	r.Key(0, ui.KeyTab)
+	r.Key(ui.Shift, ui.KeyTab)
+	if !r.Focused("Previous control") {
+		t.Fatal("backward Tab past the first toast did not return to the previous control")
+	}
+}
+
+func TestToasterBaseF6KeepsOutsideFocusAndUsesFallbackForRemovedOrigin(t *testing.T) {
+	var state ToasterState
+	var fallback ui.Handle
+	mounted, showViewport := true, true
+	state.Show(ui.Toast{Title: "Update", Timeout: -1}, ToastOptions{Layout: ToastLayoutBase})
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		c.DisableAnimations()
+		if mounted {
+			ui.Button(c.Key("origin"), "Original control")
+		}
+		ui.Button(c.Key("next"), "Other control")
+		ui.Button(c.Key("fallback"), "Fallback").Bind(&fallback)
+		if showViewport {
+			ToasterWith(c, ToasterProps{State: &state, ReturnFocus: &fallback})
+		}
+	}, 700, 360)
+	click := func(label string) {
+		t.Helper()
+		if err := r.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("Original control")
+	r.Key(0, ui.KeyF6)
+	click("Other control")
+	if !r.Focused("Other control") {
+		t.Fatal("leaving the notification area by click redirected focus")
+	}
+	click("Original control")
+	r.Key(0, ui.KeyF6)
+	showViewport = false
+	r.Frame()
+	if !r.Focused("Original control") {
+		t.Fatal("removing the F6 viewport did not return to the original control")
+	}
+	showViewport = true
+	r.Frame()
+	r.Key(0, ui.KeyF6)
+	mounted = false
+	r.Frame()
+	r.Key(0, ui.KeyF6)
+	if !r.Focused("Fallback") {
+		t.Fatal("return did not choose the configured fallback for a removed origin")
+	}
+}
+
+func TestToasterBaseF6ReturnsWhenLastToastCloses(t *testing.T) {
+	var state ToasterState
+	state.Show(ui.Toast{ID: "notice", Title: "One update", Timeout: -1}, ToastOptions{Layout: ToastLayoutBase})
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Button(c, "Continue work")
+		ToasterWith(c, ToasterProps{State: &state})
+	}, 700, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if err := r.Click("Continue work"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyF6)
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("One update") {
+		t.Fatal("F6 and Tab did not reach the notification")
+	}
+	state.Dismiss("notice")
+	r.Frame()
+	if !r.Focused("Continue work") {
+		t.Fatal("closing the last toast stranded focus")
+	}
+	region, _ := r.AccessByRole(ui.RoleRegion, "Notifications")
+	if region.KeyShortcuts != "" {
+		t.Fatalf("empty viewport advertised an unusable shortcut: %q", region.KeyShortcuts)
+	}
+	r.Key(0, ui.KeyF6)
+	if !r.Focused("Continue work") {
+		t.Fatal("empty viewport took F6 away from the current control")
 	}
 }
 
