@@ -2,6 +2,8 @@
 
 `Marker(c, text, props)` 保留文字/图标便利入口；`MarkerWith`、`MarkerIcon`、`MarkerContent`、`MarkerText` 和 `MarkerLink` 提供源中的独立组合。默认Marker是静态内容，不创建按钮或live region。需要状态播报时显式设置Status或Busy；它们使用原生RoleStatus，Busy另外提供原生busy状态，不自动添加Spinner。
 
+在 Gallery 搜索 **Marker** 或「标记组合」可试用固定指南的 8 个示例、3 个内联配置和 Create 的 5 个示例。文档中的 `/files` 链接在 Gallery 内打开文件活动视图。Create 的折叠面板使用 `display.AccordionItem.Trigger` 绘制时钟与耗时，`Title` 继续为原生展开按钮命名。文件活动抽屉支持向右滑动、按钮关闭和回焦。 [固定 Marker 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/marker.mdx) [固定 Create 示例](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/marker-example.tsx)
+
 ```go
 conversation.Marker(c, "Conversation compacted", conversation.MarkerProps{
     Variant: conversation.MarkerSeparator,
@@ -50,4 +52,4 @@ MyGo公开Link只接受文本子节点，因此根Anchor由实际native Link覆�
 
 Shimmer使用共享的原生字形扫光，不替换文字排版与语义。公开API无法读取计算后的祖先颜色、字体或后续fluent覆盖；自定义扫光颜色通过MarkerTextProps.Color显式传入，MeasureFont只校准3ch扫光宽度估值，不改变实际原生字体。便利入口默认使用当前主题MutedForeground；根Anchor hover时采用对应Foreground。稳定Key及子内容的Context.Key保留重排后的原生编辑器身份；回调只在当前构建中使用，不保存帧Context或Element。
 
-本模块32项聚焦检查、Root独立conversation/Gallery共368项检查及vet通过，明暗截图已导出并查看。覆盖实际像素、RTL、整行链接命中、原生URL/Router、焦点、禁用、选择与IME、空槽身份，以及静态Marker中的折叠/Drawer组合。固定primitive、Vega样式、registry示例、base文档和八个独立示例的来源记录见[upstream.json](upstream.json)；完整字体、平台、辅助技术及全示例视觉矩阵继续跟踪。
+检查覆盖实际像素、RTL、整行链接命中、原生 URL 与 Router、焦点、禁用、选择与输入法，以及标记中的 Accordion 和 Drawer。固定组件、Vega 样式和示例的来源见 [upstream.json](upstream.json)。完整字体、实机读屏、触控和跨平台视觉对照仍待验收。
