@@ -31,7 +31,7 @@ display.TableWith(c, display.TableOptions{
 
 Header、Body、Footer、Row、Head、RowHead、Cell、Caption构造的是描述符；TableWith一次性构建实际UI，使各区段共享列尺寸。Key保持单元格内编辑器、选区和焦点与记录绑定。Content回调替换Text，直接构建Input、Select、Checkbox、Badge或独立动作；回调不为测量而重复执行。动态列也应提供稳定Key。
 
-Row与Cell的Style回调接收当前构建中真实的ui.Element，可继续设置颜色、字号、行高或原生描述等；它在默认样式后、子内容前执行一次。不要保留这个Element。修改较大的布局内边距时，应同时提供合适的列尺寸约束；共享轨道的自然测量以源默认单元格间距为基础。
+`Row` 与 `Cell` 的 `Style` 回调接收当前构建中的原生 `ui.Element`，可设置颜色、字号、行高或无障碍描述。它在默认样式之后、构建子内容之前执行一次。元素只在当前构建中有效。共享列宽会计入原生内容的自然宽度和单元格实际使用的横向内边距与边框。
 
 默认按实际原生内容测量自然宽度。`Columns` 可指定首选 `Width`、`MinWidth`、`MaxWidth` 和对齐。`TableCellProps` 可用 `Align` 覆盖对齐，也可同时指定 `ColSpan` 与 `RowSpan`。`RowSpan: 2` 占用当前行及下一行的对应列，下一行只声明其余单元格。跨行范围限制在当前 Header、Body 或 Footer 内。零值按单行处理。需要额外高度时由跨行单元格的起始行补足。较宽内容通过横向视口查看，应用可持有 `ScrollState` 保持位置。Gallery 的「跨行表格」配置提供可运行示例。
 

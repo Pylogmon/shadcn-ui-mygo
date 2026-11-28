@@ -198,6 +198,14 @@ type tablePreparedSection struct {
 
 type tableWidthConstraint struct{ start, span int }
 
+func (layout *tableLayout) measureCellWidth(services ui.Services, key tableCellIdentity, width float32) {
+	previous, measured := layout.widths[key]
+	if tableFinite(width) && (!measured || math.Abs(float64(previous-width)) > .1) {
+		layout.widths[key] = width
+		services.Invalidate()
+	}
+}
+
 // growTableColumns divides extra width evenly among the eligible columns.
 // When a column reaches its cap, the remaining columns share the shortfall.
 func growTableColumns(columns []TableColumn, widths []float32, extra float32, autoOnly bool) {
@@ -410,11 +418,13 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	for _, section := range prepared {
 		for _, row := range section.rows {
 			for _, cell := range row.cells {
-				horizontalPadding := 2 * padding
-				if cell.props.Checkbox {
-					horizontalPadding = padding
-				}
 				want, ok := layout.widths[cell.key]
+				if !ok {
+					want = 2 * padding
+					if cell.props.Checkbox {
+						want = padding
+					}
+				}
 				if !ok && cell.props.Content == nil {
 					weight := 400
 					if cell.props.Medium || cell.props.kind != tableCell || section.kind == tableFooter {
@@ -427,9 +437,9 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 							tracking = headingFont * .05
 						}
 					}
-					want, _ = c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight, LetterSpacing: tracking, NoLetterSpacing: tracking == 0})
+					width, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight, LetterSpacing: tracking, NoLetterSpacing: tracking == 0})
+					want += width
 				}
-				want += horizontalPadding
 				if cell.span == 1 {
 					if cap := columns[cell.col].MaxWidth; cap > 0 {
 						want = min(want, cap)
@@ -580,36 +590,34 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 										pc.Style(box)
 									}
 									box.Children(func() {
-										inner := ui.Row(c).AlignSelf(align).Shrink(0).MinWidth(0).AlignItems(ui.Center)
-										inner.Children(func() {
-											if pc.Content != nil {
-												pc.Content(c)
-											} else if pc.Text != "" {
-												text := pc.Text
-												if pc.kind != tableCell {
-													text = style.headerText(c, text)
+										// The full-width wrapper measures the cell's content box. The row
+										// inside it still measures the native content at its natural width.
+										contentBox := ui.Column(c).FillWidth().MinWidth(0).Role(ui.RoleNone)
+										contentBox.Children(func() {
+											inner := ui.Row(c).AlignSelf(align).Shrink(0).MinWidth(0).AlignItems(ui.Center)
+											inner.Children(func() {
+												if pc.Content != nil {
+													pc.Content(c)
+												} else if pc.Text != "" {
+													text := pc.Text
+													if pc.kind != tableCell {
+														text = style.headerText(c, text)
+													}
+													ui.Text(c, text).NoWrap().MaxLines(1).Role(ui.RoleNone)
 												}
-												ui.Text(c, text).NoWrap().MaxLines(1).Role(ui.RoleNone)
+											})
+											measure := func(bounds ui.Rect) {
+												if cell.rowSpan > 1 {
+													layout.measureSpanHeight(services, cell.key, max(minimumHeight, bounds.H+verticalPadding))
+												}
+												if width := box.LayoutBounds().W; width > 0 {
+													insets := max(0, width-contentBox.LayoutBounds().W)
+													layout.measureCellWidth(services, cell.key, bounds.W+insets)
+												}
 											}
-										})
-										key := cell.key
-										if cell.rowSpan > 1 {
-											layout.measureSpanHeight(services, cell.key, max(minimumHeight, inner.LayoutBounds().H+verticalPadding))
-										}
-										// Draw is culled outside the viewport; committed native
-										// layout is still available while constructing this cell.
-										if width := inner.LayoutBounds().W; tableFinite(width) && math.Abs(float64(layout.widths[key]-width)) > .1 {
-											layout.widths[key] = width
-											services.Invalidate()
-										}
-										inner.Draw(func(_ *ui.Painter, bounds ui.Rect) {
-											if cell.rowSpan > 1 {
-												layout.measureSpanHeight(services, cell.key, max(minimumHeight, bounds.H+verticalPadding))
-											}
-											if tableFinite(bounds.W) && math.Abs(float64(layout.widths[key]-bounds.W)) > .1 {
-												layout.widths[key] = bounds.W
-												services.Invalidate()
-											}
+											// Offscreen cells are still laid out even when Draw is culled.
+											measure(inner.LayoutBounds())
+											inner.Draw(func(_ *ui.Painter, bounds ui.Rect) { measure(bounds) })
 										})
 									})
 								}

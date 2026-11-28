@@ -267,6 +267,60 @@ func TestTableStaticSpanRedistributesWidthAroundCappedColumns(t *testing.T) {
 	}
 }
 
+func TestTableStaticTracksMeasureStyledCellPadding(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			var scroll ui.ScrollState
+			left, right := float32(44), float32(28)
+			showAction, span := true, 1
+			clicks := 0
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c)
+				TableWith(c, TableOptions{Label: "Padded table", Scroll: &scroll}, TableBody(TableRow(TableRowProps{},
+					TableCell("", TableCellProps{
+						ColSpan: span,
+						Style:   func(cell ui.Element) { cell.Label("Action cell").Padding(8, right, 8, left) },
+						Content: func(c *ui.Context) {
+							if showAction {
+								ui.Button(c, "Open").Width(100).Shrink(0).OnClick(func() { clicks++ })
+							}
+						},
+					}),
+					TableCell("", TableCellProps{
+						Style:   func(cell ui.Element) { cell.Label("Adjacent cell") },
+						Content: func(c *ui.Context) { ui.Box(c).Size(36, 10) },
+					}),
+				)))
+			}, 160, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r.SetDirection(direction)
+			check := func(width, reach float32) {
+				t.Helper()
+				cell := tableAccess(t, r, ui.RoleCell, "Action cell")
+				other := tableAccess(t, r, ui.RoleCell, "Adjacent cell")
+				button := tableAccess(t, r, ui.RoleButton, "Open")
+				if cell.Bounds.W != width || other.Bounds.W != 52 || scroll.MaxX != reach ||
+					button.Bounds.X-cell.Bounds.X != left || cell.Bounds.X+cell.Bounds.W-button.Bounds.X-button.Bounds.W != right {
+					t.Errorf("styled padding did not size the shared track: direction=%v cell=%+v button=%+v other=%+v reach=%v", direction, cell.Bounds, button.Bounds, other.Bounds, scroll.MaxX)
+				}
+			}
+			check(172, 64)
+			left, right = 12, 10
+			r.Frame()
+			check(122, 14)
+			if err := r.Click("Open"); err != nil || clicks != 1 {
+				t.Fatalf("native action was not usable after changing the padding: clicks=%d error=%v", clicks, err)
+			}
+			showAction, span = false, 2
+			left, right = 44, 28
+			r.SetSize(80, 180)
+			cell := tableAccess(t, r, ui.RoleCell, "Action cell")
+			if cell.ColumnSpan != 2 || cell.Bounds.W != 72 || scroll.MaxX != 44 {
+				t.Errorf("an empty spanning cell lost its padding width: width=%v span=%d reach=%v", cell.Bounds.W, cell.ColumnSpan, scroll.MaxX)
+			}
+		})
+	}
+}
+
 func TestTableStaticSelectedExpandedAndLastBorderPixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
