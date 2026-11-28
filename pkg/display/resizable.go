@@ -67,6 +67,7 @@ type ResizablePanelGroupProps struct {
 	Panels                         []ResizablePanelProps
 	Label                          string
 	Vertical, Disabled, WithHandle bool
+	ResizeTargetMinimumSize        ResizableTargetSize
 	// Step is the percentage moved by an arrow key, default 2. Shift moves ten
 	// steps. Enter collapses/restores an adjacent collapsible panel. F6 and
 	// Shift+F6 move focus among the splitters in the current group.
@@ -76,6 +77,25 @@ type ResizablePanelGroupProps struct {
 	// gestures commit on release and standalone keyboard edits commit when
 	// applied. Each callback receives its own layout snapshot.
 	OnLayoutCommitted func(ResizableLayout)
+}
+
+// ResizableTargetSize controls the pointer area across each separator in DIPs.
+// Nonpositive or nonfinite values use 10 DIPs for Fine and 20 DIPs for Coarse.
+// Fine applies to a primary mouse, touchpad or pen. Coarse applies to a
+// primary touch screen. The painted separator and keyboard focus keep their size.
+type ResizableTargetSize struct {
+	Fine, Coarse float32
+}
+
+func (p ResizableTargetSize) width(pointer ui.PointerAccuracy) float32 {
+	width, fallback := p.Fine, float32(10)
+	if pointer == ui.PointerCoarse {
+		width, fallback = p.Coarse, 20
+	}
+	if width <= 0 || !panelFinite(float64(width)) {
+		return fallback
+	}
+	return max(1, width)
 }
 
 type panelLimit struct {
@@ -91,6 +111,7 @@ type panelDrag struct {
 }
 type panelGroupState struct {
 	room     float64
+	bounds   ui.Rect
 	origins  map[int]float64
 	drag     *panelDrag
 	changed  bool
@@ -182,12 +203,14 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		}
 	}
 	rtl := !p.Vertical && c.Direction() == ui.RightToLeft
+	targetSize := p.ResizeTargetMinimumSize.width(c.Preferences().Pointer)
 	root.Children(func() {
 		row := ui.Row(c).Fill().MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
 		if p.Vertical {
 			row.Column()
 		}
 		row.Draw(func(_ *ui.Painter, r ui.Rect) {
+			s.bounds = r
 			room := float64(r.W) - float64(max(0, len(values)-1))
 			if p.Vertical {
 				room = float64(r.H) - float64(max(0, len(values)-1))
@@ -227,12 +250,30 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				if label == "" {
 					label = "Resize " + panelLabel(panel)
 				}
-				sep := ui.Box(c.Key("separator:" + panel.ID)).Shrink(0).Focusable().Role(ui.RoleSplitter).
+				sep := ui.Box(c.Key("separator:" + panel.ID)).Shrink(0).Focusable().PassThrough().Role(ui.RoleSplitter).
 					Label(label).Controls(pane).Disabled(disabled).Invalid(!valid).FocusRingColor(t.Ring).FocusRingOffset(0)
 				if p.Vertical {
 					sep.Height(8).MarginY(-3.5).Orientation(ui.Horizontal).Cursor(ui.CursorResizeNS).Direction(ui.LeftToRight)
 				} else {
 					sep.Width(8).MarginX(-3.5).Orientation(ui.Vertical).Cursor(ui.CursorResizeEW)
+				}
+				if !disabled {
+					// Keep the hit area above both neighboring panes. When hit
+					// areas overlap, prefer the later one in physical order.
+					layer := 1
+					if rtl {
+						layer = separatorCount - boundary
+					}
+					sep.ZIndex(layer).Children(func() {
+						target := ui.Box(c).Absolute().AccessHidden(true).HitTest(func(x, y float32, _ ui.Rect) bool {
+							return s.bounds.Contains(x, y)
+						})
+						if p.Vertical {
+							target.Left(0).Right(0).TopPercent(50).Height(targetSize).MarginY(-targetSize / 2)
+						} else {
+							target.Top(0).Bottom(0).LeftPercent(50).Width(targetSize).MarginX(-targetSize / 2)
+						}
+					})
 				}
 				if collapsed && pane.FocusWithin() && !disabled {
 					sep.Focus()

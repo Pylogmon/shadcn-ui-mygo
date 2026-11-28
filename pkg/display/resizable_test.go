@@ -82,6 +82,125 @@ func panelTester(layout *ResizableLayout, p *ResizablePanelGroupProps, onChange 
 	}, 400, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
 }
 
+func TestResizablePanelTargetsFollowPrimaryPointerAccuracy(t *testing.T) {
+	for _, direction := range []string{"LTR", "RTL", "vertical"} {
+		t.Run(direction, func(t *testing.T) {
+			layout := ResizableLayout{"a": 50, "b": 50}
+			var commits, clicks int
+			p := ResizablePanelGroupProps{
+				Vertical:   direction == "vertical",
+				WithHandle: true,
+				Panels: []ResizablePanelProps{{ID: "a"}, {ID: "b", Content: func(c *ui.Context) {
+					ui.Box(c).Fill().OnClick(func() { clicks++ })
+				}}},
+				OnLayoutCommitted: func(ResizableLayout) { commits++ },
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				ResizablePanelGroup(c, &layout, p).Absolute().Left(30).Top(20).Size(240, 160)
+			}, 310, 210)
+			if direction == "RTL" {
+				r.SetDirection(ui.RightToLeft)
+			}
+			splitter := func() ui.AccessInfo { return panelTestAccess(t, r, ui.RoleSplitter, "Resize a") }
+			point := func(offset float32) (float32, float32) {
+				b := splitter().Bounds
+				x, y := b.X+b.W/2, b.Y+b.H/2
+				switch direction {
+				case "RTL":
+					return x - offset, y
+				case "vertical":
+					return x, y + offset
+				default:
+					return x + offset, y
+				}
+			}
+			check := func(inside, outside float32) {
+				t.Helper()
+				before, count := layout["a"], commits
+				x, y := point(inside)
+				toX, toY := point(inside + 24)
+				r.Press(x, y)
+				r.Move(toX, toY)
+				r.Release(toX, toY)
+				if layout["a"] <= before || commits != count+1 || !splitter().Focused {
+					t.Fatalf("drag from %v DIPs did not resize, focus and commit: layout=%v commits=%d", inside, layout, commits)
+				}
+				before, count, previousClicks := layout["a"], commits, clicks
+				r.ClickAt(point(outside))
+				if clicks != previousClicks+1 || commits != count || layout["a"] != before {
+					t.Fatalf("at %v DIPs the panel did not receive the click: layout=%v commits=%d clicks=%d", outside, layout, commits, clicks)
+				}
+			}
+			check(4.75, 5.5)
+			r.ClickAt(1, 1)
+			r.Key(0, ui.KeyTab)
+			if !splitter().Focused {
+				t.Fatal("expanded pointer target lost the native keyboard stop")
+			}
+			before := splitter().Bounds
+			idle := r.Image()
+			r.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse})
+			if splitter().Bounds != before || !slices.Equal(r.Image().Pix, idle.Pix) {
+				t.Fatal("changing the pointer preference moved the separator or changed its focus ring")
+			}
+			r.UsePointer(ui.PointerTouch, .5)
+			check(9, 10.5)
+			p.ResizeTargetMinimumSize = ResizableTargetSize{Fine: 2, Coarse: 26}
+			layout = ResizableLayout{"a": 50, "b": 50}
+			r.Frame()
+			check(12.75, 13.5)
+			layout = ResizableLayout{"a": 50, "b": 50}
+			r.UsePointer(ui.PointerMouse, 0)
+			r.SetPreferences(ui.Preferences{})
+			check(.75, 1.5)
+			p.Disabled = true
+			r.Frame()
+			previousClicks := clicks
+			r.ClickAt(point(8))
+			if clicks != previousClicks+1 || commits != 4 || !splitter().Disabled {
+				t.Fatal("disabled separator took the pointer from the neighboring panel")
+			}
+		})
+	}
+}
+
+func TestResizablePanelTargetsRespectGroupEdgesAndVisualOrder(t *testing.T) {
+	var outsideClicks int
+	layout := ResizableLayout{"a": 0, "b": 100}
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		ui.Box(c).Absolute().Left(20).Top(20).Size(20, 100).OnClick(func() { outsideClicks++ })
+		ResizablePanelGroup(c, &layout, ResizablePanelGroupProps{
+			Panels: []ResizablePanelProps{{ID: "a"}, {ID: "b"}},
+		}).Absolute().Left(40).Top(20).Size(200, 100)
+	}, 280, 150, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
+	r.ClickAt(37, 70)
+	if outsideClicks != 1 || layout["a"] != 0 {
+		t.Fatal("expanded target at a collapsed edge took input outside its group")
+	}
+	r.ClickAt(44, 70)
+	if outsideClicks != 1 || !panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Focused {
+		t.Fatal("collapsed edge cannot be grabbed inside the group")
+	}
+
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		layout := ResizableLayout{"a": 50, "b": 0, "c": 50}
+		p := ResizablePanelGroupProps{Panels: []ResizablePanelProps{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+		r := panelTester(&layout, &p, nil, false)
+		r.SetDirection(direction)
+		a := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+		b := panelTestAccess(t, r, ui.RoleSplitter, "Resize b").Bounds
+		r.ClickAt((a.X+a.W/2+b.X+b.W/2)/2, a.Y+a.H/2)
+		want := "Resize b"
+		if direction == ui.RightToLeft {
+			want = "Resize a"
+		}
+		if !panelTestAccess(t, r, ui.RoleSplitter, want).Focused {
+			t.Fatalf("overlapping separators in %v did not activate the physical right separator", direction)
+		}
+	}
+}
+
 func TestResizablePanelGroupCommitsOnlyCompletedUserChanges(t *testing.T) {
 	layout := ResizableLayout{"a": 40, "b": 60}
 	var changes, commits []ResizableLayout
