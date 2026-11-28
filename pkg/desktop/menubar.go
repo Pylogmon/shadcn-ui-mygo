@@ -84,7 +84,7 @@ func menubarNext(items []overlay.MenubarItem, from, delta int) string {
 	return ""
 }
 
-func menubarPanelWidth(c *ui.Context, item overlay.MenubarItem, p MenubarProps, fontSize float32) float32 {
+func menubarPanelWidth(c *ui.Context, item overlay.MenubarItem, p MenubarProps, layout menuLayout) float32 {
 	if item.Width > 0 {
 		return item.Width
 	}
@@ -92,9 +92,9 @@ func menubarPanelWidth(c *ui.Context, item overlay.MenubarItem, p MenubarProps, 
 		return p.Width
 	}
 	if p.ItemContent == nil {
-		return menuPanelIntrinsicWidth(c, item.Items, fontSize, 144)
+		return layout.panelIntrinsicWidth(c, item.Items, layout.rootMin)
 	}
-	return 144
+	return layout.rootMin
 }
 
 func (s *MenubarState) restore() {
@@ -158,9 +158,17 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 		label = "Menu bar"
 	}
 	t := theme.TokensOf(c)
-	root := ui.Row(c.Key("menubar:"+key)).Height(36).Gap(4).Padding(4).Radius(t.RadiusMD()).
-		Border(1, t.Border).Background(t.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05)).
+	content := MenuContentProps{kind: menubarMenu, ItemContent: p.ItemContent}
+	layout := resolveMenuLayout(c, content)
+	triggerFont := theme.ControlFontSize(c, layout.triggerFont, 0)
+	triggerHeight := triggerFont*layout.triggerLine + 2*layout.triggerY
+	barHeight := max(layout.barHeight, triggerHeight+2*layout.barPadding)
+	root := ui.Row(c.Key("menubar:"+key)).Height(barHeight).Gap(layout.barGap).Padding(layout.barPadding).AlignItems(ui.Center).Radius(t.Radius*layout.barRadius).
+		Border(1, t.Border).Background(t.Background).
 		Role(ui.RoleMenuBar).Label(label).FocusGroup(ui.Horizontal)
+	if layout.barShadow {
+		root.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+	}
 	x, y, over := root.PointerPosition()
 	moved := over && (!s.pointerOver || s.pointerX != x || s.pointerY != y)
 	s.pointerOver, s.pointerX, s.pointerY = over, x, y
@@ -174,7 +182,7 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 		for i, item := range p.Items {
 			id := menubarKey(item, i)
 			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(id)).Role(ui.RoleMenuItem).Label(item.Label).Disabled(item.Disabled).
-				Height(28).PaddingX(8).Radius(t.RadiusSM()).FontSize(14).FontWeight(500).
+				Height(triggerHeight).PaddingX(layout.triggerX).Radius(max(0, t.Radius*layout.triggerRadius+layout.triggerOffset)).FontSize(triggerFont).LineHeight(layout.triggerLine).FontWeight(500).
 				TextColor(t.Foreground).HasPopup(ui.PopupMenu).Expanded(s.Open && s.Active == id).
 				Cursor(ui.CursorPointer)).Bind(s.triggers[id])
 			anchors[id] = trigger
@@ -277,16 +285,12 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 		return result, nil
 	}
 	item := p.Items[active]
-	fitContentWidth := p.Width <= 0 && p.ItemContent == nil
-	fontSize := float32(0)
-	submenuMinWidth := float32(0)
-	if fitContentWidth {
-		fontSize = theme.ControlFontSize(c, 14, 0)
-		submenuMinWidth = 128
+	if p.Width <= 0 && p.ItemContent == nil {
+		content.submenuMinWidth = layout.submenuMin
 	}
-	width := float32(144)
+	width := layout.rootMin
 	if s.Open {
-		width = menubarPanelWidth(c, item, p, fontSize)
+		width = menubarPanelWidth(c, item, p, layout)
 	}
 	closeMenu := func(dismiss bool) {
 		if !s.Open {
@@ -331,10 +335,10 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 			closeMenu(true)
 			return
 		}
-		currentWidth := menubarPanelWidth(child, currentItem, p, fontSize)
+		currentWidth := menubarPanelWidth(child, currentItem, p, layout)
 		MenuContent(child.Key("menubar-menu:"+s.Active), &s.menu, currentItem.Items, MenuContentProps{
 			Label: currentItem.Label, Width: currentWidth, MaxHeight: maxHeight,
-			fontSize: fontSize, submenuMinWidth: submenuMinWidth,
+			kind: menubarMenu, layout: layout, submenuMinWidth: content.submenuMinWidth,
 			KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
 			inputItems: func() ([]overlay.MenuItem, bool) {
 				active := menubarIndex(p.Items, s.Active)

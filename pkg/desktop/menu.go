@@ -9,9 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/itemlayout"
-	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type MenuProps struct {
@@ -25,8 +23,8 @@ type MenuProps struct {
 	// MinWidth raises the automatic or default root width when Width is unset.
 	MinWidth float32
 	// ItemHeight is the full height of each themed row, including ItemContent.
-	// Non-positive or non-finite values use a font-aware row of at least 32 DIPs. NativeMenu
-	// uses the operating system's own metrics and has no custom row-height path.
+	// Non-positive or non-finite values use the style's font-aware default.
+	// NativeMenu uses the operating system's own metrics.
 	ItemHeight float32
 	// FontSize overrides all themed row text in unscaled DIPs.
 	FontSize float32
@@ -49,8 +47,7 @@ type MenuProps struct {
 
 type menuItemLayoutKey struct{ key string }
 type menuItemLayout struct {
-	height   float32
-	fontSize float32
+	metrics  menuLayout
 	stamp    uint64
 	revision uint64
 }
@@ -71,6 +68,7 @@ const (
 	plainMenu menuKind = iota
 	dropdownMenu
 	contextMenu
+	menubarMenu
 )
 
 // Menu opens a shadcn-styled, measured menu in its own native Flyout. The Host
@@ -142,19 +140,20 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		return result, nil
 	}
 	width, maxHeight := p.Width, p.MaxHeight
-	fontSize := theme.ControlFontSize(c, 14, p.FontSize)
-	contextMinimumWidth := max(144, p.MinWidth)
+	content := MenuContentProps{kind: kind, selectList: p.selectList, FontSize: p.FontSize, ItemHeight: p.ItemHeight, ItemContent: p.ItemContent}
+	metrics := resolveMenuLayout(c, content)
+	content.layout = metrics
+	contextMinimumWidth := max(metrics.rootMin, p.MinWidth)
 	fitContextWidth := manual && p.Width <= 0 && p.ItemContent == nil
-	var submenuMinWidth float32
 	if p.ItemContent == nil {
 		switch kind {
 		case contextMenu:
-			submenuMinWidth = 128
+			content.submenuMinWidth = metrics.submenuMin
 		case dropdownMenu:
-			submenuMinWidth = 96
+			content.submenuMinWidth = metrics.submenuMin
 			if width <= 0 {
 				anchorWidth := nativeAnchorDIPs(anchor.Bounds(), c.Zoom()).W
-				width = max(128, float32(math.Ceil(float64(anchorWidth))))
+				width = max(metrics.rootMin, float32(math.Ceil(float64(anchorWidth))))
 			}
 		}
 	}
@@ -165,21 +164,15 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		width = max(width, p.MinWidth)
 	}
 	if fitContextWidth && willOpen {
-		width = menuPanelIntrinsicWidth(c, p.Items, fontSize, contextMinimumWidth)
+		width = metrics.panelIntrinsicWidth(c, p.Items, contextMinimumWidth)
 	}
 	if maxHeight <= 0 {
 		maxHeight = 480
 	}
-	itemHeight := themedMenuItemHeight(p.ItemHeight, fontSize)
-	groupHeight := menuGroupHeight(fontSize)
-	if p.selectList {
-		groupHeight = selectstyle.Of(theme.TokensOf(c).Style).CaptionHeight(fontSize)
-	}
 	stamp := menuItemsStamp(p.Items)
-	layout := ui.Local(anchor, menuItemLayoutKey{key}, func() menuItemLayout { return menuItemLayout{height: itemHeight, stamp: stamp} })
-	if layout.height != itemHeight || layout.fontSize != fontSize || layout.stamp != stamp {
-		layout.height = itemHeight
-		layout.fontSize = fontSize
+	layout := ui.Local(anchor, menuItemLayoutKey{key}, func() menuItemLayout { return menuItemLayout{metrics: metrics, stamp: stamp} })
+	if layout.metrics != metrics || layout.stamp != stamp {
+		layout.metrics = metrics
 		layout.stamp = stamp
 		layout.revision++
 	}
@@ -206,7 +199,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		alignOffset = *p.AlignOffset
 	}
 	zero := float32(0)
-	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: placement, Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(menuPanelHeight(p.Items, itemHeight, maxHeight, groupHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
+	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: placement, Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(metrics.panelHeight(p.Items, maxHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
 		anchorOffset: popupAlignmentOffset(placement, alignOffset, direction), gapSpecified: pointerContext,
 		menuKeyboardAnchor: manual && state.contextKeyboard, menuPointAnchor: pointerContext && state.contextAnchor.W == 0, NoFocusRestore: manual,
 		OnDismiss: func() {
@@ -236,22 +229,25 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		}
 		currentWidth := width
 		if fitContextWidth {
-			currentWidth = menuPanelIntrinsicWidth(child, p.Items, fontSize, contextMinimumWidth)
+			currentWidth = metrics.panelIntrinsicWidth(child, p.Items, contextMinimumWidth)
 		}
-		itemContent := p.ItemContent
-		if kind == dropdownMenu && itemContent != nil {
-			itemContent = func(current *ui.Context, item overlay.MenuItem) {
+		current := content
+		current.Label, current.Width, current.MaxHeight = p.Label, currentWidth, maxHeight
+		current.KeepOpenOnSelect = p.KeepOpenOnSelect
+		if kind == dropdownMenu && p.ItemContent != nil {
+			current.ItemContent = func(current *ui.Context, item overlay.MenuItem) {
 				itemlayout.WithDropdown(current, func() { p.ItemContent(current, item) })
 			}
 		}
-		MenuContent(child, state, p.Items, MenuContentProps{selectList: p.selectList, fontSize: fontSize, submenuMinWidth: submenuMinWidth, Label: p.Label, Width: currentWidth, MaxHeight: maxHeight, ItemHeight: itemHeight, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: itemContent,
-			inputItems: func() ([]overlay.MenuItem, bool) { return p.Items, *open },
-			OnChoose: func(value string) {
-				if p.OnChoose != nil {
-					p.OnChoose(value)
-				}
-				h.backend.InvalidateParent()
-			}, onClose: closeMenu})
+		current.inputItems = func() ([]overlay.MenuItem, bool) { return p.Items, *open }
+		current.OnChoose = func(value string) {
+			if p.OnChoose != nil {
+				p.OnChoose(value)
+			}
+			h.backend.InvalidateParent()
+		}
+		current.onClose = closeMenu
+		MenuContent(child, state, p.Items, current)
 	})
 	anchor.HasPopup(menuPopup(p)).Expanded(*open)
 	if err != nil {

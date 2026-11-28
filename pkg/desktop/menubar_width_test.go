@@ -37,9 +37,10 @@ func TestMenubarMeasuresUnspecifiedPanelWidth(t *testing.T) {
 		defer host.EndFrame()
 		size := theme.ControlFontSize(c, 14, 0)
 		labelWidth, _ := c.MeasureText(0, ui.Span{Text: longLabel, Size: size})
-		shortcutWidth, _ := c.MeasureText(0, ui.Span{Text: shortcut, Size: size * 12 / 14})
+		shortcutSize := size * 12 / 14
+		shortcutWidth, _ := c.MeasureText(0, ui.Span{Text: shortcut, Size: shortcutSize, LetterSpacing: shortcutSize * .1})
 		expected = float32(math.Ceil(float64(labelWidth + shortcutWidth + 8 + 32 + 32 + 16 + 16)))
-		groupWidth, _ := c.MeasureText(0, ui.Span{Text: group, Size: size * 12 / 14, Weight: 500})
+		groupWidth, _ := c.MeasureText(0, ui.Span{Text: group, Size: size, Weight: 500})
 		expectedSubmenu = float32(math.Ceil(float64(groupWidth + 8 + 32 + 8)))
 		if _, err := desktop.Menubar(c, host, "intrinsic", &state, desktop.MenubarProps{Items: items}); err != nil {
 			t.Fatal(err)

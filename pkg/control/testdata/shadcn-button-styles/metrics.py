@@ -1149,6 +1149,59 @@ def toast_metrics(source, digest):
     }
 
 
+def menu_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        for word in words:
+            if word.startswith(prefix):
+                value = word.removeprefix(prefix)
+                if value.endswith("px]"):
+                    return float(value[1:-3])
+                return 4 * float(value)
+        return 0
+
+    def font(words):
+        if "text-xs/relaxed" in words:
+            return 12, 1.625
+        if "text-xs" in words:
+            return 12, 4 / 3
+        return 14, 20 / 14
+
+    def corner(words):
+        return radius[next(word.removeprefix("rounded-") for word in words if word.startswith("rounded-"))]
+
+    panels = {}
+    for name in ("dropdown-menu", "context-menu", "menubar"):
+        panel, sub, row, caption, line = (
+            classes(name + "-" + part) for part in ("content", "sub-content", "item", "label", "separator")
+        )
+        size, leading = font(row)
+        panels[name] = {
+            "panelPadding": spacing(panel, "p-"),
+            "panelRadius": corner(panel),
+            "ring": float(next(word.split("/")[1] for word in panel if word.startswith("ring-foreground/"))) / 100,
+            "rootMin": spacing(panel, "min-w-"),
+            "submenuMin": spacing(sub, "min-w-"),
+            "rowFont": size,
+            "rowLine": leading,
+            "rowX": spacing(row, "px-"),
+            "rowY": spacing(row, "py-"),
+            "rowGap": spacing(row, "gap-"),
+            "rowRadius": corner(row),
+            "inset": spacing(row, "data-inset:pl-"),
+            "captionFont": font(caption)[0],
+            "captionX": spacing(caption, "px-"),
+            "captionY": spacing(caption, "py-"),
+            "separatorY": 4 if name == "menubar" else spacing(line, "my-"),
+            "uppercaseRow": "uppercase" in row,
+            "uppercaseCaption": "uppercase" in caption,
+        }
+    return {"sourceSHA256": digest, "panels": panels}
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1157,7 +1210,7 @@ extractors = {
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
-    "sidebar": sidebar_metrics, "toast": toast_metrics,
+    "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
