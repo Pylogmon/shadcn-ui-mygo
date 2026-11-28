@@ -20,16 +20,16 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	expect := func(name, valueText string, amount float64) ui.AccessInfo {
 		t.Helper()
 		info := routeCompositionAccess(t, r, ui.RoleProgress, name)
-		if info.Now != amount || info.Value != valueText || info.Focusable {
+		if info.Min != 0 || info.Max != 100 || info.Now != amount || info.Value != valueText || info.Focusable {
 			t.Fatalf("progress state %+v, expected %g / %q", info, amount, valueText)
 		}
 		return info
 	}
-	expect("Loading progress", "13%", .13)
+	expect("Loading progress", "13%", 13)
 	r.Advance(499 * time.Millisecond)
-	expect("Loading progress", "13%", .13)
+	expect("Loading progress", "13%", 13)
 	r.Advance(time.Millisecond)
-	expect("Loading progress", "66%", .66)
+	expect("Loading progress", "66%", 66)
 
 	choose := func(label string) {
 		t.Helper()
@@ -42,25 +42,25 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 		}
 	}
 	choose("Controlled Progress (docs)")
-	expect("Controlled progress", "50%", .5)
+	expect("Controlled progress", "50%", 50)
 	clickRouteComposition(t, r, ui.RoleSlider, "Adjust source progress")
 	r.Key(0, ui.KeyRight)
 	r.Key(0, ui.KeyRight)
-	expect("Controlled progress", "52%", .52)
+	expect("Controlled progress", "52%", 52)
 	choose("Create: Controlled Progress")
-	expect("Controlled progress", "50%", .5)
+	expect("Controlled progress", "50%", 50)
 	choose("Controlled Progress (docs)")
-	expect("Controlled progress", "52%", .52)
+	expect("Controlled progress", "52%", 52)
 
 	choose("Translated Progress")
-	meta := expect("تقدم الرفع", "٥٦%", .56)
+	meta := expect("تقدم الرفع", "٥٦%", 56)
 	label, hasLabel := r.Find("تقدم الرفع")
 	value, hasValue := r.Find("٥٦%")
 	if !hasLabel || !hasValue || label.X <= value.X || meta.Bounds.W > 384 {
 		t.Fatalf("translated label/value placement: label=%v value=%v track=%v", label, value, meta.Bounds)
 	}
 	chooseRouteComposition(t, r, "Progress language", "עברית")
-	expect("התקדמות העלאה", "56%", .56)
+	expect("התקדמות העלאה", "56%", 56)
 
 	choose("Create: File Upload List")
 	r.SetSize(320, 440)
@@ -68,10 +68,10 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 		name, status, percent string
 		amount                float64
 	}{
-		{"document.pdf", "2m 30s", "45%", .45},
-		{"presentation.pptx", "45s", "78%", .78},
-		{"spreadsheet.xlsx", "5m 12s", "12%", .12},
-		{"image.jpg", "Complete", "100%", 1},
+		{"document.pdf", "2m 30s", "45%", 45},
+		{"presentation.pptx", "45s", "78%", 78},
+		{"spreadsheet.xlsx", "5m 12s", "12%", 12},
+		{"image.jpg", "Complete", "100%", 100},
 	} {
 		info := expect(file.name, file.percent, file.amount)
 		if info.Description != file.status || info.Bounds.X < 0 || info.Bounds.W <= 0 || info.Bounds.X+info.Bounds.W > 320 {
@@ -83,9 +83,9 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 		}
 	}
 	choose("Delayed Progress (docs)")
-	expect("Loading progress", "13%", .13)
+	expect("Loading progress", "13%", 13)
 	r.Advance(500 * time.Millisecond)
-	expect("Loading progress", "66%", .66)
+	expect("Loading progress", "66%", 66)
 }
 
 func TestCreatorSeparatorSourceGeometry(t *testing.T) {

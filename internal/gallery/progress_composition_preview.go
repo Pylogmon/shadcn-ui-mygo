@@ -41,14 +41,14 @@ func (p *progressCompositionPreviewState) draw(c *ui.Context) {
 	case "demo":
 		frame := ui.Column(c).WidthPercent(60).MinWidth(0).AlignSelf(ui.Center)
 		deadline := ui.Local(frame, progressDemoTimer{}, func() time.Time { return c.Now().Add(500 * time.Millisecond) })
-		value := .66
+		value := 66.0
 		if remaining := deadline.Sub(c.Now()); remaining > 0 {
-			value = .13
+			value = 13
 			c.After(remaining)
 		}
 		frame.Children(func() { sourceProgress(c, value, tr(c, "Loading progress")) })
 	case "usage":
-		sourceProgress(c, .33, tr(c, "Progress")).Root.MaxWidth(384).AlignSelf(ui.Center)
+		sourceProgress(c, 33, tr(c, "Progress")).Root.MaxWidth(384).AlignSelf(ui.Center)
 	case "label", "create-label", "rtl":
 		label, value := "Upload progress", "56%"
 		if p.recipe == "rtl" {
@@ -59,7 +59,7 @@ func (p *progressCompositionPreviewState) draw(c *ui.Context) {
 				label = "התקדמות העלאה"
 			}
 		}
-		display.ProgressWith(c, .56, display.ProgressProps{Label: label, ValueText: value}, display.ProgressSlots{
+		display.ProgressWith(c, 56, display.ProgressProps{Label: label, ValueText: value, Range: &display.ProgressRange{Max: 100}}, display.ProgressSlots{
 			Label: display.ProgressLabel, Value: display.ProgressValue,
 		}).Root.MaxWidth(384).AlignSelf(ui.Center)
 	case "controlled", "create-controlled":
@@ -67,7 +67,7 @@ func (p *progressCompositionPreviewState) draw(c *ui.Context) {
 	case "create-bar":
 		ui.Column(c).FillWidth().MinWidth(0).MaxWidth(384).AlignSelf(ui.Center).Gap(16).Children(func() {
 			for _, value := range []int{0, 25, 50, 75, 100} {
-				sourceProgress(c.Key(value), float64(value)/100, tr(c, "Progress")+" "+strconv.Itoa(value)+"%")
+				sourceProgress(c.Key(value), float64(value), tr(c, "Progress")+" "+strconv.Itoa(value)+"%")
 			}
 		})
 	case "create-upload":
@@ -76,7 +76,7 @@ func (p *progressCompositionPreviewState) draw(c *ui.Context) {
 }
 
 func sourceProgress(c *ui.Context, value float64, label string) display.ProgressParts {
-	return display.ProgressWith(c, value, display.ProgressProps{Label: label}, display.ProgressSlots{})
+	return display.ProgressWith(c, value, display.ProgressProps{Label: label, Range: &display.ProgressRange{Max: 100}}, display.ProgressSlots{})
 }
 
 func (p *progressCompositionPreviewState) controlled(c *ui.Context) {
@@ -90,7 +90,7 @@ func (p *progressCompositionPreviewState) controlled(c *ui.Context) {
 		p.values[p.recipe] = value
 	}
 	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(384).AlignSelf(ui.Center).Gap(16).Children(func() {
-		sourceProgress(c.Key("bar"), *value/100, tr(c, "Controlled progress"))
+		sourceProgress(c.Key("bar"), *value, tr(c, "Controlled progress"))
 		slider := control.Slider(c.Key("slider"), value, control.SliderProps{Min: 0, Max: 100, Step: 1, Label: tr(c, "Adjust source progress")})
 		if slider.Changed() {
 			c.Invalidate()
@@ -103,10 +103,10 @@ func progressUploadList(c *ui.Context) {
 		name, remaining string
 		amount          float64
 	}{
-		{"document.pdf", "2m 30s", .45},
-		{"presentation.pptx", "45s", .78},
-		{"spreadsheet.xlsx", "5m 12s", .12},
-		{"image.jpg", "Complete", 1},
+		{"document.pdf", "2m 30s", 45},
+		{"presentation.pptx", "45s", 78},
+		{"spreadsheet.xlsx", "5m 12s", 12},
+		{"image.jpg", "Complete", 100},
 	}
 	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(560).AlignSelf(ui.Center).Gap(8).Role(ui.RoleList).Label(tr(c, "File Upload List")).Children(func() {
 		for _, file := range files {
