@@ -652,6 +652,75 @@ func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
 	requireCommandHighlight(t, r, "Open help")
 }
 
+func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
+	query, chosen := "", ""
+	always := CommandItem{Separator: true, AlwaysRender: true}
+	items := []CommandItem{
+		always,
+		{Label: "Alpha", Group: "First group"},
+		{Separator: true}, always,
+		{Label: "Beta low", Group: "Second group"},
+		{Label: "Beta high", Group: "Second group"},
+		always,
+	}
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			AutoFocus: true, Items: items,
+			Filter: func(item CommandItem, query string) float64 {
+				if query != "match" {
+					return 0
+				}
+				switch item.Label {
+				case "Beta high":
+					return 3
+				case "Beta low":
+					return 2
+				default:
+					return 1
+				}
+			},
+			OnSelect: func(item CommandItem) { chosen = item.Value },
+		})
+	}), 480, 400)
+	check := func(wantSeparators int, wantOptions []string) {
+		t.Helper()
+		var names []string
+		separators := 0
+		for _, info := range r.AccessAll() {
+			switch info.Role {
+			case ui.RoleSeparator:
+				separators++
+			case ui.RoleOption:
+				names = append(names, info.Name)
+				if info.PosInSet != len(names) || info.SetSize != len(wantOptions) {
+					t.Fatalf("separator changed option position: %+v", info)
+				}
+			}
+		}
+		if separators != wantSeparators || !slices.Equal(names, wantOptions) {
+			t.Fatalf("query %q has %d separators and options %v, want %d and %v", query, separators, names, wantSeparators, wantOptions)
+		}
+	}
+	check(4, []string{"Alpha", "Beta low", "Beta high"})
+	query = "match"
+	r.Frame()
+	check(3, []string{"Beta high", "Beta low", "Alpha"})
+	r.Key(0, ui.KeyEnd)
+	requireCommandHighlight(t, r, "Alpha")
+	r.Key(0, ui.KeyEnter)
+	if chosen != "Alpha" {
+		t.Fatalf("trailing separators intercepted choice: %q", chosen)
+	}
+	query, chosen = "empty", ""
+	r.Frame()
+	check(3, nil)
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyEnter)
+	if chosen != "" || !r.HasText("No results found.") {
+		t.Fatalf("separator-only list changed empty state: chosen=%q", chosen)
+	}
+}
+
 func TestCommandPointerSelectionKeepsNativeInputAndDoesNotOverrideKeyboard(t *testing.T) {
 	query, chosen := "", ""
 	r := ui.NewTester(view(func(c *ui.Context) {

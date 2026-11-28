@@ -78,12 +78,12 @@ func TestCommandEmptySearchKeepsRegistrationOrderAndBypassesCustomFilter(t *test
 		called++
 		return 0
 	}}
-	entries := commandEntries(p, "")
+	entries, _ := commandEntries(p, "")
 	if called != 0 || len(entries) != 3 || entries[0].item.Label != "First" {
 		t.Fatalf("empty search filtered or reordered registration order: called=%d entries=%v", called, entries)
 	}
 	p.NoFilter = true
-	entries = commandEntries(p, "unrelated")
+	entries, _ = commandEntries(p, "unrelated")
 	if called != 0 || len(entries) != 3 {
 		t.Fatal("NoFilter did not preserve application-owned results")
 	}
@@ -91,7 +91,7 @@ func TestCommandEmptySearchKeepsRegistrationOrderAndBypassesCustomFilter(t *test
 
 func TestCommandDefaultFuzzyGroupsStayContinuousAndStable(t *testing.T) {
 	p := CommandProps{Items: []CommandItem{{Label: "Other project", Group: "Projects"}, {Label: "Open Project", Group: "Projects"}, {Label: "OP", Group: "Short"}, {Label: "Open Profile", Group: "Projects"}, {Label: "OP", Group: "Short"}}}
-	entries := commandEntries(p, "OP")
+	entries, _ := commandEntries(p, "OP")
 	var names []string
 	for _, entry := range entries {
 		names = append(names, entry.item.Group+":"+entry.item.Label)
@@ -103,7 +103,7 @@ func TestCommandDefaultFuzzyGroupsStayContinuousAndStable(t *testing.T) {
 }
 
 func TestCommandFuzzyUngroupedItemsStayBeforeRankedSections(t *testing.T) {
-	entries := commandEntries(CommandProps{Items: []CommandItem{
+	entries, _ := commandEntries(CommandProps{Items: []CommandItem{
 		{Label: "OP", Group: "Best"}, {Label: "Other project"}, {Label: "Open Project", Group: "Projects"},
 	}}, "OP")
 	if len(entries) != 3 || entries[0].item.Label != "Other project" || entries[1].item.Group != "Best" || entries[2].item.Group != "Projects" {
@@ -146,7 +146,7 @@ func BenchmarkCommandFuzzyTenThousand(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if len(commandEntries(p, "OP99")) == 0 {
+		if entries, _ := commandEntries(p, "OP99"); len(entries) == 0 {
 			b.Fatal("fuzzy search produced no matches")
 		}
 	}

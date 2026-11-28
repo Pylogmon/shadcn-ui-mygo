@@ -28,6 +28,8 @@ type CommandItem struct {
 	// ForceMount keeps this command in the virtual list during filtering.
 	// It stays selectable but is excluded from the matching result count.
 	ForceMount bool
+	// AlwaysRender keeps this separator visible during search.
+	AlwaysRender bool
 }
 
 type CommandProps struct {
@@ -83,12 +85,21 @@ func (k commandKey) highlightKey() string {
 }
 
 type commandEntry struct {
-	item      CommandItem
-	key       commandKey
-	score     float64
-	heading   string
-	separator bool
+	item             CommandItem
+	key              commandKey
+	score            float64
+	heading          string
+	separator        bool
+	alwaysSeparators int
 }
+
+func (entry commandEntry) separators() int {
+	if entry.separator {
+		return entry.alwaysSeparators + 1
+	}
+	return entry.alwaysSeparators
+}
+
 type commandState struct {
 	list                                            ui.ListState
 	items                                           []commandEntry
@@ -101,14 +112,20 @@ type commandState struct {
 	height, rowHeight                               float32
 }
 
-func commandEntries(p CommandProps, query string) []commandEntry {
+func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 	entries := make([]commandEntry, 0, len(p.Items))
 	occurrences := make(map[commandKey]int)
 	filtering := query != "" && !p.NoFilter
+	emptyQuery := strings.TrimSpace(query) == ""
 	separator := false
+	alwaysSeparators := 0
 	for _, item := range p.Items {
 		if item.Separator {
-			separator = true
+			if item.AlwaysRender {
+				alwaysSeparators++
+			} else if emptyQuery {
+				separator = true
+			}
 			continue
 		}
 		if item.Value == "" {
@@ -137,14 +154,19 @@ func commandEntries(p CommandProps, query string) []commandEntry {
 			}
 		}
 		if item.ForceMount || score > 0 && !math.IsNaN(score) {
-			entries = append(entries, commandEntry{item: item, key: key, score: score, separator: separator && len(entries) > 0 && strings.TrimSpace(query) == ""})
+			entries = append(entries, commandEntry{
+				item: item, key: key, score: score,
+				separator: separator && len(entries) > 0, alwaysSeparators: alwaysSeparators,
+			})
 			separator = false
+			alwaysSeparators = 0
 		}
 	}
 	if filtering {
 		groupScores := make(map[string]float64)
 		groupOrder := make(map[string]int)
 		groupSeparators := make(map[string]bool)
+		groupAlwaysSeparators := make(map[string]int)
 		for i, entry := range entries {
 			group := entry.item.Group
 			if _, exists := groupOrder[group]; !exists {
@@ -152,6 +174,12 @@ func commandEntries(p CommandProps, query string) []commandEntry {
 			}
 			groupScores[group] = max(groupScores[group], entry.score)
 			groupSeparators[group] = groupSeparators[group] || entry.separator
+			// A separator before a group follows its heading when sorting
+			// changes which option appears first in the group.
+			if entry.alwaysSeparators > 0 && group != "" && (i == 0 || entries[i-1].item.Group != group) {
+				groupAlwaysSeparators[group] += entry.alwaysSeparators
+				entries[i].alwaysSeparators = 0
+			}
 		}
 		sort.SliceStable(entries, func(i, j int) bool {
 			a, b := entries[i], entries[j]
@@ -170,7 +198,11 @@ func commandEntries(p CommandProps, query string) []commandEntry {
 		for i := range entries {
 			group := entries[i].item.Group
 			if group != "" {
-				entries[i].separator = i > 0 && entries[i-1].item.Group != group && groupSeparators[group]
+				start := i == 0 || entries[i-1].item.Group != group
+				entries[i].separator = i > 0 && start && groupSeparators[group]
+				if start {
+					entries[i].alwaysSeparators += groupAlwaysSeparators[group]
+				}
 			}
 		}
 	}
@@ -184,7 +216,7 @@ func commandEntries(p CommandProps, query string) []commandEntry {
 			entries[i].heading = group
 		}
 	}
-	return entries
+	return entries, alwaysSeparators
 }
 
 func (s *commandState) eligible(i int) bool {
@@ -334,15 +366,20 @@ func (s *commandState) edge(last bool) {
 	}
 }
 
+const commandSeparatorHeight = 9
+
 func commandEntryHeight(entry commandEntry, rowHeight float32) float32 {
-	height := commandOptionHeight(entry.item, rowHeight)
+	height := commandOptionHeight(entry.item, rowHeight) + float32(entry.separators()*commandSeparatorHeight)
 	if entry.heading != "" {
 		height += 28
 	}
-	if entry.separator {
-		height += 9
-	}
 	return height
+}
+
+func drawCommandSeparators(c *ui.Context, count int, color ui.Color) {
+	for range count {
+		ui.Box(c).Height(1).Margin(4, -4).Background(color).Role(ui.RoleSeparator)
+	}
 }
 
 func (s *commandState) page(delta int) {
@@ -486,7 +523,8 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 	}
 	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
 	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
-	s.items = commandEntries(p, *query)
+	var trailingSeparators int
+	s.items, trailingSeparators = commandEntries(p, *query)
 	s.controlled = p.ActiveKey != nil
 	if s.controlled {
 		s.applyActiveKey(*p.ActiveKey)
@@ -554,13 +592,16 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		})
 		// Prefix headings/separators keep native virtual row identities and AX set
 		// positions counting commands rather than decorative section rows.
-		height := float32(8)
+		height := float32(8 + trailingSeparators*commandSeparatorHeight)
 		hasMatch := false
 		for _, entry := range s.items {
 			height += commandEntryHeight(entry, s.rowHeight)
 			hasMatch = hasMatch || !entry.item.ForceMount
 		}
 		count := len(s.items)
+		if trailingSeparators > 0 {
+			count++
+		}
 		if p.Loading {
 			count = 0
 		}
@@ -582,7 +623,12 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		list := ui.List(c, &s.list, count).Height(s.height).FillWidth().Padding(4).Gap(0).Role(ui.RoleListBox).Label(listLabel).Busy(p.Loading).Scrollbars(p.ShowScrollbar)
 		input.Controls(list)
 		list.Draw(func(_ *ui.Painter, r ui.Rect) { s.height = r.H })
-		s.list.Key = func(i int) any { return s.items[i].key }
+		s.list.Key = func(i int) any {
+			if i >= len(s.items) {
+				return "trailing-command-separators"
+			}
+			return s.items[i].key
+		}
 		if s.reveal && s.hasActive {
 			s.list.ScrollIntoView(s.position)
 			s.reveal = false
@@ -590,12 +636,16 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		firstVisible, lastVisible := s.list.Visible()
 		list.Rows(func(row ui.ListRow) {
 			rc, i := row.Context, row.Index
+			if i == len(s.items) {
+				ui.Column(rc).FillWidth().Gap(0).Children(func() {
+					drawCommandSeparators(rc, trailingSeparators, t.Border)
+				})
+				return
+			}
 			entry := s.items[i]
 			item := entry.item
 			ui.Column(rc).FillWidth().Gap(0).Children(func() {
-				if entry.separator {
-					ui.Box(rc).Height(1).Margin(4, -4).Background(t.Border).Role(ui.RoleSeparator)
-				}
+				drawCommandSeparators(rc, entry.separators(), t.Border)
 				if entry.heading != "" {
 					ui.Text(rc, entry.heading).Height(28).Padding(6, 8).FontSize(12).FontWeight(500).TextColor(t.MutedForeground).Role(ui.RoleHeading).Level(3)
 				}
