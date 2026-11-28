@@ -58,6 +58,8 @@ control.ToggleGroup(c, &formatting, control.ToggleGroupProps{
 
 Spacing 为 nil 使用 8 DIP，指向零则合并边框和外角；Vertical 支持竖向组合。单选组允许取消当前值。`Changed()` 与值回调在同一次用户事件中报告，空闲帧不重复；回调得到独立的 slice。
 
+描边按钮合并时，整组使用一层外阴影。留有间距时，每个描边按钮有自己的阴影。组内按钮保留自身内容宽度，获得焦点的合并按钮会绘制在邻项上方，让焦点环经过接缝时仍清楚可见。[固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1370)
+
 传入 `nil` 作为状态绑定时，Toggle 和 Toggle Group 会在组件内保存状态。
 `DefaultPressed` 与 `DefaultValues` 只在挂载时读取。传入指针时，以调用方的值为准。
 例如 `control.Toggle(c, nil, "Bookmark", control.ToggleProps{DefaultPressed: true})`

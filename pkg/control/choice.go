@@ -516,6 +516,10 @@ type ToggleProps struct {
 }
 
 func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
+	return toggle(c, on, label, p, true)
+}
+
+func toggle(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow bool) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
 	var root ui.Element
@@ -548,7 +552,10 @@ func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
 	}
 	motion.ApplyTransition(c, root)
 	if p.Outline {
-		root.Border(1, t.Input).Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+		root.Border(1, t.Input)
+		if outlineShadow {
+			toggleOutlineShadow(root)
+		}
 	}
 	if p.Icon != nil && label != "" {
 		edge := float32(8)
@@ -603,6 +610,10 @@ func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
 	return ButtonGroupItem(c, root)
 }
 
+func toggleOutlineShadow(element ui.Element) {
+	element.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+}
+
 type ToggleGroupProps struct {
 	// AlignSelf positions the group across its parent's axis; zero is Start.
 	AlignSelf                   ui.Align
@@ -635,6 +646,10 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		gap = *p.Spacing
 	}
 	root := ui.Row(c).Gap(gap).AlignSelf(p.AlignSelf).FocusGroup(axis).Orientation(axis).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Invalid(p.Invalid)
+	if gap == 0 && p.Outline {
+		root.Radius(theme.TokensOf(c).RadiusMD()).DimDisabled(false)
+		toggleOutlineShadow(root)
+	}
 	if selected == nil {
 		selected = ui.Local(root, choiceToggleValues, func() []string { return slices.Clone(p.DefaultValues) })
 	}
@@ -665,7 +680,7 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 					return p.OnBeforeValueChange(slices.Clone(next))
 				}
 			}
-			button := Toggle(c.Key(key), &on, optionLabel(item), props)
+			button := toggle(c.Key(key), &on, optionLabel(item), props, gap != 0).Shrink(0)
 			if p.NoLoop {
 				button.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Items, axis, direction) })
 			}
@@ -774,7 +789,7 @@ func joinChoiceButtons(c *ui.Context, buttons []ui.Element, vertical, outline bo
 			}
 		}
 		button.Radius(corners[0], corners[1], corners[2], corners[3]).PaddingX(8)
-		if button.FocusVisible() {
+		if button.Focused() {
 			button.ZIndex(1)
 		}
 	}

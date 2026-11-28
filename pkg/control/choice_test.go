@@ -406,6 +406,92 @@ func TestChoiceDefaultToggleIconSizeAndActualHoverFill(t *testing.T) {
 	}
 }
 
+func TestJoinedOutlineToggleGroupPaintsOneShadowAndKeepsFocusRing(t *testing.T) {
+	for _, direction := range []string{"LTR", "RTL", "vertical"} {
+		t.Run(direction, func(t *testing.T) {
+			var selected []string
+			spacing := float32(0)
+			white := ui.RGB(255, 255, 255)
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				tokens := theme.Preset("blue", false)
+				tokens.Background, tokens.Input, tokens.Ring = white, white, ui.RGB(255, 0, 0)
+				theme.Scope(c, tokens).Fill().Padding(25).Background(white).Children(func() {
+					ToggleGroup(c, &selected, ToggleGroupProps{
+						Label: "Tools", Vertical: direction == "vertical", Outline: true, Spacing: &spacing,
+						Items:       []Option{{Value: "a", Label: "Tool A"}, {Value: "b", Label: "Tool B"}},
+						ItemContent: func(*ui.Context, Option, bool) {},
+					})
+				})
+			}, 160, 160, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			if direction == "RTL" {
+				r.SetDirection(ui.RightToLeft)
+			}
+			group := choiceAccess(t, r, ui.RoleGroup, "Tools").Bounds
+			x, y := int(group.X+group.W/2), int(group.Y+group.H/2)
+			image := r.Image()
+			for offset := -2; offset <= 2; offset++ {
+				px, py := x+offset, y
+				if direction == "vertical" {
+					px, py = x, y+offset
+				}
+				if pixel := image.RGBAAt(px, py); pixel != (color.RGBA{255, 255, 255, 255}) {
+					t.Fatalf("joined seam at %d,%d contains an item shadow: %v", px, py, pixel)
+				}
+			}
+			if pixel := image.RGBAAt(x, int(group.Y+group.H)); pixel.R >= 255 || pixel.R != pixel.G || pixel.R != pixel.B {
+				t.Fatalf("group outer shadow is missing or tinted: %v", pixel)
+			}
+			r.Key(0, ui.KeyTab)
+			first := choiceAccess(t, r, ui.RoleToggleButton, "Tool A")
+			pixel := r.Image().RGBAAt(int(first.Bounds.X+first.Bounds.W/2), int(first.Bounds.Y)-1)
+			if !first.Focused || pixel.R < 245 || pixel.G >= 240 || pixel.B >= 240 {
+				t.Fatalf("joined button lost its own focus ring: focus=%t pixel=%v", first.Focused, pixel)
+			}
+			r.ClickAt(10, 10)
+			spacing = 8
+			r.Frame()
+			group = choiceAccess(t, r, ui.RoleGroup, "Tools").Bounds
+			first = choiceAccess(t, r, ui.RoleToggleButton, "Tool A")
+			x, y = int(group.X+group.W/2), int(group.Y+group.H/2)
+			if direction != "vertical" {
+				y = int(group.Y + group.H)
+			}
+			image = r.Image()
+			if gap := image.RGBAAt(x, y); gap != (color.RGBA{255, 255, 255, 255}) {
+				t.Fatalf("separate items retained a group shadow in their gap: %v", gap)
+			}
+			if outside := image.RGBAAt(int(first.Bounds.X+first.Bounds.W/2), int(first.Bounds.Y+first.Bounds.H)); outside.R >= 255 {
+				t.Fatal("separate outline button lost its own shadow")
+			}
+		})
+	}
+}
+
+func TestToggleGroupItemsKeepTheirIntrinsicWidthUnderConstraint(t *testing.T) {
+	var selected []string
+	constrained := false
+	r := tester(func(c *ui.Context) {
+		group := ToggleGroup(c, &selected, ToggleGroupProps{
+			Items: []Option{{Value: "left", Label: "Align left with the page"}, {Value: "right", Label: "Align right with the page"}},
+		})
+		if constrained {
+			group.Width(130)
+		}
+	})
+	widths := func() [2]float32 {
+		return [2]float32{
+			choiceAccess(t, r, ui.RoleToggleButton, "Align left with the page").Bounds.W,
+			choiceAccess(t, r, ui.RoleToggleButton, "Align right with the page").Bounds.W,
+		}
+	}
+	natural := widths()
+	constrained = true
+	r.Frame()
+	if got := widths(); natural[0]+natural[1] <= 130 || got != natural {
+		t.Fatalf("width constraint shrank the buttons: natural=%v constrained=%v", natural, got)
+	}
+}
+
 func TestChoiceStableOptionIdentityKeepsNativeFocusAcrossReorder(t *testing.T) {
 	for _, toggles := range []bool{false, true} {
 		t.Run(fmt.Sprint(toggles), func(t *testing.T) {
