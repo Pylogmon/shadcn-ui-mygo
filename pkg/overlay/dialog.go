@@ -28,7 +28,8 @@ type DialogProps struct {
 	Width, Height, MaxHeight                    float32
 	HideClose, HideHeader                       bool
 	PreventOutsideDismiss, PreventEscapeDismiss bool
-	// InitialFocus and ReturnFocus identify real controls, never frame Elements.
+	// InitialFocus and ReturnFocus identify controls available during the
+	// corresponding opening and closing transitions.
 	InitialFocus, ReturnFocus *ui.Handle
 	// ContentPadding/Gap accept explicit zero; nil uses the current style. Padding
 	// insets the content, header and footer, not the scroll viewport.
@@ -106,7 +107,7 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		if s.returnPending {
 			s.returnPending = false
 			if p.returnFocus != nil {
-				p.returnFocus.Focus(c)
+				focusModalTarget(c, marker, p.returnFocus, open, false)
 			}
 		}
 		if s.closePending {
@@ -202,7 +203,7 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		}
 	}
 	if opening && p.initialFocus != nil && *open {
-		p.initialFocus.Focus(c)
+		focusModalTarget(c, marker, p.initialFocus, open, true)
 	}
 	if before && !*open {
 		s.closing = true
@@ -240,6 +241,20 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		s.painted = false
 	}
 	return result
+}
+
+func focusModalTarget(c *ui.Context, marker ui.Element, target *ui.Handle, open *bool, wantOpen bool) {
+	// Resolve after the current window builds, including targets declared
+	// after the modal. Focus the current element once: a Handle request
+	// would keep waiting for a target that is absent during this transition.
+	marker.SetChanged().OnChange(func() {
+		if *open != wantOpen {
+			return
+		}
+		if element := c.Resolve(*target); element.Valid() && !element.IsDisabled() {
+			element.Focus()
+		}
+	})
 }
 
 // Wait for the committed tree, including native focus changes, before

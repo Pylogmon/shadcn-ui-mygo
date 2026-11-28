@@ -102,6 +102,68 @@ func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 	}
 }
 
+func TestNestedDialogFocusTargetsAreResolvedOncePerTransition(t *testing.T) {
+	for _, scenario := range []string{"absent", "disabled"} {
+		t.Run(scenario, func(t *testing.T) {
+			outer, inner := true, false
+			initialAvailable, returnAvailable := false, false
+			var initial, restore ui.Handle
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				Dialog(c, &outer, DialogProps{Title: "Parent dialog", HideClose: true}, func() {
+					ui.Button(c, "Continue in parent")
+					if ui.Button(c, "Open child").Clicked() {
+						inner = true
+					}
+					Dialog(c, &inner, DialogProps{Title: "Child dialog", HideClose: true, InitialFocus: &initial, ReturnFocus: &restore}, func() {
+						ui.Button(c, "Continue in child")
+						if initialAvailable || scenario == "disabled" {
+							ui.Button(c, "Initial target").Bind(&initial).Disabled(!initialAvailable)
+						}
+					})
+					if returnAvailable || scenario == "disabled" {
+						ui.Button(c, "Return target").Bind(&restore).Disabled(!returnAvailable)
+					}
+				})
+			}), 580, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			click := func(label string) {
+				t.Helper()
+				if err := r.Click(label); err != nil {
+					t.Fatal(err)
+				}
+			}
+			click("Open child")
+			if !r.Focused("Continue in child") {
+				t.Fatal("no native focus fallback when the initial target was unavailable")
+			}
+			initialAvailable = true
+			r.Frame()
+			r.Frame()
+			if !r.Focused("Continue in child") {
+				t.Fatalf("a stale opening request moved focus: %v", focusedModalControls(r))
+			}
+			r.Key(0, ui.KeyEscape)
+			if inner || !outer {
+				t.Fatal("Escape did not close only the child")
+			}
+			click("Continue in parent")
+			returnAvailable = true
+			r.Frame()
+			r.Frame()
+			if !r.Focused("Continue in parent") {
+				t.Fatalf("a stale closing request moved focus: %v", focusedModalControls(r))
+			}
+			click("Open child")
+			if !r.Focused("Initial target") {
+				t.Fatal("next opening ignored an available initial target")
+			}
+			r.Key(0, ui.KeyEscape)
+			if !r.Focused("Return target") || r.FramePending() {
+				t.Fatalf("return target declared after dialog did not get focus: %v", focusedModalControls(r))
+			}
+		})
+	}
+}
+
 func focusedModalControls(r *ui.Tester) []string {
 	var names []string
 	for _, a := range r.AccessAll() {

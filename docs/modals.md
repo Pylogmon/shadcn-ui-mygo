@@ -24,7 +24,7 @@ overlay.Dialog(c, &open, overlay.DialogProps{
 })
 ```
 
-使用稳定 `ui.Handle` 指定初始焦点和返回焦点；不要保留跨帧 `ui.Element`。嵌套模态建议明确传 `ReturnFocus`：当前 MyGo 在某些嵌套关闭次序下会先聚焦父模态首控件，显式 Handle 可确保返回指定的触发器。退出期间保留动画像素，内容立即禁止输入并移出无障碍树；重开会反转退出。
+使用稳定的 `ui.Handle` 指定初始焦点和返回焦点。组件在对应的开关过渡中解析一次目标，缺席或禁用时沿用 MyGo 的原生焦点处理。同一窗口中写在弹窗之后的控件也可以作为目标。嵌套模态可以用 `ReturnFocus` 指定触发器，避开 MyGo 优先聚焦父模态首控件的情况。退出期间保留动画像素，内容立即禁止输入并移出无障碍树。重开会反转退出。
 
 `Dialog`、`Sheet`、`AlertDialog` 和 `Drawer` 可用 `OnBeforeDismiss` 判断一次用户关闭请求。回调收到 `ModalDismissOutsidePress`、`ModalDismissEscape`、`ModalDismissCloseButton` 或 `ModalDismissSwipe`。返回 `false` 会保留弹窗和草稿，抽屉被拒绝的滑动会回到原吸附点。`PreventOutsideDismiss` 等固定规则先于回调生效。应用仍可直接更新 `open`，例如完成保存后关闭。 [Base UI Dialog 关闭原因](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/dialog/root/DialogRoot.tsx#L92-L103)
 
