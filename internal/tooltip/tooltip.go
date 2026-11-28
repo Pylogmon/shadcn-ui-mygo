@@ -18,6 +18,10 @@ type hoverContact struct {
 	point   ui.Point
 }
 
+// MyGo aims a nearby finger at a pressable element up to this many DIPs
+// from the raw contact, which remains attached to its original hit chain.
+const nativeTouchReach = 14
+
 // HoverAllowed distinguishes a hover-capable pointer from the compatibility
 // pointer events sent with a touch contact. Keyboard focus is independent.
 func HoverAllowed(c *ui.Context, anchor ui.Element) bool {
@@ -26,12 +30,31 @@ func HoverAllowed(c *ui.Context, anchor ui.Element) bool {
 	}
 	contact := len(anchor.Touches()) != 0
 	s := ui.Local(anchor, hoverContactKey{}, func() hoverContact { return hoverContact{} })
-	if !contact && (!s.blocked || !anchor.Hovered()) {
+	if !contact && !anchor.Hovered() {
 		s.blocked = false
 		return true
 	}
 	root := c.Root()
+	var fingers []ui.Touch
+	if !contact {
+		fingers = root.Touches()
+		if len(fingers) == 0 && !s.blocked {
+			return true
+		}
+	}
 	x, y, over := root.PointerPosition()
+	if over {
+		for _, finger := range fingers {
+			dx, dy := x-finger.X, y-finger.Y
+			if dx*dx+dy*dy <= nativeTouchReach*nativeTouchReach {
+				contact = true
+				break
+			}
+		}
+	}
+	if !contact && !s.blocked {
+		return true
+	}
 	x, y = root.LocalToWindow(x, y)
 	point := ui.Point{X: x, Y: y}
 	if contact {

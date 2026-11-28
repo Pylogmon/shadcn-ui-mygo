@@ -122,7 +122,7 @@ Navigation 页的 Project actions、File 和 Project workspace 右键菜单共�
 
 平台主题的弹层从子窗口主题取得圆角和底色，子控件也按该底色计算可读性。父窗口调整主题圆角时，已打开的 NativeHoverCard 沿用现有窗口。Windows 在自绘与平台主题之间切换时，仍按原生窗口类更新系统阴影与轮廓。
 
-窗内、独立窗口和平台主题 Hover Card 都由鼠标悬停或键盘聚焦打开。用手指轻点链接时直接激活链接。已经打开的预览仍可接收原生按钮和链接操作。 [固定 Base UI Preview Card 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/preview-card/trigger/PreviewCardTrigger.tsx)
+窗内、独立窗口和平台主题 Hover Card 都由鼠标悬停或键盘聚焦打开。用手指轻点链接时直接激活链接，包括 MyGo 把落在链接边缘附近的手指引向该链接的情况。已经打开的预览仍可接收原生按钮和链接操作。 [固定 Base UI Preview Card 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/preview-card/trigger/PreviewCardTrigger.tsx)
 
 键盘进入的窗口交接期间，父窗口和子窗口的绘制活跃状态可能短暂都未更新。`Host.FocusState(key)` 通过可选 `FocusSurface.IsFocused()` 查询实际键盘所有权；`Host.ApplicationState()` 通过可选后端 `ApplicationActive() bool` 区分应用交接与失活。标准 MyGo 后端提供两种查询，未知后端保留明确的 unknown 状态，不把继承的活跃外观猜成真实焦点。
 

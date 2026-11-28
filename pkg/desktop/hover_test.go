@@ -851,6 +851,63 @@ func TestHoverCardTouchActivatesLinkWithoutPreview(t *testing.T) {
 	}
 }
 
+func TestHoverSurfacesIgnoreNativeTouchAimedAtNearbyLink(t *testing.T) {
+	for _, kind := range []string{"hover-card", "tooltip"} {
+		t.Run(kind, func(t *testing.T) {
+			backend := &hoverBackend{}
+			host := NewHostWithBackend(backend)
+			router := ui.NewRouter("/")
+			var changes []bool
+			onOpen := func(open bool) { changes = append(changes, open) }
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.DisableAnimations()
+				host.BeginFrame()
+				defer host.EndFrame()
+				router.View(c, func(_ *ui.Route) {
+					ui.Scroll(c).Size(300, 180).Children(func() {
+						anchor := ui.Link(c, "Profile link", "/profile").Absolute().Left(80).Top(44).Size(125, 40)
+						var err error
+						if kind == "hover-card" {
+							err = HoverCard(c, host, "profile", anchor, HoverCardProps{
+								OpenDelay: 60 * time.Millisecond, OnOpenChange: onOpen,
+							}, func(c *ui.Context) { ui.Text(c, "Profile preview") })
+						} else {
+							err = Tooltip(c, host, "profile", anchor, "Profile hint", TooltipProps{
+								KeepOpenOnPress: true, OpenDelay: 60 * time.Millisecond, OnOpenChange: onOpen,
+							})
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+						ui.Box(c).Height(420).Shrink(0)
+					})
+				})
+			}, 360, 240)
+			link, ok := parent.AccessByRole(ui.RoleLink, "Profile link")
+			if !ok {
+				t.Fatal("missing link")
+			}
+			x, y := link.Bounds.X-2, link.Bounds.Y+link.Bounds.H/2
+			parent.TouchDown(1, x, y)
+			parent.FingerDown(x, y)
+			parent.Advance(350 * time.Millisecond)
+			if host.IsOpen("profile") || len(backend.surfaces) != 0 || len(changes) != 0 {
+				t.Fatalf("touch reach opened a mouse preview: %v", changes)
+			}
+			parent.TouchUp(1, x, y)
+			parent.FingerUp(x, y)
+			if router.Location() != "/profile" || len(changes) != 0 {
+				t.Fatalf("aimed tap should navigate without a preview: location=%q changes=%v", router.Location(), changes)
+			}
+			parent.Move(x+24, y)
+			parent.Advance(80 * time.Millisecond)
+			if !host.IsOpen("profile") || !slices.Equal(changes, []bool{true}) {
+				t.Fatalf("a later mouse movement should restore hover: %v", changes)
+			}
+		})
+	}
+}
+
 func TestNativeTooltipDefaultOpenAndNativeClose(t *testing.T) {
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)
