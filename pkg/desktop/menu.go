@@ -13,9 +13,11 @@ import (
 )
 
 type MenuProps struct {
-	selectList       bool
-	Items            []overlay.MenuItem
-	Label            string
+	selectList bool
+	Items      []overlay.MenuItem
+	Label      string
+	// Width overrides the root panel width in DIPs. Without an override,
+	// ContextMenu measures standard rows. Menu and custom rows default to 192.
 	Width, MaxHeight float32
 	// ItemHeight is the full height of each themed row, including ItemContent.
 	// Non-positive or non-finite values use a font-aware row of at least 32 DIPs. NativeMenu
@@ -116,13 +118,22 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		return result, nil
 	}
 	width, maxHeight := p.Width, p.MaxHeight
+	fontSize := theme.ControlFontSize(c, 14, p.FontSize)
+	const contextMinimumWidth = 144
+	fitContextWidth := manual && p.Width <= 0 && p.ItemContent == nil
+	var submenuMinWidth float32
+	if manual && p.ItemContent == nil {
+		submenuMinWidth = 128
+	}
 	if width <= 0 {
 		width = 192
+	}
+	if fitContextWidth && willOpen {
+		width = menuPanelIntrinsicWidth(c, p.Items, fontSize, contextMinimumWidth)
 	}
 	if maxHeight <= 0 {
 		maxHeight = 480
 	}
-	fontSize := theme.ControlFontSize(c, 14, p.FontSize)
 	itemHeight := themedMenuItemHeight(p.ItemHeight, fontSize)
 	groupHeight := menuGroupHeight(fontSize)
 	stamp := menuItemsStamp(p.Items)
@@ -162,7 +173,11 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 			closeMenu()
 			return
 		}
-		MenuContent(child, state, p.Items, MenuContentProps{selectList: p.selectList, fontSize: fontSize, Label: p.Label, Width: width, MaxHeight: maxHeight, ItemHeight: itemHeight, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
+		currentWidth := width
+		if fitContextWidth {
+			currentWidth = menuPanelIntrinsicWidth(child, p.Items, fontSize, contextMinimumWidth)
+		}
+		MenuContent(child, state, p.Items, MenuContentProps{selectList: p.selectList, fontSize: fontSize, submenuMinWidth: submenuMinWidth, Label: p.Label, Width: currentWidth, MaxHeight: maxHeight, ItemHeight: itemHeight, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
 			OnChoose: func(value string) {
 				chose = true
 				if p.OnChoose != nil {

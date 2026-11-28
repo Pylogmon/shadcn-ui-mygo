@@ -41,7 +41,7 @@ func (s *MenuState) Reset() { *s = MenuState{focus: true} }
 type MenuContentProps struct {
 	selectList       bool
 	fontSize         float32
-	fitSubmenuWidth  bool
+	submenuMinWidth  float32
 	Label            string
 	Width, MaxHeight float32
 	// ItemHeight is the full row height in DIPs, including custom ItemContent.
@@ -420,7 +420,7 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 		fontSize = theme.ControlFontSize(c, 14, p.FontSize)
 	}
 	widthForPath := func(path []string) float32 {
-		return menuPathWidth(c, items, path, width, fontSize, p.fitSubmenuWidth)
+		return menuPathWidth(c, items, path, width, fontSize, p.submenuMinWidth)
 	}
 	itemHeight := themedMenuItemHeight(p.ItemHeight, fontSize)
 	groupHeight := menuGroupHeight(fontSize)
@@ -742,7 +742,7 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 
 // Each submenu can override the original fallback or size its standard rows.
 // Resolve the current owner on every independent child build.
-func menuPathWidth(c *ui.Context, items []overlay.MenuItem, path []string, fallback, fontSize float32, fit bool) float32 {
+func menuPathWidth(c *ui.Context, items []overlay.MenuItem, path []string, fallback, fontSize, minimum float32) float32 {
 	var owner *overlay.MenuItem
 	for _, key := range path {
 		index := menuItemIndex(items, key)
@@ -758,8 +758,8 @@ func menuPathWidth(c *ui.Context, items []overlay.MenuItem, path []string, fallb
 	if owner.SubmenuWidth > 0 {
 		return owner.SubmenuWidth
 	}
-	if fit {
-		return menuPanelIntrinsicWidth(c, items, fontSize, 128)
+	if minimum > 0 {
+		return menuPanelIntrinsicWidth(c, items, fontSize, minimum)
 	}
 	return fallback
 }

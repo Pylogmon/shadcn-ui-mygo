@@ -279,8 +279,10 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 	item := p.Items[active]
 	fitContentWidth := p.Width <= 0 && p.ItemContent == nil
 	fontSize := float32(0)
+	submenuMinWidth := float32(0)
 	if fitContentWidth {
 		fontSize = theme.ControlFontSize(c, 14, 0)
+		submenuMinWidth = 128
 	}
 	width := float32(144)
 	if s.Open {
@@ -333,7 +335,7 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 		selectedInEvent := false
 		MenuContent(child.Key("menubar-menu:"+s.Active), &s.menu, currentItem.Items, MenuContentProps{
 			Label: currentItem.Label, Width: currentWidth, MaxHeight: maxHeight,
-			fontSize: fontSize, fitSubmenuWidth: fitContentWidth,
+			fontSize: fontSize, submenuMinWidth: submenuMinWidth,
 			KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
 			OnChoose: func(value string) {
 				selectedInEvent = true

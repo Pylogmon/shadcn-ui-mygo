@@ -351,9 +351,10 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	s.tester.Frame()
 	r.Frame()
 	dialogSubmenu, _ := s.tester.AccessByRole(ui.RoleMenu, "More Options")
-	if dialogSubmenu.Bounds.W != 192 {
-		t.Fatalf("unsized source submenu lost shared192 fallback: %v", dialogSubmenu.Bounds)
+	if dialogSubmenu.Bounds.W < 128 || dialogSubmenu.Bounds.W >= float32(s.spec.Width) {
+		t.Fatalf("unsized source submenu did not measure its own content: %v", dialogSubmenu.Bounds)
 	}
+	s.tester.SetSize(s.spec.Width+int(dialogSubmenu.Bounds.W)+4, max(s.spec.Height, 240))
 	contextCompositionSnapshot(t, s.tester, "context-dialog-submenu-flyout-dark")
 	if err := s.tester.Click("Save Page..."); err != nil {
 		t.Fatal(err)
