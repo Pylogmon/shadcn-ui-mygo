@@ -8,6 +8,7 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/unicode/bidi"
 )
 
 type Variant uint8
@@ -252,10 +253,26 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 		}
 		if label != "" {
 			text := ui.Text(c, label).SingleLine()
+			if buttonHasRTLText(label) {
+				// Shape RTL runs without re-breaking at their measured width.
+				// A constrained button still clips the caption to its own box.
+				text.NoWrap().ClipX()
+			}
 			if p.Variant == Link && b.Hovered() && !p.Disabled && !p.Loading {
 				text.Underline().UnderlineOffset(4)
 			}
 		}
 	})
 	return ButtonGroupItem(c, b)
+}
+
+func buttonHasRTLText(label string) bool {
+	for _, r := range label {
+		properties, _ := bidi.LookupRune(r)
+		switch properties.Class() {
+		case bidi.R, bidi.AL:
+			return true
+		}
+	}
+	return false
 }

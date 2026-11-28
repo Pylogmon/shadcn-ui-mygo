@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
 	"testing"
@@ -122,6 +123,50 @@ func TestButtonSoftDisabledAndLoading(t *testing.T) {
 			after := r.Image().RGBAAt(int(a.Bounds.X+4), int(a.Bounds.Y+a.Bounds.H/2))
 			if calls != 0 || before != after {
 				t.Fatalf("disabled/loading action changed: calls=%d fill=%v→%v", calls, before, after)
+			}
+		})
+	}
+}
+
+func TestButtonPreservesPaintedBidirectionalCaption(t *testing.T) {
+	const mixed = "رسالة reader@example.com"
+	captions := []string{"التالي", "البريد الإلكتروني", mixed, "שכחת את הסיסמה?"}
+	icon := ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="currentColor"><path d="M3 3h10v10H3z"/></svg>`))
+	for _, direction := range []ui.Direction{ui.RightToLeft, ui.LeftToRight} {
+		t.Run(direction.String(), func(t *testing.T) {
+			reference := false
+			tokens := theme.Preset("blue", true)
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Scope(c, tokens).Fill().Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
+					ui.Column(c).Direction(direction).Padding(20).Gap(8).Children(func() {
+						for index, caption := range captions {
+							props := ButtonProps{Label: caption, Variant: Outline, Size: Small}
+							if index%2 == 1 {
+								props.Icon = icon
+							}
+							area := c.Key(index)
+							if reference {
+								Button(area, "", props).Width(260).Children(func() {
+									ui.Text(area, caption).NoWrap()
+								})
+							} else {
+								Button(area, caption, props).Width(260)
+							}
+						}
+					})
+				})
+			}, 380, 260, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+			painted := append([]byte(nil), r.Image().Pix...)
+			reference = true
+			r.Frame()
+			if !bytes.Equal(painted, r.Image().Pix) {
+				t.Fatal("button label pixels differ from the complete native glyph run despite available space")
+			}
+			reference = false
+			r.Frame()
+			r.Key(0, ui.KeyTab)
+			if !r.Focused(captions[0]) {
+				t.Fatal("complete label shaping changed the native button focus")
 			}
 		})
 	}
