@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -41,13 +42,16 @@ type DataTableState struct {
 	ownSelection   bool
 }
 type DataTableProps[T any] struct {
-	Columns                                  []DataColumn[T]
-	Rows                                     []T
-	Key                                      func(T) any
-	Search                                   func(T, string) bool
-	Label                                    string
-	Searchable, ShowColumnToggle, Selectable bool
-	FilterPlaceholder                        string
+	Columns                      []DataColumn[T]
+	Rows                         []T
+	Key                          func(T) any
+	Search                       func(T, string) bool
+	Label                        string
+	Searchable, ShowColumnToggle bool
+	// Selectable enables row checkboxes and a mixed-state header checkbox
+	// that toggles the current page without changing other pages' selection.
+	Selectable        bool
+	FilterPlaceholder string
 	// SelectionActions receives selected records from the complete source, not
 	// just the visible page. The caller decides what each action does.
 	SelectionActions func([]T)
@@ -232,6 +236,33 @@ func dataRecordKey[T any](p DataTableProps[T], row dataRecord[T]) any {
 	return row.index
 }
 
+func dataPageCheckbox[T any](c *ui.Context, state *DataTableState, p DataTableProps[T], rows []dataRecord[T]) {
+	selected := 0
+	for _, row := range rows {
+		if state.Selection.Has(dataRecordKey(p, row)) {
+			selected++
+		}
+	}
+	checked := ui.CheckOff
+	if selected > 0 {
+		checked = ui.CheckMixed
+		if selected == len(rows) {
+			checked = ui.CheckOn
+		}
+	}
+	if control.CheckboxState(c, &checked, "Select page", control.CheckboxProps{Disabled: len(rows) == 0, Content: func(*ui.Context) {}}).Changed() {
+		for _, row := range rows {
+			key := dataRecordKey(p, row)
+			if checked == ui.CheckOn {
+				state.Selection.Add(key)
+			} else {
+				state.Selection.Remove(key)
+			}
+		}
+		c.Invalidate()
+	}
+}
+
 // DataTableFacetFilter is a composable multi-select facet popup. Its counts
 // typically come from DataFacetValues, which honors the other active filters.
 func DataTableFacetFilter(c *ui.Context, state *DataTableState, column, label string, options []DataFacet) ui.Element {
@@ -264,35 +295,6 @@ func DataTableFacetFilter(c *ui.Context, state *DataTableState, column, label st
 
 func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T]) ui.Element {
 	t := theme.TokensOf(c)
-	rows, filtered := dataRecords(state, p)
-	total := len(filtered)
-	columns := []ui.TableColumn{}
-	visible := []int{}
-	if p.Selectable {
-		columns = append(columns, ui.TableColumn{ID: "__selection", Title: "Select", Width: 54, Fixed: true})
-		visible = append(visible, -1)
-	}
-	for i, col := range p.Columns {
-		id := dataColumnID(col)
-		if state.Hidden[id] && !col.AlwaysVisible {
-			continue
-		}
-		columns = append(columns, ui.TableColumn{ID: id, Title: col.Title, Width: col.Width, MinWidth: col.MinWidth, MaxWidth: col.MaxWidth, Align: col.Align, Fixed: col.Fixed, RowHeader: col.RowHeader, Sortable: !col.Unsortable && !col.RowHeader})
-		visible = append(visible, i)
-	}
-	state.List.Sort = &state.Sort
-	if p.Key != nil || p.Selectable {
-		state.List.Key = func(i int) any { return dataRecordKey(p, rows[i]) }
-	} else {
-		state.List.Key = nil
-	}
-	if p.Selectable {
-		state.List.Selection = &state.Selection
-		state.ownSelection = true
-	} else if state.ownSelection {
-		state.List.Selection = nil
-		state.ownSelection = false
-	}
 	root := ui.Column(c).FillWidth().Gap(12)
 	return root.Children(func() {
 		if p.Searchable || p.ShowColumnToggle || p.Toolbar != nil {
@@ -324,10 +326,54 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 				}
 			})
 		}
+		// A toolbar can update the filter or page during this build. The
+		// header and body must both act on the resulting page.
+		rows, filtered := dataRecords(state, p)
+		total := len(filtered)
+		columns := []ui.TableColumn{}
+		visible := []int{}
+		if p.Selectable {
+			columns = append(columns, ui.TableColumn{ID: "__selection", Width: 54, Fixed: true})
+			visible = append(visible, -1)
+		}
+		for i, col := range p.Columns {
+			id := dataColumnID(col)
+			if state.Hidden[id] && !col.AlwaysVisible {
+				continue
+			}
+			columns = append(columns, ui.TableColumn{ID: id, Title: col.Title, Width: col.Width, MinWidth: col.MinWidth, MaxWidth: col.MaxWidth, Align: col.Align, Fixed: col.Fixed, RowHeader: col.RowHeader, Sortable: !col.Unsortable && !col.RowHeader})
+			visible = append(visible, i)
+		}
+		state.List.Sort = &state.Sort
+		if p.Key != nil || p.Selectable {
+			state.List.Key = func(i int) any { return dataRecordKey(p, rows[i]) }
+		} else {
+			state.List.Key = nil
+		}
+		if p.Selectable {
+			state.List.Selection = &state.Selection
+			state.ownSelection = true
+		} else if state.ownSelection {
+			state.List.Selection = nil
+			state.ownSelection = false
+		}
 		if len(columns) > 0 {
 			height := p.Height
 			if height <= 0 {
 				height = float32(max(len(rows), 1)+1) * 40
+			}
+			headerCell := state.List.HeaderCell
+			if p.Selectable {
+				defer func() { state.List.HeaderCell = headerCell }()
+				state.List.HeaderCell = func(cell ui.Element, col int) {
+					if visible[col] < 0 {
+						cell.Label("Select")
+						dataPageCheckbox(c, state, p, rows)
+					}
+					if headerCell != nil {
+						headerCell(cell, col)
+					}
+				}
 			}
 			ui.Table(c, &state.List, columns, len(rows), func(row, col int) {
 				record := rows[row]
@@ -367,11 +413,6 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 					}
 				}
 				ui.Text(c, fmt.Sprintf("%d of %d row(s) selected.", selectedFiltered, total)).Grow(1).FontSize(13).TextColor(t.MutedForeground)
-				if tableAction(c, "Select page", len(rows) == 0).Clicked() {
-					for _, row := range rows {
-						state.Selection.Add(dataRecordKey(p, row))
-					}
-				}
 				if tableAction(c, "Clear selection", state.Selection.Len() == 0).Clicked() {
 					state.Selection.Clear()
 				}

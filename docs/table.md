@@ -41,6 +41,12 @@ Selected只标记应用已选择的行；Expanded为true时应用源中后代ari
 
 TableWith提供真实Table/Row/Cell/ColumnHeader/RowHeader、索引与跨列语义；单元格中的控件各自保留键盘和辅助技术行为。完整平台、屏幕阅读器、字体与视觉矩阵继续记录在 [parity.md](parity.md)。
 
+## Data Table 分页选择
+
+`DataTableProps.Selectable` 启用行复选框和表头的 `Select page` 复选框。表头会显示未选、部分选中和全部选中三种状态。用鼠标或空格键可以切换当前页，其他页的选择按行键保留。没有匹配行时，表头复选框禁用。`Clear selection` 会清除所有页面的选择。 [shadcn/ui Data Table](https://ui.shadcn.com/docs/components/base/data-table#row-selection)
+
+搜索或 `Toolbar` 更新筛选条件后，表头和表体使用同一批当前页数据。`List.HeaderCell` 仍可定制各列表头。
+
 ## Gallery 上游示例
 
 在 Gallery 搜索 **Table** 或 **表格** 可直达 12 个配置，包括文档的发票、用法、页脚、行操作、英阿希三语，以及 Create 的基础表格、页脚、人员、徽标、行操作、下拉选择和数字输入。首次打开显示七条发票。带页脚的示例保留三列跨度和源中写死的 `$2,500.00`，三条发票的配置也使用该原值。

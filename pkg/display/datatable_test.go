@@ -51,6 +51,79 @@ func TestDataTableSelectionPersistsAcrossPagesAndSort(t *testing.T) {
 	}
 }
 
+func TestDataTablePageCheckboxIsMixedAndOnlyTogglesCurrentRows(t *testing.T) {
+	p := records()
+	p.Selectable = true
+	var actions []testRecord
+	p.SelectionActions = func(selected []testRecord) { actions = selected }
+	state := DataTableState{PageSize: 2}
+	state.Selection.Add(1)
+	state.Selection.Add(4)
+	state.List.HeaderCell = func(cell ui.Element, col int) {
+		if col == 2 {
+			cell.Description("Size in meters")
+		}
+	}
+	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	pageCheckbox := func() ui.AccessInfo {
+		t.Helper()
+		box, ok := tt.AccessByRole(ui.RoleCheckBox, "Select page")
+		if !ok {
+			t.Fatal("missing the native page checkbox")
+		}
+		return box
+	}
+	row, _ := tt.AccessByRole(ui.RoleCheckBox, "Select row 1")
+	if box := pageCheckbox(); !box.Mixed || !box.Focusable || box.Bounds.Y >= row.Bounds.Y {
+		t.Fatalf("partially selected page did not expose a mixed header checkbox: %+v", box)
+	}
+	if size, ok := tt.AccessByRole(ui.RoleColumnHeader, "Size"); !ok || size.Description != "Size in meters" {
+		t.Fatalf("the caller's header customization was lost: %+v", size)
+	}
+	displayClick(t, tt, "Select page")
+	if !pageCheckbox().Checked || !slices.Equal(actions, []testRecord{p.Rows[0], p.Rows[1], p.Rows[3]}) {
+		t.Fatalf("selecting the mixed page: selection=%v actions=%v", slices.Collect(state.Selection.All()), actions)
+	}
+	tt.Key(0, ui.KeySpace)
+	if box := pageCheckbox(); box.Checked || box.Mixed || !box.Focused || state.Selection.Len() != 1 || !state.Selection.Has(4) {
+		t.Fatalf("clearing the page lost focus or a different page's selection: box=%+v selection=%v", box, slices.Collect(state.Selection.All()))
+	}
+	displayClick(t, tt, "Next")
+	if !pageCheckbox().Mixed {
+		t.Fatal("the page checkbox did not follow the next page")
+	}
+	state.Query = "no matching record"
+	tt.Frame()
+	if box := pageCheckbox(); !box.Disabled || box.Checked || box.Mixed || state.Selection.Len() != 1 {
+		t.Fatalf("no-results page advertised an operable checkbox or changed selection: %+v", box)
+	}
+}
+
+func TestDataTablePageCheckboxUsesTheCurrentToolbarFilter(t *testing.T) {
+	p := records()
+	p.Selectable = true
+	state := DataTableState{PageSize: 2}
+	applyFilter := false
+	p.Toolbar = func() {
+		if applyFilter {
+			state.SetFilter("name", []string{"Bee"})
+			applyFilter = false
+		}
+	}
+	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	box, ok := tt.AccessByRole(ui.RoleCheckBox, "Select page")
+	if !ok {
+		t.Fatal("missing page checkbox")
+	}
+	x, y := box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2
+	tt.Press(x, y)
+	applyFilter = true
+	tt.Release(x, y)
+	if state.Selection.Len() != 2 || !state.Selection.Has(1) || !state.Selection.Has(3) || tt.HasText("Ant") {
+		t.Fatalf("the header selected old rows after the toolbar filtered the page: selection=%v", slices.Collect(state.Selection.All()))
+	}
+}
+
 func TestDataTableColumnVisibilityAndCustomRowAction(t *testing.T) {
 	p := records()
 	p.ShowColumnToggle = true
