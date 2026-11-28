@@ -272,6 +272,7 @@ func datePicker(c *ui.Context, h *Host, key string, date *time.Time, dates *disp
 		}
 		cancel := func() {
 			s.Open, s.RestoreFocus = false, true
+			h.Close(key)
 			if !s.CancelReported && !s.Committed {
 				s.CancelReported = true
 				if p.OnCancel != nil {
@@ -320,7 +321,9 @@ func datePickerContent(c *ui.Context, s *desktopDateState, p DatePickerProps, lo
 	if rangeMode && props.NumberOfMonths <= 0 {
 		props.NumberOfMonths = 2
 	}
-	ui.Column(c).Gap(8).Children(func() {
+	content := ui.Column(c).Gap(8)
+	escape := content.Shortcut(0, ui.KeyEscape)
+	content.Children(func() {
 		if rangeMode && len(p.RangePresets) > 0 {
 			ui.Row(c).Gap(4).Wrap().Padding(4).Children(func() {
 				for i, preset := range p.RangePresets {
@@ -439,6 +442,9 @@ func datePickerContent(c *ui.Context, s *desktopDateState, p DatePickerProps, lo
 			})
 		}
 	})
+	if escape && s.Open {
+		cancel()
+	}
 }
 
 func pickerTime(c *ui.Context, value *time.Time, label string, p display.CalendarProps, loc *time.Location, accept func(time.Time) bool) {

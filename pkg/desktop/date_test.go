@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -107,6 +108,39 @@ func TestDesktopDatePickerPairsSeparateContextAndCommitOnce(t *testing.T) {
 			}
 			if !parent.Focused("Project date") {
 				t.Fatal("selection did not restore the current parent trigger")
+			}
+		})
+	}
+}
+
+func TestDesktopDatePickerEscapeClosesBeforeAnotherSelection(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
+			backend := &fakeBackend{}
+			host := NewHostWithBackend(backend)
+			original := desktopCivil(2028, time.January, 31)
+			value := original
+			cancelled, changed := 0, 0
+			parent := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				_, err := datePicker(c, host, "date", &value, nil, DatePickerProps{
+					Label:    "Choose date",
+					OnCancel: func() { cancelled++ },
+					OnChange: func(time.Time) { changed++ },
+				}, native)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}, 400, 160)
+			pickerClickRole(t, parent, ui.RoleButton, "Choose date")
+			child := pickerChild(t, backend)
+			child.Key(0, ui.KeyPageDown)
+			child.Key(0, ui.KeyEscape)
+			child.Key(0, ui.KeyEnter)
+			parent.Frame()
+			if value != original || changed != 0 || cancelled != 1 || host.IsOpen("date") || !parent.Focused("Choose date") {
+				t.Fatalf("value=%v changed=%d cancelled=%d open=%v", value, changed, cancelled, host.IsOpen("date"))
 			}
 		})
 	}

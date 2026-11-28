@@ -124,10 +124,80 @@ func calendarLocalWeek(date time.Time, first time.Weekday, contains int) int {
 }
 
 type calendarState struct {
-	Month, Cursor      time.Time
-	Signature          string
-	Ready, FocusCursor bool
-	System             CalendarSystem
+	Month, Cursor                 time.Time
+	Signature                     string
+	Ready, FocusCursor, AutoFocus bool
+	System                        CalendarSystem
+	keys                          []calendarKey
+	inputGrid                     *ui.Handle
+	activeGrid                    ui.Handle
+}
+
+type calendarKey struct {
+	key   ui.Key
+	shift bool
+	month time.Time
+}
+
+func (s *calendarState) gridInput(grid *ui.Handle, month time.Time, rtl bool, ev ui.InputEvent) bool {
+	if ev.Kind != ui.InputKeyDown || ev.Mods&^ui.Shift != 0 {
+		return false
+	}
+	key, shift := ev.Key, ev.Mods == ui.Shift
+	switch key {
+	case ui.KeyLeft, ui.KeyRight:
+		if rtl {
+			if key == ui.KeyLeft {
+				key = ui.KeyRight
+			} else {
+				key = ui.KeyLeft
+			}
+		}
+	case ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown:
+	case ui.KeyHome, ui.KeyEnd, ui.KeyEnter, ui.KeySpace:
+		if shift {
+			return false
+		}
+		if ev.Repeat && (key == ui.KeyEnter || key == ui.KeySpace) {
+			return true
+		}
+	default:
+		return false
+	}
+	s.keys = append(s.keys, calendarKey{key: key, shift: shift, month: month})
+	s.inputGrid = grid
+	return true
+}
+
+func (s *calendarState) observeGridInput(ev ui.InputEvent) {
+	if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyEscape {
+		s.keys = append(s.keys, calendarKey{key: ui.KeyEscape})
+	}
+}
+
+func (input calendarKey) offset() (days, months, step int) {
+	step = 1
+	switch input.key {
+	case ui.KeyLeft, ui.KeyUp, ui.KeyPageUp:
+		step = -1
+	}
+	switch input.key {
+	case ui.KeyLeft, ui.KeyRight:
+		if input.shift {
+			return 0, step, step
+		}
+		return step, 0, step
+	case ui.KeyUp, ui.KeyDown:
+		if input.shift {
+			return 0, 12 * step, step
+		}
+		return 7 * step, 0, step
+	default: // PageUp and PageDown.
+		if input.shift {
+			return 0, 12 * step, step
+		}
+		return 0, step, step
+	}
 }
 
 func calendarLocation(p CalendarProps, date time.Time) *time.Location {
@@ -243,7 +313,7 @@ func CalendarWith(c *ui.Context, date *time.Time, p CalendarProps) ui.Element {
 		}
 		*date = withCalendarDay(*date, day, loc)
 		return true
-	}, func(day time.Time) CalendarDay { return CalendarDay{Selected: sameDate(dateIn(*date, loc), day)} }, false)
+	}, func(day time.Time) CalendarDay { return CalendarDay{Selected: sameDate(dateIn(*date, loc), day)} }, false, func() bool { return true })
 }
 func CalendarMultiple(c *ui.Context, dates *[]time.Time, p CalendarProps) ui.Element {
 	if dates == nil {
@@ -281,7 +351,7 @@ func CalendarMultiple(c *ui.Context, dates *[]time.Time, p CalendarProps) ui.Ele
 		return true
 	}, func(day time.Time) CalendarDay {
 		return CalendarDay{Selected: slices.ContainsFunc(*dates, func(d time.Time) bool { return sameDate(dateIn(d, loc), day) })}
-	}, true)
+	}, true, nil)
 }
 func CalendarRange(c *ui.Context, date *DateRange, p CalendarProps) ui.Element {
 	if date == nil {
@@ -323,7 +393,7 @@ func CalendarRange(c *ui.Context, date *DateRange, p CalendarProps) ui.Element {
 		start, end := sameDate(from, day), sameDate(to, day)
 		middle := !from.IsZero() && !to.IsZero() && compareDay(day, from) > 0 && compareDay(day, to) < 0
 		return CalendarDay{Selected: start || end || middle, RangeStart: start, RangeEnd: end, RangeMiddle: middle}
-	}, true)
+	}, true, func() bool { return !date.From.IsZero() && !date.To.IsZero() })
 }
 
 func calendarExtendRange(current DateRange, day time.Time, p CalendarProps, loc *time.Location) DateRange {
@@ -365,7 +435,7 @@ func calendarExtendRange(current DateRange, day time.Time, p CalendarProps, loc 
 	return next
 }
 
-func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature func() string, choose func(time.Time) bool, selection func(time.Time) CalendarDay, multiple bool) ui.Element {
+func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature func() string, choose func(time.Time) bool, selection func(time.Time) CalendarDay, multiple bool, selectionComplete func() bool) ui.Element {
 	locale := p.Locale
 	if locale == "" {
 		locale = c.Locale()
@@ -423,6 +493,10 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		return root.Invalid(true).Description("Date is outside the supported Persian calendar").Children(func() { ui.Text(c, "Unsupported Persian date") })
 	}
 	st := ui.Local(root, "calendar", func() calendarState { return calendarState{} })
+	previousMonth := model.start(st.Cursor)
+	gridHadFocus := st.activeGrid.Focused(c)
+	autoFocus := p.AutoFocus && !st.AutoFocus
+	st.AutoFocus = p.AutoFocus
 	if st.Ready && st.System != p.System {
 		st.Month = boundView(st.Month)
 		st.System = p.System
@@ -470,14 +544,13 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 	// Caption buttons and controlled Month changes browse without selecting.
 	// Keep the grid's active descendant inside the visible months so keyboard
 	// activation cannot select a stale date from the month just left behind.
-	relocateCursor := func() {
-		end := model.add(st.Month, n)
-		if !st.Cursor.Before(st.Month) && st.Cursor.Before(end) && !unselectableDate(st.Cursor, p) {
+	relocateCursor := func(start, end time.Time) {
+		if !st.Cursor.Before(start) && st.Cursor.Before(end) && !unselectableDate(st.Cursor, p) {
 			return
 		}
-		target := st.Month
+		target := start
 		if !st.Cursor.Before(end) {
-			target = model.add(st.Month, n-1)
+			target = model.add(end, -1)
 		}
 		last := model.add(target, 1).AddDate(0, 0, -1)
 		year, month, _ := model.parts(target)
@@ -490,7 +563,7 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 				return
 			}
 		}
-		for day := candidate.AddDate(0, 0, -1); !day.Before(st.Month); day = day.AddDate(0, 0, -1) {
+		for day := candidate.AddDate(0, 0, -1); !day.Before(start); day = day.AddDate(0, 0, -1) {
 			if !unselectableDate(day, p) {
 				st.Cursor = day
 				return
@@ -498,12 +571,12 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		}
 		st.Cursor = candidate
 	}
-	relocateCursor()
+	relocateCursor(st.Month, model.add(st.Month, n))
 	setMonth := func(month time.Time) {
 		next := boundView(month)
 		if !sameDate(next, st.Month) {
 			st.Month = next
-			relocateCursor()
+			relocateCursor(next, model.add(next, n))
 			if p.Month != nil {
 				*p.Month = next
 			}
@@ -515,16 +588,18 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 	if p.Month != nil && p.Month.IsZero() {
 		*p.Month = st.Month
 	}
-	commit := func(day time.Time) {
+	commit := func(day time.Time) bool {
 		if disabledDay(day, p) || p.Hidden != nil && p.Hidden(day) {
-			return
+			return false
 		}
-		if choose(day) {
+		changed := choose(day)
+		if changed {
 			st.Signature = signature()
 			root.SetChanged()
 		}
 		st.Cursor = dayDate(day)
 		st.FocusCursor = true
+		return changed
 	}
 	moveCursor := func(day time.Time, delta int) {
 		lo, hi := calendarBounds(p, loc)
@@ -560,8 +635,53 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		} else if model.start(attempt).After(model.add(st.Month, n-1)) {
 			setMonth(model.add(attempt, -n+1))
 		}
-		if !p.Browse && !multiple && !sameDate(dateIn(selected, loc), attempt) {
+		if !p.Browse && !multiple && !selection(attempt).Selected {
 			commit(attempt)
+		}
+	}
+	if len(st.keys) > 0 {
+		keys, grid := st.keys, st.inputGrid
+		st.keys, st.inputGrid = nil, nil
+		keepFocus := grid != nil && grid.Focused(c)
+		var origin time.Time
+	keyboard:
+		for _, input := range keys {
+			if input.key == ui.KeyEscape {
+				break
+			}
+			if !input.month.Equal(origin) {
+				origin = input.month
+				// A different native grid can receive focus directly from
+				// assistive technology. One batch on the old grid follows
+				// its own cursor even when navigation crosses months.
+				if !origin.Before(st.Month) && origin.Before(model.add(st.Month, n)) {
+					relocateCursor(origin, model.add(origin, 1))
+				}
+			}
+			cur := st.Cursor
+			switch input.key {
+			case ui.KeyEnter, ui.KeySpace:
+				if commit(cur) && selectionComplete != nil && selectionComplete() {
+					// A picker can close on the completed selection.
+					break keyboard
+				}
+			case ui.KeyHome:
+				moveCursor(model.start(cur), 1)
+			case ui.KeyEnd:
+				moveCursor(model.add(model.start(cur), 1).AddDate(0, 0, -1), -1)
+			default:
+				days, months, step := input.offset()
+				if months != 0 {
+					if !p.DisableNavigation {
+						moveCursor(model.move(cur, months), step)
+					}
+				} else {
+					moveCursor(cur.AddDate(0, 0, days), step)
+				}
+			}
+		}
+		if !keepFocus {
+			st.FocusCursor = false
 		}
 	}
 	root.Children(func() {
@@ -602,59 +722,32 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		if p.VerticalMonths {
 			months.Column()
 		}
+		// A caption can change the month while its grid is being built. Keep
+		// this pass's grid identities and tab stop on the same visible view.
+		viewMonth, activeMonth := st.Month, model.start(st.Cursor)
+		lastMonth := model.add(viewMonth, n-1)
 		months.Children(func() {
 			for order := range n {
 				index := order
 				if p.ReverseMonths {
 					index = n - 1 - order
 				}
-				month := model.add(st.Month, index)
+				month := model.add(viewMonth, index)
 				ctx := c.Key(month.Format("2006-01"))
-				grid := ui.Column(ctx).Gap(4).Role(ui.RoleGrid).ColumnCount(7).Multiselectable(multiple).Focusable().Label(model.label(locale, month, true))
-				if p.AutoFocus && model.start(st.Cursor).Equal(month) {
-					grid.AutoFocus()
-				}
-				if st.FocusCursor && model.start(st.Cursor).Equal(month) {
-					grid.Focus()
-					st.FocusCursor = false
-				}
-				if grid.Focused() {
-					back, forth := ui.KeyLeft, ui.KeyRight
-					if c.Direction() == ui.RightToLeft {
-						back, forth = forth, back
+				active := activeMonth.Equal(month)
+				grid := ui.Column(ctx).Gap(4).Role(ui.RoleGrid).ColumnCount(7).Multiselectable(multiple).TabStop(active).Label(model.label(locale, month, true))
+				handle := ui.Local(grid, "calendar-grid-focus", func() ui.Handle { return ui.Handle{} })
+				rtl := c.Direction() == ui.RightToLeft
+				grid.Bind(handle).ObserveInput(st.observeGridInput).
+					HandleInput(func(ev ui.InputEvent) bool { return st.gridInput(handle, month, rtl, ev) })
+				if active {
+					grid.Bind(&st.activeGrid)
+					if autoFocus {
+						grid.AutoFocus()
 					}
-					cur := st.Cursor
-					switch {
-					case grid.Shortcut(0, back):
-						moveCursor(cur.AddDate(0, 0, -1), -1)
-					case grid.Shortcut(0, forth):
-						moveCursor(cur.AddDate(0, 0, 1), 1)
-					case grid.Shortcut(0, ui.KeyUp):
-						moveCursor(cur.AddDate(0, 0, -7), -1)
-					case grid.Shortcut(0, ui.KeyDown):
-						moveCursor(cur.AddDate(0, 0, 7), 1)
-					case grid.Shortcut(0, ui.KeyHome):
-						moveCursor(model.start(cur), 1)
-					case grid.Shortcut(0, ui.KeyEnd):
-						moveCursor(model.add(model.start(cur), 1).AddDate(0, 0, -1), -1)
-					case grid.Shortcut(0, ui.KeyPageUp):
-						if !p.DisableNavigation {
-							moveCursor(model.move(cur, -1), -1)
-						}
-					case grid.Shortcut(0, ui.KeyPageDown):
-						if !p.DisableNavigation {
-							moveCursor(model.move(cur, 1), 1)
-						}
-					case grid.Shortcut(ui.Shift, ui.KeyPageUp):
-						if !p.DisableNavigation {
-							moveCursor(model.move(cur, -12), -1)
-						}
-					case grid.Shortcut(ui.Shift, ui.KeyPageDown):
-						if !p.DisableNavigation {
-							moveCursor(model.move(cur, 12), 1)
-						}
-					case grid.Shortcut(0, ui.KeyEnter), grid.Shortcut(0, ui.KeySpace):
-						commit(cur)
+					if st.FocusCursor || gridHadFocus && !sameDate(previousMonth, month) {
+						grid.Focus()
+						st.FocusCursor = false
 					}
 				}
 				grid.Children(func() {
@@ -700,7 +793,7 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 								d.Disabled = disabledDay(day, p)
 								d.Today = sameDate(day, c.Now().In(loc))
 								// A date already rendered in a neighboring month is decorative here.
-								duplicate := d.Outside && !model.start(day).Before(st.Month) && !model.start(day).After(model.add(st.Month, n-1))
+								duplicate := d.Outside && !model.start(day).Before(viewMonth) && !model.start(day).After(lastMonth)
 								if !model.valid(day) || p.Hidden != nil && p.Hidden(day) || p.HideOutsideDays && d.Outside || duplicate {
 									ui.Box(ctx.Key(dayKey(day))).Size(cellSize, cellSize).AccessHidden(true)
 									continue
@@ -727,7 +820,7 @@ func calendarMoveMonth(day time.Time, delta int) time.Time {
 	return time.Date(last.Year(), last.Month(), min(day.Day(), last.Day()), 0, 0, 0, 0, day.Location())
 }
 
-func calendarDayButton(c *ui.Context, grid ui.Element, st *calendarState, p CalendarProps, d CalendarDay, column int, locale string, size float32, commit func(time.Time)) {
+func calendarDayButton(c *ui.Context, grid ui.Element, st *calendarState, p CalendarProps, d CalendarDay, column int, locale string, size float32, commit func(time.Time) bool) {
 	t := theme.TokensOf(c)
 	model := modelFor(p.System)
 	label := model.label(locale, d.Date, false)

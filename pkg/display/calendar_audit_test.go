@@ -54,6 +54,139 @@ func TestCalendarCaptionNavigationMovesActiveCursorIntoVisibleMonth(t *testing.T
 	}
 }
 
+func TestCalendarAppliesBatchedNavigationBeforeSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		keys []ui.InputEvent
+		want time.Time
+	}{
+		{
+			name: "page then confirm only once",
+			keys: []ui.InputEvent{
+				{Key: ui.KeyPageDown}, {Key: ui.KeyEnter}, {Key: ui.KeyEnter},
+			},
+			want: civil(2028, time.February, 29),
+		},
+		{
+			name: "move across multiple months",
+			keys: []ui.InputEvent{
+				{Key: ui.KeyPageDown}, {Key: ui.KeyRight}, {Key: ui.KeySpace},
+			},
+			want: civil(2028, time.March, 1),
+		},
+		{
+			name: "cancel before confirmation",
+			keys: []ui.InputEvent{
+				{Key: ui.KeyPageDown}, {Key: ui.KeyEscape}, {Key: ui.KeyEnter},
+			},
+			want: civil(2028, time.January, 31),
+		},
+		{
+			name: "held Enter does not select",
+			keys: []ui.InputEvent{
+				{Key: ui.KeyPageDown}, {Key: ui.KeyEnter, Repeat: true},
+			},
+			want: civil(2028, time.January, 31),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initial := civil(2028, time.January, 31)
+			value, month := initial, initial
+			var state *calendarState
+			changes := 0
+			tt := displayTester(func(c *ui.Context) {
+				root := CalendarWith(c, &value, CalendarProps{Month: &month, Browse: true, AutoFocus: true})
+				state = ui.Local(root, "calendar", func() calendarState { return calendarState{} })
+				if root.Changed() {
+					changes++
+				}
+			})
+			origin := month
+			for _, event := range tc.keys {
+				event.Kind = ui.InputKeyDown
+				state.observeGridInput(event)
+				state.gridInput(&state.activeGrid, origin, false, event)
+			}
+			tt.Frame()
+			wantChanges := 1
+			if sameDate(tc.want, initial) {
+				wantChanges = 0
+			}
+			if !sameDate(value, tc.want) || changes != wantChanges {
+				t.Fatalf("selected=%v changes=%d, want %v and %d", value, changes, tc.want, wantChanges)
+			}
+			wantMonth := max(int(time.February), int(tc.want.Month()))
+			if int(month.Month()) != wantMonth {
+				t.Fatalf("view should keep the last browsed month, got %v", month)
+			}
+		})
+	}
+}
+
+func TestCalendarShiftArrowsNavigateMonthsAndYears(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		value := civil(2028, time.January, 31)
+		direction := ui.LeftToRight
+		forward := ui.KeyRight
+		if rtl {
+			direction, forward = ui.RightToLeft, ui.KeyLeft
+		}
+		tt := displayTester(func(c *ui.Context) {
+			CalendarWith(c, &value, CalendarProps{Direction: &direction, Browse: true, AutoFocus: true})
+		})
+		tt.Key(ui.Shift, forward)
+		tt.Key(0, ui.KeyEnter)
+		if !sameDate(value, civil(2028, time.February, 29)) {
+			t.Fatalf("rtl=%t Shift+forward chose %v", rtl, value)
+		}
+		tt.Key(ui.Shift, ui.KeyDown)
+		tt.Key(0, ui.KeySpace)
+		if !sameDate(value, civil(2029, time.February, 28)) {
+			t.Fatalf("rtl=%t Shift+Down chose %v", rtl, value)
+		}
+	}
+}
+
+func TestCalendarRangeCanCompleteBothEndpointsInOneInputBatch(t *testing.T) {
+	start := civil(2028, time.January, 1)
+	month := start
+	var value DateRange
+	var state *calendarState
+	tt := displayTester(func(c *ui.Context) {
+		root := CalendarRange(c, &value, CalendarProps{Month: &month, DefaultMonth: start, AutoFocus: true})
+		state = ui.Local(root, "calendar", func() calendarState { return calendarState{} })
+	})
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyPageDown, ui.KeyEnter, ui.KeyEnter} {
+		state.gridInput(&state.activeGrid, start, false, ui.InputEvent{Kind: ui.InputKeyDown, Key: key})
+	}
+	tt.Frame()
+	if !sameDate(value.From, start) || !sameDate(value.To, civil(2028, time.February, 1)) {
+		t.Fatalf("extra confirmation replaced the complete range: %+v", value)
+	}
+}
+
+func TestCalendarCaptionCanMoveActiveGridToAnotherVisibleSlot(t *testing.T) {
+	value := civil(2026, time.November, 9)
+	month := civil(2026, time.November, 1)
+	tt := displayTester(func(c *ui.Context) {
+		CalendarWith(c, &value, CalendarProps{
+			Month: &month, NumberOfMonths: 2, Caption: CalendarCaptionDropdownMonths,
+		})
+	})
+	clickAccessible(t, tt, ui.RoleComboBox, "Month")
+	tt.Key(0, ui.KeyUp)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if month.Month() != time.October || value.Month() != time.November {
+		t.Fatalf("caption changed the wrong month or selected a date: month=%v value=%v", month, value)
+	}
+	for _, name := range []string{"October 2026", "November 2026"} {
+		if _, ok := tt.AccessByRole(ui.RoleGrid, name); !ok {
+			t.Fatalf("calendar lost %s after changing the caption", name)
+		}
+	}
+}
+
 func TestDatePickerEmptyTimeCannotChooseForbiddenToday(t *testing.T) {
 	var value time.Time
 	changes := 0

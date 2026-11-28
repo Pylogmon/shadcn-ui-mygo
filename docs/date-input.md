@@ -37,6 +37,8 @@ midnight, err := (display.PersianDate{
 
 Persian 的 Home/End、PageUp/PageDown、Shift 加翻页键和月份/年份菜单使用 Persian 月年边界；左右方向键与导航按钮遵循实际方向。自定义日期单元仍接收真实 `CalendarDay.Date`。原生字体回退与辅助功能状态属于平台表现，不能据此宣称与网页字体或 DOM 逐字相同。
 
+`CalendarWith`、`CalendarMultiple`、`CalendarRange` 和使用它们的日期选择器按到达顺序处理连续键盘输入。方向键按日或周移动，PageUp/PageDown 和 Shift 加左右键按月移动，Shift 加上下键或翻页键按年移动。左右方向跟随当前阅读方向。多月日历的日期网格只在当前月份停一次 Tab。翻月后紧接 Enter 或空格会提交新焦点上的日期，Escape 之后到达旧网格的确认键不再提交日期。 [固定 DayPicker 键盘映射](../pkg/display/testdata/shadcn-calendar/npm/react-day-picker/dist/esm/DayPicker.js#L139)
+
 ## DatePickerInput 的状态与解析
 
 `DatePickerInput` 组合真实原生输入框、图标触发器与 `CalendarWith`。应用持有选中日期和地址稳定的 `DatePickerInputState`：
