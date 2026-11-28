@@ -47,6 +47,7 @@ type carouselControllerEngine struct {
 	tracker                                    carouselphysics.DragTracker
 	pointerStart, crossStart                   float64
 	pointerKind                                ui.PointerType
+	pointerAction                              *carouselActionState
 	suppressClick, preventScroll, touchBlocked bool
 	plugins                                    []CarouselPlugin
 	pluginBindings                             []*carouselPluginBinding
@@ -341,7 +342,11 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 		nowMS := float64(ev.Time.Sub(e.epoch)) / float64(time.Millisecond)
 		switch observed.kind {
 		case ui.InputPointerDown:
-			if !canDrag || ev.Kind == ui.PointerTouch && e.touchBlocked {
+			blockedTouch := ev.Kind == ui.PointerTouch && e.touchBlocked
+			if observed.action != nil {
+				observed.action.suppressed = blockedTouch
+			}
+			if !canDrag || blockedTouch {
 				continue
 			}
 			allowed := frame.hooks.BeforeDrag == nil || frame.hooks.BeforeDrag(frame.api, ev)
@@ -366,6 +371,7 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 			}
 			if captured {
 				e.captured = true
+				e.pointerAction = observed.action
 				e.tracker.Down(point, nowMS)
 				e.body.UseFriction(0).UseDuration(0)
 				e.body.State.Target = e.body.State.Location
@@ -376,7 +382,7 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 				continue
 			}
 			if e.pointerKind == ui.PointerTouch && contacts > 1 {
-				frame.releasePointer(c.Now(), nowMS, false)
+				frame.releaseForPinch(c.Now(), nowMS)
 				continue
 			}
 			if e.pointerKind != ui.PointerMouse && !e.preventScroll {
@@ -398,9 +404,6 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 			frame.startPhysics(c.Now())
 		case ui.InputPointerUp:
 			if e.pressed {
-				if observed.action != nil && e.captured && e.suppressClick {
-					observed.action.suppressed = true
-				}
 				frame.releasePointer(c.Now(), nowMS, ev.Cancelled || !canDrag)
 			}
 		}
@@ -412,13 +415,25 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 			frame.releasePointer(now, nowMS, true)
 		} else if e.pointerKind == ui.PointerTouch && contacts > 1 && touchMoved {
 			// Embla ends on the first multi-contact move using the last single-finger sample.
-			frame.releasePointer(now, nowMS, false)
+			frame.releaseForPinch(now, nowMS)
 		}
 	}
 }
+
+func (frame *carouselControllerBuild) releaseForPinch(now time.Time, timeMS float64) {
+	if action := frame.engine.pointerAction; action != nil {
+		action.suppressed = true
+	}
+	frame.releasePointer(now, timeMS, false)
+}
+
 func (frame *carouselControllerBuild) releasePointer(now time.Time, timeMS float64, canceled bool) {
 	e := frame.engine
 	captured := e.captured
+	if action := e.pointerAction; action != nil {
+		action.suppressed = action.suppressed || e.suppressClick || canceled
+		e.pointerAction = nil
+	}
 	e.captured, e.pressed, e.preventScroll = false, false, false
 	if captured && e.body != nil {
 		if canceled {

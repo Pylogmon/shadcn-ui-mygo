@@ -325,9 +325,9 @@ func TestCarouselSlideActionKeepsClicksAndFollowsDragFromButton(t *testing.T) {
 	}
 	r.Press(x, y)
 	r.Advance(40 * time.Millisecond)
-	r.Move(x-4, y)
+	r.Move(x-8, y)
 	r.Advance(350 * time.Millisecond)
-	r.Release(x-4, y)
+	r.Release(x-8, y)
 	if clicks != 3 || selected != 0 {
 		t.Fatalf("movement below the click threshold: clicks=%d selected=%d", clicks, selected)
 	}
@@ -357,6 +357,107 @@ func TestCarouselSlideActionKeepsClicksAndFollowsDragFromButton(t *testing.T) {
 	r.Release(x-150, y)
 	if selected == 0 || clicks != 3 || api.EngineSnapshot().PointerDown {
 		t.Fatalf("release beyond the button failed to navigate without clicking: selected=%d clicks=%d", selected, clicks)
+	}
+}
+
+func TestCarouselSlideActionFingerDragLeavesCrossAxisScrolling(t *testing.T) {
+	api, err := NewCarouselController(CarouselOptions{DragThreshold: CarouselValue(10.)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scroll ui.ScrollState
+	var selected, clicks int
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
+			ui.Column(c).FillWidth().Padding(32).Shrink(0).Children(func() {
+				CarouselContainer(c, &selected, CarouselContainerProps{Count: 4, Height: 120, Align: CarouselAlignStart, Controller: api}, func(c *ui.Context) {
+					CarouselContent(c, CarouselContentProps{}, func(c *ui.Context) {
+						for i := range 4 {
+							CarouselItem(c, i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func(c *ui.Context) {
+								carouselColorSlide(c, i)
+								if i == 0 {
+									button := ui.ButtonBase(c).Size(190, 44).Label("Slide action").Children(func() { ui.Text(c, "Action") })
+									CarouselSlideAction(c, button, func() { clicks++ })
+								}
+							})
+						}
+					})
+				})
+				ui.Box(c).Height(440).Shrink(0)
+			})
+		})
+	}, 600, 260, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse, ReduceMotion: true}})
+	press := func() (float32, float32) {
+		t.Helper()
+		button, ok := r.AccessByRole(ui.RoleButton, "Slide action")
+		if !ok || scroll.MaxY <= 0 {
+			t.Fatal("fixture needs an action inside a carousel in a native scroll view")
+		}
+		x, y := button.Bounds.X+button.Bounds.W*.75, button.Bounds.Y+button.Bounds.H/2
+		r.FingerDown(x, y)
+		return x, y
+	}
+	x, y := press()
+	r.FingerUp(x, y)
+	if clicks != 1 || selected != 0 {
+		t.Fatalf("tap did not activate the button once: clicks=%d selected=%d", clicks, selected)
+	}
+	x, y = press()
+	r.FingerMove(x-9, y)
+	r.Advance(200 * time.Millisecond)
+	r.FingerUp(x-9, y)
+	if clicks != 2 || selected != 0 {
+		t.Fatalf("touch movement below the carousel threshold lost the click: clicks=%d selected=%d", clicks, selected)
+	}
+	api.ScrollTo(0, true)
+	r.Frame()
+
+	x, y = press()
+	r.Advance(20 * time.Millisecond)
+	r.FingerMove(x-78, y)
+	r.Advance(20 * time.Millisecond)
+	r.FingerMove(x-150, y)
+	if state := api.EngineSnapshot(); !state.PointerDown || math.Abs(state.Target+150) > .1 || scroll.Y != 0 {
+		t.Fatalf("along-axis touch did not drag the carousel: engine=%+v scroll=%v", state, scroll.Y)
+	}
+	r.FingerUp(x-150, y)
+	if selected == 0 || clicks != 2 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("swipe did not navigate without activating the button: selected=%d clicks=%d", selected, clicks)
+	}
+	api.ScrollTo(0, true)
+	r.Frame()
+	x, y = press()
+	r.FingerMove(x-90, y)
+	r.FingerCancel()
+	if state := api.EngineSnapshot(); state.PointerDown || state.Target != 0 || clicks != 2 || selected != 0 {
+		t.Fatalf("system cancellation committed the gesture: engine=%+v clicks=%d selected=%d", state, clicks, selected)
+	}
+	button, ok := r.AccessByRole(ui.RoleButton, "Slide action")
+	if !ok {
+		t.Fatal("missing action after canceling the swipe")
+	}
+	x, y = button.Bounds.X+button.Bounds.W*.75, button.Bounds.Y+button.Bounds.H/2
+	r.TouchDown(1, x, y)
+	r.FingerDown(x, y)
+	r.TouchDown(2, x+40, y+22)
+	r.TouchMove(2, x+60, y+22)
+	if api.EngineSnapshot().PointerDown {
+		t.Fatal("the two-finger move left the action gesture captured")
+	}
+	r.TouchUp(1, x, y)
+	r.FingerUp(x, y)
+	r.TouchUp(2, x+60, y+22)
+	if clicks != 2 || selected != 0 {
+		t.Fatalf("lifting after a two-finger gesture activated the action: clicks=%d selected=%d", clicks, selected)
+	}
+
+	x, y = press()
+	r.FingerMove(x+2, y-3)
+	r.FingerMove(x+2, y-24)
+	r.FingerMove(x+2, y-55)
+	r.FingerUp(x+2, y-55)
+	if scroll.Y <= 0 || clicks != 2 || selected != 0 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("perpendicular touch did not scroll the page alone: scroll=%v selected=%d clicks=%d", scroll.Y, selected, clicks)
 	}
 }
 

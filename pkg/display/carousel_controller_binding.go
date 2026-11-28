@@ -610,6 +610,10 @@ func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCom
 	e.epoch = c.Now()
 	e.lastTick = time.Time{}
 	e.captured, e.pressed = false, false
+	if e.pointerAction != nil {
+		e.pointerAction.suppressed = true
+		e.pointerAction = nil
+	}
 	e.pointerKind = ui.PointerMouse
 	e.suppressClick, e.preventScroll = false, false
 	e.inView, e.notInView = nil, nil
