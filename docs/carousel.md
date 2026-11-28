@@ -62,6 +62,9 @@ Content内必须按索引顺序构建Count个Item，每项一次。
 可嵌套或并列，不保留跨帧Context、Element或应用回调。
 编辑器内的方向键继续编辑文字，Carousel根或控件取得焦点时才导航；
 垂直方向使用Up/Down，水平RTL反转左右键。这是对网页capture处理的原生适配。
+上一页或下一页按钮可用时，翻页后仍保留焦点。翻到首尾导致当前按钮禁用时，焦点回到轮播区域，
+页面保持原滚动位置，可以接着按反方向键。上一页、下一页和旧版圆点都通过无障碍关联指向实际显示区域 `Slides`，
+组合入口允许先声明按钮，再声明 `CarouselContent`。
 
 未传Controller和Options的组合入口保留原生分页的250ms EaseOut与兼容拖动阈值；
 ContainerProps上的正Duration、DragThreshold属于这一兼容路径，不是Embla同名数值选项。

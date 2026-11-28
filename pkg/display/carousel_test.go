@@ -3,6 +3,7 @@ package display
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"testing"
 	"time"
 
@@ -124,6 +125,71 @@ func TestCarouselOrientationRTLAndEditableContentKeepsItsKeys(t *testing.T) {
 		t.Fatal("focus was stranded in a hidden slide after a controlled page change")
 	}
 }
+
+func TestCarouselNavigationFocusAndViewportRelations(t *testing.T) {
+	for _, mode := range []string{"legacy", "composition", "controller"} {
+		t.Run(mode, func(t *testing.T) {
+			selected := 1
+			var api *CarouselController
+			if mode == "controller" {
+				api, _ = NewCarouselController(CarouselOptions{Duration: CarouselValue(0.0)})
+			}
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				theme.Apply(c)
+				ui.Column(c).Padding(60).Children(func() {
+					if mode == "legacy" {
+						CarouselWith(c, &selected, CarouselProps{Label: "Tour", Count: 4, Dots: true, Height: 80}, func(i int) {
+							ui.Textf(c, "Card %d", i)
+						})
+						return
+					}
+					CarouselContainer(c, &selected, CarouselContainerProps{Label: "Tour", Count: 4, Height: 80, Controller: api}, func(c *ui.Context) {
+						CarouselPrevious(c, CarouselControlProps{})
+						CarouselContent(c, CarouselContentProps{}, func(c *ui.Context) {
+							for i := range 4 {
+								CarouselItem(c, i, CarouselItemProps{}, func(c *ui.Context) { ui.Textf(c, "Card %d", i) })
+							}
+						})
+						CarouselNext(c, CarouselControlProps{})
+					})
+				})
+			}, 500, 330, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			controls := []string{"Previous slide", "Next slide"}
+			if mode == "legacy" {
+				controls = append(controls, "Go to slide 2")
+			}
+			for _, label := range controls {
+				node, ok := tt.AccessByRole(ui.RoleButton, label)
+				if !ok || !slices.Equal(node.Controls, []string{"Slides"}) {
+					t.Fatalf("%s controls %v, want Slides", label, node.Controls)
+				}
+			}
+			assertBoundary := func(label string, middle, boundary int, back ui.Key) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				if selected != middle || !tt.Focused(label) {
+					t.Fatalf("ordinary navigation left %s: selected=%d", label, selected)
+				}
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				node, _ := tt.AccessByRole(ui.RoleButton, label)
+				if selected != boundary || !node.Disabled || !tt.Focused("Tour") {
+					t.Fatalf("boundary did not return focus from %s: selected=%d node=%+v", label, selected, node)
+				}
+				tt.Key(0, back)
+				if selected != middle || !tt.Focused("Tour") {
+					t.Fatalf("reverse key could not move away from boundary: selected=%d", selected)
+				}
+			}
+			assertBoundary("Next slide", 2, 3, ui.KeyLeft)
+			assertBoundary("Previous slide", 1, 0, ui.KeyRight)
+		})
+	}
+}
+
 func TestCarouselNativeSwipeSnapBoundsAndCancellation(t *testing.T) {
 	selected := 0
 	p := CarouselProps{Count: 3, Height: 140, DragThreshold: 40}

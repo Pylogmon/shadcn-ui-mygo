@@ -270,7 +270,7 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 		})
 		if !p.HideControls {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				previous := ui.ButtonBase(c).Size(32, 32).Radius(999).Border(1, t.Border).Label("Previous slide").Disabled(p.Disabled || n < 2 || !p.Loop && *selected == 0).Children(func() {
+				previous := ui.ButtonBase(c).Size(32, 32).Radius(999).Border(1, t.Border).Label("Previous slide").Controls(viewport).Disabled(p.Disabled || n < 2 || !p.Loop && *selected == 0).Children(func() {
 					glyph := "←"
 					if p.Vertical {
 						glyph = "↑"
@@ -279,6 +279,7 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 					}
 					ui.Text(c, glyph)
 				})
+				carouselReturnBoundaryFocus(root, previous, !p.Disabled && previous.IsDisabled())
 				keys(previous)
 				if previous.Clicked() {
 					choose(*selected - 1)
@@ -286,7 +287,7 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 				ui.Row(c).Role(ui.RoleStatus).Key("slide-status").Label(fmt.Sprintf("Slide %d of %d", min(*selected+1, n), n)).Children(func() {
 					ui.Text(c, fmt.Sprintf("%d / %d", min(*selected+1, n), n)).FontSize(12).TextColor(t.MutedForeground)
 				})
-				next := ui.ButtonBase(c).Size(32, 32).Radius(999).Border(1, t.Border).Label("Next slide").Disabled(p.Disabled || n < 2 || !p.Loop && *selected == n-1).Children(func() {
+				next := ui.ButtonBase(c).Size(32, 32).Radius(999).Border(1, t.Border).Label("Next slide").Controls(viewport).Disabled(p.Disabled || n < 2 || !p.Loop && *selected == n-1).Children(func() {
 					glyph := "→"
 					if p.Vertical {
 						glyph = "↓"
@@ -295,6 +296,7 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 					}
 					ui.Text(c, glyph)
 				})
+				carouselReturnBoundaryFocus(root, next, !p.Disabled && next.IsDisabled())
 				keys(next)
 				if next.Clicked() {
 					choose(*selected + 1)
@@ -304,7 +306,7 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 		if p.Dots {
 			ui.Row(c).Gap(8).Justify(ui.Center).Children(func() {
 				for i := range n {
-					dot := ui.ButtonBase(c.Key(i)).Size(12, 12).Radius(999).Label(fmt.Sprintf("Go to slide %d", i+1)).Disabled(p.Disabled).Current(ui.CurrentNone)
+					dot := ui.ButtonBase(c.Key(i)).Size(12, 12).Radius(999).Label(fmt.Sprintf("Go to slide %d", i+1)).Controls(viewport).Disabled(p.Disabled).Current(ui.CurrentNone)
 					if i == *selected {
 						dot.Background(t.Primary).Current(ui.CurrentStep)
 					} else {
@@ -326,4 +328,10 @@ func CarouselWith(c *ui.Context, selected *int, p CarouselProps, slide func(int)
 		s.initialLayout = false
 	}
 	return root
+}
+
+func carouselReturnBoundaryFocus(root, button ui.Element, unavailable bool) {
+	if unavailable && button.Focused() {
+		root.Focus(ui.FocusOptions{PreventScroll: true})
+	}
 }

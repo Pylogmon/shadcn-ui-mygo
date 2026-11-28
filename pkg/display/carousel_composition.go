@@ -110,6 +110,8 @@ type carouselCompositionState struct {
 type carouselCompositionScope struct{ build *carouselCompositionBuild }
 type carouselCompositionBuild struct {
 	root       ui.Element
+	viewport   ui.Element
+	navigation []ui.Element
 	state      *carouselCompositionState
 	p          CarouselContainerProps
 	selected   *int
@@ -123,6 +125,14 @@ type carouselCompositionBuild struct {
 	position   float32
 	geometry   carouselGeometry
 	controller *carouselControllerBuild
+}
+
+func (b *carouselCompositionBuild) linkNavigation() {
+	if b.viewport.Valid() {
+		for _, button := range b.navigation {
+			button.Controls(b.viewport)
+		}
+	}
 }
 
 func carouselCurrent(c *ui.Context) *carouselCompositionBuild {
@@ -246,6 +256,7 @@ func CarouselContainer(c *ui.Context, selected *int, p CarouselContainerProps, c
 		if children != nil {
 			children(c)
 		}
+		b.linkNavigation()
 	})
 	return root
 }
@@ -318,6 +329,7 @@ func CarouselContent(c *ui.Context, p CarouselContentProps, children func(*ui.Co
 		height = 240
 	}
 	viewport := ui.Box(c.Key(carouselViewportPart)).FillWidth().MinWidth(0).Clip().Role(ui.RoleGroup).Label("Slides")
+	b.viewport = viewport
 	if height > 0 {
 		viewport.Height(height)
 	}
@@ -558,6 +570,7 @@ func carouselControl(c *ui.Context, p CarouselControlProps, previous bool) ui.El
 	}
 	props.Label, props.Disabled = label, props.Disabled || p.Disabled || b.p.Disabled || !enabled
 	button := control.Button(c.Key(part), "", props).Absolute().Radius(999)
+	b.navigation = append(b.navigation, button)
 	if b.p.Vertical {
 		button.LeftPercent(50).TranslatePercent(-50, 0)
 		if previous {
@@ -591,6 +604,8 @@ func carouselControl(c *ui.Context, p CarouselControlProps, previous bool) ui.El
 	}
 	if !props.Disabled && !props.Loading {
 		b.keys(button)
+	} else {
+		carouselReturnBoundaryFocus(b.root, button, !enabled && !b.p.Disabled)
 	}
 	if button.Clicked() {
 		delta := 1

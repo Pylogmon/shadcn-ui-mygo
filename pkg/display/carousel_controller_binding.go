@@ -206,6 +206,7 @@ func carouselControllerContainer(c *ui.Context, selected *int, p CarouselContain
 		if children != nil {
 			children(c)
 		}
+		b.linkNavigation()
 		frame.finalize(c, b)
 	})
 	return root
@@ -251,6 +252,7 @@ func carouselControllerContent(c *ui.Context, b *carouselCompositionBuild, p Car
 		height = 240
 	}
 	viewport := ui.Box(c.Key(carouselViewportPart)).FillWidth().MinWidth(0).Clip().Role(ui.RoleGroup).Label("Slides").Bind(&e.root)
+	b.viewport = viewport
 	viewport.ObserveInput(func(event ui.InputEvent) { e.recordPointer(event, false) })
 	// Declaring capture does not move the viewport. A non-consuming handler
 	// preserves child buttons, while the viewport receives its own captured
