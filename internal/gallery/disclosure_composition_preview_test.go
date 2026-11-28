@@ -180,24 +180,24 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		t.Fatal("source Card's independent action did not run")
 	}
 	click(ui.RoleDisclosure, "How does billing work?")
-	if !*p.open("create-card:plans", false) || !*p.open("create-card:billing", false) {
+	if !access(ui.RoleDisclosure, "What subscription plans do you offer?").Expanded || !access(ui.RoleDisclosure, "How does billing work?").Expanded {
 		t.Fatal("Create card did not retain its source multiple/default-open state")
 	}
 	disclosureCompositionSnapshot(t, r, "disclosure-subscription-card-dark")
 	choose("Account questions")
 	click(ui.RoleDisclosure, "Can I change my subscription plan?")
-	if *p.open("accordion-basic:item-1", false) || !*p.open("accordion-basic:item-2", false) {
+	if access(ui.RoleDisclosure, "How do I reset my password?").Expanded || !access(ui.RoleDisclosure, "Can I change my subscription plan?").Expanded {
 		t.Fatal("single Accordion did not close the previous source question")
 	}
 	choose("Preference questions")
 	click(ui.RoleDisclosure, "Privacy & Security")
-	if !*p.open("accordion-multiple:notifications", false) || !*p.open("accordion-multiple:privacy", false) {
+	if !access(ui.RoleDisclosure, "Notification Settings").Expanded || !access(ui.RoleDisclosure, "Privacy & Security").Expanded {
 		t.Fatal("source multiple Accordion incorrectly closed its first section")
 	}
 	choose("Create: Long multiple accordion")
 	for _, q := range disclosureQuestions["create-multiple"] {
 		click(ui.RoleDisclosure, q.title)
-		if !*p.open("create-multiple:"+q.key, false) {
+		if !access(ui.RoleDisclosure, q.title).Expanded {
 			t.Fatal("long source question did not open")
 		}
 	}
@@ -234,6 +234,14 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	disclosureCompositionSnapshot(t, r, "disclosure-order-hebrew-dark")
 	compoundClick(t, r, "Leave disclosures")
 	compoundClick(t, r, "Show disclosures")
+	choose("Account questions")
+	if access(ui.RoleDisclosure, "How do I reset my password?").Expanded || !access(ui.RoleDisclosure, "Can I change my subscription plan?").Expanded {
+		t.Fatal("single Accordion reset to its default after leaving the page")
+	}
+	choose("Preference questions")
+	if !access(ui.RoleDisclosure, "Notification Settings").Expanded || !access(ui.RoleDisclosure, "Privacy & Security").Expanded {
+		t.Fatal("multiple Accordion lost its keyed selection after leaving the page")
+	}
 	choose("Radius settings")
 	if access(ui.RoleTextField, "Radius X").Value != "12" || access(ui.RoleTextField, "Expanded Radius X").Value != "6.25" {
 		t.Fatal("source radius drafts did not survive recipe and page changes")

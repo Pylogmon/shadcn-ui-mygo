@@ -19,6 +19,7 @@ type disclosureCompositionPreviewState struct {
 	ready, native                        bool
 	recipe, language, action, popupError string
 	opens                                map[string]*bool
+	accordionKeys                        map[string]*[]string
 	radius                               [4]string
 	radiusHandles                        [4]ui.Handle
 	treeTab, selectedFile                string
@@ -50,6 +51,7 @@ func (p *disclosureCompositionPreviewState) initialize(native bool) {
 	}
 	p.ready, p.native, p.recipe, p.language, p.treeTab = true, native, "settings", "ar", "explorer"
 	p.opens = map[string]*bool{}
+	p.accordionKeys = map[string]*[]string{}
 	p.radius = [4]string{"0", "0", "0", "0"}
 }
 
@@ -295,7 +297,16 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 		questions = disclosureTranslations[p.language]
 		direction = childDirection(p.language)
 	}
-	initial := map[string]string{"accordion-demo": "shipping", "accordion-basic": "item-1", "accordion-borders": "billing", "accordion-multiple": "notifications", "accordion-card": "plans", "accordion-rtl": "item-1", "create-card": "plans"}[recipe]
+	openKeys := p.accordionKeys[recipe]
+	if openKeys == nil {
+		initial := map[string]string{"accordion-demo": "shipping", "accordion-basic": "item-1", "accordion-borders": "billing", "accordion-multiple": "notifications", "accordion-card": "plans", "accordion-rtl": "item-1", "create-card": "plans"}[recipe]
+		var keys []string
+		if initial != "" {
+			keys = []string{initial}
+		}
+		openKeys = &keys
+		p.accordionKeys[recipe] = openKeys
+	}
 	width := float32(512)
 	if recipe == "accordion-card" {
 		width = 384
@@ -303,9 +314,9 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 		width = 448
 	}
 	build := func(current *ui.Context) {
-		props := display.AccordionProps{Single: recipe != "accordion-multiple" && recipe != "create-multiple" && recipe != "create-card", Bordered: recipe == "create-borders", Loop: true}
+		props := display.AccordionProps{OpenKeys: openKeys, Single: recipe != "accordion-multiple" && recipe != "create-multiple" && recipe != "create-card", Bordered: recipe == "create-borders", Loop: true}
 		for _, question := range questions {
-			props.Items = append(props.Items, display.AccordionItem{Key: question.key, Title: tr(current, question.title), Open: p.open(recipe+":"+question.key, question.key == initial), Disabled: question.disabled, Content: func() {
+			props.Items = append(props.Items, display.AccordionItem{Key: question.key, Title: tr(current, question.title), Disabled: question.disabled, Content: func() {
 				ui.Column(current).FillWidth().Gap(16).Children(func() {
 					for index, paragraph := range question.paragraphs {
 						if question.annualLink && index == 1 {
@@ -340,7 +351,7 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 				}
 			}
 		}
-		root := display.Accordion(current, props).FillWidth().MinWidth(0)
+		root := display.Accordion(current.Key(recipe), props).FillWidth().MinWidth(0)
 		if recipe == "accordion-borders" || recipe == "create-disabled" {
 			root.Border(1, t.Border).Radius(t.RadiusLG()).Clip()
 		}
