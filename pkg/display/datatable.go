@@ -146,23 +146,7 @@ func dataFiltered[T any](state *DataTableState, p DataTableProps[T], except stri
 }
 func dataRecords[T any](state *DataTableState, p DataTableProps[T]) ([]dataRecord[T], []dataRecord[T]) {
 	rows := dataFiltered(state, p, "")
-	for _, col := range p.Columns {
-		if dataColumnID(col) == state.Sort.Column && !col.Unsortable && !col.RowHeader {
-			slices.SortStableFunc(rows, func(a, b dataRecord[T]) int {
-				if state.Sort.Descending {
-					a, b = b, a
-				}
-				if col.Compare != nil {
-					return col.Compare(a.value, b.value)
-				}
-				if col.Value != nil {
-					return cmp.Compare(col.Value(a.value), col.Value(b.value))
-				}
-				return 0
-			})
-			break
-		}
-	}
+	sortDataRecords(state, p.Columns, rows)
 	start := state.pageStart(len(rows))
 	end := start + min(state.pageSize(), len(rows)-start)
 	return rows[start:end], rows
@@ -292,6 +276,7 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 	t := theme.TokensOf(c)
 	root := ui.Column(c).FillWidth().Gap(12)
 	return root.Children(func() {
+		var columnsButton ui.Element
 		if p.Searchable || p.ShowColumnToggle || p.Toolbar != nil {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				if p.Searchable {
@@ -309,7 +294,7 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 				}
 				ui.Box(c).Grow(1)
 				if p.ShowColumnToggle {
-					tableAction(c, "Columns", false).Menu(func(m *ui.Menu) {
+					columnsButton = tableAction(c, "Columns", false).Menu(func(m *ui.Menu) {
 						for _, col := range p.Columns {
 							id := dataColumnID(col)
 							on := !state.Hidden[id] || col.AlwaysVisible
@@ -336,7 +321,7 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 			if state.Hidden[id] && !col.AlwaysVisible {
 				continue
 			}
-			columns = append(columns, ui.TableColumn{ID: id, Title: col.Title, Width: col.Width, MinWidth: col.MinWidth, MaxWidth: col.MaxWidth, Align: col.Align, Fixed: col.Fixed, RowHeader: col.RowHeader, Sortable: !col.Unsortable && !col.RowHeader})
+			columns = append(columns, ui.TableColumn{ID: id, Title: col.Title, Width: col.Width, MinWidth: col.MinWidth, MaxWidth: col.MaxWidth, Align: col.Align, Fixed: col.Fixed, RowHeader: col.RowHeader, Sortable: col.sortable()})
 			visible = append(visible, i)
 		}
 		state.List.Sort = &state.Sort
@@ -358,16 +343,16 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 				height = float32(max(len(rows), 1)+1) * 40
 			}
 			headerCell := state.List.HeaderCell
-			if p.Selectable {
-				defer func() { state.List.HeaderCell = headerCell }()
-				state.List.HeaderCell = func(cell ui.Element, col int) {
-					if visible[col] < 0 {
-						cell.Label("Select")
-						dataPageCheckbox(c, state, p, rows)
-					}
-					if headerCell != nil {
-						headerCell(cell, col)
-					}
+			defer func() { state.List.HeaderCell = headerCell }()
+			state.List.HeaderCell = func(cell ui.Element, col int) {
+				if index := visible[col]; index < 0 {
+					cell.Label("Select")
+					dataPageCheckbox(c, state, p, rows)
+				} else {
+					dataColumnActions(c, cell, columnsButton, state, p.Columns[index])
+				}
+				if headerCell != nil {
+					headerCell(cell, col)
 				}
 			}
 			ui.Table(c, &state.List, columns, len(rows), func(row, col int) {

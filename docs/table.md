@@ -53,6 +53,12 @@ TableWith提供真实Table/Row/Cell/ColumnHeader/RowHeader、索引与跨列语�
 
 上一页和下一页可用键盘操作。窗口宽度达到 1024 DIP 时会显示首页和末页按钮。焦点所在的按钮在边界禁用或因窗口缩小而隐藏时，焦点会移到页码。自定义分页器可以把 `DataRows` 返回的筛选后行数传给 `DataTableState.PageCount` 和 `SetPageSize`。
 
+## Data Table 列操作
+
+列头末端的选项按钮支持 Tab、Enter、空格和方向键。可排序列提供升序和降序，列头会向辅助技术报告当前方向。启用 `ShowColumnToggle` 后，允许隐藏的列还有 Hide。从列头菜单隐藏一列后，焦点会转到 `Columns`，可从那里恢复该列。`AlwaysVisible` 列会保留。用鼠标点击列标题仍可切换排序。 [shadcn/ui 列头示例](https://ui.shadcn.com/docs/components/base/data-table#column-header)
+
+应用可用 `List.SortBy` 提供按优先级排列的多个排序条件。相同值会继续按下一列比较，所有条件都相同时保持输入顺序。菜单中的升序或降序会将排序切到该列。选择按行键保留。
+
 ## Gallery 上游示例
 
 在 Gallery 搜索 **Table** 或 **表格** 可直达 12 个配置，包括文档的发票、用法、页脚、行操作、英阿希三语，以及 Create 的基础表格、页脚、人员、徽标、行操作、下拉选择和数字输入。首次打开显示七条发票。带页脚的示例保留三列跨度和源中写死的 `$2,500.00`，三条发票的配置也使用该原值。

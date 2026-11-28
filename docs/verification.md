@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- `DataTable` 补齐可用键盘操作的列头菜单，并把原生 `List.SortBy` 的完整优先级用于数据排序。回归先复现缺少列头菜单和多列排序无效，再验证升降序状态、稳定并列、选择键保留、受保护列、直接点击列头和隐藏后回到 `Columns`。macOS 实窗用 Tab、Enter、空格、方向键和 Escape 在 LTR、RTL 下完成排序、取消、隐藏和恢复。Data Table、Table 和 Payments 专项三轮共 195 项通过，全库 4497 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - `DataTable` 的分页器补齐六种默认条数、当前自定义条数、总页数和宽窗口首尾页。回归先复现公开组件缺少页大小和总页数，再验证改变条数保留原页首记录及勾选、翻页从新页首行开始、空结果禁用翻页、在边界或缩窗后焦点转到页码。整数边界测试覆盖过期页码和最大行数。macOS 实窗自动化通过宽窄窗口与 LTR、RTL 四种组合。Data Table、Payments 与 Pagination 专项三轮共 105 项通过，全库 4495 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - `DataTable` 将页底的 `Select page` 按钮移至原生表头，提供三态复选框。回归先复现公开组件缺少混合态表头，再验证鼠标全选、空格键清除本页、跨页选择保留、无结果时禁用、调用方表头定制，以及筛选和表头点击同帧时只操作当前结果。macOS 原生窗口通过 MyGo 自动化验证了 LTR 和 RTL 的布局及操作。Data Table、Table 和 Payments Gallery 专项三轮共 183 项通过，全库 4493 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Combobox 的 Tab 焦点回归先复现同窗编辑器在文字与 Tab 同批到达时丢失文字、重新展开，以及独立弹窗拒绝关闭后焦点已跳走。修复后，查询回调先收到最后一次文字。独立弹窗取消关闭保留编辑器或自定义按钮的焦点、查询及选区，随后接受的 Tab 或 Shift+Tab 只交接一次。macOS 实窗自动化通过 15 条流程，覆盖四种入口、前后方向、启用动画、显式父窗口目标及默认回触发器。Select 与 Combobox 专项三轮共 1044 项通过，全库 4491 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。

@@ -39,8 +39,8 @@ func TestDataTableSelectionPersistsAcrossPagesAndSort(t *testing.T) {
 		t.Fatalf("page selection=%v action=%v", slices.Collect(state.Selection.All()), actionRecords)
 	}
 	displayClick(t, tt, "Size")
-	if !state.Selection.Has(1) || !state.Selection.Has(4) {
-		t.Fatal("sorting lost keyed selections")
+	if state.Sort != (ui.SortOrder{Column: "size"}) || !state.Selection.Has(1) || !state.Selection.Has(4) {
+		t.Fatalf("clicking the header title did not sort with keyed selections intact: sort=%+v", state.Sort)
 	}
 	state.Query = "Cat"
 	tt.Frame()
@@ -247,6 +247,94 @@ func TestDataTableColumnVisibilityAndCustomRowAction(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Size") {
 		t.Fatal("column did not return")
+	}
+}
+
+func TestDataTableColumnActionsAreKeyboardOperableAndRestoreFocus(t *testing.T) {
+	p := records()
+	p.ShowColumnToggle, p.Selectable = true, true
+	p.Columns[0].AlwaysVisible = true
+	p.Columns = append(p.Columns, DataColumn[testRecord]{
+		ID: "preview", Title: "Preview", AlwaysVisible: true,
+		Cell: func(c *ui.Context, r testRecord) { ui.Text(c, r.Name) },
+	})
+	state := DataTableState{}
+	var sortOrder []ui.SortOrder
+	state.List.SortBy = &sortOrder
+	state.Selection.Add(1)
+	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	const menu = "Column options for Size"
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, menu); !ok {
+		t.Fatal("missing a native menu for the sortable column")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "Column options for Preview"); ok {
+		t.Fatal("a protected display-only column offered sorting actions")
+	}
+	menuFocused := func() bool {
+		node, _ := tt.AccessByRole(ui.RoleMenuButton, menu)
+		return node.Focused
+	}
+	for i := 0; i < 12 && !menuFocused(); i++ {
+		tt.Key(0, ui.KeyTab)
+	}
+	if !menuFocused() {
+		t.Fatal("Tab did not reach the column menu")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if state.Sort.Column != "" || !slices.Contains(tt.Menu(), "Desc") {
+		trigger, _ := tt.AccessByRole(ui.RoleMenuButton, menu)
+		t.Fatalf("opening the column menu unexpectedly sorted or had no descending action: sort=%+v menu=%v expanded=%t focused=%t visible Desc=%t", state.Sort, tt.Menu(), trigger.Expanded, trigger.Focused, tt.HasText("Desc"))
+	}
+	tt.Key(0, ui.KeyEscape)
+	if len(tt.Menu()) != 0 || !menuFocused() || state.Sort.Column != "" {
+		t.Fatal("Escape did not close the menu and return focus without sorting")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if err := tt.ChooseMenuItem("Desc"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	header, _ := tt.AccessByRole(ui.RoleColumnHeader, "Size")
+	rows, _ := DataRows(&state, p)
+	if header.Sort != ui.SortDescending || rows[0].ID != 4 || !slices.Equal(sortOrder, []ui.SortOrder{state.Sort}) || !state.Selection.Has(1) || !menuFocused() {
+		t.Fatalf("descending: state=%+v header sort=%v rows=%v selected=%t focused=%t", state.Sort, header.Sort, rows, state.Selection.Has(1), menuFocused())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if err := tt.ChooseMenuItem("Hide"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, visible := tt.AccessByRole(ui.RoleColumnHeader, "Size"); visible || !state.Hidden["size"] || !tt.Focused("Columns") {
+		t.Fatalf("hiding the active header did not return focus to Columns: hidden=%v", state.Hidden)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if err := tt.ChooseMenuItem("Size"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	header, visible := tt.AccessByRole(ui.RoleColumnHeader, "Size")
+	if !visible || header.Sort != ui.SortDescending {
+		t.Fatalf("restoring the hidden sorted column lost its sort state: %+v", header)
+	}
+	displayClick(t, tt, "Column options for Name")
+	if slices.Contains(tt.Menu(), "Hide") {
+		t.Fatal("the protected column offered a Hide action")
+	}
+}
+
+func TestDataRowsUsesNativeMultiColumnSortAndStableTies(t *testing.T) {
+	p := records()
+	p.Rows = append(p.Rows, testRecord{ID: 5, Name: "Bee", Size: 3})
+	order := []ui.SortOrder{{Column: "name"}, {Column: "size", Descending: true}}
+	state := DataTableState{}
+	state.List.SortBy = &order
+	rows, _ := DataRows(&state, p)
+	var ids []int
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	if !slices.Equal(ids, []int{2, 3, 5, 1, 4}) || state.Sort != order[0] {
+		t.Fatalf("the native sort priority did not reach the row model: ids=%v first sort=%+v", ids, state.Sort)
 	}
 }
 
