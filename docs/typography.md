@@ -2,6 +2,8 @@
 
 固定上游的 Typography 是一组排版示例，并不默认安装全局样式。`Typography` 保持单块组合，`TypographyProse` 为本模块的段落、标题、列表与表格管理示例中的文档间距。
 
+在 Gallery 搜索 **Typography** 或「排版组合」可试用固定指南的 15 个示例。完整文章保留原文、列表、表格和返回文章开头的行内链接。多语言示例可在英语、阿拉伯语和希伯来语之间切换，并随语言改变方向。独立示例展示四级标题、段落、块引用、表格、列表、行内代码及四种辅助文字样式。 [固定 Typography 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/typography.mdx)
+
 ```go
 display.TypographyProse(c, func(child *ui.Context) {
     display.Typography(child, "A clear interface", display.H2)
@@ -17,11 +19,11 @@ display.TypographyProse(c, func(child *ui.Context) {
 
 标题公开原生 heading rank；H2 有实际底部分隔线。段落、Lead、Small、Muted、引用和代码采用固定字体大小、行距、字重与 tracking；引用边框跟随逻辑起始侧。原生字体的真实字形盒可能大于 CSS leading-none 的数值，不用固定高度裁掉字形。
 
-TypographyRich 的回调只构建原生 inline Text/Link/RichText；布局控件应放在外面。TypographyCodeSpan 有真正参与行内布局的背景与 padding。Selectable 是返回 Element 的原生能力；链接仍保留实际 URL/Router 和 Enter 激活。
+TypographyRich 的回调只构建原生 inline Text/Link/RichText；布局控件应放在外面。TypographyCodeSpan 有真正参与行内布局的背景与 padding。Selectable 是返回 Element 的原生能力。链接保留实际 URL/Router 和 Enter 激活，并根据承载背景调整主题链接色的对比度。
 
 独立代码块的外层对齐可用 `TypographyWith(c, text, display.InlineCode, display.TypographyProps{AlignSelf: ui.Center})` 或 `TypographyCodeWith(c, text, display.TypographyProps{AlignSelf: ui.Center})` 设置。新入口的 AlignSelf 零值为 `ui.Start`；原 `Typography` 各样式与 `TypographyCode` 的默认布局保持兼容。
 
-TypographyList 接受带稳定 Key 的 Text 或 Content，支持无序与有序原生 list/listitem、逻辑侧标记与动态重排。TypographyTable 是静态语义表格，包含 column header、row、cell、交替背景和可选 MinWidth 横向 viewport。列为等宽；它不实现完整 HTML intrinsic/colspan 算法。需要大数据虚拟化、排序和选择时使用独立 Table/DataTable 模块。
+TypographyList 接受带稳定 Key 的 Text 或 Content，支持无序与有序原生 list/listitem、逻辑侧标记与动态重排。TypographyTable 是静态语义表格，包含 column header、row、cell、交替背景和横向滚动。默认等宽，可开启 `SizeColumnsToText`，根据当前字体测量标题和普通单元格，为内容较长的列分配更多空间。同一列的表头和单元格共用宽度。空间不足时表格可横向滚动，也可用 `MinWidth` 提高最小表宽。使用自定义 `CellContent` 时按表头文字测量。需要大数据虚拟化、排序和选择时使用 Table/DataTable 模块。
 
 Prose 只管理本模块 helper 的流式间距。任意原始 UI sibling、嵌套业务组件的外边距由应用安排；不存在隐含的全局 CSS。
 
