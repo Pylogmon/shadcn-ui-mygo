@@ -21,7 +21,7 @@ func TestNativeFlyoutDecorationsFollowSurfaceStyle(t *testing.T) {
 		{"system-container", PopoverProps{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			spec, err := normalize(tc.props, ui.Rect{X: 20, Y: 40, W: 80, H: 30}, 6, ui.LeftToRight)
+			spec, err := normalize(tc.props, ui.Rect{X: 20, Y: 40, W: 80, H: 30}, 6, ui.LeftToRight, 1)
 			if err != nil {
 				t.Fatal(err)
 			}

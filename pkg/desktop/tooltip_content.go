@@ -48,11 +48,7 @@ func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, background
 		outer.Padding(tooltipArrowInset)
 		attachment := popupAttachment{}
 		if entry := h.entries[key]; entry != nil {
-			if geometry, ok := entry.surface.(GeometrySurface); ok {
-				if anchor, window, known := geometry.Geometry(); known {
-					attachment = popupActualAttachment(anchor, window, tooltipArrowInset+6)
-				}
-			}
+			attachment = entry.observedAttachment(tooltipArrowInset + 6)
 		}
 		// Only copied colors/geometry enter Draw. Unknown native geometry
 		// omits the arrow instead of pointing toward an unverified side.

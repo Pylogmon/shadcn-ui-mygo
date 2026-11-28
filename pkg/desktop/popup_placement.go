@@ -109,3 +109,20 @@ func popupAlignmentOffset(placement mygo.Placement, offset float32, direction ui
 		return ui.Point{Y: offset}
 	}
 }
+
+func (p PopoverProps) positionedAnchor(bounds ui.Rect, alignment ui.Point, direction ui.Direction, zoom float32) ui.Rect {
+	bounds = p.tooltipCursor.bounds(bounds)
+	bounds.X += p.anchorOffset.X + alignment.X
+	bounds.Y += p.anchorOffset.Y + alignment.Y
+	if p.menuKeyboardAnchor && bounds.W > 0 && bounds.H > 0 {
+		if direction == ui.RightToLeft {
+			bounds.X += bounds.W - contextMenuAnchorSize
+		}
+		bounds.Y += bounds.H
+		bounds.W, bounds.H = contextMenuAnchorSize, contextMenuAnchorSize
+	}
+	if p.menuPointAnchor {
+		bounds.W, bounds.H = 0, 0
+	}
+	return nativeAnchorDIPs(bounds, zoom)
+}

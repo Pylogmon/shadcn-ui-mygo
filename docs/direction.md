@@ -25,14 +25,17 @@ display.Direction(c, ui.RightToLeft, func() {
 
 ```go
 desktop.PopoverProps{
-    Side:  desktop.PopupBottom,
-    Align: desktop.PopupAlignStart,
+    Side:        desktop.PopupBottom,
+    Align:       desktop.PopupAlignStart,
+    AlignOffset: 8,
 }
 ```
 
-这个设置让浮层出现在按钮下方。左到右时对齐按钮左边，右到左时对齐右边。左右侧的起点是顶部，终点是底部。`PopupInlineStart` 和 `PopupInlineEnd` 会随阅读方向切换左右侧。已有的 `Placement` 仍可指定固定的物理位置。
+这个设置让浮层出现在按钮下方，从起始边再向中间移 8 DIP。左到右时起始边在左边，右到左时在右边。左右侧的起点是顶部，终点是底部。`PopupInlineStart` 和 `PopupInlineEnd` 会随阅读方向切换左右侧。已有的 `Placement` 仍可指定固定的物理位置。
 
-在 Gallery 的 Popover 中选择「三种对齐方式」，用「弹出层对齐方向」切换左右方向。macOS 的 `NativePopover` 由系统将箭头放在所选边的中央。需要对齐边缘时，可以使用样式预览。已经打开的浮层如果需要改变原生位置选项，会重新创建窗口。
+`AlignOffset` 也适用于 HoverCard、Tooltip 及其平台主题入口。`Align` 为 Start 或 End 时，正数从对应边向内移动。居中时，正数沿横向移向阅读方向的结束边，或沿纵向向下移动。负数反向移动。偏移会跟随父窗口缩放。位置和避让仍由原生窗口处理。 [固定 Base UI 偏移规则](../pkg/desktop/testdata/shadcn-menu/npm/base-ui-react/utils/useAnchorPositioning.mjs#L138)
+
+在 Gallery 的 Popover 中选择「三种对齐方式」，用「弹出层对齐方向」和「沿边偏移」试用。单独修改偏移会移动已打开的同一个窗口。macOS 的 `NativePopover` 由系统将箭头放在所选边的中央。需要对齐边缘时可以使用样式 Popover。
 
 ## Gallery 示例
 

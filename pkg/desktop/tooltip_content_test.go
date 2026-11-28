@@ -145,14 +145,14 @@ func TestTooltipLogicalSideAndRealNativeArrow(t *testing.T) {
 			t.Fatalf("side%s direction%v resolved%s/%v", tc.side, tc.direction, placement, err)
 		}
 	}
-	b := &tooltipGeometryBackend{anchor: ui.Rect{X: 60, Y: 200, W: 80, H: 30}, content: ui.Rect{X: 0, Y: 250, W: 220, H: 50}, known: true}
+	b := &tooltipGeometryBackend{anchor: ui.Rect{X: 90, Y: 200, W: 80, H: 30}, content: ui.Rect{X: 0, Y: 250, W: 220, H: 50}, known: true}
 	h := NewHostWithBackend(b)
 	parent := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c)
 		h.BeginFrame()
 		defer h.EndFrame()
 		anchor := ui.Button(c, "Arrow")
-		if err := Tooltip(c, h, "arrow", anchor, "Hint", TooltipProps{Placement: mygo.PlacementTop}); err != nil {
+		if err := Tooltip(c, h, "arrow", anchor, "Hint", TooltipProps{Placement: mygo.PlacementTop, AlignOffset: 30}); err != nil {
 			t.Fatal(err)
 		}
 	}, 400, 250)
@@ -161,8 +161,8 @@ func TestTooltipLogicalSideAndRealNativeArrow(t *testing.T) {
 	// Requested top, but the actual native window is below. The arrow must
 	// appear on its top facing the original anchor, never the requested side.
 	img := child.Image()
-	if img.RGBAAt(100, 3).A == 0 || img.RGBAAt(20, 3).A != 0 {
-		t.Fatalf("actual flipped arrow/corner pixels = %v / %v", img.RGBAAt(100, 3), img.RGBAAt(20, 3))
+	if img.RGBAAt(100, 3).A == 0 || img.RGBAAt(130, 3).A != 0 {
+		t.Fatalf("arrow should point at the original trigger instead of the shifted placement anchor: %v / %v", img.RGBAAt(100, 3), img.RGBAAt(130, 3))
 	}
 	b.known = false
 	child.Frame()

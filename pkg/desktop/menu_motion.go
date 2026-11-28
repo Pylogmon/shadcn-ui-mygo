@@ -77,6 +77,26 @@ func popupActualAttachment(anchor, content ui.Rect, padding float32) popupAttach
 	return popupAttachmentForSide(anchor, content, sides[0], padding)
 }
 
+func (e *entry) observedAttachment(padding float32) popupAttachment {
+	geometry, ok := e.surface.(GeometrySurface)
+	if !ok {
+		return popupAttachment{x: .5, y: .5}
+	}
+	anchor, content, known := geometry.Geometry()
+	if !known {
+		return popupAttachment{x: .5, y: .5}
+	}
+	attachment := popupActualAttachment(anchor, content, padding)
+	if !attachment.originKnown || e.alignmentShift == (ui.Point{}) {
+		return attachment
+	}
+	// The shifted rectangle proves the native side. Project the arrow or
+	// animation origin back toward the actual trigger or cursor point.
+	anchor.X -= e.alignmentShift.X
+	anchor.Y -= e.alignmentShift.Y
+	return popupAttachmentForSide(anchor, content, attachment.side, padding)
+}
+
 func menuPointAttachment(anchor, content ui.Rect, placement mygo.Placement) popupAttachment {
 	observed := popupActualAttachment(anchor, content, 0)
 	if observed.originKnown || anchor.W != 0 || anchor.H != 0 || content.W <= 0 || content.H <= 0 {

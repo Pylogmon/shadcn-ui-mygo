@@ -197,13 +197,21 @@ func TestPopupCompositionsIndependentSourceWorkflow(t *testing.T) {
 		closeChild(s)
 	}
 	choose("Popover alignment direction", "Right to left")
+	slider := access(ui.RoleSlider, "Alignment offset").Bounds
+	r.ClickAt(slider.X+slider.W/2, slider.Y+slider.H/2)
+	r.Key(0, ui.KeyEnd)
+	if p.alignmentOffset != 24 {
+		t.Fatalf("alignment offset slider got %v, want 24", p.alignmentOffset)
+	}
 	for _, pair := range []struct {
 		label     string
 		placement mygo.Placement
-	}{{"Start", mygo.PlacementBottomEnd}, {"Center", mygo.PlacementBottom}, {"End", mygo.PlacementBottomStart}} {
+		shift     float32
+	}{{"Start", mygo.PlacementBottomEnd, -24}, {"Center", mygo.PlacementBottom, -24}, {"End", mygo.PlacementBottomStart, 24}} {
+		anchor := access(ui.RoleButton, pair.label).Bounds
 		click(pair.label)
 		s = latest()
-		if s.spec.Placement != pair.placement || !s.tester.HasText("Aligned to "+stringLower(pair.label)) {
+		if s.spec.Placement != pair.placement || s.spec.Anchor.X != anchor.X+pair.shift || s.spec.Anchor.Y != anchor.Y || !s.tester.HasText("Aligned to "+stringLower(pair.label)) {
 			t.Fatalf("RTL alignment %s: %+v", pair.label, s.spec)
 		}
 		closeChild(s)

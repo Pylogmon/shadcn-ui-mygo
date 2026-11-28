@@ -23,6 +23,8 @@ Tooltip 不抢焦点，整个窗口穿透鼠标。悬停或键盘聚焦触发器
 
 给独立窗口入口设置 `TooltipProps.TrackCursorAxis`，可以让悬停打开的提示随指针移动。`TooltipCursorX` 跟随横向，纵向沿用触发器的位置。`TooltipCursorY` 跟随纵向，横向沿用触发器的位置。`TooltipCursorBoth` 跟随两轴。默认 `TooltipCursorNone` 始终定位到触发器。由键盘打开的提示在整个显示期间都定位到触发器。跟随使用同一个原生窗口，继续应用打开和关闭延迟。Gallery 的「工具提示跟随指针」提供三种方式。 [Base UI Tooltip 位置设置](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/tooltip/positioner/TooltipPositioner.tsx#L43-L77)
 
+`AlignOffset` 沿提示与触发器共享的边移动窗口，可与 `TrackCursorAxis` 一起使用。能够读取实际窗口位置时，样式提示的箭头仍朝向原来的触发器或指针。 [方向与偏移](direction.md#弹出层悬停卡片和工具提示)
+
 把同一个 `desktop.TooltipGroup` 传给同一父窗口内各提示的 `TooltipProps.Group`，它们就会互相接替。组内提示显示时，或关闭后 400 毫秒内，移向同组另一个触发器会立即显示提示。可以用 `TooltipGroup.Timeout` 调整这段时间。设为负数时，从已显示的提示直接移到同组触发器仍会立即切换；先移出提示组，再悬停则使用原来的打开延迟。切换时清除旧提示的退场画面，并先报告旧提示关闭，再报告新提示打开。构建触发器的先后顺序不影响这些行为。[Base UI 提示组](https://base-ui.com/react/components/tooltip#provider)
 
 `Placement` 接受十二种物理位置。可用 `Side` 选择物理侧或阅读方向的起始／结束侧，已有的 `TooltipTop` 到 `TooltipInlineEnd` 仍可使用。`Align` 接受 `PopupAlignStart`、`PopupAlignCenter` 和 `PopupAlignEnd`，指定后会覆盖 `Placement` 中的对齐方式。独立窗口由系统翻转或移动后，箭头根据后端实际几何朝向触发器。几何未知或有歧义时省略箭头。箭头由 10 DIP 的圆角方形旋转 45 度形成。原生窗口四周保留 7 DIP 透明空间，`Gap` 量到外窗口边缘。 [方向与对齐](direction.md)

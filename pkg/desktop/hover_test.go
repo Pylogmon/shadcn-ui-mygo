@@ -68,11 +68,13 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 		name   string
 		axis   TooltipCursorAxis
 		native bool
+		offset float32
 	}{
 		{name: "horizontal", axis: TooltipCursorX},
 		{name: "vertical", axis: TooltipCursorY},
 		{name: "both styled", axis: TooltipCursorBoth},
 		{name: "both platform themed", axis: TooltipCursorBoth, native: true},
+		{name: "both with alignment offset", axis: TooltipCursorBoth, offset: -12},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			backend := &fakeBackend{}
@@ -88,7 +90,7 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 				defer host.EndFrame()
 				anchor := ui.Button(c, "Track tooltip").Absolute().Left(20).Top(32).Size(100, 42).Translate(12, 8)
 				if err := build(c, host, "track", anchor, "Follow the pointer", TooltipProps{
-					TrackCursorAxis: sample.axis, OpenDelay: 50 * time.Millisecond, CloseDelay: 75 * time.Millisecond,
+					TrackCursorAxis: sample.axis, AlignOffset: sample.offset, OpenDelay: 50 * time.Millisecond, CloseDelay: 75 * time.Millisecond,
 					OnOpenChange: func(open bool) { events = append(events, open) },
 				}); err != nil {
 					t.Fatal(err)
@@ -103,6 +105,7 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 				if sample.axis != TooltipCursorX {
 					r.Y, r.H = y, 0
 				}
+				r.X += sample.offset * 1.5
 				return r
 			}
 			parent.Move(90, 78)
@@ -136,11 +139,13 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 				t.Fatal("cursor-tracking tooltip did not close on schedule")
 			}
 			parent.Key(0, ui.KeyTab)
-			if len(backend.surfaces) != 2 || backend.surfaces[1].spec.Anchor != trigger || !parent.Focused("Track tooltip") {
+			keyboardAnchor := trigger
+			keyboardAnchor.X += sample.offset * 1.5
+			if len(backend.surfaces) != 2 || backend.surfaces[1].spec.Anchor != keyboardAnchor || !parent.Focused("Track tooltip") {
 				t.Fatal("keyboard opening did not use the trigger rectangle")
 			}
 			parent.Move(120, 96)
-			if backend.surfaces[1].spec.Anchor != trigger || !slices.Equal(events, []bool{true, false, true}) {
+			if backend.surfaces[1].spec.Anchor != keyboardAnchor || !slices.Equal(events, []bool{true, false, true}) {
 				t.Fatalf("hover changed the keyboard-opened anchor or emitted extra changes: %+v", events)
 			}
 		})

@@ -329,10 +329,10 @@ func TestPopoverImmediateDismissDuringOpenAndBackendErrors(t *testing.T) {
 }
 
 func TestPopoverValidationAndNativeRectRounding(t *testing.T) {
-	if _, err := normalize(PopoverProps{Placement: "invalid"}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight); err == nil {
+	if _, err := normalize(PopoverProps{Placement: "invalid"}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight, 1); err == nil {
 		t.Fatal("invalid native placement accepted")
 	}
-	if _, err := normalize(PopoverProps{MinWidth: 400, MaxWidth: 100}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight); err == nil {
+	if _, err := normalize(PopoverProps{MinWidth: 400, MaxWidth: 100}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight, 1); err == nil {
 		t.Fatal("invalid native bounds accepted")
 	}
 	if err := (*Host)(nil).Popover(nil, "", ui.Element{}, nil, PopoverProps{}, nil); err == nil {

@@ -19,6 +19,7 @@ type popupCompositionPreviewState struct {
 	ready, native                        bool
 	popoverRecipe, hoverRecipe, language string
 	alignmentDirection                   string
+	alignmentOffset                      float64
 	lastPopover, lastHover, lastLanguage string
 	dimensions                           [4]string
 	form                                 [2]string
@@ -271,6 +272,9 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	}
 	popupSide, align := popupSideAlignment(side)
 	props := desktop.PopoverProps{Label: label + " popup", Side: popupSide, Align: align, Width: width, Height: height, FitContent: true, MaxHeight: 480, Gap: 4, ContentRole: ui.RoleNone}
+	if kind == "alignment" {
+		props.AlignOffset = float32(p.alignmentOffset)
+	}
 	draw := desktop.Popover
 	if native {
 		draw = desktop.NativePopover
@@ -365,6 +369,11 @@ func (p *popupCompositionPreviewState) popoverExamples(c *ui.Context, h *desktop
 	case "alignments":
 		p.choose(c, h, native, "source-popover-alignment-direction", &p.alignmentDirection, control.SelectProps{
 			Label: tr(c, "Popover alignment direction"), Options: localizedOptions(c, []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}),
+		})
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+			label := tr(c, "Alignment offset")
+			ui.Text(c, label).FontSize(14).AccessHidden(true)
+			control.Slider(c, &p.alignmentOffset, control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).Shrink(1).MinWidth(48).MaxWidth(180)
 		})
 		direction := ui.LeftToRight
 		if p.alignmentDirection == "rtl" {

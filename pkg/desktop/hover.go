@@ -17,6 +17,8 @@ type TooltipProps struct {
 	// The default placement is centered above the trigger.
 	Side  TooltipSide
 	Align PopupAlign
+	// AlignOffset follows the signed alignment offset in PopoverProps.
+	AlignOffset float32
 	// Description is required by TooltipWith and NativeTooltipWith. Rich
 	// visuals do not replace the trigger's assistive-technology description.
 	Description           string
@@ -46,8 +48,10 @@ type HoverCardProps struct {
 	Label, Description string
 	Placement          mygo.Placement
 	// Side and Align override the corresponding parts of the physical Placement.
-	Side                                     PopupSide
-	Align                                    PopupAlign
+	Side  PopupSide
+	Align PopupAlign
+	// AlignOffset follows the signed alignment offset in PopoverProps.
+	AlignOffset                              float32
 	Width, Height, Gap                       int
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
 	OpenDelay, CloseDelay                    time.Duration
@@ -312,7 +316,7 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	}
 	zero := float32(0)
 	err = h.Popover(c, key, anchor, &s.open, PopoverProps{
-		Label: text, Placement: placement, Width: windowWidth, Height: 32, Gap: p.Gap,
+		Label: text, Placement: placement, AlignOffset: p.AlignOffset, Width: windowWidth, Height: 32, Gap: p.Gap,
 		FitContent: true, MaxWidth: windowWidth, NonFocusable: true, Plain: true,
 		SystemStyle: native, IgnoreMouseEvents: true, ShowInactive: true,
 		tooltipSurface: true, tooltipInstant: p.Group != nil && s.tooltipInstant,
@@ -416,7 +420,7 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		label = "Preview"
 	}
 	props := PopoverProps{
-		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, Width: width, Height: p.Height, Gap: p.Gap,
+		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, AlignOffset: p.AlignOffset, Width: width, Height: p.Height, Gap: p.Gap,
 		FitContent: true, MinWidth: minWidth, MinHeight: p.MinHeight, MaxWidth: maxWidth, MaxHeight: p.MaxHeight,
 		NonFocusable: !interactive, Plain: true, SystemStyle: native, ShowInactive: true, IgnoreMouseEvents: !interactive,
 		vegaPopupMotion: !native,
