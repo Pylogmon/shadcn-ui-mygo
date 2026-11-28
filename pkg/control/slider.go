@@ -15,8 +15,11 @@ type SliderProps struct {
 	// Min and Max default to 0 and 100 when both are zero. Reversed bounds
 	// are accepted. Step <= 0 permits continuous pointer input.
 	Min, Max, Step float64
-	Label          string
-	Disabled       bool
+	// LargeStep sets the increment for Page Up/Down and Shift+arrows.
+	// A non-positive or non-finite value uses the automatic increment.
+	LargeStep float64
+	Label     string
+	Disabled  bool
 	// DefaultValues is read once when mounting without a binding. Slider
 	// needs one value, RangeSlider needs two, and SliderValues uses the list.
 	DefaultValues []float64
@@ -320,6 +323,14 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		}
 		return false
 	})
+	keyStep := d.step
+	if keyStep <= 0 {
+		keyStep = d.hi/100 - d.lo/100
+	}
+	largeStep := p.LargeStep
+	if !finite(largeStep) || largeStep <= 0 {
+		largeStep = max(keyStep, d.hi/10-d.lo/10)
+	}
 	root.Children(func() {
 		for i := range values {
 			key := any(i)
@@ -343,22 +354,17 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				if rtl {
 					back, forth = forth, back
 				}
-				step := d.step
-				if step <= 0 {
-					step = d.hi/100 - d.lo/100
-				}
-				page := max(step, d.hi/10-d.lo/10)
 				v, next, handled := values[i], values[i], true
 				from, to := d.bounds(values, i)
 				switch {
 				case thumb.Shortcut(0, back), thumb.Shortcut(0, ui.KeyDown):
-					next = v - step
+					next = v - keyStep
 				case thumb.Shortcut(0, forth), thumb.Shortcut(0, ui.KeyUp):
-					next = v + step
+					next = v + keyStep
 				case thumb.Shortcut(0, ui.KeyPageDown), thumb.Shortcut(ui.Shift, back), thumb.Shortcut(ui.Shift, ui.KeyDown):
-					next = v - page
+					next = v - largeStep
 				case thumb.Shortcut(0, ui.KeyPageUp), thumb.Shortcut(ui.Shift, forth), thumb.Shortcut(ui.Shift, ui.KeyUp):
-					next = v + page
+					next = v + largeStep
 				case thumb.Shortcut(0, ui.KeyHome):
 					next = from
 				case thumb.Shortcut(0, ui.KeyEnd):
@@ -383,10 +389,6 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 				}
 			}
 			from, to := d.bounds(values, i)
-			keyStep := d.step
-			if keyStep <= 0 {
-				keyStep = d.hi/100 - d.lo/100
-			}
 			thumb.Range(from, to, values[i]).Step(keyStep)
 			text := strconv.FormatFloat(values[i], 'f', -1, 64)
 			if p.FormatValue != nil {

@@ -285,6 +285,51 @@ func TestSliderValuesKeyboardFocusFormattingAndIdentity(t *testing.T) {
 	}
 }
 
+func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
+	values := []float64{20, 50, 90}
+	largeStep := 15.0
+	var commits []float64
+	r := tester(func(c *ui.Context) {
+		SliderValues(c, &values, SliderProps{Label: "Bands", Step: 5, LargeStep: largeStep, MinGap: 10, ThumbCollision: SliderThumbPush,
+			ThumbLabels: []string{"Low", "Middle", "High"},
+			OnValueCommitted: func(change SliderChange) {
+				if change.ThumbIndex != 1 || change.Reason != SliderChangeKeyboard {
+					t.Fatalf("wrong keyboard thumb or reason: %+v", change)
+				}
+				commits = append(commits, change.Values[1])
+			},
+		})
+	})
+	check := func(want float64) {
+		t.Helper()
+		if actual := sliderAccess(t, r, "Middle"); !slices.Equal(values, []float64{20, want, 90}) || !actual.Focused || actual.Now != want || actual.Step != 5 {
+			t.Fatalf("middle step or constraints: values=%v AX=%+v expected %v", values, actual, want)
+		}
+	}
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyPageUp)
+	check(65)
+	r.SetDirection(ui.RightToLeft)
+	r.Key(ui.Shift, ui.KeyLeft)
+	check(80)
+	r.Key(0, ui.KeyPageUp)
+	check(80)
+	r.Key(ui.Shift, ui.KeyRight)
+	check(65)
+	r.Key(0, ui.KeyRight)
+	check(60)
+	r.Key(0, ui.KeyPageDown)
+	check(45)
+	largeStep = math.Inf(1)
+	r.Frame()
+	r.Key(0, ui.KeyPageUp)
+	check(55)
+	if !slices.Equal(commits, []float64{65, 80, 65, 60, 45, 55}) {
+		t.Fatalf("large step committed an unexpected sequence: %v", commits)
+	}
+}
+
 func TestSliderOrientationAndRTL(t *testing.T) {
 	for _, vertical := range []bool{false, true} {
 		t.Run(fmt.Sprintf("vertical=%v", vertical), func(t *testing.T) {
