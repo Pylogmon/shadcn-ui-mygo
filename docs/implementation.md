@@ -186,6 +186,7 @@
 
 - Gallery 的原生窗口启动和缩窗已通过三平台 CI，Linux 使用 Xvfb 虚拟显示器。 [复跑命令](consumer-verification.md#gallery-实窗启动与缩窗)
 - Gallery 个人资料弹窗的键盘编辑和焦点回归已通过本地 macOS 实窗，同一检查接入三平台 CI。 [实窗弹窗键盘](consumer-verification.md#gallery-实窗弹窗键盘)
+- Gallery 在 macOS 实窗通过了主题切换、保存和重启恢复，同一检查接入三平台 CI。 [实窗主题保存](consumer-verification.md#gallery-实窗主题保存)
 - macOS 的独立应用已验证 AppKit 能获得弹窗名称、表单错误和输入焦点。提交有效文字后清除错误关联，关闭弹窗后焦点回到原按钮。 [macOS 键盘与文本输入](consumer-verification.md#macos-键盘与文本输入)
 - 继续验收各平台的读屏、输入法、触屏、多显示器和缩放，以及全组件完整视觉对照。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
 - 发布前需确认库代码的许可证及署名。第三方声明提到 MIT，仓库根目录尚无项目 `LICENSE`。 [第三方声明](../THIRD_PARTY_NOTICES.md)

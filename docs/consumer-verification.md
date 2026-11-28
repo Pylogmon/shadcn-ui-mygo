@@ -152,6 +152,14 @@ go test -tags gallery_native_e2e -run '^TestNativeGalleryDialog$' -count=1 -v ./
 
 检查会打开独立的 Gallery 测试进程。通过 MyGo 发送 Enter、Tab、Shift+Tab、全选和文字提交，检查两个输入框的焦点和实际内容。Escape 关闭弹窗并把焦点还给打开按钮，再次打开时保留草稿。已在本地 macOS 实窗通过，Windows 和 Linux 同一流程已接入 CI。平台读屏器和真实输入法候选窗继续单独验收。
 
+### Gallery 实窗主题保存
+
+```sh
+go test -tags gallery_native_e2e -run '^TestNativeGalleryPreferences$' -count=1 -v ./cmd/gallery
+```
+
+检查使用临时配置目录启动 Gallery，读取浅色设置，操作界面里的主题按钮切到深色，并核对写入的设计文件。随后启动一个新进程，确认界面从该文件恢复深色。已在本地 macOS 连续通过两轮，Windows 和 Linux 同一流程已接入 CI。
+
 ### macOS 键盘与文本输入
 
 同一模块制品在 macOS arm64 实窗通过了 AppKit 键盘和无障碍检查。窗内、独立 Flyout 和平台样式三个只读 Combobox 都能用 Tab 聚焦，系统无障碍接口报告 `AXComboBox`、当前选项 `Go` 和不可写的 `AXValue`。按下方向键、Enter 和空格后，焦点和选值都保持，弹层继续关闭。Tab 和 Shift+Tab 都跳过禁用触发器。

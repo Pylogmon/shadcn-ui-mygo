@@ -13,13 +13,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/gallery"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-const nativeDialogChild = "SHADCN_GALLERY_NATIVE_DIALOG_CHILD"
+const nativeGalleryAppData = "SHADCN_GALLERY_TEST_APP_DATA"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(nativeDialogChild) == "1" {
+	if appData := os.Getenv(nativeGalleryAppData); appData != "" {
+		mygo.App.SetPath(mygo.PathAppData, appData)
 		main()
 		return
 	}
@@ -27,7 +31,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestNativeGalleryDialog(t *testing.T) {
-	driver := launchNativeGallery(t)
+	driver := launchNativeGallery(t, t.TempDir(), "-dark", "-page", "overlays")
 	driver.waitForWindow(t)
 
 	const title = "Edit profile"
@@ -66,6 +70,52 @@ func TestNativeGalleryDialog(t *testing.T) {
 	}
 }
 
+func TestNativeGalleryPreferences(t *testing.T) {
+	appData := t.TempDir()
+	path := filepath.Join(appData, "shadcn-ui-mygo", "gallery.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	preset := gallery.DefaultPreset()
+	preset.Appearance = theme.LightMode
+	if err := os.WriteFile(path, []byte(preset.JSON()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(t *testing.T, d *nativeGalleryDriver, want string) {
+		t.Helper()
+		if got := d.tree(t).find("comboBox", "Appearance").Value; got != want {
+			t.Fatalf("Gallery appearance is %q, want %q", got, want)
+		}
+	}
+	if !t.Run("change theme", func(t *testing.T) {
+		d := launchNativeGallery(t, appData)
+		d.waitForWindow(t)
+		check(t, d, "Light")
+		button := d.tree(t).find("button", "Toggle theme")
+		if button.ID == "" || slices.Contains(button.States, "offscreen") {
+			t.Fatal("theme toggle is missing from the native window")
+		}
+		d.call(t, "act", map[string]any{"window": d.window, "id": button.ID, "action": "press"}, nil)
+		d.idle(t)
+		check(t, d, "Dark")
+		saved, err := readGalleryState(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Config.Appearance != theme.DarkMode {
+			t.Fatalf("saved appearance is %q, want dark", saved.Config.Appearance)
+		}
+	}) {
+		return
+	}
+	t.Run("restart", func(t *testing.T) {
+		d := launchNativeGallery(t, appData)
+		d.waitForWindow(t)
+		check(t, d, "Dark")
+	})
+}
+
 type nativeGalleryDriver struct {
 	conn   net.Conn
 	send   *json.Encoder
@@ -73,7 +123,7 @@ type nativeGalleryDriver struct {
 	window int
 }
 
-func launchNativeGallery(t *testing.T) *nativeGalleryDriver {
+func launchNativeGallery(t *testing.T, appData string, args ...string) *nativeGalleryDriver {
 	t.Helper()
 	// A short directory name keeps the socket within the Unix path limit.
 	dir, err := os.MkdirTemp("", "gallery-")
@@ -88,8 +138,8 @@ func launchNativeGallery(t *testing.T) *nativeGalleryDriver {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	child := exec.CommandContext(ctx, exe, "-lang", "en", "-dark", "-page", "overlays")
-	child.Env = append(os.Environ(), nativeDialogChild+"=1", "MYGO_AUTOMATION="+socket)
+	child := exec.CommandContext(ctx, exe, append([]string{"-lang", "en"}, args...)...)
+	child.Env = append(os.Environ(), nativeGalleryAppData+"="+appData, "MYGO_AUTOMATION="+socket)
 	child.Stdout, child.Stderr = os.Stdout, os.Stderr
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
