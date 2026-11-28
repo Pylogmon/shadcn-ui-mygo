@@ -277,6 +277,38 @@ func TestToastSwipeCancelAndWindowBlurNeverDismiss(t *testing.T) {
 	}
 }
 
+func TestToastNativeFingerCancelRollsBackBothLayouts(t *testing.T) {
+	for _, layout := range []ToastLayout{ToastLayoutBase, ToastLayoutSonner} {
+		t.Run(map[ToastLayout]string{ToastLayoutBase: "base", ToastLayoutSonner: "sonner"}[layout], func(t *testing.T) {
+			entry := &toastEntry{model: ui.Toast{ID: "touch"}, options: ToastOptions{Layout: layout}, version: 1}
+			props, position := ToasterProps{}, ToastBottomRight
+			r := toastGestureTester(entry, &props, &position)
+			drag := func() {
+				r.FingerDown(220, 150)
+				r.Advance(100 * time.Millisecond)
+				r.FingerMove(320, 150)
+				if entry.drag.X < 45 || !entry.swiping {
+					t.Fatalf("native finger never crossed the dismissal distance: drag=%v swiping=%v", entry.drag, entry.swiping)
+				}
+			}
+			drag()
+			r.FingerCancel()
+			if entry.pending != toastNone || entry.swipeExit || entry.swiping {
+				t.Fatalf("system canceled the finger but the toast dismissed: pending=%v", entry.pending)
+			}
+			r.Advance(600 * time.Millisecond)
+			if entry.drag != (ui.Point{}) || r.FramePending() {
+				t.Fatalf("canceled native swipe did not return to rest: drag=%v", entry.drag)
+			}
+			drag()
+			r.FingerUp(320, 150)
+			if entry.pending != toastDismiss || !entry.swipeExit {
+				t.Fatal("a subsequent completed swipe did not dismiss")
+			}
+		})
+	}
+}
+
 func TestToastSwipeUpdateCancelsOldCaptureUntilNextPress(t *testing.T) {
 	entry := &toastEntry{model: ui.Toast{ID: "swipe"}, version: 1}
 	props, position := ToasterProps{}, ToastBottomRight

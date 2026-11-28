@@ -60,7 +60,7 @@ overlay.ToastProvider(c, &notifications, overlay.ToastProviderProps{}, func(c *u
 
 单独调用 `ToasterWith` 时，Base 在重新挂载时结算已有计时，再处理到期通知和待关闭项。Sonner 通知在重新挂载时取得新的显示时长。 [Base UI 1.6.0 Provider](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toast/provider/ToastProvider.tsx)
 
-两种布局都通过 MyGo 捕获指针。默认可沿靠近的窗口边缘向外滑动，底部右侧可以向下或向右。用 `ToasterProps.SwipeDirections` 可覆盖方向，传空切片可禁用滑动。子按钮、选中文字、右键、loading 与不可手动关闭项保留各自的交互。
+两种布局都通过 MyGo 捕获指针。默认可沿靠近的窗口边缘向外滑动，底部右侧可以向下或向右。用 `ToasterProps.SwipeDirections` 可覆盖方向，传空切片可禁用滑动。子按钮、选中文字、右键、loading 与不可手动关闭项保留各自的交互。系统取消触屏手势时，卡片回到原位，下一次正常滑动仍可关闭。
 
 Base 在允许的方向上移动超过 40 DIP 才关闭。允许两条轴时，首次有效移动决定方向轴。反向拖动会减弱位移，单向滑动折返后可取消关闭。拖动以原生按下的位置为起点。按住时保留卡片当时的位置和比例，系统取消会把卡片带回堆栈。指针移过展开堆栈的卡片间隙时，堆栈保持展开并继续暂停计时。从卡片空白处或间隙按住，拖到堆栈外松手后恢复计时。 [Base UI 1.6.0 手势实现](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toast/root/ToastRoot.tsx)
 

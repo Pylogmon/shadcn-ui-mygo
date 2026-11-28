@@ -73,7 +73,10 @@ func baseToastSwipe(c *ui.Context, root ui.Element, e *toastEntry, directions []
 	s.blocked = false
 	if e.swiping {
 		e.swiping = false
-		if !canceled && !s.reversed {
+		// A system-canceled touch can lose its press without setting
+		// PressCanceled. Only a completed native drag may dismiss.
+		_, _, released := root.DragEnded()
+		if released && !s.reversed {
 			delta := ui.Point{X: e.drag.X - s.initialDrag.X, Y: e.drag.Y - s.initialDrag.Y}
 			for _, direction := range directions {
 				if baseToastDisplacement(direction, delta) > baseToastSwipeThreshold {

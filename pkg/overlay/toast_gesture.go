@@ -102,6 +102,8 @@ func toastSwipe(c *ui.Context, root ui.Element, entry *toastEntry, props Toaster
 		return
 	} else if entry.swiping {
 		entry.swiping = false
+		s.observed = false
+		_, _, released := root.DragEnded()
 		amount := entry.drag.Y
 		if entry.swipeAxis == 1 {
 			amount = entry.drag.X
@@ -113,7 +115,7 @@ func toastSwipe(c *ui.Context, root ui.Element, entry *toastEntry, props Toaster
 		} else if amount != 0 {
 			velocity = math.Inf(1)
 		}
-		if math.Abs(float64(amount)) >= 45 || velocity > .11 {
+		if released && (math.Abs(float64(amount)) >= 45 || velocity > .11) {
 			entry.swipeExit = true
 			s.outFrom, s.outAt = entry.drag, c.Now()
 			entry.pending = toastDismiss
