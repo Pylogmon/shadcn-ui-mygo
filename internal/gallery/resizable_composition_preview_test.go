@@ -141,6 +141,30 @@ func TestCreatorResizableSourceDragAndControlledValues(t *testing.T) {
 	popupCompositionSnapshot(t, r, "resizable-create-controlled")
 }
 
+func TestCreatorResizableNativeLengthConstraints(t *testing.T) {
+	var p resizableCompositionPreviewState
+	r := resizablePreviewTester(&p, 560, theme.Light())
+	chooseRouteComposition(t, r, "Resizable configuration", "Native length constraints")
+	width := func() float32 {
+		return routeCompositionAccess(t, r, ui.RoleGroup, "Inspector").Bounds.W
+	}
+	if w := width(); w != 160 || !r.HasText("160 DIP") {
+		t.Fatalf("native default width=%g", w)
+	}
+	h := routeCompositionAccess(t, r, ui.RoleSplitter, "Resize Inspector").Bounds
+	x, y := h.X+h.W/2, h.Y+h.H/2
+	r.Press(x, y)
+	r.Move(x+350, y)
+	r.Release(x+350, y)
+	if w := width(); w != 240 || !r.HasText("240 DIP") {
+		t.Fatalf("native maximum width=%g", w)
+	}
+	r.Key(0, ui.KeyHome)
+	if w := width(); w != 96 || !r.HasText("96 DIP") {
+		t.Fatalf("native minimum width=%g", w)
+	}
+}
+
 func TestCreatorResizableSourceRTLAndHandlePixels(t *testing.T) {
 	var p resizableCompositionPreviewState
 	palette := theme.Preset("blue", true)

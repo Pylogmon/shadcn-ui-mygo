@@ -29,16 +29,15 @@ type resizablePanelPart struct {
 type panelCommandKind uint8
 
 const (
-	panelResizePercent panelCommandKind = iota
-	panelResizeDIPs
+	panelResizeLength panelCommandKind = iota
 	panelCollapse
 	panelExpand
 )
 
 type panelCommand struct {
-	id   string
-	kind panelCommandKind
-	size float64
+	id     string
+	kind   panelCommandKind
+	length panelLength
 }
 
 // Panel returns the pane's accepted percentage and last native measurement.
@@ -58,12 +57,18 @@ func (p ResizablePanelGroupParts) Panel(id string) (ResizablePanelState, bool) {
 
 // Resize requests a percentage of the available length along the resize axis.
 func (p ResizablePanelGroupParts) Resize(c *ui.Context, id string, percentage float64) bool {
-	return p.request(c, panelCommand{id: id, kind: panelResizePercent, size: percentage})
+	return p.request(c, panelCommand{id: id, kind: panelResizeLength, length: panelLength{value: percentage, unit: "%"}})
 }
 
 // ResizeDIPs requests a native layout length along the resize axis.
 func (p ResizablePanelGroupParts) ResizeDIPs(c *ui.Context, id string, size float32) bool {
-	return p.request(c, panelCommand{id: id, kind: panelResizeDIPs, size: float64(size)})
+	return p.request(c, panelCommand{id: id, kind: panelResizeLength, length: panelLength{value: float64(size), unit: "dip"}})
+}
+
+// ResizeLength requests any of the units supported by ResizablePanelSizes.
+func (p ResizablePanelGroupParts) ResizeLength(c *ui.Context, id string, size ResizableLength) bool {
+	length, ok := parsePanelLength(size)
+	return ok && p.request(c, panelCommand{id: id, kind: panelResizeLength, length: length})
 }
 
 // Collapse requests the pane's collapsed size if it is collapsible.
@@ -78,7 +83,7 @@ func (p ResizablePanelGroupParts) Expand(c *ui.Context, id string) bool {
 }
 
 func (p ResizablePanelGroupParts) request(c *ui.Context, command panelCommand) bool {
-	if !p.Root.Valid() || !c.Valid() || !p.valid || len(p.panels) < 2 || !panelFinite(command.size) {
+	if !p.Root.Valid() || !c.Valid() || !p.valid || len(p.panels) < 2 || !panelFinite(command.length.value) {
 		return false
 	}
 	for _, part := range p.panels {
@@ -92,7 +97,7 @@ func (p ResizablePanelGroupParts) request(c *ui.Context, command panelCommand) b
 	return false
 }
 
-func panelCommandTarget(command panelCommand, limit panelLimit, current, previous, room float64) float64 {
+func panelCommandTarget(command panelCommand, limit panelLimit, current, previous float64, lengths panelLengthMetrics) float64 {
 	switch command.kind {
 	case panelCollapse:
 		if limit.collapsible {
@@ -106,10 +111,8 @@ func panelCommandTarget(command panelCommand, limit panelLimit, current, previou
 			}
 			return min(limit.max, target)
 		}
-	case panelResizeDIPs:
-		return command.size / room * 100
-	case panelResizePercent:
-		return command.size
+	case panelResizeLength:
+		return lengths.percent(command.length)
 	}
 	return current
 }
@@ -133,9 +136,9 @@ func panelResizeTo(values []float64, limits []panelLimit, index int, target floa
 	return next
 }
 
-func panelDefaultAtSeparator(panels []ResizablePanelProps, boundary int) int {
+func panelDefaultAtSeparator(limits []panelLimit, boundary int) int {
 	for i := boundary; i <= boundary+1; i++ {
-		if size := panels[i].DefaultSize; panelFinite(size) && size > 0 {
+		if limits[i].hasDefault {
 			return i
 		}
 	}

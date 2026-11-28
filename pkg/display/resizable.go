@@ -55,9 +55,10 @@ type ResizablePanelProps struct {
 	// SeparatorLabel names the splitter following this pane. It defaults to
 	// "Resize " followed by the pane's label, or its ID when unnamed.
 	SeparatorLabel string
-	// All sizes are percentages. MaxSize == 0 means 100; absent layout entries
-	// use DefaultSize, or an equal share when DefaultSize is zero.
+	// The numeric size fields are percentages. MaxSize == 0 means 100;
+	// an absent layout entry uses DefaultSize, or an equal share if unset.
 	DefaultSize, MinSize, MaxSize float64
+	Sizes                         ResizablePanelSizes
 	Collapsible                   bool
 	CollapsedSize                 float64
 	Content                       func(*ui.Context)
@@ -117,9 +118,11 @@ func (p ResizableTargetSize) width(pointer ui.PointerAccuracy) float32 {
 }
 
 type panelLimit struct {
-	min, max, collapsed float64
-	collapsible         bool
+	min, max, collapsed, defaultSize float64
+	collapsible, hasDefault          bool
 }
+type panelSeparatorKey struct{ pane any }
+
 type panelDrag struct {
 	boundary          int
 	start, room, sign float64
@@ -131,6 +134,7 @@ type panelDrag struct {
 }
 type panelGroupState struct {
 	room           float64
+	lengthRoom     panelRoomKey
 	bounds         ui.Rect
 	origins        map[int]float64
 	drag           *panelDrag
@@ -138,6 +142,8 @@ type panelGroupState struct {
 	config         string
 	last           []float64
 	expanded       map[string]float64
+	collapsed      map[string]float64
+	layoutBinding  *ResizableLayout
 	commits        []ResizableLayout
 	commands       []panelCommand
 	commandBinding *ResizableLayout
@@ -149,10 +155,21 @@ func (s *panelGroupState) discardDrag() {
 	}
 }
 
-func (s *panelGroupState) rememberExpandedSizes(panels []ResizablePanelProps, limits []panelLimit, values []float64) {
+func (s *panelGroupState) rememberPanelSizes(panels []ResizablePanelProps, limits []panelLimit, values []float64) {
 	for i, value := range values {
-		if limits[i].collapsible && value > limits[i].collapsed+1e-7 {
-			s.expanded[panels[i].ID] = value
+		panel := panels[i]
+		delete(s.collapsed, panel.ID)
+		if limits[i].collapsible && value <= limits[i].collapsed+1e-7 {
+			if panel.Sizes.Collapsed != "" {
+				if s.collapsed == nil {
+					s.collapsed = make(map[string]float64)
+				}
+				s.collapsed[panel.ID] = value
+			}
+			continue
+		}
+		if limits[i].collapsible {
+			s.expanded[panel.ID] = value
 		}
 	}
 }
@@ -179,22 +196,24 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	s := ui.Local(root, "shadcn.resizable", func() panelGroupState {
 		return panelGroupState{origins: make(map[int]float64), expanded: make(map[string]float64)}
 	})
-	limits, config, valid := panelLimits(p.Panels)
-	valid = valid && layout != nil
-	values := make([]float64, len(p.Panels))
-	for i, panel := range p.Panels {
-		v, exists := float64(0), false
-		if layout != nil {
-			v, exists = (*layout)[panel.ID]
-		}
-		if !exists || !panelFinite(v) {
-			v = panel.DefaultSize
-			if !panelFinite(v) || v <= 0 {
-				v = 100 / float64(max(1, len(values)))
-			}
-		}
-		values[i] = max(0, min(100, v))
+	width, height := c.Size()
+	roomKey := panelRoomKey{width: width, height: height, separators: max(0, len(p.Panels)-1), vertical: p.Vertical}
+	room := float64(0)
+	if s.lengthRoom == roomKey {
+		room = s.room
 	}
+	lengths := measurePanelLengths(c, room, roomKey)
+	limits, config, valid, usesRoom := panelLimits(p.Panels, lengths)
+	commandUsesRoom := slices.ContainsFunc(s.commands, func(command panelCommand) bool {
+		return command.kind == panelResizeLength && command.length.unit != "%"
+	})
+	waitingForLengths := usesRoom && lengths.room <= 0
+	valid = valid && layout != nil && !waitingForLengths
+	if s.layoutBinding != layout {
+		s.layoutBinding = layout
+		clear(s.collapsed)
+	}
+	values := panelStartingSizes(p.Panels, limits, layout, s.collapsed)
 	if valid {
 		var ok bool
 		values, ok = panelNormalize(values, limits)
@@ -202,21 +221,28 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	}
 	if valid {
 		panelWrite(layout, p.Panels, values)
+	} else if waitingForLengths && layout != nil && len(s.last) == len(values) && panelMatchesLayout(*layout, p.Panels, s.last) {
+		values = slices.Clone(s.last)
 	} else {
 		for i := range values {
 			values[i] = 100 / float64(max(1, len(values)))
+		}
+	}
+	if !valid {
+		for i := range limits {
 			limits[i] = panelLimit{max: 100}
 		}
 	}
 	disabled := p.Disabled || !valid || len(values) < 2
-	root.Invalid(!valid)
+	invalid := layout == nil || !waitingForLengths && !valid
+	root.Invalid(invalid)
 	config = fmt.Sprintf("%t/%v/%s", p.Vertical, c.Direction(), config)
 	if s.config != config || disabled || s.drag != nil && (s.drag.binding != layout || !panelEqual(values, s.last)) {
 		s.discardDrag()
 	}
 	if valid {
 		// Bound layouts can collapse panes without going through an input handler.
-		s.rememberExpandedSizes(p.Panels, limits, values)
+		s.rememberPanelSizes(p.Panels, limits, values)
 	}
 	s.config = config
 	s.last = slices.Clone(values)
@@ -231,7 +257,7 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		if panelEqual(values, next) {
 			return false
 		}
-		s.rememberExpandedSizes(p.Panels, limits, next)
+		s.rememberPanelSizes(p.Panels, limits, next)
 		values = next
 		panelWrite(layout, p.Panels, next)
 		s.last = slices.Clone(next)
@@ -263,22 +289,25 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		}
 		commands, binding := s.commands, s.commandBinding
 		s.commands, s.commandBinding = nil, nil
+		if waitingForLengths && binding == layout {
+			s.commands, s.commandBinding = commands, binding
+		}
 		if valid && separatorCount > 0 && binding == layout {
-			room := panelGroupRoom(row.LayoutBounds(), separatorCount, p.Vertical)
 			for n, command := range commands {
 				index := slices.IndexFunc(p.Panels, func(panel ResizablePanelProps) bool { return panel.ID == command.id })
 				if index < 0 {
 					continue
 				}
-				if command.kind == panelResizeDIPs && room <= 0 {
+				if command.kind == panelResizeLength && command.length.unit != "%" && lengths.room <= 0 {
 					s.commands, s.commandBinding = commands[n:], layout
 					break
 				}
-				resizeTo(index, panelCommandTarget(command, limits[index], values[index], s.expanded[command.id], room))
+				resizeTo(index, panelCommandTarget(command, limits[index], values[index], s.expanded[command.id], lengths))
 			}
 		}
 		row.Draw(func(_ *ui.Painter, r ui.Rect) {
 			s.bounds = r
+			s.lengthRoom = roomKey
 			if room := panelGroupRoom(r, separatorCount, p.Vertical); room != s.room {
 				s.room = room
 				c.Invalidate()
@@ -288,11 +317,13 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 			var previousSeparator ui.Element
 			separators := make([]ui.Element, 0, separatorCount)
 			nextFocus := -1
+			keys := make(map[string]bool, len(p.Panels))
 			for i, panel := range p.Panels {
 				key := any(panel.ID)
-				if !valid {
+				if panel.ID == "" || keys[panel.ID] {
 					key = i
 				}
+				keys[panel.ID] = true
 				collapsed := valid && limits[i].collapsible && values[i] <= limits[i].collapsed+1e-7 || values[i] <= 1e-7
 				pane := ui.Box(c.Key(key)).Basis(0).Grow(float32(values[i] / 100)).Shrink(1).MinWidth(0).MinHeight(0).Clip().
 					Role(ui.RoleGroup).Label(panelLabel(panel)).AccessHidden(collapsed).IgnoreInput(collapsed)
@@ -318,8 +349,8 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				if label == "" {
 					label = "Resize " + panelLabel(panel)
 				}
-				sep := ui.Box(c.Key("separator:" + panel.ID)).Shrink(0).Focusable().PassThrough().Role(ui.RoleSplitter).
-					Label(label).Controls(pane).Disabled(disabled).Invalid(!valid).FocusRing(false)
+				sep := ui.Box(c.Key(panelSeparatorKey{pane: key})).Shrink(0).Focusable().PassThrough().Role(ui.RoleSplitter).
+					Label(label).Controls(pane).Disabled(p.Disabled || invalid).Invalid(invalid).FocusRing(false)
 				cursor := ui.CursorResizeEW
 				if p.Vertical {
 					sep.Height(8).MarginY(-3.5).Orientation(ui.Horizontal).Direction(ui.LeftToRight)
@@ -443,8 +474,8 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 						}
 						finish(!released)
 						if reset {
-							if index := panelDefaultAtSeparator(p.Panels, boundary); index >= 0 {
-								resizeTo(index, p.Panels[index].DefaultSize)
+							if index := panelDefaultAtSeparator(limits, boundary); index >= 0 {
+								resizeTo(index, limits[index].defaultSize)
 							}
 						}
 					}
@@ -511,7 +542,17 @@ func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				separators[nextFocus].Focus()
 			}
 		})
-		watchPanelMeasurements(c, row, measurements, separatorCount, p.Vertical, len(s.commands) > 0)
+		var syncRoom func(float64) bool
+		if usesRoom || commandUsesRoom {
+			syncRoom = func(room float64) bool {
+				s.room, s.lengthRoom = room, roomKey
+				return room != lengths.room
+			}
+		}
+		if waitingForLengths {
+			measurements = nil
+		}
+		watchPanelMeasurements(c, row, measurements, separatorCount, p.Vertical, syncRoom)
 	})
 	commits := s.commits
 	s.commits = nil
@@ -571,22 +612,40 @@ func panelMatchesLayout(layout ResizableLayout, panels []ResizablePanelProps, va
 	}
 	return true
 }
-func panelLimits(panels []ResizablePanelProps) ([]panelLimit, string, bool) {
+func panelLimits(panels []ResizablePanelProps, lengths panelLengthMetrics) ([]panelLimit, string, bool, bool) {
 	limits := make([]panelLimit, len(panels))
 	ids := map[string]bool{}
 	var config strings.Builder
 	valid := len(panels) > 0
+	usesRoom := false
 	minTotal, maxTotal := float64(0), float64(0)
+	resolve := func(override ResizableLength, value float64) float64 {
+		if override == "" {
+			return value
+		}
+		length, ok := parsePanelLength(override)
+		valid = valid && ok
+		usesRoom = usesRoom || ok && length.unit != "%"
+		return lengths.percent(length)
+	}
 	for i, p := range panels {
-		lo, hi, collapsed := p.MinSize, p.MaxSize, p.CollapsedSize
+		hi := p.MaxSize
 		if hi == 0 {
 			hi = 100
 		}
+		lo := resolve(p.Sizes.Min, p.MinSize)
+		hi = resolve(p.Sizes.Max, hi)
+		if p.Sizes.Max != "" {
+			hi = min(hi, 100)
+		}
+		collapsed := resolve(p.Sizes.Collapsed, p.CollapsedSize)
+		hasDefault := p.Sizes.Default != "" || panelFinite(p.DefaultSize) && p.DefaultSize > 0
+		defaultSize := resolve(p.Sizes.Default, p.DefaultSize)
 		if p.ID == "" || ids[p.ID] || !panelFinite(lo) || !panelFinite(hi) || !panelFinite(collapsed) || lo < 0 || hi < lo || hi > 100 || collapsed < 0 || collapsed > lo {
 			valid = false
 		}
 		ids[p.ID] = true
-		limits[i] = panelLimit{min: lo, max: hi, collapsed: collapsed, collapsible: p.Collapsible}
+		limits[i] = panelLimit{min: lo, max: hi, collapsed: collapsed, collapsible: p.Collapsible, defaultSize: defaultSize, hasDefault: hasDefault}
 		if p.Collapsible {
 			minTotal += collapsed
 		} else {
@@ -595,7 +654,7 @@ func panelLimits(panels []ResizablePanelProps) ([]panelLimit, string, bool) {
 		maxTotal += hi
 		fmt.Fprintf(&config, "%q/%g/%g/%g/%t;", p.ID, lo, hi, collapsed, p.Collapsible)
 	}
-	return limits, config.String(), valid && minTotal <= 100+1e-7 && maxTotal >= 100-1e-7
+	return limits, config.String(), valid && minTotal <= 100+1e-7 && maxTotal >= 100-1e-7, usesRoom
 }
 func panelNormalize(values []float64, limits []panelLimit) ([]float64, bool) {
 	v := slices.Clone(values)

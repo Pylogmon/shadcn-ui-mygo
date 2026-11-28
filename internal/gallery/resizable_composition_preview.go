@@ -18,7 +18,8 @@ type resizableCompositionPreviewState struct {
 }
 
 type resizableRecipeLayout struct {
-	outer, inner display.ResizableLayout
+	outer, inner  display.ResizableLayout
+	inspectorDIPs float32
 }
 
 var resizableCompositionRecipes = []control.Option{
@@ -32,6 +33,7 @@ var resizableCompositionRecipes = []control.Option{
 	{Value: "create-handle", Label: "Create: Resizable with Handle"},
 	{Value: "create-nested", Label: "Create: Nested Resizable"},
 	{Value: "create-controlled", Label: "Create: Controlled Resizable"},
+	{Value: "native-lengths", Label: "Native length constraints"},
 }
 
 func (p *resizableCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
@@ -50,8 +52,9 @@ func (p *resizableCompositionPreviewState) draw(c *ui.Context) {
 	}
 	usage := p.recipe == "usage"
 	controlled := p.recipe == "create-controlled"
+	nativeLengths := p.recipe == "native-lengths"
 	vertical := p.recipe == "vertical" || p.recipe == "create-vertical"
-	withHandle := p.recipe == "demo" || p.recipe == "handle" || p.recipe == "rtl" || p.recipe == "create-handle"
+	withHandle := p.recipe == "demo" || p.recipe == "handle" || p.recipe == "rtl" || p.recipe == "create-handle" || nativeLengths
 	groupLabel, nestedLabel := tr(c, "Resizable panels"), tr(c, "Nested panels")
 	one, two, three := tr(c, "One"), tr(c, "Two"), tr(c, "Three")
 	resizeFormat := tr(c, "Resize %s")
@@ -81,6 +84,9 @@ func (p *resizableCompositionPreviewState) draw(c *ui.Context) {
 					if controlled {
 						text = fmt.Sprintf("%d%%", int(math.Round(layout.outer[id])))
 					}
+					if nativeLengths && id == "inspector" {
+						text = fmt.Sprintf("%.0f DIP", layout.inspectorDIPs)
+					}
 					ui.Text(child, text).SingleLine().FontSize(14).FontWeight(600)
 				})
 			},
@@ -100,6 +106,12 @@ func (p *resizableCompositionPreviewState) draw(c *ui.Context) {
 		}
 	case "create-controlled":
 		first, second = pane("left", tr(c, "Left panel"), 30, 20), pane("right", tr(c, "Right panel"), 70, 30)
+	case "native-lengths":
+		first, second = pane("inspector", tr(c, "Inspector"), 0, 0), pane("content", tr(c, "Content"), 0, 0)
+		first.Sizes = display.ResizablePanelSizes{Default: "160dip", Min: "96dip", Max: "240dip"}
+		first.OnResize = func(event display.ResizablePanelResize) {
+			layout.inspectorDIPs = event.Size.DIPs
+		}
 	default:
 		label := tr(c, "Sidebar")
 		if vertical {

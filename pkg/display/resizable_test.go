@@ -1010,7 +1010,7 @@ func TestResizablePanelRedistributionKeepsTotalAndEveryConstraint(t *testing.T) 
 			panels[i] = ResizablePanelProps{ID: fmt.Sprint(i), MinSize: float64(5 + (i%3)*5), MaxSize: 80, Collapsible: i%2 == 0, CollapsedSize: 1}
 			values[i] = 100 / float64(n)
 		}
-		limits, _, valid := panelLimits(panels)
+		limits, _, valid, _ := panelLimits(panels, panelLengthMetrics{})
 		if !valid {
 			t.Fatal("invalid test constraints")
 		}

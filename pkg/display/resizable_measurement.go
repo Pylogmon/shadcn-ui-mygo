@@ -37,8 +37,8 @@ func panelGroupRoom(bounds ui.Rect, separators int, vertical bool) float64 {
 	return max(0, float64(panelAxisLength(bounds, vertical))-float64(separators))
 }
 
-func watchPanelMeasurements(c *ui.Context, group ui.Element, measurements []panelMeasurement, separators int, vertical, waitingForSpace bool) {
-	if len(measurements) == 0 && !waitingForSpace {
+func watchPanelMeasurements(c *ui.Context, group ui.Element, measurements []panelMeasurement, separators int, vertical bool, syncRoom func(float64) bool) {
+	if len(measurements) == 0 && syncRoom == nil {
 		return
 	}
 	services := c.Services()
@@ -48,7 +48,11 @@ func watchPanelMeasurements(c *ui.Context, group ui.Element, measurements []pane
 		ui.Box(c.Key(panelMeasurementOverlayKey(group.ID()))).Absolute().Left(0).Top(0).Size(1, 1).
 			Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true).PassThrough().Draw(func(_ *ui.Painter, _ ui.Rect) {
 			room := panelGroupRoom(group.LayoutBounds(), separators, vertical)
-			if reportPanelMeasurements(measurements, room, vertical) || waitingForSpace && room > 0 {
+			if syncRoom != nil && syncRoom(room) {
+				services.Invalidate()
+				return
+			}
+			if reportPanelMeasurements(measurements, room, vertical) {
 				services.Invalidate()
 			}
 		})

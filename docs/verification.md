@@ -99,6 +99,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - Resizable 的单面板尺寸回调对照固定 `react-resizable-panels` 4.5.8 的 `Panel.onResize`。归档的 SHA-512 与上游锁文件一致。定向检查覆盖横排和竖排的初次尺寸、窗口缩放、折叠与展开、拖动期间的实时尺寸、上次读数的独立副本、稳定键重排，以及滚动视口外的面板。 [Resizable](resizable.md)
 - Resizable 按面板 ID 接收百分比和 DIPs 调整、折叠及恢复请求。定向检查验证末尾面板、连续操作的提交顺序、当前尺寸约束、替换布局绑定、移除目标、应用操作接管拖动，以及横向、RTL 和竖向的双击恢复默认尺寸。 [Resizable 面板操作](resizable.md)
 - Resizable 补齐固定版的 `DisableCursor`。定向检查覆盖横向和纵向分隔条的默认光标、悬停时切换光标，以及关闭自定义光标后的拖动和键盘调整。macOS 实窗向已有实现注入同一批方向键、F6 和 Enter，核对六次提交的顺序、折叠恢复和最终焦点。 [Resizable](resizable.md)
+- Resizable 的默认、最小、最大和折叠尺寸支持固定版的百分比、原生长度、字号及窗口相对单位。定向检查覆盖窗口缩放时重新换算上限、编辑器焦点、纵向折叠尺寸、双击恢复默认值和滚动视口外的首次测量。Gallery 检查默认 160 DIP、拖动至 240 DIP 及 Home 调至 96 DIP 的真实宽度。 [Resizable 尺寸单位](resizable.md#go-api)
 - 窗口内 Popover 的定向检查覆盖鼠标与键盘触发、关闭原因、取消后保留草稿和键盘焦点、Escape 关闭后回焦、外部按钮同时收到点击，以及静默的程序开关与无障碍展开状态。 [窗口内 Popover](native-adaptation.md#窗口内与迁移)
 - 窗口内 Popover 的焦点定向检查覆盖打开时进入指定编辑器、普通重绘保留焦点、关闭按钮的鼠标和键盘请求、回到关闭后才绘制的控件，以及外部点击与缺失回焦目标的处理。 [窗口内 Popover](native-adaptation.md#窗口内与迁移)
 - 窗口内 Popover 的模式定向检查覆盖关闭按钮对焦点锁定的启用、Tab 双向循环、模态背景的无障碍树与快捷键、两种模式下的背景点击和滚动差异、外部关闭可取消、再次点击触发器以及关闭回焦。 [窗口内 Popover](native-adaptation.md#窗口内与迁移)
