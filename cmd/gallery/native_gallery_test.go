@@ -63,9 +63,11 @@ func TestNativeGalleryDialog(t *testing.T) {
 	}
 
 	driver.keys(t, "Escape")
-	tree = driver.tree(t)
-	if tree.find("dialog", title).ID != "" || tree.Focus != trigger.ID {
-		t.Fatal("Escape did not dismiss the dialog and return focus to its opener")
+	if tree, ok := driver.waitForTree(t, func(tree nativeGalleryTree) bool {
+		return tree.find("dialog", title).ID == "" && tree.Focus == trigger.ID
+	}); !ok {
+		t.Fatalf("Escape did not dismiss the dialog and return focus to its opener (dialog visible: %t, focus: %q, opener: %q)",
+			tree.find("dialog", title).ID != "", tree.Focus, trigger.ID)
 	}
 	driver.keys(t, "Enter")
 	if value := driver.tree(t).find("textField", "Name").Value; value != draft {
@@ -288,6 +290,23 @@ func (d *nativeGalleryDriver) tree(t *testing.T) nativeGalleryTree {
 	var result nativeGalleryTree
 	d.call(t, "tree", map[string]int{"window": d.window}, &result)
 	return result
+}
+
+// A window can be idle before a posted callback or the next animation frame.
+// Wait for the effect of the action in the accessibility tree.
+func (d *nativeGalleryDriver) waitForTree(t *testing.T, ready func(nativeGalleryTree) bool) (nativeGalleryTree, bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tree := d.tree(t)
+		if ready(tree) {
+			return tree, true
+		}
+		if time.Now().After(deadline) {
+			return tree, false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (d *nativeGalleryDriver) keys(t *testing.T, keys ...string) {
