@@ -10,7 +10,15 @@ control.CheckboxState(c, &state, "Select all", control.CheckboxProps{
 })
 ```
 
-`CheckboxState` 提供完整受控 Off/On/Mixed 状态，Mixed 激活变 On。原 `Checkbox` 的 `Indeterminate` 是调用方控制的视觉状态；若使用该兼容入口，调用方可在 `OnStateChange` 中清除此标志。
+`CheckboxState` 支持 Off、On 和 Mixed。Mixed 激活后变为 On。原 `Checkbox` 的
+`Indeterminate` 由调用方控制，可以在 `OnStateChange` 中清除此标志。
+
+`Checkbox`、`CheckboxState` 和 `Switch` 接收 `nil` 绑定时会在组件内保存状态，
+并在挂载时读取一次 `DefaultChecked`。传入非空指针时，以调用方的值为准。
+
+设置 `ReadOnly` 后，控件依然可以通过 Tab 或关联标签获得焦点，并向读屏提供当前
+状态及只读标记。鼠标和键盘激活均保留原值，应用仍可更新绑定值。Checkbox 在只读
+时也会保留 Mixed 状态。 [固定 Base UI Checkbox](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/checkbox/root/CheckboxRoot.tsx#L217-L233) · [固定 Base UI Switch](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/switch/root/SwitchRoot.tsx#L256-L305)
 
 Switch 默认轨道 32×18.4 DIP、拇指 16 DIP；`Size: control.Small` 为 24×14、拇指 12。RTL 使用镜像轨迹；在动画进行中改值、切方向或开启减少动态效果不会留下旧位置或持续重绘。Label/Description 保留在原生 Switch 上。
 
