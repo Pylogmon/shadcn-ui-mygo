@@ -89,6 +89,7 @@ type AttachmentParts struct {
 	Root, MediaRoot, ContentRoot, ActionsRoot, TriggerRoot ui.Element
 	c                                                      *ui.Context
 	props                                                  AttachmentProps
+	style                                                  attachmentStyle
 	state                                                  string
 	hasMedia, hasContent, triggered                        bool
 }
@@ -101,16 +102,6 @@ func attachmentState(value string) (string, bool) {
 		return value, true
 	default:
 		return AttachmentDone, false
-	}
-}
-func attachmentMetrics(size AttachmentSize) (media, gap, font, px, py float32) {
-	switch size {
-	case AttachmentSmall:
-		return 32, 10, 12, 8, 6
-	case AttachmentExtraSmall:
-		return 28, 6, 12, 6, 4
-	default:
-		return 40, 8, 14, 10, 8
 	}
 }
 
@@ -150,14 +141,10 @@ func attachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentPart
 	}
 	p.Progress = max(0, min(1, p.Progress))
 	t := theme.TokensOf(c)
-	_, gap, font, _, _ := attachmentMetrics(p.Size)
-	radius := t.RadiusXL()
-	if p.Size == AttachmentExtraSmall {
-		radius = t.RadiusLG()
-	}
-	root := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Shrink(0).AlignSelf(p.AlignSelf).Wrap().Gap(gap).
-		Radius(radius).Border(1, t.Border).Background(t.Card).TextColor(t.CardForeground).
-		FontSize(font).Role(ui.RoleGroup).Label(p.Name).Disabled(p.Disabled).DimDisabled(false).
+	style := attachmentStyleOf(t.Style, p.Size)
+	root := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Shrink(0).AlignSelf(p.AlignSelf).Wrap().Gap(style.gap).
+		Radius(t.Radius*style.cardRadius).Border(1, t.Border).Background(t.Card).TextColor(t.CardForeground).
+		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).Role(ui.RoleGroup).Label(p.Name).Disabled(p.Disabled).DimDisabled(false).
 		Invalid(!valid).FocusRing(false).
 		Busy(state == AttachmentUploading || state == AttachmentProcessing)
 	if snap {
@@ -177,7 +164,7 @@ func attachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentPart
 	if state == AttachmentError {
 		root.BorderColor(t.Destructive.Alpha(.3))
 	}
-	a := AttachmentParts{Root: root, c: c, props: p, state: state}
+	a := AttachmentParts{Root: root, c: c, props: p, state: state, style: style}
 	root.Children(func() {
 		if build != nil {
 			build(&a)
@@ -187,7 +174,7 @@ func attachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentPart
 		root.Background(t.Muted.Alpha(.5))
 	}
 	if root.FocusWithin() {
-		root.Shadow(0, 0, 0, 1, t.Ring.Alpha(.5))
+		root.Shadow(0, 0, 0, 1, t.Ring.Alpha(style.focusAlpha))
 	}
 	if p.OnDropFiles != nil && !p.Disabled {
 		if paths := root.DroppedFiles(); len(paths) > 0 {
@@ -198,11 +185,10 @@ func attachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentPart
 	return a
 }
 func (a *AttachmentParts) padding() {
-	_, _, _, px, py := attachmentMetrics(a.props.Size)
 	if a.hasMedia {
-		a.Root.Padding(py)
+		a.Root.Padding(a.style.mediaPad)
 	} else if a.hasContent {
-		a.Root.Padding(py, px)
+		a.Root.Padding(a.style.contentY, a.style.contentX)
 	}
 	if a.props.Orientation == ui.Vertical && a.hasContent {
 		a.Root.Width(120)
@@ -210,16 +196,11 @@ func (a *AttachmentParts) padding() {
 }
 func (a *AttachmentParts) Media(variant AttachmentMediaVariant, content func(*ui.Context)) ui.Element {
 	t := theme.TokensOf(a.c)
-	size, _, _, _, _ := attachmentMetrics(a.props.Size)
-	radius := t.RadiusLG()
-	if a.props.Size == AttachmentExtraSmall {
-		radius = t.RadiusMD()
-	}
-	media := ui.Box(a.c).Shrink(0).Center().Clip().Radius(radius).Background(t.Muted).TextColor(t.Foreground)
+	media := ui.Box(a.c).Shrink(0).Center().Clip().Radius(t.Radius * a.style.mediaRadius).Background(t.Muted).TextColor(t.Foreground)
 	if a.props.Orientation == ui.Vertical {
 		media.WidthPercent(100).AspectRatio(1)
 	} else {
-		media.Size(size, size)
+		media.Size(a.style.media, a.style.media)
 	}
 	if a.state == AttachmentError {
 		media.Background(t.Destructive.Alpha(.1)).TextColor(t.Destructive)
@@ -251,7 +232,7 @@ func (a *AttachmentParts) Content(content func(*ui.Context)) ui.Element {
 	})
 }
 func (a *AttachmentParts) Title(text string) ui.Element {
-	_, _, size, _, _ := attachmentMetrics(a.props.Size)
+	size := theme.ControlFontSize(a.c, a.style.font, 0)
 	measure := ui.Font{Family: a.c.Theme().Font, Size: size, Weight: 500, LineHeight: 1.25}
 	return shimmer.Text(a.c, text, shimmer.Props{
 		Active:      a.state == AttachmentUploading || a.state == AttachmentProcessing,
@@ -265,7 +246,8 @@ func (a *AttachmentParts) Description(text string) ui.Element {
 	if a.state == AttachmentError {
 		fg = theme.TokensOf(a.c).Destructive.Alpha(.8)
 	}
-	return ui.Text(a.c, text).MinWidth(0).MaxWidthPercent(100).Margin(2, 0, 0, 0).FontSize(12).SingleLine().Ellipsis("…").TextColor(fg)
+	return ui.Text(a.c, text).MinWidth(0).MaxWidthPercent(100).Margin(2, 0, 0, 0).
+		FontSize(theme.ControlFontSize(a.c, 12, 0)).LineHeight(4.0 / 3).SingleLine().Ellipsis("…").TextColor(fg)
 }
 func (a *AttachmentParts) Actions(content func(*ui.Context)) ui.Element {
 	box := ui.Row(a.c).Shrink(0).AlignItems(ui.Center).ZIndex(20)

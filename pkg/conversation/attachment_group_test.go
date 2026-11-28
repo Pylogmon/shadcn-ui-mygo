@@ -168,6 +168,7 @@ func TestAttachmentGroupContainsHorizontalBoundaryAndLeavesVerticalWheel(t *test
 }
 
 func TestAttachmentGroupKeysPreserveEditorFocusAndCompositionWhenReordered(t *testing.T) {
+	tokens := theme.Light()
 	ids := []string{"a", "b", "c"}
 	values := map[string]*string{}
 	for _, id := range []string{"a", "b", "c", "new"} {
@@ -176,14 +177,15 @@ func TestAttachmentGroupKeysPreserveEditorFocusAndCompositionWhenReordered(t *te
 	}
 	var state ui.ScrollState
 	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		AttachmentGroupWith(c, AttachmentGroupProps{State: &state, Label: "Editable attachments"}, func(c *ui.Context) {
-			for _, id := range ids {
-				AttachmentWith(c, AttachmentProps{ID: id, Name: id}, func(a *AttachmentParts) {
-					a.Content(func(c *ui.Context) { ui.TextInput(c, values[id]).Label("Rename " + id).Width(140) })
-				}).Root.Width(180)
-			}
-		}).Size(260, 80)
+		theme.Scope(c, tokens).Children(func() {
+			AttachmentGroupWith(c, AttachmentGroupProps{State: &state, Label: "Editable attachments"}, func(c *ui.Context) {
+				for _, id := range ids {
+					AttachmentWith(c, AttachmentProps{ID: id, Name: id}, func(a *AttachmentParts) {
+						a.Content(func(c *ui.Context) { ui.TextInput(c, values[id]).Label("Rename " + id).Width(140) })
+					}).Root.Width(180)
+				}
+			}).Size(260, 80)
+		})
 	}, 400, 130, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	if err := r.Click("Rename a"); err != nil {
 		t.Fatal(err)
@@ -191,9 +193,10 @@ func TestAttachmentGroupKeysPreserveEditorFocusAndCompositionWhenReordered(t *te
 	r.Type("first")
 	r.Compose("文", 1)
 	ids = []string{"new", "a", "b", "c"}
+	tokens.Style = theme.StyleSera
 	r.Frame()
 	if !r.Focused("Rename a") {
-		t.Fatal("stable attachment ID lost focused native editor on prepend")
+		t.Fatal("stable attachment ID lost focused native editor on prepend and restyle")
 	}
 	r.Compose("文档", 2)
 	r.Type("文档")

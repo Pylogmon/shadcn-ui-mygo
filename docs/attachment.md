@@ -15,6 +15,8 @@ conversation.Attachment(c, conversation.AttachmentProps{
 
 状态为Idle、Uploading、Processing、Error、Done；空值和旧ready值兼容Done。Progress是0到1的显示值。三种Size与水平/竖直Orientation可组合；Image使用真实原生图片、Cover裁剪和ImageAlt。HideMedia可做纯内容组合。上传/处理标题使用共享Shimmer，桌面减少动画下显示静态文字。
 
+八套共享样式分别设置三种尺寸的卡片内边距、标题字号、卡片与媒体圆角，以及键盘焦点环的透明度。Lyra 和 Mira 的默认卡片更紧凑，Lyra 和 Sera 使用方角。附件 ID 在样式切换与重排时保留编辑器焦点和输入法组合。 [固定 CSS 度量](../pkg/conversation/testdata/attachment-style-metrics.json)
+
 `AttachmentProps.AlignSelf` 对 `Attachment` 与 `AttachmentWith` 的外层 Root 生效，零值保留 `ui.Start`；`ui.Center` 在横排中垂直居中、纵排中水平居中。Center/End 不改变附件自然宽度，竖向附件继续保留固定宽度；也可在返回元素或 `Parts.Root` 上链式设置对齐。
 
 `OnOpen` 提供独立的打开动作，`OpenLabel` 可以重命名。在 `AttachmentWith` 中，`Parts.ButtonTrigger` 或 `Parts.LinkTrigger` 将原生按钮或链接覆盖在媒体和正文上。操作区的按钮在上层，各自保留点击、键盘焦点和无障碍名称。正文包含编辑器时可使用 `Parts.Trigger`，由附件根节点处理点击，保留编辑器的输入和选区。取消、重试、下载和移除都是显式回调。

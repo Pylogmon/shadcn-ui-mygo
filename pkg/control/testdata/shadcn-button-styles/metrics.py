@@ -1333,6 +1333,42 @@ def message_metrics(source, digest):
     }
 
 
+def attachment_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-attachment" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def value(words, prefix, default=None):
+        return next((word.removeprefix(prefix) for word in words if word.startswith(prefix)), default)
+
+    def spacing(words, prefix):
+        return 4 * float(value(words, prefix))
+
+    root, media = classes(""), classes("-media")
+    focus_alpha = int(value(root, "focus-within:ring-ring/")) / 100
+    sizes = {}
+    for size in ("default", "sm", "xs"):
+        rules = classes("-size-" + size)
+        font, line = (12, 4 / 3) if "text-xs" in rules else (14, 20 / 14)
+        media_width = "w-" if size == "default" else f"group-data-[size={size}]/attachment:w-"
+        media_corner = value(media, "rounded-")
+        if size == "xs":
+            media_corner = value(media, "group-data-[size=xs]/attachment:rounded-")
+        sizes[size] = {
+            "media": spacing(media, media_width),
+            "gap": spacing(rules, "gap-"),
+            "font": font,
+            "line": line,
+            "contentX": spacing(rules, "has-data-[slot=attachment-content]:px-"),
+            "contentY": spacing(rules, "has-data-[slot=attachment-content]:py-"),
+            "mediaPad": spacing(rules, "has-data-[slot=attachment-media]:p-"),
+            "cardRadius": radius[value(rules, "rounded-", value(root, "rounded-"))],
+            "mediaRadius": radius[media_corner],
+            "focusAlpha": focus_alpha,
+        }
+    return {"sourceSHA256": digest, "sizes": sizes}
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1342,7 +1378,7 @@ extractors = {
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
     "sidebar": sidebar_metrics, "toast": toast_metrics, "menu": menu_metrics, "navigation-menu": navigation_menu_metrics,
-    "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics,
+    "calendar": calendar_metrics, "bubble": bubble_metrics, "message": message_metrics, "attachment": attachment_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
