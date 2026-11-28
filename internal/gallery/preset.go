@@ -30,6 +30,7 @@ type Preset struct {
 	NativeMenus  bool              `json:"nativeMenus"`
 	MenuColor    theme.MenuColor   `json:"menuColor"`
 	MenuAccent   theme.MenuAccent  `json:"menuAccent"`
+	Style        theme.Style       `json:"style,omitempty"`
 	ButtonStyle  theme.ButtonStyle `json:"buttonStyle,omitempty"`
 }
 
@@ -45,6 +46,9 @@ func DefaultPreset() Preset {
 	return Preset{Version: 1, Base: "neutral", Accent: "neutral", Chart: "neutral", Radius: 10, BodyFont: "inter", HeadingFont: theme.FontInherit, Appearance: theme.System, NativeMenus: false, MenuColor: theme.MenuDefault, MenuAccent: theme.MenuSubtle}
 }
 func (p Preset) Validate() error {
+	if err := p.Style.Validate(); err != nil {
+		return err
+	}
 	if err := p.ButtonStyle.Validate(); err != nil {
 		return err
 	}
@@ -124,7 +128,7 @@ func (p Preset) Tokens(systemDark bool) *theme.Tokens {
 	chart := theme.Preset(p.Chart, dark)
 	t.Chart1, t.Chart2, t.Chart3, t.Chart4, t.Chart5 = chart.Chart1, chart.Chart2, chart.Chart3, chart.Chart4, chart.Chart5
 	t.Radius = p.Radius
-	t.ButtonStyle = p.ButtonStyle
+	t.Style = p.effectiveStyle()
 	if (theme.MenuOptions{Color: p.MenuColor, Accent: p.MenuAccent}).Normalized().Accent == theme.MenuBold {
 		t.Accent, t.AccentForeground = t.Primary, t.PrimaryForeground
 	}
@@ -190,7 +194,7 @@ func (s *State) setPreset(p Preset) {
 	s.Theme.Radius = p.Radius
 	s.Theme.ReduceMotion = p.ReduceMotion
 	s.Theme.MenuColor, s.Theme.MenuAccent = p.MenuColor, p.MenuAccent
-	s.Theme.ButtonStyle = p.ButtonStyle
+	s.Theme.Style, s.Theme.ButtonStyle = p.Style, ""
 	s.lastThemeMode = p.Appearance
 	if s.OnPresetChange != nil {
 		s.OnPresetChange(p)
@@ -253,8 +257,8 @@ func (s *State) Randomize(seed uint64) {
 	if r.IntN(2) == 1 {
 		next.MenuAccent = theme.MenuBold
 	}
-	styles := theme.ButtonStyles()
-	next.ButtonStyle = styles[r.IntN(len(styles))]
+	styles := theme.Styles()
+	next.Style = styles[r.IntN(len(styles))]
 	if err := s.ApplyPreset(next); err != nil {
 		s.status = err.Error()
 	}
@@ -275,8 +279,9 @@ func chromeTokens() *theme.Tokens {
 }
 
 func (p Preset) Normalized() Preset {
-	if p.ButtonStyle == theme.ButtonVega {
-		p.ButtonStyle = ""
+	p.Style, p.ButtonStyle = p.effectiveStyle(), ""
+	if p.Style == theme.StyleVega {
+		p.Style = ""
 	}
 	m := (theme.MenuOptions{Color: p.MenuColor, Accent: p.MenuAccent}).Normalized()
 	p.MenuColor, p.MenuAccent = m.Color, m.Accent
@@ -294,6 +299,13 @@ func (p Preset) Normalized() Preset {
 		}
 	}
 	return p
+}
+
+func (p Preset) effectiveStyle() theme.Style {
+	if p.Style != "" {
+		return p.Style
+	}
+	return p.ButtonStyle
 }
 
 func fontChoices(headings bool) []string {

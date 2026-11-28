@@ -65,7 +65,7 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 		return root
 	}
 	tokens := theme.TokensOf(c)
-	radius := tokens.Radius * buttonStyleProfiles[tokens.ButtonStyle.Normalized()].groupRadius
+	radius := tokens.Radius * buttonStyleProfiles[tokens.EffectiveButtonStyle()].groupRadius
 	for i, item := range current.items {
 		e := item.element
 		if item.separator {

@@ -4,7 +4,6 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -49,15 +48,20 @@ type fieldAppearanceScope struct{ invalid bool }
 type textCompositionKey struct{}
 type textCompositionState struct{ composing, suppressSubmit bool }
 type inputGroupAppearanceKey struct{}
-type inputGroupAppearance struct{ active []*bool }
+type inputGroupAppearance struct{ active []*inputGroupField }
 
-func inputGroupEditor(c *ui.Context, build func() ui.Element) (ui.Element, bool) {
+type inputGroupField struct {
+	invalid, multiline, disabled                 bool
+	inlineStart, inlineEnd, blockStart, blockEnd bool
+}
+
+func inputGroupEditor(c *ui.Context, fields inputGroupField, build func() ui.Element) (ui.Element, inputGroupField) {
 	scope := ui.Local(c.Root(), inputGroupAppearanceKey{}, func() inputGroupAppearance { return inputGroupAppearance{} })
 	before := len(scope.active)
-	invalid := false
-	scope.active = append(scope.active, &invalid)
+	scope.active = append(scope.active, &fields)
 	defer func() { scope.active = scope.active[:before] }()
-	return build(), invalid
+	editor := build()
+	return editor, fields
 }
 
 func fieldInputInvalid(c *ui.Context, explicit bool) bool {
@@ -101,13 +105,6 @@ func inputLineHeight(size Size) float32 {
 	return 1.5
 }
 
-func inputPaddingY(size Size) float32 {
-	if size == ExtraSmall || size == IconExtraSmall {
-		return 2
-	}
-	return 4
-}
-
 func textInputAppearance(c *ui.Context, e ui.Element, invalid bool) {
 	t := theme.TokensOf(c)
 	border := t.Input
@@ -130,20 +127,63 @@ func textInputAppearance(c *ui.Context, e ui.Element, invalid bool) {
 }
 
 func styleInput(c *ui.Context, e ui.Element, p InputProps) ui.Element {
-	t := theme.TokensOf(c)
-	bg := ui.Transparent
-	if t.Dark {
-		bg = t.Input.Alpha(.3)
-	}
+	return applyInputStyle(c, e, p, theme.StyleVega, false, false)
+}
+
+func applyInputStyle(c *ui.Context, e ui.Element, p InputProps, style theme.Style, multiline, sized bool) ui.Element {
+	t, look := theme.TokensOf(c), inputStyles[style]
+	dimensions := look.metrics(c, style, p, multiline)
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	group := ui.Local(c.Root(), inputGroupAppearanceKey{}, func() inputGroupAppearance { return inputGroupAppearance{} })
-	for _, invalid := range group.active {
-		*invalid = *invalid || p.Invalid
-	}
-	motion.ApplyTransition(c, e.FillWidth().MinWidth(0).Padding(inputPaddingY(p.Size), 10).Radius(t.RadiusMD()).
-		FontSize(theme.ControlFontSize(c, inputReferenceFont(c, p.Size), p.FontSize)).LineHeight(inputLineHeight(p.Size)).TextAlign(ui.Start).Background(bg).TextColor(t.Foreground).
+	e.FillWidth().MinWidth(0).Padding(dimensions.paddingY, look.paddingX).Radius(t.Radius * dimensions.radius).
+		FontSize(dimensions.font).LineHeight(dimensions.line).TextAlign(ui.Start).TextColor(t.Foreground).
 		PlaceholderColor(t.MutedForeground).Placeholder(p.Placeholder).Disabled(p.Disabled).DimDisabled(false).ReadOnly(p.ReadOnly).
-		Invalid(p.Invalid).Cursor(ui.CursorText))
+		Invalid(p.Invalid).Cursor(ui.CursorText)
+	for _, field := range group.active {
+		field.invalid = field.invalid || p.Invalid
+		field.multiline = field.multiline || multiline
+		field.disabled = field.disabled || e.IsDisabled()
+	}
+	if n := len(group.active); n > 0 {
+		field := group.active[n-1]
+		if sized && !field.blockStart && !field.blockEnd {
+			// The visible outer border supplies the space removed from the editor.
+			dimensions.height -= 2
+			if look.underline {
+				dimensions.height++
+			}
+		}
+		if style != theme.StyleVega && multiline {
+			if style == theme.StyleLuma || style == theme.StyleSera {
+				e.PaddingY(10)
+			} else {
+				e.PaddingY(8)
+			}
+		} else if style != theme.StyleVega {
+			if field.blockStart || field.blockEnd {
+				top, bottom := dimensions.paddingY, dimensions.paddingY
+				if field.blockStart {
+					bottom = 12
+				}
+				if field.blockEnd {
+					top = 12
+				}
+				e.Padding(top, look.paddingX, bottom, look.paddingX)
+				dimensions.height = max(dimensions.height, dimensions.font*dimensions.line+top+bottom)
+			}
+			if field.inlineStart {
+				e.PaddingStart(groupInputInset(look))
+			}
+			if field.inlineEnd {
+				e.PaddingEnd(groupInputInset(look))
+			}
+		}
+	}
+	if sized {
+		e.Height(dimensions.height)
+	} else if multiline {
+		e.MinHeight(dimensions.height)
+	}
 	if p.Label != "" {
 		e.Label(p.Label)
 	}
@@ -153,8 +193,15 @@ func styleInput(c *ui.Context, e ui.Element, p InputProps) ui.Element {
 	if p.Disabled {
 		e.Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
-	textInputAppearance(c, e, p.Invalid)
+	look.paint(c, e, t, e.FocusVisible(), p.Invalid, e.IsDisabled())
 	return e
+}
+
+func groupInputInset(style inputStyle) float32 {
+	if style.underline {
+		return 8
+	}
+	return 6
 }
 
 func configureTextInput(c *ui.Context, e ui.Element, value *string, p InputProps) ui.Element {
@@ -206,11 +253,7 @@ func configureTextInput(c *ui.Context, e ui.Element, value *string, p InputProps
 }
 
 func Input(c *ui.Context, value *string, p InputProps) ui.Element {
-	e := styleInput(c, ui.TextInputBase(c, value), p)
-	height, _ := metrics(p.Size)
-	// Preserve exact default heights while leaving room for larger native text.
-	height = max(height, theme.ControlFontSize(c, inputReferenceFont(c, p.Size), p.FontSize)*inputLineHeight(p.Size)+2*inputPaddingY(p.Size)+2)
-	e.Height(height)
+	e := StyleInput(c, ui.TextInputBase(c, value), p)
 	if p.Password {
 		e.Password()
 	}
@@ -254,6 +297,6 @@ func Textarea(c *ui.Context, value *string, p TextareaProps) ui.Element {
 	input := InputProps{Placeholder: p.Placeholder, Label: p.Label, Description: p.Description, Disabled: p.Disabled, Traits: p.Traits,
 		Invalid: p.Invalid, ReadOnly: p.ReadOnly, AutoFocus: p.AutoFocus, MaxLength: p.MaxLength, Handle: p.Handle,
 		OnChange: p.OnChange, OnPaste: p.OnPaste, OnTextKey: p.OnTextKey}
-	e := styleInput(c, ui.TextAreaBase(c, value).Lines(lo, hi), input).Padding(8, 10).MinHeight(64)
+	e := applyInputStyle(c, ui.TextAreaBase(c, value).Lines(lo, hi), input, theme.TokensOf(c).Style.Normalized(), true, false)
 	return configureTextInput(c, e, value, input)
 }

@@ -199,11 +199,9 @@ type InputGroupProps struct {
 func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
-	border := t.Input
-	if p.Invalid {
-		border = t.Destructive
-	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Radius(t.RadiusMD()).Border(1, border).Background(t.Background).Role(ui.RoleGroup).Disabled(p.Disabled)
+	style := t.Style.Normalized()
+	look := inputStyles[style]
+	root := ui.Column(c).FillWidth().MinWidth(0).Role(ui.RoleGroup).Disabled(p.Disabled)
 	// Treat the compound control as one joined group item, rather than
 	// accidentally joining the action buttons inside its addons.
 	scope := groupScope(c)
@@ -213,10 +211,14 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 		parent = scope.active[len(scope.active)-1]
 		before = len(parent.items)
 	}
-	if t.Dark {
-		root.Background(t.Input.Alpha(.3))
-	}
 	var input ui.Element
+	var field inputGroupField
+	positions := inputGroupField{
+		inlineStart: p.Prefix != "" || p.InlineStart != nil,
+		inlineEnd:   p.Suffix != "" || p.InlineEnd != nil,
+		blockStart:  p.BlockStart != nil,
+		blockEnd:    p.BlockEnd != nil,
+	}
 	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
 	// Buttons inside an addon retain native activation; unhandled addon pointer
 	// presses focus the editor, matching input-group icon/text click behavior.
@@ -224,11 +226,14 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 		if content == nil {
 			return
 		}
-		a := ui.Row(c.Key(string(align))).Gap(8).AlignItems(ui.Center).TextColor(t.MutedForeground).FontSize(14)
+		a := ui.Row(c.Key(string(align))).Gap(look.addonGap).AlignItems(ui.Center).TextColor(t.MutedForeground).FontSize(look.addonFont)
 		if align == InputGroupBlockStart || align == InputGroupBlockEnd {
-			a.FillWidth().Padding(8, 10)
+			a.FillWidth().Padding(look.addonBlockY, look.addonBlockX)
 		} else {
-			a.Padding(4, 8).Shrink(0)
+			a.PaddingX(look.addonInlineX).Shrink(0)
+			if style == theme.StyleVega {
+				a.PaddingY(4)
+			}
 		}
 		if p.StyleAddon != nil {
 			p.StyleAddon(align, a)
@@ -243,7 +248,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 	root.Children(func() {
 		addon(InputGroupBlockStart, p.BlockStart)
 		ui.Row(c.Key("control")).FillWidth().Gap(0).AlignItems(ui.Center).Children(func() {
-			if p.Prefix != "" || p.InlineStart != nil {
+			if positions.inlineStart {
 				addon(InputGroupInlineStart, func() {
 					if p.Prefix != "" {
 						ui.Text(c, p.Prefix)
@@ -253,10 +258,11 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 					}
 				})
 			}
-			container, childInvalid := inputGroupEditor(c, editor)
+			var container ui.Element
+			container, field = inputGroupEditor(c, positions, editor)
 			container.Grow(1).MinWidth(0)
 			input = fieldTarget(c, container)
-			p.Invalid = p.Invalid || childInvalid
+			p.Invalid = p.Invalid || field.invalid
 			input.Bind(handle).Grow(1).MinWidth(0).Radius(0).Border(0, ui.Transparent).Background(ui.Transparent).FocusRing(false).Shadow(0, 0, 0, 0, ui.Transparent)
 			// The enclosing disabled group is inherited. Do not overwrite an
 			// editor's explicit Disabled/Invalid with the wrapper's false values.
@@ -269,7 +275,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 			if p.Label != "" {
 				input.Label(p.Label)
 			}
-			if p.Suffix != "" || p.InlineEnd != nil {
+			if positions.inlineEnd {
 				addon(InputGroupInlineEnd, func() {
 					if p.Suffix != "" {
 						ui.Text(c, p.Suffix)
@@ -282,18 +288,29 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 		})
 		addon(InputGroupBlockEnd, p.BlockEnd)
 	})
-	if input.FocusVisible() {
-		root.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+	radius := look.groupRadius
+	if positions.blockStart || positions.blockEnd {
+		radius = look.blockGroupRadius
 	}
-	if p.Invalid {
-		alpha := float32(.2)
-		if t.Dark {
-			alpha = .4
+	if field.multiline {
+		radius = look.textareaRadius
+	}
+	root.Radius(t.Radius * radius).Invalid(p.Invalid)
+	look.paint(c, root, t, input.FocusVisible(), p.Invalid, p.Disabled || field.disabled)
+	if style == theme.StyleVega {
+		// Match the legacy Vega group surface when nested in a custom root.
+		if !t.Dark {
+			root.Background(t.Background)
 		}
-		root.Invalid(true).Border(1, t.Destructive).Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
+		if p.Invalid {
+			root.BorderColor(t.Destructive)
+		}
 	}
-	if p.Disabled {
+	if p.Disabled || look.disabledFill && field.disabled {
 		root.Opacity(.5)
+		if style != theme.StyleVega {
+			input.Opacity(1)
+		}
 	}
 
 	if parent != nil {
@@ -310,15 +327,7 @@ func InputGroupButton(c *ui.Context, label string, props ...ButtonProps) ui.Elem
 	if p.Size == DefaultSize {
 		p.Size = ExtraSmall
 	}
-	button := Button(c, label, p)
-	switch p.Size {
-	case IconExtraSmall:
-		return button.Radius(max(0, theme.TokensOf(c).Radius-5))
-	case IconSmall, Icon, IconLarge:
-		return button
-	default:
-		return button.Radius(max(0, theme.TokensOf(c).Radius-5)).PaddingX(6)
-	}
+	return styleButton(c, ui.ButtonBase(c), label, p, true)
 }
 
 // Validator returns an empty string for a valid value, or a user-facing error.

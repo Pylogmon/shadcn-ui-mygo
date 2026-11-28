@@ -18,9 +18,7 @@ import (
 // StyleInput applies the kit's input appearance to a real native editor. It
 // does not manufacture access to a compound SDK control's private parts.
 func StyleInput(c *ui.Context, e ui.Element, p InputProps) ui.Element {
-	e = styleInput(c, e, p)
-	height, _ := metrics(p.Size)
-	return e.Height(max(height, theme.ControlFontSize(c, inputReferenceFont(c, p.Size), p.FontSize)*inputLineHeight(p.Size)+2*inputPaddingY(p.Size)+2))
+	return applyInputStyle(c, e, p, theme.TokensOf(c).Style.Normalized(), false, true)
 }
 
 // NumberInputStepperProps opts into two native buttons inside the input group.

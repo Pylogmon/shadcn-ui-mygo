@@ -76,7 +76,10 @@ func textareaResizeLimits(c *ui.Context, p TextareaResizeProps) (minimum, maximu
 	}
 	// Padding and border match the actual Textarea native editor. A larger
 	// system text size must still fit a caret in an explicitly sized editor.
-	line := float64(inputFont(c, DefaultSize))*1.5 + 18
+	style := theme.TokensOf(c).Style.Normalized()
+	look := inputStyles[style]
+	field := look.metrics(c, style, InputProps{}, true)
+	line := float64(field.font)*float64(field.line) + 2*float64(field.paddingY) + 2
 	if line > math.MaxFloat32 {
 		line = 64
 		valid = false

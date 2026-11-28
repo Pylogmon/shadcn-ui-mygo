@@ -85,18 +85,25 @@ func Button(c *ui.Context, label string, p ButtonProps) ui.Element {
 
 // StyleButton also styles a native menu or dialog trigger without replacing its behavior.
 func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.Element {
+	return styleButton(c, b, label, p, false)
+}
+
+func styleButton(c *ui.Context, b ui.Element, label string, p ButtonProps, addon bool) ui.Element {
 	t := theme.TokensOf(c)
-	style := t.ButtonStyle.Normalized()
+	style := t.EffectiveButtonStyle()
 	profile := buttonStyleProfiles[style]
 	m := profile.size(p.Size)
-	font := theme.ControlFontSize(c, m.font, p.FontSize)
-	// Compact profiles use the space left by their default line as padding.
-	padding := min(8, max(0, m.height-m.font*m.lineHeight))
-	h := max(m.height, font*m.lineHeight+padding)
 	radius := t.Radius * m.radiusScale
 	if m.radiusMax > 0 {
 		radius = min(radius, m.radiusMax)
 	}
+	if addon {
+		m, radius = inputGroupButtonMetrics(t, p.Size, m, radius)
+	}
+	font := theme.ControlFontSize(c, m.font, p.FontSize)
+	// Compact profiles use the space left by their default line as padding.
+	padding := min(8, max(0, m.height-m.font*m.lineHeight))
+	h := max(m.height, font*m.lineHeight+padding)
 	motion.ApplyTransition(c, b.Height(h).PaddingX(m.padding).Gap(m.gap).Radius(radius).FontSize(font).LineHeight(m.lineHeight).FontWeight(500).
 		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 		Disabled(p.Disabled || p.Loading).Busy(p.Loading).Invalid(p.Invalid).FocusRing(false))

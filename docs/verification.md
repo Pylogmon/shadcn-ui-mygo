@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Gallery 的共享样式扩展到 Input、Textarea 和 InputGroup，类型化输入通过 `StyleInput` 继承。八套固定 CSS 对照用于核验高度、内边距、圆角、底色和焦点环。定向检查覆盖宽窄两种窗口的输入与输入组尺寸、Sera 底边像素、编辑选区保留、按钮与输入同步切换、旧预设迁移和撤销。 [共享输入样式](text-input.md#按钮与输入样式)
 - Button 接入固定 shadcn 的八套样式。八份 CSS 与 globals 的 SHA-256 均匹配源清单。定向检查覆盖 64 种尺寸、描边按钮的深色静止及悬停像素、圆角、Sera 标签、预设保存和撤销，以及独立暗色窗口的主题快照继承。 [按钮样式](button.md#按钮样式)
 - DateInput 和 TimeInput 支持应用绑定的空值。定向检查覆盖初始空值、原生日期和时间草稿、当天或午夜的确认、Escape 和 Cancel、按钮或键盘清空、回焦、禁用和外部值替换。Gallery 与独立输入示例都从空日期和空时间开始。 [可选日期和时间](typed-input.md#可选日期和时间)
 - 原生 Input、Textarea、NumberInput 和 InputOTP 接入 MyGo v0.10.0 的软键盘与系统填充提示。Gallery 对应邮件、电话、网址、搜索、小数和验证码示例。定向检查验证单行 `ReturnNext` 提交一次并跳过禁用字段、动态修改回车类型、IME 候选回车保留当前焦点、Textarea 正常换行，以及数值和 OTP 的原有提交与完成行为。软键盘布局和自动填充仍待真机验收。 [软键盘与系统填充](text-input.md#软键盘与系统填充)

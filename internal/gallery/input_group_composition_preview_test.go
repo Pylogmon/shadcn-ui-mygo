@@ -135,7 +135,8 @@ func TestCreatorInputGroupPopupsAndNarrowRTL(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleTextField, "Dropdown")
 	r.Type("123 4567")
 	chooseRouteComposition(t, r, "Country code", "+44")
-	if p.country != "+44" || !r.HasText("+44") || routeCompositionAccess(t, r, ui.RoleTextField, "Dropdown").Value != "123 4567" || phone.Bounds.H != 36 {
+	updated := routeCompositionAccess(t, r, ui.RoleTextField, "Dropdown")
+	if p.country != "+44" || !r.HasText("+44") || updated.Value != "123 4567" || phone.Bounds.H != 34 || updated.Bounds.H != phone.Bounds.H {
 		t.Fatal("selecting a country code changed the independent number or editor height")
 	}
 	popupCompositionSnapshot(t, r, "input-group-create-popups-dark")

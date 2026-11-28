@@ -4,6 +4,14 @@ The manifest pins official shadcn/ui commit `8ab27715521cbd4f87ae6886cd989cbb678
 
 The Base Input wrapper forwards native HTML input properties and unifies appearance. Its actual `InputTypes` collection uses password, telephone, URL, search, number, date, time and file; basic/label/description/disabled examples use email/text. The standalone InputFile associates Picture with a file input and description. The runnable `examples/typed-input` covers these types plus native select, button, Field/InputGroup and form interactions. Existing string Input and its IME, password, search, read-only and error behavior stay intact.
 
+`style-metrics.json` records native input, textarea and input group measurements
+from the eight fixed `.cn-input*` selectors and `globals.css`. To regenerate,
+use the same verified CSS directory as the [button fixture](../shadcn-button-styles/README.md).
+
+```sh
+python3 pkg/control/testdata/shadcn-button-styles/metrics.py /path/to/css input > style-metrics.json
+```
+
 ## Native implementation
 
 - `StyleInput` exposes the kit's established appearance for actual native editor roots. Styling a compound SDK root does not give access to private parts.

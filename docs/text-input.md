@@ -14,7 +14,13 @@ control.Field(c, control.FieldProps{
 })
 ```
 
-默认 Input 高度为 36 DIP；XS/Small/Large 分别为 24/32/40 DIP。输入占满可用宽度，并允许收缩。默认字体在宽度 768 DIP 以下为 16、以上为 14；系统文字缩放会相应增高输入框，避免裁切原生光标。Vega 的浅色背景透明，深色使用 Input token 的 30% 透明度；错误和键盘焦点使用 3 DIP 外环。
+Vega 的默认 Input 高度为 36 DIP，XS、Small、Large 分别为 24、32、40 DIP。输入占满可用宽度，并允许收缩。Vega 字体在宽度 768 DIP 以下为 16、以上为 14。系统文字缩放会相应增高输入框，为原生光标留出空间。
+
+## 按钮与输入样式
+
+`theme.Controller.Style` 和 `theme.Tokens.Style` 可以选择固定 shadcn 的八套样式。Input、Textarea、InputGroup 和使用 `StyleInput` 的类型化输入跟随同一设置。Mira 的默认单行输入与按钮均为 28 DIP。Sera 的输入只在底部绘制边线，焦点和校验错误也通过这条线呈现。切换样式时，原生编辑器保留当前草稿、焦点和选区。
+
+Gallery 的「按钮与输入样式」会把选择记录在预设的 `style` 字段。导入含 `buttonStyle` 的旧 Gallery 预设时，会把原来的选项迁移为共享样式。 [固定样式度量](../pkg/control/testdata/shadcn-input/style-metrics.json)
 
 `MaxLength` 使用原生编辑器的 UTF-16 单位限制，覆盖输入、粘贴和 IME 提交，零表示无限。应用直接替换字符串不会被截断，也不会触发 `OnChange`。`OnPaste` 返回 true 消费本次粘贴；返回 false 保持原生选择、插入和撤销。`OnTextKey` 接收原生非文本按键，可通过当次 `TextKey.SetText` 修改文字并消费该键；组字期间交由原生输入法处理。
 

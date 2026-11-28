@@ -99,6 +99,7 @@ type Controller struct {
 	Preset      string      `json:"preset"`
 	MenuColor   MenuColor   `json:"menuColor,omitempty"`
 	MenuAccent  MenuAccent  `json:"menuAccent,omitempty"`
+	Style       Style       `json:"style,omitempty"`
 	ButtonStyle ButtonStyle `json:"buttonStyle,omitempty"`
 	// Radius is in DIPs. Zero keeps the theme default; RadiusOverride can
 	// explicitly select square corners.
@@ -124,7 +125,7 @@ func (s *Controller) Resolve(systemDark bool) *Tokens {
 		dark = true
 	}
 	t := Preset(s.Preset, dark)
-	t.ButtonStyle = s.ButtonStyle
+	t.Style, t.ButtonStyle = s.Style, s.ButtonStyle
 	if s.Radius > 0 {
 		t.Radius = s.Radius
 	}
@@ -197,6 +198,9 @@ func (s *Controller) Toggle(systemDark bool) {
 }
 
 func (s *Controller) validate() error {
+	if err := s.Style.Validate(); err != nil {
+		return err
+	}
 	if err := s.ButtonStyle.Validate(); err != nil {
 		return err
 	}

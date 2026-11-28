@@ -126,22 +126,27 @@ func TestCreatorNativeChoiceChangesPreviewAndCanUndo(t *testing.T) {
 	}
 }
 
-func TestCreatorButtonStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
+func TestCreatorInputStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
 	s := New()
 	s.Config.NativeMenus = true
 	r := ui.NewTester(s.View, 1280, 900)
-	height := func() float32 {
+	height := func(role ui.Role, name string) float32 {
 		t.Helper()
-		button, ok := r.AccessByRole(ui.RoleButton, "Create account")
+		control, ok := r.AccessByRole(role, name)
 		if !ok {
-			t.Fatal("missing native preview button")
+			t.Fatalf("missing native preview %q", name)
 		}
-		return button.Bounds.H
+		return control.Bounds.H
 	}
-	if got := height(); got != 36 {
-		t.Fatalf("default preview height %f", got)
+	assertSize := func(want float32) {
+		t.Helper()
+		button, input := height(ui.RoleButton, "Create account"), height(ui.RoleTextField, "Email")
+		if button != want || input != want {
+			t.Fatalf("preview has button=%f input=%f, want both at %f", button, input, want)
+		}
 	}
-	field, ok := r.AccessByRole(ui.RoleMenuButton, "Button style")
+	assertSize(36)
+	field, ok := r.AccessByRole(ui.RoleMenuButton, "Button and input style")
 	if !ok {
 		t.Fatal("missing native style selector")
 	}
@@ -149,18 +154,20 @@ func TestCreatorButtonStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
 	if err := r.ChooseMenuItem("Mira"); err != nil {
 		t.Fatal(err)
 	}
-	if got := height(); got != 28 || s.Config.ButtonStyle != theme.ButtonMira {
-		t.Fatalf("style choice left the preview at %f with %q", got, s.Config.ButtonStyle)
-	}
+	assertSize(28)
 	preset, err := ParsePreset(s.ExportPreset())
-	if err != nil || preset.ButtonStyle != theme.ButtonMira || preset.Tokens(true).ButtonStyle != theme.ButtonMira {
-		t.Fatalf("style was lost in preset round trip: %q %v", preset.ButtonStyle, err)
+	if err != nil || preset.Style != theme.StyleMira || preset.Tokens(true).Style != theme.StyleMira {
+		t.Fatalf("style was lost in preset round trip: %q %v", preset.Style, err)
 	}
 	if err := r.Click("Undo design change"); err != nil {
 		t.Fatal(err)
 	}
-	if got := height(); got != 36 || s.Config.ButtonStyle.Normalized() != theme.ButtonVega {
-		t.Fatalf("undo did not restore the Vega preview: %f %q", got, s.Config.ButtonStyle)
+	assertSize(36)
+	legacy := DefaultPreset()
+	legacy.ButtonStyle = theme.ButtonLyra
+	migrated, err := ParsePreset(strings.Replace(legacy.JSON(), `"style"`, `"buttonStyle"`, 1))
+	if err != nil || migrated.Style != theme.StyleLyra || migrated.ButtonStyle != "" {
+		t.Fatalf("legacy button style was not migrated: %+v %v", migrated, err)
 	}
 }
 

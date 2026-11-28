@@ -1,4 +1,4 @@
-"""Print button fixture metrics from a directory of verified shadcn CSS."""
+"""Print button or input fixture metrics from a directory of verified shadcn CSS."""
 
 import hashlib
 import json
@@ -78,12 +78,52 @@ def button_metrics(source, digest):
     return style
 
 
+def input_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        found = re.search(rule, source, re.M)
+        return found.group(1) if found else ""
+
+    def number(rule, pattern, factor=1):
+        found = re.search(pattern, rule)
+        return float(found.group(1)) * factor if found else 0
+
+    def rounded(rule):
+        found = re.search(r"(?:^| )rounded-([0-9a-z]+)", rule)
+        return radius[found.group(1)] if found else 0
+
+    field, textarea, group = [classes(name) for name in ("input", "textarea", "input-group")]
+    light = number(field, r"(?:^| )bg-input/(\d+)", .01)
+    dark = re.search(r"dark:bg-input/(\d+)", field)
+    block = re.search(r"has-data-\[align=block-start\]:rounded-([0-9a-z]+)", group)
+    return {
+        "sourceSHA256": digest,
+        "height": number(field, r"(?:^| )h-(\d+)", 4),
+        "paddingX": number(field, r"(?:^| )px-([\d.]+)", 4),
+        "paddingY": number(field, r"(?:^| )py-([\d.]+)", 4),
+        "textareaPaddingY": number(textarea, r"(?:^| )py-([\d.]+)", 4),
+        "radius": rounded(field),
+        "textareaRadius": rounded(textarea),
+        "groupRadius": rounded(group),
+        "blockGroupRadius": radius[block.group(1)] if block else rounded(group),
+        "background": light,
+        "darkBackground": int(dark.group(1)) / 100 if dark else light,
+        "ringWidth": number(field, r"focus-visible:ring-(?:\[)?(\d+)"),
+        "ringAlpha": number(field, r"focus-visible:ring-ring/(\d+)", .01),
+        "underline": "border-b-input" in field.split(),
+        "transparentBorder": "border-transparent" in field.split() and "border-b-input" not in field.split(),
+        "disabledFill": "disabled:bg-input/50" in field.split(),
+        "shadow": "shadow-xs" in field.split(),
+    }
+
+
+extract = input_metrics if sys.argv[2:] == ["input"] else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):
     path = css_dir / name
     if name == "style-vega.css" and not path.exists():
         path = repo / "pkg/control/testdata/shadcn-select/shadcn/styles" / name
     source = read_verified(path, digest)
-    result[path.stem.removeprefix("style-")] = button_metrics(source, digest)
+    result[path.stem.removeprefix("style-")] = extract(source, digest)
 
 print(json.dumps(result, indent=2, sort_keys=True))

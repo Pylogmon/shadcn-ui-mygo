@@ -4,15 +4,15 @@
 
 ## 按钮样式
 
-Gallery 的 **Button style** 可切换 Vega、Nova、Maia、Lyra、Mira、Luma、Rhea 和 Sera。各样式使用固定上游的按钮高度、间距、图标尺寸、圆角、描边背景和焦点环。Sera 绘制大写字样，辅助技术继续读取原标签。按钮组的外角沿用对应样式。选择随 Gallery 预设保存，也可以撤销和重做。
+Gallery 的 **Button and input style** 可切换 Vega、Nova、Maia、Lyra、Mira、Luma、Rhea 和 Sera。各样式使用固定上游的按钮高度、间距、图标尺寸、圆角、描边背景和焦点环。Sera 绘制大写字样，辅助技术继续读取原标签。按钮组的外角沿用对应样式。选择随 Gallery 预设保存，也可以撤销和重做。
 
 ```go
-design := theme.Controller{ButtonStyle: theme.ButtonMira}
+design := theme.Controller{Style: theme.StyleMira}
 design.Apply(c)
 control.Button(c, "应用", control.ButtonProps{})
 ```
 
-局部预览可设置 `theme.Tokens.ButtonStyle` 并用 `theme.Scope` 应用。未指定时使用 Vega。这一设置覆盖按钮及按钮组外角。 [固定样式对照](../pkg/control/testdata/shadcn-button-styles/README.md)
+局部预览可设置 `theme.Tokens.Style` 并用 `theme.Scope` 应用。未指定时使用 Vega。应用仍可以设置 `ButtonStyle`，为按钮及按钮组外角单独覆盖共享样式。 [固定样式对照](../pkg/control/testdata/shadcn-button-styles/README.md)
 
 ## 颜色与变体
 

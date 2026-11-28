@@ -7,3 +7,5 @@
 `control.InputGroup` 可包住 `control.Input`、`control.Textarea` 或自定义原生编辑器。`InlineStart` 和 `InlineEnd` 随当前阅读方向换边，`BlockStart` 和 `BlockEnd` 分别位于编辑器上下。用 `StyleAddon` 可以给某个位置的附加区设置分隔线、间距等样式。回调收到本次构建的原生元素。组合外观、Field 关联和编辑器焦点由输入组统一处理。
 
 `InputGroupButton` 用于附加区中的独立按钮，图标按钮沿用原生图标按钮的内边距。快捷键示例使用 Kbd 显示按键，应用可另外绑定相应操作。[Kbd 示例](../examples/kbd-composition/README.md)
+
+输入组与普通输入框共享 `theme.Style`。外层负责背景、描边和焦点反馈。横排组把外层描边算在总高度内，例如默认 Vega 输入组为 36 DIP。多行输入和上下附加区可按内容增高。附加区按钮使用对应样式的尺寸和圆角。 [按钮与输入样式](text-input.md#按钮与输入样式)
