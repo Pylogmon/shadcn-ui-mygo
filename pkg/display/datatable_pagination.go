@@ -2,6 +2,7 @@ package display
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -43,6 +44,39 @@ func (s *DataTableState) SetPageSize(size, filteredCount int) {
 	}
 	start := s.pageStart(filteredCount)
 	s.PageSize, s.Page = size, start/size
+}
+
+type dataTablePageViewKey struct{}
+
+type dataTablePageView struct {
+	state      *DataTableState
+	page, size int
+	query      string
+	filters    map[string][]string
+	sort       []ui.SortOrder
+}
+
+func (v *dataTablePageView) sync(state *DataTableState) {
+	query, size := dataTableQuery(state.Query), state.pageSize()
+	order := []ui.SortOrder{state.Sort}
+	if state.List.SortBy != nil {
+		order = *state.List.SortBy
+	}
+	if v.state == state {
+		if v.page == state.Page && v.size == size && v.query == query &&
+			maps.EqualFunc(v.filters, state.Filters, slices.Equal) && slices.Equal(v.sort, order) {
+			return
+		}
+		// Filtering or reordering can replace the page while its index and
+		// offset are unchanged. Keep the first new row at the top, too.
+		state.List.ScrollTo(0, ui.Start)
+	}
+	v.state, v.page, v.size, v.query = state, state.Page, size, query
+	v.filters = maps.Clone(state.Filters)
+	for key, values := range v.filters {
+		v.filters[key] = slices.Clone(values)
+	}
+	v.sort = slices.Clone(order)
 }
 
 var dataTablePageSizes = []int{10, 20, 25, 30, 40, 50}

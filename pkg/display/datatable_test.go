@@ -212,6 +212,73 @@ func TestDataTablePageSizeClampsStalePagesWithoutOverflow(t *testing.T) {
 	}
 }
 
+func TestDataTableChangedPageContentsReturnToItsFirstRow(t *testing.T) {
+	for _, change := range []string{"search", "facet", "sort", "page size"} {
+		t.Run(change, func(t *testing.T) {
+			p := records()
+			p.Rows = nil
+			for i := 1; i <= 80; i++ {
+				group := "Drop"
+				if i%2 == 0 {
+					group = "Keep"
+				}
+				p.Rows = append(p.Rows, testRecord{ID: i, Name: fmt.Sprintf("%s %02d", group, i), Size: i})
+			}
+			p.Columns[0].FilterValue = func(r testRecord) string { return r.Name[:4] }
+			p.Searchable, p.Selectable, p.Height = true, true, 150
+			p.Label = "Records"
+			state := DataTableState{PageSize: 20}
+			if change == "facet" {
+				state.SetFilter("name", []string{"Drop"})
+			}
+			state.Selection.Add(1)
+			state.Selection.Add(2)
+			tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+			body := tableAccess(t, tt, ui.RoleTable, "Records").Bounds
+			tt.Scroll(body.X+body.W/2, body.Y+body.H/2, 0, 320)
+			before, _ := state.List.Visible()
+			if before <= 0 {
+				t.Fatal("fixture did not scroll the virtual page")
+			}
+			state.Selection.Add(21)
+			tt.Frame()
+			if after, _ := state.List.Visible(); after != before {
+				t.Fatalf("selection alone moved the viewport: first=%d, before=%d", after, before)
+			}
+			firstID := 1
+			switch change {
+			case "search":
+				firstID = 2
+				displayClick(t, tt, "Filter rows")
+				tt.Type("Keep")
+			case "facet":
+				firstID = 2
+				state.Filters["name"][0] = "Keep"
+				tt.Frame()
+			case "sort":
+				firstID = 80
+				state.Sort = ui.SortOrder{Column: "size", Descending: true}
+				tt.Frame()
+			case "page size":
+				state.SetPageSize(25, len(p.Rows))
+				tt.Frame()
+			}
+			if after, _ := state.List.Visible(); after != 0 || state.Page != 0 {
+				t.Errorf("changed content kept the old scroll position: first=%d, before=%d, page=%d", after, before, state.Page)
+			}
+			if !tt.HasText(p.Rows[firstID-1].Name) {
+				t.Errorf("the changed page did not show its first record: %v", tt.Texts())
+			}
+			if checkbox := tableAccess(t, tt, ui.RoleCheckBox, "Select page"); checkbox.Mixed != (change != "sort") || checkbox.Checked {
+				t.Errorf("page checkbox did not follow the changed page: %+v", checkbox)
+			}
+			if state.Selection.Len() != 3 || !state.Selection.Has(1) || !state.Selection.Has(2) || !state.Selection.Has(21) {
+				t.Error("changing the page contents did not preserve keyed selection")
+			}
+		})
+	}
+}
+
 func TestDataTableColumnVisibilityAndCustomRowAction(t *testing.T) {
 	p := records()
 	p.ShowColumnToggle = true

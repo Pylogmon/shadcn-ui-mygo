@@ -103,9 +103,11 @@ func (s *DataTableState) SetColumnVisible(column string, visible bool) {
 		s.Hidden[column] = true
 	}
 }
+func dataTableQuery(query string) string { return strings.ToLower(strings.TrimSpace(query)) }
+
 func dataFiltered[T any](state *DataTableState, p DataTableProps[T], except string) []dataRecord[T] {
 	rows := make([]dataRecord[T], 0, len(p.Rows))
-	query := strings.ToLower(strings.TrimSpace(state.Query))
+	query := dataTableQuery(state.Query)
 	for index, row := range p.Rows {
 		match := query == ""
 		if !match && p.Search != nil {
@@ -299,12 +301,8 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 		// header and body must both act on the resulting page.
 		rows, filtered := dataRecords(state, p)
 		total := len(filtered)
-		pageStart := state.Page * state.pageSize()
-		previousStart := ui.Local(root, "page-start", func() int { return pageStart })
-		if *previousStart != pageStart {
-			*previousStart = pageStart
-			state.List.ScrollTo(0, ui.Start)
-		}
+		pageView := ui.Local(root, dataTablePageViewKey{}, func() dataTablePageView { return dataTablePageView{} })
+		pageView.sync(state)
 		columns := []ui.TableColumn{}
 		visible := []int{}
 		if p.Selectable {

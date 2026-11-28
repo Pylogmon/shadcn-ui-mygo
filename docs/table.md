@@ -55,7 +55,7 @@ Selected只标记应用已选择的行；Expanded为true时应用源中后代ari
 
 分页器默认提供 10、20、25、30、40、50 条。应用传入的当前条数也会在菜单中显示。切换条数后，新的一页会包含上一页的第一行，按行键保存的勾选会保留。找不到结果时显示 `Page 0 of 0` 并禁用翻页按钮。 [shadcn/ui 分页示例](https://ui.shadcn.com/docs/components/base/data-table#pagination) · [TanStack 分页实现](https://github.com/TanStack/table/blob/v8.21.3/packages/table-core/src/features/RowPagination.ts)
 
-上一页和下一页可用键盘操作。切换到不同的数据页时，视口回到该页首行。窗口宽度达到 1024 DIP 时会显示首页和末页按钮。焦点所在的按钮在边界禁用或因窗口缩小而隐藏时，焦点会移到页码。自定义分页器可以把 `DataRows` 返回的筛选后行数传给 `DataTableState.PageCount` 和 `SetPageSize`。
+上一页和下一页可用键盘操作。翻页或者更改搜索、筛选、排序和每页行数时，视口回到当前页首行。选中或取消选中记录时，视口停在原处。窗口宽度达到 1024 DIP 时会显示首页和末页按钮。焦点所在的按钮在边界禁用或因窗口缩小而隐藏时，焦点会移到页码。自定义分页器可以把 `DataRows` 返回的筛选后行数传给 `DataTableState.PageCount` 和 `SetPageSize`。
 
 ## Data Table 列操作
 
