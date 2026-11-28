@@ -64,6 +64,7 @@ type carouselObservedPointer struct {
 	kind      ui.InputKind
 	event     CarouselPointerEvent
 	delivered bool
+	observed  bool
 	action    *carouselActionState
 }
 
@@ -291,6 +292,7 @@ func (e *carouselControllerEngine) recordPointer(event ui.InputEvent, delivered 
 			math.Abs(float64(last.event.Position.X-value.Position.X)) < .01 &&
 			math.Abs(float64(last.event.Position.Y-value.Position.Y)) < .01 {
 			last.delivered = last.delivered || delivered
+			last.observed = last.observed || !delivered
 			// MyGo ObserveInput omits Pointer/Pressure; HandleInput carries the
 			// actual device. Prefer its complete value when coalescing delivery.
 			if delivered {
@@ -300,7 +302,7 @@ func (e *carouselControllerEngine) recordPointer(event ui.InputEvent, delivered 
 			return
 		}
 	}
-	e.pointerEvents = append(e.pointerEvents, carouselObservedPointer{kind: event.Kind, event: value, delivered: delivered, action: action})
+	e.pointerEvents = append(e.pointerEvents, carouselObservedPointer{kind: event.Kind, event: value, delivered: delivered, observed: !delivered, action: action})
 }
 
 func (frame *carouselControllerBuild) canDrag(b *carouselCompositionBuild) bool {
@@ -404,7 +406,21 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 			frame.startPhysics(c.Now())
 		case ui.InputPointerUp:
 			if e.pressed {
-				frame.releasePointer(c.Now(), nowMS, ev.Cancelled || !canDrag)
+				canceled := ev.Cancelled || !canDrag
+				if !canceled && e.captured && e.pointerKind == ui.PointerTouch && !observed.observed && observed.action == nil {
+					// MyGo can deliver an unobserved PointerUp either when it
+					// cancels a finger or when it lifts outside the viewport.
+					if frame.captureHeld && !slices.ContainsFunc(events[n+1:], func(next carouselObservedPointer) bool { return next.kind == ui.InputPointerDown }) {
+						// The last unread movement can keep the native press held
+						// for one build. Preserve the ordered tail until it ends.
+						e.pointerEvents = append(slices.Clone(events[n:]), e.pointerEvents...)
+						c.Invalidate()
+						return
+					}
+					_, _, released := frame.viewport.DragEnded()
+					canceled = !released
+				}
+				frame.releasePointer(c.Now(), nowMS, canceled)
 			}
 		}
 	}

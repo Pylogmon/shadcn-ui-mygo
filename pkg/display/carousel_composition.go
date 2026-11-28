@@ -374,7 +374,8 @@ func CarouselContent(c *ui.Context, p CarouselContentProps, children func(*ui.Co
 				dragDuration = time.Nanosecond
 			}
 			track.Draggable(&s.drag, ui.DraggableOptions{Axis: axis, Bounds: &bounds, Animation: ui.Animation{Duration: dragDuration, Ease: motion.EaseOut}, Snap: func(projected ui.Point) ui.Point {
-				if track.PressCanceled() || !c.WindowActive() {
+				_, _, released := track.DragEnded()
+				if !released || !c.WindowActive() {
 					return ui.Point{}
 				}
 				threshold := b.p.DragThreshold

@@ -245,6 +245,44 @@ func TestCarouselNativeSwipeSnapBoundsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestCarouselNativeFingerCancelKeepsSelectedSlide(t *testing.T) {
+	for _, composed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy", true: "composed"}[composed], func(t *testing.T) {
+			selected := 0
+			var r *ui.Tester
+			if composed {
+				props := CarouselContainerProps{Count: 3, Height: 140, Align: CarouselAlignStart}
+				spacing := float32(0)
+				var snapshot CarouselSnapshot
+				r = carouselComposedTester(&selected, &props, &spacing, func(int) CarouselBasis { return CarouselFraction(1) }, &snapshot, carouselColorSlide, true)
+			} else {
+				props := CarouselProps{Count: 3, Height: 140, DragThreshold: 40}
+				r = carouselTester(&selected, &props, nil, carouselColorSlide, true)
+			}
+			viewport, ok := r.AccessByRole(ui.RoleGroup, "Slides")
+			if !ok {
+				t.Fatal("missing native slide viewport")
+			}
+			x, y := viewport.Bounds.X+viewport.Bounds.W*.7, viewport.Bounds.Y+viewport.Bounds.H*.5
+			drag := func() {
+				r.FingerDown(x, y)
+				r.Advance(20 * time.Millisecond)
+				r.FingerMove(x-140, y)
+			}
+			drag()
+			r.FingerCancel()
+			if selected != 0 {
+				t.Fatalf("canceled native finger selected slide %d", selected)
+			}
+			drag()
+			r.FingerUp(x-140, y)
+			if selected != 1 {
+				t.Fatalf("normal native release should select slide 1, got %d", selected)
+			}
+		})
+	}
+}
+
 func TestCarouselPaintsSlidingPagesAndReducedMotionSettles(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
 		t.Run(map[bool]string{false: "animated", true: "reduced"}[reduce], func(t *testing.T) {

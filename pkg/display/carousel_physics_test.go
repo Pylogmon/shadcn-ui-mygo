@@ -301,6 +301,39 @@ func TestCarouselPhysicsCaptureCancelThresholdAndChildButton(t *testing.T) {
 	}
 }
 
+func TestCarouselControllerNativeFingerCancelDoesNotThrow(t *testing.T) {
+	api, err := NewCarouselController(CarouselOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := 0
+	r := carouselPhysicsTester(api, &selected, true, nil, nil, nil)
+	const x, y = 210, 124
+	drag := func() {
+		r.FingerDown(x, y)
+		r.Advance(20 * time.Millisecond)
+		r.FingerMove(90, y)
+		r.Advance(20 * time.Millisecond)
+		r.FingerMove(30, y)
+		if !api.EngineSnapshot().PointerDown || !api.EngineSnapshot().ClickSuppressed {
+			t.Fatalf("native viewport did not capture the touch drag: %+v", api.EngineSnapshot())
+		}
+	}
+	drag()
+	r.FingerCancel()
+	if selected != 0 || api.EngineSnapshot().PointerDown || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
+		t.Fatalf("native cancellation threw the track: %+v", api.Snapshot())
+	}
+	r.FingerDown(x, y)
+	r.Advance(20 * time.Millisecond)
+	r.FingerMove(90, y)
+	r.Advance(20 * time.Millisecond)
+	r.FingerUp(30, y)
+	if selected == 0 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("normal release outside the viewport did not throw: %+v", api.Snapshot())
+	}
+}
+
 func TestCarouselSlideActionKeepsClicksAndFollowsDragFromButton(t *testing.T) {
 	api, err := NewCarouselController(CarouselOptions{DragThreshold: CarouselValue(10.)})
 	if err != nil {
