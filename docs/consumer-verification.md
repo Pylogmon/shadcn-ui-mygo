@@ -188,6 +188,12 @@ WebKit 使用固定版 shadcn 的八份样式和 `globals.css` 中的主题映�
 
 PNG、测量值 `measurements.json`、参考 CSS 和生成脚本保存在 `build/consumer-verification/run-2545679452/visual`。`compare-*.png` 左侧是 WebKit，右侧是 MyGo，上排浅色，下排深色。
 
+#### 多行输入、切换按钮、单选和选择框
+
+以源码提交 `e371bc3` 和固定上游样式为基线，八套样式的明暗模式各比较 15 个样本，共 240 个。样本包含 Textarea 的正常、禁用和错误状态，Toggle 的选中、描边和尺寸，Radio 的未选、选中、禁用和错误状态，以及 Select 关闭时的尺寸、禁用和错误状态。九份 CSS 与固定上游归档逐份核对。
+
+宽度差最大约 0.064 DIP。234 个样本的高度一致，Sera 的 6 个 Textarea 样本原生高度为 73 DIP，WebKit 为 74 DIP。逐张查看了八张明暗对照图。浏览器样本在部分样式中展示系统自带的 Textarea 调整手柄。对照图、测量值和生成脚本保存在 `build/consumer-verification/form-visual`。
+
 ### Gallery 组件明暗图集
 
 以 `995b059` 为基线，使用 MyGo Tester 在 1280 × 900 DIP 的 Gallery 中，通过命令面板逐项搜索固定清单的 66 个组件。浅色与深色均验证了页面、跳转位置和可见控件，共导出 132 张预览区域截图。统一使用 Vega、Neutral 和减少动态效果。

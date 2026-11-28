@@ -192,7 +192,7 @@
 - macOS 的独立应用已验证 AppKit 能获得弹窗名称、表单错误和输入焦点。提交有效文字后清除错误关联，关闭弹窗后焦点回到原按钮。 [macOS 键盘与文本输入](consumer-verification.md#macos-键盘与文本输入)
 - 继续验收各平台的读屏、输入法、触屏、多显示器和缩放，以及全组件完整视觉对照。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
 - 发布前需确认库代码的许可证及署名。第三方声明提到 MIT，仓库根目录尚无项目 `LICENSE`。 [第三方声明](../THIRD_PARTY_NOTICES.md)
-- Button、Input、Checkbox、Switch 和 Badge 已完成八套样式的明暗对照，包含 224 个样例。 [视觉对照记录](consumer-verification.md#八套样式明暗对照)
+- Button、Input、Checkbox、Switch、Badge、Textarea、Toggle、Radio 和 Select 已完成代表状态的八套样式明暗对照，共 464 个样本。 [视觉对照记录](consumer-verification.md#八套样式明暗对照)
 - Gallery 的 66 个组件均已通过搜索定位和明暗截图检查。 [组件图集](consumer-verification.md#gallery-组件明暗图集)
 - 66 项示例另在 500 DIP 窄窗口和 125% 字号下通过入口可见性检查，实际编辑、键盘选择与折叠也已复验。 [窄窗口与放大文字](consumer-verification.md#窄窗口与放大文字)
 
