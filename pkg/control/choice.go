@@ -343,7 +343,9 @@ type RadioGroupProps struct {
 	Orientation ui.Orientation
 	// DefaultValue seeds selection when the binding is nil. A nil default
 	// starts with no selection, and a pointer to an empty string selects it.
-	DefaultValue  *string
+	DefaultValue *string
+	// ReadOnly keeps keyboard navigation and the current selection.
+	ReadOnly      bool
 	ItemContent   func(*ui.Context, Option, bool)
 	OnValueChange func(string)
 }
@@ -360,7 +362,14 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 	if axis == 0 {
 		axis = ui.Horizontal | ui.Vertical
 	}
-	g := ui.RadioGroup(c, func() {})
+	var g ui.Element
+	if p.ReadOnly {
+		// MyGo's auto-selecting RadioGroup owns its accessibility state.
+		// Use its focus navigation with an explicit read-only group role.
+		g = ui.Column(c).Role(ui.RoleRadioGroup).ReadOnly(true)
+	} else {
+		g = ui.RadioGroup(c, func() {})
+	}
 	var local *radioGroupValue
 	if selected == nil {
 		local = ui.Local(g, choiceRadioValue, func() radioGroupValue {
@@ -386,7 +395,7 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 			key := choiceOptionKey{option.Value, occurrences[option.Value]}
 			occurrences[option.Value]++
 			choice := radioGroupValue{value: option.Value, present: true}
-			props := RadioProps{Disabled: option.Disabled || p.Disabled, Invalid: p.Invalid, Description: option.Description}
+			props := RadioProps{Disabled: option.Disabled || p.Disabled, Invalid: p.Invalid, Description: option.Description, ReadOnly: p.ReadOnly}
 			if p.ItemContent != nil {
 				props.Content = func(child *ui.Context) { p.ItemContent(child, option, current() == choice) }
 			}
@@ -421,7 +430,9 @@ type RadioProps struct {
 	AlignSelf         ui.Align
 	Description       string
 	Disabled, Invalid bool
-	Content           func(*ui.Context)
+	// ReadOnly preserves focus and blocks user selection of this radio.
+	ReadOnly bool
+	Content  func(*ui.Context)
 }
 
 func Radio(c *ui.Context, selected *string, value, label string, disabled bool) ui.Element {
@@ -434,7 +445,12 @@ func RadioWith(c *ui.Context, selected *string, value, label string, p RadioProp
 func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, p RadioProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
-	root := ui.RadioBase(c, selected, value)
+	var root ui.Element
+	if p.ReadOnly {
+		root = readOnlyChoice(c, ui.RoleRadio).Checked(*selected == value)
+	} else {
+		root = ui.RadioBase(c, selected, value)
+	}
 	rich := choiceControl(root, p.AlignSelf, label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
 	root.Children(func() {
 		visual := ui.Box(c.Key(choiceIndicator)).Size(16, 16).Shrink(0).Radius(8).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
