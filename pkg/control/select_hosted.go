@@ -117,17 +117,15 @@ func (b *SelectScope) HostedList(c *ui.Context, p SelectHostedListProps) ui.Elem
 		}
 	}
 	menu := theme.MenuOf(c)
-	t := menu.Tokens
 	font := p.FontSize
 	if font <= 0 || !finiteNumber(float64(font)) {
 		font = p.Trigger.FontSize
 	}
-	f.contentFontSize = theme.ControlFontSize(c, selectReferenceFont(p.Trigger.Size), font)
+	f.contentFontSize = theme.ControlFontSize(c, selectReferenceFont(f.style, p.Trigger.Size), font)
 	f.content.MaxHeight = max(1, p.MaxHeight-2)
-	panel := ui.Themed(c, menu.Theme()).FillWidth().MinWidth(0).MaxHeight(p.MaxHeight).Clip().Radius(t.RadiusMD()).
-		Border(1, t.Border).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(f.contentFontSize).Role(ui.RoleGroup).
+	panel := ui.Themed(c, menu.Theme()).FillWidth().MinWidth(0).MaxHeight(p.MaxHeight).Clip().FontSize(f.contentFontSize).Role(ui.RoleGroup).
 		Focusable().TabStop(false).IgnoreInput(!s.open).AccessHidden(!s.open)
-	menu.Surface(c, panel)
+	f.style.Panel(c, panel, menu, false)
 	panel.HandleInput(s.input)
 	f.panel = panel
 	f.inContent = true

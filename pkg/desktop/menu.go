@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -170,6 +171,9 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	}
 	itemHeight := themedMenuItemHeight(p.ItemHeight, fontSize)
 	groupHeight := menuGroupHeight(fontSize)
+	if p.selectList {
+		groupHeight = selectstyle.Of(theme.TokensOf(c).Style).CaptionHeight(fontSize)
+	}
 	stamp := menuItemsStamp(p.Items)
 	layout := ui.Local(anchor, menuItemLayoutKey{key}, func() menuItemLayout { return menuItemLayout{height: itemHeight, stamp: stamp} })
 	if layout.height != itemHeight || layout.fontSize != fontSize || layout.stamp != stamp {

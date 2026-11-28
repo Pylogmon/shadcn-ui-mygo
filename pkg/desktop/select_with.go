@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -45,6 +46,7 @@ type hostedSelectState struct {
 	unselected                               control.SelectSelection
 	listFont, triggerFont                    float32
 	size                                     control.Size
+	style                                    theme.Style
 	multiple, changed, dismiss, nativeClosed bool
 	tab                                      int
 	revision                                 uint64
@@ -133,9 +135,12 @@ func SelectWith(c *ui.Context, host *Host, key string, state *control.SelectStat
 			// Keep this creation option stable after focus moves to the child.
 			s.showInactive = true
 		}
-		s.sync(props, state, p.ListFontSize)
+		profile := theme.TokensOf(c).Style.Normalized()
+		look := selectstyle.Of(profile)
+		s.sync(props, state, p.ListFontSize, profile)
 		var position func(*ui.Context, control.SelectListGeometry) float32
 		if p.AlignItemWithTrigger && state.Open {
+			s.alignment.arrowHeight = look.ArrowHeight()
 			zoom, rtl := c.Zoom(), c.Direction() == ui.RightToLeft
 			scope.ObserveHostedValue(func(trigger, value ui.Rect) {
 				if s.alignment.observeValue(nativeAnchorDIPs(trigger, zoom), nativeAnchorDIPs(value, zoom), rtl) {
@@ -175,7 +180,8 @@ func SelectWith(c *ui.Context, host *Host, key string, state *control.SelectStat
 			}
 		}
 		if popup.Width == 0 {
-			popup.Width = max(144, int(math.Ceil(float64(anchor.Bounds().W*c.Zoom()))))
+			minimum := look.MinimumWidth * c.Zoom()
+			popup.Width = int(math.Ceil(float64(max(minimum, anchor.Bounds().W*c.Zoom()))))
 		}
 		if popup.MaxHeight == 0 {
 			popup.MaxHeight = 288
@@ -286,7 +292,7 @@ func (s *hostedSelectState) childPointer(c *ui.Context) (*control.SelectHostedPo
 	return nil, event.Released
 }
 
-func (s *hostedSelectState) sync(p SelectViewProps, state *control.SelectState, listFont float32) {
+func (s *hostedSelectState) sync(p SelectViewProps, state *control.SelectState, listFont float32, profile theme.Style) {
 	// NaN is normalized by the font resolver and must not invalidate forever.
 	listFont, triggerFont := validSelectFont(listFont), validSelectFont(p.Trigger.FontSize)
 	var unselected control.SelectSelection
@@ -294,12 +300,15 @@ func (s *hostedSelectState) sync(p SelectViewProps, state *control.SelectState, 
 		unselected = control.SelectSelection{Value: *p.Root.UnselectedValue, Valid: true}
 	}
 	if slices.Equal(s.options, p.Root.Options) && slices.Equal(s.values, state.Values) && s.value == state.Value && s.unselected == unselected &&
-		s.multiple == p.Root.Multiple && s.listFont == listFont && s.triggerFont == triggerFont && s.size == p.Trigger.Size {
+		s.multiple == p.Root.Multiple && s.listFont == listFont && s.triggerFont == triggerFont && s.size == p.Trigger.Size && s.style == profile {
 		return
 	}
 	s.options, s.values = slices.Clone(p.Root.Options), slices.Clone(state.Values)
 	s.value, s.unselected, s.multiple = state.Value, unselected, p.Root.Multiple
-	s.listFont, s.triggerFont, s.size = listFont, triggerFont, p.Trigger.Size
+	if s.style != profile || s.size != p.Trigger.Size {
+		s.alignment.hasItem = false
+	}
+	s.listFont, s.triggerFont, s.size, s.style = listFont, triggerFont, p.Trigger.Size, profile
 	s.revision++
 }
 

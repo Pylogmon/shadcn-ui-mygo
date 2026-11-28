@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -138,6 +138,7 @@ type selectMousePress struct {
 const selectTypeaheadTimeout = 750 * time.Millisecond
 
 type selectRuntime struct {
+	style                                            theme.Style
 	initialized, closed, open, enabled, multiple     bool
 	legacySkipDisabled, touch                        bool
 	active                                           string
@@ -204,6 +205,7 @@ type selectFrame struct {
 	values                    []selectValueFrame
 	inContent, inList         bool
 	content                   SelectContentProps
+	style                     selectstyle.Profile
 	scroll                    *ui.ScrollState
 	itemAligned, hidden       bool
 	fontSize, contentFontSize float32
@@ -234,7 +236,13 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 	if localOpen {
 		state.Open = s.open
 	}
-	f := &selectFrame{c: c, s: s, state: state, p: p, alive: true, manual: p.Options == nil, scroll: &s.scroll, intents: s.intents}
+	profile := theme.TokensOf(c).Style.Normalized()
+	if profile != s.style && s.open {
+		s.measured, s.alignedScroll, s.reveal = false, false, true
+		s.positionItem = SelectSelection{}
+	}
+	s.style = profile
+	f := &selectFrame{c: c, s: s, state: state, p: p, alive: true, manual: p.Options == nil, scroll: &s.scroll, intents: s.intents, style: selectstyle.Of(profile)}
 	s.intents = nil
 	if p.Options != nil {
 		f.options = slices.Clone(p.Options)
@@ -681,23 +689,15 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 	} else {
 		tr = ui.ButtonBase(c)
 	}
-	h, _ := metrics(p.Size)
-	if p.Size == Small {
-		h = 32
-	}
 	t := theme.TokensOf(c)
-	f.fontSize = theme.ControlFontSize(c, selectReferenceFont(p.Size), p.FontSize)
+	f.fontSize = theme.ControlFontSize(c, selectReferenceFont(f.style, p.Size), p.FontSize)
 	invalid := fieldInputInvalid(c, p.Invalid)
-	if p.Render == nil {
-		motion.ApplyTransition(c, tr.MinHeight(h).Padding(4, 8).PaddingStart(10).Gap(6).AlignItems(ui.Center).Radius(t.RadiusMD()).FontSize(f.fontSize).LineHeight(20.0/14).Background(ui.Transparent).TextColor(t.Foreground))
-		if t.Dark {
-			tr.Background(t.Input.Alpha(.3))
-		}
-		textInputAppearance(c, tr, invalid)
-	}
 	disabled := p.Disabled || f.p.Disabled
 	s := f.s
 	tr.Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).ReadOnly(f.p.ReadOnly).Disabled(disabled).Invalid(invalid).Bind(&s.trigger).FocusRing(false).Cursor(ui.CursorPointer)
+	if p.Render == nil {
+		f.style.Trigger(c, tr, p.Size == Small, selectExtraHeight(p.Size), f.fontSize, 4, invalid)
+	}
 	tr.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, s.open) })
 	if disabled {
 		tr.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -715,7 +715,7 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		} else {
 			b.Value(c, SelectValueProps{}, nil)
 		}
-		indicator.ChevronDown(c).TextColor(t.MutedForeground)
+		f.style.Chevron(c).TextColor(t.MutedForeground)
 	})
 	if tr.Clicked() && !s.mousePress.released && s.enabled {
 		f.s.openDirection = 0
@@ -798,20 +798,19 @@ func (b *SelectScope) Content(c *ui.Context, p SelectContentProps, children func
 		return ui.Element{}
 	}
 	menu := theme.MenuOf(c).ForScene()
-	t := &menu.Tokens
 	f.contentFontSize = f.fontSize
 	if f.contentFontSize <= 0 || p.FontSize > 0 && finiteNumber(float64(p.FontSize)) {
-		f.contentFontSize = theme.ControlFontSize(c, 14, p.FontSize)
+		f.contentFontSize = theme.ControlFontSize(c, f.style.Font, p.FontSize)
 	}
 	direction := c.Direction()
 	build := func() {
-		panel := ui.Themed(c, menu.Theme()).Key(f.s).Role(ui.RolePopup).FontSize(f.contentFontSize).Radius(t.RadiusMD()).Border(1, t.Foreground.Alpha(.1)).Background(t.Popover).TextColor(t.PopoverForeground).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12)).Clip().IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
+		panel := ui.Themed(c, menu.Theme()).Key(f.s).Role(ui.RolePopup).FontSize(f.contentFontSize).Clip().IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
 		panel.Focusable().TabStop(false).HandleInput(f.s.input)
-		menu.Surface(c, panel)
+		f.style.Panel(c, panel, menu, true)
 		f.panel = panel
 		panel.Clicked()
 		w, h := c.Size()
-		width := max(float32(144), anchor.LayoutBounds().W)
+		width := max(f.style.MinimumWidth, anchor.LayoutBounds().W)
 		if p.Width > 0 {
 			width = p.Width
 		}
@@ -961,7 +960,7 @@ func (b *SelectScope) List(c *ui.Context, p SelectListProps, children func()) ui
 func (b *SelectScope) Group(c *ui.Context, label string, children func()) ui.Element {
 	f := b.f
 	f.check()
-	group := ui.Column(c).FillWidth().Padding(4).Role(ui.RoleGroup).Label(label)
+	group := ui.Column(c).FillWidth().Padding(f.style.GroupPad).Role(ui.RoleGroup).Label(label)
 	group.Children(func() {
 		previous := f.group
 		f.group = group
@@ -980,13 +979,20 @@ func (b *SelectScope) Label(c *ui.Context, text string) ui.Element {
 	if !b.f.group.Valid() {
 		panic("control.SelectScope: Label belongs inside Group")
 	}
-	label := ui.Text(c, text).Padding(6, 8).FontSize(b.f.contentFontSize * 12 / 14).LineHeight(4.0 / 3).TextColor(theme.TokensOf(c).MutedForeground)
-	b.f.group.LabelledBy(label)
+	f := b.f
+	label := f.style.Caption(c, text, f.contentFontSize, theme.TokensOf(c).MutedForeground)
+	f.group.LabelledBy(label)
 	return label
 }
 func (b *SelectScope) Separator(c *ui.Context) ui.Element {
 	b.f.check()
-	return ui.Box(c).FillWidth().Height(1).Margin(4, -4).Background(theme.TokensOf(c).Border).IgnoreInput(true).AccessHidden(true)
+	style := b.f.style
+	color := theme.TokensOf(c).Border
+	if style.HalfSeparator {
+		color = color.Alpha(.5)
+	}
+	return ui.Box(c).FillWidth().Height(1).Margin(style.SeparatorY, -max(float32(4), style.GroupPad)).
+		Background(color).IgnoreInput(true).AccessHidden(true)
 }
 func (b *SelectScope) Collection(c *ui.Context, children func(*ui.Context, Option, int)) {
 	f := b.f
@@ -1037,9 +1043,10 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 	}
 	menu := theme.MenuOf(c).ForScene()
 	t := &menu.Tokens
+	style := f.style
 	item := ui.ButtonBase(c.Key(selectItemKey{value})).Role(ui.RoleOption).Label(optionLabel(o)).Description(o.Description).
-		TabStop(false).MinHeight(32).Padding(6, 8).PaddingEnd(32).Gap(8).AlignSelf(ui.Stretch).AlignItems(ui.Center).
-		Radius(t.RadiusSM()).LineHeight(20.0 / 14).AccessDisabled(o.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorDefault)
+		TabStop(false).MinHeight(style.RowHeight).Padding(style.RowY, style.RowStart).PaddingEnd(style.RowEnd).Gap(style.RowGap).AlignSelf(ui.Stretch).AlignItems(ui.Center).
+		Radius(t.Radius * style.RowRadius).LineHeight(style.Line).FontWeight(style.RowWeight).AccessDisabled(o.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorDefault)
 	if o.Disabled {
 		item.Opacity(.5)
 	}
@@ -1066,7 +1073,7 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 				ui.Text(c, optionLabel(o)).SingleLine()
 			}
 		})
-		check = ui.Box(c).Absolute().End(8).TopPercent(50).Size(16, 16).Translate(0, -8).IgnoreInput(true).AccessHidden(true)
+		check = ui.Box(c).Absolute().End(8).TopPercent(50).Size(style.Icon, style.Icon).Translate(0, -style.Icon/2).IgnoreInput(true).AccessHidden(true)
 	})
 	f.items = append(f.items, selectItemFrame{o, item, text, check})
 	if item.Clicked() && !f.hidden {
@@ -1098,7 +1105,8 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 		return ui.Element{}
 	}
 	t := theme.TokensOf(c)
-	e := ui.Box(c).Absolute().Start(0).End(0).Height(24).ZIndex(10).Background(t.Popover).AccessHidden(true).AlignItems(ui.Center).Justify(ui.Center)
+	height := f.style.ArrowHeight()
+	e := ui.Box(c).Absolute().Start(0).End(0).Height(height).ZIndex(10).Background(t.Popover).AccessHidden(true).AlignItems(ui.Center).Justify(ui.Center)
 	if direction < 0 {
 		e.Top(0)
 		f.scrollArrows[0] = e
@@ -1107,10 +1115,9 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 		f.scrollArrows[1] = e
 	}
 	e.Children(func() {
+		glyph := f.style.Chevron(c)
 		if direction < 0 {
-			indicator.ChevronDown(c).Rotate(180)
-		} else {
-			indicator.ChevronDown(c)
+			glyph.Rotate(180)
 		}
 	})
 	// Layout or keyboard reveal can put an arrow under a stationary pointer.
@@ -1148,7 +1155,7 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 	if remaining <= 0 {
 		s.hasActive = false
 		s.arrowAt = c.Now()
-		f.scroll.Y = selectArrowTarget(s.geometry, s.panelBox, direction, f.scroll.Y, f.scroll.MaxY, 24)
+		f.scroll.Y = selectArrowTarget(s.geometry, s.panelBox, direction, f.scroll.Y, f.scroll.MaxY, height)
 		c.Invalidate()
 		remaining = 40 * time.Millisecond
 	}
@@ -1185,6 +1192,7 @@ func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element, directio
 	}
 	previousAnchor := anchor.LayoutBounds()
 	reveal := s.reveal
+	arrowHeight := f.style.ArrowHeight()
 	panel.Draw(func(_ *ui.Painter, _ ui.Rect) {
 		s.panelBox = panel.LayoutBounds()
 		if itemAligned {
@@ -1212,10 +1220,10 @@ func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element, directio
 			viewport := list.LayoutBounds()
 			top, bottom := viewport.Y, viewport.Y+viewport.H
 			if scroll.Y > 0 {
-				top += 24
+				top += arrowHeight
 			}
 			if scroll.Y < scroll.MaxY {
-				bottom -= 24
+				bottom -= arrowHeight
 			}
 			for _, item := range s.geometry {
 				if item.value != s.active {
@@ -1543,7 +1551,7 @@ func (f *selectFrame) renderSelection() {
 			item.item.Bind(&s.activeOption)
 		}
 		if selected {
-			item.check.Children(func() { indicator.Check(f.c) })
+			item.check.Children(func() { indicator.Check(f.c).Size(f.style.Icon, f.style.Icon).FontSize(f.style.Icon) })
 		}
 		if active && s.moveFocus && s.enabled {
 			item.item.Focus()

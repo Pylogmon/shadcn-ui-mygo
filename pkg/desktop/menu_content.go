@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -475,6 +476,7 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 	}
 	menu := theme.MenuOf(c)
 	t := &menu.Tokens
+	selectProfile := selectstyle.Of(t.Style)
 	levels := menuLevels(state, items)
 	width := p.Width
 	if width <= 0 {
@@ -493,6 +495,9 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 	}
 	itemHeight := themedMenuItemHeight(p.ItemHeight, fontSize)
 	groupHeight := menuGroupHeight(fontSize)
+	if p.selectList {
+		groupHeight = selectProfile.CaptionHeight(fontSize)
+	}
 	viewportHeight := menuViewportHeight(maxHeight)
 	label := p.Label
 	if label == "" {
@@ -571,9 +576,14 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 			}
 			pathKey := menuPathKey(path)
 			panel := ui.Column(c.Key(menuPanelKey(pathKey))).Width(panelWidth).Padding(menuPanelPadding).Radius(t.RadiusMD()).Background(t.Popover).TextColor(t.PopoverForeground).Border(1, t.Border).Role(role).Label(panelLabel).InputMethod(live).TabStop(live && depth == state.ActiveDepth)
-			menu.Surface(c, panel)
-			if runtime.GOOS == "windows" && frame.active && menu.Backdrop(c) == theme.MenuOpaque {
-				panel.Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12))
+			windowsShadow := runtime.GOOS == "windows" && frame.active && menu.Backdrop(c) == theme.MenuOpaque
+			if p.selectList {
+				selectProfile.Panel(c, panel, menu, windowsShadow)
+			} else {
+				menu.Surface(c, panel)
+				if windowsShadow {
+					panel.Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12))
+				}
 			}
 			if live {
 				panel.Focusable()
@@ -675,7 +685,12 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 						}
 						if item.Group != "" && item.Group != group {
 							group = item.Group
-							caption := ui.Text(c, group).Padding(6, menuRowPadding).FontSize(fontSize * 12 / 14).LineHeight(4.0 / 3).FontWeight(500).TextColor(t.MutedForeground)
+							var caption ui.Element
+							if p.selectList {
+								caption = selectProfile.Caption(c, group, fontSize, t.MutedForeground)
+							} else {
+								caption = ui.Text(c, group).Padding(6, menuRowPadding).FontSize(fontSize * 12 / 14).LineHeight(4.0 / 3).FontWeight(500).TextColor(t.MutedForeground)
+							}
 							if item.GroupInset {
 								caption.PaddingStart(menuRowInset)
 							}
@@ -695,6 +710,10 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 						}
 						if item.Checked != nil || item.Radio {
 							row.PaddingEnd(menuRowInset)
+						}
+						if p.selectList {
+							row.PaddingStart(selectProfile.RowStart).PaddingEnd(selectProfile.RowEnd).Gap(selectProfile.RowGap).
+								Radius(t.Radius * selectProfile.RowRadius).LineHeight(selectProfile.Line).FontWeight(selectProfile.RowWeight)
 						}
 						if menu.Animated() {
 							motion.ApplyTransition(c, row)
@@ -747,7 +766,13 @@ func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p Me
 								ui.Icon(c, item.Icon).Size(menuIconSize, menuIconSize).AccessHidden(true)
 							}
 							if (item.Checked != nil && *item.Checked) || (item.Radio && item.Selected) {
-								ui.Box(c).Absolute().End(8).TopPercent(50).Size(16, 16).Translate(0, -8).Children(func() { indicator.Check(c) })
+								size := float32(16)
+								if p.selectList {
+									size = selectProfile.Icon
+								}
+								ui.Box(c).Absolute().End(8).TopPercent(50).Size(size, size).Translate(0, -size/2).Children(func() {
+									indicator.Check(c).Size(size, size).FontSize(size)
+								})
 							}
 							if p.ItemContent != nil {
 								ui.Column(c).Grow(1).MinWidth(0).Children(func() { p.ItemContent(c, item) })

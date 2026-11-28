@@ -88,7 +88,7 @@ ToggleGroup 在渲染 `ItemContent` 和 `ItemStyle` 前先完成本次选择。�
 
 在 Gallery 搜索 **Toggle** 或 **Toggle Group** 可直接打开对应配置区。Toggle 有 7 个文档配置（含 Usage）和 8 个 Create 配置。Toggle Group 有 9 个文档配置（含 Usage）和 15 个 Create 配置，包括竖排组合、筛选、日期范围、排序，以及输入框和下拉菜单并排的例子。每个配置有独立状态。RTL 示例保留上游的英文、阿拉伯语和希伯来语，并默认使用阿拉伯语。窄窗口可横向滚动按钮组，方向键、Home 和 End 会将获得焦点的选项带入视口。图标沿用库中的 Material Symbols，组合示例中的菜单遵循 Gallery 的 Flyout 或系统菜单设置。固定文档、示例及 Create 源文件的校验值见 [上游清单](upstream.json)。
 
-Select的窗口内、独立Flyout和系统菜单入口使用同一个16×16DIP SVG下箭头，保持主题MutedForeground。图标尺寸独立于字体与行高，长标签不压缩图标，RTL位于逻辑末端；自定义Trigger内容仍由外围真实控件处理点击与名称。独立窗口与系统菜单的组件对见[桌面浮层](native-adaptation.md)。
+Select 的窗口内、独立 Flyout 和系统菜单入口共用 SVG 下箭头，颜色跟随主题 MutedForeground。尺寸由样式决定，独立于字体与行高。长标签不压缩图标，RTL 时图标位于逻辑末端。自定义 Trigger 内容仍由实际控件处理点击与名称。 [Select 样式](select.md) · [桌面浮层](native-adaptation.md)
 
 可搜索单选/多选、清除、分组、自定义建议、共框标签与弹层内部搜索见[Combobox](combobox.md)。With入口区分选值和搜索文本；旧自由文本入口继续兼容。
 

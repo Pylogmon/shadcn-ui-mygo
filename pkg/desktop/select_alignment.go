@@ -14,6 +14,7 @@ type selectOriginAttempt struct {
 
 type selectAlignment struct {
 	valueOffset, itemOffset ui.Point
+	arrowHeight             float32
 	hasValue, hasItem       bool
 	rtl                     bool
 	generation              uint64
@@ -85,7 +86,7 @@ func (a *selectAlignment) position(e *entry, layout control.SelectListGeometry, 
 		// Where the work area prevents moving farther, use remaining scroll
 		// room to line up the item. Preserve reachability at the arrow gutters.
 		current = max(0, min(layout.MaxScrollY, layout.ScrollY+(top+offset-value.Y)/zoom))
-		if !selectAlignedRowVisible(layout, current) {
+		if !selectAlignedRowVisible(layout, current, a.arrowHeight) {
 			current = layout.ScrollY
 		}
 		a.itemOffset = ui.Point{X: inlineStart(layout.Value, rtl) * zoom, Y: offset + (layout.ScrollY-current)*zoom}
@@ -121,8 +122,10 @@ func selectPopupOrigin(ideal, start, span, size float32) float32 {
 	return max(start+margin, min(start+span-size-margin, ideal))
 }
 
-func selectAlignedRowVisible(layout control.SelectListGeometry, y float32) bool {
-	const arrowHeight = 24 // Select scroll-arrow height in layout DIPs.
+func selectAlignedRowVisible(layout control.SelectListGeometry, y, arrowHeight float32) bool {
+	if arrowHeight <= 0 {
+		arrowHeight = 24
+	}
 	top, bottom := layout.Viewport.Y, layout.Viewport.Y+layout.Viewport.H
 	if y > 0 {
 		top += arrowHeight

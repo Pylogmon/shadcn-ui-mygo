@@ -4,7 +4,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -45,17 +45,29 @@ func Select(c *ui.Context, host *Host, key string, selected *string, p control.S
 	}
 	host = resolveHost(c, host)
 	t := theme.TokensOf(c)
-	anchor := ui.ButtonBase(c).Role(ui.RoleComboBox).Disabled(p.Disabled).Invalid(p.Invalid)
+	profile := selectstyle.Of(t.Style)
+	anchor := ui.ButtonBase(c).Role(ui.RoleComboBox).Disabled(p.Disabled).Invalid(p.Invalid).Cursor(ui.CursorPointer)
 	s := ui.Local(anchor, "desktop.select", func() selectState { return selectState{bound: selected, host: host, key: key} })
 	if s.bound != selected || s.host != host || s.key != key {
 		s.Close()
 		*s = selectState{bound: selected, host: host, key: key}
 	}
-	control.StyleButton(c, anchor, "", control.ButtonProps{Variant: control.Outline, Size: p.Size, FontSize: p.FontSize, Disabled: p.Disabled}).
-		Justify(ui.Start).MinWidth(144).Border(1, t.Input).Background(t.Background).TextColor(t.Foreground)
-	if p.Invalid {
-		anchor.Border(1, t.Destructive)
+	reference, height := profile.Font, float32(0)
+	switch p.Size {
+	case control.ExtraSmall, control.IconExtraSmall:
+		reference, height = 12, 24
+	case control.IconSmall:
+		height = 32
+	case control.Large, control.IconLarge:
+		height = 40
 	}
+	font := theme.ControlFontSize(c, reference, p.FontSize)
+	profile.Trigger(c, anchor, p.Size == control.Small, height, font, 4, p.Invalid)
+	anchor.Justify(ui.Start).MinWidth(profile.MinimumWidth).FontWeight(500)
+	if anchor.IsDisabled() {
+		anchor.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
+	}
+	control.ButtonGroupItem(c, anchor)
 	if p.Label != "" {
 		anchor.Label(p.Label)
 	}
@@ -93,20 +105,16 @@ func Select(c *ui.Context, host *Host, key string, selected *string, p control.S
 				}
 			}
 		})
-		indicator.ChevronDown(c).TextColor(t.MutedForeground)
+		profile.Chevron(c).TextColor(t.MutedForeground)
 	})
 	if anchor.IsDisabled() {
 		s.open = false
 	}
-	reference := float32(14)
-	if p.Size == control.ExtraSmall || p.Size == control.IconExtraSmall {
-		reference = 12
-	}
-	font := theme.ControlFontSize(c, reference, p.FontSize)
 	if p.Content.FontSize > 0 && !math.IsInf(float64(p.Content.FontSize), 0) && !math.IsNaN(float64(p.Content.FontSize)) {
 		font = theme.ControlFontSize(c, reference, p.Content.FontSize)
 	}
-	_, err := Menu(c, host, key, anchor, &s.open, &s.menu, MenuProps{selectList: true, Items: items, Width: max(144, anchor.Bounds().W*c.Zoom()), FontSize: font / theme.TextScale(c), Label: p.Label,
+	_, err := Menu(c, host, key, anchor, &s.open, &s.menu, MenuProps{selectList: true, Items: items, Width: max(profile.MinimumWidth*c.Zoom(), anchor.Bounds().W*c.Zoom()), FontSize: font / theme.TextScale(c), Label: p.Label,
+		ItemHeight: max(profile.RowHeight, font*profile.Line+2*profile.RowY),
 		ItemContent: func(child *ui.Context, item overlay.MenuItem) {
 			for _, option := range p.Options {
 				if !option.Separator && option.Value == item.Key {

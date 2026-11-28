@@ -24,13 +24,15 @@ Root 不添加视觉布局，Scope 只在当前构建回调中有效。手写 Co
 
 默认 Content 把选中项的实际文字对齐到触发器值，并提供原生有界滚动、选中项 reveal 和 hover 滚动箭头；此配置依源包装器关闭动画。`AlignItemWithTrigger` 显式为 false 时使用普通六侧、RTL、alignment/offset 定位和既有100ms保留退出动画。透明菜单使用已提交的真实场景材质和即时切换配置。MaxHeight、Width、Anchor 与 Style 提供当前内容配置。
 
+窗口内的 Select、独立窗口的 Select、SelectWith 和 NativeSelect 触发器跟随 `theme.Tokens.Style`。例如 Mira 的默认和小号触发器为 28 和 24 DIP，Sera 为 40 和 36 DIP 并使用底边描边。自绘列表也按所选样式调整选项、边框和箭头。Mira 与 Sera 的箭头区域为 22 DIP，其余样式为 24 DIP。NativeSelect 的菜单由操作系统绘制。 [八套固定样式度量](../pkg/control/testdata/shadcn-select/style-metrics.json)
+
 逐项对齐使用实际窗口内的拟合位置，长列表展开保持窗口边距。键盘打开／切换活动项时，定位会避开覆盖在列表上的上下滚动箭头；End／Home目标可用真实指针点击。该定位请求只执行到目标可见，随后用户可自由滚动，不持续锁定活动项。
 
 鼠标移动到可用选项时，选项会高亮并获得焦点，当前选值会保留到点击或按 Enter。移动到滚动箭头可以连续滚动。方向键、Home、End 和匹配的前缀输入会停掉箭头的滚动，之后可再次移动鼠标来继续。
 
 按名称输入时，750 毫秒内的空格会接在前缀后面。列表打开时只移动焦点，关闭的单选每次文本提交最多更新一次选值。匹配会跳过禁用项，支持 Unicode 大小写，选项重排后仍按当前顺序循环。焦点离开整个 Select 后，下一次输入从新前缀开始。 [固定 Base UI typeahead](../pkg/control/testdata/shadcn-select/npm/base-ui-react/floating-ui-react/hooks/useTypeahead.js)
 
-弹层打开后，修改宽度、切换阅读方向或横向移动触发器时，会根据打开时的选项重新对齐文字。弹层高度保持稳定，当前滚动位置会在新范围内保留。窗口边缘会限制横向位置，宽度恢复后会重新贴齐。修改窗口高度或 `MaxHeight` 时，组件重新限制弹层高度，并尝试重新露出当前活动项一次。显式禁用的 Trigger 采用单层 50% 透明度，继承的禁用状态由原生祖先负责绘制和输入阻止。
+弹层打开后，修改宽度、切换阅读方向或横向移动触发器时，会根据打开时的选项重新对齐文字。弹层高度保持稳定，当前滚动位置会在新范围内保留。窗口边缘会限制横向位置，宽度恢复后会重新贴齐。修改窗口高度或 `MaxHeight` 时，组件重新限制弹层高度，并尝试重新露出当前活动项一次。切换共享样式时，列表用新的行高重新计算对齐，并保留当前选值和活动项。显式禁用的 Trigger 采用单层 50% 透明度，继承的禁用状态由原生祖先负责绘制和输入阻止。
 
 新 Root 保留 source 的无循环键盘导航及可聚焦的 aria-disabled 项（不可提交）；旧 Select 便捷入口保留跳过 disabled 的行为。触发器使用原生 ComboBox / PopupListBox 语义，消费测试或自动化应按新角色定位。便捷 Select / MultiSelect 允许每次构建重建临时绑定，挂载身份沿用原生位置/调用方 key；显式 Root 的状态地址仍需稳定。
 

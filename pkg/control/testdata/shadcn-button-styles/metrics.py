@@ -333,7 +333,54 @@ def toggle_metrics(source, digest):
     }
 
 
-extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics, "toggle": toggle_metrics}
+def select_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1):
+        match = re.search(pattern, rule)
+        return float(match.group(1)) * factor if match else 0
+
+    def space(rule, prefix):
+        return number(rule, r"(?:^| )" + re.escape(prefix) + r"([\d.]+)(?: |$)", 4)
+
+    def rounded(rule):
+        return radius[re.search(r"(?:^| )rounded-(\w+)", rule).group(1)]
+
+    trigger, icon, panel, row, group, caption, native = (
+        classes(name) for name in (
+            "select-trigger", "select-trigger-icon", "select-content",
+            "select-item", "select-group", "select-label", "native-select",
+        )
+    )
+    font = 12 if "text-xs" in trigger else 14
+    line = 1.625 if "text-xs/relaxed" in trigger else 4 / 3 if font == 12 else 20 / 14
+    icon_size = space(icon, "size-")
+    return {
+        "sourceSHA256": digest,
+        "regular": number(trigger, r"data-\[size=default\]:h-(\d+)", 4),
+        "small": number(trigger, r"data-\[size=sm\]:h-(\d+)", 4),
+        "nativeRegular": space(native, "h-"),
+        "nativeSmall": number(native, r"data-\[size=sm\]:h-(\d+)", 4),
+        "font": font,
+        "icon": icon_size,
+        "triggerRadius": rounded(trigger),
+        "ring": number(trigger, r"focus-visible:ring-(?:\[)?(\d+)"),
+        "ringAlpha": number(trigger, r"focus-visible:ring-ring/(\d+)", .01),
+        "underline": "border-b-input" in trigger.split(),
+        "panelWidth": space(panel, "min-w-"),
+        "panelRadius": rounded(panel),
+        "rowHeight": max(space(row, "min-h-"), font * line + 2 * space(row, "py-")),
+        "rowStart": space(row, "pl-") or space(row, "px-"),
+        "rowRadius": rounded(row),
+        "groupPad": space(group, "p-"),
+        "captionY": space(caption, "py-"),
+        "arrowHeight": space(classes("select-scroll-down-button"), "py-") * 2 + icon_size,
+    }
+
+
+extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics, "toggle": toggle_metrics, "select": select_metrics}
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):

@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -97,26 +97,37 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 		panic("control.NativeSelect: selected is required")
 	}
 	t := theme.TokensOf(c)
-	h, px := metrics(p.Size)
-	font := theme.ControlFontSize(c, selectReferenceFont(p.Size), p.FontSize)
-	invalid := fieldInputInvalid(c, p.Invalid)
-	const lineHeight = 20.0 / 14
-	tr := motion.ApplyTransition(c, ui.ButtonBase(c).Role(ui.RoleMenuButton).
-		MinHeight(max(h, font*lineHeight+10)).MinWidth(0).Padding(4, min(px, 12)).Gap(6).AlignItems(ui.Center).
-		Radius(t.RadiusMD()).TextColor(t.Foreground).FontSize(font).LineHeight(lineHeight).
-		Disabled(p.Disabled).DimDisabled(false).Invalid(invalid).Cursor(ui.CursorPointer))
-	bg := ui.Transparent
-	if t.Dark {
-		bg = t.Input.Alpha(.3)
-		if tr.Hovered() && !tr.IsDisabled() {
-			bg = t.Input.Alpha(.5)
+	profile := selectstyle.Of(t.Style)
+	small := p.Size == Small
+	reference := selectReferenceFont(profile, p.Size)
+	padY, reserve := float32(4), float32(32)
+	profile.End = 10
+	switch t.Style.Normalized() {
+	case theme.StyleNova, theme.StyleLyra:
+		if small {
+			padY = 2
 		}
+	case theme.StyleMira:
+		profile.End, padY, reserve = 6, 2, 24
+		if small {
+			reference, profile.Icon = 10, 12
+			profile.Line = 4.0 / 3
+		}
+	case theme.StyleMaia:
+		profile.End = 14
+	case theme.StyleRhea:
+		profile.Start = 10
+	case theme.StyleSera:
+		profile.End, padY = 0, 8
 	}
-	tr.Background(bg)
+	font := theme.ControlFontSize(c, reference, p.FontSize)
+	invalid := fieldInputInvalid(c, p.Invalid)
+	tr := ui.ButtonBase(c).Role(ui.RoleMenuButton).Disabled(p.Disabled).DimDisabled(false).Invalid(invalid).Cursor(ui.CursorPointer)
+	profile.Trigger(c, tr, small, selectExtraHeight(p.Size), font, padY, invalid)
+	tr.Gap(reserve - profile.End - profile.Icon)
 	if p.Disabled {
 		tr.Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
-	textInputAppearance(c, tr, invalid)
 	label := p.Placeholder
 	var chosen Option
 	found := false
@@ -145,7 +156,7 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 				text.TextColor(t.MutedForeground)
 			}
 		}
-		indicator.ChevronDown(c).TextColor(t.MutedForeground)
+		profile.Chevron(c).TextColor(t.MutedForeground)
 	})
 	previousPresentation := c.MenuPresentation()
 	c.SetMenuPresentation(ui.SystemMenus)
@@ -181,11 +192,19 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 	return ButtonGroupItem(c, tr)
 }
 
-func selectReferenceFont(size Size) float32 {
+func selectReferenceFont(profile selectstyle.Profile, size Size) float32 {
 	if size == ExtraSmall || size == IconExtraSmall {
 		return 12
 	}
-	return 14
+	return profile.Font
+}
+
+func selectExtraHeight(size Size) float32 {
+	if size == DefaultSize || size == Small {
+		return 0
+	}
+	height, _ := metrics(size)
+	return height
 }
 
 type ComboboxProps struct {
