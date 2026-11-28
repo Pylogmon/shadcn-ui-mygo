@@ -57,6 +57,91 @@ func TestCommandDynamicDisabledResultCannotStayHighlighted(t *testing.T) {
 	}
 }
 
+func TestCommandFiltersAfterReadingNativeEditor(t *testing.T) {
+	query := "b"
+	var filtered []string
+	var selections []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			AutoFocus: true, Items: []CommandItem{{Label: "Beta"}, {Label: "Book"}},
+			Filter: func(item CommandItem, text string) float64 {
+				filtered = append(filtered, text)
+				return CommandScore(item.Label, text)
+			},
+			OnSelect: func(item CommandItem) { selections = append(selections, item.Label) },
+		})
+	}), 480, 400)
+	filtered = nil
+	r.Type("e")
+	if query != "be" || len(filtered) == 0 {
+		t.Fatalf("native edit was not filtered: query=%q queries=%v", query, filtered)
+	}
+	for _, got := range filtered {
+		if got != "be" {
+			t.Fatalf("filter saw a stale query after native typing: %v", filtered)
+		}
+	}
+	requireCommandHighlight(t, r, "Beta")
+	r.Key(0, ui.KeyEnter)
+	if !slices.Equal(selections, []string{"Beta"}) {
+		t.Fatalf("Enter delivered the wrong command: %v", selections)
+	}
+}
+
+func TestCommandReplaysEditorKeysInOrderAgainstTheAcceptedQuery(t *testing.T) {
+	items := []CommandItem{{Label: "Alpha"}, {Label: "Beta First"}, {Label: "Beta Disabled", Disabled: true},
+		{Label: "Beta Second"}, {Label: "Beta Third"}}
+	for _, tc := range []struct {
+		name, want string
+		queries    []string
+		keys       []ui.Key
+	}{
+		{name: "new query and Enter", want: "Beta First", queries: []string{"beta"}, keys: []ui.Key{ui.KeyEnter}},
+		{name: "two arrows then Enter", want: "Beta Third", queries: []string{"beta", "beta", "beta"}, keys: []ui.Key{ui.KeyDown, ui.KeyDown, ui.KeyEnter}},
+		{name: "stale arrow and Enter", want: "Beta First", queries: []string{"be", "beta"}, keys: []ui.Key{ui.KeyDown, ui.KeyEnter}},
+		{name: "commit supersedes Enter", queries: []string{"be"}, keys: []ui.Key{ui.KeyEnter}},
+		{name: "two Enter keys", want: "Beta First", queries: []string{"beta", "beta"}, keys: []ui.Key{ui.KeyEnter, ui.KeyEnter}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := CommandProps{Items: items}
+			s := commandState{enabled: true, position: -1}
+			s.items, _ = commandEntries(p, "")
+			s.ensureActive("")
+			for i, key := range tc.keys {
+				s.queueEditorAction(key, false, tc.queries[i])
+			}
+			query := "beta"
+			s.items, _ = commandEntries(p, query)
+			s.ensureActive(query)
+			got := ""
+			if i := s.takeSelection(&query, func() {}); i >= 0 {
+				got = s.items[i].item.Label
+			}
+			if got != tc.want || len(s.actions) != 0 {
+				t.Fatalf("got %q want %q, leftover actions=%v", got, tc.want, s.actions)
+			}
+		})
+	}
+}
+
+func TestCommandEnterDoesNotRunAReplacementForADisabledHighlight(t *testing.T) {
+	query := "beta"
+	p := CommandProps{Items: []CommandItem{{Label: "Beta First"}, {Label: "Beta Next"}}}
+	s := commandState{enabled: true, position: -1}
+	s.items, _ = commandEntries(p, query)
+	s.ensureActive(query)
+	s.queueEditorAction(ui.KeyEnter, false, query)
+	p.Items[0].Disabled = true
+	s.items, _ = commandEntries(p, query)
+	s.ensureActive(query)
+	if s.items[s.position].item.Label != "Beta Next" {
+		t.Fatal("expected the list to recover its highlight")
+	}
+	if i := s.takeSelection(&query, func() {}); i >= 0 {
+		t.Fatalf("a stale Enter activated a different item: %q", s.items[i].item.Label)
+	}
+}
+
 func TestCommandEndScrollsHighlightedResultIntoView(t *testing.T) {
 	query, selected := "", ""
 	items := make([]CommandItem, 300)
@@ -817,6 +902,32 @@ func TestCommandDialogHiddenHeaderMetadataAndSelectionClosesOnce(t *testing.T) {
 	r.Advance(time.Second)
 	if open || len(picks) != 1 || picks[0] != "Run task" || !r.Focused("Open commands") {
 		t.Fatalf("dialog open=%v picks=%v return focus=%v", open, picks, r.Focused("Open commands"))
+	}
+}
+
+func TestCommandDialogDropsSelectionWhenItsOwnerClosesDuringTheSameBuild(t *testing.T) {
+	query, open, active := "", true, "first"
+	var picked []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		c.DisableAnimations()
+		if choice := CommandDialog(c, &open, &query, CommandProps{
+			Items:                   []CommandItem{{Label: "First", Key: "first"}, {Label: "Second", Key: "second"}},
+			ActiveKey:               &active,
+			DisablePointerSelection: true,
+			OnActiveChange:          func(string) { open = false },
+			OnSelect:                func(item CommandItem) { picked = append(picked, item.Key) },
+		}); choice != "" {
+			picked = append(picked, choice)
+		}
+	}), 640, 480)
+	requireCommandHighlight(t, r, "First")
+	option, ok := r.AccessByRole(ui.RoleOption, "Second")
+	if !ok {
+		t.Fatal("missing second command")
+	}
+	r.ClickAt(option.Bounds.X+16, option.Bounds.Y+12)
+	if open || len(picked) != 0 {
+		t.Fatalf("closing the palette should cancel the queued selection: open=%t picked=%v", open, picked)
 	}
 }
 

@@ -103,13 +103,21 @@ func (entry commandEntry) separators() int {
 type commandState struct {
 	list                                            ui.ListState
 	items                                           []commandEntry
-	active, pending, requested                      commandKey
-	hasActive, hasPending, hasRequested             bool
+	actions                                         []commandAction
+	active, requested                               commandKey
+	hasActive, hasRequested                         bool
 	position                                        int
 	query                                           string
 	initialized, enabled, noLoop, composing, reveal bool
-	vimBindings, controlled, requestReveal          bool
+	vimBindings, controlled, requestReveal, repeat  bool
 	height, rowHeight                               float32
+}
+
+type commandAction struct {
+	key          ui.Key
+	group, fixed bool
+	query        string
+	target       commandKey
 }
 
 func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
@@ -409,8 +417,9 @@ func (s *commandState) page(delta int) {
 	s.requestActive(target, true)
 }
 
-// input holds no previous-frame Elements or Contexts.
-func (s *commandState) input(ev ui.InputEvent) bool {
+// Match explicit accelerators in native shortcut order. Their stable keys
+// are checked again against the current results before an action is run.
+func (s *commandState) bindingKey(ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown || !s.enabled || s.composing || commandTypesText(ev) {
 		return false
 	}
@@ -418,29 +427,83 @@ func (s *commandState) input(ev ui.InputEvent) bool {
 		binding := s.items[i].item.Binding
 		if s.eligible(i) && binding != nil && binding.Key != ui.KeyUnknown && binding.Key == ev.Key && binding.Modifiers == ev.Mods {
 			if !ev.Repeat {
-				s.pending, s.hasPending = s.items[i].key, true
+				s.actions = append(s.actions, commandAction{target: s.items[i].key})
 			}
 			return true
 		}
 	}
-	if s.vimBindings && ev.Mods&^ui.Alt == ui.Ctrl {
-		switch ev.Key {
-		case ui.KeyN, ui.KeyJ:
-			ev.Key, ev.Mods = ui.KeyDown, ev.Mods&^ui.Ctrl
-		case ui.KeyP, ui.KeyK:
-			ev.Key, ev.Mods = ui.KeyUp, ev.Mods&^ui.Ctrl
-		}
-	}
-	if ev.Mods != 0 && (ev.Mods != ui.Alt || ev.Key != ui.KeyDown && ev.Key != ui.KeyUp) {
+	return false
+}
+
+func (s *commandState) textKey(input ui.TextKey) bool {
+	if !s.enabled || s.composing {
 		return false
 	}
-	switch ev.Key {
+	key, mods := input.Key, input.Mods
+	if s.vimBindings && mods&^ui.Alt == ui.Ctrl {
+		switch key {
+		case ui.KeyN, ui.KeyJ:
+			key, mods = ui.KeyDown, mods&^ui.Ctrl
+		case ui.KeyP, ui.KeyK:
+			key, mods = ui.KeyUp, mods&^ui.Ctrl
+		}
+	}
+	if mods != 0 && (mods != ui.Alt || key != ui.KeyDown && key != ui.KeyUp) {
+		return false
+	}
+	switch key {
+	case ui.KeyDown, ui.KeyUp, ui.KeyHome, ui.KeyEnd, ui.KeyPageUp, ui.KeyPageDown, ui.KeyEnter:
+		if key != ui.KeyEnter || !s.repeat {
+			s.queueEditorAction(key, mods == ui.Alt, input.Text())
+		}
+		return true
+	}
+	return false
+}
+
+func (s *commandState) queueEditorAction(key ui.Key, group bool, query string) {
+	action := commandAction{key: key, group: group, query: query}
+	if key == ui.KeyEnter && query == s.query {
+		// A standalone Enter targets the highlight the user saw. An earlier
+		// navigation key in this batch can deliberately change that target.
+		action.fixed = true
+		if s.hasActive {
+			action.target = s.active
+		}
+		for _, queued := range s.actions {
+			if queued.query == query && queued.key != ui.KeyUnknown && queued.key != ui.KeyEnter {
+				action.fixed = false
+				break
+			}
+		}
+	}
+	s.actions = append(s.actions, action)
+}
+
+// applyAction uses the filtered results for the editor's accepted query.
+// A later edit or an application change can supersede a queued navigation key.
+func (s *commandState) applyAction(action commandAction, query string) int {
+	if !s.enabled {
+		return -1
+	}
+	if action.key != ui.KeyUnknown && (action.query != query || action.query != s.query) {
+		return -1
+	}
+	if action.key == ui.KeyUnknown || action.fixed {
+		for i, entry := range s.items {
+			if entry.key == action.target && s.eligible(i) {
+				return i
+			}
+		}
+		return -1
+	}
+	switch action.key {
 	case ui.KeyDown, ui.KeyUp:
 		delta := 1
-		if ev.Key == ui.KeyUp {
+		if action.key == ui.KeyUp {
 			delta = -1
 		}
-		if ev.Mods == ui.Alt {
+		if action.group {
 			s.moveGroup(delta)
 		} else {
 			s.move(delta, !s.noLoop)
@@ -451,21 +514,38 @@ func (s *commandState) input(ev ui.InputEvent) bool {
 		s.edge(true)
 	case ui.KeyPageUp, ui.KeyPageDown:
 		delta := 1
-		if ev.Key == ui.KeyPageUp {
+		if action.key == ui.KeyPageUp {
 			delta = -1
 		}
 		s.page(delta)
 	case ui.KeyEnter:
-		if s.hasActive && !ev.Repeat {
-			s.pending, s.hasPending = s.active, true
+		if s.hasActive {
+			return s.position
 		}
-	default:
-		return false
+		return -1
 	}
-	if ev.Key != ui.KeyEnter && s.hasActive && !s.controlled {
+	if s.hasActive && !s.controlled {
 		s.reveal = true
 	}
-	return true
+	return -1
+}
+
+func (s *commandState) takeSelection(query *string, publishActive func()) int {
+	if len(s.actions) == 0 {
+		return -1
+	}
+	defer func() {
+		clear(s.actions)
+		s.actions = s.actions[:0]
+	}()
+	publishActive()
+	for _, action := range s.actions {
+		if i := s.applyAction(action, *query); i >= 0 {
+			return i
+		}
+		publishActive()
+	}
+	return -1
 }
 
 // Native TextInput handles text/composition through its platform text adapter,
@@ -473,9 +553,12 @@ func (s *commandState) input(ev ui.InputEvent) bool {
 // navigation key never becomes a command, even if native caret editing clears
 // the marked text before the next frame.
 func (s *commandState) observe(ev ui.InputEvent) {
-	if ev.Kind == ui.InputCompose {
+	switch ev.Kind {
+	case ui.InputKeyDown:
+		s.repeat = ev.Repeat
+	case ui.InputCompose:
 		s.composing = ev.Text != ""
-	} else if ev.Kind == ui.InputText {
+	case ui.InputText:
 		s.composing = false
 	}
 }
@@ -509,10 +592,14 @@ func commandOptionHeight(item CommandItem, rowHeight float32) float32 {
 // Page Up/Down. Enter and Binding choose once. It returns the chosen Value in the
 // event frame, or an empty string; OnSelect is an alternative notification.
 func Command(c *ui.Context, query *string, p CommandProps) string {
-	return command(c, query, p, false)
+	selected := command(c, query, p, false)
+	if selected.Value != "" && p.OnSelect != nil {
+		p.OnSelect(selected)
+	}
+	return selected.Value
 }
 
-func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string {
+func command(c *ui.Context, query *string, p CommandProps, inDialog bool) CommandItem {
 	if query == nil {
 		panic("overlay.Command: query must not be nil")
 	}
@@ -523,23 +610,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 	}
 	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
 	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
-	var trailingSeparators int
-	s.items, trailingSeparators = commandEntries(p, *query)
 	s.controlled = p.ActiveKey != nil
-	if s.controlled {
-		s.applyActiveKey(*p.ActiveKey)
-		if s.enabled && (s.initialized || len(s.items) > 0 || *p.ActiveKey != "") {
-			reset := s.initialized && s.query != *query || !s.initialized && *p.ActiveKey == ""
-			s.query, s.initialized = *query, true
-			if reset {
-				s.requested, s.hasRequested, s.requestReveal = commandKey{}, true, true
-				s.edge(false)
-			}
-		}
-	} else {
-		s.hasRequested = false
-		s.ensureActive(*query)
-	}
 	s.rowHeight = p.RowHeight
 	if s.rowHeight < 24 || math.IsNaN(float64(s.rowHeight)) || math.IsInf(float64(s.rowHeight), 0) {
 		s.rowHeight = 32
@@ -548,23 +619,26 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 	if maxHeight <= 0 || math.IsNaN(float64(maxHeight)) || math.IsInf(float64(maxHeight), 0) {
 		maxHeight = 288
 	}
-	chosen := ""
 	var selected CommandItem
 	selectItem := func(i int) bool {
-		if chosen != "" || !s.eligible(i) {
+		if selected.Value != "" || !s.eligible(i) {
 			return false
 		}
-		selected, chosen = s.items[i].item, s.items[i].item.Value
+		selected = s.items[i].item
 		return true
 	}
-	if s.hasPending {
-		for i := range s.items {
-			if s.items[i].key == s.pending {
-				selectItem(i)
-				break
+	publishActive := func() {
+		if key, ok := s.takeActiveRequest(); ok && p.ActiveKey != nil && p.OnActiveChange != nil && key != *p.ActiveKey {
+			previous := *p.ActiveKey
+			p.OnActiveChange(key)
+			if current := *p.ActiveKey; current != previous {
+				s.applyActiveKey(current)
+				if current == key && !s.requestReveal {
+					s.reveal = false
+				}
+				c.Invalidate()
 			}
 		}
-		s.hasPending = false
 	}
 	root.Children(func() {
 		placeholder := p.Placeholder
@@ -582,14 +656,35 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		}
 		ui.Row(c).Height(32).Margin(4, 4, 0, 4).MarginEnd(endMargin).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(t.RadiusLG()).Background(t.Input.Alpha(.3)).Border(1, t.Input.Alpha(.3)).Children(func() {
 			ui.Icon(c, commandSearchIcon).Size(16, 16).TextColor(t.MutedForeground).Opacity(.5).AccessHidden(true)
-			input = ui.TextInputBase(c, query).Grow(1).MinWidth(0).Height(30).FontSize(14).Label(inputLabel).Placeholder(placeholder).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).FocusRing(false).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(true).HandleInput(s.input).ObserveInput(s.observe)
+			input = ui.TextInputBase(c, query).Grow(1).MinWidth(0).Height(30).FontSize(14).Label(inputLabel).Placeholder(placeholder).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).FocusRing(false).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(true).
+				HandleInput(s.bindingKey).ObserveInput(s.observe).OnTextKey(s.textKey)
 			if p.AutoFocus && !input.IsDisabled() {
 				input.AutoFocus()
 			}
 			if !input.Focused() {
 				s.composing = false
 			}
+			// Commit native text, including a same-batch paste or typing,
+			// before filtering or acting on the user's key presses.
+			input.Changed()
 		})
+		var trailingSeparators int
+		s.items, trailingSeparators = commandEntries(p, *query)
+		if s.controlled {
+			s.applyActiveKey(*p.ActiveKey)
+			if s.enabled && (s.initialized || len(s.items) > 0 || *p.ActiveKey != "") {
+				reset := s.initialized && s.query != *query || !s.initialized && *p.ActiveKey == ""
+				s.query, s.initialized = *query, true
+				if reset {
+					s.requested, s.hasRequested, s.requestReveal = commandKey{}, true, true
+					s.edge(false)
+				}
+			}
+		} else {
+			s.hasRequested = false
+			s.ensureActive(*query)
+		}
+		selectItem(s.takeSelection(query, publishActive))
 		// Prefix headings/separators keep native virtual row identities and AX set
 		// positions counting commands rather than decorative section rows.
 		height := float32(8 + trailingSeparators*commandSeparatorHeight)
@@ -732,21 +827,8 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 			})
 		}
 	})
-	if key, ok := s.takeActiveRequest(); ok && p.ActiveKey != nil && p.OnActiveChange != nil && key != *p.ActiveKey {
-		previous := *p.ActiveKey
-		p.OnActiveChange(key)
-		if current := *p.ActiveKey; current != previous {
-			s.applyActiveKey(current)
-			if current == key && !s.requestReveal {
-				s.reveal = false
-			}
-			c.Invalidate()
-		}
-	}
-	if chosen != "" && p.OnSelect != nil {
-		p.OnSelect(selected)
-	}
-	return chosen
+	publishActive()
+	return selected
 }
 
 func commandLoading(c *ui.Context, p CommandProps, height float32) {
@@ -777,7 +859,7 @@ var commandSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/20
 // CommandDialog combines Command with a focus-trapping dialog. Choosing closes
 // the dialog by default; keep query in caller state to preserve the search.
 func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) string {
-	chosen := ""
+	var selected CommandItem
 	p.AutoFocus = true
 	title, description := p.DialogTitle, p.DialogDescription
 	if title == "" {
@@ -805,11 +887,20 @@ func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) str
 	}
 	zero := float32(0)
 	panel := Dialog(c, open, DialogProps{Title: title, Description: description, Width: width, MaxHeight: panelLimit, HideHeader: true, HideClose: !p.ShowClose, NoScroll: true, ContentPadding: &zero, ContentGap: &zero, ReturnFocus: p.ReturnFocus}, func() {
-		chosen = command(c, query, p, true)
-		if chosen != "" && !p.KeepOpenOnSelect {
-			*open = false
-		}
+		selected = command(c, query, p, true)
 	})
 	panel.Absolute().Top(top).LeftPercent(50).TranslatePercent(-50, 0).MaxWidth(max(float32(1), windowWidth-32)).MaxHeight(panelLimit).Radius(theme.TokensOf(c).RadiusXL()).Clip()
-	return chosen
+	// Native dismissal settles as Dialog returns. A selection queued in the
+	// same batch cannot run a command from a palette the user dismissed.
+	if selected.Value == "" || !*open {
+		return ""
+	}
+	if p.OnSelect != nil {
+		p.OnSelect(selected)
+	}
+	if !p.KeepOpenOnSelect {
+		*open = false
+		c.Invalidate()
+	}
+	return selected.Value
 }

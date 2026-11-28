@@ -19,6 +19,8 @@ if choice == "open" { /* run the action */ }
 
 方向键跳过禁用项，Home/End和PageUp/PageDown会把真实活动项滚入视口，页面跳转计入说明、分组标题和分隔符高度。默认循环，`NoLoop` 禁止回绕。输入始终保留键盘焦点，ActiveDescendant仅关联已经构建的可见原生选项。
 
+文字、方向键和 Enter 在同一批输入中到达时，命令列表先读取原生编辑器提交的查询，再按顺序处理导航和确认。后续编辑可以使这批输入中针对旧查询的按键失效。单独按 Enter 时，已高亮的命令若被异步禁用或移除，需要重新确认当前高亮。
+
 Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有可用命令的分组会跳过。当前项没有分组，或对应方向没有可用分组时，按普通方向键规则移动。自定义按键绑定和输入法组字优先处理。[cmdk 1.1.1 分组导航](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L491-L535)
 
 `VimBindings` 可启用 Ctrl+N／J 向下和 Ctrl+P／K 向上。加上 Alt 后按分组移动。默认由系统原生编辑器处理这些组合键，自定义 `Binding` 和输入法组字仍优先。[cmdk 1.1.1 Vim 导航](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L544-L577)
@@ -53,7 +55,7 @@ overlay.Command(c, &query, overlay.CommandProps{
 
 `ItemContent` 用当前虚拟行的Context构建非交互内容；行高由 `RowHeight` 约束，有Description时至少48 DIP。含交互按钮、编辑器等的复杂行应使用独立组合而非嵌入选项。分组与分隔符和行一起虚拟化，不会创建不可见结果的无障碍节点。
 
-`CommandDialog` 使用窗口内Dialog焦点作用域，默认宽448 DIP，正常窗口从高度1/3处展开，短窗口会上移并约束列表。`DialogTitle` / `DialogDescription` 提供无障碍说明，`ShowClose` 显示关闭按钮；选择后关闭，query仍由调用方保留。完整平台输入法、屏幕阅读器与视觉矩阵仍待验收。
+`CommandDialog` 使用窗口内Dialog焦点作用域，默认宽448 DIP，正常窗口从高度1/3处展开，短窗口会上移并约束列表。`DialogTitle` / `DialogDescription` 提供无障碍说明，`ShowClose` 显示关闭按钮。选择后关闭，查询仍由调用方保留。同一批输入中若 Escape 已关闭弹窗，该批次的待确认命令会被取消。完整平台输入法、屏幕阅读器与视觉矩阵仍待验收。
 
 `KeepOpenOnSelect` 可以让菜单在选择后继续接受搜索，`ReturnFocus` 可以指定关闭后回到的控件。窄窗口会同时限制弹窗和内部列表宽度，关闭图标及其预留空间随文字方向移动。
 

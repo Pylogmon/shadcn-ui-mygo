@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Command 的 macOS 实窗先复现输入新查询后紧接 Enter 会执行旧结果，以及 Escape 同批关闭却仍执行命令。修复后通过 15 条实窗流程，覆盖连续方向键、End、Ctrl+J、受控高亮接受与拒绝、无匹配、连续 Enter 和取消。Go 回归还验证原生编辑先于过滤，后续编辑会使旧按键失效，按 Enter 后目标被异步禁用时取消选择，关闭会取消待确认项。Command 与 Dialog 专项三轮共 294 项通过，全库 4524 项通过，跳过一项 Windows 专用测试。Command 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Gallery 保存完整设计预设，并在下次普通启动时恢复。macOS 实窗先复现重启回到默认外观，再验证深色、浅色、跟随系统、配色和圆角的恢复，以及撤销、重做、命令行隔离和损坏后重置。Tester 验证已保存的系统模式随桌面偏好切换，显式浅色保持；还验证写入失败时保留当前设计和可访问的中文提示。正式可执行文件生成默认和显式预设截图，原预设文件校验值一致。专项三轮共 210 项通过，全库 4515 项通过，跳过一项 Windows 专用测试。竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - `ScrollAreaParts.ScrollTo` 在开启减少动态效果时直接定位到目标，覆盖动画进行中和等待启动两种情况。回归还验证滚轮接管、尺寸变化后到达正确边界、替换目标以及更换滚动区或状态绑定。macOS 实窗通过按钮发起两种滚动，用应用级动画设置切换后定位到同一目标，并各收到一次滚动结束回调。Scroll Area 与 Message Scroller 专项三轮共 402 项通过，全库 4503 项通过，跳过一项 Windows 专用测试。Scroll Area 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - `DataTable` 补齐可用键盘操作的列头菜单，并把原生 `List.SortBy` 的完整优先级用于数据排序。回归先复现缺少列头菜单和多列排序无效，再验证升降序状态、稳定并列、选择键保留、受保护列、直接点击列头和隐藏后回到 `Columns`。macOS 实窗用 Tab、Enter、空格、方向键和 Escape 在 LTR、RTL 下完成排序、取消、隐藏和恢复。Data Table、Table 和 Payments 专项三轮共 195 项通过，全库 4497 项通过，跳过一项 Windows 专用测试。`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
