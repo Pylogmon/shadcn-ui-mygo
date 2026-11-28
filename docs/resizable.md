@@ -1,0 +1,13 @@
+# Resizable 可调整面板
+
+在 Gallery 搜索 **Resizable** 可打开「可调整面板组合」。配置菜单包含五个文档配置和五个 Create 配置，涵盖横向、纵向、嵌套、带手柄、英阿希三语和实时百分比。每个配置记住自己的面板大小，嵌套的两组比例分别保存。
+
+拖动分隔条，或按 Tab 聚焦后用方向键调整。Gallery 示例每次按方向键移动 5 个百分点。Home 和 End 移到允许的两端，受控示例的左侧面板保持在 20% 至 70% 之间，两个面板实时显示各自的比例。[固定文档](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/resizable.mdx) · [Create 源配置](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/resizable-example.tsx) · [上游依赖锁定](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/pnpm-lock.yaml)
+
+## Go API
+
+把 `display.ResizableLayout` 持有在调用方状态里，再传给 `display.ResizablePanelGroup`。给每个面板指定稳定的 `ID`。初次显示时使用 `DefaultSize`，后续读取布局里的比例。用 `encoding/json` 可以保存和回载这份布局。`OnLayout` 会在交互改变比例时收到一份布局副本。
+
+`Vertical` 切换纵向布局，`WithHandle` 显示手柄，`Step` 调整键盘步长，默认每次移动 2 个百分点。F6 和 Shift+F6 在当前组的分隔条之间循环。可用 `SeparatorLabel` 给面板后方的分隔条提供适合当前语言的可访问名称。
+
+真实触摸、读屏和完整平台视觉验收见 [验收清单](parity.md#cross-cutting-acceptance-gates)。

@@ -208,6 +208,7 @@ func (s *State) displays(c *ui.Context) {
 		}}}})
 	})
 	s.componentPreview(c, "data-table", func() { s.dataTableCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.payments) })
+	s.componentPreview(c, "resizable", func() { s.resizableCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.workspacePreview(c)
 	s.chartCompositionPreview(c)
 	s.chartSourcePreview(c)
