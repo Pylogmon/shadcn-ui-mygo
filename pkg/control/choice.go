@@ -21,6 +21,7 @@ const (
 	choiceToggleIcon
 	choiceToggleEndIcon
 	choiceTogglePressed
+	choiceToggleValues
 )
 
 type choiceOptionKey struct {
@@ -457,8 +458,12 @@ type ToggleGroupProps struct {
 	ItemContent func(*ui.Context, Option, bool)
 	// ItemStyle can style the current native button after group spacing and
 	// selection are applied. The button is valid for this build only.
-	ItemStyle     func(ui.Element, Option, bool)
-	OnValueChange func([]string)
+	ItemStyle func(ui.Element, Option, bool)
+	// DefaultValues seeds component-owned selection when selected is nil.
+	DefaultValues []string
+	// OnBeforeValueChange can reject the complete proposed selection.
+	OnBeforeValueChange func(next []string) bool
+	OnValueChange       func([]string)
 }
 
 func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Element {
@@ -472,6 +477,9 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		gap = *p.Spacing
 	}
 	root := ui.Row(c).Gap(gap).AlignSelf(p.AlignSelf).FocusGroup(axis).Orientation(axis).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Invalid(p.Invalid)
+	if selected == nil {
+		selected = ui.Local(root, choiceToggleValues, func() []string { return slices.Clone(p.DefaultValues) })
+	}
 	if p.Vertical {
 		root.Column().AlignItems(ui.Stretch)
 	}
@@ -492,6 +500,13 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 			if p.ItemContent != nil {
 				props.Content = func(child *ui.Context) { p.ItemContent(child, item, on) }
 			}
+			var next []string
+			if p.OnBeforeValueChange != nil {
+				props.OnBeforePressedChange = func(pressed bool) bool {
+					next = toggleGroupSelection(*selected, item.Value, pressed, p.Multiple)
+					return p.OnBeforeValueChange(slices.Clone(next))
+				}
+			}
 			button := Toggle(c.Key(key), &on, optionLabel(item), props)
 			if p.NoLoop {
 				button.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Items, axis, direction) })
@@ -500,19 +515,11 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 				button.AlignSelf(ui.Stretch)
 			}
 			if button.Changed() {
-				changed = true
-				if !p.Multiple {
-					*selected = nil
-					if on {
-						*selected = []string{item.Value}
-					}
-				} else if on {
-					if !slices.Contains(*selected, item.Value) {
-						*selected = append(*selected, item.Value)
-					}
-				} else {
-					*selected = slices.DeleteFunc(*selected, func(value string) bool { return value == item.Value })
+				if p.OnBeforeValueChange == nil {
+					next = toggleGroupSelection(*selected, item.Value, on, p.Multiple)
 				}
+				*selected = next
+				changed = true
 			}
 			controls, items = append(controls, button), append(items, item)
 		}
@@ -536,6 +543,20 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		}
 	}
 	return root
+}
+
+func toggleGroupSelection(selected []string, value string, pressed, multiple bool) []string {
+	if !multiple {
+		if pressed {
+			return []string{value}
+		}
+		return nil
+	}
+	next := slices.Clone(selected)
+	if pressed {
+		return append(next, value)
+	}
+	return slices.DeleteFunc(next, func(current string) bool { return current == value })
 }
 
 // The real native FocusGroup handles ordinary navigation, disabled skipping,

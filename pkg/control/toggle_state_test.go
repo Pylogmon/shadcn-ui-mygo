@@ -86,3 +86,92 @@ func TestToggleDefaultPressedAndChangeGuard(t *testing.T) {
 		})
 	}
 }
+
+func TestToggleGroupDefaultsAndGuardedSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		bound bool
+	}{
+		{"local multiple", false},
+		{"bound single", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defaults := []string{"bold", "later"}
+			selected := []string{"bold"}
+			var binding *[]string
+			if tc.bound {
+				binding = &selected
+				defaults[0] = "italic"
+			}
+			allow := false
+			items := []Option{{Value: "bold", Label: "Bold"}, {Value: "italic", Label: "Italic"}, {Value: "locked", Label: "Locked", Disabled: true}}
+			var proposals, commits [][]string
+			changes, itemChanges := 0, 0
+			r := tester(func(c *ui.Context) {
+				group := ToggleGroup(c, binding, ToggleGroupProps{
+					Items: items, Multiple: !tc.bound, DefaultValues: defaults,
+					OnBeforeValueChange: func(next []string) bool {
+						if tc.bound && !slices.Equal(selected, []string{"bold"}) {
+							t.Fatal("the binding changed before the guard ran")
+						}
+						proposals = append(proposals, slices.Clone(next))
+						next[0] = "mutated proposal"
+						return allow
+					},
+					OnValueChange: func(next []string) {
+						commits = append(commits, slices.Clone(next))
+						next[0] = "mutated notification"
+					},
+					ItemStyle: func(button ui.Element, _ Option, _ bool) {
+						if button.Changed() {
+							itemChanges++
+						}
+					},
+				})
+				if group.Changed() {
+					changes++
+				}
+			})
+			check := func(label string, want bool) {
+				t.Helper()
+				if info := choiceAccess(t, r, ui.RoleToggleButton, label); info.Checked != want {
+					t.Fatalf("%s pressed=%v, expected %v", label, info.Checked, want)
+				}
+			}
+			check("Bold", true)
+			defaults[0] = "locked"
+			r.Frame()
+			check("Bold", true)
+			choiceActivate(t, r, "Locked")
+			if len(proposals) != 0 {
+				t.Fatal("a disabled item proposed a selection")
+			}
+			choiceActivate(t, r, "Italic")
+			check("Bold", true)
+			check("Italic", false)
+			if len(proposals) != 1 || len(commits) != 0 || changes != 0 || itemChanges != 0 {
+				t.Fatalf("a rejected activation reported a change: proposed=%v committed=%v root=%d item=%d", proposals, commits, changes, itemChanges)
+			}
+			allow = true
+			r.Key(0, ui.KeySpace)
+			r.Frame()
+			check("Bold", !tc.bound)
+			check("Italic", true)
+			want := []string{"bold", "later", "italic"}
+			if tc.bound {
+				want = []string{"italic"}
+				if !slices.Equal(selected, want) {
+					t.Fatalf("accepted selection was not written to the binding: %v", selected)
+				}
+			} else {
+				items = append(items, Option{Value: "later", Label: "Later"})
+				r.Frame()
+				check("Later", true)
+			}
+			if len(proposals) != 2 || !slices.Equal(proposals[0], want) || !slices.Equal(proposals[1], want) ||
+				len(commits) != 1 || !slices.Equal(commits[0], want) || changes != 1 || itemChanges != 1 {
+				t.Fatalf("selection notifications: proposed=%v committed=%v root=%d item=%d", proposals, commits, changes, itemChanges)
+			}
+		})
+	}
+}
