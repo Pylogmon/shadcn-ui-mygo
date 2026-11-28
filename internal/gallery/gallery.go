@@ -76,6 +76,7 @@ type State struct {
 	tabsCompositions                                                               tabsCompositionPreviewState
 	dialogCompositions                                                             dialogCompositionPreviewState
 	drawerCompositions                                                             drawerCompositionPreviewState
+	baseToastCompositions, sonnerCompositions                                      toastCompositionPreviewState
 	commandCompositions                                                            commandCompositionPreviewState
 	alertDialogCompositions                                                        alertDialogCompositionPreviewState
 	sheetCompositions                                                              sheetCompositionPreviewState
@@ -535,7 +536,9 @@ func (s *State) previewDialogs(c *ui.Context) {
 		}
 	})
 	overlay.Sheet(c, &s.Sheet, overlay.SheetProps{Title: tr(c, "Settings"), Description: tr(c, "Your workspace preferences"), Side: overlay.Right}, func() { control.Switch(c, &s.Notifications, control.SwitchProps{Label: tr(c, "Notifications")}) })
-	s.notificationViewport(c)
+	overlay.ToastProvider(c, &s.toastPreview, overlay.ToastProviderProps{}, func(c *ui.Context) {
+		s.notificationViewport(c)
+	})
 }
 
 func (s *State) inspector(c *ui.Context, anchor ui.Element, t *theme.Tokens) {

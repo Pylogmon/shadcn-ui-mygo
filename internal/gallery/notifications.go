@@ -22,7 +22,16 @@ func (s *State) notificationProps() overlay.ToasterProps {
 }
 
 func (s *State) notificationViewport(c *ui.Context) ui.Element {
-	return overlay.ToasterWith(c, s.notificationProps())
+	s.baseToastCompositions.advance(c, &s.toastPreview)
+	s.sonnerCompositions.advance(c, &s.toastPreview)
+	props := s.notificationProps()
+	if props.ReturnFocus != nil {
+		target := c.Resolve(*props.ReturnFocus)
+		if !target.Valid() || target.IsDisabled() {
+			props.ReturnFocus = &s.toastPageReturn
+		}
+	}
+	return overlay.ToasterWith(c, props)
 }
 
 func (s *State) notificationsPreview(c *ui.Context) {
