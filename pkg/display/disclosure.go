@@ -12,6 +12,9 @@ import (
 type AccordionItem struct {
 	Key, Title, Description string
 	Open                    *bool
+	// Trigger replaces the visible title inside the native disclosure
+	// button. Title still names the button and its expanded content.
+	Trigger func(*ui.Context)
 	// KeepMounted retains the panel after its first opening. Initially closed
 	// content is built lazily, so a hidden editor's AutoFocus cannot run.
 	Disabled, KeepMounted bool
@@ -136,9 +139,13 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 						accordionKeys(tr, key, enabled, s.Triggers, p.Loop)
 					}
 					tr.Children(func() {
-						text := ui.Text(c, it.Title).Grow(1).MinWidth(0)
-						if tr.Hovered() {
-							text.Underline().UnderlineOffset(4)
+						if it.Trigger != nil {
+							ui.Box(c).Grow(1).MinWidth(0).Children(func() { it.Trigger(c) })
+						} else {
+							text := ui.Text(c, it.Title).Grow(1).MinWidth(0)
+							if tr.Hovered() {
+								text.Underline().UnderlineOffset(4)
+							}
 						}
 						indicator.ChevronDown(c).Rotate(180 * part.Progress()).TextColor(t.MutedForeground)
 					})
