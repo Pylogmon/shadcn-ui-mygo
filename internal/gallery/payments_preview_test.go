@@ -183,12 +183,12 @@ func TestPaymentsPreviewSourceWorkflow(t *testing.T) {
 	r.SetClipboard("previous clipboard")
 	r.FailClipboard(errors.New("test clipboard refusal"))
 	paymentsChoose(t, r, b, native, "Payment actions m5gr84i9", "Copy payment ID")
-	if r.Clipboard() != "previous clipboard" || p.copiedID != "" || !strings.Contains(p.feedback, "Could not copy payment ID m5gr84i9") {
+	if r.Clipboard() != "previous clipboard" || p.copiedID != "" || !r.HasText("Could not copy payment ID m5gr84i9. Try again.") {
 		t.Fatal("failed payment copy reported success")
 	}
 	r.FailClipboard(nil)
 	paymentsChoose(t, r, b, native, "Payment actions m5gr84i9", "Copy payment ID")
-	if r.Clipboard() != "m5gr84i9" || p.copiedID != "m5gr84i9" || p.feedback != "Copied payment ID m5gr84i9." {
+	if r.Clipboard() != "m5gr84i9" || p.copiedID != "m5gr84i9" || !r.HasText("Copied payment ID m5gr84i9.") {
 		t.Fatal("row clipboard action copied wrong payment or bypassed acknowledgment")
 	}
 	paymentsChoose(t, r, b, native, "Payment actions m5gr84i9", "View payment details")

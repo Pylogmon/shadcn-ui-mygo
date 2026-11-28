@@ -192,6 +192,7 @@ func (s *State) displays(c *ui.Context) {
 	s.recipeProgressPreview(c)
 	s.recipeAvatarPreview(c)
 	s.recipeSkeletonPreview(c)
+	s.componentPreview(c, "table", func() { s.tableCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.tableCompositionPreview(c)
 	display.Card(c, func() {
 		s.cardHeader(c, "Recent invoices", "Sortable columns and paginated rows.")
@@ -205,7 +206,7 @@ func (s *State) displays(c *ui.Context) {
 			return 0
 		}}}})
 	})
-	s.payments.view(c, s.Popovers, s.Config.NativeMenus)
+	s.componentPreview(c, "data-table", func() { s.dataTableCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.payments) })
 	s.workspacePreview(c)
 	s.chartCompositionPreview(c)
 	s.chartSourcePreview(c)
