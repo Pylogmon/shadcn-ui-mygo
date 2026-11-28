@@ -391,6 +391,89 @@ func TestNativeSelectUsesSystemMenuAndControlledValue(t *testing.T) {
 	}
 }
 
+func TestNativeSelectGroupDisablesAllOptionsAndKeepsAdjacentSections(t *testing.T) {
+	archived := []Option{{Value: "old", Label: "Old result"}, {Value: "draft", Label: "Draft"}}
+	options := slices.Concat(
+		[]Option{{Label: "All results"}},
+		NativeSelectOptGroup("Archived", true, archived...),
+		[]Option{{Value: "now", Label: "Current"}},
+		NativeSelectOptGroup("Archived", false, Option{Value: "restored", Label: "Restored"}, Option{Value: "hidden", Label: "Hidden", Disabled: true}),
+	)
+	value := "old"
+	var notifications []string
+	tt := tester(func(c *ui.Context) {
+		NativeSelect(c, &value, SelectProps{Label: "Results", Options: options, OnChange: func(value string) {
+			notifications = append(notifications, value)
+		}})
+	})
+	assertValue := func(want string) {
+		t.Helper()
+		if node, ok := tt.AccessByRole(ui.RoleMenuButton, "Results"); !ok || node.Value != want {
+			t.Fatalf("native selection value=%q want=%q", node.Value, want)
+		}
+	}
+	assertValue("Old result")
+	click(t, tt, "Results")
+	if !slices.Equal(tt.Menu(), []string{"All results", "Archived", "Old result", "Draft", "Current", "Archived", "Restored", "Hidden"}) {
+		t.Fatalf("group adjacency or heading order changed: %v", tt.Menu())
+	}
+	for _, label := range []string{"Archived", "Old result", "Draft", "Hidden"} {
+		if err := tt.ChooseMenuItem(label); err == nil || value != "old" {
+			t.Fatalf("%q accepted a disabled system menu choice: value=%q err=%v", label, value, err)
+		}
+	}
+	if err := tt.ChooseMenuItem("Restored"); err != nil {
+		t.Fatal(err)
+	}
+	assertValue("Restored")
+	click(t, tt, "Results")
+	if err := tt.ChooseMenuItem("All results"); err != nil {
+		t.Fatal(err)
+	}
+	assertValue("All results")
+	if value != "" || !slices.Equal(notifications, []string{"restored", ""}) || archived[0].Disabled || archived[0].Group != "" {
+		t.Fatalf("selection, notifications or caller options changed unexpectedly: value=%q notifications=%v archived=%v", value, notifications, archived)
+	}
+}
+
+func TestNativeSelectUsesFieldAppearanceAndKeyboardFocus(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		tokens := theme.Preset("neutral", dark)
+		selected := ""
+		invalid := false
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Children(func() {
+				FieldWith(c, FieldProps{Invalid: invalid}, func(f *FieldScope) {
+					f.Label(c, FieldLabelProps{Text: "Country"}, nil)
+					f.Control(c, func() ui.Element {
+						return NativeSelect(c, &selected, SelectProps{Options: []Option{{Label: "Select a country"}}})
+					})
+					f.Description(c, "Select your country of residence.")
+				})
+			})
+		}, 340, 160, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		node, ok := tt.AccessByRole(ui.RoleMenuButton, "Country")
+		if !ok || len(node.DescribedBy) != 1 || node.DescribedBy[0] != "Select your country of residence." {
+			t.Fatalf("country label or description did not reach its real menu trigger: %+v", node)
+		}
+		b := node.Bounds
+		x, y := int(b.X-2), int(b.Y+b.H/2)
+		rest := tt.Image().RGBAAt(x, y)
+		tt.Key(0, ui.KeyTab)
+		focused := tt.Image().RGBAAt(x, y)
+		if rest == focused || !tt.Focused("Country") {
+			t.Fatalf("Tab did not produce a visible focus ring: rest=%v focus=%v", rest, focused)
+		}
+		invalid = true
+		tt.Frame()
+		node, _ = tt.AccessByRole(ui.RoleMenuButton, "Country")
+		invalidRing := tt.Image().RGBAAt(x, y)
+		if !node.Invalid || invalidRing == focused || invalidRing.R <= invalidRing.G {
+			t.Fatalf("Field didn't apply an invalid ring: node=%+v ring=%v", node, invalidRing)
+		}
+	}
+}
+
 func TestMultiComboboxSelectionRemovalAndLimit(t *testing.T) {
 	selected := []string{}
 	query := ""

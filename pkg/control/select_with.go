@@ -31,34 +31,37 @@ func selectTemplate(c *ui.Context, b *SelectScope, p SelectWithProps) ui.Element
 		b.Value(c, SelectValueProps{Placeholder: p.Placeholder}, content)
 	})
 	b.Content(c, p.Content, func() {
-		b.List(c, SelectListProps{}, func() {
-			options := b.f.options
-			for i := 0; i < len(options); {
-				if options[i].Separator {
-					b.Separator(c)
-					i++
-					continue
-				}
-				start, group := i, options[i].Group
-				for i < len(options) && !options[i].Separator && options[i].Group == group {
-					i++
-				}
-				end := i
-				b.Group(c.Key(start), group, func() {
-					for _, option := range options[start:end] {
-						var content func()
-						if p.ItemContent != nil {
-							content = func() { p.ItemContent(c, option) }
-						}
-						b.Item(c, option.Value, SelectItemProps{}, content)
-					}
-				})
-			}
-		})
-		b.ScrollUpButton(c)
-		b.ScrollDownButton(c)
+		b.optionList(c, "", p.ItemContent)
 	})
 	return trigger
+}
+
+func (b *SelectScope) optionList(c *ui.Context, label string, render func(*ui.Context, Option)) {
+	b.List(c, SelectListProps{Label: label}, func() {
+		options := b.f.options
+		for i := 0; i < len(options); {
+			if options[i].Separator {
+				b.Separator(c)
+				i++
+				continue
+			}
+			start, group := i, options[i].Group
+			for i < len(options) && !options[i].Separator && options[i].Group == group {
+				i++
+			}
+			b.Group(c.Key(start), group, func() {
+				for _, option := range options[start:i] {
+					var content func()
+					if render != nil {
+						content = func() { render(c, option) }
+					}
+					b.Item(c, option.Value, SelectItemProps{}, content)
+				}
+			})
+		}
+	})
+	b.ScrollUpButton(c)
+	b.ScrollDownButton(c)
 }
 
 // MultiSelect is a no-editor, multiple-selection listbox using the same native

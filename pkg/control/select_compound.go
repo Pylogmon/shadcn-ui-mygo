@@ -116,45 +116,56 @@ type selectItemKey struct{ value string }
 type selectIntent struct {
 	kind, value, reason string
 	open                bool
+	mouse               bool
+	tab                 int
 }
 type selectItemGeometry struct {
 	value     string
 	box, text ui.Rect
 }
+type selectMousePress struct {
+	started                  time.Time
+	startY, x, y             float32
+	opening, moved, dragged  bool
+	released, canceled, held bool
+}
 type selectRuntime struct {
-	initialized, closed, open, enabled, multiple       bool
-	legacySkipDisabled, touch, pointerActive           bool
-	active                                             string
-	hasActive                                          bool
-	options                                            []Option
-	selected                                           []string
-	intents                                            []selectIntent
-	trigger                                            ui.Handle
-	moveFocus, reveal, opening                         bool
-	openDirection                                      int
-	typeahead                                          string
-	typeaheadStart, typeaheadMatch                     int
-	typeaheadAt                                        time.Time
-	composing                                          bool
-	scroll                                             ui.ScrollState
-	motion                                             comboMotion
-	geometry                                           []selectItemGeometry
-	panelBox, valueBox, triggerBox                     ui.Rect
-	contentHeight                                      float32
-	alignX, alignY, alignHeight                        float32
-	alignPreferredX                                    float32
-	alignWindowW, alignWindowH, alignWidth, alignLimit float32
-	aligned, measured, alignedScroll, alignTopPinned   bool
-	arrowDirection                                     int
-	arrowAt                                            time.Time
+	initialized, closed, open, enabled, multiple     bool
+	legacySkipDisabled, touch, pointerActive         bool
+	active                                           string
+	hasActive                                        bool
+	options                                          []Option
+	selected                                         []string
+	intents                                          []selectIntent
+	trigger                                          ui.Handle
+	moveFocus, reveal, opening                       bool
+	openDirection                                    int
+	typeahead                                        string
+	typeaheadStart, typeaheadMatch                   int
+	typeaheadAt                                      time.Time
+	composing                                        bool
+	scroll                                           ui.ScrollState
+	motion                                           comboMotion
+	positionItem                                     SelectSelection
+	geometry                                         []selectItemGeometry
+	panelBox, valueBox, triggerBox                   ui.Rect
+	contentHeight                                    float32
+	alignX, alignY, alignHeight                      float32
+	alignPreferredX                                  float32
+	alignWindowH, alignLimit                         float32
+	aligned, measured, alignedScroll, alignTopPinned bool
+	arrowDirection                                   int
+	arrowAt                                          time.Time
+	hosted                                           bool
+	tab                                              int
+	mousePress                                       selectMousePress
 }
 
 func (s *selectRuntime) Close() error { *s = selectRuntime{closed: true}; return nil }
 
 type selectItemFrame struct {
-	value             string
+	option            Option
 	item, text, check ui.Element
-	disabled          bool
 }
 type selectValueFrame struct {
 	text        ui.Element
@@ -169,8 +180,11 @@ type selectFrame struct {
 	changed                   bool
 	trigger, value            ui.Element
 	panel, list               ui.Element
+	scrollArrows              [2]ui.Element
+	hostedPointer             *SelectHostedPointer
 	group                     ui.Element
 	options                   []Option
+	itemIntents               []selectIntent
 	items                     []selectItemFrame
 	values                    []selectValueFrame
 	inContent, inList         bool
@@ -178,6 +192,9 @@ type selectFrame struct {
 	scroll                    *ui.ScrollState
 	itemAligned, hidden       bool
 	fontSize, contentFontSize float32
+	triggerPlaceholder        string
+	measurePanel              func()
+	onTab                     func(bool)
 }
 
 // SelectRoot is layout-transparent. A zero-size, inaccessible native mount
@@ -211,7 +228,6 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 		f.options = slices.Clone(s.options)
 	}
 	f.validateOptions()
-	s.options = slices.Clone(f.options)
 	s.enabled, s.multiple, s.legacySkipDisabled = !p.Disabled && !p.ReadOnly, p.Multiple, legacySkipDisabled
 	f.selected()
 	if !s.initialized {
@@ -221,21 +237,23 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 		}
 	} else if state.Open != s.open {
 		if !state.Open {
+			s.mousePress.opening = false
 			s.trigger.Focus()
 		}
 		s.open, s.opening = state.Open, state.Open
 		s.moveFocus, s.reveal = state.Open, state.Open
 		s.measured, s.alignedScroll = false, false
 	}
-	for _, intent := range s.intents {
-		switch intent.kind {
-		case "open":
-			f.setOpen(intent.open, intent.reason)
-		case "choose":
-			f.choose(intent.value, intent.reason)
-		}
-	}
+	intents := s.intents
 	s.intents = nil
+	for i, intent := range intents {
+		if intent.kind == "choose" && intent.reason == "item-press" {
+			// Preserve input order while the current item slots are built.
+			f.itemIntents = intents[i:]
+			break
+		}
+		f.applyIntent(intent)
+	}
 	if s.open != state.Open {
 		s.opening, s.moveFocus, s.reveal = state.Open, state.Open, state.Open
 		if state.Open {
@@ -246,13 +264,25 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 	}
 	s.open = state.Open
 	f.selected()
-	if s.opening {
-		f.initialHighlight()
-	}
 	if build != nil {
 		build(&SelectScope{f: f})
 	}
 	f.finish()
+}
+
+func (f *selectFrame) applyIntent(intent selectIntent) {
+	switch intent.kind {
+	case "open":
+		f.setOpen(intent.open, intent.reason)
+		if intent.open && intent.mouse && f.state.Open {
+			f.s.mousePress.opening = true
+		}
+		if !f.state.Open {
+			f.s.tab = intent.tab
+		}
+	case "choose":
+		f.choose(intent.value, intent.reason)
+	}
 }
 
 func (f *selectFrame) check() {
@@ -304,6 +334,8 @@ func (f *selectFrame) setOpen(open bool, reason string) {
 	f.s.opening, f.s.moveFocus, f.s.reveal = open, open, open
 	if open {
 		f.s.measured, f.s.alignedScroll = false, false
+	} else {
+		f.s.mousePress.opening = false
 	}
 }
 func (f *selectFrame) choose(value, reason string) {
@@ -354,7 +386,7 @@ func (f *selectFrame) initialHighlight() {
 	s.active, s.hasActive = "", false
 	if len(s.selected) > 0 {
 		v := s.selected[len(s.selected)-1]
-		for _, o := range f.options {
+		for _, o := range s.options {
 			if !o.Separator && o.Value == v && (!o.Disabled || !s.legacySkipDisabled) {
 				s.active, s.hasActive = v, true
 				return
@@ -393,6 +425,35 @@ func (s *selectRuntime) move(delta int, opening bool) {
 	}
 }
 
+func (s *selectRuntime) triggerInput(ev ui.InputEvent, open bool) bool {
+	if ev.Button == 0 {
+		press := &s.mousePress
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			if ev.Pointer == ui.PointerMouse && s.enabled {
+				*press = selectMousePress{started: ev.Time, startY: ev.Y, x: ev.X, y: ev.Y, opening: !open}
+				s.touch, s.openDirection = false, 0
+				s.intents = append(s.intents, selectIntent{kind: "open", open: press.opening, mouse: true, reason: "trigger-press"})
+				return true
+			}
+		case ui.InputPointerMove, ui.InputPointerUp:
+			if !press.started.IsZero() {
+				press.moved = press.moved || press.x != ev.X || press.y != ev.Y
+				press.x, press.y = ev.X, ev.Y
+				// The source protects the row positioned underneath the opening press.
+				deltaY := ev.Y - press.startY
+				press.dragged = press.dragged || deltaY >= 8 || deltaY <= -8
+				if ev.Kind == ui.InputPointerUp {
+					press.released, press.canceled = true, ev.Canceled
+					press.held = ev.Time.Sub(press.started) >= 400*time.Millisecond
+				}
+				return true
+			}
+		}
+	}
+	return s.input(ev)
+}
+
 func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	if ev.Kind == ui.InputPointerDown {
 		s.touch = ev.Pointer == ui.PointerTouch
@@ -420,8 +481,16 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	}
 	if ev.Key == ui.KeyTab {
 		if s.open {
-			s.intents = append(s.intents, selectIntent{kind: "open", open: false, reason: "focus-out"})
+			intent := selectIntent{kind: "open", reason: "focus-out"}
+			if s.hosted {
+				intent.tab = 1
+				if ev.Mods&ui.Shift != 0 {
+					intent.tab = -1
+				}
+			}
+			s.intents = append(s.intents, intent)
 			s.open = false
+			return s.hosted
 		}
 		return false
 	}
@@ -566,7 +635,9 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		textInputAppearance(c, tr, invalid)
 	}
 	disabled := p.Disabled || f.p.Disabled
-	tr.Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).Expanded(f.s.open).ReadOnly(f.p.ReadOnly).Disabled(disabled).Invalid(invalid).HandleInput(f.s.input).Bind(&f.s.trigger).FocusRing(false).Cursor(ui.CursorPointer)
+	s := f.s
+	tr.Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).Expanded(s.open).ReadOnly(f.p.ReadOnly).Disabled(disabled).Invalid(invalid).Bind(&s.trigger).FocusRing(false).Cursor(ui.CursorPointer)
+	tr.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, s.open) })
 	if disabled {
 		tr.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
@@ -582,12 +653,9 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		}
 		indicator.ChevronDown(c).TextColor(t.MutedForeground)
 	})
-	if tr.Clicked() && !disabled && !f.p.ReadOnly {
+	if tr.Clicked() && !f.s.mousePress.released && !disabled && !f.p.ReadOnly {
 		f.s.openDirection = 0
 		f.setOpen(!f.s.open, "trigger-press")
-		if f.s.open {
-			f.initialHighlight()
-		}
 	}
 	return ButtonGroupItem(c, tr)
 }
@@ -669,8 +737,10 @@ func (b *SelectScope) Content(c *ui.Context, p SelectContentProps, children func
 	if f.contentFontSize <= 0 || p.FontSize > 0 && finiteNumber(float64(p.FontSize)) {
 		f.contentFontSize = theme.ControlFontSize(c, 14, p.FontSize)
 	}
+	direction := c.Direction()
 	build := func() {
 		panel := ui.Themed(c, menu.Theme()).Key(f.s).Role(ui.RolePopup).FontSize(f.contentFontSize).Radius(t.RadiusMD()).Border(1, t.Foreground.Alpha(.1)).Background(t.Popover).TextColor(t.PopoverForeground).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12)).Clip().IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
+		panel.Focusable().TabStop(false).HandleInput(f.s.input)
 		menu.Surface(c, panel)
 		f.panel = panel
 		panel.Clicked()
@@ -686,15 +756,11 @@ func (b *SelectScope) Content(c *ui.Context, p SelectContentProps, children func
 		}
 		if f.itemAligned && f.s.open {
 			s := f.s
-			resized := s.alignWindowW != w || s.alignWindowH != h || s.alignWidth != width || s.alignLimit != maxHeight
 			if s.measured && s.aligned {
-				if resized {
-					// A measured pose is bounded by the current window, not the
-					// window in which it opened. Re-reveal once after reflow so
-					// active rows remain reachable without taking over user scroll.
-					if s.alignWindowH != h || s.alignLimit != maxHeight {
-						s.alignHeight = max(float32(1), min(s.contentHeight, maxHeight))
-					}
+				if s.alignWindowH != h || s.alignLimit != maxHeight {
+					// Re-reveal once when the vertical aperture changes. Width
+					// and direction changes keep the user's current scroll.
+					s.alignHeight = max(float32(1), min(s.contentHeight, maxHeight))
 					s.reveal = true
 					c.Invalidate()
 				}
@@ -702,7 +768,7 @@ func (b *SelectScope) Content(c *ui.Context, p SelectContentProps, children func
 				s.alignX = max(float32(5), min(w-width-5, s.alignPreferredX))
 				s.alignY = max(float32(10), min(h-s.alignHeight-10, s.alignY))
 			}
-			s.alignWindowW, s.alignWindowH, s.alignWidth, s.alignLimit = w, h, width, maxHeight
+			s.alignWindowH, s.alignLimit = h, maxHeight
 		}
 		panel.Width(width).MaxWidth(max(float32(1), w-10)).MaxHeight(maxHeight)
 		if f.hidden {
@@ -782,7 +848,7 @@ func (b *SelectScope) Content(c *ui.Context, p SelectContentProps, children func
 		if !f.itemAligned {
 			f.s.motion.apply(c, anchor, f.panel, pose)
 		}
-		f.observeGeometry(c, anchor)
+		f.measurePanel = func() { f.observeGeometry(c, anchor, direction, nil) }
 	}
 	return f.panel
 }
@@ -814,6 +880,9 @@ func (b *SelectScope) List(c *ui.Context, p SelectListProps, children func()) ui
 	maxHeight := max(float32(1), height-20)
 	if f.content.MaxHeight > 0 {
 		maxHeight = min(maxHeight, f.content.MaxHeight)
+		if f.s.hosted {
+			maxHeight = f.content.MaxHeight
+		}
 	}
 	list.MaxHeight(maxHeight)
 	if f.itemAligned && f.s.measured && f.s.aligned {
@@ -879,7 +948,7 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 		panic("control.SelectScope: Item belongs inside List")
 	}
 	for _, old := range f.items {
-		if old.value == value {
+		if old.option.Value == value {
 			panic("control.SelectScope: duplicate Item " + value)
 		}
 	}
@@ -913,7 +982,6 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 	if o.Disabled {
 		item.Opacity(.5)
 	}
-	active := f.s.hasActive && f.s.active == value
 	if !o.Disabled {
 		runtime := f.s
 		item.ObserveInput(func(ev ui.InputEvent) {
@@ -935,13 +1003,9 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 		})
 		check = ui.Box(c).Absolute().End(8).TopPercent(50).Size(16, 16).Translate(0, -8).IgnoreInput(true).AccessHidden(true)
 	})
-	f.items = append(f.items, selectItemFrame{value, item, text, check, o.Disabled})
+	f.items = append(f.items, selectItemFrame{o, item, text, check})
 	if item.Clicked() && !f.hidden {
 		f.choose(value, "item-press")
-	}
-	if active {
-		bg, fg := menu.Highlight(false)
-		item.Background(bg).TextColor(fg)
 	}
 	return item
 }
@@ -968,8 +1032,10 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 	e := ui.Box(c).Absolute().Start(0).End(0).Height(24).ZIndex(10).Background(t.Popover).AccessHidden(true).AlignItems(ui.Center).Justify(ui.Center)
 	if direction < 0 {
 		e.Top(0)
+		f.scrollArrows[0] = e
 	} else {
 		e.Bottom(0)
+		f.scrollArrows[1] = e
 	}
 	e.Children(func() {
 		if direction < 0 {
@@ -978,7 +1044,16 @@ func (b *SelectScope) scrollArrow(c *ui.Context, direction int) ui.Element {
 			indicator.ChevronDown(c)
 		}
 	})
-	if e.Hovered() {
+	hovered := e.Hovered()
+	press := f.s.mousePress
+	if press.opening && press.moved && !press.released {
+		x, y := f.trigger.LocalToWindow(press.x, press.y)
+		hovered = selectPointerContains(e, x, y, 0)
+	}
+	if pointer := f.hostedPointer; pointer != nil && pointer.Moved && !pointer.Released {
+		hovered = selectPointerContains(e, pointer.Point.X, pointer.Point.Y, 0)
+	}
+	if hovered {
 		if f.s.arrowDirection != direction {
 			f.s.arrowDirection, f.s.arrowAt = direction, c.Now()
 		}
@@ -1016,22 +1091,29 @@ func selectArrowTarget(items []selectItemGeometry, panel ui.Rect, direction int,
 	return maxY
 }
 
-func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element) {
+func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element, direction ui.Direction, position func(SelectListGeometry) float32) {
 	panel, value, list := f.panel, f.value, f.list
 	items := slices.Clone(f.items)
 	s, scroll := f.s, f.scroll
 	itemAligned, maxHeight := f.itemAligned, f.content.MaxHeight
+	if s.opening || !s.open || (!itemAligned && position == nil) {
+		s.positionItem = SelectSelection{}
+	}
+	previousAnchor := anchor.LayoutBounds()
 	reveal := s.reveal
 	panel.Draw(func(_ *ui.Painter, _ ui.Rect) {
-		s.panelBox, s.triggerBox = panel.LayoutBounds(), anchor.LayoutBounds()
-		if value.Valid() {
-			s.valueBox = value.LayoutBounds()
-		} else {
-			s.valueBox = s.triggerBox
+		s.panelBox = panel.LayoutBounds()
+		if itemAligned {
+			s.triggerBox = anchor.LayoutBounds()
+			if value.Valid() {
+				s.valueBox = value.LayoutBounds()
+			} else {
+				s.valueBox = s.triggerBox
+			}
 		}
 		s.geometry = s.geometry[:0]
 		for _, item := range items {
-			s.geometry = append(s.geometry, selectItemGeometry{item.value, item.item.LayoutBounds(), item.text.LayoutBounds()})
+			s.geometry = append(s.geometry, selectItemGeometry{item.option.Value, item.item.LayoutBounds(), item.text.LayoutBounds()})
 		}
 		if len(items) > 0 {
 			s.contentHeight = items[len(items)-1].item.LayoutBounds().Y + items[len(items)-1].item.LayoutBounds().H - items[0].item.LayoutBounds().Y + 10
@@ -1065,18 +1147,58 @@ func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element) {
 				if y-scroll.Y > .5 || scroll.Y-y > .5 {
 					scroll.Y, s.reveal = y, true
 					c.Invalidate()
+					if position != nil {
+						// Measure after the changed scroll is reflected in layout.
+						return
+					}
 				}
 				break
 			}
 		}
-		if !itemAligned || !s.open {
+		if position != nil && s.open && list.Valid() {
+			g := SelectListGeometry{Viewport: list.LayoutBounds(), ScrollY: scroll.Y, MaxScrollY: scroll.MaxY}
+			foundPositionItem := false
+			for _, item := range s.geometry {
+				if s.hasActive && item.value == s.active {
+					g.Value, g.Row = item.text, item.box
+				}
+				if s.positionItem.Valid && item.value == s.positionItem.Value {
+					g.OpeningValue, foundPositionItem = item.text, true
+				}
+			}
+			if !foundPositionItem {
+				s.positionItem = SelectSelection{Value: s.active, Valid: g.Value.H > 0}
+				g.OpeningValue = g.Value
+			}
+			if y := position(g); finiteNumber(float64(y)) && y != scroll.Y {
+				scroll.Y = max(0, min(scroll.MaxY, y))
+				c.Invalidate()
+			}
+		}
+		if !itemAligned || !s.open || (s.measured && !s.aligned) {
 			return
 		}
-		if s.measured {
-			if !s.aligned {
-				return
+		w, h := c.Size()
+		a, p := s.triggerBox, s.panelBox
+		if !s.measured && (a.Y < 20 || a.Y+a.H > h-40 || p.H < min(float32(100), s.contentHeight)) {
+			s.measured, s.aligned = true, false
+			return
+		}
+		text := s.alignmentText()
+		x := a.X
+		if text.W > 0 {
+			x = p.X + s.valueBox.X - text.X
+			if direction == ui.RightToLeft {
+				x += s.valueBox.W - text.W
 			}
-			_, h := c.Size()
+		}
+		previousX := s.alignPreferredX
+		s.alignPreferredX = x
+		if s.measured {
+			// Attachment offsets used the previous frame's anchor bounds.
+			if x-previousX > .5 || previousX-x > .5 || a != previousAnchor {
+				c.Invalidate()
+			}
 			limit := h - 20
 			if maxHeight > 0 {
 				limit = min(limit, maxHeight)
@@ -1105,36 +1227,7 @@ func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element) {
 			}
 			return
 		}
-		s.measured = true
-		w, h := c.Size()
-		a, p := s.triggerBox, s.panelBox
-		if a.Y < 20 || a.Y+a.H > h-40 || p.H < min(float32(100), s.contentHeight) {
-			s.aligned = false
-			return
-		}
-		s.aligned = true
-		text := ui.Rect{}
-		if len(s.selected) > 0 {
-			key := s.selected[len(s.selected)-1]
-			for _, g := range s.geometry {
-				if g.value == key {
-					text = g.text
-					break
-				}
-			}
-		}
-		if text.H <= 0 && len(s.geometry) > 0 {
-			text = s.geometry[0].text
-		}
-		x := a.X
-		if text.W > 0 {
-			if c.Direction() == ui.RightToLeft {
-				x = p.X + s.valueBox.X + s.valueBox.W - text.X - text.W
-			} else {
-				x = p.X + s.valueBox.X - text.X
-			}
-		}
-		s.alignPreferredX = x
+		s.measured, s.aligned = true, true
 		s.alignX = max(float32(5), min(w-p.W-5, x))
 		// The selected item's measured text center, rather than a fixed row
 		// estimate, stays over the value. Bounded overflow uses the native scroll.
@@ -1164,55 +1257,177 @@ func (f *selectFrame) observeGeometry(c *ui.Context, anchor ui.Element) {
 	})
 }
 
+func (s *selectRuntime) alignmentText() ui.Rect {
+	if len(s.geometry) == 0 {
+		s.positionItem = SelectSelection{}
+		return ui.Rect{}
+	}
+	fallback := s.geometry[0]
+	preferred := fallback.value
+	if s.measured && s.hasActive {
+		preferred = s.active
+	} else if len(s.selected) > 0 {
+		preferred = s.selected[len(s.selected)-1]
+	}
+	for _, item := range s.geometry {
+		if item.text.H <= 0 {
+			continue
+		}
+		if s.positionItem.Valid && item.value == s.positionItem.Value {
+			return item.text
+		}
+		if item.value == preferred {
+			fallback = item
+		}
+	}
+	s.positionItem = SelectSelection{Value: fallback.value, Valid: fallback.text.H > 0}
+	return fallback.text
+}
+
+// The trigger owns the captured press. Hit the previously displayed bounds
+// at the actual release point, while validating options in the current build.
+func selectPointerContains(e ui.Element, x, y, margin float32) bool {
+	px, py, ok := e.WindowToLocal(x, y)
+	box := e.LayoutBounds()
+	return ok && box.W > 0 && box.H > 0 &&
+		(ui.Rect{X: -margin, Y: -margin, W: box.W + 2*margin, H: box.H + 2*margin}).Contains(px, py)
+}
+
+func (f *selectFrame) finishMousePress() {
+	s := f.s
+	press := s.mousePress
+	if press.released {
+		s.mousePress = selectMousePress{}
+	} else if !s.enabled || f.trigger.IsDisabled() {
+		// Keep consuming the former trigger press through its release.
+		s.mousePress.opening = false
+		return
+	} else if !press.started.IsZero() {
+		if button, down := f.trigger.PressedButton(); !down || button != 0 {
+			s.mousePress = selectMousePress{}
+			return
+		}
+	}
+	if !press.opening || !s.open || !s.enabled || !f.panel.Valid() || f.hidden || f.trigger.IsDisabled() {
+		return
+	}
+	if press.canceled {
+		f.setOpen(false, "cancel-open")
+		return
+	}
+	if !press.released && !press.moved {
+		return
+	}
+	x, y := f.trigger.LocalToWindow(press.x, press.y)
+	if !selectPointerContains(f.panel, x, y, 0) {
+		if press.released && !selectPointerContains(f.trigger, x, y, 2) {
+			f.setOpen(false, "cancel-open")
+		}
+		return
+	}
+	f.applyPointer(x, y, press.released, press.held, press.dragged)
+}
+
+func (f *selectFrame) applyPointer(x, y float32, released, held, dragged bool) {
+	s := f.s
+	if f.list.Valid() && !selectPointerContains(f.list, x, y, 0) {
+		return
+	}
+	for _, arrow := range f.scrollArrows {
+		if selectPointerContains(arrow, x, y, 0) {
+			return
+		}
+	}
+	for _, item := range f.items {
+		if item.option.Disabled || item.item.IsDisabled() || !selectPointerContains(item.item, x, y, 0) {
+			continue
+		}
+		key := item.option.Value
+		if !released {
+			if !s.hasActive || s.active != key {
+				s.active, s.hasActive, s.moveFocus, s.pointerActive = key, true, true, true
+			}
+		} else if held || (dragged && !slices.Contains(s.selected, key)) {
+			f.choose(key, "item-press")
+		}
+		return
+	}
+}
+
 func (f *selectFrame) finish() {
 	defer func() {
 		f.alive = false
 		f.c, f.state = nil, nil
 		f.p = SelectRootProps{}
 		f.options, f.items, f.values = nil, nil, nil
+		f.itemIntents, f.measurePanel, f.onTab = nil, nil, nil
 		f.trigger, f.value, f.panel, f.list = ui.Element{}, ui.Element{}, ui.Element{}, ui.Element{}
+		f.scrollArrows = [2]ui.Element{}
+		f.hostedPointer = nil
 		f.group = ui.Element{}
 	}()
 	s := f.s
+	var rendered []Option
+	if f.panel.Valid() {
+		rendered = make([]Option, 0, len(f.items))
+		for _, item := range f.items {
+			rendered = append(rendered, item.option)
+		}
+		if f.manual {
+			f.options = rendered
+		}
+	}
+	f.validateOptions()
+	mouseReleased := s.mousePress.released
+	openBeforeMouse := s.open
+	f.finishMousePress()
+	if pointer := f.hostedPointer; pointer != nil && s.open && s.enabled && !f.hidden {
+		mouseReleased = pointer.Released
+		f.applyPointer(pointer.Point.X, pointer.Point.Y, pointer.Released, pointer.Held, pointer.Dragged)
+	}
+	for _, intent := range f.itemIntents {
+		if intent.kind == "choose" && intent.reason == "item-press" {
+			if !s.open || !s.enabled || f.hidden || !slices.ContainsFunc(rendered, func(o Option) bool { return o.Value == intent.value && !o.Disabled }) {
+				continue
+			}
+		}
+		f.applyIntent(intent)
+	}
+	if (mouseReleased && openBeforeMouse != s.open) || ((mouseReleased || len(f.itemIntents) != 0) && f.changed) {
+		// Value and popup motion were built before these inputs were resolved.
+		f.c.Invalidate()
+	}
+	if s.hosted && s.tab != 0 {
+		if f.onTab != nil {
+			f.onTab(s.tab < 0)
+		}
+		s.tab = 0
+	}
 	// Application callbacks may control open directly in the same build, for
 	// example closing a multiple list after a domain-specific maximum is met.
 	if f.state.Open != s.open {
 		if !f.state.Open {
 			s.open = false
+			s.mousePress.opening = false
 			s.trigger.Focus()
 		}
 		f.c.Invalidate()
 	}
-	if f.manual && f.panel.Valid() {
-		ordered := make([]Option, 0, len(f.items))
-		for _, item := range f.items {
-			for _, o := range f.options {
-				if !o.Separator && o.Value == item.value {
-					ordered = append(ordered, o)
-					break
-				}
-			}
-		}
-		f.options = ordered
+	previous := s.options
+	if s.open && f.panel.Valid() && !f.hidden {
+		s.options = rendered
+	} else {
+		s.options = slices.Clone(f.options)
 	}
-	f.validateOptions()
-	s.options = slices.Clone(f.options)
 	f.selected()
+	f.updateOptionFocus(previous)
 	for _, v := range f.values {
 		v.text.Children(func() { ui.Text(f.c, f.valueText(v.placeholder)).SingleLine() })
 	}
-	if s.enabled && s.opening && f.itemAligned && !s.hasActive {
-		for _, item := range f.items {
-			if !item.disabled || !s.legacySkipDisabled {
-				s.active, s.hasActive, s.moveFocus = item.value, true, true
-				item.item.Focus()
-				break
-			}
-		}
-	}
 	for i, item := range f.items {
-		active := s.open && s.hasActive && s.active == item.value
-		selected := slices.Contains(s.selected, item.value)
+		value := item.option.Value
+		active := s.open && s.hasActive && s.active == value
+		selected := slices.Contains(s.selected, value)
 		item.item.PositionInSet(i+1, len(f.items)).AccessSelected(selected)
 		if active {
 			bg, fg := theme.MenuOf(f.c).ForScene().Highlight(false)
@@ -1230,23 +1445,86 @@ func (f *selectFrame) finish() {
 	}
 
 	if f.trigger.Valid() {
-		f.trigger.Expanded(s.open).TabStop(!s.open).Value(f.valueText(""))
+		f.trigger.Expanded(s.open).TabStop(!s.open).Value(f.valueText(f.triggerPlaceholder))
 		if f.changed {
 			f.trigger.SetChanged()
 		}
 	}
-	if s.open && f.panel.Valid() && f.panel.FocusLeft() && !f.trigger.FocusWithin() && !f.panel.FocusWithin() {
+	if !s.hosted && s.open && f.panel.Valid() && f.panel.FocusLeft() && !f.trigger.FocusWithin() && !f.panel.FocusWithin() {
 		f.setOpen(false, "focus-out")
 	}
 	if !s.open && f.panel.Valid() {
 		f.panel.AccessHidden(true).IgnoreInput(true)
-		if f.itemAligned || !theme.MenuOf(f.c).Animated() {
+		if !s.hosted && (f.itemAligned || !theme.MenuOf(f.c).Animated()) {
 			f.panel.Opacity(0)
 		}
+	}
+	if f.measurePanel != nil {
+		f.measurePanel()
 	}
 	s.moveFocus, s.reveal, s.opening = false, false, false
 	if !s.open {
 		s.arrowDirection = 0
+	}
+}
+
+func (f *selectFrame) updateOptionFocus(previous []Option) {
+	s := f.s
+	if !s.open || !s.enabled || !f.panel.Valid() || f.hidden {
+		return
+	}
+	if s.opening {
+		f.initialHighlight()
+		if !s.hasActive && f.itemAligned && s.openDirection == 0 {
+			for _, option := range s.options {
+				if !option.Disabled || !s.legacySkipDisabled {
+					s.active, s.hasActive = option.Value, true
+					break
+				}
+			}
+		}
+		if !s.hasActive && (s.hosted || f.itemAligned || s.openDirection != 0) {
+			f.panel.Focus()
+		}
+		return
+	}
+	if !s.hasActive && !f.panel.Focused() {
+		return
+	}
+	var start int
+	if s.hasActive {
+		match := func(o Option) bool { return !o.Separator && o.Value == s.active }
+		previousIndex := slices.IndexFunc(previous, match)
+		currentIndex := slices.IndexFunc(s.options, match)
+		if currentIndex >= 0 && (!s.legacySkipDisabled || !s.options[currentIndex].Disabled) {
+			if previousIndex >= 0 && previousIndex != currentIndex {
+				s.moveFocus, s.reveal = true, true
+			}
+			return
+		}
+		start = min(len(s.options), max(0, previousIndex))
+	}
+	// A removed row gives focus to the next enabled row at its former index,
+	// or the nearest preceding row at the end of the list.
+	next := slices.IndexFunc(s.options[start:], func(o Option) bool { return !o.Disabled })
+	if next >= 0 {
+		next += start
+	} else {
+		for i := start - 1; i >= 0; i-- {
+			if !s.options[i].Disabled {
+				next = i
+				break
+			}
+		}
+	}
+	if next >= 0 {
+		s.active, s.hasActive = s.options[next].Value, true
+		s.moveFocus, s.reveal, s.pointerActive = true, true, false
+	} else {
+		s.hasActive, s.pointerActive = false, false
+		if !f.panel.Focused() {
+			f.panel.Focus()
+		}
 	}
 }
 

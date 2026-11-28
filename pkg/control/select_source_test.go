@@ -37,6 +37,170 @@ func selectSourceOption(t *testing.T, r *ui.Tester, label string) ui.AccessInfo 
 	return n
 }
 
+func TestSelectSourceMousePressAndDrag(t *testing.T) {
+	for _, name := range []string{"drag", "quick release", "short move", "hold selected", "outside", "disabled item", "cancel", "escape", "touch", "veto open", "multiple"} {
+		t.Run(name, func(t *testing.T) {
+			state := SelectState{Value: SelectSelection{"0", true}}
+			if name == "multiple" {
+				state.Values = []string{"0"}
+			}
+			options := selectSourceOptions(4)
+			options[2].Disabled = true
+			var chosen, opened []string
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				ui.Box(c).Absolute().Left(140).Top(160).Children(func() {
+					SelectWith(c, &state, SelectWithProps{
+						Root: SelectRootProps{Options: options, Multiple: name == "multiple", OnValueChange: func(_ SelectSelection, e *SelectChange) {
+							chosen = append(chosen, e.Reason)
+						}, OnValuesChange: func(_ []string, e *SelectChange) {
+							chosen = append(chosen, e.Reason)
+						}, OnOpenChange: func(open bool, e *SelectChange) {
+							opened = append(opened, e.Reason)
+							if open && name == "veto open" {
+								e.Cancel()
+							}
+						}},
+						Trigger: SelectTriggerProps{Label: "Drag to choose"},
+					}).Width(180)
+				})
+			}, 480, 380)
+			trigger, ok := r.AccessByRole(ui.RoleComboBox, "Drag to choose")
+			if !ok {
+				t.Fatal("missing select trigger")
+			}
+			x, y := trigger.Bounds.X+24, trigger.Bounds.Y+trigger.Bounds.H/2
+			if name == "short move" {
+				y = trigger.Bounds.Y + trigger.Bounds.H - 4
+			}
+			if name == "touch" {
+				r.UsePointer(ui.PointerTouch, .5)
+				r.Press(x, y)
+				if state.Open {
+					t.Fatal("touch opened before release")
+				}
+				r.Release(x, y)
+				if !state.Open || len(chosen) != 0 {
+					t.Fatalf("touch release: state %+v, chosen %v", state, chosen)
+				}
+				return
+			}
+			r.Press(x, y)
+			if name == "veto open" {
+				r.Release(x, y)
+				if state.Open || !slices.Equal(opened, []string{"trigger-press"}) || len(chosen) != 0 {
+					t.Fatalf("vetoed opener was retried on release: state %+v, open events %v, chosen %v", state, opened, chosen)
+				}
+				return
+			}
+			if !state.Open || !slices.Equal(opened, []string{"trigger-press"}) {
+				t.Fatalf("primary down did not open once: state %+v, open events %v", state, opened)
+			}
+			releaseOn := func(label string) {
+				row := selectSourceOption(t, r, label)
+				rx, ry := row.Bounds.X+24, row.Bounds.Y+row.Bounds.H/2
+				r.Move(rx, ry)
+				r.Release(rx, ry)
+			}
+			var wantChosen []string
+			wantOpen, wantValue := true, "0"
+			wantOpened := []string{"trigger-press"}
+			switch name {
+			case "drag":
+				releaseOn("Item 01")
+				wantOpen, wantValue = false, "1"
+				wantChosen, wantOpened = []string{"item-press"}, append(wantOpened, "item-press")
+			case "quick release":
+				r.Release(x, y)
+			case "short move":
+				if row := selectSourceOption(t, r, "Item 01"); !row.Bounds.Contains(x, y+6) {
+					t.Fatalf("short move did not land on the unselected row: point (%v,%v), row %+v", x, y+6, row.Bounds)
+				}
+				r.Move(x, y+6)
+				r.Release(x, y+6)
+			case "hold selected":
+				r.Advance(410 * time.Millisecond)
+				r.Release(x, y)
+				wantOpen = false
+				wantChosen, wantOpened = []string{"item-press"}, append(wantOpened, "item-press")
+			case "outside":
+				r.Release(440, 350)
+				wantOpen, wantOpened = false, append(wantOpened, "cancel-open")
+			case "disabled item":
+				releaseOn("Item 02")
+			case "cancel":
+				r.CancelPress()
+				wantOpen, wantOpened = false, append(wantOpened, "cancel-open")
+			case "escape":
+				r.Key(0, ui.KeyEscape)
+				r.Release(x, y)
+				wantOpen, wantOpened = false, append(wantOpened, "escape-key")
+			case "multiple":
+				releaseOn("Item 01")
+				wantChosen = []string{"item-press"}
+				if !slices.Equal(state.Values, []string{"0", "1"}) {
+					t.Fatalf("drag did not add exactly one item: %v", state.Values)
+				}
+			}
+			if state.Open != wantOpen || !state.Value.Valid || state.Value.Value != wantValue || !slices.Equal(chosen, wantChosen) || !slices.Equal(opened, wantOpened) {
+				t.Fatalf("state %+v, choices %v, open events %v, want open=%v value=%q choices=%v open events=%v", state, chosen, opened, wantOpen, wantValue, wantChosen, wantOpened)
+			}
+		})
+	}
+}
+
+func TestSelectSourceCapturedMouseScrollsOnArrow(t *testing.T) {
+	for _, releaseOnArrow := range []bool{true, false} {
+		t.Run(fmt.Sprintf("releaseOnArrow=%t", releaseOnArrow), func(t *testing.T) {
+			state := SelectState{Value: SelectSelection{"0", true}}
+			options := selectSourceOptions(32)
+			var runtime *selectRuntime
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				ui.Box(c).Absolute().Left(140).Top(150).Children(func() {
+					SelectRoot(c, &state, SelectRootProps{Options: options}, func(s *SelectScope) {
+						runtime = s.f.s
+						s.Trigger(c, SelectTriggerProps{Label: "Scroll to choose"}, nil).Width(180)
+						s.Content(c, SelectContentProps{MaxHeight: 160}, func() { s.optionList(c, "Scroll options", nil) })
+					})
+				})
+			}, 480, 380)
+			trigger, ok := r.AccessByRole(ui.RoleComboBox, "Scroll to choose")
+			if !ok {
+				t.Fatal("missing select trigger")
+			}
+			r.Press(trigger.Bounds.X+20, trigger.Bounds.Y+trigger.Bounds.H/2)
+			panel := runtime.panelBox
+			x, y := panel.X+panel.W/2, panel.Y+panel.H-8
+			r.Move(x, y)
+			r.Advance(190 * time.Millisecond)
+			if runtime.scroll.Y < 60 || state.Value.Value != "0" || !state.Open {
+				t.Fatalf("captured drag did not scroll without choosing: scroll %.1f, state %+v", runtime.scroll.Y, state)
+			}
+			if releaseOnArrow {
+				r.Release(x, y)
+				if !state.Open || state.Value.Value != "0" {
+					t.Fatalf("arrow release hit a covered row: %+v", state)
+				}
+				return
+			}
+			panel = runtime.panelBox
+			for _, row := range runtime.geometry {
+				if row.box.Y >= panel.Y+24 && row.box.Y+row.box.H <= panel.Y+panel.H-24 {
+					rx, ry := row.box.X+20, row.box.Y+row.box.H/2
+					r.Move(rx, ry)
+					r.Release(rx, ry)
+					if state.Open || state.Value.Value != row.value {
+						t.Fatalf("release after scrolling did not choose %s: %+v", row.value, state)
+					}
+					return
+				}
+			}
+			t.Fatal("no row remained fully visible between the arrows")
+		})
+	}
+}
+
 func TestSelectSourceNoEditorMultipleAndIndependentSlots(t *testing.T) {
 	state := SelectState{}
 	changes := 0
@@ -374,6 +538,77 @@ func TestSelectSourceClosedTypeaheadDisabledAndComposition(t *testing.T) {
 	assertPixels(128)
 }
 
+func TestSelectKeyboardUsesCurrentRenderedOptions(t *testing.T) {
+	for _, mode := range []string{"catalog", "manual"} {
+		t.Run(mode, func(t *testing.T) {
+			var state SelectState
+			var options []Option
+			if mode == "catalog" {
+				options = []Option{{Value: "Apple"}, {Value: "Banana"}, {Value: "Cherry"}, {Value: "Dates"}}
+			}
+			order := []string{"Banana", "Apple", "Cherry", "Dates"}
+			disabled := ""
+			calls := 0
+			r := tester(func(c *ui.Context) {
+				SelectRoot(c, &state, SelectRootProps{Options: options, OnValueChange: func(SelectSelection, *SelectChange) { calls++ }}, func(s *SelectScope) {
+					s.Trigger(c, SelectTriggerProps{Label: "Fruit"}, nil)
+					s.Content(c, SelectContentProps{}, func() {
+						s.List(c, SelectListProps{Label: "Fruit options"}, func() {
+							for _, name := range order {
+								s.Item(c, name, SelectItemProps{Disabled: name == disabled}, nil)
+							}
+						})
+					})
+				})
+			})
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyDown)
+			if n := selectSourceOption(t, r, "Banana"); !n.Focused {
+				t.Fatal("opening with Down did not focus the first rendered row")
+			}
+			r.Key(0, ui.KeyDown)
+			if n := selectSourceOption(t, r, "Apple"); !n.Focused {
+				t.Fatal("Down did not follow rendered order")
+			}
+			disabled = "Apple"
+			r.Key(0, ui.KeyEnter)
+			if n := selectSourceOption(t, r, "Apple"); !n.Disabled || !n.Focused || calls != 0 || state.Value.Valid || !state.Open {
+				t.Fatal("a newly disabled row was accepted or lost its native disabled-focus semantics")
+			}
+			r.Key(0, ui.KeyDown)
+			if n := selectSourceOption(t, r, "Cherry"); !n.Focused {
+				t.Fatal("could not move on from the disabled row")
+			}
+			order = []string{"Banana", "Apple", "Dates", "Cherry"}
+			r.Frame()
+			if n := selectSourceOption(t, r, "Cherry"); !n.Focused || n.PosInSet != 4 {
+				t.Fatal("reordering lost the current option's focus or position")
+			}
+			order = []string{"Banana", "Apple", "Cherry", "Dates"}
+			r.Frame()
+			order = []string{"Banana", "Apple", "Dates"}
+			r.Key(0, ui.KeyEnter)
+			if n := selectSourceOption(t, r, "Dates"); !n.Focused || calls != 0 || state.Value.Valid || !state.Open {
+				t.Fatal("a removed row was accepted or did not give focus to its neighbor")
+			}
+			order = nil
+			r.Frame()
+			if !state.Open {
+				t.Fatal("an empty open list dismissed itself after losing the focused item")
+			}
+			order = []string{"Banana", "Dates"}
+			r.Frame()
+			if n := selectSourceOption(t, r, "Banana"); !n.Focused {
+				t.Fatal("the repopulated list did not regain row focus")
+			}
+			r.Key(0, ui.KeyEnter)
+			if state.Value != (SelectSelection{Value: "Banana", Valid: true}) || state.Open || calls != 1 || !r.Focused("Fruit") {
+				t.Fatalf("the replacement selection did not commit once and return focus: %+v calls=%d", state, calls)
+			}
+		})
+	}
+}
+
 func TestSelectSourceControlledCancellationTabAndMount(t *testing.T) {
 	state := SelectState{}
 	show, cancelOpen, cancelValue := true, true, true
@@ -683,6 +918,104 @@ func TestSelectSourceAlignedLongListExpandsAndPreservesNativeReveal(t *testing.T
 	if state.Value.Value != "0" || state.Open || !r.Focused("Long aligned") {
 		t.Fatalf("aligned first-row pointer/focus return %+v", state)
 	}
+}
+
+func TestSelectSourceAlignedListTracksHorizontalReflow(t *testing.T) {
+	state := SelectState{Value: SelectSelection{"4", true}, Open: true}
+	options := selectSourceOptions(30)
+	var scroll ui.ScrollState
+	direction := ui.LeftToRight
+	left, width := float32(240), float32(200)
+	var panelBox, valueBox ui.Rect
+	var openingBox ui.Rect
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Box(c).Absolute().Left(left).Top(190).Direction(direction).Children(func() {
+			SelectRoot(c, &state, SelectRootProps{Options: options}, func(b *SelectScope) {
+				var value, opening ui.Element
+				b.Trigger(c, SelectTriggerProps{Label: "Live alignment"}, func() {
+					b.Value(c, SelectValueProps{}, func(SelectValueView) { value = ui.Text(c, "Item 04").SingleLine() })
+				}).Width(180)
+				panel := b.Content(c, SelectContentProps{Width: width, MaxHeight: 160}, func() {
+					b.List(c, SelectListProps{Scroll: &scroll}, func() {
+						b.Group(c, "", func() {
+							b.Collection(c, func(c *ui.Context, option Option, _ int) {
+								item := b.Item(c, option.Value, SelectItemProps{}, func() {
+									text := ui.Text(c, option.Label).SingleLine()
+									if option.Value == "4" {
+										opening = text
+									}
+								})
+								if option.Value == "29" {
+									// Keyboard focus can have a different inset from the opening row.
+									item.PaddingStart(28)
+								}
+							})
+						})
+					})
+					b.ScrollUpButton(c)
+					b.ScrollDownButton(c)
+				})
+				if panel.Valid() {
+					panel.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+						panelBox, valueBox, openingBox = panel.LayoutBounds(), value.LayoutBounds(), opening.LayoutBounds()
+					})
+				}
+			})
+		})
+	}, 720, 500)
+	checkEdges := func(stage string) {
+		t.Helper()
+		r.Frame()
+		valueX, openingX := valueBox.X, openingBox.X
+		if direction == ui.RightToLeft {
+			valueX, openingX = valueBox.X+valueBox.W, openingBox.X+openingBox.W
+		}
+		if !state.Open || openingBox.W == 0 || math.Abs(float64(valueX-openingX)) > 1 {
+			t.Errorf("%s: value and opening text differ by %.1f DIP (value %+v, opening %+v, panel %+v)", stage, valueX-openingX, valueBox, openingBox, panelBox)
+		}
+	}
+	checkEdges("initial LTR")
+	r.Key(0, ui.KeyEnd)
+	r.Frame()
+	before := scroll.Y
+	r.Scroll(panelBox.X+panelBox.W/2, panelBox.Y+panelBox.H/2, 0, -100)
+	r.Frame()
+	manual := scroll.Y
+	if manual <= 0 || manual >= before {
+		t.Fatalf("manual scroll did not leave the active row: before %.1f, after %.1f", before, manual)
+	}
+	top, height := panelBox.Y, panelBox.H
+	checkViewport := func(stage string) {
+		t.Helper()
+		if scroll.Y != manual || panelBox.Y != top || panelBox.H != height {
+			t.Errorf("%s changed the viewport: scroll %.1f -> %.1f, top %.1f -> %.1f, height %.1f -> %.1f", stage, manual, scroll.Y, top, panelBox.Y, height, panelBox.H)
+		}
+		if r.FramePending() {
+			t.Errorf("%s continued to request frames after placement settled", stage)
+		}
+	}
+	direction = ui.RightToLeft
+	checkEdges("switch nested scope to RTL")
+	checkViewport("RTL switch")
+	width = 264
+	checkEdges("widen in RTL")
+	checkViewport("popup width")
+	left += 44
+	checkEdges("move the trigger in RTL")
+	checkViewport("trigger movement")
+	direction = ui.LeftToRight
+	checkEdges("switch nested scope back to LTR")
+	checkViewport("LTR switch")
+	r.SetSize(470, 500)
+	r.Frame()
+	if right := panelBox.X + panelBox.W; math.Abs(float64(right-465)) > 1 {
+		t.Errorf("narrow window missed the right edge margin: panel %+v", panelBox)
+	}
+	checkViewport("narrow window")
+	r.SetSize(720, 500)
+	checkEdges("restore window width")
+	checkViewport("restored window width")
 }
 
 func TestSelectSourceOrdinaryMotionRetainsInertExitAndReverses(t *testing.T) {

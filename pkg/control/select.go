@@ -74,6 +74,17 @@ func Select(c *ui.Context, selected *string, p SelectProps) ui.Element {
 	return trigger
 }
 
+// NativeSelectOptGroup returns a copy of options with a shared system menu
+// heading. Disabling the group disables every option without changing its value.
+func NativeSelectOptGroup(label string, disabled bool, options ...Option) []Option {
+	group := slices.Clone(options)
+	for i := range group {
+		group[i].Group = label
+		group[i].Disabled = disabled || group[i].Disabled
+	}
+	return group
+}
+
 // NativeSelect uses MyGo's system-menu adapter instead of SelectBase's in-window
 // listbox. The native OS owns popup placement, keyboard navigation and painting,
 // and can display beyond the parent window. It explicitly selects system menus
@@ -86,13 +97,24 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 	t := theme.TokensOf(c)
 	h, px := metrics(p.Size)
 	font := theme.ControlFontSize(c, selectReferenceFont(p.Size), p.FontSize)
-	tr := motion.ApplyTransition(c, ui.ButtonBase(c).Role(ui.RoleMenuButton).MinHeight(h).Padding(4, min(px, 12)).Gap(8).AlignItems(ui.Center).Radius(t.RadiusMD()).Background(t.Background).TextColor(t.Foreground).FontSize(font).LineHeight(20.0/14).Border(1, t.Input).Disabled(p.Disabled).Invalid(p.Invalid).Cursor(ui.CursorPointer))
+	invalid := fieldInputInvalid(c, p.Invalid)
+	const lineHeight = 20.0 / 14
+	tr := motion.ApplyTransition(c, ui.ButtonBase(c).Role(ui.RoleMenuButton).
+		MinHeight(max(h, font*lineHeight+10)).MinWidth(0).Padding(4, min(px, 12)).Gap(6).AlignItems(ui.Center).
+		Radius(t.RadiusMD()).TextColor(t.Foreground).FontSize(font).LineHeight(lineHeight).
+		Disabled(p.Disabled).DimDisabled(false).Invalid(invalid).Cursor(ui.CursorPointer))
+	bg := ui.Transparent
+	if t.Dark {
+		bg = t.Input.Alpha(.3)
+		if tr.Hovered() && !tr.IsDisabled() {
+			bg = t.Input.Alpha(.5)
+		}
+	}
+	tr.Background(bg)
 	if p.Disabled {
 		tr.Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
-	if p.Invalid {
-		tr.Border(1, t.Destructive)
-	}
+	textInputAppearance(c, tr, invalid)
 	label := p.Placeholder
 	var chosen Option
 	found := false
@@ -123,6 +145,7 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 	})
 	previousPresentation := c.MenuPresentation()
 	c.SetMenuPresentation(ui.SystemMenus)
+	disabled := tr.IsDisabled()
 	tr.Menu(func(m *ui.Menu) {
 		group := ""
 		for _, o := range p.Options {
@@ -130,14 +153,16 @@ func NativeSelect(c *ui.Context, selected *string, p SelectProps) ui.Element {
 				m.Separator()
 				continue
 			}
-			if o.Group != "" && o.Group != group {
-				if group != "" {
-					m.Separator()
+			if o.Group != group {
+				if o.Group != "" {
+					if group != "" {
+						m.Separator()
+					}
+					m.Item(o.Group).Disabled(true)
 				}
 				group = o.Group
-				m.Item(group).Disabled(true)
 			}
-			if m.Item(optionLabel(o)).ID("option:" + o.Value).Disabled(o.Disabled || p.Disabled).Radio(*selected == o.Value).Chosen() {
+			if m.Item(optionLabel(o)).ID("option:" + o.Value).Disabled(o.Disabled || disabled).Radio(*selected == o.Value).Chosen() {
 				if *selected != o.Value {
 					*selected = o.Value
 					tr.SetChanged()
