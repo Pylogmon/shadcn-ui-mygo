@@ -59,8 +59,7 @@ Up/Down打开选项。可打印字符（含数字、标点和Shift字符）把�
 弹层按钮可直接组合到`ButtonGroup`，不会注册内部重复按钮、重复标签或额外偏移。
 触发器提供combobox/haspopup=dialog语义，内部搜索为list-autocomplete combobox，弹层为非模态dialog。
 无障碍消费者需用HasPopup区分同名触发器与编辑器。
-关闭状态的单选触发器支持750ms前缀typeahead；按固定Base源，它可以匹配标为disabled的标签，
-而展开列表中的禁用项仍不可用方向键选中。关闭态多选、只读、禁用和IME候选不会执行该选择。
+关闭状态的单选触发器支持 750 毫秒的前缀跳选，使用键盘布局实际输入的字符和 Unicode 默认小写规则。按固定 Base 源，关闭时可以匹配禁用标签，展开时方向键会跳过禁用项。关闭态多选、只读、禁用和 IME 候选不会执行该选择。
 
 ## 内容与表单组合
 
@@ -139,11 +138,15 @@ Chips容器作为Anchor时，应在本帧先Bind再传入Content。
 Width可扩大该宽度，MaxHeight默认288DIP；原生AttachTo翻转与可用窗口尺寸共同限制弹层。
 Style回调可继续调整当前Element的外观。
 
-Grid开启四方向导航和原生grid/row/cell语义，Row可声明不等长行；GridColumns默认2。
+`Grid` 开启四方向导航和原生网格、行、单元格语义。`Row` 可声明不等长行，`GridColumns` 默认两列。方向键按 `Row` 和 `Item` 的布局顺序移动，跳过禁用项及普通网格中未渲染的选项。RTL 会反转左右方向。列数固定的虚拟网格可以导航并滚动到屏外选项。
+
+从关闭状态按下键或上键时，网格会优先高亮已选项。没有可用的已选位置时，下键进入第一个可选单元格，上键进入最后一个。虚拟选项滚出渲染范围后，Enter 会先请求 `Reveal`，等单元格重新渲染并确认可以选择时才提交。
 自定义渲染决定布局，禁用项跳过。普通列表继续使用原有的上下键与未高亮输入位置。
 Virtualized不自动创建延迟渲染器：应用使用FilteredItems、自己的ScrollState和当前帧Item窗口，
 Reveal收到完整过滤集合的索引并滚动到对应项；Item保留完整PosInSet/SetSize和活动项关联。
 Gallery演示100项集合只构建约12项的原生滚动窗口。
+
+集合重排或网格列数改变时，高亮会跟随同一选项的新位置。手动滚动可以暂时把高亮项移出屏幕。方向键发出的滚动请求会等待目标项渲染，再恢复可访问焦点。
 
 ## 来源与尚待验收
 
@@ -157,7 +160,7 @@ With入口使用100ms CSS `ease`淡入淡出和95%缩放，进入时按实际布
 减少动态效果或窗口隐藏时立即收敛。内部搜索组默认32DIP，文本缩放时可增高。
 
 Content定位、独立槽位、anchor宽度分支、空态/List结构、可取消状态回调、Always、Grid和
-调用方持有的虚拟窗口和translucent菜单预设已提供。默认筛选的UTF-16窗口/JavaScript trim及64个官方Intl对照已验证；Go搜索表基于旧CLDR，不能据此声明所有新Unicode字符和区域都与任意浏览器ICU版本一致。对照与边界见[筛选来源](../pkg/control/testdata/shadcn-combobox/filter-native/README.md)。
+调用方持有的虚拟窗口和 translucent 菜单预设已提供。默认筛选保留上游 UTF-16 窗口和 JavaScript 去空白规则。121 条固定 Intl 对照覆盖阿拉伯语和西里尔字母的重音、较新 Unicode 字母的大小写，以及不同语言保留的字母区别。底层 Go 搜索表仍基于 CLDR 23，其他语言和浏览器版本的对齐需继续验证。 [筛选来源](../pkg/control/testdata/shadcn-combobox/filter-native/README.md)
 独立越窗编辑器可使用 [`desktop.Combobox[T]` / `NativeCombobox[T]`](combobox-hosted.md)，复用 typed 状态与当前窗口 provider，支持真实搜索、单选/多选及可取消关闭；可运行[独立示例](../examples/desktop-combobox/README.md)。这个入口使用普通 Collection，任意槽位、Grid 和虚拟窗口仍由现有 Root 显式组合。平台IME候选窗、真实读屏及完整视觉矩阵仍需验收；
 这些范围不因原生Tester和三平台编译通过而视为完成。
 
