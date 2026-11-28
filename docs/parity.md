@@ -117,8 +117,9 @@ composition; they do not automatically supply missing upstream behavior.
    from archived, SHA-256-pinned upstream sources; partial brand overrides merge
    onto Neutral exactly as recorded in the source manifest. Gallery restores
    explicit dark appearance in a fresh process on macOS, Windows and Linux
-   in CI. A tester exercises live appearance changes in the restored system
-   mode. Per-component visual checks and live native system changes remain.
+   in CI. A macOS window follows effective appearance changes while using a
+   saved system mode and preserves explicit dark mode across the same changes.
+   Actual OS appearance notifications and per-component visual checks remain.
 4. **Motion completeness:** verify enter/exit, state changes, reversal,
    interruption, matched indicators, layout/drag animations and zero animation
    under reduced motion for every affected component. The existence of motion

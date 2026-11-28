@@ -24,6 +24,9 @@ const nativeGalleryAppData = "SHADCN_GALLERY_TEST_APP_DATA"
 func TestMain(m *testing.M) {
 	if appData := os.Getenv(nativeGalleryAppData); appData != "" {
 		mygo.App.SetPath(mygo.PathAppData, appData)
+		if os.Getenv(nativeAppearanceMenu) == "1" {
+			installNativeAppearanceMenu()
+		}
 		main()
 		return
 	}
@@ -71,16 +74,9 @@ func TestNativeGalleryDialog(t *testing.T) {
 }
 
 func TestNativeGalleryPreferences(t *testing.T) {
-	appData := t.TempDir()
-	path := filepath.Join(appData, "shadcn-ui-mygo", "gallery.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	preset := gallery.DefaultPreset()
 	preset.Appearance = theme.LightMode
-	if err := os.WriteFile(path, []byte(preset.JSON()), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	appData, path := writeNativeGalleryPreset(t, preset)
 
 	check := func(t *testing.T, d *nativeGalleryDriver, want string) {
 		t.Helper()
@@ -114,6 +110,19 @@ func TestNativeGalleryPreferences(t *testing.T) {
 		d.waitForWindow(t)
 		check(t, d, "Dark")
 	})
+}
+
+func writeNativeGalleryPreset(t *testing.T, preset gallery.Preset) (appData, path string) {
+	t.Helper()
+	appData = t.TempDir()
+	path = filepath.Join(appData, "shadcn-ui-mygo", "gallery.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(preset.JSON()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return appData, path
 }
 
 func TestNativeGalleryPopover(t *testing.T) {
@@ -223,9 +232,10 @@ func (d *nativeGalleryDriver) waitForWindow(t *testing.T) {
 }
 
 type nativeGalleryWindow struct {
-	ID          int
-	Visible     bool
-	Title, Kind string
+	ID            int
+	Visible       bool
+	Title, Kind   string
+	ContentBounds nativeGalleryRect
 }
 
 func (d *nativeGalleryDriver) windows(t *testing.T) []nativeGalleryWindow {
@@ -254,7 +264,10 @@ func (d *nativeGalleryDriver) findWindow(t *testing.T, match func(nativeGalleryW
 type nativeGalleryNode struct {
 	ID, Role, Label, Value string
 	States                 []string
+	Bounds                 nativeGalleryRect
 }
+
+type nativeGalleryRect struct{ X, Y, Width, Height float64 }
 
 type nativeGalleryTree struct {
 	Focus string

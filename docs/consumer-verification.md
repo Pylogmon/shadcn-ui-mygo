@@ -168,6 +168,14 @@ go test -tags gallery_native_e2e -run '^TestNativeGalleryPreferences$' -count=1 
 
 检查使用临时配置目录启动 Gallery，读取浅色设置，操作界面里的主题按钮切到深色，并核对写入的设计文件。随后启动一个新进程，确认界面从该文件恢复深色。macOS、Windows 和 Linux 的实窗任务均通过。 [三平台运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46142265190)
 
+### Gallery 实窗外观变化
+
+```sh
+go test -tags gallery_native_e2e -run '^TestNativeGallerySystemAppearance$' -count=1 -v ./cmd/gallery
+```
+
+测试通过临时应用菜单改变 MyGo 进程内的有效外观。Gallery 从保存的「跟随系统」启动，预览背景随浅色、深色、浅色依次变化，保存的设置保持为「跟随系统」。切换为显式深色后，应用外观再变为浅色，预览仍保持深色。macOS 实窗已通过，Windows 和 Linux 待 CI 验证。系统设置触发的原生通知仍待验收。
+
 ### macOS 键盘与文本输入
 
 同一模块制品在 macOS arm64 实窗通过了 AppKit 键盘和无障碍检查。窗内、独立 Flyout 和平台样式三个只读 Combobox 都能用 Tab 聚焦，系统无障碍接口报告 `AXComboBox`、当前选项 `Go` 和不可写的 `AXValue`。按下方向键、Enter 和空格后，焦点和选值都保持，弹层继续关闭。Tab 和 Shift+Tab 都跳过禁用触发器。
