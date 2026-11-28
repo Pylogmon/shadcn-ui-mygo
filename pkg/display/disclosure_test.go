@@ -502,6 +502,127 @@ func TestClosedRetainedDisclosureDoesNotStealInitialFocus(t *testing.T) {
 	}
 }
 
+func TestDisclosureMountClosedRetainsEditorThroughFirstAnimation(t *testing.T) {
+	for _, kind := range []string{"accordion", "collapsible", "compound"} {
+		t.Run(kind, func(t *testing.T) {
+			var open bool
+			var draft string
+			var editor ui.Handle
+			var mounts, anchor, caret int
+			body := func(c *ui.Context) {
+				input := ui.TextInput(c, &draft).Label("Retained editor").Bind(&editor)
+				ui.Local(input, "mount", func() bool { mounts++; return true })
+				anchor, caret = input.TextSelection()
+				ui.Box(c).Height(74)
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Gap(8).Children(func() {
+					ui.Button(c, "Before details").AutoFocus()
+					switch kind {
+					case "accordion":
+						Accordion(c, AccordionProps{MountClosed: true, Items: []AccordionItem{
+							{Key: "details", Title: "Details", Open: &open, Content: func() { body(c) }},
+						}})
+					case "collapsible":
+						CollapsibleWith(c, &open, CollapsibleProps{Label: "Details", MountClosed: true, Content: func() { body(c) }})
+					case "compound":
+						CollapsibleRoot(c, &open, CollapsibleRootProps{Label: "Details"}, func(s *CollapsibleScope) {
+							s.Content(c, CollapsibleContentProps{MountClosed: true}, body)
+							s.Trigger(c, CollapsibleTriggerProps{}, nil)
+						})
+					}
+					ui.Button(c, "After details")
+				})
+			}, 400, 360)
+			marker := func() float32 {
+				t.Helper()
+				b, ok := r.Find("After details")
+				if !ok {
+					t.Fatal("missing following button")
+				}
+				return b.Y
+			}
+			closedY := marker()
+			initialEditor := editor
+			if mounts != 1 || editor == (ui.Handle{}) || !r.Focused("Before details") {
+				t.Fatal("initial hidden mount lost the outside focus or did not bind the editor")
+			}
+			if _, ok := r.AccessByRole(ui.RoleTextField, "Retained editor"); ok || len(disclosureAccess(t, r, "Details").Controls) != 0 {
+				t.Fatal("initially hidden editor appeared in the accessibility tree")
+			}
+			r.Key(0, ui.KeyTab)
+			if !disclosureAccess(t, r, "Details").Focused {
+				t.Fatal("closed panel intercepted Tab")
+			}
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("After details") {
+				t.Fatal("closed panel intercepted Tab after its trigger")
+			}
+			open = true
+			r.Frame()
+			r.Advance(80 * time.Millisecond)
+			partialY := marker()
+			r.Advance(200 * time.Millisecond)
+			if partialY <= closedY || partialY >= marker() || len(disclosureAccess(t, r, "Details").Controls) != 1 {
+				t.Fatal("the initial hidden mount did not animate into a visible controlled panel")
+			}
+			if err := r.Click("Retained editor"); err != nil {
+				t.Fatal(err)
+			}
+			r.Type("draft")
+			r.Key(ui.Shift, ui.KeyLeft)
+			open = false
+			r.Frame()
+			if _, ok := r.AccessByRole(ui.RoleTextField, "Retained editor"); ok || !disclosureAccess(t, r, "Details").Focused {
+				t.Fatal("closing kept the editor exposed or failed to return focus to the disclosure")
+			}
+			r.Advance(300 * time.Millisecond)
+			if marker() != closedY {
+				t.Fatal("fully closed content occupied layout space")
+			}
+			open = true
+			r.Frame()
+			r.Advance(300 * time.Millisecond)
+			if mounts != 1 || editor != initialEditor || draft != "draft" || min(anchor, caret) != 4 || max(anchor, caret) != 5 {
+				t.Fatalf("mounts=%d draft=%q selection=%d/%d", mounts, draft, anchor, caret)
+			}
+			editor.Focus()
+			r.Frame()
+			r.Key(ui.Cmd, ui.KeyZ)
+			if draft != "" {
+				t.Fatal("reopening lost the native undo record")
+			}
+		})
+	}
+}
+
+func TestAccordionMountClosedItemsOverrideRoot(t *testing.T) {
+	open := []string{}
+	mountClosed, lazy := true, false
+	rootMountClosed := true
+	mounts := map[string]int{}
+	r := displayTester(func(c *ui.Context) {
+		item := func(key string, override *bool) AccordionItem {
+			return AccordionItem{Key: key, Title: key, MountClosed: override, Content: func() {
+				ui.Local(ui.Box(c), "mount", func() bool { mounts[key]++; return true })
+			}}
+		}
+		Accordion(c, AccordionProps{OpenKeys: &open, MountClosed: rootMountClosed, Items: []AccordionItem{
+			item("inherited", nil), item("override lazy", &lazy), item("override eager", &mountClosed),
+		}})
+	})
+	if mounts["inherited"] != 1 || mounts["override lazy"] != 0 || mounts["override eager"] != 1 {
+		t.Fatalf("unexpected initial mounts: %v", mounts)
+	}
+	rootMountClosed = false
+	r.Frame()
+	rootMountClosed = true
+	r.Frame()
+	if mounts["inherited"] != 2 || mounts["override lazy"] != 0 || mounts["override eager"] != 1 {
+		t.Fatalf("item overrides did not survive root changes: %v", mounts)
+	}
+}
+
 func TestCollapsibleCanRejectUserOpenAndClose(t *testing.T) {
 	for _, mode := range []string{"legacy", "compound"} {
 		t.Run(mode, func(t *testing.T) {

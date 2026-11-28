@@ -19,7 +19,9 @@ type AccordionItem struct {
 	// KeepMounted retains the panel after its first opening. Initially closed
 	// content is built lazily, so a hidden editor's AutoFocus cannot run.
 	Disabled, KeepMounted bool
-	Content               func()
+	// MountClosed overrides the root's eager panel mounting when non-nil.
+	MountClosed *bool
+	Content     func()
 }
 
 type AccordionProps struct {
@@ -35,6 +37,9 @@ type AccordionProps struct {
 	DefaultOpenKeys []string
 	// Bordered separates rounded items, as the upstream bordered example.
 	Bordered bool
+	// MountClosed builds and retains panels from the first frame, even when
+	// closed. Gate explicit Focus and AutoFocus in retained content on open.
+	MountClosed bool
 	// HeadingLevel defaults to 3. Loop optionally wraps Up/Down at the ends.
 	HeadingLevel int
 	Loop         bool
@@ -234,7 +239,11 @@ func Accordion(c *ui.Context, p AccordionProps) ui.Element {
 				}
 			})
 			section.root.Children(func() {
-				panel := disclosurePanel(c, section.part, it.Open, it.KeepMounted, it.Title, it.Content)
+				mountClosed := p.MountClosed
+				if it.MountClosed != nil {
+					mountClosed = *it.MountClosed
+				}
+				panel := disclosurePanel(c, section.part, it.Open, it.KeepMounted, mountClosed, it.Title, it.Content)
 				if panel.Valid() && p.Bordered {
 					panel.PaddingX(16)
 				}
@@ -341,6 +350,9 @@ type CollapsibleProps struct {
 	// Focus currently bypasses disabled ancestors.
 	// Disabled keeps the trigger in keyboard order and blocks activation.
 	Disabled, KeepMounted bool
+	// MountClosed builds and retains the panel from the first frame. Gate
+	// explicit Focus and AutoFocus in retained content on open.
+	MountClosed bool
 	// OnBeforeOpenChange can reject a trigger's proposed state. External
 	// changes to the open value do not call it.
 	OnBeforeOpenChange func(nextOpen bool) bool
@@ -355,7 +367,7 @@ func Collapsible(c *ui.Context, label string, open *bool, content func()) ui.Ele
 	return CollapsibleWith(c, open, CollapsibleProps{Label: label, Content: content})
 }
 
-// CollapsibleWith preserves local content when KeepMounted is requested.
+// CollapsibleWith preserves local content with KeepMounted or MountClosed.
 // Closed/closing content is immediately removed from input and accessibility,
 // while its pixels complete the reversible native disclosure animation.
 func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
@@ -380,7 +392,7 @@ func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
 		}
 		changed := !p.Disabled && acceptDisclosureChange(tr, open, &proposed, p.OnBeforeOpenChange)
 		tr.Expanded(*open)
-		disclosurePanel(c, part, open, p.KeepMounted, p.Label, p.Content)
+		disclosurePanel(c, part, open, p.KeepMounted, p.MountClosed, p.Label, p.Content)
 		if changed {
 			root.SetChanged()
 			if p.OnOpenChange != nil {
@@ -424,7 +436,7 @@ func disableFocusableDisclosure(trigger ui.Element) {
 	})
 }
 
-func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep bool, label string, content func()) ui.Element {
+func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep, mountClosed bool, label string, content func()) ui.Element {
 	mounted := ui.Local(part.Trigger, "has-opened", func() bool { return false })
 	if *open {
 		*mounted = true
@@ -435,7 +447,7 @@ func disclosurePanel(c *ui.Context, part ui.CollapsibleParts, open *bool, keep b
 	}
 	progress := part.Progress()
 	fullyClosed := !*open && progress <= 0
-	if !*mounted || fullyClosed && !keep {
+	if !mountClosed && (!*mounted || fullyClosed && !keep) {
 		return ui.Element{}
 	}
 	clip := ui.Column(c).FillWidth().Shrink(0).ClipY().Role(ui.RoleRegion).Label(label).

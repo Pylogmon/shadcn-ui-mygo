@@ -128,14 +128,14 @@ func (p *disclosureCompositionPreviewState) settings(c *ui.Context) {
 	display.CardWith(c, display.CardProps{Label: tr(c, "Radius settings card"), Size: display.CardSmall}, display.CardSlots{
 		Title: tr(c, "Radius"), Description: tr(c, "Set the corner radius of the element."),
 		Content: func(child *ui.Context) {
-			display.CollapsibleRoot(child, open, display.CollapsibleRootProps{Label: tr(child, "Radius settings"), KeepMounted: true}, func(s *display.CollapsibleScope) {
+			display.CollapsibleRoot(child, open, display.CollapsibleRootProps{Label: tr(child, "Radius settings")}, func(s *display.CollapsibleScope) {
 				ui.Column(child).Grid().Columns(2).Grow(1).MinWidth(0).Gap(8).Children(func() {
 					for i, label := range []string{"Radius X", "Radius Y"} {
 						control.Input(child.Key(label), &p.radius[i], control.InputProps{Label: tr(child, label), Placeholder: "0", Handle: &p.radiusHandles[i]}).FillWidth().MinWidth(0)
 					}
 					// This panel is declared before the independent trigger. It shares
 					// the two-column input grid without turning an editor into a button.
-					parts := s.Content(child, display.CollapsibleContentProps{Label: tr(child, "Additional radius values")}, func(panel *ui.Context) {
+					parts := s.Content(child, display.CollapsibleContentProps{Label: tr(child, "Additional radius values"), MountClosed: true}, func(panel *ui.Context) {
 						for i, label := range []string{"Expanded Radius X", "Expanded Radius Y"} {
 							control.Input(panel.Key(label), &p.radius[i+2], control.InputProps{Label: tr(panel, label), Placeholder: "0", Handle: &p.radiusHandles[i+2]}).FillWidth().MinWidth(0)
 						}

@@ -30,7 +30,12 @@ type CollapsibleTriggerProps struct {
 	Style func(ui.Element)
 }
 
-type CollapsibleContentProps struct{ Label string }
+type CollapsibleContentProps struct {
+	Label string
+	// MountClosed builds and retains the panel from the first frame. Gate
+	// explicit Focus and AutoFocus in retained content on Open.
+	MountClosed bool
+}
 
 // CollapsibleContentParts contains this build's actual clipping root and inner
 // content. Put padding/gap on Content so the native height animation measures
@@ -46,18 +51,19 @@ type collapsibleScopeState struct {
 // and Content may be declared in either order and in separate native layouts.
 // Its temporary references and builders are cleared before Root returns.
 type CollapsibleScope struct {
-	open       *bool
-	props      CollapsibleRootProps
-	state      *collapsibleScopeState
-	part       ui.CollapsibleParts
-	trigger    ui.Element
-	content    CollapsibleContentParts
-	carrier    ui.Element
-	contentCtx *ui.Context
-	build      func(*ui.Context)
-	alive      bool
-	hasContent bool
-	changed    bool
+	open        *bool
+	props       CollapsibleRootProps
+	state       *collapsibleScopeState
+	part        ui.CollapsibleParts
+	trigger     ui.Element
+	content     CollapsibleContentParts
+	carrier     ui.Element
+	contentCtx  *ui.Context
+	build       func(*ui.Context)
+	alive       bool
+	hasContent  bool
+	mountClosed bool
+	changed     bool
 }
 
 // CollapsibleRoot composes a native disclosure without fixing the trigger and
@@ -154,6 +160,7 @@ func (s *CollapsibleScope) Content(c *ui.Context, p CollapsibleContentProps, chi
 		panic("display.CollapsibleRoot: declare one Content")
 	}
 	s.hasContent = true
+	s.mountClosed = p.MountClosed
 	s.contentCtx, s.build = c, children
 	label := p.Label
 	if label == "" {
@@ -183,7 +190,7 @@ func (s *CollapsibleScope) finish(c *ui.Context) {
 		s.trigger.Focus()
 	}
 	progress := s.part.Progress()
-	mount := s.state.mounted && (*s.open || progress > 0 || s.props.KeepMounted)
+	mount := s.mountClosed || s.state.mounted && (*s.open || progress > 0 || s.props.KeepMounted)
 	fullyClosed := !*s.open && progress <= 0
 	panel, inner := s.content.Root, s.content.Content
 	panel.Hidden(fullyClosed).AccessHidden(!*s.open).IgnoreInput(!*s.open).Disabled(!*s.open).DimDisabled(false)

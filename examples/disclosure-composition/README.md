@@ -18,8 +18,8 @@ The module uses the public native `CollapsibleRoot`/Scope parts and existing
 `Accordion` API. The Radius card has two always-visible native inputs and an
 independent icon trigger. Its extra two inputs are declared in the same grid
 **before** the trigger and appear on the next row when opened. The inputs are
-never children of a button. `KeepMounted` is explicit for this recipe, preserving
-the actual native editor and selection after first opening; application-owned
+never children of a button. `MountClosed` builds them from the first frame and
+preserves their native selection across collapse and reopening. Application-owned
 strings retain the four drafts through configuration and page changes. Additional
 editors have the distinct accessible names `Expanded Radius X`/`Expanded Radius Y`
 instead of copying the original's repeated IDs and labels.

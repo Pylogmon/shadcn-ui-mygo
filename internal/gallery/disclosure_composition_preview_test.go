@@ -93,6 +93,9 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Expanded Radius X"); ok {
 		t.Fatal("closed settings exposed its additional native editor")
 	}
+	if p.radiusHandles[2] == (ui.Handle{}) || p.radiusHandles[3] == (ui.Handle{}) {
+		t.Fatal("closed settings did not mount its additional native editors")
+	}
 	compoundType(t, r, "Radius X", "12")
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Radius Y") {

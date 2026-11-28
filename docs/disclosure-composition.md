@@ -8,13 +8,13 @@ Pass an open pointer to bind it to application state. Passing `nil` lets
 
 ```go
 display.CollapsibleRoot(c, &model.Expanded, display.CollapsibleRootProps{
-    Label: "Radius settings", KeepMounted: true,
+    Label: "Radius settings",
 }, func(s *display.CollapsibleScope) {
     ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
         ui.Grid(c).Grow(1).Columns(2).Gap(8).Children(func() {
             control.Input(c.Key("x"), &model.X, control.InputProps{Label: "Radius X"})
             control.Input(c.Key("y"), &model.Y, control.InputProps{Label: "Radius Y"})
-            parts := s.Content(c, display.CollapsibleContentProps{}, func(child *ui.Context) {
+            parts := s.Content(c, display.CollapsibleContentProps{MountClosed: true}, func(child *ui.Context) {
                 control.Input(child, &model.DetailX, control.InputProps{Label: "Detail X"})
                 control.Input(child, &model.DetailY, control.InputProps{Label: "Detail Y"})
             })
@@ -70,15 +70,21 @@ Space, primary clicks and accessibility activation leave their state intact.
 The trigger owns the action. Its visual label can contain text or icons.
 [Pinned Base UI Collapsible trigger](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/trigger/CollapsibleTrigger.tsx#L29-L52)
 
-Initially closed content builds lazily. `KeepMounted` retains it after the first
-opening, preserving editor selection and local state. Closing immediately
-excludes content from input and accessibility, restores trigger focus when the
-panel owned it, and retains pixels until height exit completes. Both entry
-points hide the fully closed panel from layout and preserve retained state.
+By default, an initially closed panel first builds when opened. Root
+`KeepMounted` retains it after that first opening. Set `MountClosed` on
+`CollapsibleContentProps` or `CollapsibleProps` to build the panel from the first
+frame and retain it through every close, as Base UI's panel `keepMounted` does.
+Both retention options preserve editor selection and local state. The Gallery's
+Radius settings example uses `MountClosed` for the extra editors.
+[Pinned Base UI Collapsible panel](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/collapsible/panel/CollapsiblePanel.tsx#L23-L30)
+
+Closing immediately excludes content from input and accessibility, restores
+trigger focus when the panel owned it, and retains pixels until height exit
+completes. Both entry points hide the fully closed panel from layout and preserve
+retained state.
 This removes the closed grid row or the gap next to a legacy trigger. Reduced
-motion converges immediately. Explicit Focus/AutoFocus in retained children must
-be conditional on open; the SDK's direct focus operations are an existing
-boundary, not a promise of browser inert enforcement.
+motion converges immediately. Gate explicit `Focus` and `AutoFocus` calls on
+the open state of their panel.
 
 The initial zero-height clip can prevent a Draw callback from publishing natural
 height. Both the new Root and legacy Accordion/Collapsible panel now seed that
@@ -91,6 +97,12 @@ after the 200ms animation completes. Draw continues tracking later size changes.
 panel, invalid while not mounted. It allows a single outer border, explicit
 trigger/panel padding or per-item open color. Do not retain Parts or callbacks
 in a model.
+
+Set `AccordionProps.MountClosed` to build and retain all panels from the first
+frame. An item can override that setting with `AccordionItem.MountClosed`, a
+pointer to `true` or `false`. A `nil` item value inherits the root setting.
+`AccordionItem.KeepMounted` still supports retention that starts after the
+item first opens. [Pinned Base UI Accordion panel](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/accordion/panel/AccordionPanel.tsx#L26-L50)
 
 An accepted change updates the whole open set before custom headers, panels,
 or `StyleItem` run. When a single-mode accordion switches items, both sections
