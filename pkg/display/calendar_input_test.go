@@ -167,14 +167,17 @@ func TestDatePickerInputPersianParseAndNativeComposition(t *testing.T) {
 	if p, _ := PersianDateOf(value); p != (PersianDate{1404, 3, 23}) || parses != 1 {
 		t.Fatalf("native commit %+v parses%d text%q error%q inputs%v", p, parses, state.Text, state.Error, inputs)
 	}
-	// Native synthetic Enter commits the marked range, without submitting.
-	// Sending InputText after that would be a separate insertion.
+	// The candidate's Enter goes to the IME. Commit its text separately.
 	r.Key(ui.Cmd, ui.KeyA)
-	r.Compose("1404/03/23", 10)
+	r.Compose("1404/03/24", 10)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if submits != 0 {
-		t.Fatal("composition Enter submitted the editor")
+	if parses != 1 || submits != 0 {
+		t.Fatal("composition Enter parsed or submitted the editor")
+	}
+	r.Type("1404/03/24")
+	if p, _ := PersianDateOf(value); p != (PersianDate{1404, 3, 24}) || parses != 2 || submits != 0 {
+		t.Fatalf("candidate committed %+v, parses=%d submits=%d", p, parses, submits)
 	}
 
 	r.Key(0, ui.KeyDown)
@@ -183,9 +186,9 @@ func TestDatePickerInputPersianParseAndNativeComposition(t *testing.T) {
 		t.Fatal("parsed real date did not open Persian month")
 	}
 	model := modelFor(CalendarPersian)
-	target, _ := (PersianDate{1404, 3, 24}).Time(time.UTC)
+	target, _ := (PersianDate{1404, 3, 25}).Time(time.UTC)
 	clickAccessible(t, r, ui.RoleButton, model.label("en-US", target, false))
-	if state.Text != "1404/03/24" || state.Open || value != target {
+	if state.Text != "1404/03/25" || state.Open || value != target {
 		t.Fatalf("Persian selection did not format/commit %+v %v", state, value)
 	}
 }

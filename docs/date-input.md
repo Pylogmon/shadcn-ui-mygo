@@ -41,6 +41,8 @@ Persian 的 PageUp/PageDown、Shift 加翻页键和月份/年份菜单使用 Per
 
 `CalendarWith`、`CalendarMultiple`、`CalendarRange` 和使用它们的日期选择器按到达顺序处理连续键盘输入。方向键按日或周移动，PageUp/PageDown 和 Shift 加左右键按月移动，Shift 加上下键或翻页键按年移动。左右方向跟随当前阅读方向。多月日历的日期网格只在当前月份停一次 Tab。翻月后紧接 Enter 或空格会提交新焦点上的日期，Escape 之后到达旧网格的确认键不再提交日期。 [固定 DayPicker 键盘映射](../pkg/display/testdata/shadcn-calendar/npm/react-day-picker/dist/esm/DayPicker.js#L139)
 
+跳过禁用或隐藏的日期时，每次仍走同样的步长。例如按下键从星期三出发，遇到已订日期就继续找下一个可用的星期三。翻月遇到较短的月份，后续搜索从这个月的最后一天继续。按键跨出 `StartMonth`、`EndMonth`、`MinDate` 或 `MaxDate` 时，先尝试允许的边界日期。边界日期不可用时，焦点留在原处。设置 `DisableNavigation` 后，按日或周移动仅限当前可见的月份，按月或年跳转停用。 [固定 DayPicker 日期搜索](../pkg/display/testdata/shadcn-calendar/npm/react-day-picker/dist/esm/helpers/getNextFocus.js)
+
 ## DatePickerInput 的状态与解析
 
 `DatePickerInput` 组合真实原生输入框、图标触发器与 `CalendarWith`。应用持有选中日期和地址稳定的 `DatePickerInputState`：

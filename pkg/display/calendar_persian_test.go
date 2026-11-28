@@ -122,6 +122,31 @@ func TestCalendarPersianNativeModelAndCivilClock(t *testing.T) {
 	}
 }
 
+func TestCalendarPersianKeyboardSkipsByPersianMonth(t *testing.T) {
+	original, err := (PersianDate{1404, 1, 31}).Time(time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := original
+	r := displayTester(func(c *ui.Context) {
+		CalendarWith(c, &value, CalendarProps{
+			System: CalendarPersian, Browse: true, AutoFocus: true, Required: true,
+			Hidden: func(d time.Time) bool {
+				day, err := PersianDateOf(d)
+				return err == nil && day == (PersianDate{1404, 2, 31})
+			},
+		})
+	})
+	r.Key(0, ui.KeyPageDown)
+	if value != original {
+		t.Fatalf("browsing committed %v", value)
+	}
+	r.Key(0, ui.KeyEnter)
+	if got, err := PersianDateOf(value); err != nil || got != (PersianDate{1404, 3, 31}) {
+		t.Fatalf("committed %+v (%v), want Persian 1404-03-31", got, err)
+	}
+}
+
 func TestCalendarPersianRangeBoundsAndCaptionModel(t *testing.T) {
 	date := func(y, m, d int) time.Time {
 		v, err := (PersianDate{y, m, d}).Time(time.UTC)

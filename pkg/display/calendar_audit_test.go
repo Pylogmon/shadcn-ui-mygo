@@ -37,6 +37,35 @@ func TestCalendarDisabledNavigationCannotSkipIntoNextMonth(t *testing.T) {
 	}
 }
 
+func TestCalendarKeyboardClampsToAvailableDates(t *testing.T) {
+	feb := func(day int) time.Time { return civil(2028, time.February, day) }
+	for _, tc := range []struct {
+		name        string
+		start, want time.Time
+		key         ui.Key
+		mod         ui.Modifiers
+		props       CalendarProps
+	}{
+		{name: "last allowed date", start: feb(24), want: feb(26), key: ui.KeyDown, props: CalendarProps{MaxDate: feb(26)}},
+		{name: "disabled upper bound", start: feb(24), want: feb(24), key: ui.KeyDown, props: CalendarProps{MaxDate: feb(26), Disabled: func(d time.Time) bool { return d == feb(26) }}},
+		{name: "first allowed date", start: feb(6), want: feb(3), key: ui.KeyPageUp, mod: ui.Shift, props: CalendarProps{MinDate: feb(3)}},
+		{name: "last visible date", start: feb(24), want: feb(29), key: ui.KeyDown, props: CalendarProps{DisableNavigation: true}},
+		{name: "month jump disabled", start: feb(24), want: feb(24), key: ui.KeyPageDown, props: CalendarProps{DisableNavigation: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := tc.start
+			props := tc.props
+			props.Browse, props.AutoFocus, props.Required = true, true, true
+			r := displayTester(func(c *ui.Context) { CalendarWith(c, &value, props) })
+			r.Key(tc.mod, tc.key)
+			r.Key(0, ui.KeyEnter)
+			if value != tc.want {
+				t.Fatalf("committed %v, want %v", value, tc.want)
+			}
+		})
+	}
+}
+
 func TestCalendarCaptionNavigationMovesActiveCursorIntoVisibleMonth(t *testing.T) {
 	value := civil(2026, time.November, 9)
 	month := civil(2026, time.November, 1)

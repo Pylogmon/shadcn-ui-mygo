@@ -187,8 +187,8 @@ func (s *calendarState) observeGridInput(ev ui.InputEvent) {
 	}
 }
 
-func (input calendarKey) offset() (days, months, step int) {
-	step = 1
+func (input calendarKey) offset() (days, months int) {
+	step := 1
 	switch input.key {
 	case ui.KeyLeft, ui.KeyUp, ui.KeyPageUp:
 		step = -1
@@ -196,19 +196,19 @@ func (input calendarKey) offset() (days, months, step int) {
 	switch input.key {
 	case ui.KeyLeft, ui.KeyRight:
 		if input.shift {
-			return 0, step, step
+			return 0, step
 		}
-		return step, 0, step
+		return step, 0
 	case ui.KeyUp, ui.KeyDown:
 		if input.shift {
-			return 0, 12 * step, step
+			return 0, 12 * step
 		}
-		return 7 * step, 0, step
+		return 7 * step, 0
 	default: // PageUp and PageDown.
 		if input.shift {
-			return 0, 12 * step, step
+			return 0, 12 * step
 		}
-		return 0, step, step
+		return 0, step
 	}
 }
 
@@ -282,6 +282,68 @@ func calendarBounds(p CalendarProps, loc *time.Location) (time.Time, time.Time) 
 	}
 	return lo, hi
 }
+
+func calendarKeyboardBounds(p CalendarProps, month time.Time, count int, lo, hi time.Time) (first, last time.Time) {
+	model := modelFor(p.System)
+	loc := month.Location()
+	first = lo
+	if !hi.IsZero() {
+		last = model.add(hi, 1).AddDate(0, 0, -1)
+	}
+	if p.DisableNavigation {
+		first, last = month, model.add(month, count).AddDate(0, 0, -1)
+	} else if p.System == CalendarPersian {
+		if first.IsZero() {
+			first = persianTime(1, 1, 1, loc)
+		}
+		if last.IsZero() {
+			last = persianTime(maxPersianYear+1, 1, 1, loc).AddDate(0, 0, -1)
+		}
+	}
+	if !p.MinDate.IsZero() {
+		if minDate := dayDate(p.MinDate.In(loc)); first.IsZero() || minDate.After(first) {
+			first = minDate
+		}
+	}
+	if !p.MaxDate.IsZero() {
+		if maxDate := dayDate(p.MaxDate.In(loc)); last.IsZero() || maxDate.Before(last) {
+			last = maxDate
+		}
+	}
+	return first, last
+}
+
+func calendarClampDay(date, first, last time.Time) time.Time {
+	if !first.IsZero() && date.Before(first) {
+		return first
+	}
+	if !last.IsZero() && date.After(last) {
+		return last
+	}
+	return date
+}
+
+func calendarFindFocus(candidate, first, last time.Time, p CalendarProps, advance func(time.Time) time.Time) time.Time {
+	if !first.IsZero() && !last.IsZero() && last.Before(first) {
+		return time.Time{}
+	}
+	day := calendarClampDay(dayDate(candidate), first, last)
+	for range 366 { // DayPicker's initial attempt plus 365 retries.
+		if !unselectableDate(day, p) {
+			return day
+		}
+		if advance == nil {
+			break
+		}
+		next := calendarClampDay(advance(day), first, last)
+		if sameDate(next, day) {
+			break
+		}
+		day = next
+	}
+	return time.Time{}
+}
+
 func boundedMonth(month time.Time, p CalendarProps, loc *time.Location) time.Time {
 	model := modelFor(p.System)
 	month = model.start(month.In(loc))
@@ -614,70 +676,42 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 		st.FocusCursor = true
 		return changed
 	}
-	moveCursor := func(day time.Time, delta int) {
-		attempt := dayDate(day)
-		if !model.valid(attempt) {
+	focusDay := func(day time.Time) {
+		if day.IsZero() {
 			return
 		}
-		if p.DisableNavigation && (attempt.Before(st.Month) || !attempt.Before(model.add(st.Month, n))) {
-			return
-		}
-		for tries := 0; tries < 3660; tries++ {
-			if !model.valid(attempt) {
-				return
-			}
-			if p.DisableNavigation && (attempt.Before(st.Month) || !attempt.Before(model.add(st.Month, n))) {
-				return
-			}
-			if !lo.IsZero() && model.start(attempt).Before(lo) || !hi.IsZero() && model.start(attempt).After(hi) {
-				return
-			}
-			if model.valid(attempt) && !disabledDay(attempt, p) && (p.Hidden == nil || !p.Hidden(attempt)) {
-				break
-			}
-			if delta == 0 {
-				return
-			}
-			attempt = attempt.AddDate(0, 0, delta)
-			if tries == 3659 {
-				return
-			}
-		}
-		st.Cursor = attempt
+		st.Cursor = day
 		st.FocusCursor = true
-		if model.start(attempt).Before(st.Month) {
-			setMonth(attempt)
-		} else if model.start(attempt).After(model.add(st.Month, n-1)) {
-			setMonth(model.add(attempt, -n+1))
+		if model.start(day).Before(st.Month) {
+			setMonth(day)
+		} else if model.start(day).After(model.add(st.Month, n-1)) {
+			setMonth(model.add(day, -n+1))
 		}
-		if !p.Browse && !multiple && !selection(attempt).Selected {
-			commit(attempt)
+		if !p.Browse && !multiple && !selection(day).Selected {
+			commit(day)
 		}
 	}
 	moveBoundary := func(day time.Time, end bool) {
+		first, last := calendarKeyboardBounds(p, st.Month, n, lo, hi)
 		if !p.WeekBoundaryKeys {
-			first := model.start(day)
+			monthStart := model.start(day)
+			monthEnd := model.add(monthStart, 1).AddDate(0, 0, -1)
+			first = calendarClampDay(monthStart, first, last)
+			last = calendarClampDay(monthEnd, first, last)
+			target, step := first, 1
 			if end {
-				moveCursor(model.add(first, 1).AddDate(0, 0, -1), -1)
-			} else {
-				moveCursor(first, 1)
+				target, step = last, -1
 			}
+			focusDay(calendarFindFocus(target, first, last, p, func(current time.Time) time.Time { return current.AddDate(0, 0, step) }))
 			return
 		}
 		target := calendarWeekStart(day, firstWeekday)
 		if end {
 			target = target.AddDate(0, 0, 6)
-			if !hi.IsZero() {
-				if last := model.add(hi, 1).AddDate(0, 0, -1); target.After(last) {
-					target = last
-				}
-			}
-		} else if !lo.IsZero() && target.Before(lo) {
-			target = lo
 		}
 		// DayPicker leaves focus in place if the boundary is disabled or
-		// hidden. Month-boundary and directional movement still skip days.
-		moveCursor(target, 0)
+		// hidden. The legacy month boundary can scan within its month.
+		focusDay(calendarFindFocus(target, first, last, p, nil))
 	}
 	if len(st.keys) > 0 {
 		keys, grid := st.keys, st.inputGrid
@@ -710,13 +744,19 @@ func calendarView(c *ui.Context, p CalendarProps, selected time.Time, signature 
 			case ui.KeyEnd:
 				moveBoundary(cur, true)
 			default:
-				days, months, step := input.offset()
-				if months != 0 {
-					if !p.DisableNavigation {
-						moveCursor(model.move(cur, months), step)
+				days, months := input.offset()
+				if months != 0 && p.DisableNavigation {
+					continue
+				}
+				advance := func(day time.Time) time.Time {
+					if months != 0 {
+						return model.move(day, months)
 					}
-				} else {
-					moveCursor(cur.AddDate(0, 0, days), step)
+					return day.AddDate(0, 0, days)
+				}
+				first, last := calendarKeyboardBounds(p, st.Month, n, lo, hi)
+				if day := calendarFindFocus(advance(cur), first, last, p, advance); !sameDate(day, cur) {
+					focusDay(day)
 				}
 			}
 		}

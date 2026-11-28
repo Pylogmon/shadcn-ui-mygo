@@ -243,6 +243,33 @@
       "tarballSHA256": "0b0748d0adf1aab6b6b3e160a616b1875257e151b6ac1ae088d901dcd6f37922",
       "integrity": "sha512-hTIP/z+t+qKwBDcmmsnmjWTduxCg+5KfdqWQvb2X/8C9+knYY6epN/pfxdDuyVlSVeFz0sM5eEfwIUQ70U4ckg==",
       "sha256": "b3231d90e5332aff26329f63ce0e12b6a6cf0869964c3c5c63a5ecfb74aad60d"
+    },
+    {
+      "archive": "npm/react-day-picker/dist/esm/helpers/getFocusableDate.js",
+      "package": "react-day-picker@9.8.1",
+      "member": "package/dist/esm/helpers/getFocusableDate.js",
+      "tarball": "https://registry.npmjs.org/react-day-picker/-/react-day-picker-9.8.1.tgz",
+      "tarballSHA256": "a2dc42bf2ad9f402a7b331fa133f88fa1f36aa0d2d187e8c2a80bb0c5d647c07",
+      "integrity": "sha512-kMcLrp3PfN/asVJayVv82IjF3iLOOxuH5TNFWezX6lS/T8iVRFPTETpHl3TUSTH99IDMZLubdNPJr++rQctkEw==",
+      "sha256": "a5ad72cdf35225417eb4c1e0b61e474528002cc18de50d8412beef72b7c8a2ce"
+    },
+    {
+      "archive": "npm/react-day-picker/dist/esm/helpers/getNextFocus.js",
+      "package": "react-day-picker@9.8.1",
+      "member": "package/dist/esm/helpers/getNextFocus.js",
+      "tarball": "https://registry.npmjs.org/react-day-picker/-/react-day-picker-9.8.1.tgz",
+      "tarballSHA256": "a2dc42bf2ad9f402a7b331fa133f88fa1f36aa0d2d187e8c2a80bb0c5d647c07",
+      "integrity": "sha512-kMcLrp3PfN/asVJayVv82IjF3iLOOxuH5TNFWezX6lS/T8iVRFPTETpHl3TUSTH99IDMZLubdNPJr++rQctkEw==",
+      "sha256": "b1a67392998dec1b5297e67e620ce7cd46c663e7a7c72ef9d8481fe08f5ece92"
+    },
+    {
+      "archive": "npm/react-day-picker/dist/esm/helpers/getNavMonth.js",
+      "package": "react-day-picker@9.8.1",
+      "member": "package/dist/esm/helpers/getNavMonth.js",
+      "tarball": "https://registry.npmjs.org/react-day-picker/-/react-day-picker-9.8.1.tgz",
+      "tarballSHA256": "a2dc42bf2ad9f402a7b331fa133f88fa1f36aa0d2d187e8c2a80bb0c5d647c07",
+      "integrity": "sha512-kMcLrp3PfN/asVJayVv82IjF3iLOOxuH5TNFWezX6lS/T8iVRFPTETpHl3TUSTH99IDMZLubdNPJr++rQctkEw==",
+      "sha256": "20f5c508522491a84ed2b1d9aedd0d4db2bdc6cc46193e006546dab4c6518d09"
     }
   ]
 }

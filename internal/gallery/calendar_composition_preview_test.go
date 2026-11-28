@@ -122,6 +122,14 @@ func TestCreatorCalendarBookingRatesMultipleAndPresets(t *testing.T) {
 	if booked.date.Day() != 7 {
 		t.Fatal("the available day was not selected")
 	}
+	r.Key(0, ui.KeyDown)
+	if booked.date.Day() != 7 {
+		t.Fatal("browsing selected a date before confirmation")
+	}
+	r.Key(0, ui.KeyEnter)
+	if want := booked.bookedMonth.AddDate(0, 0, 27); booked.date != want {
+		t.Fatalf("Down and Enter selected %v, want %v on the same weekday", booked.date, want)
+	}
 	choose("Calendar Custom Cell Size (docs)")
 	d := p.drafts["rates"].rangeValue.From
 	dateLabel := calendarTestLabel("en-US", d)

@@ -146,6 +146,42 @@ func TestDesktopDatePickerEscapeClosesBeforeAnotherSelection(t *testing.T) {
 	}
 }
 
+func TestDesktopDatePickerSkipsDisabledMonthTarget(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
+			backend := &fakeBackend{}
+			host := NewHostWithBackend(backend)
+			original := desktopCivil(2028, time.January, 31)
+			value := original
+			disabled := desktopCivil(2028, time.February, 29)
+			changes := 0
+			parent := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				_, err := datePicker(c, host, "date", &value, nil, DatePickerProps{
+					Label:    "Choose date",
+					Calendar: display.CalendarProps{Disabled: func(d time.Time) bool { return d == disabled }},
+					OnChange: func(time.Time) { changes++ },
+				}, native)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}, 400, 160)
+			pickerClickRole(t, parent, ui.RoleButton, "Choose date")
+			child := pickerChild(t, backend)
+			child.Key(0, ui.KeyPageDown)
+			if value != original || changes != 0 || !host.IsOpen("date") {
+				t.Fatalf("browsing committed %v (%d changes), open=%t", value, changes, host.IsOpen("date"))
+			}
+			child.Key(0, ui.KeyEnter)
+			parent.Frame()
+			if want := desktopCivil(2028, time.March, 29); value != want || changes != 1 || host.IsOpen("date") || !parent.Focused("Choose date") {
+				t.Fatalf("committed %v, want %v; changes=%d open=%t focus=%t", value, want, changes, host.IsOpen("date"), parent.Focused("Choose date"))
+			}
+		})
+	}
+}
+
 func TestDesktopDatePickerRefreshesWeekBoundaryKeysWhileOpen(t *testing.T) {
 	backend := &fakeBackend{}
 	host := NewHostWithBackend(backend)

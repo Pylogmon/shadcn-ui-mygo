@@ -1,0 +1,104 @@
+[
+  {
+    "name": "day after a disabled date",
+    "start": "2026-11-09",
+    "unit": "day",
+    "disabled": [
+      "2026-11-10"
+    ],
+    "result": "2026-11-11"
+  },
+  {
+    "name": "weeks advance on the same weekday",
+    "start": "2026-11-09",
+    "unit": "week",
+    "disabled": [
+      "2026-11-16"
+    ],
+    "hidden": [
+      "2026-11-23"
+    ],
+    "result": "2026-11-30"
+  },
+  {
+    "name": "weeks retreat on the same weekday",
+    "start": "2026-11-30",
+    "unit": "week",
+    "before": true,
+    "hidden": [
+      "2026-11-23",
+      "2026-11-16"
+    ],
+    "result": "2026-11-09"
+  },
+  {
+    "name": "month advance keeps the clamped leap day",
+    "start": "2028-01-31",
+    "unit": "month",
+    "disabled": [
+      "2028-02-29"
+    ],
+    "result": "2028-03-29"
+  },
+  {
+    "name": "month retreat keeps the clamped leap day",
+    "start": "2028-03-31",
+    "unit": "month",
+    "before": true,
+    "hidden": [
+      "2028-02-29"
+    ],
+    "result": "2028-01-29"
+  },
+  {
+    "name": "years retry in the same month",
+    "start": "2028-02-29",
+    "unit": "year",
+    "disabled": [
+      "2029-02-28"
+    ],
+    "result": "2030-02-28"
+  },
+  {
+    "name": "a week stops on the last navigable day",
+    "start": "2028-02-24",
+    "unit": "week",
+    "endMonth": "2028-02-01",
+    "result": "2028-02-29"
+  },
+  {
+    "name": "a month stops on the first navigable day",
+    "start": "2028-03-19",
+    "unit": "month",
+    "before": true,
+    "startMonth": "2028-03-25",
+    "result": "2028-03-01"
+  },
+  {
+    "name": "an unavailable upper bound leaves focus in place",
+    "start": "2028-02-24",
+    "unit": "week",
+    "endMonth": "2028-02-01",
+    "disabled": [
+      "2028-02-29"
+    ],
+    "result": "2028-02-24"
+  },
+  {
+    "name": "unavailable start of the week",
+    "start": "2026-12-08",
+    "unit": "startOfWeek",
+    "before": true,
+    "disabled": [
+      "2026-12-07"
+    ],
+    "result": "2026-12-08"
+  },
+  {
+    "name": "end of week stops at the end month",
+    "start": "2026-12-30",
+    "unit": "endOfWeek",
+    "endMonth": "2026-12-01",
+    "result": "2026-12-31"
+  }
+]
