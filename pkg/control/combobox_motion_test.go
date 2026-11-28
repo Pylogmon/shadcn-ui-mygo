@@ -36,7 +36,7 @@ func newComboMotionHarness(t *testing.T, popup, multiple, top, rtl bool) *comboM
 			c.Root().Direction(ui.RightToLeft)
 		}
 		p := ComboboxWithProps{Label: "Motion combo", PopupInput: popup, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}},
-			ItemContent:   func(c *ui.Context, _ Option) { ui.Box(c).Size(28, 16).Background(ui.RGB(255, 0, 0)) },
+			ItemContent:   func(c *ui.Context, _ Option) { ui.Box(c).Size(72, 20).Background(ui.RGB(255, 0, 0)) },
 			OnValueChange: func(ComboboxValue) { h.chosen++ }, OnValuesChange: func([]string) { h.chosen++ }, OnInputChange: func(string) { h.inputs++ }}
 		var root ui.Element
 		if multiple {
@@ -151,6 +151,13 @@ func TestComboboxSourceMotionNativePixelsAndObservedPlacement(t *testing.T) {
 				name := map[bool]string{false: "inline", true: "popup"}[popup] + map[bool]string{false: "/bottom", true: "/top"}[top] + map[bool]string{false: "/ltr", true: "/rtl"}[rtl]
 				t.Run(name, func(t *testing.T) {
 					h := newComboMotionHarness(t, popup, false, top, rtl)
+					// Give the small swatches enough device pixels to measure their scaled area.
+					const pixelScale = 4
+					h.r.SetScale(pixelScale)
+					redMass := func() (mass, x, y float64) {
+						mass, x, y = comboRedMass(h.r)
+						return mass, x / pixelScale, y / pixelScale
+					}
 					h.open(t)
 					wantSide := comboSideBottom
 					if top {
@@ -162,7 +169,7 @@ func TestComboboxSourceMotionNativePixelsAndObservedPlacement(t *testing.T) {
 					start := h.r.Now()
 					h.r.Advance(comboMotionDuration)
 					h.r.Frame()
-					full, cx, cy := comboRedMass(h.r)
+					full, cx, cy := redMass()
 					if full < 500 {
 						t.Fatalf("native content did not paint: mass %.2f", full)
 					}
@@ -183,7 +190,7 @@ func TestComboboxSourceMotionNativePixelsAndObservedPlacement(t *testing.T) {
 						h.r.Frame()
 						f := float64(comboSourceEase(float32(ms) / 100))
 						scale := .95 + .05*f
-						mass, x, y := comboRedMass(h.r)
+						mass, x, y := redMass()
 						comboNear(t, "native alpha × scaled area", mass/full, f*scale*scale, .012)
 						if ms > 0 {
 							dy := -8 * (1 - f)
@@ -194,11 +201,11 @@ func TestComboboxSourceMotionNativePixelsAndObservedPlacement(t *testing.T) {
 							comboNear(t, "native y/origin/8DIP slide", y, oy+(cy-oy)*scale+dy, .8)
 						}
 					}
-					before, _, _ := comboRedMass(h.r)
+					before, _, _ := redMass()
 					h.state.open = false
 					h.r.Frame()
 					start = h.r.Now()
-					atClose, _, _ := comboRedMass(h.r)
+					atClose, _, _ := redMass()
 					comboNear(t, "close t0 continuous", atClose, before, .02)
 					if _, ok := h.r.AccessByRole(ui.RoleOption, "Go"); ok {
 						t.Fatal("closing option remained in accessibility tree")
@@ -208,7 +215,7 @@ func TestComboboxSourceMotionNativePixelsAndObservedPlacement(t *testing.T) {
 						h.r.Frame()
 						f := float64(comboSourceEase(float32(ms) / 100))
 						scale := 1 - .05*f
-						mass, x, y := comboRedMass(h.r)
+						mass, x, y := redMass()
 						comboNear(t, "native exit alpha × scaled area", mass/full, (1-f)*scale*scale, .012)
 						if ms < 99 {
 							comboNear(t, "exit has no slide", y, oy+(cy-oy)*scale, .8)

@@ -1014,8 +1014,13 @@ func TestComboboxUnhighlightedEnterDismissesAndPreservesNativeSubmission(t *test
 		r.Compose("你好", 2)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
+		if value.Valid || query != "" || !selectionComboInput(t, r, "Language").Expanded {
+			t.Fatalf("IME candidate Enter changed committed state or dismissed popup: %+v %q", value, query)
+		}
+		// MyGo forwards composing keys to the IME. Type delivers its committed text.
+		r.Type("你好")
 		if value.Valid || query != "你好" || !selectionComboInput(t, r, "Language").Expanded {
-			t.Fatalf("IME candidate Enter changed choice/dismissed popup: %+v %q", value, query)
+			t.Fatalf("IME commit changed choice or dismissed popup: %+v %q", value, query)
 		}
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
