@@ -834,6 +834,61 @@ func TestSelectRechecksContainingGroupBeforeConfirming(t *testing.T) {
 	}
 }
 
+func TestSelectNavigationUsesCurrentGroupAvailability(t *testing.T) {
+	state := SelectState{Value: SelectSelection{"Apple", true}}
+	disabled, requests := false, 0
+	r := tester(func(c *ui.Context) {
+		SelectRoot(c, &state, SelectRootProps{OnValueChange: func(SelectSelection, *SelectChange) { requests++ }}, func(s *SelectScope) {
+			s.Trigger(c, SelectTriggerProps{Label: "Fruit"}, nil)
+			s.Content(c, SelectContentProps{}, func() {
+				s.List(c, SelectListProps{}, func() {
+					s.Item(c, "Apple", SelectItemProps{}, nil)
+					s.Group(c, "Seasonal fruit", func() { s.Item(c, "Blackberry", SelectItemProps{}, nil) }).Disabled(disabled)
+					s.Item(c, "Blueberry", SelectItemProps{}, nil)
+				})
+			})
+		})
+	})
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyDown)
+	if !selectSourceOption(t, r, "Apple").Focused {
+		t.Fatal("setup did not focus the selected row")
+	}
+	disabled = true
+	r.Key(0, ui.KeyDown)
+	if !selectSourceOption(t, r, "Blueberry").Focused {
+		t.Error("Down did not skip the group disabled in the input build")
+	}
+	r.Key(0, ui.KeyUp)
+	if !selectSourceOption(t, r, "Apple").Focused {
+		t.Error("Up did not skip the disabled group in reverse")
+	}
+	r.Type("bl")
+	if !selectSourceOption(t, r, "Blueberry").Focused || requests != 0 {
+		t.Error("typing in the popup did not highlight the available match without selecting")
+	}
+	r.Key(0, ui.KeyEscape)
+	disabled = false
+	r.Frame()
+	disabled = true
+	r.Type("bl")
+	if state.Open || state.Value.Value != "Blueberry" || requests != 1 {
+		t.Fatalf("closed typeahead did not use the current group: state=%+v requests=%d", state, requests)
+	}
+	disabled = false
+	r.Frame()
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyUp)
+	if !selectSourceOption(t, r, "Blackberry").Focused {
+		t.Fatal("the re-enabled group did not receive keyboard focus")
+	}
+	disabled = true
+	r.Frame()
+	if !selectSourceOption(t, r, "Blueberry").Focused || requests != 1 {
+		t.Fatal("disabling the focused group did not move focus to its available neighbor")
+	}
+}
+
 func TestSelectRechecksCurrentAvailabilityBeforeQueuedTriggerInput(t *testing.T) {
 	for _, mode := range []string{"root", "read-only", "trigger", "ancestor"} {
 		for _, input := range []string{"open", "typeahead"} {

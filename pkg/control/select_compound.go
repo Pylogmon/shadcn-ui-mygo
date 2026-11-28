@@ -118,9 +118,11 @@ type selectMountKey struct{ identity any }
 type selectItemKey struct{ value string }
 type selectIntent struct {
 	kind, value, reason string
-	open                bool
+	text                string
+	at                  time.Time
+	open, edge          bool
 	mouse               bool
-	tab                 int
+	tab, delta          int
 }
 type selectItemGeometry struct {
 	value     string
@@ -141,6 +143,7 @@ type selectRuntime struct {
 	active                                           string
 	hasActive                                        bool
 	options                                          []Option
+	nativeDisabled                                   map[string]bool
 	selected                                         []string
 	intents                                          []selectIntent
 	trigger, activeOption                            ui.Handle
@@ -275,7 +278,7 @@ func (f *selectFrame) resolveInput() {
 	intents := f.intents
 	f.intents = nil
 	for i, intent := range intents {
-		if intent.kind == "choose" && intent.reason == "item-press" {
+		if intent.kind == "move" || intent.kind == "activate" || intent.kind == "typeahead" && (s.open || f.manual) {
 			// Preserve input order while the current item slots are built.
 			f.itemIntents = intents[i:]
 			break
@@ -295,6 +298,7 @@ func (f *selectFrame) resolveInput() {
 }
 
 func (f *selectFrame) applyIntent(intent selectIntent) {
+	s := f.s
 	switch intent.kind {
 	case "open":
 		if intent.open && !f.s.enabled {
@@ -308,7 +312,26 @@ func (f *selectFrame) applyIntent(intent selectIntent) {
 			f.s.tab = intent.tab
 		}
 	case "choose":
-		f.choose(intent.value, intent.reason)
+		f.chooseRendered(intent.value)
+	case "activate":
+		if s.hasActive {
+			f.chooseRendered(s.active)
+		}
+	case "move":
+		if s.open && s.enabled {
+			s.move(intent.delta, intent.edge)
+		}
+	case "typeahead":
+		if !s.enabled || !s.open && s.multiple {
+			return
+		}
+		options := f.options
+		if s.open {
+			options = s.options
+		}
+		if match := s.match(intent.text, intent.at, options); match.Valid {
+			f.choose(match.Value, "typeahead")
+		}
 	}
 }
 
@@ -411,13 +434,30 @@ func (f *selectFrame) choose(value, reason string) {
 	}
 }
 
+func (f *selectFrame) chooseRendered(value string) {
+	if !f.s.open || !f.s.enabled || f.hidden {
+		return
+	}
+	for _, row := range f.items {
+		// Final group styles can disable an option after its Item call.
+		if row.option.Value == value && row.canChoose() {
+			f.choose(value, "item-press")
+			return
+		}
+	}
+}
+
+func (s *selectRuntime) canFocus(o Option, skipUnavailable bool) bool {
+	return !o.Separator && !s.nativeDisabled[o.Value] && (!o.Disabled || !skipUnavailable)
+}
+
 func (f *selectFrame) initialHighlight() {
 	s := f.s
 	s.active, s.hasActive = "", false
 	if len(s.selected) > 0 {
 		v := s.selected[len(s.selected)-1]
 		for _, o := range s.options {
-			if !o.Separator && o.Value == v && (!o.Disabled || !s.legacySkipDisabled) {
+			if o.Value == v && s.canFocus(o, s.legacySkipDisabled) {
 				s.active, s.hasActive = v, true
 				return
 			}
@@ -427,28 +467,23 @@ func (f *selectFrame) initialHighlight() {
 		s.move(s.openDirection, true)
 	}
 }
-func (s *selectRuntime) move(delta int, opening bool) {
+func (s *selectRuntime) move(delta int, edge bool) {
 	s.arrowDirection = 0
-	items := []Option{}
-	for _, o := range s.options {
-		if !o.Separator {
-			items = append(items, o)
-		}
-	}
+	items := s.options
 	i := -1
 	if delta < 0 {
 		i = len(items)
 	}
-	if !opening && s.hasActive {
+	if !edge && s.hasActive {
 		for j, o := range items {
-			if o.Value == s.active {
+			if !o.Separator && o.Value == s.active {
 				i = j
 				break
 			}
 		}
 	}
 	for at := i + delta; at >= 0 && at < len(items); at += delta {
-		if (opening || s.legacySkipDisabled) && items[at].Disabled {
+		if !s.canFocus(items[at], edge || s.legacySkipDisabled) {
 			continue
 		}
 		s.active, s.hasActive, s.moveFocus, s.reveal = items[at].Value, true, true, true
@@ -503,7 +538,7 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 			return true
 		}
 		if ev.Text != "" && ev.Mods&^(ui.Shift) == 0 && (s.open || !s.multiple) {
-			s.match(ev.Text, ev.Time)
+			s.intents = append(s.intents, selectIntent{kind: "typeahead", text: ev.Text, at: ev.Time})
 			return true
 		}
 		return false
@@ -534,9 +569,9 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	if ev.Mods != 0 {
 		return false
 	}
-	if ev.Key == ui.KeySpace && s.typeahead != "" && ev.Time.Sub(s.typeaheadAt) < selectTypeaheadTimeout {
+	if ev.Key == ui.KeySpace && s.typing(ev.Time) {
 		// Match once before the native button can treat Space as activation.
-		s.match(" ", ev.Time)
+		s.intents = append(s.intents, selectIntent{kind: "typeahead", text: " ", at: ev.Time})
 		s.typeaheadSpace = true
 		return true
 	}
@@ -557,25 +592,29 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 		s.intents = append(s.intents, selectIntent{kind: "open", reason: "escape-key"})
 		return true
 	case ui.KeyDown:
-		s.move(1, false)
+		s.intents = append(s.intents, selectIntent{kind: "move", delta: 1})
 		return true
 	case ui.KeyUp:
-		s.move(-1, false)
+		s.intents = append(s.intents, selectIntent{kind: "move", delta: -1})
 		return true
 	case ui.KeyHome, ui.KeyEnd:
 		delta := 1
 		if ev.Key == ui.KeyEnd {
 			delta = -1
 		}
-		s.move(delta, true)
+		s.intents = append(s.intents, selectIntent{kind: "move", delta: delta, edge: true})
 		return true
 	case ui.KeyEnter, ui.KeySpace:
-		if s.hasActive {
-			s.intents = append(s.intents, selectIntent{kind: "choose", value: s.active, reason: "item-press"})
-		}
+		s.intents = append(s.intents, selectIntent{kind: "activate"})
 		return true
 	}
 	return false
+}
+
+func (s *selectRuntime) typing(now time.Time) bool {
+	return s.typeahead != "" && now.Sub(s.typeaheadAt) < selectTypeaheadTimeout || slices.ContainsFunc(s.intents, func(intent selectIntent) bool {
+		return intent.kind == "typeahead" && now.Sub(intent.at) < selectTypeaheadTimeout
+	})
 }
 
 func (s *selectRuntime) resetTypeahead() {
@@ -583,9 +622,9 @@ func (s *selectRuntime) resetTypeahead() {
 	s.typeaheadStart, s.typeaheadMatch = SelectSelection{}, SelectSelection{}
 }
 
-func (s *selectRuntime) match(text string, now time.Time) {
+func (s *selectRuntime) match(text string, now time.Time, options []Option) SelectSelection {
 	if now.Sub(s.typeaheadAt) >= selectTypeaheadTimeout {
-		s.resetTypeahead()
+		s.typeahead = ""
 	}
 	s.typeaheadAt = now
 	lower := cases.Lower(language.Und)
@@ -594,8 +633,8 @@ func (s *selectRuntime) match(text string, now time.Time) {
 		if n := len(s.selected); n > 0 {
 			s.typeaheadStart = SelectSelection{s.selected[n-1], true}
 		}
-	} else if s.typeahead == text && utf8.RuneCountInString(text) == 1 && !slices.ContainsFunc(s.options, func(o Option) bool {
-		if o.Separator || o.Disabled {
+	} else if s.typeahead == text && utf8.RuneCountInString(text) == 1 && !slices.ContainsFunc(options, func(o Option) bool {
+		if !s.canFocus(o, true) {
 			return false
 		}
 		label := optionLabel(o)
@@ -608,26 +647,26 @@ func (s *selectRuntime) match(text string, now time.Time) {
 	}
 	s.typeahead += text
 	prefix := lower.String(s.typeahead)
-	start := slices.IndexFunc(s.options, func(o Option) bool {
+	start := slices.IndexFunc(options, func(o Option) bool {
 		return s.typeaheadStart.Valid && !o.Separator && o.Value == s.typeaheadStart.Value
 	})
-	for offset := range len(s.options) {
-		option := s.options[(start+1+offset)%len(s.options)]
-		if option.Separator || option.Disabled || !strings.HasPrefix(lower.String(optionLabel(option)), prefix) {
+	for offset := range len(options) {
+		option := options[(start+1+offset)%len(options)]
+		if !s.canFocus(option, true) || !strings.HasPrefix(lower.String(optionLabel(option)), prefix) {
 			continue
 		}
 		s.typeaheadMatch = SelectSelection{option.Value, true}
 		if s.open {
 			s.arrowDirection = 0
 			s.active, s.hasActive, s.moveFocus, s.reveal = option.Value, true, true, true
-		} else {
-			s.intents = append(s.intents, selectIntent{kind: "choose", value: option.Value, reason: "typeahead"})
+			return SelectSelection{}
 		}
-		return
+		return s.typeaheadMatch
 	}
 	if text != " " {
-		s.resetTypeahead()
+		s.typeahead = ""
 	}
+	return SelectSelection{}
 }
 
 func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func()) ui.Element {
@@ -1030,7 +1069,7 @@ func (b *SelectScope) Item(c *ui.Context, value string, p SelectItemProps, child
 	})
 	f.items = append(f.items, selectItemFrame{o, item, text, check})
 	if item.Clicked() && !f.hidden {
-		f.itemIntents = append(f.itemIntents, selectIntent{kind: "choose", value: value, reason: "item-press"})
+		f.itemIntents = append(f.itemIntents, selectIntent{kind: "choose", value: value})
 	}
 	return item
 }
@@ -1411,15 +1450,11 @@ func (f *selectFrame) finish() {
 		f.group = ui.Element{}
 	}()
 	s := f.s
-	var rendered []Option
-	if f.panel.Valid() {
-		rendered = make([]Option, 0, len(f.items))
-		for _, item := range f.items {
-			rendered = append(rendered, item.option)
-		}
-		if f.manual {
-			f.options = rendered
-		}
+	previous := s.options
+	f.syncRenderedOptions()
+	if s.opening && len(f.itemIntents) != 0 {
+		f.updateOptionFocus(previous)
+		s.opening = false
 	}
 	f.validateOptions()
 	mouseReleased := s.mousePress.released
@@ -1430,14 +1465,6 @@ func (f *selectFrame) finish() {
 		f.applyPointer(pointer.Point.X, pointer.Point.Y, pointer.Released, pointer.Held, pointer.Dragged)
 	}
 	for _, intent := range f.itemIntents {
-		if intent.kind == "choose" && intent.reason == "item-press" {
-			// Final group styles can disable an option after its Item call.
-			if !s.open || !s.enabled || f.hidden || !slices.ContainsFunc(f.items, func(row selectItemFrame) bool {
-				return row.option.Value == intent.value && row.canChoose()
-			}) {
-				continue
-			}
-		}
 		f.applyIntent(intent)
 	}
 	if (mouseReleased && openBeforeMouse != s.open) || ((mouseReleased || len(f.itemIntents) != 0) && f.changed) {
@@ -1460,14 +1487,41 @@ func (f *selectFrame) finish() {
 		}
 		f.c.Invalidate()
 	}
-	previous := s.options
-	if s.open && f.panel.Valid() && !f.hidden {
-		s.options = rendered
-	} else {
+	if openBeforeMouse && !s.open {
 		s.options = slices.Clone(f.options)
 	}
 	f.selected()
 	f.updateOptionFocus(previous)
+	f.renderSelection()
+}
+
+func (f *selectFrame) syncRenderedOptions() {
+	s := f.s
+	clear(s.nativeDisabled)
+	if f.panel.Valid() {
+		rendered := make([]Option, 0, len(f.items))
+		for _, row := range f.items {
+			rendered = append(rendered, row.option)
+			if row.item.IsDisabled() {
+				if s.nativeDisabled == nil {
+					s.nativeDisabled = make(map[string]bool)
+				}
+				s.nativeDisabled[row.option.Value] = true
+			}
+		}
+		if f.manual {
+			f.options = rendered
+		}
+		if s.open && !f.hidden {
+			s.options = rendered
+			return
+		}
+	}
+	s.options = slices.Clone(f.options)
+}
+
+func (f *selectFrame) renderSelection() {
+	s := f.s
 	for _, v := range f.values {
 		v.text.Children(func() { ui.Text(f.c, f.valueText(v.placeholder)).SingleLine() })
 	}
@@ -1535,7 +1589,7 @@ func (f *selectFrame) updateOptionFocus(previous []Option) {
 		f.initialHighlight()
 		if !s.hasActive && f.itemAligned && s.openDirection == 0 {
 			for _, option := range s.options {
-				if !option.Disabled || !s.legacySkipDisabled {
+				if s.canFocus(option, s.legacySkipDisabled) {
 					s.active, s.hasActive = option.Value, true
 					break
 				}
@@ -1554,7 +1608,7 @@ func (f *selectFrame) updateOptionFocus(previous []Option) {
 		match := func(o Option) bool { return !o.Separator && o.Value == s.active }
 		previousIndex := slices.IndexFunc(previous, match)
 		currentIndex := slices.IndexFunc(s.options, match)
-		if currentIndex >= 0 && (!s.legacySkipDisabled || !s.options[currentIndex].Disabled) {
+		if currentIndex >= 0 && s.canFocus(s.options[currentIndex], s.legacySkipDisabled) {
 			if previousIndex >= 0 && previousIndex != currentIndex {
 				s.moveFocus, s.reveal = true, true
 			}
@@ -1564,12 +1618,12 @@ func (f *selectFrame) updateOptionFocus(previous []Option) {
 	}
 	// A removed row gives focus to the next enabled row at its former index,
 	// or the nearest preceding row at the end of the list.
-	next := slices.IndexFunc(s.options[start:], func(o Option) bool { return !o.Disabled })
+	next := slices.IndexFunc(s.options[start:], func(o Option) bool { return s.canFocus(o, true) })
 	if next >= 0 {
 		next += start
 	} else {
 		for i := start - 1; i >= 0; i-- {
-			if !s.options[i].Disabled {
+			if s.canFocus(s.options[i], true) {
 				next = i
 				break
 			}
