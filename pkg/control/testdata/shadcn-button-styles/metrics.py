@@ -1,4 +1,4 @@
-"""Print button or input fixture metrics from a directory of verified shadcn CSS."""
+"""Print button, input or OTP fixture metrics from verified shadcn CSS."""
 
 import hashlib
 import json
@@ -117,7 +117,41 @@ def input_metrics(source, digest):
     }
 
 
-extract = input_metrics if sys.argv[2:] == ["input"] else button_metrics
+def otp_metrics(source, digest):
+    def classes(suffix):
+        rule = r"^  \.cn-input-otp" + re.escape(suffix) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def number(rule, pattern, factor=1):
+        found = re.search(pattern, rule)
+        return float(found.group(1)) * factor if found else 0
+
+    group, slot, separator = [classes(suffix) for suffix in ("-group", "-slot", "-separator")]
+    light = number(slot, r"(?:^| )bg-input/(\d+)", .01)
+    dark = re.search(r"dark:bg-input/(\d+)", slot)
+    text_size = re.search(r"(?:^| )text-(sm|xs)(/relaxed)?", slot)
+    return {
+        "sourceSHA256": digest,
+        "slotSize": number(slot, r"(?:^| )size-([\d.]+)", 4),
+        "slotGap": number(group, r"(?:^| )gap-([\d.]+)", 4),
+        "gap": number(classes(""), r"(?:^| )gap-([\d.]+)", 4),
+        "separatorSize": number(separator, r"\]:size-([\d.]+)", 4),
+        "font": 12 if text_size.group(1) == "xs" else 14,
+        "lineHeight": 1.625 if text_size.group(2) else 4 / 3 if text_size.group(1) == "xs" else 20 / 14,
+        "radius": radius[re.search(r"(?:^| )rounded-([0-9a-z]+)", group).group(1)],
+        "background": light,
+        "darkBackground": int(dark.group(1)) / 100 if dark else light,
+        "ringWidth": number(slot, r"data-\[active=true\]:ring-(?:\[)?(\d+)"),
+        "groupRingWidth": number(group, r"has-aria-invalid:ring-(?:\[)?(\d+)"),
+        "ringAlpha": number(slot, r"data-\[active=true\]:ring-ring/(\d+)", .01),
+        "duration": int(number(slot, r"(?:^| )duration-(\d+)")),
+        "underline": "border-b-input" in slot.split(),
+        "shadow": "shadow-xs" in slot.split(),
+    }
+
+
+extractors = {"input": input_metrics, "otp": otp_metrics}
+extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):
     path = css_dir / name

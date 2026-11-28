@@ -18,7 +18,7 @@ Vega 的默认 Input 高度为 36 DIP，XS、Small、Large 分别为 24、32、4
 
 ## 按钮与输入样式
 
-`theme.Controller.Style` 和 `theme.Tokens.Style` 可以选择固定 shadcn 的八套样式。Input、Textarea、InputGroup 和使用 `StyleInput` 的类型化输入跟随同一设置。Mira 的默认单行输入与按钮均为 28 DIP。Sera 的输入只在底部绘制边线，焦点和校验错误也通过这条线呈现。切换样式时，原生编辑器保留当前草稿、焦点和选区。
+`theme.Controller.Style` 和 `theme.Tokens.Style` 可以选择固定 shadcn 的八套样式。Input、Textarea、InputGroup、InputOTP 和使用 `StyleInput` 的类型化输入跟随同一设置。Mira 的默认单行输入与按钮均为 28 DIP。Sera 的输入只在底部绘制边线，焦点和校验错误也通过这条线呈现。切换样式时，原生编辑器保留当前草稿、焦点和选区。 [验证码槽位与样式](input-otp.md#槽位与样式)
 
 Gallery 的「按钮与输入样式」会把选择记录在预设的 `style` 字段。导入含 `buttonStyle` 的旧 Gallery 预设时，会把原来的选项迁移为共享样式。 [固定样式度量](../pkg/control/testdata/shadcn-input/style-metrics.json)
 

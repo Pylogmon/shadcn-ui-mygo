@@ -26,7 +26,13 @@ control.Field(c, control.FieldProps{
 
 `Traits` 省略时，原生编辑器请求数字键盘和系统的一次性验证码填充。需要用户在软键盘键入字母时，可设置 `Traits: &control.TextInputTraits{Autofill: ui.AutofillOneTimeCode}`，使用默认的文字键盘并保留填充提示。Gallery 的字母数字示例使用这项设置。系统填充进入同一编辑器，并沿用字符和长度校验。键盘提示不限制硬件输入与粘贴内容。[软键盘与系统填充](text-input.md#软键盘与系统填充)
 
-Groups 控制分组，未设置 Length 时可由组大小推导总长。默认槽位 36×36 DIP，组间 Gap 为 8 DIP，可覆盖分隔符、SlotContent、宽高和间距。自定义槽位收到实际字符、活动选择、caret、错误与组首末状态；视觉槽位不创建额外键盘停靠点或可访问目标。
+## 槽位与样式
+
+槽位跟随 `theme.Tokens.Style`。Mira 为 28×28 DIP，Lyra、Nova 和 Rhea 为 32×32 DIP，Vega、Maia 和 Luma 为 36×36 DIP，Sera 为 40×40 DIP。Sera 同组槽位相隔 4 DIP，仅在底边显示边框、焦点和错误状态。其他样式的同组槽位相接，并各自使用上游的圆角和焦点环。 [固定样式度量](../pkg/control/testdata/input-otp/style-metrics.json)
+
+`Groups` 控制分组，省略 `Length` 时用各组大小推导总长。默认 `Gap` 为 8 DIP，应用可覆盖组与分隔符之间的间距，并指定槽位宽高、分隔符和槽位内容。自定义槽位收到实际尺寸、字符、活动选择、caret、错误和组首末状态。键盘焦点和辅助技术使用同一个原生编辑器。
+
+## 编辑行为
 
 OnChange 报告接受的原生文字变化，应用直接替换值不报告；OnComplete 仅在变化前不满、变化后满长时触发。初始满值及满值替换不重复完成；应用把不满值改为满值也符合上游完成契约。回调在当前父帧执行，回调自己替换的受控值会在下一帧同步。
 

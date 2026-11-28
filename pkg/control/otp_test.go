@@ -1,8 +1,11 @@
 package control
 
 import (
+	"encoding/json"
 	"fmt"
+	"image/color"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +22,129 @@ func TestOTPUsesVegaSlotSize(t *testing.T) {
 	field, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
 	if !ok || field.Bounds.H != 36 {
 		t.Fatalf("Vega slot height should be 36 DIPs: %+v", field)
+	}
+}
+
+func TestOTPStylesMatchFixedCSS(t *testing.T) {
+	data, err := os.ReadFile("testdata/input-otp/style-metrics.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type metrics struct {
+		SourceSHA256                                            string
+		SlotSize, SlotGap, Gap, SeparatorSize, Font, LineHeight float32
+		Radius, Background, DarkBackground                      float32
+		RingWidth, GroupRingWidth, RingAlpha                    float32
+		Duration                                                int64
+		Underline, Shadow                                       bool
+	}
+	var fixture map[theme.Style]metrics
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	styles := theme.Styles()
+	if len(styles) != len(fixture) {
+		t.Fatal("OTP style inventory differs from fixed CSS")
+	}
+	for _, style := range styles {
+		t.Run(string(style), func(t *testing.T) {
+			want, look := fixture[style], otpVisualStyle(style)
+			got := metrics{
+				SourceSHA256: want.SourceSHA256,
+				SlotSize:     look.height, SlotGap: look.slotGap, Gap: otpGroupGap, SeparatorSize: look.separatorSize,
+				Font: look.font, LineHeight: look.lineHeight, Radius: look.radius,
+				Background: look.background, DarkBackground: look.darkBackground,
+				RingWidth: look.ringWidth, GroupRingWidth: look.ringWidth, RingAlpha: look.ringAlpha,
+				Duration: look.duration.Milliseconds(), Underline: look.underline, Shadow: look.shadow,
+			}
+			if len(want.SourceSHA256) != 64 || got != want {
+				t.Fatalf("profile=%+v\nfixed CSS=%+v", got, want)
+			}
+			tokens := theme.Light()
+			tokens.Style = style
+			value := ""
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Scope(c, tokens).Children(func() {
+					InputOTP(c, &value, InputOTPProps{Groups: []int{3, 3},
+						SlotContent: func(c *ui.Context, slot InputOTPSlotProps) {
+							InputOTPSlot(c, slot).Label(fmt.Sprintf("Slot %d", slot.Index))
+						},
+						Separator: func(c *ui.Context, _ int) { InputOTPSeparator(c).Label("Separator") },
+					})
+				})
+			}, 350, 120)
+			editor, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
+			wantWidth := 6*want.SlotSize + 4*want.SlotGap + 2*want.Gap + want.SeparatorSize
+			if !ok || editor.Bounds.W != wantWidth || editor.Bounds.H != want.SlotSize {
+				t.Fatalf("native editor bounds=%+v, want %g×%g", editor.Bounds, wantWidth, want.SlotSize)
+			}
+			for i := range 6 {
+				slot, ok := r.Find(fmt.Sprintf("Slot %d", i))
+				x := editor.Bounds.X + float32(i%3)*(want.SlotSize+want.SlotGap)
+				if i >= 3 {
+					x += 3*want.SlotSize + 2*want.SlotGap + 2*want.Gap + want.SeparatorSize
+				}
+				if !ok || slot.X != x || slot.W != want.SlotSize || slot.H != want.SlotSize {
+					t.Fatalf("slot %d bounds=%+v, want x=%g size=%g", i, slot, x, want.SlotSize)
+				}
+			}
+			separator, ok := r.Find("Separator")
+			if !ok || separator.W != want.SeparatorSize || separator.X != editor.Bounds.X+3*want.SlotSize+2*want.SlotGap+want.Gap {
+				t.Fatalf("separator bounds=%+v", separator)
+			}
+		})
+	}
+}
+
+func TestOTPSeraKeepsRTLSelectionAndPaintsBottomBorders(t *testing.T) {
+	tokens := theme.Light()
+	tokens.Background = ui.RGB(255, 255, 255)
+	tokens.Ring, tokens.Destructive = ui.RGB(20, 80, 150), ui.RGB(170, 40, 50)
+	value, invalid := "123456", false
+	var selection [2]int
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Scope(c, tokens).Fill().Padding(12).Background(tokens.Background).Children(func() {
+			input := InputOTP(c, &value, InputOTPProps{Groups: []int{3, 3}, Invalid: invalid, HideSeparators: true,
+				SlotContent: func(c *ui.Context, slot InputOTPSlotProps) {
+					InputOTPSlot(c, slot).Label(fmt.Sprintf("RTL slot %d", slot.Index))
+				},
+			})
+			selection[0], selection[1] = input.TextSelection()
+		})
+	}, 350, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.SetDirection(ui.RightToLeft)
+	third, _ := r.Find("RTL slot 2")
+	r.ClickAt(third.X+18, third.Y+18)
+	tokens.Style = theme.StyleSera
+	r.Frame()
+	if !r.Focused("One-time code") || selection != [2]int{2, 3} {
+		t.Fatalf("restyling changed native focus or selection: %v", selection)
+	}
+	third, _ = r.Find("RTL slot 2")
+	fourth, _ := r.Find("RTL slot 3")
+	if third.W != 40 || third.X-(fourth.X+fourth.W) != 8 {
+		t.Fatalf("RTL group spacing with hidden separators: third=%+v fourth=%+v", third, fourth)
+	}
+	x, top, bottom := int(third.X+20), int(third.Y), int(third.Y+39)
+	img := r.Image()
+	if got := img.RGBAAt(x, top); got != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatalf("Sera painted an inactive edge or outer ring at the top: %v", got)
+	}
+	if got := img.RGBAAt(x, bottom); got != (color.RGBA{20, 80, 150, 255}) {
+		t.Fatalf("Sera did not paint the focused bottom edge: %v", got)
+	}
+	invalid = true
+	r.Frame()
+	if got := r.Image().RGBAAt(x, bottom); got != (color.RGBA{170, 40, 50, 255}) {
+		t.Fatalf("Sera did not paint the invalid bottom edge: %v", got)
+	}
+	r.Type("A")
+	if value != "12A456" {
+		t.Fatalf("typing did not use the retained selection: %q", value)
+	}
+	r.ClickAt(fourth.X+20, fourth.Y+20)
+	if selection != [2]int{3, 4} {
+		t.Fatalf("clicking a Sera slot selected the wrong RTL range: %v", selection)
 	}
 }
 

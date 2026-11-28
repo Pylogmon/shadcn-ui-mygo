@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorOTPCompositionSearchEditAndPageReturn(t *testing.T) {
@@ -46,8 +47,14 @@ func TestCreatorOTPCompositionSearchEditAndPageReturn(t *testing.T) {
 		t.Fatal("the source native OTP did not update its independent draft")
 	}
 	navigate("Badge", "content")
+	s.Config.Style = theme.StyleSera
 	navigate("InputOTP", "controls")
-	if code().Value != "987654" || *s.otpCompositions.drafts["demo"] != "987654" || s.otpCompositions.recipe != "demo" || s.OTP != oldOTP {
+	a = code()
+	if a.Value != "987654" || *s.otpCompositions.drafts["demo"] != "987654" || s.otpCompositions.recipe != "demo" || s.OTP != oldOTP {
 		t.Fatal("OTP page return lost its source draft or changed the original OTP model")
+	}
+	const seraSlotSize, seraSlotGap = 40, 4
+	if a.Bounds.W != 6*seraSlotSize+5*seraSlotGap || a.Bounds.H != seraSlotSize {
+		t.Fatalf("Gallery OTP did not adopt the Sera slot size and spacing: %+v", a.Bounds)
 	}
 }

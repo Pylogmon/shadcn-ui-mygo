@@ -39,7 +39,8 @@ type InputOTPProps struct {
 	// Groups splits the slots; when Length is zero it supplies the total.
 	// Invalid group sizes fall back to one group and expose Invalid.
 	Groups []int
-	// Zero dimensions use Vega's 36 DIPs. A nil Gap uses 8 DIPs.
+	// Zero dimensions use the current style's slot size. A nil Gap uses
+	// 8 DIPs between adjacent groups and separators.
 	SlotWidth, SlotHeight float32
 	Gap                   *float32
 	// Callbacks paint inert content; native input remains owned by this editor.
@@ -68,6 +69,33 @@ type otpVisualKey struct{}
 // range. Invalid counts render a usable single group instead of allocating
 // or looping in proportion to an accidental unbounded Length.
 const otpSlotLimit = 4096
+const otpGroupGap = 8
+
+type otpStyle struct {
+	inputStyle
+	slotGap, separatorSize, font, lineHeight float32
+}
+
+func otpVisualStyle(style theme.Style) otpStyle {
+	style = style.Normalized()
+	s := otpStyle{inputStyle: inputStyles[style], separatorSize: 16, font: 14, lineHeight: 20.0 / 14}
+	switch style {
+	case theme.StyleLyra:
+		s.font, s.lineHeight = 12, 4.0/3
+	case theme.StyleMira:
+		s.font, s.lineHeight = 12, 1.625
+	case theme.StyleSera:
+		s.slotGap, s.separatorSize = 4, 14
+	}
+	return s
+}
+
+func otpErrorRing(t *theme.Tokens) ui.Color {
+	if t.Dark {
+		return t.Destructive.Alpha(.4)
+	}
+	return t.Destructive.Alpha(.2)
+}
 
 type otpPaste struct{ raw, transformed string }
 type otpSelection struct{ anchor, caret int }
@@ -234,15 +262,16 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	n, groups, valid := otpGroups(p)
 	t := theme.TokensOf(c)
+	style := otpVisualStyle(t.Style)
 	slotWidth, slotHeight := p.SlotWidth, p.SlotHeight
 	for _, dimension := range []*float32{&slotWidth, &slotHeight} {
 		if *dimension == 0 {
-			*dimension = 36
+			*dimension = style.height
 		} else if *dimension < 0 || math.IsNaN(float64(*dimension)) || math.IsInf(float64(*dimension), 0) {
-			*dimension, valid = 36, false
+			*dimension, valid = style.height, false
 		}
 	}
-	gap := float32(8)
+	gap := float32(otpGroupGap)
 	if p.Gap != nil {
 		if *p.Gap < 0 || math.IsNaN(float64(*p.Gap)) || math.IsInf(float64(*p.Gap), 0) {
 			valid = false
@@ -250,23 +279,24 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 			gap = *p.Gap
 		}
 	}
-	between64 := float64(gap)
+	gapCount, separatorWidth := 1.0, 0.0
 	if !p.HideSeparators {
-		between64 = between64*2 + 16
+		gapCount, separatorWidth = 2, float64(style.separatorSize)
 	}
-	width64 := float64(n)*float64(slotWidth) + float64(len(groups)-1)*between64
-	if between64 > math.MaxFloat32 || width64 > math.MaxFloat32 {
+	innerWidth := float64(n-len(groups)) * float64(style.slotGap)
+	geometry := func() (width, between float64) {
+		between = gapCount*float64(gap) + separatorWidth
+		return float64(n)*float64(slotWidth) + innerWidth + float64(len(groups)-1)*between, between
+	}
+	totalWidth, between := geometry()
+	if between > math.MaxFloat32 || totalWidth > math.MaxFloat32 {
 		// Individually finite float32 inputs can still overflow once groups
 		// and separators combine. Never send infinite bounds to native AX,
 		// layout or the painter.
-		slotWidth, slotHeight, gap, valid = 36, 36, 8, false
-		between64 = float64(gap)
-		if !p.HideSeparators {
-			between64 = between64*2 + 16
-		}
-		width64 = float64(n)*float64(slotWidth) + float64(len(groups)-1)*between64
+		slotWidth, slotHeight, gap, valid = style.height, style.height, otpGroupGap, false
+		totalWidth, between = geometry()
 	}
-	width, between := float32(width64), float32(between64)
+	width := float32(totalWidth)
 	root := ui.Box(c).Size(width, slotHeight).Shrink(0).AlignSelf(p.AlignSelf).Disabled(p.Disabled).DimDisabled(false)
 	if p.Disabled {
 		root.Opacity(.5)
@@ -278,14 +308,17 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 		s.syncExternal = false
 	}
 	s.positions = slices.Grow(s.positions[:0], n)
-	x := float32(0)
+	x := 0.0
 	for gi, count := range groups {
 		if gi > 0 {
 			x += between
 		}
-		for range count {
-			s.positions = append(s.positions, x)
-			x += slotWidth
+		for local := range count {
+			if local > 0 {
+				x += float64(style.slotGap)
+			}
+			s.positions = append(s.positions, float32(x))
+			x += float64(slotWidth)
 		}
 	}
 	if c.Direction() == ui.RightToLeft {
@@ -297,7 +330,7 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 	s.rtl = c.Direction() == ui.RightToLeft
 	var input ui.Element
 	root.Children(func() {
-		input = ui.TextInputBase(c.Key(otpInputKey{}), &s.editValue).Absolute().Fill().Opacity(0).Padding(0).Font("monospace").FontSize(14).
+		input = ui.TextInputBase(c.Key(otpInputKey{}), &s.editValue).Absolute().Fill().Opacity(0).Padding(0).Font("monospace").FontSize(style.font).
 			FocusRing(false).Disabled(p.Disabled).ReadOnly(p.ReadOnly).Invalid(p.Invalid || !valid).CaretWidth(0)
 		traits := TextInputTraits{Keyboard: ui.KeyboardNumber, Autofill: ui.AutofillOneTimeCode}
 		if p.Traits != nil {
@@ -446,7 +479,7 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 			index := 0
 			for gi, count := range groups {
 				if gi > 0 && !p.HideSeparators {
-					ui.Box(c.Key(otpSeparatorKey{gi})).Width(16).Height(slotHeight).Center().Children(func() {
+					ui.Box(c.Key(otpSeparatorKey{gi})).Width(style.separatorSize).Height(slotHeight).Center().Children(func() {
 						if p.Separator != nil {
 							p.Separator(c, index)
 						} else {
@@ -454,13 +487,9 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 						}
 					})
 				}
-				group := ui.Row(c.Key(otpGroupKey{gi})).Gap(0).Radius(t.RadiusMD())
-				if p.Invalid || !valid {
-					alpha := float32(.2)
-					if t.Dark {
-						alpha = .4
-					}
-					group.Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
+				group := ui.Row(c.Key(otpGroupKey{gi})).Gap(style.slotGap).Radius(t.Radius * style.radius)
+				if style.ringWidth > 0 && (p.Invalid || !valid) {
+					group.Shadow(0, 0, 0, style.ringWidth, otpErrorRing(t))
 				}
 				group.Children(func() {
 					for local := range count {
@@ -494,52 +523,65 @@ func InputOTP(c *ui.Context, value *string, p InputOTPProps) ui.Element {
 
 func InputOTPSlot(c *ui.Context, p InputOTPSlotProps) ui.Element {
 	t := theme.TokensOf(c)
+	style := otpVisualStyle(t.Style)
 	width, height := p.Width, p.Height
 	for _, dimension := range []*float32{&width, &height} {
 		if *dimension <= 0 || math.IsNaN(float64(*dimension)) || math.IsInf(float64(*dimension), 0) {
-			*dimension = 36
+			*dimension = style.height
 		}
 	}
-	bg := ui.Transparent
+	fill := style.background
 	if t.Dark {
-		bg = t.Input.Alpha(.3)
+		fill = style.darkBackground
 	}
-	border := t.Input
+	border, ring := t.Input, t.Ring.Alpha(style.ringAlpha)
 	if p.Invalid {
-		border = t.Destructive
+		border, ring = t.Destructive, otpErrorRing(t)
+		if style.underline && t.Dark {
+			border = border.Alpha(.5)
+		}
+	} else if p.Active {
+		border = t.Ring
 	}
-	root := motion.ApplyTransition(c, ui.Box(c).Size(width, height).Border(1, border).BorderWidth(1, 1, 1, 0).Background(bg).TextColor(t.Foreground).Center().FontSize(14)).AccessHidden(true).IgnoreInput(true)
-	if c.Direction() == ui.RightToLeft {
-		root.BorderWidth(1, 0, 1, 1)
-	}
-	if p.First {
+	root := ui.Box(c).Size(width, height).Border(1, border).Background(t.Input.Alpha(fill)).
+		TextColor(t.Foreground).Center().FontSize(style.font).LineHeight(style.lineHeight).AccessHidden(true).IgnoreInput(true)
+	switch {
+	case style.underline:
+		root.BorderWidth(0, 0, 1, 0)
+	case p.First || p.Active:
 		root.BorderWidth(1)
+	case c.Direction() == ui.RightToLeft:
+		root.BorderWidth(1, 0, 1, 1)
+	default:
+		root.BorderWidth(1, 1, 1, 0)
 	}
-	radius := t.RadiusMD()
+	if p.Active {
+		root.ZIndex(1)
+	}
+	if p.Active && style.ringWidth > 0 {
+		root.Shadow(0, 0, 0, style.ringWidth, ring)
+	} else if style.shadow {
+		root.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+	}
+	radius := t.Radius * style.radius
 	left, right := p.First, p.Last
 	if c.Direction() == ui.RightToLeft {
 		left, right = right, left
 	}
-	if left {
+	switch {
+	case left && right:
+		root.Radius(radius)
+	case left:
 		root.Radius(radius, 0, 0, radius)
-	}
-	if right {
+	case right:
 		root.Radius(0, radius, radius, 0)
 	}
-	if left && right {
-		root.Radius(radius)
-	}
-	if p.Active {
-		ring := t.Ring.Alpha(.5)
-		border = t.Ring
-		if p.Invalid {
-			border = t.Destructive
-			ring = t.Destructive.Alpha(.2)
-			if t.Dark {
-				ring = t.Destructive.Alpha(.4)
-			}
+	if !motion.Reduced(c) {
+		transition := motion.Transition(c)
+		if style.duration > 0 {
+			transition.Duration = style.duration
 		}
-		root.Border(1, border).ZIndex(1).Shadow(0, 0, 0, 3, ring)
+		root.Transition(transition)
 	}
 	caretState := ui.Local(root, "caret", func() struct {
 		active bool
@@ -583,5 +625,9 @@ func InputOTPSlot(c *ui.Context, p InputOTPSlotProps) ui.Element {
 }
 
 func InputOTPSeparator(c *ui.Context) ui.Element {
-	return ui.Box(c).Size(16, 16).Center().AccessHidden(true).Children(func() { ui.Box(c).Width(10).Height(1).Background(theme.TokensOf(c).Foreground) })
+	t := theme.TokensOf(c)
+	size := otpVisualStyle(t.Style).separatorSize
+	return ui.Box(c).Size(size, size).Center().AccessHidden(true).Children(func() {
+		ui.Box(c).Width(size * 10 / 16).Height(1).Background(t.Foreground)
+	})
 }
