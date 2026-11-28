@@ -2,10 +2,12 @@ package display
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestDataTableSelectionPersistsAcrossPagesAndSort(t *testing.T) {
@@ -121,6 +123,92 @@ func TestDataTablePageCheckboxUsesTheCurrentToolbarFilter(t *testing.T) {
 	tt.Release(x, y)
 	if state.Selection.Len() != 2 || !state.Selection.Has(1) || !state.Selection.Has(3) || tt.HasText("Ant") {
 		t.Fatalf("the header selected old rows after the toolbar filtered the page: selection=%v", slices.Collect(state.Selection.All()))
+	}
+}
+
+func TestDataTablePagerResizesPagesAndKeepsFocusAtTheBoundaries(t *testing.T) {
+	p := records()
+	p.Rows = nil
+	for i := 1; i <= 56; i++ {
+		p.Rows = append(p.Rows, testRecord{ID: i, Name: fmt.Sprintf("Record %d", i)})
+	}
+	p.Searchable, p.Selectable, p.Height = true, true, 240
+	p.Label = "Records"
+	state := DataTableState{Page: 3}
+	state.Selection.Add(2)
+	state.Selection.Add(31)
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		c.DisableAnimations()
+		ui.Column(c).Padding(16).Children(func() { DataTable(c, &state, p) })
+	}, 1100, 520)
+	trigger, ok := tt.AccessByRole(ui.RoleComboBox, "Rows per page")
+	if !ok || trigger.Value != "10" || !tt.HasText("Page 4 of 6") {
+		t.Fatalf("missing the default page size or count: %+v", trigger)
+	}
+	clickAccessible(t, tt, ui.RoleComboBox, "Rows per page")
+	for _, label := range []string{"10", "20", "25", "30", "40", "50"} {
+		if _, ok := tt.AccessByRole(ui.RoleOption, label); !ok {
+			t.Fatalf("missing page size %s", label)
+		}
+	}
+	clickAccessible(t, tt, ui.RoleOption, "25")
+	page, _ := DataRows(&state, p)
+	if state.PageSize != 25 || state.Page != 1 || !slices.Contains(page, p.Rows[30]) || !tt.HasText("Page 2 of 3") || !state.Selection.Has(2) || !state.Selection.Has(31) {
+		t.Fatalf("resizing did not keep the old top row and selection: page=%d size=%d rows=%v", state.Page, state.PageSize, page)
+	}
+	box, _ := tt.AccessByRole(ui.RoleTable, "Records")
+	tt.Scroll(box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2, 0, 600)
+	if first, _ := state.List.Visible(); first <= 0 {
+		t.Fatal("the table did not scroll away from its first row")
+	}
+	displayClick(t, tt, "Go to last page")
+	if state.Page != 2 || !tt.Focused("Page 3 of 3") {
+		t.Fatal("the final page did not take focus from its disabled button")
+	}
+	if first, _ := state.List.Visible(); first != 0 {
+		t.Fatalf("the new page inherited the previous page's scroll position: first visible row %d", first)
+	}
+	displayClick(t, tt, "Go to first page")
+	if state.Page != 0 || !tt.Focused("Page 1 of 3") {
+		t.Fatal("the first page did not take focus from its disabled button")
+	}
+	displayClick(t, tt, "Next")
+	clickAccessible(t, tt, ui.RoleComboBox, "Rows per page")
+	tt.Key(0, ui.KeyEscape)
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Go to first page") {
+		t.Fatal("the wide pager's first-page button was not in keyboard order")
+	}
+	tt.SetSize(600, 520)
+	if _, shown := tt.AccessByRole(ui.RoleButton, "Go to first page"); shown || !tt.Focused("Page 2 of 3") {
+		t.Fatal("shrinking did not hide the endpoint and preserve focus on the page status")
+	}
+	displayClick(t, tt, "Filter rows")
+	tt.Type("no results here")
+	previous, _ := tt.AccessByRole(ui.RoleButton, "Previous")
+	next, _ := tt.AccessByRole(ui.RoleButton, "Next")
+	if !tt.HasText("Page 0 of 0") || !previous.Disabled || !next.Disabled || state.Page != 0 {
+		t.Fatalf("empty results left an operable page navigation: page=%d previous=%+v next=%+v", state.Page, previous, next)
+	}
+}
+
+func TestDataTablePageSizeClampsStalePagesWithoutOverflow(t *testing.T) {
+	state := DataTableState{Page: math.MaxInt, PageSize: math.MaxInt - 1}
+	if pages := state.PageCount(math.MaxInt); pages != 2 {
+		t.Fatalf("page count at the largest row count = %d", pages)
+	}
+	state.SetPageSize(25, math.MaxInt)
+	if state.Page != (math.MaxInt-1)/25 || state.PageSize != 25 {
+		t.Fatalf("resizing a stale page at the integer limit: page=%d size=%d", state.Page, state.PageSize)
+	}
+	state.SetPageSize(0, 4)
+	if state.Page != (math.MaxInt-1)/25 || state.PageSize != 25 {
+		t.Fatal("a nonpositive size mutated the current pagination settings")
+	}
+	state.SetPageSize(20, 0)
+	if state.Page != 0 || state.PageCount(0) != 0 || state.PageSize != 20 {
+		t.Fatalf("resizing empty results: page=%d size=%d", state.Page, state.PageSize)
 	}
 }
 

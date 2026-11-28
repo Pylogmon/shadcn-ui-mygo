@@ -47,6 +47,12 @@ TableWith提供真实Table/Row/Cell/ColumnHeader/RowHeader、索引与跨列语�
 
 搜索或 `Toolbar` 更新筛选条件后，表头和表体使用同一批当前页数据。`List.HeaderCell` 仍可定制各列表头。
 
+## Data Table 分页
+
+分页器默认提供 10、20、25、30、40、50 条。应用传入的当前条数也会在菜单中显示。切换条数后，新的一页会包含上一页的第一行，按行键保存的勾选会保留。找不到结果时显示 `Page 0 of 0` 并禁用翻页按钮。 [shadcn/ui 分页示例](https://ui.shadcn.com/docs/components/base/data-table#pagination) · [TanStack 分页实现](https://github.com/TanStack/table/blob/v8.21.3/packages/table-core/src/features/RowPagination.ts)
+
+上一页和下一页可用键盘操作。窗口宽度达到 1024 DIP 时会显示首页和末页按钮。焦点所在的按钮在边界禁用或因窗口缩小而隐藏时，焦点会移到页码。自定义分页器可以把 `DataRows` 返回的筛选后行数传给 `DataTableState.PageCount` 和 `SetPageSize`。
+
 ## Gallery 上游示例
 
 在 Gallery 搜索 **Table** 或 **表格** 可直达 12 个配置，包括文档的发票、用法、页脚、行操作、英阿希三语，以及 Create 的基础表格、页脚、人员、徽标、行操作、下拉选择和数字输入。首次打开显示七条发票。带页脚的示例保留三列跨度和源中写死的 `$2,500.00`，三条发票的配置也使用该原值。

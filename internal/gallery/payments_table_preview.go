@@ -267,7 +267,7 @@ func (p *paymentsPreviewState) rowMenu(c *ui.Context, host *desktop.Host, v paym
 }
 
 func (p *paymentsPreviewState) pager(c *ui.Context, host *desktop.Host, v paymentView, selected, total int) {
-	pages := max(1, (total+p.table.PageSize-1)/p.table.PageSize)
+	pages := max(1, p.table.PageCount(total))
 	ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		if v.has(paymentSelection) {
 			count := fmt.Sprintf(v.word(c, "%d of %d row(s) selected."), selected, total)
@@ -344,8 +344,7 @@ func (p *paymentsPreviewState) reusablePager(c *ui.Context, host *desktop.Host, 
 			}
 		})
 		if size, err := strconv.Atoi(p.pageSizeChoice); err == nil && size != p.table.PageSize {
-			p.table.Page = p.table.Page * p.table.PageSize / size
-			p.table.PageSize = size
+			p.table.SetPageSize(size, total)
 			c.Invalidate()
 		}
 		ui.Text(c, fmt.Sprintf("Page %d of %d", p.table.Page+1, pages)).FontSize(13).FontWeight(500)

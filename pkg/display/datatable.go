@@ -163,14 +163,9 @@ func dataRecords[T any](state *DataTableState, p DataTableProps[T]) ([]dataRecor
 			break
 		}
 	}
-	size := state.PageSize
-	if size <= 0 {
-		size = 10
-	}
-	pages := max(1, (len(rows)+size-1)/size)
-	state.Page = max(0, min(state.Page, pages-1))
-	start := state.Page * size
-	return rows[start:min(start+size, len(rows))], rows
+	start := state.pageStart(len(rows))
+	end := start + min(state.pageSize(), len(rows)-start)
+	return rows[start:end], rows
 }
 
 // DataRows returns the filtered, stable-sorted visible page without changing
@@ -427,18 +422,6 @@ func DataTable[T any](c *ui.Context, state *DataTableState, p DataTableProps[T])
 				}
 			})
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf("%d results · Page %d", total, state.Page+1)).Grow(1).FontSize(13).TextColor(t.MutedForeground)
-			if tableAction(c, "Previous", state.Page == 0).Clicked() {
-				state.Page--
-			}
-			size := state.PageSize
-			if size <= 0 {
-				size = 10
-			}
-			if tableAction(c, "Next", (state.Page+1)*size >= total).Clicked() {
-				state.Page++
-			}
-		})
+		dataTablePager(c, state, total)
 	})
 }
