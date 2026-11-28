@@ -260,6 +260,117 @@ func TestNavigationPanelHoverIntentGapCancellationAndEscapeSuppression(t *testin
 	}
 }
 
+func TestNavigationPanelTouchWaitsForAnAcceptedTap(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route := ""
+	changes := 0
+	var reasons []NavigationMenuOpenReason
+	props := NavigationMenuProps{Items: panelItems(), Duration: -1, OnOpenChange: func(_ string, event *NavigationMenuOpenChange) {
+		reasons = append(reasons, event.Reason)
+	}}
+	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	point := func(label string) (float32, float32) {
+		t.Helper()
+		trigger, ok := parent.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing native trigger %q", label)
+		}
+		return trigger.Bounds.X + trigger.Bounds.W/2, trigger.Bounds.Y + trigger.Bounds.H/2
+	}
+	x, y := point("Getting started")
+	sx, sy := point("Components")
+	parent.UsePointer(ui.PointerTouch, .5)
+	parent.Move(x, y)
+	parent.Press(x, y)
+	parent.Advance(500 * time.Millisecond)
+	if host.IsOpen("nav") || len(reasons) != 0 {
+		t.Fatalf("touch hold opened a panel before release: %v", reasons)
+	}
+	parent.CancelPress()
+	parent.Advance(time.Second)
+	if host.IsOpen("nav") || len(reasons) != 0 || parent.FramePending() {
+		t.Fatal("canceling touch opened a panel or left an idle timer")
+	}
+	parent.Press(x, y)
+	parent.Release(x, y)
+	if !host.IsOpen("nav") || len(backend.surfaces) != 1 {
+		t.Fatal("a completed tap should open one independent panel")
+	}
+	child := backend.surfaces[0].child()
+	parent.Move(sx, sy)
+	parent.Advance(time.Second)
+	if !child.HasText("Introduction") || child.HasText("Alert Dialog") {
+		t.Fatal("a touch move over a sibling switched the open panel")
+	}
+	parent.Press(sx, sy)
+	parent.Release(sx, sy)
+	parent.Frame()
+	if len(backend.surfaces) != 1 || !child.HasText("Alert Dialog") || route != "" || changes != 0 {
+		t.Fatal("a sibling tap should retarget only the current panel")
+	}
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if host.IsOpen("nav") || !parent.Focused("Components") {
+		t.Fatal("Escape after touch should close and restore focus")
+	}
+	parent.UsePointer(ui.PointerMouse, 0)
+	parent.Move(x, y)
+	parent.Advance(200 * time.Millisecond)
+	if !host.IsOpen("nav") || !slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerPress, NavigationMenuTriggerPress, NavigationMenuEscapeKey, NavigationMenuTriggerHover}) {
+		t.Fatalf("mouse hover should work after touch with distinct reasons: %v", reasons)
+	}
+}
+
+func TestNavigationPanelKeepOpenLinkCommitsRouteWithoutCloseRequest(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route, openKey := "", ""
+	changes := 0
+	var selected []string
+	var requests []NavigationMenuOpenReason
+	items := panelItems()
+	items[0].Links = []NavItem{{Key: "group", Label: "Guides", Children: items[0].Links}}
+	items[0].Links[0].Children[0].KeepOpen = true
+	destination := "https://example.test/intro"
+	props := NavigationMenuProps{Items: items, OpenKey: &openKey, Duration: -1,
+		OnSelect: func(key string) { selected = append(selected, key) },
+		URL: func(key string) string {
+			if key == "intro" {
+				return destination
+			}
+			return ""
+		},
+		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
+			openKey = next
+			requests = append(requests, event.Reason)
+		},
+	}
+	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	if err := parent.Click("Getting started"); err != nil {
+		t.Fatal(err)
+	}
+	surface := backend.surfaces[0]
+	child := surface.child()
+	child.Key(0, ui.KeyEnter)
+	parent.Frame()
+	intro, ok := child.AccessByRole(ui.RoleLink, "Introduction")
+	if !ok || intro.Current != ui.CurrentPage || !child.Focused("Introduction") || !host.IsOpen("nav") || openKey != "start" || len(backend.surfaces) != 1 ||
+		route != "intro" || changes != 1 || !slices.Equal(selected, []string{"intro"}) || !slices.Equal(requests, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
+		t.Fatalf("kept link did not retain focus and publish once: route=%q open=%q changes=%d selected=%v requests=%v", route, openKey, changes, selected, requests)
+	}
+	if !slices.Equal(parent.OpenedURLs(), []string{destination}) || len(child.OpenedURLs()) != 0 {
+		t.Fatal("the retained link's destination must use the parent window")
+	}
+	child.Key(0, ui.KeyDown)
+	child.Key(0, ui.KeyEnter)
+	parent.Frame()
+	if host.IsOpen("nav") || openKey != "" || route != "install" || changes != 2 || !parent.Focused("Getting started") ||
+		!slices.Equal(selected, []string{"intro", "install"}) || !slices.Equal(requests, []NavigationMenuOpenReason{NavigationMenuTriggerPress, NavigationMenuLinkPress}) {
+		t.Fatalf("ordinary link lost close and focus semantics: route=%q open=%q changes=%d selected=%v requests=%v", route, openKey, changes, selected, requests)
+	}
+}
+
 func TestNavigationPanelSiblingSwitchResizesLiveSurfaceAndPreservesContentState(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)

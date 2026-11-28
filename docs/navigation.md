@@ -46,6 +46,10 @@ Content 必须使用传入的子 Context，不能引用父窗口某帧的 Elemen
 
 `URL` 可按链接 Key 返回目的地。相对 URL 使用父窗口的 MyGo Router，绝对 URL 交给父窗口的系统打开服务。返回空字符串时只更新选中项并通知 `OnSelect`。弹窗已经打开时也会使用父窗口最新提交的 URL 解析器和回调。父级禁用会关闭面板。
 
+在自绘面板内给单条 `NavItem` 设置 `KeepOpen: true`，可以提交路由、标记当前页，并保留面板和焦点。默认链接仍在选中后请求关闭。系统菜单的关闭由平台处理。Gallery 的「应用控制导航面板」可通过「打开指南」后点选「安装」试用这一行为。 [固定 Base UI 链接源码](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/link/NavigationMenuLink.tsx)
+
+触屏在轻点结束时展开或切换自绘面板。按住未松开、移动到兄弟项或取消手势时保留当前面板。鼠标移动回来后继续使用 `OpenDelay` 和 `CloseDelay`。macOS 的 MyGo 原生层会把锚点上的部分按下转换成关窗请求，悬停刚展开时的点击保护仍需要该关窗事件能区分来源。 [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/trigger/NavigationMenuTrigger.tsx)
+
 零 Height 自动测量内容，零 Width 使用组件默认宽度；各项可以有不同尺寸。标准 MyGo 后端在同一窗口内调整几何并保留已访问面板的局部状态；只有其他不可变原生选项变化才重建。注入后端若不实现 `desktop.SizeSurface`，保留原来的尺寸变化重建行为。`Duration` 为负或桌面减少动画时直接采用目标几何。
 
 横排自绘面板默认在触发器下方，LTR 对齐左侧，RTL 对齐右侧。`Side` 可选上下左右，也可跟随阅读方向选择行首或行尾。`Align` 可沿贴合边选择开头、居中或末尾，`AlignOffset` 可在面板打开时沿这条边移动同一个窗口。`SideOffset` 可覆盖默认 8 DIP 的 `Gap`，显式传 `new(0)` 可消除间距，负值可让面板与触发器重叠。系统主题模式的间距和最终落位由平台决定。自绘面板的标记跟随可确认的实际落位，面板贴近屏幕边缘翻转时也会换边。更改侧边、对齐方式或间距时，后端可能重建窗口。 [固定 Navigation Menu 源码](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/navigation-menu.tsx#L103-L124)
@@ -76,6 +80,8 @@ props := navigation.NavigationMenuProps{
 设置 `Vertical: true` 可纵向排列触发项，上下键移动，Home 和 End 跳到首尾。自绘版用向右键打开面板并聚焦首条链接，RTL 改用向左键。面板内的上下键浏览链接，Escape 回到触发项。自绘面板在纵向模式下默认朝阅读方向的末端展开，可以用 `Side` 覆盖。面板切换时沿纵向滑动。系统版的触发列表也支持纵向移动，用 Enter、Space 或点击打开平台菜单。 [固定 Base UI 列表](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/list/NavigationMenuList.tsx) · [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/trigger/NavigationMenuTrigger.tsx)
 
 文本编辑器保留自己的光标键。自定义内容保留原生 Tab 顺序。内容首末边界通过真实可访问的面板区域检测。`OnTab` 可使用稳定 Handle 把焦点交给父窗口真实相邻控件。没有回调时恢复当前标题。
+
+触发器会公布展开状态，独立窗口中的导航区域使用当前面板名称。父窗口触发器到子窗口导航区域的 `Controls` 关系仍需要 MyGo 的跨窗口无障碍支持。
 
 外部闭包数据变化时增加 `Revision`。首次未访问面板延迟构建，避免隐藏内容的初始 AutoFocus 争抢。MyGo 当前显式 `Focus` / `AutoFocus` 可以绕过禁用祖先，已访问的隐藏内容动态创建新编辑器时，应先检查 `element.IsDisabled()` 再请求焦点。运行时统一 inert-focus 约束仍是完整目标的未完成项。
 

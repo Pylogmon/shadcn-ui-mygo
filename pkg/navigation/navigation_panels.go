@@ -109,7 +109,7 @@ type navigationPanelState struct {
 	direction                                                               int
 	parent                                                                  ui.Services
 	tabbed, tabBack                                                         bool
-	pointerMoved, pointerLocked                                             bool
+	pointerMoved, pointerLocked, pointerTouch                               bool
 	pointerHover                                                            string
 	selectLink                                                              func(string)
 	disabled                                                                bool
@@ -182,7 +182,7 @@ func navigationOptions(p NavigationMenuProps) string {
 	var links func([]NavItem)
 	links = func(items []NavItem) {
 		for _, it := range items {
-			fmt.Fprintf(&b, "%q/%q/%q/%q/%t/%p;", it.Key, it.Label, it.Description, it.Group, it.Disabled, it.Icon)
+			fmt.Fprintf(&b, "%q/%q/%q/%q/%t/%t/%p;", it.Key, it.Label, it.Description, it.Group, it.Disabled, it.KeepOpen, it.Icon)
 			links(it.Children)
 		}
 	}
@@ -329,6 +329,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		if *selected != route {
 			*selected = route
 			s.changed = true
+			s.parent.Invalidate()
 		}
 		if p.URL != nil {
 			navigateURL(router, parent, p.URL(route))
@@ -344,6 +345,9 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			s.pointerLocked = true
 		}
 	})
+	// MyGo supplies pointer device metadata to handlers. Leave events to the
+	// native triggers so press cancellation and click delivery stay intact.
+	root.HandleInput(s.observePointerDevice)
 	if s.changed {
 		root.SetChanged()
 		s.changed = false
@@ -375,12 +379,14 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		}
 	}
 	s.syncOpen(p, host)
-	choose := func(route string) {
+	choose := func(route string, keepOpen bool) {
 		if route == "" || s.disabled {
 			return
 		}
 		s.selectLink(route)
-		s.requestClose(p, NavigationMenuLinkPress, true, s.keyboard || s.childFocus)
+		if !keepOpen {
+			s.requestClose(p, NavigationMenuLinkPress, true, s.keyboard || s.childFocus)
+		}
 	}
 	var triggers []ui.Element
 	hover := -1
@@ -459,7 +465,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 						s.suppressed = ""
 					}
 				} else {
-					choose(it.Key)
+					choose(it.Key, false)
 				}
 			}
 			trigger.Children(func() {
@@ -508,7 +514,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	if s.pointerMoved || hoverKey != s.pointerHover {
 		s.pointerLocked = false
 	}
-	allowHover := !s.pointerLocked
+	allowHover := !s.pointerLocked && !s.pointerTouch
 	s.pointerMoved, s.pointerHover = false, hoverKey
 	if s.open && root.Shortcut(0, ui.KeyEscape) {
 		s.requestClose(p, NavigationMenuEscapeKey, true, s.keyboard || s.childFocus)
@@ -556,7 +562,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			s.hoverCandidate = ""
 			s.enteredAt = time.Time{}
 			focusedTrigger := active >= 0 && triggers[active].Focused() && s.keyboard
-			if s.open && !s.programmatic && !childHot && !focusedTrigger {
+			if s.open && !s.programmatic && !s.pointerTouch && !childHot && !focusedTrigger {
 				delay := p.CloseDelay
 				if delay == 0 {
 					delay = 300 * time.Millisecond
@@ -710,7 +716,15 @@ func navigationViewportHeight(item NavigationMenuItem, measured, limit float32) 
 	return max(40, min(limit, height))
 }
 
-func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPanelState, p NavigationMenuProps, choose func(string)) {
+func (s *navigationPanelState) observePointerDevice(ev ui.InputEvent) bool {
+	switch ev.Kind {
+	case ui.InputPointerMove, ui.InputPointerDown, ui.InputPointerUp:
+		s.pointerTouch = ev.Pointer == ui.PointerTouch
+	}
+	return false
+}
+
+func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPanelState, p NavigationMenuProps, choose func(string, bool)) {
 	t := theme.TokensOf(c)
 	active := navigationKey(p.Items, s.active)
 	if active < 0 {
@@ -736,7 +750,7 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 			p.OnTab(backward)
 		}
 	}
-	viewport.ObserveInput(func(ev ui.InputEvent) {
+	viewport.HandleInput(s.observePointerDevice).ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab && ev.Mods & ^ui.Shift == 0 {
 			s.tabbed, s.tabBack = true, ev.Mods&ui.Shift != 0
 		}
@@ -838,9 +852,9 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				}
 			})
 			var links []ui.Element
-			panelChoose := func(route string) {
+			panelChoose := func(route string, keepOpen bool) {
 				if s.open && s.active == item.Key && (p.OpenKey == nil || *p.OpenKey == item.Key) {
-					choose(route)
+					choose(route, keepOpen)
 				}
 			}
 			body.Children(func() {
@@ -850,7 +864,7 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				}
 				scroll.Children(func() {
 					if item.Content != nil {
-						item.Content(c, panelChoose)
+						item.Content(c, func(route string) { panelChoose(route, false) })
 					} else {
 						navigationLinks(c, item.Links, max(1, item.Columns), s.selected, panelChoose, &links, false)
 					}
@@ -904,14 +918,14 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	if focus {
 		s.keyboardPending = false
 	}
-	hover := viewport.Hovered()
+	hover := !s.pointerTouch && viewport.Hovered()
 	if s.childHover != hover || s.childFocus != focus {
 		s.childHover, s.childFocus = hover, focus
 		s.parent.Invalidate()
 	}
 }
 
-func navigationLinks(c *ui.Context, items []NavItem, columns int, selected string, choose func(string), links *[]ui.Element, disabled bool) {
+func navigationLinks(c *ui.Context, items []NavItem, columns int, selected string, choose func(string, bool), links *[]ui.Element, disabled bool) {
 	t := theme.TokensOf(c)
 	gap := float32(0)
 	if columns > 1 {
@@ -953,7 +967,7 @@ func navigationLinks(c *ui.Context, items []NavItem, columns int, selected strin
 				}
 			})
 			if link.Clicked() && !disabled {
-				choose(item.Key)
+				choose(item.Key, item.KeepOpen)
 			}
 		}
 	})

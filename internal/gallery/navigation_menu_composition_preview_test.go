@@ -121,6 +121,11 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	if !surface.tester.HasText("Installation") {
 		t.Fatal("the controlled recipe did not open the requested panel")
 	}
+	click(surface.tester, ui.RoleLink, "Installation")
+	parent.Frame()
+	if surface.didClose || preview.drafts["controlled"].router.Path() != "/docs/installation" || !host.IsOpen(sourceNavigationMenu+"-controlled") {
+		t.Fatal("the retained link did not navigate while leaving the actual panel open")
+	}
 	click(parent, ui.RoleCheckBox, "Ignore menu dismissal")
 	surface.tester.Key(0, ui.KeyEscape)
 	parent.Frame()
@@ -129,7 +134,7 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	}
 	count := len(backend.surfaces)
 	click(parent, ui.RoleButton, "Open examples")
-	if len(backend.surfaces) != count || !surface.tester.HasText("Tabs") || preview.drafts["controlled"].selected != "" {
+	if len(backend.surfaces) != count || !surface.tester.HasText("Tabs") || preview.drafts["controlled"].selected != "installation" {
 		t.Fatal("the controlled switch replaced the panel or picked a route")
 	}
 	click(parent, ui.RoleButton, "Close navigation panel")

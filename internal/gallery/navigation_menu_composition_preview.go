@@ -107,8 +107,13 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 		NoLoop:   p.recipe == "vertical",
 	}
 	if p.recipe == "controlled" || props.Vertical {
+		installation := navigation.NavItem{Key: "installation", Label: tr(c, "Installation")}
+		if p.recipe == "controlled" {
+			installation.KeepOpen = true
+			installation.Description = tr(c, "Keeps the navigation panel open")
+		}
 		props.Items = []navigation.NavigationMenuItem{
-			{Key: "guides", Label: tr(c, "Guides"), Width: 220, Links: []navigation.NavItem{{Key: "installation", Label: tr(c, "Installation")}}},
+			{Key: "guides", Label: tr(c, "Guides"), Width: 220, Links: []navigation.NavItem{installation}},
 			{Key: "examples", Label: tr(c, "Examples"), Width: 220, Links: []navigation.NavItem{{Key: "tabs", Label: tr(c, "Tabs")}}},
 		}
 	} else {

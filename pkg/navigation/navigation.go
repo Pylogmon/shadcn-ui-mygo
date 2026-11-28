@@ -24,4 +24,7 @@ type NavItem struct {
 	Icon                           *ui.SVG
 	Disabled                       bool
 	Children                       []NavItem
+	// KeepOpen activates this link without dismissing a styled NavigationMenuWith panel.
+	// System menus retain their platform dismissal behavior.
+	KeepOpen bool
 }
