@@ -128,6 +128,14 @@ Root核验14命令日志、全部Git／ZIP原文、消费者与图片哈希及�
 
 证据保留在 `build/consumer-verification/run-2545679452`。标准收据 `receipt.json` 的 SHA-256 为 `8f30308305c0129b18652e5dcc737eda03dabbf0eab13a7e64a6ce4957e02172`，实窗和平台构建日志在同目录的 `platform` 下。
 
+### 三平台候选打包
+
+从 `3b84ca0` 的 Git 归档构建 macOS arm64 Gallery ZIP、Linux amd64 二进制和 Windows amd64 二进制。在不同目录解出同一份源码并使用同一 Go 工具链和 `-trimpath` 重建，三份可执行文件均逐字节一致。
+
+macOS ZIP 解包后的 64 个文件与打包前一致，包含 62 份第三方声明。解包后的应用通过实窗启动和缩窗，内容区从 1280 × 827 DIP 缩至 500 × 720 DIP。Linux 和 Windows 此轮完成了候选文件构建与校验。构建脚本、SHA-256 和实窗日志保存在 `build/consumer-verification/package-3b84ca0.M16xou`。
+
+较早提交 `242b8ce` 的全库测试、`go vet`、生成文件检查、Gallery 截图和三平台实窗任务均通过远端 CI。 [CI 运行记录](https://github.com/Pylogmon/shadcn-ui-mygo/actions/runs/46142265190)
+
 ### Gallery 实窗启动与缩窗
 
 在有图形桌面的 macOS、Linux 或 Windows 上执行：
