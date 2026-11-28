@@ -72,6 +72,10 @@ type ResizablePanelGroupProps struct {
 	// Shift+F6 move focus among the splitters in the current group.
 	Step     float64
 	OnLayout func(ResizableLayout)
+	// OnLayoutCommitted reports a completed user edit for persistence. Pointer
+	// gestures commit on release and standalone keyboard edits commit when
+	// applied. Each callback receives its own layout snapshot.
+	OnLayoutCommitted func(ResizableLayout)
 }
 
 type panelLimit struct {
@@ -82,6 +86,8 @@ type panelDrag struct {
 	boundary          int
 	start, room, sign float64
 	before            []float64
+	binding           *ResizableLayout
+	expanded          map[string]float64
 }
 type panelGroupState struct {
 	room     float64
@@ -91,6 +97,13 @@ type panelGroupState struct {
 	config   string
 	last     []float64
 	expanded map[string]float64
+	commits  []ResizableLayout
+}
+
+func (s *panelGroupState) discardDrag() {
+	if s.drag != nil {
+		s.expanded, s.drag = s.drag.expanded, nil
+	}
 }
 
 // ResizablePanelGroup renders a controlled group with real native focusable
@@ -136,8 +149,8 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	disabled := p.Disabled || !valid || len(values) < 2
 	root.Invalid(!valid)
 	config = fmt.Sprintf("%t/%v/%s", p.Vertical, c.Direction(), config)
-	if s.config != config || s.drag != nil && !panelEqual(values, s.last) || disabled {
-		s.drag = nil
+	if s.config != config || disabled || s.drag != nil && (s.drag.binding != layout || !panelEqual(values, s.last)) {
+		s.discardDrag()
 	}
 	s.config = config
 	s.last = slices.Clone(values)
@@ -148,9 +161,9 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		step = 2
 	}
 	step = min(step, 100)
-	write := func(next []float64) {
+	write := func(next []float64) bool {
 		if panelEqual(values, next) {
-			return
+			return false
 		}
 		for i, v := range values {
 			if limits[i].collapsible && v > limits[i].collapsed+1e-7 {
@@ -161,6 +174,12 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		panelWrite(layout, p.Panels, next)
 		s.last = slices.Clone(next)
 		s.changed = true
+		return true
+	}
+	commit := func() {
+		if p.OnLayoutCommitted != nil {
+			s.commits = append(s.commits, panelClone(*layout))
+		}
 	}
 	rtl := !p.Vertical && c.Direction() == ui.RightToLeft
 	root.Children(func() {
@@ -263,11 +282,20 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 						if rtl {
 							sign = -1
 						}
-						s.drag = &panelDrag{boundary: boundary, start: axis, room: s.room, sign: sign, before: slices.Clone(values)}
+						s.drag = &panelDrag{
+							boundary: boundary, start: axis, room: s.room, sign: sign,
+							before: slices.Clone(values), binding: layout, expanded: panelClone(s.expanded),
+						}
 						return true
 					case ui.InputPointerMove, ui.InputPointerUp:
 						if s.drag == nil || s.drag.boundary != boundary {
 							return false
+						}
+						// An application can update the binding before the next
+						// frame has a chance to cancel the captured gesture.
+						if !panelMatchesLayout(*layout, p.Panels, s.last) {
+							s.discardDrag()
+							return true
 						}
 						if ev.Canceled {
 							write(slices.Clone(s.drag.before))
@@ -276,7 +304,12 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 							write(panelResize(s.drag.before, limits, boundary, delta))
 						}
 						if ev.Kind == ui.InputPointerUp {
-							s.drag = nil
+							if ev.Canceled || panelEqual(values, s.drag.before) {
+								s.discardDrag()
+							} else {
+								commit()
+								s.drag = nil
+							}
 						}
 						return true
 					}
@@ -294,6 +327,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					back, forth = ui.KeyUp, ui.KeyDown
 				}
 				delta := float64(0)
+				var resized bool
 				switch {
 				// MyGo's native AccessIncrement/Decrement bridge sends Right/Left,
 				// or Up/Down for RTL. Accept those aliases while retaining physical
@@ -328,11 +362,14 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 								to = max(limits[target].min, p.Panels[target].DefaultSize)
 							}
 						}
-						write(panelSetSize(values, limits, target, to))
+						resized = write(panelSetSize(values, limits, target, to))
 					}
 				}
 				if delta != 0 {
-					write(panelResize(values, limits, boundary, panelKeyboardDelta(values, limits, boundary, delta)))
+					resized = write(panelResize(values, limits, boundary, panelKeyboardDelta(values, limits, boundary, delta)))
+				}
+				if resized && s.drag == nil {
+					commit()
 				}
 			}
 			if nextFocus >= 0 {
@@ -340,12 +377,19 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 			}
 		})
 	})
+	commits := s.commits
+	s.commits = nil
 	if changed || s.changed {
 		root.SetChanged()
 		s.changed = false
 		c.Invalidate()
 		if p.OnLayout != nil && layout != nil {
 			p.OnLayout(panelClone(*layout))
+		}
+	}
+	if p.OnLayoutCommitted != nil {
+		for _, snapshot := range commits {
+			p.OnLayoutCommitted(snapshot)
 		}
 	}
 	return root
@@ -382,6 +426,14 @@ func panelWrite(layout *ResizableLayout, panels []ResizablePanelProps, values []
 	for i, p := range panels {
 		(*layout)[p.ID] = values[i]
 	}
+}
+func panelMatchesLayout(layout ResizableLayout, panels []ResizablePanelProps, values []float64) bool {
+	for i, panel := range panels {
+		if value, ok := layout[panel.ID]; !ok || value != values[i] {
+			return false
+		}
+	}
+	return true
 }
 func panelLimits(panels []ResizablePanelProps) ([]panelLimit, string, bool) {
 	limits := make([]panelLimit, len(panels))

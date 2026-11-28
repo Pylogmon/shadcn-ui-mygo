@@ -8,6 +8,8 @@
 
 把 `display.ResizableLayout` 持有在调用方状态里，再传给 `display.ResizablePanelGroup`。给每个面板指定稳定的 `ID`。初次显示时使用 `DefaultSize`，后续读取布局里的比例。用 `encoding/json` 可以保存和回载这份布局。`OnLayout` 会在交互改变比例时收到一份布局副本。
 
+把保存逻辑放在 `OnLayoutCommitted`，拖动松手时会收到一次最终布局，键盘完成调整时会立即收到。取消拖动会恢复起始比例，也保留面板原先记住的展开尺寸。初次显示、应用直接设置布局、取消拖动和松手时回到起始比例都不会触发提交回调。`OnLayout` 仍可用来刷新实时显示，两个回调各自收到独立的布局副本。[固定版布局回调](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L256-L277)
+
 `Vertical` 切换纵向布局，`WithHandle` 显示手柄，`Step` 调整键盘步长，默认每次移动 2 个百分点。F6 和 Shift+F6 在当前组的分隔条之间循环。可用 `SeparatorLabel` 给面板后方的分隔条提供适合当前语言的可访问名称。
 
 真实触摸、读屏和完整平台视觉验收见 [验收清单](parity.md#cross-cutting-acceptance-gates)。

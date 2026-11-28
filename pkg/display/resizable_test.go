@@ -3,6 +3,7 @@ package display
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand"
 	"slices"
@@ -79,6 +80,141 @@ func panelTester(layout *ResizableLayout, p *ResizablePanelGroupProps, onChange 
 			onChange()
 		}
 	}, 400, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
+}
+
+func TestResizablePanelGroupCommitsOnlyCompletedUserChanges(t *testing.T) {
+	layout := ResizableLayout{"a": 40, "b": 60}
+	var changes, commits []ResizableLayout
+	var sequence []string
+	p := ResizablePanelGroupProps{Panels: []ResizablePanelProps{
+		{ID: "a", MinSize: 20, MaxSize: 70, Collapsible: true}, {ID: "b"},
+	}, OnLayout: func(snapshot ResizableLayout) {
+		sequence = append(sequence, "change")
+		changes = append(changes, maps.Clone(snapshot))
+		snapshot["a"] = -1
+	}, OnLayoutCommitted: func(snapshot ResizableLayout) {
+		sequence = append(sequence, "commit")
+		commits = append(commits, maps.Clone(snapshot))
+		snapshot["b"] = -1
+	}}
+	r := panelTester(&layout, &p, nil, false)
+	if len(sequence) != 0 {
+		t.Fatalf("mount notified a user edit: %v", sequence)
+	}
+	press := func() (float32, float32) {
+		handle := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+		x, y := handle.X+handle.W/2, handle.Y+handle.H/2
+		r.Press(x, y)
+		return x, y
+	}
+	x, y := press()
+	r.Move(x+30, y)
+	r.Move(x+60, y)
+	if len(changes) != 2 || len(commits) != 0 || layout["a"] <= 40 || !maps.Equal(layout, changes[1]) {
+		t.Fatalf("dragging published the wrong layouts: layout=%v changes=%v commits=%v", layout, changes, commits)
+	}
+	r.Release(x+60, y)
+	if len(commits) != 1 || !maps.Equal(commits[0], layout) || !slices.Equal(sequence, []string{"change", "change", "commit"}) {
+		t.Fatalf("release did not commit the already displayed layout once: layout=%v commits=%v sequence=%v", layout, commits, sequence)
+	}
+	before := maps.Clone(layout)
+	x, y = press()
+	r.Move(x-60, y)
+	r.CancelPress()
+	if len(commits) != 1 || !maps.Equal(layout, before) || !maps.Equal(changes[len(changes)-1], before) {
+		t.Fatalf("cancel did not restore the press layout without a commit: layout=%v changes=%v commits=%v", layout, changes, commits)
+	}
+	x, y = press()
+	r.Move(x+30, y)
+	r.Release(x, y)
+	if len(commits) != 1 || !maps.Equal(layout, before) {
+		t.Fatalf("returning to the press layout committed: layout=%v commits=%v", layout, commits)
+	}
+	for _, edit := range []struct {
+		key  ui.Key
+		want float64
+	}{{ui.KeyEnd, 70}, {ui.KeyEnter, 0}, {ui.KeyEnter, 70}} {
+		sequence = nil
+		r.Key(0, edit.key)
+		if !slices.Equal(sequence, []string{"change", "commit"}) || layout["a"] != edit.want || !maps.Equal(commits[len(commits)-1], layout) {
+			t.Fatalf("key %v failed to commit %v after reporting the edit: layout=%v commits=%v sequence=%v", edit.key, edit.want, layout, commits, sequence)
+		}
+		if edit.want == 0 {
+			count := len(commits)
+			for _, cancel := range []bool{true, false} {
+				x, y := press()
+				r.Move(x+150, y)
+				if layout["a"] <= 20 || layout["a"] >= 70 {
+					t.Fatalf("drag never reached a temporary expanded size: %v", layout)
+				}
+				if cancel {
+					r.CancelPress()
+				} else {
+					r.Release(x, y)
+				}
+				if layout["a"] != 0 || len(commits) != count {
+					t.Fatalf("abandoned expansion changed or committed a layout: %v, %v", layout, commits)
+				}
+			}
+		}
+	}
+	sequence = nil
+	r.Key(0, ui.KeyEnd)
+	r.Key(0, ui.KeyF6)
+	if len(sequence) != 0 || len(commits) != 4 {
+		t.Fatalf("unchanged keyboard layout reported an edit: %v", sequence)
+	}
+}
+
+func TestResizablePanelCommitIgnoresStaleDragAndExternalLayouts(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		replaceBinding, refresh bool
+	}{
+		{name: "updated layout before a frame"},
+		{name: "updated layout after a frame", refresh: true},
+		{name: "different binding with equal values", replaceBinding: true, refresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := ResizableLayout{"a": 30, "b": 70}
+			binding := &original
+			var commits []ResizableLayout
+			r := ui.NewTester(func(c *ui.Context) {
+				ResizablePanelGroup(c, binding, ResizablePanelGroupProps{
+					Panels:            []ResizablePanelProps{{ID: "a"}, {ID: "b"}},
+					OnLayoutCommitted: func(snapshot ResizableLayout) { commits = append(commits, snapshot) },
+				})
+			}, 400, 200)
+			handle := panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+			x, y := handle.X+handle.W/2, handle.Y+handle.H/2
+			r.Press(x, y)
+			r.Move(x+40, y)
+			if original["a"] <= 30 {
+				t.Fatal("native press never resized the original binding")
+			}
+			if tc.replaceBinding {
+				replacement := maps.Clone(original)
+				binding = &replacement
+			} else {
+				original = ResizableLayout{"a": 60, "b": 40}
+			}
+			want := maps.Clone(*binding)
+			if tc.refresh {
+				r.Frame()
+			}
+			r.Release(x+80, y)
+			if len(commits) != 0 || !maps.Equal(*binding, want) {
+				t.Fatalf("stale drag changed or committed an external layout: layout=%v want=%v commits=%v", *binding, want, commits)
+			}
+			handle = panelTestAccess(t, r, ui.RoleSplitter, "Resize a").Bounds
+			x, y = handle.X+handle.W/2, handle.Y+handle.H/2
+			r.Press(x, y)
+			r.Release(x-30, y)
+			if len(commits) != 1 || !maps.Equal(commits[0], *binding) || maps.Equal(*binding, want) {
+				t.Fatalf("release-only movement did not commit to the current layout: layout=%v commits=%v", *binding, commits)
+			}
+		})
+	}
 }
 
 func TestResizablePanelGroupPointerConstraintsPushAndCancellation(t *testing.T) {
