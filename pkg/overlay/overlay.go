@@ -61,29 +61,6 @@ func button(c *ui.Context, b ui.Element, label string, primary bool) ui.Element 
 	return b
 }
 
-type PopoverProps struct {
-	Placement Placement
-	Width     float32
-}
-
-// InWindowPopover toggles on an anchor click and closes on Escape or an outside press.
-func InWindowPopover(c *ui.Context, anchor ui.Element, open *bool, p PopoverProps, content func()) ui.Element {
-	if anchor.Clicked() {
-		*open = !*open
-	}
-	anchor.Expanded(*open)
-	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		popupSurface(c, panel, popupstyle.Popover)
-		attach(panel, anchor, p.Placement, 4)
-		if p.Width > 0 {
-			panel.Width(p.Width)
-		} else {
-			panel.Width(288)
-		}
-		panel.MaxWidthPercent(100).Children(func() { theme.WithSurface(c, theme.TokensOf(c).Popover, content) })
-	})
-}
-
 type TooltipProps struct {
 	Placement Placement
 	// HoverOnly prevents focus alone from showing or retaining the tooltip.

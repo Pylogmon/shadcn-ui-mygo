@@ -106,6 +106,8 @@ Navigation 页的 Project actions、File 和 Project workspace 右键菜单共�
 
 `pkg/overlay` 保留 `InWindowDropdownMenu`、`InWindowContextMenu`、`InWindowMenubar`、`InWindowPopover`、`InWindowTooltip`、`InWindowHoverCard`，专门用于明确需要父窗口内表面的场景。第一版同名简写已标记 Deprecated。没有 Host 时，桌面组件可以绘制关闭状态的触发器，但尝试打开会报错，不会静默退回窗口内浮层。
 
+`InWindowPopover` 的 `OnOpenChange(next, reason)` 在触发器激活、Escape 或外部按下时先询问调用方。返回 `false` 会保留当前状态，可用于拦住有未保存改动的表单。外部按下仍传给指针下的控件。直接设置 `open` 会静默更新，`ManualTrigger` 允许完全由调用方处理触发器激活。返回面板的 `Dismissed()` 表示 MyGo 收到过关闭请求，实际开关状态读取 `open`。 [Base UI Popover Root](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/root/PopoverRoot.tsx)
+
 日期组件对已实现；`NativeDatePicker` / `NativeDateRangePicker` 使用原生 Popover/Flyout 容器与平台主题的受约束 Go 日历，并不声称 MyGo 暴露了系统日期网格。原生版月份/年份下拉默认走系统菜单；`CalendarProps.CaptionSelect` 允许显式注入接收当前日历 Context 的选择器。普通选择提交一次；范围选择在完成有效端点对后才发布；`ShowTime` / `Confirm` 使用 Apply/Cancel 草稿。Footer 接受明确的子 Context，父窗口零参数 Calendar.Footer 不可跨窗口复用。
 
 `Tooltip` 默认立即显示，`HoverCard` 默认延迟700ms打开、300ms关闭；关闭时取消计时，Escape 后不会因触发器仍有焦点而立即重开。指针打开的 HoverCard 保持父窗口键盘焦点；触发器上的 Down/Tab 可以进入内容，Escape/反向 Tab 返回。`NativeTooltip` 和 `NativeHoverCard` 使用平台主题的普通原生 Flyout：MyGo 没有暴露系统 Tooltip/HoverCard 控件，macOS NSPopover 会抢焦点，也不适合指针预览。NativeTooltip 保留显式反色配置，缺省时沿用 MyGo 的平台文字/背景回退。
