@@ -780,7 +780,7 @@ func TestHoverCardPointerGapAndChildKeepAliveWithoutFocusSteal(t *testing.T) {
 		defer h.EndFrame()
 		ui.Column(c).Padding(20).Children(func() {
 			anchor := control.Button(c, "Profile", control.ButtonProps{})
-			if err := HoverCard(c, h, "profile", anchor, HoverCardProps{Label: "Profile preview", OpenDelay: 100 * time.Millisecond, CloseDelay: 150 * time.Millisecond}, func(child *ui.Context) {
+			if err := HoverCard(c, h, "profile", anchor, HoverCardProps{Label: "Profile preview", Width: 320, OpenDelay: 100 * time.Millisecond, CloseDelay: 150 * time.Millisecond}, func(child *ui.Context) {
 				ui.Text(child, "Details")
 				control.Button(child, "Visit profile", control.ButtonProps{})
 			}); err != nil {

@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Popover 和 HoverCard 的独立窗口与窗内入口接入八套共享样式。67 项定向检查通过，覆盖内距、描边和圆角像素、原生标题及说明关联、当前浮层换样式保留编辑选区，以及 256/288 DIP 的 HoverCard 默认布局。macOS Gallery 构建通过。真实 macOS 悬停需要父窗口取得焦点，本次会话未能验证该路径。 [浮层样式](native-adaptation.md)
 - Drawer 接入八套共享样式。固定 CSS 对照和原生像素检查覆盖四边尺寸、内缩、滑柄和遮罩。定向检查覆盖紧凑吸附点的可见尺寸、切换样式保留编辑器焦点和选区、手势取消、嵌套抽屉及 Gallery 交互。macOS Gallery 构建通过。 [抽屉样式](modals.md)
 - Dialog、AlertDialog 和 Sheet 接入八套共享样式。81 项定向检查通过，覆盖原生宽度、内边距、媒体、关闭按钮和固定页脚，遮罩模糊及系统减少透明效果，以及切换样式后的编辑选区、焦点和 Gallery 草稿。macOS Gallery 构建通过。 [弹窗样式](modals.md)
 - Alert 和 Empty 接入八套共享样式。40 项定向检查通过，覆盖提示和操作的原生尺寸、空状态图标容器、Sera 在 LTR 和 RTL 的提示线像素、窄窗换样式后仍聚焦 Alert 动作编辑器，以及 Gallery 的 Empty 草稿与回页。macOS Gallery 构建通过。 [状态组件样式](status-surfaces.md)

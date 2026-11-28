@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -74,7 +75,8 @@ type PopoverProps struct {
 	// Tooltip owns its inverse bubble and transparent arrow gutter.
 	tooltipSurface, tooltipInstant bool
 	tooltipCursor                  tooltipCursorAnchor
-	vegaPopupMotion                bool
+	appearance                     popupstyle.Kind
+	fittedStyleWidth               bool
 	// Grouped tooltips release their active trigger when its view unmounts.
 	onAnchorRemoved func()
 	// A composed control can offset its own native anchor in content DIPs.
@@ -124,8 +126,8 @@ type PopoverProps struct {
 	// inheriting shadcn tokens from the parent. NativePopover sets this; use
 	// ui.* controls inside its callback to retain platform control styling.
 	SystemStyle bool
-	// ContentPadding is 16 DIPs by default. A pointer to zero gives menus and
-	// other compound content complete control of their internal spacing.
+	// ContentPadding follows the current style for a styled Popover and
+	// defaults to 16 DIPs otherwise. Zero gives content control of its spacing.
 	ContentPadding *float32
 	// ContentRole replaces the default dialog role; use RoleGroup for a
 	// container whose content exposes its own menu/list semantics.
@@ -320,13 +322,22 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	e.awaitedAnchor = false
 	reduced := c.Instant() || c.Preferences().ReduceMotion
 	padding := float32(16)
+	font := float32(14)
+	if p.appearance != 0 {
+		style := popupstyle.Of(&tokens, p.appearance)
+		padding, font = style.Padding, style.Font
+	}
 	if p.ContentPadding != nil {
 		padding = max(0, *p.ContentPadding)
 	}
 	presentation := c.MenuPresentation()
 	menuSnapshot := theme.MenuOf(c)
-	fontSize := theme.ControlFontSize(c, 14, 0)
-	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.vegaPopupMotion != p.vegaPopupMotion || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.props.menuPointAnchor != p.menuPointAnchor || e.direction != direction || e.alignmentShift != alignmentShift || !p.SystemStyle && e.presentation != presentation
+	fontSize := theme.ControlFontSize(c, font, 0)
+	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced ||
+		e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding ||
+		e.props.ContentRole != p.ContentRole || e.props.appearance != p.appearance || e.props.fittedStyleWidth != p.fittedStyleWidth ||
+		e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext ||
+		e.props.menuPointAnchor != p.menuPointAnchor || e.direction != direction || e.alignmentShift != alignmentShift || !p.SystemStyle && e.presentation != presentation
 	if e.nativeTheme == nil || e.tokens != tokens || previousMenu != menuSnapshot {
 		e.tokens = tokens
 		e.nativeTheme = tokens.ThemeWithMenus(menuSnapshot.ForNativeWindow())
@@ -340,6 +351,11 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	// complete tokens and content do not require reopening an existing one.
 	previous := e.spec
 	previous.Anchor = spec.Anchor
+	if p.fittedStyleWidth && e.props.fittedStyleWidth {
+		// Width is the initial native size. FitContent tracks the rendered
+		// profile width after a theme change, on the same child surface.
+		previous.Width = spec.Width
+	}
 	var material MaterialSurface
 	if e.surface != nil && previous.Vibrancy != spec.Vibrancy {
 		if capability, ok := e.surface.(MaterialSurface); ok {
@@ -469,8 +485,13 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		c.DisableAnimations()
 	}
 	t := e.tokens
-	root := ui.Column(c).Gap(12).Padding(e.padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(e.fontSize).Radius(t.Radius).Direction(e.direction)
-	if e.spec.DisableShadow && !e.props.tooltipSurface && e.props.menuMotion == menuMotionNone {
+	root := ui.Column(c).Direction(e.direction)
+	if e.props.appearance != 0 {
+		popupstyle.Of(&t, e.props.appearance).Apply(root, &t, e.padding, e.fontSize)
+	} else {
+		root.Gap(12).Padding(e.padding).Background(t.Popover).TextColor(t.PopoverForeground).FontSize(e.fontSize).Radius(t.Radius)
+	}
+	if e.spec.DisableShadow && e.props.appearance == 0 && !e.props.tooltipSurface && e.props.menuMotion == menuMotionNone {
 		// These surfaces previously relied on the Windows window outline.
 		// Paint their boundary on the same node as the animated background.
 		border, radius := t.Border, t.Radius
@@ -512,7 +533,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			h.finishExit(e)
 			return
 		}
-	} else if e.props.vegaPopupMotion && !e.props.SystemStyle && !e.spec.SystemPopover {
+	} else if e.props.appearance != 0 && !e.props.SystemStyle && !e.spec.SystemPopover {
 		attachment := e.observedAttachment(5)
 		tween := ui.Local(root, popupTweenKey{}, func() popupTween { return popupTween{} })
 		pose := tween.update(c, !e.closing, attachment, false)
@@ -567,6 +588,8 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 	}
 	if !e.spec.FitContent {
 		root.Fill()
+	} else if e.props.fittedStyleWidth {
+		root.Width(float32(e.spec.Width)).MaxWidthPercent(100)
 	} else {
 		root.FillWidth()
 	}
@@ -595,6 +618,8 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 			theme.WithSurface(c, t.Popover, func() {
 				if frame.active {
 					withMenuFrame(c, frame, func() { e.content(c) })
+				} else if e.props.appearance == popupstyle.Popover && role != ui.RoleNone {
+					buildPopoverContent(c, root, e.props.Label == "", e.content)
 				} else {
 					e.content(c)
 				}
@@ -627,12 +652,14 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 	}
 }
 
-// Popover opens an independent native flyout with uniform shadcn tokens,
-// surfaces and geometry. It can extend outside its parent window.
+// Popover opens an independent native flyout with the current shadcn style.
+// It can extend outside its parent window.
 func Popover(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, p PopoverProps, content func(*ui.Context)) error {
 	p.Plain = true
 	p.SystemStyle = false
-	p.vegaPopupMotion = true
+	if p.menuMotion == menuMotionNone {
+		p.appearance = popupstyle.Popover
+	}
 	return h.Popover(c, key, anchor, open, p, content)
 }
 
@@ -660,6 +687,10 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32, direction ui.Dire
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 			return Spec{}, errors.New("desktop: nonfinite anchor or radius")
 		}
+	}
+	if p.appearance != 0 {
+		// The painted corner can change without recreating the native window.
+		radius = 0
 	}
 	if p.ContentPadding != nil {
 		padding := float64(*p.ContentPadding)

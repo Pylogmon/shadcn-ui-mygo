@@ -70,13 +70,17 @@ err := desktop.Popover(c, host, "settings", anchor, &open,
 
 `Popover` 自动选择 plain Flyout 与完整 shadcn token；`NativePopover` 选择平台容器与子窗口自己的默认主题。原生样式内容使用 MyGo 的 `ui.*` 控件；不要在该回调中又强制安装 shadcn 主题。
 
+自绘 Popover 和 HoverCard 的圆角、描边、内距和字号跟随八套共享样式，窗口内入口也使用同一套样式。自绘 HoverCard 的默认宽度为 256 或 288 DIP，显式尺寸可覆盖；更换主题时，MyGo 按内容重新测量同一个浮层窗口。系统入口使用平台外观。 [固定 Popover 与 HoverCard 样式度量](../pkg/desktop/testdata/shadcn-popups/style-metrics.json)
+
+在自绘 Popover 的子窗口回调内，可用 `desktop.PopoverHeader(c).Children(...)` 组合 `PopoverTitle` 和 `PopoverDescription`。标题为默认面板提供无障碍名称，说明与面板关联；显式 `PopoverProps.Label` 优先。Sera 的可见标题随语言大写，无障碍名称保留原文。
+
 两种入口都可用 `InitialFocus` 和 `ReturnFocus` 指定焦点。把前者绑定到弹层首个可见帧中的子窗口控件，把后者绑定到父窗口可见的控件。关闭完成后向回焦目标发出 MyGo 焦点请求，默认回到触发器。可用 `NoFocusRestore` 保留父窗口目前的焦点。Gallery 的「自定义焦点」会直接进入高度编辑框，退出后可以用键盘重置预览尺寸。 [Base UI Popover 焦点规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/popup/PopoverPopup.tsx#L154-L184)
 
 `OnOpenChangeComplete` 在 UI 线程报告弹层完成状态。自绘入口画完入场的最后一帧后报告打开。平台入口在首个可见内容帧后报告打开，窗口动画仍由系统管理。两种入口均等原生窗口确认关闭后才报告关闭。退场中途反转时只报告完成的重新打开。Gallery 在关闭通知到达后公布「已应用尺寸」。自定义 `Backend` 需在程序调用 `Surface.Close` 后也送达 `onClosed`。 [Base UI Popover 完成回调](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/root/PopoverRoot.tsx#L131-L135)
 
 上述组件共享的独立窗口根层保持透明，背景由实际内容面板绘制。普通 Flyout 在同一棵内容树上使用一套可逆的进退动画，进入时不再更换测量／可见节点，因此编辑器和局部状态从首帧起保持同一身份。关闭完成及过期回调也不补画窗口背景。菜单各面板独立绘制，主题容器和子菜单间隙保持透明。
 
-自绘 Popover 和 HoverCard 使用固定 Vega 的 100 毫秒进退动画。打开时从实际贴近触发器的一侧滑入 8 DIP，同时从 95% 缩放并淡入。关闭时缩小淡出，并立即移出键盘操作范围和无障碍树。能读取原生窗口坐标时，缩放围绕实际锚点，屏幕边缘翻转后也使用落位的一侧。窗口位置未知时，保持居中缩放和淡入淡出。系统减少动态效果启用时立即完成进退。 [固定 Vega 样式](../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css#L926)
+自绘 Popover 和 HoverCard 使用八套样式共有的 100 毫秒进退动画。打开时从实际贴近触发器的一侧滑入 8 DIP，同时从 95% 缩放并淡入。关闭时缩小淡出，并立即移出键盘操作范围和无障碍树。能读取原生窗口坐标时，缩放围绕实际锚点，屏幕边缘翻转后也使用落位的一侧。窗口位置未知时，保持居中缩放和淡入淡出。系统减少动态效果启用时立即完成进退。 [固定 Vega 样式](../pkg/desktop/testdata/shadcn-menu/shadcn/style-vega.css#L926)
 
 Windows 的自绘 Flyout 关闭系统窗口阴影：MyGo 的该选项在 Windows 11 上还会给整个窗口加圆角轮廓，包住 Tooltip 箭头留白和菜单透明间隙，且不会随内容淡出。Tooltip、Popover、菜单及其他自绘弹出组件统一采用此策略；Popover、HoverCard 和日期面板自行绘制主题细边框，菜单与 Combobox 保留面板原有边框，面板阴影也跟随内容动画。Tooltip 保留反色气泡，不额外加框。Native 系列的平台窗口装饰以及 macOS/Linux 的现有配置保留。
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -219,27 +220,39 @@ func popupWords(language string) (string, string) {
 }
 
 func popupHeader(c *ui.Context, native bool, title, description string, role ui.Role, dimensions bool, content func(*ui.Context)) {
-	gap, font := float32(4), float32(14)
-	if dimensions {
-		gap = 8
+	tokens := theme.TokensOf(c)
+	gap := float32(16)
+	if !native {
+		gap = popupstyle.Of(tokens, popupstyle.Popover).Gap
 	}
-	muted := theme.TokensOf(c).MutedForeground
-	if native {
-		gap, font, muted = c.Theme().Space(1), c.Theme().FontSize, c.Theme().TextMuted
-	}
-	group := ui.Column(c).FillWidth().MinWidth(0).Gap(16).Role(role)
+	group := ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Role(role)
 	group.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Children(func() {
+		var header ui.Element
+		if native {
+			header = ui.Column(c).FillWidth().MinWidth(0).Gap(c.Theme().Space(1))
+		} else {
+			header = desktop.PopoverHeader(c)
+			if dimensions {
+				header.Gap(8)
+			}
+		}
+		header.Children(func() {
 			level := 2
 			if dimensions {
 				level = 4
 			}
-			t := ui.Text(c, tr(c, title)).FontSize(font).FontWeight(500).Role(ui.RoleHeading).Level(level)
-			if dimensions && !native {
-				t.LineHeight(1)
+			title, description := tr(c, title), tr(c, description)
+			var heading, detail ui.Element
+			if native {
+				heading = ui.Text(c, title).FontSize(c.Theme().FontSize).FontWeight(500).Role(ui.RoleHeading)
+				detail = ui.Text(c, description).FontSize(c.Theme().FontSize).TextColor(c.Theme().TextMuted)
+			} else {
+				heading, detail = desktop.PopoverTitle(c, title), desktop.PopoverDescription(c, description)
+				if dimensions {
+					heading.LineHeight(1)
+				}
 			}
-			d := ui.Text(c, tr(c, description)).FontSize(font).TextColor(muted)
-			group.LabelledBy(t).DescribedBy(d)
+			group.LabelledBy(heading.Level(level)).DescribedBy(detail)
 		})
 		if content != nil {
 			content(c)
@@ -321,7 +334,8 @@ func popupFont(c *ui.Context, native bool) float32 {
 	if native {
 		return c.Theme().FontSize
 	}
-	return 14
+	style := popupstyle.Of(theme.TokensOf(c), popupstyle.Popover)
+	return theme.ControlFontSize(c, style.Font, 0)
 }
 
 func (p *popupCompositionPreviewState) fields(c *ui.Context, native bool, kind string) {
@@ -481,7 +495,10 @@ func (p *popupCompositionPreviewState) hover(c *ui.Context, h *desktop.Host, nat
 		description = "Open this preview from the application or by hovering."
 	}
 	popupSide, align := popupSideAlignment(side)
-	props := desktop.HoverCardProps{Label: tr(c, "Source hover card"), Description: tr(c, description), Side: popupSide, Align: align, Width: 256, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
+	props := desktop.HoverCardProps{Label: tr(c, "Source hover card"), Description: tr(c, description), Side: popupSide, Align: align, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
+	if native {
+		props.Width = 256
+	}
 	if kind == "controlled" {
 		props.Open = p.open(key)
 	}

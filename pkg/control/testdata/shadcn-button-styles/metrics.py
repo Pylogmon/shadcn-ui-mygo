@@ -811,12 +811,64 @@ def drawer_metrics(source, digest):
     }
 
 
+def popup_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + name + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def token(words, prefix, factor=4):
+        value = next((word[len(prefix):] for word in words if word.startswith(prefix)), "0")
+        return float(value) * factor
+
+    def text(words, default):
+        for word in words:
+            match = re.fullmatch(r"text-(xs|sm|base)(/relaxed)?", word)
+            if match:
+                size, line = {"xs": (12, 16), "sm": (14, 20), "base": (16, 24)}[match[1]]
+                return size, 1.625 if match[2] or "leading-relaxed" in words else line / size
+        return default
+
+    def surface(words):
+        font, line = text(words, (14, 20 / 14))
+        ring = token(words, "ring-foreground/", .01)
+        corner = next((word.removeprefix("rounded-") for word in words if word.startswith("rounded-")), "none")
+        return {
+            "padding": token(words, "p-"),
+            "radius": radius[corner],
+            "ring": ring,
+            "darkRing": token(words, "dark:ring-foreground/", .01) or ring,
+            "font": font,
+            "line": line,
+            "shadow": 3 if "shadow-2xl" in words else 2 if "shadow-lg" in words else 1,
+        }
+
+    popup, hover = classes("popover-content"), classes("hover-card-content")
+    header, title, description = classes("popover-header"), classes("popover-title"), classes("popover-description")
+    header_font, header_line = text(header, (14, 20 / 14))
+    title_font, title_line = text(title, (header_font, header_line))
+    _, description_line = text(description, (header_font, header_line))
+    return {
+        "sourceSHA256": digest,
+        "popover": surface(popup),
+        "hoverCard": surface(hover),
+        "gap": token(popup, "gap-"),
+        "hoverWidth": int(token(hover, "w-")),
+        "headerGap": token(header, "gap-"),
+        "titleFont": title_font,
+        "titleLine": title_line,
+        "titleWeight": 600 if "font-semibold" in title else 500,
+        "titleUppercase": "uppercase" in title,
+        "descriptionLine": description_line,
+        "descriptionTop": token(description, "mt-"),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
     "command": command_metrics, "slider": slider_metrics, "loading": loading_metrics, "badge": badge_metrics,
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
-    "modal": modal_metrics, "drawer": drawer_metrics,
+    "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

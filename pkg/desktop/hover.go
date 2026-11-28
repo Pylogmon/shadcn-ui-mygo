@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -57,7 +58,9 @@ type HoverCardProps struct {
 	Side  PopupSide
 	Align PopupAlign
 	// AlignOffset follows the signed alignment offset in PopoverProps.
-	AlignOffset                              float32
+	AlignOffset float32
+	// Width defaults to the active style's 256 or 288 DIPs. NativeHoverCard
+	// defaults to 320. MinWidth and MaxWidth let the content size the card.
 	Width, Height, Gap                       int
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
 	OpenDelay, CloseDelay                    time.Duration
@@ -486,11 +489,14 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		return nil
 	}
 	width := p.Width
+	minWidth, maxWidth := p.MinWidth, p.MaxWidth
+	fittedStyleWidth := !native && width == 0 && minWidth == 0 && maxWidth == 0
 	if width == 0 {
 		width = 320
 	}
-	minWidth, maxWidth := p.MinWidth, p.MaxWidth
-	if minWidth == 0 && maxWidth == 0 {
+	if fittedStyleWidth {
+		width = popupstyle.Of(theme.TokensOf(c), popupstyle.HoverCard).HoverWidth
+	} else if minWidth == 0 && maxWidth == 0 {
 		minWidth, maxWidth = width, width
 	}
 	label := p.Label
@@ -501,12 +507,14 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, AlignOffset: p.AlignOffset, Width: width, Height: p.Height, Gap: p.Gap,
 		FitContent: true, MinWidth: minWidth, MinHeight: p.MinHeight, MaxWidth: maxWidth, MaxHeight: p.MaxHeight,
 		NonFocusable: !interactive, Plain: true, SystemStyle: native, ShowInactive: true, IgnoreMouseEvents: !interactive,
-		vegaPopupMotion: !native,
-		ContentRole:     ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
+		ContentRole: ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
 		OnDismiss: s.dismissFromSurface,
 		onAnchorRemoved: func() {
 			s.removeAnchor(p.Open)
 		},
+	}
+	if !native {
+		props.appearance, props.fittedStyleWidth = popupstyle.HoverCard, fittedStyleWidth
 	}
 	err := h.Popover(c, key, anchor, s.prepareSurface(), props, func(child *ui.Context) {
 		body := ui.Column(child).FillWidth().Gap(8).Role(ui.RoleGroup).Label(label).Disabled(!interactive)

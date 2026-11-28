@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -35,11 +36,12 @@ func attach(panel, anchor ui.Element, side Placement, gap float32) {
 	panel.AttachedOrigin()
 }
 
-func surface(c *ui.Context, panel ui.Element) ui.Element {
+func popupSurface(c *ui.Context, panel ui.Element, kind popupstyle.Kind) popupstyle.Style {
 	t := theme.TokensOf(c)
-	return panel.Column().Padding(16).Gap(8).Radius(t.Radius).Border(1, t.Border).
-		Background(t.Popover).TextColor(t.PopoverForeground).FontSize(14).
-		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.12)).Transition(motion.Popup(c))
+	style := popupstyle.Of(t, kind)
+	style.Apply(panel, t, style.Padding, theme.ControlFontSize(c, style.Font, 0))
+	panel.Transition(motion.Popup(c))
+	return style
 }
 
 // button styles a base button while keeping all of its native behavior.
@@ -71,7 +73,7 @@ func InWindowPopover(c *ui.Context, anchor ui.Element, open *bool, p PopoverProp
 	}
 	anchor.Expanded(*open)
 	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		surface(c, panel)
+		popupSurface(c, panel, popupstyle.Popover)
 		attach(panel, anchor, p.Placement, 4)
 		if p.Width > 0 {
 			panel.Width(p.Width)
@@ -149,13 +151,13 @@ func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, conte
 	wasOpen := s.open
 	s.panelHover = false
 	panel := ui.PopoverBase(c, anchor, &s.open, func(panel ui.Element) {
-		surface(c, panel)
+		style := popupSurface(c, panel, popupstyle.HoverCard)
 		attach(panel, anchor, p.Placement, 4)
 		width := p.Width
 		if width <= 0 {
-			width = 320
+			width = float32(style.HoverWidth)
 		}
-		panel.Width(width).Children(func() { theme.WithSurface(c, theme.TokensOf(c).Popover, content) })
+		panel.Width(width).MaxWidthPercent(100).Children(func() { theme.WithSurface(c, theme.TokensOf(c).Popover, content) })
 		s.panelHover = panel.Hovered() || panel.FocusWithin()
 	})
 	if wasOpen && !s.open {
