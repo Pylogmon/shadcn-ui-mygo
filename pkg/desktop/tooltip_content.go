@@ -1,23 +1,8 @@
 package desktop
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-)
-
-// TooltipSide includes the fixed source's physical and logical placements.
-type TooltipSide string
-
-const (
-	TooltipTop         TooltipSide = "top"
-	TooltipBottom      TooltipSide = "bottom"
-	TooltipLeft        TooltipSide = "left"
-	TooltipRight       TooltipSide = "right"
-	TooltipInlineStart TooltipSide = "inline-start"
-	TooltipInlineEnd   TooltipSide = "inline-end"
 )
 
 func tooltipPlacement(p TooltipProps, direction ui.Direction) (mygo.Placement, error) {
@@ -25,31 +10,7 @@ func tooltipPlacement(p TooltipProps, direction ui.Direction) (mygo.Placement, e
 	if placement == "" {
 		placement = mygo.PlacementTop
 	}
-	if p.Side == "" {
-		return placement, nil
-	}
-	side := string(p.Side)
-	switch p.Side {
-	case TooltipTop, TooltipBottom, TooltipLeft, TooltipRight:
-	case TooltipInlineStart, TooltipInlineEnd:
-		left := p.Side == TooltipInlineStart
-		if direction == ui.RightToLeft {
-			left = !left
-		}
-		side = "right"
-		if left {
-			side = "left"
-		}
-	default:
-		return "", fmt.Errorf("desktop: unknown tooltip side %q", p.Side)
-	}
-	for _, suffix := range []string{"-start", "-end"} {
-		if strings.HasSuffix(string(placement), suffix) {
-			side += suffix
-			break
-		}
-	}
-	return mygo.Placement(side), nil
+	return resolvePopupPlacement(placement, p.Side, p.Align, direction)
 }
 
 // A 10-DIP square with 2-DIP rounded corners, rotated by 45 degrees, fits

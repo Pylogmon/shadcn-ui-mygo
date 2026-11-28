@@ -13,9 +13,10 @@ import (
 // The default open and close delays are zero, as shadcn's TooltipProvider.
 type TooltipProps struct {
 	Placement mygo.Placement
-	// Side optionally overrides Placement's physical side. Logical sides use
-	// the parent reading direction; Placement still supplies start/end alignment.
-	Side TooltipSide
+	// Side and Align override the corresponding parts of the physical Placement.
+	// The default placement is centered above the trigger.
+	Side  TooltipSide
+	Align PopupAlign
 	// Description is required by TooltipWith and NativeTooltipWith. Rich
 	// visuals do not replace the trigger's assistive-technology description.
 	Description           string
@@ -24,7 +25,9 @@ type TooltipProps struct {
 	Disabled              bool
 	// HoverOnly ignores focus when opening or retaining the visual tooltip.
 	// The trigger keeps its accessible description and normal keyboard focus.
-	HoverOnly    bool
+	HoverOnly bool
+	// Group optionally coordinates handoff and the warm delay across triggers.
+	Group        *TooltipGroup
 	Revision     uint64
 	OnOpenChange func(bool)
 }
@@ -34,8 +37,11 @@ type TooltipProps struct {
 // A pointer-opened card does not take keyboard focus. Down or Tab while its
 // trigger is focused enters the card, and Escape closes it to the trigger.
 type HoverCardProps struct {
-	Label, Description                       string
-	Placement                                mygo.Placement
+	Label, Description string
+	Placement          mygo.Placement
+	// Side and Align override the corresponding parts of the physical Placement.
+	Side                                     PopupSide
+	Align                                    PopupAlign
 	Width, Height, Gap                       int
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
 	OpenDelay, CloseDelay                    time.Duration
@@ -80,6 +86,8 @@ type hoverFlyoutState struct {
 	lastRevision, renderRevision               uint64
 	onOpenChange                               func(bool)
 	anchor                                     ui.Handle
+	tooltipGroup                               *TooltipGroup
+	tooltipInstant                             bool
 }
 
 func (s *hoverFlyoutState) setOpen(open bool) {
@@ -213,6 +221,15 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		return err
 	}
 	s := ui.Local(anchor, hoverKey{"tooltip", key}, func() hoverFlyoutState { return hoverFlyoutState{} })
+	if s.tooltipGroup != p.Group {
+		if s.tooltipGroup != nil {
+			s.tooltipGroup.detached(s)
+		}
+		s.tooltipGroup = p.Group
+	}
+	now := c.Now()
+	warm := p.Group != nil && p.Group.warm(now)
+	wasOpen := s.open
 	s.onOpenChange = p.OnOpenChange
 	if s.text != text || s.lastRevision != p.Revision {
 		s.text, s.lastRevision = text, p.Revision
@@ -226,7 +243,7 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		if (s.open || !s.enteredAt.IsZero()) && c.Shortcut(0, ui.KeyEscape) || anchor.Clicked() {
 			s.dismiss()
 		}
-		advanceHover(c, s, anchorHot, focus, max(0, p.OpenDelay), max(0, p.CloseDelay), false, hoverApplicationState{})
+		advanceHover(c, s, anchorHot, focus || warm, max(0, p.OpenDelay), max(0, p.CloseDelay), false, hoverApplicationState{})
 	}
 	if h == nil {
 		if s.open {
@@ -244,14 +261,29 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	if !native {
 		windowWidth += 2 * tooltipArrowInset
 	}
+	var onAnchorRemoved func()
+	if p.Group != nil {
+		if s.open {
+			if !wasOpen {
+				s.tooltipInstant = warm && p.Group.active != s
+			}
+			p.Group.activate(h, key, s)
+		} else {
+			p.Group.closed(s, now)
+		}
+		onAnchorRemoved = func() {
+			p.Group.detached(s)
+			s.cancel()
+		}
+	}
 	zero := float32(0)
 	err = h.Popover(c, key, anchor, &s.open, PopoverProps{
 		Label: text, Placement: placement, Width: windowWidth, Height: 32, Gap: p.Gap,
 		FitContent: true, MaxWidth: windowWidth, NonFocusable: true, Plain: true,
 		SystemStyle: native, IgnoreMouseEvents: true, ShowInactive: true,
-		tooltipSurface: true,
+		tooltipSurface: true, tooltipInstant: p.Group != nil && s.tooltipInstant,
 		ContentPadding: &zero, ContentRole: ui.RoleTooltip, ManualTrigger: true,
-		Revision: s.renderRevision, OnDismiss: s.dismiss, NoFocusRestore: true,
+		Revision: s.renderRevision, OnDismiss: s.dismiss, NoFocusRestore: true, onAnchorRemoved: onAnchorRemoved,
 	}, func(child *ui.Context) {
 		var background, foreground ui.Color
 		if native {
@@ -277,6 +309,9 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 	})
 	if err != nil {
 		s.dismiss()
+		if p.Group != nil {
+			p.Group.closed(s, now)
+		}
 	}
 	return err
 }
@@ -346,7 +381,7 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		label = "Preview"
 	}
 	props := PopoverProps{
-		Label: label, Placement: p.Placement, Width: width, Height: p.Height, Gap: p.Gap,
+		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, Width: width, Height: p.Height, Gap: p.Gap,
 		FitContent: true, MinWidth: minWidth, MinHeight: p.MinHeight, MaxWidth: maxWidth, MaxHeight: p.MaxHeight,
 		NonFocusable: !interactive, Plain: true, SystemStyle: native, ShowInactive: true, IgnoreMouseEvents: !interactive,
 		ContentRole: ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,

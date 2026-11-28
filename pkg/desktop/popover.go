@@ -71,13 +71,22 @@ type Spec struct {
 
 type PopoverProps struct {
 	// Tooltip owns its inverse bubble and transparent arrow gutter.
-	tooltipSurface bool
+	tooltipSurface, tooltipInstant bool
+	// Grouped tooltips release their active trigger when its view unmounts.
+	onAnchorRemoved func()
+	// A composed control can offset its own native anchor in content DIPs.
+	anchorOffset ui.Point
+	gapSpecified bool
 	// Private profiles keep menu source motion separate from Popover's preset.
-	menuMotion                               menuMotionKind
-	menuIdentity                             string
-	menuContext                              bool
-	Label                                    string
-	Placement                                mygo.Placement
+	menuMotion                      menuMotionKind
+	menuIdentity                    string
+	menuContext, menuKeyboardAnchor bool
+	Label                           string
+	Placement                       mygo.Placement
+	// Side and Align override the corresponding parts of the physical Placement.
+	// The default placement is below the trigger, aligned to its physical left.
+	Side                                     PopupSide
+	Align                                    PopupAlign
 	Width, Height, Gap                       int
 	FitContent                               bool
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
@@ -164,10 +173,19 @@ func (h *Host) EndFrame() {
 	}
 	for key, e := range h.entries {
 		if e.seen != h.frame {
+			if e.props.onAnchorRemoved != nil {
+				e.props.onAnchorRemoved()
+			}
 			h.closeEntry(e)
 			delete(h.entries, key)
 		}
 	}
+}
+
+// MyGo elements report content coordinates, while a native Flyout's anchor
+// uses the parent window's unzoomed DIPs.
+func nativeAnchorDIPs(bounds ui.Rect, zoom float32) ui.Rect {
+	return ui.Rect{X: bounds.X * zoom, Y: bounds.Y * zoom, W: bounds.W * zoom, H: bounds.H * zoom}
 }
 
 // Popover synchronizes a controlled native flyout with an anchor. Its child
@@ -212,6 +230,19 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	}
 	previousMenu := e.menu
 	e.menu = theme.MenuOf(c)
+	direction := c.Direction()
+	anchorDIPs := func(bounds ui.Rect) ui.Rect {
+		bounds.X += p.anchorOffset.X
+		bounds.Y += p.anchorOffset.Y
+		if p.menuKeyboardAnchor && bounds.W > 0 && bounds.H > 0 {
+			if direction == ui.RightToLeft {
+				bounds.X += bounds.W - contextMenuAnchorSize
+			}
+			bounds.Y += bounds.H
+			bounds.W, bounds.H = contextMenuAnchorSize, contextMenuAnchorSize
+		}
+		return nativeAnchorDIPs(bounds, c.Zoom())
+	}
 	if !*open {
 		e.props = p
 		e.reduced = motion.Reduced(c)
@@ -240,6 +271,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 			if current := c.Resolve(e.anchor); current.Valid() {
 				bounds = current.Bounds()
 			}
+			bounds = anchorDIPs(bounds)
 			if bounds != e.observedAnchor {
 				e.observedAnchor = bounds
 				if bounds != e.spec.Anchor {
@@ -249,7 +281,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 		})
 	})
 	tokens := *theme.TokensOf(c)
-	spec, err := normalize(p, anchor.Bounds(), tokens.Radius)
+	spec, err := normalize(p, anchorDIPs(anchor.Bounds()), tokens.Radius, direction)
 	if err != nil {
 		return err
 	}
@@ -272,7 +304,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	presentation := c.MenuPresentation()
 	menuSnapshot := theme.MenuOf(c)
 	fontSize := theme.ControlFontSize(c, 14, 0)
-	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.direction != c.Direction() || !p.SystemStyle && e.presentation != presentation
+	changed := e.nativeTheme == nil || e.fontSize != fontSize || previousMenu != menuSnapshot || e.tokens != tokens || e.reduced != reduced || e.props.Label != p.Label || e.props.Revision != p.Revision || e.props.SystemStyle != p.SystemStyle || e.padding != padding || e.props.ContentRole != p.ContentRole || e.props.menuMotion != p.menuMotion || e.props.menuIdentity != p.menuIdentity || e.props.menuContext != p.menuContext || e.direction != direction || !p.SystemStyle && e.presentation != presentation
 	if e.nativeTheme == nil || e.tokens != tokens || previousMenu != menuSnapshot {
 		e.tokens = tokens
 		e.nativeTheme = tokens.ThemeWithMenus(menuSnapshot.ForNativeWindow())
@@ -280,7 +312,7 @@ func (h *Host) Popover(c *ui.Context, key string, anchor ui.Element, open *bool,
 	e.reduced = reduced
 	e.fontSize = fontSize
 	e.padding, e.presentation = padding, presentation
-	e.direction = c.Direction()
+	e.direction = direction
 	// Changing immutable window options needs a fresh native surface. Anchor,
 	// complete tokens and content do not require reopening an existing one.
 	previous := e.spec
@@ -456,7 +488,7 @@ func (h *Host) view(c *ui.Context, e *entry, generation uint64) {
 		if e.closing {
 			target, duration = 0, 100*time.Millisecond
 		}
-		if c.WindowHidden() {
+		if c.WindowHidden() || e.props.tooltipInstant && !e.closing {
 			root.Jump(presence, target)
 		}
 		progress := root.AnimateWith(presence, target, duration, motion.EaseOut)
@@ -534,13 +566,14 @@ func Popover(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, 
 // NativePopover chooses system popover material/shape/animation and the child
 // window's own platform theme. It deliberately does not inherit a parent
 // shadcn preset. Platform ui.* controls may be composed in its child callback.
+// macOS positions its system popover at the center of the requested side.
 func NativePopover(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, p PopoverProps, content func(*ui.Context)) error {
 	p.Plain = false
 	p.SystemStyle = true
 	return h.Popover(c, key, anchor, open, p, content)
 }
 
-func normalize(p PopoverProps, anchor ui.Rect, radius float32) (Spec, error) {
+func normalize(p PopoverProps, anchor ui.Rect, radius float32, direction ui.Direction) (Spec, error) {
 	for _, v := range []float32{anchor.X, anchor.Y, anchor.W, anchor.H, radius} {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 			return Spec{}, errors.New("desktop: nonfinite anchor or radius")
@@ -562,10 +595,9 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32) (Spec, error) {
 	if placement == "" {
 		placement = mygo.PlacementBottomStart
 	}
-	switch placement {
-	case mygo.PlacementBottomStart, mygo.PlacementBottom, mygo.PlacementBottomEnd, mygo.PlacementTopStart, mygo.PlacementTop, mygo.PlacementTopEnd, mygo.PlacementRightStart, mygo.PlacementRight, mygo.PlacementRightEnd, mygo.PlacementLeftStart, mygo.PlacementLeft, mygo.PlacementLeftEnd:
-	default:
-		return Spec{}, fmt.Errorf("desktop: unknown placement %q", placement)
+	placement, err := resolvePopupPlacement(placement, p.Side, p.Align, direction)
+	if err != nil {
+		return Spec{}, err
 	}
 	width, height, gap := p.Width, p.Height, p.Gap
 	if width == 0 {
@@ -574,7 +606,7 @@ func normalize(p PopoverProps, anchor ui.Rect, radius float32) (Spec, error) {
 	if height == 0 {
 		height = 200
 	}
-	if gap == 0 {
+	if gap == 0 && !p.gapSpecified {
 		gap = 4
 	}
 	systemPopover := !p.Plain && !p.NonFocusable
@@ -671,6 +703,9 @@ func (h *Host) CloseAll() {
 	}
 	hadEntries := len(h.entries) > 0
 	for key, e := range h.entries {
+		if e.props.onAnchorRemoved != nil {
+			e.props.onAnchorRemoved()
+		}
 		h.closeEntry(e)
 		delete(h.entries, key)
 	}

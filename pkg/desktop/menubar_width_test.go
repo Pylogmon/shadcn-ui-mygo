@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -24,7 +25,7 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	selection := [2]int{}
 	var editorBounds ui.Rect
 	var menuErr error
-	p := desktop.MenubarProps{Width: 224, KeepOpenOnSelect: true, Items: []overlay.MenubarItem{
+	p := desktop.MenubarProps{Width: 224, Placement: mygo.PlacementBottomStart, KeepOpenOnSelect: true, Items: []overlay.MenubarItem{
 		{Key: "file", Label: "File", Width: 260, Items: []overlay.MenuItem{{Key: "open", Label: "Open file"}}},
 		{Key: "view", Label: "View", Width: 176, Items: []overlay.MenuItem{{Key: "note", Label: "Note"}, {Key: "nested", Label: "Nested tools", SubmenuWidth: 176, Children: []overlay.MenuItem{{Key: "nested-action", Label: "Nested action"}}}}},
 		{Key: "tools", Label: "Tools", Items: []overlay.MenuItem{{Key: "find", Label: "Find"}}},
@@ -140,8 +141,8 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	p.Items[2].Width, p.Width = -1, 208
 	parent.Frame()
 	panelWidth("Tools", 208)
-	// Direction changes mirror sibling navigation without changing the width
-	// contract. The child constructs View at192 before parent refreshes Tools.
+	// A fixed physical placement keeps the surface when direction changes.
+	// The child mirrors navigation and builds View before the parent resizes it.
 	rtl = true
 	parent.Frame()
 	child.Key(0, ui.KeyRight)

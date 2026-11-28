@@ -37,8 +37,10 @@ type MenubarProps struct {
 	// Width is the fallback panel width in DIPs. Each positive MenubarItem.Width
 	// overrides it for that top-level menu. Nonpositive fallbacks use 144 DIPs.
 	Width, MaxHeight float32
-	Placement        mygo.Placement
-	Gap              int
+	// Placement is physical when specified. The default aligns below the
+	// active trigger at its reading-direction start edge.
+	Placement mygo.Placement
+	Gap       int
 	// Structural menu changes refresh automatically. Revision covers data used
 	// by ItemContent or callbacks without a structural item change.
 	Revision         uint64
@@ -289,7 +291,7 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 	if gap == 0 {
 		gap = 8
 	}
-	popup := PopoverProps{menuMotion: menuMotionBar, menuIdentity: s.Active, Label: item.Label, Placement: p.Placement, Gap: gap,
+	popup := PopoverProps{menuMotion: menuMotionBar, menuIdentity: s.Active, Label: item.Label, Placement: menuPlacement(p.Placement, c.Direction()), Gap: gap,
 		Width: int(math.Ceil(float64(width))), Height: 200, FitContent: true,
 		MaxHeight: int(math.Ceil(float64(maxHeight))), ManualTrigger: true,
 		NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup,

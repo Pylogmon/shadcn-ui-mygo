@@ -22,7 +22,9 @@ type MenuProps struct {
 	// uses the operating system's own metrics and has no custom row-height path.
 	ItemHeight float32
 	// FontSize overrides all themed row text in unscaled DIPs.
-	FontSize         float32
+	FontSize float32
+	// Placement is physical when specified. The default aligns below the
+	// trigger at its reading-direction start edge.
 	Placement        mygo.Placement
 	Gap              int
 	Revision         uint64
@@ -38,6 +40,16 @@ type menuItemLayout struct {
 	fontSize float32
 	stamp    uint64
 	revision uint64
+}
+
+func menuPlacement(placement mygo.Placement, direction ui.Direction) mygo.Placement {
+	if placement != "" {
+		return placement
+	}
+	if direction == ui.RightToLeft {
+		return mygo.PlacementBottomEnd
+	}
+	return mygo.PlacementBottomStart
 }
 
 // Menu opens a shadcn-styled, measured menu in its own native Flyout. The Host
@@ -81,9 +93,9 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		*open = true
 	}
 	if willOpen && !state.wasOpen {
-		focus, x, y := state.contextFocus, state.contextX, state.contextY
+		focus, point, keyboard := state.contextFocus, state.contextPoint, state.contextKeyboard
 		state.Reset()
-		state.contextFocus, state.contextX, state.contextY = focus, x, y
+		state.contextFocus, state.contextPoint, state.contextKeyboard = focus, point, keyboard
 		if fromUp {
 			for i := len(p.Items) - 1; i >= 0; i-- {
 				if menuEnabled(p.Items[i]) {
@@ -122,7 +134,8 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		layout.revision++
 	}
 	zero := float32(0)
-	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: p.Placement, Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(menuPanelHeight(p.Items, itemHeight, maxHeight, groupHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
+	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: menuPlacement(p.Placement, c.Direction()), Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(menuPanelHeight(p.Items, itemHeight, maxHeight, groupHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
+		menuKeyboardAnchor: manual && state.contextKeyboard, NoFocusRestore: manual,
 		OnDismiss: func() {
 			state.wasOpen = false
 			if manual {
@@ -209,8 +222,11 @@ func menuItemsStamp(items []overlay.MenuItem) uint64 {
 	return hash.Sum64()
 }
 
+const contextMenuAnchorSize = 1
+
 // ContextMenu opens the themed Flyout at the secondary-click position, or
-// below the target for Shift+F10. A stable native handle restores target focus.
+// follows the target's bottom start corner when opened with the keyboard. A
+// stable native handle restores target focus.
 func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
 	if state == nil || open == nil {
 		return "", errors.New("desktop: ContextMenu needs caller-owned open state and MenuState")
@@ -222,20 +238,23 @@ func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bo
 	keyboard := target.Shortcut(ui.Shift, ui.KeyF10) || target.Shortcut(0, ui.KeyContextMenu)
 	controlClick := target.Clicked() && target.ClickModifiers()&ui.Ctrl != 0
 	if target.RightClicked() || keyboard || controlClick {
-		r := target.Bounds()
-		state.contextX, state.contextY = r.X, r.Y+r.H
+		state.contextKeyboard = keyboard
 		if !keyboard {
+			r := target.Bounds()
+			state.contextPoint = ui.Point{X: r.X, Y: r.Y + r.H}
 			if x, y, over := target.PointerPosition(); over {
-				state.contextX, state.contextY = r.X+x, r.Y+y
+				x, y = target.LocalToWindow(x, y)
+				state.contextPoint = ui.Point{X: x, Y: y}
 			}
 		}
 		*open = true
 		state.wasOpen = false
 	}
 	anchor := target
-	if *open {
+	if *open && !state.contextKeyboard {
 		ui.Overlay(c.Key("context-menu-anchor:"+key), func() {
-			anchor = ui.Box(c).Absolute().Left(state.contextX).Top(state.contextY).Size(1, 1).IgnoreInput(true).AccessHidden(true)
+			anchor = ui.Box(c).Absolute().Left(state.contextPoint.X).Top(state.contextPoint.Y).
+				Size(contextMenuAnchorSize, contextMenuAnchorSize).IgnoreInput(true).AccessHidden(true)
 		})
 	}
 	value, err := menu(c, h, key, anchor, open, state, p, true)

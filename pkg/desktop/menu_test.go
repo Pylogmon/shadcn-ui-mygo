@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -159,9 +160,87 @@ func TestMenuArrowOpeningAndMissingHostError(t *testing.T) {
 	}
 }
 
+func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T) {
+	b := &fakeBackend{}
+	h := NewHostWithBackend(b)
+	var state MenuState
+	var open bool
+	var placement mygo.Placement
+	direction := ui.RightToLeft
+	items := []overlay.MenuItem{{
+		Key: "more", Label: "More", SubmenuWidth: 176,
+		Children: []overlay.MenuItem{{Key: "archive", Label: "Archive"}},
+	}}
+	parent := ui.NewTester(func(c *ui.Context) {
+		h.BeginFrame()
+		defer h.EndFrame()
+		ui.Column(c).Padding(40).Direction(direction).Children(func() {
+			anchor := control.Button(c, "Actions", control.ButtonProps{})
+			_, err := DropdownMenu(c, h, "actions", anchor, &open, &state, MenuProps{
+				Label: "Actions menu", Items: items, Placement: placement,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}, 600, 240)
+	if err := parent.Click("Actions"); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.surfaces) != 1 || b.surfaces[0].spec.Placement != mygo.PlacementBottomEnd {
+		t.Fatal("RTL dropdown did not align the Flyout's right edge to its trigger")
+	}
+	const rootWidth, submenuWidth, gap = 192, 176, 4
+	child := ui.NewTester(b.surfaces[0].view, rootWidth, 180)
+	child.Key(0, ui.KeyHome)
+	child.Key(0, ui.KeyLeft)
+	child.SetSize(rootWidth+submenuWidth+gap, 180)
+	child.Advance(200 * time.Millisecond)
+	root, rootOK := child.AccessByRole(ui.RoleMenu, "Actions menu")
+	sub, subOK := child.AccessByRole(ui.RoleMenu, "More")
+	if !rootOK || !subOK || root.Bounds.X != submenuWidth+gap || sub.Bounds.X != 0 {
+		t.Fatalf("submenu did not expand left of the right-aligned root: root=%+v sub=%+v", root.Bounds, sub.Bounds)
+	}
+	direction = ui.LeftToRight
+	parent.Frame()
+	if !open || len(b.surfaces) != 2 || b.surfaces[1].spec.Placement != mygo.PlacementBottomStart || b.surfaces[0].closes != 1 {
+		t.Fatal("open dropdown did not move to the new direction's edge")
+	}
+	b.surfaces[0].dismiss()
+	child = ui.NewTester(b.surfaces[1].view, rootWidth+submenuWidth+gap, 180)
+	child.Advance(200 * time.Millisecond)
+	if !open || !child.HasText("Archive") || state.ActiveDepth != 1 {
+		t.Fatal("direction change lost the active submenu or acknowledged a stale close")
+	}
+	child.Key(0, ui.KeyLeft)
+	if state.ActiveDepth != 0 {
+		t.Fatal("the active submenu did not use the new direction's close arrow")
+	}
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if open || !parent.Focused("Actions") {
+		t.Fatal("logical close arrows and Escape did not return focus to the trigger")
+	}
+	direction, placement = ui.RightToLeft, mygo.PlacementTopStart
+	if err := parent.Click("Actions"); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.surfaces) != 3 || b.surfaces[2].spec.Placement != mygo.PlacementTopStart {
+		t.Fatal("explicit physical placement was changed by RTL")
+	}
+}
+
 func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
-	for _, mode := range []string{"secondary", "control", "key", "shift-f10"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		mode      string
+		direction ui.Direction
+	}{
+		{"secondary", ui.LeftToRight}, {"secondary", ui.RightToLeft},
+		{"control", ui.LeftToRight}, {"control", ui.RightToLeft},
+		{"key", ui.LeftToRight}, {"key", ui.RightToLeft},
+		{"shift-f10", ui.LeftToRight}, {"shift-f10", ui.RightToLeft},
+	} {
+		t.Run(tc.mode+"/"+tc.direction.String(), func(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
 			state := MenuState{}
@@ -171,7 +250,7 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 				theme.Apply(c)
 				h.BeginFrame()
 				defer h.EndFrame()
-				ui.Column(c).Padding(30).Children(func() {
+				ui.Column(c).Padding(30).Direction(tc.direction).Children(func() {
 					target := control.Button(c, "Context target", control.ButtonProps{}).AutoFocus()
 					if _, err := ContextMenu(c, h, "context", target, &open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "open", Label: "Open"}}, OnDismiss: func() { dismissed++ }}); err != nil {
 						t.Fatal(err)
@@ -179,7 +258,7 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 				})
 			}, 400, 240)
 			target, _ := parent.AccessByRole(ui.RoleButton, "Context target")
-			switch mode {
+			switch tc.mode {
 			case "secondary":
 				if err := parent.RightClick("Context target"); err != nil {
 					t.Fatal(err)
@@ -196,19 +275,116 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 			if len(b.surfaces) != 1 || !open {
 				t.Fatalf("context did not open: %d open=%v", len(b.surfaces), open)
 			}
-			r := b.surfaces[0].spec.Anchor
-			if mode == "secondary" || mode == "control" {
+			spec := b.surfaces[0].spec
+			r := spec.Anchor
+			if tc.mode == "secondary" || tc.mode == "control" {
 				if r.X < target.Bounds.X || r.X > target.Bounds.X+target.Bounds.W || r.Y < target.Bounds.Y || r.Y > target.Bounds.Y+target.Bounds.H {
 					t.Fatalf("pointer anchor=%v target=%v", r, target.Bounds)
 				}
-			} else if r.X != target.Bounds.X || r.Y != target.Bounds.Y+target.Bounds.H {
-				t.Fatalf("keyboard anchor=%v target=%v", r, target.Bounds)
+			} else {
+				edge, wantEdge := r.X, target.Bounds.X
+				if tc.direction == ui.RightToLeft {
+					edge, wantEdge = r.X+r.W, target.Bounds.X+target.Bounds.W
+				}
+				if edge != wantEdge || r.Y != target.Bounds.Y+target.Bounds.H {
+					t.Fatalf("keyboard anchor=%v target=%v", r, target.Bounds)
+				}
+			}
+			wantPlacement := mygo.PlacementBottomStart
+			if tc.direction == ui.RightToLeft {
+				wantPlacement = mygo.PlacementBottomEnd
+			}
+			if spec.Placement != wantPlacement {
+				t.Fatalf("context placement = %q, want %q", spec.Placement, wantPlacement)
 			}
 			child := ui.NewTester(b.surfaces[0].view, 240, 160)
 			child.Key(0, ui.KeyEscape)
 			parent.Frame()
 			if open || dismissed != 1 || !parent.Focused("Context target") {
 				t.Fatalf("context dismiss open=%v count=%d focus=%v", open, dismissed, parent.Focused("Context target"))
+			}
+		})
+	}
+}
+
+func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		keyboard bool
+	}{{"keyboard", true}, {"pointer", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &fakeBackend{}
+			h := NewHostWithBackend(b)
+			var state MenuState
+			var open bool
+			direction := ui.LeftToRight
+			x, y, shift, zoom := float32(60), float32(40), float32(0), float32(1)
+			scale := float32(1)
+			if !tc.keyboard {
+				scale = 2
+			}
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.SetZoom(zoom)
+				h.BeginFrame()
+				defer h.EndFrame()
+				ui.Box(c).Fill().Direction(direction).Children(func() {
+					target := ui.ButtonBase(c).Absolute().Left(x).Top(y).Size(100, 36).
+						Scale(scale, scale).Translate(shift, 0).Label("Context target").AutoFocus()
+					_, err := ContextMenu(c, h, "tracked-context", target, &open, &state, MenuProps{
+						Items: []overlay.MenuItem{{Key: "open", Label: "Open"}},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+				})
+			}, 640, 360)
+			if tc.keyboard {
+				parent.Key(ui.Shift, ui.KeyF10)
+			} else {
+				parent.RightClickAt(95, 50)
+			}
+			if !open || len(b.surfaces) != 1 {
+				t.Fatalf("context menu did not open: surfaces=%d open=%t", len(b.surfaces), open)
+			}
+			surface := b.surfaces[0]
+			want := ui.Rect{X: 95, Y: 50, W: 1, H: 1}
+			if tc.keyboard {
+				want.X, want.Y = 60, 76
+			}
+			if got := surface.spec.Anchor; got != want {
+				t.Fatalf("initial point=%+v, want %+v", got, want)
+			}
+			x, y, shift = 110, 80, 14
+			parent.Frame()
+			if tc.keyboard {
+				want.X, want.Y = 124, 116
+			}
+			if got := surface.spec.Anchor; got != want || len(b.surfaces) != 1 {
+				t.Fatalf("target move produced point=%+v, want %+v, surfaces=%d", got, want, len(b.surfaces))
+			}
+			direction = ui.RightToLeft
+			if tc.keyboard {
+				zoom = 1.5
+				want = ui.Rect{X: 334.5, Y: 174, W: 1.5, H: 1.5}
+			}
+			parent.Frame()
+			if !open || len(b.surfaces) != 2 {
+				t.Fatalf("direction change lost open menu: surfaces=%d open=%t", len(b.surfaces), open)
+			}
+			surface = b.surfaces[1]
+			if got := surface.spec.Anchor; got != want || surface.spec.Placement != mygo.PlacementBottomEnd {
+				t.Fatalf("RTL point=%+v, want %+v, placement=%q", got, want, surface.spec.Placement)
+			}
+			moves := surface.moves
+			parent.Frame()
+			if surface.moves != moves {
+				t.Fatal("stable geometry reanchored the menu again")
+			}
+			child := ui.NewTester(surface.view, 240, 160)
+			child.Key(0, ui.KeyEscape)
+			parent.Frame()
+			if open || !parent.Focused("Context target") {
+				t.Fatal("dismissing the context menu did not restore the target's focus")
 			}
 		})
 	}

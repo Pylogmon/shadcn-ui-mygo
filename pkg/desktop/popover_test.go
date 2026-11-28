@@ -47,6 +47,38 @@ func (f *fakeSurface) SetAnchor(r ui.Rect) { f.moves++; f.spec.Anchor = r }
 func (f *fakeSurface) Invalidate()         { f.invalidates++ }
 func (f *fakeSurface) Close()              { f.closes++ }
 
+func TestPopoverReanchorsInNativeDIPsWhenParentZoomChanges(t *testing.T) {
+	backend := &fakeBackend{}
+	host := NewHostWithBackend(backend)
+	open, zoom, shift := true, float32(1.5), float32(10)
+	parent := ui.NewTester(func(c *ui.Context) {
+		c.SetZoom(zoom)
+		anchor := ui.Box(c).Absolute().Left(20).Top(30).Size(80, 32).Translate(shift, 6)
+		if err := host.Popover(c, "zoomed", anchor, &open, PopoverProps{Plain: true}, func(child *ui.Context) {
+			ui.Text(child, "Content")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}, 500, 300)
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("expected one native surface, got %d", len(backend.surfaces))
+	}
+	surface := backend.surfaces[0]
+	if want := (ui.Rect{X: 45, Y: 54, W: 120, H: 48}); surface.spec.Anchor != want {
+		t.Fatalf("initial native anchor %+v, want %+v", surface.spec.Anchor, want)
+	}
+	zoom, shift = .75, 16
+	parent.Frame()
+	if want := (ui.Rect{X: 27, Y: 27, W: 60, H: 24}); surface.spec.Anchor != want || len(backend.surfaces) != 1 {
+		t.Fatalf("zoom change used the wrong anchor or replaced the window: anchor=%+v surfaces=%d", surface.spec.Anchor, len(backend.surfaces))
+	}
+	moves := surface.moves
+	parent.Frame()
+	if surface.moves != moves {
+		t.Fatal("stable zoom repeatedly reanchored the window")
+	}
+}
+
 func TestPopoverIndependentContextThemeAndAnchorRefresh(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
@@ -295,10 +327,10 @@ func TestPopoverImmediateDismissDuringOpenAndBackendErrors(t *testing.T) {
 }
 
 func TestPopoverValidationAndNativeRectRounding(t *testing.T) {
-	if _, err := normalize(PopoverProps{Placement: "invalid"}, ui.Rect{W: 10, H: 10}, 10); err == nil {
+	if _, err := normalize(PopoverProps{Placement: "invalid"}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight); err == nil {
 		t.Fatal("invalid native placement accepted")
 	}
-	if _, err := normalize(PopoverProps{MinWidth: 400, MaxWidth: 100}, ui.Rect{W: 10, H: 10}, 10); err == nil {
+	if _, err := normalize(PopoverProps{MinWidth: 400, MaxWidth: 100}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight); err == nil {
 		t.Fatal("invalid native bounds accepted")
 	}
 	if err := (*Host)(nil).Popover(nil, "", ui.Element{}, nil, PopoverProps{}, nil); err == nil {

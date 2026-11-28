@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -107,9 +108,14 @@ func TestMenubarChildSiblingSwitchSubmenuPriorityAndReanchor(t *testing.T) {
 			}
 			child := menubarChild(t, b)
 			anchor := b.surfaces[0].spec.Anchor
+			wantPlacement := mygo.PlacementBottomStart
 			forward, backward := ui.KeyRight, ui.KeyLeft
 			if rtl {
 				forward, backward = backward, forward
+				wantPlacement = mygo.PlacementBottomEnd
+			}
+			if got := b.surfaces[0].spec.Placement; got != wantPlacement {
+				t.Fatalf("menubar placement = %q, want %q", got, wantPlacement)
 			}
 			child.Key(0, ui.KeyEnd)
 			child.Key(0, forward)
