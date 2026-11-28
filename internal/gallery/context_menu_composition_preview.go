@@ -232,10 +232,14 @@ func (p *contextMenuCompositionPreviewState) target(c *ui.Context, h *desktop.Ho
 }
 
 func (p *contextMenuCompositionPreviewState) width() float32 {
-	if p.recipe == "create-inset" {
+	switch p.recipe {
+	case "demo", "rtl":
+		return 192
+	case "create-inset":
 		return 176
+	default:
+		return 0
 	}
-	return 192
 }
 
 func (p *contextMenuCompositionPreviewState) nativeIcons(items []overlay.MenuItem) {

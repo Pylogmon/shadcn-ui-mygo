@@ -351,7 +351,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	s.tester.Frame()
 	r.Frame()
 	dialogSubmenu, _ := s.tester.AccessByRole(ui.RoleMenu, "More Options")
-	if dialogSubmenu.Bounds.W < 128 || dialogSubmenu.Bounds.W >= float32(s.spec.Width) {
+	if dialogSubmenu.Bounds.W < 128 || dialogSubmenu.Bounds.W >= 192 {
 		t.Fatalf("unsized source submenu did not measure its own content: %v", dialogSubmenu.Bounds)
 	}
 	s.tester.SetSize(s.spec.Width+int(dialogSubmenu.Bounds.W)+4, max(s.spec.Height, 240))
@@ -370,6 +370,11 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	r.Key(0, ui.KeyContextMenu)
 	r.Frame()
 	s = latest()
+	basic, ok := s.tester.AccessByRole(ui.RoleMenu, "Context menu")
+	if !ok || basic.Bounds.W != 144 || s.spec.Width != 144 {
+		t.Fatalf("unsized Basic should open at the 144-DIP minimum: panel=%v surface=%d", basic.Bounds, s.spec.Width)
+	}
+	contextCompositionSnapshot(t, s.tester, "context-basic-auto-width-dark")
 	point := s.spec.Anchor
 	if s.spec.Placement != mygo.PlacementBottomEnd || point.W != 1 || point.H != 1 || point.X+point.W != target.Bounds.X+target.Bounds.W || point.Y != target.Bounds.Y+target.Bounds.H {
 		t.Fatalf("styled Context key did not open at the RTL target's bottom-right point: anchor=%+v target=%+v", point, target.Bounds)
