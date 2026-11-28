@@ -267,6 +267,64 @@ func TestTableStaticSpanRedistributesWidthAroundCappedColumns(t *testing.T) {
 	}
 }
 
+func TestTableStaticSpansGrowColumnsInProportionToTheirMeasuredWidths(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			var scroll ui.ScrollState
+			overlap, reversed, capped := false, false, false
+			cell := func(label string, width float32, span int) TableCellProps {
+				return TableCell("", TableCellProps{ColSpan: span,
+					Style:   func(element ui.Element) { element.Label(label) },
+					Content: func(c *ui.Context) { ui.Box(c).Size(width-16, 12).Shrink(0) },
+				})
+			}
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				columns := make([]TableColumn, 3)
+				if capped {
+					columns[0].MaxWidth = 48
+				}
+				regular := TableRow(TableRowProps{Key: "regular"}, cell("First", 40, 1), cell("Middle", 80, 1), cell("Last", 40, 1))
+				left := TableRow(TableRowProps{Key: "left"}, cell("First and middle", 160, 2), cell("Last copy", 40, 1))
+				right := TableRow(TableRowProps{Key: "right"}, cell("First copy", 40, 1), cell("Middle and last", 160, 2))
+				rows := []TableRowProps{regular, left}
+				if overlap {
+					rows = append(rows, right)
+					if reversed {
+						rows[1], rows[2] = rows[2], rows[1]
+					}
+				}
+				TableWith(c, TableOptions{Columns: columns, Scroll: &scroll}, TableBody(rows...))
+			}, 178, 200)
+			r.SetDirection(direction)
+			check := func(want ...float32) {
+				t.Helper()
+				var total float32
+				for i, label := range []string{"First", "Middle", "Last"} {
+					width := tableAccess(t, r, ui.RoleCell, label).Bounds.W
+					if math.Abs(float64(width-want[i])) > .1 {
+						t.Errorf("%s width=%v, want %v", label, width, want[i])
+					}
+					total += want[i]
+				}
+				if math.Abs(float64(scroll.MaxX-(total-178))) > .1 {
+					t.Errorf("horizontal reach=%v, want %v", scroll.MaxX, total-178)
+				}
+			}
+			check(160.0/3, 320.0/3, 40)
+			overlap = true
+			r.Frame()
+			check(160.0/3, 1280.0/11, 480.0/11)
+			reversed = true
+			r.Frame()
+			check(160.0/3, 1280.0/11, 480.0/11)
+			overlap, capped = false, true
+			r.Frame()
+			check(48, 112, 40)
+		})
+	}
+}
+
 func TestTableStaticTracksMeasureStyledCellPadding(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {

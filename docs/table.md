@@ -35,7 +35,7 @@ Header、Body、Footer、Row、Head、RowHead、Cell、Caption构造的是描述
 
 默认按实际原生内容测量自然宽度。`Columns` 可指定首选 `Width`、`MinWidth`、`MaxWidth` 和对齐。`TableCellProps` 可用 `Align` 覆盖对齐，也可同时指定 `ColSpan` 与 `RowSpan`。`RowSpan: 2` 占用当前行及下一行的对应列，下一行只声明其余单元格。跨行范围限制在当前 Header、Body 或 Footer 内。零值按单行处理。需要额外高度时由跨行单元格的起始行补足。较宽内容通过横向视口查看，应用可持有 `ScrollState` 保持位置。Gallery 的「跨行表格」配置提供可运行示例。
 
-跨列单元格需要的额外宽度由覆盖的列分担。某列达到 `MaxWidth` 后，仍有空间的列继续分担。若覆盖的列都达到上限，则按各列上限布局。按键重排行时，共享列宽仍按同一组内容计算。
+跨列单元格需要的额外宽度按覆盖列的当前宽度比例分配。某列达到 `MaxWidth` 后，仍有空间的列继续分担。若覆盖的列都达到上限，则按各列上限布局。处理重叠跨列时，先处理跨度较小的单元格，同跨度按逻辑列起点处理。重排行时，共享列宽仍按同一组内容计算。 [CSS 列宽分配](https://drafts.csswg.org/css-tables-3/#computing-column-measures) · [Chromium 跨列处理顺序](https://chromium.googlesource.com/chromium/src/+/8666e8454af6fedd422d24e6f94a48d1474d7b12/third_party/blink/renderer/core/layout/table/table_layout_utils.cc#134)
 
 Selected只标记应用已选择的行；Expanded为true时应用源中后代aria-expanded=true的背景。Checkbox为true时移除该cell的物理右内边距，RTL仍是right。这两项需要调用方标记，因为MyGo没有公开后代角色/属性查询；组件不会读取私有UI树，也不额外注入选择、展开、排序或过滤行为。没有数据时不自动插入提示，可自行提供跨全部列的空态内容。
 

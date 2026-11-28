@@ -1,6 +1,7 @@
 package display
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -206,41 +207,64 @@ func (layout *tableLayout) measureCellWidth(services ui.Services, key tableCellI
 	}
 }
 
-// growTableColumns divides extra width evenly among the eligible columns.
-// When a column reaches its cap, the remaining columns share the shortfall.
-func growTableColumns(columns []TableColumn, widths []float32, extra float32, autoOnly bool) {
+type tableColumnGrowth uint8
+
+const (
+	tableGrowEvenly tableColumnGrowth = iota
+	tableGrowAutomatic
+	tableGrowByWidth
+)
+
+func (growth tableColumnGrowth) weight(column TableColumn, width float32) float64 {
+	switch {
+	case growth == tableGrowAutomatic && column.Width != 0:
+		return 0
+	case growth == tableGrowByWidth:
+		return float64(width)
+	default:
+		return 1
+	}
+}
+
+// growTableColumns divides extra width by weight until each column's cap.
+// Uncapped columns share any width that the capped columns cannot take.
+func growTableColumns(columns []TableColumn, widths []float32, extra float32, growth tableColumnGrowth) {
 	if extra <= 0 {
 		return
 	}
-	flexible := 0
-	var caps []float32
+	type columnCap struct{ room, weight float64 }
+	var caps []columnCap
+	var totalWeight float64
 	for i, col := range columns {
-		if autoOnly && col.Width != 0 || col.MaxWidth > 0 && widths[i] >= col.MaxWidth {
+		weight := growth.weight(col, widths[i])
+		if weight == 0 || col.MaxWidth > 0 && widths[i] >= col.MaxWidth {
 			continue
 		}
-		flexible++
+		totalWeight += weight
 		if col.MaxWidth > 0 {
-			caps = append(caps, col.MaxWidth-widths[i])
+			caps = append(caps, columnCap{room: float64(col.MaxWidth) - float64(widths[i]), weight: weight})
 		}
 	}
-	if flexible == 0 {
+	if totalWeight == 0 {
 		return
 	}
-	share := extra / float32(flexible)
-	slices.Sort(caps)
-	for _, room := range caps {
-		if room >= share || flexible == 1 {
+	remaining := float64(extra)
+	share := remaining / totalWeight
+	slices.SortFunc(caps, func(a, b columnCap) int { return cmp.Compare(a.room/a.weight, b.room/b.weight) })
+	for _, cap := range caps {
+		if cap.room >= share*cap.weight || totalWeight <= cap.weight {
 			break
 		}
-		extra -= room
-		flexible--
-		share = extra / float32(flexible)
+		remaining -= cap.room
+		totalWeight -= cap.weight
+		share = remaining / totalWeight
 	}
 	for i, col := range columns {
-		if autoOnly && col.Width != 0 {
+		weight := growth.weight(col, widths[i])
+		if weight == 0 {
 			continue
 		}
-		width := widths[i] + share
+		width := float32(float64(widths[i]) + share*weight)
 		if col.MaxWidth > 0 {
 			width = min(width, col.MaxWidth)
 		}
@@ -474,7 +498,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 		for _, width := range tracks {
 			extra -= width
 		}
-		growTableColumns(columns[span.start:end], tracks, extra, false)
+		growTableColumns(columns[span.start:end], tracks, extra, tableGrowByWidth)
 	}
 
 	total := float32(0)
@@ -483,8 +507,11 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	}
 	available := max(minimum, layout.viewportWidth, total)
 	if total < available && n > 0 {
-		auto := slices.ContainsFunc(columns, func(col TableColumn) bool { return col.Width == 0 })
-		growTableColumns(columns, widths, available-total, auto)
+		growth := tableGrowEvenly
+		if slices.ContainsFunc(columns, func(col TableColumn) bool { return col.Width == 0 }) {
+			growth = tableGrowAutomatic
+		}
+		growTableColumns(columns, widths, available-total, growth)
 	}
 	// An empty table and capped columns still keep the source w-full surface.
 	total = available
