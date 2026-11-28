@@ -620,9 +620,12 @@ func TestLegacyComboCandidateEnterDoesNotChoose(t *testing.T) {
 	legacyComboClick(t, r)
 	r.Compose("你好", 2)
 	r.Key(0, ui.KeyEnter)
-	r.Frame()
+	if value != "" {
+		t.Fatalf("candidate Enter changed the committed value: %q", value)
+	}
+	r.Type("你好")
 	if value != "你好" {
-		t.Fatalf("candidate Enter chose option too early: value=%q", value)
+		t.Fatalf("native text commit did not retain the free-text value: %q", value)
 	}
 }
 func TestLegacyMultiRemoveFocusSurvivesReorder(t *testing.T) {
@@ -685,9 +688,12 @@ func TestLegacyMultiCandidateEnterDoesNotAddChip(t *testing.T) {
 	legacyComboClick(t, r)
 	r.Compose("你好", 2)
 	r.Key(0, ui.KeyEnter)
-	r.Frame()
+	if !slices.Equal(selected, []string{"go"}) || query != "" {
+		t.Fatalf("candidate Enter changed the committed selection or query: selected=%v query=%q", selected, query)
+	}
+	r.Type("你好")
 	if !slices.Equal(selected, []string{"go"}) || query != "你好" {
-		t.Fatalf("candidate Enter added suggestion chip too early selected=%v query=%q", selected, query)
+		t.Fatalf("native text commit changed the selection or lost the query: selected=%v query=%q", selected, query)
 	}
 }
 

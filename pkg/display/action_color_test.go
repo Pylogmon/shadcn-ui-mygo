@@ -140,8 +140,8 @@ func TestActionVariantCustomColors(t *testing.T) {
 						r.Frame()
 						invalidBase := base
 						if mode == "button" {
-							// Buttons also retain their existing invalid-state shadow.
-							invalidBase = colorOver(base, tokens.Destructive.Alpha(.2))
+							// Buttons retain the invalid shadow at the current appearance's opacity.
+							invalidBase = colorOver(base, tokens.Destructive.Alpha(focusTint))
 						}
 						pixel("invalid focus ring", box.Y-2, colorOver(invalidBase, tokens.Destructive.Alpha(focusTint)))
 						invalid, selected = false, ui.RGB(40, 180, 210)

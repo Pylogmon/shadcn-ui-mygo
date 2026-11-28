@@ -224,8 +224,13 @@ func TestCompositionNativeNoteSurvivesRangeThemeAndIMECandidate(t *testing.T) {
 	if !r.Focused("Chart note") {
 		t.Fatal("native IME focus was lost during a chart rebuild")
 	}
-	// Enter must commit the existing candidate after both rebuilds; typing the
-	// same string here would hide an accidental editor remount.
+	// A remounted editor would treat the candidate's Enter as a newline.
+	r.Key(0, ui.KeyEnter)
+	if s.note != "" {
+		t.Fatalf("candidate Enter reached the note after the rebuild: %q", s.note)
+	}
+	// MyGo's Tester delivers the input method's text commit separately.
+	r.Type("季度")
 	r.Key(0, ui.KeyEnter)
 	r.Type(" review")
 	if s.note != "季度\n review" {

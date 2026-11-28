@@ -78,13 +78,16 @@ func TestFontRolesSourceTitlesAndLiveNativeEditor(t *testing.T) {
 		controller.Apply(c)
 		ui.Column(c).Fill().Padding(20).Gap(12).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(0, 0, 0)).Children(func() {
 			ui.Row(c).Children(func() { display.CardTitle(c, sample).Role(ui.RoleHeading).Label("Source card title") })
-			ui.Row(c).Children(func() { ui.Text(c, sample).FontSize(16).FontWeight(500).Role(ui.RoleHeading).Label("Body reference") })
+			ui.Row(c).Children(func() {
+				ui.Text(c, sample).FontSize(theme.ControlFontSize(c, 16, 0)).FontWeight(500).LineHeight(1.5).Role(ui.RoleHeading).Label("Body reference")
+			})
 			padding := float32(0)
 			display.EmptyWith(c, display.EmptyProps{Padding: &padding}, display.EmptySlots{Title: func(child *ui.Context) {
 				ui.Text(child, sample).Role(ui.RoleHeading).Label("Custom empty title")
 			}})
 			ui.Row(c).Children(func() {
-				ui.Text(c, sample).Font("Georgia").FontSize(18).FontWeight(500).Role(ui.RoleHeading).Label("Custom title reference")
+				font := theme.ControlFontSize(c, 18, 0)
+				ui.Text(c, sample).Font("Georgia").FontSize(font).FontWeight(500).LineHeight(28.0 / 18).LetterSpacing(font * -.025).Role(ui.RoleHeading).Label("Custom title reference")
 			})
 			theme.Scope(c, theme.Preset("rose", false)).Children(func() {
 				theme.MenuScope(c, theme.Preset("blue", false), theme.MenuOptions{Color: theme.MenuInverted}).Children(func() {
@@ -102,7 +105,7 @@ func TestFontRolesSourceTitlesAndLiveNativeEditor(t *testing.T) {
 			// omit it from this native text-pixel fixture and dismiss with Escape.
 			overlay.Dialog(c, &open, overlay.DialogProps{Title: sample, Description: "The description keeps the body role.", HideClose: true}, func() {
 				ui.Row(c).Children(func() {
-					ui.Text(c, sample).Font("monospace").FontSize(18).FontWeight(500).Role(ui.RoleHeading).Label("Dialog reference")
+					ui.Text(c, sample).Font("monospace").FontSize(theme.ControlFontSize(c, 14, 0)).FontWeight(500).LineHeight(1).Role(ui.RoleHeading).Label("Dialog reference")
 				})
 			})
 		})
@@ -167,7 +170,7 @@ func TestFontScopeNativePropertiesAndDefaultLocalInheritance(t *testing.T) {
 			ui.Column(c).Font("Georgia").Children(func() {
 				ui.Row(c).Children(func() { display.CardTitle(c, "iiiiiiiiiiiiiiii").Role(ui.RoleHeading).Label("Local title") })
 				ui.Row(c).Children(func() {
-					ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(16).FontWeight(500).Role(ui.RoleHeading).Label("Local reference")
+					ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(theme.ControlFontSize(c, 16, 0)).FontWeight(500).LineHeight(1.5).Role(ui.RoleHeading).Label("Local reference")
 				})
 			})
 			theme.FontScope(c, theme.FontRoles{Body: "monospace", Heading: theme.FontSystem}).Children(func() {
@@ -177,11 +180,13 @@ func TestFontScopeNativePropertiesAndDefaultLocalInheritance(t *testing.T) {
 			// under the mono theme: the two APIs must not share a false oracle.
 			theme.FontScope(c, theme.FontRoles{Body: theme.FontSystem}).Children(func() {
 				ui.Row(c).Children(func() {
-					ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(18).FontWeight(500).Role(ui.RoleHeading).Label("System reference")
+					font := theme.ControlFontSize(c, 18, 0)
+					ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(font).FontWeight(500).LineHeight(28.0 / 18).LetterSpacing(font * -.025).Role(ui.RoleHeading).Label("System reference")
 				})
 			})
 			ui.Row(c).Children(func() {
-				ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(18).FontWeight(500).Role(ui.RoleHeading).Label("Mono reference")
+				font := theme.ControlFontSize(c, 18, 0)
+				ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(font).FontWeight(500).LineHeight(28.0 / 18).LetterSpacing(font * -.025).Role(ui.RoleHeading).Label("Mono reference")
 			})
 		})
 	}, 700, 350)

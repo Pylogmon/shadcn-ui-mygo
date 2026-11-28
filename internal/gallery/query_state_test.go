@@ -68,11 +68,12 @@ func TestGalleryWebsiteDraftIsIndependentOfComponentSearch(t *testing.T) {
 	if got := websiteQueryField(t, r).Value; got != "native-project" {
 		t.Fatalf("search/navigation overwrote the website draft: %q", got)
 	}
-	queryFieldClick(r, websiteQueryField(t, r))
+	// Direct component search scrolled to the Combobox preview.
+	queryFieldClick(r, revealPreviewPart(t, r, "Forms & controls", ui.RoleTextField, "Website name"))
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("renamed-project")
-	if s.Query != "Combobox" {
-		t.Fatalf("website edit rewrote the global search query: %q", s.Query)
+	if s.Query != "Combobox" || websiteQueryField(t, r).Value != "renamed-project" {
+		t.Fatalf("website edit did not keep the editors independent: website=%q search=%q", websiteQueryField(t, r).Value, s.Query)
 	}
 	s.Page = "overview"
 	r.Frame()
