@@ -20,6 +20,7 @@ const (
 	choiceToggleContent
 	choiceToggleIcon
 	choiceToggleEndIcon
+	choiceTogglePressed
 )
 
 type choiceOptionKey struct {
@@ -348,13 +349,28 @@ type ToggleProps struct {
 	Label, Description         string
 	Icon, EndIcon              *ui.SVG
 	Content                    func(*ui.Context)
-	OnPressedChange            func(bool)
+	// DefaultPressed seeds component-owned state when the on binding is nil.
+	DefaultPressed bool
+	// OnBeforePressedChange can reject an activation before committing it.
+	OnBeforePressedChange func(next bool) bool
+	OnPressedChange       func(bool)
 }
 
 func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
-	root := ui.ToggleBase(c, on)
+	var root ui.Element
+	manual := on == nil || p.OnBeforePressedChange != nil
+	if manual {
+		// The native ToggleBase commits and marks Changed before returning.
+		// Handle the native button press here when it needs approval first.
+		root = ui.ButtonBase(c).Role(ui.RoleToggleButton)
+		if on == nil {
+			on = ui.Local(root, choiceTogglePressed, func() bool { return p.DefaultPressed })
+		}
+	} else {
+		root = ui.ToggleBase(c, on)
+	}
 	height, padding := metrics(p.Size)
 	name := label
 	if p.Label != "" {
@@ -363,6 +379,14 @@ func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
 	root.AlignSelf(p.AlignSelf).MinWidth(height).Height(height).PaddingX(padding).Gap(4).Radius(t.RadiusMD()).AlignItems(ui.Center).Justify(ui.Center).
 		FontSize(14).FontWeight(500).Label(name).Description(p.Description).TextColor(t.Foreground).Background(ui.Transparent).Border(0, ui.Transparent).
 		Disabled(p.Disabled).DimDisabled(false).Invalid(p.Invalid).FocusRing(false).Cursor(ui.CursorPointer)
+	if manual {
+		next := !*on
+		if !root.IsDisabled() && root.Clicked() && (p.OnBeforePressedChange == nil || p.OnBeforePressedChange(next)) {
+			*on = next
+			root.SetChanged()
+		}
+		root.Checked(*on)
+	}
 	motion.ApplyTransition(c, root)
 	if p.Outline {
 		root.Border(1, t.Input).Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
