@@ -2,6 +2,8 @@
 
 `Attachment` 提供文件图标/图片、标题、描述和独立操作。`AttachmentWith` 暴露Media、Content、Actions、Title、Description、Action和Trigger槽位；Parts只在当前构建中使用，不保存到后续帧。
 
+在 Gallery 搜索 **Attachment** 或「附件组合」可试用固定指南的 6 个示例、一个内联用法和 Create 的 8 个示例。图片缩略图内置，可离线查看。点击整卡链接会交给系统浏览器打开源链接。合同示例支持移除与恢复，研究摘要示例打开原生预览对话框。上传进度、下载和复制操作使用上游的示例数据和按钮，实际传输和文件操作由应用提供。 [固定 Attachment 指南](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/attachment.mdx) [固定 Create 示例](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/examples/attachment-example.tsx)
+
 ```go
 conversation.Attachment(c, conversation.AttachmentProps{
     ID: "report", Name: "report.pdf", MediaType: "application/pdf",
@@ -15,7 +17,7 @@ conversation.Attachment(c, conversation.AttachmentProps{
 
 `AttachmentProps.AlignSelf` 对 `Attachment` 与 `AttachmentWith` 的外层 Root 生效，零值保留 `ui.Start`；`ui.Center` 在横排中垂直居中、纵排中水平居中。Center/End 不改变附件自然宽度，竖向附件继续保留固定宽度；也可在返回元素或 `Parts.Root` 上链式设置对齐。
 
-OnOpen保留旧的独立Open动作；OpenLabel可重命名。需要整卡触发时，在AttachmentWith中调用Parts.Trigger，子按钮和编辑器仍保留自己的输入、选区、键盘及辅助技术目标。取消、重试、下载和移除都是显式回调；本库不启动上传服务或网络传输。
+`OnOpen` 提供独立的打开动作，`OpenLabel` 可以重命名。在 `AttachmentWith` 中，`Parts.ButtonTrigger` 或 `Parts.LinkTrigger` 将原生按钮或链接覆盖在媒体和正文上。操作区的按钮在上层，各自保留点击、键盘焦点和无障碍名称。正文包含编辑器时可使用 `Parts.Trigger`，由附件根节点处理点击，保留编辑器的输入和选区。取消、重试、下载和移除都是显式回调。
 
 ```go
 conversation.AttachmentWith(c, props, func(a *conversation.AttachmentParts) {

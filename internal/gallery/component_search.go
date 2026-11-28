@@ -72,6 +72,7 @@ var componentSearchTargets = []struct {
 	{"text-layout", "direction", []string{"Direction", "DirectionProvider"}},
 	{"conversation", "trace", []string{"Trace", "Trace compositions"}},
 	{"conversation", "marker", []string{"Marker", "Marker compositions"}},
+	{"conversation", "attachment", []string{"Attachment", "Attachment compositions"}},
 }
 
 func componentSearchName(name string) string {
