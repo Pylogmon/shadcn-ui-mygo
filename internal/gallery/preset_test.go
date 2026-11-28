@@ -180,14 +180,14 @@ func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	if err := r.Click("Copy preset"); err != nil {
 		t.Fatal(err)
 	}
-	if !r.HasText("Could not copy preset.") || r.Clipboard() != "previous clipboard contents" {
+	if _, exposed := r.AccessByRole(ui.RoleStatus, "Could not copy preset."); !exposed || r.Clipboard() != "previous clipboard contents" {
 		t.Fatalf("failed copy reported status %q and clipboard %q", s.status, r.Clipboard())
 	}
 	r.FailClipboard(nil)
 	if err := r.Click("Copy preset"); err != nil {
 		t.Fatal(err)
 	}
-	if !r.HasText("Preset copied") {
+	if _, exposed := r.AccessByRole(ui.RoleStatus, "Preset copied"); !exposed {
 		t.Fatalf("successful retry reported status %q", s.status)
 	}
 	if copied, err := ParsePreset(r.Clipboard()); err != nil || copied != s.Config {
@@ -196,12 +196,26 @@ func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	if err := r.Click("Open preset"); err != nil {
 		t.Fatal(err)
 	}
-	s.importText = `{"version":99}`
+	const draft = `{"version":99}`
+	if err := r.Click("Preset JSON"); err != nil {
+		t.Fatal(err)
+	}
+	r.Type(draft)
 	if err := r.Click("Apply preset"); err != nil {
 		t.Fatal(err)
 	}
 	if !s.importOpen || s.importError == "" {
 		t.Fatal("bad import did not preserve dialog with validation feedback")
+	}
+	validation := s.importError
+	for _, clipboard := range []string{"", " \n\t"} {
+		r.SetClipboard(clipboard)
+		if err := r.Click("Paste clipboard"); err != nil {
+			t.Fatal(err)
+		}
+		if field, ok := r.AccessByRole(ui.RoleTextField, "Preset JSON"); !ok || field.Value != draft || s.importError != validation {
+			t.Fatalf("blank clipboard changed the draft or its validation: field=%q error=%q", field.Value, s.importError)
+		}
 	}
 	p := s.Config
 	p.Base = "stone"
@@ -210,6 +224,9 @@ func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	r.SetClipboard(p.JSON())
 	if err := r.Click("Paste clipboard"); err != nil {
 		t.Fatal(err)
+	}
+	if s.importText != p.JSON() || s.importError != "" || s.Config == p {
+		t.Fatal("pasting a preset did not replace the draft without applying it")
 	}
 	if err := r.Click("Apply preset"); err != nil {
 		t.Fatal(err)

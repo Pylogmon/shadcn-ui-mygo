@@ -565,7 +565,10 @@ func (s *State) creatorDialogs(c *ui.Context) {
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			if control.Button(c, tr(c, "Paste clipboard"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-				s.importText = c.ReadClipboard()
+				if text := c.ReadClipboard(); strings.TrimSpace(text) != "" {
+					s.importText = text
+					s.importError = ""
+				}
 			}
 			if control.Button(c, tr(c, "Apply preset"), control.ButtonProps{Size: control.Small}).Clicked() {
 				if err := s.ImportPreset(s.importText); err != nil {
