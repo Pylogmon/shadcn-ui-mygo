@@ -24,14 +24,54 @@ Root 不添加视觉布局，Scope 只在当前构建回调中有效。手写 Co
 
 逐项对齐使用实际窗口内的拟合位置，长列表展开保持窗口边距。键盘打开／切换活动项时，定位会避开覆盖在列表上的上下滚动箭头；End／Home目标可用真实指针点击。该定位请求只执行到目标可见，随后用户可自由滚动，不持续锁定活动项。
 
-弹层打开期间缩小／恢复窗口或修改MaxHeight，会重新限制已测量的宽高和位置，并重新露出当前活动项一次。显式禁用的Trigger仅应用单层50%透明度；继承禁用仍由原生祖先负责绘制和输入阻止。
+弹层打开后，修改宽度、切换阅读方向或横向移动触发器时，会根据打开时的选项重新对齐文字。弹层高度保持稳定，当前滚动位置会在新范围内保留。窗口边缘会限制横向位置，宽度恢复后会重新贴齐。修改窗口高度或 `MaxHeight` 时，组件重新限制弹层高度，并尝试重新露出当前活动项一次。显式禁用的 Trigger 采用单层 50% 透明度，继承的禁用状态由原生祖先负责绘制和输入阻止。
 
 新 Root 保留 source 的无循环键盘导航及可聚焦的 aria-disabled 项（不可提交）；旧 Select 便捷入口保留跳过 disabled 的行为。触发器使用原生 ComboBox / PopupListBox 语义，消费测试或自动化应按新角色定位。便捷 Select / MultiSelect 允许每次构建重建临时绑定，挂载身份沿用原生位置/调用方 key；显式 Root 的状态地址仍需稳定。
 
-`NativeSelect` 继续使用 OS 单选菜单及系统绘制和定位，不接入任意 ItemContent 或多选状态。新组合接口是同窗控件，独立窗口适配器继续使用 desktop API。指针操作采用原生按钮完整 click；未重造 DOM mousedown 打开后的拖曳释放选择机制。真实触摸、IME候选窗口、跨显示器与辅助技术仍需平台验收。
+弹层打开时，方向键按实际显示的 `Item` 顺序移动。Enter 和空格按当帧渲染的选项确认。选项重排时焦点会跟随原项。移除当前项时，焦点移到原位置的下一个可用项，后面没有可用项时回到前一个。列表暂时为空时，焦点留在弹层，选项重新出现后回到可用项。
+
+Select 会在鼠标主键按下时展开。可以按住拖到选项再松手，也可以拖到滚动箭头继续浏览。快速松手会避免误选弹层打开时出现在光标下的行。移到触发器和弹层之外松手会取消这次打开。触摸在松手时打开。
+
+`desktop.SelectWith` 在后端能定位两个窗口时也支持拖选，包括弹层伸出父窗口的部分。按住期间鼠标手势由父窗口处理。松手后，仍打开的弹层接收键盘焦点。坐标不可用时可以用完整点击打开和选择。`NativeSelect` 使用系统单选菜单。真实触摸、输入法候选窗口、跨显示器与辅助技术仍待验收。
 
 运行 `go run ./examples/select-composition` 或 `make selects-app`，三个操作区覆盖22份固定源例的实际配置及提交、Dialog、NativeSelect 流程。来源映射与边界见 [示例](../examples/select-composition/README.md)。
 
-Gallery另有逐项映射的22个源配置。源列表使用当前窗口中的完整组合API；配置／语言菜单随Gallery Flyout／Native切换。`desktop.Select`目前仍是单字符串菜单适配器，不提供富多选或逐项对齐的跨窗槽位，这一缺口未计为完成。
+## Native Select Gallery
+
+在 Gallery 搜索 **Native Select** 或 **原生下拉选择** 可直达 12 个上游配置，包括分组、单项禁用、整体禁用、错误状态、两种尺寸、Field 和英阿希三语。各配置的选择独立保存，切换语言时保留选项的实际值。
+
+`NativeSelectOptGroup(label, disabled, options...)` 生成一段带分组标题的选项。禁用分组会禁用该组每个选项，生成选项时保留原始值和个别禁用状态。可把多组追加到同一个 `SelectProps.Options`。应用也可通过 `Option.Group` 直接标记相邻选项。
+
+关闭后的触发器使用主题的浅色、深色、键盘焦点和无效样式。`FieldWith` 可将标签、说明和无效状态关联到真实菜单按钮。弹出菜单由操作系统绘制和定位。
+
+Gallery 另有逐项映射的 22 个源配置。源列表使用当前窗口中的完整组合 API，配置和语言菜单随 Gallery Flyout／Native 设置切换。
 
 便捷入口支持 `SelectProps.FontSize`，同时覆盖触发器和列表；`Content.FontSize` 可单独覆盖列表。`SelectProps.OnChange` 在存储更新后通知不同的用户选值；`desktop.Select` 从独立弹窗中立即通知，原 `Changed()` 继续在下一帧报告。窗口可用 `desktop.BindHost(c, host)` 绑定 Host，并对 Select 传 nil 继承；完整代码及生命周期约定见 [通用控件能力](control-capabilities.md)。
+
+## 独立窗口中的富内容 Select
+
+`desktop.SelectWith` 把原生列表放在独立的 Flyout 中，沿用 `control.SelectState`。设置 `Root.Multiple` 后，选项可逐个勾选或取消，列表保持打开。用 `ItemContent` 渲染图标、标题和说明，用 `ValueContent` 定制触发器文字。键盘支持上下键、Home／End、按名称跳转、Enter／Space 和 Escape。可用 `OnTab` 把焦点交给父窗口中相邻的控件。选择事件在其所在窗口的构建中执行，父窗口的 `Changed()` 在下一次构建中报告实际选值变化。
+
+```go
+// selection 保存在应用模型中。host 由 desktop.NewHost(parentWindow) 创建。
+trigger, err := desktop.SelectWith(c, host, "extras", &selection, desktop.SelectWithProps{
+    Popup: desktop.PopoverProps{Width: 300, MaxHeight: 220},
+    AlignItemWithTrigger: true,
+}, func(*ui.Context) desktop.SelectViewProps {
+    return desktop.SelectViewProps{
+        Root: control.SelectRootProps{Multiple: true, Options: extras},
+        Trigger: control.SelectTriggerProps{Label: "Plan add-ons"},
+        Placeholder: "Choose add-ons",
+        ItemContent: func(child *ui.Context, option control.Option) {
+            ui.Column(child).Children(func() {
+                ui.Text(child, option.Label)
+                ui.Text(child, option.Description)
+            })
+        },
+    }
+})
+```
+
+`SelectView` 分别用于父窗口和子窗口。按收到的 `Context` 构建界面，模型可以共享。通过 `Popup.Revision` 或 `Host.Refresh` 更新仅影响自定义渲染的外部模型。默认从触发器下方的逻辑起点打开，`Popup.Placement` 可指定其他位置。
+
+启用 `AlignItemWithTrigger` 后，组件用触发器的实际值区域和打开时的选项定位弹窗。显示器工作区会限制弹窗位置，必要时只在打开时调整一次滚动。弹窗变宽或阅读方向切换时，横向对齐会更新，当前滚动位置和纵向位置会保留。移除原选项后，新的焦点项提供横向对齐位置。后端无法取得可靠的屏幕坐标或工作区时，沿用普通的弹层位置。运行 `go run ./examples/select-composition`，在 **Rich multi-select in a separate window** 区域操作。 [示例代码](../examples/select-composition/main.go)

@@ -25,9 +25,13 @@
 
 `Select` 与 `NativeSelect` 的关闭触发器都采用主题绘制，共享固定16DIP的SVG下箭头；系统负责后者展开后的菜单。箭头不继承文字字号/行高，禁止压缩并垂直居中，隐藏于无障碍树且不拦截触发器点击。
 
+父窗口使用 `Context.SetZoom` 时，Host 会把控件坐标换算为原生窗口 DIPs，再放置或移动浮层。`desktop.SelectWith` 的可选逐项对齐还使用子窗口的实际布局和显示器工作区。Wayland 无可用屏幕位置、Windows 跨不同缩放比例的显示器或自定义后端缺少 `ItemAlignedSurface` 能力时，沿用普通 Flyout 定位。 [Select 组合](select.md)
+
 `Combobox` 组件对把真实搜索编辑器和 typed 单选/多选集合放入子窗口，通过当前窗口的显式 provider 共享应用模型。`NativeCombobox` 使用 plain Flyout、子窗口自己的平台主题和基础控件；MyGo 没有公开系统可编辑 ComboBox。标准后端外点关闭可被当前处理器取消并保留同一编辑器，Tab 可用公开 Handle 指定父窗口相邻目标；API 与后端边界见[独立窗口 Combobox](combobox-hosted.md)。
 
 自绘 Menu 的内容实际位于 Flyout 子窗口，使用 shadcn 颜色、字体、圆角与状态反馈。子菜单以可测量的相邻面板呈现，可使用键盘、typeahead、禁用项、复选/单选和长菜单滚动；原生窗口负责显示器工作区约束。它没有用父窗口内的绝对定位覆盖层冒充越窗实现。
+
+`Menu`、`DropdownMenu`、`ContextMenu` 与 `Menubar` 的默认 Flyout 对齐跟随阅读方向。省略 `Placement` 时，菜单对齐触发位置的下方起始边，指针调用的右键菜单仍从点击坐标打开。显式 `Placement` 继续按 MyGo 的物理边生效。 [文字方向](direction.md)
 
 `MenuItem.Inset` 与 `GroupInset` 分别控制行、组标题的逻辑起点缩进（8→32DIP）；勾选／单选指示采用尾端16DIP SVG，独立前置图标同时保留。自绘桌面菜单默认普通动作关闭，勾选／单选保持打开，匹配固定 Base UI 1.6.0；`CloseOnSelect *bool` 可以逐项覆盖，`KeepOpenOnSelect` 优先保持全局打开。Select 内部单选项显式选后关闭。子菜单箭头复用固定16DIP SVG，按LTR／RTL旋转，避免文本双向算法再次镜像。系统菜单继续采用 OS tracking；旧 InWindow 关闭行为由 MyGo MenuBase 控制，不能用上述字段承诺自绘桌面菜单的生命周期。
 
@@ -52,7 +56,7 @@ choice, err := desktop.Menu(c, state.Popovers, "project-actions", anchor,
 
 `Host` 关闭已消失的锚点、跟踪布局后的锚点位置、同步主题/减少动态效果、处理关闭与焦点恢复，并拒绝旧窗口的迟到关闭回调。Host 绑定明确的父窗口，子窗口接收自己的 `*ui.Context`；回调不得捕获并复用父窗口某一帧的 Context。子窗口可以共享应用状态，但必须在 UI 线程修改。
 
-Host 同步父调用作用域的 LTR/RTL，打开期间方向变化会刷新现有子内容。标准 MyGo 后端支持 `SizeSurface.SetSize(width,height)`：仅宽高变化时原位调整窗口，保留子树和编辑状态；其他不可变窗口选项仍重建。显式注入且不支持该能力的后端保留原来的重建行为。
+Host 同步父调用作用域的 LTR/RTL。打开期间方向变化会刷新子内容，解析出的原生放置发生变化时会重新创建 Flyout。标准 MyGo 后端支持 `SizeSurface.SetSize(width,height)`：仅宽高变化时原位调整窗口，保留子树和编辑状态；其他不可变窗口选项仍重建。显式注入且不支持该能力的后端保留原来的重建行为。
 
 ```go
 err := desktop.Popover(c, host, "settings", anchor, &open,
