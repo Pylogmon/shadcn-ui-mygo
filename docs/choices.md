@@ -1,6 +1,10 @@
 # 选择与切换控件
 
-Checkbox、Switch、Radio 和 Toggle 使用 MyGo 原生 Base 控件处理键鼠、焦点和可访问性；视觉层采用主题语义 token 与固定 Vega 基线。错误状态同时接受显式 `Invalid` 与外围 `Field.Error`。
+Checkbox、Switch、Radio 和 Toggle 使用 MyGo 原生 Base 控件处理键鼠、焦点和可访问性。错误状态同时接受显式 `Invalid` 与外围 `Field.Error`。
+
+## 复选框、单选框与开关样式
+
+Checkbox、Radio 和 Switch 的尺寸、圆角、背景和焦点提示跟随 `theme.Tokens.Style`，可从 Gallery 的「按钮与输入样式」切换。Sera 使用 18 DIP 的复选框和单选框，选中单选框用前景色描边及圆点。Nova 和 Lyra 的纵排单选项间距为 8 DIP，其余样式为 12 DIP。 [固定样式度量](../pkg/control/testdata/shadcn-choice/style-metrics.json)
 
 ```go
 state := ui.CheckMixed // 保存到应用状态中
@@ -20,7 +24,7 @@ control.CheckboxState(c, &state, "Select all", control.CheckboxProps{
 状态及只读标记。鼠标和键盘激活均保留原值，应用仍可更新绑定值。Checkbox 在只读
 时也会保留 Mixed 状态。 [固定 Base UI Checkbox](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/checkbox/root/CheckboxRoot.tsx#L217-L233) · [固定 Base UI Switch](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/switch/root/SwitchRoot.tsx#L256-L305)
 
-Switch 默认轨道 32×18.4 DIP、拇指 16 DIP；`Size: control.Small` 为 24×14、拇指 12。RTL 使用镜像轨迹；在动画进行中改值、切方向或开启减少动态效果不会留下旧位置或持续重绘。Label/Description 保留在原生 Switch 上。
+Vega 的 Switch 默认轨道为 32×18.4 DIP，`Size: control.Small` 为 24×14 DIP。Luma 的两种轨道为 44×20 和 28×16 DIP，拇指为横向胶囊状。Sera 的两种尺寸为 33×18 和 25×14 DIP，轨道和拇指均为直角。RTL 使用镜像轨迹。动画途中切换样式、尺寸或方向时，拇指会按新轨道重新定位，当前值与原生焦点继续保留。Label 和 Description 由原生 Switch 提供。
 
 `CheckboxProps`、`RadioProps`（用于 `RadioWith`）、`ToggleProps`、`ToggleGroupProps` 与 `SwitchProps` 都通过 `AlignSelf` 配置最外层控件在父容器交叉轴上的对齐，零值保留 `ui.Start`。例如 `control.Checkbox(c, &checked, "Accept terms", control.CheckboxProps{AlignSelf: ui.Center})` 可在横排中垂直居中，在纵排中水平居中；Center/End 保留内容自适应宽度。支持 `ui.End` / `ui.Stretch` 等 MyGo 对齐值，返回元素仍可继续链式调整；父容器的 `AlignItems` 不会覆盖显式 `AlignSelf`。
 

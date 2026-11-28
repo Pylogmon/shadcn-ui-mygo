@@ -32,7 +32,13 @@ type choiceOptionKey struct {
 	occurrence int
 }
 
-type switchDirectionKey struct{}
+type switchGeometryKey struct{}
+
+type switchThumbGeometry struct {
+	direction                                       ui.Direction
+	size                                            switchSizeMetrics
+	borderWidth, uncheckedOffset, checkedAdjustment float32
+}
 
 type CheckboxProps struct {
 	// AlignSelf positions the control across its parent's axis; zero is Start.
@@ -124,13 +130,15 @@ func checkboxState(c *ui.Context, state *ui.CheckState, label string, p Checkbox
 	}
 	rich := choiceControl(root, p.AlignSelf, label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
 	t := theme.TokensOf(c)
+	style := choiceStyleOf(t.Style)
 	root.Children(func() {
-		visual := ui.Box(c.Key(choiceIndicator)).Size(16, 16).Shrink(0).Radius(4).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-		visual.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+		size := style.checkbox.size
+		visual := ui.Box(c.Key(choiceIndicator)).Size(size, size).Shrink(0).Radius(style.checkboxRadius).
+			Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
 		if rich {
 			visual.Margin(2, 0, 0, 0)
 		}
-		choiceIndicatorStyle(c, root, visual, current != ui.CheckOff, p.Invalid)
+		style.checkbox.paint(c, root, visual, current != ui.CheckOff, p.Invalid, t.Primary, t.Primary)
 		visual.TextColor(t.PrimaryForeground).Children(func() {
 			if current == ui.CheckOn {
 				ui.Icon(c, check).Size(14, 14)
@@ -183,39 +191,13 @@ func choiceCaptionContent(c *ui.Context, label, description string, content func
 		}
 	})
 }
-func choiceIndicatorStyle(c *ui.Context, control, visual ui.Element, checked, invalid bool) {
-	t := theme.TokensOf(c)
-	background, border := ui.Transparent, t.Input
-	if t.Dark {
-		background = t.Input.Alpha(.3)
-	}
-	if checked {
-		background, border = t.Primary, t.Primary
-	}
-	if control.FocusVisible() {
-		border = t.Ring
-		visual.Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-	}
-	if invalid {
-		border = t.Destructive
-		alpha := float32(.2)
-		if t.Dark {
-			border, alpha = t.Destructive.Alpha(.5), .4
-		} else if checked {
-			border = t.Primary
-		}
-		visual.Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
-	}
-	visual.Background(background).Border(1, border)
-	motion.ApplyTransition(c, visual)
-}
 
 type SwitchProps struct {
 	Label, Description string
 	Disabled, Invalid  bool
 	// AlignSelf positions the control across its parent's axis; zero is Start.
 	AlignSelf ui.Align
-	// Small maps to the source's 24×14-DIP switch; other sizes use 32×18.4.
+	// Small uses the active style's compact track. Other sizes use its default.
 	Size    Size
 	Content func(*ui.Context)
 	// DefaultChecked seeds component-owned state when the binding is nil.
@@ -248,59 +230,56 @@ func Switch(c *ui.Context, on *bool, p SwitchProps) ui.Element {
 	}
 	root.Checked(*on)
 	rich := choiceControl(root, p.AlignSelf, p.Label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
-	width, height, diameter := float32(32), float32(18.4), float32(16)
+	style := choiceStyleOf(t.Style).switchTrack
+	size := style.regular
 	if p.Size == Small {
-		width, height, diameter = 24, 14, 12
+		size = style.small
 	}
-	background, knob := t.Input, t.Background
+	background, knob := t.Input.Alpha(style.background), t.Background
+	border := t.Input.Alpha(style.uncheckedBorderAlpha)
 	if t.Dark {
-		background, knob = t.Input.Alpha(.8), t.Foreground
+		background, knob = t.Input.Alpha(style.darkBackground), t.Foreground
 	}
-	x := float32(0)
+	x := style.uncheckedOffset
 	if *on {
 		background = t.Primary
+		if style.checkedBorder {
+			border = t.Primary
+		}
 		if t.Dark {
 			knob = t.PrimaryForeground
 		}
-		x = width - diameter - 2
+		x = size.thumbWidth + style.checkedAdjustment
 	}
+	direction := c.Direction()
+	if direction == ui.RightToLeft {
+		x = -x
+	}
+	radius := style.corner.radius(t)
 	root.Children(func() {
-		track := ui.Row(c.Key(choiceIndicator)).Size(width, height).Shrink(0).Radius(999).AlignItems(ui.Center).
-			Border(1, ui.Transparent).Background(background).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-		motion.ApplyTransition(c, track)
-		track.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+		track := ui.Row(c.Key(choiceIndicator)).Size(size.width, size.height).Shrink(0).Radius(radius).AlignItems(ui.Center).
+			Background(background).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
 		if rich {
 			track.Margin(2, 0, 0, 0)
 		}
-		if root.FocusVisible() {
-			track.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		}
-		if p.Invalid {
-			border, alpha := t.Destructive, float32(.2)
-			if t.Dark {
-				border, alpha = border.Alpha(.5), .4
-			}
-			track.Border(1, border).Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
-		}
+		style.ring.paint(c, track, style.borderWidth, border, choiceInvalidBorder(t), root.FocusVisible(), p.Invalid, style.trackShadow)
 		track.Children(func() {
-			thumb := ui.Box(c).Size(diameter, diameter).Shrink(0).Radius(999).Background(knob)
-			direction := c.Direction()
-			if direction == ui.RightToLeft {
-				x = -x
+			thumb := ui.Box(c).Size(size.thumbWidth, size.thumbHeight).Shrink(0).Radius(radius).Background(knob)
+			if style.thumbShadow {
+				shadow := ui.RGB(0, 0, 0).Alpha(.1)
+				thumb.Shadow(0, 1, 3, 0, shadow).Shadow(0, 1, 2, -1, shadow)
 			}
-			previousDirection := ui.Local(thumb, switchDirectionKey{}, func() ui.Direction { return direction })
-			if *previousDirection != direction {
-				// Layout mirrors the logical starting edge immediately. Mirror
-				// the offset too rather than animating from the old physical edge.
-				thumb.Jump("thumb", x)
-				*previousDirection = direction
-			}
-			position := x
-			if motion.Reduced(c) {
+			geometry := switchThumbGeometry{direction, size, style.borderWidth, style.uncheckedOffset, style.checkedAdjustment}
+			previous := ui.Local(thumb, switchGeometryKey{}, func() switchThumbGeometry { return geometry })
+			var position float32
+			if *previous != geometry || motion.Reduced(c) {
+				// A new track or direction places the thumb in its new
+				// coordinate system immediately, including during an animation.
 				position = thumb.Jump("thumb", x)
 			} else {
 				position = thumb.AnimateTo("thumb", x, motion.Thumb(c))
 			}
+			*previous = geometry
 			thumb.Translate(position, 0)
 		})
 		choiceCaptionContent(c, p.Label, p.Description, p.Content)
@@ -359,6 +338,7 @@ type radioGroupValue struct {
 
 func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
+	style := choiceStyleOf(theme.TokensOf(c).Style)
 	direction := c.Direction()
 	axis := p.Orientation
 	if axis == 0 {
@@ -432,7 +412,7 @@ func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
 				radio.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Options, axis, direction) })
 			}
 		}
-	}).Label(p.Label).Description(p.Description).Gap(12).Disabled(p.Disabled).Invalid(p.Invalid).FocusGroup(axis)
+	}).Label(p.Label).Description(p.Description).Gap(style.radioGap).Disabled(p.Disabled).Invalid(p.Invalid).FocusGroup(axis)
 	if p.Horizontal || p.Orientation == ui.Horizontal {
 		g.Row().Gap(16)
 	}
@@ -468,6 +448,7 @@ func RadioWith(c *ui.Context, selected *string, value, label string, p RadioProp
 func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, p RadioProps, resolveSelection func(T) T) ui.Element {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
+	style := choiceStyleOf(t.Style)
 	before := *selected
 	var root ui.Element
 	if p.ReadOnly {
@@ -485,14 +466,29 @@ func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, 
 		root.Checked(*selected == value)
 	}
 	root.Children(func() {
-		visual := ui.Box(c.Key(choiceIndicator)).Size(16, 16).Shrink(0).Radius(8).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
+		size := style.radio.size
+		radius := style.radioCorner.radius(t)
+		visual := ui.Box(c.Key(choiceIndicator)).Size(size, size).Shrink(0).Radius(radius).
+			Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
 		if rich {
 			visual.Margin(2, 0, 0, 0)
 		}
-		choiceIndicatorStyle(c, root, visual, *selected == value, p.Invalid)
+		fill, border, dot := t.Primary, t.Primary, t.PrimaryForeground
+		if style.radio.transparentBorder {
+			border = ui.Transparent
+		}
+		if style.radioForeground {
+			fill, border, dot = ui.Transparent, t.Foreground, t.Foreground
+		}
+		dotSize := style.radioDot
+		if t.Dark {
+			dotSize = style.darkRadioDot
+		}
+		checked := *selected == value
+		style.radio.paint(c, root, visual, checked, p.Invalid, fill, border)
 		visual.Children(func() {
-			if *selected == value {
-				ui.Box(c).Size(8, 8).Radius(4).Background(t.PrimaryForeground)
+			if checked {
+				ui.Box(c).Size(dotSize, dotSize).Radius(dotSize / 2).Background(dot)
 			}
 		})
 		choiceCaptionContent(c, label, p.Description, p.Content)

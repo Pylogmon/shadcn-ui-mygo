@@ -1,4 +1,4 @@
-"""Print button, input or OTP fixture metrics from verified shadcn CSS."""
+"""Print component fixture metrics from verified shadcn CSS."""
 
 import hashlib
 import json
@@ -150,7 +150,91 @@ def otp_metrics(source, digest):
     }
 
 
-extractors = {"input": input_metrics, "otp": otp_metrics}
+def choice_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def token(rule, pattern):
+        return re.search(r"(?:^| )" + pattern + r"(?: |$)", rule)
+
+    def length(rule, prefix):
+        match = token(rule, re.escape(prefix) + r"(\[[\d.]+px\]|[\d.]+)")
+        if not match:
+            return None
+        value = match.group(1)
+        return float(value[1:-3]) if value.startswith("[") else float(value) * 4
+
+    def opacity(rule, prefix, default):
+        match = token(rule, re.escape(prefix) + r"(?:/(\d+))?")
+        return (int(match.group(1)) / 100 if match.group(1) else 1) if match else default
+
+    def ring(rule):
+        return {
+            "width": int(token(rule, r"focus-visible:ring-(?:\[)?(\d+)(?:px\])?").group(1)),
+            "alpha": opacity(rule, "focus-visible:ring-ring", 0),
+        }
+
+    def mark(rule):
+        light = opacity(rule, "bg-input", 0)
+        return {
+            "size": length(rule, "size-"),
+            "background": light,
+            "darkBackground": opacity(rule, "dark:bg-input", light),
+            "transparentBorder": "border-transparent" in rule.split(),
+            "shadow": "shadow-xs" in rule.split(),
+            "ring": ring(rule),
+        }
+
+    def corner(rule):
+        match = token(rule, r"rounded-(none|full|2xl)")
+        return match.group(1) if match else "none"
+
+    def thumb_size(size):
+        prefix = f"group-data-[size={size}]/switch:"
+        square = length(thumb, prefix + "size-")
+        return {
+            "width": length(track, f"data-[size={size}]:w-"),
+            "height": length(track, f"data-[size={size}]:h-"),
+            "thumbWidth": square if square else length(thumb, prefix + "w-"),
+            "thumbHeight": square if square else length(thumb, prefix + "h-"),
+        }
+
+    checkbox, radio, dot = [classes(name) for name in ("checkbox", "radio-group-item", "radio-group-indicator-icon")]
+    track, thumb = classes("switch"), classes("switch-thumb")
+    check_radius = token(checkbox, r"rounded-\[(\d+)px\]")
+    switch_light = opacity(track, "data-unchecked:bg-input", 0)
+    adjustment = re.search(r":translate-x-\[calc\(100%([+-]\d+)px\)\]", thumb)
+    unchecked = re.search(r"data-unchecked:translate-x-([\d.]+)", thumb)
+    return {
+        "sourceSHA256": digest,
+        "checkbox": mark(checkbox),
+        "checkboxRadius": int(check_radius.group(1)) if check_radius else 0,
+        "radio": mark(radio),
+        "radioCorner": corner(radio),
+        "radioGap": length(classes("radio-group"), "gap-"),
+        "radioDot": length(dot, "size-"),
+        "darkRadioDot": length(dot, "dark:size-") or length(dot, "size-"),
+        "radioForeground": "bg-foreground" in dot.split(),
+        "switchTrack": {
+            "regular": thumb_size("default"),
+            "small": thumb_size("sm"),
+            "borderWidth": 2 if "border-2" in track.split() else 1,
+            "checkedBorder": "data-checked:border-primary" in track.split(),
+            "uncheckedBorderAlpha": opacity(track, "data-unchecked:border-input", 0),
+            "background": switch_light,
+            "darkBackground": opacity(track, "dark:data-unchecked:bg-input", switch_light),
+            "uncheckedOffset": float(unchecked.group(1)) * 4,
+            "checkedAdjustment": int(adjustment.group(1)),
+            "corner": corner(track),
+            "ring": ring(track),
+            "trackShadow": "shadow-xs" in track.split(),
+            "thumbShadow": "shadow-sm" in thumb.split(),
+        },
+    }
+
+
+extractors = {"input": input_metrics, "otp": otp_metrics, "choice": choice_metrics}
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}
 for name, digest in sorted(sources.items()):

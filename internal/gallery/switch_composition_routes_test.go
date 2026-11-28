@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // Source cards can contain the same labels as the original examples. Locate
@@ -63,11 +64,16 @@ func TestCreatorSwitchCompositionSearchToggleAndPageReturn(t *testing.T) {
 		t.Fatal("the real source Switch failed to change its independent value exactly once")
 	}
 	navigate("Badge", "content")
+	s.Config.Style = theme.StyleLuma
 	navigate("Switch", "controls")
 	if s.switchCompositions.recipe != "demo" || !*s.switchCompositions.values["demo:airplane"] || s.switchCompositions.changes != 1 || !s.Notifications || s.quietNotifications {
 		t.Fatal("Switch page return lost source state or changed the original notification model")
 	}
-	if !revealCompositionControl(t, r, "Forms & controls", "Switch compositions", ui.RoleSwitch, "Airplane Mode").Checked {
+	restyled := revealCompositionControl(t, r, "Forms & controls", "Switch compositions", ui.RoleSwitch, "Airplane Mode")
+	if !restyled.Checked {
 		t.Fatal("the retained source Switch value did not reach its actual native target")
+	}
+	if restyled.Bounds.W-a.Bounds.W != 12 || restyled.Bounds.H-a.Bounds.H < 1 {
+		t.Fatalf("Gallery did not use Luma's wider, taller track: Vega=%+v Luma=%+v", a.Bounds, restyled.Bounds)
 	}
 }

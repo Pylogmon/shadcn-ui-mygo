@@ -1,0 +1,474 @@
+{
+  "luma": {
+    "checkbox": {
+      "background": 0.9,
+      "darkBackground": 0.9,
+      "ring": {
+        "alpha": 0.3,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": true
+    },
+    "checkboxRadius": 5,
+    "darkRadioDot": 10.0,
+    "radio": {
+      "background": 0.9,
+      "darkBackground": 0.9,
+      "ring": {
+        "alpha": 0.3,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": true
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 12.0,
+    "sourceSHA256": "35c0578be1623049da1f11729ae43a2a7884dcc17b948fc72dcdf4f1be3c0484",
+    "switchTrack": {
+      "background": 0.9,
+      "borderWidth": 2,
+      "checkedAdjustment": -8,
+      "checkedBorder": true,
+      "corner": "full",
+      "darkBackground": 0.9,
+      "regular": {
+        "height": 20.0,
+        "thumbHeight": 16.0,
+        "thumbWidth": 24.0,
+        "width": 44.0
+      },
+      "ring": {
+        "alpha": 0.3,
+        "width": 3
+      },
+      "small": {
+        "height": 16.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 16.0,
+        "width": 28.0
+      },
+      "thumbShadow": true,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  },
+  "lyra": {
+    "checkbox": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 1
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "checkboxRadius": 0,
+    "darkRadioDot": 8.0,
+    "radio": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 8.0,
+    "sourceSHA256": "be24110aafbd07d794ced58f15512c640ab3dfa5733beb850e83f968457a9b52",
+    "switchTrack": {
+      "background": 1,
+      "borderWidth": 1,
+      "checkedAdjustment": -2,
+      "checkedBorder": false,
+      "corner": "full",
+      "darkBackground": 0.8,
+      "regular": {
+        "height": 18.4,
+        "thumbHeight": 16.0,
+        "thumbWidth": 16.0,
+        "width": 32.0
+      },
+      "ring": {
+        "alpha": 0.5,
+        "width": 1
+      },
+      "small": {
+        "height": 14.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 12.0,
+        "width": 24.0
+      },
+      "thumbShadow": false,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  },
+  "maia": {
+    "checkbox": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "checkboxRadius": 6,
+    "darkRadioDot": 8.0,
+    "radio": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 12.0,
+    "sourceSHA256": "8d518bcb26fad2904e7048e7be4c708814168c5e4ee29f1228945f91efd694a1",
+    "switchTrack": {
+      "background": 1,
+      "borderWidth": 1,
+      "checkedAdjustment": -2,
+      "checkedBorder": false,
+      "corner": "full",
+      "darkBackground": 0.8,
+      "regular": {
+        "height": 18.4,
+        "thumbHeight": 16.0,
+        "thumbWidth": 16.0,
+        "width": 32.0
+      },
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "small": {
+        "height": 14.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 12.0,
+        "width": 24.0
+      },
+      "thumbShadow": false,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  },
+  "mira": {
+    "checkbox": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.3,
+        "width": 2
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "checkboxRadius": 4,
+    "darkRadioDot": 8.0,
+    "radio": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 12.0,
+    "sourceSHA256": "cdde6d38ee43c94cb6785672455adeea7fe195cc57772dc52b41acb5a1789732",
+    "switchTrack": {
+      "background": 1,
+      "borderWidth": 1,
+      "checkedAdjustment": -2,
+      "checkedBorder": false,
+      "corner": "full",
+      "darkBackground": 0.8,
+      "regular": {
+        "height": 16.6,
+        "thumbHeight": 14.0,
+        "thumbWidth": 14.0,
+        "width": 28.0
+      },
+      "ring": {
+        "alpha": 0.3,
+        "width": 2
+      },
+      "small": {
+        "height": 14.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 12.0,
+        "width": 24.0
+      },
+      "thumbShadow": false,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  },
+  "nova": {
+    "checkbox": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "checkboxRadius": 4,
+    "darkRadioDot": 8.0,
+    "radio": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 8.0,
+    "sourceSHA256": "fd9803ec398290c306b377a46a769cad0c7ff024bf6a626993c113cacc20f16e",
+    "switchTrack": {
+      "background": 1,
+      "borderWidth": 1,
+      "checkedAdjustment": -2,
+      "checkedBorder": false,
+      "corner": "full",
+      "darkBackground": 0.8,
+      "regular": {
+        "height": 18.4,
+        "thumbHeight": 16.0,
+        "thumbWidth": 16.0,
+        "width": 32.0
+      },
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "small": {
+        "height": 14.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 12.0,
+        "width": 24.0
+      },
+      "thumbShadow": false,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  },
+  "rhea": {
+    "checkbox": {
+      "background": 0.9,
+      "darkBackground": 0.9,
+      "ring": {
+        "alpha": 0.3,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": true
+    },
+    "checkboxRadius": 5,
+    "darkRadioDot": 10.0,
+    "radio": {
+      "background": 0.9,
+      "darkBackground": 0.9,
+      "ring": {
+        "alpha": 0.3,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": true
+    },
+    "radioCorner": "2xl",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 12.0,
+    "sourceSHA256": "bac4eff75a0e21d9dd90ce40634937f54730471d8f7fa50ca67b317892cf908f",
+    "switchTrack": {
+      "background": 0.9,
+      "borderWidth": 2,
+      "checkedAdjustment": -4,
+      "checkedBorder": true,
+      "corner": "2xl",
+      "darkBackground": 0.9,
+      "regular": {
+        "height": 20.0,
+        "thumbHeight": 16.0,
+        "thumbWidth": 16.0,
+        "width": 32.0
+      },
+      "ring": {
+        "alpha": 0.3,
+        "width": 3
+      },
+      "small": {
+        "height": 16.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 12.0,
+        "width": 24.0
+      },
+      "thumbShadow": true,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  },
+  "sera": {
+    "checkbox": {
+      "background": 0,
+      "darkBackground": 0,
+      "ring": {
+        "alpha": 0.3,
+        "width": 2
+      },
+      "shadow": false,
+      "size": 18.0,
+      "transparentBorder": false
+    },
+    "checkboxRadius": 0,
+    "darkRadioDot": 8.0,
+    "radio": {
+      "background": 0,
+      "darkBackground": 0,
+      "ring": {
+        "alpha": 0.3,
+        "width": 2
+      },
+      "shadow": false,
+      "size": 18.0,
+      "transparentBorder": false
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": true,
+    "radioGap": 12.0,
+    "sourceSHA256": "c26380d5023bb63d25c03c94cae223e0a4f133f6bae0a63f77b8e4ac17483ba0",
+    "switchTrack": {
+      "background": 1,
+      "borderWidth": 1,
+      "checkedAdjustment": 2,
+      "checkedBorder": true,
+      "corner": "none",
+      "darkBackground": 1,
+      "regular": {
+        "height": 18.0,
+        "thumbHeight": 14.0,
+        "thumbWidth": 14.0,
+        "width": 33.0
+      },
+      "ring": {
+        "alpha": 0.3,
+        "width": 2
+      },
+      "small": {
+        "height": 14.0,
+        "thumbHeight": 10.0,
+        "thumbWidth": 10.0,
+        "width": 25.0
+      },
+      "thumbShadow": false,
+      "trackShadow": false,
+      "uncheckedBorderAlpha": 0.5,
+      "uncheckedOffset": 1.0
+    }
+  },
+  "vega": {
+    "checkbox": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": true,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "checkboxRadius": 4,
+    "darkRadioDot": 8.0,
+    "radio": {
+      "background": 0,
+      "darkBackground": 0.3,
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "shadow": false,
+      "size": 16.0,
+      "transparentBorder": false
+    },
+    "radioCorner": "full",
+    "radioDot": 8.0,
+    "radioForeground": false,
+    "radioGap": 12.0,
+    "sourceSHA256": "10fa07bd61b429ae2c14c572ba9975f6e991d68a04f8fec7e354a062597e0d4e",
+    "switchTrack": {
+      "background": 1,
+      "borderWidth": 1,
+      "checkedAdjustment": -2,
+      "checkedBorder": false,
+      "corner": "full",
+      "darkBackground": 0.8,
+      "regular": {
+        "height": 18.4,
+        "thumbHeight": 16.0,
+        "thumbWidth": 16.0,
+        "width": 32.0
+      },
+      "ring": {
+        "alpha": 0.5,
+        "width": 3
+      },
+      "small": {
+        "height": 14.0,
+        "thumbHeight": 12.0,
+        "thumbWidth": 12.0,
+        "width": 24.0
+      },
+      "thumbShadow": false,
+      "trackShadow": true,
+      "uncheckedBorderAlpha": 0,
+      "uncheckedOffset": 0.0
+    }
+  }
+}
