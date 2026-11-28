@@ -56,6 +56,61 @@ func comboFlowAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.A
 	return a
 }
 
+func TestHostedComboboxReadOnlyTriggerKeepsFocusAndExposesSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		draw func(*ui.Context, *Host, string, *control.ComboboxState[string], ComboboxProps, ComboboxView[string]) (ui.Element, error)
+	}{
+		{"styled", Combobox[string]},
+		{"platform", NativeCombobox[string]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &comboFlowBackend{}
+			host := NewHostWithBackend(backend)
+			state := control.ComboboxState[string]{Value: control.ComboboxSelection[string]{Value: "Go", Valid: true}}
+			readOnly := true
+			r := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				ui.Button(c, "Before")
+				_, err := tc.draw(c, host, "language", &state, ComboboxProps{Label: "Language"}, func(*ui.Context) control.ComboboxRootProps[string] {
+					return control.ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: control.ComboboxStringAdapter(), ReadOnly: readOnly}
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ui.Button(c, "After")
+			}, 330, 220)
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyTab)
+			trigger := comboFlowAccess(t, r, ui.RoleComboBox, "Language")
+			if !trigger.Focused || trigger.Disabled || !trigger.ReadOnly || trigger.Value != "Go" {
+				t.Errorf("read-only trigger AX state: %+v", trigger)
+			}
+			r.TypeKey(0, ui.KeyR, "r")
+			r.Key(0, ui.KeyDown)
+			r.Key(0, ui.KeyEnter)
+			if err := r.Click("Language"); err != nil {
+				t.Fatal(err)
+			}
+			if state.Open || len(backend.surfaces) != 0 || state.Value.Value != "Go" {
+				t.Fatal("read-only trigger opened or changed its selection")
+			}
+			readOnly = false
+			state.Value.Value = "Rust"
+			r.Frame()
+			trigger = comboFlowAccess(t, r, ui.RoleComboBox, "Language")
+			if trigger.Value != "Rust" || trigger.ReadOnly || !trigger.Focused {
+				t.Errorf("programmatic update lost focus or left stale AX state: %+v", trigger)
+			}
+			r.Key(0, ui.KeyDown)
+			if !state.Open || len(backend.surfaces) != 1 {
+				t.Fatal("editing was not restored when read-only turned off")
+			}
+		})
+	}
+}
+
 func TestHostedComboboxCanceledTabKeepsTheFocusedChild(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

@@ -605,6 +605,55 @@ func TestComboboxSourcePopupTypeaheadReadonlyDisabledMultipleAndIME(t *testing.T
 	}
 }
 
+func TestComboboxPopupReadOnlyTriggerKeepsFocusAndExposesSelection(t *testing.T) {
+	options := []Option{{Value: "go", Label: "Go"}, {Value: "rs", Label: "Rust"}}
+	for _, tc := range []struct {
+		name, value                  string
+		multiple, disabled, readOnly bool
+	}{
+		{name: "single", value: "Go", readOnly: true},
+		{name: "multiple", value: "Go, Rust", multiple: true, readOnly: true},
+		{name: "disabled", value: "Go", disabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value, values, query, changes := ComboboxValue{"go", true}, []string{"go", "rs"}, "", 0
+			r := tester(func(c *ui.Context) {
+				p := ComboboxWithProps{Label: "Language", PopupInput: true, ReadOnly: tc.readOnly, Disabled: tc.disabled, Options: options,
+					OnValueChange: func(ComboboxValue) { changes++ }, OnValuesChange: func([]string) { changes++ },
+					OnOpenChange: func(bool) { changes++ },
+				}
+				ui.Button(c, "Before")
+				if tc.multiple {
+					MultiComboboxWith(c, &values, &query, p)
+				} else {
+					ComboboxWith(c, &value, &query, p)
+				}
+				ui.Button(c, "After")
+			})
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyTab)
+			trigger, ok := r.AccessByRole(ui.RoleComboBox, "Language")
+			if !ok || trigger.Focused == tc.disabled || trigger.Disabled != tc.disabled || trigger.ReadOnly != tc.readOnly || trigger.Value != tc.value {
+				t.Errorf("popup trigger AX state: %+v", trigger)
+			}
+			if !tc.disabled {
+				r.Key(0, ui.KeyDown)
+				r.TypeKey(0, ui.KeyR, "r")
+				r.Key(0, ui.KeyEnter)
+				r.Key(0, ui.KeySpace)
+				comboBehaviorOpen(t, r, "Language")
+				if !r.Focused("Language") {
+					t.Error("read-only trigger lost focus")
+				}
+				r.Key(0, ui.KeyTab)
+			}
+			if !r.Focused("After") || changes != 0 || query != "" || value.Value != "go" || !slices.Equal(values, []string{"go", "rs"}) {
+				t.Fatalf("non-editable trigger changed selection, popup or traversal: changes=%d value=%+v values=%v query=%q", changes, value, values, query)
+			}
+		})
+	}
+}
+
 func TestComboboxSourcePopupTypeaheadDoubleLetterLabelsDisableCycling(t *testing.T) {
 	v := ComboboxValue{}
 	q := ""

@@ -603,7 +603,7 @@ func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children fun
 			button.Variant = Outline
 		}
 		button.Label = p.Label
-		button.Disabled = button.Disabled || f.p.Disabled || f.p.ReadOnly
+		button.Disabled = button.Disabled || f.p.Disabled
 		StyleButton(c, root, "", button)
 	}
 	f.bindRoot(root)
@@ -617,7 +617,19 @@ func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children fun
 		f.s.open, f.s.hasActive = false, false
 	}
 	root.ReadOnly(f.p.ReadOnly).Bind(&f.s.trigger).Role(ui.RoleComboBox).HasPopup(ui.PopupDialog).Expanded(f.s.open).Gap(8).Focusable().FocusRing(false).HandleInput(f.s.triggerEvent).Label(p.Label)
-	if !inside {
+	selected, hasSelection := "", false
+	if f.multiple && len(*f.values) > 0 {
+		labels := make([]string, len(*f.values))
+		for i, key := range *f.values {
+			labels[i] = f.label(key)
+		}
+		selected, hasSelection = strings.Join(labels, ", "), true
+	} else if !f.multiple && f.single.Valid {
+		selected, hasSelection = f.label(f.single.Value), true
+	}
+	if inside {
+		root.Value(selected)
+	} else {
 		root.HasPopup(f.listPopup()).TabStop(false).KeepFocus()
 	}
 	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
@@ -627,15 +639,8 @@ func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children fun
 			children()
 		} else {
 			label := f.p.Placeholder
-			if !f.multiple && f.single.Valid {
-				label = f.label(f.single.Value)
-			}
-			if f.multiple && len(*f.values) > 0 {
-				labels := []string{}
-				for _, key := range *f.values {
-					labels = append(labels, f.label(key))
-				}
-				label = strings.Join(labels, ", ")
+			if hasSelection {
+				label = selected
 			}
 			if label == "" {
 				label = "Select an option"

@@ -163,7 +163,7 @@ func hostedCombobox[T any](c *ui.Context, h *Host, key string, state *control.Co
 			trigger := control.ComboboxTriggerProps{Label: p.Label, Button: button}
 			if native {
 				trigger.Render = func(current *ui.Context) ui.Element {
-					return ui.Button(current, "").Disabled(props.Disabled || props.ReadOnly || button.Disabled).Invalid(p.Invalid)
+					return ui.Button(current, "").Disabled(props.Disabled || button.Disabled).Invalid(p.Invalid)
 				}
 			}
 			anchor = b.HostedTrigger(c, trigger, request, func() {

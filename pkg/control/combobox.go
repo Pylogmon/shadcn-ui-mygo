@@ -632,34 +632,21 @@ func selectionCombobox(c *ui.Context, single *ComboboxValue, selected *[]string,
 	defer f.finish()
 	var root ui.Element
 	if p.PopupInput {
-		root = f.trigger(c, ComboboxTriggerProps{Label: p.Label, Button: ButtonProps{Variant: Outline, Disabled: p.Disabled || p.ReadOnly, Invalid: p.Invalid, Size: p.Size}}, func() {
-			label := p.Placeholder
+		f.prepare()
+		var children func()
+		if p.TriggerContent != nil && !multiple && single.Valid {
 			var option Option
-			if !multiple && single.Valid {
-				label = f.label(single.Value)
-				for _, o := range p.Options {
-					if !o.Separator && o.Value == single.Value {
-						option = o
-						break
-					}
+			for _, o := range p.Options {
+				if !o.Separator && o.Value == single.Value {
+					option = o
+					break
 				}
 			}
-			if multiple && len(*selected) > 0 {
-				labels := []string{}
-				for _, key := range *selected {
-					labels = append(labels, f.label(key))
-				}
-				label = strings.Join(labels, ", ")
-			}
-			if label == "" {
-				label = "Select an option"
-			}
-			if p.TriggerContent != nil && !multiple && single.Valid {
+			children = func() {
 				ui.Row(c).Grow(1).MinWidth(0).Children(func() { p.TriggerContent(c, option) })
-			} else {
-				ui.Text(c, label).Grow(1).SingleLine()
 			}
-		}).FillWidth()
+		}
+		root = f.trigger(c, ComboboxTriggerProps{Label: p.Label, Button: ButtonProps{Variant: Outline, Invalid: p.Invalid, Size: p.Size}}, children).FillWidth()
 	} else if multiple {
 		root = f.chips(c, ComboboxChipsProps{Label: p.Label, Invalid: p.Invalid}, func() {
 			seen := map[string]bool{}
