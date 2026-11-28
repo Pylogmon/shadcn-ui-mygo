@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type ansiColor struct {
@@ -72,6 +71,8 @@ func parseCodeANSI(source string, styled bool) *codeANSIDocument {
 				lines = append(lines, tokens)
 				tokens = nil
 				lineStart = text.Len()
+				// Completed log lines have independent styles, as in Shiki.
+				paint = ansiPaint{}
 			}
 			continue
 		case ch == '\t' || ch >= ' ' && ch != '\x7f':
@@ -90,7 +91,7 @@ func parseCodeANSI(source string, styled bool) *codeANSIDocument {
 			document.backgrounds = append(document.backgrounds, ansiBackground{begin, text.Len(), paint})
 		}
 		ink := paint
-		if !paint.inverted && !paint.faint {
+		if !paint.inverted {
 			ink.background = ansiColor{}
 		}
 		kind := editor.TokenText
@@ -112,12 +113,7 @@ func parseCodeANSI(source string, styled bool) *codeANSIDocument {
 	document.text = text.String()
 	if styled {
 		lines = append(lines, tokens)
-		document.language = editor.Language{Name: "ANSI", Tokenizer: editor.TokenizerFunc(func(_ string, line uint64, dst []editor.Token) ([]editor.Token, uint64) {
-			if line < uint64(len(lines)) {
-				dst = append(dst, lines[line]...)
-			}
-			return dst, line + 1
-		})}
+		document.language = editor.Language{Name: "ANSI", Highlighter: snapshotCodeHighlighter(document.text, lines)}
 	}
 	return document
 }
@@ -145,6 +141,9 @@ func ansiSequence(source string, start int) (int, string) {
 		return len(source), other
 	case ']', 'P', '^', '_', 'X':
 		for i := start + 1; i < len(source); i++ {
+			if source[i] == '\n' {
+				return i, other
+			}
 			if source[i] == '\a' && source[start] == ']' {
 				return i + 1, other
 			}
@@ -238,8 +237,15 @@ func ansiExtendedColor(fields []string) (ansiColor, int) {
 	return ansiColor{rgb: ui.RGB(rgb[0], rgb[1], rgb[2])}, n
 }
 
-var ansiPaletteLight = [...]uint32{0x20242c, 0xa40e26, 0x0b6b28, 0x795300, 0x164fb2, 0x7a3299, 0x086777, 0x565d68, 0x68717e, 0xb50934, 0x087341, 0x826100, 0x125ccd, 0x9846a9, 0x007381, 0x717a87}
-var ansiPaletteDark = [...]uint32{0x9299a3, 0xff7b72, 0x7ee787, 0xe3b341, 0x79c0ff, 0xd2a8ff, 0x56d4dd, 0xc9d1d9, 0x8b949e, 0xffa198, 0xaff5b4, 0xf8e3a1, 0xa5d6ff, 0xe2c5ff, 0x8ae5e7, 0xf0f6fc}
+// The basic and bright colors come from the pinned Shiki GitHub palettes.
+var ansiPaletteLight = [...]uint32{
+	0x24292e, 0xd73a49, 0x28a745, 0xdbab09, 0x0366d6, 0x5a32a3, 0x1b7c83, 0x6a737d,
+	0x959da5, 0xcb2431, 0x22863a, 0xb08800, 0x005cc5, 0x5a32a3, 0x3192aa, 0xd1d5da,
+}
+var ansiPaletteDark = [...]uint32{
+	0x586069, 0xea4a5a, 0x34d058, 0xffea7f, 0x2188ff, 0xb392f0, 0x39c5cf, 0xd1d5da,
+	0x959da5, 0xf97583, 0x85e89d, 0xffea7f, 0x79b8ff, 0xb392f0, 0x56d4dd, 0xfafbfc,
+}
 
 func (c ansiColor) resolve(fallback ui.Color, dark bool) ui.Color {
 	if c.rgb.A != 0 {
@@ -271,7 +277,7 @@ func (a ansiPaint) colors(text, surface ui.Color, dark bool) (fg, bg ui.Color) {
 		fg, bg = bg, fg
 	}
 	if a.faint {
-		fg = theme.Mix(fg, bg, .42)
+		fg = fg.Alpha(.5)
 	}
 	return fg, bg
 }

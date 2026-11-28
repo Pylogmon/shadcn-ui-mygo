@@ -192,6 +192,26 @@ func TestCreatorCodeBlockTerminalStreamingMarkdownAndRTL(t *testing.T) {
 		t.Fatal("terminal copy retained ANSI controls")
 	}
 	popupCompositionSnapshot(t, r, "code-block-terminal-dark")
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Terminal output") {
+		t.Fatal("default terminal text was not reachable from Copy code")
+	}
+	clickRouteComposition(t, r, ui.RoleCheckBox, "Skip terminal text when tabbing")
+	if !routeCompositionAccess(t, r, ui.RoleCheckBox, "Skip terminal text when tabbing").Checked {
+		t.Fatal("the Tab order option was not applied")
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Copied") {
+		t.Fatal("excluding terminal text changed access to the copy action")
+	}
+	r.Key(0, ui.KeyTab)
+	if r.Focused("Terminal output") {
+		t.Fatal("terminal text stayed in the Tab order")
+	}
+	clickRouteComposition(t, r, ui.RoleTextField, "Terminal output")
+	if !r.Focused("Terminal output") {
+		t.Fatal("terminal text lost pointer focus")
+	}
 	choose("Streaming Code Block (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Replay")
 	r.Advance(8 * 16 * time.Millisecond)

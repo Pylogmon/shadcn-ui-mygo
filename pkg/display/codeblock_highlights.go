@@ -106,6 +106,16 @@ func (h *codeHighlightLines) Tokens(line int, _ string, dst []editor.Token) ([]e
 	return dst, true
 }
 
+func snapshotCodeHighlighter(source string, lines [][]editor.Token) func(editor.Snapshot, func()) editor.Highlighter {
+	return func(text editor.Snapshot, _ func()) editor.Highlighter {
+		highlighter := &codeHighlightLines{}
+		if text.Len() == len(source) && text.String() == source {
+			highlighter.lines = lines
+		}
+		return highlighter
+	}
+}
+
 func (s *CodeBlockState) highlightLanguage(base *editor.Language, highlights *CodeBlockHighlights) *editor.Language {
 	if highlights == nil {
 		s.highlights, s.baseLanguage, s.styledLanguage = nil, nil, nil
@@ -116,13 +126,7 @@ func (s *CodeBlockState) highlightLanguage(base *editor.Language, highlights *Co
 		if base != nil {
 			language = *base
 		}
-		language.Highlighter = func(text editor.Snapshot, _ func()) editor.Highlighter {
-			highlighter := &codeHighlightLines{}
-			if text.Len() == len(highlights.source) && text.String() == highlights.source {
-				highlighter.lines = highlights.lines
-			}
-			return highlighter
-		}
+		language.Highlighter = snapshotCodeHighlighter(highlights.source, highlights.lines)
 		s.highlights, s.baseLanguage, s.styledLanguage = highlights, base, &language
 	}
 	return s.styledLanguage

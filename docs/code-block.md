@@ -27,6 +27,8 @@ display.CodeBlockWith(c, display.CodeBlockProps{
 
 自定义 Header/Actions/Footer 在对应原生容器构建。复合 helpers 包括 CodeBlockHeader/Title/Actions/Footer/Content/CopyButton；CodeBlockAction 可为自定义原生按钮应用浮动操作背景与环。没有标题时操作浮在逻辑末端，并随 hover/focus 显示。代码本身保持 LTR，RTL 只镜像外围操作布局。
 
+`CodeBlockProps.SkipTab` 和 `CodeBlockContentProps.SkipTab` 可让 Tab 与 Shift+Tab 跳过代码编辑器。点击、显式聚焦、选区和复制仍可使用，复制等按钮保持原有键盘顺序。Gallery 的终端输出示例可以切换这个行为。 [Code Block 可访问性](https://ui.shadcn.com/docs/components/base/code-block#accessibility)
+
 切换 Language、主题、Size、Wrap 或流式追加代码不会重建 Buffer。受控文字按 UTF-8 边界做局部 Edit，原生锚点继续跟踪；调用方可持有 CodeBlockState 保留 owner 移除期间的 editor。行号/折行的默认原生编辑器快捷键不能覆盖受控展示，其他原生和应用 bindings 保留。
 
 CopyButton 等待真正的 WriteClipboardThen 成功后才显示 Copied、播报并调用 OnCopy。错误调用 OnError（整块属性为 OnCopyError）；不会显示伪成功。反馈持续两秒，重复复制不延长已显示反馈，空闲时不持续重绘。异步完成只保留数据，回调与播报在存活的当前构建执行；卸载后不回放旧反馈。
@@ -74,6 +76,6 @@ go run ./examples/code-block-shiki -shiki-project /path/to/node/project
 
 示例可直接粘贴代码，修改语言或切换明暗主题。集成时在后台调用 `shiki.Open` 和 `Client.Highlight`。通过 `Window.Update` 按当前代码和语言发布结果，将 `Light` 或 `Dark` 赋给 `CodeBlockProps.Highlights`。从 Open 传入的 Context 或 `Client.Close` 可结束进程。普通 Code Block 和 Gallery 内置示例仍直接运行 Go 代码。
 
-设置 `Language: "ansi"` 可显示带颜色的终端日志。支持基本和高亮终端色、256 色、RGB 前景与背景，以及粗体、淡色、斜体和反色。源文本进入原生编辑器及默认复制前会去掉控制序列。用自定义复制按钮时，可传入 `display.CodeBlockANSIText(output)`。文本样式使用原生编辑器的 24 个额外样式槽，超过容量的前景使用普通文本样式。该模式展示日志，底层保留正常的编辑器选择、滚动和缓冲区更新。
+设置 `Language: "ansi"` 可显示带颜色的终端日志。支持 GitHub 明暗主题的基本和高亮终端色、256 色、RGB 前景与背景，以及粗体、半透明淡色、斜体和反色。每条原始日志行独立着色。软折行仍属于原行，未结束的控制序列止于该行。进入原生编辑器及默认复制前会去掉控制序列。用自定义复制按钮时，可传入 `display.CodeBlockANSIText(output)`。文本样式使用原生编辑器的 24 个额外样式槽，超过容量的前景使用普通文本样式。 [固定上游高亮器](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/lib/highlighter.tsx#L85-L99)
 
 SDK 回归覆盖明暗主题下的滚动渐隐、原生 UTF-8 选择与剪贴板、异步复制、真实折行与横向滚动、十万行文件、稳定的编辑器标识、RTL 及显示快捷键隔离。Copy/Check 使用固定 Lucide 0.474.0 原始 SVG，来源和哈希在 `pkg/display/assets`，共享许可证随应用打包。

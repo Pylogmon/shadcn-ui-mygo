@@ -2882,6 +2882,7 @@
   "Code Block Syntax Highlighting (docs)": "语法高亮（文档）",
   "Code Block Languages (docs)": "代码块语言（文档）",
   "Code Block Terminal Output (docs)": "终端输出（文档）",
+  "Skip terminal text when tabbing": "按 Tab 时跳过终端文本",
   "Streaming Code Block (docs)": "流式代码块（文档）",
   "Code Block in Markdown (docs)": "Markdown 中的代码块（文档）",
   "Code Block Plain (Create)": "纯文本代码块（Create）",

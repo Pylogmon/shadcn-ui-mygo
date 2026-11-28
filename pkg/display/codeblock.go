@@ -85,6 +85,9 @@ type CodeBlockProps struct {
 	Label, Description           string
 	StartLine                    int
 	Lines                        []CodeBlockLine
+	// SkipTab skips the code editor during Tab and Shift+Tab traversal.
+	// It still accepts pointer and explicit focus, and actions keep their order.
+	SkipTab bool
 	// Highlights supplies precomputed token styles for the current Code.
 	// ANSI and mismatched source use their ordinary highlighting.
 	Highlights  *CodeBlockHighlights
@@ -107,6 +110,7 @@ type CodeBlockContentProps struct {
 	Height, MinHeight, MaxHeight float32
 	ScrollFade                   CodeBlockScrollFade
 	Lines                        []CodeBlockLine
+	SkipTab                      bool
 	Highlights                   *CodeBlockHighlights
 	State                        *CodeBlockState
 	Handle                       *ui.Handle
@@ -246,7 +250,7 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		}
 		body = CodeBlockContent(c.Key(codeContent), p.Code, CodeBlockContentProps{Language: p.Language, Label: label, Description: p.Description,
 			Wrap: p.Wrap, LineNumbers: p.LineNumbers, StartLine: p.StartLine, Height: height, MinHeight: p.MinHeight, MaxHeight: p.MaxHeight,
-			ScrollFade: p.ScrollFade, Lines: p.Lines, Highlights: p.Highlights, State: p.State, Handle: p.Handle})
+			ScrollFade: p.ScrollFade, Lines: p.Lines, SkipTab: p.SkipTab, Highlights: p.Highlights, State: p.State, Handle: p.Handle})
 		if slots.Footer != nil {
 			CodeBlockFooter(c.Key(codeFooter), slots.Footer)
 		}
@@ -658,7 +662,8 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 					})
 				})
 			}
-			e := editor.View(c.Key(codeNativeEditor), st).Grow(1).MinWidth(0).Height(height).Bind(target).Description(p.Description).Invalid(geometry.invalid)
+			e := editor.View(c.Key(codeNativeEditor), st).Grow(1).MinWidth(0).Height(height).
+				TabStop(!p.SkipTab).Bind(target).Description(p.Description).Invalid(geometry.invalid)
 			if p.Handle != nil {
 				e.Bind(p.Handle)
 			}

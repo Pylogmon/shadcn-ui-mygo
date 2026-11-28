@@ -15,6 +15,65 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+func TestCodeBlockSkipTabPreservesPointerAndExplicitFocus(t *testing.T) {
+	for _, compound := range []bool{false, true} {
+		t.Run(map[bool]string{false: "block", true: "content"}[compound], func(t *testing.T) {
+			const source = "select me\nsecond line"
+			var handle ui.Handle
+			skip := false
+			r := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c)
+				ui.Column(c).Fill().Gap(8).Children(func() {
+					ui.Button(c, "Before")
+					if compound {
+						CodeBlockContent(c, source, CodeBlockContentProps{Label: "Source", Height: 84, Handle: &handle, SkipTab: skip})
+					} else {
+						CodeBlock(c, CodeBlockProps{Label: "Source", Code: source, HideCopy: true, Height: 84, Handle: &handle, SkipTab: skip})
+					}
+					ui.Button(c, "After")
+				})
+			}, 390, 210)
+			if err := r.Click("Before"); err != nil {
+				t.Fatal(err)
+			}
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("Source") {
+				t.Fatal("default code editor lost its Tab stop")
+			}
+			skip = true
+			r.Frame()
+			if !r.Focused("Source") {
+				t.Fatal("changing Tab order discarded existing editor focus")
+			}
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("After") {
+				t.Fatal("Tab from the code did not reach the next control")
+			}
+			r.Key(ui.Shift, ui.KeyTab)
+			if !r.Focused("Before") {
+				t.Fatal("reverse Tab stopped at skipped code")
+			}
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("After") {
+				t.Fatal("forward Tab stopped at skipped code")
+			}
+			field := codeBlockField(t, r, "Source")
+			r.ClickAt(field.Bounds.X+24, field.Bounds.Y+10)
+			r.Key(ui.Cmd, ui.KeyA)
+			r.Key(ui.Cmd, ui.KeyC)
+			if !r.Focused("Source") || r.Clipboard() != source {
+				t.Fatal("pointer selection or clipboard stopped working")
+			}
+			r.Key(0, ui.KeyTab)
+			handle.Focus()
+			r.Frame()
+			if !r.Focused("Source") {
+				t.Fatal("the editor no longer accepts explicit focus")
+			}
+		})
+	}
+}
+
 func TestCodeBlockCopiesCurrentSourceWithoutLineNumbers(t *testing.T) {
 	source := "package main\n\nfunc main() {}\n"
 	r := ui.NewTester(func(c *ui.Context) {

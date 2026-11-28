@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Code Block 可从 Tab 顺序跳过正文。定向检查覆盖两个入口、双向遍历、指针和显式聚焦、原生选区与复制。ANSI 对照固定 Shiki 发布包的 16 种明暗终端色、240 种扩展色和淡色透明度，检查 CRLF、逐行样式、未完成控制序列及乱序读取。Gallery 验证跳过终端正文时仍可用键盘进入复制按钮。 [Code Block](code-block.md)
 - 可选 Shiki 进程为实时输入加载 13 种固定上游语言。用固定 Shiki 3.23.0 与 TextMate 10.0.2 验证并发请求、取消、缺失依赖、原生字形、UTF-8 和流式追加。另将 24 个分段快照与 Shiki 整段着色逐个对照，Gallery 数据通过同一进程重生成且字节一致。 [Code Block 运行时高亮](code-block.md#在应用内使用-shiki)
 - Code Block 可接收预计算语法样式。定向检查覆盖 UTF-8 与换行、跨行颜色、原生选区与复制、流式代码上的过期样式、ANSI 和样式数量上限。Gallery 的 JSON、CSS、Python 示例用固定 Shiki 版本生成明暗数据，核对了重生成字节及原生字形颜色。 [Code Block 预计算高亮](code-block.md#预计算高亮)
 - Popover 增加 `OnOpenChangeComplete`。定向检查覆盖 100 毫秒动画的中点和最后一帧、退场反转、减少动态效果、平台入口首帧、原生异步关闭、替换窗口和锚点移除。Gallery 验证编辑时保留已应用值，窗口确认关闭后才更新。 [Popover 完成回调](native-adaptation.md#父窗口与生命周期)

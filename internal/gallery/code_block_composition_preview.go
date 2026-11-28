@@ -22,13 +22,13 @@ type codeBlockCompositionPreviewState struct {
 }
 
 type codeBlockCompositionDraft struct {
-	wrap, expanded bool
-	trace          [2]bool
-	tab            int
-	started        time.Time
-	dialog         bool
-	saving         bool
-	status         string
+	wrap, expanded, skipTab bool
+	trace                   [2]bool
+	tab                     int
+	started                 time.Time
+	dialog                  bool
+	saving                  bool
+	status                  string
 }
 
 var codeBlockGuideRecipes = []control.Option{
@@ -148,7 +148,9 @@ func (p *codeBlockCompositionPreviewState) draw(c *ui.Context, window *mygo.Wind
 				Highlights: codeRecipeHighlights(c, sample.language)})
 		}
 	case "ansi":
-		display.CodeBlockWith(c, display.CodeBlockProps{Title: "Terminal", Label: "Terminal output", Code: codeSourceANSI, Language: "ansi", Wrap: true}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())})
+		control.Checkbox(c, &draft.skipTab, tr(c, "Skip terminal text when tabbing"), control.CheckboxProps{})
+		display.CodeBlockWith(c, display.CodeBlockProps{Title: "Terminal", Label: "Terminal output", Code: codeSourceANSI,
+			Language: "ansi", Wrap: true, SkipTab: draft.skipTab}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())})
 	case "stream":
 		codeRecipeStream(c, draft, codeRecipeStreamBlocks)
 	case "markdown":

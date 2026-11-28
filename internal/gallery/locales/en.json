@@ -2882,6 +2882,7 @@
   "Code Block Syntax Highlighting (docs)": "Code Block Syntax Highlighting (docs)",
   "Code Block Languages (docs)": "Code Block Languages (docs)",
   "Code Block Terminal Output (docs)": "Code Block Terminal Output (docs)",
+  "Skip terminal text when tabbing": "Skip terminal text when tabbing",
   "Streaming Code Block (docs)": "Streaming Code Block (docs)",
   "Code Block in Markdown (docs)": "Code Block in Markdown (docs)",
   "Code Block Plain (Create)": "Code Block Plain (Create)",

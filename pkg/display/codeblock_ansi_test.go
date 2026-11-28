@@ -2,12 +2,56 @@ package display
 
 import (
 	"image/color"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
+
+func TestCodeBlockANSIStylesStayOnTheirLogicalLine(t *testing.T) {
+	const source = "\x1b[1;31;44mFirst\r\nSecond\n\x1b]8;;unfinished\nThird\n\x1b[2;92m✓"
+	const visible = "First\nSecond\n\nThird\n✓"
+	document := parseCodeANSI(source, true)
+	if document.text != visible || CodeBlockANSIText(source) != visible {
+		t.Fatalf("ANSI text or clipboard split lines incorrectly: %q", document.text)
+	}
+	buffer := editor.NewBuffer(visible)
+	highlighter := document.language.Highlighter(buffer.Snapshot(), func() {})
+	// Read distant rows first, as the editor can after a scroll or find.
+	for _, example := range []struct {
+		line int
+		want []editor.Token
+	}{
+		{4, []editor.Token{{End: len("✓"), Kind: 2}}},
+		{2, nil},
+		{3, []editor.Token{{End: len("Third"), Kind: editor.TokenText}}},
+		{1, []editor.Token{{End: len("Second"), Kind: editor.TokenText}}},
+		{0, []editor.Token{{End: len("First"), Kind: 1}}},
+	} {
+		got, final := highlighter.Tokens(example.line, buffer.Snapshot().Line(example.line), nil)
+		if !final || !slices.Equal(got, example.want) {
+			t.Fatalf("line %d tokens: %v, want %v", example.line, got, example.want)
+		}
+	}
+	if len(document.backgrounds) != 1 || document.backgrounds[0].end != len("First") || !document.paints[1].bold {
+		t.Fatalf("line styles: %+v / %+v", document.backgrounds, document.paints)
+	}
+	for _, example := range []struct {
+		dark           bool
+		regular, faint ui.Color
+	}{
+		{false, ui.Hex("#d73a49"), ui.Hex("#22863a80")},
+		{true, ui.Hex("#ea4a5a"), ui.Hex("#85e89d80")},
+	} {
+		firstFG, _ := document.paints[1].colors(ui.Transparent, ui.Transparent, example.dark)
+		faintFG, _ := document.paints[2].colors(ui.Transparent, ui.Transparent, example.dark)
+		if firstFG != example.regular || faintFG != example.faint {
+			t.Fatalf("theme %v ANSI colors: %v, %v", example.dark, firstFG, faintFG)
+		}
+	}
+}
 
 func TestCodeBlockANSITextStripsControlsWithoutChangingUTF8(t *testing.T) {
 	source := "start\x1b[32m✓\x1b[m\t测\r\n\x1b]8;;https://example.com\x1b\\link\x1b]8;;\a\x1b[2J\x1bPcontrol text\x1b\\\a\x7fend\x1b[38;2;255"
@@ -38,7 +82,7 @@ func TestCodeBlockANSIPaintsNativeTextAndKeepsCopyPlain(t *testing.T) {
 			observed[image.RGBAAt(x, y)] = true
 		}
 	}
-	for _, color := range []color.RGBA{{R: 255, G: 123, B: 114, A: 255}, {R: 16, G: 142, B: 201, A: 255}, {R: 255, A: 255}} {
+	for _, color := range []color.RGBA{{R: 234, G: 74, B: 90, A: 255}, {R: 16, G: 142, B: 201, A: 255}, {R: 255, A: 255}} {
 		if !observed[color] {
 			t.Fatalf("terminal color %v was never drawn in the native editor", color)
 		}
