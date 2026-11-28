@@ -466,6 +466,128 @@ func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
 	}
 }
 
+func TestSliderFingerDragInScrollKeepsCrossAxisPanningAndCancels(t *testing.T) {
+	value := 30.
+	var scroll ui.ScrollState
+	var changes, commits []SliderChange
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
+			ui.Box(c).Height(65).Shrink(0)
+			Slider(c, &value, SliderProps{Label: "Volume", Step: 1,
+				OnValueChange:    func(change SliderChange) { changes = append(changes, change) },
+				OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
+			}).Width(270)
+			ui.Box(c).Height(450).Shrink(0)
+		})
+	}, 320, 200, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse, ReduceMotion: true}})
+	thumb := func() ui.Rect {
+		t.Helper()
+		info, ok := r.AccessByRole(ui.RoleSlider, "Volume")
+		if !ok || scroll.MaxY <= 0 {
+			t.Fatal("fixture needs a slider inside a native scroll view")
+		}
+		return info.Bounds
+	}
+	pressThumb := func() (float32, float32) {
+		b := thumb()
+		x, y := b.X+b.W/2, b.Y+b.H/2
+		r.FingerDown(x, y)
+		return x, y
+	}
+	assert := func(want float64, notifications, committed int) {
+		t.Helper()
+		if value != want || len(changes) != notifications || len(commits) != committed {
+			t.Fatalf("value=%v changes=%v commits=%v, want %v, %d changes and %d commits", value, changes, commits, want, notifications, committed)
+		}
+	}
+	x, y := pressThumb()
+	r.FingerMove(x+50, y+2)
+	if value <= 45 || scroll.Y != 0 || len(commits) != 0 {
+		t.Fatalf("horizontal touch did not drag slider independently: value=%v outer scroll=%v commits=%v", value, scroll.Y, commits)
+	}
+	accepted := value
+	r.FingerUp(x+50, y+2)
+	assert(accepted, 1, 1)
+
+	x, y = pressThumb()
+	r.FingerMove(x+50, y+1)
+	if value <= accepted {
+		t.Fatal("second horizontal gesture did not reach the thumb")
+	}
+	r.FingerCancel()
+	assert(accepted, 3, 1)
+	if changes[2].Reason != SliderChangeCancel {
+		t.Fatalf("cancellation did not report restoration: %v", changes[2])
+	}
+
+	// Start away from the current thumb to expose unintended track presses.
+	y = thumb().Y + thumb().H/2
+	r.FingerDown(235, y)
+	r.FingerMove(237, y-3)
+	r.FingerMove(237, y-23)
+	r.FingerMove(237, y-55)
+	r.FingerUp(237, y-55)
+	assert(accepted, 3, 1)
+	if scroll.Y <= 0 {
+		t.Fatal("perpendicular touch did not scroll the parent")
+	}
+
+	scroll.Y = 0
+	r.Frame()
+	y = thumb().Y + thumb().H/2
+	r.FingerDown(235, y)
+	r.FingerCancel()
+	assert(accepted, 3, 1)
+
+	r.FingerDown(235, y)
+	assert(accepted, 3, 1)
+	r.FingerUp(235, y)
+	assert(value, 4, 2)
+	if value <= accepted || changes[3].Reason != SliderChangeTrackPress || commits[1].Values[0] != value {
+		t.Fatalf("touch tap failed to commit a track press: value=%v change=%v commit=%v", value, changes[3], commits[1])
+	}
+
+	x, y = pressThumb()
+	r.FingerMove(x-300, y)
+	r.FingerUp(x-300, y)
+	assert(0, 5, 3)
+}
+
+func TestSliderVerticalFingerDragInHorizontalScroll(t *testing.T) {
+	value := 40.
+	var scroll ui.ScrollState
+	var commits int
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		ui.ScrollHorizontal(c).Fill().TrackScroll(&scroll).Children(func() {
+			ui.Row(c).Width(750).Shrink(0).Children(func() {
+				ui.Box(c).Width(110).Shrink(0)
+				Slider(c, &value, SliderProps{Label: "Level", Vertical: true, Step: 1,
+					OnValueCommitted: func(SliderChange) { commits++ },
+				})
+			})
+		})
+	}, 330, 210, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse, ReduceMotion: true}})
+	node, ok := r.AccessByRole(ui.RoleSlider, "Level")
+	if !ok || scroll.MaxX == 0 {
+		t.Fatal("fixture needs a vertical slider inside a horizontal scroll view")
+	}
+	x, y := node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2
+	r.FingerDown(x, y)
+	r.FingerMove(x, y-40)
+	r.FingerUp(x, y-40)
+	if value < 60 || scroll.X != 0 || commits != 1 {
+		t.Fatalf("touch did not follow the vertical track: value=%v outer scroll=%v commits=%d", value, scroll.X, commits)
+	}
+	accepted := value
+	r.FingerDown(x, 140)
+	r.FingerMove(x-24, 140)
+	r.FingerMove(x-54, 140)
+	r.FingerUp(x-54, 140)
+	if value != accepted || scroll.X == 0 || commits != 1 {
+		t.Fatalf("touch did not pan across the track: value=%v outer scroll=%v commits=%d", value, scroll.X, commits)
+	}
+}
+
 func TestSliderLocalizedValueTextKeepsTheNativeRange(t *testing.T) {
 	low, high := 1234.5, 1290.25
 	p := SliderProps{Label: "Bandwidth", Max: 2000, Step: .25,

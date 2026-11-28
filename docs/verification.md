@@ -49,6 +49,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - 同窗 Popover 和 Hover Card 对照归档的 Vega 样式使用 100 毫秒过渡。Tester 读取实际变换坐标，验证上下、左右、贴边翻向和 RTL。像素与输入检查验证退场淡出时背景仍可点击、弹层脱离读屏树、开启减少动态效果后剩余退场像素立即消失。 [同窗弹层](native-adaptation.md#窗口内与迁移)
 - 平台主题弹层取消了继承自父设计的窗口圆角裁切，子控件使用子窗口实际底色。定向检查验证 NativeHoverCard 在父窗口修改圆角和配色后保留子窗口、输入焦点和选区。先前失败的 Gallery Hover Card 换样式用例通过，覆盖共享复选框刷新与离页后关窗。 [独立窗口弹层](native-adaptation.md)
 - 两个 Tabs 入口接入 MyGo 的 `RoleTabPanel`。定向检查覆盖面板名称、选中标签的 `Controls`、键盘进入和离开、Tab 切换后更新关联，以及 `KeepMounted` 面板隐藏时退出无障碍树。 [Tabs](tabs.md)
+- Slider 的 MyGo Tester 触屏定向检查覆盖竖直滚动区域内的横向滑块，以及水平滚动区域内的竖向滑块。沿轨道拖动会修改滑块，垂直于轨道的手势交给外层滚动。测试还验证轨道轻点确认、拖出边界后松手提交一次、系统取消恢复原值及短距离抖动。 [Slider 交互](../examples/slider-composition/README.md)
 - Bubble 的内容面和反应条接入八套共享样式。182 项定向检查通过，覆盖固定 CSS 度量、圆角与焦点环像素、RTL 中重排和切换样式后的反应按钮焦点与按下状态，以及追加消息和切换样式后的草稿选区。macOS Gallery 构建通过。Gallery 的聊天输入法用例在改动前也会丢失候选词，本轮通过数未计入该项。 [消息气泡](bubble.md)
 - 组合 Calendar 与日期选择器接入八套共享样式。106 项定向检查通过，覆盖日期格、周数列、选中圆角像素、月份下拉尺寸、打开后修改翻月按钮变体，以及 RTL 下换样式仍能继续浏览并只提交一次。Gallery 的「完成」按钮在较高的日历布局中仍可点击并恢复触发器焦点。固定 CSS 度量可重复生成，macOS Gallery 与独立日期示例构建通过。 [日历与日期输入](date-input.md)
 - Navigation Menu 的触发项、链接、方向标记和弹出面板接入八套共享样式。148 项定向检查通过，覆盖固定 CSS 度量、面板的圆角和描边像素，以及 RTL 下切换样式后保留原窗口、编辑焦点和选区。固定 CSS 度量可重复生成，macOS Gallery 构建通过。Gallery 的 Hover Card 样式切换用例在改动前也会失败，本轮通过数未计入该项。 [导航菜单](navigation.md)

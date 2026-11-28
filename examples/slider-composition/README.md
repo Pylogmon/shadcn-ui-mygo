@@ -56,8 +56,8 @@ each accepted keyboard edit immediately. Both callbacks run during the current
 build and receive an independent `SliderChange` snapshot with the ordered
 values, thumb index and reason. [Pinned Base UI Slider callbacks](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/root/SliderRoot.tsx#L531-L567)
 
-`OnBeforeValueChange` can reject a proposed edit. It runs synchronously with
-input and can consult application state. Pointer cancellation restores the
+`OnBeforeValueChange` can reject a proposed edit and consult application state.
+A touch tap proposes an edit when the native release confirms it. Pointer cancellation restores the
 values from before the press, reports a `SliderChangeCancel` update if the
 values changed, and leaves the gesture uncommitted. External normalization
 updates the binding directly.
@@ -68,6 +68,11 @@ RTL and vertical layouts. A track press that is equally close to two thumbs
 selects the later thumb in value order. On overlap, the last focused thumb
 stays in front. Grabbing a stack at the maximum picks its first thumb so it
 can be dragged back down the track. [Pinned Base UI pointer handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/control/SliderControl.tsx#L163-L213)
+
+A finger drag along the track adjusts the slider even inside a scroll view.
+A perpendicular gesture pans the surrounding scroll view when that axis can
+scroll. Releasing a captured drag outside the track still commits once. A canceled
+touch restores the starting values.
 
 The track and thumb follow the eight profiles in `theme.Tokens.Style`. For
 example, Luma uses a 24 × 16 DIP horizontal thumb and a 16 × 24 DIP vertical

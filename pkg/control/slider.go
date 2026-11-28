@@ -50,8 +50,8 @@ type SliderProps struct {
 	// FormatValue supplies accessible value text; the numeric range remains
 	// available to assistive technology independently of this text.
 	FormatValue func(index int, value float64) string
-	// OnBeforeValueChange decides whether to apply a user proposal. Pointer
-	// proposals are decided during input, before the next build.
+	// OnBeforeValueChange decides whether to apply a user proposal. Touch taps
+	// propose a value after the native release confirms the tap.
 	OnBeforeValueChange func(SliderChange) bool
 	// OnValueChange reports each applied edit, including a canceled drag's
 	// restoration. OnValueCommitted reports the final pointer edit on release
@@ -176,7 +176,14 @@ type sliderState struct {
 	last          SliderChange
 	lastPointer   float32
 	grabOffset    float32
+	touch         sliderTouchGesture
 	notifications []sliderNotification
+}
+
+type sliderTouchGesture struct {
+	active, pending, grabbed, releaseSeen bool
+	cross                                 float32
+	release                               ui.InputEvent
 }
 
 type sliderNotification struct {
@@ -184,9 +191,12 @@ type sliderNotification struct {
 	committed bool
 }
 
+const sliderTouchSlop = 8 // DIPs used by MyGo to distinguish a press from a pan.
+
 func (s *sliderState) endDrag() {
 	s.dragging, s.before, s.last = -1, nil, SliderChange{}
 	s.grabOffset = 0
+	s.touch = sliderTouchGesture{}
 }
 
 type sliderDomain struct {
@@ -246,10 +256,6 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		root.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
 	st := ui.Local(root, "shadcn.slider", func() sliderState { return sliderState{dragging: -1, focused: -1} })
-	if st.changed {
-		root.SetChanged()
-		st.changed = false
-	}
 	if disabled || st.dragging >= 0 && len(st.before) != len(values) {
 		st.endDrag()
 	}
@@ -283,9 +289,8 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 	if disabled || motion.Reduced(c) {
 		ringDuration = 0
 	}
-	// The native input engine supplies pointer capture, including cancellation
-	// and moves beyond the control. Only numeric state crosses frame boundaries.
-	root.HandleInput(func(ev ui.InputEvent) bool {
+	// Native pointer capture includes cancellation and moves beyond the control.
+	input := func(ev ui.InputEvent) bool {
 		if disabled || ev.Button != 0 && ev.Kind != ui.InputPointerMove {
 			return false
 		}
@@ -343,15 +348,27 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			across := cross - crossSize/2
 			var grabbed bool
 			st.dragging, st.grabOffset, grabbed = sliderPressTarget(current, st.focused, d.hi, offset, style.grabLimit(across, thumbRadius))
+			touch := ev.Pointer == ui.PointerTouch
+			st.touch = sliderTouchGesture{active: touch, pending: touch, grabbed: grabbed, cross: cross}
 			st.dragStart = st.dragging
 			st.focused, st.focus = st.dragging, true
-			if !grabbed {
+			if !grabbed && !touch {
 				move(SliderChangeTrackPress)
 			}
 			return true
 		case ui.InputPointerMove:
-			if st.dragging < 0 {
+			if st.dragging < 0 || st.touch.release.Kind == ui.InputPointerUp {
 				return false
+			}
+			if st.touch.pending {
+				// Until the native touch slop is crossed, a small sideways
+				// movement may still become an ancestor scroll gesture.
+				along := math.Abs(float64(pointer - st.lastPointer))
+				across := math.Abs(float64(cross - st.touch.cross))
+				if across > along || across == along && !p.Vertical || math.Hypot(along, across) < sliderTouchSlop {
+					return true
+				}
+				st.touch.pending = false
 			}
 			if pointer != st.lastPointer {
 				st.lastPointer = pointer
@@ -370,7 +387,9 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			} else {
 				// Native release can follow a move to the same coordinate.
 				// Keep a rejected last proposal from being offered twice.
-				if pointer != st.lastPointer {
+				if st.touch.pending && !st.touch.grabbed {
+					move(SliderChangeTrackPress)
+				} else if !st.touch.pending && pointer != st.lastPointer {
 					move(SliderChangeDrag)
 				}
 				if st.last.Values != nil && p.OnValueCommitted != nil {
@@ -381,7 +400,46 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			return true
 		}
 		return false
+	}
+	root.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputPointerUp && ev.Button == 0 && st.touch.active && !ev.Canceled {
+			st.touch.release = ev
+			return true
+		}
+		return input(ev)
 	})
+	if !disabled {
+		// Let MyGo route an along-axis finger gesture to the slider even in
+		// a scroll view. The slider's value, rather than the box, moves.
+		axis := ui.Horizontal
+		if p.Vertical {
+			axis = ui.Vertical
+		}
+		root.Draggable(nil, ui.DraggableOptions{Axis: axis, Bounds: &ui.Rect{}, Rigid: true}).Dragged()
+		root.ObserveInput(func(ev ui.InputEvent) {
+			if st.touch.active && ev.Kind == ui.InputPointerUp && ev.Button == 0 {
+				st.touch.releaseSeen = !ev.Canceled
+			}
+		})
+		if st.touch.release.Kind == ui.InputPointerUp {
+			if _, held := root.PressedButton(); held {
+				c.Invalidate() // MyGo still has the last move to deliver.
+			} else {
+				// MyGo also sends PointerUp when it hands the finger off. An
+				// actual release appears in ObserveInput when over the slider,
+				// or as DragEnded when a captured drag finishes outside it.
+				_, _, released := root.DragEnded()
+				ev := st.touch.release
+				ev.Canceled = !released && !st.touch.releaseSeen
+				input(ev)
+				values = binding.read()
+			}
+		}
+	}
+	if st.changed {
+		root.SetChanged()
+		st.changed = false
+	}
 	keyStep := d.step
 	if keyStep <= 0 {
 		keyStep = d.hi/100 - d.lo/100
