@@ -300,30 +300,35 @@ func (p *statusCompositionPreviewState) button(c *ui.Context, label string, vari
 }
 
 func (p *statusCompositionPreviewState) learnMore(c *ui.Context, label string) {
+	var rotation float32
+	if p.emptyRecipe == "rtl" && c.Direction() == ui.RightToLeft {
+		rotation = 270
+	}
+	if previewMutedLink(c, tr(c, label), "", outlined.ArrowOutward(), rotation).Clicked() {
+		p.emptyAction = "Local action: " + label
+	}
+}
+
+func previewMutedLink(c *ui.Context, label, url string, icon *ui.SVG, rotation float32) ui.Element {
 	t := theme.TokensOf(c)
 	// Native Link is text-only. An actual Link overlays inert visual content,
 	// matching the kit's existing compound Badge/Bubble link contract.
 	face := control.StyleButton(c, ui.Row(c), "", control.ButtonProps{Variant: control.Link, Size: control.Small}).TextColor(t.MutedForeground)
 	var target ui.Element
 	face.Children(func() {
-		target = ui.Link(c.Key("learn-target"), "", "").Label(tr(c, label)).Absolute().Left(0).Top(0).Right(0).Bottom(0).FocusRing(false).Cursor(ui.CursorPointer)
+		target = ui.Link(c.Key("learn-target"), "", url).Label(label).Absolute().Left(0).Top(0).Right(0).Bottom(0).FocusRing(false).Cursor(ui.CursorPointer)
 		ui.Row(c.Key("learn-visual")).Gap(6).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
-			text := ui.Text(c, tr(c, label)).SingleLine()
+			text := ui.Text(c, label).SingleLine()
 			if target.Hovered() {
 				text.Underline().UnderlineOffset(4)
 			}
-			icon := material.Icon(c, outlined.ArrowOutward(), material.Props{Size: 16})
-			if p.emptyRecipe == "rtl" && c.Direction() == ui.RightToLeft {
-				icon.Rotate(270)
-			}
+			material.Icon(c, icon, material.Props{Size: 16}).Rotate(rotation)
 		})
 	})
 	if target.FocusVisible() {
 		face.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
 	}
-	if target.Clicked() {
-		p.emptyAction = "Local action: " + label
-	}
+	return target
 }
 
 func (p *statusCompositionPreviewState) empty(c *ui.Context) {

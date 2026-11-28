@@ -13,6 +13,8 @@ display.Spinner(c, display.SpinnerProps{Decorative: true})
 
 默认向原生可访问性公开有名称的未知进度，保留原有 Native Go 语义。已有父控件播报加载状态时可设置 Decorative，避免重复目标。Spinner 不增加键盘停靠点。Static 禁用旋转；桌面 ReduceMotion 和 instant frame 也始终显示同一个静止图形，重绘其他控件时不会偷偷改变角度。
 
+`SpinnerProps.Icon` 可以替换图形。传入 MyGo 的 `*ui.SVG` 后，尺寸、文字颜色、原生未知进度和旋转行为都沿用普通 Spinner。Gallery 的自定义示例使用同一 Lucide 版本的 Loader 图形。[图标清单](../internal/indicator/manifest.json)
+
 Skeleton 默认 16 DIP 高且占满可用宽度，颜色为 Muted；Circle 用高度作为直径。Width、Height 为零使用默认；非法非有限尺寸回退为有限布局并标记 Invalid。返回值可继续设置百分比宽度、圆角、背景或布局。
 
 ```go
@@ -25,3 +27,23 @@ display.Skeleton(c, display.SkeletonProps{}).WidthPercent(75)
 Busy Button 与公开 Spinner 共用同一图形与动画；真实按钮继续承担 Busy、Disabled 和原生激活。图标字节、许可证和哈希在 `internal/indicator`，macOS 包携带 Lucide 许可证。源映射见 [upstream.md](upstream.md)。
 
 像素、匀速周期、动态偏好、原生未知进度、尺寸/颜色继承及移除后的空闲行为已有检查。真实屏幕阅读器与完整平台/字体/视觉矩阵仍需验收。
+
+在 Gallery 搜索 **Spinner** 可打开 14 个配置，涵盖付款条目、不同大小、按钮、徽章、输入组合和空状态。创建示例中的 Submit 和验证条中的 Send 保留独立操作。演示操作在本地显示结果。
+
+搜索 **Skeleton** 可在 Data & display 打开 13 个配置。文档版卡片的媒体占位为 16:9，Create 版为 1:1。两版保留各自不同的表单高度和表格行数。占位形状对读屏隐藏，外层提供统一的忙碌状态。两张配置卡共用暂停开关，也随系统的减少动态效果设置停动。[上游清单](upstream.json)
+
+## 进度条
+
+`ProgressWith` 可以在同一个组件里排标题、百分比和进度条。两种进度条 API 都接收 0 到 1 的比例。负数或 `Indeterminate` 表示未知进度。
+
+```go
+parts := display.ProgressWith(c, .56, display.ProgressProps{Label: "Upload progress"}, display.ProgressSlots{
+    Label: display.ProgressLabel,
+    Value: display.ProgressValue,
+})
+parts.Root.MaxWidth(384)
+```
+
+返回的 `Track` 和 `Indicator` 可在当前帧内分别设置样式。可见标题与原生进度关联，`ValueText` 同时用于可见值和读屏值。实际数值立即更新，组合式进度的填充在 150 毫秒内过渡。开启减少动态效果后，填充立即到位，未知进度保持静止。原 `Progress` 入口保留 MyGo 原生进度条的行为。
+
+在 Gallery 搜索 **Progress** 可找到 9 个配置，包括 500 毫秒后从 13% 跳至 66% 的演示、可用键盘调节的滑块、阿拉伯语和希伯来语布局，以及四项文件上传列表。示例中的数值和剩余时间来自固定上游版本。[上游清单](upstream.json)

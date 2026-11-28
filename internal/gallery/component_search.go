@@ -54,10 +54,14 @@ var componentSearchTargets = []struct {
 	{"navigation", "menubar", []string{"Menubar"}},
 	{"navigation", "tabs", []string{"Tabs"}},
 	{"text-layout", "kbd", []string{"Kbd", "Keyboard"}},
+	{"text-layout", "spinner", []string{"Spinner"}},
+	{"display", "skeleton", []string{"Skeleton"}},
 	{"display", "table", []string{"Table"}},
 	{"display", "data-table", []string{"Data Table", "DataTable", "Data Table compositions", "Payments", "Payment"}},
+	{"display", "progress", []string{"Progress"}},
 	{"display", "avatar", []string{"Avatar", "AvatarGroup", "Avatar compositions"}},
 	{"display", "resizable", []string{"Resizable", "ResizablePanelGroup", "Resizable compositions"}},
+	{"text-layout", "separator", []string{"Separator"}},
 }
 
 func componentSearchName(name string) string {

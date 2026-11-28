@@ -67,11 +67,15 @@ type State struct {
 	dropdownCompositions                                                           dropdownCompositionPreviewState
 	contextMenuCompositions                                                        contextMenuCompositionPreviewState
 	menubarCompositions                                                            menubarCompositionPreviewState
+	spinnerCompositions                                                            spinnerCompositionPreviewState
+	skeletonCompositions                                                           skeletonCompositionPreviewState
+	progressCompositions                                                           progressCompositionPreviewState
 	resizableCompositions                                                          resizableCompositionPreviewState
 	avatarCompositions                                                             avatarCompositionPreviewState
 	tooltipCompositions                                                            tooltipCompositionPreviewState
 	calendarCompositions                                                           calendarCompositionPreviewState
 	datePickerCompositions                                                         datePickerCompositionPreviewState
+	separatorCompositions                                                          separatorCompositionPreviewState
 	badgeCompositions                                                              badgeCompositionPreviewState
 	buttonCompositions                                                             buttonCompositionPreviewState
 	switchCompositions                                                             switchCompositionPreviewState
@@ -156,7 +160,7 @@ var pages = []creatorPage{
 	{Key: "controls", Label: "Forms & controls", Keywords: []string{"Button", "Combobox", "MultiCombobox", "Autocomplete", "ButtonGroup", "RadioGroup", "Radio", "Field", "FieldComposition", "FieldSet", "FieldGroup", "Input", "InputGroup", "NumberInput", "DateInput", "TimeInput", "FileInput", "ColorPicker", "Color Picker", "颜色选择", "DatePickerInput", "Booking", "Jalali", "Persian", "Slider", "Switch", "Checkbox", "Textarea", "InputOTP", "Select", "Label", "Input Group compositions", "Toggle", "Toggle Group", "Native Select"}},
 	{Key: "display", Label: "Data & display", Keywords: []string{"Table", "DataTable", "Payments", "Payment", "Calendar", "Avatar", "AvatarDropdown", "Accordion", "Collapsible", "Disclosure", "RadiusSettings", "FileTree", "Chart", "BarChart", "LineChart", "AreaChart", "PieChart", "DonutChart", "RadarChart", "RadialChart", "Carousel", "Slides", "Slideshow", "Progress", "Skeleton", "Calendar compositions", "Date Picker", "DatePicker", "Date Picker compositions", "日期选择器", "Data Table compositions", "Avatar compositions", "AvatarGroup", "Resizable", "ResizablePanelGroup", "Resizable compositions"}},
 	{Key: "content", Label: "Content & feedback", Keywords: []string{"Alert", "AlertColors", "Empty", "EmptySearch", "Item", "Badge"}},
-	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio"}},
+	{Key: "text-layout", Label: "Text & layout", Keywords: []string{"Typography", "Kbd", "Keyboard", "CodeBlock", "Code", "Spinner", "Skeleton", "ScrollArea", "AspectRatio", "Separator"}},
 	{Key: "overlays", Label: "Overlays", Keywords: []string{"AlertDialog", "Alert Dialog", "Dialog", "Sheet", "Drawer", "Popover", "Tooltip", "HoverCard", "DropdownMenu", "Toast", "Sonner", "Command", "Command Palette", "Tooltip compositions"}},
 	{Key: "conversation", Label: "Messages & questions", Keywords: []string{"Bubble", "Attachment", "Trace", "Message", "Marker", "MessageScroller", "Questionnaire", "Questionnaire workflows", "Migration", "Conditional"}},
 	{Key: "navigation", Label: "Navigation", Keywords: []string{"Tabs", "ContextMenu", "Menubar"}},

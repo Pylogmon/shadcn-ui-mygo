@@ -15,6 +15,8 @@ func (s *State) textLayout(c *ui.Context) {
 	s.heading(c, "Words, code and space.", "Readable documents, native code editing and considered loading states.")
 	columns(c, func() { s.typographyPreview(c) }, func() { s.codePreview(c) })
 	s.loadingPreview(c)
+	s.componentPreview(c, "spinner", func() { s.spinnerCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.loadingStatic) })
+	s.componentPreview(c, "separator", func() { s.separatorCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.scrollPreview(c)
 	s.componentPreview(c, "kbd", func() { s.kbdCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 }

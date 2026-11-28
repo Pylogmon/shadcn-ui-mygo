@@ -1,7 +1,6 @@
 package gallery
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 
@@ -109,13 +108,9 @@ func (s *State) recipeProgressPreview(c *ui.Context) {
 	})
 }
 func recipeLabeledProgress(c *ui.Context, label string, value float64) {
-	ui.Column(c).FillWidth().MaxWidth(384).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Gap(12).Children(func() {
-			ui.Text(c, tr(c, label)).FontSize(14).FontWeight(500)
-			ui.Text(c, fmt.Sprintf("%.0f%%", value)).FontSize(14).Font("monospace").FontFeatures("tnum")
-		})
-		display.Progress(c, value/100, display.ProgressProps{Label: tr(c, label)})
-	})
+	display.ProgressWith(c, value/100, display.ProgressProps{Label: tr(c, label)}, display.ProgressSlots{
+		Label: display.ProgressLabel, Value: display.ProgressValue,
+	}).Root.MaxWidth(384)
 }
 
 // Avatar's image is intentionally private to that component, and Grayscale on
@@ -162,27 +157,11 @@ func (s *State) recipeSkeletonPreview(c *ui.Context) {
 		ui.Row(c).FillWidth().Wrap().Gap(32).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Width(320).MaxWidthPercent(100).Gap(16).Children(func() {
 				ui.Text(c, tr(c, "Form")).FontSize(14).FontWeight(500)
-				ui.Column(c).FillWidth().Gap(28).Role(ui.RoleGroup).Label(tr(c, "Form loading preview")).Busy(true).Children(func() {
-					for _, labelWidth := range []float32{80, 96} {
-						ui.Column(c).FillWidth().Gap(12).Children(func() {
-							display.Skeleton(c, display.SkeletonProps{Width: labelWidth, Height: 16, Static: s.loadingStatic}).AccessHidden(true)
-							display.Skeleton(c, display.SkeletonProps{Height: 32, Static: s.loadingStatic}).AccessHidden(true)
-						})
-					}
-					display.Skeleton(c, display.SkeletonProps{Width: 96, Height: 32, Static: s.loadingStatic}).AccessHidden(true)
-				})
+				skeletonForm(c, tr(c, "Form loading preview"), s.loadingStatic, 32, 32)
 			})
 			ui.Column(c).Width(384).MaxWidthPercent(100).Gap(16).Children(func() {
 				ui.Text(c, tr(c, "Table")).FontSize(14).FontWeight(500)
-				ui.Column(c).FillWidth().Gap(8).Role(ui.RoleGroup).Label(tr(c, "Table loading preview")).Busy(true).Children(func() {
-					for i := 0; i < 5; i++ {
-						ui.Row(c).FillWidth().Gap(16).Children(func() {
-							display.Skeleton(c, display.SkeletonProps{Height: 16, Static: s.loadingStatic}).Basis(0).Grow(1).MinWidth(0).AccessHidden(true)
-							display.Skeleton(c, display.SkeletonProps{Width: 96, Height: 16, Static: s.loadingStatic}).Shrink(0).AccessHidden(true)
-							display.Skeleton(c, display.SkeletonProps{Width: 80, Height: 16, Static: s.loadingStatic}).Shrink(0).AccessHidden(true)
-						})
-					}
-				})
+				skeletonTable(c, tr(c, "Table loading preview"), s.loadingStatic, 5)
 			})
 		})
 	})

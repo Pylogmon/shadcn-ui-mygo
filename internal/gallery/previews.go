@@ -190,9 +190,11 @@ func (s *State) displays(c *ui.Context) {
 	s.componentPreview(c, "calendar", func() { s.calendarCompositions.view(c, s.Popovers, s.Window, s.Config.NativeMenus) })
 	s.componentPreview(c, "date-picker", func() { s.datePickerCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.recipeProgressPreview(c)
+	s.componentPreview(c, "progress", func() { s.progressCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.recipeAvatarPreview(c)
 	s.componentPreview(c, "avatar", func() { s.avatarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.recipeSkeletonPreview(c)
+	s.componentPreview(c, "skeleton", func() { s.skeletonCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.loadingStatic) })
 	s.componentPreview(c, "table", func() { s.tableCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.tableCompositionPreview(c)
 	display.Card(c, func() {
