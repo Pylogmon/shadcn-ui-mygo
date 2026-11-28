@@ -3,10 +3,12 @@ package conversation
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestMessageScrollerCompoundButtonsNativeFocusAXAndPreventDefault(t *testing.T) {
@@ -127,14 +129,70 @@ func TestMessageScrollerCompoundSmoothInputCancellationAndRunningReducedMotion(t
 	}
 }
 
-func TestMessageScrollerCompoundNestedWheelStopsOnlyTheTranscriptJump(t *testing.T) {
+func TestMessageScrollerCompoundTouchReleasesTurnAnchor(t *testing.T) {
+	var transcript MessageScrollerState
+	messages := scrollerRows(5)
+	messages[2].anchor = true
+	props := MessageScrollerProviderProps{AutoScroll: true, DefaultScrollPosition: MessageScrollerLastAnchor}
+	r := scrollerFixture(t, &transcript, &messages, &props)
+	start := transcript.Scroll.Y
+	if start == 0 || transcript.Mode() != MessageScrollerAnchored {
+		t.Fatalf("fixture did not start at the turn anchor: y=%g mode=%v", start, transcript.Mode())
+	}
+	r.TouchDown(1, 100, 80)
+	r.FingerDown(100, 80)
+	if transcript.Mode() != MessageScrollerAnchored {
+		t.Fatal("landing a finger released the anchor before movement")
+	}
+	r.TouchMove(1, 100, 110)
+	if transcript.Mode() != MessageScrollerFree {
+		t.Fatalf("touch motion left the turn anchored: mode=%v", transcript.Mode())
+	}
+	r.FingerMove(100, 110)
+	r.TouchMove(1, 100, 145)
+	r.FingerMove(100, 145)
+	r.TouchUp(1, 100, 145)
+	r.FingerUp(100, 145)
+	read := transcript.Scroll.Y
+	if read >= start {
+		t.Fatal("native finger scrolling did not move the viewport")
+	}
+	messages[len(messages)-1].height += 120
+	r.Frame()
+	if transcript.Mode() != MessageScrollerFree || transcript.Scroll.Y != read {
+		t.Fatalf("streamed content pulled the reader back toward the anchor: y=%g mode=%v", transcript.Scroll.Y, transcript.Mode())
+	}
+	scrollerIdle(t, r)
+}
+
+func TestMessageScrollerCompoundNestedScrollStopsOnlyTheTranscriptJump(t *testing.T) {
+	for _, device := range []string{"wheel", "touch"} {
+		t.Run(device, func(t *testing.T) { testMessageScrollerNestedScroll(t, device) })
+	}
+}
+
+func testMessageScrollerNestedScroll(t *testing.T, device string) {
+	t.Helper()
 	var transcript MessageScrollerState
 	var nested ui.ScrollState
+	notes := editor.State{Buffer: editor.NewBuffer(strings.Repeat("Attachment details\n", 100)), ReadOnly: true}
+	nestedY := func() float32 {
+		if device == "touch" {
+			return float32(notes.ScrollY())
+		}
+		return nested.Y
+	}
 	r := ui.NewTester(func(c *ui.Context) {
 		MessageScrollerWith(c, &transcript, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
 			MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
 				MessageScrollerContent(c, MessageScrollerContentProps{}, func(c *ui.Context) {
 					MessageScrollerItem(c, MessageScrollerItemProps{ID: "nested"}, func(c *ui.Context) {
+						if device == "touch" {
+							// This native editor takes scrolling in its input handler,
+							// before MyGo passes an event to the transcript.
+							editor.View(c, &notes).FillWidth().Height(520)
+							return
+						}
 						ui.Scroll(c).FillWidth().Height(520).TrackScroll(&nested).Role(ui.RoleRegion).Label("Attachment details").Children(func() {
 							ui.Box(c).Height(800).Shrink(0)
 						})
@@ -153,9 +211,24 @@ func TestMessageScrollerCompoundNestedWheelStopsOnlyTheTranscriptJump(t *testing
 	if !transcript.Scroll.Scrolling() || y <= 0 || y >= 250 {
 		t.Fatalf("expected a running jump over the nested viewport: y=%v moving=%v", y, transcript.Scroll.Scrolling())
 	}
-	r.Scroll(80, 80, 0, 40)
-	if nested.Y != 40 || transcript.Mode() != MessageScrollerFree {
-		t.Fatalf("native wheel did not reach nested content or release jump mode: child=%v mode=%v", nested.Y, transcript.Mode())
+	if device == "touch" {
+		r.TouchDown(1, 80, 80)
+		r.FingerDown(80, 80)
+		y = transcript.Scroll.Y
+		r.TouchMove(1, 80, 50)
+		if transcript.Mode() != MessageScrollerFree || transcript.Scroll.Scrolling() {
+			t.Fatalf("touch contact did not stop the jump before nested scrolling: mode=%v moving=%v", transcript.Mode(), transcript.Scroll.Scrolling())
+		}
+		r.FingerMove(80, 50)
+		r.TouchMove(1, 80, 10)
+		r.FingerMove(80, 10)
+		r.TouchUp(1, 80, 10)
+		r.FingerUp(80, 10)
+	} else {
+		r.Scroll(80, 80, 0, 40)
+	}
+	if nestedY() != 40 || transcript.Mode() != MessageScrollerFree {
+		t.Fatalf("native %s did not reach nested content or release jump mode: child=%v mode=%v", device, nestedY(), transcript.Mode())
 	}
 	r.Advance(time.Second)
 	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-y)) > .5 {
@@ -166,8 +239,8 @@ func TestMessageScrollerCompoundNestedWheelStopsOnlyTheTranscriptJump(t *testing
 	}
 	r.Frame()
 	r.Advance(2 * time.Second)
-	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-transcript.Scroll.MaxY)) > .5 || nested.Y != 40 {
-		t.Fatalf("new jump failed to reach the end without moving the child: y=%v max=%v child=%v", transcript.Scroll.Y, transcript.Scroll.MaxY, nested.Y)
+	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-transcript.Scroll.MaxY)) > .5 || nestedY() != 40 {
+		t.Fatalf("new jump failed to reach the end without moving the child: y=%v max=%v child=%v", transcript.Scroll.Y, transcript.Scroll.MaxY, nestedY())
 	}
 	scrollerIdle(t, r)
 }

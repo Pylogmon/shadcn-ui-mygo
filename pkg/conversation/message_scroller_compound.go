@@ -121,6 +121,14 @@ func MessageScrollerViewport(c *ui.Context, p MessageScrollerViewportProps, cont
 		owner.state = s
 	}
 	s.viewportOwner = owner
+	// Contacts reach the viewport even when an editor or another child takes
+	// the scroll produced by the gesture. MyGo still owns native panning.
+	for _, touch := range viewport.Touches() {
+		if touch.Phase == ui.TouchMoved || touch.Phase == ui.TouchBegan && (touch.X != touch.StartX || touch.Y != touch.StartY) {
+			s.userIntent()
+			break
+		}
+	}
 	bounds := viewport.LayoutBounds()
 	s.width, s.height = bounds.W, bounds.H
 	if s.pending {
