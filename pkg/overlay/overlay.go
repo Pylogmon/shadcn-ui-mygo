@@ -20,21 +20,9 @@ const (
 	Top
 	Left
 	Right
+	InlineStart
+	InlineEnd
 )
-
-func attach(panel, anchor ui.Element, side Placement, gap float32) {
-	switch side {
-	case Top:
-		panel.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, gap, 0)
-	case Left:
-		panel.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, gap, 0, 0)
-	case Right:
-		panel.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).Margin(0, 0, 0, gap)
-	default:
-		panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(gap, 0, 0, 0)
-	}
-	panel.AttachedOrigin()
-}
 
 func popupSurface(c *ui.Context, panel ui.Element, kind popupstyle.Kind) popupstyle.Style {
 	t := theme.TokensOf(c)
@@ -72,7 +60,7 @@ type TooltipProps struct {
 // opens on focus unless HoverOnly is set.
 func InWindowTooltip(c *ui.Context, anchor ui.Element, text string, p TooltipProps) ui.Element {
 	return tooltip.InWindow(c, anchor, text, p.HoverOnly, func(panel ui.Element) {
-		attach(panel, anchor, p.Placement, 6)
+		attachPopup(c, panel, anchor, p.Placement, PopoverAlignDefault, 6, 0)
 	})
 }
 
@@ -129,7 +117,7 @@ func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, conte
 	s.panelHover = false
 	panel := ui.PopoverBase(c, anchor, &s.open, func(panel ui.Element) {
 		style := popupSurface(c, panel, popupstyle.HoverCard)
-		attach(panel, anchor, p.Placement, 4)
+		attachPopup(c, panel, anchor, p.Placement, PopoverAlignDefault, 4, 0)
 		width := p.Width
 		if width <= 0 {
 			width = float32(style.HoverWidth)

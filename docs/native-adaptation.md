@@ -112,6 +112,8 @@ Navigation 页的 Project actions、File 和 Project workspace 右键菜单共�
 
 `Mode: PopoverTrapFocus` 保留背景点击和滚动，`Mode: PopoverModal` 用透明遮罩挡住背景区域。两种模式都在内容提供 `InWindowPopoverClose` 时把 Tab 循环和读屏导航限制在弹层内。模态模式保留触发器的点击区域，因此滚轮位于滚动容器内的触发器上时仍可能滚动该容器。点击模态遮罩关闭后使用关闭回焦规则。 [Base UI Popover 模式](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/popover/root/PopoverRoot.tsx)
 
+`InlineStart` 和 `InlineEnd` 按触发器的阅读方向选边。`PopoverProps.Align` 可沿共享边起始对齐、居中或末端对齐。`SideOffset` 可显式设为 0 DIPs，省略时留 4 DIPs。`AlignOffset` 正值从对齐边向内移动，居中时向阅读方向的末端移动。靠近窗口边缘时，MyGo 会调整位置并在必要时翻到另一侧。Gallery 的三种对齐、六个方向和 RTL 示例均可切换到同窗模式。 [Popover 示例](../examples/popup-composition/README.md)
+
 日期组件对已实现；`NativeDatePicker` / `NativeDateRangePicker` 使用原生 Popover/Flyout 容器与平台主题的受约束 Go 日历，并不声称 MyGo 暴露了系统日期网格。原生版月份/年份下拉默认走系统菜单；`CalendarProps.CaptionSelect` 允许显式注入接收当前日历 Context 的选择器。普通选择提交一次；范围选择在完成有效端点对后才发布；`ShowTime` / `Confirm` 使用 Apply/Cancel 草稿。Footer 接受明确的子 Context，父窗口零参数 Calendar.Footer 不可跨窗口复用。
 
 `Tooltip` 默认立即显示，`HoverCard` 默认延迟700ms打开、300ms关闭；关闭时取消计时，Escape 后不会因触发器仍有焦点而立即重开。指针打开的 HoverCard 保持父窗口键盘焦点；触发器上的 Down/Tab 可以进入内容，Escape/反向 Tab 返回。`NativeTooltip` 和 `NativeHoverCard` 使用平台主题的普通原生 Flyout：MyGo 没有暴露系统 Tooltip/HoverCard 控件，macOS NSPopover 会抢焦点，也不适合指针预览。NativeTooltip 保留显式反色配置，缺省时沿用 MyGo 的平台文字/背景回退。

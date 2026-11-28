@@ -28,6 +28,13 @@ const (
 type PopoverProps struct {
 	Placement Placement
 	Width     float32
+	// Align defaults to start below the trigger and center on other sides.
+	Align PopoverAlign
+	// SideOffset replaces the default four DIP gap. AlignOffset shifts
+	// along the shared edge in DIPs. Positive values go inward from the
+	// aligned edge, or toward the logical end when centered.
+	SideOffset  *float32
+	AlignOffset float32
 	// Mode defaults to PopoverNonModal. PopoverModal shields the background
 	// from pointer input. Both modal modes trap focus when the content
 	// includes InWindowPopoverClose, so the keyboard and assistive
@@ -78,7 +85,11 @@ func InWindowPopover(c *ui.Context, anchor ui.Element, open *bool, p PopoverProp
 	var contents popoverContent
 	panel := ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		style := popupSurface(c, panel, popupstyle.Popover)
-		attach(panel, anchor, p.Placement, 4)
+		gap := float32(4)
+		if p.SideOffset != nil && finitePopupOffset(*p.SideOffset) {
+			gap = *p.SideOffset
+		}
+		attachPopup(c, panel, anchor, p.Placement, p.Align, gap, p.AlignOffset)
 		width := float32(288)
 		if p.Width > 0 {
 			width = p.Width

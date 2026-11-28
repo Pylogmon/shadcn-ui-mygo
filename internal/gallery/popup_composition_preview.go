@@ -22,6 +22,7 @@ type popupCompositionPreviewState struct {
 	popoverRecipe, hoverRecipe, language     string
 	alignmentDirection                       string
 	alignmentOffset                          float64
+	inWindowPlacement, lastInWindowPlacement bool
 	lastPopover, lastHover, lastLanguage     string
 	dimensions                               [4]string
 	form, focusDimensions, appliedDimensions [2]string
@@ -92,10 +93,11 @@ func (p *popupCompositionPreviewState) close(h *desktop.Host, prefix string) {
 }
 
 func (p *popupCompositionPreviewState) sync(h *desktop.Host, native bool) {
-	if p.native != native || p.lastPopover != p.popoverRecipe || p.lastHover != p.hoverRecipe || p.lastLanguage != p.language {
+	popoverChanged := p.lastPopover != p.popoverRecipe || p.lastInWindowPlacement != p.inWindowPlacement
+	if p.native != native || popoverChanged || p.lastHover != p.hoverRecipe || p.lastLanguage != p.language {
 		p.popupError = ""
 	}
-	if p.native != native || p.lastPopover != p.popoverRecipe || p.lastLanguage != p.language {
+	if p.native != native || popoverChanged || p.lastLanguage != p.language {
 		p.close(h, "source-popover:")
 		p.popoverDialog = false
 	}
@@ -110,6 +112,7 @@ func (p *popupCompositionPreviewState) sync(h *desktop.Host, native bool) {
 		h.Close("source-popover-alignment-direction")
 	}
 	p.native, p.lastPopover, p.lastHover, p.lastLanguage = native, p.popoverRecipe, p.hoverRecipe, p.language
+	p.lastInWindowPlacement = p.inWindowPlacement
 }
 
 func (p *popupCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
@@ -272,13 +275,6 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 		visible = "Open popover"
 	}
 	anchor := control.Button(c, visible, control.ButtonProps{Label: tr(c, label), Variant: control.Outline, Size: size})
-	if h == nil {
-		if anchor.Clicked() || *p.open(key) {
-			p.popupError = "Opening this popover requires a parent-bound Host."
-		}
-		*p.open(key) = false
-		return
-	}
 	width, height := 288, 160
 	if kind == "dimensions" {
 		width, height = 320, 300
@@ -302,11 +298,7 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 			}
 		}
 	}
-	draw := desktop.Popover
-	if native {
-		draw = desktop.NativePopover
-	}
-	err := draw(c, h, key, anchor, p.open(key), props, func(child *ui.Context) {
+	drawContent := func(child *ui.Context, native bool) {
 		if kind == "side" || kind == "alignment" {
 			text := "Popover on " + strings.ReplaceAll(side, "-", " ")
 			if kind == "alignment" {
@@ -324,7 +316,34 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 				p.fields(current, native, kind)
 			}
 		})
-	})
+	}
+	if p.inWindowPlacement && (kind == "alignment" || kind == "side" || kind == "translated") {
+		placements := map[desktop.PopupSide]overlay.Placement{
+			desktop.PopupTop: overlay.Top, desktop.PopupBottom: overlay.Bottom,
+			desktop.PopupLeft: overlay.Left, desktop.PopupRight: overlay.Right,
+			desktop.PopupInlineStart: overlay.InlineStart, desktop.PopupInlineEnd: overlay.InlineEnd,
+		}
+		alignments := map[desktop.PopupAlign]overlay.PopoverAlign{
+			desktop.PopupAlignStart: overlay.PopoverAlignStart, desktop.PopupAlignCenter: overlay.PopoverAlignCenter,
+			desktop.PopupAlignEnd: overlay.PopoverAlignEnd,
+		}
+		overlay.InWindowPopover(c, anchor, p.open(key), overlay.PopoverProps{
+			Placement: placements[popupSide], Align: alignments[align], Width: float32(width), AlignOffset: props.AlignOffset,
+		}, func() { drawContent(c, false) }).Label(tr(c, "Placement preview"))
+		return
+	}
+	if h == nil {
+		if anchor.Clicked() || *p.open(key) {
+			p.popupError = "Opening this popover requires a parent-bound Host."
+		}
+		*p.open(key) = false
+		return
+	}
+	draw := desktop.Popover
+	if native {
+		draw = desktop.NativePopover
+	}
+	err := draw(c, h, key, anchor, p.open(key), props, func(child *ui.Context) { drawContent(child, native) })
 	if err != nil {
 		p.popupError = err.Error()
 	}
@@ -387,6 +406,10 @@ func (p *popupCompositionPreviewState) fields(c *ui.Context, native bool, kind s
 }
 
 func (p *popupCompositionPreviewState) popoverExamples(c *ui.Context, h *desktop.Host, native bool) {
+	switch p.popoverRecipe {
+	case "alignments", "sides", "rtl":
+		control.Switch(c, &p.inWindowPlacement, control.SwitchProps{Label: tr(c, "In-window popovers")})
+	}
 	switch p.popoverRecipe {
 	case "dimensions", "basic", "form":
 		label := "Open dimensions popover"

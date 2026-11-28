@@ -251,6 +251,20 @@ func TestPopupCompositionsIndependentSourceWorkflow(t *testing.T) {
 		}
 		closeChild(s)
 	}
+	independentCount := len(b.surfaces)
+	click("In-window popovers")
+	click("Start")
+	popup := access(ui.RolePopup, "Placement preview").Bounds
+	anchor := access(ui.RoleButton, "Start").Bounds
+	if !p.inWindowPlacement || len(b.surfaces) != independentCount || !r.HasText("Aligned to start") ||
+		popup.X+popup.W != anchor.X+anchor.W-24 || popup.Y != anchor.Y+anchor.H+4 {
+		t.Fatalf("in-window RTL placement: panel=%+v anchor=%+v surfaces=%d", popup, anchor, len(b.surfaces))
+	}
+	r.Key(0, ui.KeyEscape)
+	if *p.open("source-popover:start") {
+		t.Fatal("Escape did not dismiss the in-window popup")
+	}
+	click("In-window popovers")
 	choose("Popover configuration", "Six sides")
 	for _, side := range popupSides {
 		click(popupSideLabel(side, "en"))

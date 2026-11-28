@@ -25,6 +25,11 @@ editor. Closing it focuses **Reset preview dimensions**, which can be
 activated with Enter. The preview has its own Width and Height draft. The
 applied dimensions update when the native window confirms dismissal.
 
+**In-window popovers** is available in the Three alignments, Six sides and
+Translated dimensions configurations. It uses the same triggers and direction
+options and places the preview inside the Gallery window. The Alignment offset
+slider works in both window modes.
+
 | HoverCard | Source behavior |
 | --- | --- |
 | Next.js profile | `@nextjs`, framework description, Joined December 2021; 10-ms pointer opening and 100-ms closing |

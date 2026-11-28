@@ -93,6 +93,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - 窗口内 Popover 的定向检查覆盖鼠标与键盘触发、关闭原因、取消后保留草稿和键盘焦点、Escape 关闭后回焦、外部按钮同时收到点击，以及静默的程序开关与无障碍展开状态。 [窗口内 Popover](native-adaptation.md#窗口内与迁移)
 - 窗口内 Popover 的焦点定向检查覆盖打开时进入指定编辑器、普通重绘保留焦点、关闭按钮的鼠标和键盘请求、回到关闭后才绘制的控件，以及外部点击与缺失回焦目标的处理。 [窗口内 Popover](native-adaptation.md#窗口内与迁移)
 - 窗口内 Popover 的模式定向检查覆盖关闭按钮对焦点锁定的启用、Tab 双向循环、模态背景的无障碍树与快捷键、两种模式下的背景点击和滚动差异、外部关闭可取消、再次点击触发器以及关闭回焦。 [窗口内 Popover](native-adaptation.md#窗口内与迁移)
+- 窗口内 Popover 的位置定向检查覆盖起始／居中／末端、触发器自己的 RTL 设置、显式零间距、正负偏移和窗口边缘翻转。Gallery 流程实际切换同窗模式，验证 RTL 下 24 DIP 偏移及 Escape 关闭。 [Popover 示例](../examples/popup-composition/README.md)
 - Code Block 可从 Tab 顺序跳过正文。定向检查覆盖两个入口、双向遍历、指针和显式聚焦、原生选区与复制。ANSI 对照固定 Shiki 发布包的 16 种明暗终端色、240 种扩展色和淡色透明度，检查 CRLF、逐行样式、未完成控制序列及乱序读取。Gallery 验证跳过终端正文时仍可用键盘进入复制按钮。 [Code Block](code-block.md)
 - Code Block 新接入八套共享风格，固定 CSS 对照覆盖两种尺寸、标题字号、内边距、浮动操作定位、圆角和焦点圈。明暗软件渲染检查覆盖外描边、错误底色、变更行、标题按钮悬停和原生键盘焦点。切换至 Rhea 并追加代码后，原生缓冲区、选区和复制结果保持一致。 [Code Block](code-block.md)
 - Chart 的默认与自由组合提示框共用八套样式。以固定 CSS 和 Tailwind 阴影参数生成对照，检查浅色 LTR 和深色 RTL 渲染中的底色、标题、数值、圆角、描边、内边距与阴影。 [Chart](chart.md)
