@@ -127,6 +127,14 @@ func (s *panelGroupState) discardDrag() {
 	}
 }
 
+func (s *panelGroupState) rememberExpandedSizes(panels []ResizablePanelProps, limits []panelLimit, values []float64) {
+	for i, value := range values {
+		if limits[i].collapsible && value > limits[i].collapsed+1e-7 {
+			s.expanded[panels[i].ID] = value
+		}
+	}
+}
+
 // ResizablePanelGroup renders a controlled group with real native focusable
 // splitters and captured pointer input. Neighbouring panels absorb a resize in
 // order, continuing past a pane that reaches its constraint. External layouts
@@ -173,6 +181,10 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 	if s.config != config || disabled || s.drag != nil && (s.drag.binding != layout || !panelEqual(values, s.last)) {
 		s.discardDrag()
 	}
+	if valid {
+		// Bound layouts can collapse panes without going through an input handler.
+		s.rememberExpandedSizes(p.Panels, limits, values)
+	}
 	s.config = config
 	s.last = slices.Clone(values)
 	changed := s.changed
@@ -186,11 +198,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 		if panelEqual(values, next) {
 			return false
 		}
-		for i, v := range values {
-			if limits[i].collapsible && v > limits[i].collapsed+1e-7 {
-				s.expanded[p.Panels[i].ID] = v
-			}
-		}
+		s.rememberExpandedSizes(p.Panels, limits, next)
 		values = next
 		panelWrite(layout, p.Panels, next)
 		s.last = slices.Clone(next)

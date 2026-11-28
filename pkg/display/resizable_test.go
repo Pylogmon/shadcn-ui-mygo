@@ -504,6 +504,42 @@ func TestResizableSeparatorEnterTogglesOnlyItsControlledPane(t *testing.T) {
 	}
 }
 
+func TestResizableEnterRestoresSizeBeforeExternalCollapse(t *testing.T) {
+	layout := ResizableLayout{"tools": 42, "work": 58}
+	draft := "draft"
+	var changes, commits int
+	p := ResizablePanelGroupProps{
+		Panels: []ResizablePanelProps{
+			{ID: "tools", MinSize: 20, CollapsedSize: 10, Collapsible: true, Content: func(c *ui.Context) {
+				ui.TextInput(c, &draft).Label("Tools editor")
+			}},
+			{ID: "work"},
+		},
+		OnLayout:          func(ResizableLayout) { changes++ },
+		OnLayoutCommitted: func(ResizableLayout) { commits++ },
+	}
+	r := panelTester(&layout, &p, nil, true)
+	for i, size := range []float64{42, 55} {
+		t.Run(fmt.Sprintf("previous size %.0f", size), func(t *testing.T) {
+			layout = ResizableLayout{"tools": size, "work": 100 - size}
+			r.Frame()
+			if err := r.Click("Tools editor"); err != nil {
+				t.Fatal(err)
+			}
+			layout = ResizableLayout{"tools": 10, "work": 90}
+			r.Frame()
+			separator := panelTestAccess(t, r, ui.RoleSplitter, "Resize tools")
+			if !separator.Focused || separator.Now != 10 || changes != i || commits != i {
+				t.Fatalf("external collapse: splitter=%+v changes=%d commits=%d", separator, changes, commits)
+			}
+			r.Key(0, ui.KeyEnter)
+			if !maps.Equal(layout, ResizableLayout{"tools": size, "work": 100 - size}) || changes != i+1 || commits != i+1 {
+				t.Fatalf("restore: layout=%v want tools=%v changes=%d commits=%d", layout, size, changes, commits)
+			}
+		})
+	}
+}
+
 func TestResizablePanelGroupCyclesSplitterFocusWithF6(t *testing.T) {
 	var layout ResizableLayout
 	p := ResizablePanelGroupProps{Panels: []ResizablePanelProps{
