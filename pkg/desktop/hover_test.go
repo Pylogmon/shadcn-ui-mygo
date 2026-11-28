@@ -630,6 +630,119 @@ func TestNativeTooltipPaintsPlatformInverseFallbackAndExplicitColors(t *testing.
 	}
 }
 
+func TestHoverCardBoundOpenTracksInteractionAndNativeDismissal(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(map[bool]string{false: "styled", true: "platform themed"}[native], func(t *testing.T) {
+			backend := &presenceBackend{}
+			host := NewHostWithBackend(backend)
+			open, visible := false, true
+			var events []bool
+			build := HoverCard
+			if native {
+				build = NativeHoverCard
+			}
+			parent := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				if visible {
+					anchor := ui.Button(c, "Card anchor").Absolute().Left(32).Top(32).Size(112, 36)
+					if err := build(c, host, "bound", anchor, HoverCardProps{
+						Open: &open, DefaultOpen: true, OpenDelay: 20 * time.Millisecond, CloseDelay: 30 * time.Millisecond,
+						OnOpenChange: func(next bool) {
+							if open != next {
+								t.Fatal("callback observed stale bound state")
+							}
+							events = append(events, next)
+						},
+					}, func(child *ui.Context) { ui.Text(child, "Preview content") }); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}, 420, 220)
+			if open || host.IsOpen("bound") || len(backend.surfaces) != 0 {
+				t.Fatal("DefaultOpen overrode a false bound value")
+			}
+			open = true
+			parent.Frame()
+			parent.Advance(time.Second)
+			if !host.IsOpen("bound") || len(backend.surfaces) != 1 || len(events) != 0 {
+				t.Fatal("explicit opening depended on pointer activity or reported a user event")
+			}
+			first := backend.surfaces[0]
+			child := ui.NewTester(first.view, 320, 180)
+			child.Advance(200 * time.Millisecond)
+			first.dismiss()
+			parent.Frame()
+			if open || host.IsOpen("bound") || !slices.Equal(events, []bool{false}) {
+				t.Fatalf("native dismissal did not write the bound state once: open=%t events=%v", open, events)
+			}
+			child.Frame()
+			child.Advance(200 * time.Millisecond)
+			parent.Frame()
+			if first.closes != 1 || !slices.Equal(events, []bool{false}) {
+				t.Fatal("native exit was reversed or sent a duplicate close")
+			}
+			moveOver(t, parent, "Card anchor")
+			parent.Advance(21 * time.Millisecond)
+			if !open || !host.IsOpen("bound") || !slices.Equal(events, []bool{false, true}) {
+				t.Fatal("hover did not update the binding and emit its open transition")
+			}
+			parent.Move(390, 205)
+			parent.Advance(31 * time.Millisecond)
+			if open || host.IsOpen("bound") || !slices.Equal(events, []bool{false, true, false}) {
+				t.Fatal("ordinary timeouts no longer close a bound preview")
+			}
+			open = true
+			parent.Frame()
+			open = false
+			parent.Frame()
+			if host.IsOpen("bound") || len(events) != 3 {
+				t.Fatal("explicit close reported a user event")
+			}
+			open = true
+			parent.Frame()
+			first.onClosed()
+			parent.Frame()
+			if !open || !host.IsOpen("bound") || len(events) != 3 {
+				t.Fatal("a stale native close event changed the reopened preview")
+			}
+			visible = false
+			parent.Frame()
+			if open || host.IsPresent("bound") || len(events) != 3 {
+				t.Fatal("removing the anchor did not clear the bound preview quietly")
+			}
+		})
+	}
+}
+
+func TestHoverCardDefaultOpenSeedsOnlyTheFirstMount(t *testing.T) {
+	backend := &fakeBackend{}
+	host := NewHostWithBackend(backend)
+	defaultOpen := true
+	var events []bool
+	parent := ui.NewTester(func(c *ui.Context) {
+		host.BeginFrame()
+		defer host.EndFrame()
+		if err := HoverCard(c, host, "default", ui.Button(c, "Card anchor"), HoverCardProps{
+			DefaultOpen: defaultOpen, OnOpenChange: func(next bool) { events = append(events, next) },
+		}, func(child *ui.Context) { ui.Text(child, "Preview content") }); err != nil {
+			t.Fatal(err)
+		}
+	}, 420, 220)
+	parent.Advance(time.Second)
+	if !host.IsOpen("default") || len(events) != 0 {
+		t.Fatal("initial open did not remain visible without interaction")
+	}
+	parent.Key(0, ui.KeyEscape)
+	defaultOpen = false
+	parent.Frame()
+	defaultOpen = true
+	parent.Frame()
+	if host.IsOpen("default") || !slices.Equal(events, []bool{false}) {
+		t.Fatal("changing DefaultOpen controlled an existing preview")
+	}
+}
+
 func TestHoverCardPointerGapAndChildKeepAliveWithoutFocusSteal(t *testing.T) {
 	b := &hoverBackend{}
 	h := NewHostWithBackend(b)

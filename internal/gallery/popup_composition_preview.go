@@ -45,6 +45,7 @@ var popupHoverRecipes = []control.Option{
 	{Value: "logical", Label: "Six physical and logical sides"},
 	{Value: "dialog", Label: "Hover card in Dialog"},
 	{Value: "rtl", Label: "Translated product"},
+	{Value: "controlled", Label: "Application-controlled preview"},
 }
 
 var popupSides = []string{"inline-start", "left", "top", "bottom", "right", "inline-end"}
@@ -78,7 +79,7 @@ func (p *popupCompositionPreviewState) close(h *desktop.Host, prefix string) {
 		}
 	}
 	if h != nil {
-		for _, suffix := range []string{"dimensions", "basic", "form", "dialog", "profile", "left", "top", "bottom", "right", "inline-start", "inline-end", "start", "center", "end"} {
+		for _, suffix := range []string{"dimensions", "basic", "form", "dialog", "profile", "left", "top", "bottom", "right", "inline-start", "inline-end", "start", "center", "end", "controlled"} {
 			h.Close(prefix + suffix)
 		}
 	}
@@ -446,8 +447,14 @@ func (p *popupCompositionPreviewState) hover(c *ui.Context, h *desktop.Host, nat
 	if kind == "product" {
 		description = popupProductName(language) + " " + popupProductPrice(language)
 	}
+	if kind == "controlled" {
+		description = "Open this preview from the application or by hovering."
+	}
 	popupSide, align := popupSideAlignment(side)
 	props := desktop.HoverCardProps{Label: tr(c, "Source hover card"), Description: tr(c, description), Side: popupSide, Align: align, Width: 256, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
+	if kind == "controlled" {
+		props.Open = p.open(key)
+	}
 	draw := desktop.HoverCard
 	if native {
 		draw = desktop.NativeHoverCard
@@ -510,6 +517,19 @@ func (p *popupCompositionPreviewState) hoverExamples(c *ui.Context, h *desktop.H
 	switch p.hoverRecipe {
 	case "profile":
 		p.hover(c, h, native, "source-hover:profile", "Hover Here", "profile", "bottom", "en")
+	case "controlled":
+		key := "source-hover:controlled"
+		open := p.open(key)
+		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			label := "Show preview"
+			if *open {
+				label = "Hide preview"
+			}
+			if control.Button(c, tr(c, label), control.ButtonProps{Variant: control.Outline}).Clicked() {
+				*open = !*open
+			}
+			p.hover(c, h, native, key, "Preview target", "controlled", "bottom", "en")
+		})
 	case "sides", "logical", "rtl":
 		build := func() {
 			groups := [][]string{popupSides}

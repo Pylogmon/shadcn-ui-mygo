@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- HoverCard 的样式及平台入口接入 `Open` 和 `DefaultOpen`，Gallery 提供应用按钮控制的预览。定向检查覆盖默认值优先级、应用直接开关、悬停计时、原生关闭只通知一次、旧窗口关闭事件、移除锚点及 Escape 后按钮状态更新。 [HoverCard 应用控制](native-adaptation.md)
 - Dialog、Sheet、AlertDialog 和 Drawer 增加 `OnBeforeDismiss`。拒绝关闭时保留草稿和模态作用域，Drawer 留在当前吸附档。定向检查覆盖按键、背景、关闭按钮、嵌套模态、确认框的 Pending 规则、拖动回退和应用直接关闭。Gallery 提供「保护未保存的草稿」。 [弹窗关闭前判断](modals.md)
 - Popover、HoverCard 和 Tooltip 的样式及平台入口支持 `AlignOffset`。定向检查覆盖两轴、LTR／RTL、正负值、缩放、同一窗口移动、跟随指针叠加偏移及实际落位翻转后的 Tooltip 箭头。Gallery 的「三种对齐方式」可调整偏移。 [浮层对齐与偏移](direction.md#弹出层悬停卡片和工具提示)
 - 独立窗口 Tooltip 支持 `TrackCursorAxis`，Gallery 提供横向、纵向和双轴三种演示。定向检查覆盖缩放与变换下的锚点坐标、同一窗口移动、原有开关延迟、键盘打开定位到触发器，以及平台主题入口的双轴跟随。 [Tooltip 跟随指针](tooltips.md)

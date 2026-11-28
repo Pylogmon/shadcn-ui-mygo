@@ -57,7 +57,14 @@ type HoverCardProps struct {
 	OpenDelay, CloseDelay                    time.Duration
 	Disabled, NonInteractive                 bool
 	Revision                                 uint64
-	OnOpenChange                             func(bool)
+	// Open binds the application state to the card. DefaultOpen seeds a card
+	// without a binding. An explicitly opened card stays up until dismissed
+	// or until ordinary trigger/card interaction takes over.
+	Open        *bool
+	DefaultOpen bool
+	// OnOpenChange reports interaction and native dismissal. Setting Open
+	// directly applies the state without reporting a user event.
+	OnOpenChange func(bool)
 }
 
 type hoverKey struct{ kind, key string }
@@ -88,7 +95,7 @@ func hoverWindowFocused(h *Host, key string, body ui.Element, wasFocused, focusL
 }
 
 type hoverFlyoutState struct {
-	open, suppressed                           bool
+	open, suppressed, heldOpen                 bool
 	childHover, childFocus, childWindowFocus   bool
 	enterChild, keyboardChild, keyboardPending bool
 	enteredAt, leftAt                          time.Time
@@ -102,6 +109,20 @@ type hoverFlyoutState struct {
 	tooltipPoint                               ui.Point
 }
 
+type hoverCardState struct {
+	hoverFlyoutState
+	// Host may close the native surface before its OnDismiss callback runs.
+	// Keep the logical state independent so the binding is updated once.
+	surfaceOpen, registeredOpen bool
+}
+
+func (s *hoverCardState) dismissFromSurface() {
+	if s.open {
+		s.childWindowFocus, s.keyboardPending = false, false
+		s.dismiss()
+	}
+}
+
 func (s *hoverFlyoutState) setOpen(open bool) {
 	if s.open == open {
 		return
@@ -112,20 +133,15 @@ func (s *hoverFlyoutState) setOpen(open bool) {
 	}
 }
 func (s *hoverFlyoutState) dismiss() {
-	if s.keyboardChild && (s.keyboardPending || s.childWindowFocus) {
-		s.anchor.Focus()
-	}
 	s.suppressed = true
-	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
-	s.childHover, s.childFocus, s.childWindowFocus = false, false, false
-	s.enterChild, s.keyboardChild, s.keyboardPending = false, false, false
-	s.setOpen(false)
+	s.cancel()
 }
 func (s *hoverFlyoutState) cancel() {
 	if s.keyboardChild && (s.keyboardPending || s.childWindowFocus) {
 		s.anchor.Focus()
 	}
 	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
+	s.heldOpen = false
 	s.childHover, s.childFocus, s.childWindowFocus = false, false, false
 	s.enterChild, s.keyboardChild, s.keyboardPending = false, false, false
 	s.setOpen(false)
@@ -164,6 +180,7 @@ func advanceHover(c *ui.Context, s *hoverFlyoutState, anchorHot, immediate bool,
 	}
 	now := c.Now()
 	if hot {
+		s.heldOpen = false
 		s.leftAt = time.Time{}
 		if s.enteredAt.IsZero() {
 			s.enteredAt = now
@@ -181,6 +198,9 @@ func advanceHover(c *ui.Context, s *hoverFlyoutState, anchorHot, immediate bool,
 	s.enteredAt = time.Time{}
 	if !s.open {
 		s.leftAt = time.Time{}
+		return
+	}
+	if s.heldOpen {
 		return
 	}
 	if s.leftAt.IsZero() {
@@ -373,9 +393,33 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		return err
 	}
 	h = resolveHost(c, h)
-	s := ui.Local(anchor, hoverKey{"hover-card", key}, func() hoverFlyoutState { return hoverFlyoutState{} })
+	s := ui.Local(anchor, hoverKey{"hover-card", key}, func() hoverCardState {
+		open := p.Open == nil && p.DefaultOpen
+		return hoverCardState{hoverFlyoutState: hoverFlyoutState{open: open, heldOpen: open}}
+	})
 	anchor.Bind(&s.anchor)
-	s.onOpenChange = p.OnOpenChange
+	s.onOpenChange = func(open bool) {
+		if !open {
+			s.surfaceOpen = false
+		}
+		if p.Open != nil {
+			*p.Open = open
+		}
+		if p.OnOpenChange != nil {
+			p.OnOpenChange(open)
+		}
+	}
+	if p.Open != nil && *p.Open != s.open {
+		s.open = *p.Open
+		if s.open {
+			s.suppressed, s.heldOpen = false, true
+		} else {
+			s.dismiss()
+		}
+	}
+	if s.registeredOpen && !s.surfaceOpen {
+		s.dismissFromSurface()
+	}
 	if p.Description != "" {
 		anchor.Description(p.Description)
 	}
@@ -398,7 +442,7 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 			s.suppressed = false
 			s.enterChild, s.keyboardChild, s.keyboardPending = true, true, true
 		}
-		advanceHover(c, s, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h), nil)
+		advanceHover(c, &s.hoverFlyoutState, anchorHot, anchor.FocusWithin() || s.enterChild, openDelay, closeDelay, interactive, hoverApplication(h), nil)
 	}
 	if h == nil {
 		if s.open {
@@ -425,15 +469,18 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		NonFocusable: !interactive, Plain: true, SystemStyle: native, ShowInactive: true, IgnoreMouseEvents: !interactive,
 		vegaPopupMotion: !native,
 		ContentRole:     ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
-		OnDismiss: func() {
-			// Native destruction can precede the child's blur frame. The closed
-			// surface no longer owns the keyboard; preserve whichever parent
-			// control received it. Explicit child Escape restores before closing.
-			s.childWindowFocus, s.keyboardPending = false, false
+		OnDismiss: s.dismissFromSurface,
+		onAnchorRemoved: func() {
+			// Structural removal closes the binding, as Host does for Popover.
+			s.open, s.childWindowFocus, s.keyboardPending = false, false, false
 			s.dismiss()
+			if p.Open != nil {
+				*p.Open = false
+			}
 		},
 	}
-	err := h.Popover(c, key, anchor, &s.open, props, func(child *ui.Context) {
+	s.surfaceOpen, s.registeredOpen = s.open, s.open
+	err := h.Popover(c, key, anchor, &s.surfaceOpen, props, func(child *ui.Context) {
 		body := ui.Column(child).FillWidth().Gap(8).Role(ui.RoleGroup).Label(label).Disabled(!interactive)
 		if interactive {
 			// The explicit keyboard-entry group is a real focus target, not a

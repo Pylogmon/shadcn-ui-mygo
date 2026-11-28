@@ -325,6 +325,24 @@ func TestPopupCompositionsIndependentSourceWorkflow(t *testing.T) {
 	if p.hoverDialog {
 		t.Fatal("nested hover parent did not close")
 	}
+	choose("Hover card configuration", "Application-controlled preview")
+	click("Show preview")
+	r.Advance(350 * time.Millisecond)
+	s = latest()
+	if !h.IsOpen("source-hover:controlled") || !r.Focused("Hide preview") || !s.tester.HasText("Open this preview from the application or by hovering.") {
+		t.Fatal("application button did not open a persistent, independently rendered preview")
+	}
+	click("Hide preview")
+	if h.IsPresent("source-hover:controlled") || !s.didClose {
+		t.Fatal("application button did not close the preview")
+	}
+	click("Show preview")
+	r.Key(0, ui.KeyEscape)
+	r.Frame()
+	if *p.open("source-hover:controlled") || h.IsPresent("source-hover:controlled") {
+		t.Fatal("Escape did not synchronize the application's preview switch")
+	}
+	access(ui.RoleButton, "Show preview")
 	choose("Hover card configuration", "Translated product")
 	choose("Popup language", "עברית")
 	r.SetDirection(ui.RightToLeft)

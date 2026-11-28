@@ -106,6 +106,8 @@ Navigation 页的 Project actions、File 和 Project workspace 右键菜单共�
 
 HoverCard 仅在尚未确认的键盘交接期间使用应用活跃状态保持窗口；确认后按实际焦点或指针保持。两窗指针均离开、实际子焦点已丢失时按关闭延迟退出；原生关闭早于 blur 刷新的路径不会抢回父窗口新输入框的焦点。
 
+`HoverCard` 和 `NativeHoverCard` 可用 `HoverCardProps.Open` 绑定应用里的 `*bool`。应用可直接改变该值，悬停、Escape 和原生窗口关闭也会更新同一个值。直接赋值不会触发 `OnOpenChange`，交互关闭会通知一次。省略 `Open` 时，`DefaultOpen` 可让卡片在第一次创建时显示。通过应用打开的卡片可在指针离开时保持显示，指针进入预览或获得焦点后恢复普通悬停规则。Gallery 的「应用控制的预览」提供按钮和悬停两种入口。 [Base UI Preview Card 打开状态](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/preview-card/root/PreviewCardRoot.tsx)
+
 `Native*` 的平台适配范围在 API 和文档中明确；拥有系统控件 API 的菜单使用系统实现，其余采用上述平台主题和原生窗口能力。
 
 导航内容面板放在 `pkg/navigation`，通过明确的 Host 参数使用上述窗口能力。`NavigationMenuWith` 支持描述链接网格与任意 `Content(child,choose)`；同一窗口在标题间移动并调整实际宽高，350ms尺寸/位置与内容过渡服从减少动画偏好。`NativeNavigationMenu` 仅提供系统路由菜单组，复杂富内容不伪装成系统菜单。原 `NavigationMenu(c,items)` 是已废弃的窗口内兼容入口，显式名为 `InWindowNavigationMenu`。新 API 示例及边界见 [navigation.md](navigation.md)。
