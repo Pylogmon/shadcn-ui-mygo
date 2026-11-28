@@ -342,6 +342,9 @@ func (f *selectFrame) setOpen(open bool, reason string) {
 		f.s.measured, f.s.alignedScroll = false, false
 	} else {
 		f.s.mousePress.opening = false
+		if reason == "escape-key" || reason == "item-press" {
+			f.s.trigger.Focus()
+		}
 	}
 }
 func (f *selectFrame) choose(value, reason string) {
@@ -379,7 +382,6 @@ func (f *selectFrame) choose(value, reason string) {
 			}
 			if reason != "typeahead" {
 				f.setOpen(false, reason)
-				f.s.trigger.Focus()
 			}
 		}
 		f.selected()
@@ -503,7 +505,6 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 				}
 			}
 			s.intents = append(s.intents, intent)
-			s.open = false
 			return s.hosted
 		}
 		return false
@@ -532,7 +533,6 @@ func (s *selectRuntime) input(ev ui.InputEvent) bool {
 	switch ev.Key {
 	case ui.KeyEscape:
 		s.intents = append(s.intents, selectIntent{kind: "open", reason: "escape-key"})
-		s.trigger.Focus()
 		return true
 	case ui.KeyDown:
 		s.move(1, false)
@@ -832,9 +832,6 @@ func (b *SelectScope) Content(c *ui.Context, p SelectContentProps, children func
 					reason = "outside-press"
 				}
 				f.setOpen(false, reason)
-				if !outside {
-					f.s.trigger.Focus()
-				}
 			}
 		}
 	}
@@ -1514,7 +1511,7 @@ func (f *selectFrame) updateOptionFocus(previous []Option) {
 		}
 		return
 	}
-	if !s.hasActive && !f.panel.Focused() {
+	if !s.hasActive && !s.moveFocus && !f.panel.Focused() {
 		return
 	}
 	var start int

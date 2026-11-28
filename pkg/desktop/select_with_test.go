@@ -297,6 +297,57 @@ func TestSelectWithRichMultiSelectAcrossWindows(t *testing.T) {
 	}
 }
 
+func TestSelectWithCanceledKeyboardDismissalKeepsChildFocus(t *testing.T) {
+	backend := &comboFlowBackend{}
+	host := NewHostWithBackend(backend)
+	state := &control.SelectState{Value: control.SelectSelection{Value: "a", Valid: true}}
+	options := []control.Option{{Value: "a", Label: "Apple"}, {Value: "b", Label: "Banana"}}
+	cancel := true
+	var reasons []string
+	parent := ui.NewTester(func(c *ui.Context) {
+		c.DisableAnimations()
+		host.BeginFrame()
+		defer host.EndFrame()
+		_, err := SelectWith(c, host, "fruit", state, SelectWithProps{}, func(*ui.Context) SelectViewProps {
+			return SelectViewProps{
+				Root: control.SelectRootProps{Options: options, OnOpenChange: func(open bool, e *control.SelectChange) {
+					if !open {
+						reasons = append(reasons, e.Reason)
+						if cancel {
+							e.Cancel()
+						}
+					}
+				}},
+				Trigger: control.SelectTriggerProps{Label: "Fruit"},
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}, 280, 180)
+	if err := parent.Click("Fruit"); err != nil {
+		t.Fatal(err)
+	}
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("opening Fruit created %d surfaces", len(backend.surfaces))
+	}
+	child := ui.NewTester(backend.surfaces[0].view, 200, 180)
+	child.Key(0, ui.KeyDown)
+	for i, key := range []ui.Key{ui.KeyEscape, ui.KeyTab} {
+		child.Key(0, key)
+		parent.Frame()
+		if !state.Open || !host.IsOpen("fruit") || !comboFlowAccess(t, child, ui.RoleOption, "Banana").Focused || len(reasons) != i+1 {
+			t.Errorf("canceled %v changed the child focus or replayed dismissal: open=%t reasons=%v", key, state.Open, reasons)
+		}
+	}
+	cancel = false
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if state.Open || host.IsPresent("fruit") || !parent.Focused("Fruit") || !slices.Equal(reasons, []string{"escape-key", "focus-out", "escape-key"}) {
+		t.Fatalf("accepted Escape did not close and restore parent focus: open=%t reasons=%v", state.Open, reasons)
+	}
+}
+
 func TestSelectWithRemovedActiveOptionKeepsNeighborFocus(t *testing.T) {
 	backend := &comboFlowBackend{}
 	host := NewHostWithBackend(backend)

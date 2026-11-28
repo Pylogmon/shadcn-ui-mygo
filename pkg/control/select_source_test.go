@@ -734,6 +734,70 @@ func TestSelectKeyboardUsesCurrentRenderedOptions(t *testing.T) {
 	}
 }
 
+func TestSelectCanceledDismissalKeepsActiveRowFocused(t *testing.T) {
+	state := SelectState{Open: true, Value: SelectSelection{"a", true}}
+	options := []Option{{Value: "a", Label: "Apple"}, {Value: "b", Label: "Banana"}}
+	var reasons []string
+	cancel := true
+	r := tester(func(c *ui.Context) {
+		SelectWith(c, &state, SelectWithProps{
+			Root: SelectRootProps{Options: options, OnOpenChange: func(open bool, e *SelectChange) {
+				if !open {
+					reasons = append(reasons, e.Reason)
+					if cancel {
+						e.Cancel()
+					}
+				}
+			}},
+			Trigger: SelectTriggerProps{Label: "Fruit"},
+		})
+		ui.Button(c, "Following action")
+	})
+	r.Key(0, ui.KeyDown)
+	if !selectSourceOption(t, r, "Banana").Focused {
+		t.Fatal("Down did not move to the unselected option")
+	}
+	for i, key := range []ui.Key{ui.KeyEscape, ui.KeyTab, ui.KeyEnter} {
+		r.Key(0, key)
+		if !state.Open || !selectSourceOption(t, r, "Banana").Focused || len(reasons) != i+1 {
+			t.Errorf("canceled %v moved focus, closed the list or replayed dismissal: open=%t reasons=%v", key, state.Open, reasons)
+		}
+	}
+	if state.Value != (SelectSelection{"b", true}) {
+		t.Fatal("canceling dismissal also blocked the accepted selection")
+	}
+	cancel = false
+	r.Key(0, ui.KeyEscape)
+	if state.Open || !r.Focused("Fruit") || !slices.Equal(reasons, []string{"escape-key", "focus-out", "item-press", "escape-key"}) {
+		t.Fatalf("accepted Escape did not close once and restore focus: open=%t reasons=%v", state.Open, reasons)
+	}
+}
+
+func TestSelectCanceledTabKeepsEmptyListFocused(t *testing.T) {
+	state := SelectState{Open: true}
+	requests := 0
+	r := tester(func(c *ui.Context) {
+		SelectWith(c, &state, SelectWithProps{
+			Root: SelectRootProps{Options: []Option{}, OnOpenChange: func(open bool, e *SelectChange) {
+				if !open {
+					requests++
+					e.Cancel()
+				}
+			}},
+			Trigger: SelectTriggerProps{Label: "Fruit"},
+			Content: SelectContentProps{Style: func(panel ui.Element) { panel.Label("Fruit panel") }},
+		})
+		ui.Button(c, "Following action")
+	})
+	if !r.Focused("Fruit panel") {
+		t.Fatal("the empty list did not receive initial focus")
+	}
+	r.Key(0, ui.KeyTab)
+	if !state.Open || !r.Focused("Fruit panel") || requests != 1 {
+		t.Fatalf("canceled Tab did not leave focus on the empty list: open=%t requests=%d", state.Open, requests)
+	}
+}
+
 func TestSelectSourceControlledCancellationTabAndMount(t *testing.T) {
 	state := SelectState{}
 	show, cancelOpen, cancelValue := true, true, true
