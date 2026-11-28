@@ -192,9 +192,11 @@ func TestCreatorConversationCompositionNativeIMEDoesNotSendOnCandidateEnter(t *t
 	advancedClick(t, r, "Chat message")
 	r.Compose("检查", 2)
 	r.Key(0, ui.KeyEnter)
-	if len(p.messages) != before || p.streaming {
-		t.Fatal("choosing an IME candidate sent a message")
+	if len(p.messages) != before || p.streaming || p.draft != "" {
+		t.Fatal("choosing an IME candidate sent a message or committed text early")
 	}
+	// Tester keeps the preedit until the input method delivers its commit.
+	r.Type("检查")
 	r.Type("阅读位置")
 	r.Key(0, ui.KeyEnter)
 	if len(p.messages) != before+2 || p.messages[before].text != "检查阅读位置" {

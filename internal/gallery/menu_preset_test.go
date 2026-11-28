@@ -1,20 +1,23 @@
 package gallery
 
 import (
+	"testing"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
-	"testing"
 )
 
 func TestCreatorMenuPresetsNormalizeExportUndoAndRestoreSolidAccent(t *testing.T) {
 	s := New()
 	s.Config.NativeMenus = true
 	r := ui.NewTester(s.View, 1280, 1000)
+	top := advancedAccess(t, r, ui.RoleMenuButton, "Button and input style")
+	r.Scroll(top.Bounds.X+8, top.Bounds.Y+top.Bounds.H/2, 0, 1000)
 	choose := func(label, item string) {
 		t.Helper()
-		info, ok := r.AccessByRole(ui.RoleMenuButton, label)
-		if !ok {
-			t.Fatalf("missing creator menu %s", label)
+		info := advancedAccess(t, r, ui.RoleMenuButton, label)
+		if info.Offscreen {
+			t.Fatalf("creator menu %s is outside the settings viewport", label)
 		}
 		r.ClickAt(info.Bounds.X+8, info.Bounds.Y+info.Bounds.H/2)
 		if err := r.ChooseMenuItem(item); err != nil {
