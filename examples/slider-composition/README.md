@@ -28,6 +28,18 @@ orientation and disabled state; they handle keyboard and captured pointer
 input. Range values remain ordered. The example does not add a submit, save or
 network action where the source only edits local numbers.
 
+Pass `DefaultValues` with a nil binding to let a slider own its values.
+`Slider` takes one default value, `RangeSlider` takes two with both bindings
+nil, and `SliderValues` takes a list. The component copies and normalizes the
+defaults on mount. A bound slider reads its values from the caller. Empty
+defaults and incomplete range bindings produce an inert track. [Pinned Base UI default value](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/root/SliderRoot.tsx#L119-L124)
+
+Set `LargeStep` to a positive finite increment for Page Up, Page Down and
+Shift+arrows. The default Go increment is the larger of the ordinary step and
+one tenth of the range. Thumb limits and ordinary snapping apply to each edit.
+The Gallery uses the pinned Base UI increment of 10, including for the
+fractional Temperature examples. [Pinned Base UI keyboard handling](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L343-L403)
+
 `OnValueChange` reports applied edits as the user drags or uses the keyboard.
 `OnValueCommitted` reports the last accepted pointer edit on release and reports
 each accepted keyboard edit immediately. Both callbacks run during the current
