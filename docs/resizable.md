@@ -12,8 +12,10 @@
 
 `Vertical` 切换纵向布局，`WithHandle` 显示手柄，`Step` 调整键盘步长，默认每次移动 2 个百分点。F6 和 Shift+F6 在当前组的分隔条之间循环。可用 `SeparatorLabel` 给面板后方的分隔条提供适合当前语言的可访问名称。
 
+分隔线和手柄使用主题的边框色。手柄为 4 × 24 DIP，随分隔线方向旋转。Lyra 与 Sera 使用方角，其余六套共享样式使用主题的 `rounded-lg` 圆角。键盘聚焦时，1 DIP 焦点环沿分隔线绘制。原有 `Resizable` 双面板入口使用 MyGo 原生 Split 外观。
+
 分隔条向辅助技术报告它所控制面板的当前比例，以及在这条分隔线上用 Home 和 End 能达到的两端。控制目标是布局列表中紧挨分隔条之前的面板。若该面板允许折叠，Enter 会在当前约束下折叠它或恢复上次展开的尺寸。应用直接载入布局并折叠面板时，也会记住该面板折叠前显示的尺寸。初次显示就已折叠时，Enter 会尝试展开到允许的最小尺寸。[分隔条无障碍规范](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/)
 
-分隔条的抓取范围以分隔线为中心。系统主指针为鼠标、触控板或笔时默认宽 10 DIP，触屏等低精度指针默认宽 20 DIP。可通过 `ResizeTargetMinimumSize` 的 `Fine` 和 `Coarse` 分别指定宽度。抓取范围限制在面板组内，分隔线仍占 1 DIP，键盘焦点环保持原尺寸。平行分隔条的抓取范围重叠时，取画面中偏右或偏下的分隔条。[固定版默认尺寸](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L48-L52) · [固定版抓取区域](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/global/dom/calculateHitRegions.ts)
+分隔条的抓取范围以分隔线为中心。系统主指针为鼠标、触控板或笔时默认宽 10 DIP，触屏等低精度指针默认宽 20 DIP。可通过 `ResizeTargetMinimumSize` 的 `Fine` 和 `Coarse` 分别指定宽度。抓取范围限制在面板组内，分隔线仍占 1 DIP。平行分隔条的抓取范围重叠时，取画面中偏右或偏下的分隔条。滚动容器里，从抓取区域开始的触摸拖动由分隔条接收，松手提交，系统取消时恢复起始比例。[固定版默认尺寸](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/components/group/Group.tsx#L48-L52) · [固定版抓取区域](https://github.com/bvaughn/react-resizable-panels/blob/4.5.8/lib/global/dom/calculateHitRegions.ts)
 
 真实触摸、读屏和完整平台视觉验收见 [验收清单](parity.md#cross-cutting-acceptance-gates)。

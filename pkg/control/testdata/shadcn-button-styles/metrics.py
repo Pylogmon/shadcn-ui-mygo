@@ -1080,6 +1080,22 @@ def carousel_metrics(source, digest):
     }
 
 
+def resizable_metrics(source, digest):
+    rule = r"^  \.cn-resizable-handle-icon \{\n    @apply ([^;]+);"
+    grip = re.search(rule, source, re.M)[1]
+
+    def spacing(axis):
+        return float(re.search(r"\b" + axis + r"-([\d.]+)\b", grip)[1]) * 4
+
+    corner = re.search(r"\brounded-([\w-]+)\b", grip)[1]
+    return {
+        "sourceSHA256": digest,
+        "width": spacing("w"),
+        "height": spacing("h"),
+        "radiusScale": radius[corner],
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1087,7 +1103,7 @@ extractors = {
     "card": card_metrics, "tabs": tabs_metrics, "accordion": accordion_metrics, "status": status_metrics,
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
-    "button-group": button_group_metrics, "carousel": carousel_metrics,
+    "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

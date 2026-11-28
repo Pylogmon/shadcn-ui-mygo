@@ -178,6 +178,12 @@ func TestCreatorResizableSourceRTLAndHandlePixels(t *testing.T) {
 		t.Fatalf("narrow Arabic panes: first=%v nested=%v", first, inner)
 	}
 	clickRouteComposition(t, r, ui.RoleSplitter, "تغيير حجم واحد")
+	palette.Style = theme.StyleSera
+	r.Frame()
+	styled := routeCompositionAccess(t, r, ui.RoleSplitter, "تغيير حجم واحد")
+	if !styled.Focused || styled.Now != h.Now || styled.Bounds.X != h.Bounds.X || styled.Bounds.W != h.Bounds.W || styled.Bounds.H != h.Bounds.H {
+		t.Fatalf("restyling the narrow RTL splitter changed its focus or layout: before=%+v after=%+v", h, styled)
+	}
 	r.Key(0, ui.KeyLeft)
 	h2 := routeCompositionAccess(t, r, ui.RoleSplitter, "تغيير حجم واحد")
 	if h2.Now != 55 || h2.Bounds.X >= h.Bounds.X {

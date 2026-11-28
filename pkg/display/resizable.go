@@ -108,6 +108,8 @@ type panelDrag struct {
 	before            []float64
 	binding           *ResizableLayout
 	expanded          map[string]float64
+	releasing         bool
+	release           float64
 }
 type panelGroupState struct {
 	room     float64
@@ -142,6 +144,7 @@ func (s *panelGroupState) rememberExpandedSizes(panels []ResizablePanelProps, li
 // invalid and disable resizing without overwriting the caller's layout.
 func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps) ui.Element {
 	t := theme.TokensOf(c)
+	gripRadius := resizableGripRadius(t)
 	root := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup).Label(p.Label)
 	s := ui.Local(root, "shadcn.resizable", func() panelGroupState {
 		return panelGroupState{origins: make(map[int]float64), expanded: make(map[string]float64)}
@@ -259,7 +262,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 					label = "Resize " + panelLabel(panel)
 				}
 				sep := ui.Box(c.Key("separator:" + panel.ID)).Shrink(0).Focusable().PassThrough().Role(ui.RoleSplitter).
-					Label(label).Controls(pane).Disabled(disabled).Invalid(!valid).FocusRingColor(t.Ring).FocusRingOffset(0)
+					Label(label).Controls(pane).Disabled(disabled).Invalid(!valid).FocusRing(false)
 				if p.Vertical {
 					sep.Height(8).MarginY(-3.5).Orientation(ui.Horizontal).Cursor(ui.CursorResizeNS).Direction(ui.LeftToRight)
 				} else {
@@ -294,32 +297,33 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 						origin = float64(r.Y)
 					}
 					s.origins[boundary] = origin
-					line := t.Border
-					if sep.Hovered() || s.drag != nil && s.drag.boundary == boundary {
-						line = t.Primary
-					}
-					if p.Vertical {
-						painter.Fill(ui.Rect{X: r.X, Y: r.Y + (r.H-1)/2, W: r.W, H: 1}, line, 0)
-					} else {
-						painter.Fill(ui.Rect{X: r.X + (r.W-1)/2, Y: r.Y, W: 1, H: r.H}, line, 0)
-					}
-					if p.WithHandle {
-						w, h := float32(4), float32(24)
-						if p.Vertical {
-							w, h = h, w
-						}
-						painter.Fill(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h}, line, 2)
-					}
+					drawResizableSeparator(painter, r, t, gripRadius, p.Vertical, p.WithHandle, !disabled && sep.FocusVisible())
 				})
+				move := func(at float64) {
+					d := s.drag
+					delta := (at - d.start) * 100 / d.room * d.sign
+					write(panelResize(d.before, limits, boundary, delta))
+				}
+				finish := func(canceled bool) {
+					if canceled {
+						write(slices.Clone(s.drag.before))
+					}
+					if canceled || panelEqual(values, s.drag.before) {
+						s.discardDrag()
+					} else {
+						commit()
+						s.drag = nil
+					}
+				}
 				sep.HandleInput(func(ev ui.InputEvent) bool {
 					if disabled || ev.Button != 0 && ev.Kind != ui.InputPointerMove {
 						return false
 					}
-					axis := float64(ev.X)
+					at := float64(ev.X)
 					if p.Vertical {
-						axis = float64(ev.Y)
+						at = float64(ev.Y)
 					}
-					axis += s.origins[boundary]
+					at += s.origins[boundary]
 					switch ev.Kind {
 					case ui.InputPointerDown:
 						if s.room <= 0 {
@@ -330,7 +334,7 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 							sign = -1
 						}
 						s.drag = &panelDrag{
-							boundary: boundary, start: axis, room: s.room, sign: sign,
+							boundary: boundary, start: at, room: s.room, sign: sign,
 							before: slices.Clone(values), binding: layout, expanded: panelClone(s.expanded),
 						}
 						return true
@@ -344,19 +348,13 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 							s.discardDrag()
 							return true
 						}
-						if ev.Canceled {
-							write(slices.Clone(s.drag.before))
-						} else {
-							delta := (axis - s.drag.start) * 100 / s.drag.room * s.drag.sign
-							write(panelResize(s.drag.before, limits, boundary, delta))
-						}
-						if ev.Kind == ui.InputPointerUp {
-							if ev.Canceled || panelEqual(values, s.drag.before) {
-								s.discardDrag()
-							} else {
-								commit()
-								s.drag = nil
-							}
+						switch {
+						case ev.Canceled:
+							finish(true)
+						case ev.Kind == ui.InputPointerUp:
+							s.drag.releasing, s.drag.release = true, at
+						default:
+							move(at)
 						}
 						return true
 					}
@@ -364,6 +362,22 @@ func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePane
 				})
 				if disabled {
 					continue
+				}
+				// A native drag target claims finger presses inside scroll
+				// views. The pane layout supplies all visual motion.
+				sep.Dragged()
+				if s.drag != nil && s.drag.boundary == boundary && s.drag.releasing {
+					if _, held := sep.PressedButton(); held {
+						// MyGo may still be delivering the final move for this release.
+						c.Invalidate()
+					} else {
+						// Touch cancellation can also arrive as a pointer-up.
+						_, _, released := sep.DragEnded()
+						if released {
+							move(s.drag.release)
+						}
+						finish(!released)
+					}
 				}
 				back, forth := ui.KeyLeft, ui.KeyRight
 				if rtl {
