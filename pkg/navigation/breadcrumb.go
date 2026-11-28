@@ -146,17 +146,7 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 					first = false
 					return
 				}
-				ui.Box(c).Center().IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
-					if p.Separator != nil {
-						p.Separator(c)
-					} else {
-						arrow := "›"
-						if c.Direction() == ui.RightToLeft {
-							arrow = "‹"
-						}
-						ui.Text(c, arrow).FontSize(14)
-					}
-				})
+				BreadcrumbSeparator(c, p.Separator)
 			}
 			for i, item := range items {
 				if i == hiddenStart {
@@ -243,12 +233,19 @@ func breadcrumbVisual(c *ui.Context, item BreadcrumbItem) {
 }
 
 func breadcrumbNavigate(c *ui.Context, target string) {
-	u, err := url.Parse(target)
-	if err == nil && !u.IsAbs() && u.Host == "" && c.Router() != nil {
-		c.Router().Push(target)
+	navigateURL(c.Router(), c.Services(), target)
+}
+
+func navigateURL(router *ui.Router, services ui.Services, target string) {
+	if target == "" {
 		return
 	}
-	c.OpenURL(target)
+	u, err := url.Parse(target)
+	if err == nil && !u.IsAbs() && u.Host == "" && router != nil {
+		router.Push(target)
+		return
+	}
+	services.OpenURL(target)
 }
 
 // BreadcrumbNav and the compound helpers support custom native compositions.
@@ -276,6 +273,16 @@ func BreadcrumbList(c *ui.Context, content func(*ui.Context)) ui.Element {
 			content(c)
 		}
 	})
+}
+
+// BreadcrumbListItem wraps a link, a current page or a custom native control
+// in the breadcrumb's list semantics.
+func BreadcrumbListItem(c *ui.Context, content func(*ui.Context)) ui.Element {
+	item := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Role(ui.RoleListItem)
+	if content != nil {
+		item.Children(func() { content(c) })
+	}
+	return item
 }
 
 // BreadcrumbLink returns the visual container; an optional Handle binds its

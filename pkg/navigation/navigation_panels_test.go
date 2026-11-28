@@ -131,8 +131,9 @@ func TestNavigationPanelSurfaceFadesWithoutBackingOrTeardownFlash(t *testing.T) 
 	child := ui.NewTester(surface.view, surface.spec.Width, surface.spec.Height)
 	alpha := func() uint64 {
 		var total uint64
-		for i := 3; i < len(child.Image().Pix); i += 4 {
-			total += uint64(child.Image().Pix[i])
+		pixels := child.Image().Pix
+		for i := 3; i < len(pixels); i += 4 {
+			total += uint64(pixels[i])
 		}
 		return total
 	}
@@ -354,6 +355,78 @@ func TestNavigationPanelKeyboardSiblingRTLAndDynamicItems(t *testing.T) {
 	}
 }
 
+func TestNavigationPanelRapidKeysUseCurrentSiblingWithoutParentFrame(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(direction.String(), func(t *testing.T) {
+			b := &panelBackend{}
+			h := desktop.NewHostWithBackend(b)
+			route := ""
+			changes := 0
+			items := panelItems()
+			p := NavigationMenuProps{Duration: -1, Items: append(items[:3:3], NavigationMenuItem{
+				Key: "examples", Label: "Examples", Links: []NavItem{{Key: "calendar", Label: "Calendar example"}},
+			}, items[3])}
+			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			parent.SetDirection(direction)
+			parent.Key(0, ui.KeyTab)
+			forward := ui.KeyRight
+			if direction == ui.RightToLeft {
+				forward = ui.KeyLeft
+			}
+			openFirst := func() *ui.Tester {
+				t.Helper()
+				parent.Key(0, ui.KeyHome)
+				parent.Key(0, ui.KeyDown)
+				if !h.IsOpen("nav") {
+					t.Fatal("starting panel did not open")
+				}
+				return b.surfaces[len(b.surfaces)-1].child()
+			}
+			child := openFirst()
+			child.Key(0, forward)
+			if !child.Focused("Alert Dialog") {
+				t.Fatal("first arrow did not enter the next enabled panel before the parent rendered")
+			}
+			child.Key(0, forward)
+			if !child.Focused("Calendar example") {
+				t.Fatal("second arrow did not reach the following panel")
+			}
+			if _, ok := child.AccessByRole(ui.RoleNavigation, "Examples links"); !ok {
+				t.Fatal("child navigation retained the previous panel's accessible name")
+			}
+			child.Key(0, ui.KeyEnter)
+			if route != "calendar" {
+				t.Fatalf("Enter activated the wrong child's route: %q", route)
+			}
+			parent.Frame()
+			if h.IsOpen("nav") || !parent.Focused("Examples") || changes != 1 || len(b.surfaces) != 1 {
+				t.Fatal("selection did not close the original surface, publish once, and restore the current trigger")
+			}
+
+			child = openFirst()
+			child.Key(0, forward)
+			child.Key(0, ui.KeyEscape)
+			parent.Frame()
+			if h.IsOpen("nav") || !parent.Focused("Components") || changes != 1 {
+				t.Fatal("Escape restored an obsolete trigger or left the panel open")
+			}
+
+			child = openFirst()
+			child.Key(0, forward)
+			child.Key(0, forward)
+			child.Key(0, forward)
+			parent.Frame()
+			if h.IsOpen("nav") || !parent.Focused("Documentation") || route != "calendar" || changes != 1 {
+				t.Fatal("arrow to a standalone link did not close the panel and focus the link")
+			}
+			parent.Key(0, ui.KeyEnter)
+			if route != "docs" || changes != 2 {
+				t.Fatal("the focused standalone link could not be activated")
+			}
+		})
+	}
+}
+
 func TestNavigationPanelArbitraryChildContextAndRevisionRefresh(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
@@ -398,6 +471,57 @@ func TestNavigationPanelArbitraryChildContextAndRevisionRefresh(t *testing.T) {
 	parent.Frame()
 	if route != "made-by-app" || changes != 1 {
 		t.Fatal("custom choose did not publish once")
+	}
+}
+
+func TestNativeNavigationMenuNoLoopUsesLogicalEnds(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(direction.String(), func(t *testing.T) {
+			var route string
+			p := NavigationMenuProps{NoLoop: true, Items: []NavigationMenuItem{
+				{Key: "start", Label: "Getting started", Links: []NavItem{{Key: "intro", Label: "Introduction"}}},
+				{Key: "unavailable", Label: "Unavailable", Disabled: true},
+				{Key: "docs", Label: "Documentation"},
+			}}
+			parent := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Direction(direction).Children(func() {
+					NativeNavigationMenuWith(c, &route, p)
+					ui.Button(c, "After navigation")
+				})
+			}, 640, 240)
+			back, forward := ui.KeyLeft, ui.KeyRight
+			if direction == ui.RightToLeft {
+				back, forward = forward, back
+			}
+			parent.Key(0, ui.KeyTab)
+			parent.Key(0, back)
+			if !parent.Focused("Getting started") {
+				t.Fatal("NoLoop wrapped before the first enabled trigger")
+			}
+			parent.Key(0, forward)
+			parent.Key(0, forward)
+			if !parent.Focused("Documentation") {
+				t.Fatal("NoLoop wrapped past the last enabled trigger or focused a disabled item")
+			}
+			parent.Key(0, ui.KeyTab)
+			if !parent.Focused("After navigation") {
+				t.Fatal("the native navigation row no longer uses a single Tab stop")
+			}
+			parent.Key(ui.Shift, ui.KeyTab)
+			p.NoLoop = false
+			parent.Frame()
+			parent.Key(0, forward)
+			if !parent.Focused("Getting started") {
+				t.Fatal("default native focus wrap did not resume")
+			}
+			parent.Key(0, ui.KeyDown)
+			if err := parent.ChooseMenuItem("Introduction"); err != nil {
+				t.Fatal(err)
+			}
+			if route != "intro" {
+				t.Fatal("keyboard could not activate a system menu entry")
+			}
+		})
 	}
 }
 
@@ -993,5 +1117,76 @@ func TestNavigationPanelKeyboardSiblingWinsOverStationaryPointer(t *testing.T) {
 	parent.Frame()
 	if !h.IsOpen("nav") {
 		t.Fatal("real pointer motion did not resume hover intent")
+	}
+}
+
+func TestNavigationPanelLinkUsesCurrentParentRouterAndResolver(t *testing.T) {
+	b := &panelBackend{}
+	h := desktop.NewHostWithBackend(b)
+	router := ui.NewRouter("/guide/index")
+	router.Transition = ui.TransitionNone
+	var selected string
+	var callbacks []string
+	destination := "old"
+	onSelect := func(key string) { callbacks = append(callbacks, "old:"+key) }
+	disabled := false
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		h.BeginFrame()
+		defer h.EndFrame()
+		router.View(c, func(_ *ui.Route) {
+			ui.Column(c).Disabled(disabled).Children(func() {
+				_, err := NavigationMenuWith(c, h, "route-menu", &selected, NavigationMenuProps{
+					Items: panelItems(), OnSelect: onSelect,
+					URL: func(key string) string {
+						if key == "docs" {
+							return "https://example.com/manual"
+						}
+						return destination
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}, 900, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+
+	routeClick(t, parent, "Getting started")
+	if len(b.surfaces) != 1 {
+		t.Fatalf("opening navigation created %d surfaces", len(b.surfaces))
+	}
+	surface := b.surfaces[0]
+	child := surface.child()
+	if !child.Focused("Introduction") {
+		t.Fatal("opening the panel did not focus its first native link")
+	}
+	child.Key(0, ui.KeySpace)
+	if selected != "" || len(callbacks) != 0 {
+		t.Fatal("Space activated a link")
+	}
+	destination = "setup"
+	onSelect = func(key string) { callbacks = append(callbacks, "new:"+key) }
+	parent.Frame()
+	child.Key(0, ui.KeyEnter)
+	parent.Frame()
+	if router.Path() != "/guide/setup" || selected != "intro" || fmt.Sprint(callbacks) != "[new:intro]" || len(parent.OpenedURLs()) != 0 || len(child.OpenedURLs()) != 0 {
+		t.Fatalf("child route = %q selected=%q callbacks=%v parent URLs=%v child URLs=%v", router.Path(), selected, callbacks, parent.OpenedURLs(), child.OpenedURLs())
+	}
+
+	routeClick(t, parent, "Documentation")
+	if selected != "docs" || len(callbacks) != 2 || fmt.Sprint(parent.OpenedURLs()) != "[https://example.com/manual]" {
+		t.Fatalf("direct link did not open through the parent: selected=%q callbacks=%v URLs=%v", selected, callbacks, parent.OpenedURLs())
+	}
+
+	routeClick(t, parent, "Getting started")
+	surface = b.surfaces[len(b.surfaces)-1]
+	child = surface.child()
+	disabled = true
+	parent.Frame()
+	child.Key(0, ui.KeyEnter)
+	parent.Frame()
+	if surface.closes == 0 || router.Path() != "/guide/setup" || selected != "docs" || len(callbacks) != 2 {
+		t.Fatalf("a disabled owner's panel kept accepting input: closes=%d route=%q selection=%q callbacks=%v", surface.closes, router.Path(), selected, callbacks)
 	}
 }

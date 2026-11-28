@@ -293,10 +293,22 @@ func TestPaginationCurrentVegaBorderAndRTLArrowPixels(t *testing.T) {
 				t.Fatalf("current border does not actually paint themed outline: %v vs %v", pixel(current), pixel(reference))
 			}
 			r.SetDirection(ui.RightToLeft)
-			left, _ := r.Find("‹")
-			right, _ := r.Find("›")
-			if right.X <= left.X {
-				t.Fatal("RTL previous/next arrow glyphs did not flip")
+			previous := routeAccess(t, r, ui.RoleButton, "Go to previous page").Bounds
+			next := routeAccess(t, r, ui.RoleButton, "Go to next page").Bounds
+			tip := func(bounds ui.Rect) int {
+				img := r.Image()
+				x, y := int(bounds.X+bounds.W/2), int(bounds.Y+bounds.H/2)
+				background := img.RGBAAt(x, y-10)
+				total := 0
+				for dx := -6; dx <= 6; dx++ {
+					if img.RGBAAt(x+dx, y) != background {
+						total += dx
+					}
+				}
+				return total
+			}
+			if previous.X <= next.X || tip(previous) <= 0 || tip(next) >= 0 {
+				t.Fatalf("RTL previous/next arrow pixels did not flip: %d, %d", tip(previous), tip(next))
 			}
 		})
 	}
@@ -585,5 +597,32 @@ func TestBreadcrumbMissingHostAndEmptyCallbacksDoNotFallbackOrLeak(t *testing.T)
 	r.Frame()
 	if errors != 1 {
 		t.Fatal("missing Host entered an error/redraw loop")
+	}
+}
+
+func TestPaginationGeneratedWrapKeepsTargetsInNarrowContainer(t *testing.T) {
+	page := 12000
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Column(c).Fill().Padding(12).Children(func() {
+			PaginationWith(c, &page, PaginationProps{Pages: math.MaxInt, Label: "Narrow pages"})
+		})
+	}, 224, 300)
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		r.SetDirection(direction)
+		landmark := routeAccess(t, r, ui.RoleNavigation, "Narrow pages").Bounds
+		if landmark.H <= 36 {
+			t.Fatal("the page list did not wrap")
+		}
+		for _, item := range r.AccessAll() {
+			if item.Role == ui.RoleButton && (item.Bounds.X < landmark.X-1 || item.Bounds.X+item.Bounds.W > landmark.X+landmark.W+1) {
+				t.Fatalf("a wrapped target escaped %v: %v", landmark, item.Bounds)
+			}
+		}
+		before := page
+		routeClick(t, r, "Go to next page")
+		if page != before+1 || !r.Focused("Go to next page") {
+			t.Fatal("a wrapped link was unreachable or lost focus")
+		}
 	}
 }

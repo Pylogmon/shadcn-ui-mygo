@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -36,9 +37,13 @@ type NavigationMenuProps struct {
 	// Duration defaults to the upstream 350ms viewport/content transition.
 	// Negative durations and reduced motion apply changes immediately.
 	Duration time.Duration
+	// NoLoop stops horizontal focus at the first and last enabled triggers.
 	NoLoop   bool
 	Revision uint64
 	OnSelect func(string)
+	// URL optionally maps activated link keys to destinations. Relative URLs
+	// use the parent window's Router when available, even for Flyout links.
+	URL func(key string) string
 	// OnTab optionally focuses a neighboring real parent control when Tab
 	// crosses a panel boundary. Without it, focus returns to the trigger.
 	// Custom content retains native Tab traversal among its own controls.
@@ -58,12 +63,12 @@ type navigationPanelState struct {
 	revision                                                                uint64
 	options, selected                                                       string
 	direction                                                               int
-	sibling                                                                 int
-	focus                                                                   string
 	parent                                                                  ui.Services
 	tabbed, tabBack                                                         bool
 	pointerMoved, pointerLocked                                             bool
 	pointerHover                                                            string
+	selectLink                                                              func(string)
+	disabled                                                                bool
 }
 
 type navigationIndicatorKey struct{ key string }
@@ -79,6 +84,14 @@ func navigationKey(items []NavigationMenuItem, key string) int {
 func navigationHasPanel(item NavigationMenuItem) bool {
 	return item.Content != nil || len(item.Links) > 0
 }
+
+func navigationHorizontalKeys(direction ui.Direction) (back, forward ui.Key) {
+	if direction == ui.RightToLeft {
+		return ui.KeyRight, ui.KeyLeft
+	}
+	return ui.KeyLeft, ui.KeyRight
+}
+
 func navigationNext(items []NavigationMenuItem, index, direction int, loop bool) int {
 	for step := 1; step <= len(items); step++ {
 		at := index + direction*step
@@ -168,11 +181,25 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	if label == "" {
 		label = "Main navigation"
 	}
-	root := ui.Row(c.Key("navigation-menu:" + key)).Gap(4).AlignItems(ui.Center).Role(ui.RoleNavigation).Label(label).FocusGroup(ui.Horizontal)
+	root := ui.Row(c.Key("navigation-menu:" + key)).AlignItems(ui.Center).Role(ui.RoleNavigation).Label(label).FocusGroup(ui.Horizontal)
 	s := ui.Local(root, "panels", func() navigationPanelState {
 		return navigationPanelState{handles: map[string]*ui.Handle{}, heights: map[string]float32{}, bounds: map[string]ui.Rect{}, mounted: map[string]bool{}}
 	})
 	s.parent = c.Services()
+	s.disabled = root.IsDisabled()
+	router, parent := c.Router(), s.parent
+	s.selectLink = func(route string) {
+		if *selected != route {
+			*selected = route
+			s.changed = true
+		}
+		if p.URL != nil {
+			navigateURL(router, parent, p.URL(route))
+		}
+		if p.OnSelect != nil {
+			p.OnSelect(route)
+		}
+	}
 	root.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerMove {
 			s.pointerMoved = true
@@ -211,40 +238,25 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		}
 	}
 	active := navigationKey(p.Items, s.active)
-	if s.open && (active < 0 || p.Items[active].Disabled || !navigationHasPanel(p.Items[active])) {
+	if s.open && (s.disabled || active < 0 || p.Items[active].Disabled || !navigationHasPanel(p.Items[active])) {
 		s.close(false, false)
 	}
-	if s.sibling != 0 && active >= 0 {
-		index := navigationNext(p.Items, active, s.sibling, !p.NoLoop)
-		s.sibling = 0
-		if index >= 0 && navigationHasPanel(p.Items[index]) {
-			s.activate(p.Items, index, true)
-		} else if index >= 0 {
-			s.close(false, false)
-			s.focus = p.Items[index].Key
-		}
-	}
 	choose := func(route string) {
-		if route == "" {
+		if route == "" || s.disabled {
 			return
 		}
-		if *selected != route {
-			*selected = route
-			s.changed = true
-		}
-		if p.OnSelect != nil {
-			p.OnSelect(route)
-		}
+		s.selectLink(route)
 		s.close(true, s.keyboard)
 	}
 	var triggers []ui.Element
 	hover := -1
 	focus := -1
 	openKey := false
+	back, forth := navigationHorizontalKeys(c.Direction())
 	root.Children(func() {
 		for i, it := range p.Items {
-			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(it.Key)).Bind(s.handles[it.Key]).Label(it.Label).Description(it.Description).Disabled(it.Disabled).
-				Height(36).PaddingX(12).Gap(6).Radius(t.RadiusMD()).FontSize(14).FontWeight(500).TextColor(t.Foreground))
+			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(it.Key)).Bind(s.handles[it.Key]).Label(it.Label).Description(it.Description).Disabled(it.Disabled).DimDisabled(false).
+				Height(36).PaddingX(16).Gap(4).Radius(t.RadiusMD()).FontSize(14).FontWeight(500).TextColor(t.Foreground).AlignItems(ui.Center).Cursor(ui.CursorPointer))
 			trigger.Draw(func(_ *ui.Painter, bounds ui.Rect) {
 				if s.bounds[it.Key] != bounds {
 					s.bounds[it.Key] = bounds
@@ -263,19 +275,17 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 					trigger.Current(ui.CurrentPage)
 				}
 			}
-			if it.Disabled {
+			if trigger.IsDisabled() {
 				trigger.Opacity(.5)
 			}
-			if trigger.Hovered() && !it.Disabled {
+			if trigger.Hovered() && !trigger.IsDisabled() {
 				hover = i
-				trigger.Background(t.Accent).TextColor(t.AccentForeground)
 			}
-			back, forth := ui.KeyLeft, ui.KeyRight
+			if (trigger.Hovered() || trigger.Focused()) && !trigger.IsDisabled() {
+				trigger.Background(t.Muted)
+			}
 			fromUp := trigger.Shortcut(0, ui.KeyUp)
 			fromDown := trigger.Shortcut(0, ui.KeyDown)
-			if c.Direction() == ui.RightToLeft {
-				back, forth = forth, back
-			}
 			switch {
 			case trigger.Shortcut(0, back):
 				focus = navigationNext(p.Items, i, -1, !p.NoLoop)
@@ -291,7 +301,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				s.activate(p.Items, i, true)
 				openKey = true
 			}
-			if trigger.Clicked() && !it.Disabled {
+			if trigger.Clicked() && !trigger.IsDisabled() {
 				if navigationHasPanel(it) {
 					if s.open && s.active == it.Key {
 						s.close(true, false)
@@ -314,12 +324,14 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 					if s.open && s.active == it.Key {
 						angle = 180
 					}
-					ui.Text(c, "⌄").AccessHidden(true).Rotate(navigationAnimate(trigger, "caret", angle, navigationDuration(c, p)))
+					ui.Icon(c, outlined.KeyboardArrowDown()).Size(12, 12).AccessHidden(true).Rotate(navigationAnimate(trigger, "caret", angle, navigationDuration(c, p)))
 				}
 				if s.open && s.active == it.Key {
 					transition := ui.ElementTransition{Duration: navigationDuration(c, p), Match: navigationIndicatorKey{key}, Ease: motion.EaseOut, Colors: true}
 					ui.Box(c).Absolute().Bottom(-5).LeftPercent(50).MarginX(-4).Size(8, 8).Rotate(45).Background(t.Popover).Border(1, t.Border).IgnoreInput(true).AccessHidden(true).Transition(transition)
-					trigger.Background(t.Accent).TextColor(t.AccentForeground)
+					if !trigger.Hovered() && !trigger.Focused() {
+						trigger.Background(t.Muted.Alpha(.5))
+					}
 				}
 			})
 		}
@@ -333,12 +345,6 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				s.close(false, false)
 			}
 		}
-	}
-	if s.focus != "" {
-		if h := s.handles[s.focus]; h != nil {
-			h.Focus()
-		}
-		s.focus = ""
 	}
 	active = navigationKey(p.Items, s.active)
 	hoverKey := ""
@@ -535,20 +541,31 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	if c.Shortcut(0, ui.KeyEscape) {
 		s.close(true, s.keyboard)
 	}
-	// Horizontal keys switch trigger siblings while native text editors retain
-	// their own caret keys. Up/Down remain native focus-group navigation.
-	if !c.FocusTakesText() {
-		back, forth := ui.KeyLeft, ui.KeyRight
-		if c.Direction() == ui.RightToLeft {
-			back, forth = forth, back
+	// Resolve sibling keys in the child frame. The next key may arrive before
+	// the parent can update the native anchor and size for the new panel.
+	if s.open && !s.disabled && !c.FocusTakesText() {
+		back, forth := navigationHorizontalKeys(c.Direction())
+		delta := 0
+		switch {
+		case viewport.Shortcut(0, back):
+			delta = -1
+		case viewport.Shortcut(0, forth):
+			delta = 1
 		}
-		if viewport.Shortcut(0, back) {
-			s.sibling = -1
-			s.parent.Invalidate()
-		}
-		if viewport.Shortcut(0, forth) {
-			s.sibling = 1
-			s.parent.Invalidate()
+		if delta != 0 {
+			next := navigationNext(p.Items, active, delta, !p.NoLoop)
+			if next >= 0 && next != active {
+				if navigationHasPanel(p.Items[next]) {
+					s.activate(p.Items, next, true)
+					active = next
+					viewport.Label(p.Items[active].Label + " links")
+					s.parent.Invalidate()
+				} else {
+					s.pointerLocked = true
+					s.handles[p.Items[next].Key].Focus()
+					s.close(false, false)
+				}
+			}
 		}
 	}
 	viewport.Children(func() {
@@ -680,7 +697,11 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 
 func navigationLinks(c *ui.Context, items []NavItem, columns int, selected string, choose func(string), links *[]ui.Element, disabled bool) {
 	t := theme.TokensOf(c)
-	ui.Grid(c).Columns(columns).Gap(4).FillWidth().Children(func() {
+	gap := float32(0)
+	if columns > 1 {
+		gap = 8
+	}
+	ui.Grid(c).Columns(columns).Gap(gap).FillWidth().Children(func() {
 		for _, item := range items {
 			if len(item.Children) > 0 {
 				ui.Column(c.Key(item.Key)).Gap(4).Disabled(disabled || item.Disabled).DimDisabled(false).Children(func() {
@@ -691,25 +712,28 @@ func navigationLinks(c *ui.Context, items []NavItem, columns int, selected strin
 			}
 			disabled := disabled || item.Disabled
 			link := motion.ApplyTransition(c, ui.ButtonBase(c.Key(item.Key)).Role(ui.RoleLink).Label(item.Label).Description(item.Description).Disabled(disabled).DimDisabled(false).
-				Column().AlignItems(ui.Start).Gap(4).Padding(12).Radius(t.RadiusMD()).TextColor(t.Foreground)).MinWidth(0)
+				Column().AlignItems(ui.Start).Gap(4).Padding(8).Radius(t.RadiusSM()).TextColor(t.Foreground).Cursor(ui.CursorPointer)).MinWidth(0)
+			if item.Icon != nil && item.Description == "" {
+				link.Row().Gap(8).AlignItems(ui.Center)
+			}
 			if !disabled {
 				*links = append(*links, link)
 			} else {
 				link.Opacity(.5)
 			}
 			if item.Key == selected {
-				link.Current(ui.CurrentPage).Background(t.Accent)
+				link.Current(ui.CurrentPage).Background(t.Muted.Alpha(.5))
 			}
-			if link.Hovered() || link.Focused() {
-				link.Background(t.Accent).TextColor(t.AccentForeground)
+			if !disabled && (link.Hovered() || link.Focused()) {
+				link.Background(t.Muted)
 			}
 			link.Children(func() {
 				if item.Icon != nil {
 					ui.Icon(c, item.Icon).Size(16, 16)
 				}
-				ui.Text(c, item.Label).FontSize(14).FontWeight(500)
+				ui.Text(c, item.Label).FontSize(14).FontWeight(500).LineHeight(1)
 				if item.Description != "" {
-					ui.Text(c, item.Description).FontSize(14).TextColor(t.MutedForeground)
+					ui.Text(c, item.Description).FontSize(14).MaxLines(2).TextColor(t.MutedForeground)
 				}
 			})
 			if link.Clicked() && !disabled {
@@ -722,34 +746,80 @@ func navigationLinks(c *ui.Context, items []NavItem, columns int, selected strin
 // NativeNavigationMenu is a route menu group backed by operating-system menus.
 // Arbitrary rich content belongs to NavigationMenuWith, not to the OS adapter.
 func NativeNavigationMenu(c *ui.Context, selected *string, items []NavItem) ui.Element {
+	return nativeNavigationMenu(c, selected, items, NavigationMenuProps{})
+}
+
+// NativeNavigationMenuWith uses the same route definitions with operating
+// system menus. Links are preserved as menu entries. NoLoop stops horizontal
+// focus at the ends of the trigger row. Rich content and animation belong to
+// NavigationMenuWith.
+func NativeNavigationMenuWith(c *ui.Context, selected *string, p NavigationMenuProps) ui.Element {
+	items := make([]NavItem, len(p.Items))
+	for i, item := range p.Items {
+		items[i] = NavItem{Key: item.Key, Label: item.Label, Description: item.Description, Icon: item.Icon, Disabled: item.Disabled, Children: item.Links}
+	}
+	return nativeNavigationMenu(c, selected, items, p)
+}
+
+func nativeNavigationMenu(c *ui.Context, selected *string, items []NavItem, p NavigationMenuProps) ui.Element {
 	if selected == nil {
 		panic("navigation: NativeNavigationMenu requires a route pointer")
 	}
 	policy := c.MenuPresentation()
 	c.SetMenuPresentation(ui.SystemMenus)
 	defer c.SetMenuPresentation(policy)
-	root := ui.Row(c).Gap(4).Role(ui.RoleNavigation).Label("Main navigation").FocusGroup(ui.Horizontal)
+	label := p.Label
+	if label == "" {
+		label = "Main navigation"
+	}
+	root := ui.Row(c).Gap(4).Role(ui.RoleNavigation).Label(label).FocusGroup(ui.Horizontal)
+	activate := func(route string) {
+		if route == "" || root.IsDisabled() {
+			return
+		}
+		if *selected != route {
+			*selected = route
+			root.SetChanged()
+		}
+		if p.URL != nil {
+			navigateURL(c.Router(), c.Services(), p.URL(route))
+		}
+		if p.OnSelect != nil {
+			p.OnSelect(route)
+		}
+	}
+	var first, last ui.Element
 	root.Children(func() {
 		for _, item := range items {
+			var trigger ui.Element
 			if len(item.Children) > 0 {
 				value := ""
-				ui.Button(c.Key(item.Key), item.Label).Disabled(item.Disabled).Menu(func(menu *ui.Menu) { nativeNavigationItems(menu, item.Children, *selected, &value) })
-				if value != "" && value != *selected {
-					*selected = value
-					root.SetChanged()
-				}
+				trigger = ui.Button(c.Key(item.Key), item.Label).Disabled(item.Disabled).Menu(func(menu *ui.Menu) { nativeNavigationItems(menu, item.Children, *selected, &value) })
+				activate(value)
 			} else {
-				link := ui.Button(c.Key(item.Key), item.Label).Role(ui.RoleLink).Disabled(item.Disabled)
+				trigger = ui.Button(c.Key(item.Key), item.Label).Role(ui.RoleLink).Disabled(item.Disabled)
 				if item.Key == *selected {
-					link.Current(ui.CurrentPage)
+					trigger.Current(ui.CurrentPage)
 				}
-				if link.Clicked() && item.Key != *selected {
-					*selected = item.Key
-					root.SetChanged()
+				if trigger.Clicked() && !trigger.IsDisabled() {
+					activate(item.Key)
 				}
+			}
+			if !trigger.IsDisabled() {
+				if !first.Valid() {
+					first = trigger
+				}
+				last = trigger
 			}
 		}
 	})
+	if p.NoLoop && first.Valid() {
+		// Reserve only the outward arrows. MyGo still owns focus within the
+		// row, its single Tab stop, and the system menu's tracking keys.
+		back, forth := navigationHorizontalKeys(c.Direction())
+		first.Shortcut(0, back)
+		last.Shortcut(0, forth)
+	}
 	return root
 }
 

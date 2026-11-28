@@ -4,8 +4,6 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type PaginationProps struct {
@@ -105,7 +103,7 @@ func PaginationWith(c *ui.Context, page *int, p PaginationProps) ui.Element {
 	if label == "" {
 		label = "Pagination"
 	}
-	root := ui.Row(c).FillWidth().MinWidth(0).Justify(ui.Center).Role(ui.RoleNavigation).Label(label).Disabled(p.Disabled)
+	root := PaginationNav(c, label, nil).FillWidth().Disabled(p.Disabled)
 	if page == nil || p.Pages < 0 {
 		return root.Invalid(true)
 	}
@@ -133,116 +131,43 @@ func PaginationWith(c *ui.Context, page *int, p PaginationProps) ui.Element {
 	if siblings < 0 || boundaries < 0 || !valid {
 		return root.Invalid(true).Disabled(true)
 	}
-	width, _ := c.Size()
-	compact := p.Compact || !p.AlwaysShowText && width < 640
-	t := theme.TokensOf(c)
-	choose := func(next int) {
-		if !root.IsDisabled() {
-			*page = next
-		}
-	}
 	root.Children(func() {
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Role(ui.RoleList).Children(func() {
-			button := func(kind uint8, n int, text, accessible string, disabled bool) {
-				active := kind == 0 && n == before
-				// Previous/next identify controls, not their changing destination.
-				// A stable native node preserves focus for repeated keyboard use.
+		PaginationContent(c, func(current *ui.Context) {
+			button := func(kind paginationControlKind, n int, text, accessible string, disabled bool) {
+				// Previous and next keep an identity independent of destination.
 				keyPage := n
-				if kind != 0 {
+				if kind != paginationNumber {
 					keyPage = 0
 				}
-				ui.Box(c).Key(paginationKey{kind, keyPage}).Role(ui.RoleListItem).Children(func() {
-					url := ""
+				PaginationItem(current.Key(paginationKey{uint8(kind), keyPage}), func(child *ui.Context) {
+					props := PaginationLinkProps{
+						Label: accessible, Active: kind == paginationNumber && n == before,
+						Disabled: disabled || p.Disabled, Compact: p.Compact, AlwaysShowText: p.AlwaysShowText,
+					}
 					if p.URL != nil {
-						url = p.URL(n)
+						props.URL = p.URL(n)
 					}
-					var outer, target ui.Element
-					if url == "" {
-						outer = ui.ButtonBase(c)
-						target = outer
-					} else {
-						outer = ui.Row(c).Role(ui.RoleNone)
+					if kind == paginationNumber && p.PageContent != nil {
+						props.Content = func(ctx *ui.Context) { p.PageContent(ctx, n, props.Active) }
 					}
-					motion.ApplyTransition(c, outer.Height(36).MinWidth(36).PaddingX(10).Gap(6).AlignItems(ui.Center).Justify(ui.Center).Radius(t.RadiusMD()).Border(1, ui.Transparent).FontSize(14).FontWeight(500).TextColor(t.Foreground))
-					// Keep the source's icon size for ordinary page numbers. Long
-					// native labels need their content width to remain distinguishable.
-					if kind == 0 && len(text) <= 3 || kind != 0 && compact {
-						outer.Width(36).PaddingX(0)
-					}
-					outer.Children(func() {
-						if url != "" {
-							target = ui.Link(c, "", url).Absolute().Left(-1).Top(-1).Right(-1).Bottom(-1).Background(ui.Transparent).TextColor(ui.Transparent)
-						}
-						ui.Row(c).Gap(6).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
-							if kind == 0 && p.PageContent != nil {
-								p.PageContent(c, n, active)
-								return
-							}
-							arrowLeft, arrowRight := "‹", "›"
-							if c.Direction() == ui.RightToLeft {
-								arrowLeft, arrowRight = arrowRight, arrowLeft
-							}
-							if kind == 1 {
-								ui.Text(c, arrowLeft).FontSize(16)
-								if !compact {
-									ui.Text(c, text).SingleLine()
-								}
-							} else if kind == 2 {
-								if !compact {
-									ui.Text(c, text).SingleLine()
-								}
-								ui.Text(c, arrowRight).FontSize(16)
-							} else {
-								ui.Text(c, text).SingleLine()
-							}
-						})
-					})
-					target.Label(accessible).Disabled(disabled || p.Disabled).FocusRing(false).Cursor(ui.CursorPointer)
-					if active {
-						target.Current(ui.CurrentPage)
-						outer.Border(1, t.Border).Background(t.Background)
-					}
-					if !target.IsDisabled() && (target.Hovered() || target.Pressed()) {
-						outer.Background(t.Muted)
-					}
-					if target.FocusVisible() {
-						outer.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-					}
-					if target.IsDisabled() {
-						outer.Opacity(.5)
-					}
-					if target.Clicked() && !target.IsDisabled() {
-						choose(n)
+					if paginationControl(child, kind, text, props).Changed() && !root.IsDisabled() {
+						*page = n
 					}
 				})
 			}
-			previous, previousLabel := p.PreviousText, p.PreviousLabel
-			if previous == "" {
-				previous = "Previous"
-			}
-			if previousLabel == "" {
-				previousLabel = "Go to previous page"
-			}
-			next, nextLabel := p.NextText, p.NextLabel
-			if next == "" {
-				next = "Next"
-			}
-			if nextLabel == "" {
-				nextLabel = "Go to next page"
-			}
 			if !p.HidePreviousNext {
-				button(1, max(1, before-1), previous, previousLabel, before <= 1)
+				button(paginationPrevious, max(1, before-1), p.PreviousText, p.PreviousLabel, before <= 1)
 			}
 			last := 0
 			for _, n := range numbers {
 				if last > 0 && n-last > 1 {
-					ui.Box(c).Key(paginationKey{3, n}).Size(36, 36).Center().AccessHidden(true).Children(func() { ui.Text(c, "…").FontSize(16) })
+					PaginationEllipsis(current.Key(paginationKey{3, n}))
 				}
 				pageLabel := "Page " + strconv.Itoa(n)
 				if p.PageLabel != nil {
 					pageLabel = p.PageLabel(n)
 				}
-				button(0, n, strconv.Itoa(n), pageLabel, false)
+				button(paginationNumber, n, strconv.Itoa(n), pageLabel, false)
 				last = n
 			}
 			if !p.HidePreviousNext {
@@ -250,7 +175,7 @@ func PaginationWith(c *ui.Context, page *int, p PaginationProps) ui.Element {
 				if target < p.Pages {
 					target++
 				}
-				button(2, target, next, nextLabel, before >= p.Pages)
+				button(paginationNext, target, p.NextText, p.NextLabel, before >= p.Pages)
 			}
 		})
 	})
