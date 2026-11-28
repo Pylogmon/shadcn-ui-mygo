@@ -2,6 +2,20 @@
 
 `control.Button` 提供 Default、Secondary、Outline、Ghost、Soft、Link 六种变体；`control.StyleButton` 可将同样的外观应用到原生菜单或对话框触发器。
 
+## 按钮样式
+
+Gallery 的 **Button style** 可切换 Vega、Nova、Maia、Lyra、Mira、Luma、Rhea 和 Sera。各样式使用固定上游的按钮高度、间距、图标尺寸、圆角、描边背景和焦点环。Sera 绘制大写字样，辅助技术继续读取原标签。按钮组的外角沿用对应样式。选择随 Gallery 预设保存，也可以撤销和重做。
+
+```go
+design := theme.Controller{ButtonStyle: theme.ButtonMira}
+design.Apply(c)
+control.Button(c, "应用", control.ButtonProps{})
+```
+
+局部预览可设置 `theme.Tokens.ButtonStyle` 并用 `theme.Scope` 应用。未指定时使用 Vega。这一设置覆盖按钮及按钮组外角。 [固定样式对照](../pkg/control/testdata/shadcn-button-styles/README.md)
+
+## 颜色与变体
+
 ```go
 // Soft 默认使用当前主题的 Primary 色。
 control.Button(c, "查看详情", control.ButtonProps{Variant: control.Soft})

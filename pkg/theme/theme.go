@@ -95,10 +95,11 @@ const (
 // Apply belongs at the beginning of each frame, before any theme override.
 // Public fields may be changed by controls on the UI thread.
 type Controller struct {
-	Mode       Mode       `json:"mode"`
-	Preset     string     `json:"preset"`
-	MenuColor  MenuColor  `json:"menuColor,omitempty"`
-	MenuAccent MenuAccent `json:"menuAccent,omitempty"`
+	Mode        Mode        `json:"mode"`
+	Preset      string      `json:"preset"`
+	MenuColor   MenuColor   `json:"menuColor,omitempty"`
+	MenuAccent  MenuAccent  `json:"menuAccent,omitempty"`
+	ButtonStyle ButtonStyle `json:"buttonStyle,omitempty"`
 	// Radius is in DIPs. Zero keeps the theme default; RadiusOverride can
 	// explicitly select square corners.
 	Radius         float32  `json:"radius,omitempty"`
@@ -123,6 +124,7 @@ func (s *Controller) Resolve(systemDark bool) *Tokens {
 		dark = true
 	}
 	t := Preset(s.Preset, dark)
+	t.ButtonStyle = s.ButtonStyle
 	if s.Radius > 0 {
 		t.Radius = s.Radius
 	}
@@ -195,6 +197,9 @@ func (s *Controller) Toggle(systemDark bool) {
 }
 
 func (s *Controller) validate() error {
+	if err := s.ButtonStyle.Validate(); err != nil {
+		return err
+	}
 	if err := (MenuOptions{Color: s.MenuColor, Accent: s.MenuAccent}).Validate(); err != nil {
 		return err
 	}

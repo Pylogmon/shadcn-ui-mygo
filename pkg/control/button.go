@@ -8,6 +8,8 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/bidi"
 )
 
@@ -84,31 +86,23 @@ func Button(c *ui.Context, label string, p ButtonProps) ui.Element {
 // StyleButton also styles a native menu or dialog trigger without replacing its behavior.
 func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.Element {
 	t := theme.TokensOf(c)
-	h, px := metrics(p.Size)
-	reference, lineHeight := float32(14), float32(20.0/14)
-	if p.Size == ExtraSmall || p.Size == IconExtraSmall {
-		reference, lineHeight = 12, 4.0/3
+	style := t.ButtonStyle.Normalized()
+	profile := buttonStyleProfiles[style]
+	m := profile.size(p.Size)
+	font := theme.ControlFontSize(c, m.font, p.FontSize)
+	// Compact profiles use the space left by their default line as padding.
+	padding := min(8, max(0, m.height-m.font*m.lineHeight))
+	h := max(m.height, font*m.lineHeight+padding)
+	radius := t.Radius * m.radiusScale
+	if m.radiusMax > 0 {
+		radius = min(radius, m.radiusMax)
 	}
-	font := theme.ControlFontSize(c, reference, p.FontSize)
-	h = max(h, font*lineHeight+8)
-	motion.ApplyTransition(c, b.Height(h).PaddingX(px).Gap(6).Radius(t.RadiusMD()).FontSize(font).LineHeight(lineHeight).FontWeight(500).
+	motion.ApplyTransition(c, b.Height(h).PaddingX(m.padding).Gap(m.gap).Radius(radius).FontSize(font).LineHeight(m.lineHeight).FontWeight(500).
 		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 		Disabled(p.Disabled || p.Loading).Busy(p.Loading).Invalid(p.Invalid).FocusRing(false))
-	if p.Size == ExtraSmall || p.Size == IconExtraSmall {
-		b.Gap(4).Radius(min(t.RadiusMD(), 8))
-	} else if p.Size == Small || p.Size == IconSmall {
-		b.Radius(min(t.RadiusMD(), 10))
-		if p.Size == Small {
-			b.Gap(4)
-		}
-	}
 	iconOnly := p.Size == Icon || p.Size == IconExtraSmall || p.Size == IconSmall || p.Size == IconLarge
 	if !iconOnly && (p.Icon != nil || p.Loading) {
-		inset := float32(8)
-		if p.Size == ExtraSmall || p.Size == Small {
-			inset = 6
-		}
-		b.PaddingStart(inset)
+		b.PaddingStart(m.leading)
 	}
 	accent := t.Primary
 	if p.Color != nil {
@@ -124,10 +118,8 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 	case Secondary:
 		bg, fg = t.Secondary, t.SecondaryForeground
 	case Outline:
-		bg, fg, border = t.Background, t.Foreground, t.Border
-		if t.Dark {
-			bg, border = t.Input.Alpha(.3), t.Input
-		}
+		bg, border = buttonOutline(t, style, false)
+		fg = t.Foreground
 		if customColor {
 			bg, fg, border = ui.Transparent, accent, accent
 		}
@@ -152,14 +144,12 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 				if t.Dark {
 					bg = accent.Alpha(.2)
 				}
+			} else if p.Variant == Outline {
+				bg, border = buttonOutline(t, style, true)
 			} else {
 				bg, fg = t.Muted, t.Foreground
 				if t.Dark {
-					if p.Variant == Outline {
-						bg = t.Input.Alpha(.5)
-					} else {
-						bg = t.Muted.Alpha(.5)
-					}
+					bg = t.Muted.Alpha(.5)
 				}
 			}
 		case Soft:
@@ -206,12 +196,18 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 		}
 	}
 	b.Background(bg).TextColor(fg).Border(1, border)
+	if style == theme.ButtonVega && p.Variant == Outline && !customColor {
+		b.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+	}
 	if p.Invalid {
-		b.Border(1, t.Destructive)
-		b.Shadow(0, 0, 0, 3, t.Destructive.Alpha(.2))
+		dangerBorder, alpha := t.Destructive, float32(.2)
+		if t.Dark {
+			dangerBorder, alpha = dangerBorder.Alpha(.5), .4
+		}
+		b.Border(1, dangerBorder).Shadow(0, 0, 0, profile.ringWidth, t.Destructive.Alpha(alpha))
 	}
 	if b.FocusVisible() {
-		ring := t.Ring.Alpha(.5)
+		ring := t.Ring.Alpha(profile.ringAlpha)
 		border = t.Ring
 		if p.Variant == Soft || customColor || p.Invalid {
 			color := accent
@@ -227,13 +223,21 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 		if c.Preferences().HighContrast && !p.Invalid {
 			border, ring = t.Ring, t.Ring.Alpha(.5)
 		}
-		b.Border(1, border).Shadow(0, 0, 0, 3, ring)
+		b.Border(1, border).Shadow(0, 0, 0, profile.ringWidth, ring)
 	}
 	if iconOnly {
 		b.Width(h)
 	}
 	if p.Label != "" {
 		b.Label(p.Label)
+	}
+	caption := label
+	if profile.uppercase {
+		b.FontWeight(600).LetterSpacing(font * .1)
+		caption = cases.Upper(language.Make(c.Locale())).String(label)
+		if p.Label == "" && label != "" {
+			b.Label(label)
+		}
 	}
 	if p.Disabled {
 		b.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
@@ -243,27 +247,63 @@ func StyleButton(c *ui.Context, b ui.Element, label string, p ButtonProps) ui.El
 	}
 	b.Children(func() {
 		if p.Loading {
-			indicator.Spinner(c, indicator.Props{Decorative: true})
+			indicator.Spinner(c, indicator.Props{Decorative: true, Size: m.icon})
 		} else if p.Icon != nil {
-			size := float32(16)
-			if p.Size == ExtraSmall || p.Size == IconExtraSmall {
-				size = 12
-			}
-			ui.Icon(c, p.Icon).Size(size, size)
+			ui.Icon(c, p.Icon).Size(m.icon, m.icon)
 		}
-		if label != "" {
-			text := ui.Text(c, label).SingleLine()
-			if buttonHasRTLText(label) {
+		if caption != "" {
+			text := ui.Text(c, caption).SingleLine()
+			if buttonHasRTLText(caption) {
 				// Shape RTL runs without re-breaking at their measured width.
 				// A constrained button still clips the caption to its own box.
 				text.NoWrap().ClipX()
 			}
-			if p.Variant == Link && b.Hovered() && !p.Disabled && !p.Loading {
+			if p.Variant == Link && (style == theme.ButtonSera || b.Hovered() && !p.Disabled && !p.Loading) {
 				text.Underline().UnderlineOffset(4)
 			}
 		}
 	})
 	return ButtonGroupItem(c, b)
+}
+
+func buttonOutline(t *theme.Tokens, style theme.ButtonStyle, active bool) (fill, border ui.Color) {
+	fill, border = t.Background, t.Border
+	switch style {
+	case theme.ButtonMaia:
+		if active {
+			return t.Input.Alpha(.5), border
+		}
+		return t.Input.Alpha(.3), border
+	case theme.ButtonMira:
+		if active {
+			return t.Input.Alpha(.5), border
+		}
+		if t.Dark {
+			return t.Input.Alpha(.3), border
+		}
+		return ui.Transparent, border
+	case theme.ButtonLuma, theme.ButtonRhea, theme.ButtonSera:
+		if t.Dark {
+			if active {
+				return t.Input.Alpha(.3), border
+			}
+			return ui.Transparent, border
+		}
+		if style == theme.ButtonSera {
+			fill = ui.Transparent
+		}
+	default:
+		if t.Dark {
+			if active {
+				return t.Input.Alpha(.5), t.Input
+			}
+			return t.Input.Alpha(.3), t.Input
+		}
+	}
+	if active {
+		fill = t.Muted
+	}
+	return fill, border
 }
 
 func buttonHasRTLText(label string) bool {

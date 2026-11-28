@@ -29,6 +29,7 @@ type Tokens struct {
 	SidebarAccent, SidebarAccentForeground   ui.Color
 	SidebarBorder, SidebarRing               ui.Color
 	Radius, FontSize, Spacing                float32
+	ButtonStyle                              ButtonStyle
 }
 
 // Light and Dark return independent copies of the pinned registry Neutral

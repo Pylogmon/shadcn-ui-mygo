@@ -291,6 +291,16 @@ func (s *State) customizer(c *ui.Context, compact bool, preview *theme.Tokens) {
 		})
 		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(14).Gap(14).Children(func() {
+				styles := theme.ButtonStyles()
+				buttonStyles := make([]string, len(styles))
+				for i, style := range styles {
+					buttonStyles[i] = string(style)
+				}
+				s.choice(c, "Button style", string(s.Config.ButtonStyle.Normalized()), buttonStyles, func(v string) {
+					p := s.Config
+					p.ButtonStyle = theme.ButtonStyle(v)
+					_ = s.ApplyPreset(p)
+				})
 				s.choice(c, "Base color", s.Config.Base, baseColors, func(v string) { p := s.Config; p.Base = v; _ = s.ApplyPreset(p) })
 				s.choice(c, "Theme", s.Config.Accent, theme.Presets(), func(v string) { p := s.Config; p.Accent = v; _ = s.ApplyPreset(p) })
 				s.choice(c, "Chart color", s.Config.Chart, theme.Presets(), func(v string) { p := s.Config; p.Chart = v; _ = s.ApplyPreset(p) })

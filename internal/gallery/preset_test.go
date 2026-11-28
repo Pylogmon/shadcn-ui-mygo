@@ -126,6 +126,44 @@ func TestCreatorNativeChoiceChangesPreviewAndCanUndo(t *testing.T) {
 	}
 }
 
+func TestCreatorButtonStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
+	s := New()
+	s.Config.NativeMenus = true
+	r := ui.NewTester(s.View, 1280, 900)
+	height := func() float32 {
+		t.Helper()
+		button, ok := r.AccessByRole(ui.RoleButton, "Create account")
+		if !ok {
+			t.Fatal("missing native preview button")
+		}
+		return button.Bounds.H
+	}
+	if got := height(); got != 36 {
+		t.Fatalf("default preview height %f", got)
+	}
+	field, ok := r.AccessByRole(ui.RoleMenuButton, "Button style")
+	if !ok {
+		t.Fatal("missing native style selector")
+	}
+	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	if err := r.ChooseMenuItem("Mira"); err != nil {
+		t.Fatal(err)
+	}
+	if got := height(); got != 28 || s.Config.ButtonStyle != theme.ButtonMira {
+		t.Fatalf("style choice left the preview at %f with %q", got, s.Config.ButtonStyle)
+	}
+	preset, err := ParsePreset(s.ExportPreset())
+	if err != nil || preset.ButtonStyle != theme.ButtonMira || preset.Tokens(true).ButtonStyle != theme.ButtonMira {
+		t.Fatalf("style was lost in preset round trip: %q %v", preset.ButtonStyle, err)
+	}
+	if err := r.Click("Undo design change"); err != nil {
+		t.Fatal(err)
+	}
+	if got := height(); got != 36 || s.Config.ButtonStyle.Normalized() != theme.ButtonVega {
+		t.Fatalf("undo did not restore the Vega preview: %f %q", got, s.Config.ButtonStyle)
+	}
+}
+
 func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	s := New()
 	r := ui.NewTester(s.View, 1280, 900)

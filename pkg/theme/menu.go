@@ -170,6 +170,7 @@ func menuThemeFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) *ui.Theme {
 		if m.hasInverted {
 			m.Tokens = m.inverted
 			m.Tokens.Radius, m.Tokens.FontSize, m.Tokens.Spacing = root.Radius, root.FontSize, root.Spacing
+			m.Tokens.ButtonStyle = root.ButtonStyle
 		} else if !root.Dark && len(options) > 0 {
 			panic("theme: inverted menu color needs matching InvertedTokens in a custom light scope")
 		}
