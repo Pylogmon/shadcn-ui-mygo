@@ -155,7 +155,7 @@ func avatar(c *ui.Context, p AvatarProps, grouped bool) ui.Element {
 					badge.Size = 12
 				}
 			}
-			avatarBadge(c, badge, size > 24).Absolute().Right(0).Bottom(0).AccessHidden(true)
+			avatarBadge(c, badge, size > 24).Absolute().End(0).Bottom(0).AccessHidden(true)
 		}
 	})
 	return root
@@ -165,6 +165,7 @@ type AvatarBadgeProps struct {
 	Label   string
 	Icon    *ui.SVG
 	Size    float32
+	Color   *ui.Color // nil uses Primary
 	Content func(*ui.Context)
 }
 
@@ -178,7 +179,12 @@ func avatarBadge(c *ui.Context, p AvatarBadgeProps, showIcon bool) ui.Element {
 	if size <= 0 || math.IsNaN(float64(size)) || math.IsInf(float64(size), 0) {
 		size = 10
 	}
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).Background(t.Primary).TextColor(t.PrimaryForeground).
+	background, foreground := t.Primary, t.PrimaryForeground
+	if p.Color != nil {
+		background = *p.Color
+		foreground = theme.EnsureContrast(foreground, theme.ResolveSurface(c, p.Color), 3)
+	}
+	return ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).Background(background).TextColor(foreground).
 		Shadow(0, 0, 0, 2, t.Background).Center().Role(ui.RoleImage).Label(p.Label).Children(func() {
 		if !showIcon {
 			return
@@ -202,6 +208,7 @@ type AvatarGroupProps struct {
 	// Overlap defaults to 8 DIPs, as the upstream -space-x-2 group.
 	Overlap      float32
 	CountLabel   func(int) string
+	CountIcon    *ui.SVG // replaces the number when CountContent is nil
 	CountContent func(*ui.Context, int)
 }
 
@@ -244,7 +251,7 @@ func AvatarGroup(c *ui.Context, p AvatarGroupProps) ui.Element {
 			if visible > 0 && scale == AvatarDefault && size <= 0 {
 				scale, size = p.Items[0].Scale, p.Items[0].Size
 			}
-			AvatarGroupCount(c.Key(avatarGroupCountKey{}), more, AvatarGroupCountProps{Label: label, Scale: scale, Size: size, Content: p.CountContent})
+			AvatarGroupCount(c.Key(avatarGroupCountKey{}), more, AvatarGroupCountProps{Label: label, Scale: scale, Size: size, Icon: p.CountIcon, Content: p.CountContent})
 		}
 	})
 	return root
@@ -254,6 +261,7 @@ type AvatarGroupCountProps struct {
 	Label   string
 	Size    float32
 	Scale   AvatarSize
+	Icon    *ui.SVG // replaces the number when Content is nil
 	Content func(*ui.Context, int)
 }
 
@@ -268,6 +276,14 @@ func AvatarGroupCount(c *ui.Context, count int, p AvatarGroupCountProps) ui.Elem
 		Shadow(0, 0, 0, 2, t.Background).Center().Role(ui.RoleImage).Label(label).Children(func() {
 		if p.Content != nil {
 			p.Content(c, count)
+		} else if p.Icon != nil {
+			iconSize := float32(16)
+			if size <= 24 {
+				iconSize = 12
+			} else if size >= 40 {
+				iconSize = 20
+			}
+			ui.Icon(c, p.Icon).Size(iconSize, iconSize).AccessHidden(true)
 		} else {
 			font := float32(14)
 			if size <= 24 {
