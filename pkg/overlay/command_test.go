@@ -477,6 +477,62 @@ func TestCommandLoadingReportsNativeProgress(t *testing.T) {
 	}
 }
 
+func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
+	query := ""
+	items := []CommandItem{
+		{Label: "Open help", Group: "Help", ForceMount: true},
+		{Label: "Locked help", Group: "Help", ForceMount: true, Disabled: true},
+		{Label: "Open project", Group: "Projects"},
+		{Label: "Close project", Group: "Projects"},
+	}
+	var picked []string
+	const maxHeight = 112
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			Items: items, AutoFocus: true, MaxHeight: maxHeight,
+			Filter: func(item CommandItem, query string) float64 {
+				if item.ForceMount {
+					t.Fatal("force-mounted actions should bypass the filter")
+				}
+				if query == "project" && item.Label == "Open project" {
+					return 1
+				}
+				return 0
+			},
+			OnSelect: func(item CommandItem) { picked = append(picked, item.Value) },
+		})
+	}), 320, 250)
+	requireCommandHighlight(t, r, "Open help")
+	query = "unmatched"
+	r.Frame()
+	help := requireCommandHighlight(t, r, "Open help")
+	status, hasStatus := r.AccessByRole(ui.RoleStatus, "No results found.")
+	list, hasList := r.AccessByRole(ui.RoleListBox, "Commands")
+	if !hasStatus || !hasList || help.Offscreen || help.SetSize != 2 ||
+		list.Bounds.H+status.Bounds.H > maxHeight {
+		t.Fatalf("retained actions and empty state did not fit together: action=%+v status=%+v list=%+v", help, status, list)
+	}
+	if _, ok := r.AccessByRole(ui.RoleHeading, "Help"); !ok {
+		t.Fatal("the retained action lost its group heading")
+	}
+	r.Key(0, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open help")
+	r.Key(0, ui.KeyEnter)
+	if len(picked) != 1 || picked[0] != "Open help" || query != "unmatched" {
+		t.Fatalf("the fallback action did not use native selection: picked=%v query=%q", picked, query)
+	}
+	query = "project"
+	r.Frame()
+	if match := requireCommandHighlight(t, r, "Open project"); match.SetSize != 3 {
+		t.Fatalf("positive matches or retained items disappeared: %+v", match)
+	}
+	if _, ok := r.AccessByRole(ui.RoleStatus, "No results found."); ok {
+		t.Fatal("the status stayed visible with a matching result")
+	}
+	r.Key(ui.Alt, ui.KeyDown)
+	requireCommandHighlight(t, r, "Open help")
+}
+
 func TestCommandPointerSelectionKeepsNativeInputAndDoesNotOverrideKeyboard(t *testing.T) {
 	query, chosen := "", ""
 	r := ui.NewTester(view(func(c *ui.Context) {

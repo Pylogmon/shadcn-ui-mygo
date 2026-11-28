@@ -25,6 +25,9 @@ type CommandItem struct {
 	Icon                                            *ui.SVG
 	Disabled, Separator, Checked                    bool
 	Binding                                         *CommandBinding
+	// ForceMount keeps this command in the virtual list during filtering.
+	// It stays selectable but is excluded from the matching result count.
+	ForceMount bool
 }
 
 type CommandProps struct {
@@ -88,6 +91,7 @@ type commandState struct {
 func commandEntries(p CommandProps, query string) []commandEntry {
 	entries := make([]commandEntry, 0, len(p.Items))
 	occurrences := make(map[commandKey]int)
+	filtering := query != "" && !p.NoFilter
 	separator := false
 	for _, item := range p.Items {
 		if item.Separator {
@@ -110,19 +114,21 @@ func commandEntries(p CommandProps, query string) []commandEntry {
 		key.ordinal = occurrences[key]
 		occurrences[commandKey{explicit: key.explicit, value: key.value}]++
 		score := 1.0
-		if !p.NoFilter && query != "" {
-			if p.Filter != nil {
+		if filtering {
+			if item.ForceMount {
+				score = 0
+			} else if p.Filter != nil {
 				score = p.Filter(item, query)
 			} else {
 				score = commandDefaultScore(item, query)
 			}
 		}
-		if score > 0 && !math.IsNaN(score) {
+		if item.ForceMount || score > 0 && !math.IsNaN(score) {
 			entries = append(entries, commandEntry{item: item, key: key, score: score, separator: separator && len(entries) > 0 && strings.TrimSpace(query) == ""})
 			separator = false
 		}
 	}
-	if query != "" && !p.NoFilter {
+	if filtering {
 		groupScores := make(map[string]float64)
 		groupOrder := make(map[string]int)
 		groupSeparators := make(map[string]bool)
@@ -479,20 +485,29 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		// Prefix headings/separators keep native virtual row identities and AX set
 		// positions counting commands rather than decorative section rows.
 		height := float32(8)
+		hasMatch := false
 		for _, entry := range s.items {
 			height += commandEntryHeight(entry, s.rowHeight)
-		}
-		if p.Loading || len(s.items) == 0 {
-			height = 80
-		}
-		s.height = min(height, maxHeight)
-		listLabel := p.ListLabel
-		if listLabel == "" {
-			listLabel = "Commands"
+			hasMatch = hasMatch || !entry.item.ForceMount
 		}
 		count := len(s.items)
 		if p.Loading {
 			count = 0
+		}
+		statusHeight := min(80, maxHeight)
+		listBudget := maxHeight
+		if count == 0 {
+			listBudget = 0
+		} else if !hasMatch {
+			// Share the existing result viewport with the empty state while
+			// keeping the retained actions usable in a short dialog.
+			statusHeight = min(statusHeight, maxHeight/3)
+			listBudget -= statusHeight
+		}
+		s.height = min(height, listBudget)
+		listLabel := p.ListLabel
+		if listLabel == "" {
+			listLabel = "Commands"
 		}
 		list := ui.List(c, &s.list, count).Height(s.height).FillWidth().Padding(4).Gap(0).Role(ui.RoleListBox).Label(listLabel).Busy(p.Loading).Scrollbars(p.ShowScrollbar)
 		input.Controls(list)
@@ -583,12 +598,10 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 			})
 		})
 		if p.Loading {
-			list.Height(0)
-			commandLoading(c, p, min(80, maxHeight))
-		} else if len(s.items) == 0 {
+			commandLoading(c, p, statusHeight)
+		} else if !hasMatch {
 			// A status outside the list is never a selectable synthetic command.
-			list.Height(0)
-			ui.Column(c).Height(min(80, maxHeight)).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleStatus).Children(func() {
+			ui.Column(c).Height(statusHeight).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleStatus).Children(func() {
 				if p.EmptyContent != nil {
 					p.EmptyContent(c)
 				} else {

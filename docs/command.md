@@ -33,6 +33,8 @@ Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有�
 
 `Filter` 返回正数匹配分数，组内按分数稳定排序，分组按最高分排序，未分组结果位于分组之前。空查询保持注册顺序并绕过过滤器，清空后恢复原顺序。`NoFilter` 让应用自行提供过滤后的结果。`Loading` 显示加载状态并暂停选择，`Disabled` 禁止输入/选择，`EmptyContent` / `LoadingContent` 可自定义状态内容。
 
+给 `CommandItem` 设置 `ForceMount: true`，可以在过滤时保留「打开帮助」之类的常驻动作。带分组的常驻项保留组标题，整组常驻时为各项设置这个选项。搜索排序时常驻项位于组内的匹配项之后，彼此保留原顺序。普通命令都未匹配时，空状态与常驻动作一起显示，并共享 `MaxHeight`。常驻项仍遵守禁用和加载状态。[cmdk 1.1.1 常驻项](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L625-L644)
+
 `Loading` 保留搜索框编辑，并提供原生进度条语义。`LoadingProgress` 可传入 0 至 100 的百分比指针，nil、负数和非有限值表示进度未知，大于 100 的数值按 100 处理。`LoadingLabel` 指定辅助技术读取的名称，默认沿用可见的 `LoadingText`。使用 `LoadingContent` 时，自定义内容负责显示，进度和名称由外层进度条统一提供。[cmdk 1.1.1 加载状态](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L848-L867)
 
 `ItemContent` 用当前虚拟行的Context构建非交互内容；行高由 `RowHeight` 约束，有Description时至少48 DIP。含交互按钮、编辑器等的复杂行应使用独立组合而非嵌入选项。分组与分隔符和行一起虚拟化，不会创建不可见结果的无障碍节点。
