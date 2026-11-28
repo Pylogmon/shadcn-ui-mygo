@@ -481,6 +481,124 @@ func TestDrawerScrollBoundariesDoNotDragOrDismiss(t *testing.T) {
 	}
 }
 
+func TestDrawerTouchPassesFromContentScrollToPanel(t *testing.T) {
+	for _, side := range []Placement{Bottom, Top} {
+		t.Run(map[Placement]string{Bottom: "bottom", Top: "top"}[side], func(t *testing.T) {
+			open, dismissed := true, 0
+			r := ui.NewTesterWith(view(func(c *ui.Context) {
+				Drawer(c, &open, DrawerProps{Title: "Swipe from the body", Side: side, Size: 360,
+					OnBeforeDismiss: func(reason ModalDismissReason) bool {
+						if reason == ModalDismissSwipe {
+							dismissed++
+						}
+						return true
+					},
+				}, func() {
+					for i := 0; i < 24; i++ {
+						ui.Text(c, fmt.Sprintf("Touch row %02d", i)).Height(30).Shrink(0)
+					}
+				})
+			}), 600, 650, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			body, _ := r.Access("Drawer content")
+			start, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
+			sign := float32(1)
+			if side == Top {
+				sign = -1
+			}
+			nearEdge := body.Bounds.Y + 32
+			if side == Top {
+				nearEdge = body.Bounds.Y + body.Bounds.H - 32
+			}
+			x, y := body.Bounds.X+100, nearEdge
+			if side == Top {
+				r.Scroll(x, y, 0, 5000)
+			}
+			var id uint64
+			begin := func() {
+				id++
+				r.Scroll(x, y, 0, sign*60)
+				r.TouchDown(id, x, y)
+				r.FingerDown(x, y)
+			}
+			move := func(distance float32) {
+				r.TouchMove(id, x, y+sign*distance)
+				r.FingerMove(x, y+sign*distance)
+				r.Advance(16 * time.Millisecond)
+			}
+			begin()
+			move(20)
+			move(55)
+			beforeEdge, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
+			if beforeEdge.Bounds.Y != start.Bounds.Y {
+				t.Fatalf("panel moved before the body reached its edge: start=%v got=%v", start.Bounds.Y, beforeEdge.Bounds.Y)
+			}
+			move(105)
+			held, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
+			if !open || sign*(held.Bounds.Y-start.Bounds.Y) < 24 {
+				t.Fatalf("the rest of the drag should move the panel at the edge: start=%v got=%v", start.Bounds.Y, held.Bounds.Y)
+			}
+			r.TouchCancel(id)
+			r.FingerCancel()
+			restored, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
+			if !open || dismissed != 0 || restored.Bounds.Y != start.Bounds.Y {
+				t.Fatalf("cancel should restore the drawer without a dismissal: open=%v dismissals=%d at=%v", open, dismissed, restored.Bounds.Y)
+			}
+			begin()
+			move(20)
+			move(55)
+			move(240)
+			r.Advance(200 * time.Millisecond)
+			r.TouchUp(id, x, y+sign*240)
+			r.FingerUp(x, y+sign*240)
+			if open || dismissed != 1 {
+				t.Fatalf("release past the dismissal threshold should close once: open=%v dismissals=%d", open, dismissed)
+			}
+		})
+	}
+}
+
+func TestDrawerTouchKeepsNativeNestedContentGestures(t *testing.T) {
+	open, clicks := true, 0
+	var inner ui.ScrollState
+	r := ui.NewTesterWith(view(func(c *ui.Context) {
+		Drawer(c, &open, DrawerProps{Title: "Drawer with nested scroll", Size: 360}, func() {
+			ui.Scroll(c).FillWidth().Height(130).Shrink(0).Label("Nested drawer list").TrackScroll(&inner).Children(func() {
+				if ui.Button(c, "Nested action").Clicked() {
+					clicks++
+				}
+				ui.Box(c).Height(600).Shrink(0)
+			})
+			ui.Box(c).Height(600).Shrink(0)
+		})
+	}), 600, 650, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	nested, _ := r.Access("Nested drawer list")
+	start, _ := r.AccessByRole(ui.RoleDialog, "Drawer with nested scroll")
+	x, y := nested.Bounds.X+100, nested.Bounds.Y+45
+	r.Scroll(x, y, 0, 60)
+	r.TouchDown(1, x, y)
+	r.FingerDown(x, y)
+	for _, d := range []float32{20, 55, 140} {
+		r.TouchMove(1, x, y+d)
+		r.FingerMove(x, y+d)
+		r.Advance(16 * time.Millisecond)
+	}
+	r.TouchUp(1, x, y+140)
+	r.FingerUp(x, y+140)
+	r.Advance(time.Second)
+	if result, _ := r.AccessByRole(ui.RoleDialog, "Drawer with nested scroll"); !open || result.Bounds.Y != start.Bounds.Y || inner.Y != 0 {
+		t.Fatalf("nested scrolling should keep the drawer anchored: open=%v drawer=%v inner=%v", open, result.Bounds, inner.Y)
+	}
+	action, _ := r.AccessByRole(ui.RoleButton, "Nested action")
+	x, y = action.Bounds.X+action.Bounds.W/2, action.Bounds.Y+action.Bounds.H/2
+	r.TouchDown(2, x, y)
+	r.FingerDown(x, y)
+	r.TouchUp(2, x, y)
+	r.FingerUp(x, y)
+	if clicks != 1 || !open {
+		t.Fatalf("the nested action should stay tappable: clicks=%d open=%v", clicks, open)
+	}
+}
+
 func TestDrawerNestedAndExitReversal(t *testing.T) {
 	outer, inner := true, false
 	r := ui.NewTester(view(func(c *ui.Context) {

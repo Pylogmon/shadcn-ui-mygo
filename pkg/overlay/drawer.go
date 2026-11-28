@@ -92,6 +92,7 @@ type drawerState struct {
 	openingSwipe                            *drawerOpeningSwipe
 	previewing                              bool
 	configuration                           string
+	bodySwipe                               drawerBodySwipe
 	nested                                  int
 	frontmost                               drawerFront
 	resizingStack                           bool
@@ -561,21 +562,17 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			s.suspendedFrames++
 		}
 		var draggable ui.Element
-		snap := func(projected ui.Point) ui.Point {
+		releaseSwipe := func(position, released, velocity float32, canceled bool) ui.Point {
 			if !*open {
 				return drawerPoint(closed, side)
 			}
-			released := drawerAxis(s.offset, side)
 			stop := positions.stop(points[s.index])
 			if math.Abs(float64(released-stop)) > .1 {
 				s.followingSwipe = true
 			}
-			if draggable.PressCanceled() || !c.WindowActive() {
+			if canceled || !c.WindowActive() {
 				return drawerPoint(stop, side)
 			}
-			vx, vy, _ := draggable.DragEnded()
-			velocity := drawerAxis(ui.Point{X: vx, Y: vy}, side)
-			position := drawerAxis(projected, side)
 			closeAt := closed - points[0]*(1-closeThreshold)
 			passedClose := position >= closeAt
 			if sequential {
@@ -617,6 +614,11 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			}
 			return drawerPoint(positions.stop(points[s.index]), side)
 		}
+		snap := func(projected ui.Point) ui.Point {
+			vx, vy, _ := draggable.DragEnded()
+			return releaseSwipe(drawerAxis(projected, side), drawerAxis(s.offset, side),
+				drawerAxis(ui.Point{X: vx, Y: vy}, side), draggable.PressCanceled())
+		}
 		canDrag := valid && !disableSwipe && !s.cancelGesture && !measuring && !exitingSwipe && !preview
 		dragEnabled := canDrag && *open
 		if preview {
@@ -634,7 +636,8 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 			shownOffset = drawerPoint(panel.AnimateWith("drawer-offset", drawerAxis(s.offset, side), 450*time.Millisecond, motion.EaseOut), side)
 			panel.Translate(shownOffset.X, shownOffset.Y)
 		}
-		var grip, contents, closeButton ui.Element
+		var grip, contents, closeButton, body ui.Element
+		var bodyScroll *ui.ScrollState
 		panel.Children(func() {
 			stack.rendering = append(stack.rendering, s)
 			defer func() { stack.rendering = stack.rendering[:len(stack.rendering)-1] }()
@@ -722,7 +725,11 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 						if p.NoScroll {
 							ui.Column(c).Grow(1).MinHeight(0).FillWidth().Gap(12).Clip().Children(content)
 						} else {
-							body := ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Label("Drawer content")
+							body = ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Label("Drawer content")
+							if vertical {
+								bodyScroll = ui.Local(body, drawerBodyScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
+								body.TrackScroll(bodyScroll)
+							}
 							if fit {
 								body.MaxHeight(fitLimit)
 							}
@@ -740,6 +747,46 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				closeButton = styledModalClose(c, open, "Close drawer", closeStyle, beforeDismiss)
 			}
 		})
+		touchSwipe := &s.bodySwipe
+		bodyEnabled := dragEnabled && bodyScroll != nil && !p.HandleOnly && s.nested == 0 && c.WindowActive()
+		ended, canceled := touchSwipe.update(c, body, bodyEnabled)
+		bodyDragging := touchSwipe.gesture.claimed && !ended
+		if ended {
+			g := touchSwipe.gesture
+			touchSwipe.gesture = drawerBodyGesture{}
+			if !canceled {
+				touchSwipe.ignoreFlingTo = c.Now().Add(time.Second)
+			}
+			velocity := g.releaseVelocity(c.Now())
+			panel.Jump("drawer-body-offset", g.offset)
+			s.offset = releaseSwipe(ui.Project(g.offset, velocity), g.offset, velocity, canceled)
+			touchSwipe.settling = true
+		}
+		if preview || exitingSwipe || p.HandleOnly || !vertical {
+			touchSwipe.settling = false
+		}
+		if bodyDragging || touchSwipe.settling {
+			// Keep the native panel driver mounted for mouse gestures.
+			// Apply only the difference from its current pose.
+			target := drawerAxis(s.offset, side)
+			value := float32(0)
+			if bodyDragging {
+				value = panel.Jump("drawer-body-offset", touchSwipe.gesture.offset)
+			} else {
+				value = panel.AnimateWith("drawer-body-offset", target, 450*time.Millisecond, motion.EaseOut)
+				touchSwipe.settling = math.Abs(float64(value-target)) > .1 ||
+					math.Abs(float64(drawerAxis(shownOffset, side)-target)) > .1
+			}
+			desired := drawerPoint(value, side)
+			panel.Translate(desired.X-shownOffset.X, desired.Y-shownOffset.Y)
+			shownOffset = desired
+		}
+		if bodyEnabled && (touchSwipe.gesture.active || c.Now().Before(touchSwipe.ignoreFlingTo)) {
+			start := drawerAxis(shownOffset, side)
+			body.HandleInput(func(ev ui.InputEvent) bool {
+				return touchSwipe.pan(ev, bodyScroll, side, start, closed)
+			})
+		}
 		if style.shadow {
 			if s.nested > 0 && side == Bottom {
 				panel.Shadow(0, -20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, -8, 10, -6, ui.RGBA(0, 0, 0, .1))
@@ -770,7 +817,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		}
 		stop := positions.stop(points[s.index])
 		shown := drawerAxis(shownOffset, side)
-		swiping := dragEnabled && draggable.Dragging()
+		swiping := bodyDragging || dragEnabled && draggable.Dragging()
 		s.followingSwipe = s.followingSwipe || swiping
 		atRest := *open && !swiping && math.Abs(float64(shown-stop)) <= .1
 		openedAtRest = !measuring && atRest
@@ -851,7 +898,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				duration = 450 * time.Millisecond
 			}
 			if fit && !stacked && s.fitHeight > 0 {
-				holding := dragEnabled && (p.HandleOnly && handleHeld && handleButton == 0 || !p.HandleOnly && panelHeld && panelButton == 0)
+				holding := bodyDragging || dragEnabled && (p.HandleOnly && handleHeld && handleButton == 0 || !p.HandleOnly && panelHeld && panelButton == 0)
 				if !*open && !preview || holding {
 					// Use the painted height for both this capture and the exit distance.
 					panel.Height(min(fitLimit, s.fitHeight))
@@ -876,7 +923,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 				c.Invalidate()
 			}
 		} else {
-			s.held, s.handleDriver = panelHeld, p.HandleOnly
+			s.held, s.handleDriver = panelHeld || bodyDragging, p.HandleOnly
 			if p.HandleOnly {
 				s.held = handleHeld
 			}
