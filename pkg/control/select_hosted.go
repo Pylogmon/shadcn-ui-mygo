@@ -18,13 +18,25 @@ func (b *SelectScope) HostedTrigger(c *ui.Context, p SelectTriggerProps, placeho
 	if render != nil {
 		content = func(v SelectValueView) { render(c, v) }
 	}
+	s, state := f.s, f.state
 	trigger := b.Trigger(c, p, func() {
 		b.Value(c, SelectValueProps{Placeholder: placeholder}, content)
-	}).HandleInput(f.s.input) // The separate window takes focus and cancels a parent press.
+	}).HandleInput(func(ev ui.InputEvent) bool {
+		// Without a coordinate bridge, wait for the completed click before
+		// opening a separate window that can take focus from the trigger.
+		return s.triggerInput(ev, state.Open, false)
+	})
 	if trigger.IsDisabled() || f.p.ReadOnly {
 		f.state.Open, f.s.open = false, false
 	}
 	return trigger, f.s.openDirection < 0
+}
+
+// HostedOpenedByTouch reports the opening gesture for the current flyout.
+// Call after HostedTrigger to choose placement and interaction in the child.
+func (b *SelectScope) HostedOpenedByTouch() bool {
+	b.f.check()
+	return b.f.s.open && b.f.s.touch
 }
 
 // ObserveHostedValue reports the measured trigger and value boxes in the
@@ -53,7 +65,7 @@ func (b *SelectScope) CaptureHostedPointer() (SelectHostedPointer, bool) {
 	f.check()
 	s, state := f.s, f.state
 	// The child can close the shared model before the parent rebuilds.
-	f.trigger.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, state.Open) })
+	f.trigger.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, state.Open, true) })
 	press := f.s.mousePress
 	if !press.opening || f.trigger.IsDisabled() || !f.s.enabled {
 		return SelectHostedPointer{}, false
@@ -79,8 +91,10 @@ type SelectHostedListProps struct {
 	FontSize    float32
 	MaxHeight   float32
 	OpenFromEnd bool
-	OnTab       func(backward bool)
-	ItemContent func(*ui.Context, Option)
+	// OpenedByTouch keeps pointer hover scroll controls out of a tap-opened list.
+	OpenedByTouch bool
+	OnTab         func(backward bool)
+	ItemContent   func(*ui.Context, Option)
 	// Pointer carries a parent-captured gesture into the current child build.
 	Pointer *SelectHostedPointer
 	// Position consumes the measured local boxes and returns the desired Y
@@ -106,6 +120,7 @@ func (b *SelectScope) HostedList(c *ui.Context, p SelectHostedListProps) ui.Elem
 	s.hosted = true
 	s.enabled = s.enabled && !p.Trigger.Disabled
 	f.resolveInput()
+	s.touch = p.OpenedByTouch && s.open
 	if p.Pointer != nil && !p.Pointer.Canceled && (p.Pointer.Moved || p.Pointer.Released) {
 		f.hostedPointer = p.Pointer
 	}

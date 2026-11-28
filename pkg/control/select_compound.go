@@ -141,6 +141,7 @@ type selectRuntime struct {
 	style                                            theme.Style
 	initialized, closed, open, enabled, multiple     bool
 	legacySkipDisabled, touch                        bool
+	triggerTouch                                     bool
 	active                                           string
 	hasActive                                        bool
 	options                                          []Option
@@ -259,7 +260,9 @@ func selectRoot(c *ui.Context, identity any, state *SelectState, p SelectRootPro
 		}
 	} else if state.Open != s.open {
 		s.resetTypeahead()
-		if !state.Open {
+		if state.Open {
+			s.touch = false
+		} else {
 			s.mousePress.opening = false
 			s.trigger.Focus()
 		}
@@ -296,6 +299,7 @@ func (f *selectFrame) resolveInput() {
 	if s.open != state.Open {
 		s.opening, s.moveFocus, s.reveal = state.Open, state.Open, state.Open
 		if state.Open {
+			s.touch = false
 			s.measured, s.alignedScroll = false, false
 		} else {
 			s.trigger.Focus()
@@ -392,6 +396,7 @@ func (f *selectFrame) setOpen(open bool, reason string) {
 	f.s.resetTypeahead()
 	f.s.opening, f.s.moveFocus, f.s.reveal = open, open, open
 	if open {
+		f.s.touch = false
 		f.s.measured, f.s.alignedScroll = false, false
 	} else {
 		f.s.mousePress.opening = false
@@ -499,18 +504,22 @@ func (s *selectRuntime) move(delta int, edge bool) {
 	}
 }
 
-func (s *selectRuntime) triggerInput(ev ui.InputEvent, open bool) bool {
+func (s *selectRuntime) triggerInput(ev ui.InputEvent, open, captureMouse bool) bool {
 	if ev.Button == 0 {
 		press := &s.mousePress
 		switch ev.Kind {
 		case ui.InputPointerDown:
-			if ev.Pointer == ui.PointerMouse && s.enabled {
+			s.triggerTouch = ev.Pointer == ui.PointerTouch
+			if captureMouse && ev.Pointer == ui.PointerMouse && s.enabled {
 				*press = selectMousePress{started: ev.Time, startY: ev.Y, x: ev.X, y: ev.Y, opening: !open}
-				s.touch, s.openDirection = false, 0
+				s.openDirection = 0
 				s.intents = append(s.intents, selectIntent{kind: "open", open: press.opening, mouse: true, reason: "trigger-press"})
 				return true
 			}
 		case ui.InputPointerMove, ui.InputPointerUp:
+			if ev.Canceled {
+				s.triggerTouch = false
+			}
 			if !press.started.IsZero() {
 				press.moved = press.moved || press.x != ev.X || press.y != ev.Y
 				press.x, press.y = ev.X, ev.Y
@@ -529,9 +538,6 @@ func (s *selectRuntime) triggerInput(ev ui.InputEvent, open bool) bool {
 }
 
 func (s *selectRuntime) input(ev ui.InputEvent) bool {
-	if ev.Kind == ui.InputPointerDown {
-		s.touch = ev.Pointer == ui.PointerTouch
-	}
 	if !s.enabled {
 		return false
 	}
@@ -698,7 +704,7 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 	if p.Render == nil {
 		f.style.Trigger(c, tr, p.Size == Small, selectExtraHeight(p.Size), f.fontSize, 4, invalid)
 	}
-	tr.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, s.open) })
+	tr.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, s.open, true) })
 	if disabled {
 		tr.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
@@ -718,8 +724,15 @@ func (b *SelectScope) Trigger(c *ui.Context, p SelectTriggerProps, children func
 		f.style.Chevron(c).TextColor(t.MutedForeground)
 	})
 	if tr.Clicked() && !s.mousePress.released && s.enabled {
+		opening := !s.open
 		f.s.openDirection = 0
-		f.setOpen(!f.s.open, "trigger-press")
+		f.setOpen(opening, "trigger-press")
+		if opening && s.open {
+			s.touch = s.triggerTouch
+		}
+		s.triggerTouch = false
+	} else if _, held := tr.PressedButton(); !held {
+		s.triggerTouch = false
 	}
 	if p.Render == nil {
 		return ButtonGroupSelectItem(c, tr, invalid)

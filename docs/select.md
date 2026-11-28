@@ -44,7 +44,7 @@ Root 不添加视觉布局，Scope 只在当前构建回调中有效。手写 Co
 
 Select 会在鼠标主键按下时展开。可以按住拖到选项再松手，也可以拖到滚动箭头继续浏览。快速松手会避免误选弹层打开时出现在光标下的行。移到触发器和弹层之外松手会取消这次打开。触摸在松手时打开。
 
-`desktop.SelectWith` 在后端能定位两个窗口时也支持拖选，包括弹层伸出父窗口的部分。按住期间鼠标手势由父窗口处理。松手后，仍打开的弹层接收键盘焦点。坐标不可用时可以用完整点击打开和选择。`NativeSelect` 使用系统单选菜单。真实触摸、输入法候选窗口、跨显示器与辅助技术仍待验收。
+`desktop.SelectWith` 在后端能定位两个窗口时也支持拖选，包括弹层伸出父窗口的部分。按住期间鼠标手势由父窗口处理。松手后，仍打开的弹层接收键盘焦点。坐标不可用时可以用完整点击打开和选择。触摸轻点按配置的方向打开弹层，长列表用手指滑动。再次用键盘或鼠标打开时可恢复选中文字对齐。`NativeSelect` 使用系统单选菜单。真实触摸、输入法候选窗口、跨显示器与辅助技术仍待验收。 [固定版触摸定位规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/select/positioner/SelectPositioner.tsx)
 
 运行 `go run ./examples/select-composition` 或 `make selects-app`，三个操作区覆盖22份固定源例的实际配置及提交、Dialog、NativeSelect 流程。来源映射与边界见 [示例](../examples/select-composition/README.md)。
 

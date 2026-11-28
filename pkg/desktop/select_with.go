@@ -138,8 +138,10 @@ func SelectWith(c *ui.Context, host *Host, key string, state *control.SelectStat
 		profile := theme.TokensOf(c).Style.Normalized()
 		look := selectstyle.Of(profile)
 		s.sync(props, state, p.ListFontSize, profile)
+		touchOpen := scope.HostedOpenedByTouch()
+		alignItem := p.AlignItemWithTrigger && !touchOpen
 		var position func(*ui.Context, control.SelectListGeometry) float32
-		if p.AlignItemWithTrigger && state.Open {
+		if alignItem && state.Open {
 			s.alignment.arrowHeight = look.ArrowHeight()
 			zoom, rtl := c.Zoom(), c.Direction() == ui.RightToLeft
 			scope.ObserveHostedValue(func(trigger, value ui.Rect) {
@@ -170,7 +172,7 @@ func SelectWith(c *ui.Context, host *Host, key string, state *control.SelectStat
 		}
 		if popup.Placement == "" && popup.Align == "" {
 			entry := host.entries[key]
-			if popup.Side == "" && p.AlignItemWithTrigger && entry != nil &&
+			if popup.Side == "" && alignItem && entry != nil &&
 				entry.spec.Placement != menuPlacement("", c.Direction()) && s.alignment.retainsPlacement(entry) {
 				// Exact alignment controls the position of this live surface.
 				// Its native fallback is immutable and can stay on this edge.
@@ -198,7 +200,7 @@ func SelectWith(c *ui.Context, host *Host, key string, state *control.SelectStat
 			generation = oldEntry.generation
 		}
 		popupErr = host.Popover(c, key, anchor, &state.Open, popup, func(child *ui.Context) {
-			buildHostedSelect(child, state, s, view, label, maxHeight, font, fromEnd, position)
+			buildHostedSelect(child, state, s, view, label, maxHeight, font, fromEnd, touchOpen, position)
 		})
 		if current := host.entries[key]; position != nil && current != nil && (current != oldEntry || current.generation != generation) {
 			host.Refresh(key)
@@ -319,7 +321,7 @@ func validSelectFont(size float32) float32 {
 	return size
 }
 
-func buildHostedSelect(c *ui.Context, state *control.SelectState, s *hostedSelectState, view SelectView, label string, maxHeight, font float32, fromEnd bool, position func(*ui.Context, control.SelectListGeometry) float32) {
+func buildHostedSelect(c *ui.Context, state *control.SelectState, s *hostedSelectState, view SelectView, label string, maxHeight, font float32, fromEnd, touchOpen bool, position func(*ui.Context, control.SelectListGeometry) float32) {
 	props := view(c)
 	if props.Root.Options == nil {
 		props.Root.Options = []control.Option{}
@@ -333,7 +335,7 @@ func buildHostedSelect(c *ui.Context, state *control.SelectState, s *hostedSelec
 		}
 		panel := scope.HostedList(c, control.SelectHostedListProps{
 			Label: label, Trigger: props.Trigger, FontSize: font, MaxHeight: maxHeight, OpenFromEnd: fromEnd, ItemContent: props.ItemContent, Position: place,
-			Pointer: pointer,
+			Pointer: pointer, OpenedByTouch: touchOpen,
 			OnTab: func(backward bool) {
 				s.tab = 1
 				if backward {

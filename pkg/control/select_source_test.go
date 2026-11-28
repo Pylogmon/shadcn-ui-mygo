@@ -1586,3 +1586,39 @@ func TestSelectSourceOrdinaryMotionRetainsInertExitAndReverses(t *testing.T) {
 		t.Fatal("reduced close retained an active animation")
 	}
 }
+
+func TestSelectSourceTouchOpeningKeepsItsExitMotion(t *testing.T) {
+	state := SelectState{Value: SelectSelection{"go", true}}
+	var runtime *selectRuntime
+	aligned := false
+	r := tester(func(c *ui.Context) {
+		SelectRoot(c, &state, SelectRootProps{Options: []Option{{Value: "go", Label: "Go"}}}, func(b *SelectScope) {
+			runtime = b.f.s
+			b.Trigger(c, SelectTriggerProps{Label: "Touch motion"}, nil)
+			b.Content(c, SelectContentProps{}, func() {
+				b.List(c, SelectListProps{}, func() { b.Item(c, "go", SelectItemProps{}, nil) })
+			})
+			aligned = b.f.itemAligned
+		})
+	})
+	trigger, ok := r.AccessByRole(ui.RoleComboBox, "Touch motion")
+	if !ok {
+		t.Fatal("missing Select trigger")
+	}
+	x, y := trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2
+	r.FingerDown(x, y)
+	r.FingerUp(x, y)
+	r.Advance(120 * time.Millisecond)
+	if !state.Open || aligned {
+		t.Fatal("touch did not open with ordinary placement")
+	}
+	r.Key(0, ui.KeyEscape)
+	r.Advance(50 * time.Millisecond)
+	if pose := runtime.motion.sample(r.Now()); state.Open || pose.opacity <= 0 || pose.opacity >= 1 {
+		t.Fatalf("touch popup did not retain its exit animation: open=%t pose=%+v", state.Open, pose)
+	}
+	r.Key(0, ui.KeyEnter)
+	if !state.Open || !aligned {
+		t.Fatal("the next keyboard opening did not restore item alignment")
+	}
+}

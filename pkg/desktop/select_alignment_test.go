@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -95,6 +96,93 @@ func TestSelectWithAlignsActualValueAcrossZoomedWindows(t *testing.T) {
 		direction ui.Direction
 	}{{"LTR", ui.LeftToRight}, {"RTL", ui.RightToLeft}} {
 		t.Run(scenario.name, func(t *testing.T) { testSelectAlignmentAcrossWindows(t, scenario.direction) })
+	}
+}
+
+func TestSelectWithTouchOpensBesideTriggerAndKeepsNativeScroll(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		hasOrigin bool
+	}{{"captured mouse available", true}, {"completed click fallback", false}} {
+		t.Run(scenario.name, func(t *testing.T) { testSelectWithTouchOpening(t, scenario.hasOrigin) })
+	}
+}
+
+func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
+	t.Helper()
+	backend := &selectDragBackend{
+		alignedSelectBackend: alignedSelectBackend{work: ui.Rect{W: 650, H: 420}},
+		loseOrigin:           !hasOrigin,
+	}
+	host := NewHostWithBackend(backend)
+	state := control.SelectState{Value: control.SelectSelection{Value: "0", Valid: true}}
+	var options []control.Option
+	for i := range 12 {
+		options = append(options, control.Option{Value: fmt.Sprint(i), Label: fmt.Sprintf("Option %02d", i)})
+	}
+	parent := ui.NewTester(func(c *ui.Context) {
+		c.DisableAnimations()
+		host.BeginFrame()
+		defer host.EndFrame()
+		ui.Column(c).Padding(90, 110).Children(func() {
+			trigger, err := SelectWith(c, host, "touch", &state, SelectWithProps{
+				AlignItemWithTrigger: true, Popup: PopoverProps{Width: 200, Height: 135, MaxHeight: 135},
+			}, func(*ui.Context) SelectViewProps {
+				return SelectViewProps{Root: control.SelectRootProps{Options: options}, Trigger: control.SelectTriggerProps{Label: "Touch choice"}}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			trigger.Width(153)
+		})
+	}, 480, 330)
+	trigger := comboFlowAccess(t, parent, ui.RoleComboBox, "Touch choice").Bounds
+	x, y := trigger.X+23, trigger.Y+trigger.H/2
+	parent.FingerDown(x, y)
+	if state.Open {
+		t.Fatal("touch must wait for a completed tap")
+	}
+	parent.FingerUp(x, y)
+	if !state.Open || backend.surface == nil || backend.surface.spec.ShowInactive {
+		t.Fatalf("touch tap did not open a normal flyout: open=%t surface=%v", state.Open, backend.surface)
+	}
+	touchSurface := backend.surface
+	child := ui.NewTester(touchSurface.view, 200, 135)
+	anchor, content, _ := touchSurface.Geometry()
+	if touchSurface.origins != 0 || content.Y < anchor.Y+anchor.H {
+		t.Fatalf("touch flyout used item alignment: anchor=%+v content=%+v origin updates=%d", anchor, content, touchSurface.origins)
+	}
+	list := comboFlowAccess(t, child, ui.RoleListBox, "Touch choice").Bounds
+	firstY := func() float32 {
+		return comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y
+	}
+	initialY := firstY()
+	child.Move(list.X+list.W/2, list.Y+list.H-3)
+	child.Advance(180 * time.Millisecond)
+	if firstY() != initialY {
+		t.Fatal("a touch opening exposed the mouse-only scroll arrow")
+	}
+	swipeX, swipeY := list.X+list.W/2, list.Y+list.H/2
+	child.FingerDown(swipeX, swipeY)
+	child.FingerMove(swipeX, swipeY-20)
+	child.FingerMove(swipeX, swipeY-60)
+	child.FingerUp(swipeX, swipeY-60)
+	if firstY() >= initialY {
+		t.Fatal("native scrolling did not move the touch list")
+	}
+
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if state.Open {
+		t.Fatal("Escape did not close the touch opening")
+	}
+	parent.Key(0, ui.KeyEnter)
+	if !state.Open || backend.surface == touchSurface {
+		t.Fatal("the keyboard did not open a new flyout")
+	}
+	ui.NewTester(backend.surface.view, 200, 135)
+	if backend.surface.origins == 0 {
+		t.Fatal("the earlier touch opening disabled alignment for the next keyboard opening")
 	}
 }
 
