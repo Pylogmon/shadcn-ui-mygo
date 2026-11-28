@@ -133,6 +133,8 @@ func PaginationWith(c *ui.Context, page *int, p PaginationProps) ui.Element {
 	}
 	root.Children(func() {
 		PaginationContent(c, func(current *ui.Context) {
+			var currentPage ui.Element
+			var boundaryFocused bool
 			button := func(kind paginationControlKind, n int, text, accessible string, disabled bool) {
 				// Previous and next keep an identity independent of destination.
 				keyPage := n
@@ -150,7 +152,14 @@ func PaginationWith(c *ui.Context, page *int, p PaginationProps) ui.Element {
 					if kind == paginationNumber && p.PageContent != nil {
 						props.Content = func(ctx *ui.Context) { p.PageContent(ctx, n, props.Active) }
 					}
-					if paginationControl(child, kind, text, props).Changed() && !root.IsDisabled() {
+					control, target := paginationControl(child, kind, text, props)
+					if props.Active {
+						currentPage = target
+					}
+					if disabled && target.Focused() {
+						boundaryFocused = true
+					}
+					if control.Changed() && !root.IsDisabled() {
 						*page = n
 					}
 				})
@@ -176,6 +185,11 @@ func PaginationWith(c *ui.Context, page *int, p PaginationProps) ui.Element {
 					target++
 				}
 				button(paginationNext, target, p.NextText, p.NextLabel, before >= p.Pages)
+			}
+			if boundaryFocused && !currentPage.IsDisabled() {
+				// The arrow kept its identity but can no longer take keyboard input.
+				currentPage.Focus()
+				c.Invalidate()
 			}
 		})
 	})

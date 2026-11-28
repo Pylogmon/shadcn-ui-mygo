@@ -270,17 +270,76 @@ func TestPaginationPreviousNextKeepNativeFocusAcrossTargets(t *testing.T) {
 	}
 }
 
+func TestPaginationBoundaryKeepsKeyboardFocusOnCurrentPage(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("linked=%t", linked), func(t *testing.T) {
+			zero, page := 0, 2
+			var changes []int
+			p := PaginationProps{Pages: 3, SiblingCount: &zero, BoundaryCount: &zero,
+				OnPageChange: func(n int) { changes = append(changes, n) }}
+			role := ui.RoleButton
+			if linked {
+				p.URL = func(n int) string { return fmt.Sprintf("https://example.com/?page=%d", n) }
+				role = ui.RoleLink
+			}
+			r := routeTester(func(c *ui.Context) {
+				ui.Button(c, "Before pagination")
+				PaginationWith(c, &page, p)
+				ui.Button(c, "After pagination")
+			})
+			for _, step := range []struct {
+				label, current, outside string
+				enter, leave            ui.Modifiers
+				n                       int
+			}{
+				{"Go to next page", "Page 3", "After pagination", ui.Shift, 0, 3},
+				{"Go to previous page", "Page 1", "Before pagination", 0, ui.Shift, 1},
+			} {
+				page = 2
+				r.Frame()
+				routeClick(t, r, step.outside)
+				r.Key(step.enter, ui.KeyTab)
+				if !r.Focused(step.label) {
+					t.Fatalf("Tab did not reach %q", step.label)
+				}
+				r.Key(0, ui.KeyEnter)
+				current, boundary := routeAccess(t, r, role, step.current), routeAccess(t, r, role, step.label)
+				if page != step.n || current.Current != ui.CurrentPage || !current.Focused || !boundary.Disabled || boundary.Focused {
+					t.Errorf("page=%d current flag=%v current focus=%t boundary disabled=%t boundary focus=%t", page, current.Current, current.Focused, boundary.Disabled, boundary.Focused)
+				}
+				r.Key(step.leave, ui.KeyTab)
+				if !r.Focused(step.outside) {
+					t.Errorf("Tab did not leave the pagination for %q", step.outside)
+				}
+			}
+			if !slices.Equal(changes, []int{3, 1}) || linked && len(r.OpenedURLs()) != 2 {
+				t.Fatalf("focus repair replayed an event: changes=%v URLs=%v", changes, r.OpenedURLs())
+			}
+		})
+	}
+}
+
 func TestPaginationCurrentVegaBorderAndRTLArrowPixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			page := 2
-			var reference ui.Rect
+			var outline, outlineHover, ghostHover ui.Rect
+			surface := ui.RGB(225, 233, 241)
 			r := ui.NewTesterWith(func(c *ui.Context) {
 				theme.Scope(c, theme.Preset("neutral", dark)).Children(func() {
 					tokens := theme.TokensOf(c)
-					ui.Column(c).Fill().Padding(20).Gap(12).Background(tokens.Background).Children(func() {
+					border, rest, active, ghost := tokens.Border, tokens.Background, tokens.Muted, tokens.Muted
+					if dark {
+						border, rest, active, ghost = tokens.Input, tokens.Input.Alpha(.3), tokens.Input.Alpha(.5), tokens.Muted.Alpha(.5)
+					}
+					ui.Column(c).Fill().Padding(20).Gap(12).Background(surface).Children(func() {
 						PaginationWith(c, &page, PaginationProps{Pages: 8, Compact: true})
-						ui.Box(c).Size(36, 36).Border(1, tokens.Border).Background(tokens.Background).Draw(func(_ *ui.Painter, b ui.Rect) { reference = b })
+						ui.Row(c).Gap(16).Children(func() {
+							ui.Box(c).Size(36, 36).Border(1, border).Background(rest).Radius(tokens.RadiusMD()).
+								Draw(func(_ *ui.Painter, b ui.Rect) { outline = b })
+							ui.Box(c).Size(36, 36).Background(active).Draw(func(_ *ui.Painter, b ui.Rect) { outlineHover = b })
+							ui.Box(c).Size(36, 36).Background(ghost).Draw(func(_ *ui.Painter, b ui.Rect) { ghostHover = b })
+						})
 					})
 				})
 			}, 700, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
@@ -288,10 +347,24 @@ func TestPaginationCurrentVegaBorderAndRTLArrowPixels(t *testing.T) {
 			if current.W != 36 || current.H != 36 {
 				t.Fatalf("Vega icon metrics=%+v", current)
 			}
-			pixel := func(rect ui.Rect) color.RGBA { return r.Image().RGBAAt(int(rect.X+rect.W/2), int(rect.Y)) }
-			if pixel(current) != pixel(reference) {
-				t.Fatalf("current border does not actually paint themed outline: %v vs %v", pixel(current), pixel(reference))
+			pixel := func(rect ui.Rect, x, y float32) color.RGBA {
+				return r.Image().RGBAAt(int(rect.X+x), int(rect.Y+y))
 			}
+			if border, fill := pixel(current, 18, 0), pixel(current, 4, 18); border != pixel(outline, 18, 0) || fill != pixel(outline, 4, 18) {
+				t.Errorf("current outline=%v/%v want %v/%v", border, fill, pixel(outline, 18, 0), pixel(outline, 4, 18))
+			}
+			if pixel(current, 18, 36) == pixel(outline, 18, 36) {
+				t.Error("current Vega outline is missing its outer shadow")
+			}
+			for _, tc := range []struct{ bounds, reference ui.Rect }{{current, outlineHover},
+				{routeAccess(t, r, ui.RoleButton, "Page 3").Bounds, ghostHover},
+			} {
+				r.Move(tc.bounds.X+4, tc.bounds.Y+18)
+				if got, want := pixel(tc.bounds, 4, 18), pixel(tc.reference, 4, 18); got != want {
+					t.Errorf("hover color=%v want %v", got, want)
+				}
+			}
+			r.Move(5, 5)
 			r.SetDirection(ui.RightToLeft)
 			previous := routeAccess(t, r, ui.RoleButton, "Go to previous page").Bounds
 			next := routeAccess(t, r, ui.RoleButton, "Go to next page").Bounds

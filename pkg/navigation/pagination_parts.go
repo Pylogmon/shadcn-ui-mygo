@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -39,7 +40,7 @@ func PaginationItem(c *ui.Context, content func(*ui.Context)) ui.Element {
 
 func PaginationEllipsis(c *ui.Context) ui.Element {
 	return ui.Box(c).Size(36, 36).Shrink(0).Center().IgnoreInput(true).AccessHidden(true).Children(func() {
-		ui.Text(c, "…").FontSize(16)
+		ui.Icon(c, outlined.MoreHoriz()).Size(16, 16).FontSize(16)
 	})
 }
 
@@ -65,18 +66,21 @@ const (
 // PaginationLink uses a native Link when URL is provided, and a native Button
 // for application-owned actions. Each activation sets Changed on the result.
 func PaginationLink(c *ui.Context, text string, p PaginationLinkProps) ui.Element {
-	return paginationControl(c, paginationNumber, text, p)
+	outer, _ := paginationControl(c, paginationNumber, text, p)
+	return outer
 }
 
 func PaginationPrevious(c *ui.Context, text string, p PaginationLinkProps) ui.Element {
-	return paginationControl(c, paginationPrevious, text, p)
+	outer, _ := paginationControl(c, paginationPrevious, text, p)
+	return outer
 }
 
 func PaginationNext(c *ui.Context, text string, p PaginationLinkProps) ui.Element {
-	return paginationControl(c, paginationNext, text, p)
+	outer, _ := paginationControl(c, paginationNext, text, p)
+	return outer
 }
 
-func paginationControl(c *ui.Context, kind paginationControlKind, text string, p PaginationLinkProps) ui.Element {
+func paginationControl(c *ui.Context, kind paginationControlKind, text string, p PaginationLinkProps) (outer, target ui.Element) {
 	label := p.Label
 	arrow := float32(0)
 	switch kind {
@@ -107,7 +111,6 @@ func paginationControl(c *ui.Context, kind paginationControlKind, text string, p
 	width, _ := c.Size()
 	compact := p.Compact || !p.AlwaysShowText && width < 640
 	t := theme.TokensOf(c)
-	var outer, target ui.Element
 	if p.URL == "" {
 		outer = ui.ButtonBase(c)
 		target = outer
@@ -118,6 +121,10 @@ func paginationControl(c *ui.Context, kind paginationControlKind, text string, p
 		Radius(t.RadiusMD()).Border(1, ui.Transparent).FontSize(14).FontWeight(500).TextColor(t.Foreground))
 	if kind == paginationNumber && utf8.RuneCountInString(text) <= 3 || kind != paginationNumber && compact {
 		outer.Width(36).PaddingX(0)
+	} else if kind == paginationPrevious {
+		outer.PaddingStart(8)
+	} else if kind == paginationNext {
+		outer.PaddingEnd(8)
 	}
 	outer.Children(func() {
 		if p.URL != "" {
@@ -140,20 +147,31 @@ func paginationControl(c *ui.Context, kind paginationControlKind, text string, p
 		})
 	})
 	target.Label(label).Disabled(p.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer)
+	hover := t.Muted
+	if t.Dark {
+		hover = hover.Alpha(.5)
+	}
 	if p.Active {
 		target.Current(ui.CurrentPage)
 		outer.Border(1, t.Border).Background(t.Background)
+		outer.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+		if t.Dark {
+			outer.BorderColor(t.Input).Background(t.Input.Alpha(.3))
+			hover = t.Input.Alpha(.5)
+		}
 	}
 	if target.IsDisabled() {
 		outer.Opacity(.5)
-	} else if target.Hovered() || target.Pressed() {
-		outer.Background(t.Muted)
-	}
-	if target.FocusVisible() {
-		outer.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+	} else {
+		if target.Hovered() || target.Pressed() {
+			outer.Background(hover)
+		}
+		if target.FocusVisible() {
+			outer.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
+		}
 	}
 	if target.Clicked() && !target.IsDisabled() {
 		outer.SetChanged()
 	}
-	return outer
+	return outer, target
 }

@@ -121,8 +121,26 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 		}
 	}
 	choose("Pagination demo (docs)")
-	if page := routeCompositionAccess(t, r, ui.RoleLink, "Page 2"); page.Current != ui.CurrentPage || !r.HasText("…") {
-		t.Fatalf("demo initial active page or trailing ellipsis lost: %+v", page)
+	if page := routeCompositionAccess(t, r, ui.RoleLink, "Page 2"); page.Current != ui.CurrentPage {
+		t.Fatalf("demo initial active page lost: %+v", page)
+	}
+	last := routeCompositionAccess(t, r, ui.RoleLink, "Page 3").Bounds
+	next := routeCompositionAccess(t, r, ui.RoleLink, "Next").Bounds
+	image, midY := r.Image(), int(last.Y+last.H/2)
+	maxDots := 0
+	for y := midY - 3; y <= midY+3; y++ {
+		dots, insideDot := 0, false
+		for x := int(last.X+last.W) + 8; x < int(next.X)-8; x++ {
+			ink := image.RGBAAt(x, y) != image.RGBAAt(x, midY-6)
+			if ink && !insideDot {
+				dots++
+			}
+			insideDot = ink
+		}
+		maxDots = max(maxDots, dots)
+	}
+	if maxDots != 3 {
+		t.Fatalf("trailing pagination ellipsis painted %d dots, want 3", maxDots)
 	}
 	clickRouteComposition(t, r, ui.RoleLink, "Next")
 	r.Key(0, ui.KeyEnter)

@@ -93,10 +93,12 @@ navigation.PaginationWith(c, &page, navigation.PaginationProps{
 
 不提供 URL 时使用原生 Button；提供时使用真实 Link。PaginationWith 返回组合根 Element；兼容入口 Pagination 返回本次用户变化的 bool。受控页码自动夹到一至 Pages，夹取本身不报告用户事件；零页显示空导航，负页数、nil 页码或不合法生成窗口标记 Invalid。
 
-SiblingCount/BoundaryCount 的指针允许明确配置零；旧 Siblings 零值仍默认一个相邻页。算法只遍历边界和相邻窗口，支持 MaxInt 总页数；默认最多生成 4096 个数字控件，超出请求标记 Invalid/inert，不静默截断。上一页/下一页的身份不随目标页变化，连续 Enter 保持焦点。
+SiblingCount/BoundaryCount 的指针允许明确配置零；旧 Siblings 零值仍默认一个相邻页。算法只遍历边界和相邻窗口，支持 MaxInt 总页数；默认最多生成 4096 个数字控件，超出请求标记 Invalid/inert，不静默截断。上一页和下一页的身份不随目标页变化，可连续按 Enter 翻页。在 `PaginationWith` 生成的页码列表中，如果当前聚焦的箭头到达边界后禁用，焦点会移到当前页。此时按 Tab 或 Shift+Tab 可以沿原有顺序继续导航。
 
 窄窗口自动省略前后按钮文字，Compact 可显式启用，AlwaysShowText 保留文字。页码在窄容器中换行，箭头适应 RTL。PageContent 为非交互视觉回调，PageLabel 设置完整可访问名称。一至三位页码保持 36 DIP，长页码按原生文字内容宽度展开。极大数字保持完整可访问名称，已在 224 DIP 窗口中验证箭头可点击与持续回焦。完整平台与视觉矩阵仍需验收。
 
 **组合式分页**使用 `PaginationNav`、`PaginationContent` 和 `PaginationItem` 排列前后页、页码和省略号。`PaginationLink`、`PaginationPrevious`、`PaginationNext` 共享 `PaginationLinkProps`，可设置原生链接目的地、活动与禁用状态。点击或键盘激活时返回的元素报告 `Changed()`，页码由应用控制。
+
+生成和组合式分页都使用 Vega 的当前页描边与浅阴影。深色模式的当前页使用输入框色，其他页码使用半透明悬停色。展开的前后页按钮在箭头侧使用 8 DIP 内边距，RTL 布局会镜像。省略号是在 36 DIP 槽位中居中的 16 DIP 图标，键盘和读屏会跳过它。 [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L909)
 
 在 Gallery 搜索 **Pagination** 可打开 9 个配置，包括纯页码、前后页与每页行数选择、可返回上一历史记录的路由链接，以及使用 ١、٢、٣ 的阿拉伯语布局和希伯来语布局。每页行数示例用 250 行演示数据，调整行数后回到第一页。各配置独立保存页码。[上游清单](upstream.json)
