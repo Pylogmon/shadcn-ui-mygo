@@ -322,6 +322,78 @@ func TestNavigationPanelTouchWaitsForAnAcceptedTap(t *testing.T) {
 	}
 }
 
+func TestNavigationPanelNativeTouchCancelsPendingMouseHoverInsideScroll(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	route := ""
+	var reasons []NavigationMenuOpenReason
+	props := NavigationMenuProps{Items: panelItems(), Duration: -1, OnOpenChange: func(_ string, event *NavigationMenuOpenChange) {
+		reasons = append(reasons, event.Reason)
+	}}
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		host.BeginFrame()
+		defer host.EndFrame()
+		ui.Scroll(c).Size(620, 260).Children(func() {
+			if _, err := NavigationMenuWith(c, host, "nav", &route, props); err != nil {
+				t.Fatal(err)
+			}
+			ui.Box(c).Height(600).Shrink(0)
+		})
+	}, 740, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	point := func(label string) (float32, float32) {
+		t.Helper()
+		trigger, ok := parent.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing native trigger %q", label)
+		}
+		return trigger.Bounds.X + trigger.Bounds.W/2, trigger.Bounds.Y + trigger.Bounds.H/2
+	}
+	x, y := point("Getting started")
+	sx, sy := point("Components")
+	parent.Move(x, y)
+	parent.Advance(180 * time.Millisecond)
+	parent.TouchDown(1, x, y)
+	parent.FingerDown(x, y)
+	parent.Advance(30 * time.Millisecond)
+	if host.IsOpen("nav") || len(reasons) != 0 {
+		t.Fatalf("touch contact should cancel pending mouse hover before the native press arrives: %v", reasons)
+	}
+	parent.TouchMove(1, sx, sy)
+	parent.FingerMove(sx, sy)
+	parent.TouchUp(1, sx, sy)
+	parent.FingerUp(sx, sy)
+	parent.Advance(300 * time.Millisecond)
+	if host.IsOpen("nav") || len(reasons) != 0 {
+		t.Fatalf("sliding across triggers should not activate either panel: %v", reasons)
+	}
+
+	parent.TouchDown(2, sx, sy)
+	parent.FingerDown(sx, sy)
+	parent.TouchUp(2, sx, sy)
+	parent.FingerUp(sx, sy)
+	if !host.IsOpen("nav") || len(backend.surfaces) != 1 ||
+		!slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
+		t.Fatalf("a completed tap should open once: %v", reasons)
+	}
+	child := backend.surfaces[0].child()
+	if !child.HasText("Alert Dialog") {
+		t.Fatal("the sibling tap did not open its own panel")
+	}
+	child.Key(0, ui.KeyEscape)
+	parent.Frame()
+	if host.IsOpen("nav") || !parent.Focused("Components") {
+		t.Fatal("keyboard dismissal should restore the tapped trigger")
+	}
+	parent.Move(x, y)
+	parent.Advance(200 * time.Millisecond)
+	if !host.IsOpen("nav") || !slices.Equal(reasons, []NavigationMenuOpenReason{
+		NavigationMenuTriggerPress, NavigationMenuEscapeKey, NavigationMenuTriggerHover,
+	}) {
+		t.Fatalf("mouse hover should work again after the touch gesture: %v", reasons)
+	}
+}
+
 func TestNavigationPanelKeepOpenLinkCommitsRouteWithoutCloseRequest(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)

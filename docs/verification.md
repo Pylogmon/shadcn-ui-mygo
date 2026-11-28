@@ -51,6 +51,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 - Textarea 的定向检查覆盖禁用时无障碍树仍保留中英文多行草稿、外部更新和字段说明，禁用时拒绝焦点和输入，重新启用后恢复原生编辑。Textarea 与 Gallery 相关测试通过。 [文本输入](text-input.md)
 - Base Toast 和 Sonner 使用 MyGo Tester 的原生手指输入复现取消后误关闭。修复后，拖过关闭阈值再取消会恢复卡片位置并停止动画，下一次正常松手仍可关闭。 [通知手势](toast.md)
 - Context Menu 使用原始触点和原生手指手势核验滚动区内的 499／500 毫秒边界。原始触点提供 10 DIP 定位区域。纵向拖动和第二指会取消待触发菜单，长按松手保留菜单且不点击子按钮，普通轻点仍会执行按钮动作。Context Menu 与 Gallery 定向检查通过。 [菜单输入](menu-content.md)
+- Navigation Menu 定向检查从鼠标悬停切到原生滚动区里的触屏手势。手指落下立刻取消等待中的悬停，跨触发项滑动不展开菜单。轻点只开一次，Escape 恢复触发项焦点，鼠标重新进入会恢复延时打开。 [导航菜单](navigation.md)
 - Message 与 Message Scroller 接入八套共享样式。195 项定向检查通过，覆盖消息行距、页眉和页脚字体、Sera 土耳其语大写及原无障碍名称，以及 RTL 自由阅读、跟随底部和样式切换时按新布局跳转。固定 CSS 度量可重复生成，macOS Gallery 构建通过。本轮排除了上次已在基线复现的 Gallery 聊天输入法测试。 [消息布局](message.md) · [聊天滚动区](message-scroller.md)
 - Message Scroller 的定向检查验证嵌套滚动区仍接收滚轮，同时外层平滑跳转停在当前坐标，后续跳转可正常到达末端。切换到减少动态效果与新命令同帧发生时，新目标覆盖原有动画目标。 [聊天滚动区](message-scroller.md)
 - Message Scroller 按固定源码的触摸移动规则解除回合锚定和自动跳转。MyGo Tester 验证触点刚落下时保持锚定、手指移动后保留自由阅读位置、流式增长不拉回读者，以及消息内原生编辑器继续滑动时外层跳转停止。 [聊天滚动区](message-scroller.md)

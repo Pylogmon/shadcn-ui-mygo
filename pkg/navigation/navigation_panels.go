@@ -350,6 +350,11 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	// MyGo supplies pointer device metadata to handlers. Leave events to the
 	// native triggers so press cancellation and click delivery stay intact.
 	root.HandleInput(s.observePointerDevice)
+	// Scroll views can defer the native pointer press. A touch contact
+	// stops mouse hover immediately, even if the pointer never moved.
+	if len(root.Touches()) > 0 {
+		s.pointerTouch = true
+	}
 	if s.changed {
 		root.SetChanged()
 		s.changed = false
@@ -748,6 +753,9 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	}
 	radius := t.Radius * popupstyle.Of(t, popupstyle.NavigationMenu).Radius
 	viewport := ui.Box(c).Fill().Clip().ClipInset(0, 0, 0, 0, radius).Role(ui.RoleNavigation).Label(p.Items[active].Label + " links")
+	if len(viewport.Touches()) > 0 {
+		s.pointerTouch = true
+	}
 	ownsFocus := ui.Local(viewport, "owns-window-focus", func() bool { return false })
 	leaveTab := func(backward bool) {
 		if s.requestClose(p, NavigationMenuFocusOut, true, true) && p.OnTab != nil {
