@@ -30,12 +30,19 @@ type DialogProps struct {
 
 type presence struct {
 	active, entered, closing, returnPending bool
+	trapFocused, outsideDismissed           bool
 }
+type modalFocusFallbackKey struct{}
+type modalSurfaceKey uint64
+
 type modalOptions struct {
 	preventOutside, preventEscape, nonModal bool
+	trapFocus                               bool
 	duration                                time.Duration
 	initialFocus, returnFocus               *ui.Handle
 	onOpenChange                            func(bool)
+	allowDismiss                            func() bool // Queried once the overlay contents have been built.
+	preview, entranceProgress               float32
 }
 
 // present retains the native modal scope through the exit. Closing content
@@ -46,8 +53,23 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 	}
 	marker := ui.Box(c).Absolute().Size(0, 0).AccessHidden(true).IgnoreInput(true)
 	s := ui.Local(marker, "shadcn.presence", func() presence { return presence{} })
+	surfaceKey := modalSurfaceKey(marker.ID())
+	if !*open && p.preview > 0 {
+		var back, panel ui.Element
+		ui.Overlay(c.Key(surfaceKey), func() {
+			back = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true)
+			back.Children(func() {
+				panel = ui.Box(c).Role(ui.RoleDialog).Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
+			})
+		})
+		panel.Children(func() { draw(back, panel, p.preview) })
+		return panel
+	}
 	before := *open
 	if *open {
+		if s.closing {
+			s.outsideDismissed = false
+		}
 		s.active, s.closing, s.returnPending = true, false, false
 	} else if s.active {
 		s.closing = true
@@ -69,7 +91,7 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 			shown = true
 		}
 		if !s.entered {
-			panel.Jump("presence", 0)
+			panel.Jump("presence", p.entranceProgress)
 			s.entered = true
 		}
 		target := float32(1)
@@ -94,22 +116,38 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 	}
 	var result ui.Element
 	var backdrop ui.Element
-	if p.nonModal {
-		ui.Overlay(c, func() {
+	if p.nonModal || p.trapFocus {
+		ui.Overlay(c.Key(surfaceKey), func() {
 			backdrop = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough()
 			backdrop.Children(func() {
 				result = ui.Box(c).Role(ui.RoleDialog)
 				result.Clicked() // panel background absorbs presses above the window
+				if p.trapFocus && *open {
+					// A static panel still owns the scope. Actual controls are
+					// visited first, since they are children of result.
+					ui.Box(c.Key(modalFocusFallbackKey{})).Absolute().Size(0, 0).PassThrough().TabStop(false).FocusRing(false).AccessHidden(true)
+				}
 			})
 		})
 	} else {
-		result = ui.DialogBase(c, &shown, func(back, _ ui.Element) { backdrop = back })
+		result = ui.DialogBase(c.Key(surfaceKey), &shown, func(back, _ ui.Element) { backdrop = back })
 	}
 	// Native Overlay records the opener when its builder returns. Append
 	// content afterwards so content AutoFocus cannot replace that opener.
 	// Children keeps the real panel's Context, ancestry and native trap.
 	result.Children(func() { paint(backdrop, result) })
-	if p.nonModal && ((!p.preventOutside && result.PressedOutside()) || (!p.preventEscape && result.OverlayShortcut(0, ui.KeyEscape))) {
+	if p.allowDismiss != nil && !p.allowDismiss() {
+		shown = true
+	} else if p.trapFocus && *open {
+		// Register even when Escape is prevented, so a drawer underneath
+		// cannot take the top scope's Escape.
+		escape := result.OverlayShortcut(0, ui.KeyEscape)
+		if s.trapFocused && !p.preventOutside && result.PressedOutside() {
+			shown, s.outsideDismissed = false, true
+		} else if s.trapFocused && escape && !p.preventEscape {
+			shown = false
+		}
+	} else if !p.trapFocus && p.nonModal && ((!p.preventOutside && result.PressedOutside()) || (!p.preventEscape && result.OverlayShortcut(0, ui.KeyEscape))) {
 		shown = false
 	}
 	if opening && p.initialFocus != nil && *open {
@@ -120,11 +158,21 @@ func present(c *ui.Context, open *bool, p modalOptions, draw func(back, panel ui
 		s.closing = true
 		c.Invalidate()
 	}
+	if p.trapFocus {
+		if *open {
+			// Modal scopes keyboard and accessibility. The backdrop itself
+			// is absent from hit testing, so window controls keep pointer input.
+			backdrop.Modal().DrawOver(func(_ *ui.Painter, _ ui.Rect) { s.trapFocused = backdrop.FocusWithin() })
+		} else {
+			s.trapFocused = false
+			result.Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
+		}
+	}
 	if before != *open && p.onOpenChange != nil {
 		p.onOpenChange(*open)
 	}
 	if finished {
-		*s = presence{returnPending: p.returnFocus != nil}
+		*s = presence{returnPending: p.returnFocus != nil && !s.outsideDismissed}
 		c.Invalidate()
 	}
 	return result
@@ -237,7 +285,7 @@ func modalFooter(c *ui.Context, content func()) ui.Element {
 }
 func modalClose(c *ui.Context, open *bool, label string, inset float32) ui.Element {
 	t := theme.TokensOf(c)
-	b := ui.ButtonBase(c).Label(label).Size(24, 24).Absolute().Top(inset).Right(inset).Radius(t.RadiusSM()).Center()
+	b := ui.ButtonBase(c).Label(label).Size(24, 24).Absolute().Top(inset).End(inset).Radius(t.RadiusSM()).Center()
 	if b.Hovered() {
 		b.Background(t.Accent)
 	}
@@ -255,8 +303,14 @@ type AlertDialogProps struct {
 	Pending, ActionDisabled, CancelDisabled bool
 	AllowCancelWhilePending                 bool
 	Media, Content                          func()
-	OnCancel                                func()
-	InitialFocus, ReturnFocus               *ui.Handle
+	// DescriptionContent replaces the visible text with native content.
+	// Description still provides the dialog's accessible description.
+	DescriptionContent func(*ui.Context)
+	// Style hooks configure the actual native elements for the current build.
+	// They run after default styling and must not retain the Element.
+	StyleCancel, StyleAction, StyleMedia func(ui.Element)
+	OnCancel                             func()
+	InitialFocus, ReturnFocus            *ui.Handle
 }
 
 // AlertDialog returns true once per enabled action, without automatically
@@ -291,6 +345,12 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 			if p.Small {
 				cb.FillWidth().MinWidth(0).Center()
 			}
+			if p.StyleCancel != nil {
+				p.StyleCancel(cb)
+				if p.CancelDisabled || locked {
+					cb.Disabled(true)
+				}
+			}
 			if p.InitialFocus == nil && !cb.IsDisabled() {
 				cb.AutoFocus()
 			}
@@ -308,6 +368,12 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 				t := theme.TokensOf(c)
 				b.Background(t.Destructive).TextColor(t.DestructiveForeground)
 			}
+			if p.StyleAction != nil {
+				p.StyleAction(b)
+				if p.Pending || p.ActionDisabled {
+					b.Disabled(true)
+				}
+			}
 			accepted = b.Clicked()
 		})
 	}
@@ -323,7 +389,11 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 		}
 		header.Children(func() {
 			if p.Media != nil {
-				ui.Box(c).Size(64, 64).Shrink(0).Margin(0, 0, 8, 0).Radius(t.RadiusMD()).Background(t.Muted).Center().Children(p.Media)
+				media := ui.Box(c).Size(64, 64).Shrink(0).Margin(0, 0, 8, 0).Radius(t.RadiusMD()).Background(t.Muted).Center()
+				if p.StyleMedia != nil {
+					p.StyleMedia(media)
+				}
+				media.Children(p.Media)
 			}
 			text := ui.Column(c).MinWidth(0).Gap(6)
 			if !center {
@@ -335,7 +405,11 @@ func AlertDialog(c *ui.Context, open *bool, p AlertDialogProps) bool {
 				if p.Title != "" {
 					theme.StyleHeading(c, ui.Text(c, p.Title).FontSize(18).FontWeight(500).Role(ui.RoleHeading).Level(2))
 				}
-				if p.Description != "" {
+				if p.DescriptionContent != nil {
+					ui.Column(c).FillWidth().MinWidth(0).FontSize(14).TextColor(t.MutedForeground).Children(func() {
+						p.DescriptionContent(c)
+					})
+				} else if p.Description != "" {
 					ui.Text(c, p.Description).FontSize(14).TextColor(t.MutedForeground)
 				}
 			})
@@ -358,8 +432,11 @@ type SheetProps struct {
 	PreventOutsideDismiss, PreventEscapeDismiss bool
 	InitialFocus, ReturnFocus                   *ui.Handle
 	ContentPadding, ContentGap                  *float32
-	Footer                                      func()
-	OnOpenChange                                func(bool)
+	// Header optionally replaces the visible title and description. The
+	// Title and Description fields still label the native modal.
+	Header       func()
+	Footer       func()
+	OnOpenChange func(bool)
 }
 
 func logicalSide(side Placement, logical bool, direction ui.Direction) Placement {
@@ -403,7 +480,11 @@ func Sheet(c *ui.Context, open *bool, p SheetProps, content func()) ui.Element {
 		}
 		panel.Children(func() {
 			if !p.HideHeader {
-				dialogHeader(c, p.Title, p.Description)
+				if p.Header != nil {
+					p.Header()
+				} else {
+					dialogHeader(c, p.Title, p.Description)
+				}
 			}
 			if content != nil {
 				ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Gap(12).Children(func() { ui.Column(c).Shrink(0).FillWidth().Gap(12).Children(content) })
