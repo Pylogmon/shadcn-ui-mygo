@@ -21,6 +21,8 @@ if choice == "open" { /* run the action */ }
 
 Alt 加上／下方向键跳到相邻分组的首个可用命令，中间没有可用命令的分组会跳过。当前项没有分组，或对应方向没有可用分组时，按普通方向键规则移动。自定义按键绑定和输入法组字优先处理。[cmdk 1.1.1 分组导航](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L491-L535)
 
+`DisablePointerSelection` 让指针移动时保持当前高亮。点击可用项仍会更新高亮并执行命令，焦点留在搜索框。默认允许指针移动改变高亮。[cmdk 1.1.1 指针事件](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L661-L675)
+
 提供稳定且唯一的 `Key` 可在异步替换/重排结果时保留高亮和行状态，允许不同条目具有相同Value。未提供Key时用Value及其出现次序识别；空Value使用Label。结果的Value或Label应非空，以区别返回的“本帧没有选择”。
 
 默认使用cmdk 1.1.1的模糊评分：支持缩写、词边界优先、轻度相邻交换/重复输入容错，以及大小写和跳过距离的细微排序。原生API以显示Label为主要搜索文本，独立Value作为额外别名，Keywords继续追加；不会因路由ID与显示名称不同而搜不到可见名称。

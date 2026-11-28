@@ -34,6 +34,9 @@ type CommandProps struct {
 	Width, MaxHeight, RowHeight         float32
 	AutoFocus, Disabled, Loading        bool
 	NoLoop, NoFilter, ShowScrollbar     bool
+	// DisablePointerSelection keeps the active row when the pointer moves
+	// across options. Clicking an enabled option still chooses it.
+	DisablePointerSelection bool
 	// Filter returns a positive match score. Higher scores come first within a
 	// group; groups stay together and are ordered by their best matching item.
 	// The default uses cmdk's fuzzy score for Label, with a distinct Value and
@@ -72,8 +75,6 @@ type commandState struct {
 	query                                           string
 	initialized, enabled, noLoop, composing, reveal bool
 	height, rowHeight                               float32
-	pointerX, pointerY                              float32
-	pointerOver                                     bool
 }
 
 func commandEntries(p CommandProps, query string) []commandEntry {
@@ -419,10 +420,12 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 	}
 	chosen := ""
 	var selected CommandItem
-	selectItem := func(i int) {
-		if chosen == "" && s.eligible(i) {
-			selected, chosen = s.items[i].item, s.items[i].item.Value
+	selectItem := func(i int) bool {
+		if chosen != "" || !s.eligible(i) {
+			return false
 		}
+		selected, chosen = s.items[i].item, s.items[i].item.Value
+		return true
 	}
 	if s.hasPending {
 		for i := range s.items {
@@ -478,9 +481,6 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 		list := ui.List(c, &s.list, count).Height(s.height).FillWidth().Padding(4).Gap(0).Role(ui.RoleListBox).Label(listLabel).Busy(p.Loading).Scrollbars(p.ShowScrollbar)
 		input.Controls(list)
 		list.Draw(func(_ *ui.Painter, r ui.Rect) { s.height = r.H })
-		x, y, over := list.PointerPosition()
-		pointerMoved := over && (!s.pointerOver || s.pointerX != x || s.pointerY != y)
-		s.pointerX, s.pointerY, s.pointerOver = x, y, over
 		s.list.Key = func(i int) any { return s.items[i].key }
 		if s.reveal && s.hasActive {
 			s.list.ScrollIntoView(s.position)
@@ -498,18 +498,28 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 				if entry.heading != "" {
 					ui.Text(rc, entry.heading).Height(28).Padding(6, 8).FontSize(12).FontWeight(500).TextColor(t.MutedForeground).Role(ui.RoleHeading).Level(3)
 				}
-				active := s.hasActive && s.active == entry.key
 				radius := t.RadiusSM()
 				if inDialog {
 					radius = t.RadiusLG()
 				}
-				option := ui.ButtonBase(rc).Role(ui.RoleOption).KeepFocus().TabStop(false).Label(item.Label).Description(item.Description).Disabled(item.Disabled || p.Loading).DimDisabled(false).Padding(6, 8).Gap(8).Height(commandOptionHeight(item, s.rowHeight)).FillWidth().Radius(radius).AccessSelected(active).PositionInSet(i+1, len(s.items))
-				if pointerMoved && option.Hovered() && s.eligible(i) {
+				option := ui.ButtonBase(rc).Role(ui.RoleOption).KeepFocus().TabStop(false).Label(item.Label).Description(item.Description).Disabled(item.Disabled || p.Loading).DimDisabled(false).Padding(6, 8).Gap(8).Height(commandOptionHeight(item, s.rowHeight)).FillWidth().Radius(radius).PositionInSet(i+1, len(s.items))
+				if !p.DisablePointerSelection && s.eligible(i) {
+					option.HandleInput(func(ev ui.InputEvent) bool {
+						if ev.Kind != ui.InputPointerMove || (s.hasActive && s.active == entry.key) {
+							return false
+						}
+						s.setActive(i)
+						s.reveal = false
+						return true
+					})
+				}
+				if option.Clicked() && selectItem(i) {
 					s.setActive(i)
-					active = true
-					option.AccessSelected(true)
+					s.reveal = false
 					c.Invalidate()
 				}
+				active := s.hasActive && s.active == entry.key
+				option.AccessSelected(active)
 				if active {
 					option.Background(t.Muted).TextColor(t.Foreground)
 					// Native List exposes the last laid-out visible range and asks
@@ -554,9 +564,6 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) string
 						ui.Text(rc, "✓").FontSize(14).AccessHidden(true)
 					}
 				})
-				if option.Clicked() {
-					selectItem(i)
-				}
 			})
 		})
 		if p.Loading || len(s.items) == 0 {

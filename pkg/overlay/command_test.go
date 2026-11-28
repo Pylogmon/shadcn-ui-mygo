@@ -396,12 +396,54 @@ func TestCommandPointerSelectionKeepsNativeInputAndDoesNotOverrideKeyboard(t *te
 	r.Key(0, ui.KeyDown)
 	r.Frame()
 	requireCommandHighlight(t, r, "Third")
-	if err := r.Click("Second"); err != nil {
-		t.Fatal(err)
-	}
+	r.ClickAt(second.Bounds.X+10, second.Bounds.Y+10)
 	if chosen != "Second" || !r.Focused("Search commands") {
 		t.Fatalf("click: chosen=%q input focus=%v", chosen, r.Focused("Search commands"))
 	}
+	requireCommandHighlight(t, r, "Second")
+}
+
+func TestCommandDisablePointerSelectionRetainsClickAndKeyboard(t *testing.T) {
+	query := ""
+	disableHover := true
+	var picked []string
+	r := ui.NewTester(view(func(c *ui.Context) {
+		Command(c, &query, CommandProps{
+			AutoFocus: true, DisablePointerSelection: disableHover,
+			Items:    []CommandItem{{Label: "First"}, {Label: "Second"}, {Label: "Third"}, {Label: "Locked", Disabled: true}},
+			OnSelect: func(item CommandItem) { picked = append(picked, item.Value) },
+		})
+	}), 480, 400)
+	move := func(label string, offset float32) {
+		t.Helper()
+		row, ok := r.AccessByRole(ui.RoleOption, label)
+		if !ok {
+			t.Fatalf("missing option %q", label)
+		}
+		r.Move(row.Bounds.X+offset, row.Bounds.Y+12)
+	}
+	move("Second", 12)
+	requireCommandHighlight(t, r, "First")
+	r.Key(0, ui.KeyDown)
+	move("Third", 12)
+	requireCommandHighlight(t, r, "Second")
+	if len(picked) != 0 {
+		t.Fatalf("moving the pointer committed a command: %v", picked)
+	}
+	if err := r.Click("Third"); err != nil {
+		t.Fatal(err)
+	}
+	requireCommandHighlight(t, r, "Third")
+	r.Key(0, ui.KeyEnter)
+	if len(picked) != 2 || picked[0] != "Third" || picked[1] != "Third" || !r.Focused("Search commands") {
+		t.Fatalf("click and Enter did not each invoke the same item with input focused: %v", picked)
+	}
+	disableHover = false
+	r.Frame()
+	move("Second", 14)
+	requireCommandHighlight(t, r, "Second")
+	move("Locked", 12)
+	requireCommandHighlight(t, r, "Second")
 }
 
 func TestCommandDialogHiddenHeaderMetadataAndSelectionClosesOnce(t *testing.T) {
