@@ -23,6 +23,7 @@ var scrollAreaCompositionRecipes = []control.Option{
 	{Value: "rtl", Label: "Translated Scroll Area"},
 	{Value: "create-vertical", Label: "Create: Vertical Scroll Area"},
 	{Value: "create-horizontal", Label: "Create: Horizontal Scroll Area"},
+	{Value: "edge-fade", Label: "Scroll Area Edge Fades"},
 }
 
 func (p *scrollAreaCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
@@ -44,13 +45,14 @@ func (p *scrollAreaCompositionPreviewState) draw(c *ui.Context) {
 	state := p.position()
 	switch p.recipe {
 	case "usage":
-		sourceScrollArea(c, state, tr(c, "Source scrollable content"), ui.Vertical, 350, 200, func(child *ui.Context) {
+		props := display.ScrollAreaProps{State: state, Label: tr(c, "Source scrollable content")}
+		sourceScrollArea(c, props, 350, 200, func(child *ui.Context) {
 			ui.Column(child).FillWidth().MinWidth(0).Padding(16).Children(func() {
 				ui.Text(child, "Your scrollable content here.")
 			})
 		})
-	case "horizontal", "create-horizontal":
-		scrollAreaPhotos(c, state, p.recipe == "create-horizontal")
+	case "horizontal", "create-horizontal", "edge-fade":
+		scrollAreaPhotos(c, state, p.recipe)
 	default:
 		heading := "Tags"
 		if p.recipe == "rtl" {
@@ -65,14 +67,15 @@ func (p *scrollAreaCompositionPreviewState) draw(c *ui.Context) {
 	}
 }
 
-func sourceScrollArea(c *ui.Context, state *ui.ScrollState, label string, axis ui.Orientation, width, height float32, content func(*ui.Context)) {
+func sourceScrollArea(c *ui.Context, props display.ScrollAreaProps, width, height float32, content func(*ui.Context)) {
 	tokens := theme.TokensOf(c)
-	parts := display.ScrollAreaWith(c, display.ScrollAreaProps{State: state, Orientation: axis, Label: label}, content)
+	parts := display.ScrollAreaWith(c, props, content)
 	parts.Root.Width(width).MaxWidthPercent(100).Height(height).Shrink(0).AlignSelf(ui.Center).Border(1, tokens.Border).Radius(tokens.RadiusMD())
 }
 
 func scrollAreaTags(c *ui.Context, state *ui.ScrollState, heading string) {
-	sourceScrollArea(c, state, heading, ui.Vertical, 192, 288, func(child *ui.Context) {
+	props := display.ScrollAreaProps{State: state, Label: heading}
+	sourceScrollArea(c, props, 192, 288, func(child *ui.Context) {
 		ui.Column(child).FillWidth().MinWidth(0).Padding(16).Shrink(0).Children(func() {
 			ui.Text(child, heading).FontSize(14).LineHeight(1).FontWeight(500).Role(ui.RoleHeading).Level(4).Margin(0, 0, 16, 0)
 			for tag := 50; tag > 0; tag-- {
@@ -101,13 +104,20 @@ var scrollAreaArt = []struct {
 	{"Vladimir Malyavko", cardDecodeBitmap(scrollMalyavkoJPEG)},
 }
 
-func scrollAreaPhotos(c *ui.Context, state *ui.ScrollState, create bool) {
+func scrollAreaPhotos(c *ui.Context, state *ui.ScrollState, recipe string) {
 	tokens := theme.TokensOf(c)
-	sourceScrollArea(c, state, tr(c, "Source photography strip"), ui.Horizontal, 384, 458, func(child *ui.Context) {
+	props := display.ScrollAreaProps{State: state, Label: tr(c, "Source photography strip"), Orientation: ui.Horizontal}
+	height := float32(458)
+	if recipe == "edge-fade" {
+		props.Orientation |= ui.Vertical
+		props.Fade.Edges = display.ScrollAreaFadeBoth
+		height = 320
+	}
+	sourceScrollArea(c, props, 384, height, func(child *ui.Context) {
 		ui.Row(child).Gap(16).Padding(16).Shrink(0).Children(func() {
 			for i, image := range scrollAreaArt {
 				artist := image.artist
-				if create && i == 2 {
+				if recipe == "create-horizontal" && i == 2 {
 					artist = "Vladimir Malyav"
 				}
 				ui.Column(child.Key(image.artist)).Width(300).Shrink(0).Gap(8).Children(func() {

@@ -95,6 +95,17 @@ func TestCreatorScrollAreaSourceWorkflow(t *testing.T) {
 	if p.positions["create-horizontal"].X <= 0 {
 		t.Fatal("negative physical wheel delta did not advance the RTL strip")
 	}
+	choose("Scroll Area Edge Fades")
+	view = routeCompositionAccess(t, r, ui.RoleScroll, "Source photography strip").Bounds
+	fadeState := p.positions["edge-fade"]
+	if fadeState.MaxX <= 0 || fadeState.MaxY <= 0 || fadeState.X != 0 || fadeState.Y != 0 || view.H >= first.H {
+		t.Fatalf("fade example should open at the start of a real dual-axis viewport: %+v, %+v", fadeState, view)
+	}
+	r.Scroll(view.X+view.W/2, view.Y+view.H/2, -1200, 800)
+	endPhoto := routeCompositionAccess(t, r, ui.RoleImage, "Photo by Vladimir Malyavko").Bounds
+	if fadeState.X != fadeState.MaxX || fadeState.Y != fadeState.MaxY || endPhoto.X < view.X || endPhoto.X+endPhoto.W > view.X+view.W {
+		t.Fatalf("scrolling the fade example did not reach its photo in both axes: %+v, %+v", fadeState, endPhoto)
+	}
 }
 
 func TestCreatorAspectRatioSourceWorkflow(t *testing.T) {

@@ -410,8 +410,6 @@ type codeContentGeometry struct {
 	invalid             bool
 }
 
-var codeScrollFadeEase = ui.CubicBezier(.42, 0, .58, 1)
-
 func codeFinite(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
@@ -602,17 +600,8 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 	case CodeBlockScrollFadeVertical:
 		fadeTop, fadeBottom = fadeLimit*geometry.fadeTop, fadeLimit*geometry.fadeBottom
 	}
-	if fadeTop > 0 || fadeBottom > 0 {
-		stops := make([]ui.GradientStop, 0, 4)
-		if fadeTop > 0 {
-			stops = append(stops, ui.GradientStop{Color: ui.Transparent})
-		}
-		opaque := ui.RGB(0, 0, 0)
-		stops = append(stops, ui.GradientStop{Color: opaque, At: fadeTop}, ui.GradientStop{Color: opaque, At: 1 - fadeBottom})
-		if fadeBottom > 0 {
-			stops = append(stops, ui.GradientStop{Color: ui.Transparent, At: 1})
-		}
-		root.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: stops})
+	if masks := appendScrollFade(nil, 180, fadeTop, fadeBottom); len(masks) > 0 {
+		root.Masks(masks...)
 	}
 	target := ui.Local(root, codeBlockTargetKey{}, func() ui.Handle { return ui.Handle{} })
 	root.Children(func() {
@@ -678,10 +667,9 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 					c.Invalidate()
 				}
 				if p.ScrollFade == CodeBlockScrollFadeVertical {
-					// The source reveals each edge over 24 four-DIP spacing units.
 					scroll := float32(st.ScrollY())
-					before := codeScrollFadeEase(min(1, max(0, scroll)/96))
-					after := codeScrollFadeEase(min(1, max(0, next-scroll-float32(st.ViewportHeight()))/96))
+					before := scrollFadeReveal(scroll, scrollFadeDefaultReveal)
+					after := scrollFadeReveal(next-scroll-float32(st.ViewportHeight()), scrollFadeDefaultReveal)
 					if before != geometry.fadeTop || after != geometry.fadeBottom {
 						geometry.fadeTop, geometry.fadeBottom = before, after
 						c.Invalidate()

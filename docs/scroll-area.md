@@ -30,6 +30,23 @@ OnScroll 在本帧原生 layout/clamp 后的 Draw 中报告接受的位置，初
 
 从 `parts.Overflow` 可读取最近一次原生测量。`HasX` 和 `HasY` 表示两轴是否可滚动，`XStart`、`XEnd`、`YStart`、`YEnd` 表示对应方向还有内容，可以用来显示渐隐提示或启用方向按钮。RTL 布局下横向起点在右侧。`OverflowEdgeThreshold` 可为每条边设置 DIP 阈值，隐藏内容严格超过阈值才报告该边。负数和非有限值按零处理。`OnOverflowChange` 会报告首次测量及后续变化，包括尺寸和阈值变化。[固定版边缘计算](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/scroll-area/viewport/ScrollAreaViewport.tsx)
 
+### 滚动边缘渐隐
+
+设置 `Fade` 后，滚动视口只在还有内容可滚入的一侧渐隐。到达某条边时该边恢复清晰。一屏装得下时，整个视口都清晰。渐隐使用透明遮罩，背景和边框可放在外层 `Root`。 [固定 scroll-fade 源码](../internal/shimmer/testdata/shadcn/tailwind.css#L158)
+
+```go
+parts := display.ScrollAreaWith(c, display.ScrollAreaProps{
+    Label: "Photo strip",
+    Orientation: ui.Horizontal,
+    Fade: display.ScrollAreaFade{
+        Edges: display.ScrollAreaFadeHorizontal,
+        InlineEnd: display.ScrollAreaFadeDepth{DIPs: 24},
+    },
+}, buildPhotos)
+```
+
+`Edges` 可指定横向、纵向、双轴或单独的边。`InlineStart` 和 `InlineEnd` 随 RTL 镜像，`Left` 和 `Right` 始终指物理左、右侧。将 `Edges` 设为零可关闭渐隐。各边默认最大深度为轴长的 12%，上限 40 DIP。可以用 `Depth` 统一设置深度，也可以按逻辑边覆盖，用 `DIPs` 或 `Percent` 指定尺寸。`RevealDistance` 默认 96 DIP，表示沿滚动方向需要多少距离才能达到最大深度。 [scroll-fade 用法](https://ui.shadcn.com/docs/utils/scroll-fade)
+
 需要通过按钮或快捷键滚动时，在当前构建中调用 `parts.ScrollTo(c, x, y, animation)`。坐标遵循 MyGo 的逻辑滚动方向，`math.MaxFloat32` 表示对应轴的末端。
 
 ```go
@@ -40,7 +57,7 @@ if ui.Button(c, "Back to top").Clicked() {
 
 开启减少动态效果时，该方法会立即定位到目标。动画已经开始或仍在等待延迟时，打开设置也会直接定位到目标。用户滚动、更换绑定或移除组件时会取消该请求。对同一个滚动区域，建议统一使用此方法发起动画。直接使用 `State.ScrollTo` 仍遵循 MyGo 的行为，其中在途动画响应偏好切换还需运行时支持。
 
-在 Gallery 搜索 **Scroll Area** 可打开 6 个固定上游配置。纵向示例保留 50 个发行标签和每个配置的独立滚动位置，横向示例把 3 张原始照片打包进 Gallery。照片保留作者署名，运行时从本地解码。阿拉伯语和希伯来语示例保留原文标题和从右向左的布局。[图片来源和校验值](../internal/gallery/scroll-area-assets/manifest.json)
+在 Gallery 搜索 **Scroll Area** 可打开 6 个固定上游配置，以及可用滚轮或滚动条试用的「滚动区域边缘渐隐」。纵向示例保留 50 个发行标签和每个配置的独立滚动位置，横向示例把 3 张原始照片打包进 Gallery。照片保留作者署名，运行时从本地解码。阿拉伯语和希伯来语示例保留原文标题和从右向左的布局。 [图片来源和校验值](../internal/gallery/scroll-area-assets/manifest.json)
 
 ## 图片宽高比
 

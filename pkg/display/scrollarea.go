@@ -40,6 +40,8 @@ type ScrollAreaProps struct {
 	Label, Description string
 	// Scrollbars only controls visibility; MyGo owns the style and interaction.
 	Scrollbars ScrollbarVisibility
+	// Fade masks the selected viewport edges according to the native scroll position.
+	Fade ScrollAreaFade
 	// OnScroll receives the accepted offset after native layout/clamping.
 	// Initial placement is silent; wheel, keyboard, drag and app changes notify.
 	OnScroll func(ScrollAreaPosition)
@@ -93,7 +95,7 @@ type scrollAreaRuntime struct {
 	overflow             ScrollAreaOverflow
 	initialized, changed bool
 	settleAt             time.Time
-	settleBinding        *ui.ScrollState
+	binding              *ui.ScrollState
 	pending, glide       scrollAreaRequest
 }
 
@@ -185,6 +187,9 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 			root.Shadow(0, 0, 0, 3, theme.TokensOf(c).Ring.Alpha(.5))
 		}
 		viewport.Scrollbars(p.Scrollbars != ScrollbarsHidden).KeepScrollbars(p.Scrollbars == ScrollbarsAlways)
+		if p.Fade.Edges != 0 && s.binding == state {
+			p.Fade.apply(viewport, axis, c.Direction(), s.position, s.width, s.height)
+		}
 		viewport.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 			position := ScrollAreaPosition{state.X, state.Y, state.MaxX, state.MaxY}
 			geometryChanged := s.width != bounds.W || s.height != bounds.H ||
@@ -194,8 +199,8 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 			overflowChanged := !s.initialized || s.overflow != overflow
 			s.width, s.height = bounds.W, bounds.H
 			s.position, s.overflow, s.initialized = position, overflow, true
-			sameBinding := s.settleBinding == state
-			s.settleBinding = state
+			sameBinding := s.binding == state
+			s.binding = state
 			if !sameBinding || p.OnScrollSettled == nil {
 				s.settleAt = time.Time{}
 			}
@@ -229,8 +234,8 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 					c.Invalidate()
 				}
 			}
-			if geometryChanged || offsetChanged || overflowChanged {
-				// Reflect the accepted state and keyboard focusability in the next build.
+			if geometryChanged || offsetChanged || overflowChanged || !sameBinding && p.Fade.Edges != 0 {
+				// Reflect the measured mask and keyboard focusability in the next build.
 				c.Invalidate()
 			}
 		}).Children(func() {
