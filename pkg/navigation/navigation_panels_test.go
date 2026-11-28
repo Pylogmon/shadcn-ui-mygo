@@ -481,6 +481,136 @@ func TestNavigationPanelPlacementIndicatorFollowsReportedFlip(t *testing.T) {
 	}
 }
 
+func TestNavigationPanelVerticalKeyboardKeepsTriggerAndContentAxes(t *testing.T) {
+	for _, tc := range []struct {
+		direction ui.Direction
+		open      ui.Key
+		other     ui.Key
+		placement mygo.Placement
+		override  mygo.Placement
+	}{
+		{ui.LeftToRight, ui.KeyRight, ui.KeyLeft, mygo.PlacementRightStart, mygo.PlacementTopStart},
+		{ui.RightToLeft, ui.KeyLeft, ui.KeyRight, mygo.PlacementLeftStart, mygo.PlacementTopEnd},
+	} {
+		t.Run(tc.direction.String(), func(t *testing.T) {
+			backend := &panelBackend{}
+			host := desktop.NewHostWithBackend(backend)
+			route := ""
+			changes := 0
+			props := NavigationMenuProps{Items: panelItems(), Vertical: true, NoLoop: true, Duration: -1}
+			parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+			parent.SetDirection(tc.direction)
+			parent.Key(0, ui.KeyTab)
+			parent.Key(0, ui.KeyUp)
+			if !parent.Focused("Getting started") {
+				t.Fatal("Up at the first vertical trigger wrapped despite NoLoop")
+			}
+			parent.Key(0, ui.KeyDown)
+			if !parent.Focused("Components") || host.IsOpen("nav") {
+				t.Fatal("Down did not skip the disabled trigger without opening a panel")
+			}
+			parent.Key(0, ui.KeyEnd)
+			parent.Key(0, ui.KeyDown)
+			if !parent.Focused("Documentation") {
+				t.Fatal("Down at the last trigger wrapped or End did not reach it")
+			}
+			parent.Key(0, ui.KeyHome)
+			parent.Key(0, tc.other)
+			if host.IsOpen("nav") || !parent.Focused("Getting started") {
+				t.Fatal("the logical start arrow opened the trigger or moved focus")
+			}
+			parent.Key(0, tc.open)
+			parent.Frame()
+			trigger, triggerOK := parent.AccessByRole(ui.RoleButton, "Getting started")
+			sibling, siblingOK := parent.AccessByRole(ui.RoleButton, "Components")
+			if !triggerOK || !siblingOK || trigger.Bounds.X != sibling.Bounds.X || trigger.Bounds.W != sibling.Bounds.W || trigger.Bounds.Y >= sibling.Bounds.Y || len(backend.surfaces) != 1 {
+				t.Fatalf("vertical triggers did not stack on a shared edge: first=%+v sibling=%+v", trigger.Bounds, sibling.Bounds)
+			}
+			surface := backend.surfaces[0]
+			if surface.spec.Placement != tc.placement || surface.spec.Anchor != trigger.Bounds {
+				t.Fatalf("native placement=%s anchor=%+v, want %s %+v", surface.spec.Placement, surface.spec.Anchor, tc.placement, trigger.Bounds)
+			}
+			child := surface.child()
+			if !child.Focused("Introduction") {
+				t.Fatal("logical end arrow did not enter the first link")
+			}
+			child.Key(0, ui.KeyDown)
+			if !child.Focused("Installation") {
+				t.Fatal("Down did not navigate within the opened panel")
+			}
+			child.Key(0, ui.KeyUp)
+			if !child.Focused("Introduction") || child.HasText("Alert Dialog") || len(backend.surfaces) != 1 {
+				t.Fatal("Up should return to the first link in the same panel")
+			}
+			child.Key(0, ui.KeyEscape)
+			parent.Frame()
+			if host.IsOpen("nav") || !parent.Focused("Getting started") || route != "" || changes != 0 {
+				t.Fatal("Escape did not close and return focus without selecting a route")
+			}
+			props.Side = desktop.PopupTop
+			parent.Frame()
+			parent.Key(0, tc.open)
+			if len(backend.surfaces) != 2 || backend.surfaces[1].spec.Placement != tc.override {
+				t.Fatal("an explicit side should override the vertical placement without changing keyboard entry")
+			}
+			child = backend.surfaces[1].child()
+			props.Vertical = false
+			parent.Frame()
+			child.Key(0, tc.open)
+			if len(backend.surfaces) != 2 || !child.Focused("Alert Dialog") {
+				t.Fatal("changing the axis with a fixed side did not update the existing child's keyboard behavior")
+			}
+		})
+	}
+}
+
+func TestNavigationPanelVerticalMotionUsesHeightAndKeepsOneViewport(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(direction.String(), func(t *testing.T) {
+			backend := &panelBackend{}
+			host := desktop.NewHostWithBackend(backend)
+			route := ""
+			changes := 0
+			props := NavigationMenuProps{Vertical: true, Duration: 400 * time.Millisecond, Items: []NavigationMenuItem{
+				{Key: "first", Label: "First panel", Width: 300, Height: 180, Content: func(c *ui.Context, _ func(string)) {
+					ui.Box(c).FillWidth().Height(150).Background(ui.RGB(230, 15, 15))
+				}},
+				{Key: "second", Label: "Second panel", Width: 300, Height: 180, Content: func(c *ui.Context, _ func(string)) {
+					ui.Box(c).FillWidth().Height(150).Background(ui.RGB(15, 230, 15))
+				}},
+			}}
+			parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+			parent.SetDirection(direction)
+			panelMove(t, parent, "First panel")
+			parent.Advance(time.Second)
+			parent.Frame()
+			surface := backend.surfaces[0]
+			child := surface.child()
+			first := surface.spec.Anchor
+			second, ok := parent.AccessByRole(ui.RoleButton, "Second panel")
+			if !ok {
+				t.Fatal("missing second trigger")
+			}
+			panelMove(t, parent, "Second panel")
+			parent.Advance(100 * time.Millisecond)
+			child.Advance(100 * time.Millisecond)
+			parent.Frame()
+			mid := surface.spec.Anchor
+			im := child.Image()
+			top, left, right := im.RGBAAt(25, 28), im.RGBAAt(25, 122), im.RGBAAt(270, 122)
+			if mid.X != first.X || !(first.Y < mid.Y && mid.Y < second.Bounds.Y) || left != right || left.G <= top.G {
+				t.Fatalf("motion should move down the column with no horizontal slide: first=%+v middle=%+v final=%+v pixels=%v/%v/%v", first, mid, second.Bounds, top, left, right)
+			}
+			parent.Advance(400 * time.Millisecond)
+			child.Advance(400 * time.Millisecond)
+			parent.Frame()
+			if len(backend.surfaces) != 1 || surface.spec.Anchor != second.Bounds || child.Image().RGBAAt(25, 28).G != 230 {
+				t.Fatal("vertical retarget failed to settle at the second trigger in the same surface")
+			}
+		})
+	}
+}
+
 func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T) {
 	backend := &animatedPanelBackend{}
 	host := desktop.NewHostWithBackend(backend)
@@ -878,6 +1008,47 @@ func TestNativeNavigationMenuAlwaysUsesSystemMenus(t *testing.T) {
 	parent.Click("Documentation")
 	if route != "docs" || changes != 2 {
 		t.Fatal("direct route did not choose")
+	}
+}
+
+func TestNativeNavigationMenuVerticalKeepsSystemActivation(t *testing.T) {
+	var route string
+	p := NavigationMenuProps{Items: panelItems(), Vertical: true, NoLoop: true}
+	parent := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Direction(ui.RightToLeft).Children(func() {
+			NativeNavigationMenuWith(c, &route, p)
+			ui.Button(c, "After navigation")
+		})
+	}, 640, 340)
+	first, firstOK := parent.AccessByRole(ui.RoleMenuButton, "Getting started")
+	second, secondOK := parent.AccessByRole(ui.RoleMenuButton, "Components")
+	if !firstOK || !secondOK || first.Bounds.X != second.Bounds.X || first.Bounds.Y >= second.Bounds.Y {
+		t.Fatalf("native menu triggers did not stack: %+v, %+v", first.Bounds, second.Bounds)
+	}
+	parent.Key(0, ui.KeyTab)
+	parent.Key(0, ui.KeyUp)
+	if !parent.Focused("Getting started") {
+		t.Fatal("NoLoop did not stop at the first native trigger")
+	}
+	parent.Key(0, ui.KeyDown)
+	if !parent.Focused("Components") {
+		t.Fatal("Down opened the first system menu or focused a disabled trigger")
+	}
+	parent.Key(0, ui.KeyEnter)
+	if err := parent.ChooseMenuItem("Tabs"); err != nil {
+		t.Fatal(err)
+	}
+	if route != "tabs" {
+		t.Fatal("Enter did not activate a native menu item")
+	}
+	parent.Key(0, ui.KeyEnd)
+	parent.Key(0, ui.KeyDown)
+	if !parent.Focused("Documentation") {
+		t.Fatal("NoLoop did not stop at the final native trigger")
+	}
+	parent.Key(0, ui.KeyTab)
+	if !parent.Focused("After navigation") {
+		t.Fatal("the vertical native triggers should have one Tab stop")
 	}
 }
 

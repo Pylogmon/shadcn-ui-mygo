@@ -31,6 +31,7 @@ var navigationMenuCompositionRecipes = []control.Option{
 	{Value: "rtl", Label: "Translated Navigation Menu"},
 	{Value: "create", Label: "Create: Navigation Menu"},
 	{Value: "placement", Label: "Navigation panel placement"},
+	{Value: "vertical", Label: "Vertical navigation menu"},
 }
 
 var navigationPanelSides = []control.Option{
@@ -100,10 +101,12 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 	}
 	width, _ := c.Size()
 	props := navigation.NavigationMenuProps{
-		Label: tr(c, "Source navigation links"),
-		URL:   navigationSourceURL,
+		Label:    tr(c, "Source navigation links"),
+		URL:      navigationSourceURL,
+		Vertical: p.recipe == "vertical",
+		NoLoop:   p.recipe == "vertical",
 	}
-	if p.recipe == "controlled" {
+	if p.recipe == "controlled" || props.Vertical {
 		props.Items = []navigation.NavigationMenuItem{
 			{Key: "guides", Label: tr(c, "Guides"), Width: 220, Links: []navigation.NavItem{{Key: "installation", Label: tr(c, "Installation")}}},
 			{Key: "examples", Label: tr(c, "Examples"), Width: 220, Links: []navigation.NavItem{{Key: "tabs", Label: tr(c, "Tabs")}}},
@@ -153,7 +156,12 @@ func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *deskto
 					ui.Text(c, err.Error()).Role(ui.RoleAlert)
 				}
 			}
-			menu.FillWidth().MinWidth(0).Wrap().Justify(ui.Center)
+			menu.MinWidth(0)
+			if props.Vertical {
+				menu.AlignSelf(ui.Start)
+			} else {
+				menu.FillWidth().Wrap().Justify(ui.Center)
+			}
 			if draft.selected != "" && draft.router.Location() != "/" {
 				label := tr(c, "Preview route: ") + draft.router.Location()
 				ui.Text(c, label).FontSize(13).Role(ui.RoleStatus).Label(label)

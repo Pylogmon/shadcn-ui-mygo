@@ -137,6 +137,23 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 		t.Fatal("the explicit close control did not update the application value")
 	}
 
+	chooseFlyout("Navigation Menu configuration", "Vertical navigation menu")
+	guides, guidesOK := parent.AccessByRole(ui.RoleButton, "Guides")
+	examples, examplesOK := parent.AccessByRole(ui.RoleButton, "Examples")
+	if !guidesOK || !examplesOK || guides.Bounds.X != examples.Bounds.X || guides.Bounds.Y >= examples.Bounds.Y {
+		t.Fatal("the vertical recipe did not stack its native buttons")
+	}
+	click(parent, ui.RoleButton, "Examples")
+	surface = backend.surfaces[len(backend.surfaces)-1]
+	if surface.spec.Placement != mygo.PlacementRightStart {
+		t.Fatalf("vertical recipe placed its child at %s", surface.spec.Placement)
+	}
+	click(surface.tester, ui.RoleLink, "Tabs")
+	parent.Frame()
+	if !surface.didClose || preview.drafts["vertical"].router.Path() != "/docs/primitives/tabs" {
+		t.Fatal("the vertical recipe link did not close and route")
+	}
+
 	native = true
 	parent.Frame()
 	choose("Navigation Menu configuration", "Create: Navigation Menu")

@@ -64,8 +64,12 @@ type NavigationMenuProps struct {
 	// OnOpenChange reports interaction requests. In controlled mode assign
 	// the requested key to OpenKey in this callback to accept it immediately.
 	OnOpenChange func(key string, event *NavigationMenuOpenChange)
+	// Vertical stacks triggers and uses Up and Down for their focus order.
+	// Styled menus open toward logical inline end by default in this mode.
+	Vertical bool
 	// Side and Align place the independent panel relative to its active
-	// trigger. Defaults are bottom and logical start.
+	// trigger. Align defaults to start; Side defaults to bottom horizontally
+	// and logical inline end vertically.
 	Side  desktop.PopupSide
 	Align desktop.PopupAlign
 	// AlignOffset shifts along the alignment axis. SideOffset overrides
@@ -76,7 +80,7 @@ type NavigationMenuProps struct {
 	// Duration defaults to the upstream 350ms viewport/content transition.
 	// Negative durations and reduced motion apply changes immediately.
 	Duration time.Duration
-	// NoLoop stops horizontal focus at the first and last enabled triggers.
+	// NoLoop stops trigger focus at the first and last enabled triggers.
 	NoLoop   bool
 	Revision uint64
 	OnSelect func(string)
@@ -133,11 +137,23 @@ func navigationAvailable(items []NavigationMenuItem, index int) bool {
 	return index >= 0 && index < len(items) && !items[index].Disabled && navigationHasPanel(items[index])
 }
 
-func navigationHorizontalKeys(direction ui.Direction) (back, forward ui.Key) {
+func navigationTriggerKeys(vertical bool, direction ui.Direction) (back, forward ui.Key) {
+	if vertical {
+		return ui.KeyUp, ui.KeyDown
+	}
 	if direction == ui.RightToLeft {
 		return ui.KeyRight, ui.KeyLeft
 	}
 	return ui.KeyLeft, ui.KeyRight
+}
+
+func navigationTriggerLayout(root ui.Element, vertical bool) ui.Element {
+	orientation := ui.Horizontal
+	if vertical {
+		root.Column().AlignItems(ui.Stretch)
+		orientation = ui.Vertical
+	}
+	return root.Orientation(orientation).FocusGroup(orientation)
 }
 
 func navigationNext(items []NavigationMenuItem, index, direction int, loop bool) int {
@@ -175,7 +191,7 @@ func navigationOptions(p NavigationMenuProps) string {
 		fmt.Fprintf(&b, "%t/%p;", it.Content != nil, it.Content)
 		links(it.Links)
 	}
-	fmt.Fprintf(&b, "revision:%d", p.Revision)
+	fmt.Fprintf(&b, "vertical:%t;revision:%d", p.Vertical, p.Revision)
 	return b.String()
 }
 func (s *navigationPanelState) close(suppress, restore bool) {
@@ -297,7 +313,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	if label == "" {
 		label = "Main navigation"
 	}
-	root := ui.Row(c.Key("navigation-menu:" + key)).AlignItems(ui.Center).Role(ui.RoleNavigation).Label(label).FocusGroup(ui.Horizontal)
+	root := navigationTriggerLayout(ui.Row(c.Key("navigation-menu:"+key)).AlignItems(ui.Center).Role(ui.RoleNavigation).Label(label), p.Vertical)
 	s := ui.Local(root, "panels", func() navigationPanelState {
 		return navigationPanelState{handles: map[string]*ui.Handle{}, heights: map[string]float32{}, bounds: map[string]ui.Rect{}, mounted: map[string]bool{}}
 	})
@@ -370,7 +386,21 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 	hover := -1
 	focus := -1
 	openKey := false
-	back, forth := navigationHorizontalKeys(c.Direction())
+	back, forth := navigationTriggerKeys(p.Vertical, c.Direction())
+	openFirst, openLast := ui.KeyDown, ui.KeyUp
+	side := p.Side
+	caretAngle := float32(0)
+	if p.Vertical {
+		_, openFirst = navigationTriggerKeys(false, c.Direction())
+		openLast = ui.KeyUnknown
+		caretAngle = -90
+		if c.Direction() == ui.RightToLeft {
+			caretAngle = 90
+		}
+		if side == "" {
+			side = desktop.PopupInlineEnd
+		}
+	}
 	root.Children(func() {
 		for i, it := range p.Items {
 			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(it.Key)).Bind(s.handles[it.Key]).Label(it.Label).Description(it.Description).Disabled(it.Disabled).DimDisabled(false).
@@ -402,8 +432,6 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 			if (trigger.Hovered() || trigger.Focused()) && !trigger.IsDisabled() {
 				trigger.Background(t.Muted)
 			}
-			fromUp := trigger.Shortcut(0, ui.KeyUp)
-			fromDown := trigger.Shortcut(0, ui.KeyDown)
 			switch {
 			case trigger.Shortcut(0, back):
 				focus = navigationNext(p.Items, i, -1, !p.NoLoop)
@@ -413,11 +441,14 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				focus = navigationNext(p.Items, -1, 1, false)
 			case trigger.Shortcut(0, ui.KeyEnd):
 				focus = navigationNext(p.Items, len(p.Items), -1, false)
-			case navigationHasPanel(it) && (fromDown || fromUp):
-				if s.requestOpen(p, i, NavigationMenuListNavigation, true, fromUp) {
-					s.suppressed = ""
+			case navigationHasPanel(it):
+				last := openLast != ui.KeyUnknown && trigger.Shortcut(0, openLast)
+				if trigger.Shortcut(0, openFirst) || last {
+					if s.requestOpen(p, i, NavigationMenuListNavigation, true, last) {
+						s.suppressed = ""
+					}
+					openKey = true
 				}
-				openKey = true
 			}
 			if trigger.Clicked() && !trigger.IsDisabled() {
 				if navigationHasPanel(it) {
@@ -437,20 +468,20 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 				}
 				ui.Text(c, it.Label).SingleLine()
 				if navigationHasPanel(it) {
-					angle := float32(0)
+					angle := caretAngle
 					if s.open && s.active == it.Key {
-						angle = 180
+						angle += 180
 					}
 					ui.Icon(c, outlined.KeyboardArrowDown()).Size(12, 12).AccessHidden(true).Rotate(navigationAnimate(trigger, "caret", angle, navigationDuration(c, p)))
 				}
 				if s.open && s.active == it.Key {
 					transition := ui.ElementTransition{Duration: navigationDuration(c, p), Match: navigationIndicatorKey{key}, Ease: motion.EaseOut, Colors: true}
 					marker := ui.Box(c).Absolute().Size(8, 8).Rotate(45).Background(t.Popover).Border(1, t.Border).IgnoreInput(true).AccessHidden(true).Transition(transition)
-					side := s.observedSide
-					if side == "" {
-						side = p.Side
+					markerSide := s.observedSide
+					if markerSide == "" {
+						markerSide = side
 					}
-					positionNavigationIndicator(marker, side, c.Direction())
+					positionNavigationIndicator(marker, markerSide, c.Direction())
 					if !trigger.Hovered() && !trigger.Focused() {
 						trigger.Background(t.Muted.Alpha(.5))
 					}
@@ -575,14 +606,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		s.close(true, false)
 		return root, errors.New("navigation: viewport sizes must be finite")
 	}
-	height := p.Items[active].Height
-	if height <= 0 {
-		height = s.heights[s.active]
-	}
-	if height <= 0 {
-		height = 180
-	}
-	height = max(40, min(maxHeight, height))
+	height := navigationViewportHeight(p.Items[active], s.heights[s.active], maxHeight)
 	duration := navigationDuration(c, p)
 	w := navigationAnimate(root, "viewport-width", width, duration)
 	hh := navigationAnimate(root, "viewport-height", height, duration)
@@ -607,7 +631,7 @@ func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected 
 		anchor = ui.Box(c).Absolute().Left(x).Top(y).Width(aw).Height(ah).IgnoreInput(true).AccessHidden(true)
 	})
 	props := desktop.PopoverProps{Label: p.Items[active].Label, Width: max(1, int(math.Ceil(float64(w)))), Height: max(1, int(math.Ceil(float64(hh)))), Gap: gap,
-		Side: p.Side, Align: align, AlignOffset: p.AlignOffset, SideOffset: p.SideOffset,
+		Side: side, Align: align, AlignOffset: p.AlignOffset, SideOffset: p.SideOffset,
 		Plain: true, ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, Revision: s.revision,
 		OnBeforeDismiss: func() bool {
 			return !s.open || s.requestClose(p, NavigationMenuNativeDismiss, true, false)
@@ -675,6 +699,17 @@ func navigationWidth(p NavigationMenuProps, item NavigationMenuItem) float32 {
 	return max(160, width)
 }
 
+func navigationViewportHeight(item NavigationMenuItem, measured, limit float32) float32 {
+	height := item.Height
+	if height <= 0 {
+		height = measured
+	}
+	if height <= 0 {
+		height = 180
+	}
+	return max(40, min(limit, height))
+}
+
 func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPanelState, p NavigationMenuProps, choose func(string)) {
 	t := theme.TokensOf(c)
 	active := navigationKey(p.Items, s.active)
@@ -718,8 +753,8 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 	}
 	// Resolve sibling keys in the child frame. The next key may arrive before
 	// the parent can update the native anchor and size for the new panel.
-	if current && s.open && !s.disabled && !c.FocusTakesText() {
-		back, forth := navigationHorizontalKeys(c.Direction())
+	if current && s.open && !p.Vertical && !s.disabled && !c.FocusTakesText() {
+		back, forth := navigationTriggerKeys(false, c.Direction())
 		delta := 0
 		switch {
 		case viewport.Shortcut(0, back):
@@ -741,6 +776,10 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				}
 			}
 		}
+	}
+	maxHeight := p.MaxHeight
+	if maxHeight <= 0 {
+		maxHeight = 480
 	}
 	viewport.Children(func() {
 		for index, item := range p.Items {
@@ -764,13 +803,15 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				target = 1
 			}
 			entered := ui.Local(body, "panel-entry", func() bool { return false })
+			travel := navigationWidth(p, item) * .5
+			if p.Vertical {
+				travel = navigationViewportHeight(item, s.heights[item.Key], maxHeight) * .5
+			} else if c.Direction() == ui.RightToLeft {
+				travel = -travel
+			}
 			if !*entered {
-				side := float32(s.direction)
-				if c.Direction() == ui.RightToLeft {
-					side = -side
-				}
 				body.Jump("panel-presence", 0)
-				body.Jump("panel-offset", navigationWidth(p, item)*.5*side)
+				body.Jump("panel-offset", travel*float32(s.direction))
 				*entered = true
 			}
 			amount := navigationAnimate(body, "panel-presence", target, navigationDuration(c, p))
@@ -778,15 +819,17 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 			if index < active {
 				direction = -1
 			}
-			if c.Direction() == ui.RightToLeft {
-				direction = -direction
-			}
 			offset := float32(0)
 			if !visible {
-				offset = navigationWidth(p, item) * .5 * direction
+				offset = travel * direction
 			}
 			actualOffset := navigationAnimate(body, "panel-offset", offset, navigationDuration(c, p))
-			body.Opacity(amount).Translate(actualOffset, 0)
+			body.Opacity(amount)
+			if p.Vertical {
+				body.Translate(0, actualOffset)
+			} else {
+				body.Translate(actualOffset, 0)
+			}
 			body.Draw(func(_ *ui.Painter, r ui.Rect) {
 				height := float32(math.Ceil(float64(r.H)))
 				if height > 0 && s.heights[item.Key] != height {
@@ -801,10 +844,6 @@ func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPa
 				}
 			}
 			body.Children(func() {
-				maxHeight := p.MaxHeight
-				if maxHeight <= 0 {
-					maxHeight = 480
-				}
 				scroll := ui.Scroll(c).FillWidth().MaxHeight(maxHeight - 24).Gap(4)
 				if item.Height > 0 {
 					scroll.Height(max(16, item.Height-24))
@@ -927,9 +966,9 @@ func NativeNavigationMenu(c *ui.Context, selected *string, items []NavItem) ui.E
 }
 
 // NativeNavigationMenuWith uses the same route definitions with operating
-// system menus. Links are preserved as menu entries. NoLoop stops horizontal
-// focus at the ends of the trigger row. Rich content and animation belong to
-// NavigationMenuWith.
+// system menus. Links are preserved as menu entries. Vertical changes the
+// trigger layout and focus axes. The OS menu retains its own activation and
+// tracking keys. Rich content and animation belong to NavigationMenuWith.
 func NativeNavigationMenuWith(c *ui.Context, selected *string, p NavigationMenuProps) ui.Element {
 	items := make([]NavItem, len(p.Items))
 	for i, item := range p.Items {
@@ -949,7 +988,7 @@ func nativeNavigationMenu(c *ui.Context, selected *string, items []NavItem, p Na
 	if label == "" {
 		label = "Main navigation"
 	}
-	root := ui.Row(c).Gap(4).Role(ui.RoleNavigation).Label(label).FocusGroup(ui.Horizontal)
+	root := navigationTriggerLayout(ui.Row(c).Gap(4).Role(ui.RoleNavigation).Label(label), p.Vertical)
 	activate := func(route string) {
 		if route == "" || root.IsDisabled() {
 			return
@@ -992,8 +1031,8 @@ func nativeNavigationMenu(c *ui.Context, selected *string, items []NavItem, p Na
 	})
 	if p.NoLoop && first.Valid() {
 		// Reserve only the outward arrows. MyGo still owns focus within the
-		// row, its single Tab stop, and the system menu's tracking keys.
-		back, forth := navigationHorizontalKeys(c.Direction())
+		// group, its single Tab stop, and the system menu's tracking keys.
+		back, forth := navigationTriggerKeys(p.Vertical, c.Direction())
 		first.Shortcut(0, back)
 		last.Shortcut(0, forth)
 	}

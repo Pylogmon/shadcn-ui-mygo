@@ -48,7 +48,7 @@ Content 必须使用传入的子 Context，不能引用父窗口某帧的 Elemen
 
 零 Height 自动测量内容，零 Width 使用组件默认宽度；各项可以有不同尺寸。标准 MyGo 后端在同一窗口内调整几何并保留已访问面板的局部状态；只有其他不可变原生选项变化才重建。注入后端若不实现 `desktop.SizeSurface`，保留原来的尺寸变化重建行为。`Duration` 为负或桌面减少动画时直接采用目标几何。
 
-自绘面板默认在触发器下方，LTR 对齐左侧，RTL 对齐右侧。`Side` 可选上下左右，也可跟随阅读方向选择行首或行尾。`Align` 可沿贴合边选择开头、居中或末尾，`AlignOffset` 可在面板打开时沿这条边移动同一个窗口。`SideOffset` 可覆盖默认 8 DIP 的 `Gap`，显式传 `new(0)` 可消除间距，负值可让面板与触发器重叠。系统主题模式的间距和最终落位由平台决定。自绘面板的标记跟随可确认的实际落位，面板贴近屏幕边缘翻转时也会换边。更改侧边、对齐方式或间距时，后端可能重建窗口。 [固定 Navigation Menu 源码](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/navigation-menu.tsx#L103-L124)
+横排自绘面板默认在触发器下方，LTR 对齐左侧，RTL 对齐右侧。`Side` 可选上下左右，也可跟随阅读方向选择行首或行尾。`Align` 可沿贴合边选择开头、居中或末尾，`AlignOffset` 可在面板打开时沿这条边移动同一个窗口。`SideOffset` 可覆盖默认 8 DIP 的 `Gap`，显式传 `new(0)` 可消除间距，负值可让面板与触发器重叠。系统主题模式的间距和最终落位由平台决定。自绘面板的标记跟随可确认的实际落位，面板贴近屏幕边缘翻转时也会换边。更改侧边、对齐方式或间距时，后端可能重建窗口。 [固定 Navigation Menu 源码](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/navigation-menu.tsx#L103-L124)
 
 `DefaultOpenKey` 在自绘导航首次可用时打开指定面板。应用需要直接控制展开状态时，可以传入 `OpenKey`，其值是面板项的 `Key`，空字符串表示关闭。`OnOpenChange` 会报告交互请求及原因。应用可在回调中给 `OpenKey` 指向的变量赋值以立即接受，也可调用 `event.Cancel()` 保留当前面板。直接修改该变量时，在下一次父窗口渲染时同步，无需触发回调。`selected` 仍表示选中的路由，取消由链接激活发起的关闭请求时，链接照常提交。系统菜单的展开状态由平台管理。 [固定 Base UI 导航状态源码](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/root/NavigationMenuRoot.tsx)
 
@@ -71,13 +71,15 @@ props := navigation.NavigationMenuProps{
 
 指定项缺失、禁用或无面板内容时，展开请求等到该项可用。父窗口隐藏或应用失去活跃状态时，面板会隐藏。标准 MyGo Flyout 支持拒绝原生关闭请求并保留同一窗口。注入后端若只报告窗口已关闭，拒绝请求后会在下一帧按当前键重新打开，原窗口的局部状态随原窗口销毁。
 
-横向方向键逐个切换可用的导航项，RTL 用左方向键前进。浮层会在每次按键时切到新面板，接着按 Enter 会选择新面板里的链接，按 Escape 会回到当前面板的标题。方向键移到独立链接时会关闭浮层并聚焦链接。`NoLoop` 让样式版和系统版都停在第一项或最后一项。
+横排模式用左右方向键逐个切换可用的导航项，RTL 用左方向键前进。浮层会在每次按键时切到新面板，接着按 Enter 会选择新面板里的链接，按 Escape 会回到当前面板的标题。方向键移到独立链接时会关闭浮层并聚焦链接。`NoLoop` 让自绘版和系统版的触发项都停在第一项或最后一项。
+
+设置 `Vertical: true` 可纵向排列触发项，上下键移动，Home 和 End 跳到首尾。自绘版用向右键打开面板并聚焦首条链接，RTL 改用向左键。面板内的上下键浏览链接，Escape 回到触发项。自绘面板在纵向模式下默认朝阅读方向的末端展开，可以用 `Side` 覆盖。面板切换时沿纵向滑动。系统版的触发列表也支持纵向移动，用 Enter、Space 或点击打开平台菜单。 [固定 Base UI 列表](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/list/NavigationMenuList.tsx) · [固定 Base UI 触发器](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/navigation-menu/trigger/NavigationMenuTrigger.tsx)
 
 文本编辑器保留自己的光标键。自定义内容保留原生 Tab 顺序。内容首末边界通过真实可访问的面板区域检测。`OnTab` 可使用稳定 Handle 把焦点交给父窗口真实相邻控件。没有回调时恢复当前标题。
 
 外部闭包数据变化时增加 `Revision`。首次未访问面板延迟构建，避免隐藏内容的初始 AutoFocus 争抢。MyGo 当前显式 `Focus` / `AutoFocus` 可以绕过禁用祖先，已访问的隐藏内容动态创建新编辑器时，应先检查 `element.IsDisabled()` 再请求焦点。运行时统一 inert-focus 约束仍是完整目标的未完成项。
 
-在 Gallery 搜索 **Navigation Menu** 可打开 5 个固定上游配置。另有「导航面板定位」可调侧边、对齐和偏移，「应用控制导航面板」可直接开关或切换面板，并演示拒绝 Escape 关闭。文档的默认示例和 RTL 示例在窗口宽度低于 768 DIP 时隐藏 Components，Create 示例在窄窗口保留入口并使用单列。RTL 可选择原文的阿拉伯语、希伯来语和英文。点击路由链接会显示预览内的目的地，每个示例状态独立。系统菜单遵循平台样式。独立 Flyout 保留图标、描述和响应式网格。 [上游清单](upstream.json)
+在 Gallery 搜索 **Navigation Menu** 可打开 5 个固定上游配置。「导航面板定位」可调侧边、对齐和偏移。「应用控制导航面板」可直接开关或切换面板，并演示拒绝 Escape 关闭。「纵向导航菜单」可试用上下键、侧向展开和真实链接。文档的默认示例和 RTL 示例在窗口宽度低于 768 DIP 时隐藏 Components，Create 示例在窄窗口保留入口并使用单列。RTL 可选择原文的阿拉伯语、希伯来语和英文。点击路由链接会显示预览内的目的地，每个示例状态独立。系统菜单遵循平台样式。独立 Flyout 保留图标、描述和响应式网格。 [上游清单](upstream.json)
 
 ## 面包屑与分页
 
