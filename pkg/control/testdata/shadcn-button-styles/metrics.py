@@ -405,9 +405,58 @@ def combobox_metrics(source, digest):
     }
 
 
+def command_metrics(source, digest):
+    def classes(name):
+        rule = r"^  \.cn-" + re.escape(name) + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M).group(1)
+
+    def space(rule, prefix):
+        match = re.search(r"(?:^| )" + re.escape(prefix) + r"([\d.]+)!?(?: |$)", rule)
+        return float(match.group(1)) * 4 if match else 0
+
+    def rounded(rule, prefix="rounded-"):
+        match = re.search(r"(?:^| )" + re.escape(prefix) + r"(\w+)", rule)
+        return radius[match.group(1)] if match else 0
+
+    panel, wrapper, search, row, group, separators = (
+        classes("command" + suffix) for suffix in (
+            "", "-input-wrapper", "-input-group", "-item", "-group", "-separator",
+        )
+    )
+    input_group = classes("input-group")
+    heading = "**:[[cmdk-group-heading]]:"
+    font = 12 if "text-xs" in row else 14
+    line = 1.625 if "text-xs/relaxed" in row else 4 / 3 if font == 12 else 20 / 14
+    return {
+        "sourceSHA256": digest,
+        "dialogWidth": 384 if "sm:max-w-sm" in classes("dialog-content") else 448,
+        "rootPadding": space(panel, "p-"),
+        "radius": rounded(panel),
+        "inputHeight": space(search, "h-") or space(input_group, "h-"),
+        "inputRadius": rounded(search) or rounded(input_group),
+        "inputDivider": "border-b" in wrapper.split(),
+        "underline": "border-b-input" in search.split(),
+        "font": font,
+        "icon": space(classes("command-input-icon"), "size-"),
+        "shortcut": 10 if "text-[0.625rem]" in classes("command-shortcut") else 12,
+        "rowHeight": max(space(row, "min-h-"), font * line + 2 * space(row, "py-")),
+        "rowX": space(row, "px-"),
+        "rowRadius": rounded(row),
+        "dialogRowRadius": rounded(row, "in-data-[slot=dialog-content]:rounded-"),
+        "groupPadding": space(group, "p-"),
+        "headingX": space(group, heading + "px-"),
+        "headingHeight": 16 + 2 * space(group, heading + "py-"),
+        "uppercaseHeading": heading + "uppercase" in group.split(),
+        "scrollPad": space(classes("command-list"), "scroll-py-"),
+        "separatorX": space(separators, "-mx-"),
+        "separatorY": space(separators, "my-"),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
+    "command": command_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

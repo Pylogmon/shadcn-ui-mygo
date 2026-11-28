@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/commandstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
@@ -192,7 +193,7 @@ func (p *commandCompositionPreviewState) draw(c *ui.Context) {
 			overlay.CommandDialog(c, &mount.open, &draft.query, props)
 		} else {
 			t := theme.TokensOf(c)
-			frame := ui.Column(c).FillWidth().MinWidth(0).Radius(t.RadiusXL()).Border(1, t.Border).Clip()
+			frame := ui.Column(c).FillWidth().MinWidth(0).Radius(t.Radius*commandstyle.Of(t.Style).Radius).Border(1, t.Border).Clip()
 			if p.recipe != "create-inline" {
 				frame.MaxWidth(384)
 			}

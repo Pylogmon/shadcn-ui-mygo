@@ -68,11 +68,15 @@ overlay.Command(c, &query, overlay.CommandProps{
 
 `Loading` 保留搜索框编辑，并提供原生进度条语义。`LoadingProgress` 可传入 0 至 100 的百分比指针，nil、负数和非有限值表示进度未知，大于 100 的数值按 100 处理。`LoadingLabel` 指定辅助技术读取的名称，默认沿用可见的 `LoadingText`。使用 `LoadingContent` 时，自定义内容负责显示，进度和名称由外层进度条统一提供。[cmdk 1.1.1 加载状态](https://github.com/dip/cmdk/blob/fb4ea04e9ec211777fbb39c6104e3c5f2ee107d2/cmdk/src/index.tsx#L848-L867)
 
-`ItemContent` 用当前虚拟行的Context构建非交互内容；行高由 `RowHeight` 约束，有Description时至少48 DIP。含交互按钮、编辑器等的复杂行应使用独立组合而非嵌入选项。分组与分隔符和行一起虚拟化，不会创建不可见结果的无障碍节点。
+`ItemContent` 用当前虚拟行的 Context 构建内容。`RowHeight` 可覆盖样式的默认行高，包含 `Description` 的行至少高 48 DIP。按钮、编辑器等交互控件应放在选项之外。分组标题和分隔符随选项一起虚拟化。
 
-`CommandDialog` 使用窗口内Dialog焦点作用域，默认宽448 DIP，正常窗口从高度1/3处展开，短窗口会上移并约束列表。`DialogTitle` / `DialogDescription` 提供无障碍说明，`ShowClose` 显示关闭按钮。选择后关闭，查询仍由调用方保留。同一批输入中若 Escape 已关闭弹窗，该批次的待确认命令会被取消。完整平台输入法、屏幕阅读器与视觉矩阵仍待验收。
+`CommandDialog` 使用窗口内的 Dialog 焦点作用域，正常窗口从高度 1/3 处展开，短窗口会上移并约束列表。`DialogTitle` / `DialogDescription` 提供无障碍说明，`ShowClose` 显示关闭按钮。选择后关闭，查询仍由调用方保留。同一批输入中若 Escape 已关闭弹窗，该批次的待确认命令会被取消。完整平台输入法、屏幕阅读器与视觉矩阵仍待验收。
 
 `KeepOpenOnSelect` 可以让菜单在选择后继续接受搜索，`ReturnFocus` 可以指定关闭后回到的控件。窄窗口会同时限制弹窗和内部列表宽度，关闭图标及其预留空间随文字方向移动。
+
+## 共享样式
+
+内嵌面板和弹窗跟随 `theme.Tokens.Style` 的八套样式，应用各自的搜索框、行高、图标、分组间距和圆角。Lyra 使用方角和搜索区分隔线，Sera 使用底边输入框和大写分组标题，辅助技术仍读原始分组名称。弹窗默认宽度为 448 DIP，Nova、Lyra 和 Mira 为 384 DIP，可用 `Width` 覆盖。切换样式时保留原生编辑器的选区，活动命令按新行高滚入视口，Page Up 与 Page Down 也使用新的布局尺寸。 [固定 Command 源码](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/registry/bases/base/ui/command.tsx)
 
 ## Gallery 命令面板
 

@@ -1024,10 +1024,21 @@ func TestCommandOptionsAreNotTabStopsAndBlurClearsComposition(t *testing.T) {
 		}
 		ui.Button(c, "Next field")
 	}), 480, 400)
-	r.Compose("marked", 6)
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Next field") {
 		t.Fatal("Tab stopped at a virtual command option")
+	}
+	r.Key(ui.Shift, ui.KeyTab)
+	if !r.Focused("Search commands") {
+		t.Fatal("Shift+Tab did not return to the native input")
+	}
+	// MyGo's input method owns Tab during composition. Move focus with the pointer.
+	r.Compose("marked", 6)
+	if err := r.Click("Next field"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Focused("Next field") {
+		t.Fatal("the next field did not take focus while composing")
 	}
 	r.Key(ui.Shift, ui.KeyTab)
 	if !r.Focused("Search commands") {

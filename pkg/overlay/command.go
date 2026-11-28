@@ -6,7 +6,11 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/commandstyle"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // CommandBinding supplies real keys; CommandItem.Shortcut is display text.
@@ -101,12 +105,13 @@ func (k commandKey) highlightKey() string {
 }
 
 type commandEntry struct {
-	item              CommandItem
-	key               commandKey
-	score             float64
-	group, heading    string
-	separator, forced bool
-	alwaysSeparators  int
+	item                 CommandItem
+	key                  commandKey
+	score                float64
+	group, heading       string
+	separator, forced    bool
+	groupStart, groupEnd bool
+	alwaysSeparators     int
 }
 
 func (entry commandEntry) separators() int {
@@ -126,7 +131,8 @@ type commandState struct {
 	query                                           string
 	initialized, enabled, noLoop, composing, reveal bool
 	vimBindings, controlled, requestReveal, repeat  bool
-	height, rowHeight                               float32
+	height                                          float32
+	layout                                          commandListLayout
 }
 
 type commandAction struct {
@@ -238,19 +244,19 @@ func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
 	if len(entries) > 0 {
 		entries[0].separator = false
 	}
-	group := ""
 	for i := range entries {
 		entry := &entries[i]
-		if entry.group == group {
-			continue
-		}
-		group = entry.group
+		group := entry.group
 		if group == "" {
 			continue
 		}
-		entry.heading = p.Groups[group].Label
-		if entry.heading == "" {
-			entry.heading = entry.item.Group
+		entry.groupStart = i == 0 || entries[i-1].group != group
+		entry.groupEnd = i == len(entries)-1 || entries[i+1].group != group
+		if entry.groupStart {
+			entry.heading = p.Groups[group].Label
+			if entry.heading == "" {
+				entry.heading = entry.item.Group
+			}
 		}
 	}
 	return entries, alwaysSeparators
@@ -404,19 +410,41 @@ func (s *commandState) edge(last bool) {
 	}
 }
 
-const commandSeparatorHeight = 9
+type commandListLayout struct {
+	row, describedRow, heading, groupPad, separator, scrollPad float32
+}
 
-func commandEntryHeight(entry commandEntry, rowHeight float32) float32 {
-	height := commandOptionHeight(entry.item, rowHeight) + float32(entry.separators()*commandSeparatorHeight)
+func commandRowHeight(style commandstyle.Profile, requested, font float32) float32 {
+	if requested < 24 || math.IsNaN(float64(requested)) || math.IsInf(float64(requested), 0) {
+		return max(28, font*style.Line+2*style.RowY)
+	}
+	return requested
+}
+
+func (l commandListLayout) entryHeight(entry commandEntry) float32 {
+	height := l.optionHeight(entry.item) + float32(entry.separators())*l.separator
 	if entry.heading != "" {
-		height += 28
+		height += l.heading
+	}
+	if entry.groupStart {
+		height += l.groupPad
+	}
+	if entry.groupEnd {
+		height += l.groupPad
 	}
 	return height
 }
 
-func drawCommandSeparators(c *ui.Context, count int, color ui.Color) {
+func (l commandListLayout) optionHeight(item CommandItem) float32 {
+	if item.Description != "" {
+		return l.describedRow
+	}
+	return l.row
+}
+
+func drawCommandSeparators(c *ui.Context, count int, style commandstyle.Profile, border ui.Color) {
 	for range count {
-		ui.Box(c).Height(1).Margin(4, -4).Background(color).Role(ui.RoleSeparator)
+		ui.Box(c).Height(1).Margin(style.SeparatorY, -style.SeparatorX).Background(border.Alpha(style.SeparatorAlpha)).Role(ui.RoleSeparator)
 	}
 }
 
@@ -429,10 +457,10 @@ func (s *commandState) page(delta int) {
 	// Keep the current option's height as overlap between pages. Account for
 	// description lines, section prefixes and disabled rows that still occupy
 	// space, rather than treating every command as a 32-DIP item.
-	budget := max(float32(1), s.height-commandOptionHeight(s.items[start].item, s.rowHeight))
+	budget := max(float32(1), s.height-s.layout.optionHeight(s.items[start].item))
 	distance := float32(0)
 	for i := start + delta; i >= 0 && i < len(s.items); i += delta {
-		height := commandEntryHeight(s.items[i], s.rowHeight)
+		height := s.layout.entryHeight(s.items[i])
 		if target != start && distance+height > budget {
 			break
 		}
@@ -610,12 +638,6 @@ func commandTypesText(ev ui.InputEvent) bool {
 func commandBindingValid(binding *CommandBinding) bool {
 	return binding != nil && binding.Key != ui.KeyUnknown && !commandTypesText(ui.InputEvent{Key: binding.Key, Mods: binding.Modifiers})
 }
-func commandOptionHeight(item CommandItem, rowHeight float32) float32 {
-	if item.Description != "" {
-		return max(48, rowHeight)
-	}
-	return rowHeight
-}
 
 // Command provides a native text input and virtual command list. The highlight
 // follows stable keys, skips disabled items and scrolls with arrows, Home/End and
@@ -634,17 +656,31 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		panic("overlay.Command: query must not be nil")
 	}
 	t := theme.TokensOf(c)
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(0).Padding(4).Radius(t.RadiusXL()).Clip().Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Busy(p.Loading)
+	style := commandstyle.Of(t.Style)
+	font := theme.ControlFontSize(c, style.Font, 0)
+	smallFont := theme.ControlFontSize(c, 12, 0)
+	shortcutFont := theme.ControlFontSize(c, style.Shortcut, 0)
+	root := ui.Column(c).FillWidth().MinWidth(0).Gap(0).Padding(style.RootPadding).Radius(t.Radius * style.Radius).
+		Clip().Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Busy(p.Loading)
 	if !inDialog && p.Width > 0 && !math.IsInf(float64(p.Width), 0) {
 		root.Width(p.Width)
 	}
 	s := ui.Local(root, "shadcn.command", func() commandState { return commandState{position: -1} })
 	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
 	s.controlled = p.ActiveKey != nil
-	s.rowHeight = p.RowHeight
-	if s.rowHeight < 24 || math.IsNaN(float64(s.rowHeight)) || math.IsInf(float64(s.rowHeight), 0) {
-		s.rowHeight = 32
+	rowHeight := commandRowHeight(style, p.RowHeight, font)
+	layout := commandListLayout{
+		row: rowHeight, describedRow: max(48, rowHeight, font*style.Line+smallFont*(4.0/3)+2+2*style.RowY),
+		heading: smallFont*(4.0/3) + 2*style.HeadingY, groupPad: style.GroupPadding,
+		separator: 1 + 2*style.SeparatorY, scrollPad: style.ScrollPad,
 	}
+	if s.layout.row > 0 && s.layout != layout {
+		// A ListState caches measurements for rows outside the viewport.
+		// Clear those measurements without remounting the native editor.
+		s.list = ui.ListState{}
+		s.reveal = s.hasActive
+	}
+	s.layout = layout
 	maxHeight := p.MaxHeight
 	if maxHeight <= 0 || math.IsNaN(float64(maxHeight)) || math.IsInf(float64(maxHeight), 0) {
 		maxHeight = 288
@@ -680,13 +716,28 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 			inputLabel = "Search commands"
 		}
 		var input ui.Element
-		endMargin := float32(4)
+		endMargin := style.InputInset
 		if inDialog && p.ShowClose {
 			endMargin = 44
 		}
-		ui.Row(c).Height(32).Margin(4, 4, 0, 4).MarginEnd(endMargin).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(t.RadiusLG()).Background(t.Input.Alpha(.3)).Border(1, t.Input.Alpha(.3)).Children(func() {
-			ui.Icon(c, commandSearchIcon).Size(16, 16).TextColor(t.MutedForeground).Opacity(.5).AccessHidden(true)
-			input = ui.TextInputBase(c, query).Grow(1).MinWidth(0).Height(30).FontSize(14).Label(inputLabel).Placeholder(placeholder).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).FocusRing(false).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(true).
+		inputHeight := style.ResolvedInputHeight(c)
+		innerHeight := inputHeight
+		fill := style.InputFill
+		if t.Dark {
+			fill = style.DarkFill
+		}
+		search := ui.Row(c).Height(inputHeight).Margin(style.InputInset, style.InputInset, style.InputBottom, style.InputInset).
+			MarginEnd(endMargin).Padding(0, style.SearchStart).Gap(8).AlignItems(ui.Center).Radius(t.Radius * style.InputRadius).Background(t.Input.Alpha(fill))
+		if style.Underline {
+			search.Border(1, t.Input).BorderWidth(0, 0, 1, 0)
+			innerHeight--
+		} else if !style.InputDivider {
+			search.Border(1, t.Input.Alpha(style.InputBorderAlpha))
+			innerHeight -= 2
+		}
+		search.Children(func() {
+			ui.Icon(c, commandSearchIcon).Size(style.Icon, style.Icon).FontSize(style.Icon).Shrink(0).TextColor(t.MutedForeground).Opacity(.5).AccessHidden(true)
+			input = ui.TextInputBase(c, query).Grow(1).MinWidth(0).Height(innerHeight).FontSize(font).LineHeight(style.Line).Label(inputLabel).Placeholder(placeholder).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).FocusRing(false).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(true).
 				HandleInput(s.bindingKey).ObserveInput(s.observe).OnTextKey(s.textKey)
 			if p.AutoFocus && !input.IsDisabled() {
 				input.AutoFocus()
@@ -698,6 +749,9 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 			// before filtering or acting on the user's key presses.
 			input.Changed()
 		})
+		if style.InputDivider {
+			ui.Box(c).Height(1).FillWidth().Background(t.Border).AccessHidden(true)
+		}
 		var trailingSeparators int
 		s.items, trailingSeparators = commandEntries(p, *query)
 		if s.controlled {
@@ -717,10 +771,10 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		selectItem(s.takeSelection(query, publishActive))
 		// Prefix headings/separators keep native virtual row identities and AX set
 		// positions counting commands rather than decorative section rows.
-		height := float32(8 + trailingSeparators*commandSeparatorHeight)
+		height := 2*layout.scrollPad + float32(trailingSeparators)*layout.separator
 		hasMatch := false
 		for _, entry := range s.items {
-			height += commandEntryHeight(entry, s.rowHeight)
+			height += layout.entryHeight(entry)
 			hasMatch = hasMatch || !entry.forced
 		}
 		count := len(s.items)
@@ -730,7 +784,10 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		if p.Loading {
 			count = 0
 		}
-		statusHeight := min(80, maxHeight)
+		statusHeight := min(font*style.Line+48, maxHeight)
+		if p.Loading {
+			statusHeight = min(max(80, statusHeight), maxHeight)
+		}
 		listBudget := maxHeight
 		if count == 0 {
 			listBudget = 0
@@ -745,7 +802,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 		if listLabel == "" {
 			listLabel = "Commands"
 		}
-		list := ui.List(c, &s.list, count).Height(s.height).FillWidth().Padding(4).Gap(0).Role(ui.RoleListBox).Label(listLabel).Busy(p.Loading).Scrollbars(p.ShowScrollbar)
+		list := ui.List(c, &s.list, count).Height(s.height).FillWidth().PaddingY(layout.scrollPad).Gap(0).Role(ui.RoleListBox).Label(listLabel).Busy(p.Loading).Scrollbars(p.ShowScrollbar)
 		input.Controls(list)
 		list.Draw(func(_ *ui.Painter, r ui.Rect) { s.height = r.H })
 		s.list.Key = func(i int) any {
@@ -763,22 +820,32 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 			rc, i := row.Context, row.Index
 			if i == len(s.items) {
 				ui.Column(rc).FillWidth().Gap(0).Children(func() {
-					drawCommandSeparators(rc, trailingSeparators, t.Border)
+					drawCommandSeparators(rc, trailingSeparators, style, t.Border)
 				})
 				return
 			}
 			entry := s.items[i]
 			item := entry.item
-			ui.Column(rc).FillWidth().Gap(0).Children(func() {
-				drawCommandSeparators(rc, entry.separators(), t.Border)
+			rowContent := func() {
 				if entry.heading != "" {
-					ui.Text(rc, entry.heading).Height(28).Padding(6, 8).FontSize(12).FontWeight(500).TextColor(t.MutedForeground).Role(ui.RoleHeading).Level(3)
+					heading := entry.heading
+					if style.UppercaseHeading {
+						heading = cases.Upper(language.Make(rc.Locale())).String(heading)
+					}
+					title := ui.Text(rc, heading).Label(entry.heading).Height(layout.heading).Padding(style.HeadingY, style.HeadingX).
+						FontSize(smallFont).LineHeight(4.0 / 3).FontWeight(style.HeadingWeight).TextColor(t.MutedForeground).Role(ui.RoleHeading).Level(3)
+					if style.UppercaseHeading {
+						title.LetterSpacing(smallFont * .05)
+					}
 				}
-				radius := t.RadiusSM()
+				radius := t.Radius * style.RowRadius
 				if inDialog {
-					radius = t.RadiusLG()
+					radius = t.Radius * style.DialogRowRadius
 				}
-				option := ui.ButtonBase(rc).Role(ui.RoleOption).KeepFocus().TabStop(false).Label(item.Label).Description(item.Description).Disabled(item.Disabled || p.Loading).DimDisabled(false).Padding(6, 8).Gap(8).Height(commandOptionHeight(item, s.rowHeight)).FillWidth().Radius(radius).PositionInSet(i+1, len(s.items))
+				option := ui.ButtonBase(rc).Role(ui.RoleOption).KeepFocus().TabStop(false).Label(item.Label).Description(item.Description).
+					Disabled(item.Disabled || p.Loading).DimDisabled(false).Padding(style.RowY, style.RowX).Gap(8).Height(layout.optionHeight(item)).
+					FillWidth().Radius(radius).FontSize(font).LineHeight(style.Line).FontWeight(style.RowWeight).
+					FocusRing(false).Cursor(ui.CursorDefault).PositionInSet(i+1, len(s.items))
 				if !p.DisablePointerSelection && s.eligible(i) {
 					option.HandleInput(func(ev ui.InputEvent) bool {
 						if ev.Kind != ui.InputPointerMove || (s.hasActive && s.active == entry.key) {
@@ -801,10 +868,13 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 					// overscan, or at an option below its visible section heading.
 					if i >= firstVisible && i <= lastVisible {
 						box, viewport := option.Bounds(), list.Bounds()
-						if viewport.W > 8 && viewport.H > 8 && box.W == 0 && box.H == 0 {
-							c.Invalidate() // one pass to lay out a newly keyed option
-						} else if viewport.W > 8 && viewport.H > 8 && box.W > 0 && box.H > 0 && box.Y+box.H > viewport.Y+4 && box.Y < viewport.Y+viewport.H-4 {
-							input.ActiveDescendant(option)
+						pad := layout.scrollPad
+						if viewport.W > 8 && viewport.H > max(8, 2*pad) {
+							if box.W == 0 && box.H == 0 {
+								c.Invalidate() // one pass to lay out a newly keyed option
+							} else if box.W > 0 && box.H > 0 && box.Y+box.H > viewport.Y+pad && box.Y < viewport.Y+viewport.H-pad {
+								input.ActiveDescendant(option)
+							}
 						}
 					}
 				}
@@ -824,24 +894,39 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 						secondary = t.Foreground
 					}
 					if item.Icon != nil {
-						ui.Icon(rc, item.Icon).Size(16, 16).TextColor(secondary).AccessHidden(true)
+						ui.Icon(rc, item.Icon).Size(style.Icon, style.Icon).FontSize(style.Icon).Shrink(0).TextColor(secondary).AccessHidden(true)
 					}
 					ui.Column(rc).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(rc, item.Label).FontSize(14).SingleLine()
+						ui.Text(rc, item.Label).SingleLine()
 						if item.Description != "" {
-							ui.Text(rc, item.Description).FontSize(12).TextColor(t.MutedForeground).SingleLine()
+							ui.Text(rc, item.Description).FontSize(smallFont).FontWeight(400).LineHeight(4.0 / 3).TextColor(t.MutedForeground).SingleLine()
 						}
 					})
 					if item.Shortcut != "" {
-						ui.Text(rc, item.Shortcut).FontSize(12).TextColor(secondary)
+						ui.Text(rc, item.Shortcut).FontSize(shortcutFont).LineHeight(4.0 / 3).FontWeight(400).LetterSpacing(shortcutFont * .1).TextColor(secondary)
 					} else if item.Checked {
-						ui.Text(rc, "✓").FontSize(14).AccessHidden(true)
+						indicator.Check(rc).Size(style.Icon, style.Icon).FontSize(style.Icon).TextColor(secondary)
 					}
 				})
+			}
+			ui.Column(rc).FillWidth().Gap(0).Children(func() {
+				drawCommandSeparators(rc, entry.separators(), style, t.Border)
+				if entry.group == "" {
+					rowContent()
+					return
+				}
+				top, bottom := float32(0), float32(0)
+				if entry.groupStart {
+					top = layout.groupPad
+				}
+				if entry.groupEnd {
+					bottom = layout.groupPad
+				}
+				ui.Column(rc).FillWidth().Padding(top, layout.groupPad, bottom, layout.groupPad).Children(rowContent)
 			})
 		})
 		if p.Loading {
-			commandLoading(c, p, statusHeight)
+			commandLoading(c, p, statusHeight, font)
 		} else if !hasMatch {
 			// A status outside the list is never a selectable synthetic command.
 			ui.Column(c).Height(statusHeight).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleStatus).Children(func() {
@@ -852,7 +937,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 					if text == "" {
 						text = "No results found."
 					}
-					ui.Text(c, text).FontSize(14).TextColor(t.MutedForeground).Role(ui.RoleStatus)
+					ui.Text(c, text).FontSize(font).LineHeight(style.Line).TextColor(t.MutedForeground).Role(ui.RoleStatus)
 				}
 			})
 		}
@@ -861,7 +946,7 @@ func command(c *ui.Context, query *string, p CommandProps, inDialog bool) Comman
 	return selected
 }
 
-func commandLoading(c *ui.Context, p CommandProps, height float32) {
+func commandLoading(c *ui.Context, p CommandProps, height, font float32) {
 	text := p.LoadingText
 	if text == "" {
 		text = "Loading commands…"
@@ -880,7 +965,7 @@ func commandLoading(c *ui.Context, p CommandProps, height float32) {
 			ui.Column(c).AlignItems(ui.Center).AccessHidden(true).IgnoreInput(true).Children(func() { p.LoadingContent(c) })
 			return
 		}
-		ui.Text(c, text).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground).AccessHidden(true)
+		ui.Text(c, text).FontSize(font).TextColor(theme.TokensOf(c).MutedForeground).AccessHidden(true)
 	})
 }
 
@@ -890,6 +975,8 @@ var commandSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/20
 // the dialog by default; keep query in caller state to preserve the search.
 func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) string {
 	var selected CommandItem
+	t := theme.TokensOf(c)
+	style := commandstyle.Of(t.Style)
 	p.AutoFocus = true
 	title, description := p.DialogTitle, p.DialogDescription
 	if title == "" {
@@ -900,16 +987,18 @@ func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) str
 	}
 	width := p.Width
 	if width <= 0 {
-		width = 448
+		width = style.DialogWidth
 	}
 	windowWidth, windowHeight := c.Size()
 	// The palette starts one third down the window. Bound its own virtual
 	// viewport to the remaining space instead of nesting another Scroll.
 	// Normally top is one third down. On a short window move upwards to leave
 	// room for the input, optional close button and at least one standard row.
-	top := min(windowHeight/3, max(float32(0), windowHeight-16-86))
+	header := style.InputBlockHeight(c) + 2*style.RootPadding + 2
+	standardRow := commandRowHeight(style, p.RowHeight, theme.ControlFontSize(c, style.Font, 0))
+	top := min(windowHeight/3, max(float32(0), windowHeight-16-max(86, header+standardRow+8)))
 	panelLimit := max(float32(1), windowHeight-top-16)
-	listLimit := max(float32(1), panelLimit-46)
+	listLimit := max(float32(1), panelLimit-header)
 	if p.MaxHeight <= 0 || math.IsNaN(float64(p.MaxHeight)) || math.IsInf(float64(p.MaxHeight), 0) {
 		p.MaxHeight = min(288, listLimit)
 	} else {
@@ -919,7 +1008,7 @@ func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) str
 	panel := Dialog(c, open, DialogProps{Title: title, Description: description, Width: width, MaxHeight: panelLimit, HideHeader: true, HideClose: !p.ShowClose, NoScroll: true, ContentPadding: &zero, ContentGap: &zero, ReturnFocus: p.ReturnFocus}, func() {
 		selected = command(c, query, p, true)
 	})
-	panel.Absolute().Top(top).LeftPercent(50).TranslatePercent(-50, 0).MaxWidth(max(float32(1), windowWidth-32)).MaxHeight(panelLimit).Radius(theme.TokensOf(c).RadiusXL()).Clip()
+	panel.Absolute().Top(top).LeftPercent(50).TranslatePercent(-50, 0).MaxWidth(max(float32(1), windowWidth-32)).MaxHeight(panelLimit).Radius(t.Radius * style.Radius).Clip()
 	// Native dismissal settles as Dialog returns. A selection queued in the
 	// same batch cannot run a command from a palette the user dismissed.
 	if selected.Value == "" || !*open {

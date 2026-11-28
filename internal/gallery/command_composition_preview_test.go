@@ -9,16 +9,15 @@ import (
 
 const commandSourceInput = "Search example commands"
 
-func commandSourceTester(p *commandCompositionPreviewState) *ui.Tester {
+func commandSourceTester(p *commandCompositionPreviewState, tokens *theme.Tokens) *ui.Tester {
 	return ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		p.view(c, nil, true)
+		theme.Scope(c, tokens).Fill().Children(func() { p.view(c, nil, true) })
 	}, 520, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
 func TestCreatorCommandSourceConfigurations(t *testing.T) {
 	var p commandCompositionPreviewState
-	r := commandSourceTester(&p)
+	r := commandSourceTester(&p, theme.Light())
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Command configuration", label)
@@ -96,7 +95,8 @@ func TestCreatorCommandSourceConfigurations(t *testing.T) {
 
 func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
 	var p commandCompositionPreviewState
-	r := commandSourceTester(&p)
+	tokens := theme.Light()
+	r := commandSourceTester(&p, tokens)
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Command configuration", label)
@@ -104,11 +104,13 @@ func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
 	choose("Scrollable Command (docs)")
 	r.SetSize(286, 252)
 	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
-	list := routeCompositionAccess(t, r, ui.RoleListBox, "Example command results").Bounds
 	r.Key(0, ui.KeyEnd)
+	tokens.Style = theme.StyleSera
+	r.Frame()
+	list := routeCompositionAccess(t, r, ui.RoleListBox, "Example command results").Bounds
 	last := routeCompositionAccess(t, r, ui.RoleOption, "Code Editor")
-	if !last.Selected || last.PosInSet != 23 || last.Bounds.Y+last.Bounds.H > list.Y+list.H {
-		t.Fatalf("End did not reveal the final source option: last=%+v list=%v", last, list)
+	if !last.Selected || !last.Focused || last.PosInSet != 23 || last.Bounds.H != 36 || last.Bounds.Y+last.Bounds.H > list.Y+list.H {
+		t.Fatalf("End and the style change did not reveal the final source option: last=%+v list=%v", last, list)
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
