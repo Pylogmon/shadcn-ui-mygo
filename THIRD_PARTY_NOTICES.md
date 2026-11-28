@@ -20,6 +20,15 @@ Their provenance and image terms are documented in
 also included in macOS bundles as `licenses/card-example-images.txt`.
 The kit's MIT code license does not relicense these third-party images.
 
+Gallery Avatar compositions reuse the Card profile images and include the
+original public jorgezreik and pranathip portraits referenced by the source.
+The source URLs and hashes appear in the [Avatar asset notice](internal/gallery/avatar-assets/README.md).
+The macOS Gallery bundle includes it as `licenses/avatar-example-images.txt`.
+
+Gallery Sidebar examples use the portrait from the pinned shadcn repository.
+The source, original Git blob and SHA-256 are in the [Sidebar avatar notice](internal/gallery/sidebar-assets/README.md).
+The macOS Gallery bundle includes it as `licenses/sidebar-example-avatar.txt`.
+
 Gallery Item compositions add the nine original image resources referenced by
 the fixed examples: three Unsplash model photos and six generated Vercel covers.
 The source's photographer credits, URLs, response types and original SHA-256
@@ -28,6 +37,25 @@ values are recorded in `examples/item-composition/source-map.json` and
 unchanged Card originals above. macOS bundles include the additional image
 provenance as `licenses/item-example-images.txt`; image rights remain with
 their original owners.
+
+Gallery's horizontal Scroll Area examples embed three Unsplash photographs with
+source credits to Ornella Binni, Tom Byrom and Vladimir Malyavko. The original
+URLs, image dimensions and SHA-256 values appear in the
+[photo manifest](internal/gallery/scroll-area-assets/manifest.json).
+The photos are covered by the [Unsplash License](https://unsplash.com/license).
+Aspect Ratio examples reuse the existing generated Card cover above.
+
+Gallery Attachment examples embed five Unsplash photographs from the pinned
+shadcn samples. The [image notice](internal/gallery/attachment-assets/README.md)
+records their original URLs, dimensions and checksums under the
+[Unsplash License](https://unsplash.com/license). The macOS Gallery bundle
+includes the notice as `licenses/attachment-example-images.txt`.
+
+Gallery Message examples embed three portraits from the pinned shadcn repository
+and the PNG supplied by Vercel's generated-avatar endpoint. They also reuse the
+Card portraits and Attachment photos above. The macOS Gallery bundle includes
+the [Message avatar notice](internal/gallery/message-assets/README.md) as
+`licenses/message-example-avatars.txt`.
 
 The optional Create font collection uses the 26 families named by the fixed
 shadcn Create picker. Original Google Fonts assets are pinned to commit
@@ -62,6 +90,19 @@ Tooltip wrappers and eight example configurations use the same fixed shadcn
 MIT reference; exact originals and hashes are archived in
 `pkg/desktop/testdata/shadcn-tooltip/`, reusing the verified Vega CSS.
 
+The Gallery Typography samples use the English, Arabic and Hebrew text from
+the fixed shadcn examples. Their source digests are in `docs/upstream.json`.
+See the [shadcn MIT license](pkg/theme/sources/LICENSE.shadcn).
+
+Gallery Code Block samples use snippets from the pinned shadcn guide and Create example.
+The source digests are in `docs/upstream.json`. See the [shadcn MIT license](pkg/theme/sources/LICENSE.shadcn).
+
+Gallery Trace recipes use the sample text, patches and scripted outputs from the pinned shadcn guide and Create examples. See the source digests in `docs/upstream.json` and the [shadcn MIT license](pkg/theme/sources/LICENSE.shadcn).
+
+Gallery Marker recipes use sample text and file rows from the pinned shadcn guide and Create examples. See the source digests in `docs/upstream.json` and the [shadcn MIT license](pkg/theme/sources/LICENSE.shadcn).
+
+Gallery Bubble recipes use the dialogue, Markdown and action text from the pinned shadcn guide and Create examples. See the source digests in `docs/upstream.json` and the [shadcn MIT license](pkg/theme/sources/LICENSE.shadcn).
+
 The native text shimmer ports the shared utility in the fixed shadcn commit
 `8ab27715521cbd4f87ae6886cd989cbb678f6de7`. Its exact CSS, documentation,
 MIT license and content manifest are archived in `internal/shimmer/testdata/shadcn/`.
@@ -76,7 +117,7 @@ The macOS application bundles include this license under
 
 Loading indicators and CodeBlock actions include Lucide SVGs, version 0.474.0,
 commit `97bbe1d6b2adc6767831e52f6b12b2886b6498d5`, matching the pinned
-shadcn app's direct icon dependency. The loading SVG, ISC license (including its
+shadcn app's direct icon dependency. The loading SVGs, ISC license (including its
 Feather MIT notice) and SHA-256 manifest are in `internal/indicator/`;
 exact CodeBlock copy/check SVGs and their manifest are in `pkg/display/assets/`.
 The shared Select chevron reuses the existing inline SVG from

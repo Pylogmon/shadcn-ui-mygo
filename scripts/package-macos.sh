@@ -94,6 +94,12 @@ cp internal/indicator/LICENSE.lucide "$bundle/Contents/Resources/licenses/lucide
 cp pkg/overlay/testdata/sonner/LICENSE.md "$bundle/Contents/Resources/licenses/sonner.txt"
 cp internal/shimmer/testdata/shadcn/LICENSE "$bundle/Contents/Resources/licenses/shadcn.txt"
 cp internal/gallery/card-assets/README.md "$bundle/Contents/Resources/licenses/card-example-images.txt"
+if [ "$package" = './cmd/gallery' ]; then
+    cp internal/gallery/avatar-assets/README.md "$bundle/Contents/Resources/licenses/avatar-example-images.txt"
+    cp internal/gallery/sidebar-assets/README.md "$bundle/Contents/Resources/licenses/sidebar-example-avatar.txt"
+    cp internal/gallery/attachment-assets/README.md "$bundle/Contents/Resources/licenses/attachment-example-images.txt"
+    cp internal/gallery/message-assets/README.md "$bundle/Contents/Resources/licenses/message-example-avatars.txt"
+fi
 cp internal/gallery/item-assets/README.md "$bundle/Contents/Resources/licenses/item-example-images.txt"
 cp pkg/theme/sources/LICENSE.tailwind "$bundle/Contents/Resources/licenses/tailwind.txt"
 cp pkg/display/testdata/recharts-animation/LICENSE "$bundle/Contents/Resources/licenses/recharts.txt"
