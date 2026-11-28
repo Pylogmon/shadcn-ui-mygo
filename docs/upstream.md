@@ -8,6 +8,14 @@
 
 这些记录提供可复查的对照来源，不证明 Go 组件已与上游一致。行为、状态、视觉与平台验收继续记录在 [parity.md](parity.md) 与各阶段验证记录中。
 
+## 第六阶段目录复核
+
+2026-11-28 使用固定提交的官方源码归档复核组件目录。上游 Base 目录的 66 个实际文档页面与本地清单一致。目录元数据另有一条没有对应页面的 `form`，表单指南位于独立的 Forms 目录。源清单的 484 条文件记录与 Create 的 14 条记录均通过 SHA-256 比对，已记录的 Git blob 和字节数也全部相符。 [固定的上游 Base 目录](https://github.com/shadcn-ui/ui/blob/8ab27715521cbd4f87ae6886cd989cbb678f6de7/apps/v4/content/docs/components/base/meta.json)
+
+以 `792d7ef` 的 Go 源码编译了逐项引用 66 个公开入口的调用方，并验证 Gallery 对每项名称均配置一个直达入口。原始归档、核对脚本、逐项报告和编译日志保留在 `build/consumer-verification/source-audit-8ab2771`。完整行为、视觉和平台结果继续按验收清单追踪。 [验收清单](parity.md#cross-cutting-acceptance-gates)
+
+## 分组件来源
+
 Marker另核对同一固定提交的primitive（Git blob `4fcf772c96f7649cea01ad6f7a688a521a817a42`）、registry组合示例（`d9eb82ae1ee3b405040716140b88991cea2c4a03`）、base文档，以及demo、variants、border、separator、icon、status、shimmer、link-button八个独立示例，共11份原始文件。Git blob与SHA-256记录在[upstream.json](upstream.json)；样式对照Vega的Marker段，不将独立示例中的base-rhea导入路径误作本阶段视觉基线。静态/显式状态语义与原生链接组合差异见[Marker指南](marker.md)。
 
 MessageScroller行为另外核对同一提交的`packages/react/src/message-scroller`完整15份primitive、几何、命令、控制器、类型、测试与说明，原文及MIT许可归档于`pkg/conversation/testdata/message-scroller`。连同registry包装/组合示例、base/react文档和12个独立示例，共31份固定Git blob与SHA-256记录在[upstream.json](upstream.json)。Jump箭头为上述固定Lucide提交的ArrowDown，单独SVG/manifest在`pkg/conversation/assets`。滚动条统一使用`ui.Scroll`的MyGo标准实现，源渐隐采用同提交共享CSS；原生嵌套滚动、ARIA和虚拟化边界见[Message Scroller](message-scroller.md)。

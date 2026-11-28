@@ -184,6 +184,7 @@
 
 ## 第六阶段验收与已知限制
 
+- 固定上游目录与 66 项本地组件清单一致，公开入口均可编译，Gallery 每项均有一个搜索直达入口。 [目录复核](upstream.md#第六阶段目录复核)
 - Gallery 的原生窗口启动和缩窗已通过三平台 CI，Linux 使用 Xvfb 虚拟显示器。 [复跑命令](consumer-verification.md#gallery-实窗启动与缩窗)
 - Gallery 个人资料弹窗的键盘编辑和焦点恢复已通过三平台 CI。 [实窗弹窗键盘](consumer-verification.md#gallery-实窗弹窗键盘)
 - Gallery 的主题切换、保存和重启恢复已通过三平台 CI。 [实窗主题保存](consumer-verification.md#gallery-实窗主题保存)
@@ -218,5 +219,5 @@
 
 - Lobe MyGo：`40d9ea87a3c037531a83cdb1578b5e6102b74d03`。
 - MyGo Music：`1af0d8efd77fdf630c27cfc635f12e9cb089ce10`。
-- MyGo 运行时：`v0.0.0-20261108125120-b5db0b40dbbc`。
+- 当前 MyGo 运行时为 `v0.10.0`。 [依赖版本](../go.mod)
 - shadcn 组件目录：[官方 66 项组件目录](https://ui.shadcn.com/docs/components)，2026-11-09 核对。AI Elements 独立目录不混入这 66 项。
