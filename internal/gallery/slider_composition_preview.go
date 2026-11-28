@@ -120,14 +120,14 @@ func (p *sliderCompositionPreviewState) draw(c *ui.Context) {
 			}
 			row.Children(func() {
 				for i, label := range []string{"Vertical slider 1", "Vertical slider 2"} {
-					if control.Slider(c.Key(i), &draft.vertical[i], control.SliderProps{Label: tr(c, label), Max: 100, Step: 1, Vertical: true}).Height(160).Changed() {
+					if control.Slider(c.Key(i), &draft.vertical[i], control.SliderProps{Label: tr(c, label), Max: 100, Step: 1, LargeStep: 10, Vertical: true}).Height(160).Changed() {
 						draft.changes++
 					}
 				}
 			})
 			return
 		}
-		props := control.SliderProps{Label: tr(c, "Slider"), Max: 100, Step: 1, Disabled: kind == "disabled",
+		props := control.SliderProps{Label: tr(c, "Slider"), Max: 100, Step: 1, LargeStep: 10, Disabled: kind == "disabled",
 			ThumbCollision: control.SliderThumbPush}
 		var label ui.Element
 		if kind == "controlled" {

@@ -209,6 +209,17 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	if math.Abs(p.draft().values[0]-.3) > 1e-9 || math.Abs(p.draft().values[1]-.7) > 1e-9 {
 		t.Fatal("Create controlled slider shared docs storage")
 	}
+	clickThumb("Temperature minimum")
+	r.Key(0, ui.KeyPageUp)
+	r.Frame()
+	if _, ok := r.Find("0.7, 0.7"); !ok || math.Abs(access(ui.RoleSlider, "Temperature minimum").Now-.7) > 1e-9 {
+		t.Fatalf("source Page Up did not use the large step to reach the neighbor: %v", p.draft().values)
+	}
+	r.Key(ui.Shift, ui.KeyLeft)
+	r.Frame()
+	if _, ok := r.Find("0, 0.7"); !ok || access(ui.RoleSlider, "Temperature minimum").Now != 0 || access(ui.RoleSlider, "Temperature minimum").Step != .1 {
+		t.Fatalf("source Shift+Left did not reach the minimum while preserving the ordinary step: %v", p.draft().values)
+	}
 	choose("rtl")
 	if err := r.Click("Slider language"); err != nil {
 		t.Fatal(err)
