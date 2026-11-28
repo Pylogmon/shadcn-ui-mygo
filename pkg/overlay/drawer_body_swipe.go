@@ -18,12 +18,13 @@ type drawerBodyScrollKey struct{}
 type drawerBodyGesture struct {
 	id                               uint64
 	active, moved, scrolled, claimed bool
+	pendingCrossing                  bool
 	lastY, expectedY                 float32
 	offset, velocity                 float32
 	panAt, movedAt                   time.Time
 }
 
-func (s *drawerBodySwipe) update(c *ui.Context, body ui.Element, enabled bool) (ended, canceled bool) {
+func (s *drawerBodySwipe) update(c *ui.Context, body ui.Element, scroll *ui.ScrollState, enabled bool) (ended, canceled bool) {
 	g := &s.gesture
 	if !enabled {
 		g.active = false
@@ -55,6 +56,9 @@ func (s *drawerBodySwipe) update(c *ui.Context, body ui.Element, enabled bool) (
 			tracked, canceled = false, true
 		}
 	}
+	if tracked || !canceled {
+		g.observeScroll(scroll.Y)
+	}
 	g.active = tracked
 	return !tracked && g.claimed, canceled
 }
@@ -83,21 +87,25 @@ func (s *drawerBodySwipe) pan(ev ui.InputEvent, scroll *ui.ScrollState, side Pla
 	// Input is offered before MyGo applies it to its chosen native
 	// scroller. A Y change since the last pan identifies this body as
 	// that scroller, rather than a nested list or editor.
-	g.scrolled = g.scrolled || g.lastY != g.expectedY && y != g.lastY && math.Abs(float64(y-g.expectedY)) <= .125
+	g.observeScroll(y)
 	g.lastY, g.expectedY = y, min(scroll.MaxY, max(0, y+ev.DY))
 	prior := g.panAt
 	g.panAt = ev.Time
 	if !g.claimed {
-		if !g.scrolled || distance <= remaining {
+		if distance <= remaining || !g.scrolled && remaining <= 0 {
 			return false
 		}
 		distance -= max(0, remaining)
-		if side == Top {
-			scroll.Y = scroll.MaxY
+		g.offset = shown
+		if !g.scrolled {
+			// The first moving packet can cross the edge. Let it scroll
+			// natively and keep the excess until the body's offset confirms
+			// that this packet belonged to it.
+			g.pendingCrossing = true
 		} else {
-			scroll.Y = 0
+			scroll.Y = g.expectedY
+			g.claimed = true
 		}
-		g.offset, g.claimed = shown, true
 	}
 	if distance != 0 {
 		if !prior.IsZero() {
@@ -107,7 +115,15 @@ func (s *drawerBodySwipe) pan(ev ui.InputEvent, scroll *ui.ScrollState, side Pla
 		g.offset = min(closed, max(0, g.offset+distance))
 		g.movedAt = ev.Time
 	}
-	return true
+	return g.claimed
+}
+
+func (g *drawerBodyGesture) observeScroll(y float32) {
+	if g.lastY != g.expectedY && y != g.lastY && math.Abs(float64(y-g.expectedY)) <= .125 {
+		g.scrolled = true
+		g.claimed = g.claimed || g.pendingCrossing
+	}
+	g.pendingCrossing = false
 }
 
 func (g drawerBodyGesture) releaseVelocity(now time.Time) float32 {

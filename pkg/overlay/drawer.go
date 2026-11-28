@@ -749,7 +749,7 @@ func Drawer(c *ui.Context, open *bool, p DrawerProps, content func()) ui.Element
 		})
 		touchSwipe := &s.bodySwipe
 		bodyEnabled := dragEnabled && bodyScroll != nil && !p.HandleOnly && s.nested == 0 && c.WindowActive()
-		ended, canceled := touchSwipe.update(c, body, bodyEnabled)
+		ended, canceled := touchSwipe.update(c, body, bodyScroll, bodyEnabled)
 		bodyDragging := touchSwipe.gesture.claimed && !ended
 		if ended {
 			g := touchSwipe.gesture

@@ -612,9 +612,11 @@ func TestDrawerTouchPassesFromContentScrollToPanel(t *testing.T) {
 			}
 			begin()
 			move(20)
-			move(55)
 			move(240)
-			r.Advance(200 * time.Millisecond)
+			firstCrossing, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
+			if !open || sign*(firstCrossing.Bounds.Y-start.Bounds.Y) < 100 {
+				t.Fatalf("the first native scroll movement lost its distance past the edge: start=%v got=%v", start.Bounds.Y, firstCrossing.Bounds.Y)
+			}
 			r.TouchUp(id, x, y+sign*240)
 			r.FingerUp(x, y+sign*240)
 			if open || dismissed != 1 {
@@ -638,7 +640,14 @@ func TestDrawerTouchKeepsNativeNestedContentGestures(t *testing.T) {
 			ui.Box(c).Height(600).Shrink(0)
 		})
 	}), 600, 650, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	body, _ := r.Access("Drawer content")
+	outerX, outerY := body.Bounds.X+100, body.Bounds.Y+body.Bounds.H-35
+	beforeScroll, _ := r.Access("Nested drawer list")
+	r.Scroll(outerX, outerY, 0, 35)
 	nested, _ := r.Access("Nested drawer list")
+	if nested.Bounds.Y != beforeScroll.Bounds.Y-35 {
+		t.Fatalf("fixture did not scroll the outer drawer body: before=%v after=%v", beforeScroll.Bounds, nested.Bounds)
+	}
 	start, _ := r.AccessByRole(ui.RoleDialog, "Drawer with nested scroll")
 	x, y := nested.Bounds.X+100, nested.Bounds.Y+45
 	r.Scroll(x, y, 0, 60)
@@ -655,6 +664,10 @@ func TestDrawerTouchKeepsNativeNestedContentGestures(t *testing.T) {
 	if result, _ := r.AccessByRole(ui.RoleDialog, "Drawer with nested scroll"); !open || result.Bounds.Y != start.Bounds.Y || inner.Y != 0 {
 		t.Fatalf("nested scrolling should keep the drawer anchored: open=%v drawer=%v inner=%v", open, result.Bounds, inner.Y)
 	}
+	if result, _ := r.Access("Nested drawer list"); result.Bounds.Y != nested.Bounds.Y {
+		t.Fatalf("a nested pan also moved the outer drawer body: before=%v after=%v", nested.Bounds, result.Bounds)
+	}
+	r.Scroll(outerX, outerY, 0, -5000)
 	action, _ := r.AccessByRole(ui.RoleButton, "Nested action")
 	x, y = action.Bounds.X+action.Bounds.W/2, action.Bounds.Y+action.Bounds.H/2
 	r.TouchDown(2, x, y)
