@@ -138,6 +138,39 @@ func TestSidebarResponsiveUsesContainerAndPreservesIndependentModes(t *testing.T
 	}
 }
 
+func TestSidebarHoverActionRevealsOnPointerAndKeyboardFocus(t *testing.T) {
+	state, route := &SidebarState{}, ""
+	ink := ui.RGB(255, 70, 34)
+	props := SidebarLayoutProps{Items: []SidebarItem{{Key: "project", Label: "Project", ActionOnHover: true, Action: func(c *ui.Context) {
+		ui.ButtonBase(c).Label("Project actions").Size(24, 24).Background(ink)
+	}}}}
+	r, _, _ := sidebarTestView(t, state, &props, &route, nil, true)
+	action := sidebarTestAccess(t, r, ui.RoleButton, "Project actions")
+	project := sidebarTestAccess(t, r, ui.RoleLink, "Project")
+	x, y := int(action.Bounds.X+12), int(action.Bounds.Y+12)
+	painted := func() bool { return r.Image().RGBAAt(x, y) == (color.RGBA{R: ink.R, G: ink.G, B: ink.B, A: 255}) }
+	if painted() || !action.Focusable {
+		t.Fatal("unfocused row action should start visually subdued and remain in the Tab order")
+	}
+	r.Move(project.Bounds.X+8, project.Bounds.Y+10)
+	if !painted() {
+		t.Fatal("hovering over the route did not reveal its sibling action")
+	}
+	r.Move(800, 200)
+	if painted() {
+		t.Fatal("the action stayed visible after the pointer left the row")
+	}
+	for range 4 {
+		if r.Focused("Project actions") {
+			break
+		}
+		r.Key(0, ui.KeyTab)
+	}
+	if !r.Focused("Project actions") || !painted() || route != "" {
+		t.Fatal("keyboard focus did not reveal the actual action or accidentally selected the route")
+	}
+}
+
 func TestSidebarMeasuredEmbeddingAndFixedMode(t *testing.T) {
 	s := &SidebarState{}
 	route := "home"
