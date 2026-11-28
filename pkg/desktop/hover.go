@@ -26,6 +26,9 @@ type TooltipProps struct {
 	// HoverOnly ignores focus when opening or retaining the visual tooltip.
 	// The trigger keeps its accessible description and normal keyboard focus.
 	HoverOnly bool
+	// KeepOpenOnPress leaves the tooltip active when the trigger is pressed
+	// or activated. Escape and ordinary hover and focus dismissal still apply.
+	KeepOpenOnPress bool
 	// Group optionally coordinates handoff and the warm delay across triggers.
 	Group        *TooltipGroup
 	Revision     uint64
@@ -235,12 +238,14 @@ func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string,
 		s.text, s.lastRevision = text, p.Revision
 		s.renderRevision++
 	}
-	focus := !p.HoverOnly && anchor.FocusWithin()
+	focus := !p.HoverOnly && anchor.FocusVisible()
 	anchorHot := anchor.Hovered() || focus
 	if p.Disabled || text == "" {
 		s.cancel()
 	} else {
-		if (s.open || !s.enteredAt.IsZero()) && c.Shortcut(0, ui.KeyEscape) || anchor.Clicked() {
+		escape := (s.open || !s.enteredAt.IsZero()) && c.Shortcut(0, ui.KeyEscape)
+		pressed := !p.KeepOpenOnPress && (anchor.PressedInside() || anchor.Clicked())
+		if escape || pressed {
 			s.dismiss()
 		}
 		advanceHover(c, s, anchorHot, focus || warm, max(0, p.OpenDelay), max(0, p.CloseDelay), false, hoverApplicationState{})

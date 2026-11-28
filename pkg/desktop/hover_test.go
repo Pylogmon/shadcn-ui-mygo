@@ -200,6 +200,154 @@ func TestTooltipKeyboardEscapeSuppressionAndInactiveWindow(t *testing.T) {
 	}
 }
 
+func TestTooltipPressCancelsOpeningAndRearmsAfterPointerReentry(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
+			b := &fakeBackend{}
+			h := NewHostWithBackend(b)
+			var events []bool
+			activations := 0
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.DisableAnimations()
+				h.BeginFrame()
+				defer h.EndFrame()
+				ui.Column(c).Padding(20).Children(func() {
+					anchor := control.Button(c, "Trigger", control.ButtonProps{})
+					if anchor.Clicked() {
+						activations++
+					}
+					build := Tooltip
+					if native {
+						build = NativeTooltip
+					}
+					p := TooltipProps{OpenDelay: 150 * time.Millisecond, CloseDelay: time.Second, OnOpenChange: func(open bool) { events = append(events, open) }}
+					if err := build(c, h, "tip", anchor, "Details", p); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}, 420, 200)
+			anchor, ok := parent.AccessByRole(ui.RoleButton, "Trigger")
+			if !ok || anchor.Description != "Details" {
+				t.Fatalf("native description missing: %+v", anchor)
+			}
+			x, y := anchor.Bounds.X+anchor.Bounds.W/2, anchor.Bounds.Y+anchor.Bounds.H/2
+			parent.Move(x, y)
+			parent.Advance(50 * time.Millisecond)
+			parent.Press(x, y)
+			parent.Advance(time.Second)
+			if h.IsOpen("tip") || len(events) != 0 || activations != 0 {
+				t.Fatalf("press did not cancel the pending tooltip: open=%t events=%v clicks=%d", h.IsOpen("tip"), events, activations)
+			}
+			parent.Release(x, y)
+			if activations != 1 || !parent.Focused("Trigger") || h.IsOpen("tip") {
+				t.Fatal("tooltip interrupted native activation or reopened on release")
+			}
+			parent.Move(400, 180)
+			parent.Move(x, y)
+			parent.Advance(149 * time.Millisecond)
+			if h.IsOpen("tip") {
+				t.Fatal("mouse-acquired focus skipped the hover delay")
+			}
+			parent.Advance(time.Millisecond)
+			if !h.IsOpen("tip") || !parent.Focused("Trigger") {
+				t.Fatal("re-entry did not restore the tooltip with pointer focus retained")
+			}
+			parent.Press(x, y)
+			if h.IsOpen("tip") || !slices.Equal(events, []bool{true, false}) || activations != 1 {
+				t.Fatalf("open tooltip did not close on press: open=%t events=%v clicks=%d", h.IsOpen("tip"), events, activations)
+			}
+			parent.Release(x, y)
+			parent.Advance(time.Second)
+			if activations != 2 || h.IsOpen("tip") || parent.FramePending() {
+				t.Fatal("release was lost or left the dismissed tooltip active")
+			}
+		})
+	}
+}
+
+func TestTooltipKeepOpenOnPressPreservesActivationAndEscape(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
+			h := NewHostWithBackend(&fakeBackend{})
+			var events []bool
+			activations := 0
+			parent := ui.NewTester(func(c *ui.Context) {
+				c.DisableAnimations()
+				h.BeginFrame()
+				defer h.EndFrame()
+				ui.Column(c).Padding(20).Children(func() {
+					anchor := control.Button(c, "Trigger", control.ButtonProps{})
+					if anchor.Clicked() {
+						activations++
+					}
+					build := TooltipWith
+					if native {
+						build = NativeTooltipWith
+					}
+					p := TooltipProps{Description: "Details", KeepOpenOnPress: true, OnOpenChange: func(open bool) { events = append(events, open) }}
+					if err := build(c, h, "tip", anchor, p, func(child *ui.Context) { ui.Text(child, "Rich details") }); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}, 420, 200)
+			parent.Key(0, ui.KeyTab)
+			parent.Key(0, ui.KeyEnter)
+			if !h.IsOpen("tip") || activations != 1 || !parent.Focused("Trigger") {
+				t.Fatalf("keyboard activation changed the tooltip or focus: events=%v clicks=%d", events, activations)
+			}
+			anchor, _ := parent.AccessByRole(ui.RoleButton, "Trigger")
+			x, y := anchor.Bounds.X+anchor.Bounds.W/2, anchor.Bounds.Y+anchor.Bounds.H/2
+			parent.Press(x, y)
+			if !h.IsOpen("tip") || activations != 1 {
+				t.Fatal("pointer press dismissed the opted-in tooltip or activated the button early")
+			}
+			parent.Release(x, y)
+			if !h.IsOpen("tip") || activations != 2 || !slices.Equal(events, []bool{true}) {
+				t.Fatalf("pointer activation disturbed the tooltip: events=%v clicks=%d", events, activations)
+			}
+			parent.Key(0, ui.KeyEscape)
+			parent.Advance(time.Second)
+			if h.IsOpen("tip") || !parent.Focused("Trigger") || !slices.Equal(events, []bool{true, false}) || parent.FramePending() {
+				t.Fatalf("Escape did not dismiss the opted-in tooltip: events=%v", events)
+			}
+		})
+	}
+}
+
+func TestTooltipPressInAnchorChildrenLeavesTheNativeButtonInControl(t *testing.T) {
+	h := NewHostWithBackend(&fakeBackend{})
+	clicked := 0
+	r := ui.NewTester(func(c *ui.Context) {
+		c.DisableAnimations()
+		h.BeginFrame()
+		defer h.EndFrame()
+		ui.Column(c).Padding(20).Children(func() {
+			wrapper := ui.Box(c).Padding(8).Children(func() {
+				if control.Button(c, "Child button", control.ButtonProps{}).Clicked() {
+					clicked++
+				}
+			})
+			if err := Tooltip(c, h, "wrapper", wrapper, "Wrapper details", TooltipProps{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}, 420, 200)
+	button, _ := r.AccessByRole(ui.RoleButton, "Child button")
+	x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+	r.Move(x, y)
+	if !h.IsOpen("wrapper") {
+		t.Fatal("hovering the descendant did not show the wrapper tooltip")
+	}
+	r.Press(x, y)
+	if h.IsOpen("wrapper") || clicked != 0 {
+		t.Fatal("press on a descendant did not dismiss the tooltip")
+	}
+	r.Release(x, y)
+	if h.IsOpen("wrapper") || clicked != 1 || !r.Focused("Child button") {
+		t.Fatalf("wrapper intercepted its native child's activation: clicks=%d", clicked)
+	}
+}
+
 func TestTooltipHoverOnlyIgnoresFocusAndRearmsOnPointerReentry(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		for _, rich := range []bool{false, true} {

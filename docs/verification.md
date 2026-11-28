@@ -41,6 +41,7 @@ Windows/Linux 的真实窗口、GPU、输入和系统偏好尚未运行验证。
 
 ## 阶段 5：组件行为增强（持续更新）
 
+- Tooltip 默认在按下触发器时取消等待中的提示或关闭独立窗口，重新悬停恢复正常延迟。macOS 实窗先复现按住时提示仍开，再通过样式和平台主题的四条流程，验证按下、松手、重新悬停及 `KeepOpenOnPress`。Go 回归另验证长关闭延迟、按下包装容器内的真实按钮、键盘激活和 Escape、回调计数与空闲帧。Tooltip、HoverCard 与 NumberInput 步进按钮专项三轮共 213 项通过，全库 4539 项通过，跳过一项 Windows 专用测试。Tooltip 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Slider 的无障碍最小值和最大值对齐 Home 和 End 实际可达的值。macOS 实窗先复现报告 85 却只能到 80，再验证六组横向、纵向、RTL、小数步长或连续滑动配置，覆盖无障碍增减、相邻范围更新和在边界继续增减。Go 回归另覆盖带偏移的负数范围、三个圆钮、末端值、焦点和提交。Slider 与 Gallery 专项三轮共 189 项通过，全库 4532 项通过，跳过一项 Windows 专用测试。Slider 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Tabs 的 macOS 实窗先复现快速按方向键和确认键会激活旧标签，以及紧接 Tab 会进入旧面板。两个入口现在按原生焦点处理同批键盘输入，保留单次按键和指针的原生激活。23 条实窗流程覆盖手动与自动模式、RTL 和纵向、NoLoop、连续键、进入和离开面板，以及面板在列表前声明时的 Shift+Tab。Go 回归覆盖重排、移除和禁用后重新验证目标、按住确认键去重，以及焦点移到外层组的其他控件时忽略此次选择。Tabs 与 Message Scroller 专项三轮共 264 项通过，全库 4526 项通过，跳过一项 Windows 专用测试。Tabs 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
 - Command 的 macOS 实窗先复现输入新查询后紧接 Enter 会执行旧结果，以及 Escape 同批关闭却仍执行命令。修复后通过 15 条实窗流程，覆盖连续方向键、End、Ctrl+J、受控高亮接受与拒绝、无匹配、连续 Enter 和取消。Go 回归还验证原生编辑先于过滤，后续编辑会使旧按键失效，按 Enter 后目标被异步禁用时取消选择，关闭会取消待确认项。Command 与 Dialog 专项三轮共 294 项通过，全库 4524 项通过，跳过一项 Windows 专用测试。Command 竞态检查、`make vet`、`git diff --check` 和三平台 Gallery 编译通过。
