@@ -252,6 +252,10 @@ func (s *State) carouselProjectCard(c *ui.Context, id int, editable bool) {
 		ui.Text(c, carouselProjectNames[id]).FontWeight(600).SingleLine()
 		if editable {
 			control.Input(c, &s.carousels.notes[id], control.InputProps{Label: tr(c, "Notes for ") + carouselProjectNames[id], Placeholder: tr(c, "Add a note…"), Size: control.Small}).MinWidth(0)
+			clear := control.Button(c, tr(c, "Clear note"), control.ButtonProps{
+				Label: trf(c, "Clear note for %s", carouselProjectNames[id]), Variant: control.Ghost, Size: control.ExtraSmall,
+			})
+			display.CarouselSlideAction(c, clear, func() { s.carousels.notes[id] = "" })
 		}
 	})
 }

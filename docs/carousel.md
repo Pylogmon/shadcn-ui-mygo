@@ -143,7 +143,7 @@ settle、reInit、resize、slidesChanged、slidesInView、pointerDown/Up、slide
 - 释放速度取原始指针点与时间戳的170ms窗口，鼠标/触摸分别使用源速度增益，
   释放运动采用源25/43速度参数，独立于程序导航的Duration。
 - DragThreshold默认10DIP，记录点击抑制策略；导航的力阈值另按viewport的20%夹到50..225DIP。
-  EngineSnapshot.ClickSuppressed是当前捕获手势的策略状态，不能取消其他原生控件的点击。
+  `EngineSnapshot.ClickSuppressed` 报告当前捕获手势是否已超过点击阈值。
 
 这些选项支持部分更新、显式false/0、深拷贝及断点合并。EngineSnapshot还提供Velocity、
 当前Duration/Friction、PointerDown和ClickSuppressed值，供应用查询。
@@ -155,7 +155,14 @@ Content之前和之后的组合快照均按当前物理姿态计算可见项目�
 
 当 MyGo 同时提供主触点的指针输入和独立触点位置时，单指拖动遇到双指移动会立即结束。轮播按最后一次单指采样计算释放速度。第二根手指可以落在轮播外的同一窗口。两根手指停着时原有拖动仍保持，双指移动后的剩余触点不会重启拖动。系统取消仍走原生取消路径。
 
-轮播需要按自身的轴和 `DragThreshold` 判定点击，同时保留编辑器和触摸滚动的输入。从任意子控件接管指针仍缺运行时接口。当前通过公开触点 API 和 Tester 验证了双指切换，真实触屏设备及浏览器事件的 `cancelable` 对应行为仍待验收。
+在控制器模式下，普通原生按钮可以接入轮播拖动。把点击逻辑交给 `CarouselSlideAction`，由它在拖动超过 `DragThreshold` 后取消这次点击。轻点、键盘和辅助技术激活继续走原生按钮。适用于未自定义 `HandleInput` 的按钮。
+
+```go
+button := ui.ButtonBase(c).Label("Clear note").Children(func() { ui.Text(c, "Clear note") })
+display.CarouselSlideAction(c, button, func() { note = "" })
+```
+
+其他原生子控件沿用自身的输入处理。任意子控件的指针接管仍依赖 MyGo 提供相应接口。真实触屏上的双指切换及浏览器事件的 `cancelable` 对应行为仍待验收。
 
 
 ## 插件与自动播放

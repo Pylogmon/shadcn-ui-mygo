@@ -191,6 +191,8 @@
   "Your notes stay here when this section closes.": "收起此区域后，笔记仍会保留。",
   "Preview notes": "预览笔记",
   "Add a note…": "添加笔记…",
+  "Clear note": "清除笔记",
+  "Clear note for %s": "清除 %s 的笔记",
   "Everything is up to date": "所有内容均为最新",
   "Your workspace is ready for the next idea.": "工作区已准备好迎接下一个创意。",
   "Recent invoices": "最近的发票",

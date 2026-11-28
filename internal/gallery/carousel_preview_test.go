@@ -91,6 +91,16 @@ func TestCreatorCarouselDraftFollowsKeyAcrossNavigationReorderAndPages(t *testin
 	if advancedAccess(t, r, ui.RoleTextField, "Notes for Discover").Value != "Ship the native app" {
 		t.Fatal("navigation discarded the real editor's draft")
 	}
+	clear := advancedAccess(t, r, ui.RoleButton, "Clear note for Discover").Bounds
+	x, y := clear.X+clear.W/2, clear.Y+clear.H/2
+	r.Press(x, y)
+	r.Advance(40 * time.Millisecond)
+	r.Move(x-18, y)
+	r.Advance(time.Second / 2)
+	r.Release(x-18, y)
+	if s.carousels.notes[0] != "Ship the native app" {
+		t.Fatal("starting a drag on Clear note cleared the editor")
+	}
 	advancedClick(t, r, "Reverse projects")
 	if s.carousels.order[0] != 4 || s.carousels.notes[0] != "Ship the native app" {
 		t.Fatal("reorder moved text to positional identity")
@@ -112,6 +122,10 @@ func TestCreatorCarouselDraftFollowsKeyAcrossNavigationReorderAndPages(t *testin
 	r.Frame()
 	if s.carousels.order[0] != 4 || advancedAccess(t, r, ui.RoleTextField, "Notes for Discover").Value != "Ship the native app" {
 		t.Fatal("page navigation lost the caller-owned carousel state")
+	}
+	advancedClick(t, r, "Clear note for Discover")
+	if advancedAccess(t, r, ui.RoleTextField, "Notes for Discover").Value != "" {
+		t.Fatal("the Clear note button did not clear its own draft")
 	}
 }
 

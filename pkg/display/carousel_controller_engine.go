@@ -63,26 +63,28 @@ type carouselObservedPointer struct {
 	kind      ui.InputKind
 	event     CarouselPointerEvent
 	delivered bool
+	action    *carouselActionState
 }
 
 type carouselControllerBuild struct {
-	api                   *CarouselController
-	engine                *carouselControllerEngine
-	lease                 *carouselControllerLease
-	hooks                 CarouselWatchHooks
-	options               *CarouselOptions
-	optionsError          error
-	contextEnvironment    CarouselEnvironment
-	root, viewport, track ui.Element
-	items                 []ui.Element
-	captureHeld           bool
-	forceReInit           bool
-	startIndex            *int
-	onSelect              func(int)
-	invalidOptions        bool
-	previousOptions       CarouselOptions
-	now                   time.Time
-	pluginRoots           map[*carouselPluginDefinition]ui.Handle
+	api                         *CarouselController
+	engine                      *carouselControllerEngine
+	lease                       *carouselControllerLease
+	hooks                       CarouselWatchHooks
+	options                     *CarouselOptions
+	optionsError                error
+	contextEnvironment          CarouselEnvironment
+	root, viewport, track       ui.Element
+	items                       []ui.Element
+	actions                     []carouselActionActivation
+	captureHeld, captureEnabled bool
+	forceReInit                 bool
+	startIndex                  *int
+	onSelect                    func(int)
+	invalidOptions              bool
+	previousOptions             CarouselOptions
+	now                         time.Time
+	pluginRoots                 map[*carouselPluginDefinition]ui.Handle
 }
 
 func (engine *carouselControllerEngine) snapshot(api *CarouselController) CarouselControllerSnapshot {
@@ -277,31 +279,40 @@ func carouselMediaSame(a, b CarouselMedia) bool {
 // Input handlers retain only this value record and the engine's model pointer.
 // ObserveInput supplies descendant interaction notifications; a non-consuming
 // HandleInput supplies the captured viewport's complete move/up stream.
-func (e *carouselControllerEngine) recordPointer(event ui.InputEvent, delivered bool) {
+func (e *carouselControllerEngine) recordPointer(event ui.InputEvent, delivered bool, action *carouselActionState) {
 	if event.Kind != ui.InputPointerDown && event.Kind != ui.InputPointerUp && (event.Kind != ui.InputPointerMove || event.Button != 0) {
 		return
 	}
 	value := CarouselPointerEvent{Position: ui.Point{X: event.X, Y: event.Y}, Kind: event.Pointer, Cancelled: event.Canceled, Button: event.Button, Clicks: event.Clicks, Modifiers: event.Mods, Time: event.Time, Pressure: event.Pressure}
 	if n := len(e.pointerEvents); n > 0 && event.Kind != ui.InputPointerMove {
 		last := &e.pointerEvents[n-1]
-		if last.kind == event.Kind && last.event.Time == value.Time && last.event.Position == value.Position {
+		if last.kind == event.Kind && last.event.Time == value.Time &&
+			math.Abs(float64(last.event.Position.X-value.Position.X)) < .01 &&
+			math.Abs(float64(last.event.Position.Y-value.Position.Y)) < .01 {
 			last.delivered = last.delivered || delivered
 			// MyGo ObserveInput omits Pointer/Pressure; HandleInput carries the
 			// actual device. Prefer its complete value when coalescing delivery.
 			if delivered {
 				last.event = value
+				last.action = action
 			}
 			return
 		}
 	}
-	e.pointerEvents = append(e.pointerEvents, carouselObservedPointer{kind: event.Kind, event: value, delivered: delivered})
+	e.pointerEvents = append(e.pointerEvents, carouselObservedPointer{kind: event.Kind, event: value, delivered: delivered, action: action})
+}
+
+func (frame *carouselControllerBuild) canDrag(b *carouselCompositionBuild) bool {
+	e := frame.engine
+	return frame.optionsError == nil && e.ready && len(e.geometry.snaps) > 0 && e.resolved.Active &&
+		e.resolved.WatchDrag && !b.p.NoDrag && !b.p.Disabled && !frame.api.Snapshot().Destroyed
 }
 
 func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carouselCompositionBuild) {
 	e := frame.engine
 	events := e.pointerEvents
 	e.pointerEvents = nil
-	canDrag := e.ready && len(e.geometry.snaps) > 0 && e.resolved.Active && e.resolved.WatchDrag && !b.p.NoDrag && !b.p.Disabled && !frame.api.Snapshot().Destroyed
+	canDrag := frame.canDrag(b)
 	contacts := 0
 	var touchMoved, touchBegan bool
 	if canDrag || e.touchBlocked {
@@ -341,7 +352,7 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 			e.pointerStart, e.crossStart = point, cross
 			e.pointerKind = ev.Kind
 			e.suppressClick, e.preventScroll = false, false
-			captured := frame.captureHeld
+			captured := frame.captureHeld || observed.action != nil
 			// A completed batch may no longer report held. Only a delivered move/up
 			// proves that this viewport, rather than a descendant button, won capture.
 			for _, later := range events[n+1:] {
@@ -387,7 +398,10 @@ func (frame *carouselControllerBuild) processPointers(c *ui.Context, b *carousel
 			frame.startPhysics(c.Now())
 		case ui.InputPointerUp:
 			if e.pressed {
-				frame.releasePointer(c.Now(), nowMS, ev.Cancelled)
+				if observed.action != nil && e.captured && e.suppressClick {
+					observed.action.suppressed = true
+				}
+				frame.releasePointer(c.Now(), nowMS, ev.Cancelled || !canDrag)
 			}
 		}
 	}

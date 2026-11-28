@@ -40,10 +40,9 @@ func NewCarouselListener(callback func(*CarouselController, CarouselEventType)) 
 // CarouselEngineSnapshot exposes detached source motion values. Velocity is
 // DIPs per fixed 60Hz step; Duration is the current attraction parameter,
 // including source drag-release adjustments. Options.Duration is its base.
-// PointerDown means captured viewport input. Descendant interaction events
-// can also be observed without ancestor capture in the native SDK.
-// ClickSuppressed reports the source threshold policy for that captured gesture;
-// it cannot cancel another native widget's click (see the source README).
+// PointerDown means a captured viewport or CarouselSlideAction gesture.
+// ClickSuppressed reports whether that gesture crossed the click threshold.
+// Other slide controls use their native click policy.
 type CarouselEngineSnapshot struct {
 	Velocity, Duration, Friction                       float64
 	PointerDown, ClickSuppressed                       bool

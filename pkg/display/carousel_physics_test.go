@@ -301,6 +301,65 @@ func TestCarouselPhysicsCaptureCancelThresholdAndChildButton(t *testing.T) {
 	}
 }
 
+func TestCarouselSlideActionKeepsClicksAndFollowsDragFromButton(t *testing.T) {
+	api, err := NewCarouselController(CarouselOptions{DragThreshold: CarouselValue(10.)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, clicks := 0, 0
+	r := carouselPhysicsTester(api, &selected, true, func(c *ui.Context) {
+		button := ui.ButtonBase(c).Size(180, 45).Label("Slide action").Children(func() { ui.Text(c, "Action") })
+		CarouselSlideAction(c, button, func() { clicks++ })
+	}, nil, nil)
+	button, ok := r.AccessByRole(ui.RoleButton, "Slide action")
+	if !ok {
+		t.Fatal("missing native action")
+	}
+	x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+	if err := r.Click("Slide action"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyEnter)
+	if clicks != 2 || selected != 0 {
+		t.Fatalf("pointer tap and keyboard activation: clicks=%d selected=%d", clicks, selected)
+	}
+	r.Press(x, y)
+	r.Advance(40 * time.Millisecond)
+	r.Move(x-4, y)
+	r.Advance(350 * time.Millisecond)
+	r.Release(x-4, y)
+	if clicks != 3 || selected != 0 {
+		t.Fatalf("movement below the click threshold: clicks=%d selected=%d", clicks, selected)
+	}
+	api.ScrollTo(0, true)
+	r.Frame()
+	r.Press(x, y)
+	r.Advance(40 * time.Millisecond)
+	r.Move(x-18, y)
+	if state := api.EngineSnapshot(); !state.PointerDown || !state.ClickSuppressed || math.Abs(state.Target+18) > .1 {
+		t.Fatalf("button drag did not use the controller's pointer and threshold: %+v", state)
+	}
+	r.Advance(350 * time.Millisecond)
+	r.Release(x-18, y)
+	if clicks != 3 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("drag within the button activated it or kept capture: clicks=%d", clicks)
+	}
+	api.ScrollTo(0, true)
+	r.Frame()
+	r.Press(x, y)
+	r.Advance(20 * time.Millisecond)
+	r.Move(x-70, y)
+	r.Advance(20 * time.Millisecond)
+	r.Move(x-150, y)
+	if got := api.EngineSnapshot().Target; math.Abs(got+150) > .1 {
+		t.Fatalf("button moved with the slide and distorted pointer samples: target=%v", got)
+	}
+	r.Release(x-150, y)
+	if selected == 0 || clicks != 3 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("release beyond the button failed to navigate without clicking: selected=%d clicks=%d", selected, clicks)
+	}
+}
+
 func TestCarouselPhysicsPinchDoesNotRestartFromRemainingFinger(t *testing.T) {
 	api, err := NewCarouselController(CarouselOptions{})
 	if err != nil {

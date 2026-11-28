@@ -187,7 +187,7 @@
 - 独立 Select 富内容单选和多选已接入 `desktop.SelectWith`，可运行独立窗口的附加服务示例。选中文字对齐已接入能可靠报告屏幕坐标和工作区的后端。实际桌面窗口覆盖、多显示器、触摸和读屏仍待完整验收。 [Select 接入](select.md)
 - Combobox 的 12+20 例、Content 定位、Empty/List、可取消状态、Always、Grid 和虚拟窗口已接入。独立弹窗提供默认分组网格，也可通过 `desktop.ComboboxWith`／`NativeComboboxWith` 定制当前窗口槽位并渲染虚拟列表或统一列数的虚拟网格。默认搜索已通过 121 条固定 Intl 对照，关闭态前缀跳选使用键盘实际输入的 Unicode 字符。完整语言矩阵及平台输入法、辅助技术仍待验收。 [独立 Combobox](combobox-hosted.md)
 - macOS 实窗已复现并修复 Combobox 同帧文字和 Enter 导致建议列表重新展开。由 MyGo 自动化向新编译窗口注入同批事件，覆盖外部编辑器、同窗弹层、独立 Flyout 和跟随平台主题的独立弹窗。无当前高亮时关闭并保留一次原生提交，有效高亮仍正常选中。真实系统输入法候选窗和屏幕阅读器继续待验收。 [验证记录](verification.md)
-- Carousel 多项布局、控制器、源物理与背景拖动已在 5.CG、5.CK、5.CN 完成，Autoplay 与 Gallery 配置已在 5.CQ 交付。MyGo v0.10.0 的触点 API 已用于结束遇到双指移动的单指拖动。任意子控件的拖动接管、点击抑制和真实触屏继续验收。Windows、Linux 实际窗口、真实 AT/IME、多显示器、缩放和完整视觉矩阵仍是最终验收要求。 [轮播拖动规则](carousel.md#物理运动与原生拖动)
+- Carousel 多项布局、控制器、源物理与背景拖动已在 5.CG、5.CK、5.CN 完成，Autoplay 与 Gallery 配置已在 5.CQ 交付。MyGo v0.10.0 的触点 API 已用于结束遇到双指移动的单指拖动。接入 `CarouselSlideAction` 的原生按钮支持拖动接管和超阈值点击抑制。任意原生子控件的拖动接管仍缺 MyGo 接口。真实触屏、Windows 与 Linux 实际窗口、真实 AT/IME、多显示器、缩放和完整视觉矩阵仍是最终验收要求。 [轮播拖动规则](carousel.md#物理运动与原生拖动)
 - Chart按[固定源需求清单](chart-source-coverage.json)实施三个完整模块：Cartesian30例的margin/曲线/渐变/标记/LabelList与既有动画已在5.CP交付；Polar31例的角度/半径/网格/扇区/中心内容已在5.CU交付；Tooltip9例及交互、docs/RTL/Create与Gallery目录整合在5.CX交付。Brush、ReferenceLine和额外显式动画参数未在132份固定原文中使用，列为Recharts扩展能力，不以其替代真正缺失的源例功能。该清单记录`1d50ec2`时的静态差距，不能当通过计数。
 - Select组合、独立Tabs、富Tooltip与类型化输入/历法/可编辑日期模块已在5.CR至5.CY交付。Gallery中的Progress标签/值、Radio cards、Avatar灰度及Skeleton表单/表格在5.DA交付；类型化预约表单和InputGroup动作/textarea/menu组合在5.DB交付，复用原有SDK语义。后续继续核对其余固定源组合与原生适配边界，实际平台/AT/IME验收保持独立记录。
 

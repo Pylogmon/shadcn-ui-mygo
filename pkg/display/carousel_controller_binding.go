@@ -253,14 +253,14 @@ func carouselControllerContent(c *ui.Context, b *carouselCompositionBuild, p Car
 	}
 	viewport := ui.Box(c.Key(carouselViewportPart)).FillWidth().MinWidth(0).Clip().Role(ui.RoleGroup).Label("Slides").Bind(&e.root)
 	b.viewport = viewport
-	viewport.ObserveInput(func(event ui.InputEvent) { e.recordPointer(event, false) })
+	viewport.ObserveInput(func(event ui.InputEvent) { e.recordPointer(event, false, nil) })
 	// Declaring capture does not move the viewport. A non-consuming handler
 	// preserves child buttons, while the viewport receives its own captured
 	// moves/releases even beyond its bounds. The SDK exposes no ancestor takeover.
-	canCapture := frame.optionsError == nil && e.ready && len(e.geometry.snaps) > 0 && e.resolved.Active && e.resolved.WatchDrag && !b.p.NoDrag && !b.p.Disabled && !frame.api.Snapshot().Destroyed
-	if canCapture {
+	frame.captureEnabled = frame.canDrag(b)
+	if frame.captureEnabled {
 		_, _, frame.captureHeld = viewport.Dragged()
-		viewport.HandleInput(func(event ui.InputEvent) bool { e.recordPointer(event, true); return false })
+		viewport.HandleInput(func(event ui.InputEvent) bool { e.recordPointer(event, true, nil); return false })
 	}
 	frame.viewport = viewport
 	if height > 0 {
@@ -336,6 +336,7 @@ func carouselControllerItemVisual(b *carouselCompositionBuild, index int, handle
 }
 
 func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselCompositionBuild) {
+	defer frame.activateActions(c)
 	e, s := frame.engine, b.state
 	if frame.api.Snapshot().Destroyed {
 		return
