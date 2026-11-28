@@ -41,6 +41,20 @@ func TestCreatorDisclosureCompositionSearchEditingAndPageReturn(t *testing.T) {
 	if s.disclosureCompositions.radius[0] != "18" || s.disclosureCompositions.radius[2] != "9" || s.disclosureCompositions.popupError != "" {
 		t.Fatal("the independent trigger and actual radius editors did not update their application drafts")
 	}
+	navigate("Accordion", "display")
+	if !r.HasText("What are your shipping options?") {
+		t.Fatal("Accordion search did not show an accordion example")
+	}
+	chooseRouteComposition(t, r, "Disclosure configuration", "Account questions")
+	navigate("可折叠区域", "display")
+	if field := revealPreviewPart(t, r, "Data & display", ui.RoleTextField, "Expanded Radius X"); field.Value != "9" {
+		t.Fatal("localized Collapsible search did not restore its example and draft")
+	}
+	navigate("Accordion", "display")
+	if !r.HasText("How do I reset my password?") || s.disclosureCompositions.recipe != "accordion-basic" {
+		t.Fatal("returning to Accordion did not restore its chosen example")
+	}
+	navigate("Collapsible", "display")
 	navigate("Empty", "content")
 	navigate("RadiusSettings", "display")
 	if s.disclosureCompositions.recipe != "settings" || s.disclosureCompositions.radius[0] != "18" || s.disclosureCompositions.radius[2] != "9" {

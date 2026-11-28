@@ -18,6 +18,7 @@ import (
 type disclosureCompositionPreviewState struct {
 	ready, native                        bool
 	recipe, language, action, popupError string
+	accordionRecipe, collapsibleRecipe   string
 	opens                                map[string]*bool
 	accordionKeys                        map[string]*[]string
 	radius                               [4]string
@@ -50,9 +51,19 @@ func (p *disclosureCompositionPreviewState) initialize(native bool) {
 		return
 	}
 	p.ready, p.native, p.recipe, p.language, p.treeTab = true, native, "settings", "ar", "explorer"
+	p.accordionRecipe, p.collapsibleRecipe = "accordion-demo", "settings"
 	p.opens = map[string]*bool{}
 	p.accordionKeys = map[string]*[]string{}
 	p.radius = [4]string{"0", "0", "0", "0"}
+}
+
+func (p *disclosureCompositionPreviewState) showFamily(accordion, native bool) {
+	p.initialize(native)
+	if accordion {
+		p.recipe = p.accordionRecipe
+	} else {
+		p.recipe = p.collapsibleRecipe
+	}
 }
 
 func (p *disclosureCompositionPreviewState) open(key string, initial bool) *bool {
@@ -88,6 +99,11 @@ func (p *disclosureCompositionPreviewState) view(c *ui.Context, h *desktop.Host,
 		Title: tr(c, "Disclosure compositions"), Description: tr(c, "Independent triggers, persistent drafts and source question groups."),
 		Content: func(child *ui.Context) {
 			p.choose(child, h, native, "disclosure-composition-recipe", &p.recipe, control.SelectProps{Label: tr(child, "Disclosure configuration"), Options: localizedOptions(child, disclosureCompositionRecipes)})
+			if strings.HasPrefix(p.recipe, "accordion-") || strings.HasPrefix(p.recipe, "create-") {
+				p.accordionRecipe = p.recipe
+			} else {
+				p.collapsibleRecipe = p.recipe
+			}
 			if strings.HasSuffix(p.recipe, "-rtl") {
 				p.choose(child, h, native, "disclosure-composition-language", &p.language, control.SelectProps{Label: tr(child, "Disclosure language"), Options: localizedOptions(child, []control.Option{{Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}, {Value: "en", Label: "English"}})})
 			}

@@ -136,6 +136,14 @@ WebKit 使用固定版 shadcn 的八份样式和 `globals.css` 中的主题映�
 
 PNG、测量值 `measurements.json`、参考 CSS 和生成脚本保存在 `build/consumer-verification/run-2545679452/visual`。`compare-*.png` 左侧是 WebKit，右侧是 MyGo，上排浅色，下排深色。
 
+### Gallery 组件明暗图集
+
+以 `995b059` 为基线，使用 MyGo Tester 在 1280 × 900 DIP 的 Gallery 中，通过命令面板逐项搜索固定清单的 66 个组件。浅色与深色均验证了页面、跳转位置和可见控件，共导出 132 张预览区域截图。统一使用 Vega、Neutral 和减少动态效果。
+
+首轮发现 Accordion 搜索选中了共用面板中的 Collapsible 示例。修复后两个名称打开各自的示例，并分别恢复上次选中的配置。窄屏 RTL 下的中英文搜索、切换配置和原生草稿保留检查通过。加入修复后，重新生成了整套图集并核对输出与源码校验值。
+
+图集入口为 `build/consumer-verification/run-2545679452/catalogue/index.html`，同目录保留原图、控件位置、初次运行记录和截图脚本。图集覆盖组件搜索的代表性状态，上游逐状态对照和平台视觉验收继续进行。
+
 ### 之前的实窗验证
 
 2026-11-28 验证提交 `09d04e00ec28036f72dba5e871e3c6e4907df71d`，伪版本为 `v0.0.0-20261128061250-09d04e00ec28`。模块 ZIP 的 SHA-256 为 `3b85274be48ca7195c5df0f3d13485b11a3075907c1ee40ee7e26cce17165f17`，其中 1566 个文件与该提交的 Git 归档逐字节一致。两个外部模块都使用独立空缓存，关闭 `GOWORK`，依赖图无 `replace`。标准八步通过。新进程恢复主题后的主区域像素一致，已查看消费者两张图和 Gallery 明暗两张图。
