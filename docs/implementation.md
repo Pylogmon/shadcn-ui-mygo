@@ -187,6 +187,7 @@
 - 验证 Windows 和 Linux 实际窗口，以及各平台的读屏、输入法、触屏、多显示器和缩放。完成全组件视觉对照和最终制品的独立消费者复验。 [完整验收清单](parity.md#cross-cutting-acceptance-gates)
 - Button、Input、Checkbox、Switch 和 Badge 已完成八套样式的明暗对照，包含 224 个样例。 [视觉对照记录](consumer-verification.md#八套样式明暗对照)
 - Gallery 的 66 个组件均已通过搜索定位和明暗截图检查。 [组件图集](consumer-verification.md#gallery-组件明暗图集)
+- 66 项示例另在 500 DIP 窄窗口和 125% 字号下通过入口可见性检查，实际编辑、键盘选择与折叠也已复验。 [窄窗口与放大文字](consumer-verification.md#窄窗口与放大文字)
 
 - 独立 Select 富内容单选和多选已接入 `desktop.SelectWith`，可运行独立窗口的附加服务示例。选中文字对齐已接入能可靠报告屏幕坐标和工作区的后端。实际桌面窗口覆盖、多显示器、触摸和读屏仍待完整验收。 [Select 接入](select.md)
 - Combobox 的 12+20 例、Content 定位、Empty/List、可取消状态、Always、Grid 和虚拟窗口已接入。独立弹窗提供默认分组网格，也可通过 `desktop.ComboboxWith`／`NativeComboboxWith` 定制当前窗口槽位并渲染虚拟列表或统一列数的虚拟网格。默认搜索已通过 121 条固定 Intl 对照，关闭态前缀跳选使用键盘实际输入的 Unicode 字符。完整语言矩阵及平台输入法、辅助技术仍待验收。 [独立 Combobox](combobox-hosted.md)
