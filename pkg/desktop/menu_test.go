@@ -294,8 +294,12 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 			if tc.direction == ui.RightToLeft {
 				wantPlacement = mygo.PlacementBottomEnd
 			}
-			if spec.Placement != wantPlacement {
-				t.Fatalf("context placement = %q, want %q", spec.Placement, wantPlacement)
+			wantGap := 4
+			if tc.mode == "secondary" || tc.mode == "control" {
+				wantPlacement, wantGap = mygo.PlacementRightStart, 0
+			}
+			if spec.Placement != wantPlacement || spec.Gap != wantGap {
+				t.Fatalf("context placement = %q with gap %d, want %q with gap %d", spec.Placement, spec.Gap, wantPlacement, wantGap)
 			}
 			child := ui.NewTester(b.surfaces[0].view, 240, 160)
 			child.Key(0, ui.KeyEscape)
@@ -347,7 +351,7 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 				t.Fatalf("context menu did not open: surfaces=%d open=%t", len(b.surfaces), open)
 			}
 			surface := b.surfaces[0]
-			want := ui.Rect{X: 95, Y: 50, W: 1, H: 1}
+			want := ui.Rect{X: 95, Y: 54, W: 1, H: 1}
 			if tc.keyboard {
 				want.X, want.Y = 60, 76
 			}
@@ -363,16 +367,18 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 				t.Fatalf("target move produced point=%+v, want %+v, surfaces=%d", got, want, len(b.surfaces))
 			}
 			direction = ui.RightToLeft
+			wantCount, wantPlacement := 1, mygo.PlacementRightStart
 			if tc.keyboard {
 				zoom = 1.5
 				want = ui.Rect{X: 334.5, Y: 174, W: 1.5, H: 1.5}
+				wantCount, wantPlacement = 2, mygo.PlacementBottomEnd
 			}
 			parent.Frame()
-			if !open || len(b.surfaces) != 2 {
+			if !open || len(b.surfaces) != wantCount {
 				t.Fatalf("direction change lost open menu: surfaces=%d open=%t", len(b.surfaces), open)
 			}
-			surface = b.surfaces[1]
-			if got := surface.spec.Anchor; got != want || surface.spec.Placement != mygo.PlacementBottomEnd {
+			surface = b.surfaces[wantCount-1]
+			if got := surface.spec.Anchor; got != want || surface.spec.Placement != wantPlacement {
 				t.Fatalf("RTL point=%+v, want %+v, placement=%q", got, want, surface.spec.Placement)
 			}
 			moves := surface.moves
@@ -385,6 +391,50 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 			parent.Frame()
 			if open || !parent.Focused("Context target") {
 				t.Fatal("dismissing the context menu did not restore the target's focus")
+			}
+		})
+	}
+}
+
+func TestContextMenuSideAlignmentAndOffsetOverrides(t *testing.T) {
+	zero, negative := float32(0), float32(-3)
+	for _, tc := range []struct {
+		name   string
+		props  MenuProps
+		side   mygo.Placement
+		offset ui.Point
+		gap    int
+	}{
+		{"logical inline start", MenuProps{Side: PopupInlineStart}, mygo.PlacementRightStart, ui.Point{Y: 4}, 0},
+		{"RTL horizontal start", MenuProps{Side: PopupTop}, mygo.PlacementTopEnd, ui.Point{X: -4}, 0},
+		{"RTL horizontal center", MenuProps{Side: PopupBottom, Align: PopupAlignCenter}, mygo.PlacementBottom, ui.Point{X: -4}, 0},
+		{"explicit physical placement", MenuProps{Placement: mygo.PlacementTopStart, Gap: 8}, mygo.PlacementTopStart, ui.Point{X: 4}, 8},
+		{"signed end offset", MenuProps{Side: PopupLeft, Align: PopupAlignEnd, AlignOffset: &negative}, mygo.PlacementLeftEnd, ui.Point{Y: 3}, 0},
+		{"explicit zero offset", MenuProps{Side: PopupBottom, AlignOffset: &zero}, mygo.PlacementBottomEnd, ui.Point{}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			host := NewHostWithBackend(backend)
+			var state MenuState
+			var open bool
+			parent := ui.NewTester(func(c *ui.Context) {
+				host.BeginFrame()
+				defer host.EndFrame()
+				ui.Box(c).Fill().Direction(ui.RightToLeft).Children(func() {
+					target := ui.Box(c).Fill().Label("Region")
+					if _, err := ContextMenu(c, host, "overrides", target, &open, &state, tc.props); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}, 360, 240)
+			parent.RightClickAt(100, 80)
+			if len(backend.surfaces) != 1 || !open {
+				t.Fatalf("context menu did not open: count=%d open=%v", len(backend.surfaces), open)
+			}
+			spec := backend.surfaces[0].spec
+			wantPoint := ui.Point{X: 100 + tc.offset.X, Y: 80 + tc.offset.Y}
+			if spec.Placement != tc.side || spec.Gap != tc.gap || spec.Anchor.X != wantPoint.X || spec.Anchor.Y != wantPoint.Y {
+				t.Fatalf("got side=%q gap=%d anchor=%+v, want %q gap=%d point=%+v", spec.Placement, spec.Gap, spec.Anchor, tc.side, tc.gap, wantPoint)
 			}
 		})
 	}

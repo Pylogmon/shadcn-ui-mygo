@@ -51,8 +51,8 @@ func TestContextMenuTouchLongPressOpensAtTheInitialPoint(t *testing.T) {
 	}
 	surface := backend.surfaces[0]
 	anchor := surface.spec.Anchor
-	if math.Abs(float64(anchor.X-95)) > .01 || math.Abs(float64(anchor.Y-80)) > .01 || anchor.W != 10 || anchor.H != 10 {
-		t.Fatalf("touch anchor=%+v, want the original point and a 10-DIP contact area", anchor)
+	if math.Abs(float64(anchor.X-95)) > .01 || math.Abs(float64(anchor.Y-85)) > .01 || anchor.W != 10 || anchor.H != 10 {
+		t.Fatalf("touch anchor=%+v, want the original point plus the zoomed alignment offset and a 10-DIP contact area", anchor)
 	}
 	child := ui.NewTester(surface.view, 144, 100)
 	child.Key(0, ui.KeyEscape)

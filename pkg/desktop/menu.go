@@ -28,9 +28,15 @@ type MenuProps struct {
 	ItemHeight float32
 	// FontSize overrides all themed row text in unscaled DIPs.
 	FontSize float32
-	// Placement is physical when specified. The default aligns below the
-	// trigger at its reading-direction start edge.
-	Placement        mygo.Placement
+	// Placement is physical. Side and Align override its corresponding parts.
+	// ContextMenu opens to the right for pointer input by default. Other
+	// openings align below the trigger at its reading-direction start.
+	Placement mygo.Placement
+	Side      PopupSide
+	Align     PopupAlign
+	// AlignOffset moves the popup along its alignment axis in parent DIPs.
+	// Nil uses 4 for pointer-opened context menus and zero for other menus.
+	AlignOffset      *float32
 	Gap              int
 	Revision         uint64
 	KeepOpenOnSelect bool
@@ -88,7 +94,8 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 	h = resolveHost(c, h)
 	result := state.Chosen
 	state.Chosen = ""
-	if !menuDimensionFinite(p.MinWidth) || !menuDimensionsFinite(p.Width, p.MaxHeight, p.Items) {
+	if !menuDimensionFinite(p.MinWidth) || !menuDimensionsFinite(p.Width, p.MaxHeight, p.Items) ||
+		p.AlignOffset != nil && !menuDimensionFinite(*p.AlignOffset) {
 		*open, state.wasOpen = false, false
 		if h != nil {
 			h.Close(key)
@@ -171,8 +178,31 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 		layout.stamp = stamp
 		layout.revision++
 	}
+	pointerContext := manual && !state.contextKeyboard
+	direction := c.Direction()
+	basePlacement := menuPlacement(p.Placement, direction)
+	align := p.Align
+	if p.Placement == "" && p.Side != "" && align == "" {
+		align = PopupAlignStart
+	}
+	if pointerContext && p.Placement == "" {
+		basePlacement = mygo.PlacementRightStart
+	}
+	placement, err := resolvePopupPlacement(basePlacement, p.Side, align, direction)
+	if err != nil {
+		state.wasOpen = false
+		return result, err
+	}
+	alignOffset := float32(0)
+	if pointerContext {
+		alignOffset = 4
+	}
+	if p.AlignOffset != nil {
+		alignOffset = *p.AlignOffset
+	}
 	zero := float32(0)
-	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: menuPlacement(p.Placement, c.Direction()), Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(menuPanelHeight(p.Items, itemHeight, maxHeight, groupHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
+	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: placement, Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(menuPanelHeight(p.Items, itemHeight, maxHeight, groupHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
+		anchorOffset: popupAlignmentOffset(placement, alignOffset, direction), gapSpecified: pointerContext,
 		menuKeyboardAnchor: manual && state.contextKeyboard, NoFocusRestore: manual,
 		OnDismiss: func() {
 			state.wasOpen = false
@@ -193,7 +223,7 @@ func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, sta
 			p.OnDismiss()
 		}
 	}
-	err := Popover(c, h, key, anchor, open, props, func(child *ui.Context) {
+	err = Popover(c, h, key, anchor, open, props, func(child *ui.Context) {
 		// An independently scheduled child may render changed item data before
 		// the parent can report its normal dimensions error.
 		if !menuDimensionsFinite(width, maxHeight, p.Items) {

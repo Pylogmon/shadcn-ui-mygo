@@ -374,7 +374,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	r.Advance(500 * time.Millisecond)
 	r.Frame()
 	s = latest()
-	if len(b.surfaces) != surfacesBeforeTouch+1 || s.spec.Anchor != (ui.Rect{X: x, Y: y, W: 10, H: 10}) {
+	if len(b.surfaces) != surfacesBeforeTouch+1 || s.spec.Anchor != (ui.Rect{X: x, Y: y + 4, W: 10, H: 10}) || s.spec.Placement != mygo.PlacementRightStart || s.spec.Gap != 0 {
 		t.Fatalf("Gallery long press did not open at its contact point: anchor=%+v surfaces=%d", s.spec.Anchor, len(b.surfaces))
 	}
 	r.Release(x, y)

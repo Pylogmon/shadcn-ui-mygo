@@ -89,3 +89,23 @@ func resolvePopupPlacement(placement mygo.Placement, side PopupSide, align Popup
 		return "", fmt.Errorf("desktop: unknown placement %q", placement)
 	}
 }
+
+// The placement already contains any RTL start/end conversion. Center has
+// no suffix to convert, but its horizontal offset still follows direction.
+func popupAlignmentOffset(placement mygo.Placement, offset float32, direction ui.Direction) ui.Point {
+	switch placement {
+	case mygo.PlacementTopStart, mygo.PlacementBottomStart:
+		return ui.Point{X: offset}
+	case mygo.PlacementTopEnd, mygo.PlacementBottomEnd:
+		return ui.Point{X: -offset}
+	case mygo.PlacementTop, mygo.PlacementBottom:
+		if direction == ui.RightToLeft {
+			offset = -offset
+		}
+		return ui.Point{X: offset}
+	case mygo.PlacementLeftEnd, mygo.PlacementRightEnd:
+		return ui.Point{Y: -offset}
+	default:
+		return ui.Point{Y: offset}
+	}
+}
