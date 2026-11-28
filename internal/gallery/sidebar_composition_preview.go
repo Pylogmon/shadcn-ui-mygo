@@ -267,7 +267,7 @@ func (p *sidebarCompositionPreviewState) menu(c *ui.Context, host *desktop.Host,
 	}
 	style := func(button ui.Element) {
 		if face == nil {
-			control.StyleButton(c, button, "", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.IconExtraSmall, Icon: outlined.MoreHoriz()})
+			navigation.StyleSidebarMenuAction(c, button, label, outlined.MoreHoriz())
 			return
 		}
 		size := navigation.SidebarItemDefault

@@ -1096,6 +1096,46 @@ def resizable_metrics(source, digest):
     }
 
 
+def sidebar_metrics(source, digest):
+    def classes(part):
+        rule = r"^  \.cn-sidebar-" + part + r" \{\n    @apply ([^;]+);"
+        return re.search(rule, source, re.M)[1].split()
+
+    def spacing(words, prefix):
+        for word in words:
+            if word.startswith(prefix):
+                value = word[len(prefix):]
+                return 1 if value == "px" else 4 * float(value)
+
+    button, sub, label = (classes(part) for part in ("menu-button", "menu-sub-button", "group-label"))
+    sizes = [classes("menu-button-size-" + size) for size in ("default", "sm", "lg")]
+    menu_radius = next(word.removeprefix("rounded-") for word in button if word.startswith("rounded-"))
+    radius_offset = 0
+    if match := re.fullmatch(r"\[calc\(var\(--radius-([\w]+)\)\+([\d.]+)px\)\]", menu_radius):
+        menu_radius, radius_offset = match[1], float(match[2])
+    content = classes("content")
+    scope_radius = 0 if "[--radius:0]" in content else radius["xl"] if "[--radius:var(--radius-xl)]" in content else 1
+    inset = spacing(button, "px-") or spacing(button, "p-")
+    return {
+        "sourceSHA256": digest,
+        "heights": [spacing(words, "h-") for words in sizes],
+        "font": 12 if "text-xs" in sizes[0] else 14,
+        "inset": inset,
+        "iconInset": spacing(button, "has-[>svg:first-child]:pl-") or inset,
+        "menuGap": spacing(classes("menu"), "gap-"),
+        "groupGap": spacing(content, "gap-"),
+        "groupY": spacing(classes("group"), "py-") or spacing(classes("group"), "p-"),
+        "labelInset": spacing(label, "px-"),
+        "labelUppercase": "uppercase" in label,
+        "menuRadius": radius[menu_radius],
+        "menuRadiusOffset": radius_offset,
+        "scopeRadius": scope_radius,
+        "subIcon": spacing(sub, "[&>svg]:size-"),
+        "subInset": spacing(sub, "px-"),
+        "ring": int(next(word.rsplit("-", 1)[1] for word in sub if word.startswith("focus-visible:ring-"))),
+    }
+
+
 extractors = {
     "input": input_metrics, "otp": otp_metrics, "choice": choice_metrics, "field": field_metrics,
     "toggle": toggle_metrics, "select": select_metrics, "combobox": combobox_metrics,
@@ -1104,6 +1144,7 @@ extractors = {
     "modal": modal_metrics, "drawer": drawer_metrics, "popup": popup_metrics, "tooltip": tooltip_metrics,
     "item": item_metrics, "avatar": avatar_metrics, "routes": routes_metrics, "table": table_metrics,
     "button-group": button_group_metrics, "carousel": carousel_metrics, "resizable": resizable_metrics,
+    "sidebar": sidebar_metrics,
 }
 extract = extractors[sys.argv[2]] if len(sys.argv) > 2 else button_metrics
 result = {}

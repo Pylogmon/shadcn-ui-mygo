@@ -1,10 +1,12 @@
 package navigation
 
 import (
-	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"strconv"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type SidebarProps struct {
@@ -19,6 +21,7 @@ type SidebarProps struct {
 // It returns the container so callers can choose height and placement.
 func Sidebar(c *ui.Context, selected *string, p SidebarProps, footer func()) ui.Element {
 	t := theme.TokensOf(c)
+	style := sidebarStyleOf(t.Style)
 	width := p.Width
 	if width <= 0 {
 		width = 256
@@ -35,16 +38,16 @@ func Sidebar(c *ui.Context, selected *string, p SidebarProps, footer func()) ui.
 				if collapsed {
 					label = "Expand sidebar"
 				}
-				b := ui.ButtonBase(c.Key("collapse")).Label(label).Height(32).Width(32).Radius(t.Radius).Center()
-				if b.Hovered() {
-					b.Background(t.SidebarAccent).TextColor(t.SidebarAccentForeground)
+				icon := outlined.LeftPanelClose()
+				if c.Direction() == ui.RightToLeft {
+					icon = outlined.RightPanelClose()
 				}
-				b.Children(func() { ui.Text(c, "☰").FontSize(16) })
+				b := control.Button(c.Key("collapse"), "", control.ButtonProps{Label: label, Icon: icon, Variant: control.Ghost, Size: control.IconSmall})
 				if b.Clicked() {
 					*p.Collapsed = !*p.Collapsed
 				}
 			}
-			ui.Scroll(c).Grow(1).Gap(2).Children(func() { sidebarItems(c, selected, p.Items, collapsed, 0) })
+			ui.Scroll(c).Grow(1).Gap(style.menuGap).Scrollbars(false).Children(func() { sidebarItems(c, selected, p.Items, collapsed, 0) })
 			if footer != nil {
 				ui.Column(c).Padding(8, 0, 0, 0).Children(footer)
 			}
@@ -54,37 +57,39 @@ func Sidebar(c *ui.Context, selected *string, p SidebarProps, footer func()) ui.
 }
 
 func sidebarItems(c *ui.Context, selected *string, items []NavItem, collapsed bool, depth int) {
-	t := theme.TokensOf(c)
+	style := sidebarStyleOf(theme.TokensOf(c).Style)
+	mode := sidebarRowRegular
+	if collapsed {
+		mode = sidebarRowIcon
+	} else if depth > 0 {
+		mode = sidebarRowSubmenu
+	}
 	group := ""
 	for i, it := range items {
 		if it.Group != "" && it.Group != group && !collapsed {
 			group = it.Group
-			ui.Text(c, group).Padding(8).FontSize(12).FontWeight(500).TextColor(t.MutedForeground)
+			ui.Row(c.Key(sidebarHeadingKey(it.Key))).Height(32).PaddingX(style.labelInset).AlignItems(ui.Center).Children(func() {
+				style.label(c, group)
+			})
 		}
-		b := motion.ApplyTransition(c, ui.ButtonBase(c.Key(it.Key+strconv.Itoa(i))).Label(it.Label).Description(it.Description).Disabled(it.Disabled).
-			Height(34).PaddingX(8).Gap(8).Justify(ui.Start).Radius(t.Radius).TextColor(t.SidebarForeground).FocusRingColor(t.SidebarRing))
+		button := ui.ButtonBase(c.Key(it.Key + strconv.Itoa(i)))
 		if depth > 0 && !collapsed {
-			b.MarginStart(float32(depth) * 12)
+			button.MarginStart(float32(depth) * 12)
 		}
-		if it.Key == *selected {
-			b.Background(t.SidebarAccent).TextColor(t.SidebarAccentForeground).Current(ui.CurrentPage)
-		} else if b.Hovered() {
-			b.Background(t.SidebarAccent).TextColor(t.SidebarAccentForeground)
-		}
-		if it.Disabled {
-			b.Opacity(0.5)
-		}
-		b.Children(func() {
-			if it.Icon != nil {
-				ui.Icon(c, it.Icon).Size(16, 16)
-			} else if collapsed {
-				ui.Text(c, initial(it.Label)).Width(16)
+		var content func(*ui.Context)
+		if collapsed {
+			content = func(c *ui.Context) {
+				if it.Icon != nil {
+					ui.Icon(c, it.Icon).Size(16, 16).AccessHidden(true)
+				} else {
+					ui.Text(c, initial(it.Label)).AccessHidden(true)
+				}
 			}
-			if !collapsed {
-				ui.Text(c, it.Label).FontSize(14).SingleLine()
-			}
-		})
-		if b.Clicked() {
+		}
+		styleSidebarMenuButton(c, button, SidebarMenuButtonProps{
+			Label: it.Label, Description: it.Description, Icon: it.Icon, Active: it.Key == *selected, Disabled: it.Disabled,
+		}, mode, content)
+		if button.Clicked() {
 			*selected = it.Key
 		}
 		if !collapsed && len(it.Children) > 0 {

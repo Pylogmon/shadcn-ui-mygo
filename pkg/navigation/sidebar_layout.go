@@ -8,7 +8,9 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -133,15 +135,20 @@ type SidebarLayoutProps struct {
 // SidebarTrigger toggles the instance using its current responsive mode. It is
 // a real, accessible native button; any number of caller-built triggers may exist.
 func SidebarTrigger(c *ui.Context, state *SidebarState) ui.Element {
-	return SidebarTriggerWith(c, state, "Toggle sidebar", func(child *ui.Context) {
-		ui.Text(child, "☰").FontSize(16).AccessHidden(true)
-	})
+	icon := outlined.LeftPanelClose()
+	if c.Direction() == ui.RightToLeft {
+		icon = outlined.RightPanelClose()
+	}
+	return sidebarTrigger(c, state, "Toggle sidebar", icon, nil)
 }
 
 // SidebarTriggerWith builds a custom face on the registered sidebar trigger.
 func SidebarTriggerWith(c *ui.Context, state *SidebarState, label string, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(c)
-	button := ui.ButtonBase(c).Label(label).Size(28, 28).Radius(t.RadiusMD()).Center().TextColor(t.Foreground)
+	return sidebarTrigger(c, state, label, nil, content)
+}
+
+func sidebarTrigger(c *ui.Context, state *SidebarState, label string, icon *ui.SVG, content func(*ui.Context)) ui.Element {
+	button := control.Button(c, "", control.ButtonProps{Label: label, Icon: icon, Variant: control.Ghost, Size: control.IconSmall})
 	handle := ui.Local(button, "sidebar.trigger", func() ui.Handle { return ui.Handle{} })
 	button.Bind(handle)
 	if state != nil {
@@ -166,9 +173,6 @@ func SidebarTriggerWith(c *ui.Context, state *SidebarState, label string, conten
 			}
 			c.Invalidate()
 		}
-	}
-	if button.Hovered() {
-		button.Background(t.Accent).TextColor(t.AccentForeground)
 	}
 	if content != nil {
 		button.Children(func() { content(c) })
@@ -304,6 +308,7 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 		mobileSide = overlay.Left
 	}
 	t := theme.TokensOf(c)
+	style := sidebarStyleOf(t.Style)
 	label := p.Label
 	if label == "" {
 		label = "Sidebar"
@@ -377,7 +382,7 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 				Direction(dir).Background(t.Sidebar).TextColor(t.SidebarForeground).Role(ui.RoleNavigation).Label(label).
 				AccessHidden(off).IgnoreInput(off).Disabled(off).DimDisabled(false).Translate(translation, 0).Bind(&state.desktopPanel)
 			if p.Variant == SidebarFloating {
-				pane.Border(1, t.SidebarBorder).Radius(t.RadiusLG()).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1))
+				pane.Border(1, t.SidebarBorder).Radius(t.Radius*style.floatingRadius).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1))
 			}
 			if p.Variant == SidebarStandard {
 				if left {
@@ -400,7 +405,7 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	buildMain := func() {
 		body := ui.Column(c.Key("main")).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Direction(dir).Background(t.Background).TextColor(t.Foreground).Role(ui.RoleRegion).Label(contentLabel).Focusable().TabStop(false).Bind(&state.mainPanel)
 		if p.Variant == SidebarInset && !mobile {
-			body.Margin(8).Radius(t.RadiusXL()).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1))
+			body.Margin(8).Radius(t.Radius*style.insetRadius).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1))
 			if left {
 				body.Margin(8, 8, 8, insetNear)
 			} else {
@@ -432,15 +437,17 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 		// Draw the rail after main, so its hover line remains above the inset
 		// surface even when offcanvas collapse has reduced the sidebar gap to 0.
 		if !mobile && !p.HideRail && p.Collapse != SidebarFixed {
-			rail := ui.ButtonBase(c.Key("rail")).Label("Toggle sidebar rail").TabStop(false).Absolute().Top(0).Bottom(0).Width(8).Cursor(ui.CursorResizeEW)
+			rail := ui.ButtonBase(c.Key("rail")).Label("Toggle sidebar rail").TabStop(false).Absolute().Top(0).Bottom(0).Width(16).Cursor(ui.CursorResizeEW)
 			if left {
-				rail.Left(gapWidth - 4)
+				rail.Left(gapWidth - 8)
 			} else {
-				rail.Right(gapWidth - 4)
+				rail.Right(gapWidth - 8)
 			}
-			if rail.Hovered() {
-				rail.Background(t.SidebarBorder)
-			}
+			rail.Draw(func(p *ui.Painter, r ui.Rect) {
+				if rail.Hovered() {
+					p.Fill(ui.Rect{X: r.X + r.W/2 - 1, Y: r.Y, W: 2, H: r.H}, t.SidebarBorder, 0)
+				}
+			})
 			if rail.Clicked() {
 				state.Toggle()
 				c.Invalidate()
@@ -548,15 +555,23 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 }
 
 func sidebarBody(c *ui.Context, host *desktop.Host, key string, s *SidebarState, selected *string, p SidebarLayoutProps, icon, left bool, popupErr *error) {
-	theme.WithSurface(c, theme.TokensOf(c).Sidebar, func() {
+	t := theme.TokensOf(c)
+	style := sidebarStyleOf(t.Style)
+	theme.WithSurface(c, t.Sidebar, func() {
 		if p.Header != nil {
-			ui.Column(c.Key("header")).Padding(8).Gap(8).Children(func() { p.Header(c) })
+			style.contentColumn(c.Key("header")).Padding(8).Gap(8).Children(func() { p.Header(c) })
 		}
-		ui.Scroll(c.Key("items")).Grow(1).MinHeight(0).Gap(4).Padding(8).Children(func() {
-			sidebarTree(c, host, key, s, selected, p, p.Items, icon, left, false, 0, popupErr)
-			for _, section := range p.Groups {
-				sidebarSection(c, host, key, s, selected, p, section, icon, left, popupErr)
-			}
+		style.contentColumn(c.Key("content")).Grow(1).MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("items")).Grow(1).FillWidth().MinHeight(0).Gap(style.groupGap).Scrollbars(false).Children(func() {
+				if len(p.Items) > 0 {
+					ui.Column(c.Key("routes")).FillWidth().Shrink(0).Padding(style.groupY, 8).Gap(style.menuGap).Children(func() {
+						sidebarTree(c, host, key, s, selected, p, p.Items, icon, left, false, 0, popupErr)
+					})
+				}
+				for _, section := range p.Groups {
+					sidebarSection(c, host, key, s, selected, p, section, icon, left, popupErr)
+				}
+			})
 		})
 		if p.Footer != nil {
 			ui.Column(c.Key("footer")).Padding(8).Gap(8).Children(func() { p.Footer(c) })
@@ -568,9 +583,9 @@ func sidebarSection(c *ui.Context, host *desktop.Host, key string, s *SidebarSta
 	if icon && section.HideInIcon {
 		return
 	}
-	t := theme.TokensOf(c)
+	style := sidebarStyleOf(theme.TokensOf(c).Style)
 	c = c.Key(section.Key)
-	group := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Role(ui.RoleGroup).Label(section.Label)
+	group := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Padding(style.groupY, 8).Role(ui.RoleGroup).Label(section.Label)
 	group.Children(func() {
 		build := func() {
 			sidebarTree(c, host, key, s, selected, p, section.Items, icon, left, false, 0, popupErr)
@@ -580,14 +595,14 @@ func sidebarSection(c *ui.Context, host *desktop.Host, key string, s *SidebarSta
 		}
 		if icon || !section.Collapsible {
 			if !icon && (section.Label != "" || section.Action != nil) {
-				ui.Row(c.Key("label")).FillWidth().Height(32).AlignItems(ui.Center).PaddingX(8).Children(func() {
-					ui.Text(c, section.Label).Grow(1).MinWidth(0).SingleLine().FontSize(12).FontWeight(500).TextColor(t.SidebarForeground.Alpha(.7))
+				ui.Row(c.Key("label")).FillWidth().Height(32).AlignItems(ui.Center).PaddingX(style.labelInset).Children(func() {
+					style.label(c, section.Label)
 					if section.Action != nil {
 						section.Action(c)
 					}
 				})
 			}
-			ui.Column(c.Key("content")).FillWidth().MinWidth(0).Gap(4).Children(build)
+			ui.Column(c.Key("content")).FillWidth().MinWidth(0).Gap(style.menuGap).Children(build)
 			return
 		}
 		open := ui.Local(group, "expanded", func() bool { return s.Groups[section.Key] })
@@ -596,15 +611,15 @@ func sidebarSection(c *ui.Context, host *desktop.Host, key string, s *SidebarSta
 		ui.Row(c.Key("label")).MinWidth(0).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 			part = ui.CollapsibleBase(c, open)
 			StyleSidebarMenuButton(c, part.Trigger, SidebarMenuButtonProps{Label: section.Label}, func(child *ui.Context) {
-				ui.Text(child, section.Label).Grow(1).MinWidth(0).SingleLine()
-				indicator.ChevronDown(child).Shrink(0).Rotate(180 * part.Progress()).AccessHidden(true)
-			}).Grow(1).MinWidth(0)
+				style.label(child, section.Label)
+				indicator.ChevronDown(child).Size(style.smallIcon, style.smallIcon).Rotate(180 * part.Progress())
+			}).Height(32).PaddingX(style.labelInset).Grow(1).MinWidth(0)
 			if section.Action != nil {
 				section.Action(c)
 			}
 		})
 		if panel := part.Panel(build); panel.Valid() {
-			panel.Gap(4).AccessHidden(!*open).IgnoreInput(!*open).Disabled(!*open).DimDisabled(false)
+			panel.Gap(style.menuGap).AccessHidden(!*open).IgnoreInput(!*open).Disabled(!*open).DimDisabled(false)
 			part.Trigger.Controls(panel)
 		}
 		if *open != s.Groups[section.Key] {
@@ -618,21 +633,30 @@ func sidebarSection(c *ui.Context, host *desktop.Host, key string, s *SidebarSta
 
 func sidebarTree(c *ui.Context, host *desktop.Host, key string, s *SidebarState, selected *string, p SidebarLayoutProps, items []SidebarItem, icon, left, disabled bool, depth int, popupErr *error) {
 	t := theme.TokensOf(c)
+	style := sidebarStyleOf(t.Style)
+	mode, glyph := sidebarRowRegular, float32(16)
+	if icon {
+		mode = sidebarRowIcon
+	} else if depth > 0 {
+		mode, glyph = sidebarRowSubmenu, style.smallIcon
+	}
 	group := ""
 	for _, item := range items {
 		if item.Group != "" && item.Group != group && !icon {
 			group = item.Group
-			ui.Text(c, group).Height(32).PaddingX(8).FontSize(12).FontWeight(500).TextColor(t.SidebarForeground.Alpha(.7))
+			ui.Row(c.Key(sidebarHeadingKey(item.Key))).FillWidth().Height(32).AlignItems(ui.Center).PaddingX(style.labelInset).Children(func() {
+				style.label(c, group)
+			})
 		}
 		itemDisabled := disabled || item.Disabled
 		disclosure := len(item.Children) > 0 && !item.AlwaysShowChildren
 		separate := disclosure && item.SeparateDisclosure && !icon
-		container := ui.Column(c.Key(item.Key)).FillWidth().Shrink(0).Gap(2)
+		container := ui.Column(c.Key(item.Key)).FillWidth().Shrink(0)
 		container.Children(func() {
 			var part ui.CollapsibleParts
 			var trigger, expandButton ui.Element
 			var open *bool
-			ui.Row(c).FillWidth().Gap(4).Children(func() {
+			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 				if disclosure {
 					open = ui.Local(container, "expanded", func() bool { return s.Groups[item.Key] })
 					*open = s.Groups[item.Key]
@@ -646,55 +670,33 @@ func sidebarTree(c *ui.Context, host *desktop.Host, key string, s *SidebarState,
 						trigger.Role(ui.RoleLink)
 					}
 				}
-				motion.ApplyTransition(c, trigger.Label(item.Label).Description(item.Description).Disabled(itemDisabled).FillWidth().Grow(1).MinWidth(0).Height(32).Padding(8).Gap(8).Radius(t.RadiusMD()).
-					TextColor(t.SidebarForeground).FocusRingColor(t.SidebarRing))
-				if item.Size == SidebarItemSmall {
-					trigger.Height(28).FontSize(12)
-				} else {
-					trigger.FontSize(14)
-				}
-				if item.Size == SidebarItemLarge {
-					trigger.Height(48)
-				}
-				if item.Outline {
-					trigger.Background(t.Background).Border(1, t.SidebarBorder)
-				}
-				if depth > 0 && !icon {
-					trigger.MarginStart(8)
-				}
-				if icon {
-					trigger.Size(32, 32).Basis(32).Grow(0).Shrink(0).Padding(8)
-				}
-				active := item.Key == *selected
-				if active {
-					trigger.Current(ui.CurrentPage).FontWeight(500)
-				}
-				if trigger.Hovered() || active {
-					trigger.Background(t.SidebarAccent).TextColor(t.SidebarAccentForeground)
-				}
-				trigger.Children(func() {
+				trigger.FillWidth().Grow(1).MinWidth(0)
+				styleSidebarMenuButton(c, trigger, SidebarMenuButtonProps{
+					Label: item.Label, Description: item.Description, Icon: item.Icon, Size: item.Size,
+					Active: item.Key == *selected, Disabled: itemDisabled, Outline: item.Outline,
+				}, mode, func(c *ui.Context) {
 					if item.Icon != nil {
-						ui.Icon(c, item.Icon).Size(16, 16).Shrink(0).AccessHidden(true)
+						icon := ui.Icon(c, item.Icon).Size(glyph, glyph).Shrink(0).AccessHidden(true)
+						if mode == sidebarRowSubmenu {
+							icon.TextColor(t.SidebarAccentForeground)
+						}
 					} else if icon {
 						ui.Text(c, initial(item.Label)).Size(16, 16).AccessHidden(true)
 					}
 					if !icon {
 						ui.Text(c, item.Label).Grow(1).MinWidth(0).SingleLine()
 						if item.Badge != "" {
-							ui.Text(c, item.Badge).FontSize(12)
+							ui.Text(c, item.Badge).FontSize(theme.ControlFontSize(c, 12, 0)).FontWeight(500)
 						}
 						if disclosure && !separate {
-							sidebarSubmenuIndicator(c, part.Progress())
+							sidebarSubmenuIndicator(c, part.Progress(), glyph)
 						}
 					}
 				})
 				if separate {
 					part = ui.CollapsibleBase(c.Key("submenu"), open)
-					expandButton = part.Trigger.Label("Toggle "+item.Label).Disabled(itemDisabled).Size(24, 24).Shrink(0).Center().Radius(t.RadiusMD()).TextColor(t.SidebarForeground).FocusRingColor(t.SidebarRing)
-					if expandButton.Hovered() {
-						expandButton.Background(t.SidebarAccent).TextColor(t.SidebarAccentForeground)
-					}
-					expandButton.Children(func() { sidebarSubmenuIndicator(c, part.Progress()) })
+					expandButton = sidebarActionFace(c, part.Trigger.Label("Toggle "+item.Label).Disabled(itemDisabled), t, style)
+					expandButton.Children(func() { sidebarSubmenuIndicator(c, part.Progress(), style.smallIcon) })
 				}
 				if !itemDisabled {
 					if disclosure {
@@ -769,7 +771,7 @@ func sidebarTree(c *ui.Context, host *desktop.Host, key string, s *SidebarState,
 					panel = ui.Column(c.Key("sub-items")).Children(build)
 				}
 				if panel.Valid() {
-					panel.Gap(4).MarginStart(14).PaddingStart(10).BorderColor(t.SidebarBorder).Role(ui.RoleGroup).Label(item.Label + " routes").AccessHidden(!shown).IgnoreInput(!shown).Disabled(!shown || itemDisabled).DimDisabled(false)
+					panel.Gap(4).MarginX(14).Padding(2, 10).BorderColor(t.SidebarBorder).Role(ui.RoleGroup).Label(item.Label + " routes").AccessHidden(!shown).IgnoreInput(!shown).Disabled(!shown || itemDisabled).DimDisabled(false)
 					if c.Direction() == ui.RightToLeft {
 						panel.BorderWidth(0, 1, 0, 0)
 					} else {
@@ -784,10 +786,10 @@ func sidebarTree(c *ui.Context, host *desktop.Host, key string, s *SidebarState,
 	}
 }
 
-func sidebarSubmenuIndicator(c *ui.Context, progress float32) {
+func sidebarSubmenuIndicator(c *ui.Context, progress, size float32) {
 	angle := 90 * (progress - 1)
 	if c.Direction() == ui.RightToLeft {
 		angle = -angle
 	}
-	indicator.ChevronDown(c).Shrink(0).Rotate(angle).AccessHidden(true)
+	indicator.ChevronDown(c).Size(size, size).Rotate(angle)
 }

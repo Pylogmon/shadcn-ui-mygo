@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestCreatorSidebarResponsiveSelectionCollapseAndDraft(t *testing.T) {
@@ -15,7 +16,7 @@ func TestCreatorSidebarResponsiveSelectionCollapseAndDraft(t *testing.T) {
 		s.Theme.Apply(c)
 		s.Popovers.BeginFrame()
 		defer s.Popovers.EndFrame()
-		ui.Column(c).Fill().Padding(24).Children(func() { s.sidebarPreview(c) })
+		theme.Scope(c, s.Config.Tokens(c.Theme().Dark)).Fill().Padding(24).Children(func() { s.sidebarPreview(c) })
 	}, 1000, 500)
 	advancedClick(t, r, "Inbox")
 	if s.sidebarRoute != "inbox" {
@@ -23,6 +24,11 @@ func TestCreatorSidebarResponsiveSelectionCollapseAndDraft(t *testing.T) {
 	}
 	advancedClick(t, r, "Workspace owner")
 	r.Key(ui.Cmd, ui.KeyA)
+	s.Config.Style = theme.StyleSera
+	r.Frame()
+	if !r.Focused("Workspace owner") || !r.HasText("WORKSPACE") || s.sidebarRoute != "inbox" {
+		t.Fatal("switching sidebar style lost the focused editor, group heading, or current route")
+	}
 	r.Type("Native team")
 	advancedClick(t, r, "Toggle sidebar")
 	r.Advance(250 * time.Millisecond)

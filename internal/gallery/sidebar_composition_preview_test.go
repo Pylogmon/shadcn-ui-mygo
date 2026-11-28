@@ -79,6 +79,10 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 		t.Fatal("a source submenu failed to open and select a child")
 	}
 	choose("Sidebar Menu Action (docs)")
+	action := routeCompositionAccess(t, r, ui.RoleMenuButton, "More options for Design Engineering")
+	if action.Bounds.W != 20 || action.Bounds.H != 20 {
+		t.Fatalf("sidebar row action has unexpected geometry: %+v", action.Bounds)
+	}
 	chooseRouteComposition(t, r, "More options for Design Engineering", "Edit Project")
 	if d := p.drafts["menu-action"]; d.selected != "" || d.last != "Edit Project" {
 		t.Fatal("row action also selected the project or failed to handle its own menu")

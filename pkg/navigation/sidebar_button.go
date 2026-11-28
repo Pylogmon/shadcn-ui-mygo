@@ -38,18 +38,66 @@ func SidebarMenuButton(c *ui.Context, p SidebarMenuButtonProps, content func(*ui
 // StyleSidebarMenuButton styles an existing native trigger (e.g. Collapsible)
 // without replacing its input or accessibility behavior.
 func StyleSidebarMenuButton(c *ui.Context, button ui.Element, p SidebarMenuButtonProps, content func(*ui.Context)) ui.Element {
+	return styleSidebarMenuButton(c, button, p, sidebarRowRegular, content)
+}
+
+// StyleSidebarMenuAction styles an existing native button or menu trigger for
+// use as an independent sidebar row action.
+func StyleSidebarMenuAction(c *ui.Context, button ui.Element, label string, icon *ui.SVG) ui.Element {
 	t := theme.TokensOf(c)
-	height, reference := float32(32), float32(14)
+	s := sidebarStyleOf(t.Style)
+	return sidebarActionFace(c, button.Label(label), t, s).Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(s.smallIcon, s.smallIcon).IgnoreInput(true).AccessHidden(true)
+		}
+	})
+}
+
+func sidebarActionFace(c *ui.Context, button ui.Element, t *theme.Tokens, s sidebarStyle) ui.Element {
+	motion.ApplyTransition(c, button.Size(20, 20).Padding(0).Shrink(0).Center().Cursor(ui.CursorPointer).
+		Radius(max(0, t.Radius*s.actionRadius+s.actionRadiusOffset)).TextColor(t.SidebarForeground).FocusRing(false))
+	if button.IsDisabled() {
+		return button
+	}
+	if button.Hovered() || button.Pressed() {
+		button.Background(t.SidebarAccent).TextColor(t.SidebarAccentForeground)
+	}
+	if button.FocusVisible() {
+		button.Shadow(0, 0, 0, s.ring, t.SidebarRing)
+	}
+	return button
+}
+
+func styleSidebarMenuButton(c *ui.Context, button ui.Element, p SidebarMenuButtonProps, mode sidebarRowMode, content func(*ui.Context)) ui.Element {
+	t := theme.TokensOf(c)
+	s := sidebarStyleOf(t.Style)
+	height, reference := s.heights[SidebarItemDefault], s.font
 	if p.Size == SidebarItemSmall {
-		height, reference = 28, 12
+		height, reference = s.heights[SidebarItemSmall], 12
 	} else if p.Size == SidebarItemLarge {
-		height = 48
+		height = s.heights[SidebarItemLarge]
+	}
+	x, start, glyph := s.inset, s.inset, float32(16)
+	radius := t.Radius*s.menuRadius + s.menuRadiusOffset
+	if p.Icon != nil {
+		start = s.iconInset
+	}
+	if mode == sidebarRowSubmenu {
+		height, x, start, glyph = 28, s.subInset, s.subInset, s.smallIcon
+		radius = t.Radius * s.subRadius
+	}
+	line := float32(20.0 / 14)
+	if reference == 12 {
+		line = 4.0 / 3
 	}
 	font := theme.ControlFontSize(c, reference, p.FontSize)
-	motion.ApplyTransition(c, button.Height(max(height, font*20/14+8)).Padding(4, 8).Gap(8).
-		AlignItems(ui.Center).Justify(ui.Start).Radius(t.RadiusMD()).FontSize(font).LineHeight(20.0/14).
+	motion.ApplyTransition(c, button.Height(max(height, font*line+8)).Padding(4, x).PaddingStart(start).Gap(8).
+		AlignItems(ui.Center).Justify(ui.Start).Radius(radius).FontSize(font).LineHeight(line).
 		Label(p.Label).Description(p.Description).Disabled(p.Disabled).DimDisabled(false).
-		FocusRingColor(t.SidebarRing).Cursor(ui.CursorPointer))
+		FocusRing(false).Cursor(ui.CursorPointer))
+	if mode == sidebarRowIcon {
+		button.Size(32, 32).Basis(32).Grow(0).Shrink(0).Padding(0).Center()
+	}
 	if p.Active {
 		button.Current(ui.CurrentPage).FontWeight(500)
 	}
@@ -58,7 +106,11 @@ func StyleSidebarMenuButton(c *ui.Context, button ui.Element, p SidebarMenuButto
 	bg, fg := ui.Transparent, t.SidebarForeground
 	if p.Outline {
 		bg = t.Background
-		button.Border(1, t.SidebarBorder)
+		border := t.SidebarBorder
+		if interacting {
+			border = t.SidebarAccent
+		}
+		button.Shadow(0, 0, 0, 1, border)
 	}
 	if p.Active || interacting {
 		bg, fg = t.SidebarAccent, t.SidebarAccentForeground
@@ -103,6 +155,8 @@ func StyleSidebarMenuButton(c *ui.Context, button ui.Element, p SidebarMenuButto
 	button.Background(bg).TextColor(fg)
 	if disabled {
 		button.Opacity(.5).Cursor(ui.CursorNotAllowed)
+	} else if button.FocusVisible() {
+		button.Shadow(0, 0, 0, s.ring, t.SidebarRing)
 	}
 	button.Children(func() {
 		theme.WithSurface(c, theme.Composite(bg, surface), func() {
@@ -111,7 +165,7 @@ func StyleSidebarMenuButton(c *ui.Context, button ui.Element, p SidebarMenuButto
 				return
 			}
 			if p.Icon != nil {
-				ui.Icon(c, p.Icon).Size(16, 16).Shrink(0).AccessHidden(true)
+				ui.Icon(c, p.Icon).Size(glyph, glyph).Shrink(0).AccessHidden(true)
 			}
 			ui.Text(c, p.Label).MinWidth(0).SingleLine()
 		})

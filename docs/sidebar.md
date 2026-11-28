@@ -25,6 +25,8 @@ _ = err // 按应用约定显示错误
 
 `SidebarStandard` / `SidebarFloating` / `SidebarInset` 提供标准、悬浮、内嵌主区变体。`SidebarOffcanvas` / `SidebarIcon` / `SidebarFixed` 控制完全移出、图标折叠或固定布局。`SidebarStart` / `SidebarEnd` 跟随RTL，`SidebarLeft` / `SidebarRight` 始终是物理边。
 
+八套共享样式控制菜单行高、缩进、分组间距、面板圆角与键盘焦点环。Maia、Luma 和 Sera 的普通菜单行高为 36 DIP，其余为 32 DIP。Lyra 和 Mira 用较小的菜单文字，Sera 按当前语言将分组标题显示为大写，辅助技术读取原名称。图标折叠时仍有 32 DIP 的路由按钮。展开和折叠按钮使用当前主题的 Ghost 图标按钮，轨道保留 16 DIP 的抓取宽度，悬停时只绘制中间 2 DIP 线条。
+
 可选Header/Footer回调支持搜索、工作区和账号操作；条目支持分组、子项、角标、独立Action、尺寸、描边和Tooltip。条目Key必须全树唯一且非空，分组展开状态保存在 `SidebarState.Groups`。`SidebarState` 可直接JSON保存/载入导出状态。
 
 `SidebarLayoutProps.Groups` 把菜单组织为独立的 `SidebarGroup`。每组可以有标题旁的 `Action`、折叠状态和自定义 `Content`。组和条目的键共同保持唯一。条目可用 `AlwaysShowChildren` 保持子菜单展开，或用 `SeparateDisclosure` 把进入路由和展开子菜单设为两个独立控件。`ActionOnHover` 在鼠标悬停、键盘聚焦和移动侧栏中显示条目操作。用 `SidebarTriggerWith` 可自定义触发器的图标和文字，同时复用移动面板的关闭回焦。
@@ -39,4 +41,4 @@ _ = err // 按应用约定显示错误
 
 首次未显示的offcanvas内容延迟构建以避免AutoFocus抢主区焦点。已经保留的隐藏内容中动态插入显式Focus/AutoFocus仍受MyGo的祖先禁用检查限制，应先检查 `element.IsDisabled()`，详见 [parity.md](parity.md)。
 
-独立 `SidebarMenuButton` / `StyleSidebarMenuButton` 支持自定义非交互内容、字号、active 与禁用状态。nil Color 遵循官方 SidebarForeground / SidebarAccent / SidebarAccentForeground；显式 Color 提供原生彩色选中态，Muted 用于免费版状态文字。固定图标列、居中文字区域由调用方配置。见 [公开 API、MangGo 消费示例与视觉验证](readable-color.md) 和 [可运行示例](../examples/sidebar-composition/README.md)。
+独立 `SidebarMenuButton` / `StyleSidebarMenuButton` 支持自定义非交互内容、字号、active 与禁用状态。nil Color 遵循官方 SidebarForeground / SidebarAccent / SidebarAccentForeground；显式 Color 提供原生彩色选中态，Muted 用于免费版状态文字。固定图标列、居中文字区域由调用方配置。`StyleSidebarMenuAction` 把已有的原生按钮或菜单触发器画成 20 DIP 的独立行操作。见 [公开 API、MangGo 消费示例与视觉验证](readable-color.md) 和 [可运行示例](../examples/sidebar-composition/README.md)。
