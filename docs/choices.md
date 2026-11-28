@@ -74,6 +74,8 @@ Toggle 可用 Icon/EndIcon 或 Content 定制视觉。所有 Content/ItemContent
 
 `ToggleGroupProps.ItemStyle` 接收当前帧的原生按钮、对应选项以及更新后的按下状态。它在默认样式和合并边框之后运行，可以调整按钮尺寸、圆角或按下时的背景。Gallery 的字重选择器用它将 `Aa` 和说明放入 64 × 64 DIP 按钮，星标、爱心和书签组合用它保留透明背景并切换图标填充。
 
+ToggleGroup 在渲染 `ItemContent` 和 `ItemStyle` 前先完成本次选择。一次操作中，旧项和新项的默认背景、图标及读屏按下状态都使用同一组选中值。默认背景立即切换，焦点阴影保留过渡。[固定版选中规则](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/toggle-group/ToggleGroup.tsx#L60-L83) · [固定 Vega 样式](../pkg/control/testdata/shadcn-select/shadcn/styles/style-vega.css#L1341)
+
 在 Gallery 搜索 **Toggle** 或 **Toggle Group** 可直接打开对应配置区。Toggle 有 7 个文档配置（含 Usage）和 8 个 Create 配置。Toggle Group 有 9 个文档配置（含 Usage）和 15 个 Create 配置，包括竖排组合、筛选、日期范围、排序，以及输入框和下拉菜单并排的例子。每个配置有独立状态。RTL 示例保留上游的英文、阿拉伯语和希伯来语，并默认使用阿拉伯语。窄窗口可横向滚动按钮组，方向键、Home 和 End 会将获得焦点的选项带入视口。图标沿用库中的 Material Symbols，组合示例中的菜单遵循 Gallery 的 Flyout 或系统菜单设置。固定文档、示例及 Create 源文件的校验值见 [上游清单](upstream.json)。
 
 Select的窗口内、独立Flyout和系统菜单入口使用同一个16×16DIP SVG下箭头，保持主题MutedForeground。图标尺寸独立于字体与行高，长标签不压缩图标，RTL位于逻辑末端；自定义Trigger内容仍由外围真实控件处理点击与名称。独立窗口与系统菜单的组件对见[桌面浮层](native-adaptation.md)。

@@ -516,10 +516,17 @@ type ToggleProps struct {
 }
 
 func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
-	return toggle(c, on, label, p, true)
+	root, pressed := toggleButton(c, on, label, p, true)
+	motion.ApplyTransition(c, root)
+	styleTogglePressed(root, theme.TokensOf(c).Muted, pressed)
+	buildToggleContent(c, root, label, p)
+	if root.Changed() && p.OnPressedChange != nil {
+		p.OnPressedChange(pressed)
+	}
+	return ButtonGroupItem(c, root)
 }
 
-func toggle(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow bool) ui.Element {
+func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow bool) (ui.Element, bool) {
 	p.Invalid = fieldInputInvalid(c, p.Invalid)
 	t := theme.TokensOf(c)
 	var root ui.Element
@@ -548,9 +555,7 @@ func toggle(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow 
 			*on = next
 			root.SetChanged()
 		}
-		root.Checked(*on)
 	}
-	motion.ApplyTransition(c, root)
 	if p.Outline {
 		root.Border(1, t.Input)
 		if outlineShadow {
@@ -571,9 +576,6 @@ func toggle(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow 
 		}
 		root.PaddingEnd(edge)
 	}
-	if *on || root.Hovered() && !root.IsDisabled() {
-		root.Background(t.Muted)
-	}
 	if root.FocusVisible() {
 		root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
 	}
@@ -587,6 +589,17 @@ func toggle(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow 
 	if root.IsDisabled() {
 		root.Opacity(.5).Cursor(ui.CursorNotAllowed)
 	}
+	return root, *on
+}
+
+func styleTogglePressed(button ui.Element, muted ui.Color, pressed bool) {
+	button.Checked(pressed)
+	if pressed || button.Hovered() && !button.IsDisabled() {
+		button.Background(muted)
+	}
+}
+
+func buildToggleContent(c *ui.Context, root ui.Element, label string, p ToggleProps) {
 	root.Children(func() {
 		ui.Row(c.Key(choiceToggleContent)).Gap(4).AlignItems(ui.Center).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
 			if p.Content != nil {
@@ -604,15 +617,13 @@ func toggle(c *ui.Context, on *bool, label string, p ToggleProps, outlineShadow 
 			}
 		})
 	})
-	if root.Changed() && p.OnPressedChange != nil {
-		p.OnPressedChange(*on)
-	}
-	return ButtonGroupItem(c, root)
 }
 
 func toggleOutlineShadow(element ui.Element) {
 	element.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
 }
+
+var toggleGroupShadowTransition = ui.ElementTransition{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1), Shadows: true}
 
 type ToggleGroupProps struct {
 	// AlignSelf positions the group across its parent's axis; zero is Start.
@@ -657,6 +668,8 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		root.Column().AlignItems(ui.Stretch)
 	}
 	direction := c.Direction()
+	tokens := theme.TokensOf(c)
+	animateShadows := !motion.Reduced(c)
 	var controls []ui.Element
 	var items []Option
 	changed := false
@@ -670,9 +683,6 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 			key := choiceOptionKey{item.Value, occurrences[item.Value]}
 			occurrences[item.Value]++
 			props := ToggleProps{Size: p.Size, Outline: p.Outline, Disabled: p.Disabled || item.Disabled, Invalid: p.Invalid, Description: item.Description}
-			if p.ItemContent != nil {
-				props.Content = func(child *ui.Context) { p.ItemContent(child, item, on) }
-			}
 			var next []string
 			if p.OnBeforeValueChange != nil {
 				props.OnBeforePressedChange = func(pressed bool) bool {
@@ -680,7 +690,11 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 					return p.OnBeforeValueChange(slices.Clone(next))
 				}
 			}
-			button := toggle(c.Key(key), &on, optionLabel(item), props, gap != 0).Shrink(0)
+			button, pressed := toggleButton(c.Key(key), &on, optionLabel(item), props, gap != 0)
+			button.Shrink(0)
+			if animateShadows {
+				button.Transition(toggleGroupShadowTransition)
+			}
 			if p.NoLoop {
 				button.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Items, axis, direction) })
 			}
@@ -689,7 +703,7 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 			}
 			if button.Changed() {
 				if p.OnBeforeValueChange == nil {
-					next = toggleGroupSelection(*selected, item.Value, on, p.Multiple)
+					next = toggleGroupSelection(*selected, item.Value, pressed, p.Multiple)
 				}
 				*selected = next
 				changed = true
@@ -700,10 +714,19 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 	if gap == 0 {
 		joinChoiceButtons(c, controls, p.Vertical, p.Outline)
 	}
+	// Use one accepted selection for every item, including items built
+	// before the native activation was handled.
+	selection := slices.Clone(*selected)
 	for i, button := range controls {
 		item := items[i]
-		pressed := slices.Contains(*selected, item.Value)
-		button.Checked(pressed)
+		pressed := slices.Contains(selection, item.Value)
+		styleTogglePressed(button, tokens.Muted, pressed)
+		var props ToggleProps
+		if p.ItemContent != nil {
+			props.Content = func(child *ui.Context) { p.ItemContent(child, item, pressed) }
+		}
+		buildToggleContent(c, button, optionLabel(item), props)
+		ButtonGroupItem(c, button)
 		if p.ItemStyle != nil {
 			p.ItemStyle(button, item, pressed)
 		}
@@ -712,7 +735,7 @@ func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Eleme
 		root.SetChanged()
 		c.Invalidate()
 		if p.OnValueChange != nil {
-			p.OnValueChange(slices.Clone(*selected))
+			p.OnValueChange(selection)
 		}
 	}
 	return root

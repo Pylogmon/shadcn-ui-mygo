@@ -1,10 +1,12 @@
 package control
 
 import (
+	"image/color"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestToggleDefaultPressedAndChangeGuard(t *testing.T) {
@@ -171,6 +173,90 @@ func TestToggleGroupDefaultsAndGuardedSelection(t *testing.T) {
 			if len(proposals) != 2 || !slices.Equal(proposals[0], want) || !slices.Equal(proposals[1], want) ||
 				len(commits) != 1 || !slices.Equal(commits[0], want) || changes != 1 || itemChanges != 1 {
 				t.Fatalf("selection notifications: proposed=%v committed=%v root=%d item=%d", proposals, commits, changes, itemChanges)
+			}
+		})
+	}
+}
+
+func TestToggleGroupUsesAcceptedSelectionForEveryItemInTheSameBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reduce bool
+	}{{"normal motion", false}, {"reduced motion", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected := []string{"bold"}
+			allow := false
+			var content, styled map[string]bool
+			mounts := map[string]int{}
+			commits := 0
+			white := ui.RGB(255, 255, 255)
+			muted := ui.RGB(70, 155, 95)
+			r := ui.NewTesterWith(func(c *ui.Context) {
+				content, styled = make(map[string]bool), make(map[string]bool)
+				tokens := theme.Preset("blue", false)
+				tokens.Background, tokens.Muted = white, muted
+				theme.Scope(c, tokens).Fill().Padding(20).Background(white).Children(func() {
+					ToggleGroup(c, &selected, ToggleGroupProps{
+						Items:               []Option{{Value: "bold", Label: "Bold"}, {Value: "italic", Label: "Italic"}},
+						OnBeforeValueChange: func([]string) bool { return allow },
+						ItemContent: func(child *ui.Context, item Option, pressed bool) {
+							content[item.Value] = pressed
+							fill := ui.RGB(0, 0, 255)
+							if pressed {
+								fill = ui.RGB(255, 0, 0)
+							}
+							icon := ui.Box(child).Size(10, 10).Background(fill)
+							ui.Local(icon, "mounts", func() bool { mounts[item.Value]++; return true })
+						},
+						ItemStyle: func(_ ui.Element, item Option, pressed bool) { styled[item.Value] = pressed },
+						OnValueChange: func(values []string) {
+							commits++
+							for _, item := range []string{"bold", "italic"} {
+								want := slices.Contains(values, item)
+								if content[item] != want || styled[item] != want {
+									t.Fatalf("committed %v with mixed rendering states: content=%v style=%v", values, content, styled)
+								}
+							}
+						},
+					})
+				})
+			}, 220, 90, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduce}})
+			check := func(name string, pressed bool) {
+				t.Helper()
+				info := choiceAccess(t, r, ui.RoleToggleButton, name)
+				y := int(info.Bounds.Y + info.Bounds.H/2)
+				image := r.Image()
+				background, icon := color.RGBA{255, 255, 255, 255}, color.RGBA{0, 0, 255, 255}
+				if pressed {
+					background, icon = color.RGBA{70, 155, 95, 255}, color.RGBA{255, 0, 0, 255}
+				}
+				gotBackground := image.RGBAAt(int(info.Bounds.X+5), y)
+				gotIcon := image.RGBAAt(int(info.Bounds.X+info.Bounds.W/2), y)
+				if info.Checked != pressed || gotBackground != background || gotIcon != icon {
+					t.Fatalf("%s had inconsistent state: checked=%t background=%v icon=%v, expected pressed=%t", name, info.Checked, gotBackground, gotIcon, pressed)
+				}
+			}
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyRight)
+			r.Key(0, ui.KeySpace)
+			check("Bold", true)
+			check("Italic", false)
+			if commits != 0 {
+				t.Fatal("rejected selection committed")
+			}
+			allow = true
+			r.Key(0, ui.KeySpace)
+			check("Bold", false)
+			check("Italic", true)
+			r.Key(0, ui.KeyLeft)
+			r.Key(0, ui.KeySpace)
+			check("Bold", true)
+			check("Italic", false)
+			if commits != 2 || !slices.Equal(selected, []string{"bold"}) {
+				t.Fatalf("wrong selection or commit count: %v, %d", selected, commits)
+			}
+			if mounts["bold"] != 1 || mounts["italic"] != 1 {
+				t.Fatalf("selection remounted toggle content: %v", mounts)
 			}
 		})
 	}
