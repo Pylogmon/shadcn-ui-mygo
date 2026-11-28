@@ -34,8 +34,9 @@ type MenubarState struct {
 type MenubarProps struct {
 	Items []overlay.MenubarItem
 	Label string
-	// Width is the fallback panel width in DIPs. Each positive MenubarItem.Width
-	// overrides it for that top-level menu. Nonpositive fallbacks use 144 DIPs.
+	// Width is the shared panel width in DIPs. A positive MenubarItem.Width
+	// overrides it. With neither width set, standard rows size the panel
+	// with a 144-DIP minimum. Custom ItemContent defaults to 144 DIPs.
 	Width, MaxHeight float32
 	// Placement is physical when specified. The default aligns below the
 	// active trigger at its reading-direction start edge.
@@ -83,12 +84,15 @@ func menubarNext(items []overlay.MenubarItem, from, delta int) string {
 	return ""
 }
 
-func menubarPanelWidth(item overlay.MenubarItem, fallback float32) float32 {
+func menubarPanelWidth(c *ui.Context, item overlay.MenubarItem, p MenubarProps, fontSize float32) float32 {
 	if item.Width > 0 {
 		return item.Width
 	}
-	if fallback > 0 {
-		return fallback
+	if p.Width > 0 {
+		return p.Width
+	}
+	if p.ItemContent == nil {
+		return menuPanelIntrinsicWidth(c, item.Items, fontSize, 144)
 	}
 	return 144
 }
@@ -273,7 +277,15 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 		return result, nil
 	}
 	item := p.Items[active]
-	width := menubarPanelWidth(item, p.Width)
+	fitContentWidth := p.Width <= 0 && p.ItemContent == nil
+	fontSize := float32(0)
+	if fitContentWidth {
+		fontSize = theme.ControlFontSize(c, 14, 0)
+	}
+	width := float32(144)
+	if s.Open {
+		width = menubarPanelWidth(c, item, p, fontSize)
+	}
 	closeMenu := func(dismiss bool) {
 		if !s.Open {
 			return
@@ -317,10 +329,11 @@ func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps
 			closeMenu(true)
 			return
 		}
-		currentWidth := menubarPanelWidth(currentItem, p.Width)
+		currentWidth := menubarPanelWidth(child, currentItem, p, fontSize)
 		selectedInEvent := false
 		MenuContent(child.Key("menubar-menu:"+s.Active), &s.menu, currentItem.Items, MenuContentProps{
 			Label: currentItem.Label, Width: currentWidth, MaxHeight: maxHeight,
+			fontSize: fontSize, fitSubmenuWidth: fitContentWidth,
 			KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
 			OnChoose: func(value string) {
 				selectedInEvent = true

@@ -8,9 +8,74 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
+
+func TestMenubarMeasuresUnspecifiedPanelWidth(t *testing.T) {
+	b := &itemHeightBackend{}
+	host := desktop.NewHostWithBackend(b)
+	state := desktop.MenubarState{}
+	longLabel := "Open the current project configuration"
+	shortcut := "⌘⇧P"
+	group := "Additional tools for the current workspace"
+	checked := true
+	items := []overlay.MenubarItem{
+		{Key: "file", Label: "File", Items: []overlay.MenuItem{
+			{Key: "settings", Label: longLabel, Shortcut: shortcut, Icon: outlined.Settings(), Inset: true, Checked: &checked},
+		}},
+		{Key: "view", Label: "View", Items: []overlay.MenuItem{
+			{Key: "find", Label: "Find"},
+			{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "open", Label: "Open", Group: group, GroupInset: true}}},
+		}},
+	}
+	var expected, expectedSubmenu float32
+	parent := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		host.BeginFrame()
+		defer host.EndFrame()
+		size := theme.ControlFontSize(c, 14, 0)
+		labelWidth, _ := c.MeasureText(0, ui.Span{Text: longLabel, Size: size})
+		shortcutWidth, _ := c.MeasureText(0, ui.Span{Text: shortcut, Size: size * 12 / 14})
+		expected = float32(math.Ceil(float64(labelWidth + shortcutWidth + 8 + 32 + 32 + 16 + 16)))
+		groupWidth, _ := c.MeasureText(0, ui.Span{Text: group, Size: size * 12 / 14, Weight: 500})
+		expectedSubmenu = float32(math.Ceil(float64(groupWidth + 8 + 32 + 8)))
+		if _, err := desktop.Menubar(c, host, "intrinsic", &state, desktop.MenubarProps{Items: items}); err != nil {
+			t.Fatal(err)
+		}
+	}, 540, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if err := parent.Click("File"); err != nil {
+		t.Fatal(err)
+	}
+	surface := b.surfaces[0]
+	checkWidth := func(label string, want float32) {
+		t.Helper()
+		node, ok := surface.tester.AccessByRole(ui.RoleMenu, label)
+		if !ok || node.Bounds.W != want || surface.spec.Width != int(want) || len(b.surfaces) != 1 {
+			t.Fatalf("%s did not keep the expected width on the same surface: bounds=%+v native=%d want=%v",
+				label, node.Bounds, surface.spec.Width, want)
+		}
+	}
+	checkWidth("File", expected)
+	surface.tester.Key(0, ui.KeyRight)
+	parent.Frame()
+	checkWidth("View", 144)
+	surface.tester.Key(0, ui.KeyDown)
+	surface.tester.Key(0, ui.KeyRight)
+	surface.tester.SetSize(int(144+expectedSubmenu+4), 200)
+	if sub, ok := surface.tester.AccessByRole(ui.RoleMenu, "More"); !ok || sub.Bounds.W != expectedSubmenu {
+		t.Fatalf("the submenu group caption did not drive its width: %+v want %v", sub, expectedSubmenu)
+	}
+	surface.tester.Key(0, ui.KeyLeft)
+	longLabel = "Open the current project configuration and restore its defaults"
+	items[0].Items[0].Label = longLabel
+	surface.tester.Key(0, ui.KeyLeft)
+	parent.Frame()
+	checkWidth("File", expected)
+	parent.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1.2})
+	checkWidth("File", expected)
+}
 
 // One independent-window flow verifies per-menu sizing, child events before a
 // parent reanchor, and the same native editor surviving a width-only change.
