@@ -16,9 +16,18 @@ var loaderCircleSource []byte
 
 var loaderCircle = ui.MustParseSVG(loaderCircleSource)
 
+//go:embed loader.svg
+var loaderSpokesSource []byte
+
+var loaderSpokes = ui.MustParseSVG(loaderSpokesSource)
+
+// LoaderSpokes is the Lucide Loader silhouette used by the custom example.
+func LoaderSpokes() *ui.SVG { return loaderSpokes }
+
 type Props struct {
 	Size               float32
 	Label, Description string
+	Icon               *ui.SVG
 	Static, Decorative bool
 }
 
@@ -44,7 +53,11 @@ func Spinner(c *ui.Context, p Props) ui.Element {
 	if !p.Static && !motion.Reduced(c) {
 		angle = root.Loop(spinnerLoopKey{}, time.Second, ui.Linear) * 360
 	}
+	icon := p.Icon
+	if icon == nil {
+		icon = loaderCircle
+	}
 	return root.Children(func() {
-		ui.Icon(c.Key(spinnerIconKey{}), loaderCircle).Absolute().Fill().Rotate(angle).IgnoreInput(true).AccessHidden(true)
+		ui.Icon(c.Key(spinnerIconKey{}), icon).Absolute().Fill().Rotate(angle).IgnoreInput(true).AccessHidden(true)
 	})
 }

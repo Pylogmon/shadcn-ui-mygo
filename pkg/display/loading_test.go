@@ -93,11 +93,25 @@ func TestSkeletonInstantFramesRemainStatic(t *testing.T) {
 }
 
 func TestSpinnerMatchesPinnedSVGAndOneSecondLinearRotation(t *testing.T) {
-	source, err := os.ReadFile("../../internal/indicator/loader-circle.svg")
+	t.Run("default Loader2", func(t *testing.T) {
+		checkSpinnerPinnedSVG(t, "loader-circle.svg", 250*time.Millisecond, false)
+	})
+	t.Run("custom Loader", func(t *testing.T) {
+		checkSpinnerPinnedSVG(t, "loader.svg", 100*time.Millisecond, true)
+	})
+}
+
+func checkSpinnerPinnedSVG(t *testing.T, sourceName string, elapsed time.Duration, custom bool) {
+	t.Helper()
+	source, err := os.ReadFile("../../internal/indicator/" + sourceName)
 	if err != nil {
 		t.Fatal(err)
 	}
 	icon := ui.MustParseSVG(source)
+	var spinnerIcon *ui.SVG
+	if custom {
+		spinnerIcon = icon
+	}
 	view := func(reference bool, degrees float32) func(*ui.Context) {
 		return func(c *ui.Context) {
 			theme.Apply(c)
@@ -105,27 +119,31 @@ func TestSpinnerMatchesPinnedSVGAndOneSecondLinearRotation(t *testing.T) {
 				if reference {
 					ui.Icon(c, icon).Size(24, 24).Rotate(degrees)
 				} else {
-					Spinner(c, SpinnerProps{Size: 24, Label: "Processing", Description: "Loading your workspace"})
+					Spinner(c, SpinnerProps{Size: 24, Icon: spinnerIcon, Label: "Processing", Description: "Loading your workspace"})
 				}
 			})
 		}
 	}
 	r := ui.NewTester(view(false, 0), 100, 100)
 	initial := append([]byte(nil), r.Image().Pix...)
-	for _, angle := range []float32{0, 90} {
+	angleAfterElapsed := float32(elapsed) / float32(time.Second) * 360
+	for _, angle := range []float32{0, angleAfterElapsed} {
 		if angle != 0 {
-			r.Advance(250 * time.Millisecond)
+			r.Advance(elapsed)
 		}
 		reference := ui.NewTester(view(true, angle), 100, 100)
 		if !bytes.Equal(r.Image().Pix, reference.Image().Pix) {
 			t.Fatalf("loading glyph/rotation differs from pinned SVG at %g degrees", angle)
 		}
 	}
+	if bytes.Equal(initial, r.Image().Pix) {
+		t.Fatal("intermediate rotation did not change the glyph pixels")
+	}
 	progress, ok := r.AccessByRole(ui.RoleProgress, "Processing")
 	if !ok || progress.Now >= progress.Min || progress.Bounds.W != 24 || progress.Bounds.H != 24 || progress.Description != "Loading your workspace" {
 		t.Fatalf("native unknown-progress semantics/size=%+v", progress)
 	}
-	r.Advance(750 * time.Millisecond)
+	r.Advance(time.Second - elapsed)
 	if !bytes.Equal(initial, r.Image().Pix) || !r.FramePending() {
 		t.Fatal("spinner did not complete one linear turn in one second")
 	}

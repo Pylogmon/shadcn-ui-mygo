@@ -11,6 +11,11 @@
       "sha256": "043021bb903919668804bdb6fee0342072e4ffea5f03fbd857774c440179ad3b"
     },
     {
+      "file": "loader.svg",
+      "upstream_path": "icons/loader.svg",
+      "sha256": "54b6eeae749a70379df86e6360670a838d0f98f00d5a887d50bd76ca62cbf0d4"
+    },
+    {
       "file": "chevron.go",
       "source_kind": "existing-inline-svg",
       "source_repository": "https://github.com/pylogmon/shadcn-ui-mygo",

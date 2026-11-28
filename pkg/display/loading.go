@@ -14,6 +14,8 @@ type SpinnerProps struct {
 	// Zero Size uses the source's 16 DIPs. Fluent Size/Width/Height still apply.
 	Size               float32
 	Label, Description string
+	// Icon replaces the default Loader2 glyph and shares its size and motion.
+	Icon *ui.SVG
 	// Static keeps the loading cue without rotation. Reduced motion and instant
 	// frames always render this same stable cue, including unrelated rebuilds.
 	Static, Decorative bool
@@ -24,7 +26,7 @@ func Spinner(c *ui.Context, props ...SpinnerProps) ui.Element {
 	if len(props) > 0 {
 		p = props[0]
 	}
-	return indicator.Spinner(c, indicator.Props{Size: p.Size, Label: p.Label, Description: p.Description, Static: p.Static, Decorative: p.Decorative})
+	return indicator.Spinner(c, indicator.Props{Size: p.Size, Label: p.Label, Description: p.Description, Icon: p.Icon, Static: p.Static, Decorative: p.Decorative})
 }
 
 type SkeletonProps struct {
