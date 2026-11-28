@@ -118,6 +118,14 @@ Root核验14命令日志、全部Git／ZIP原文、消费者与图片哈希及�
 
 证据保留在 `build/consumer-verification/run-2545679452`。标准收据 `receipt.json` 的 SHA-256 为 `8f30308305c0129b18652e5dcc737eda03dabbf0eab13a7e64a6ce4957e02172`，实窗和平台构建日志在同目录的 `platform` 下。
 
+### macOS 键盘与文本输入
+
+同一模块制品在 macOS arm64 实窗通过了 AppKit 键盘和无障碍检查。窗内、独立 Flyout 和平台样式三个只读 Combobox 都能用 Tab 聚焦，系统无障碍接口报告 `AXComboBox`、当前选项 `Go` 和不可写的 `AXValue`。按下方向键、Enter 和空格后，焦点和选值都保持，弹层继续关闭。Tab 和 Shift+Tab 都跳过禁用触发器。
+
+通过实窗的 Cocoa `NSTextInputClient` 向 Textarea 发送带表情符号的组字文本，标记范围以 UTF-16 的 3 个单元报告。清空标记没有改变草稿。确认另一段候选文本时，只产生一次变更，AppKit 报告最终文字。VoiceOver 语音播报与真实输入法候选窗仍待验收。
+
+探针源码、二进制元数据和运行日志保留在 `build/consumer-verification/run-2545679452/appkit`。元数据确认使用 `995b059` 的模块制品和 MyGo v0.10.0。
+
 ### 之前的实窗验证
 
 2026-11-28 验证提交 `09d04e00ec28036f72dba5e871e3c6e4907df71d`，伪版本为 `v0.0.0-20261128061250-09d04e00ec28`。模块 ZIP 的 SHA-256 为 `3b85274be48ca7195c5df0f3d13485b11a3075907c1ee40ee7e26cce17165f17`，其中 1566 个文件与该提交的 Git 归档逐字节一致。两个外部模块都使用独立空缓存，关闭 `GOWORK`，依赖图无 `replace`。标准八步通过。新进程恢复主题后的主区域像素一致，已查看消费者两张图和 Gallery 明暗两张图。
