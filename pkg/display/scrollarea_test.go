@@ -600,6 +600,72 @@ func TestScrollAreaHorizontalPageKeysStayWithTheFocusedViewport(t *testing.T) {
 	}
 }
 
+func TestScrollAreaDualAxisPageKeysFollowMeasuredOverflow(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			var strip, page ui.ScrollState
+			draft := "abcdef"
+			height := float32(48)
+			r := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Direction(direction).Children(func() {
+					ScrollAreaWith(c, ScrollAreaProps{State: &page, Label: "Document"}, func(c *ui.Context) {
+						ScrollAreaWith(c, ScrollAreaProps{State: &strip, Label: "Canvas", Orientation: ui.Horizontal | ui.Vertical}, func(c *ui.Context) {
+							ui.Row(c).Size(600, height).Shrink(0).AlignItems(ui.Start).Children(func() {
+								control.Input(c, &draft, control.InputProps{Label: "Draft"}).Width(140).Shrink(0)
+							})
+						}).Root.Size(200, 75).Shrink(0)
+						ui.Box(c).Height(500).Shrink(0)
+					}).Root.Size(260, 170)
+				})
+			}, 350, 280)
+			r.Key(0, ui.KeyTab)
+			r.Key(0, ui.KeyTab)
+			if !r.Focused("Canvas") || strip.MaxX != 400 || strip.MaxY != 0 || page.MaxY <= 0 {
+				t.Fatalf("fixture did not focus a horizontally overflowing canvas: canvas=%+v page=%+v", strip, page)
+			}
+			check := func(x, y float32) {
+				t.Helper()
+				if strip.X != x || strip.Y != y || page.Y != 0 {
+					t.Fatalf("keys moved the wrong viewport or axis: canvas=(%g,%g) page=%g, want (%g,%g)", strip.X, strip.Y, page.Y, x, y)
+				}
+			}
+			r.Key(0, ui.KeyPageDown)
+			check(160, 0)
+			r.Key(0, ui.KeyEnd)
+			check(400, 0)
+			r.Key(0, ui.KeyPageUp)
+			check(240, 0)
+			r.Key(0, ui.KeyHome)
+			check(0, 0)
+
+			height = 300
+			r.Frame()
+			r.Key(0, ui.KeyPageDown)
+			check(0, 37.5)
+			r.Key(0, ui.KeyEnd)
+			check(0, strip.MaxY)
+			r.Key(0, ui.KeyHome)
+			check(0, 0)
+
+			height = 48
+			r.Frame()
+			r.Key(0, ui.KeyPageDown)
+			check(160, 0)
+			r.Key(0, ui.KeyHome)
+			check(0, 0)
+			displayClick(t, r, "Draft")
+			r.Key(0, ui.KeyHome)
+			r.Type(">")
+			r.Key(0, ui.KeyEnd)
+			r.Type("!")
+			check(0, 0)
+			if !r.Focused("Draft") || draft != ">abcdef!" {
+				t.Fatalf("the canvas intercepted the focused editor's input: %q", draft)
+			}
+		})
+	}
+}
+
 func TestScrollAreaEmptyContentAndAxisChangesKeepFollowingEditorIdentity(t *testing.T) {
 	show, axis, initialized := false, ui.Vertical, 0
 	r := ui.NewTester(func(c *ui.Context) {

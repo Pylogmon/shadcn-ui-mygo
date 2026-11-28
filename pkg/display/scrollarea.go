@@ -208,7 +208,9 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 		default:
 			parts.Viewport = ui.Scroll(ctx)
 		}
-		if axis == ui.Horizontal {
+		// A canvas whose height fits still needs page keys on its overflowing
+		// horizontal axis. Keep native vertical paging when it can scroll down.
+		if axis&ui.Horizontal != 0 && (axis&ui.Vertical == 0 || state.MaxY <= .5) {
 			s.horizontalKeys(parts.Viewport, state)
 		}
 		viewport := parts.Viewport.Fill().MinWidth(0).MinHeight(0).TrackScroll(state).FocusRing(false).Invalid(!valid).
