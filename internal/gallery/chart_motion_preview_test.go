@@ -30,7 +30,7 @@ func chartMotionTester(s *State, reduce bool) *ui.Tester {
 	}, 760, 1500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
 }
 
-func chartMotionPixels(t *testing.T, r *ui.Tester, label string) []byte {
+func chartMotionPixels(t *testing.T, r *ui.Tester, label string, radar bool) []byte {
 	t.Helper()
 	info := advancedAccess(t, r, ui.RoleGroup, label)
 	if info.Offscreen || info.Bounds.W <= 0 || info.Bounds.H <= 0 || info.Bounds.Y < 0 || info.Bounds.Y+info.Bounds.H > 1500 {
@@ -38,6 +38,15 @@ func chartMotionPixels(t *testing.T, r *ui.Tester, label string) []byte {
 	}
 	b := info.Bounds
 	box := image.Rect(int(math.Ceil(float64(b.X))), int(math.Ceil(float64(b.Y))), int(math.Floor(float64(b.X+b.W))), int(math.Floor(float64(b.Y+b.H))))
+	if radar {
+		// The lower interior contains the polygons and grid, clear of the
+		// tooltip in the upper left and the native axis labels at the edges.
+		width, height := box.Dx(), box.Dy()
+		box.Min.X += width / 5
+		box.Max.X -= width / 5
+		box.Min.Y += height / 2
+		box.Max.Y -= height / 10
+	}
 	copy := image.NewRGBA(image.Rect(0, 0, box.Dx(), box.Dy()))
 	draw.Draw(copy, copy.Bounds(), r.Image(), box.Min, draw.Src)
 	return copy.Pix
@@ -65,6 +74,9 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 				t.Fatal("the application did not default to animated changes")
 			}
 			r.Advance(2500 * time.Millisecond)
+			if r.FramePending() {
+				t.Fatal("the initial chart was still animating before capture")
+			}
 			plot, action, expected := "Visitor story", "Update story counts", "March, Desktop: 312, Mobile: 240"
 			delay := 900 * time.Millisecond
 			if family == "bar" {
@@ -72,17 +84,18 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 			} else if family == "pie" || family == "donut" || family == "radial" {
 				expected = "Firefox, Visitors: 125"
 			}
-			before := chartMotionPixels(t, r, plot)
+			radar := family == "radar"
+			before := chartMotionPixels(t, r, plot, radar)
 			advancedClick(t, r, action)
 			chartMotionRawValue(t, r, plot, expected)
 			if family == "bar" && p.storyUpdated || family != "bar" && p.updated {
 				t.Fatal("one card's action updated the other card's data")
 			}
 			r.Advance(delay)
-			middle := chartMotionPixels(t, r, plot)
+			middle := chartMotionPixels(t, r, plot, radar)
 			chartMotionRawValue(t, r, plot, expected)
 			r.Advance(3 * time.Second)
-			final := chartMotionPixels(t, r, plot)
+			final := chartMotionPixels(t, r, plot, radar)
 			if bytes.Equal(before, final) || bytes.Equal(middle, final) || bytes.Equal(before, middle) {
 				t.Fatal("a real data action did not produce distinct starting, intermediate, and final plot pixels")
 			}
@@ -97,8 +110,14 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 				}
 				chartMotionRawValue(t, r, plot, original)
 				r.Advance(3 * time.Second)
-				if !bytes.Equal(before, chartMotionPixels(t, r, plot)) || p.storyUpdated {
-					t.Fatal("Restore did not return the actual plotted story to its original counts")
+				if p.storyUpdated {
+					t.Fatal("Restore left the story in its updated state")
+				}
+				if r.FramePending() {
+					t.Fatal("the restored chart continued to request frames")
+				}
+				if !bytes.Equal(before, chartMotionPixels(t, r, plot, radar)) {
+					t.Fatal("the restored plot geometry does not match its original frame")
 				}
 			}
 		})
@@ -123,12 +142,12 @@ func TestCreatorChartMotionSwitchAndReducedPreferenceFinishActualPlotsImmediatel
 				{"Visitor comparison", "Update visitor counts", "February, Desktop: 328"},
 				{"Visitor story", "Update story counts", "Safari, Visitors: 310"},
 			} {
-				before := chartMotionPixels(t, r, item.plot)
+				before := chartMotionPixels(t, r, item.plot, false)
 				advancedClick(t, r, item.action)
-				immediate := chartMotionPixels(t, r, item.plot)
+				immediate := chartMotionPixels(t, r, item.plot, false)
 				chartMotionRawValue(t, r, item.plot, item.expected)
 				r.Advance(900 * time.Millisecond)
-				if bytes.Equal(before, immediate) || !bytes.Equal(immediate, chartMotionPixels(t, r, item.plot)) {
+				if bytes.Equal(before, immediate) || !bytes.Equal(immediate, chartMotionPixels(t, r, item.plot, false)) {
 					t.Fatal("disabled/reduced chart data did not snap directly to its final visual geometry")
 				}
 			}
