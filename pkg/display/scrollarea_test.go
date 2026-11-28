@@ -79,6 +79,96 @@ func TestScrollAreaAxesMoveActualNativeContentAndReportAcceptedOffsets(t *testin
 	}
 }
 
+func TestScrollAreaReportsOneSettledPositionPerScrollBurst(t *testing.T) {
+	var state ui.ScrollState
+	var settled []ScrollAreaPosition
+	scrolls := 0
+	height := float32(450)
+	r := ui.NewTester(func(c *ui.Context) {
+		ScrollAreaWith(c, ScrollAreaProps{
+			Orientation: ui.Horizontal | ui.Vertical, State: &state, Label: "Document",
+			OnScroll:        func(ScrollAreaPosition) { scrolls++ },
+			OnScrollSettled: func(position ScrollAreaPosition) { settled = append(settled, position) },
+		}, func(child *ui.Context) { ui.Box(child).Size(600, height).Shrink(0) }).Root.Size(200, 100)
+	}, 300, 200)
+	r.Advance(120 * time.Millisecond)
+	if len(settled) != 0 {
+		t.Fatal("mount reported a scroll")
+	}
+	r.Scroll(30, 30, 20, 40)
+	r.Advance(80 * time.Millisecond)
+	r.Scroll(30, 30, 5, 10)
+	r.Advance(40 * time.Millisecond)
+	height += 20
+	r.Frame()
+	r.Advance(59 * time.Millisecond)
+	if len(settled) != 0 || scrolls != 2 {
+		t.Fatalf("burst settled too early or lost live updates: %+v, scrolls=%d", settled, scrolls)
+	}
+	r.Advance(1 * time.Millisecond)
+	if len(settled) != 1 || settled[0] != (ScrollAreaPosition{X: 25, Y: 50, MaxX: 400, MaxY: 370}) {
+		t.Fatalf("final accepted burst position was not reported once: %+v", settled)
+	}
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyPageDown)
+	r.Advance(120 * time.Millisecond)
+	if len(settled) != 2 || settled[1].Y != state.Y || settled[1].Y <= 50 {
+		t.Fatalf("native keyboard scroll did not settle: %+v", settled)
+	}
+	state.X, state.Y = math.MaxFloat32, math.MaxFloat32
+	r.Frame()
+	r.Advance(time.Second)
+	if len(settled) != 3 || settled[2].X != state.MaxX || settled[2].Y != state.MaxY || r.FramePending() {
+		t.Fatalf("final clamp was not reported or left pending work: %+v", settled)
+	}
+}
+
+func TestScrollAreaSettlementWaitsForDelayedGlidesAndDropsOldBindings(t *testing.T) {
+	first, second := ui.ScrollState{}, ui.ScrollState{}
+	state, show := &first, true
+	var settled []ScrollAreaPosition
+	r := ui.NewTester(func(c *ui.Context) {
+		if show {
+			ScrollAreaWith(c, ScrollAreaProps{
+				State: state, OnScrollSettled: func(position ScrollAreaPosition) { settled = append(settled, position) },
+			}, func(child *ui.Context) { ui.Box(child).Size(200, 500).Shrink(0) }).Root.Size(200, 100)
+		}
+	}, 300, 200)
+	state.Y = 40
+	r.Frame()
+	state.ScrollTo(0, 240, ui.Animation{Duration: 200 * time.Millisecond, Delay: 150 * time.Millisecond})
+	r.Frame()
+	r.Advance(120 * time.Millisecond)
+	if len(settled) != 0 || state.Y != 40 || !state.Scrolling() {
+		t.Fatalf("delayed native glide settled its starting offset: %+v, offset=%v", settled, state.Y)
+	}
+	r.Advance(280 * time.Millisecond)
+	if len(settled) != 0 || state.Y != 240 {
+		t.Fatalf("glide did not reach the destination before settlement: %+v, offset=%v", settled, state.Y)
+	}
+	r.Advance(120 * time.Millisecond)
+	if len(settled) != 1 || settled[0].Y != 240 {
+		t.Fatalf("glide did not settle at its destination: %+v", settled)
+	}
+	state.Y = 150
+	r.Frame()
+	second.Y = 90
+	state = &second
+	r.Frame()
+	r.Advance(120 * time.Millisecond)
+	if len(settled) != 1 {
+		t.Fatalf("switching the binding reported the old scroll: %+v", settled)
+	}
+	state.Y = 120
+	r.Frame()
+	show = false
+	r.Frame()
+	r.Advance(120 * time.Millisecond)
+	if len(settled) != 1 || r.FramePending() {
+		t.Fatalf("unmounted viewport reported a scroll or left frames: %+v", settled)
+	}
+}
+
 func TestScrollAreaOverflowEdgesUseThresholdsAndLogicalDirection(t *testing.T) {
 	for _, rtl := range []bool{false, true} {
 		t.Run(fmt.Sprintf("rtl=%v", rtl), func(t *testing.T) {

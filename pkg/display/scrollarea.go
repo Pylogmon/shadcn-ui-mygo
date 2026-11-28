@@ -2,6 +2,7 @@ package display
 
 import (
 	"math"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -40,7 +41,11 @@ type ScrollAreaProps struct {
 	Scrollbars ScrollbarVisibility
 	// OnScroll receives the accepted offset after native layout/clamping.
 	// Initial placement is silent; wheel, keyboard, drag and app changes notify.
-	OnScroll              func(ScrollAreaPosition)
+	OnScroll func(ScrollAreaPosition)
+	// OnScrollSettled reports the last accepted position after 100 ms without
+	// movement, once any native ScrollTo glide has finished. Initial placement
+	// and a replacement scroll-state binding are silent.
+	OnScrollSettled       func(ScrollAreaPosition)
 	OverflowEdgeThreshold ScrollAreaEdgeThreshold
 	// OnOverflowChange receives the first measured state and subsequent changes,
 	// including when content, viewport size or thresholds change without scrolling.
@@ -63,7 +68,11 @@ type scrollAreaRuntime struct {
 	position             ScrollAreaPosition
 	overflow             ScrollAreaOverflow
 	initialized, changed bool
+	settleAt             time.Time
+	settleBinding        *ui.ScrollState
 }
+
+const scrollAreaSettleDelay = 100 * time.Millisecond
 
 // ScrollArea returns the actual MyGo vertical viewport, including fluent
 // TrackScroll/ScrollSnap support and MyGo's standard overlay scrollbars.
@@ -117,7 +126,7 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 			root.Shadow(0, 0, 0, 3, theme.TokensOf(c).Ring.Alpha(.5))
 		}
 		viewport.Scrollbars(p.Scrollbars != ScrollbarsHidden).KeepScrollbars(p.Scrollbars == ScrollbarsAlways)
-		viewport.Draw(func(_ *ui.Painter, bounds ui.Rect) {
+		viewport.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 			position := ScrollAreaPosition{state.X, state.Y, state.MaxX, state.MaxY}
 			geometryChanged := s.width != bounds.W || s.height != bounds.H ||
 				s.position.MaxX != position.MaxX || s.position.MaxY != position.MaxY
@@ -126,14 +135,31 @@ func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context))
 			overflowChanged := !s.initialized || s.overflow != overflow
 			s.width, s.height = bounds.W, bounds.H
 			s.position, s.overflow, s.initialized = position, overflow, true
+			sameBinding := s.settleBinding == state
+			s.settleBinding = state
+			if !sameBinding || p.OnScrollSettled == nil {
+				s.settleAt = time.Time{}
+			}
 			if offsetChanged {
 				s.changed = true
+				if sameBinding && p.OnScrollSettled != nil {
+					s.settleAt = painter.Now().Add(scrollAreaSettleDelay)
+				}
 				if p.OnScroll != nil {
 					p.OnScroll(position)
 				}
 			}
 			if overflowChanged && p.OnOverflowChange != nil {
 				p.OnOverflowChange(overflow)
+			}
+			if !s.settleAt.IsZero() && !state.Scrolling() {
+				if remaining := s.settleAt.Sub(painter.Now()); remaining > 0 {
+					painter.After(remaining)
+				} else {
+					s.settleAt = time.Time{}
+					p.OnScrollSettled(position)
+					c.Invalidate()
+				}
 			}
 			if geometryChanged || offsetChanged || overflowChanged {
 				// Reflect the accepted state and keyboard focusability in the next build.

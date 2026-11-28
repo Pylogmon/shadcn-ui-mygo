@@ -9,7 +9,7 @@ parts := display.ScrollAreaWith(c, display.ScrollAreaProps{
     Label: "Project notes", State: &position,
     Orientation: ui.Horizontal | ui.Vertical,
     Scrollbars: display.ScrollbarsAuto,
-    OnScroll: func(p display.ScrollAreaPosition) { savePlace(p.X, p.Y) },
+    OnScrollSettled: func(p display.ScrollAreaPosition) { savePlace(p.X, p.Y) },
 }, func(child *ui.Context) {
     buildNotes(child)
 })
@@ -25,6 +25,8 @@ parts.Root.Size(360, 240).Radius(8)
 父字体、当前颜色、完整自定义 token 和内部编辑器身份均保留。`ScrollAreaParts` 只提供 `Root`、`Viewport` 和 `State`；原来的独立 `ScrollBar` / `ScrollBarProps`、自绘条部件以及 `NativeScrollbars`、`Thickness`、`MinThumbSize`、`FocusableScrollbars` 参数已移除。原有调用应删除这些参数，直接使用 MyGo Viewport 与应用主题。
 
 OnScroll 在本帧原生 layout/clamp 后的 Draw 中报告接受的位置，初始放置静默，应用更改 offset 也会通知。Root.Changed 在一次修正构建中报告。回调可以改位置，下一帧重新报告最终接受值；稳定位置不持续重绘。
+
+`OnScrollSettled` 适合保存位置。滚动位置连续 100 毫秒没有变化且原生 `ScrollTo` 动画结束后，它会报告一次最终坐标和当前范围。挂载和更换 `State` 绑定时使用新位置作为起点，后续滚动才触发通知。实时显示继续使用 `OnScroll`。[固定版滚动结束计时](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/scroll-area/viewport/ScrollAreaViewport.tsx)
 
 从 `parts.Overflow` 可读取最近一次原生测量。`HasX` 和 `HasY` 表示两轴是否可滚动，`XStart`、`XEnd`、`YStart`、`YEnd` 表示对应方向还有内容，可以用来显示渐隐提示或启用方向按钮。RTL 布局下横向起点在右侧。`OverflowEdgeThreshold` 可为每条边设置 DIP 阈值，隐藏内容严格超过阈值才报告该边。负数和非有限值按零处理。`OnOverflowChange` 会报告首次测量及后续变化，包括尺寸和阈值变化。[固定版边缘计算](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/scroll-area/viewport/ScrollAreaViewport.tsx)
 
