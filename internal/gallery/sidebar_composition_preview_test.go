@@ -107,11 +107,11 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 	}
 	choose("Controlled Sidebar (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Close Sidebar")
-	if _, visible := r.AccessByRole(ui.RoleNavigation, "Source sidebar"); visible || !p.drafts["controlled"].state.Collapsed {
+	if _, visible := r.AccessByRole(ui.RoleNavigation, "Source sidebar"); visible || p.drafts["controlled"].desktopOpen || !p.drafts["controlled"].state.Collapsed {
 		t.Fatal("the controlled trigger did not hide the desktop sidebar")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Open Sidebar")
-	if p.drafts["controlled"].state.Collapsed {
+	if !p.drafts["controlled"].desktopOpen || p.drafts["controlled"].state.Collapsed {
 		t.Fatal("the same controlled trigger did not reopen it")
 	}
 }

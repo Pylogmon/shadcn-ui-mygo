@@ -23,6 +23,8 @@ _ = err // 按应用约定显示错误
 
 默认桌面宽256 DIP、图标模式48 DIP、移动面板288 DIP；根据布局自身测量宽度在768 DIP切换为Sheet。嵌入其他容器时不会一直使用外层窗口宽度。`AvailableWidth` 可以显式指定可用宽度，`Mobile` 可以覆盖响应式判断。桌面 `Collapsed` 与 `MobileOpen` 相互独立。
 
+可用 `SidebarLayoutProps.DesktopOpen` 绑定应用自己的桌面展开值。按钮、轨道和快捷键会调用 `OnDesktopOpenChange` 提出请求。应用写入绑定就接受请求，保留原值则维持现状。直接赋值也能更新布局，无需伪造按钮事件。移动面板继续使用独立的 `SidebarState.MobileOpen`。Gallery 的 **Controlled Sidebar** 展示了这条绑定路径。
+
 `SidebarStandard` / `SidebarFloating` / `SidebarInset` 提供标准、悬浮、内嵌主区变体。`SidebarOffcanvas` / `SidebarIcon` / `SidebarFixed` 控制完全移出、图标折叠或固定布局。`SidebarStart` / `SidebarEnd` 跟随RTL，`SidebarLeft` / `SidebarRight` 始终是物理边。
 
 八套共享样式控制菜单行高、缩进、分组间距、面板圆角与键盘焦点环。Maia、Luma 和 Sera 的普通菜单行高为 36 DIP，其余为 32 DIP。Lyra 和 Mira 用较小的菜单文字，Sera 按当前语言将分组标题显示为大写，辅助技术读取原名称。图标折叠时仍有 32 DIP 的路由按钮。展开和折叠按钮使用当前主题的 Ghost 图标按钮，轨道保留 16 DIP 的抓取宽度，悬停时只绘制中间 2 DIP 线条。

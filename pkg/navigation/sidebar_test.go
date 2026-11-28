@@ -773,3 +773,80 @@ func TestSidebarExternalTriggersBeforeAndAfterTrackCurrentMode(t *testing.T) {
 		t.Fatal("removed trigger stayed registered or scheduled idle work")
 	}
 }
+
+func TestSidebarControlledDesktopOpenRoutesRequestsAndKeepsMobileIndependent(t *testing.T) {
+	state := &SidebarState{Collapsed: true}
+	route := "home"
+	desktopOpen, accept, mobile := true, false, false
+	var requests []bool
+	var toggles [][2]bool
+	p := SidebarLayoutProps{
+		Label: "Workspace", Mobile: &mobile, Items: sidebarTestItems(), DesktopOpen: &desktopOpen,
+		OnDesktopOpenChange: func(open bool) {
+			if open == desktopOpen || state.Collapsed == desktopOpen {
+				t.Fatal("the binding changed before the application received the request")
+			}
+			requests = append(requests, open)
+			if accept {
+				desktopOpen = open
+			}
+		},
+		OnToggle: func(collapsed, open bool) { toggles = append(toggles, [2]bool{collapsed, open}) },
+	}
+	r := ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		ui.Column(c).Fill().Children(func() {
+			SidebarTrigger(c.Key("leading"), state).Label("Before layout")
+			if _, err := SidebarWith(c, nil, "control", &route, state, p, func(c *ui.Context) {
+				ui.Button(c, "Editor action")
+			}); err != nil {
+				t.Fatal(err)
+			}
+			SidebarTrigger(c.Key("trailing"), state).Label("After layout")
+		})
+	}, 1000, 550, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	assertDesktop := func(want bool) {
+		t.Helper()
+		_, pane := r.AccessByRole(ui.RoleNavigation, "Workspace")
+		button := sidebarTestAccess(t, r, ui.RoleButton, "Toggle sidebar")
+		if desktopOpen != want || state.Collapsed == want || pane != want || button.Expanded != want {
+			t.Fatalf("desktop=%t collapsed=%t pane=%t expanded=%t, want open=%t", desktopOpen, state.Collapsed, pane, button.Expanded, want)
+		}
+	}
+	assertDesktop(true)
+	sidebarTestClick(t, r, "Before layout")
+	assertDesktop(true)
+	sidebarTestClick(t, r, "Toggle sidebar rail")
+	assertDesktop(true)
+	if len(requests) != 2 || requests[0] || requests[1] || len(toggles) != 0 {
+		t.Fatalf("denied requests published a change: requests=%v toggles=%v", requests, toggles)
+	}
+	accept = true
+	sidebarTestClick(t, r, "Editor action")
+	r.Key(ui.Cmd, ui.KeyB)
+	assertDesktop(false)
+	if len(requests) != 3 || requests[2] || len(toggles) != 1 || toggles[0] != [2]bool{true, false} {
+		t.Fatalf("accepted keyboard toggle: requests=%v toggles=%v", requests, toggles)
+	}
+	sidebarTestClick(t, r, "After layout")
+	assertDesktop(true)
+	if len(requests) != 4 || !requests[3] || len(toggles) != 2 || toggles[1] != [2]bool{false, false} {
+		t.Fatalf("following trigger: requests=%v toggles=%v", requests, toggles)
+	}
+	desktopOpen = false
+	r.Frame()
+	assertDesktop(false)
+	if len(requests) != 4 || len(toggles) != 2 {
+		t.Fatal("programmatic update replayed a user event")
+	}
+	mobile = true
+	r.Frame()
+	sidebarTestClick(t, r, "Before layout")
+	if !state.MobileOpen || desktopOpen || len(requests) != 4 || len(toggles) != 3 || toggles[2] != [2]bool{true, true} {
+		t.Fatalf("mobile toggle touched desktop control: requests=%v toggles=%v", requests, toggles)
+	}
+	r.Key(0, ui.KeyEscape)
+	if state.MobileOpen || !r.Focused("Before layout") || len(toggles) != 4 {
+		t.Fatalf("mobile toggle lost its independent close and focus behavior: toggles=%v", toggles)
+	}
+}

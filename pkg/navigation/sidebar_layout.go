@@ -96,6 +96,9 @@ type SidebarState struct {
 }
 
 func (s *SidebarState) IsMobile() bool { return s != nil && s.mobile }
+
+// Toggle changes the caller-owned state in the current responsive mode.
+// For a controlled desktop sidebar, change the bound DesktopOpen instead.
 func (s *SidebarState) Toggle() {
 	if s == nil {
 		return
@@ -122,6 +125,12 @@ type SidebarLayoutProps struct {
 	// Mobile overrides breakpoint detection when non-nil, e.g. an embedded demo.
 	Mobile                            *bool
 	HideTrigger, HideRail, NoShortcut bool
+	// DesktopOpen optionally binds the desktop expansion to an application
+	// value. It is independent of the mobile panel and is never written here.
+	DesktopOpen *bool
+	// OnDesktopOpenChange reports a user request when DesktopOpen is bound.
+	// Update the binding to accept the request. Direct updates are silent.
+	OnDesktopOpenChange func(open bool)
 	// HideMobileClose lets an embedded mobile panel use its backdrop, keyboard
 	// or route selection for dismissal.
 	HideMobileClose bool
@@ -166,13 +175,9 @@ func sidebarTrigger(c *ui.Context, state *SidebarState, label string, icon *ui.S
 		}
 		sidebarConfigureTrigger(c, state, button)
 		if button.Clicked() {
-			state.restore = handle
-			if c.Resolve(state.mainPanel).Valid() {
-				state.Toggle()
-			} else {
-				// A preceding trigger waits for this pass's responsive mode.
-				state.pendingTrigger = handle
-			}
+			// Route activation through the layout with its current mode and
+			// controlled value, regardless of where the trigger was built.
+			state.pendingTrigger = handle
 			c.Invalidate()
 		}
 	}
@@ -191,6 +196,29 @@ func sidebarConfigureTrigger(c *ui.Context, state *SidebarState, button ui.Eleme
 	}
 	if panel.Valid() {
 		button.Controls(panel)
+	}
+}
+
+func sidebarRequestToggle(s *SidebarState, p SidebarLayoutProps) {
+	if s.mobile || p.DesktopOpen == nil {
+		s.Toggle()
+		return
+	}
+	if p.OnDesktopOpenChange == nil {
+		return
+	}
+	wasOpen := *p.DesktopOpen
+	p.OnDesktopOpenChange(!wasOpen)
+	s.Collapsed = !*p.DesktopOpen
+	if *p.DesktopOpen != wasOpen {
+		s.dirty, s.toggleDirty = true, true
+	}
+}
+
+func sidebarApplyTrigger(s *SidebarState, p SidebarLayoutProps) {
+	if s.pendingTrigger != nil {
+		s.restore, s.pendingTrigger = s.pendingTrigger, nil
+		sidebarRequestToggle(s, p)
 	}
 }
 
@@ -303,11 +331,10 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 		state.MobileOpen = false
 	}
 	state.mobile = mobile
-	if state.pendingTrigger != nil {
-		state.restore = state.pendingTrigger
-		state.pendingTrigger = nil
-		state.Toggle()
+	if p.DesktopOpen != nil {
+		state.Collapsed = !*p.DesktopOpen
 	}
+	sidebarApplyTrigger(state, p)
 	dir := c.Direction()
 	left := sidebarLeft(p.Side, dir)
 	mobileSide := overlay.Right
@@ -331,7 +358,7 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 	shortcuts := !p.NoShortcut && p.Collapse != SidebarFixed
 	if shortcuts && (!mobile || !state.MobileOpen) && sidebarShortcut(root) {
 		state.mobileOpenedByShortcut = mobile
-		state.Toggle()
+		sidebarRequestToggle(state, p)
 		c.Invalidate()
 	}
 	collapsed := state.Collapsed && p.Collapse != SidebarFixed
@@ -460,7 +487,7 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 				}
 			})
 			if rail.Clicked() {
-				state.Toggle()
+				sidebarRequestToggle(state, p)
 				c.Invalidate()
 			}
 		}
@@ -503,6 +530,7 @@ func SidebarWith(c *ui.Context, host *desktop.Host, key string, selected *string
 			}
 		})
 	})
+	sidebarApplyTrigger(state, p)
 	if !mobile {
 		state.MobileOpen = false
 	}

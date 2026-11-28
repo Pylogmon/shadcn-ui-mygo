@@ -27,6 +27,7 @@ type sidebarCompositionDraft struct {
 	team, version, query, mail string
 	mailError                  string
 	loadUntil                  time.Time
+	desktopOpen                bool
 	menus                      map[string]*sidebarCompositionMenu
 }
 
@@ -74,7 +75,7 @@ func (p *sidebarCompositionPreviewState) view(c *ui.Context, host *desktop.Host,
 		}
 		draft := p.drafts[p.recipe]
 		if draft == nil {
-			draft = &sidebarCompositionDraft{menus: make(map[string]*sidebarCompositionMenu)}
+			draft = &sidebarCompositionDraft{desktopOpen: true, menus: make(map[string]*sidebarCompositionMenu)}
 			p.drafts[p.recipe] = draft
 		}
 		p.draw(child, host, draft)
@@ -89,6 +90,10 @@ func (p *sidebarCompositionPreviewState) draw(c *ui.Context, host *desktop.Host,
 			Label: tr(c, "Source sidebar"), ContentLabel: tr(c, "Sidebar main content"), HideRail: true, HideTrigger: true, HideMobileClose: true,
 		}
 		p.configure(c, host, draft, &props)
+		if p.recipe == "controlled" {
+			props.DesktopOpen = &draft.desktopOpen
+			props.OnDesktopOpenChange = func(open bool) { draft.desktopOpen = open }
+		}
 		_, err := navigation.SidebarWith(c, host, sidebarCompositionKey+"-"+p.recipe, &draft.selected, &draft.state, props, func(ctx *ui.Context) {
 			bar := ui.Row(ctx).Height(48).PaddingX(16).AlignItems(ui.Center)
 			if p.recipe == "create-inset" || p.recipe == "create-floating" || p.recipe == "create-icon" {
