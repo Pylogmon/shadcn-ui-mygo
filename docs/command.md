@@ -31,4 +31,12 @@ if choice == "open" { /* run the action */ }
 
 `CommandDialog` 使用窗口内Dialog焦点作用域，默认宽448 DIP，正常窗口从高度1/3处展开，短窗口会上移并约束列表。`DialogTitle` / `DialogDescription` 提供无障碍说明，`ShowClose` 显示关闭按钮；选择后关闭，query仍由调用方保留。完整平台输入法、屏幕阅读器与视觉矩阵仍待验收。
 
+`KeepOpenOnSelect` 可以让菜单在选择后继续接受搜索，`ReturnFocus` 可以指定关闭后回到的控件。窄窗口会同时限制弹窗和内部列表宽度，关闭图标及其预留空间随文字方向移动。
+
+## Gallery 命令面板
+
+搜索 **Command** 或 **命令面板** 可试用 12 个上游配置，包括内嵌搜索、禁用选项、分组、快捷键提示、23 项虚拟列表和英阿希三语。各配置分别保存查询和所选命令。本地状态会显示选中的命令，弹窗可用 Escape 关闭并回到打开按钮。
+
+示例里的快捷键文字沿用上游展示。Backspace 和剪贴板按键保留原生编辑行为。需要让快捷键执行应用动作时，可传入 `CommandBinding`。
+
 算法源码、MIT声明、SHA-256与2,299条固定JavaScript数值对照保存在 `pkg/overlay/testdata/cmdk`，Go测试无需Node或网络。可选 `node pkg/overlay/testdata/cmdk/generate-fixtures.mjs --check` 离线复验（生成环境Node 26.12.0 / Unicode 17）。对照另记录5条上游因Unicode大小写展开递归溢出的输入；Go实现将越过原始查询长度视为终止，保证安全返回有限评分。

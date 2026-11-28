@@ -1,0 +1,149 @@
+package gallery
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+)
+
+const commandSourceInput = "Search example commands"
+
+func commandSourceTester(p *commandCompositionPreviewState) *ui.Tester {
+	return ui.NewTesterWith(func(c *ui.Context) {
+		theme.Apply(c)
+		p.view(c, nil, true)
+	}, 520, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+}
+
+func TestCreatorCommandSourceConfigurations(t *testing.T) {
+	var p commandCompositionPreviewState
+	r := commandSourceTester(&p)
+	choose := func(label string) {
+		t.Helper()
+		chooseRouteComposition(t, r, "Command configuration", label)
+	}
+	for _, sample := range []struct {
+		config, first string
+		rows          int
+		dialog        bool
+	}{
+		{"Inline Command (docs)", "Calendar", 6, false},
+		{"Command usage (docs)", "Calendar", 6, false},
+		{"Basic Command Dialog (docs)", "Calendar", 3, true},
+		{"Command Shortcuts (docs)", "Profile", 3, true},
+		{"Command Groups (docs)", "Calendar", 6, true},
+		{"Scrollable Command (docs)", "Home", 23, true},
+		{"Translated Command", "التقويم", 6, false},
+		{"Create: Inline Command", "Calendar", 6, false},
+		{"Create: Basic Command", "Calendar", 3, true},
+		{"Create: Command with Shortcuts", "Profile", 3, true},
+		{"Create: Command with Groups", "Calendar", 6, true},
+		{"Create: Many Command Groups and Items", "Home", 23, true},
+	} {
+		choose(sample.config)
+		if sample.dialog {
+			clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
+			dialog := routeCompositionAccess(t, r, ui.RoleDialog, "Command Palette")
+			if dialog.Description != "Search for a command to run..." || !r.Focused(commandSourceInput) {
+				t.Fatalf("%s: dialog description or editor focus was lost: %+v", sample.config, dialog)
+			}
+		}
+		first := routeCompositionAccess(t, r, ui.RoleOption, sample.first)
+		if first.SetSize != sample.rows || first.PosInSet != 1 || first.Disabled {
+			t.Fatalf("%s: source rows/initial order changed: %+v", sample.config, first)
+		}
+		if sample.dialog {
+			r.Key(0, ui.KeyEscape)
+			if !r.Focused("Open Menu") {
+				t.Fatalf("%s: Escape did not restore the trigger", sample.config)
+			}
+		}
+	}
+	choose("Inline Command (docs)")
+	if disabled := routeCompositionAccess(t, r, ui.RoleOption, "Calculator"); !disabled.Disabled {
+		t.Fatal("the docs Calculator should be disabled")
+	}
+	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyEnter)
+	if p.drafts["demo"].selected != "Profile" || !r.Focused(commandSourceInput) || !r.HasText("Selected command: Profile") {
+		t.Fatal("keyboard selection did not skip the disabled Calculator")
+	}
+	choose("Create: Inline Command")
+	if item := routeCompositionAccess(t, r, ui.RoleOption, "Calculator"); item.Disabled {
+		t.Fatal("the Create inline Calculator should be enabled")
+	}
+	clickRouteComposition(t, r, ui.RoleOption, "Calculator")
+	if p.drafts["create-inline"].selected != "Calculator" || p.drafts["demo"].selected != "Profile" {
+		t.Fatal("pointer choice changed another recipe's selection")
+	}
+}
+
+func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
+	var p commandCompositionPreviewState
+	r := commandSourceTester(&p)
+	choose := func(label string) {
+		t.Helper()
+		chooseRouteComposition(t, r, "Command configuration", label)
+	}
+	choose("Scrollable Command (docs)")
+	r.SetSize(286, 252)
+	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
+	list := routeCompositionAccess(t, r, ui.RoleListBox, "Example command results").Bounds
+	r.Key(0, ui.KeyEnd)
+	last := routeCompositionAccess(t, r, ui.RoleOption, "Code Editor")
+	if !last.Selected || last.PosInSet != 23 || last.Bounds.Y+last.Bounds.H > list.Y+list.H {
+		t.Fatalf("End did not reveal the final source option: last=%+v list=%v", last, list)
+	}
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyEnter)
+	if p.drafts["scrollable"].selected != "Code Editor" || !r.Focused(commandSourceInput) {
+		t.Fatal("the source list wrapped or closed on selection")
+	}
+	r.Type("inbo")
+	r.Key(0, ui.KeyBackspace)
+	if p.drafts["scrollable"].query != "inb" || p.drafts["scrollable"].selected != "Code Editor" {
+		t.Fatal("the display-only Delete hint overrode editor Backspace")
+	}
+	r.Key(0, ui.KeyEnter)
+	if p.drafts["scrollable"].selected != "Inbox" {
+		t.Fatal("the literal source label did not match the native fuzzy search")
+	}
+	r.Key(0, ui.KeyEscape)
+	choose("Create: Many Command Groups and Items")
+	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
+	if p.drafts["create-many"].query != "" {
+		t.Fatal("Create inherited the docs search")
+	}
+	r.Key(0, ui.KeyEscape)
+	choose("Scrollable Command (docs)")
+	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
+	if input := routeCompositionAccess(t, r, ui.RoleComboBox, commandSourceInput); input.Value != "inb" {
+		t.Fatalf("reopening the docs dialog discarded the caller's query: %+v", input)
+	}
+	r.Key(0, ui.KeyEscape)
+	r.SetSize(420, 480)
+	choose("Translated Command")
+	ar := routeCompositionAccess(t, r, ui.RoleComboBox, commandSourceInput)
+	if ar.Placeholder != "اكتب أمرًا أو ابحث..." {
+		t.Fatalf("Arabic search placeholder is wrong: %+v", ar)
+	}
+	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
+	r.Type("الرموز")
+	r.Key(0, ui.KeyEnter)
+	if p.drafts["rtl"].selected != "Search Emoji" || !r.HasText("Selected command: البحث عن الرموز التعبيرية") {
+		t.Fatal("the Arabic translated label was not searchable")
+	}
+	chooseRouteComposition(t, r, "Command language", "עברית")
+	he := routeCompositionAccess(t, r, ui.RoleComboBox, commandSourceInput)
+	if he.Placeholder != "הקלד פקודה או חפש..." || he.Value != "الرموز" || !r.HasText("לא נמצאו תוצאות.") || !r.HasText("Selected command: חפש אמוג'י") {
+		t.Fatalf("Hebrew did not retain the query and translate the result state: %+v", he)
+	}
+	chooseRouteComposition(t, r, "Command language", "English")
+	en := routeCompositionAccess(t, r, ui.RoleComboBox, commandSourceInput)
+	if en.Bounds.X <= ar.Bounds.X || en.Placeholder != commandSourcePlaceholder || !r.HasText("No results found.") {
+		t.Fatalf("English did not restore LTR editor placement and contents: ar=%+v en=%+v", ar, en)
+	}
+}

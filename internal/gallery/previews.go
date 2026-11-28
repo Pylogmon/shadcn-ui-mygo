@@ -243,6 +243,7 @@ func (s *State) overlays(c *ui.Context) {
 	})
 	s.componentPreview(c, "dialog", func() { s.dialogCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "drawer", func() { s.drawerCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview(c, "command", func() { s.commandCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "alert-dialog", func() { s.alertDialogCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	s.componentPreview(c, "sheet", func() { s.sheetCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
 	popover, hover := s.popupCompositions.view(c, s.Popovers, s.Config.NativeMenus)
