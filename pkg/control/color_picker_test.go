@@ -319,6 +319,41 @@ func TestColorPickerSmallSwatchesScaleTheirOutlines(t *testing.T) {
 	}
 }
 
+func TestColorPickerOutlineStaysCenteredAtDisplayScales(t *testing.T) {
+	option := DefaultColorOptions()[1]
+	value := option.Color
+	r := colorPickerTester(func(c *ui.Context) {
+		ui.Column(c).Padding(.25).Children(func() {
+			ColorPicker(c, &value, ColorPickerProps{Colors: []ColorOption{option}, SwatchSize: 24})
+		})
+	}, true, 200)
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
+		t.Run(fmt.Sprintf("scale=%g", scale), func(t *testing.T) {
+			r.SetScale(scale)
+			b := choiceAccess(t, r, ui.RoleRadio, option.Label).Bounds
+			pixels := r.Image()
+			background := pixels.RGBAAt(0, 0)
+			px := func(dip float32) int { return int(math.Round(float64(dip * scale))) }
+			left, right := px(b.X), px(b.X+b.W)
+			top, bottom := px(b.Y), px(b.Y+b.H)
+			cx, cy := (left+right)/2, (top+bottom)/2
+			paintedHorizontal, paintedVertical := false, false
+			for distance := 1; distance <= px(6); distance++ {
+				leftInk, rightInk := pixels.RGBAAt(left-distance, cy), pixels.RGBAAt(right+distance-1, cy)
+				topInk, bottomInk := pixels.RGBAAt(cx, top-distance), pixels.RGBAAt(cx, bottom+distance-1)
+				if leftInk != rightInk || topInk != bottomInk {
+					t.Fatalf("outline is asymmetric %d pixels from the swatch: left/right %v/%v, top/bottom %v/%v", distance, leftInk, rightInk, topInk, bottomInk)
+				}
+				paintedHorizontal = paintedHorizontal || leftInk != background
+				paintedVertical = paintedVertical || topInk != background
+			}
+			if !paintedHorizontal || !paintedVertical {
+				t.Fatal("selected swatch outline is missing")
+			}
+		})
+	}
+}
+
 func TestColorPickerCheckRemainsReadableOnWhiteAndTransparentPresets(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, color := range []ui.Color{ui.RGB(255, 255, 255), ui.Transparent} {

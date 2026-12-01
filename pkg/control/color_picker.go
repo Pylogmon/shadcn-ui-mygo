@@ -2,6 +2,7 @@ package control
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -219,13 +220,25 @@ func styleColorSwatch(c *ui.Context, swatch colorPickerSwatch, selected bool, si
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		outline := func(amount, width float32, color ui.Color) {
 			// The reference outline is sized for a 48-DIP swatch.
-			amount *= size / 48
 			width *= size / 48
+			// Expand the fill's snapped edges by whole pixels so opposite
+			// sides of the ring stay equally far from the swatch.
+			scale := p.Scale()
+			pixel := func(dip float32) float32 { return float32(math.Round(float64(dip * scale))) }
+			padding := pixel(amount * size / 48)
+			left, top := pixel(r.X), pixel(r.Y)
+			right, bottom := pixel(r.X+r.W), pixel(r.Y+r.H)
+			bounds := ui.Rect{
+				X: (left - padding) / scale,
+				Y: (top - padding) / scale,
+				W: (right - left + 2*padding) / scale,
+				H: (bottom - top + 2*padding) / scale,
+			}
 			rad := radius
 			if rad > 0 {
-				rad += amount
+				rad += padding / scale
 			}
-			p.Stroke(ui.Rect{X: r.X - amount, Y: r.Y - amount, W: r.W + 2*amount, H: r.H + 2*amount}, color, rad, width)
+			p.Stroke(bounds, color, rad, width)
 		}
 		if selected {
 			outline(7, 4, ring)
