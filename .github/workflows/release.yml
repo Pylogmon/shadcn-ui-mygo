@@ -26,10 +26,10 @@ jobs:
           - {os: windows, arch: amd64, runner: ubuntu-latest}
           - {os: windows, arch: arm64, runner: ubuntu-latest}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Build and package Gallery
@@ -60,7 +60,7 @@ jobs:
             go build -trimpath -o "$binary" ./cmd/gallery
             zip -qj "$archive" "$binary"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gallery-${{ matrix.os }}-${{ matrix.arch }}
           path: build/release/gallery-${{ matrix.os }}-${{ matrix.arch }}.zip
@@ -74,7 +74,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: gallery-*
           path: release

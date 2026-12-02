@@ -11,8 +11,8 @@ jobs:
   test:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go test ./...
@@ -20,7 +20,7 @@ jobs:
       - run: go generate ./...
       - run: git diff --exit-code
       - run: make snapshots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-gallery
           path: artifacts/*.png
@@ -36,8 +36,8 @@ jobs:
       GOFLAGS: '-trimpath -buildvcs=false'
       GOWORK: 'off'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Install Linux desktop dependencies
