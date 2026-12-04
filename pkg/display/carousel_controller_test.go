@@ -181,13 +181,14 @@ func TestCarouselControllerDisabledWatchersKeepEngineAndLiveLayoutSeparate(t *te
 	p := CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api}
 	r := carouselControllerTester(api, &selected, &p)
 	before := api.Snapshot()
+	firstBefore, _ := r.AccessByRole(ui.RoleGroup, "Slide 1 of 5")
 	events := 0
 	api.On(CarouselReInit, NewCarouselListener(func(*CarouselController, CarouselEventType) { events++ }))
 	r.SetSize(928, 400)
 	after := api.Snapshot()
 	viewport, _ := r.AccessByRole(ui.RoleGroup, "Slides")
 	first, _ := r.AccessByRole(ui.RoleGroup, "Slide 1 of 5")
-	if !slices.Equal(before.SnapOffsets, after.SnapOffsets) || events != 0 || viewport.Bounds.W != 800 || first.Bounds.W != 408 {
+	if !slices.Equal(before.SnapOffsets, after.SnapOffsets) || events != 0 || viewport.Bounds.W != 800 || first.Bounds.W-firstBefore.Bounds.W != 100 {
 		t.Fatalf("watchResize=false froze native layout or rebuilt engine: before=%v after=%v events=%d viewport=%+v item=%+v", before.SnapOffsets, after.SnapOffsets, events, viewport.Bounds, first.Bounds)
 	}
 	p.Count = 4

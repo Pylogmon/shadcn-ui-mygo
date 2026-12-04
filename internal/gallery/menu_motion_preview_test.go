@@ -251,13 +251,16 @@ func TestCreatorMenuMotionUsesObservedPhysicalSideForNativeEntry(t *testing.T) {
 				t.Fatalf("native entry did not zoom its actual accessible box: middle=%v final=%v", middle, final)
 			}
 			movedFromSide := false
+			// Incoming motion past the top or left of the window gets clipped.
+			// Compare the remaining scale on each axis to see which edge moved.
+			widthRatio, heightRatio := middle.W/final.W, middle.H/final.H
 			switch side {
 			case "right":
-				movedFromSide = middle.X < final.X-.1
+				movedFromSide = middle.X <= final.X+.1 && widthRatio < heightRatio-.005
 			case "left":
 				movedFromSide = middle.X+middle.W > final.X+final.W+.1
 			case "bottom":
-				movedFromSide = middle.Y < final.Y-.1
+				movedFromSide = middle.Y <= final.Y+.1 && heightRatio < widthRatio-.005
 			case "top":
 				movedFromSide = middle.Y+middle.H > final.Y+final.H+.1
 			}

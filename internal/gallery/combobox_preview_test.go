@@ -288,21 +288,7 @@ func TestCreatorComboboxLeavingPageClosesSearchWithoutStealingNewFocus(t *testin
 
 func comboboxReveal(t *testing.T, r *ui.Tester, label string) ui.Rect {
 	t.Helper()
-	for attempt := 0; attempt < 6; attempt++ {
-		role := ui.RoleComboBox
-		info, ok := r.AccessByRole(role, label)
-		if !ok {
-			t.Fatalf("missing actual Forms control %q", label)
-		}
-		target := info.Bounds
-		panel := comboboxAccess(t, r, ui.RoleRegion, "Forms & controls")
-		if target.Y >= panel.Bounds.Y && target.Y+target.H <= panel.Bounds.Y+panel.Bounds.H {
-			return target
-		}
-		r.Scroll(panel.Bounds.X+panel.Bounds.W-12, panel.Bounds.Y+panel.Bounds.H/2, 0, target.Y+target.H/2-panel.Bounds.Y-panel.Bounds.H/2)
-	}
-	t.Fatalf("native Forms scroll could not reveal %q", label)
-	return ui.Rect{}
+	return revealPreviewPart(t, r, "Forms & controls", ui.RoleComboBox, label).Bounds
 }
 
 func TestCreatorComboboxWholePageNarrowRTLUsesNaturalCardsAndReachableControls(t *testing.T) {
@@ -318,6 +304,15 @@ func TestCreatorComboboxWholePageNarrowRTLUsesNaturalCardsAndReachableControls(t
 				if bounds.X < panel.Bounds.X || bounds.X+bounds.W > panel.Bounds.X+panel.Bounds.W+1 || bounds.H < 20 {
 					t.Fatalf("a real combobox editor overflowed or compressed in the narrow RTL page: %q %v inside %v", label, bounds, panel.Bounds)
 				}
+				if label == "Destination country" {
+					destination := comboboxAccess(t, r, ui.RoleGroup, "Destination selection").Bounds
+					scrollPreviewToward(r, ui.Rect{Y: destination.Y}, panel.Bounds)
+					framework := comboboxAccess(t, r, ui.RoleGroup, "Framework selection").Bounds
+					destination = comboboxAccess(t, r, ui.RoleGroup, "Destination selection").Bounds
+					if framework.H <= 0 || destination.H <= 0 || destination.Y < framework.Y+framework.H+10 {
+						t.Fatalf("stacked cards overlap or are out of view: framework=%v destination=%v", framework, destination)
+					}
+				}
 			}
 			comboboxReveal(t, r, "Project technologies")
 			comboboxClick(t, r, ui.RoleComboBox, "Project technologies")
@@ -325,11 +320,6 @@ func TestCreatorComboboxWholePageNarrowRTLUsesNaturalCardsAndReachableControls(t
 			r.Key(0, ui.KeyEnter)
 			if !slices.Contains(s.comboboxes.technologies, "rust") {
 				t.Fatal("the whole-page narrow editor could not choose a technology")
-			}
-			framework := comboboxAccess(t, r, ui.RoleGroup, "Framework selection").Bounds
-			destination := comboboxAccess(t, r, ui.RoleGroup, "Destination selection").Bounds
-			if destination.Y < framework.Y+framework.H+10 {
-				t.Fatal("stacked cards overlap instead of preserving natural content height")
 			}
 		})
 	}

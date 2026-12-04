@@ -3,6 +3,7 @@ package navigation
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -642,7 +643,9 @@ func TestNavigationPanelPlacementUsesLogicalAlignmentAndOffsets(t *testing.T) {
 				want := trigger.Bounds
 				want.X += props.AlignOffset * tc.relation.X
 				want.Y += props.AlignOffset * tc.relation.Y
-				if !ok || surface.spec.Anchor != want || surface.spec.Placement != tc.placement || surface.spec.Gap != tc.gap {
+				got := surface.spec.Anchor
+				delta := max(math.Abs(float64(got.X-want.X)), math.Abs(float64(got.Y-want.Y)), math.Abs(float64(got.W-want.W)), math.Abs(float64(got.H-want.H)))
+				if !ok || delta > .01 || surface.spec.Placement != tc.placement || surface.spec.Gap != tc.gap {
 					t.Fatalf("placement=%s anchor=%+v gap=%d, want %s %+v %d",
 						surface.spec.Placement, surface.spec.Anchor, surface.spec.Gap, tc.placement, want, tc.gap)
 				}

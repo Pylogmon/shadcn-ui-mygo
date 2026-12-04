@@ -280,6 +280,27 @@ func TestTextareaNativeRowsWrapScrollAndCaretRemainCoherent(t *testing.T) {
 	}
 }
 
+func TestTextareaNoWrapKeepsCaretOnTheSameLine(t *testing.T) {
+	const phrase = "word "
+	value := strings.Repeat(phrase, 80)
+	r := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c)
+		Textarea(c, &value, TextareaProps{Label: "Long line", NoWrap: true, MinRows: 2, AutoFocus: true}).Width(240)
+	}, 300, 160)
+	field, found := r.AccessByRole(ui.RoleTextField, "Long line")
+	r.Key(ui.Cmd, ui.KeyHome)
+	start, startActive := r.TextCaret()
+	r.Key(ui.Cmd, ui.KeyEnd)
+	end, endActive := r.TextCaret()
+	if !found || !startActive || !endActive || end.Y != start.Y || end.X <= start.X || end.X+end.W > field.Bounds.X+field.Bounds.W {
+		t.Fatalf("the caret did not scroll along one line: %v -> %v in %v", start, end, field.Bounds)
+	}
+	r.Type("end")
+	if value != strings.Repeat(phrase, 80)+"end" {
+		t.Fatal("typing after horizontal scrolling did not update the end of the line")
+	}
+}
+
 func TestTextareaDisabledKeepsAccessibleDraft(t *testing.T) {
 	value := "第一行\nSecond line"
 	disabled := true

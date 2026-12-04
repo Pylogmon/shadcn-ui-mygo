@@ -8,26 +8,7 @@ import (
 
 func revealFormPart(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
 	t.Helper()
-	for range 6 {
-		part, ok := r.AccessByRole(role, label)
-		if !ok {
-			t.Fatalf("missing Forms control %q", label)
-		}
-		panel, ok := r.AccessByRole(ui.RoleRegion, "Forms & controls")
-		if !ok {
-			t.Fatal("missing Forms scroll region")
-		}
-		b, p := part.Bounds, panel.Bounds
-		if b.Y >= p.Y && b.Y+b.H <= p.Y+p.H {
-			if b.W <= 0 || b.X < p.X-1 || b.X+b.W > p.X+p.W+1 {
-				t.Fatalf("narrow Forms control %q exceeds its region: %v in %v", label, b, p)
-			}
-			return part
-		}
-		r.Scroll(p.X+p.W-12, p.Y+p.H/2, 0, b.Y+b.H/2-p.Y-p.H/2)
-	}
-	t.Fatalf("Forms scroll could not reveal %q", label)
-	return ui.AccessInfo{}
+	return revealPreviewPart(t, r, "Forms & controls", role, label)
 }
 
 func clickFormPart(t *testing.T, r *ui.Tester, role ui.Role, label string) {

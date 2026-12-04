@@ -11,26 +11,29 @@ import (
 // the real target inside its card, then scroll that target into the viewport.
 func revealCompositionControl(t *testing.T, r *ui.Tester, region, card string, role ui.Role, name string) ui.AccessInfo {
 	t.Helper()
-	for range 6 {
+	for attempt := range 20 {
 		container, hasCard := r.AccessByRole(ui.RoleGroup, card)
 		viewport, hasViewport := r.AccessByRole(ui.RoleRegion, region)
 		if !hasCard || !hasViewport {
 			t.Fatalf("missing source card %q or viewport %q", card, region)
 		}
+		c, v := container.Bounds, viewport.Bounds
 		for _, a := range r.AccessAll() {
-			b, c, v := a.Bounds, container.Bounds, viewport.Bounds
-			if a.Role != role || a.Name != name || b.Y < c.Y || b.Y+b.H > c.Y+c.H || b.X < c.X-1 || b.X+b.W > c.X+c.W+1 {
+			b := a.Bounds
+			if a.Role != role || a.Name != name || !previewPartVisible(b, v) || b.Y < c.Y || b.Y+b.H > c.Y+c.H || b.X < c.X-1 || b.X+b.W > c.X+c.W+1 {
 				continue
 			}
-			if b.Y >= v.Y && b.Y+b.H <= v.Y+v.H {
-				if b.W <= 0 || b.H <= 0 || b.X < v.X-1 || b.X+b.W > v.X+v.W+1 {
-					t.Fatalf("source target %q exceeds its scroll viewport: %v in %v", name, b, v)
-				}
-				return a
-			}
-			r.Scroll(v.X+v.W-12, v.Y+v.H/2, 0, b.Y+b.H/2-v.Y-v.H/2)
-			break
+			return a
 		}
+		// Find the card first. When some of it is visible, scan its controls
+		// in overlapping steps to distinguish repeated labels by position.
+		delta := v.H * .7
+		if c.Y >= v.Y+v.H {
+			delta = c.Y - v.Y - 12
+		} else if c.Y <= v.Y+.5 && (c.H == 0 || attempt == 0) {
+			delta = -delta
+		}
+		r.Scroll(v.X+v.W-12, v.Y+v.H/2, 0, delta)
 	}
 	t.Fatalf("could not reveal source target %q in card %q", name, card)
 	return ui.AccessInfo{}

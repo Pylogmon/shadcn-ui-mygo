@@ -73,7 +73,10 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	}
 	fitPanels := func(surface *creatorPopupSurface, labels ...string) int {
 		t.Helper()
-		// The injected backend omits the native FitContent fitter.
+		// Give submenus room before measuring their visible bounds. The fake
+		// backend omits the native FitContent fitter.
+		surface.tester.SetSize(1024, surface.spec.Height)
+		surface.tester.Advance(time.Second)
 		width := 4 * (len(labels) - 1)
 		for _, label := range labels {
 			panel, ok := surface.tester.AccessByRole(ui.RoleMenu, label)

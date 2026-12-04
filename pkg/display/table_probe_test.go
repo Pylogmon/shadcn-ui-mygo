@@ -121,6 +121,7 @@ func TestTableStaticSharedWaveSettlesAcrossOffscreenMountReorderAndWidths(t *tes
 			ids := []string{"a"}
 			widths := map[string]float32{"a": 130, "b": 160, "c": 220}
 			values := map[string]*string{"a": new(string), "b": new(string), "c": new(string)}
+			layout := make(tableTestLayout)
 			r := ui.NewTesterWith(func(c *ui.Context) {
 				theme.Apply(c)
 				ui.Column(c).Width(400).Height(1000).Shrink(0).Children(func() {
@@ -131,7 +132,8 @@ func TestTableStaticSharedWaveSettlesAcrossOffscreenMountReorderAndWidths(t *tes
 							columns[i].Width = 100
 							cells[i] = TableCell("short")
 						}
-						cells[9] = TableCell("", TableCellProps{Key: "editor", Content: func(c *ui.Context) { ui.TextInput(c, values[id]).Width(widths[id]).Label("Editor " + id) }})
+						cells[9] = TableCell("", TableCellProps{Key: "editor", Style: layout.track(c, id),
+							Content: func(c *ui.Context) { ui.TextInput(c, values[id]).Width(widths[id]).Label("Editor " + id) }})
 						TableWith(c.Key(id), TableOptions{Label: "Table " + id, Columns: columns}, TableBody(TableRow(TableRowProps{Key: id}, cells...))).Height(50).Shrink(0)
 					}
 				})
@@ -151,8 +153,8 @@ func TestTableStaticSharedWaveSettlesAcrossOffscreenMountReorderAndWidths(t *tes
 						for _, id := range ids {
 							if current == "Table "+id {
 								want := max(float32(100), widths[id]+16)
-								if math.Abs(float64(node.Bounds.W-want)) > .1 {
-									t.Fatalf("%s ignored offscreen%s content: got=%v want=%v", stage, id, node.Bounds, want)
+								if box := layout.bounds(id); !node.Offscreen || math.Abs(float64(box.W-want)) > .1 {
+									t.Fatalf("%s ignored offscreen %s content: got=%v want=%v", stage, id, box, want)
 								}
 								found[id] = true
 							}

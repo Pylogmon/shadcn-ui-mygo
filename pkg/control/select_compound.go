@@ -1570,7 +1570,9 @@ func (f *selectFrame) renderSelection() {
 			item.check.Children(func() { indicator.Check(f.c).Size(f.style.Icon, f.style.Icon).FontSize(f.style.Icon) })
 		}
 		if active && s.moveFocus && s.enabled {
-			item.item.Focus()
+			// Hover updates focus in place. Keyboard navigation requests its
+			// own reveal, including the space reserved for scroll arrows.
+			item.item.Focus(ui.FocusOptions{PreventScroll: !s.reveal})
 		}
 		if active && s.reveal && (!f.itemAligned || s.measured) {
 			item.item.ScrollIntoView()

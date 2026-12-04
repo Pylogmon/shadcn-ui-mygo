@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	golang.org/x/text v0.44.0
 )
 

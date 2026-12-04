@@ -155,6 +155,7 @@ func optionalDateTimeInput(c *ui.Context, value *time.Time, p InputProps, handle
 }
 
 type readOnlyDateTimeKey uint64
+type readOnlyDateTimeIdentity struct{}
 
 func readOnlyDateTimeInput(c *ui.Context, value time.Time, p InputProps, handle *ui.Handle, opts DateTimeOptionalProps, clock bool) ui.Element {
 	label := "Date"
@@ -170,10 +171,15 @@ func readOnlyDateTimeInput(c *ui.Context, value time.Time, p InputProps, handle 
 	if opts.Empty == nil || !*opts.Empty {
 		text = formatDateTimeInput(c, value, clock)
 	}
-	// Give the read-only field a different identity so a caller's stable key
-	// does not retain an open editable calendar or a stale picker draft.
+	// Derive a separate identity from a child of the caller's scope. Reading
+	// the child's ID leaves the wrapper free to take its read-only key before
+	// it builds the editor, so the editable picker's old state can unmount.
 	root := ui.Box(c).FillWidth().MinWidth(0)
-	root.Key(readOnlyDateTimeKey(root.ID()))
+	var identity uint64
+	root.Children(func() {
+		identity = ui.Box(c.Key(readOnlyDateTimeIdentity{})).Hidden(true).ID()
+	})
+	root.Key(readOnlyDateTimeKey(identity))
 	var field ui.Element
 	root.Children(func() {
 		field = dateTimeAppearance(c, ui.TextInputBase(c, &text).FontFeatures("tnum"), p, handle)

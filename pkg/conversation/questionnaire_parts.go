@@ -141,7 +141,7 @@ func QuestionnaireWith(c *ui.Context, state *QuestionnaireState, p Questionnaire
 	}
 	state.prepare(p)
 	style := questionnaireStyleOf(theme.TokensOf(c).Style)
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(style.rootGap).Role(ui.RoleGroup).Label("Questionnaire").Disabled(p.Disabled).DimDisabled(false)
+	root := ui.Column(c).FillWidth().MinWidth(0).Gap(style.rootGap).Role(ui.RoleForm).Label("Questionnaire").Disabled(p.Disabled).DimDisabled(false)
 	owner := ui.Local(root, questionnaireOwnerKey{}, func() questionnaireOwner { return questionnaireOwner{} })
 	if owner.state != state {
 		owner.Close()

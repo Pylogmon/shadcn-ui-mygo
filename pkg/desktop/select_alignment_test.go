@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 )
 
@@ -120,6 +121,7 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 	for i := range 12 {
 		options = append(options, control.Option{Value: fmt.Sprint(i), Label: fmt.Sprintf("Option %02d", i)})
 	}
+	var firstOption layouttest.BoundsProbe
 	parent := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		host.BeginFrame()
@@ -128,7 +130,15 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 			trigger, err := SelectWith(c, host, "touch", &state, SelectWithProps{
 				AlignItemWithTrigger: true, Popup: PopoverProps{Width: 200, Height: 135, MaxHeight: 135},
 			}, func(*ui.Context) SelectViewProps {
-				return SelectViewProps{Root: control.SelectRootProps{Options: options}, Trigger: control.SelectTriggerProps{Label: "Touch choice"}}
+				return SelectViewProps{
+					Root: control.SelectRootProps{Options: options}, Trigger: control.SelectTriggerProps{Label: "Touch choice"},
+					ItemContent: func(c *ui.Context, option control.Option) {
+						label := ui.Text(c, option.Label).SingleLine().MinWidth(0)
+						if option.Value == "0" {
+							firstOption.Bind(c, label)
+						}
+					},
+				}
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -154,13 +164,13 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 	}
 	list := comboFlowAccess(t, child, ui.RoleListBox, "Touch choice").Bounds
 	firstY := func() float32 {
-		return comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y
+		return firstOption.Bounds().Y
 	}
 	initialY := firstY()
 	child.Move(list.X+list.W/2, list.Y+list.H-3)
 	child.Advance(180 * time.Millisecond)
 	if firstY() != initialY {
-		t.Fatal("a touch opening exposed the mouse-only scroll arrow")
+		t.Fatalf("hover scrolled a touch-opened list: first option Y %v -> %v", initialY, firstY())
 	}
 	swipeX, swipeY := list.X+list.W/2, list.Y+list.H/2
 	child.FingerDown(swipeX, swipeY)
@@ -196,6 +206,7 @@ func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {
 		options[i] = control.Option{Value: fmt.Sprint(i), Label: fmt.Sprintf("Option %02d", i)}
 	}
 	var triggerText, optionText ui.Rect
+	var firstOption layouttest.BoundsProbe
 	measuredOption := "23"
 	width := 224
 	parent := ui.NewTester(func(c *ui.Context) {
@@ -213,6 +224,9 @@ func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {
 					},
 					ItemContent: func(c *ui.Context, option control.Option) {
 						label := ui.Text(c, option.Label)
+						if option.Value == "0" {
+							firstOption.Bind(c, label)
+						}
 						if option.Value == measuredOption {
 							label.DrawOver(func(_ *ui.Painter, rect ui.Rect) { optionText = rect })
 						}
@@ -260,13 +274,13 @@ func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {
 		t.Fatalf("content reflow lost horizontal alignment or moved the vertical origin: dx=%.2f origin=%+v", dx, surface.content)
 	}
 	beforeScroll := surface.origins
-	first := comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y
+	first := firstOption.Bounds().Y
 	// Scroll from the list padding to isolate scrolling from row hover.
 	scrollX := comboFlowAccess(t, child, ui.RoleListBox, "Align choice").Bounds.X + 2
 	child.Scroll(scrollX, 80, 0, -160)
-	after := comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y
+	after := firstOption.Bounds().Y
 	child.Frame()
-	if after == first || comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y != after || surface.origins != beforeScroll {
+	if after == first || firstOption.Bounds().Y != after || surface.origins != beforeScroll {
 		t.Fatalf("manual scroll was reclaimed: before=%v after=%v moves=%d", first, after, surface.origins)
 	}
 	if direction == ui.LeftToRight {
@@ -276,7 +290,7 @@ func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {
 	}
 	parent.Frame()
 	child.Frame()
-	if surface.content.Y != oldY || comboFlowAccess(t, child, ui.RoleOption, "Option 00").Bounds.Y != after || backend.surface != surface {
+	if surface.content.Y != oldY || firstOption.Bounds().Y != after || backend.surface != surface {
 		t.Fatalf("direction change did not preserve manual scroll and vertical origin: origin=%+v oldY=%v", surface.content, oldY)
 	}
 	child.Scroll(scrollX, 80, 0, 160)

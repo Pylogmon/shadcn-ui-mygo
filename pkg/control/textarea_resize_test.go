@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -81,20 +82,22 @@ func TestTextareaResizeAutoDragCaptureAndCancelRestore(t *testing.T) {
 func TestTextareaResizeNativeFingerOwnsVerticalDragInsideScroll(t *testing.T) {
 	var state TextareaResizeState
 	var scroll ui.ScrollState
+	var input layouttest.BoundsProbe
 	value := "Saved notes"
 	var heights []float32
 	r := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c)
 		ui.Scroll(c).Size(380, 270).TrackScroll(&scroll).Children(func() {
-			TextareaWith(c, &value, TextareaProps{Label: "Notes"}, TextareaResizeProps{
+			parts := TextareaWith(c, &value, TextareaProps{Label: "Notes"}, TextareaResizeProps{
 				State: &state, MaxHeight: 300, OnResize: func(height float32) { heights = append(heights, height) },
 			})
+			input.Bind(c, parts.Input)
 			ui.Box(c).Height(600).Shrink(0)
 		})
 	}, 500, 500)
 	scroll.Y = 20
 	r.Frame()
-	initial := textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H
+	initial := input.Bounds().H
 	drag := func() (x, y float32) {
 		t.Helper()
 		grip := textareaResizeAccess(t, r, ui.RoleSplitter, "Resize Notes").Bounds
@@ -109,13 +112,13 @@ func TestTextareaResizeNativeFingerOwnsVerticalDragInsideScroll(t *testing.T) {
 	}
 	drag()
 	r.FingerCancel()
-	if state.Height != 0 || textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H != initial ||
+	if state.Height != 0 || input.Bounds().H != initial ||
 		len(heights) < 2 || heights[len(heights)-1] != 0 {
 		t.Fatalf("native finger cancellation did not restore automatic sizing: height=%v callbacks=%v", state.Height, heights)
 	}
 	x, y := drag()
 	r.FingerUp(x, y)
-	if state.Height != initial+60 || textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H != state.Height || value != "Saved notes" {
+	if state.Height != initial+60 || input.Bounds().H != state.Height || value != "Saved notes" {
 		t.Fatalf("normal release lost the accepted height or draft: height=%v value=%q", state.Height, value)
 	}
 }
@@ -358,8 +361,12 @@ func TestTextareaResizeDefaultWindowBoundAndScaledNativeCaret(t *testing.T) {
 	resize.MaxHeight = 800
 	state.Height = 600
 	r.Frame()
-	if textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H != 600 || callbacks != 0 {
+	if state.Height != 600 || callbacks != 0 {
 		t.Fatal("explicit max was capped to the window or reported as a native resize")
+	}
+	r.SetSize(500, 650)
+	if textareaResizeAccess(t, r, ui.RoleTextField, "Notes").Bounds.H != 600 {
+		t.Fatal("editor did not render at the accepted height once the viewport could show it")
 	}
 }
 

@@ -27,18 +27,8 @@ func TestCreatorMenubarCompositionSearchCommandAndPageReturn(t *testing.T) {
 	if !r.HasText("Project workspace") || !r.HasText("Context menu compositions") {
 		t.Fatal("source Menubar displaced the existing Navigation examples")
 	}
-	card := revealPreviewPart(t, r, "Navigation", ui.RoleGroup, "Menubar compositions").Bounds
-	found := false
-	for _, a := range r.AccessAll() {
-		if a.Role == ui.RoleMenuButton && a.Name == "File" && a.Bounds.Y >= card.Y && a.Bounds.Y+a.Bounds.H <= card.Y+card.H {
-			r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatal("the source Menubar's File trigger was not reachable in its card")
-	}
+	file := revealCompositionControl(t, r, "Navigation", "Menubar compositions", ui.RoleMenuButton, "File").Bounds
+	r.ClickAt(file.X+file.W/2, file.Y+file.H/2)
 	if err := r.ChooseMenuItem("New Tab"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,5 +41,5 @@ func TestCreatorMenubarCompositionSearchCommandAndPageReturn(t *testing.T) {
 	if s.menubarCompositions.recipe != "demo" || s.menubarCompositions.commandCount != 1 || s.menubarCompositions.lastAction != "New Tab" || s.pendingMenuAction != "" {
 		t.Fatal("Menubar page return lost source state or changed the existing project menu")
 	}
-	revealPreviewPart(t, r, "Navigation", ui.RoleGroup, "Menubar compositions")
+	revealCompositionControl(t, r, "Navigation", "Menubar compositions", ui.RoleMenuButton, "File")
 }

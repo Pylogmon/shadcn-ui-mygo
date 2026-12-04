@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -210,12 +211,12 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	tabsCompositionSnapshot(t, r, "tabs-vertical-dark")
 	choose("create-input")
 	field := access(ui.RoleTextField, "Search tabs")
-	if field.Bounds.W != 176 {
+	if math.Abs(float64(field.Bounds.W-176)) > .01 {
 		t.Fatalf("source header input width=%v want176", field.Bounds.W)
 	}
 	header, ok := r.Find("Tabs header viewport")
 	action := access(ui.RoleButton, "Action")
-	if !ok || action.Bounds.X+action.Bounds.W != header.X+header.W {
+	if !ok || math.Abs(float64(action.Bounds.X+action.Bounds.W-header.X-header.W)) > .01 {
 		t.Fatal("source ml-auto header actions did not align with the panel edge")
 	}
 	click(ui.RoleTextField, "Search tabs")

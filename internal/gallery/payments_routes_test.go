@@ -8,23 +8,36 @@ import (
 
 func revealPreviewPart(t *testing.T, r *ui.Tester, region string, role ui.Role, label string) ui.AccessInfo {
 	t.Helper()
-	for range 6 {
-		part, found := r.AccessByRole(role, label)
+	for range 12 {
+		var part ui.AccessInfo
+		var found bool
+		if role == ui.RoleAuto {
+			part, found = r.Access(label)
+		} else {
+			part, found = r.AccessByRole(role, label)
+		}
 		panel, hasPanel := r.AccessByRole(ui.RoleRegion, region)
 		if !found || !hasPanel {
 			t.Fatalf("missing %q in %q", label, region)
 		}
-		b, p := part.Bounds, panel.Bounds
-		if b.Y >= p.Y && b.Y+b.H <= p.Y+p.H {
-			if b.W <= 0 || b.X < p.X-1 || b.X+b.W > p.X+p.W+1 {
-				t.Fatalf("preview control %q exceeds its scroll region: %v in %v", label, b, p)
-			}
+		if previewPartVisible(part.Bounds, panel.Bounds) {
 			return part
 		}
-		r.Scroll(p.X+p.W-12, p.Y+p.H/2, 0, b.Y+b.H/2-p.Y-p.H/2)
+		scrollPreviewToward(r, part.Bounds, panel.Bounds)
 	}
 	t.Fatalf("preview scroll could not reveal %q", label)
 	return ui.AccessInfo{}
+}
+
+// MyGo returns visible bounds. A control touching a vertical edge may be
+// partly clipped, and one above the viewport has zero height at its top.
+func previewPartVisible(target, viewport ui.Rect) bool {
+	return target.W > 0 && target.H > 0 && target.Y > viewport.Y+.5 && target.Y+target.H < viewport.Y+viewport.H-.5
+}
+
+func scrollPreviewToward(r *ui.Tester, target, viewport ui.Rect) {
+	delta := target.Y + target.H/2 - viewport.Y - viewport.H/2
+	r.Scroll(viewport.X+viewport.W-12, viewport.Y+viewport.H/2, 0, delta)
 }
 
 func TestCreatorPaymentsSearchEditingAndPageReturn(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -305,11 +306,13 @@ func TestItemNativeFocusRingInvalidAndReducedMotionDoNotIdle(t *testing.T) {
 
 func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) {
 	clicks := 0
+	var actionLayout layouttest.BoundsProbe
 	r := ui.NewTesterWith(func(c *ui.Context) {
 		theme.Apply(c)
 		ui.Column(c).Width(180).Padding(8).Children(func() {
 			Item(c, ItemProps{Label: "Narrow item", Title: "Document", Actions: func(child *ui.Context) {
 				button := ui.Button(child, "Wide action").Width(190)
+				actionLayout.Bind(child, button)
 				button.Children(func() { ui.Box(child).Absolute().Right(0).Top(0).Bottom(0).Width(10).Background(ui.RGB(0, 0, 255)) })
 				if button.Clicked() {
 					clicks++
@@ -326,9 +329,7 @@ func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) 
 			break
 		}
 	}
-	// Native accessibility preserves a scrolled child's full content bounds.
-	// Its viewport, pixels and pointer clipping establish the visible limit.
-	if viewport.W <= 0 || viewport.X < root.Bounds.X || viewport.X+viewport.W > root.Bounds.X+root.Bounds.W {
+	if viewport.W <= 0 || viewport.X < root.Bounds.X || viewport.X+viewport.W > root.Bounds.X+root.Bounds.W || action.Bounds.W > viewport.W {
 		t.Fatalf("fixed action viewport escaped the surface: frame=%+v viewport=%+v", root.Bounds, viewport)
 	}
 	bluePixels := func() int {
@@ -363,7 +364,7 @@ func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) 
 	if clicks != 1 {
 		t.Fatal("scrolling fixed action made it unreachable")
 	}
-	if !r.Focused("Wide action") || action.Bounds.W != 190 {
+	if !r.Focused("Wide action") || actionLayout.Bounds().W != 190 {
 		t.Fatal("bounded viewport replaced the actual native action control")
 	}
 	r.Key(0, ui.KeySpace)

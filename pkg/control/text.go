@@ -274,7 +274,9 @@ type TextareaProps struct {
 	Placeholder, Label, Description string
 	// Rows requests a fixed native line count. Otherwise the editor grows with
 	// wrapped content, bounded by positive MinRows/MaxRows; zero max is unlimited.
-	Rows, MinRows, MaxRows      int
+	Rows, MinRows, MaxRows int
+	// NoWrap keeps long lines intact and enables horizontal scrolling.
+	NoWrap                      bool
 	Disabled, Invalid, ReadOnly bool
 	AutoFocus                   bool
 	Traits                      TextInputTraits
@@ -299,6 +301,9 @@ func Textarea(c *ui.Context, value *string, p TextareaProps) ui.Element {
 		Invalid: p.Invalid, ReadOnly: p.ReadOnly, AutoFocus: p.AutoFocus, MaxLength: p.MaxLength, Handle: p.Handle,
 		OnChange: p.OnChange, OnPaste: p.OnPaste, OnTextKey: p.OnTextKey}
 	e := applyInputStyle(c, ui.TextAreaBase(c, value).Lines(lo, hi), input, theme.TokensOf(c).Style.Normalized(), true, false)
+	if p.NoWrap {
+		e.NoWrap()
+	}
 	// MyGo skips editor metadata for disabled fields. Supply the model
 	// value so the visible draft stays readable even when disabled.
 	e.Value(*value)

@@ -352,10 +352,10 @@ func BubbleReaction(c *ui.Context, r Reaction) ui.Element {
 	if r.Selected {
 		variant = control.Secondary
 	}
-	button := control.Button(c, label, control.ButtonProps{Variant: variant, Size: control.ExtraSmall, Disabled: r.Disabled}).Role(ui.RoleToggleButton).Checked(r.Selected)
 	if r.Key != "" {
-		button.Key(bubbleReactionIdentity{r.Key, 0})
+		c = c.Key(bubbleReactionIdentity{r.Key, 0})
 	}
+	button := control.Button(c, label, control.ButtonProps{Variant: variant, Size: control.ExtraSmall, Disabled: r.Disabled}).Role(ui.RoleToggleButton).Checked(r.Selected)
 	if button.Clicked() {
 		if r.OnSelectedChange != nil {
 			r.OnSelectedChange(!r.Selected)

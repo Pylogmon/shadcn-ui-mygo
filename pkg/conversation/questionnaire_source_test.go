@@ -32,6 +32,7 @@ func TestQuestionnaireSourceOptionalRequiresAnswerOrExplicitSkipAndSubmitsPerEve
 	calls := 0
 	p := QuestionnaireProps{Questions: []Question{{ID: "one", Title: "First", Required: true, Choices: []control.Option{{Value: "a", Label: "Alpha"}, {Value: "b", Label: "Beta"}}}, {ID: "two", Title: "Optional", Freeform: true}}, OnSubmit: func(map[string]Answer) { calls++ }}
 	r := questionnaireSourceTester(&state, &p, nil)
+	questionnaireAccess(t, r, ui.RoleForm, "Questionnaire")
 	progress := questionnaireAccess(t, r, ui.RoleProgress, "Questionnaire progress")
 	if progress.Min != 1 || progress.Max != 2 || progress.Now != 1 {
 		t.Fatalf("progress is not real native range %+v", progress)

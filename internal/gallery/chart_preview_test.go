@@ -153,20 +153,7 @@ func TestCreatorChartViewAndSavedValuesSurvivePreviewNavigation(t *testing.T) {
 
 func chartPreviewReveal(t *testing.T, r *ui.Tester, name string) ui.Rect {
 	t.Helper()
-	for attempt := 0; attempt < 6; attempt++ {
-		target, exists := r.Access(name)
-		panel, panelExists := r.AccessByRole(ui.RoleRegion, "Data & display")
-		if !exists || !panelExists {
-			t.Fatalf("missing actual chart target/panel: %q %+v", name, target)
-		}
-		if !target.Offscreen && target.Bounds.H > 0 && target.Bounds.Y >= panel.Bounds.Y && target.Bounds.Y+target.Bounds.H <= panel.Bounds.Y+panel.Bounds.H {
-			return target.Bounds
-		}
-		delta := target.Bounds.Y + target.Bounds.H/2 - panel.Bounds.Y - panel.Bounds.H/2
-		r.Scroll(panel.Bounds.X+panel.Bounds.W-8, panel.Bounds.Y+panel.Bounds.H/2, 0, delta)
-	}
-	t.Fatalf("actual Gallery could not reveal %q", name)
-	return ui.Rect{}
+	return revealPreviewPart(t, r, "Data & display", ui.RoleAuto, name).Bounds
 }
 
 func TestCreatorChartWholePageNarrowAndWideKeepPlotAndControlsReachable(t *testing.T) {

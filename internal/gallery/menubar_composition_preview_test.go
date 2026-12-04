@@ -65,15 +65,18 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 		// The native adapter implements FitContent. This injected Backend has
 		// no window fitter, so size its public test surface to the measured menu.
 		if s.spec.FitContent {
+			probeHeight := s.spec.MaxHeight
+			if probeHeight <= 0 {
+				probeHeight = 1024
+			}
+			s.tester.SetSize(s.spec.Width, probeHeight)
 			for _, a := range s.tester.AccessAll() {
 				if a.Role == ui.RoleMenu {
 					height := int(math.Ceil(float64(a.Bounds.Y+a.Bounds.H))) + 2
 					if s.spec.MaxHeight > 0 {
 						height = min(height, s.spec.MaxHeight)
 					}
-					if height != s.spec.Height {
-						s.SetSize(s.spec.Width, height)
-					}
+					s.SetSize(s.spec.Width, height)
 					break
 				}
 			}

@@ -234,11 +234,10 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	otpCompositionSnapshot(t, r, "otp-create-form-dark")
 	r.SetSize(360, 900)
 	viewport := access(ui.RoleRegion, "Verification code slots")
-	beforeScroll := access(ui.RoleTextField, "Verification code").Bounds.X
 	r.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+viewport.Bounds.H/2, 400, 0)
 	r.Frame()
 	form = access(ui.RoleTextField, "Verification code")
-	if form.Bounds.X >= beforeScroll || form.Bounds.X+form.Bounds.W > viewport.Bounds.X+viewport.Bounds.W+1 {
+	if form.Offscreen || form.Bounds.W <= 0 || form.Bounds.X < viewport.Bounds.X || form.Bounds.X+form.Bounds.W > viewport.Bounds.X+viewport.Bounds.W+1 {
 		t.Fatal("the narrow form did not expose the actual last native slot through horizontal scrolling")
 	}
 	r.ClickAt(form.Bounds.X+form.Bounds.W-24, form.Bounds.Y+form.Bounds.H/2)

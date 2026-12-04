@@ -25,19 +25,7 @@ func TestCreatorLabelCompositionSearchToggleAndPageReturn(t *testing.T) {
 	}
 	caption := func() ui.AccessInfo {
 		t.Helper()
-		card, hasCard := r.AccessByRole(ui.RoleGroup, "Label compositions")
-		viewport, _ := r.AccessByRole(ui.RoleRegion, "Forms & controls")
-		for _, a := range r.AccessAll() {
-			if a.Role != ui.RoleText || a.Name != "Accept terms and conditions" || !hasCard || a.Bounds.Y < card.Bounds.Y || a.Bounds.Y+a.Bounds.H > card.Bounds.Y+card.Bounds.H {
-				continue
-			}
-			if a.Bounds.Y < viewport.Bounds.Y || a.Bounds.Y+a.Bounds.H > viewport.Bounds.Y+viewport.Bounds.H {
-				t.Fatal("Label search did not reveal its actual source caption")
-			}
-			return a
-		}
-		t.Fatal("missing caption inside the actual source Label card")
-		return ui.AccessInfo{}
+		return revealCompositionControl(t, r, "Forms & controls", "Label compositions", ui.RoleText, "Accept terms and conditions")
 	}
 	oldChecked := s.Checked
 	navigate("Label", "controls")

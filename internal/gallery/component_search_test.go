@@ -84,7 +84,7 @@ func TestCreatorComponentSearchRevealsSourceOnce(t *testing.T) {
 			t.Fatalf("missing actual source card %q", card)
 		}
 		control, ok := r.AccessByRole(ui.RoleMenuButton, configuration)
-		if !ok || control.Bounds.Y < panel.Bounds.Y || control.Bounds.Y+control.Bounds.H > panel.Bounds.Y+panel.Bounds.H || control.Bounds.Y < group.Bounds.Y || control.Bounds.X < panel.Bounds.X-1 || control.Bounds.X+control.Bounds.W > panel.Bounds.X+panel.Bounds.W+1 {
+		if !ok || control.Offscreen || control.Bounds.H <= 0 || control.Bounds.Y < panel.Bounds.Y || control.Bounds.Y+control.Bounds.H > panel.Bounds.Y+panel.Bounds.H || control.Bounds.Y < group.Bounds.Y || control.Bounds.X < panel.Bounds.X-1 || control.Bounds.X+control.Bounds.W > panel.Bounds.X+panel.Bounds.W+1 {
 			t.Fatalf("search %q did not reveal source selector %q: %v in %v", query, configuration, control.Bounds, panel.Bounds)
 		}
 		return control
@@ -119,17 +119,17 @@ func TestCreatorComponentSearchRevealsSourceOnce(t *testing.T) {
 	}
 	snapshot("component-search-input-rtl")
 	panel, _ := r.AccessByRole(ui.RoleRegion, "Forms & controls")
-	before, _ := r.AccessByRole(ui.RoleGroup, "Input compositions")
+	before, _ := r.AccessByRole(ui.RoleMenuButton, "Input configuration")
 	r.Scroll(panel.Bounds.X+panel.Bounds.W-12, panel.Bounds.Y+panel.Bounds.H/2, 0, 300)
-	after, _ := r.AccessByRole(ui.RoleGroup, "Input compositions")
-	if after.Bounds.Y >= before.Bounds.Y-100 {
+	after, _ := r.AccessByRole(ui.RoleMenuButton, "Input configuration")
+	if !after.Offscreen && after.Bounds.Y >= before.Bounds.Y-100 {
 		t.Fatal("search reveal prevented manual scrolling")
 	}
 	for range 3 {
 		r.Frame()
 	}
-	settled, _ := r.AccessByRole(ui.RoleGroup, "Input compositions")
-	if settled.Bounds.Y != after.Bounds.Y {
+	settled, _ := r.AccessByRole(ui.RoleMenuButton, "Input configuration")
+	if settled.Bounds != after.Bounds || settled.Offscreen != after.Offscreen {
 		t.Fatal("the consumed search request snapped the page back on a later frame")
 	}
 	for _, target := range []struct{ query, page, card, configuration string }{

@@ -317,11 +317,12 @@ func TestTypographyKeyedListRetainsRealInteractiveChildren(t *testing.T) {
 
 func TestTypographyTableNativeHeadersRowsZebraAndConstrainedScroll(t *testing.T) {
 	var tokens *theme.Tokens
+	var scroll ui.ScrollState
 	r := typographyTester(func(c *ui.Context) {
 		tokens = theme.TokensOf(c)
 		TypographyTable(c, TypographyTableProps{Label: "Treasury", MinWidth: 560,
 			Columns: []TypographyTableColumn{{Key: "treasury", Title: "Treasury"}, {Key: "people", Title: "People", Align: ui.End}},
-			Rows:    []TypographyTableRow{{Key: "one", Cells: []string{"Empty", "Overflowing"}}, {Key: "two", Cells: []string{"Modest", "Satisfied"}}, {Key: "three", Cells: []string{"Full", "Ecstatic"}}}})
+			Rows:    []TypographyTableRow{{Key: "one", Cells: []string{"Empty", "Overflowing"}}, {Key: "two", Cells: []string{"Modest", "Satisfied"}}, {Key: "three", Cells: []string{"Full", "Ecstatic"}}}}).TrackScroll(&scroll)
 	}, 400, 320)
 	table, ok := r.AccessByRole(ui.RoleTable, "Treasury")
 	if !ok || table.RowCount != 4 || table.ColumnCount != 2 {
@@ -349,8 +350,8 @@ func TestTypographyTableNativeHeadersRowsZebraAndConstrainedScroll(t *testing.T)
 			break
 		}
 	}
-	if viewport.W != 360 || table.Bounds.W < 560 {
-		t.Fatalf("table did not remain in a bounded scroll viewport: viewport=%+v table=%+v", viewport, table.Bounds)
+	if viewport.W != 360 || table.Bounds.W != viewport.W || scroll.MaxX < 200 {
+		t.Fatalf("table did not remain in a bounded scroll viewport: viewport=%+v table=%+v horizontal reach=%v", viewport, table.Bounds, scroll.MaxX)
 	}
 	r.Advance(time.Second)
 	if r.FramePending() {
@@ -360,12 +361,13 @@ func TestTypographyTableNativeHeadersRowsZebraAndConstrainedScroll(t *testing.T)
 
 func TestTypographyTableTextWidthsAreSharedAndKeepWordsReadable(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		var scroll ui.ScrollState
 		r := typographyTester(func(c *ui.Context) {
 			ui.Column(c).FillWidth().MinWidth(0).Direction(direction).Children(func() {
 				TypographyTable(c, TypographyTableProps{Label: "Text columns", SizeColumnsToText: true,
 					Columns: []TypographyTableColumn{{Title: "ID"}, {Title: "Main topic"}},
 					Rows:    []TypographyTableRow{{Cells: []string{"One", "Internationalization supports text in many languages"}}},
-				})
+				}).TrackScroll(&scroll)
 			})
 		}, 580, 310)
 		info := func(role ui.Role, label string) ui.AccessInfo {
@@ -385,7 +387,8 @@ func TestTypographyTableTextWidthsAreSharedAndKeepWordsReadable(t *testing.T) {
 		head, topic = info(ui.RoleColumnHeader, "ID"), info(ui.RoleColumnHeader, "Main topic")
 		cell = info(ui.RoleCell, "Internationalization supports text in many languages")
 		viewport := info(ui.RoleScroll, "")
-		if topic.Bounds.W < 160 || cell.Bounds.W != topic.Bounds.W || viewport.Bounds.W != 130 || info(ui.RoleTable, "Text columns").Bounds.W <= viewport.Bounds.W {
+		topicWidth := viewport.Bounds.W + scroll.MaxX - head.Bounds.W - 2 // The table has a one-DIP border on each side.
+		if topicWidth < 160 || cell.Bounds.W != topic.Bounds.W || viewport.Bounds.W != 130 || scroll.MaxX <= 0 {
 			t.Fatalf("narrow table clipped its longest word or grew the viewport: head=%v topic=%v cell=%v viewport=%v", head.Bounds, topic.Bounds, cell.Bounds, viewport.Bounds)
 		}
 		delta := float32(65)
@@ -393,7 +396,7 @@ func TestTypographyTableTextWidthsAreSharedAndKeepWordsReadable(t *testing.T) {
 			delta = -delta
 		}
 		r.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+16, delta, 0)
-		if moved := info(ui.RoleColumnHeader, "Main topic"); moved.Bounds.X == topic.Bounds.X {
+		if moved := info(ui.RoleColumnHeader, "Main topic"); moved.Bounds == topic.Bounds || scroll.X == 0 {
 			t.Fatalf("narrow table did not move with native horizontal scrolling in direction %v", direction)
 		}
 	}

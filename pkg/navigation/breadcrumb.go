@@ -184,7 +184,9 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 				BreadcrumbListItem(c.Key(breadcrumbKey{2, ids[i]}), func(c *ui.Context) {
 					if current {
 						ui.Row(c).Gap(style.crumbItemGap).MinWidth(0).Role(ui.RoleLink).Label(item.Label).Description(item.Description).
-							Current(ui.CurrentPage).Disabled(true).DimDisabled(false).TextColor(t.Foreground).FontWeight(400).Children(func() { breadcrumbVisual(c, item) })
+							Current(ui.CurrentPage).Disabled(true).DimDisabled(false).TextColor(t.Foreground).FontWeight(400).Children(func() {
+							ui.Row(c).Gap(style.crumbItemGap).MinWidth(0).AccessHidden(true).Children(func() { breadcrumbVisual(c, item) })
+						})
 						return
 					}
 					region := motion.ApplyTransition(c, ui.Row(c).MinWidth(0).AlignItems(ui.Center))

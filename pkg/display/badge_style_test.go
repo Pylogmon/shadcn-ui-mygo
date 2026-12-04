@@ -29,7 +29,7 @@ func TestBadgeSeraPaintsLocalizedUppercaseAndPreservesLinkFocus(t *testing.T) {
 	r := ui.NewTesterWith(view(false), 170, 80, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	r.SetLocale("tr-TR")
 	link, ok := r.AccessByRole(ui.RoleLink, label)
-	if !ok || link.Bounds.H != 20 {
+	if !ok || link.Bounds.H != 18 {
 		t.Fatalf("Mira link geometry=%+v", link)
 	}
 	tokens.Style = theme.StyleSera
@@ -45,7 +45,7 @@ func TestBadgeSeraPaintsLocalizedUppercaseAndPreservesLinkFocus(t *testing.T) {
 	tokens.Style = theme.StyleSera
 	r.Frame()
 	link, ok = r.AccessByRole(ui.RoleLink, label)
-	if !ok || !link.Focused || link.Bounds.H >= 20 || link.Bounds.H <= 0 {
+	if !ok || !link.Focused || link.Bounds.H >= 18 || link.Bounds.H <= 0 {
 		t.Fatalf("restyling lost the real link's focus or compact bounds: %+v", link)
 	}
 	r.Key(0, ui.KeySpace)

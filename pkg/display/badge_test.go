@@ -256,7 +256,7 @@ func TestBadgeUsesActualNativeLinkWithURLAndEnterOnly(t *testing.T) {
 		}
 	})
 	link, ok := r.AccessByRole(ui.RoleLink, "Open documentation")
-	if !ok || link.Bounds.H != 20 {
+	if !ok || link.Bounds.H != 18 {
 		t.Fatalf("native link present=%v size=%vx%v", ok, link.Bounds.W, link.Bounds.H)
 	}
 	r.Key(0, ui.KeyTab)

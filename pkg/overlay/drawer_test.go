@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 )
 
 func TestDrawerFitContentGrowsAndClampsWithStableBodyFocus(t *testing.T) {
@@ -207,9 +208,13 @@ func TestDrawerFitHeightAnimatesAndReversesAroundFixedEdge(t *testing.T) {
 
 func TestDrawerFitHeightDoesNotCancelSwipeMidTransition(t *testing.T) {
 	open, spacer := true, float32(70)
+	var layout layouttest.BoundsProbe
 	r := ui.NewTester(view(func(c *ui.Context) {
-		Drawer(c, &open, DrawerProps{Title: "Fitted swipe", FitContent: true, HandleOnly: true, NoScroll: true,
+		panel := Drawer(c, &open, DrawerProps{Title: "Fitted swipe", FitContent: true, HandleOnly: true, NoScroll: true,
 			HideHeader: true, HideClose: true}, func() { ui.Box(c).Height(spacer) })
+		if panel.Valid() {
+			layout.Bind(c, panel)
+		}
 	}), 620, 550)
 	r.Advance(580 * time.Millisecond)
 	spacer = 270
@@ -221,13 +226,14 @@ func TestDrawerFitHeightDoesNotCancelSwipeMidTransition(t *testing.T) {
 	if !ok || !handleOK || before.Bounds.H <= 139 || before.Bounds.H >= 339 {
 		t.Fatalf("expected to press while height was moving: panel=%v handle=%v", before.Bounds, handle.Bounds)
 	}
+	height := layout.Bounds().H
 	x, y := handle.Bounds.X+handle.Bounds.W/2, handle.Bounds.Y+handle.Bounds.H/2
 	r.Press(x, y)
 	r.Move(x, y+35)
 	r.Advance(150 * time.Millisecond)
 	held, ok := r.AccessByRole(ui.RoleDialog, "Fitted swipe")
-	if !ok || math.Abs(float64(held.Bounds.H-before.Bounds.H)) > .1 || math.Abs(float64(held.Bounds.Y+held.Bounds.H-585)) > .2 {
-		t.Fatalf("captured swipe changed height or lost the pointer: before=%v held=%v", before.Bounds, held.Bounds)
+	if !ok || math.Abs(float64(layout.Bounds().H-height)) > .1 || math.Abs(float64(held.Bounds.Y-before.Bounds.Y-35)) > .2 {
+		t.Fatalf("captured swipe changed height or lost the pointer: height=%v -> %v before=%v held=%v", height, layout.Bounds().H, before.Bounds, held.Bounds)
 	}
 	r.CancelPress()
 	r.Advance(520 * time.Millisecond)
@@ -572,6 +578,12 @@ func TestDrawerTouchPassesFromContentScrollToPanel(t *testing.T) {
 			if side == Top {
 				sign = -1
 			}
+			edge := func(d ui.AccessInfo) float32 {
+				if side == Top {
+					return d.Bounds.Y + d.Bounds.H
+				}
+				return d.Bounds.Y
+			}
 			nearEdge := body.Bounds.Y + 32
 			if side == Top {
 				nearEdge = body.Bounds.Y + body.Bounds.H - 32
@@ -596,26 +608,26 @@ func TestDrawerTouchPassesFromContentScrollToPanel(t *testing.T) {
 			move(20)
 			move(55)
 			beforeEdge, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
-			if beforeEdge.Bounds.Y != start.Bounds.Y {
-				t.Fatalf("panel moved before the body reached its edge: start=%v got=%v", start.Bounds.Y, beforeEdge.Bounds.Y)
+			if edge(beforeEdge) != edge(start) {
+				t.Fatalf("panel moved before the body reached its edge: start=%v got=%v", edge(start), edge(beforeEdge))
 			}
 			move(105)
 			held, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
-			if !open || sign*(held.Bounds.Y-start.Bounds.Y) < 24 {
-				t.Fatalf("the rest of the drag should move the panel at the edge: start=%v got=%v", start.Bounds.Y, held.Bounds.Y)
+			if !open || sign*(edge(held)-edge(start)) < 24 {
+				t.Fatalf("the rest of the drag should move the panel at the edge: start=%v got=%v", edge(start), edge(held))
 			}
 			r.TouchCancel(id)
 			r.FingerCancel()
 			restored, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
-			if !open || dismissed != 0 || restored.Bounds.Y != start.Bounds.Y {
-				t.Fatalf("cancel should restore the drawer without a dismissal: open=%v dismissals=%d at=%v", open, dismissed, restored.Bounds.Y)
+			if !open || dismissed != 0 || edge(restored) != edge(start) {
+				t.Fatalf("cancel should restore the drawer without a dismissal: open=%v dismissals=%d at=%v", open, dismissed, edge(restored))
 			}
 			begin()
 			move(20)
 			move(240)
 			firstCrossing, _ := r.AccessByRole(ui.RoleDialog, "Swipe from the body")
-			if !open || sign*(firstCrossing.Bounds.Y-start.Bounds.Y) < 100 {
-				t.Fatalf("the first native scroll movement lost its distance past the edge: start=%v got=%v", start.Bounds.Y, firstCrossing.Bounds.Y)
+			if !open || sign*(edge(firstCrossing)-edge(start)) < 100 {
+				t.Fatalf("the first native scroll movement lost its distance past the edge: start=%v got=%v", edge(start), edge(firstCrossing))
 			}
 			r.TouchUp(id, x, y+sign*240)
 			r.FingerUp(x, y+sign*240)
@@ -645,7 +657,7 @@ func TestDrawerTouchKeepsNativeNestedContentGestures(t *testing.T) {
 	beforeScroll, _ := r.Access("Nested drawer list")
 	r.Scroll(outerX, outerY, 0, 35)
 	nested, _ := r.Access("Nested drawer list")
-	if nested.Bounds.Y != beforeScroll.Bounds.Y-35 {
+	if nested.Bounds.Y != body.Bounds.Y || nested.Bounds.H != beforeScroll.Bounds.H-35 {
 		t.Fatalf("fixture did not scroll the outer drawer body: before=%v after=%v", beforeScroll.Bounds, nested.Bounds)
 	}
 	start, _ := r.AccessByRole(ui.RoleDialog, "Drawer with nested scroll")
@@ -664,7 +676,7 @@ func TestDrawerTouchKeepsNativeNestedContentGestures(t *testing.T) {
 	if result, _ := r.AccessByRole(ui.RoleDialog, "Drawer with nested scroll"); !open || result.Bounds.Y != start.Bounds.Y || inner.Y != 0 {
 		t.Fatalf("nested scrolling should keep the drawer anchored: open=%v drawer=%v inner=%v", open, result.Bounds, inner.Y)
 	}
-	if result, _ := r.Access("Nested drawer list"); result.Bounds.Y != nested.Bounds.Y {
+	if result, _ := r.Access("Nested drawer list"); result.Bounds != nested.Bounds {
 		t.Fatalf("a nested pan also moved the outer drawer body: before=%v after=%v", nested.Bounds, result.Bounds)
 	}
 	r.Scroll(outerX, outerY, 0, -5000)

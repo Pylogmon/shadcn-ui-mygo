@@ -140,7 +140,7 @@ func TestCreatorBioNativeEditorAndResizeSurvivePageChanges(t *testing.T) {
 	r.Type("Native bio draft")
 	advancedClick(t, r, "Resize bio")
 	r.Key(0, ui.KeyDown)
-	field := advancedAccess(t, r, ui.RoleTextField, "Bio")
+	field := revealFormPart(t, r, ui.RoleTextField, "Bio")
 	if s.Bio != "Native bio draft" || s.bioResize.Height <= 64 || field.Bounds.H != s.bioResize.Height {
 		t.Fatalf("bio editor/resize did not compose: draft=%q height=%g field=%+v", s.Bio, s.bioResize.Height, field)
 	}
@@ -149,7 +149,7 @@ func TestCreatorBioNativeEditorAndResizeSurvivePageChanges(t *testing.T) {
 	r.Frame()
 	s.Page = "controls"
 	r.Frame()
-	field = advancedAccess(t, r, ui.RoleTextField, "Bio")
+	field = revealFormPart(t, r, ui.RoleTextField, "Bio")
 	if field.Value != "Native bio draft" || field.Bounds.H != height || s.bioResize.Height != height {
 		t.Fatal("leaving Forms reset the caller-owned bio draft or height")
 	}

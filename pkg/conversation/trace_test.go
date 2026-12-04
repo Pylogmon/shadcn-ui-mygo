@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -744,23 +745,25 @@ func TestTraceNativeActionTitleHoverInterpolatesSourceColor(t *testing.T) {
 func TestTraceDynamicOffscreenContentUsesFreshNaturalHeight(t *testing.T) {
 	open := true
 	height := float32(40)
+	var trace layouttest.BoundsProbe
 	r := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c)
 		ui.Column(c).FillWidth().Children(func() {
 			ui.Box(c).Height(500).Shrink(0)
-			TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Offscreen", KeepMounted: true, Trigger: func(child *ui.Context) { TraceTitle(child, "Offscreen") }, Content: func(child *ui.Context) { ui.Box(child).Height(height).Shrink(0) }}).Role(ui.RoleGroup).Label("Offscreen trace")
+			root := TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Offscreen", KeepMounted: true, Trigger: func(child *ui.Context) { TraceTitle(child, "Offscreen") }, Content: func(child *ui.Context) { ui.Box(child).Height(height).Shrink(0) }}).Role(ui.RoleGroup).Label("Offscreen trace")
+			trace.Bind(c, root)
 		})
 	}, 400, 240)
 	height = 240
 	r.Frame()
-	full := traceAccess(t, r, ui.RoleGroup, "Offscreen trace").Bounds.H
+	full := trace.Bounds().H
 	if math.Abs(float64(full-272)) > .1 {
 		t.Fatalf("offscreen open natural height=%g want272", full)
 	}
 	open = false
 	r.Frame()
 	r.Advance(100 * time.Millisecond)
-	middle := traceAccess(t, r, ui.RoleGroup, "Offscreen trace").Bounds.H
+	middle := trace.Bounds().H
 	if middle <= 20 || middle >= full {
 		t.Fatalf("offscreen closing did not use newly measured height: %g", middle)
 	}
@@ -769,7 +772,7 @@ func TestTraceDynamicOffscreenContentUsesFreshNaturalHeight(t *testing.T) {
 	height = 320
 	r.Frame()
 	r.Advance(250 * time.Millisecond)
-	if got := traceAccess(t, r, ui.RoleGroup, "Offscreen trace").Bounds.H; math.Abs(float64(got-352)) > .1 {
+	if got := trace.Bounds().H; math.Abs(float64(got-352)) > .1 {
 		t.Fatalf("dynamic offscreen reversal ended at stale height: %g", got)
 	}
 }

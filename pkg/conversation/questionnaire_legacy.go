@@ -19,7 +19,7 @@ func Questionnaire(c *ui.Context, state *QuestionnaireState, p QuestionnaireProp
 	state.init()
 	tk := theme.TokensOf(c)
 	style := questionnaireStyleOf(tk.Style)
-	return ui.Column(c).Padding(20).Gap(14).Radius(tk.Radius).Border(1, tk.Border).Background(tk.Card).Role(ui.RoleGroup).Label("Questionnaire").Children(func() {
+	return ui.Column(c).Padding(20).Gap(14).Radius(tk.Radius).Border(1, tk.Border).Background(tk.Card).Role(ui.RoleForm).Label("Questionnaire").Children(func() {
 		if len(p.Questions) == 0 {
 			ui.Text(c, "No questions").TextColor(tk.MutedForeground)
 			return

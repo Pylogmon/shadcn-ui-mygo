@@ -103,16 +103,17 @@ func TestCreatorTypographySourceFullArticleAndTranslations(t *testing.T) {
 	if !r.HasText(moral) {
 		t.Fatal("complete article must contain its original ending below the fold")
 	}
+	initial := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds
 	r.Scroll(260, 200, 0, 115)
 	before := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds
 	link := routeCompositionAccess(t, r, ui.RoleLink, "a brilliant plan")
-	if link.Bounds.Y < 0 || link.Bounds.Y+link.Bounds.H > 640 || before.Y >= 0 {
+	if link.Offscreen || link.Bounds.H <= 0 || before.H >= initial.H {
 		t.Fatalf("article test must scroll below the title to a visible link: heading=%v, link=%v", before, link.Bounds)
 	}
 	if err := r.Click("a brilliant plan"); err != nil {
 		t.Fatal(err)
 	}
-	if after := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds; len(r.OpenedURLs()) != 0 || after.Y < 0 {
+	if after := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds; len(r.OpenedURLs()) != 0 || after.H != initial.H || after.Y > initial.Y {
 		t.Fatalf("the source fragment did not return to the article start: %v, external urls=%v", after, r.OpenedURLs())
 	}
 	popupCompositionSnapshot(t, r, "typography-article-light")
@@ -136,11 +137,13 @@ func TestCreatorTypographySourceFullArticleAndTranslations(t *testing.T) {
 		chooseRouteComposition(t, r, "Typography language", example.language)
 		article := routeCompositionAccess(t, r, ui.RoleArticle, example.title)
 		link := routeCompositionAccess(t, r, ui.RoleLink, example.link)
+		r.Scroll(147, 400, 0, 5000)
 		head := routeCompositionAccess(t, r, ui.RoleColumnHeader, example.left)
 		end := routeCompositionAccess(t, r, ui.RoleColumnHeader, example.right)
 		if (head.Bounds.X > end.Bounds.X) != example.rtl || !r.HasText(example.ending) || !link.Focusable || article.Bounds.W > 294 {
 			t.Fatalf("%q article lost mirrored columns, ending or inline link: article=%v, left=%v, right=%v", example.language, article.Bounds, head.Bounds, end.Bounds)
 		}
+		r.Scroll(147, 400, 0, -5000)
 		if example.language == "العربية" {
 			popupCompositionSnapshot(t, r, "typography-article-arabic-dark-narrow")
 		}

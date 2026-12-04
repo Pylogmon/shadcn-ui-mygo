@@ -23,6 +23,10 @@ func TestCreatorQuestionnaireSavedCheckpointSearchAndPageReturn(t *testing.T) {
 		t.Fatal("Questionnaire search did not reach both the original and workflow examples")
 	}
 	workspaceAnswers := maps.Clone(s.Questionnaire.Answers)
+	// Search opens the source compositions farther down this page. The
+	// earlier workflow controls are above them in the same scroll region.
+	viewport := advancedAccess(t, r, ui.RoleRegion, "Messages & questions").Bounds
+	r.Scroll(viewport.X+viewport.W-12, viewport.Y+viewport.H/2, 0, -10000)
 	a := revealPreviewPart(t, r, "Messages & questions", ui.RoleComboBox, "Questionnaire configuration")
 	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
 	r.Key(0, ui.KeyHome)

@@ -559,7 +559,7 @@ func (s *State) creatorDialogs(c *ui.Context) {
 		c.Invalidate()
 	}
 	overlay.Dialog(c, &s.importOpen, overlay.DialogProps{Title: tr(c, "Open preset"), Description: tr(c, "Paste a Native Go design preset. Changes apply only after validation.")}, func() {
-		control.Textarea(c, &s.importText, control.TextareaProps{Label: tr(c, "Preset JSON"), Placeholder: DefaultPreset().JSON(), MinRows: 8, MaxRows: 12, Invalid: s.importError != ""}).FillWidth().Font("monospace")
+		control.Textarea(c, &s.importText, control.TextareaProps{Label: tr(c, "Preset JSON"), Placeholder: DefaultPreset().JSON(), MinRows: 8, MaxRows: 12, NoWrap: true, Invalid: s.importError != ""}).FillWidth().Font("monospace")
 		if s.importError != "" {
 			ui.Text(c, s.importError).TextColor(theme.TokensOf(c).Destructive).FontSize(12).Role(ui.RoleAlert)
 		}
