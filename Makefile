@@ -46,6 +46,12 @@ generate:
 verify-consumer:
 	go run ./cmd/verify-consumer
 
+.PHONY: chrono-bundle verify-chrono
+chrono-bundle:
+	node scripts/chrono-date-bundle.mjs
+verify-chrono:
+	node scripts/chrono-date-bundle.mjs --check
+
 .PHONY: docs docs-serve
 docs/node_modules/.package-lock.json: docs/package.json docs/package-lock.json
 	npm --prefix docs ci

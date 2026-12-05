@@ -1,47 +1,91 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 
-const [project, compiler, mode] = process.argv.slice(2);
-if (!project || !compiler || (mode && mode !== "--check")) {
-  throw new Error("Usage: node scripts/chrono-date-bundle.mjs NPM_PROJECT ESBUILD [--check]");
+const args = process.argv.slice(2);
+const check = args.at(-1) === "--check";
+if (check) args.pop();
+if ((args.length !== 0 && args.length !== 2) || args.some((arg) => arg.startsWith("-"))) {
+  throw new Error("Usage: node scripts/chrono-date-bundle.mjs [NPM_PROJECT ESBUILD] [--check]");
 }
 
-const cwd = resolve(project);
-const esbuild = resolve(compiler);
-const root = fileURLToPath(new URL("../internal/datedemo/", import.meta.url));
-const manifest = JSON.parse(readFileSync(resolve(root, "chrono/manifest.json"), "utf8"));
-for (const [name, version] of Object.entries(manifest.versions)) {
-  if (name !== "esbuild") {
-    const metadata = JSON.parse(readFileSync(resolve(cwd, "node_modules", name, "package.json"), "utf8"));
-    if (metadata.version !== version) throw new Error(`Expected ${name}@${version}`);
-  }
-}
+const root = fileURLToPath(new URL("../internal/datedemo/chrono/", import.meta.url));
+const manifestPath = join(root, "manifest.json");
+const readJSON = (path) => JSON.parse(readFileSync(path, "utf8"));
+const manifest = readJSON(manifestPath);
 
-function build(args, input) {
-  const { status, stdout, stderr, error } = spawnSync(esbuild, args, { cwd, input });
+function run(command, args, options) {
+  const { status, stdout, stderr, error } = spawnSync(command, args, options);
   if (error) throw error;
-  if (status !== 0) throw new Error(`esbuild failed: ${stderr}`);
+  if (status !== 0) throw new Error(`${command} failed: ${stderr}`);
   return stdout;
 }
 
-if (build(["--version"]).toString().trim() !== manifest.versions.esbuild) {
-  throw new Error(`Expected esbuild ${manifest.versions.esbuild}`);
+function install(cwd) {
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({
+    private: true,
+    dependencies: manifest.versions,
+  }));
+  const windows = process.platform === "win32";
+  const npm = (args) => run(windows ? "npm.cmd" : "npm", [
+    ...args, "--ignore-scripts", "--no-audit", "--no-fund",
+  ], { cwd, shell: windows });
+  npm(["install", "--package-lock-only"]);
+  const { packages } = readJSON(join(cwd, "package-lock.json"));
+  for (const [name, integrity] of Object.entries(manifest.npmIntegrity)) {
+    if (packages[`node_modules/${name}`]?.integrity !== integrity) {
+      throw new Error(`NPM integrity changed for ${name}`);
+    }
+  }
+  npm(["ci"]);
 }
 
-function writeOrCheck(path, data) {
-  if (mode === "--check") {
-    if (!readFileSync(path).equals(data)) throw new Error(`Generated output differs: ${path}`);
+function bundle(cwd, command, prefix) {
+  for (const [name, version] of Object.entries(manifest.versions)) {
+    if (name === "esbuild") continue;
+    const metadata = readJSON(join(cwd, "node_modules", name, "package.json"));
+    if (metadata.version !== version) throw new Error(`Expected ${name}@${version}`);
+  }
+  const build = (args, input) => run(command, [...prefix, ...args], { cwd, input });
+  if (build(["--version"]).toString().trim() !== manifest.versions.esbuild) {
+    throw new Error(`Expected esbuild ${manifest.versions.esbuild}`);
+  }
+
+  const source = readFileSync(join(root, "entry.js"));
+  const js = build([
+    "--bundle", "--format=iife", "--platform=node", "--target=es2020",
+    "--keep-names", "--sourcefile=chrono-date-entry.js", "--log-level=warning",
+  ], source);
+  const compressed = gzipSync(js, { level: 9 });
+  const digest = createHash("sha256").update(compressed).digest("hex");
+  const bundlePath = join(root, "bundle.js.gz");
+  if (check) {
+    if (!readFileSync(bundlePath).equals(compressed)) {
+      throw new Error(`Generated output differs: ${bundlePath}`);
+    }
+    if (manifest.bundleSHA256 !== digest) throw new Error("Chrono bundle checksum differs from manifest");
   } else {
-    writeFileSync(path, data);
+    writeFileSync(bundlePath, compressed);
+    if (manifest.bundleSHA256 !== digest) {
+      manifest.bundleSHA256 = digest;
+      writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+    }
   }
 }
 
-const source = readFileSync(resolve(root, "chrono/entry.js"));
-const bundle = build([
-  "--bundle", "--format=iife", "--platform=node", "--target=es2020",
-  "--keep-names", "--sourcefile=chrono-date-entry.js", "--log-level=warning",
-], source);
-writeOrCheck(resolve(root, "chrono/bundle.js.gz"), gzipSync(bundle, { level: 9 }));
+if (args.length) {
+  const [project, compiler] = args;
+  bundle(resolve(project), resolve(compiler), []);
+} else {
+  const project = mkdtempSync(join(tmpdir(), "mygo-chrono-"));
+  try {
+    install(project);
+    bundle(project, process.execPath, [join(project, "node_modules/esbuild/bin/esbuild")]);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+}

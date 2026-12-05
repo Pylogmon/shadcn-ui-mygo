@@ -3,7 +3,6 @@ package datedemo
 import (
 	"testing"
 	"time"
-	_ "time/tzdata"
 )
 
 func TestExactStillRequiresACompleteDate(t *testing.T) {

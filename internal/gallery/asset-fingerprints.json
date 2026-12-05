@@ -1,0 +1,84 @@
+{
+  "attachment-assets/desk.jpg": {
+    "sha256": "4f07b077c7547e8167eae676daef1d46f5e4a090b878aee19c799190b8162546"
+  },
+  "attachment-assets/exterior.jpg": {
+    "sha256": "ba74d5fd41536575efb604916da1824ac0221d568ddcae12dab722a3a8da6494"
+  },
+  "attachment-assets/office.jpg": {
+    "sha256": "90210fa1f1368028cfafcd02603793ca2f64647b978bf45a2fa71517e3b33aeb"
+  },
+  "attachment-assets/patio.jpg": {
+    "sha256": "49a485c6c408dfb0903faa2690b74e8274cc53a0e5c4c5afbd213eae7c822b13"
+  },
+  "attachment-assets/workspace.jpg": {
+    "sha256": "fdf00a5cc47e49573e3fbe6dd6ba8276df20ae394e3170dec9f8c8fea930d949"
+  },
+  "avatar-assets/jorgezreik.jpg": {
+    "sha256": "dd111b4eb1c67c7ccef43cca0bf68a0f6eb88b54f1219bf574fb0a51fcb861d9"
+  },
+  "avatar-assets/pranathip.png": {
+    "sha256": "8ad46d5c27e21a609660641caae555b945d2482c5c98dc96e19722db8310ed4c"
+  },
+  "card-assets/event.png": {
+    "sha256": "82a889804014e7d2669ca3ccb9a0d44985c08dfacafb719195d97de423d25cc3"
+  },
+  "card-assets/evilrabbit.png": {
+    "sha256": "8dcdb391f1f8f6610d31a9a3e06733fec308be75732571ccc6d5ce634c695382"
+  },
+  "card-assets/landscape.jpg": {
+    "sha256": "3d176136bc21b6d0c76199beb9b93bf53278fe7d805f72729c5810ada6a43645"
+  },
+  "card-assets/maxleiter.png": {
+    "sha256": "3a31d3d0c3bb2074929755298773d14e53048a8a85abbc0c944fb19fc65106bf"
+  },
+  "card-assets/shadcn.jpg": {
+    "sha256": "513d06f542692036ff0bb17938f04b3efd60567ba2cae08049469d21f18e0524"
+  },
+  "item-assets/document.png": {
+    "sha256": "542c2110a779c7d15b1e2944178adf3fc831f53dba6b4013a42ac930a8258b7b"
+  },
+  "item-assets/file.png": {
+    "sha256": "8cc1d3518854861926e5c9f3c12e2e64fb173c0bc2b4ff2e90aa29c7215f41ff"
+  },
+  "item-assets/model-large.jpg": {
+    "sha256": "2f6c2fdbdaf9307ff96866eac65bf58ef728b691366d9dee14311a1351c88aa5"
+  },
+  "item-assets/model-mini.jpg": {
+    "sha256": "8c142f851eadf6acb7d8e6cfffd0c72224e9f8b75b0d58cc56ae89dd155a4e9f"
+  },
+  "item-assets/model-small.jpg": {
+    "sha256": "b80998ae55c946ab3031a04123bb87a5527af7bd772666f36d76eabf8f55236e"
+  },
+  "item-assets/project.png": {
+    "sha256": "01e59765c5210fcec3b71aad059cea86f6912da9ee684cf3dfec58c1ec8bd89a"
+  },
+  "item-assets/song-coffee.png": {
+    "sha256": "93daca54b984d1baf0dedeb3a6567c338877babf7fd940bb0e53b0b8abc772a3"
+  },
+  "item-assets/song-midnight.png": {
+    "sha256": "3a9ae66109a7a21663b1a17cd9a8e17119635cb00e52a2ea969a3f3df7cd4ae7"
+  },
+  "item-assets/song-rain.png": {
+    "sha256": "f57f942ed4e07450b4e82f6664b0571627a5633556730f672590eb6f5bdeaee4"
+  },
+  "message-assets/02.png": {
+    "sha256": "a81ec3c7852f7d20e541c0083ca6b7ace3e239e925613b6f1d918bf1ba572270",
+    "gitBlob": "b2aae01dd3cefd574c5d07c1f4438068017512da"
+  },
+  "message-assets/03.png": {
+    "sha256": "3115d8bbf2c714425b466397181076633d28d2c4e3a4063708f5fabf070a4c33",
+    "gitBlob": "f04b6b0b0610c62c64bc54b1890a9f62c09caff1"
+  },
+  "message-assets/10.png": {
+    "sha256": "f3d8bf1fc6a80e70052daf44d139346b2a87b7a0c6f752970e351904ffbf8470",
+    "gitBlob": "afff402e13ebe53cf4ffd9d41362c30064ea8edc"
+  },
+  "message-assets/shadcn.png": {
+    "sha256": "01e59765c5210fcec3b71aad059cea86f6912da9ee684cf3dfec58c1ec8bd89a"
+  },
+  "sidebar-assets/shadcn.jpg": {
+    "sha256": "c080d627acdedca5ba0b7d8e30ddf4ddcc15aa56c896f67037c273233cde18c3",
+    "gitBlob": "7d3b7a4dab848d8c6a7b289d6e8b6ca04896ce0c"
+  }
+}

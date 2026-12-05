@@ -18,20 +18,13 @@
 
 ## 快速开始
 
-需要 Go 1.27.3 或更新版本。在你的 Go 模块中安装组件库。
+在你的 Go 模块中安装组件库。
 
 ```sh
 go get github.com/pylogmon/shadcn-ui-mygo@latest
 ```
 
-将 [最小示例](examples/quickstart/main.go) 保存为 `main.go`，执行 `go mod tidy` 和 `go run .`。在视图中先应用主题，然后组合组件。
-
-```go
-theme.Apply(c)
-if control.Button(c, "Save changes", control.ButtonProps{}).Clicked() {
-    saved = true
-}
-```
+将 [最小示例](examples/quickstart/main.go) 保存为 `main.go`，执行 `go mod tidy` 和 `go run .`。
 
 在仓库内运行 `go run ./cmd/gallery`，即可在原生窗口里浏览组件和主题。
 
@@ -48,6 +41,6 @@ if control.Button(c, "Save changes", control.ButtonProps{}).Clicked() {
 
 ## 参与贡献
 
-欢迎通过 [Issues](https://github.com/Pylogmon/shadcn-ui-mygo/issues) 报告问题或提出建议。提交代码前运行 `make test` 和 `make vet`。
+欢迎通过 [Issues](https://github.com/Pylogmon/shadcn-ui-mygo/issues) 报告问题或提出建议。
 
 项目基于 MyGo，设计源于 shadcn/ui，README 和文档站组织参考 [Lobe MyGo](https://github.com/lobehub/lobe-mygo)。第三方代码和资源的许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。

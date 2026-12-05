@@ -19,7 +19,7 @@ This repository includes or adapts the following third-party code and artwork. T
 | [date-fns-jalali](https://github.com/date-fns-jalali/date-fns-jalali) and [React DayPicker](https://github.com/gpbl/react-day-picker) | Persian calendar conversion and calendar behavior | [date-fns-jalali MIT](licenses/date-fns-jalali.txt), [React DayPicker MIT](licenses/react-day-picker.txt) |
 | [Material Symbols](https://github.com/google/material-design-icons) | Static icons | [Apache-2.0](pkg/icons/material/sources/LICENSE) |
 | [Google Fonts](https://github.com/google/fonts) | Optional typefaces | [Per-family notices](pkg/fonts/assets) |
-| [chrono-node and Day.js](internal/datedemo/chrono/README.md) | Date parsing in examples | [Bundle notices](internal/datedemo/chrono/licenses) |
+| [chrono-node and Day.js](internal/datedemo/chrono/manifest.json) | Date parsing in examples | [Bundle notices](internal/datedemo/chrono/licenses) |
 
 The native Gallery includes example artwork. The corresponding attribution and usage terms are recorded with the [Card](internal/gallery/card-assets/README.md), [Avatar](internal/gallery/avatar-assets/README.md), [Sidebar](internal/gallery/sidebar-assets/README.md), [Item](internal/gallery/item-assets/README.md), [Scroll Area](internal/gallery/scroll-area-assets/manifest.json), [Attachment](internal/gallery/attachment-assets/README.md), and [Message](internal/gallery/message-assets/README.md) assets.
 

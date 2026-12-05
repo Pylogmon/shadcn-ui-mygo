@@ -21,6 +21,4 @@ image license.
 The original `shadcn`, `maxleiter` and `evilrabbit` profile images are reused from
 the neighboring `card-assets` directory, whose README records their provenance.
 
-The application decodes the originals offline and applies the source grayscale
-transformation in memory. It makes no runtime image requests and does not imply
-endorsement by the photographers, profile owners or source services.
+The examples imply no endorsement by the photographers, profile owners or source services.
