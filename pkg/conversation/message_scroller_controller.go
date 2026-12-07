@@ -3,8 +3,6 @@ package conversation
 import (
 	"math"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scrollerValue(p *float32, fallback float32) float32 {
@@ -19,40 +17,48 @@ func (s *MessageScrollerState) userIntent() {
 		// scroll reaches the transcript. Stop this jump at its accepted offset
 		// without consuming the input destined for the nested scroller.
 		s.stopScrollAnimation()
-		s.services.Invalidate()
 	}
 	s.mode = MessageScrollerFree
+	s.manualY, s.awaitingUserScroll = s.Scroll.Y(), true
 	s.anchor = nil
 	s.restyle = messageScrollerReading{}
 	s.move = nil
 	s.smoothTarget = nil
 	s.request = nil
+	s.schedule()
 }
 
 func (s *MessageScrollerState) stopScrollAnimation() {
-	// Keep the tracked state at the same address with the same native handle.
-	// A fresh ScrollState carries the offsets but none of the pending animation.
-	s.Scroll = ui.ScrollState{Handle: s.Scroll.Handle, X: s.Scroll.X, Y: s.Scroll.Y, MaxX: s.Scroll.MaxX, MaxY: s.Scroll.MaxY}
+	if s.viewport.Valid() && s.Scroll.Scrolling() {
+		s.viewport.ScrollTo(s.Scroll.X(), s.Scroll.Y())
+	}
 }
 func (s *MessageScrollerState) setSpacer(v float32) {
 	v = float32(math.Ceil(float64(max(0, v))))
 	if v != s.spacer {
 		s.spacer = v
-		s.services.Invalidate()
 	}
 }
 func (s *MessageScrollerState) moveTo(target float32, smooth, auto bool) {
 	target = max(0, target)
-	if auto && math.Abs(float64(target-s.Scroll.Y)) > .5 {
+	if auto && math.Abs(float64(target-s.Scroll.Y())) > .5 {
 		s.autoUntil = s.now.Add(180 * time.Millisecond)
+		if s.autoTimer != nil {
+			s.autoTimer()
+		}
+		s.autoTimer = s.ctx.After(180*time.Millisecond, func() {
+			s.autoTimer = nil
+			s.autoUntil = time.Time{}
+			s.schedule()
+		})
 	}
-	if math.Abs(float64(target-s.Scroll.Y)) > .5 || s.Scroll.Scrolling() {
+	if math.Abs(float64(target-s.Scroll.Y())) > .5 || s.Scroll.Scrolling() {
 		s.move = &target
 		s.moveSmooth = smooth
-		s.services.Invalidate()
 	}
 }
 func (s *MessageScrollerState) edge(edge MessageScrollerPosition, smooth bool) {
+	s.awaitingUserScroll = false
 	s.setSpacer(0)
 	s.anchor = nil
 	target := float32(0)
@@ -71,7 +77,7 @@ func (s *MessageScrollerState) target(item *messageScrollerItem, o MessageScroll
 		margin = scrollerValue(o.ScrollMargin, margin)
 	}
 	if peek {
-		margin += scrollerValue(s.props.ScrollPreviousItemPeek, 64)
+		margin += s.props.previousPeek()
 	}
 	switch o.Align {
 	case MessageScrollerAlignCenter:
@@ -79,10 +85,10 @@ func (s *MessageScrollerState) target(item *messageScrollerItem, o MessageScroll
 	case MessageScrollerAlignEnd:
 		return item.top - s.height + item.height + s.paddingEnd + margin
 	case MessageScrollerAlignNearest:
-		if item.top >= s.Scroll.Y+s.paddingStart && item.top+item.height <= s.Scroll.Y+s.height-s.paddingEnd {
-			return s.Scroll.Y
+		if item.top >= s.Scroll.Y()+s.paddingStart && item.top+item.height <= s.Scroll.Y()+s.height-s.paddingEnd {
+			return s.Scroll.Y()
 		}
-		if item.top < s.Scroll.Y+s.paddingStart {
+		if item.top < s.Scroll.Y()+s.paddingStart {
 			return item.top - s.paddingStart - margin
 		}
 		return item.top + item.height - s.height + s.paddingEnd + margin
@@ -91,6 +97,7 @@ func (s *MessageScrollerState) target(item *messageScrollerItem, o MessageScroll
 	}
 }
 func (s *MessageScrollerState) place(item *messageScrollerItem, o MessageScrollerScrollOptions, peek bool) {
+	s.awaitingUserScroll = false
 	target := s.target(item, o, peek)
 	s.setSpacer(target + s.height - s.contentBottom)
 	s.mode = MessageScrollerJumping
@@ -107,7 +114,7 @@ func (s *MessageScrollerState) captureRestylePosition() {
 	if s.mode != MessageScrollerFree || s.Scroll.Scrolling() || s.restyle.item != nil {
 		return
 	}
-	y := s.Scroll.Y
+	y := s.Scroll.Y()
 	for _, row := range s.rows {
 		if row.top+row.height > y && row.top < y+s.height {
 			s.restyle = messageScrollerReading{item: row.item, offset: row.top - y}
@@ -156,9 +163,10 @@ func (s *MessageScrollerState) reconcile() {
 	s.contentBottom = bottom
 	geometry = geometry || bottom != s.lastBottom
 	threshold := scrollerValue(s.props.ScrollEdgeThreshold, 8)
-	rawEnd := bottom-s.Scroll.Y-s.height > threshold
-	scrolledUp := s.Scroll.Y < s.lastY-.5
-	if s.restyle.item == nil && s.props.AutoScroll && !rawEnd && s.spacer == 0 && s.mode != MessageScrollerAnchored && s.mode != MessageScrollerJumping {
+	rawEnd := bottom-s.Scroll.Y()-s.height > threshold
+	scrolledUp := s.Scroll.Y() < s.lastY-.5
+	s.awaitingUserScroll = s.awaitingUserScroll && s.Scroll.Y() == s.manualY
+	if s.restyle.item == nil && s.props.AutoScroll && !s.awaitingUserScroll && !rawEnd && s.spacer == 0 && s.mode != MessageScrollerAnchored && s.mode != MessageScrollerJumping {
 		s.mode = MessageScrollerFollowing
 	} else if s.mode == MessageScrollerFollowing && rawEnd && scrolledUp && (!s.AutoScrolling() || !s.Scroll.Scrolling()) {
 		// A native thumb drag cancels ScrollTo before reporting its offset,
@@ -313,10 +321,10 @@ func (s *MessageScrollerState) reconcile() {
 			}
 		}
 	}
-	if s.props.AutoScroll && s.spacer > 0 && s.mode == MessageScrollerFree && !s.AutoScrolling() {
-		overlap := s.Scroll.Y + s.height - bottom
+	if s.props.AutoScroll && s.spacer > 0 && s.mode == MessageScrollerFree && !s.awaitingUserScroll && !s.AutoScrolling() {
+		overlap := s.Scroll.Y() + s.height - bottom
 		if overlap > 0 {
-			next := max(0, bottom+s.spacer-s.Scroll.Y-s.height)
+			next := max(0, bottom+s.spacer-s.Scroll.Y()-s.height)
 			if next == 0 {
 				s.edge(MessageScrollerEnd, false)
 			} else {
@@ -326,7 +334,7 @@ func (s *MessageScrollerState) reconcile() {
 	}
 	// Snapshot the real edge, excluding tail room. Following suppresses the
 	// transient end gap caused by an arriving chunk until its offset catches up.
-	y := s.Scroll.Y
+	y := s.Scroll.Y()
 	if s.move != nil && !s.moveSmooth {
 		y = *s.move
 	}

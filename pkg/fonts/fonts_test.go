@@ -14,6 +14,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/fonts"
 	fontall "github.com/pylogmon/shadcn-ui-mygo/pkg/fonts/all"
@@ -132,32 +133,32 @@ func TestCreateFontFamiliesNativeWeightsAndEditor(t *testing.T) {
 			t.Fatalf("font %s is not registered with a distributable notice", f.Info().ID)
 		}
 	}
-	roles := theme.FontRoles{Body: fonts.Inter().Family(), Heading: fonts.PlayfairDisplay().Family()}
+	roles := ui.NewSignal(theme.FontRoles{Body: fonts.Inter().Family(), Heading: fonts.PlayfairDisplay().Family()})
 	usedWeights := []int{400, 500, 600, 700, 800}
-	draft := "Native font draft"
-	var handle ui.Handle
-	var selection [2]int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		theme.FontScope(c, roles).Fill().Padding(16).Gap(8).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(0, 0, 0)).Children(func() {
-			theme.StyleHeading(c, ui.Text(c, "iiiiiiiiiiii").FontSize(24).LineHeight(1).FontWeight(600)).Role(ui.RoleHeading).Label("Live heading")
-			ui.TextInputBase(c, &draft).Bind(&handle).Label("Font draft")
+	draft := ui.NewSignal("Native font draft")
+	var handle *ui.TextInputElement
+	selection := func() [2]int { start, end := handle.TextSelection(); return [2]int{start, end} }
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		theme.BindFontScope(roles).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8), style.Background(style.RGB(255, 255, 255)), style.TextColor(style.RGB(0, 0, 0))).Children(func() {
+			theme.StyleHeading(ui.Text("iiiiiiiiiiii").Style(style.FontSize(24), style.LineHeight(1), style.FontWeight(600))).Role(ui.RoleHeading).Label("Live heading")
+			handle = ui.TextInputBase(draft)
+			handle.Label("Font draft")
 			for _, f := range all {
 				info := f.Info()
-				ui.Row(c.Key(info.ID)).Height(36).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, info.Name).Width(180).Shrink(0).FontSize(13)
+				ui.Row().Key(info.ID).Style(style.Height(36), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(info.Name).Style(style.Width(180), style.NoShrink(true), style.FontSize(13))
 					for _, weight := range usedWeights {
 						if slices.Contains(info.Weights, weight) {
-							ui.Text(c, "Hambg 013").Width(190).Shrink(0).Font(f.Family()).FontSize(20).LineHeight(1).FontWeight(weight).Role(ui.RoleHeading).Label(fmt.Sprintf("%s-%d", info.ID, weight))
+							ui.Text("Hambg 013").Style(style.Width(190), style.NoShrink(true), style.Font(f.Family()), style.FontSize(20), style.LineHeight(1), style.FontWeight(style.Weight(weight))).Role(ui.RoleHeading).Label(fmt.Sprintf("%s-%d", info.ID, weight))
 						} else {
-							ui.Text(c, "—").Width(190).Shrink(0).FontSize(20)
+							ui.Text("—").Style(style.Width(190), style.NoShrink(true), style.FontSize(20))
 						}
 					}
 				})
 			}
-			ui.Text(c, "Hambg 013").Width(190).Shrink(0).Font(fonts.Inter().Family()).FontSize(20).LineHeight(1).FontWeight(400).Italic().Role(ui.RoleHeading).Label("Inter italic")
+			ui.Text("Hambg 013").Style(style.Width(190), style.NoShrink(true), style.Font(fonts.Inter().Family()), style.FontSize(20), style.LineHeight(1), style.FontWeight(400), style.Italic(true)).Role(ui.RoleHeading).Label("Inter italic")
 		})
-		selection[0], selection[1] = c.Resolve(handle).TextSelection()
 	}, 1380, 1320, ui.TesterOptions{})
 	var observations []renderedWeight
 	for _, f := range all {
@@ -187,13 +188,13 @@ func TestCreateFontFamiliesNativeWeightsAndEditor(t *testing.T) {
 	r.Key(0, ui.KeyEnd)
 	r.Type(" kept")
 	r.Key(0, ui.KeyLeft)
-	beforeSelection := selection
+	beforeSelection := selection()
 	_, _, beforeHeading := fontPixels(t, r, "Live heading")
-	roles = theme.FontRoles{Body: fonts.GeistMono().Family(), Heading: theme.FontInherit}
+	roles.Set(theme.FontRoles{Body: fonts.GeistMono().Family(), Heading: theme.FontInherit})
 	r.Frame()
 	_, _, afterHeading := fontPixels(t, r, "Live heading")
-	if !r.Focused("Font draft") || draft != "Native font draft kept" || selection != beforeSelection || beforeHeading == afterHeading {
-		t.Fatalf("font role changes lost native edit state or did not change the title: focused=%t draft=%q selection=%v/%v heading=%d/%d", r.Focused("Font draft"), draft, selection, beforeSelection, beforeHeading, afterHeading)
+	if !r.Focused("Font draft") || draft.Get() != "Native font draft kept" || selection() != beforeSelection || beforeHeading == afterHeading {
+		t.Fatalf("font role changes lost native edit state or did not change the title: focused=%t draft=%q selection=%v/%v heading=%d/%d", r.Focused("Font draft"), draft.Get(), selection(), beforeSelection, beforeHeading, afterHeading)
 	}
 	if dir := os.Getenv("SHADCN_FONTS_ARTIFACT_DIR"); dir != "" {
 		data, err := json.MarshalIndent(observations, "", "  ")

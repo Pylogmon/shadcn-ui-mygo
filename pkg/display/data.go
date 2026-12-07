@@ -3,6 +3,7 @@ package display
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -14,33 +15,44 @@ type TableProps struct {
 	Label, Description string
 	// State keeps native virtualization, focus, row keys, column sizing and
 	// optional selection in application state. Nil uses viewport-local state.
-	State *ui.ListState
+	State *TableViewState
 	// Height bounds the native viewport. Zero keeps the compatible ten-row
 	// preview limit. RowCount permits a lazy CellContent without allocating Rows.
-	Height      float32
-	RowCount    int
-	CellContent func(*ui.Context, int, int)
+	Height   float32
+	RowCount int
+	// Count follows a changing virtual row count when CellContent is supplied.
+	Count       func() int
+	CellContent func(int, int)
 }
 
 // Table preserves the native virtualized table entry point. It builds only
 // visible rows, using State.Key for stable item identity. TableWith provides
 // the source's composable static headers, footer, spans and arbitrary cells.
-func Table(c *ui.Context, p TableProps) ui.Element {
-	root := ui.Column(c).FillWidth().Gap(16)
-	t := theme.TokensOf(c)
-	style := tableStyleFor(t.Style)
+func Table(p TableProps) ui.Element {
+	root := ui.Column().Style(s.Width(s.Fill), s.Gap(16))
+	tokens := theme.TokensReader()
+	look := func() tableStyle { return tableStyleFor(tokens().Style) }
+	font := theme.ControlFontSizeReader()
 	state := p.State
 	if state == nil {
-		state = ui.Local(root, "table", func() ui.ListState { return ui.ListState{} })
+		state = &TableViewState{}
+	}
+	key := state.Key
+	if key == nil {
+		key = func(i int) any { return i }
 	}
 	n := len(p.Rows)
 	if p.CellContent != nil && p.RowCount > 0 {
 		n = p.RowCount
 	}
-	height := p.Height
-	invalid := p.RowCount < 0 || math.IsNaN(float64(height)) || math.IsInf(float64(height), 0) || height < 0 || height > tableMaxDimension
-	if height <= 0 || invalid {
-		height = style.virtualHeight(min(n, 10), state)
+	invalidHeight := math.IsNaN(float64(p.Height)) || math.IsInf(float64(p.Height), 0) || p.Height < 0 || p.Height > tableMaxDimension
+	invalid := p.RowCount < 0 || invalidHeight
+	explicitHeight := p.Height > 0 && !invalid
+	height := func() float32 {
+		if explicitHeight {
+			return p.Height
+		}
+		return look().virtualHeight(min(n, 10), state)
 	}
 	columns := append([]ui.TableColumn(nil), p.Columns...)
 	for i := range columns {
@@ -56,15 +68,22 @@ func Table(c *ui.Context, p TableProps) ui.Element {
 		}
 	}
 	return root.Children(func() {
-		virtualTable(c, state, columns, n, func(_ ui.Element, row, col int) {
-			if p.CellContent != nil {
-				p.CellContent(c, row, col)
-			} else if row < len(p.Rows) && col < len(p.Rows[row]) {
-				ui.Text(c, p.Rows[row][col]).SingleLine()
+		virtualTable(state, columns, func() []int {
+			if p.CellContent != nil && p.Count != nil {
+				return tableIndexes(p.Count())
 			}
-		}).FillWidth().Height(height).Label(p.Label).Description(p.Description).Invalid(invalid)
+			return tableIndexes(n)
+		}, key, func(_ ui.Element, row, col int) {
+			if p.CellContent != nil {
+				p.CellContent(row, col)
+			} else if row < len(p.Rows) && col < len(p.Rows[row]) {
+				ui.Text(p.Rows[row][col]).Style(s.SingleLine(true))
+			}
+		}).Style(s.Width(s.Fill), s.Height(height)).Label(p.Label).Description(p.Description).Invalid(invalid)
 		if p.Caption != "" {
-			ui.Text(c, p.Caption).FontSize(style.cellFont(c, false)).LineHeight(style.line).TextColor(t.MutedForeground).AlignSelf(ui.Center)
+			ui.Text(p.Caption).Style(s.FontSize(func() float32 { return font(look().font, 0) }),
+				s.LineHeight(func() float32 { return look().line }), s.TextColor(func() s.Color { return tokens().MutedForeground }),
+				s.AlignSelf(s.Center))
 		}
 	})
 }

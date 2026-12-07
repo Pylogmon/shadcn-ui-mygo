@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 )
@@ -12,20 +13,19 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	var preview navigationMenuCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native := false
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() { preview.view(c, host, native) })
-	}, 1100, 450, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	click := func(r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+	native := ui.NewSignal(false)
+	parent := ui.NewTesterWith(func() {
+
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() { preview.view(host, native.Peek(), native.Get) })
+	}, 1100, 450, ui.TesterOptions{ReduceMotion: true})
+	click := func(r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 		t.Helper()
 		info, ok := r.AccessByRole(role, label)
 		if !ok {
 			t.Fatalf("missing %v %q", role, label)
 		}
 		b := info.Bounds
-		r.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		r.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		r.Frame()
 		return info
 	}
@@ -58,11 +58,11 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 		t.Fatal("selecting the hosted source link did not route in the parent")
 	}
 
-	parent.SetSize(500, 450)
+	parent.Resize(500, 450)
 	if parent.HasText("Components") {
 		t.Fatal("the documentation recipe did not hide Components below the source breakpoint")
 	}
-	preview.recipe = "rtl"
+	signalField(&preview.recipe).Set("rtl")
 	parent.Frame()
 	firstRTL, firstOK := parent.AccessByRole(ui.RoleButton, "البدء")
 	lastRTL, lastOK := parent.AccessByRole(ui.RoleLink, "الوثائق")
@@ -79,7 +79,7 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	if preview.drafts["rtl"].router.Path() != "/docs/installation" {
 		t.Fatal("Arabic link lost its original destination")
 	}
-	parent.SetSize(1100, 450)
+	parent.Resize(1100, 450)
 	click(parent, ui.RoleButton, "البدء")
 	surface = backend.surfaces[len(backend.surfaces)-1]
 	surface.tester.Key(0, ui.KeyLeft)
@@ -93,13 +93,13 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 		t.Fatal("Arabic panel traversal did not restore the current trigger and retain its route")
 	}
 
-	preview.recipe = "placement"
+	signalField(&preview.recipe).Set("placement")
 	parent.Frame()
 	chooseFlyout := func(label, value string) {
 		t.Helper()
 		click(parent, ui.RoleComboBox, label)
 		picker := backend.surfaces[len(backend.surfaces)-1]
-		click(picker.tester, ui.RoleOption, value)
+		click(picker.tester, ui.RoleListItem, value)
 		parent.Frame()
 	}
 	chooseFlyout("Navigation panel side", "Inline End")
@@ -134,7 +134,7 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 	}
 	count := len(backend.surfaces)
 	click(parent, ui.RoleButton, "Open examples")
-	if len(backend.surfaces) != count || !surface.tester.HasText("Tabs") || preview.drafts["controlled"].selected != "installation" {
+	if len(backend.surfaces) != count || !surface.tester.HasText("Tabs") || signalField(&preview.drafts["controlled"].selected).Peek() != "installation" {
 		t.Fatal("the controlled switch replaced the panel or picked a route")
 	}
 	click(parent, ui.RoleButton, "Close navigation panel")
@@ -159,7 +159,7 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 		t.Fatal("the vertical recipe link did not close and route")
 	}
 
-	native = true
+	native.Set(true)
 	parent.Frame()
 	choose("Navigation Menu configuration", "Create: Navigation Menu")
 	click(parent, ui.RoleMenuButton, "Components")
@@ -181,7 +181,7 @@ func TestCreatorNavigationMenuSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent.Frame()
-	if preview.drafts["usage"].selected != "link" || preview.drafts["usage"].router.Path() != "/" {
+	if signalField(&preview.drafts["usage"].selected).Peek() != "link" || preview.drafts["usage"].router.Path() != "/" {
 		t.Fatal("the href-free Usage link did not select independently")
 	}
 	choose("Navigation Menu configuration", "Translated Navigation Menu")

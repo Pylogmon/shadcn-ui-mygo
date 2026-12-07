@@ -6,12 +6,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // OKLCH converts CSS OKLCH (lightness 0..1, chroma >=0, hue in degrees)
 // to display sRGB. Out-of-gamut channels are clipped at the display boundary.
-func OKLCH(l, c, h float64, alpha ...float64) ui.Color {
+func OKLCH(l, c, h float64, alpha ...float64) style.Color {
 	a := 1.0
 	if len(alpha) > 0 {
 		a = alpha[0]
@@ -32,11 +32,12 @@ func OKLCH(l, c, h float64, alpha ...float64) ui.Color {
 		}
 		return byteOf(v)
 	}
-	return ui.Color{
-		R: encode(4.0767416621*lm - 3.3077115913*mm + 0.2309699292*sm),
-		G: encode(-1.2684380046*lm + 2.6097574011*mm - 0.3413193965*sm),
-		B: encode(-0.0041960863*lm - 0.7034186147*mm + 1.7076147010*sm), A: byteOf(a),
-	}
+	return style.RGBA(
+		encode(4.0767416621*lm-3.3077115913*mm+0.2309699292*sm),
+		encode(-1.2684380046*lm+2.6097574011*mm-0.3413193965*sm),
+		encode(-0.0041960863*lm-0.7034186147*mm+1.7076147010*sm),
+		float32(clamp(a)),
+	)
 }
 
 func clamp(v float64) float64 {
@@ -49,7 +50,7 @@ func byteOf(v float64) uint8 { return uint8(math.Round(clamp(v) * 255)) }
 
 // ParseColor reads CSS hex (#rgb, #rgba, #rrggbb, #rrggbbaa) and OKLCH.
 // It returns an error instead of silently turning invalid user input black.
-func ParseColor(value string) (ui.Color, error) {
+func ParseColor(value string) (style.Color, error) {
 	s := strings.TrimSpace(value)
 	if strings.HasPrefix(s, "#") {
 		h := s[1:]
@@ -65,18 +66,18 @@ func ParseColor(value string) (ui.Color, error) {
 			h += "ff"
 		}
 		if len(h) != 8 {
-			return ui.Color{}, fmt.Errorf("invalid hex color %q", value)
+			return style.Color{}, fmt.Errorf("invalid hex color %q", value)
 		}
 		n, err := strconv.ParseUint(h, 16, 32)
 		if err != nil {
-			return ui.Color{}, fmt.Errorf("invalid hex color %q: %w", value, err)
+			return style.Color{}, fmt.Errorf("invalid hex color %q: %w", value, err)
 		}
-		return ui.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, nil
+		return style.RGBA(uint8(n>>24), uint8(n>>16), uint8(n>>8), float32(uint8(n))/255), nil
 	}
 	if strings.HasPrefix(s, "oklch(") && strings.HasSuffix(s, ")") {
 		parts := strings.Fields(strings.ReplaceAll(s[6:len(s)-1], "/", " / "))
 		if len(parts) != 3 && (len(parts) != 5 || parts[3] != "/") {
-			return ui.Color{}, fmt.Errorf("invalid OKLCH color %q", value)
+			return style.Color{}, fmt.Errorf("invalid OKLCH color %q", value)
 		}
 		values := make([]float64, 0, 4)
 		for i, p := range parts {
@@ -91,7 +92,7 @@ func ParseColor(value string) (ui.Color, error) {
 			percent := strings.HasSuffix(p, "%")
 			v, err := strconv.ParseFloat(strings.TrimSuffix(p, "%"), 64)
 			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-				return ui.Color{}, fmt.Errorf("invalid OKLCH channel %q", p)
+				return style.Color{}, fmt.Errorf("invalid OKLCH channel %q", p)
 			}
 			if percent {
 				if i == 1 {
@@ -99,31 +100,31 @@ func ParseColor(value string) (ui.Color, error) {
 				} else if i != 2 {
 					v /= 100
 				} else {
-					return ui.Color{}, fmt.Errorf("hue cannot be a percentage")
+					return style.Color{}, fmt.Errorf("hue cannot be a percentage")
 				}
 			}
 			values = append(values, v)
 		}
 		return OKLCH(values[0], values[1], values[2], values[3:]...), nil
 	}
-	return ui.Color{}, fmt.Errorf("unsupported color %q", value)
+	return style.Color{}, fmt.Errorf("unsupported color %q", value)
 }
 
 // Mix blends colors in premultiplied sRGB, including alpha.
-func Mix(a, b ui.Color, amount float32) ui.Color {
+func Mix(a, b style.Color, amount float32) style.Color {
 	t := clamp(float64(amount))
 	aa, ba := float64(a.A)/255, float64(b.A)/255
 	out := aa*(1-t) + ba*t
 	if out == 0 {
-		return ui.Transparent
+		return style.Transparent
 	}
 	ch := func(x, y uint8) uint8 { return uint8(math.Round((float64(x)*aa*(1-t) + float64(y)*ba*t) / out)) }
-	return ui.Color{R: ch(a.R, b.R), G: ch(a.G, b.G), B: ch(a.B, b.B), A: byteOf(out)}
+	return style.RGBA(ch(a.R, b.R), ch(a.G, b.G), ch(a.B, b.B), float32(out))
 }
 
 // Contrast returns the WCAG contrast ratio of two opaque sRGB colors.
-func Contrast(a, b ui.Color) float64 {
-	luminance := func(c ui.Color) float64 {
+func Contrast(a, b style.Color) float64 {
+	luminance := func(c style.Color) float64 {
 		linear := func(v uint8) float64 {
 			s := float64(v) / 255
 			if s <= .04045 {

@@ -1,6 +1,7 @@
 package display
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -12,13 +13,8 @@ type ChartInsets struct{ Top, Right, Bottom, Left float32 }
 type ChartBandPadding struct{ Inner, Outer float32 }
 type ChartCursorProps struct {
 	Band  bool
-	Color *ui.Color
+	Color *style.Color
 }
-type chartAxisLayout struct {
-	bounds ui.Rect
-	primed bool
-}
-
 type ChartCurve uint8
 
 const (
@@ -46,7 +42,7 @@ type ChartDatum struct {
 	Series, Index int
 	Label, Name   string
 	Value         float64
-	Color         ui.Color
+	Color         style.Color
 	X, Y          float32
 	Active        bool
 }
@@ -61,9 +57,9 @@ type ChartCornerRadii struct{ TopLeft, TopRight, BottomRight, BottomLeft float32
 type ChartDotProps struct {
 	Disabled     bool
 	Radius       float32
-	Fill, Stroke *ui.Color
+	Fill, Stroke *style.Color
 	StrokeWidth  *float32
-	Content      func(*ui.Context, ChartDatum, ui.Element)
+	Content      func(ChartDatum, ui.Element)
 }
 
 type ChartLabelPosition uint8
@@ -82,10 +78,10 @@ const (
 type ChartLabelProps struct {
 	Position  ChartLabelPosition
 	Offset    *float32
-	Color     *ui.Color
+	Color     *style.Color
 	FontSize  float32
 	Formatter func(ChartDatum) string
-	Content   func(*ui.Context, ChartDatum)
+	Content   func(ChartDatum)
 }
 
 // ChartSeriesStyle is optional per-series Cartesian styling. Nil opacity,
@@ -101,12 +97,12 @@ type ChartSeriesStyle struct {
 	Polar           *ChartPolarSeriesProps
 	Curve           *ChartCurve
 	FillOpacity     *float32
-	Stroke          *ui.Color
+	Stroke          *style.Color
 	StrokeWidth     *float32
 	Gradient        *ui.LinearGradient
 	BarRadius       *ChartCornerRadii
 	Dots, ActiveDot *ChartDotProps
-	BarContent      func(*ui.Context, ChartDatum, ui.Element)
+	BarContent      func(ChartDatum, ui.Element)
 	Labels          []ChartLabelProps
 }
 
@@ -160,12 +156,12 @@ func chartGradientCopy(g *ui.LinearGradient, opacity float32) *ui.LinearGradient
 
 type chartCartesianPaint struct {
 	curve        ChartCurve
-	fill, stroke ui.Color
+	fill, stroke style.Color
 	width        float32
 	gradient     *ui.LinearGradient
 }
 
-func chartCartesianStyle(p ChartProps, j int, color ui.Color) chartCartesianPaint {
+func chartCartesianStyle(p ChartProps, j int, color style.Color) chartCartesianPaint {
 	s := p.Series[j].Style
 	alpha := float32(1)
 	if p.Kind == AreaChart {
@@ -178,9 +174,9 @@ func chartCartesianStyle(p ChartProps, j int, color ui.Color) chartCartesianPain
 	}
 	return chartCartesianPaint{chartCurveOf(p, j), chartWithOpacity(color, alpha), stroke, chartNonnegative(s.StrokeWidth, 2), chartGradientCopy(s.Gradient, alpha)}
 }
-func chartWithOpacity(c ui.Color, alpha float32) ui.Color { return c.Alpha(alpha) }
+func chartWithOpacity(c style.Color, alpha float32) style.Color { return c.Alpha(alpha) }
 
-func chartDatum(p ChartProps, j, i int, point chartGeometryDatum, color ui.Color, selected int) ChartDatum {
+func chartDatum(p ChartProps, j, i int, point chartGeometryDatum, color style.Color, selected int) ChartDatum {
 	d := ChartDatum{Series: j, Index: i, Label: p.Labels[i], Name: seriesName(p, j), Value: p.Series[j].Values[i], Color: color, Active: selected == i}
 	if p.Kind == BarChart {
 		d.X, d.Y = float32((point.v[0]+point.v[1])/2), float32(point.v[3])
@@ -193,22 +189,21 @@ func chartDatum(p ChartProps, j, i int, point chartGeometryDatum, color ui.Color
 	return d
 }
 
-func chartStyleBar(c *ui.Context, p ChartProps, j int, d ChartDatum, mark ui.Element) {
+func chartStyleBar(p ChartProps, j int, color style.Color) style.Attr {
 	s := p.Series[j].Style
-	mark.Background(chartWithOpacity(d.Color, chartOpacity(s.FillOpacity, 1)))
-	if g := chartGradientCopy(s.Gradient, chartOpacity(s.FillOpacity, 1)); g != nil {
-		mark.LinearGradient(*g)
+	alpha := chartOpacity(s.FillOpacity, 1)
+	attrs := []style.Attr{style.Background(chartWithOpacity(color, alpha)), style.Radius(chartBarRadius(p))}
+	if g := chartGradientCopy(s.Gradient, alpha); g != nil {
+		attrs = append(attrs, ui.GradientFill(*g))
 	}
 	if s.BarRadius != nil {
 		r := *s.BarRadius
-		mark.Radius(max(0, chartFinite32(r.TopLeft, 0)), max(0, chartFinite32(r.TopRight, 0)), max(0, chartFinite32(r.BottomRight, 0)), max(0, chartFinite32(r.BottomLeft, 0)))
+		attrs = append(attrs, style.Radius(max(0, chartFinite32(r.TopLeft, 0)), max(0, chartFinite32(r.TopRight, 0)), max(0, chartFinite32(r.BottomRight, 0)), max(0, chartFinite32(r.BottomLeft, 0))))
 	}
 	if s.Stroke != nil {
-		mark.Border(chartNonnegative(s.StrokeWidth, 1), *s.Stroke)
+		attrs = append(attrs, style.BorderWidth(chartNonnegative(s.StrokeWidth, 1)), style.BorderColor(*s.Stroke))
 	}
-	if s.BarContent != nil {
-		s.BarContent(c, d, mark)
-	}
+	return style.Of(attrs...)
 }
 
 type chartDotKey struct {
@@ -216,12 +211,12 @@ type chartDotKey struct {
 	Active        bool
 }
 
-func chartBuildDot(c *ui.Context, p ChartProps, j, i int, point chartGeometryDatum, color ui.Color, selected int, active bool, spec *ChartDotProps) {
+func chartBuildDot(p ChartProps, j, i int, point chartGeometryDatum, color style.Color, selected int, active bool, spec *ChartDotProps, position ...func() ui.Point) {
 	if spec != nil && spec.Disabled {
 		return
 	}
 	radius, width := float32(3.5), float32(2)
-	fill, stroke := color, theme.TokensOf(c).Background
+	fill, stroke := color, theme.TokensOf().Background
 	if spec != nil {
 		radius = spec.Radius
 		if !finite(float64(radius)) || radius <= 0 {
@@ -241,15 +236,24 @@ func chartBuildDot(c *ui.Context, p ChartProps, j, i int, point chartGeometryDat
 	if spec != nil {
 		outer += width / 2
 	}
-	mark := chart.Point(c.Key(chartDotKey{j, i, active}), d.X, d.Y, 2*outer, 2*outer).Radius(outer).Background(fill).Border(width, stroke).IgnoreInput(true).AccessHidden(true)
+	var mark ui.Element
+	if len(position) == 0 {
+		mark = chart.Point(d.X, d.Y, 2*outer, 2*outer)
+	} else {
+		mark = ui.Box().Style(style.Position(style.Absolute), style.Width(2*outer), style.Height(2*outer),
+			style.Left(func() style.Length { return style.Percent(position[0]().X * 100) }),
+			style.Top(func() style.Length { return style.Percent((1 - position[0]().Y) * 100) }),
+			style.X(-outer), style.Y(-outer))
+	}
+	mark.Key(chartDotKey{j, i, active}).Style(style.Radius(outer), style.Background(fill), style.BorderWidth(width), style.BorderColor(stroke)).IgnoreInput(true).AccessHidden(true)
 	if spec != nil && spec.Content != nil {
-		spec.Content(c, d, mark)
+		spec.Content(d, mark)
 	}
 }
 
 type chartDataLabelKey struct{ Series, Label, Index int }
 
-func chartBuildLabels(c *ui.Context, p ChartProps, j int, plan chartGeometryPlan, selected int, color ui.Color) {
+func chartBuildLabels(p ChartProps, j int, plan chartGeometryPlan, selected int, color style.Color) {
 	for k, spec := range p.Series[j].Style.Labels {
 		for i, point := range plan.points {
 			if i >= len(p.Series[j].Values) || !finite(p.Series[j].Values[i]) {
@@ -260,11 +264,11 @@ func chartBuildLabels(c *ui.Context, p ChartProps, j int, plan chartGeometryPlan
 				continue
 			}
 			d := chartDatum(p, j, i, point, color, selected)
-			x, y, h, v, dx, dy := d.X, d.Y, ui.Center, ui.End, float32(0), float32(0)
+			x, y, h, v, dx, dy := d.X, d.Y, style.Center, style.End, float32(0), float32(0)
 			offset := chartNonnegative(spec.Offset, 5)
 			negativeHeight := p.Kind == BarChart && !horizontalBars(p) && point.v[3] < point.v[2]
 			if negativeHeight {
-				v, dy = ui.Start, offset
+				v, dy = style.Start, offset
 			} else {
 				dy = -offset
 			}
@@ -276,14 +280,14 @@ func chartBuildLabels(c *ui.Context, p ChartProps, j int, plan chartGeometryPlan
 				}
 				switch spec.Position {
 				case ChartLabelInsideLeft:
-					x, y, h, v, dx, dy = left, 1-(top+bottom)/2, ui.Start, ui.Center, offset, 0
+					x, y, h, v, dx, dy = left, 1-(top+bottom)/2, style.Start, style.Center, offset, 0
 					if right < left {
-						h, dx = ui.End, -offset
+						h, dx = style.End, -offset
 					}
 				case ChartLabelRight:
-					x, y, h, v, dx, dy = right, 1-(top+bottom)/2, ui.Start, ui.Center, offset, 0
+					x, y, h, v, dx, dy = right, 1-(top+bottom)/2, style.Start, style.Center, offset, 0
 					if right < left {
-						h, dx = ui.End, -offset
+						h, dx = style.End, -offset
 					}
 				default:
 					x, y = (left+right)/2, 1-top
@@ -293,22 +297,22 @@ func chartBuildLabels(c *ui.Context, p ChartProps, j int, plan chartGeometryPlan
 			if !finite(float64(font)) || font <= 0 {
 				font = 12
 			}
-			textColor := theme.TokensOf(c).Foreground
+			textColor := theme.TokensOf().Foreground
 			if spec.Color != nil {
 				textColor = *spec.Color
 			}
-			chart.Anchor(c.Key(chartDataLabelKey{j, k, i}), x, y, h, v, func() {
-				ui.Box(c).Translate(dx, dy).FontSize(font).TextColor(textColor).Children(func() {
+			chart.Anchor(x, y, h, v, func() {
+				ui.Box().Key(chartDataLabelKey{j, k, i}).Style(style.Translate(dx, dy), style.FontSize(font), style.TextColor(textColor)).Children(func() {
 					if spec.Content != nil {
-						spec.Content(c, d)
+						spec.Content(d)
 					} else {
 						var text string
 						if spec.Formatter != nil {
 							text = spec.Formatter(d)
 						} else {
-							text = chartNumberLabel(chartNumberLocale(c), chartFormat(d.Value))
+							text = chartNumberLabel(chartNumberLocale(), chartFormat(d.Value))
 						}
-						ui.Text(c, text).NoWrap()
+						ui.Text(text).Style(style.NoWrap(true))
 					}
 				})
 			}).IgnoreInput(true).AccessHidden(true)

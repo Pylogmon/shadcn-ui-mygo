@@ -33,12 +33,12 @@ func TestGalleryNavigationAndTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Advance(300 * time.Millisecond)
-	if !s.Dialog {
+	if !signalField(&s.Dialog).Peek() {
 		t.Fatal("dialog did not open")
 	}
 	r.Key(0, ui.KeyEscape)
 	r.Advance(300 * time.Millisecond)
-	if s.Dialog {
+	if signalField(&s.Dialog).Peek() {
 		t.Fatal("Escape did not close dialog")
 	}
 }

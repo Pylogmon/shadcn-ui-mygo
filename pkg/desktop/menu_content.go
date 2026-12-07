@@ -10,9 +10,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/typeahead"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -25,21 +27,32 @@ import (
 // siblings, so duplicate leaf keys in different submenus remain independent.
 // Empty MenuItem keys get a positional identity for navigation only.
 type MenuState struct {
-	Path, Highlighted  []string
-	ActiveDepth        int
-	Chosen             string
-	ChosenPath         []string
-	search             menuTypeahead
-	focus, reveal      bool
-	pointerOver        bool
-	pointerX, pointerY float32
-	wasOpen            bool
-	contextAnchor      ui.Rect
-	contextKeyboard    bool
-	contextFocus       ui.Handle
+	Path, Highlighted []string
+	ActiveDepth       int
+	Chosen            string
+	ChosenPath        []string
+	search            menuTypeahead
+	focus, reveal     bool
+	revision          *ui.Signal[uint64]
+	contextAnchor     ui.Rect
+	contextKeyboard   bool
+	contextFocus      ui.Element
 }
 
-func (s *MenuState) Reset() { *s = MenuState{focus: true} }
+func menuPathKey(path []string) string { return fmt.Sprintf("%q", path) }
+
+func (s *MenuState) signal() *ui.Signal[uint64] {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(uint64(0))
+	}
+	return s.revision
+}
+
+func (s *MenuState) Reset() {
+	revision := s.signal()
+	*s = MenuState{focus: true, revision: revision}
+	revision.Update(func(n uint64) uint64 { return n + 1 })
+}
 
 type menuTypeahead struct {
 	prefix, panel, start string
@@ -48,32 +61,39 @@ type menuTypeahead struct {
 }
 
 type MenuContentProps struct {
-	selectList       bool
-	kind             menuKind
-	layout           menuLayout
-	submenuMinWidth  float32
-	inputItems       func() ([]overlay.MenuItem, bool)
+	selectList      bool
+	kind            menuKind
+	layout          menuLayout
+	layoutSource    func() menuLayout
+	submenuMinWidth float32
+	inputItems      func() ([]overlay.MenuItem, bool)
+	widthSource     func() float32
+	// ItemsSource supplies retained menu data, including disabled items and submenus.
+	ItemsSource      func() []overlay.MenuItem
 	onClose          func(selected bool)
 	Label            string
 	Width, MaxHeight float32
 	// ItemHeight is the full row height in DIPs, including custom ItemContent.
 	// Positive finite values override the style's font-aware default. Group labels and
 	// separators keep their own metrics. Match custom row heights to their content.
-	ItemHeight  float32
-	FontSize    float32
-	NoAutoFocus bool
+	ItemHeight float32
+	// ItemHeightSource follows a caller-controlled row height.
+	ItemHeightSource func() float32
+	FontSize         float32
+	NoAutoFocus      bool
 	// KeepOpenOnSelect prevents closing for every row. By default actions close
 	// and checkbox/radio rows stay open; MenuItem.CloseOnSelect overrides a row.
-	KeepOpenOnSelect bool
-	OnChoose         func(string)
-	OnClose          func()
+	KeepOpenOnSelect       bool
+	KeepOpenOnSelectSource func() bool
+	OnChoose               func(string)
+	OnClose                func()
 	// OnSwitch receives -1/1 for a logical previous/next top-level menu when
 	// a horizontal key has no submenu action. Menubars use it across windows.
 	OnSwitch func(delta int)
 	// OnTab replaces the default Tab close path, allowing a compound menubar
 	// to restore its parent focus and then select an explicit adjacent target.
 	OnTab       func(backward bool)
-	ItemContent func(*ui.Context, overlay.MenuItem)
+	ItemContent func(overlay.MenuItem)
 }
 
 func (p MenuContentProps) close(selected bool) {
@@ -88,12 +108,10 @@ const menuIconSize = 16
 
 // panelIntrinsicWidth uses the same text, padding and adornments as the
 // standard MenuContent rows. The caller supplies the source panel's minimum.
-func (m menuLayout) panelIntrinsicWidth(c *ui.Context, items []overlay.MenuItem, minimum float32) float32 {
+func (m menuLayout) panelIntrinsicWidth(items []overlay.MenuItem, minimum float32) float32 {
 	width := minimum
-	font := theme.FontsOf(c).Body
 	measure := func(label string, size float32, weight int, spacing float32) float32 {
-		width, _ := c.MeasureText(0, ui.Span{Text: label, Font: font, Size: size, Weight: weight, LetterSpacing: spacing})
-		return width
+		return ui.ShapeText(label, style.Of(style.Font(m.fontFamily), style.FontSize(size), style.FontWeight(style.Weight(weight)), style.LetterSpacing(spacing)), 0).Width
 	}
 	group := ""
 	for _, item := range items {
@@ -103,14 +121,14 @@ func (m menuLayout) panelIntrinsicWidth(c *ui.Context, items []overlay.MenuItem,
 		if item.Group != "" && item.Group != group {
 			group = item.Group
 			size := m.font * m.captionFont / m.rowFont
-			label, spacing := menuDisplayText(c, group, size, m.uppercaseCaption)
+			label, spacing := menuDisplayText(group, size, m.uppercaseCaption, m.locale)
 			caption := measure(label, size, m.captionWeight, spacing) + 2*m.panelPadding + 2*m.captionX
 			if item.GroupInset {
 				caption += m.inset - m.captionX
 			}
 			width = max(width, caption)
 		}
-		label, spacing := menuDisplayText(c, item.Label, m.font, m.uppercaseRow)
+		label, spacing := menuDisplayText(item.Label, m.font, m.uppercaseRow, m.locale)
 		row := measure(label, m.font, m.rowWeight, spacing) + 2*m.panelPadding + 2*m.rowX
 		if item.Inset {
 			row += m.inset - m.rowX
@@ -261,7 +279,7 @@ func menuActivate(state *MenuState, items []overlay.MenuItem, depth int, p MenuC
 		return
 	}
 	if item.Checked != nil {
-		*item.Checked = !*item.Checked
+		item.Checked.Set(!item.Checked.Peek())
 	} else if item.Radio {
 		for i := range list {
 			if list[i].Radio && list[i].Group == item.Group {
@@ -278,7 +296,11 @@ func menuActivate(state *MenuState, items []overlay.MenuItem, depth int, p MenuC
 	if item.CloseOnSelect != nil {
 		closeOnSelect = *item.CloseOnSelect
 	}
-	if closeOnSelect && !p.KeepOpenOnSelect {
+	keepOpen := p.KeepOpenOnSelect
+	if p.KeepOpenOnSelectSource != nil {
+		keepOpen = p.KeepOpenOnSelectSource()
+	}
+	if closeOnSelect && !keepOpen {
 		p.close(true)
 	}
 }
@@ -319,58 +341,67 @@ func menuDoubleInitial(item overlay.MenuItem) bool {
 	return width < len(item.Label) && unicode.ToLower(first) == unicode.ToLower(second)
 }
 
-func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps, rtl bool, ev ui.InputEvent) bool {
+func menuSearch(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps, now time.Time) ([]overlay.MenuItem, int, string) {
+	levels := menuLevels(state, items)
+	depth = max(0, min(depth, len(levels)-1))
+	timeout := 500 * time.Millisecond
+	if p.selectList {
+		timeout = 750 * time.Millisecond
+	}
+	path := ""
+	if depth > 0 {
+		path = menuPathKey(state.Path[:depth])
+	}
+	if elapsed := now.Sub(state.search.at); elapsed < 0 || elapsed >= timeout || path != state.search.panel {
+		state.search.prefix = ""
+	}
+	return levels[depth], depth, path
+}
+
+func menuText(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps, text string, now time.Time) bool {
 	if p.inputItems != nil {
 		var open bool
 		items, open = p.inputItems()
 		if !open {
-			return ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText
+			return true
 		}
 	}
-	if ev.Kind == ui.InputKeyUp && ev.Key == ui.KeySpace {
-		state.search.ignoreSpaceText = false
-	}
-	if ev.Kind != ui.InputKeyDown && ev.Kind != ui.InputText {
-		return false
-	}
-	// MyGo keeps routing to the committed panel until the next build. Follow
-	// the focus requested by an earlier event in this batch.
 	if state.focus {
 		depth = state.ActiveDepth
 	}
-	levels := menuLevels(state, items)
-	depth = max(0, min(depth, len(levels)-1))
-	list := levels[depth]
-	timeout := 500 * time.Millisecond // Base UI Menu passes TYPEAHEAD_RESET_MS.
-	if p.selectList {
-		timeout = 750 * time.Millisecond
-	}
-	search := &state.search
-	panel := ""
-	if depth > 0 {
-		panel = menuPathKey(state.Path[:depth])
-	}
-	if elapsed := ev.Time.Sub(search.at); elapsed < 0 || elapsed >= timeout || panel != search.panel {
-		search.prefix = ""
-	}
-	if ev.Kind == ui.InputText {
-		if search.ignoreSpaceText && ev.Text == " " {
-			search.ignoreSpaceText = false
-			return true
-		}
-		search.ignoreSpaceText = false
-		text := strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return -1
-			}
-			return r
-		}, ev.Text)
-		if text == "" || search.prefix == "" && strings.TrimSpace(text) == "" {
-			return false
-		}
-		state.matchTypeahead(list, depth, panel, text, ev.Time)
+	list, depth, path := menuSearch(state, items, depth, p, now)
+	if state.search.ignoreSpaceText && text == " " {
+		state.search.ignoreSpaceText = false
 		return true
 	}
+	state.search.ignoreSpaceText = false
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+	if text == "" || state.search.prefix == "" && strings.TrimSpace(text) == "" {
+		return false
+	}
+	state.matchTypeahead(list, depth, path, text, now)
+	return true
+}
+
+func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuContentProps, rtl bool, ev ui.KeyEvent, now time.Time) bool {
+	if p.inputItems != nil {
+		var open bool
+		items, open = p.inputItems()
+		if !open {
+			return true
+		}
+	}
+	if state.focus {
+		depth = state.ActiveDepth
+	}
+	list, depth, panel := menuSearch(state, items, depth, p, now)
+	search := &state.search
+	search.ignoreSpaceText = false
 	if ev.Mods != 0 && !(ev.Key == ui.KeyTab && ev.Mods == ui.Shift) {
 		return false
 	}
@@ -436,7 +467,7 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 	case ui.KeySpace:
 		if search.prefix != "" {
 			// Consume the key before activation and ignore its paired text event.
-			state.matchTypeahead(list, depth, panel, " ", ev.Time)
+			state.matchTypeahead(list, depth, panel, " ", now)
 			search.ignoreSpaceText = true
 			return true
 		}
@@ -463,415 +494,553 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 	return false
 }
 
-// MenuContent lays out real, measured native controls; it never creates an
-// absolute in-window menu overlay. Adjacent submenu panels therefore contribute
-// to a Flyout's FitContent size and may extend beyond its parent window.
-func MenuContent(c *ui.Context, state *MenuState, items []overlay.MenuItem, p MenuContentProps) ui.Element {
+type menuPanelView struct {
+	path          []string
+	list          *ui.Signal[[]overlay.MenuItem]
+	live          *ui.Signal[bool]
+	width, offset *ui.Signal[float32]
+	label         *ui.Signal[string]
+	element       ui.Element
+	rows          map[string]ui.Element
+}
+
+type menuRowView struct {
+	key, group string
+	item       overlay.MenuItem
+}
+
+func menuRows(list []overlay.MenuItem) []menuRowView {
+	rows := make([]menuRowView, 0, len(list))
+	group := ""
+	for i, item := range list {
+		row := menuRowView{key: menuItemKey(item, i), item: item}
+		if !item.Separator && item.Group != "" && item.Group != group {
+			group, row.group = item.Group, item.Group
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// MenuContent mounts a retained panel for each open submenu path.
+// Retiring panels keep their geometry and custom controls until exit completes.
+func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps) ui.Element {
+	c := ui.Current()
 	if state == nil {
-		panic("desktop: MenuContent requires caller-owned MenuState")
+		panic("desktop: MenuContent requires a MenuState")
+	}
+	if p.ItemsSource != nil {
+		items = p.ItemsSource()
 	}
 	if !menuDimensionsFinite(p.Width, p.MaxHeight, items) {
 		panic("desktop: menu dimensions must be finite")
 	}
-	menu := theme.MenuOf(c)
+	revision := state.signal()
+	state.focus = state.focus || state.ActiveDepth > 0
+	menu := theme.MenuOf()
 	t := &menu.Tokens
 	selectProfile := selectstyle.Of(t.Style)
-	levels := menuLevels(state, items)
-	width := p.Width
+	width, maxHeight := p.Width, p.MaxHeight
 	if width <= 0 {
 		width = 192
 	}
-	maxHeight := p.MaxHeight
 	if maxHeight <= 0 {
 		maxHeight = 480
 	}
+	rootWidth := p.widthSource
+	if rootWidth == nil {
+		rootWidth = func() float32 { return width }
+	}
+	frame := menuFrameOf()
 	layout := p.layout
 	if layout.font <= 0 {
-		layout = resolveMenuLayout(c, p)
+		layout = resolveMenuLayout(p)
+	}
+	readLayout := p.layoutSource
+	if readLayout == nil {
+		readLayout = menuLayoutSource(p)
 	}
 	fontSize := layout.font
-	widthForPath := func(path []string) float32 {
-		return layout.pathWidth(c, items, path, width, p.submenuMinWidth)
-	}
-	viewportHeight := layout.viewport(maxHeight)
+	rowHeight := func() float32 { return readLayout().itemHeight }
+	viewportHeight := func() float32 { return readLayout().viewport(maxHeight) }
 	label := p.Label
 	if label == "" {
 		label = "Menu"
 	}
-	// Only the individual panels paint a surface. This theme/measurement
-	// wrapper stays transparent while those panels animate independently.
-	root := ui.Themed(c, menu.Theme()).Background(ui.Transparent).Row().Gap(4).AlignItems(ui.Start).Role(ui.RoleGroup).Label(label)
-	x, y, over := root.PointerPosition()
-	moved := over && (!state.pointerOver || state.pointerX != x || state.pointerY != y)
-	state.pointerOver, state.pointerX, state.pointerY = over, x, y
-	rtl := c.Direction() == ui.RightToLeft
-	frame := menuFrameOf(c)
-	panels := ui.Local(root, menuPanelsKey{}, func() menuPanels { return menuPanels{} })
-	if panels.anchors == nil {
-		panels.anchors = make(map[string]ui.Rect)
+	direction := ui.NewSignal(c.Direction())
+	directionFrom := c.Direction
+	if frame.direction != nil {
+		directionFrom = frame.direction
 	}
-	seenAnchors := make(map[string]bool)
-	panels.sync(state, len(levels), frame.closing)
-	subAttachment := popupAttachment{side: popupSideRight, x: .5, y: .5}
-	if rtl {
-		subAttachment.side, subAttachment.x = popupSideLeft, 1
+	ui.Watch(directionFrom, func(value, _ ui.Direction) { direction.Set(value) })
+	heightOf := func(panel *menuPanelView) float32 {
+		return readLayout().contentHeight(panel.list.Get())
 	}
-	// Resolve retained paths against today's items. A removed/disabled ancestor
-	// cancels that panel immediately; no old item or callback is kept alive.
-	kept := panels.panels[:0]
-	maxDepth := 0
-	for _, presence := range panels.panels {
-		list := menuAtPath(items, presence.path, len(presence.path))
-		valid := len(list) > 0
-		for depth, key := range presence.path {
-			ancestors := menuAtPath(items, presence.path, depth)
-			index := menuItemIndex(ancestors, key)
-			if index < 0 || !menuEnabled(ancestors[index]) {
-				valid = false
-				break
+	inventory := ui.NewSignalFunc([]*menuPanelView(nil), nil)
+	panels := make(map[string]*menuPanelView)
+	envelopeWidth := func() float32 {
+		byDepth := make([]float32, 0, len(inventory.Get()))
+		for _, panel := range inventory.Get() {
+			depth := len(panel.path)
+			for len(byDepth) <= depth {
+				byDepth = append(byDepth, 0)
+			}
+			width := panel.width.Get()
+			if depth == 0 {
+				width = rootWidth()
+			}
+			byDepth[depth] = max(byDepth[depth], width)
+		}
+		sum := float32(0)
+		for _, width := range byDepth {
+			sum += width
+		}
+		return sum + 4*float32(max(0, len(byDepth)-1))
+	}
+	envelopeHeight := func() float32 {
+		height := float32(0)
+		for _, panel := range inventory.Get() {
+			padding := readLayout().panelPadding + 1
+			height = max(height, min(heightOf(panel), viewportHeight())+2*padding)
+		}
+		return height
+	}
+	root := ui.Themed(menu.Theme()).Style(style.Background(style.Transparent), style.Width(envelopeWidth), style.Height(envelopeHeight)).
+		Role(ui.RoleGroup).Label(label)
+	active := func() bool {
+		if p.inputItems == nil {
+			return true
+		}
+		_, open := p.inputItems()
+		return open
+	}
+	notify := func() {
+		revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+	removePanel := func(panel *menuPanelView) {
+		if panels[menuPathKey(panel.path)] != panel {
+			return
+		}
+		delete(panels, menuPathKey(panel.path))
+		inventory.Set(slices.DeleteFunc(slices.Clone(inventory.Peek()), func(item *menuPanelView) bool { return item == panel }))
+	}
+	isPathAvailable := func(items []overlay.MenuItem, path []string) bool {
+		for _, key := range path {
+			index := menuItemIndex(items, key)
+			if index < 0 || !menuEnabled(items[index]) || len(items[index].Children) == 0 {
+				return false
+			}
+			items = items[index].Children
+		}
+		return true
+	}
+	focusPanel := func() {
+		depth := min(max(0, state.ActiveDepth), len(state.Path))
+		panel := panels[menuPathKey(state.Path[:depth])]
+		if panel == nil || !panel.element.Valid() || !panel.live.Peek() {
+			return
+		}
+		if state.focus {
+			panel.element.Focus()
+			state.focus = !panel.element.Focused()
+		}
+		if depth < len(state.Highlighted) {
+			row := panel.rows[state.Highlighted[depth]]
+			panel.element.ActiveDescendant(row)
+			if state.reveal && row.Valid() {
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 			}
 		}
-		if !valid {
-			continue
-		}
-		presence.pose = presence.tween.update(c, presence.live, subAttachment, !theme.MenuOf(c).Animated())
-		if !presence.live && presence.pose.opacity <= 0 {
-			continue
-		}
-		kept = append(kept, presence)
-		maxDepth = max(maxDepth, len(presence.path))
+		state.reveal = false
 	}
-	clear(panels.panels[len(kept):])
-	panels.panels = kept
-	// Retiring siblings overlap in one column. Reserve their maximum envelope,
-	// while every live panel retains its current owner's actual width.
-	depthWidths := make([]float32, maxDepth+1)
-	depthWidths[0] = width
-	for _, presence := range panels.panels {
-		panelWidth := widthForPath(presence.path)
-		if !presence.live {
-			panelWidth = max(panelWidth, presence.bounds.W)
+	type itemSnapshot struct{ items []overlay.MenuItem }
+	readItems := ui.NewMemo(func() *itemSnapshot {
+		if p.ItemsSource != nil {
+			return &itemSnapshot{p.ItemsSource()}
 		}
-		depth := len(presence.path)
-		depthWidths[depth] = max(depthWidths[depth], panelWidth)
+		return &itemSnapshot{items}
+	})
+	type menuInputSnapshot struct {
+		items    *itemSnapshot
+		width    float32
+		revision uint64
+		metrics  menuLayout
 	}
-	var pendingFocusPath string
-	root.Children(func() {
-		rootPanelBounds := ui.Rect{}
-		submenuOwners := make(map[string]ui.Element)
-		renderPanel := func(depth int, list []overlay.MenuItem, path []string, presence *menuPanelPresence, live bool, highlight string) {
+	var previousPath []string
+	ui.Watch(func() menuInputSnapshot {
+		return menuInputSnapshot{items: readItems.Get(), width: rootWidth(), revision: revision.Get(), metrics: readLayout()}
+	}, func(snapshot, previous menuInputSnapshot) {
+		dataChanged := snapshot.items != previous.items
+		if !dataChanged && snapshot.width == previous.width && snapshot.metrics == previous.metrics && slices.Equal(previousPath, state.Path) {
+			focusPanel()
+			return
+		}
+		if !menuDimensionsFinite(snapshot.width, maxHeight, snapshot.items.items) {
+			return
+		}
+		items = snapshot.items.items
+		path := slices.Clone(state.Path)
+		highlight := slices.Clone(state.Highlighted)
+		levels := menuLevels(state, items)
+		if !slices.Equal(path, state.Path) || !slices.Equal(highlight, state.Highlighted) {
+			notify()
+		}
+		if previous.items != nil && len(levels)-1 < len(previousPath) {
+			state.focus = true
+		}
+		current := make([]*menuPanelView, 0, len(levels))
+		offset := float32(0)
+		for depth, level := range levels {
+			path := slices.Clone(state.Path[:depth])
+			pathKey := menuPathKey(path)
+			panel := panels[pathKey]
+			panelWidth := snapshot.width
 			panelLabel := label
 			if depth > 0 {
+				minimum := p.submenuMinWidth
+				if minimum > 0 {
+					minimum = snapshot.metrics.submenuMin
+				}
+				panelWidth = snapshot.metrics.pathWidth(items, path, snapshot.width, minimum)
 				panelLabel = listLabel(items, path, depth)
 			}
-			panelWidth := widthForPath(path)
-			role := ui.RoleMenu
-			if p.selectList {
-				role = ui.RoleListBox
-			}
-			pathKey := menuPathKey(path)
-			panel := ui.Column(c.Key(menuPanelKey(pathKey))).Width(panelWidth).Padding(layout.panelPadding).Role(role).Label(panelLabel).InputMethod(live).TabStop(live && depth == state.ActiveDepth)
-			windowsShadow := runtime.GOOS == "windows" && frame.active && menu.Backdrop(c) == theme.MenuOpaque
-			if p.selectList {
-				selectProfile.Panel(c, panel, menu, windowsShadow)
+			if panel == nil {
+				panel = &menuPanelView{path: path, list: ui.NewSignalFunc(level, nil), live: ui.NewSignal(true),
+					width: ui.NewSignal(panelWidth), offset: ui.NewSignal(offset), label: ui.NewSignal(panelLabel), rows: make(map[string]ui.Element)}
+				panels[pathKey] = panel
 			} else {
-				layout.surface(c, panel, menu, depth > 0 && p.kind == contextMenu, windowsShadow)
-			}
-			if live {
-				panel.Focusable()
-				panel.HandleInput(func(ev ui.InputEvent) bool { return menuInput(state, items, depth, p, rtl, ev) })
-				if owner := submenuOwners[pathKey]; owner.Valid() {
-					owner.Expanded(true).Controls(panel)
+				if dataChanged {
+					panel.list.Set(level)
 				}
-			} else {
-				panel.Disabled(true).DimDisabled(false).IgnoreInput(true).AccessHidden(true)
+				panel.width.Set(panelWidth)
+				panel.offset.Set(offset)
+				panel.label.Set(panelLabel)
+				panel.live.Set(true)
 			}
-			if depth == 0 && frame.active {
-				attachment := frame.attachment
-				if frame.geometry.known {
-					geometry := frame.geometry
-					bounds := panel.LayoutBounds()
-					if bounds.W > 0 && bounds.H > 0 {
-						geometry.content.X += bounds.X * c.Zoom()
-						geometry.content.Y += bounds.Y * c.Zoom()
-						geometry.content.W, geometry.content.H = bounds.W*c.Zoom(), bounds.H*c.Zoom()
-					} else {
-						geometry.content.W = width * c.Zoom()
-						geometry.content.H = layout.panelHeight(list, maxHeight) * c.Zoom()
-						if rtl {
-							geometry.content.X += frame.geometry.content.W - geometry.content.W
-						}
-					}
-					padding := float32(5)
-					if geometry.context {
-						padding = 0
-					}
-					attachment = popupAttachmentForSide(geometry.anchor, geometry.content, frame.attachment.side, padding)
+			current = append(current, panel)
+			offset += panelWidth + 4
+		}
+		for _, panel := range inventory.Peek() {
+			if !slices.Contains(current, panel) {
+				if !isPathAvailable(items, panel.path) || !menu.Animated() || motion.Reduced() {
+					delete(panels, menuPathKey(panel.path))
+					continue
 				}
-				popupApplyPose(panel, frame.pose, attachment)
+				panel.live.Set(false)
+				current = append(current, panel)
 			}
-			if depth == 0 {
-				rootPanelBounds = panel.LayoutBounds()
-			}
-			if presence != nil {
-				// A retiring wider ancestor may reserve more space than this path
-				// needs. Correct that space along logical start, including RTL.
-				offset := float32(0)
-				for level := 0; level < depth; level++ {
-					offset += widthForPath(path[:level]) - depthWidths[level]
-				}
-				panel.Absolute().Start(offset).Top(0)
-				attachment := subAttachment
-				content := presence.bounds
-				if content.W <= 0 {
-					content = ui.Rect{X: rootPanelBounds.X, Y: rootPanelBounds.Y, W: panelWidth, H: layout.panelHeight(list, maxHeight)}
-					if rtl {
-						for level := 1; level <= depth; level++ {
-							content.X -= widthForPath(path[:level]) + 4
-						}
-					} else {
-						for level := 0; level < depth; level++ {
-							content.X += widthForPath(path[:level]) + 4
-						}
-					}
-				}
-				content.W = panelWidth
-				if anchor, ok := panels.anchors[pathKey]; ok {
-					attachment = popupAttachmentForSide(anchor, content, subAttachment.side, 5)
-				}
-				popupApplyPose(panel, presence.pose, attachment)
-				if bounds := panel.LayoutBounds(); bounds.W > 0 && bounds.H > 0 {
-					if !presence.live {
-						// Keep the full retiring envelope even if its owner is
-						// resized again before the exit animation completes.
-						bounds.W = max(bounds.W, presence.bounds.W)
-					}
-					presence.bounds = bounds
-				}
-			}
-			if live && !p.NoAutoFocus && depth == 0 {
-				panel.AutoFocus()
-			}
-			if live && !p.NoAutoFocus && depth == state.ActiveDepth && !root.FocusWithin() {
-				panel.Focus()
-			}
-			if live && state.focus && depth == state.ActiveDepth {
-				panel.Focus()
-				if pendingFocusPath == pathKey {
-					pendingFocusPath = ""
-				}
-			}
-			panel.Children(func() {
-				height := layout.contentHeight(list)
-				bodyWidth := max(0, panelWidth-2*layout.panelPadding)
-				body := ui.Column(c).Width(bodyWidth)
-				if height > viewportHeight {
-					body = ui.Scroll(c).Width(bodyWidth).Height(viewportHeight)
-				}
-				body.Children(func() {
-					group := ""
-					for i, item := range list {
-						key := menuItemKey(item, i)
-						if item.Separator {
-							ui.Box(c.Key(key)).Height(1).Margin(layout.separatorY, -min(layout.separatorX, layout.panelPadding)).Background(menu.Separator()).Role(ui.RoleSeparator)
-							continue
-						}
-						if item.Group != "" && item.Group != group {
-							group = item.Group
-							var caption ui.Element
-							if p.selectList {
-								caption = selectProfile.Caption(c, group, fontSize, t.MutedForeground)
-							} else {
-								size := fontSize * layout.captionFont / layout.rowFont
-								label, spacing := menuDisplayText(c, group, size, layout.uppercaseCaption)
-								color := t.PopoverForeground
-								if layout.captionMuted {
-									color = t.MutedForeground
-								}
-								caption = ui.Text(c, label).Label(group).Padding(layout.captionY, layout.captionX).FontSize(size).LineHeight(layout.captionLine()).FontWeight(layout.captionWeight).LetterSpacing(spacing).TextColor(color)
-							}
-							if item.GroupInset {
-								caption.PaddingStart(layout.inset)
-							}
-						}
-						role := ui.RoleMenuItem
-						if item.Checked != nil {
-							role = ui.RoleMenuItemCheckBox
-						} else if item.Radio {
-							role = ui.RoleMenuItemRadio
-						}
-						if p.selectList {
-							role = ui.RoleOption
-						}
-						row := ui.Row(c.Key(key)).FillWidth().Height(layout.itemHeight).PaddingX(layout.rowX).Gap(layout.rowGap).Radius(t.Radius * layout.rowRadius).AlignItems(ui.Center).Role(role).Label(item.Label).Disabled(item.Disabled).FontSize(fontSize).LineHeight(layout.rowLine).FontWeight(layout.rowWeight).TextColor(t.PopoverForeground)
-						if item.Inset {
-							row.PaddingStart(layout.inset)
-						}
-						if item.Checked != nil || item.Radio {
-							row.PaddingEnd(layout.inset)
-						}
-						if p.selectList {
-							row.PaddingStart(selectProfile.RowStart).PaddingEnd(selectProfile.RowEnd).Gap(selectProfile.RowGap).
-								Radius(t.Radius * selectProfile.RowRadius).LineHeight(selectProfile.Line).FontWeight(selectProfile.RowWeight)
-						}
-						if menu.Animated() {
-							motion.ApplyTransition(c, row)
-						}
-						highlighted := key == highlight
-						if highlighted {
-							bg, fg := menu.Highlight(item.Destructive)
-							row.Background(bg).TextColor(fg)
-							if live && depth == state.ActiveDepth {
-								panel.ActiveDescendant(row)
-								if state.reveal {
-									row.ScrollIntoView()
-								}
-							}
-						}
-						if p.selectList {
-							row.Selected(item.Selected)
-						} else if item.Checked != nil {
-							row.Checked(*item.Checked)
-						} else if item.Radio {
-							row.Checked(item.Selected)
-						}
-						var submenuKey string
-						if len(item.Children) > 0 {
-							submenuKey = menuPathKey(append(slices.Clone(path), key))
-							seenAnchors[submenuKey] = true
-							if bounds := row.LayoutBounds(); bounds.W > 0 && bounds.H > 0 {
-								panels.anchors[submenuKey] = bounds
-							}
-							row.HasPopup(ui.PopupMenu)
-							if live && !item.Disabled {
-								submenuOwners[submenuKey] = row
-							}
-						}
-						if item.Destructive {
-							row.TextColor(t.Destructive)
-							if menu.Translucent() {
-								row.TextColor(t.AccentForeground)
-							}
-							if highlighted {
-								bg, fg := menu.Highlight(true)
-								row.Background(bg).TextColor(fg)
-							}
-						}
-						if item.Disabled {
-							row.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
-						}
-						row.Children(func() {
-							if item.Icon != nil {
-								ui.Icon(c, item.Icon).Size(menuIconSize, menuIconSize).AccessHidden(true)
-							}
-							if (item.Checked != nil && *item.Checked) || (item.Radio && item.Selected) {
-								size := float32(16)
-								if p.selectList {
-									size = selectProfile.Icon
-								}
-								ui.Box(c).Absolute().End(layout.rowX).TopPercent(50).Size(size, size).Translate(0, -size/2).Children(func() {
-									indicator.Check(c).Size(size, size).FontSize(size)
-								})
-							}
-							if p.ItemContent != nil {
-								ui.Column(c).Grow(1).MinWidth(0).Children(func() { p.ItemContent(c, item) })
-							} else {
-								label, spacing := menuDisplayText(c, item.Label, fontSize, layout.uppercaseRow)
-								ui.Text(c, label).Label(item.Label).Grow(1).MinWidth(0).SingleLine().LetterSpacing(spacing)
-							}
-							if item.Shortcut != "" {
-								shortcutColor := t.MutedForeground
-								if item.Destructive && menu.Translucent() {
-									shortcutColor = t.AccentForeground
-								}
-								size := fontSize * 12 / layout.rowFont
-								shortcut := ui.Text(c, item.Shortcut).FontSize(size).TextColor(shortcutColor)
-								if !p.selectList {
-									shortcut.LetterSpacing(size * .1)
-								}
-							}
-							if len(item.Children) > 0 {
-								angle := float32(-90)
-								if rtl {
-									angle = 90
-								}
-								indicator.ChevronDown(c).Rotate(angle)
-							}
-						})
-						hovered := row.Hovered()
-						if live && moved && hovered && !item.Disabled {
-							menuHighlight(state, depth, key, false)
-							if len(item.Children) > 0 {
-								menuOpenChild(state, items, depth, false)
-							} else if len(state.Path) > depth {
-								state.Path = state.Path[:depth]
-							}
-							c.Invalidate()
-						}
-						if live && row.Clicked() && !item.Disabled {
-							open := true
-							if p.inputItems != nil {
-								_, open = p.inputItems()
-							}
-							if open {
-								menuHighlight(state, depth, key, false)
-								menuActivate(state, items, depth, p)
-								if state.ActiveDepth == depth {
-									panel.Focus()
-									pendingFocusPath = ""
-								} else if submenuKey != "" {
-									pendingFocusPath = submenuKey
-								}
-								c.Invalidate()
-							}
-						}
-					}
-				})
+		}
+		inventory.Set(current)
+		previousPath = slices.Clone(state.Path)
+		focusPanel()
+	})
+	rowRole := func(item overlay.MenuItem) ui.AccessRole {
+		switch {
+		case p.selectList:
+			return ui.RoleOption
+		case item.Checked != nil:
+			return ui.RoleMenuItemCheckBox
+		case item.Radio:
+			return ui.RoleMenuItemRadio
+		default:
+			return ui.RoleMenuItem
+		}
+	}
+	render := func(view *menuPanelView) {
+		path, depth := view.path, len(view.path)
+		role := ui.RoleMenu
+		if p.selectList {
+			role = ui.RoleListBox
+		}
+		inert := func() bool { return !view.live.Get() }
+		panelPadding := func() float32 { return readLayout().panelPadding }
+		if depth > 0 {
+			ui.Show(inert, func() {
+				// A press over the departing panel should leave focus on the
+				// active submenu or parent while the old pixels fade.
+				ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.InsetStart(view.offset),
+					style.Width(view.width), style.Height(func() float32 { return min(heightOf(view), viewportHeight()) + 2*(panelPadding()+1) })).
+					KeepFocus().AccessHidden(true).OnClick(func() {})
 			})
 		}
-		highlight := ""
-		if len(state.Highlighted) > 0 {
-			highlight = state.Highlighted[0]
+		width := view.width.Get
+		if depth == 0 {
+			width = rootWidth
 		}
-		renderPanel(0, levels[0], nil, nil, !frame.closing, highlight)
-		for depth := 1; depth <= maxDepth; depth++ {
-			height := float32(0)
-			for _, presence := range panels.panels {
-				if len(presence.path) == depth {
-					list := menuAtPath(items, presence.path, depth)
-					height = max(height, layout.panelHeight(list, maxHeight))
-				}
-			}
-			ui.Box(c.Key(menuDepthKey(depth))).Width(depthWidths[depth]).Height(height).Children(func() {
-				for _, presence := range panels.panels {
-					if len(presence.path) == depth {
-						// Same-depth replacements overlap while the old panel leaves;
-						// they never widen the Flyout by another column.
-						live := presence.live && len(state.Path) >= depth && slices.Equal(presence.path, state.Path[:depth])
-						renderPanel(depth, menuAtPath(items, presence.path, depth), presence.path, presence, live, presence.highlight)
+		panel := ui.Column().Key(menuPanelKey(menuPathKey(path))).Style(style.Position(style.Absolute), style.Top(0), style.InsetStart(view.offset),
+			style.Width(width), style.Padding(panelPadding), style.MinHeight(func() float32 { return 2*panelPadding() + 2 }), style.When(view.live, style.ZIndex(1))).
+			Role(role).Label(view.label).Focusable().TabStop(depth == state.ActiveDepth).IgnoreInput(inert).AccessHidden(inert).Disabled(inert).DimDisabled(false)
+		view.element = panel
+		windowsShadow := runtime.GOOS == "windows" && frame.active && menu.Backdrop() == theme.MenuOpaque
+		if p.selectList {
+			selectProfile.Panel(panel, menu, windowsShadow)
+		} else {
+			layout.surface(panel, menu, depth > 0 && p.kind == contextMenu, windowsShadow)
+		}
+		if depth > 0 && menu.Animated() && !motion.Reduced() {
+			animation := ui.Animation{Duration: popupMotionDuration, Ease: popupMotionEase}
+			progress := ui.NewAnimated(0, animation)
+			panel.Style(style.Opacity(progress.Get), style.Scale(func() float32 { return .95 + .05*progress.Get() }),
+				style.Dynamic(func() style.Attr {
+					if direction.Get() == ui.RightToLeft {
+						return style.Origin(1, .25)
 					}
+					return style.Origin(0, .25)
+				}),
+				style.X(func() float32 {
+					if !view.live.Get() {
+						return 0
+					}
+					offset := float32(-8)
+					if direction.Get() == ui.RightToLeft {
+						offset = -offset
+					}
+					return offset * (1 - progress.Get())
+				}))
+			ui.Watch(view.live.Get, func(live, _ bool) {
+				value := float32(0)
+				if live {
+					value = 1
+				}
+				progress.Animate(value, animation)
+			})
+			ui.Watch(func() bool { return !view.live.Get() && progress.Settled() }, func(done, _ bool) {
+				if done {
+					removePanel(view)
+				}
+			})
+		}
+		if depth == state.ActiveDepth && !p.NoAutoFocus {
+			panel.AutoFocus()
+		}
+		panel.TextInputClient(&typeahead.Client{Commit: func(text string) {
+			if view.live.Peek() && active() && menuText(state, items, depth, p, text, c.Now()) {
+				notify()
+			}
+		}}).OnKey(func(ev ui.KeyEvent) bool {
+			if !view.live.Peek() || !active() || ev.Repeat && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
+				return true
+			}
+			if menuInput(state, items, depth, p, direction.Peek() == ui.RightToLeft, ev, c.Now()) {
+				notify()
+				return true
+			}
+			return false
+		})
+		ui.Watch(func() bool { revision.Get(); return view.live.Get() && depth == state.ActiveDepth }, func(at, _ bool) { panel.TabStop(at) })
+		panel.Children(func() {
+			body := ui.ScrollView().Style(style.Width(style.Fill), style.Height(func() float32 { return min(heightOf(view), viewportHeight()) }))
+			body.Children(func() {
+				ui.ForStore(func() []menuRowView { return menuRows(view.list.Get()) }, func(row menuRowView) string { return row.key }, func(store *ui.Store[menuRowView]) {
+					key, item := store.Get().key, store.Get().item
+					read := func() overlay.MenuItem { return store.Get().item }
+					if item.Separator {
+						ui.Box().Key(key).Style(style.Height(1), style.NoShrink(true), style.Dynamic(func() style.Attr {
+							metrics := readLayout()
+							return style.Margin(metrics.separatorY, -min(metrics.separatorX, metrics.panelPadding))
+						}), style.Background(menu.Separator())).Role(ui.RoleSeparator)
+						return
+					}
+					group := func() string { return store.Get().group }
+					ui.Show(func() bool { return group() != "" }, func() {
+						var caption ui.Element
+						if p.selectList {
+							caption = selectProfile.Caption(group(), fontSize, t.MutedForeground)
+						} else {
+							size := fontSize * layout.captionFont / layout.rowFont
+							locale := c.Locale()
+							title := func() string {
+								if layout.uppercaseCaption {
+									return cases.Upper(language.Make(locale)).String(group())
+								}
+								return group()
+							}
+							color := t.PopoverForeground
+							if layout.captionMuted {
+								color = t.MutedForeground
+							}
+							caption = ui.Text(title).Label(group).Style(style.Dynamic(func() style.Attr {
+								metrics := readLayout()
+								return style.Of(style.Padding(metrics.captionY, metrics.captionX), style.FontSize(metrics.font*metrics.captionFont/metrics.rowFont),
+									style.LineHeight(metrics.captionLine()), style.FontWeight(style.Weight(metrics.captionWeight)))
+							}), style.TextColor(color))
+							if layout.uppercaseCaption {
+								caption.Style(style.LetterSpacing(size * .05))
+							}
+						}
+						caption.Style(style.NoShrink(true), style.When(func() bool { return read().GroupInset }, style.PaddingStart(layout.inset)))
+					})
+					row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Height(rowHeight), style.NoShrink(true), style.Align(style.Center),
+						style.Dynamic(func() style.Attr {
+							metrics := readLayout()
+							return style.Of(style.Padding(0, metrics.rowX, 0, metrics.rowX), style.Gap(metrics.rowGap),
+								style.Radius(t.Radius*metrics.rowRadius), style.FontSize(metrics.font), style.LineHeight(metrics.rowLine), style.FontWeight(style.Weight(metrics.rowWeight)))
+						}), style.TextColor(t.PopoverForeground)).
+						Role(rowRole(item)).Label(func() string { return read().Label }).Disabled(func() bool { return read().Disabled }).TabStop(false)
+					row.Style(style.When(func() bool { return read().Inset }, style.PaddingStart(layout.inset)), style.When(func() bool { return read().Checked != nil || read().Radio }, style.PaddingEnd(layout.inset)))
+					if p.selectList {
+						row.Style(style.PaddingStart(selectProfile.RowStart), style.PaddingEnd(selectProfile.RowEnd), style.Gap(selectProfile.RowGap), style.Radius(t.Radius*selectProfile.RowRadius), style.LineHeight(selectProfile.Line), style.FontWeight(style.Weight(selectProfile.RowWeight)))
+					}
+					if menu.Animated() && !motion.Reduced() {
+						motion.ApplyTransition(row)
+					}
+					view.rows[key] = row
+					ui.OnCleanup(func() {
+						if view.rows[key] == row {
+							delete(view.rows, key)
+						}
+					})
+					highlighted := func() bool {
+						revision.Get()
+						return depth < len(state.Highlighted) && state.Highlighted[depth] == key
+					}
+					checked := func() bool {
+						item := read()
+						if item.Checked != nil {
+							return item.Checked.Get()
+						}
+						revision.Get()
+						index := menuItemIndex(view.list.Get(), key)
+						return item.Radio && index >= 0 && view.list.Get()[index].Selected
+					}
+					destructive := t.Destructive
+					if menu.Translucent() {
+						destructive = t.AccentForeground
+					}
+					row.Style(style.When(func() bool { return read().Destructive }, style.TextColor(destructive)))
+					row.Style(style.Dynamic(func() style.Attr {
+						if !highlighted() {
+							return style.Attr{}
+						}
+						bg, fg := menu.Highlight(read().Destructive)
+						return style.Of(style.Background(bg), style.TextColor(fg))
+					}))
+					if p.selectList {
+						row.AccessSelected(checked)
+					} else if item.Checked != nil || item.Radio {
+						row.Checked(checked)
+					}
+					if len(item.Children) > 0 {
+						subPath := append(slices.Clone(path), key)
+						submenu := menuPathKey(subPath)
+						row.HasPopup(ui.PopupMenu).Expanded(func() bool {
+							revision.Get()
+							return depth < len(state.Path) && state.Path[depth] == key
+						})
+						ui.Watch(func() ui.Element {
+							inventory.Get()
+							if child := panels[submenu]; child != nil && child.live.Get() {
+								return child.element
+							}
+							return ui.Element{}
+						}, func(target, _ ui.Element) { row.Controls(target) })
+					}
+					row.DimDisabled(false).Style(style.When(func() bool { return read().Disabled }, style.Opacity(.5), style.Cursor(style.CursorNotAllowed)))
+					row.Children(func() {
+						ui.DynamicOn(func() *ui.SVG { return read().Icon }, func(icon *ui.SVG) {
+							if icon != nil {
+								ui.Icon(icon).Style(style.Width(menuIconSize), style.Height(menuIconSize)).AccessHidden(true)
+							}
+						})
+						ui.Show(checked, func() {
+							size := float32(16)
+							if p.selectList {
+								size = selectProfile.Icon
+							}
+							ui.Box().Style(style.Position(style.Absolute), style.InsetEnd(layout.rowX), style.Top(style.Percent(50)), style.Width(size), style.Height(size), style.Y(-size/2)).
+								Children(func() {
+									indicator.Check().Style(style.Width(size), style.Height(size), style.FontSize(size)).AccessHidden(true)
+								})
+						})
+						if p.ItemContent != nil {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() { p.ItemContent(item) })
+						} else {
+							locale := c.Locale()
+							text := func() string {
+								if layout.uppercaseRow {
+									return cases.Upper(language.Make(locale)).String(read().Label)
+								}
+								return read().Label
+							}
+							label := ui.Text(text).Label(func() string { return read().Label }).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							if layout.uppercaseRow {
+								label.Style(style.LetterSpacing(fontSize * .05))
+							}
+						}
+						ui.Show(func() bool { return read().Shortcut != "" }, func() {
+							size := fontSize * 12 / layout.rowFont
+							shortcut := ui.Text(func() string { return read().Shortcut }).Style(style.FontSize(size), style.TextColor(t.MutedForeground))
+							if menu.Translucent() {
+								shortcut.Style(style.When(func() bool { return read().Destructive }, style.TextColor(t.AccentForeground)))
+							}
+							if !p.selectList {
+								shortcut.Style(style.LetterSpacing(size * .1))
+							}
+						})
+						ui.Show(func() bool { return len(read().Children) > 0 }, func() {
+							indicator.ChevronDown().Style(style.Rotate(func() float32 {
+								if direction.Get() == ui.RightToLeft {
+									return 90
+								}
+								return -90
+							}))
+						})
+					})
+					row.OnPointerMove(func(_, _ float32) {
+						current := read()
+						if !view.live.Peek() || !active() || current.Disabled || !isPathAvailable(readItems.Get().items, path) {
+							return
+						}
+						already := depth == state.ActiveDepth && depth < len(state.Highlighted) && state.Highlighted[depth] == key
+						if already && (len(current.Children) == 0 || depth < len(state.Path) && state.Path[depth] == key) {
+							return
+						}
+						menuHighlight(state, depth, key, false)
+						if len(current.Children) > 0 {
+							menuOpenChild(state, items, depth, false)
+						}
+						notify()
+					}).OnClick(func() {
+						if !view.live.Peek() || !active() || read().Disabled || !isPathAvailable(readItems.Get().items, path) {
+							return
+						}
+						menuHighlight(state, depth, key, false)
+						menuActivate(state, items, depth, p)
+						notify()
+					})
+				})
+			})
+		})
+		focusPanel()
+	}
+	root.Children(func() {
+		if panels := inventory.Peek(); len(panels) > 0 {
+			render(panels[0])
+		}
+		ui.For(func() []*menuPanelView {
+			panels := inventory.Get()
+			if len(panels) == 0 {
+				return nil
+			}
+			return panels[1:]
+		}, func(panel *menuPanelView) string { return menuPathKey(panel.path) }, render)
+	})
+	ui.Watch(active, func(open, previous bool) {
+		if open && !previous && !p.NoAutoFocus {
+			c.Post(func() {
+				if root.Valid() && active() {
+					state.focus = true
+					focusPanel()
 				}
 			})
 		}
 	})
-	// A row can open a submenu after layout chose which panels to build.
-	// Retain its focus and reveal request until that panel exists.
-	state.focus = pendingFocusPath != "" && state.ActiveDepth > 0 && state.ActiveDepth <= len(state.Path) &&
-		pendingFocusPath == menuPathKey(state.Path[:state.ActiveDepth])
-	if !state.focus {
-		state.reveal = false
-	}
-	for key := range panels.anchors {
-		if !seenAnchors[key] {
-			delete(panels.anchors, key)
-		}
-	}
 	return root
 }
 
 // Each submenu can override the original fallback or size its standard rows.
 // Resolve the current owner on every independent child build.
-func (m menuLayout) pathWidth(c *ui.Context, items []overlay.MenuItem, path []string, fallback, minimum float32) float32 {
+func (m menuLayout) pathWidth(items []overlay.MenuItem, path []string, fallback, minimum float32) float32 {
 	var owner *overlay.MenuItem
 	for _, key := range path {
 		index := menuItemIndex(items, key)
@@ -888,7 +1057,7 @@ func (m menuLayout) pathWidth(c *ui.Context, items []overlay.MenuItem, path []st
 		return owner.SubmenuWidth
 	}
 	if minimum > 0 {
-		return m.panelIntrinsicWidth(c, items, minimum)
+		return m.panelIntrinsicWidth(items, minimum)
 	}
 	return fallback
 }

@@ -3,41 +3,37 @@ package desktop
 import (
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"math"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-// MenubarState belongs to one menubar in one parent window. Active is a stable
-// top-level item key; Open is controlled and is also cleared by Host cleanup.
+// MenubarState binds which top-level menu is active and whether it is open.
 type MenubarState struct {
-	Open   bool
-	Active string
+	Open   *ui.Signal[bool]
+	Active *ui.Signal[string]
+}
 
-	menu                   MenuState
-	chosen                 string
-	lastActive, focused    string
-	wasOpen                bool
-	contentStamp, revision uint64
-	triggers               map[string]*ui.Handle
-	pointerOver            bool
-	pointerX, pointerY     float32
-	pressedTrigger         string
-	pressCloses            bool
+func NewMenubarState(active string) *MenubarState {
+	return &MenubarState{Open: ui.NewSignal(false), Active: ui.NewSignal(active)}
 }
 
 type MenubarProps struct {
 	Items []overlay.MenubarItem
-	Label string
+	// ItemsSource supplies live triggers and submenu items to the retained bar.
+	ItemsSource func() []overlay.MenubarItem
+	Label       string
 	// Width is the shared panel width in DIPs. A positive MenubarItem.Width
 	// overrides it. With neither width set, standard rows size the panel
 	// with a 144-DIP minimum. Custom ItemContent defaults to 144 DIPs.
 	Width, MaxHeight float32
+	WidthSource      func() float32
 	// Placement is physical when specified. The default aligns below the
 	// active trigger at its reading-direction start edge.
 	Placement mygo.Placement
@@ -46,9 +42,10 @@ type MenubarProps struct {
 	// by ItemContent or callbacks without a structural item change.
 	Revision         uint64
 	KeepOpenOnSelect bool
-	ItemContent      func(*ui.Context, overlay.MenuItem)
+	ItemContent      func(overlay.MenuItem)
 	OnChoose         func(string)
 	OnDismiss        func()
+	OnError          func(error)
 	// OnTab runs after dismissing and restoring the parent trigger. Applications
 	// can focus an adjacent parent control with a stable Handle; MyGo has no
 	// cross-window Tab-forwarding API. Without it, the next Tab leaves the bar.
@@ -84,7 +81,7 @@ func menubarNext(items []overlay.MenubarItem, from, delta int) string {
 	return ""
 }
 
-func menubarPanelWidth(c *ui.Context, item overlay.MenubarItem, p MenubarProps, layout menuLayout) float32 {
+func menubarPanelWidth(item overlay.MenubarItem, p MenubarProps, layout menuLayout) float32 {
 	if item.Width > 0 {
 		return item.Width
 	}
@@ -92,365 +89,324 @@ func menubarPanelWidth(c *ui.Context, item overlay.MenubarItem, p MenubarProps, 
 		return p.Width
 	}
 	if p.ItemContent == nil {
-		return layout.panelIntrinsicWidth(c, item.Items, layout.rootMin)
+		return layout.panelIntrinsicWidth(item.Items, layout.rootMin)
 	}
 	return layout.rootMin
 }
 
-func (s *MenubarState) restore() {
-	if handle := s.triggers[s.Active]; handle != nil {
-		handle.Focus()
+// Menubar mounts one flyout and reanchors it as the active trigger changes.
+func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.Element, error) {
+	c := ui.Current()
+	if state == nil || key == "" {
+		return ui.Element{}, errors.New("desktop: Menubar needs state and a key")
 	}
-}
-
-// Menubar is a horizontal group of shadcn triggers with one independently
-// hosted Flyout. Keyboard and hover sibling switching reanchor that same native
-// surface. Submenu arrows take precedence over top-level switching.
-// OnChoose runs in the child event; the return reports the result once on the
-// next parent build. Applications should dispatch using one of these paths.
-func Menubar(c *ui.Context, h *Host, key string, s *MenubarState, p MenubarProps) (string, error) {
-	h = resolveHost(c, h)
-	if c == nil || !c.Valid() || key == "" || s == nil {
-		return "", errors.New("desktop: Menubar needs a live parent context, stable key and caller-owned state")
+	itemsSource := func() []overlay.MenubarItem { return p.Items }
+	if p.ItemsSource != nil {
+		source := ui.NewMemoFunc(p.ItemsSource, nil)
+		itemsSource = source.Get
 	}
-	result := s.chosen
-	s.chosen = ""
-	keys := make(map[string]bool, len(p.Items))
-	for i, item := range p.Items {
-		id := menubarKey(item, i)
-		if keys[id] {
-			s.Open, s.wasOpen = false, false
-			if h != nil {
-				h.Close(key)
+	widthSource := p.WidthSource
+	if widthSource == nil {
+		widthSource = func() float32 { return p.Width }
+	}
+	if !menuDimensionFinite(widthSource()) || !menuDimensionFinite(p.MaxHeight) {
+		return ui.Element{}, errors.New("desktop: Menubar dimensions must be finite")
+	}
+	validItems := func(items []overlay.MenubarItem) error {
+		keys := make(map[string]bool, len(items))
+		for i, item := range items {
+			id := menubarKey(item, i)
+			if keys[id] {
+				return fmt.Errorf("desktop: Menubar top-level key %q is duplicated", id)
 			}
-			return result, fmt.Errorf("desktop: Menubar top-level key %q is duplicated", id)
+			if !menuDimensionsFinite(item.Width, 0, item.Items) {
+				return errors.New("desktop: Menubar dimensions must be finite")
+			}
+			keys[id] = true
 		}
-		keys[id] = true
+		return nil
 	}
-	if s.triggers == nil {
-		s.triggers = make(map[string]*ui.Handle)
+	if err := validItems(itemsSource()); err != nil {
+		return ui.Element{}, err
 	}
-	for id := range s.triggers {
-		if !keys[id] {
-			delete(s.triggers, id)
+	readItems := ui.NewSignalFunc(itemsSource(), nil)
+	ui.WatchFunc(itemsSource, func(items, _ []overlay.MenubarItem) {
+		if err := validItems(items); err != nil {
+			state.Open.Set(false)
+			if p.OnError != nil {
+				p.OnError(err)
+			}
+			return
 		}
+		readItems.Set(items)
+	}, nil)
+	if state.Open == nil {
+		state.Open = ui.NewSignal(false)
 	}
-	for id := range keys {
-		if s.triggers[id] == nil {
-			s.triggers[id] = &ui.Handle{}
-		}
+	if state.Active == nil {
+		state.Active = ui.NewSignal("")
 	}
-	index := menubarIndex(p.Items, s.Active)
-	if index < 0 || p.Items[index].Disabled {
-		if s.Active != "" {
-			s.Open = false
-		}
-		s.Active = menubarNext(p.Items, -1, 1)
-		if s.Active == "" {
-			s.Open = false
-		}
-		if s.wasOpen && s.Active != "" {
-			s.restore()
-		}
-	}
+	host = resolveHost(host)
+	t := theme.TokensOf()
+	layout := resolveMenuLayout(MenuContentProps{kind: menubarMenu, ItemContent: p.ItemContent})
+	triggerFont := theme.ControlFontSize(layout.triggerFont, 0)
+	triggerHeight := triggerFont*layout.triggerLine + 2*layout.triggerY
+	barHeight := max(layout.barHeight, triggerHeight+2*layout.barPadding)
 	label := p.Label
 	if label == "" {
 		label = "Menu bar"
 	}
-	t := theme.TokensOf(c)
-	content := MenuContentProps{kind: menubarMenu, ItemContent: p.ItemContent}
-	layout := resolveMenuLayout(c, content)
-	triggerFont := theme.ControlFontSize(c, layout.triggerFont, 0)
-	triggerHeight := triggerFont*layout.triggerLine + 2*layout.triggerY
-	barHeight := max(layout.barHeight, triggerHeight+2*layout.barPadding)
-	root := ui.Row(c.Key("menubar:"+key)).Height(barHeight).Gap(layout.barGap).Padding(layout.barPadding).AlignItems(ui.Center).Radius(t.Radius*layout.barRadius).
-		Border(1, t.Border).Background(t.Background).
+	root := ui.Row().Key("menubar:"+key).Style(style.Height(barHeight), style.Gap(layout.barGap), style.Padding(layout.barPadding),
+		style.Align(style.Center), style.Radius(t.Radius*layout.barRadius), style.BorderWidth(1), style.BorderColor(t.Border), style.Background(t.Background)).
 		Role(ui.RoleMenuBar).Label(label).FocusGroup(ui.Horizontal)
 	if layout.barShadow {
-		root.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+		root.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}))
 	}
-	x, y, over := root.PointerPosition()
-	moved := over && (!s.pointerOver || s.pointerX != x || s.pointerY != y)
-	s.pointerOver, s.pointerX, s.pointerY = over, x, y
-	anchors := make(map[string]ui.Element, len(p.Items))
-	fromUp := false
-	// A pointer press can focus a sibling before Clicked is observed. Compare
-	// against the entry state, not the focus handler's newly active sibling.
-	clickedActive, clickedOpen := s.Active, s.Open
-	anyPressed := false
-	root.Children(func() {
-		for i, item := range p.Items {
-			id := menubarKey(item, i)
-			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(id)).Role(ui.RoleMenuItem).Label(item.Label).Disabled(item.Disabled).
-				Height(triggerHeight).PaddingX(layout.triggerX).Radius(max(0, t.Radius*layout.triggerRadius+layout.triggerOffset)).FontSize(triggerFont).LineHeight(layout.triggerLine).FontWeight(500).
-				TextColor(t.Foreground).HasPopup(ui.PopupMenu).Expanded(s.Open && s.Active == id).
-				Cursor(ui.CursorPointer)).Bind(s.triggers[id])
-			anchors[id] = trigger
-			if trigger.Pressed() {
-				anyPressed = true
-				if s.pressedTrigger == "" {
-					s.pressedTrigger = id
-					s.pressCloses = clickedOpen && clickedActive == id
-				}
+	active, open := state.Active, state.Open
+	fallbackWidth := ui.NewSignal(widthSource())
+	ui.Watch(widthSource, func(value, _ float32) {
+		if !menuDimensionFinite(value) {
+			open.Set(false)
+			if p.OnError != nil {
+				p.OnError(errors.New("desktop: Menubar dimensions must be finite"))
 			}
-			if trigger.Focused() {
-				if s.Open && s.focused != id {
-					s.Active = id
-				}
-				s.focused = id
+			return
+		}
+		fallbackWidth.Set(value)
+	})
+	anchors := make(map[string]ui.Element)
+	focusActive := func() { anchors[active.Peek()].Focus() }
+	ui.Watch(func() bool {
+		id := active.Get()
+		items := readItems.Get()
+		i := menubarIndex(items, id)
+		return i >= 0 && !items[i].Disabled
+	}, func(valid, _ bool) {
+		if !valid {
+			wasOpen := open.Peek()
+			open.Set(false)
+			active.Set(menubarNext(readItems.Peek(), -1, 1))
+			if wasOpen {
+				c.Post(focusActive)
 			}
-			if !item.Disabled {
-				if trigger.Clicked() {
-					close := clickedOpen && clickedActive == id
-					if s.pressedTrigger == id {
-						close = s.pressCloses
-					}
-					s.pressedTrigger = ""
-					if close {
-						s.Open = false
-					} else {
-						s.Active, s.Open = id, true
-					}
-					s.focused = id
-				}
-				down, up := trigger.Shortcut(0, ui.KeyDown), trigger.Shortcut(0, ui.KeyUp)
-				if down || up {
-					s.Active, s.Open, s.focused = id, true, id
-					fromUp = up
-				}
-				if s.Open && moved && trigger.Hovered() {
-					s.Active = id
-				}
-			}
-			if s.Open && s.Active == id || trigger.Hovered() && !item.Disabled {
-				trigger.Background(t.Muted).TextColor(t.Foreground)
-			}
-			if item.Disabled {
-				trigger.Opacity(.5).Cursor(ui.CursorNotAllowed)
-			}
-			trigger.Children(func() { ui.Text(c, item.Label).SingleLine() })
 		}
 	})
-	if !anyPressed {
-		s.pressedTrigger = ""
+	fromEnd := false
+	var hoverTarget string
+	var hoverRetargeted time.Time
+	closingTab := 0
+	type triggerItem struct {
+		key  string
+		item overlay.MenubarItem
 	}
-	if s.Open && (!s.wasOpen || s.lastActive != s.Active) {
-		s.menu.Reset()
-		s.revision++
-		if fromUp {
-			active := menubarIndex(p.Items, s.Active)
-			if active >= 0 {
-				for i := len(p.Items[active].Items) - 1; i >= 0; i-- {
-					if menuEnabled(p.Items[active].Items[i]) {
-						s.menu.Highlighted = []string{menuItemKey(p.Items[active].Items[i], i)}
-						break
-					}
+	root.Children(func() {
+		ui.ForStore(func() []triggerItem {
+			items := readItems.Get()
+			triggerItems := make([]triggerItem, 0, len(items))
+			for i, item := range items {
+				triggerItems = append(triggerItems, triggerItem{key: menubarKey(item, i), item: item})
+			}
+			return triggerItems
+		}, func(item triggerItem) string { return item.key }, func(store *ui.Store[triggerItem]) {
+			id := store.Get().key
+			label := func() string { return store.Get().item.Label }
+			disabled := func() bool { return store.Get().item.Disabled }
+			expanded := func() bool { return open.Get() && active.Get() == id }
+			trigger := motion.ApplyTransition(ui.ButtonBase().Key(id).Role(ui.RoleMenuItem).Label(label).Disabled(disabled).
+				Style(style.Height(triggerHeight), style.Padding(0, layout.triggerX, 0, layout.triggerX),
+					style.Radius(max(0, t.Radius*layout.triggerRadius+layout.triggerOffset)), style.FontSize(triggerFont), style.LineHeight(layout.triggerLine),
+					style.FontWeight(500), style.TextColor(t.Foreground), style.Cursor(style.CursorPointer),
+					style.When(expanded, style.Background(t.Muted)), style.Hover(style.Background(t.Muted)))).
+				HasPopup(ui.PopupMenu).Expanded(expanded)
+			anchors[id] = trigger
+			ui.OnCleanup(func() {
+				if anchors[id] == trigger {
+					delete(anchors, id)
+				}
+			})
+			trigger.DimDisabled(false).Style(style.When(disabled, style.Opacity(.5), style.Cursor(style.CursorNotAllowed)))
+			trigger.OnClick(func() {
+				retargeting := hoverTarget == id && c.Now().Sub(hoverRetargeted) < 100*time.Millisecond
+				hoverTarget = ""
+				if expanded() && !retargeting {
+					open.Set(false)
+					return
+				}
+				fromEnd = false
+				active.Set(id)
+				open.Set(true)
+			}).OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Mods != 0 || ev.Key != ui.KeyUp && ev.Key != ui.KeyDown {
+					return false
+				}
+				fromEnd = ev.Key == ui.KeyUp
+				active.Set(id)
+				open.Set(true)
+				return true
+			}).OnPointerMove(func(_, _ float32) {
+				if open.Peek() && !disabled() && active.Peek() != id {
+					hoverTarget, hoverRetargeted = id, c.Now()
+					fromEnd = false
+					active.Set(id)
+				}
+			}).Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
+		})
+	})
+	if host == nil || host.backend == nil {
+		err := errors.New("desktop: opening Menubar requires a parent-bound Host")
+		if open.Peek() {
+			open.Set(false)
+			return root, err
+		}
+		ui.Watch(open.Get, func(on, _ bool) {
+			if on {
+				open.Set(false)
+				if p.OnError != nil {
+					p.OnError(err)
 				}
 			}
-		}
-	}
-	if stamp := menubarStamp(p.Items, p.Revision); stamp != s.contentStamp {
-		s.contentStamp = stamp
-		s.revision++
-	}
-	s.lastActive, s.wasOpen = s.Active, s.Open
-	if h == nil {
-		if s.Open {
-			s.Open, s.wasOpen = false, false
-			return result, errors.New("desktop: opening a Menubar requires a parent-bound Host")
-		}
-		return result, nil
-	}
-	anchor := anchors[s.Active]
-	if !anchor.Valid() {
-		h.Close(key)
-		s.Open, s.wasOpen = false, false
-		return result, nil
+		})
+		return root, nil
 	}
 	maxHeight := p.MaxHeight
-	finite := !math.IsNaN(float64(p.Width)) && !math.IsInf(float64(p.Width), 0) && !math.IsNaN(float64(maxHeight)) && !math.IsInf(float64(maxHeight), 0)
-	for _, candidate := range p.Items {
-		finite = finite && menuDimensionsFinite(candidate.Width, 0, candidate.Items)
-	}
-	if !finite {
-		s.Open, s.wasOpen = false, false
-		h.Close(key)
-		return result, errors.New("desktop: Menubar dimensions must be finite")
-	}
 	if maxHeight <= 0 {
 		maxHeight = 480
 	}
-	active := menubarIndex(p.Items, s.Active)
-	if active < 0 {
-		return result, nil
-	}
-	item := p.Items[active]
-	if p.Width <= 0 && p.ItemContent == nil {
-		content.submenuMinWidth = layout.submenuMin
-	}
-	width := layout.rootMin
-	if s.Open {
-		width = menubarPanelWidth(c, item, p, layout)
-	}
-	closeMenu := func(dismiss bool) {
-		if !s.Open {
-			return
-		}
-		s.Open, s.wasOpen = false, false
-		h.Close(key)
-		s.restore()
-		if dismiss && p.OnDismiss != nil {
-			p.OnDismiss()
-		}
-		h.backend.InvalidateParent()
-	}
-	zero := float32(0)
 	gap := p.Gap
 	if gap == 0 {
 		gap = 8
 	}
-	popup := PopoverProps{menuMotion: menuMotionBar, menuIdentity: s.Active, Label: item.Label, Placement: menuPlacement(p.Placement, c.Direction()), Gap: gap,
-		Width: int(math.Ceil(float64(width))), Height: 200, FitContent: true,
-		MaxHeight: int(math.Ceil(float64(maxHeight))), ManualTrigger: true,
-		NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup,
-		Revision: s.revision, OnDismiss: func() {
-			s.Open, s.wasOpen = false, false
-			s.restore()
-			if p.OnDismiss != nil {
-				p.OnDismiss()
+	zero := float32(0)
+	direction := ui.NewMemo(c.Direction)
+	metrics := ui.NewMemo(menuLayoutSource(MenuContentProps{kind: menubarMenu, ItemContent: p.ItemContent}))
+	widthOf := func(item overlay.MenubarItem) float32 {
+		props := p
+		props.Width = fallbackWidth.Get()
+		return menubarPanelWidth(item, props, metrics.Get())
+	}
+	selectedSize := ui.NewMemo(func() [2]int {
+		items := readItems.Get()
+		layout := metrics.Get()
+		width, height := layout.rootMin, float32(200)
+		if i := menubarIndex(items, active.Get()); i >= 0 {
+			width = widthOf(items[i])
+			height = layout.panelHeight(items[i].Items, maxHeight)
+		}
+		return [2]int{int(math.Ceil(float64(width))), int(math.Ceil(float64(height)))}
+	})
+	initial := selectedSize.Get()
+	// The parent focus target is ready at logical dismissal, even on a
+	// backend where the native close acknowledgement comes later.
+	ui.Watch(open.Get, func(on, wasOpen bool) {
+		if on || !wasOpen {
+			return
+		}
+		tab := closingTab
+		closingTab = 0
+		c.Post(func() {
+			if open.Peek() || !root.Valid() {
+				return
 			}
-		}}
-	err := Popover(c, h, key, anchor, &s.Open, popup, func(child *ui.Context) {
-		// Child key events can precede the parent's reanchoring frame. Read the
-		// current sibling here so the next key never acts on the old menu.
-		current := menubarIndex(p.Items, s.Active)
-		if current < 0 || p.Items[current].Disabled {
-			return
-		}
-		currentItem := p.Items[current]
-		// Application data can change between independently scheduled windows.
-		// Do not feed a non-finite width into child layout while the parent is
-		// waiting to report the normal dimensions error on its next build.
-		if !menuDimensionsFinite(currentItem.Width, 0, currentItem.Items) {
-			closeMenu(true)
-			return
-		}
-		currentWidth := menubarPanelWidth(child, currentItem, p, layout)
-		MenuContent(child.Key("menubar-menu:"+s.Active), &s.menu, currentItem.Items, MenuContentProps{
-			Label: currentItem.Label, Width: currentWidth, MaxHeight: maxHeight,
-			kind: menubarMenu, layout: layout, submenuMinWidth: content.submenuMinWidth,
-			KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent,
-			inputItems: func() ([]overlay.MenuItem, bool) {
-				active := menubarIndex(p.Items, s.Active)
-				if !s.Open || active < 0 || p.Items[active].Disabled {
-					return nil, false
-				}
-				return p.Items[active].Items, true
-			},
-			OnChoose: func(value string) {
-				s.chosen = value
-				if p.OnChoose != nil {
-					p.OnChoose(value)
-				}
-				h.backend.InvalidateParent()
-			},
-			onClose: func(selected bool) { closeMenu(!selected) },
-			OnTab: func(backward bool) {
-				closeMenu(true)
-				if p.OnTab != nil {
-					// Handle requests resolve in parent tree order. Cancel our own
-					// restoration before an app explicitly chooses an earlier node.
-					if trigger := s.triggers[s.Active]; trigger != nil {
-						trigger.CancelFocus()
-					}
-					p.OnTab(backward)
-				}
-			},
-			OnSwitch: func(delta int) {
-				if !s.Open {
-					return
-				}
-				if next := menubarNext(p.Items, menubarIndex(p.Items, s.Active), delta); next != "" && next != s.Active {
-					s.Active, s.focused = next, next
-					// The child can process several keys before the parent builds.
-					// Enter the new root now, alongside its latest native content;
-					// the parent will separately commit the new window anchor.
-					if entry := h.entries[key]; entry != nil {
-						entry.props.menuIdentity = next
-					}
-					s.menu.Reset()
-					s.lastActive = next
-					s.revision++
-					s.restore()
-					h.backend.InvalidateParent()
-				}
-			},
+			focusActive()
+			if tab != 0 && p.OnTab != nil {
+				p.OnTab(tab < 0)
+			}
 		})
 	})
-	// Host marks generic dialog triggers; a menubar has menu semantics.
-	for id, trigger := range anchors {
-		trigger.HasPopup(ui.PopupMenu).Expanded(s.Open && s.Active == id)
+	popup := PopoverProps{menuMotion: menuMotionBar, Label: label, Placement: menuPlacement(p.Placement, direction.Get()), Gap: gap,
+		Width: initial[0], Height: initial[1], FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), ManualTrigger: true,
+		Size:           func() (int, int) { size := selectedSize.Get(); return size[0], size[1] },
+		NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, ContentRoleSet: true,
+		anchorTarget:  func() ui.Element { return anchors[active.Peek()] },
+		menuDirection: direction.Get,
+		resolvePosition: func(props PopoverProps, bounds ui.Rect, _ float32) (PopoverProps, ui.Rect) {
+			props.Placement = menuPlacement(p.Placement, direction.Peek())
+			return props, bounds
+		},
+		OnDismiss: p.OnDismiss, OnError: p.OnError,
 	}
-	return result, err
-}
-
-// NativeMenubar groups system-menu triggers. The OS owns their popup contents;
-// this is not the application's top-level OS menu bar. MyGo's popup adapter
-// does not expose sibling switching while the OS tracks a popup menu.
-func NativeMenubar(c *ui.Context, items []overlay.MenubarItem) (string, error) {
-	if c == nil || !c.Valid() {
-		return "", errors.New("desktop: NativeMenubar needs a live parent context")
-	}
-	keys := make(map[string]bool, len(items))
-	for i, item := range items {
-		key := menubarKey(item, i)
-		if keys[key] {
-			return "", fmt.Errorf("desktop: NativeMenubar top-level key %q is duplicated", key)
-		}
-		keys[key] = true
-	}
-	policy := c.MenuPresentation()
-	c.SetMenuPresentation(ui.SystemMenus)
-	defer c.SetMenuPresentation(policy)
-	chosen := ""
-	ui.Row(c).Gap(2).Role(ui.RoleMenuBar).Label("Menu bar").FocusGroup(ui.Horizontal).Children(func() {
-		for i, item := range items {
-			value := overlay.NativeDropdownMenu(c.Key(menubarKey(item, i)), overlay.MenuProps{Items: item.Items}, func(trigger ui.Element) {
-				trigger.Disabled(item.Disabled).Height(28).PaddingX(8).Radius(c.Theme().Radius).Label(item.Label).
-					Children(func() { ui.Text(c, item.Label).SingleLine() })
-			})
-			if value != "" {
-				chosen = value
+	err := Popover(host, key, root, open, popup, func() {
+		first := true
+		ui.DynamicOn(active.Get, func(id string) {
+			items := readItems.Peek()
+			i := menubarIndex(items, id)
+			if i < 0 || items[i].Disabled {
+				return
 			}
-		}
+			item := items[i]
+			list := func() []overlay.MenuItem {
+				items := readItems.Get()
+				index := menubarIndex(items, id)
+				if index < 0 || items[index].Disabled {
+					return nil
+				}
+				return items[index].Items
+			}
+			menuState := &MenuState{focus: true}
+			if fromEnd {
+				for k := len(item.Items) - 1; k >= 0; k-- {
+					if menuEnabled(item.Items[k]) {
+						menuState.Highlighted = []string{menuItemKey(item.Items[k], k)}
+						break
+					}
+				}
+				fromEnd = false
+			}
+			panelWidth := func() float32 {
+				items := readItems.Get()
+				if at := menubarIndex(items, id); at >= 0 {
+					return widthOf(items[at])
+				}
+				return widthOf(item)
+			}
+			content := MenuContentProps{kind: menubarMenu, Label: item.Label, Width: panelWidth(), MaxHeight: maxHeight,
+				layout: layout, layoutSource: metrics.Get, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent, ItemsSource: list, widthSource: panelWidth,
+				inputItems: func() ([]overlay.MenuItem, bool) { return list(), open.Get() && active.Get() == id },
+				OnChoose: func(value string) {
+					if root.Valid() && p.OnChoose != nil {
+						p.OnChoose(value)
+					}
+				},
+				onClose: func(chosen bool) {
+					open.Set(false)
+					if !chosen && p.OnDismiss != nil {
+						c.Post(p.OnDismiss)
+					}
+				},
+				OnSwitch: func(delta int) {
+					current := readItems.Peek()
+					if next := menubarNext(current, menubarIndex(current, id), delta); next != "" && next != id && open.Peek() {
+						active.Set(next)
+					}
+				},
+				OnTab: func(backward bool) {
+					closingTab = 1
+					if backward {
+						closingTab = -1
+					}
+					open.Set(false)
+					if p.OnDismiss != nil {
+						c.Post(p.OnDismiss)
+					}
+				},
+			}
+			if fallbackWidth.Get() <= 0 && p.ItemContent == nil {
+				content.submenuMinWidth = layout.submenuMin
+			}
+			panel := MenuContent(menuState, item.Items, content)
+			if !first && theme.MenuOf().Animated() && !motion.Reduced() {
+				animation := ui.Animation{Duration: popupMotionDuration, Ease: popupMotionEase}
+				appearance := ui.NewAnimated(0, animation)
+				appearance.Set(1)
+				panel.Style(style.Opacity(appearance.Get), style.Scale(func() float32 { return .95 + .05*appearance.Get() }))
+			}
+			first = false
+		})
 	})
-	return chosen, nil
+	root.HasPopup(ui.PopupNone)
+	return root, err
 }
 
-func menubarStamp(items []overlay.MenubarItem, revision uint64) uint64 {
-	hash := fnv.New64a()
-	fmt.Fprint(hash, revision, ";")
-	var visit func([]overlay.MenuItem)
-	visit = func(items []overlay.MenuItem) {
-		fmt.Fprint(hash, "[")
-		for _, item := range items {
-			closeOnSelect := "default"
-			if item.CloseOnSelect != nil {
-				closeOnSelect = fmt.Sprint(*item.CloseOnSelect)
-			}
-			checked := "none"
-			if item.Checked != nil {
-				checked = fmt.Sprint(*item.Checked)
-			}
-			fmt.Fprintf(hash, "%q/%q/%q/%q/%t/%t/%t/%t/%t/%t/%t/%s/%s/%p/%g;", item.Key, item.Label, item.Shortcut, item.Group,
-				item.Disabled, item.Destructive, item.Separator, item.Radio, item.Selected, item.Inset, item.GroupInset, checked, closeOnSelect, item.Icon, item.SubmenuWidth)
-			visit(item.Children)
-		}
-		fmt.Fprint(hash, "]")
-	}
-	for _, item := range items {
-		fmt.Fprintf(hash, "%q/%q/%t/%g;", item.Key, item.Label, item.Disabled, item.Width)
-		visit(item.Items)
-	}
-	return hash.Sum64()
+func NativeMenubar(items []overlay.MenubarItem, choose func(string)) ui.Element {
+	return overlay.NativeMenubar(items, choose)
 }

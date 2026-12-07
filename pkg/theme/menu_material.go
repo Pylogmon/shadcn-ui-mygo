@@ -1,9 +1,11 @@
 package theme
 
 import (
+	"sync"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
-	"sync"
 )
 
 // MenuBackdrop reports the actual rendering capability, not the requested look.
@@ -15,30 +17,46 @@ const (
 	MenuSystemBackdrop
 )
 
-func (m MenuSnapshot) Backdrop(c *ui.Context) MenuBackdrop {
+func (m MenuSnapshot) Backdrop() MenuBackdrop {
+	return m.backdrop(ui.Current())
+}
+
+func (m MenuSnapshot) backdrop(c *ui.Context) MenuBackdrop {
 	p := c.Preferences()
 	if !m.Translucent() || p.ReduceTransparency || p.HighContrast {
 		return MenuOpaque
 	}
 	if m.nativeWindow {
-		if c.Vibrancy() {
+		if c.Vibrancy().Get() {
 			return MenuSystemBackdrop
 		}
 		return MenuOpaque
 	}
 	return MenuSceneBackdrop
 }
-func (m MenuSnapshot) Surface(c *ui.Context, element ui.Element) ui.Element {
-	element.TextColor(m.Tokens.PopoverForeground).Border(1, m.Tokens.Foreground.Alpha(.1))
-	switch m.Backdrop(c) {
-	case MenuSceneBackdrop:
-		element.Material(menuMaterial{tint: m.Tokens.Popover.Alpha(.7)})
-	case MenuSystemBackdrop:
-		element.Background(m.Tokens.Popover.Alpha(.7))
-	default:
-		element.Background(m.Tokens.Popover)
-	}
-	return element
+func (m MenuSnapshot) Surface(element ui.Element) ui.Element {
+	c := ui.Current()
+	backdrop := ui.NewMemo(func() MenuBackdrop { return m.backdrop(c) })
+	return element.Style(
+		s.TextColor(m.Tokens.PopoverForeground),
+		s.BorderWidth(1),
+		s.BorderColor(m.Tokens.Foreground.Alpha(.1)),
+		s.Background(func() s.Color {
+			switch backdrop.Get() {
+			case MenuSceneBackdrop:
+				return s.Transparent
+			case MenuSystemBackdrop:
+				return m.Tokens.Popover.Alpha(.7)
+			default:
+				return m.Tokens.Popover
+			}
+		}),
+	).MaterialFunc(func() ui.Material {
+		if backdrop.Get() == MenuSceneBackdrop {
+			return menuMaterial{tint: m.Tokens.Popover.Alpha(.7)}
+		}
+		return nil
+	})
 }
 
 // The source's backdrop-blur-2xl is a 40DIP Gaussian; saturation is the
@@ -70,7 +88,7 @@ func menuBackdropShader() *shader.Shader {
 	return menuShader.value
 }
 
-type menuMaterial struct{ tint ui.Color }
+type menuMaterial struct{ tint s.Color }
 
 func (m menuMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	menuBackdropShader().Draw(p, box, shader.Options{BackdropBlur: 40, Radius: radii[0], Uniforms: map[string]any{"Tint": m.tint}})

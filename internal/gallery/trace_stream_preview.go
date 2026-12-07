@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -87,77 +88,83 @@ var traceGuideScripts = map[string]traceGuideScript{
 	},
 }
 
-func (p *traceCompositionPreviewState) script(c *ui.Context, draft *traceCompositionDraft) {
-	script := traceGuideScripts[p.recipe]
-	toolsStart := script.reasoning.duration()
-	sourcesStart := toolsStart
-	for _, command := range script.commands {
-		sourcesStart += command.duration
-	}
-	answerStart := sourcesStart + script.beforeAnswer
-	end := answerStart + script.answer.duration()
-	elapsed := end
-	if !draft.started.IsZero() {
-		elapsed = max(0, c.Now().Sub(draft.started))
-	}
-	busy := elapsed < end
-	if busy {
-		c.After(min(traceScriptTick-elapsed%traceScriptTick, end-elapsed))
-	} else {
-		draft.started = time.Time{}
-	}
-	if draft.sent {
-		codeRecipeQuestion(c, script.question)
-		conversation.MessageWith(c, conversation.MessageProps{Key: "trace-answer"}, conversation.MessageSlots{Content: func(child *ui.Context) {
-			conversation.TraceGroup(child, func(inner *ui.Context) {
-				if len(script.reasoning.deltas) > 0 {
-					traceScriptReasoning(inner.Key("reasoning"), draft, script, elapsed)
-				}
-				start := toolsStart
-				for i, command := range script.commands {
-					if elapsed < start {
-						break
-					}
-					traceScriptTool(inner, draft, script, i, command, elapsed < start+command.duration)
-					start += command.duration
-				}
-				if len(script.sources) > 0 && elapsed >= sourcesStart {
-					row := traceRecipeRow{title: "Used 2 sources", icon: outlined.Public()}
-					if elapsed < answerStart+traceScriptTick {
-						row.title, row.status, row.spin = "Using 2 sources", conversation.Running, true
-					}
-					row.collapse(inner.Key("sources"), draft.disclosure("sources", false), false, func(detail *ui.Context) {
-						traceRecipeExternalLinks(detail, script.sources)
-					})
-				}
-			})
-			if text := script.answer.at(elapsed - answerStart); text != "" {
-				ui.Text(child, text)
-			}
-		}})
-	}
-	if busy {
-		return
-	}
-	button := "Send message"
-	if script.replay {
-		button = "Replay"
-	} else if draft.sent {
-		button = "Reset"
-	}
-	if control.Button(c, tr(c, button), control.ButtonProps{Size: control.Small, Variant: control.Outline}).AlignSelf(ui.Start).Clicked() {
-		clear(draft.disclosures)
-		draft.reasoning = traceReasoningDisclosure{}
-		if button == "Reset" {
-			draft.sent = false
-		} else {
-			draft.sent, draft.started = true, c.Now()
+func (p *traceCompositionPreviewState) script(draft *traceCompositionDraft) {
+	timedPreview(func(schedule func(time.Duration)) {
+		c := ui.Current()
+		script := traceGuideScripts[signalField(&p.recipe).Get()]
+		toolsStart := script.reasoning.duration()
+		sourcesStart := toolsStart
+		for _, command := range script.commands {
+			sourcesStart += command.duration
 		}
-		c.Invalidate()
-	}
+		answerStart := sourcesStart + script.beforeAnswer
+		end := answerStart + script.answer.duration()
+		elapsed := end
+		if !draft.started.IsZero() {
+			elapsed = max(0, c.Now().Sub(draft.started))
+		}
+		busy := elapsed < end
+		if busy {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
+			schedule(min(traceScriptTick-elapsed%traceScriptTick, end-elapsed))
+		} else {
+			draft.started = time.Time{}
+		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if draft.sent {
+			codeRecipeQuestion(script.question)
+			conversation.MessageWith(conversation.MessageProps{Key: "trace-answer"}, conversation.MessageSlots{Content: func() {
+				conversation.TraceGroup(func() {
+					if len(script.reasoning.deltas) > 0 {
+						traceScriptReasoning(draft, script, elapsed)
+					}
+					start := toolsStart
+					for i, command := range script.commands {
+						if elapsed < start {
+							break
+						}
+						traceScriptTool(draft, script, i, command, elapsed < start+command.duration)
+						start += command.duration
+					}
+					if len(script.sources) > 0 && elapsed >= sourcesStart {
+						row := traceRecipeRow{title: "Used 2 sources", icon: outlined.Public()}
+						if elapsed < answerStart+traceScriptTick {
+							row.title, row.status, row.spin = "Using 2 sources", conversation.Running, true
+						}
+						row.collapse(draft.disclosure("sources", false), false, func() {
+							traceRecipeExternalLinks(script.sources)
+						})
+					}
+				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if text := script.answer.at(elapsed - answerStart); text != "" {
+					ui.Text(text)
+				}
+			}})
+		}
+		if busy {
+			return
+		}
+		button := "Send message"
+		if script.replay {
+			button = "Replay"
+		} else if draft.sent {
+			button = "Reset"
+		}
+		control.Button(tr(button), control.ButtonProps{Size: control.Small, Variant: control.Outline}).Style(s.AlignSelf(s.Start)).OnClick(func() {
+			clear(draft.disclosures)
+			draft.reasoning = traceReasoningDisclosure{}
+			if button == "Reset" {
+				draft.sent = false
+			} else {
+				draft.sent, draft.started = true, c.Now()
+			}
+			schedule(0)
+		})
+	})
 }
 
-func traceScriptReasoning(c *ui.Context, draft *traceCompositionDraft, script traceGuideScript, elapsed time.Duration) {
+func traceScriptReasoning(draft *traceCompositionDraft, script traceGuideScript, elapsed time.Duration) {
 	running := elapsed < script.reasoning.duration()
 	row := traceRecipeRow{title: script.thoughtTitle, icon: outlined.Psychology()}
 	if script.useStatusIcons {
@@ -166,27 +173,28 @@ func traceScriptReasoning(c *ui.Context, draft *traceCompositionDraft, script tr
 	if running {
 		row.title, row.status = "Thinking", conversation.Running
 	}
-	draft.reasoning.view(c, row, script.reasoning.at(elapsed), running, false)
+	draft.reasoning.view(row, script.reasoning.at(elapsed), running, false)
 }
 
 type traceReasoningDisclosure struct {
 	overridden, open bool
 }
 
-func (d *traceReasoningDisclosure) view(c *ui.Context, row traceRecipeRow, text string, running, alwaysCollapsible bool) {
+func (d *traceReasoningDisclosure) view(row traceRecipeRow, text string, running, alwaysCollapsible bool) {
+
 	if text == "" && !alwaysCollapsible {
-		row.line(c.Key("pending"))
+		row.line()
 		return
 	}
-	open := running && text != ""
+	open := ui.NewSignal(running && text != "")
 	if d.overridden {
-		open = d.open
+		open.Set(d.open)
 	}
-	conversation.TraceCollapsible(c.Key("detail"), &open, conversation.TraceCollapsibleProps{
+	conversation.TraceCollapsible(open, conversation.TraceCollapsibleProps{
 		Label: row.title, Status: row.status, Trigger: row.content,
-		Content:      func(child *ui.Context) { ui.Text(child, text) },
+		Content:      func() { ui.Text(text) },
 		OnOpenChange: func(on bool) { d.open, d.overridden = on, true },
-	})
+	}).Key("detail")
 }
 
 type traceScriptToolKey struct {
@@ -194,12 +202,12 @@ type traceScriptToolKey struct {
 	running bool
 }
 
-func traceScriptTool(c *ui.Context, draft *traceCompositionDraft, script traceGuideScript, index int, command traceScriptCommand, running bool) {
+func traceScriptTool(draft *traceCompositionDraft, script traceGuideScript, index int, command traceScriptCommand, running bool) {
 	row := traceRecipeRow{icon: outlined.Terminal(), title: "Running " + command.command}
-	ctx := c.Key(traceScriptToolKey{command.command, running})
+
 	if running {
 		row.status, row.spin = conversation.Running, script.useStatusIcons
-		row.line(ctx)
+		row.line()
 		return
 	}
 	if command.failed {
@@ -213,7 +221,7 @@ func traceScriptTool(c *ui.Context, draft *traceCompositionDraft, script traceGu
 			row.icon = outlined.Error()
 		}
 	}
-	row.collapse(ctx, draft.disclosure(command.command, script.replay && index == 1), false, func(child *ui.Context) {
-		traceRecipeOutput(child, command.command+" output", command.output, script.useStatusIcons && command.failed)
+	row.collapse(draft.disclosure(command.command, script.replay && index == 1), false, func() {
+		traceRecipeOutput(command.command+" output", command.output, script.useStatusIcons && command.failed)
 	})
 }

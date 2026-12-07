@@ -16,7 +16,7 @@ func TestCreatorComponentSearchRevealsInteractiveExplorers(t *testing.T) {
 	r.SetDirection(ui.RightToLeft)
 	for _, example := range []struct {
 		query, page, label string
-		role               ui.Role
+		role               ui.AccessRole
 	}{
 		{"Combobox", "controls", "Framework search", ui.RoleComboBox},
 		{"Chart", "display", "Find chart example", ui.RoleTextField},
@@ -31,11 +31,11 @@ func TestCreatorComponentSearchRevealsInteractiveExplorers(t *testing.T) {
 		r.Type(example.query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != example.page || s.Command || s.pendingPreview != "" {
+		if s.Page != example.page || signalField(&s.Command).Peek() || s.pendingPreview != "" {
 			t.Errorf("search %q reached page=%q open=%v pending=%q", example.query, s.Page, s.Command, s.pendingPreview)
 			continue
 		}
-		panel, panelFound := r.AccessByRole(ui.RoleRegion, pages[s.previewIndex].Label)
+		panel, panelFound := r.AccessByRole(ui.RoleRegion, pages[signalField(&s.previewIndex).Peek()].Label)
 		control, controlFound := r.AccessByRole(example.role, example.label)
 		if !panelFound || !controlFound || control.Bounds.H <= 0 || control.Bounds.Y < panel.Bounds.Y || control.Bounds.Y+control.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
 			t.Errorf("search %q did not reveal %q: %v (found %v) in %v", example.query, example.label, control.Bounds, controlFound, panel.Bounds)
@@ -44,9 +44,9 @@ func TestCreatorComponentSearchRevealsInteractiveExplorers(t *testing.T) {
 		switch example.query {
 		case "Chart":
 			b := control.Bounds
-			r.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			r.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			r.Type("chart-bar-stacked")
-			if s.chartCatalogue.Query != "chart-bar-stacked" {
+			if signalField(&s.chartCatalogue.Query).Peek() != "chart-bar-stacked" {
 				t.Fatal("revealed chart filter did not accept native input")
 			}
 		case "ChartCatalogue":
@@ -72,10 +72,10 @@ func TestCreatorComponentSearchRevealsSourceOnce(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command || s.pendingPreview != "" {
+		if s.Page != page || signalField(&s.Command).Peek() || s.pendingPreview != "" {
 			t.Fatalf("search %q page=%q open=%v pending=%q", query, s.Page, s.Command, s.pendingPreview)
 		}
-		panel, ok := r.AccessByRole(ui.RoleRegion, pages[s.previewIndex].Label)
+		panel, ok := r.AccessByRole(ui.RoleRegion, pages[signalField(&s.previewIndex).Peek()].Label)
 		if !ok {
 			t.Fatal("missing actual page scroll viewport")
 		}
@@ -111,16 +111,16 @@ func TestCreatorComponentSearchRevealsSourceOnce(t *testing.T) {
 	if !ok || !editor.Password {
 		t.Fatal("search did not retain the real protected source editor")
 	}
-	r.ClickAt(editor.Bounds.X+editor.Bounds.W/2, editor.Bounds.Y+editor.Bounds.H/2)
+	r.ClickAt(ui.Point{X: editor.Bounds.X + editor.Bounds.W/2, Y: editor.Bounds.Y + editor.Bounds.H/2})
 	r.Type("sk-search-draft")
 	r.Frame()
-	if *s.inputCompositions.drafts["demo"].texts["api"] != "sk-search-draft" {
+	if s.inputCompositions.drafts["demo"].texts["api"].Peek() != "sk-search-draft" {
 		t.Fatal("revealed source editor did not accept native input")
 	}
 	snapshot("component-search-input-rtl")
 	panel, _ := r.AccessByRole(ui.RoleRegion, "Forms & controls")
 	before, _ := r.AccessByRole(ui.RoleMenuButton, "Input configuration")
-	r.Scroll(panel.Bounds.X+panel.Bounds.W-12, panel.Bounds.Y+panel.Bounds.H/2, 0, 300)
+	r.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W - 12, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, 300)
 	after, _ := r.AccessByRole(ui.RoleMenuButton, "Input configuration")
 	if !after.Offscreen && after.Bounds.Y >= before.Bounds.Y-100 {
 		t.Fatal("search reveal prevented manual scrolling")
@@ -207,7 +207,7 @@ func TestCreatorComponentSearchRevealsSourceOnce(t *testing.T) {
 		t.Fatalf("revealed RTL splitter did not update the live percentage: %+v", splitter)
 	}
 	navigate("Input", "controls", "Input compositions", "Input configuration")
-	if *s.inputCompositions.drafts["demo"].texts["api"] != "sk-search-draft" || s.Name != "Sofia Davis" || s.Bio != "" {
+	if s.inputCompositions.drafts["demo"].texts["api"].Peek() != "sk-search-draft" || signalField(&s.Name).Peek() != "Sofia Davis" || signalField(&s.Bio).Peek() != "" {
 		t.Fatal("search changed the independent draft or original Profile data")
 	}
 	navigate("可调整面板组合", "display", "Resizable compositions", "Resizable configuration")

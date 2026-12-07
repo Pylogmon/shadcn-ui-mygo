@@ -8,7 +8,11 @@ import (
 )
 
 // TextScale returns the desktop's finite, positive text scale, or one.
-func TextScale(c *ui.Context) float32 {
+func TextScale() float32 {
+	return textScale(ui.Current())
+}
+
+func textScale(c *ui.Context) float32 {
 	scale := c.Preferences().TextScale
 	if !positiveFontSize(scale) {
 		return 1
@@ -25,8 +29,13 @@ func positiveFontSize(size float32) bool {
 // local size in unscaled DIPs, independent of the theme and Size variant.
 // Controller themes and menu snapshots already include the desktop scale;
 // their recorded scale prevents applying it a second time.
-func ControlFontSize(c *ui.Context, reference, override float32) float32 {
-	scale := TextScale(c)
+func ControlFontSize(reference, override float32) float32 {
+	return ControlFontSizeIn(ui.Current(), reference, override)
+}
+
+// ControlFontSizeIn scales a reference size using a captured window context.
+func ControlFontSizeIn(c *ui.Context, reference, override float32) float32 {
+	scale := textScale(c)
 	if positiveFontSize(override) {
 		return override * scale
 	}
@@ -46,4 +55,31 @@ func ControlFontSize(c *ui.Context, reference, override float32) float32 {
 		}
 	}
 	return reference / 14 * base * scale
+}
+
+// ControlFontSizeReader captures the current scope and its window text scale
+// for a binding whose content may be rendered in an independent window.
+func ControlFontSizeReader() func(reference, override float32) float32 {
+	c := ui.Current()
+	tokens := TokensSource()
+	if tokens == nil {
+		return func(reference, override float32) float32 { return ControlFontSizeIn(c, reference, override) }
+	}
+	menu := MenuSource()
+	return func(reference, override float32) float32 {
+		scale := textScale(c)
+		if positiveFontSize(override) {
+			return override * scale
+		}
+		base := tokens().FontSize
+		if !positiveFontSize(base) {
+			base = 14
+		}
+		if menu != nil {
+			if applied := menu().textScale; positiveFontSize(applied) {
+				base /= applied
+			}
+		}
+		return reference / 14 * base * scale
+	}
 }

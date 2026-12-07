@@ -3,18 +3,19 @@ package navigation
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestSidebarExternalTriggerBeforeLayoutControlsPanel(t *testing.T) {
-	state, route := &SidebarState{}, "home"
-	mobile := false
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			SidebarTrigger(c, state).Label("External sidebar trigger")
-			_, err := SidebarWith(c, nil, "external", &route, state, SidebarLayoutProps{Mobile: &mobile, HideTrigger: true, Label: "External navigation", Items: sidebarTestItems()}, nil)
+	state, route := &SidebarState{}, ui.NewSignal("home")
+	mobile := ui.NewSignal(false)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			SidebarTrigger(state).Label("External sidebar trigger")
+			_, err := SidebarWith(nil, "external", route, state, SidebarLayoutProps{Mobile: mobile, HideTrigger: true, Label: "External navigation", Items: sidebarTestItems()}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -37,14 +38,14 @@ func TestSidebarValidatesAllGroupKeysBeforeInitializingState(t *testing.T) {
 		{"blank section", []SidebarGroup{{Key: "before", Collapsible: true, DefaultOpen: true}, {Collapsible: true}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			state, route := SidebarState{Groups: map[string]bool{"saved": true}}, "existing"
-			ui.NewTester(func(c *ui.Context) {
-				element, err := SidebarWith(c, nil, "groups", &route, &state, SidebarLayoutProps{
+			state, route := SidebarState{Groups: map[string]*ui.Signal[bool]{"saved": ui.NewSignal(true)}}, ui.NewSignal("existing")
+			ui.NewTester(func() {
+				element, err := SidebarWith(nil, "groups", route, &state, SidebarLayoutProps{
 					Items:  []SidebarItem{{Key: "existing", Children: []SidebarItem{{Key: "child"}}, DefaultOpen: true}},
 					Groups: test.groups,
 				}, nil)
-				if err == nil || !element.Valid() || len(state.Groups) != 1 || !state.Groups["saved"] || route != "existing" {
-					t.Fatalf("invalid group configuration changed caller-owned data: route=%q, groups=%v, error=%v", route, state.Groups, err)
+				if err == nil || !element.Valid() || len(state.Groups) != 1 || !state.Groups["saved"].Peek() || route.Get() != "existing" {
+					t.Fatalf("invalid group configuration changed caller-owned data: route=%q, groups=%v, error=%v", route.Get(), state.Groups, err)
 				}
 			}, 500, 420)
 		})

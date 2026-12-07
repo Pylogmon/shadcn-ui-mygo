@@ -1,21 +1,24 @@
 package itemlayout
 
-import "github.com/egoist/mygo/ui"
+import (
+	"sync"
 
-type dropdownKey struct{}
+	"github.com/egoist/mygo/ui"
+)
 
-func dropdown(c *ui.Context) *bool {
-	return ui.Local(c.Root(), dropdownKey{}, func() bool { return false })
-}
+var dropdownContexts sync.Map // map[*ui.Context]struct{}
 
 // InDropdown reports whether the current content belongs to a styled dropdown.
-func InDropdown(c *ui.Context) bool { return *dropdown(c) }
+func InDropdown() bool {
+	_, ok := dropdownContexts.Load(ui.Current())
+	return ok
+}
 
-// WithDropdown marks the current build of custom dropdown row content.
-func WithDropdown(c *ui.Context, build func()) {
-	scope := dropdown(c)
-	previous := *scope
-	*scope = true
-	defer func() { *scope = previous }()
+// WithDropdown scopes the construction of custom dropdown row content.
+func WithDropdown(build func()) {
+	c := ui.Current()
+	if _, nested := dropdownContexts.LoadOrStore(c, struct{}{}); !nested {
+		defer dropdownContexts.Delete(c)
+	}
 	build()
 }

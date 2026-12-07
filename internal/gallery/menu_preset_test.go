@@ -12,14 +12,14 @@ func TestCreatorMenuPresetsNormalizeExportUndoAndRestoreSolidAccent(t *testing.T
 	s.Config.NativeMenus = true
 	r := ui.NewTester(s.View, 1280, 1000)
 	top := advancedAccess(t, r, ui.RoleMenuButton, "Button and input style")
-	r.Scroll(top.Bounds.X+8, top.Bounds.Y+top.Bounds.H/2, 0, 1000)
+	r.Scroll(ui.Point{X: top.Bounds.X + 8, Y: top.Bounds.Y + top.Bounds.H/2}, 0, 1000)
 	choose := func(label, item string) {
 		t.Helper()
 		info := advancedAccess(t, r, ui.RoleMenuButton, label)
 		if info.Offscreen {
 			t.Fatalf("creator menu %s is outside the settings viewport", label)
 		}
-		r.ClickAt(info.Bounds.X+8, info.Bounds.Y+info.Bounds.H/2)
+		r.ClickAt(ui.Point{X: info.Bounds.X + 8, Y: info.Bounds.Y + info.Bounds.H/2})
 		if err := r.ChooseMenuItem(item); err != nil {
 			t.Fatal(err)
 		}

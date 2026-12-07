@@ -7,9 +7,9 @@ import (
 )
 
 func TestAlertVisualIconSlotCannotCreateHiddenKeyboardStop(t *testing.T) {
-	r := displayTester(func(c *ui.Context) {
-		AlertWith(c, AlertProps{Title: "Notice"}, AlertSlots{Icon: func(child *ui.Context) { ui.Button(child, "Hidden icon control") }})
-		ui.Button(c, "Visible next action")
+	r := displayTester(func() {
+		AlertWith(AlertProps{Title: "Notice"}, AlertSlots{Icon: func() { ui.Button("Hidden icon control") }})
+		ui.Button("Visible next action")
 	})
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Visible next action") {

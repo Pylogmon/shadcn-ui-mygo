@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -17,9 +18,10 @@ type paginationCompositionPreviewState struct {
 }
 
 type paginationCompositionDraft struct {
-	page              int
-	rows, appliedRows string
-	router            *ui.Router
+	page        *ui.Signal[int]
+	rows        *ui.Signal[string]
+	appliedRows string
+	router      *ui.Router
 }
 
 var paginationCompositionRecipes = []control.Option{
@@ -41,70 +43,76 @@ var paginationRows = []control.Option{
 
 const paginationSourceKey = "source-pagination"
 
-func (p *paginationCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.sourceRecipePicker.view(c, h, native, paginationSourceKey, "Pagination compositions", "Pagination configuration", "Pagination language", paginationCompositionRecipes,
-		func(child *ui.Context) { p.draw(child, h) }, "-rows")
+func (p *paginationCompositionPreviewState) view(h *desktop.Host, native bool) {
+	p.sourceRecipePicker.view(h, native, paginationSourceKey, "Pagination compositions", "Pagination configuration", "Pagination language", paginationCompositionRecipes,
+		func() { p.draw(h) }, "-rows")
 }
 
-func (p *paginationCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
+func (p *paginationCompositionPreviewState) draw(h *desktop.Host) {
 	if p.drafts == nil {
 		p.drafts = make(map[string]*paginationCompositionDraft)
 	}
-	d := p.drafts[p.recipe]
+	d := p.drafts[signalField(&p.recipe).Get()]
 	if d == nil {
 		path := "/pagination-examples"
-		if p.recipe == "router" {
+		if signalField(&p.recipe).Get() == "router" {
 			path = "/articles?page=2"
 		}
-		d = &paginationCompositionDraft{page: 2, rows: "25", appliedRows: "25", router: newRoutePreviewRouter(path)}
-		p.drafts[p.recipe] = d
+		d = &paginationCompositionDraft{page: ui.NewSignal(2), rows: ui.NewSignal("25"), appliedRows: "25", router: newRoutePreviewRouter(path)}
+		p.drafts[p.recipe.Get()] = d
 	}
-	d.router.View(c, func(_ *ui.Route) {
-		switch p.recipe {
+	d.router.View(func(_ *ui.Route) {
+		switch signalField(&p.recipe).Get() {
 		case "icons", "create-select":
-			p.withRows(c, h, d)
+			p.withRows(h, d)
 		case "simple", "create-simple":
-			p.pages(c, d, 5, true, false).FillWidth()
+			p.pages(d, func() int { return 5 }, true, false).Style(s.Width(s.Fill))
 		default:
-			p.pages(c, d, 10, false, false).FillWidth()
+			p.pages(d, func() int { return 10 }, false, false).Style(s.Width(s.Fill))
 		}
-	}).Grow(0)
+	}).Style(s.Grow(0))
 }
 
-func (p *paginationCompositionPreviewState) withRows(c *ui.Context, h *desktop.Host, d *paginationCompositionDraft) {
-	ui.Row(c).FillWidth().MinWidth(0).Gap(16).Wrap().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-		control.FieldWith(c.Key("rows"), control.FieldProps{Orientation: control.FieldHorizontal, LabelWidth: 112}, func(f *control.FieldScope) {
-			f.Label(c, control.FieldLabelProps{Text: tr(c, "Rows per page")}, nil)
-			f.Control(c, func() ui.Element {
-				return p.choose(c, h, paginationSourceKey+"-rows", &d.rows, "Rows per page", paginationRows).Width(80).MinWidth(0)
+func (p *paginationCompositionPreviewState) withRows(h *desktop.Host, d *paginationCompositionDraft) {
+
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16), s.Wrap(true), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+		control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal, LabelWidth: 112}, func(f *control.FieldScope) {
+			f.Label(control.FieldLabelProps{Text: tr("Rows per page")}, nil)
+			f.Control(func() ui.Element {
+				return p.choose(h, paginationSourceKey+"-rows", signalField(&d.rows), "Rows per page", paginationRows).Style(s.Width(80), s.MinWidth(0))
 			})
-		}).Width(204).MaxWidthPercent(100).Shrink(0)
-		if d.rows != d.appliedRows {
-			d.page, d.appliedRows = 1, d.rows
+		}).Key("rows").Style(s.Width(204), s.MaxWidth(s.Percent(100)), s.NoShrink(true))
+		ui.Watch(d.rows.Get, func(rows, _ string) {
+			if rows != d.appliedRows {
+				d.appliedRows = rows
+				d.page.Set(1)
+			}
+		})
+		total := func() int {
+			size, _ := strconv.Atoi(d.rows.Get())
+			if size <= 0 {
+				size = 25
+			}
+			return (250 + size - 1) / size
 		}
-		size, _ := strconv.Atoi(d.rows)
-		if size <= 0 {
-			size = 25
-		}
-		total := (250 + size - 1) / size
-		p.pages(c, d, total, false, true).Shrink(0)
+		p.pages(d, total, false, true).Style(s.NoShrink(true))
 	})
 }
 
-func (p *paginationCompositionPreviewState) pages(c *ui.Context, d *paginationCompositionDraft, total int, simple, arrowsOnly bool) ui.Element {
-	routerLinks := p.recipe == "router"
+func (p *paginationCompositionPreviewState) pages(d *paginationCompositionDraft, total func() int, simple, arrowsOnly bool) ui.Element {
+	routerLinks := signalField(&p.recipe).Get() == "router"
 	if routerLinks {
-		page, err := strconv.Atoi(d.router.Query("page"))
-		if err == nil && page >= 1 && page <= total {
-			d.page = page
-		}
+		ui.Watch(func() string { return d.router.Query("page") }, func(query, _ string) {
+			if page, err := strconv.Atoi(query); err == nil && page >= 1 && page <= total() {
+				d.page.Set(page)
+			}
+		})
 	}
-	d.page = max(1, min(total, d.page))
-	page := d.page
+	current := func() int { return max(1, min(total(), d.page.Get())) }
 	previous, next, pageName := "Previous", "Next", "Page "
 	formatNumber := strconv.Itoa
-	if p.recipe == "rtl" {
-		switch p.language {
+	if signalField(&p.recipe).Get() == "rtl" {
+		switch signalField(&p.language).Get() {
 		case "ar":
 			previous, next, pageName = "السابق", "التالي", "الصفحة "
 			formatNumber = func(n int) string {
@@ -120,55 +128,72 @@ func (p *paginationCompositionPreviewState) pages(c *ui.Context, d *paginationCo
 		}
 		return "#"
 	}
-	activate := func(e ui.Element, n int) {
-		if e.Changed() && d.page != n {
-			d.page = n
-			c.Invalidate()
+	choose := func(next int) {
+		if !routerLinks {
+			d.page.Set(next)
 		}
 	}
-	nav := navigation.PaginationNav(c, tr(c, "Source pagination"), func(current *ui.Context) {
-		navigation.PaginationContent(current, func(list *ui.Context) {
+	nav := navigation.PaginationNav(tr("Source pagination"), func() {
+		navigation.PaginationContent(func() {
 			if !simple {
-				navigation.PaginationItem(list.Key("previous"), func(item *ui.Context) {
-					n := max(1, page-1)
-					activate(navigation.PaginationPrevious(item, previous, navigation.PaginationLinkProps{
-						URL: href(n), Label: previous, Disabled: n == page,
-					}), n)
-				})
+				navigation.PaginationItem(func() {
+					n := func() int { return max(1, current()-1) }
+					props := navigation.PaginationLinkProps{URL: "#", Label: previous,
+						DisabledSource: func() bool { return current() == 1 }, OnActivate: func() { choose(n()) }}
+					if routerLinks {
+						props.URLSource = func() string { return href(n()) }
+					}
+					navigation.PaginationPrevious(previous, props)
+				}).Key("previous")
 			}
 			if !arrowsOnly {
-				first, last := 1, total
-				if !simple {
-					first = max(1, min(total-2, page-1))
-					last = min(total, first+2)
-				}
-				if first > 1 {
-					navigation.PaginationEllipsis(list.Key("before"))
-				}
-				for n := first; n <= last; n++ {
-					navigation.PaginationItem(list.Key(n), func(item *ui.Context) {
-						text := formatNumber(n)
-						activate(navigation.PaginationLink(item, text, navigation.PaginationLinkProps{
-							URL: href(n), Label: pageName + text, Active: n == page,
-						}), n)
+				ui.For(func() []int {
+					first, last := 1, total()
+					if !simple {
+						first = max(1, min(total()-2, current()-1))
+						last = min(total(), first+2)
+					}
+					pages := make([]int, 0, last-first+3)
+					if first > 1 {
+						pages = append(pages, 0)
+					}
+					for n := first; n <= last; n++ {
+						pages = append(pages, n)
+					}
+					if last < total() {
+						pages = append(pages, -1)
+					}
+					return pages
+				}, func(page int) int { return page }, func(page int) {
+					if page <= 0 {
+						navigation.PaginationEllipsis()
+						return
+					}
+					navigation.PaginationItem(func() {
+						text := formatNumber(page)
+						navigation.PaginationLink(text, navigation.PaginationLinkProps{
+							URL: href(page), Label: pageName + text, ActiveSource: func() bool { return page == current() },
+							OnActivate: func() { choose(page) },
+						})
 					})
-				}
-				if last < total {
-					navigation.PaginationEllipsis(list.Key("after"))
-				}
+				})
 			}
 			if !simple {
-				navigation.PaginationItem(list.Key("next"), func(item *ui.Context) {
-					n := min(total, page+1)
-					activate(navigation.PaginationNext(item, next, navigation.PaginationLinkProps{
-						URL: href(n), Label: next, Disabled: n == page,
-					}), n)
-				})
+				navigation.PaginationItem(func() {
+					n := func() int { return min(total(), current()+1) }
+					props := navigation.PaginationLinkProps{URL: "#", Label: next,
+						DisabledSource: func() bool { return current() == total() }, OnActivate: func() { choose(n()) }}
+					if routerLinks {
+						props.URLSource = func() string { return href(n()) }
+					}
+					navigation.PaginationNext(next, props)
+				}).Key("next")
 			}
 		})
 	})
 	if arrowsOnly {
-		nav.Description(fmt.Sprintf(tr(c, "Page %d of %d"), page, total))
+		message := tr("Page %d of %d")
+		nav.Description(func() string { return fmt.Sprintf(message, current(), total()) })
 	}
 	return nav
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -25,30 +26,30 @@ func carouselPhysicsSample(api *CarouselController) carouselPhysicsState {
 	e := s.Engine
 	return carouselPhysicsState{Selected: s.Selected, Previous: s.Previous, Location: e.Location, Offset: e.OffsetLocation, PreviousLocation: e.PreviousLocation, Target: e.Target, Velocity: e.Velocity, Duration: e.Duration, PointerDown: e.PointerDown}
 }
-func carouselPhysicsTester(api *CarouselController, selected *int, reduced bool, extra func(*ui.Context), before, after *CarouselSnapshot) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(64).Children(func() {
-			CarouselContainer(c, selected, CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api}, func(c *ui.Context) {
+func carouselPhysicsTester(api *CarouselController, selected *ui.Signal[int], reduced bool, extra func(), before, after *CarouselSnapshot) *ui.Tester {
+	return ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(64)).Children(func() {
+			CarouselContainer(selected, CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api}, func() {
 				if before != nil {
-					*before = CarouselSnapshotOf(c)
+					watchCarouselSnapshot(before)
 				}
-				CarouselContent(c, CarouselContentProps{Spacing: CarouselValue(float32(0))}, func(c *ui.Context) {
+				CarouselContent(CarouselContentProps{Spacing: CarouselValue(float32(0))}, func() {
 					for i := range 5 {
-						CarouselItem(c, i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func(c *ui.Context) {
-							carouselColorSlide(c, i)
+						CarouselItem(i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func() {
+							carouselColorSlide(i)
 							if i == 0 && extra != nil {
-								extra(c)
+								extra()
 							}
 						})
 					}
 				})
 				if after != nil {
-					*after = CarouselSnapshotOf(c)
+					watchCarouselSnapshot(after)
 				}
 			})
 		})
-	}, 728, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+	}, 728, 400, ui.TesterOptions{ReduceMotion: reduced})
 }
 func assertCarouselPhysicsState(t *testing.T, label string, got, want carouselPhysicsState) {
 	t.Helper()
@@ -83,14 +84,14 @@ func TestCarouselPhysicsOptionsCopyMergeAndMedia(t *testing.T) {
 			}
 		}
 	}
-	selected := 0
-	r := carouselPhysicsTester(api, &selected, false, nil, nil, nil)
+	selected := ui.NewSignal(0)
+	r := carouselPhysicsTester(api, selected, false, nil, nil, nil)
 	if api.EngineSnapshot().Options.Duration != 18 {
 		t.Fatal("window media did not resolve source duration")
 	}
 	api.Configure(CarouselOptions{Duration: CarouselValue(0.), DragFree: CarouselValue(false), SkipSnaps: CarouselValue(false)})
 	r.Frame()
-	r.SetSize(600, 400)
+	r.Resize(600, 400)
 	opts := api.EngineSnapshot().Options
 	if opts.Duration != 0 || opts.DragFree || opts.SkipSnaps {
 		t.Fatalf("explicit zero/false not applied after media stopped matching: %+v", opts)
@@ -99,8 +100,8 @@ func TestCarouselPhysicsOptionsCopyMergeAndMedia(t *testing.T) {
 
 func TestCarouselPhysicsHiddenAndReducedPolicy(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{})
-	selected := 0
-	r := carouselPhysicsTester(api, &selected, false, nil, nil, nil)
+	selected := ui.NewSignal(0)
+	r := carouselPhysicsTester(api, selected, false, nil, nil, nil)
 	api.ScrollTo(3, false)
 	r.Frame()
 	r.Advance(50 * time.Millisecond)
@@ -116,55 +117,55 @@ func TestCarouselPhysicsHiddenAndReducedPolicy(t *testing.T) {
 		t.Fatal("visible resume caught up hidden wall time")
 	}
 	r.Advance(3 * time.Second)
-	if r.FramePending() || math.Abs(api.EngineSnapshot().Target-api.EngineSnapshot().OffsetLocation) > .001 {
+	if r.FrameRequested() || math.Abs(api.EngineSnapshot().Target-api.EngineSnapshot().OffsetLocation) > .001 {
 		t.Fatal("resumed physics did not settle")
 	}
 	reducedAPI, _ := NewCarouselController(CarouselOptions{})
-	selected = 0
-	reduced := carouselPhysicsTester(reducedAPI, &selected, true, nil, nil, nil)
+	selected.Set(0)
+	reduced := carouselPhysicsTester(reducedAPI, selected, true, nil, nil, nil)
 	reducedAPI.ScrollNext(false)
 	reduced.Frame()
-	if selected != 1 || reduced.FramePending() || reducedAPI.EngineSnapshot().Location != -300 || reducedAPI.EngineSnapshot().OffsetLocation != -300 {
+	if selected.Get() != 1 || reduced.FrameRequested() || reducedAPI.EngineSnapshot().Location != -300 || reducedAPI.EngineSnapshot().OffsetLocation != -300 {
 		t.Fatalf("native reduced policy left motion %+v", reducedAPI.Snapshot())
 	}
 }
 
 func TestCarouselPhysicsCaptureCancelThresholdAndChildButton(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{DragThreshold: CarouselValue(500.)})
-	selected, clicks := 0, 0
-	r := carouselPhysicsTester(api, &selected, false, func(c *ui.Context) {
-		button := ui.ButtonBase(c).Size(180, 60).Label("Child action").Children(func() { ui.Text(c, "Action") })
-		if button.Clicked() {
+	selected, clicks := ui.NewSignal(0), 0
+	r := carouselPhysicsTester(api, selected, false, func() {
+		button := ui.ButtonBase().Style(style.Width(180), style.Height(60)).Label("Child action").Children(func() { ui.Text("Action") })
+		button.OnClick(func() {
 			clicks++
-		}
+		})
 	}, nil, nil)
 	r.Click("Child action")
 	if clicks != 1 {
 		t.Fatal("carousel stole child tap")
 	}
-	r.Press(514, 154)
+	r.Press(ui.Point{X: 514, Y: 154}, 0)
 	r.Advance(20 * time.Millisecond)
-	r.Move(364, 154)
+	r.MoveTo(ui.Point{X: 364, Y: 154})
 	r.Advance(20 * time.Millisecond)
-	r.Release(364, 154)
+	r.Release(ui.Point{X: 364, Y: 154})
 	// This navigation occurs BELOW the configured click threshold: the source
 	// navigation threshold and click threshold are distinct contracts.
-	if selected == 0 || api.EngineSnapshot().ClickSuppressed {
+	if selected.Get() == 0 || api.EngineSnapshot().ClickSuppressed {
 		t.Fatalf("click threshold used as navigation threshold: %+v", api.Snapshot())
 	}
 	r.Advance(3 * time.Second)
 	api.Configure(CarouselOptions{DragThreshold: CarouselValue(10.)})
 	api.ScrollTo(0, true)
 	r.Frame()
-	r.Press(514, 154)
+	r.Press(ui.Point{X: 514, Y: 154}, 0)
 	r.Advance(20 * time.Millisecond)
-	r.Move(400, 154)
+	r.MoveTo(ui.Point{X: 400, Y: 154})
 	if !api.EngineSnapshot().PointerDown || !api.EngineSnapshot().ClickSuppressed {
 		t.Fatal("captured threshold/press state missing")
 	}
 	r.CancelPress()
 	r.Advance(3 * time.Second)
-	if selected != 0 || api.EngineSnapshot().PointerDown || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
+	if selected.Get() != 0 || api.EngineSnapshot().PointerDown || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
 		t.Fatalf("cancel committed a fling: %+v", api.Snapshot())
 	}
 	// An interactive descendant owns its pointer in the public SDK; its ordinary
@@ -179,30 +180,30 @@ func TestCarouselControllerNativeFingerCancelDoesNotThrow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := 0
-	r := carouselPhysicsTester(api, &selected, true, nil, nil, nil)
+	selected := ui.NewSignal(0)
+	r := carouselPhysicsTester(api, selected, true, nil, nil, nil)
 	const x, y = 210, 124
 	drag := func() {
-		r.FingerDown(x, y)
+		r.FingerDown(ui.Point{X: x, Y: y})
 		r.Advance(20 * time.Millisecond)
-		r.FingerMove(90, y)
+		r.FingerMove(ui.Point{X: 90, Y: y})
 		r.Advance(20 * time.Millisecond)
-		r.FingerMove(30, y)
+		r.FingerMove(ui.Point{X: 30, Y: y})
 		if !api.EngineSnapshot().PointerDown || !api.EngineSnapshot().ClickSuppressed {
 			t.Fatalf("native viewport did not capture the touch drag: %+v", api.EngineSnapshot())
 		}
 	}
 	drag()
 	r.FingerCancel()
-	if selected != 0 || api.EngineSnapshot().PointerDown || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
+	if selected.Get() != 0 || api.EngineSnapshot().PointerDown || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
 		t.Fatalf("native cancellation threw the track: %+v", api.Snapshot())
 	}
-	r.FingerDown(x, y)
+	r.FingerDown(ui.Point{X: x, Y: y})
 	r.Advance(20 * time.Millisecond)
-	r.FingerMove(90, y)
+	r.FingerMove(ui.Point{X: 90, Y: y})
 	r.Advance(20 * time.Millisecond)
-	r.FingerUp(30, y)
-	if selected == 0 || api.EngineSnapshot().PointerDown {
+	r.FingerUp(ui.Point{X: 30, Y: y})
+	if selected.Get() == 0 || api.EngineSnapshot().PointerDown {
 		t.Fatalf("normal release outside the viewport did not throw: %+v", api.Snapshot())
 	}
 }
@@ -212,10 +213,10 @@ func TestCarouselSlideActionKeepsClicksAndFollowsDragFromButton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected, clicks := 0, 0
-	r := carouselPhysicsTester(api, &selected, true, func(c *ui.Context) {
-		button := ui.ButtonBase(c).Size(180, 45).Label("Slide action").Children(func() { ui.Text(c, "Action") })
-		CarouselSlideAction(c, button, func() { clicks++ })
+	selected, clicks := ui.NewSignal(0), 0
+	r := carouselPhysicsTester(api, selected, true, func() {
+		button := ui.ButtonBase().Style(style.Width(180), style.Height(45)).Label("Slide action").Children(func() { ui.Text("Action") })
+		CarouselSlideAction(button, func() { clicks++ })
 	}, nil, nil)
 	button, ok := r.AccessByRole(ui.RoleButton, "Slide action")
 	if !ok {
@@ -226,43 +227,43 @@ func TestCarouselSlideActionKeepsClicksAndFollowsDragFromButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Key(0, ui.KeyEnter)
-	if clicks != 2 || selected != 0 {
-		t.Fatalf("pointer tap and keyboard activation: clicks=%d selected=%d", clicks, selected)
+	if clicks != 2 || selected.Get() != 0 {
+		t.Fatalf("pointer tap and keyboard activation: clicks=%d selected=%d", clicks, selected.Get())
 	}
-	r.Press(x, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
 	r.Advance(40 * time.Millisecond)
-	r.Move(x-8, y)
+	r.MoveTo(ui.Point{X: x - 8, Y: y})
 	r.Advance(350 * time.Millisecond)
-	r.Release(x-8, y)
-	if clicks != 3 || selected != 0 {
-		t.Fatalf("movement below the click threshold: clicks=%d selected=%d", clicks, selected)
+	r.Release(ui.Point{X: x - 8, Y: y})
+	if clicks != 3 || selected.Get() != 0 {
+		t.Fatalf("movement below the click threshold: clicks=%d selected=%d", clicks, selected.Get())
 	}
 	api.ScrollTo(0, true)
 	r.Frame()
-	r.Press(x, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
 	r.Advance(40 * time.Millisecond)
-	r.Move(x-18, y)
+	r.MoveTo(ui.Point{X: x - 18, Y: y})
 	if state := api.EngineSnapshot(); !state.PointerDown || !state.ClickSuppressed || math.Abs(state.Target+18) > .1 {
 		t.Fatalf("button drag did not use the controller's pointer and threshold: %+v", state)
 	}
 	r.Advance(350 * time.Millisecond)
-	r.Release(x-18, y)
+	r.Release(ui.Point{X: x - 18, Y: y})
 	if clicks != 3 || api.EngineSnapshot().PointerDown {
 		t.Fatalf("drag within the button activated it or kept capture: clicks=%d", clicks)
 	}
 	api.ScrollTo(0, true)
 	r.Frame()
-	r.Press(x, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
 	r.Advance(20 * time.Millisecond)
-	r.Move(x-70, y)
+	r.MoveTo(ui.Point{X: x - 70, Y: y})
 	r.Advance(20 * time.Millisecond)
-	r.Move(x-150, y)
+	r.MoveTo(ui.Point{X: x - 150, Y: y})
 	if got := api.EngineSnapshot().Target; math.Abs(got+150) > .1 {
 		t.Fatalf("button moved with the slide and distorted pointer samples: target=%v", got)
 	}
-	r.Release(x-150, y)
-	if selected == 0 || clicks != 3 || api.EngineSnapshot().PointerDown {
-		t.Fatalf("release beyond the button failed to navigate without clicking: selected=%d clicks=%d", selected, clicks)
+	r.Release(ui.Point{X: x - 150, Y: y})
+	if selected.Get() == 0 || clicks != 3 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("release beyond the button failed to navigate without clicking: selected=%d clicks=%d", selected.Get(), clicks)
 	}
 }
 
@@ -271,99 +272,102 @@ func TestCarouselSlideActionFingerDragLeavesCrossAxisScrolling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var scroll ui.ScrollState
-	var selected, clicks int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
-			ui.Column(c).FillWidth().Padding(32).Shrink(0).Children(func() {
-				CarouselContainer(c, &selected, CarouselContainerProps{Count: 4, Height: 120, Align: CarouselAlignStart, Controller: api}, func(c *ui.Context) {
-					CarouselContent(c, CarouselContentProps{}, func(c *ui.Context) {
+	var scroll ui.ScrollState = *ui.NewScrollState()
+	var (
+		selected *ui.Signal[int] = ui.NewSignal(0)
+		clicks   int
+	)
+	r := ui.NewTesterWith(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(&scroll).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(32), style.NoShrink(true)).Children(func() {
+				CarouselContainer(selected, CarouselContainerProps{Count: 4, Height: 120, Align: CarouselAlignStart, Controller: api}, func() {
+					CarouselContent(CarouselContentProps{}, func() {
 						for i := range 4 {
-							CarouselItem(c, i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func(c *ui.Context) {
-								carouselColorSlide(c, i)
+							CarouselItem(i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func() {
+								carouselColorSlide(i)
 								if i == 0 {
-									button := ui.ButtonBase(c).Size(190, 44).Label("Slide action").Children(func() { ui.Text(c, "Action") })
-									CarouselSlideAction(c, button, func() { clicks++ })
+									button := ui.ButtonBase().Style(style.Width(190), style.Height(44)).Label("Slide action").Children(func() { ui.Text("Action") })
+									CarouselSlideAction(button, func() { clicks++ })
 								}
 							})
 						}
 					})
 				})
-				ui.Box(c).Height(440).Shrink(0)
+				ui.Box().Style(style.Height(440), style.NoShrink(true))
 			})
 		})
-	}, 600, 260, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse, ReduceMotion: true}})
+	}, 600, 260, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
 	press := func() (float32, float32) {
 		t.Helper()
 		button, ok := r.AccessByRole(ui.RoleButton, "Slide action")
-		if !ok || scroll.MaxY <= 0 {
+		if !ok || scroll.MaxY() <= 0 {
 			t.Fatal("fixture needs an action inside a carousel in a native scroll view")
 		}
 		x, y := button.Bounds.X+button.Bounds.W*.75, button.Bounds.Y+button.Bounds.H/2
-		r.FingerDown(x, y)
+		r.FingerDown(ui.Point{X: x, Y: y})
 		return x, y
 	}
 	x, y := press()
-	r.FingerUp(x, y)
-	if clicks != 1 || selected != 0 {
-		t.Fatalf("tap did not activate the button once: clicks=%d selected=%d", clicks, selected)
+	r.FingerUp(ui.Point{X: x, Y: y})
+	if clicks != 1 || selected.Get() != 0 {
+		t.Fatalf("tap did not activate the button once: clicks=%d selected=%d", clicks, selected.Get())
 	}
 	x, y = press()
-	r.FingerMove(x-9, y)
+	r.FingerMove(ui.Point{X: x - 9, Y: y})
 	r.Advance(200 * time.Millisecond)
-	r.FingerUp(x-9, y)
-	if clicks != 2 || selected != 0 {
-		t.Fatalf("touch movement below the carousel threshold lost the click: clicks=%d selected=%d", clicks, selected)
+	r.FingerUp(ui.Point{X: x - 9, Y: y})
+	if clicks != 2 || selected.Get() != 0 {
+		t.Fatalf("touch movement below the carousel threshold lost the click: clicks=%d selected=%d", clicks, selected.Get())
 	}
 	api.ScrollTo(0, true)
 	r.Frame()
 
 	x, y = press()
 	r.Advance(20 * time.Millisecond)
-	r.FingerMove(x-78, y)
+	r.FingerMove(ui.Point{X: x - 78, Y: y})
 	r.Advance(20 * time.Millisecond)
-	r.FingerMove(x-150, y)
-	if state := api.EngineSnapshot(); !state.PointerDown || math.Abs(state.Target+150) > .1 || scroll.Y != 0 {
-		t.Fatalf("along-axis touch did not drag the carousel: engine=%+v scroll=%v", state, scroll.Y)
+	r.FingerMove(ui.Point{X: x - 150, Y: y})
+	if state := api.EngineSnapshot(); !state.PointerDown || math.Abs(state.Target+150) > .1 || scroll.Y() != 0 {
+		t.Fatalf("along-axis touch did not drag the carousel: engine=%+v scroll=%v", state, scroll.Y())
 	}
-	r.FingerUp(x-150, y)
-	if selected == 0 || clicks != 2 || api.EngineSnapshot().PointerDown {
-		t.Fatalf("swipe did not navigate without activating the button: selected=%d clicks=%d", selected, clicks)
+	r.FingerUp(ui.Point{X: x - 150, Y: y})
+	if selected.Get() == 0 || clicks != 2 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("swipe did not navigate without activating the button: selected=%d clicks=%d", selected.Get(), clicks)
 	}
 	api.ScrollTo(0, true)
 	r.Frame()
 	x, y = press()
-	r.FingerMove(x-90, y)
+	r.FingerMove(ui.Point{X: x - 90, Y: y})
 	r.FingerCancel()
-	if state := api.EngineSnapshot(); state.PointerDown || state.Target != 0 || clicks != 2 || selected != 0 {
-		t.Fatalf("system cancellation committed the gesture: engine=%+v clicks=%d selected=%d", state, clicks, selected)
+	if state := api.EngineSnapshot(); state.PointerDown || state.Target != 0 || clicks != 2 || selected.Get() != 0 {
+		t.Fatalf("system cancellation committed the gesture: engine=%+v clicks=%d selected=%d", state, clicks, selected.Get())
 	}
 	button, ok := r.AccessByRole(ui.RoleButton, "Slide action")
 	if !ok {
 		t.Fatal("missing action after canceling the swipe")
 	}
 	x, y = button.Bounds.X+button.Bounds.W*.75, button.Bounds.Y+button.Bounds.H/2
-	r.TouchDown(1, x, y)
-	r.FingerDown(x, y)
-	r.TouchDown(2, x+40, y+22)
-	r.TouchMove(2, x+60, y+22)
+	r.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
+	r.FingerDown(ui.Point{X: x, Y: y})
+	r.Touch(2, ui.TouchBegan, ui.Point{X: x + 40, Y: y + 12})
+	r.Touch(2, ui.TouchMoved, ui.Point{X: x + 60, Y: y + 12})
 	if api.EngineSnapshot().PointerDown {
 		t.Fatal("the two-finger move left the action gesture captured")
 	}
-	r.TouchUp(1, x, y)
-	r.FingerUp(x, y)
-	r.TouchUp(2, x+60, y+22)
-	if clicks != 2 || selected != 0 {
-		t.Fatalf("lifting after a two-finger gesture activated the action: clicks=%d selected=%d", clicks, selected)
+	r.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
+	r.FingerUp(ui.Point{X: x, Y: y})
+	r.Touch(2, ui.TouchEnded, ui.Point{X: x + 60, Y: y + 12})
+	if clicks != 2 || selected.Get() != 0 {
+		t.Fatalf("lifting after a two-finger gesture activated the action: clicks=%d selected=%d", clicks, selected.Get())
 	}
 
 	x, y = press()
-	r.FingerMove(x+2, y-3)
-	r.FingerMove(x+2, y-24)
-	r.FingerMove(x+2, y-55)
-	r.FingerUp(x+2, y-55)
-	if scroll.Y <= 0 || clicks != 2 || selected != 0 || api.EngineSnapshot().PointerDown {
-		t.Fatalf("perpendicular touch did not scroll the page alone: scroll=%v selected=%d clicks=%d", scroll.Y, selected, clicks)
+	r.FingerMove(ui.Point{X: x + 2, Y: y - 3})
+	r.FingerMove(ui.Point{X: x + 2, Y: y - 24})
+	r.FingerMove(ui.Point{X: x + 2, Y: y - 55})
+	r.FingerUp(ui.Point{X: x + 2, Y: y - 55})
+	if scroll.Y() <= 0 || clicks != 2 || selected.Get() != 0 || api.EngineSnapshot().PointerDown {
+		t.Fatalf("perpendicular touch did not scroll the page alone: scroll=%v selected=%d clicks=%d", scroll.Y(), selected.Get(), clicks)
 	}
 }
 
@@ -372,42 +376,42 @@ func TestCarouselPhysicsPinchDoesNotRestartFromRemainingFinger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := 0
-	r := carouselPhysicsTester(api, &selected, false, nil, nil, nil)
+	selected := ui.NewSignal(0)
+	r := carouselPhysicsTester(api, selected, false, nil, nil, nil)
 	var events []CarouselEventType
 	listener := NewCarouselListener(func(_ *CarouselController, e CarouselEventType) { events = append(events, e) })
 	api.On(CarouselPointerDown, listener)
 	api.On(CarouselPointerUp, listener)
-	r.TouchDown(1, 514, 124)
-	r.FingerDown(514, 124)
+	r.Touch(1, ui.TouchBegan, ui.Point{X: 514, Y: 124})
+	r.FingerDown(ui.Point{X: 514, Y: 124})
 	r.Advance(20 * time.Millisecond)
-	r.TouchMove(1, 304, 124)
-	r.FingerMove(304, 124)
-	r.TouchDown(2, 344, 144)
+	r.Touch(1, ui.TouchMoved, ui.Point{X: 304, Y: 124})
+	r.FingerMove(ui.Point{X: 304, Y: 124})
+	r.Touch(2, ui.TouchBegan, ui.Point{X: 344, Y: 144})
 	if !api.EngineSnapshot().PointerDown {
 		t.Fatal("a stationary second contact ended the drag")
 	}
 	r.Advance(20 * time.Millisecond)
-	r.TouchMove(2, 380, 144)
+	r.Touch(2, ui.TouchMoved, ui.Point{X: 380, Y: 144})
 	if api.EngineSnapshot().PointerDown || !slices.Equal(events, []CarouselEventType{CarouselPointerDown, CarouselPointerUp}) {
 		t.Fatalf("pinch did not release exactly once: %v", events)
 	}
-	r.TouchUp(1, 304, 124)
-	r.FingerUp(304, 124)
-	r.FingerDown(380, 144)
-	r.TouchMove(2, 420, 144)
-	r.FingerMove(420, 144)
-	r.TouchUp(2, 420, 144)
-	r.FingerUp(420, 144)
+	r.Touch(1, ui.TouchEnded, ui.Point{X: 304, Y: 124})
+	r.FingerUp(ui.Point{X: 304, Y: 124})
+	r.FingerDown(ui.Point{X: 380, Y: 144})
+	r.Touch(2, ui.TouchMoved, ui.Point{X: 420, Y: 144})
+	r.FingerMove(ui.Point{X: 420, Y: 144})
+	r.Touch(2, ui.TouchEnded, ui.Point{X: 420, Y: 144})
+	r.FingerUp(ui.Point{X: 420, Y: 144})
 	if len(events) != 2 {
 		t.Fatalf("remaining finger restarted the drag: %v", events)
 	}
-	r.TouchDown(3, 514, 124)
-	r.FingerDown(514, 124)
+	r.Touch(3, ui.TouchBegan, ui.Point{X: 514, Y: 124})
+	r.FingerDown(ui.Point{X: 514, Y: 124})
 	if !api.EngineSnapshot().PointerDown {
 		t.Fatal("a fresh touch could not capture the viewport")
 	}
-	r.TouchCancel(3)
+	r.Touch(3, ui.TouchCanceled, ui.Point{})
 	r.FingerCancel()
 	if api.EngineSnapshot().PointerDown || !slices.Equal(events, []CarouselEventType{CarouselPointerDown, CarouselPointerUp, CarouselPointerDown, CarouselPointerUp}) {
 		t.Fatalf("fresh touch did not complete its own lifecycle: %v", events)
@@ -457,14 +461,14 @@ func TestCarouselPhysicsNativeAxesAndSingleSnap(t *testing.T) {
 	}{{"rtl", CarouselHorizontal, CarouselRTL}, {"vertical", CarouselVertical, CarouselLTR}, {"verticalRTL", CarouselVertical, CarouselRTL}} {
 		t.Run(mode.name, func(t *testing.T) {
 			api, _ := NewCarouselController(CarouselOptions{Axis: &mode.axis, Direction: &mode.direction})
-			selected := 0
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Padding(64).Children(func() {
-					CarouselContainer(c, &selected, CarouselContainerProps{Count: 5, Height: 600, Controller: api, Align: CarouselAlignStart}, func(c *ui.Context) {
-						CarouselContent(c, CarouselContentProps{Spacing: CarouselValue(float32(0))}, func(c *ui.Context) {
+			selected := ui.NewSignal(0)
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(64)).Children(func() {
+					CarouselContainer(selected, CarouselContainerProps{Count: 5, Height: 600, Controller: api, Align: CarouselAlignStart}, func() {
+						CarouselContent(CarouselContentProps{Spacing: CarouselValue(float32(0))}, func() {
 							for i := range 5 {
-								CarouselItem(c, i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func(c *ui.Context) { carouselColorSlide(c, i) })
+								CarouselItem(i, CarouselItemProps{Key: i, Basis: CarouselFraction(.5)}, func() { carouselColorSlide(i) })
 							}
 						})
 					})
@@ -476,51 +480,54 @@ func TestCarouselPhysicsNativeAxesAndSingleSnap(t *testing.T) {
 			} else {
 				x, mx = 214, 364
 			}
-			r.Press(x, y)
+			r.Press(ui.Point{X: x, Y: y}, 0)
 			r.Advance(20 * time.Millisecond)
-			r.Move(mx, my)
+			r.MoveTo(ui.Point{X: mx, Y: my})
 			r.Advance(20 * time.Millisecond)
-			r.Release(mx, my)
-			if selected != 1 || api.EngineSnapshot().PointerDown {
+			r.Release(ui.Point{X: mx, Y: my})
+			if selected.Get() != 1 || api.EngineSnapshot().PointerDown {
 				t.Fatalf("axis drag did not choose logical next %+v", api.Snapshot())
 			}
 			r.Advance(5 * time.Second)
 			// Upstream settles against the previous rendered offset, then interpolates;
 			// the final pose can retain a tiny overshoot instead of exact snapping.
-			if r.FramePending() || math.Abs(api.EngineSnapshot().OffsetLocation+300) > .01 {
+			if r.FrameRequested() || math.Abs(api.EngineSnapshot().OffsetLocation+300) > .01 {
 				t.Fatalf("axis drag did not settle: %+v", api.Snapshot())
 			}
 		})
 	}
 	api, _ := NewCarouselController(CarouselOptions{})
-	selected, count := 0, 1
-	r := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			CarouselContainer(c, &selected, CarouselContainerProps{Count: count, Height: 120, Controller: api}, func(c *ui.Context) {
-				CarouselContent(c, CarouselContentProps{Spacing: CarouselValue(float32(0))}, func(c *ui.Context) {
-					for i := range count {
-						CarouselItem(c, i, CarouselItemProps{Key: i}, func(c *ui.Context) { ui.Box(c).Fill() })
+	selected, count := ui.NewSignal(0), ui.NewSignal(1)
+	r := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			CarouselContainer(selected, CarouselContainerProps{Height: 120, Controller: api}, func() {
+				CarouselContentFor(CarouselContentProps{Spacing: CarouselValue(float32(0))}, func() []int {
+					if count.Get() == 0 {
+						return nil
 					}
+					return []int{0}
+				}, func(int) CarouselItemProps { return CarouselItemProps{} }, func(int) {
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
 				})
 			})
 		})
 	}, 600, 200)
-	r.Press(400, 60)
+	r.Press(ui.Point{X: 400, Y: 60}, 0)
 	r.Advance(20 * time.Millisecond)
-	r.Move(300, 60)
+	r.MoveTo(ui.Point{X: 300, Y: 60})
 	if !api.EngineSnapshot().PointerDown || api.EngineSnapshot().Target >= 0 {
 		t.Fatal("source one-snap carousel could not drag")
 	}
-	r.Release(700, 60)
+	r.Release(ui.Point{X: 700, Y: 60})
 	r.Advance(5 * time.Second)
-	if selected != 0 || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
+	if selected.Get() != 0 || math.Abs(api.EngineSnapshot().OffsetLocation) > .001 {
 		t.Fatal("single-snap bounds did not restore")
 	}
-	count = 0
+	count.Set(0)
 	r.Frame()
-	r.Press(100, 60)
-	r.Move(200, 60)
-	r.Release(200, 60)
+	r.Press(ui.Point{X: 100, Y: 60}, 0)
+	r.MoveTo(ui.Point{X: 200, Y: 60})
+	r.Release(ui.Point{X: 200, Y: 60})
 	if api.EngineSnapshot().PointerDown || len(api.ScrollSnapList()) != 0 {
 		t.Fatal("empty inventory captured a drag")
 	}

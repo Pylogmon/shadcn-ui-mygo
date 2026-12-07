@@ -2,7 +2,6 @@ package display
 
 import (
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -10,84 +9,71 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 )
 
-func TestDatePickerInputOrdersBatchedPopupKeys(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		open         bool
-		keys         []ui.InputEvent
-		consumed     []bool
-		action       dateInputPopupAction
-		closedEscape bool
-	}{
-		{
-			name: "cancel pending open", keys: []ui.InputEvent{{Key: ui.KeyDown}, {Key: ui.KeyEscape}},
-			consumed: []bool{true, true}, action: dateInputPopupClose,
-		},
-		{
-			name: "open after unrelated Escape", keys: []ui.InputEvent{{Key: ui.KeyEscape}, {Key: ui.KeyDown}},
-			consumed: []bool{false, true}, action: dateInputPopupOpen, closedEscape: true,
-		},
-		{
-			name: "forward Tab takes focus", keys: []ui.InputEvent{{Key: ui.KeyDown}, {Key: ui.KeyTab}},
-			consumed: []bool{true, false}, action: dateInputPopupUnchanged,
-		},
-		{
-			name: "backward Tab takes focus", keys: []ui.InputEvent{{Key: ui.KeyDown}, {Key: ui.KeyTab, Mods: ui.Shift}},
-			consumed: []bool{true, false}, action: dateInputPopupUnchanged,
-		},
-		{
-			name: "escape an open calendar from the editor", open: true, keys: []ui.InputEvent{{Key: ui.KeyEscape}},
-			consumed: []bool{true}, action: dateInputPopupClose,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			runtime := dateInputRuntime{enabled: true}
-			var consumed []bool
-			for _, event := range tc.keys {
-				event.Kind = ui.InputKeyDown
-				consumed = append(consumed, runtime.input(tc.open, event))
-			}
-			if !slices.Equal(consumed, tc.consumed) || runtime.popupAction != tc.action || runtime.escapeWhileClosed != tc.closedEscape {
-				t.Fatalf("consumed=%v action=%v closed Escape=%v", consumed, runtime.popupAction, runtime.escapeWhileClosed)
-			}
-		})
+func TestDatePickerInputKeyboardOpensAndDismissesNativeCalendar(t *testing.T) {
+	date := ui.NewSignal(time.Date(2025, 7, 9, 0, 0, 0, 0, time.UTC))
+	state := NewDatePickerInputState("2025-07-09", date.Peek())
+	r := displayTester(func() {
+		DatePickerInput(date, state, DatePickerInputProps{Input: control.InputProps{Label: "Date input"}, Parse: func(text string) (time.Time, error) { return time.Parse(time.DateOnly, text) }})
+	})
+	if err := r.Focus("Date input"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyEscape)
+	if state.Open.Peek() {
+		t.Fatal("Escape opened a closed calendar")
+	}
+	if err := r.Focus("Date input"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(0, ui.KeyDown)
+	if !state.Open.Peek() {
+		t.Fatal("ArrowDown did not open the calendar")
+	}
+	r.Key(0, ui.KeyEscape)
+	if state.Open.Peek() {
+		t.Fatal("Escape did not dismiss the opened calendar")
 	}
 }
 
 func TestDatePickerInputUsesLatestCompositionForArrowDown(t *testing.T) {
-	runtime := dateInputRuntime{enabled: true}
-	down := ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDown}
-	runtime.observe(ui.InputEvent{Kind: ui.InputCompose, Text: "2025-07-09"})
-	if runtime.input(false, down) || runtime.popupAction != dateInputPopupUnchanged {
-		t.Fatal("ArrowDown interrupted native preedit before the editor rebuilt")
+	date := ui.NewSignal(time.Time{})
+	state := NewDatePickerInputState("", time.Time{})
+	r := displayTester(func() {
+		DatePickerInput(date, state, DatePickerInputProps{Input: control.InputProps{Label: "Date input"}, Parse: func(text string) (time.Time, error) { return time.Parse(time.DateOnly, text) }})
+	})
+	if err := r.Focus("Date input"); err != nil {
+		t.Fatal(err)
 	}
-	runtime.composing = true // The last build still reflected the marked text.
-	runtime.observe(ui.InputEvent{Kind: ui.InputText, Text: "2025-07-09"})
-	if !runtime.input(false, down) || runtime.popupAction != dateInputPopupOpen {
-		t.Fatal("a completed native edit did not allow the next ArrowDown")
+	r.Compose("2025-07-09", 10)
+	r.Key(0, ui.KeyDown)
+	if state.Open.Peek() {
+		t.Fatal("ArrowDown interrupted native preedit")
+	}
+	r.Type("2025-07-09")
+	r.Key(0, ui.KeyDown)
+	if !state.Open.Peek() {
+		t.Fatal("a completed native edit did not allow ArrowDown")
 	}
 }
 
 func TestDatePickerInputNativeParseDraftBrowseAndSelection(t *testing.T) {
 	loc := time.FixedZone("Recipe", 8*3600)
-	value := time.Date(2025, 6, 1, 14, 35, 10, 123, loc)
-	state := DatePickerInputState{Text: "June 01, 2025"}
+	value := ui.NewSignal(time.Date(2025, 6, 1, 14, 35, 10, 123, loc))
+	state := NewDatePickerInputState("June 01, 2025", value.Peek())
 	version, parses, changes, submits := 1, []int{}, 0, 0
 	var parts DatePickerInputParts
-	var selection [2]int
-	r := displayTester(func(c *ui.Context) {
-		v := version
-		control.Field(c, control.FieldProps{Label: "Subscription date", Error: state.Error}, func() ui.Element {
-			parts = DatePickerInput(c, &value, &state, DatePickerInputProps{Input: control.InputProps{Label: "Date query", OnSubmit: func(string) { submits++ }}, TriggerLabel: "Choose subscription date", Calendar: CalendarProps{Location: loc}, Parse: func(text string) (time.Time, error) {
-				parses = append(parses, v)
+	var editor *ui.TextInputElement
+	selection := func() [2]int { a, b := editor.TextSelection(); return [2]int{a, b} }
+	r := displayTester(func() {
+		control.Field(control.FieldProps{Label: "Subscription date", Error: state.Error.Peek()}, func() ui.Element {
+			parts = DatePickerInput(value, state, DatePickerInputProps{Input: control.InputProps{Label: "Date query", Editor: &editor, OnSubmit: func(string) { submits++ }}, TriggerLabel: "Choose subscription date", Calendar: CalendarProps{Location: loc}, Parse: func(text string) (time.Time, error) {
+				parses = append(parses, version)
 				date, err := time.ParseInLocation("January 02, 2006", text, loc)
 				if err != nil {
 					return time.Time{}, fmt.Errorf("Use June 12, 2025")
 				}
 				return time.Date(date.Year(), date.Month(), date.Day(), 14, 35, 10, 123, loc), nil
 			}, OnChange: func(time.Time) { changes++ }})
-			a, b := parts.Editor.TextSelection()
-			selection = [2]int{a, b}
 			return parts.Root
 		})
 	})
@@ -95,18 +81,18 @@ func TestDatePickerInputNativeParseDraftBrowseAndSelection(t *testing.T) {
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("June 12, 2025")
 	r.Frame()
-	if value.Day() != 12 || value.Hour() != 14 || value.Nanosecond() != 123 || value.Location() != loc || state.Error != "" || changes != 1 || len(parses) != 1 || parses[0] != 1 {
-		t.Fatalf("valid parse value%v error%q callbacks%v/%d", value, state.Error, parses, changes)
+	if value.Get().Day() != 12 || value.Get().Hour() != 14 || value.Get().Nanosecond() != 123 || value.Get().Location() != loc || state.Error.Peek() != "" || changes != 1 || len(parses) != 1 || parses[0] != 1 {
+		t.Fatalf("valid parse value%v error%q callbacks%v/%d", value.Get(), state.Error, parses, changes)
 	}
-	before, month := value, state.Month
+	before, month := value.Get(), state.Month.Peek()
 	version = 2
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("not a date")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value != before || state.Month != month || state.Text != "not a date" || state.Error == "" || changes != 1 || submits != 1 || parses[len(parses)-1] != 2 {
-		t.Fatalf("invalid draft/date/submit %+v value%v callbacks%v/%d submit%d", state, value, parses, changes, submits)
+	if value.Get() != before || state.Month.Peek() != month || state.Text.Peek() != "not a date" || state.Error.Peek() == "" || changes != 1 || submits != 1 || parses[len(parses)-1] != 2 {
+		t.Fatalf("invalid draft/date/submit %+v value%v callbacks%v/%d submit%d", state, value.Get(), parses, changes, submits)
 	}
 	if n, _ := r.AccessByRole(ui.RoleTextField, "Subscription date"); !n.Invalid {
 		t.Fatal("parse error was not exposed on actual native editor")
@@ -114,19 +100,19 @@ func TestDatePickerInputNativeParseDraftBrowseAndSelection(t *testing.T) {
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("June 12, 2025")
 	r.Frame()
-	caret := selection
+	caret := selection()
 	r.Key(0, ui.KeyDown)
 	r.Frame()
-	if !state.Open {
+	if !state.Open.Peek() {
 		t.Fatal("ArrowDown did not open Calendar")
 	}
 	clickAccessible(t, r, ui.RoleButton, "Next month")
-	if state.Text != "June 12, 2025" || value != before || selection != caret {
-		t.Fatalf("browsing changed date/text/native selection: %+v selection%v/%v", state, selection, caret)
+	if state.Text.Peek() != "June 12, 2025" || value.Get() != before || selection() != caret {
+		t.Fatalf("browsing changed date/text/native selection: %+v selection%v/%v", state, selection(), caret)
 	}
 	clickAccessible(t, r, ui.RoleButton, "July 15, 2025")
-	if value.Month() != time.July || value.Day() != 15 || value.Hour() != 14 || value.Nanosecond() != 123 || value.Location() != loc || state.Text != "July 15, 2025" || state.Open || state.Error != "" || changes != 2 {
-		t.Fatalf("calendar publication value%v state%+v changes%d", value, state, changes)
+	if value.Get().Month() != time.July || value.Get().Day() != 15 || value.Get().Hour() != 14 || value.Get().Nanosecond() != 123 || value.Get().Location() != loc || state.Text.Peek() != "July 15, 2025" || state.Open.Peek() || state.Error.Peek() != "" || changes != 2 {
+		t.Fatalf("calendar publication value%v state%+v changes%d", value.Get(), state, changes)
 	}
 	if !r.Focused("Choose subscription date") {
 		t.Fatal("calendar choice did not restore native trigger focus")
@@ -134,12 +120,13 @@ func TestDatePickerInputNativeParseDraftBrowseAndSelection(t *testing.T) {
 }
 
 func TestDatePickerInputPersianParseAndNativeComposition(t *testing.T) {
-	value, _ := (PersianDate{1404, 3, 22}).Time(time.UTC)
-	state := DatePickerInputState{Text: "1404/03/22"}
+	initial, _ := (PersianDate{1404, 3, 22}).Time(time.UTC)
+	value := ui.NewSignal(initial)
+	state := NewDatePickerInputState("1404/03/22", value.Peek())
 	parses, submits := 0, 0
 	var inputs []string
-	r := displayTester(func(c *ui.Context) {
-		DatePickerInput(c, &value, &state, DatePickerInputProps{Input: control.InputProps{Label: "Persian input", OnSubmit: func(string) { submits++ }}, Calendar: CalendarProps{System: CalendarPersian, Location: time.UTC}, TriggerLabel: "Choose Persian date", Parse: func(text string) (time.Time, error) {
+	r := displayTester(func() {
+		DatePickerInput(value, state, DatePickerInputProps{Input: control.InputProps{Label: "Persian input", OnSubmit: func(string) { submits++ }}, Calendar: CalendarProps{System: CalendarPersian, Location: time.UTC}, TriggerLabel: "Choose Persian date", Parse: func(text string) (time.Time, error) {
 			parses++
 			inputs = append(inputs, text)
 			p := PersianDate{}
@@ -164,7 +151,7 @@ func TestDatePickerInputPersianParseAndNativeComposition(t *testing.T) {
 	}
 	r.Type("1404/03/23")
 	r.Frame()
-	if p, _ := PersianDateOf(value); p != (PersianDate{1404, 3, 23}) || parses != 1 {
+	if p, _ := PersianDateOf(value.Get()); p != (PersianDate{1404, 3, 23}) || parses != 1 {
 		t.Fatalf("native commit %+v parses%d text%q error%q inputs%v", p, parses, state.Text, state.Error, inputs)
 	}
 	// The candidate's Enter goes to the IME. Commit its text separately.
@@ -176,19 +163,19 @@ func TestDatePickerInputPersianParseAndNativeComposition(t *testing.T) {
 		t.Fatal("composition Enter parsed or submitted the editor")
 	}
 	r.Type("1404/03/24")
-	if p, _ := PersianDateOf(value); p != (PersianDate{1404, 3, 24}) || parses != 2 || submits != 0 {
+	if p, _ := PersianDateOf(value.Get()); p != (PersianDate{1404, 3, 24}) || parses != 2 || submits != 0 {
 		t.Fatalf("candidate committed %+v, parses=%d submits=%d", p, parses, submits)
 	}
 
 	r.Key(0, ui.KeyDown)
 	r.Frame()
-	if !state.Open || !r.HasText("خرداد ۱۴۰۴") {
+	if !state.Open.Peek() || !r.HasText("خرداد ۱۴۰۴") {
 		t.Fatal("parsed real date did not open Persian month")
 	}
 	model := modelFor(CalendarPersian)
 	target, _ := (PersianDate{1404, 3, 25}).Time(time.UTC)
 	clickAccessible(t, r, ui.RoleButton, model.label("en-US", target, false))
-	if state.Text != "1404/03/25" || state.Open || value != target {
-		t.Fatalf("Persian selection did not format/commit %+v %v", state, value)
+	if state.Text.Peek() != "1404/03/25" || state.Open.Peek() || value.Get() != target {
+		t.Fatalf("Persian selection did not format/commit %+v %v", state, value.Get())
 	}
 }

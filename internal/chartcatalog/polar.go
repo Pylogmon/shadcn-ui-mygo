@@ -3,9 +3,10 @@ package chartcatalog
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
+
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -43,9 +44,9 @@ func (r PolarRecipe) category() string {
 	}
 	return "month"
 }
-func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
+func PolarProps(r PolarRecipe, o Options) display.ChartProps {
 	rows := r.rows()
-	tokens := theme.TokensOf(c)
+	tokens := theme.TokensOf()
 	palette := tokens.Charts()
 	category := r.category()
 	p := display.ChartProps{TooltipFollowInspection: true, Kind: display.PieChart, Label: r.Title, Height: r.Height, Selected: o.Selected, Animation: display.ChartAnimationProps{Disabled: !o.Animate}, Polar: &display.ChartPolarProps{SelectedSeries: o.SelectedSeries}}
@@ -129,10 +130,10 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 			return []display.ChartPolarSector{s, outer}
 		}
 		value := rows[active]["desktop"].(float64)
-		p.Polar.Center = func(c *ui.Context, _ display.ChartPolarCenter) { center(c, value, "Visitors", 30) }
+		p.Polar.Center = func(_ display.ChartPolarCenter) { center(value, "Visitors", 30) }
 	}
 	if r.ID == "chart-pie-donut-text" {
-		p.Polar.Center = func(c *ui.Context, d display.ChartPolarCenter) { center(c, d.Total, "Visitors", 30) }
+		p.Polar.Center = func(d display.ChartPolarCenter) { center(d.Total, "Visitors", 30) }
 	}
 	if r.ID == "chart-pie-label" || r.ID == "chart-pie-label-custom" {
 		p.Series[0].Style.Polar.Labels = []display.ChartPolarLabelProps{{Position: display.ChartPolarLabelOutside, HideLine: r.ID == "chart-pie-label-custom"}}
@@ -171,17 +172,17 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 	}
 	if r.ID == "chart-radar-radius" {
 		p.Polar.AngleAxis = nil
-		p.Polar.RadiusAxis = &display.ChartPolarRadiusAxisProps{Angle: 60, TextAlign: ui.Center, HideLine: true, Color: &tokens.Foreground}
+		p.Polar.RadiusAxis = &display.ChartPolarRadiusAxisProps{Angle: 60, TextAlign: style.Center, HideLine: true, Color: &tokens.Foreground}
 	}
 	if r.ID == "chart-radar-label-custom" {
-		p.Polar.AngleAxis.Content = func(c *ui.Context, d display.ChartPolarTick) {
-			e := ui.Column(c).AlignItems(d.TextAlign)
+		p.Polar.AngleAxis.Content = func(d display.ChartPolarTick) {
+			e := ui.Column().Style(style.Align(d.TextAlign))
 			if d.Index == 0 {
-				e.Translate(0, -10)
+				e.Style(style.Y(-10))
 			}
 			e.Children(func() {
-				ui.Text(c, fmt.Sprintf("%g/%g", d.Values[0], d.Values[1])).FontSize(13).FontWeight(500)
-				ui.Text(c, d.Label).FontSize(12).TextColor(tokens.MutedForeground)
+				ui.Textf("%g/%g", d.Values[0], d.Values[1]).Style(style.FontSize(13), style.FontWeight(500))
+				ui.Text(d.Label).Style(style.FontSize(12), style.TextColor(tokens.MutedForeground))
 			})
 		}
 	}
@@ -194,7 +195,7 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 	}
 	if r.ID == "chart-radial-label" {
 		p.Polar.StartAngle, p.Polar.EndAngle = ptr(float64(-90)), ptr(float64(380))
-		white := ui.RGB(255, 255, 255)
+		white := style.RGB(255, 255, 255)
 		p.Series[0].Style.Polar.Labels = []display.ChartPolarLabelProps{{Position: display.ChartPolarLabelInsideStart, FontSize: 11, Color: &white, Formatter: func(d display.ChartDatum) string { return title(d.Label) }}}
 	}
 	if r.ID == "chart-radial-shape" || r.ID == "chart-radial-text" {
@@ -208,9 +209,9 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 		p.Polar.EndAngle = ptr(end)
 		p.Polar.InnerRadius = ptr(display.ChartRadiusDIP(inner))
 		p.Polar.OuterRadius = ptr(display.ChartRadiusDIP(outer))
-		transparent := ui.Transparent
-		p.Polar.Grid = &display.ChartPolarGridProps{Kind: display.ChartPolarCircle, RadialLines: ptr(false), Radii: radii, Fills: []ui.Color{tokens.Muted, tokens.Background}, Stroke: &transparent}
-		p.Polar.Center = func(c *ui.Context, d display.ChartPolarCenter) { center(c, d.Total, "Visitors", 36) }
+		transparent := style.Transparent
+		p.Polar.Grid = &display.ChartPolarGridProps{Kind: display.ChartPolarCircle, RadialLines: ptr(false), Radii: radii, Fills: []style.Color{tokens.Muted, tokens.Background}, Stroke: &transparent}
+		p.Polar.Center = func(d display.ChartPolarCenter) { center(d.Total, "Visitors", 36) }
 	}
 	if r.ID == "chart-radial-stacked" {
 		p.Stacked = true
@@ -218,8 +219,8 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 		p.Polar.InnerRadius = ptr(display.ChartRadiusDIP(80))
 		p.Polar.OuterRadius = ptr(display.ChartRadiusDIP(110))
 		p.Polar.CornerRadius = 5
-		p.Polar.Center = func(c *ui.Context, d display.ChartPolarCenter) {
-			ui.Box(c).Translate(0, -16).Children(func() { center(c, d.Total, "Visitors", 24) })
+		p.Polar.Center = func(d display.ChartPolarCenter) {
+			ui.Box().Style(style.Y(-16)).Children(func() { center(d.Total, "Visitors", 24) })
 		}
 	}
 	if r.ID == "chart-radar-legend" {
@@ -246,15 +247,15 @@ func PolarProps(c *ui.Context, r PolarRecipe, o Options) display.ChartProps {
 				label.Text = d.Items[0].Label
 			}
 		}
-		display.ChartTooltipContent(c, display.ChartTooltipContentProps{Active: true, Label: label, Payload: payload, Indicator: indicator, HideLabel: hide})
+		display.ChartTooltipContent(display.ChartTooltipContentProps{Active: true, Label: label, Payload: payload, Indicator: indicator, HideLabel: hide})
 	}
 	p.Data = rows
 	return p
 }
 
-func center(c *ui.Context, value float64, label string, size float32) {
-	ui.Column(c).AlignItems(ui.Center).Gap(2).Children(func() {
-		ui.Text(c, catalogNumber(c, value)).FontSize(size).FontWeight(700)
-		ui.Text(c, label).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+func center(value float64, label string, size float32) {
+	ui.Column().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
+		ui.Text(catalogNumber(value)).Style(style.FontSize(size), style.FontWeight(700))
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 	})
 }

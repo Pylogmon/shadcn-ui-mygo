@@ -1,10 +1,9 @@
 package display
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
 )
 
 type tableStyle struct {
@@ -26,78 +25,151 @@ func tableStyleFor(preset theme.Style) tableStyle {
 	return s
 }
 
-func (s tableStyle) cellFont(c *ui.Context, header bool) float32 {
-	if header && s.headerUppercase {
-		return theme.ControlFontSize(c, 12, 0)
+// TableViewState supplies native table bindings and sizing for virtual rows.
+type TableViewState struct {
+	Key        func(int) any
+	RowHeight  float32
+	HeaderCell func(ui.Element, int)
+	Sort       *ui.Signal[ui.SortOrder]
+	SortBy     *ui.Signal[[]ui.SortOrder]
+	Columns    *ui.Signal[ui.TableLayout]
+	Selection  *ui.Set[any]
+	Selected   *ui.Signal[any]
+	Cells      *ui.Signal[ui.ColumnRange]
+	CellsStyle ui.CellsStyle
+	Scroll     *ui.ScrollState
+	rows       interface {
+		Visible() (int, int)
+		ScrollToEnd()
+		ScrollTo(int, mygostyle.Alignment, ...ui.Animation)
 	}
-	return theme.ControlFontSize(c, s.font, 0)
 }
 
-func (s tableStyle) headerText(c *ui.Context, text string) string {
-	if s.headerUppercase {
-		return cases.Upper(language.Make(c.Locale())).String(text)
+// VisibleRows reports the native viewport's current first and last row.
+func (s *TableViewState) VisibleRows() (first, last int) {
+	if s.rows == nil {
+		return 0, 0
 	}
-	return text
+	return s.rows.Visible()
 }
 
-// virtualTable updates native paint and header metrics without replacing the
-// ListState, which MyGo also uses when building rows during layout.
-func virtualTable(c *ui.Context, state *ui.ListState, columns []ui.TableColumn, count int, content func(ui.Element, int, int)) ui.Element {
-	tokens := theme.TokensOf(c)
-	style := tableStyleFor(tokens.Style)
-	nativeParent := c.Theme()
-	font, headerFont := style.cellFont(c, false), style.cellFont(c, true)
-	scope := theme.NativeAppearanceScope(c, func(native *ui.Theme) {
-		native.Spacing = style.header / 8
-		native.SurfaceHover = tokens.Muted.Alpha(.5)
-		native.Accent, native.InactiveAccent, native.AccentText = tokens.Muted, tokens.Muted, tokens.Foreground
-		if !style.headerUppercase {
-			native.TextMuted = tokens.Foreground
+// ScrollToEnd reveals the last row in the mounted table.
+func (s *TableViewState) ScrollToEnd() {
+	if s.rows != nil {
+		s.rows.ScrollToEnd()
+	}
+}
+
+func tableIndexes(count int) []int {
+	rows := make([]int, max(0, count))
+	for index := range rows {
+		rows[index] = index
+	}
+	return rows
+}
+
+func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows func() []T, key func(T) any, content func(ui.Element, T, int)) ui.Element {
+	tokens := theme.TokensReader()
+	look := func() tableStyle { return tableStyleFor(tokens().Style) }
+	line := func() float32 { return look().line }
+	fontSize := theme.ControlFontSizeReader()
+	font := func() float32 { return fontSize(look().font, 0) }
+	nativeParent := ui.Current().Theme()
+	menus := theme.MenuSource()
+	bodyTheme := ui.NewMemo(func() *ui.Theme {
+		if menus != nil {
+			return theme.ThemeWithMenusFrom(tokens, menus)
 		}
-	}).FillWidth().MinWidth(0)
+		return nativeParent
+	})
+	livePalette := theme.TokensSource() != nil
+	scope := theme.NativeAppearanceScope(func(native *ui.Theme) {
+		t, current := tokens(), look()
+		native.Spacing = current.header / 8
+		native.SurfaceHover = t.Muted.Alpha(.5)
+		native.Accent, native.InactiveAccent, native.AccentText = t.Muted, t.Muted, t.Foreground
+		if livePalette {
+			native.Text, native.TextMuted, native.Border, native.Focus = t.Foreground, t.MutedForeground, t.Border, t.Ring
+		}
+		if !current.headerUppercase {
+			native.TextMuted = t.Foreground
+		}
+	}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
 	var table ui.Element
 	scope.Children(func() {
-		header := state.HeaderCell
-		defer func() { state.HeaderCell = header }()
-		state.HeaderCell = func(cell ui.Element, column int) {
-			cell.Padding(0, style.padding).FontSize(headerFont).LineHeight(style.line)
-			if style.headerUppercase {
-				cell.LineHeight(16.0 / 12).LetterSpacing(headerFont * .05)
-			}
-			if header != nil {
-				header(cell, column)
-			}
-		}
-		table = ui.Table(c, state, columns, count, func(row, column int) {
-			// Native cells derive their inset from Spacing. Extend the visual
-			// area back to the source inset while restoring the theme for
-			// controls inside it. The native cell still owns input and clipping.
-			horizontal := style.padding - c.Theme().Space(2.5)
-			vertical := float32(0)
-			if state.RowHeight <= 0 {
-				vertical = style.padding - c.Theme().Space(1.5)
-			}
+		vt := ui.Table(rows, key, columns, func(row T, column int) {
 			var body ui.Element
-			if state.CellSelect && state.CellsStyle.CellText != ui.Transparent {
-				// Inherit the caller's selected-cell text color from the native cell.
-				body = ui.Row(c)
+			if state.Cells != nil && state.CellsStyle.CellText != mygostyle.Transparent {
+				body = ui.Row()
 			} else {
-				body = ui.Themed(c, nativeParent).Background(ui.Transparent).Row()
+				body = ui.Themed(bodyTheme).Style(mygostyle.Background(mygostyle.Transparent), mygostyle.Direction(mygostyle.Horizontal))
 			}
-			if align := columns[column].Align; align == ui.Center || align == ui.End {
-				body.Justify(align)
+			if align := columns[column].Align; align == mygostyle.Center || align == mygostyle.End {
+				body.Style(mygostyle.Justify(align))
 			}
-			body.Grow(1).MinWidth(0).Margin(vertical, horizontal).AlignItems(ui.Center).
-				FontSize(font).LineHeight(style.line).Children(func() { content(body, row, column) })
-		}).FillWidth().FontSize(font).LineHeight(style.line)
+			body.Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Dynamic(func() mygostyle.Attr {
+				current := look()
+				spacing := current.header / 8
+				horizontal := current.padding - 2.5*spacing
+				vertical := float32(0)
+				if state.RowHeight <= 0 {
+					vertical = current.padding - 1.5*spacing
+				}
+				return mygostyle.Margin(vertical, horizontal)
+			}), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(font), mygostyle.LineHeight(line)).
+				Children(func() { content(body, row, column) })
+		}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(font), mygostyle.LineHeight(line))
+		vt.HeaderCell(func(cell ui.Element, column int) {
+			cell.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+				current := look()
+				attrs := mygostyle.Of(mygostyle.Padding(0, current.padding), mygostyle.FontSize(font()), mygostyle.LineHeight(current.line))
+				if current.headerUppercase {
+					size := fontSize(12, 0)
+					return mygostyle.Of(attrs, mygostyle.FontSize(size), mygostyle.LineHeight(16.0/12), mygostyle.LetterSpacing(size*.05))
+				}
+				return attrs
+			}))
+			if state.HeaderCell != nil {
+				state.HeaderCell(cell, column)
+			}
+		})
+		if state.RowHeight > 0 {
+			vt.RowHeight(state.RowHeight)
+		}
+		if state.SortBy != nil {
+			vt.SortBy(state.SortBy)
+		} else if state.Sort != nil {
+			vt.Sort(state.Sort)
+		}
+		if state.Columns != nil {
+			vt.Columns(state.Columns)
+		}
+		if state.Selection != nil {
+			vt.SelectMany(state.Selection)
+		} else if state.Selected != nil {
+			vt.Select(state.Selected)
+		}
+		if state.Cells != nil {
+			vt.CellSelect(state.Cells).CellsStyle(state.CellsStyle)
+		}
+		table = vt.Element
+		state.rows = vt.Rows
+		ui.OnCleanup(func() {
+			if state.rows == vt.Rows {
+				state.rows = nil
+			}
+		})
+		if state.Scroll != nil {
+			vt.Rows.TrackScroll(state.Scroll)
+		}
 	})
 	return table
 }
 
-func (s tableStyle) virtualHeight(rowCount int, state *ui.ListState) float32 {
+func (s tableStyle) virtualHeight(count int, state *TableViewState) float32 {
 	rowHeight := s.header
 	if tableFinite(state.RowHeight) && state.RowHeight > 0 {
 		rowHeight = state.RowHeight
 	}
-	return min(tableMaxDimension, s.header+1+float32(rowCount)*rowHeight)
+	return min(tableMaxDimension, s.header+1+float32(count)*rowHeight)
 }

@@ -9,7 +9,7 @@ import (
 
 type previewSurface struct {
 	spec desktop.Spec
-	view func(*ui.Context)
+	view func()
 }
 
 func (*previewSurface) SetAnchor(ui.Rect) {}
@@ -18,7 +18,7 @@ func (*previewSurface) Close()            {}
 
 type previewBackend struct{ surfaces []*previewSurface }
 
-func (b *previewBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
+func (b *previewBackend) Open(spec desktop.Spec, view func(), closed func()) (desktop.Surface, error) {
 	s := &previewSurface{spec, view}
 	b.surfaces = append(b.surfaces, s)
 	return s, nil
@@ -27,8 +27,9 @@ func (*previewBackend) InvalidateParent() {}
 
 func TestSourceExamplesUseRealIndependentContent(t *testing.T) {
 	b := &previewBackend{}
-	a := &application{host: desktop.NewHostWithBackend(b)}
-	r := ui.NewTesterWith(a.view, 760, 1900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	a := newApplication()
+	a.host = desktop.NewHostWithBackend(b)
+	r := ui.NewTesterWith(a.view, 760, 1900, ui.TesterOptions{ReduceMotion: true})
 	for _, entry := range []struct{ trigger, content string }{
 		{"Show tooltip", "Add to library"},
 		{"inline-start", "Add to library"}, {"left", "Add to library"}, {"top", "Add to library"}, {"bottom", "Add to library"}, {"right", "Add to library"}, {"inline-end", "Add to library"},
@@ -39,28 +40,28 @@ func TestSourceExamplesUseRealIndependentContent(t *testing.T) {
 		{"Tooltip documentation", "Click to read the documentation"},
 		{"Status", "Last updated 2 hours ago"},
 	} {
-		r.Move(750, 1890)
+		r.MoveTo(ui.Point{X: 750, Y: 1890})
 		bounds, ok := r.Find(entry.trigger)
 		if !ok {
 			t.Fatalf("missing source trigger %q", entry.trigger)
 		}
 		before := len(b.surfaces)
-		r.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+		r.MoveTo(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 		if len(b.surfaces) != before+1 {
 			t.Fatalf("source trigger %q did not open a real child", entry.trigger)
 		}
 		surface := b.surfaces[len(b.surfaces)-1]
-		child := ui.NewTesterWith(surface.view, surface.spec.MaxWidth, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		child := ui.NewTesterWith(surface.view, float32(surface.spec.MaxWidth), 180, ui.TesterOptions{ReduceMotion: true})
 		if !child.HasText(entry.content) || !surface.spec.IgnoreMouseEvents || surface.spec.Focusable {
 			t.Fatalf("source trigger %q lost its inert independent content", entry.trigger)
 		}
 	}
-	if err := r.Click("Update status"); err != nil || !a.updated || a.revision != 1 {
+	if err := r.Click("Update status"); err != nil || !a.updated.Peek() {
 		t.Fatal("status button did not update application content")
 	}
 	bounds, _ := r.Find("Status")
-	r.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
-	child := ui.NewTesterWith(b.surfaces[len(b.surfaces)-1].view, 334, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r.MoveTo(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
+	child := ui.NewTesterWith(b.surfaces[len(b.surfaces)-1].view, 334, 100, ui.TesterOptions{ReduceMotion: true})
 	if !child.HasText("Updated just now") {
 		t.Fatal("formatted source flow retained stale content")
 	}

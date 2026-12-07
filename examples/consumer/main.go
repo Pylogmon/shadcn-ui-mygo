@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -18,56 +19,57 @@ import (
 )
 
 type appState struct {
-	appearance  theme.Controller
+	appearance  *ui.Signal[theme.Controller]
 	host        *desktop.Host
-	name        string
-	framework   string
-	nativeMenu  bool
-	status      string
+	name        *ui.Signal[string]
+	framework   *ui.Signal[string]
+	nativeMenu  *ui.Signal[bool]
+	status      *ui.Signal[string]
 	preferences string
 }
 
-func (s *appState) view(c *ui.Context) {
-	s.appearance.Apply(c)
-	if s.host != nil {
-		s.host.BeginFrame()
-		defer s.host.EndFrame()
-	}
-	t := theme.TokensOf(c)
-	ui.Column(c).Fill().Padding(24).Gap(16).Background(t.Background).Children(func() {
-		display.Typography(c, "A native Go application", display.H2)
-		control.Input(c, &s.name, control.InputProps{Label: "Project name", Placeholder: "My application"})
-		control.Switch(c, &s.nativeMenu, control.SwitchProps{Label: "Use system menu"})
+func (s *appState) view() {
+	c := ui.Current()
+	theme.BindController(s.appearance)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(16), style.Background(style.Palette.Background)).Children(func() {
+		display.Typography("A native Go application", display.H2)
+		control.Input(s.name, control.InputProps{Label: "Project name", Placeholder: "My application"})
+		control.Switch(s.nativeMenu, control.SwitchProps{Label: "Use system menu"})
 		props := control.SelectProps{Label: "Framework", Options: []control.Option{
 			{Value: "mygo", Label: "MyGo"}, {Value: "go", Label: "Go"},
 		}}
-		if s.nativeMenu {
-			desktop.NativeSelect(c, &s.framework, props)
-		} else if _, err := desktop.Select(c, s.host, "framework", &s.framework, props); err != nil {
-			s.status = err.Error()
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			if control.Button(c, "Toggle appearance", control.ButtonProps{Variant: control.Outline}).Clicked() {
-				s.appearance.Toggle(c.Theme().Dark)
-			}
-			if control.Button(c, "Save theme", control.ButtonProps{Disabled: s.preferences == ""}).Clicked() {
-				if err := s.appearance.Save(s.preferences); err != nil {
-					s.status = err.Error()
-				} else {
-					s.status = "Theme saved"
-				}
+		ui.Show(func() bool { return s.nativeMenu.Get() || s.host == nil }, func() {
+			desktop.NativeSelect(s.framework, props)
+		}, func() {
+			if _, err := desktop.Select(s.host, "framework", s.framework, props); err != nil {
+				s.status.Set(err.Error())
 			}
 		})
-		local := theme.Preset("rose", t.Dark)
-		theme.Scope(c, local).FillWidth().Children(func() {
-			display.Card(c, func() {
-				display.Typography(c, "A scoped theme", display.H3)
-				control.Button(c, "Rose action", control.ButtonProps{})
+		ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+			control.Button("Toggle appearance", control.ButtonProps{Variant: control.Outline}).OnClick(func() {
+				s.appearance.Update(func(value theme.Controller) theme.Controller {
+					value.Toggle(c.Theme().Dark)
+					return value
+				})
+			})
+			control.Button("Save theme", control.ButtonProps{Disabled: s.preferences == ""}).OnClick(func() {
+				settings := s.appearance.Peek()
+				if err := settings.Save(s.preferences); err != nil {
+					s.status.Set(err.Error())
+				} else {
+					s.status.Set("Theme saved")
+				}
 			})
 		})
-		if s.status != "" {
-			ui.Text(c, s.status).Role(ui.RoleStatus)
-		}
+		ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
+			theme.Scope(theme.Preset("rose", dark)).Style(style.Width(style.Fill)).Children(func() {
+				display.Card(func() {
+					display.Typography("A scoped theme", display.H3)
+					control.Button("Rose action", control.ButtonProps{})
+				})
+			})
+		})
+		ui.Show(func() bool { return s.status.Get() != "" }, func() { ui.Text(s.status).Role(ui.RoleStatus) })
 	})
 }
 
@@ -76,9 +78,10 @@ func main() {
 	preferences := flag.String("preferences", "", "optional application-owned theme settings file")
 	verify := flag.Bool("verify-theme", false, "verify persistence before rendering the snapshot")
 	flag.Parse()
-	s := &appState{appearance: theme.Controller{Mode: theme.System, Preset: "blue"}, name: "Native consumer", framework: "mygo", preferences: *preferences}
+	appearance := theme.Controller{Mode: theme.System, Preset: "blue"}
+	s := &appState{name: ui.NewSignal("Native consumer"), framework: ui.NewSignal("mygo"), nativeMenu: ui.NewSignal(false), status: ui.NewSignal(""), preferences: *preferences}
 	if *preferences != "" {
-		if err := s.appearance.Load(*preferences); err != nil && !os.IsNotExist(err) {
+		if err := appearance.Load(*preferences); err != nil && !os.IsNotExist(err) {
 			log.Fatal(err)
 		}
 	}
@@ -86,9 +89,9 @@ func main() {
 		if *preferences == "" || *snapshot == "" {
 			log.Fatal("verify-theme requires snapshot and preferences paths")
 		}
-		s.appearance.Mode = theme.DarkMode
-		s.appearance.Radius = 12
-		if err := s.appearance.Save(*preferences); err != nil {
+		appearance.Mode = theme.DarkMode
+		appearance.Radius = 12
+		if err := appearance.Save(*preferences); err != nil {
 			log.Fatal(err)
 		}
 		var restored theme.Controller
@@ -98,9 +101,10 @@ func main() {
 		if restored.Mode != theme.DarkMode || restored.Preset != "blue" || restored.Radius != 12 || !restored.Resolve(false).Dark {
 			log.Fatal("theme persistence did not survive a fresh controller")
 		}
-		s.appearance = restored
-		s.status = "Theme persistence verified"
+		appearance = restored
+		s.status.Set("Theme persistence verified")
 	}
+	s.appearance = ui.NewSignal(appearance)
 	if *snapshot != "" {
 		f, err := os.Create(*snapshot)
 		if err != nil {

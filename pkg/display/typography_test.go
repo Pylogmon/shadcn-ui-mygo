@@ -7,17 +7,18 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestTypographyUsesPinnedNativeLineMetricsAndH2Divider(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(400).Padding(20).Gap(8).Children(func() {
-			Typography(c, "Heading", H2).Label("Heading two")
-			Typography(c, "A paragraph", Paragraph).Label("Paragraph")
-			Typography(c, "Small", Small).Label("Small text")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(400), s.Padding(20), s.Gap(8)).Children(func() {
+			Typography("Heading", H2).Label("Heading two")
+			Typography("A paragraph", Paragraph).Label("Paragraph")
+			Typography("Small", Small).Label("Small text")
 		})
 	}, 500, 300)
 	for _, sample := range []struct {
@@ -31,21 +32,24 @@ func TestTypographyUsesPinnedNativeLineMetricsAndH2Divider(t *testing.T) {
 	}
 }
 
-func typographyTester(view func(*ui.Context), width, height int) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) { theme.Apply(c); ui.Column(c).Fill().Padding(20).Children(func() { view(c) }) }, width, height)
+func typographyTester(view func(), width, height int) *ui.Tester {
+	return ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() { view() })
+	}, float32(width), float32(height))
 }
 
 func TestTypographyProseSourceSpacingHeadingLevelsAndNoScopeLeak(t *testing.T) {
-	r := typographyTester(func(c *ui.Context) {
-		TypographyProse(c, func(child *ui.Context) {
-			Typography(child, "First", H1)
-			Typography(child, "Opening paragraph", Paragraph)
-			Typography(child, "Second", H2)
-			Typography(child, "Another paragraph", Paragraph)
-			Typography(child, "Third", H3)
-			Typography(child, "Fourth", H4)
+	r := typographyTester(func() {
+		TypographyProse(func() {
+			Typography("First", H1)
+			Typography("Opening paragraph", Paragraph)
+			Typography("Second", H2)
+			Typography("Another paragraph", Paragraph)
+			Typography("Third", H3)
+			Typography("Fourth", H4)
 		}).Label("Prose")
-		Typography(c, "Outside prose", Paragraph)
+		Typography("Outside prose", Paragraph)
 	}, 600, 650)
 	for i, name := range []string{"First", "Second", "Third", "Fourth"} {
 		h, ok := r.AccessByRole(ui.RoleHeading, name)
@@ -74,20 +78,20 @@ func TestTypographyH2DividerAndQuoteUseSemanticPixelsInBothDirections(t *testing
 	for _, dark := range []bool{false, true} {
 		for _, rtl := range []bool{false, true} {
 			var tokens *theme.Tokens
-			r := ui.NewTester(func(c *ui.Context) {
+			r := ui.NewTester(func() {
 				controller := theme.Controller{Mode: theme.LightMode}
 				if dark {
 					controller.Mode = theme.DarkMode
 				}
-				controller.Apply(c)
-				tokens = theme.TokensOf(c)
-				root := ui.Column(c).Fill().Padding(20).Gap(12).Background(tokens.Background)
+				controller.Apply()
+				tokens = theme.TokensOf()
+				root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background))
 				if rtl {
 					root.Direction(ui.RightToLeft)
 				}
 				root.Children(func() {
-					Typography(c, "Section", H2).Label("Section frame")
-					TypographyRich(c, Blockquote, func(child *ui.Context) { ui.Text(child, "Quoted words") }).Label("Quote frame")
+					Typography("Section", H2).Label("Section frame")
+					TypographyRich(Blockquote, func() { ui.Text("Quoted words") }).Label("Quote frame")
 				})
 			}, 500, 250)
 			h, _ := r.Find("Section frame")
@@ -125,21 +129,21 @@ func TestTypographyH2DividerAndQuoteUseSemanticPixelsInBothDirections(t *testing
 	}
 }
 
-func typographyComposite(bg, fg ui.Color) color.RGBA {
+func typographyComposite(bg, fg s.Color) color.RGBA {
 	blend := func(b, f uint8) uint8 { return uint8((int(f)*int(fg.A) + int(b)*(255-int(fg.A)) + 127) / 255) }
 	return color.RGBA{R: blend(bg.R, fg.R), G: blend(bg.G, fg.G), B: blend(bg.B, fg.B), A: 255}
 }
 
 func TestTypographyRichNativeLinksWrapRouteAndUseEnterOnly(t *testing.T) {
 	router := ui.NewRouter("/docs/current")
-	r := typographyTester(func(c *ui.Context) {
-		router.View(c, func(_ *ui.Route) {
-			TypographyRich(c, Paragraph, func(child *ui.Context) {
-				ui.Text(child, "Read ")
-				TypographyLink(child, "the native typography documentation", "../guide")
-				ui.Text(child, " and install ")
-				TypographyCode(child, "native/ui")
-				ui.Text(child, " today.")
+	r := typographyTester(func() {
+		router.View(func(_ *ui.Route) {
+			TypographyRich(Paragraph, func() {
+				ui.Text("Read ")
+				TypographyLink("the native typography documentation", "../guide")
+				ui.Text(" and install ")
+				TypographyCode("native/ui")
+				ui.Text(" today.")
 			})
 		})
 	}, 260, 240)
@@ -154,9 +158,10 @@ func TestTypographyRichNativeLinksWrapRouteAndUseEnterOnly(t *testing.T) {
 	if !r.Focused(link.Name) {
 		t.Fatal("native inline link missing from Tab order")
 	}
+	current := router.Location()
 	r.Key(0, ui.KeySpace)
-	if router.Location() != "/docs/current" {
-		t.Fatal("Space activated a native Link")
+	if router.Location() != current || len(r.OpenedURLs()) != 0 {
+		t.Fatalf("Space activated a native Link: location=%q initial=%q urls=%v", router.Location(), current, r.OpenedURLs())
 	}
 	r.Key(0, ui.KeyEnter)
 	if router.Path() != "/guide" || len(r.OpenedURLs()) != 0 {
@@ -166,16 +171,16 @@ func TestTypographyRichNativeLinksWrapRouteAndUseEnterOnly(t *testing.T) {
 
 func TestTypographyInlineLinkPaintsReadableColorOnTheActualSurface(t *testing.T) {
 	palette := theme.Preset("blue", true)
-	palette.Primary = ui.RGB(34, 48, 205)
-	surface := ui.RGB(25, 25, 28)
-	var readable ui.Color
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, palette).Fill().Padding(16).Background(surface).Children(func() {
-			theme.WithSurface(c, surface, func() {
-				readable = theme.ReadableForeground(c, palette.Primary)
-				TypographyRich(c, Paragraph, func(child *ui.Context) {
-					ui.Text(child, "Read ")
-					TypographyLink(child, "the guide", "https://example.com/guide")
+	palette.Primary = s.RGB(34, 48, 205)
+	surface := s.RGB(25, 25, 28)
+	var readable s.Color
+	r := ui.NewTesterWith(func() {
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Background(surface)).Children(func() {
+			theme.WithSurface(surface, func() {
+				readable = theme.ReadableForeground(palette.Primary)
+				TypographyRich(Paragraph, func() {
+					ui.Text("Read ")
+					TypographyLink("the guide", "https://example.com/guide")
 				})
 			})
 		})
@@ -201,12 +206,12 @@ func TestTypographyInlineLinkPaintsReadableColorOnTheActualSurface(t *testing.T)
 
 func TestTypographyInlineCodeKeepsNativePaddedBackgroundAndSelection(t *testing.T) {
 	var tokens *theme.Tokens
-	r := typographyTester(func(c *ui.Context) {
-		tokens = theme.TokensOf(c)
-		TypographyRich(c, Paragraph, func(child *ui.Context) {
-			ui.Text(child, "Before ")
-			TypographyCode(child, "sample").Label("Inline code")
-			ui.Text(child, " after")
+	r := typographyTester(func() {
+		tokens = theme.TokensOf()
+		TypographyRich(Paragraph, func() {
+			ui.Text("Before ")
+			TypographyCode("sample").Label("Inline code")
+			ui.Text(" after")
 		}).Selectable().Label("Selectable paragraph")
 	}, 600, 180)
 	code, _ := r.Find("Inline code")
@@ -239,16 +244,16 @@ func TestTypographyInlineCodeKeepsNativePaddedBackgroundAndSelection(t *testing.
 
 func TestTypographyListNativeSemanticsLogicalMarkersAndCollapsedSpacing(t *testing.T) {
 	for _, rtl := range []bool{false, true} {
-		r := typographyTester(func(c *ui.Context) {
-			root := ui.Column(c).FillWidth()
+		r := typographyTester(func() {
+			root := ui.Column().Style(s.Width(s.Fill))
 			if rtl {
 				root.Direction(ui.RightToLeft)
 			}
 			root.Children(func() {
-				TypographyProse(c, func(child *ui.Context) {
-					Typography(child, "Introduction", Paragraph)
-					TypographyList(child, []TypographyListItem{{Key: "a", Text: "First item"}, {Key: "b", Text: "Second item"}}, TypographyListProps{Label: "Instructions"})
-					Typography(child, "Following paragraph", Paragraph)
+				TypographyProse(func() {
+					Typography("Introduction", Paragraph)
+					TypographyList([]TypographyListItem{{Key: "a", Text: "First item"}, {Key: "b", Text: "Second item"}}, TypographyListProps{Label: "Instructions"})
+					Typography("Following paragraph", Paragraph)
 				})
 			})
 		}, 500, 300)
@@ -287,21 +292,21 @@ func TestTypographyListNativeSemanticsLogicalMarkersAndCollapsedSpacing(t *testi
 
 func TestTypographyKeyedListRetainsRealInteractiveChildren(t *testing.T) {
 	items := []string{"a", "b"}
-	draft := "draft"
+	draft := ui.NewSignal("draft")
 	created := 0
-	r := typographyTester(func(c *ui.Context) {
+	r := typographyTester(func() {
 		var entries []TypographyListItem
 		for _, key := range items {
-			entries = append(entries, TypographyListItem{Key: key, Content: func(child *ui.Context) {
+			entries = append(entries, TypographyListItem{Key: key, Content: func() {
 				if key == "a" {
-					input := ui.TextInput(child, &draft).Label("List editor")
-					ui.Local(input, "init", func() bool { created++; return true })
+					ui.TextInput(draft).Label("List editor")
+					func() bool { created++; return true }()
 				} else {
-					TypographyLink(child, "Guide", "https://example.com/guide")
+					TypographyLink("Guide", "https://example.com/guide")
 				}
 			}})
 		}
-		TypographyList(c, entries)
+		TypographyList(entries)
 	}, 500, 240)
 	if err := r.Click("List editor"); err != nil {
 		t.Fatal(err)
@@ -310,18 +315,18 @@ func TestTypographyKeyedListRetainsRealInteractiveChildren(t *testing.T) {
 	items = slices.Clone(items)
 	slices.Reverse(items)
 	r.Frame()
-	if created != 1 || !r.Focused("List editor") || draft != "draft!" {
+	if created != 1 || !r.Focused("List editor") || draft.Get() != "draft!" {
 		t.Fatal("list reordering replaced the editor or moved focus")
 	}
 }
 
 func TestTypographyTableNativeHeadersRowsZebraAndConstrainedScroll(t *testing.T) {
 	var tokens *theme.Tokens
-	var scroll ui.ScrollState
-	r := typographyTester(func(c *ui.Context) {
-		tokens = theme.TokensOf(c)
-		TypographyTable(c, TypographyTableProps{Label: "Treasury", MinWidth: 560,
-			Columns: []TypographyTableColumn{{Key: "treasury", Title: "Treasury"}, {Key: "people", Title: "People", Align: ui.End}},
+	var scroll ui.ScrollState = *ui.NewScrollState()
+	r := typographyTester(func() {
+		tokens = theme.TokensOf()
+		TypographyTable(TypographyTableProps{Label: "Treasury", MinWidth: 560,
+			Columns: []TypographyTableColumn{{Key: "treasury", Title: "Treasury"}, {Key: "people", Title: "People", Align: s.End}},
 			Rows:    []TypographyTableRow{{Key: "one", Cells: []string{"Empty", "Overflowing"}}, {Key: "two", Cells: []string{"Modest", "Satisfied"}}, {Key: "three", Cells: []string{"Full", "Ecstatic"}}}}).TrackScroll(&scroll)
 	}, 400, 320)
 	table, ok := r.AccessByRole(ui.RoleTable, "Treasury")
@@ -350,27 +355,27 @@ func TestTypographyTableNativeHeadersRowsZebraAndConstrainedScroll(t *testing.T)
 			break
 		}
 	}
-	if viewport.W != 360 || table.Bounds.W != viewport.W || scroll.MaxX < 200 {
-		t.Fatalf("table did not remain in a bounded scroll viewport: viewport=%+v table=%+v horizontal reach=%v", viewport, table.Bounds, scroll.MaxX)
+	if viewport.W != 360 || table.Bounds.W != viewport.W || scroll.MaxX() < 200 {
+		t.Fatalf("table did not remain in a bounded scroll viewport: viewport=%+v table=%+v horizontal reach=%v", viewport, table.Bounds, scroll.MaxX())
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("static native table scheduled idle frames")
 	}
 }
 
 func TestTypographyTableTextWidthsAreSharedAndKeepWordsReadable(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
-		var scroll ui.ScrollState
-		r := typographyTester(func(c *ui.Context) {
-			ui.Column(c).FillWidth().MinWidth(0).Direction(direction).Children(func() {
-				TypographyTable(c, TypographyTableProps{Label: "Text columns", SizeColumnsToText: true,
+		var scroll ui.ScrollState = *ui.NewScrollState()
+		r := typographyTester(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Direction(direction).Children(func() {
+				TypographyTable(TypographyTableProps{Label: "Text columns", SizeColumnsToText: true,
 					Columns: []TypographyTableColumn{{Title: "ID"}, {Title: "Main topic"}},
 					Rows:    []TypographyTableRow{{Cells: []string{"One", "Internationalization supports text in many languages"}}},
 				}).TrackScroll(&scroll)
 			})
 		}, 580, 310)
-		info := func(role ui.Role, label string) ui.AccessInfo {
+		info := func(role ui.AccessRole, label string) ui.AccessInfo {
 			t.Helper()
 			value, ok := r.AccessByRole(role, label)
 			if !ok {
@@ -383,60 +388,63 @@ func TestTypographyTableTextWidthsAreSharedAndKeepWordsReadable(t *testing.T) {
 		if topic.Bounds.W <= head.Bounds.W || cell.Bounds.W != topic.Bounds.W || (topic.Bounds.X < head.Bounds.X) != (direction == ui.RightToLeft) {
 			t.Fatalf("measured widths must agree in both rows and mirror in RTL: %+v, %+v, %+v", head.Bounds, topic.Bounds, cell.Bounds)
 		}
-		r.SetSize(170, 310)
+		r.Resize(170, 310)
+		scroll.ScrollTo(0, scroll.Y())
+		r.Frame()
 		head, topic = info(ui.RoleColumnHeader, "ID"), info(ui.RoleColumnHeader, "Main topic")
 		cell = info(ui.RoleCell, "Internationalization supports text in many languages")
 		viewport := info(ui.RoleScroll, "")
-		topicWidth := viewport.Bounds.W + scroll.MaxX - head.Bounds.W - 2 // The table has a one-DIP border on each side.
-		if topicWidth < 160 || cell.Bounds.W != topic.Bounds.W || viewport.Bounds.W != 130 || scroll.MaxX <= 0 {
+		topicWidth := viewport.Bounds.W + scroll.MaxX() - head.Bounds.W - 2 // The table has a one-DIP border on each side.
+		if topicWidth < 160 || cell.Bounds.W != topic.Bounds.W || viewport.Bounds.W != 130 || scroll.MaxX() <= 0 {
 			t.Fatalf("narrow table clipped its longest word or grew the viewport: head=%v topic=%v cell=%v viewport=%v", head.Bounds, topic.Bounds, cell.Bounds, viewport.Bounds)
 		}
 		delta := float32(65)
 		if direction == ui.RightToLeft {
 			delta = -delta
 		}
-		r.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+16, delta, 0)
-		if moved := info(ui.RoleColumnHeader, "Main topic"); moved.Bounds == topic.Bounds || scroll.X == 0 {
-			t.Fatalf("narrow table did not move with native horizontal scrolling in direction %v", direction)
+		r.Scroll(ui.Point{X: viewport.Bounds.X + viewport.Bounds.W/2, Y: viewport.Bounds.Y + 16}, delta, 0)
+		if moved := info(ui.RoleColumnHeader, "Main topic"); moved.Bounds == topic.Bounds || scroll.X() == 0 {
+			t.Fatalf("narrow table did not move with native horizontal scrolling in direction %v: before=%v after=%v scroll=%g of %g", direction, topic.Bounds, moved.Bounds, scroll.X(), scroll.MaxX())
 		}
 	}
 }
 
 func TestTypographyTableStableRowAndColumnKeysAndEmptyCallbacks(t *testing.T) {
-	rows := []TypographyTableRow{{Key: "alpha"}, {Key: "beta"}}
-	columns := []TypographyTableColumn{{Key: "one", Title: "One"}, {Key: "two", Title: "Two"}}
-	draft := "saved"
+	rows := testSignalValue([]TypographyTableRow{{Key: "alpha"}, {Key: "beta"}})
+	columns := testSignalValue([]TypographyTableColumn{{Key: "one", Title: "One"}, {Key: "two", Title: "Two"}})
+	draft := ui.NewSignal("saved")
 	created := 0
-	show := false
-	r := typographyTester(func(c *ui.Context) {
-		TypographyRich(c, Paragraph, func(child *ui.Context) {
-			if show {
-				ui.Text(child, "Now present")
-			}
+	show := ui.NewSignal(false)
+	r := typographyTester(func() {
+		TypographyRich(Paragraph, func() {
+			ui.Show(show, func() { ui.Text("Now present") })
 		})
-		TypographyTable(c, TypographyTableProps{Columns: columns, Rows: rows, CellContent: func(child *ui.Context, row, col int) {
-			if rows[row].Key == "alpha" && columns[col].Key == "one" {
-				e := ui.TextInput(child, &draft).Label("Table editor")
-				ui.Local(e, "init", func() bool { created++; return true })
+		TypographyTable(TypographyTableProps{ColumnsSource: columns.Get, RowsSource: rows.Get, CellContent: func(row, col int) {
+			if rows.Peek()[row].Key == "alpha" && columns.Peek()[col].Key == "one" {
+				ui.TextInput(draft).Label("Table editor")
+				created++
 			}
 		}})
 	}, 600, 400)
 	if err := r.Click("Table editor"); err != nil {
 		t.Fatal(err)
 	}
+	r.Key(ui.Cmd, ui.KeyRight)
 	r.Type("!")
-	slices.Reverse(rows)
-	slices.Reverse(columns)
-	show = true
+	before, _ := r.Find("Table editor")
+	rows.Set([]TypographyTableRow{{Key: "beta"}, {Key: "alpha"}})
+	columns.Set([]TypographyTableColumn{{Key: "two", Title: "Two"}, {Key: "one", Title: "One"}})
+	show.Set(true)
 	r.Frame()
-	if created != 1 || !r.Focused("Table editor") || draft != "saved!" {
+	after, _ := r.Find("Table editor")
+	if !r.HasText("Now present") || after.X <= before.X || after.Y <= before.Y || created != 1 || !r.Focused("Table editor") || draft.Get() != "saved!" {
 		t.Fatal("empty callbacks or table reordering lost native editor identity")
 	}
 }
 
 func TestTypographyOrderedListLargeStartStaysFinite(t *testing.T) {
-	r := typographyTester(func(c *ui.Context) {
-		TypographyList(c, []TypographyListItem{{Text: "One"}, {Text: "Two"}}, TypographyListProps{Ordered: true, Start: int(^uint(0)>>1) - 1})
+	r := typographyTester(func() {
+		TypographyList([]TypographyListItem{{Text: "One"}, {Text: "Two"}}, TypographyListProps{Ordered: true, Start: int(^uint(0)>>1) - 1})
 	}, 500, 200)
 	if !r.HasText(strconv.Itoa(int(^uint(0)>>1)) + ".") {
 		t.Fatal("ordered marker overflowed")
@@ -446,8 +454,8 @@ func TestTypographyOrderedListLargeStartStaysFinite(t *testing.T) {
 	if marker.W < 100 || marker.X+marker.W > text.X-7 {
 		t.Fatal("long ordered marker was truncated or overlapped list text")
 	}
-	r = typographyTester(func(c *ui.Context) {
-		TypographyList(c, []TypographyListItem{{Text: "One"}, {Text: "Two"}}, TypographyListProps{Label: "Invalid range", Ordered: true, Start: int(^uint(0) >> 1)})
+	r = typographyTester(func() {
+		TypographyList([]TypographyListItem{{Text: "One"}, {Text: "Two"}}, TypographyListProps{Label: "Invalid range", Ordered: true, Start: int(^uint(0) >> 1)})
 	}, 500, 200)
 	list, _ := r.AccessByRole(ui.RoleList, "Invalid range")
 	if !list.Invalid || !r.HasText("1.") || !r.HasText("2.") {

@@ -47,12 +47,12 @@ func TestColorPickerSearchNarrowRTLAndPageReturn(t *testing.T) {
 	}
 	bookingClick(t, r, ui.RoleRadio, "Circle")
 	bookingClick(t, r, ui.RoleRadio, "Green")
-	if s.colorPicker.shape != "circle" || s.colorPicker.value != control.DefaultColorOptions()[5].Color {
+	if signalField(&s.colorPicker.shape).Peek() != "circle" || signalField(&s.colorPicker.value).Peek() != control.DefaultColorOptions()[5].Color {
 		t.Fatal("Gallery shape and color controls did not edit the preview")
 	}
 	navigate("Badge")
 	navigate("颜色选择")
-	if s.Page != "controls" || s.colorPicker.shape != "circle" || s.colorPicker.value != control.DefaultColorOptions()[5].Color {
+	if s.Page != "controls" || signalField(&s.colorPicker.shape).Peek() != "circle" || signalField(&s.colorPicker.value).Peek() != control.DefaultColorOptions()[5].Color {
 		t.Fatal("page return lost the color picker configuration or value")
 	}
 	bookingClick(t, r, ui.RoleSwitch, "Custom color well")

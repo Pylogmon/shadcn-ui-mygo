@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -78,25 +79,33 @@ func TestCarouselControllerPartialOptionsValidateAtomically(t *testing.T) {
 	}
 }
 
-func carouselControllerTester(api *CarouselController, selected *int, props *CarouselContainerProps, reduction ...bool) *ui.Tester {
+func carouselControllerTester(api *CarouselController, selected *ui.Signal[int], props *CarouselContainerProps, count *ui.Signal[int], reduction ...bool) *ui.Tester {
 	reduced := true
 	if len(reduction) > 0 {
 		reduced = reduction[0]
 	}
-	return ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(64).Children(func() {
-			CarouselContainer(c, selected, *props, func(c *ui.Context) {
-				CarouselContent(c, CarouselContentProps{}, func(c *ui.Context) {
-					for i := range props.Count {
-						CarouselItem(c, i, CarouselItemProps{Key: fmt.Sprintf("item%d", i), Basis: CarouselFraction(.5)}, func(c *ui.Context) { carouselColorSlide(c, i) })
+	tester := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64)).Children(func() {
+			CarouselContainer(selected, *props, func() {
+				CarouselContentFor(CarouselContentProps{}, func() []int {
+					length := props.Count
+					if count != nil {
+						length = count.Get()
 					}
-				})
-				CarouselPrevious(c, CarouselControlProps{})
-				CarouselNext(c, CarouselControlProps{})
+					var keys []int
+					for i := range length {
+						keys = append(keys, i)
+					}
+					return keys
+				}, func(int) CarouselItemProps { return CarouselItemProps{Basis: CarouselFraction(.5)} }, carouselColorSlide)
+				CarouselPrevious(CarouselControlProps{})
+				CarouselNext(CarouselControlProps{})
 			})
 		})
-	}, 728, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+	}, 728, 400, ui.TesterOptions{ReduceMotion: reduced})
+	tester.Frame()
+	return tester
 }
 
 func TestCarouselControllerNativeJumpMatchesOfficialEngineTrace(t *testing.T) {
@@ -104,9 +113,9 @@ func TestCarouselControllerNativeJumpMatchesOfficialEngineTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := 0
+	selected := ui.NewSignal(0)
 	p := CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api}
-	r := carouselControllerTester(api, &selected, &p)
+	r := carouselControllerTester(api, selected, &p, nil)
 	if !api.Snapshot().Ready {
 		t.Fatal("controller did not bind the resolved native layout")
 	}
@@ -126,20 +135,21 @@ func TestCarouselControllerNativeJumpMatchesOfficialEngineTrace(t *testing.T) {
 	if !slices.Equal(trace, []string{"scroll:0:0:0.333", "select:1:0:0.333"}) {
 		t.Fatalf("official jump trace mismatch: %v", trace)
 	}
-	if selected != 1 || r.FramePending() {
-		t.Fatalf("jump did not commit/stop: selected=%d pending=%v", selected, r.FramePending())
+	if selected.Get() != 1 || r.FrameRequested() {
+		t.Fatalf("jump did not commit/stop: selected=%d pending=%v", selected.Get(), r.FrameRequested())
 	}
-	if api.RootHandle() == (ui.Handle{}) || api.ContainerHandle() == (ui.Handle{}) || api.RegionHandle() == api.RootHandle() || len(api.SlideHandles()) != 5 {
+	if api.RootHandle() == (ui.Element{}) || api.ContainerHandle() == (ui.Element{}) || api.RegionHandle() == api.RootHandle() || len(api.SlideHandles()) != 5 {
 		t.Fatal("source viewport/track/item handle mapping missing")
 	}
 }
 
 func TestCarouselControllerReInitFIFOAndCurrentErrorRecovery(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{})
-	selected := 0
+	selected := ui.NewSignal(0)
 	valid := CarouselOptions{Loop: CarouselValue(false)}
-	p := CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api, Options: &valid}
-	r := carouselControllerTester(api, &selected, &p)
+	options := ui.NewSignal(&valid)
+	p := CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api, OptionsSource: options.Get}
+	r := carouselControllerTester(api, selected, &p, nil)
 	var states []int
 	listener := NewCarouselListener(func(api *CarouselController, _ CarouselEventType) { states = append(states, api.SelectedScrollSnap()) })
 	api.On(CarouselReInit, listener)
@@ -163,12 +173,12 @@ func TestCarouselControllerReInitFIFOAndCurrentErrorRecovery(t *testing.T) {
 	}
 	states = nil
 	invalid := CarouselOptions{Duration: CarouselValue(-1.0)}
-	p.Options = &invalid
+	options.Set(&invalid)
 	r.Frame()
 	if api.Snapshot().Error == nil {
 		t.Fatal("invalid frame options were not reported")
 	}
-	p.Options = &valid
+	options.Set(&valid)
 	r.Frame()
 	if api.Snapshot().Error != nil || len(states) != 0 || api.SelectedScrollSnap() != 3 {
 		t.Fatalf("restoring old valid props left an error or reinitialized: error=%v states=%v", api.Snapshot().Error, states)
@@ -177,21 +187,23 @@ func TestCarouselControllerReInitFIFOAndCurrentErrorRecovery(t *testing.T) {
 
 func TestCarouselControllerDisabledWatchersKeepEngineAndLiveLayoutSeparate(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{WatchResize: CarouselValue(false), WatchSlides: CarouselValue(false)})
-	selected := 0
+	selected := ui.NewSignal(0)
 	p := CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api}
-	r := carouselControllerTester(api, &selected, &p)
+	count := ui.NewSignal(5)
+	r := carouselControllerTester(api, selected, &p, count)
 	before := api.Snapshot()
 	firstBefore, _ := r.AccessByRole(ui.RoleGroup, "Slide 1 of 5")
 	events := 0
 	api.On(CarouselReInit, NewCarouselListener(func(*CarouselController, CarouselEventType) { events++ }))
-	r.SetSize(928, 400)
+	r.Resize(928, 400)
+	r.Frame()
 	after := api.Snapshot()
 	viewport, _ := r.AccessByRole(ui.RoleGroup, "Slides")
 	first, _ := r.AccessByRole(ui.RoleGroup, "Slide 1 of 5")
 	if !slices.Equal(before.SnapOffsets, after.SnapOffsets) || events != 0 || viewport.Bounds.W != 800 || first.Bounds.W-firstBefore.Bounds.W != 100 {
 		t.Fatalf("watchResize=false froze native layout or rebuilt engine: before=%v after=%v events=%d viewport=%+v item=%+v", before.SnapOffsets, after.SnapOffsets, events, viewport.Bounds, first.Bounds)
 	}
-	p.Count = 4
+	count.Set(4)
 	r.Frame()
 	if len(api.SlideHandles()) != 5 || len(api.ScrollSnapList()) != 4 || events != 0 {
 		t.Fatal("watchSlides=false silently refreshed the engine's node inventory")
@@ -205,55 +217,55 @@ func TestCarouselControllerDisabledWatchersKeepEngineAndLiveLayoutSeparate(t *te
 
 func TestCarouselControllerOwnerLeaseUnmountAndSameWindowMove(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{})
-	showA, showB := true, false
-	selected := 0
+	owner, duplicate := ui.NewSignal("a"), ui.NewSignal(false)
+	selected := ui.NewSignal(0)
 	destroyed := 0
 	api.On(CarouselDestroy, NewCarouselListener(func(*CarouselController, CarouselEventType) { destroyed++ }))
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(64).Children(func() {
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64)).Children(func() {
 			build := func(key string) {
-				CarouselContainer(c, &selected, CarouselContainerProps{Key: key, Label: key, Count: 3, Height: 80, Controller: api}, func(c *ui.Context) {
-					CarouselContent(c, CarouselContentProps{}, func(c *ui.Context) {
+				CarouselContainer(selected, CarouselContainerProps{Key: key, Label: key, Count: 3, Height: 80, Controller: api}, func() {
+					CarouselContent(CarouselContentProps{}, func() {
 						for i := range 3 {
-							CarouselItem(c, i, CarouselItemProps{}, func(c *ui.Context) { ui.Textf(c, "item%d", i) })
+							CarouselItem(i, CarouselItemProps{}, func() { ui.Textf("item%d", i) })
 						}
 					})
 				})
 			}
-			if showA {
-				build("a")
-			}
-			if showB {
-				build("b")
-			}
+			ui.DynamicOn(owner.Get, func(key string) {
+				if key != "" {
+					build(key)
+				}
+			})
+			ui.Show(duplicate, func() { build("duplicate") })
 		})
-	}, 600, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 600, 400, ui.TesterOptions{ReduceMotion: true})
 	generation := api.Snapshot().Generation
-	showB = true
+	duplicate.Set(true)
 	r.Frame()
 	var problem *CarouselOptionError
 	if !errors.As(api.Snapshot().Error, &problem) || problem.Code != CarouselAlreadyBound || !api.Snapshot().Ready {
 		t.Fatalf("double binding stole the owner or omitted typed error: %+v", api.Snapshot())
 	}
-	if err := r.Click("b"); err != nil {
+	if err := r.Focus("duplicate"); err != nil {
 		t.Fatal(err)
 	}
 	r.Key(0, ui.KeyRight)
 	if api.SelectedScrollSnap() != 0 {
 		t.Fatal("a rejected owner still controlled the accepted engine")
 	}
-	showB = false
+	duplicate.Set(false)
 	r.Frame()
 	if destroyed != 0 || !api.Snapshot().Ready {
 		t.Fatal("failed second owner's cleanup destroyed the live owner")
 	}
-	showA, showB = false, true
+	owner.Set("b")
 	r.Frame()
 	if destroyed != 0 || !api.Snapshot().Ready || api.Snapshot().Generation <= generation {
 		t.Fatalf("old lease destroyed a same-window replacement: destroyed=%d state=%+v", destroyed, api.Snapshot())
 	}
-	showB = false
+	owner.Set("")
 	r.Frame()
 	if destroyed != 1 || !api.Snapshot().Destroyed {
 		t.Fatalf("final owner did not destroy exactly once: %d %+v", destroyed, api.Snapshot())
@@ -262,31 +274,41 @@ func TestCarouselControllerOwnerLeaseUnmountAndSameWindowMove(t *testing.T) {
 
 func TestCarouselControllerSmoothClockAndLoopInlineRender(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{})
-	selected := 0
+	selected := ui.NewSignal(0)
 	p := CarouselContainerProps{Count: 5, Height: 120, Align: CarouselAlignStart, Controller: api}
-	r := carouselControllerTester(api, &selected, &p, false)
+	r := carouselControllerTester(api, selected, &p, nil, false)
 	var trace []CarouselEventType
-	listener := NewCarouselListener(func(_ *CarouselController, event CarouselEventType) { trace = append(trace, event) })
+	var selectedOffset float64
+	listener := NewCarouselListener(func(api *CarouselController, event CarouselEventType) {
+		trace = append(trace, event)
+		if event == CarouselSelect {
+			selectedOffset = api.EngineSnapshot().OffsetLocation
+		}
+	})
 	api.On(CarouselSelect, listener).On(CarouselScroll, listener).On(CarouselSettle, listener)
 	api.ScrollNext(false)
 	r.Frame()
-	r.Frame()
-	if !slices.Equal(trace, []CarouselEventType{CarouselSelect}) {
-		t.Fatalf("a same-clock owner rebuild acted as a source RAF: %v", trace)
+	if !slices.Equal(trace, []CarouselEventType{CarouselSelect, CarouselScroll}) || selectedOffset != 0 {
+		t.Fatalf("the smooth selection changed its pose before its first native frame: %v offset=%v", trace, selectedOffset)
 	}
+	r.Frame()
+	if !slices.Equal(trace, []CarouselEventType{CarouselSelect, CarouselScroll, CarouselScroll}) {
+		t.Fatalf("the second native frame did not advance the smooth motion: %v", trace)
+	}
+	trace = nil
 	api.ScrollTo(2, true)
 	r.Frame()
-	if !slices.Equal(trace, []CarouselEventType{CarouselSelect, CarouselScroll, CarouselSelect}) {
+	if !slices.Equal(trace, []CarouselEventType{CarouselScroll, CarouselSelect, CarouselSettle}) {
 		t.Fatalf("inline jump or preexisting RAF emitted at the wrong point: %v", trace)
 	}
 	r.Advance(17 * time.Millisecond)
-	if !slices.Equal(trace, []CarouselEventType{CarouselSelect, CarouselScroll, CarouselSelect, CarouselSettle}) {
-		t.Fatalf("the preexisting RAF did not settle after jump: %v", trace)
+	if !slices.Equal(trace, []CarouselEventType{CarouselScroll, CarouselSelect, CarouselSettle}) || r.FrameRequested() {
+		t.Fatalf("the preexisting RAF did not stop after settling the jump: %v", trace)
 	}
 	loop, _ := NewCarouselController(CarouselOptions{Loop: CarouselValue(true)})
-	selected = 0
+	selected = ui.NewSignal(0)
 	p.Controller = loop
-	r = carouselControllerTester(loop, &selected, &p, false)
+	r = carouselControllerTester(loop, selected, &p, nil, false)
 	var scroll, selection CarouselControllerSnapshot
 	loop.On(CarouselScroll, NewCarouselListener(func(api *CarouselController, _ CarouselEventType) { scroll = api.Snapshot() })).On(CarouselSelect, NewCarouselListener(func(api *CarouselController, _ CarouselEventType) { selection = api.Snapshot() }))
 	loop.ScrollTo(4, true)
@@ -298,42 +320,42 @@ func TestCarouselControllerSmoothClockAndLoopInlineRender(t *testing.T) {
 
 func TestCarouselControllerResizeUsesReInitBaselineAndEveryDeliveryHook(t *testing.T) {
 	api, _ := NewCarouselController(CarouselOptions{})
-	selected := 0
-	width := float32(600)
+	selected := ui.NewSignal(0)
+	width := ui.NewSignal(float32(600))
 	spacing := float32(0)
 	hooks, resizes := 0, 0
 	allow := true
 	api.On(CarouselResize, NewCarouselListener(func(*CarouselController, CarouselEventType) { resizes++ }))
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(32).Width(width + 64).Children(func() {
-			CarouselContainer(c, &selected, CarouselContainerProps{Count: 5, Height: 80, Align: CarouselAlignStart, Controller: api, Hooks: CarouselWatchHooks{BeforeResize: func(*CarouselController, CarouselResizeEvent) bool { hooks++; return allow }}}, func(c *ui.Context) {
-				CarouselContent(c, CarouselContentProps{Spacing: &spacing}, func(c *ui.Context) {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(32), s.Width(func() float32 { return width.Get() + 64 })).Children(func() {
+			CarouselContainer(selected, CarouselContainerProps{Count: 5, Height: 80, Align: CarouselAlignStart, Controller: api, Hooks: CarouselWatchHooks{BeforeResize: func(*CarouselController, CarouselResizeEvent) bool { hooks++; return allow }}}, func() {
+				CarouselContent(CarouselContentProps{Spacing: &spacing}, func() {
 					for i := range 5 {
-						CarouselItem(c, i, CarouselItemProps{Basis: CarouselFraction(.5)}, func(c *ui.Context) { carouselColorSlide(c, i) })
+						CarouselItem(i, CarouselItemProps{Basis: CarouselFraction(.5)}, func() { carouselColorSlide(i) })
 					}
 				})
 			})
 		})
 	}, 800, 250)
 	hooks, resizes = 0, 0
-	width = 600.25
+	width.Set(600.25)
 	r.Frame()
 	if hooks != 1 || resizes != 0 {
 		t.Fatalf("subthreshold delivery hook=%d resize=%d", hooks, resizes)
 	}
-	width = 600.5
+	width.Set(600.5)
 	r.Frame()
 	if hooks != 2 || resizes != 1 || api.EngineSnapshot().Viewport != 600.5 {
 		t.Fatalf("cumulative .5 never reached the observer's init baseline: hook=%d resize=%d viewport=%v", hooks, resizes, api.EngineSnapshot().Viewport)
 	}
 	allow = false
-	width = 600.75
+	width.Set(600.75)
 	r.Frame()
-	width = 601
+	width.Set(601)
 	r.Frame()
 	allow = true
-	width = 601.25
+	width.Set(601.25)
 	r.Frame()
 	if hooks != 5 || resizes != 2 || api.EngineSnapshot().Viewport != 601.25 {
 		t.Fatalf("veto incorrectly reset the observer baseline: hook=%d resize=%d viewport=%v", hooks, resizes, api.EngineSnapshot().Viewport)

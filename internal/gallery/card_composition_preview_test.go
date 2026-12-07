@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -38,28 +39,28 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 	p := &cardCompositionPreviewState{}
 	backend := &creatorPopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native, dark, visible := true, false, true
-	palette := "blue"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset(palette, dark)
-		theme.Scope(c, tokens).Fill().Background(tokens.Background).TextColor(tokens.Foreground).Padding(20).Gap(12).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave cards").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show cards").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	palette := ui.NewSignal("blue")
+	tokens := func() *theme.Tokens { return theme.Preset(palette.Get(), dark.Get()) }
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12),
+			s.Background(func() s.Color { return tokens().Background }), s.TextColor(func() s.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Leave cards").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show cards").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, host, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
+			ui.Show(visible, func() {
+				ui.DynamicOn(native.Get, func(mode bool) { p.view(host, mode) })
+			}, func() {
+				ui.Text("Another application page")
+			})
 		})
-	}, 620, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 900, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		compoundClick(t, r, "Card configuration")
@@ -75,11 +76,11 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 			t.Fatalf("unbounded source card %+v", a.Bounds)
 		}
 	}
-	if p.error != "" || p.recipe != "default" || !r.HasText("Default Card") {
+	if p.popupError != "" || signalField(&p.recipe).Peek() != "default" || !r.HasText("Default Card") {
 		t.Fatal("initial source card or quiet unopened host missing")
 	}
 	compoundClick(t, r, "Run card action")
-	if p.action != "Local card action" {
+	if p.action.Peek() != "Local card action" {
 		t.Fatal("default source action inert")
 	}
 	choose("Small size")
@@ -92,7 +93,7 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 		assertCard()
 		if strings.HasPrefix(label, "Footer") {
 			compoundClick(t, r, "Run bordered footer action")
-			if p.action != "Local bordered footer action" {
+			if p.action.Peek() != "Local bordered footer action" {
 				t.Fatal("bordered footer action inert")
 			}
 		}
@@ -110,29 +111,29 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 	}
 	choose("Login")
 	compoundClick(t, r, "Login")
-	if p.login[0].submitted || p.login[0].error == "" {
+	if p.login[0].submitted || p.login[0].error.Peek() == "" {
 		t.Fatal("empty login claimed a local success")
 	}
 	compoundType(t, r, "Email *", "native@example.com")
 	compoundType(t, r, "Password", "correct horse")
 	secure := compoundAccess(t, r, ui.RoleTextField, "Password")
-	if !secure.Password || secure.Value != "" || p.login[0].password != "correct horse" {
+	if !secure.Password || secure.Value != "" || signalField(&p.login[0].password).Peek() != "correct horse" {
 		t.Fatal("source password is not a genuine secure editor")
 	}
 	compoundClick(t, r, "Login")
-	if !p.login[0].submitted || p.login[0].error != "" || p.action != "Local login preview: native@example.com" || strings.Contains(p.action, p.login[0].password) {
+	if !p.login[0].submitted || p.login[0].error.Peek() != "" || p.action.Peek() != "Local login preview: native@example.com" || strings.Contains(p.action.Peek(), signalField(&p.login[0].password).Peek()) {
 		t.Fatal("login did not read current local input or exposed the password")
 	}
 	compoundClick(t, r, "Forgot your password?")
-	if p.action != "Local password-recovery preview" {
+	if p.action.Peek() != "Local password-recovery preview" {
 		t.Fatal("separate recovery action inert")
 	}
 	compoundClick(t, r, "Login with Google")
-	if p.action != "Local Google sign-in preview" {
+	if p.action.Peek() != "Local Google sign-in preview" {
 		t.Fatal("provider action inert")
 	}
 	compoundClick(t, r, "Sign up")
-	if p.action != "Local sign-up preview" {
+	if p.action.Peek() != "Local sign-up preview" {
 		t.Fatal("footer signup action inert")
 	}
 	choose("Login with header action")
@@ -140,29 +141,29 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 		t.Fatal("independent source login examples shared a draft")
 	}
 	compoundClick(t, r, "Sign Up")
-	if p.action != "Local sign-up preview" {
+	if p.action.Peek() != "Local sign-up preview" {
 		t.Fatal("header action inert")
 	}
 	choose("Login with custom spacing")
 	compoundType(t, r, "Email *", "spacing@example.com")
 	compoundType(t, r, "Password", "private draft")
 	compoundClick(t, r, "20px")
-	if compoundAccess(t, r, ui.RoleTextField, "Email *").Value != "spacing@example.com" || p.login[2].password != "private draft" {
+	if compoundAccess(t, r, ui.RoleTextField, "Email *").Value != "spacing@example.com" || signalField(&p.login[2].password).Peek() != "private draft" {
 		t.Fatal("spacing change replaced native editor values")
 	}
 	cardSnapshot(t, r, "card-login-spacing-light")
 	choose("Content edge to edge")
-	if p.terms.MaxY <= 0 {
+	if p.terms.MaxY() <= 0 {
 		t.Fatal("source terms are not in a bounded scroll viewport")
 	}
-	termsBefore := p.terms.Y
-	p.terms.ScrollTo(0, p.terms.MaxY, ui.Animation{})
+	termsBefore := p.terms.Y()
+	p.terms.ScrollTo(0, p.terms.MaxY())
 	r.Frame()
-	if p.terms.Y <= termsBefore {
+	if p.terms.Y() <= termsBefore {
 		t.Fatal("source terms could not scroll")
 	}
 	compoundClick(t, r, "Accept")
-	if p.termsDecision != "Accept" || p.action != "Local agreement decision: Accept" {
+	if p.termsDecision != "Accept" || p.action.Peek() != "Local agreement decision: Accept" {
 		t.Fatal("accepted agreement did not update local model")
 	}
 	compoundClick(t, r, "Decline")
@@ -191,9 +192,10 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 	}
 	compoundClick(t, r, "Add landscape")
 	cover := p.cover
-	palette, dark = "violet", true
+	palette.Set("violet")
+	dark.Set(true)
 	r.Frame()
-	if p.cover == cover || p.coverColor != theme.Preset(palette, dark).Primary {
+	if p.cover == cover || p.coverColor != tokens().Primary {
 		t.Fatal("source color blend did not follow current palette")
 	}
 	cardSnapshot(t, r, "card-landscape-dark")
@@ -208,7 +210,7 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 		t.Fatal("source event action badge missing")
 	}
 	compoundClick(t, r, "View Event")
-	if p.action != "Local event preview: Design systems meetup" {
+	if p.action.Peek() != "Local event preview: Design systems meetup" {
 		t.Fatal("event footer action inert")
 	}
 	choose("Scheduled reports")
@@ -221,15 +223,15 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 		t.Fatal("small docs card exceeds max-w-xs")
 	}
 	compoundClick(t, r, "Set up scheduled reports")
-	if p.action != "Local scheduled-report setup" {
+	if p.action.Peek() != "Local scheduled-report setup" {
 		t.Fatal("report setup action inert")
 	}
 	compoundClick(t, r, "See what's new")
-	if p.action != "Local report release notes" {
+	if p.action.Peek() != "Local report release notes" {
 		t.Fatal("report secondary action inert")
 	}
 	choose("Translated RTL login")
-	r.SetSize(500, 900)
+	r.Resize(500, 900)
 	compoundClick(t, r, "Card language")
 	if err := r.ChooseMenuItem("עברית"); err != nil {
 		t.Fatal(err)
@@ -238,7 +240,7 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 	compoundType(t, r, "אימייל *", "rtl@example.com")
 	compoundType(t, r, "סיסמה", "rtl secret")
 	compoundClick(t, r, "התחבר")
-	if !p.login[3].submitted || p.login[3].email != "rtl@example.com" {
+	if !p.login[3].submitted || signalField(&p.login[3].email).Peek() != "rtl@example.com" {
 		t.Fatal("translated RTL login lost actual editors")
 	}
 	cardSnapshot(t, r, "card-rtl-hebrew-dark")
@@ -248,12 +250,12 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 		t.Fatal("page return lost independent RTL draft")
 	}
 	choose("Login")
-	if compoundAccess(t, r, ui.RoleTextField, "Email *").Value != "native@example.com" || p.login[0].password != "correct horse" {
+	if compoundAccess(t, r, ui.RoleTextField, "Email *").Value != "native@example.com" || signalField(&p.login[0].password).Peek() != "correct horse" {
 		t.Fatal("returning to Create login lost its draft")
 	}
 	// Route switch uses the same source selection but opens an independent,
 	// themed child. The collection is not painted into the parent Context.
-	native = false
+	native.Set(false)
 	r.Frame()
 	compoundClick(t, r, "Card configuration")
 	if len(backend.surfaces) == 0 {
@@ -266,7 +268,7 @@ func TestCardCompositionsSourceWorkflowAndDrafts(t *testing.T) {
 	surface.tester.Type("meeting")
 	surface.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.recipe != "notes" || p.error != "" {
-		t.Fatalf("independent styled selector did not return current recipe: %q error %q", p.recipe, p.error)
+	if signalField(&p.recipe).Peek() != "notes" || p.popupError != "" {
+		t.Fatalf("independent styled selector did not return current recipe: %q error %q", p.recipe, p.popupError)
 	}
 }

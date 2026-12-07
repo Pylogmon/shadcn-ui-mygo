@@ -11,7 +11,7 @@ type toggleStyle struct {
 	joinedPadding, joinedRadius, groupRadius  float32
 	groupRadiusMax, ringAlpha                 float32
 	uppercase, outlineShadow, joinedGroupOnly bool
-	transition                                ui.ElementTransition
+	transition                                ui.Transition
 }
 
 func toggleStyleOf(profile theme.Style, size Size) toggleStyle {
@@ -20,18 +20,18 @@ func toggleStyleOf(profile theme.Style, size Size) toggleStyle {
 	s := toggleStyle{
 		size: base.size(size), joinedPadding: 8, joinedRadius: base.groupRadius, groupRadius: base.groupRadius,
 		ringAlpha: .5, uppercase: base.uppercase,
-		transition: ui.ElementTransition{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1), Colors: true},
+		transition: ui.Transition{Animation: ui.Animation{Duration: motion.Normal, Ease: ui.CubicBezier(.4, 0, .2, 1)}, Colors: true},
 	}
 	s.size.gap = 4
 	switch profile {
 	case theme.StyleVega:
 		s.outlineShadow = true
-		s.transition.Colors, s.transition.Shadows = false, true
+		s.transition.Colors, s.transition.Shadow = false, true
 		if size == Small {
 			s.size.radiusMax = 0
 		}
 	case theme.StyleNova, theme.StyleLyra, theme.StyleMira:
-		s.transition.Shadows = true
+		s.transition.Shadow = true
 		switch profile {
 		case theme.StyleNova:
 			if size == Small || size == IconSmall {

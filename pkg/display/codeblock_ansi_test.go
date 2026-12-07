@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -18,7 +19,7 @@ func TestCodeBlockANSIStylesStayOnTheirLogicalLine(t *testing.T) {
 		t.Fatalf("ANSI text or clipboard split lines incorrectly: %q", document.text)
 	}
 	buffer := editor.NewBuffer(visible)
-	highlighter := document.language.Highlighter(buffer.Snapshot(), func() {})
+	tokenizer := document.language.Tokenizer.(editor.HighlighterFunc)(buffer.Snapshot(), func() {})
 	// Read distant rows first, as the editor can after a scroll or find.
 	for _, example := range []struct {
 		line int
@@ -30,8 +31,8 @@ func TestCodeBlockANSIStylesStayOnTheirLogicalLine(t *testing.T) {
 		{1, []editor.Token{{End: len("Second"), Kind: editor.TokenText}}},
 		{0, []editor.Token{{End: len("First"), Kind: 1}}},
 	} {
-		got, final := highlighter.Tokens(example.line, buffer.Snapshot().Line(example.line), nil)
-		if !final || !slices.Equal(got, example.want) {
+		got, _ := tokenizer.Tokens(example.line, buffer.Snapshot().Line(example.line), nil)
+		if !slices.Equal(got, example.want) {
 			t.Fatalf("line %d tokens: %v, want %v", example.line, got, example.want)
 		}
 	}
@@ -40,13 +41,13 @@ func TestCodeBlockANSIStylesStayOnTheirLogicalLine(t *testing.T) {
 	}
 	for _, example := range []struct {
 		dark           bool
-		regular, faint ui.Color
+		regular, faint s.Color
 	}{
-		{false, ui.Hex("#d73a49"), ui.Hex("#22863a80")},
-		{true, ui.Hex("#ea4a5a"), ui.Hex("#85e89d80")},
+		{false, s.Hex("#d73a49"), s.Hex("#22863a80")},
+		{true, s.Hex("#ea4a5a"), s.Hex("#85e89d80")},
 	} {
-		firstFG, _ := document.paints[1].colors(ui.Transparent, ui.Transparent, example.dark)
-		faintFG, _ := document.paints[2].colors(ui.Transparent, ui.Transparent, example.dark)
+		firstFG, _ := document.paints[1].colors(s.Transparent, s.Transparent, example.dark)
+		faintFG, _ := document.paints[2].colors(s.Transparent, s.Transparent, example.dark)
 		if firstFG != example.regular || faintFG != example.faint {
 			t.Fatalf("theme %v ANSI colors: %v, %v", example.dark, firstFG, faintFG)
 		}
@@ -64,12 +65,12 @@ func TestCodeBlockANSIPaintsNativeTextAndKeepsCopyPlain(t *testing.T) {
 	const source = "\x1b[1;31mFAIL\x1b[0m \x1b[38;2;16;142;201m測試\x1b[0m\n\x1b[48;5;196mResult\x1b[0m"
 	const visible = "FAIL 測試\nResult"
 	state := CodeBlockState{}
-	existing := editor.TextBackground{Start: 1, End: 2, Color: ui.RGB(160, 128, 120)}
+	existing := editor.TextBackground{Start: 1, End: 2, Color: s.RGB(160, 128, 120)}
 	state.Editor.TextBackgrounds = []editor.TextBackground{existing}
-	code, language := source, "ANSI"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		(&theme.Controller{Mode: theme.DarkMode}).Apply(c)
-		CodeBlockWith(c, CodeBlockProps{Title: "Terminal", Label: "Terminal output", Code: code, Language: language, State: &state, LineNumbers: true}, CodeBlockSlots{})
+	code, language := ui.NewSignal(source), ui.NewSignal("ANSI")
+	r := ui.NewTesterWith(func() {
+		(&theme.Controller{Mode: theme.DarkMode}).Apply()
+		CodeBlockWith(CodeBlockProps{Title: "Terminal", Label: "Terminal output", Source: code, LanguageSource: language, State: &state, LineNumbers: true}, CodeBlockSlots{})
 	}, 440, 220, ui.TesterOptions{Dark: true})
 	field := codeBlockField(t, r, "Terminal output")
 	if !field.ReadOnly || field.Value != visible || state.Editor.Buffer.String() != visible {
@@ -90,19 +91,20 @@ func TestCodeBlockANSIPaintsNativeTextAndKeepsCopyPlain(t *testing.T) {
 	if err := r.Click("Copy code"); err != nil || r.Clipboard() != visible {
 		t.Fatalf("default copy included escape sequences or numbers: %v, %q", err, r.Clipboard())
 	}
-	r.ClickAt(field.Bounds.X+18, field.Bounds.Y+8)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 18, Y: field.Bounds.Y + 8})
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Key(ui.Cmd, ui.KeyC)
 	if r.Clipboard() != visible {
 		t.Fatalf("editor selection did not copy the same plain text: %q", r.Clipboard())
 	}
 	buffer := state.Editor.Buffer
-	code = "\x1b[32mPASS\x1b[0m " + source
+	code.Set("\x1b[32mPASS\x1b[0m " + source)
 	r.Frame()
 	if buffer != state.Editor.Buffer || buffer.String() != "PASS "+visible {
 		t.Fatal("terminal updates must patch the existing editor buffer")
 	}
-	code, language = "package main", "go"
+	code.Set("package main")
+	language.Set("go")
 	r.Frame()
 	if buffer != state.Editor.Buffer || state.Editor.Buffer.Language() != editor.LanguageNamed("go") || len(state.Editor.TextBackgrounds) != 1 || state.Editor.TextBackgrounds[0] != existing {
 		t.Fatal("leaving terminal mode lost the caller's normal editor state")

@@ -1,129 +1,234 @@
 // Package tooltip shares tooltip routing between compound controls, desktop
-// hosts and overlay without coupling those public component packages.
+// hosts and overlay.
 package tooltip
 
 import (
+	"sync"
+	"time"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 )
 
-type rendererKey struct{}
-type renderer struct {
-	show func(*ui.Context, ui.Element, string) error
-}
+var renderers sync.Map // map[*ui.Context]func(ui.Element, string) error
 
-type hoverContactKey struct{}
-type hoverContact struct {
-	blocked bool
-	point   ui.Point
-}
-
-type inWindowTooltipKey struct{}
-
-// MyGo aims a nearby finger at a pressable element up to this many DIPs
-// from the raw contact, which remains attached to its original hit chain.
-const nativeTouchReach = 14
-
-// HoverAllowed distinguishes a hover-capable pointer from the compatibility
-// pointer events sent with a touch contact. Keyboard focus is independent.
-func HoverAllowed(c *ui.Context, anchor ui.Element) bool {
-	if !c.Preferences().AnyHover() {
-		return false
-	}
-	contact := len(anchor.Touches()) != 0
-	s := ui.Local(anchor, hoverContactKey{}, func() hoverContact { return hoverContact{} })
-	if !contact && !anchor.Hovered() {
-		s.blocked = false
-		return true
-	}
-	root := c.Root()
-	var fingers []ui.Touch
-	if !contact {
-		fingers = root.Touches()
-		if len(fingers) == 0 && !s.blocked {
-			return true
-		}
-	}
-	x, y, over := root.PointerPosition()
-	if over {
-		for _, finger := range fingers {
-			dx, dy := x-finger.X, y-finger.Y
-			if dx*dx+dy*dy <= nativeTouchReach*nativeTouchReach {
-				contact = true
-				break
-			}
-		}
-	}
-	if !contact && !s.blocked {
-		return true
-	}
-	x, y = root.LocalToWindow(x, y)
-	point := ui.Point{X: x, Y: y}
-	if contact {
-		s.blocked, s.point = true, point
-		return false
-	}
-	// Some backends leave the compatibility pointer over the trigger after
-	// lifting the finger. New pointer movement can resume hover there.
-	s.blocked = over && point == s.point
-	return !s.blocked
-}
-
-// Bind associates compound-control tooltips with this window's native host.
-// The callback may retain the host, but never a Context or Element. Nil clears
-// the binding; independent child windows start with their own empty binding.
-func Bind(c *ui.Context, show func(*ui.Context, ui.Element, string) error) {
-	if c == nil || !c.Valid() {
+// Bind supplies the native tooltip renderer for the lifetime of this view.
+func Bind(show func(ui.Element, string) error) {
+	c := ui.Current()
+	if show == nil {
+		renderers.Delete(c)
 		return
 	}
-	ui.Local(c.Root(), rendererKey{}, func() renderer { return renderer{} }).show = show
+	renderers.Store(c, show)
+	ui.OnCleanup(func() { renderers.Delete(c) })
 }
 
-// Show uses the bound native tooltip, or the standard in-window tooltip when
-// there is no desktop host. A native failure keeps the accessible description
-// and does not create a second tooltip with a different lifecycle.
-func Show(c *ui.Context, anchor ui.Element, text string) {
+func Show(anchor ui.Element, text string) {
 	if text == "" {
 		return
 	}
-	if show := ui.Local(c.Root(), rendererKey{}, func() renderer { return renderer{} }).show; show != nil {
-		if err := show(c, anchor, text); err != nil {
+	if show, ok := renderers.Load(ui.Current()); ok {
+		if err := show.(func(ui.Element, string) error)(anchor, text); err != nil {
 			anchor.Description(err.Error())
 		}
 		return
 	}
-	InWindow(c, anchor, text, false, nil)
+	InWindow(anchor, text, nil, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6}, nil)
 }
 
-// InWindow keeps native tooltip timing, focus and accessibility behavior.
-// Position may customize attachment; nil uses the standard bottom-start hint.
-func InWindow(c *ui.Context, anchor ui.Element, text string, hoverOnly bool, position func(ui.Element)) ui.Element {
-	if text == "" {
-		return ui.Element{}
-	}
-	anchor.Description(text)
-	hovered := anchor.Hovered()
-	hoverAllowed := HoverAllowed(c, anchor)
-	eligible := hovered && hoverAllowed || !hoverOnly && (!hovered || anchor.FocusVisible())
-	registered := ui.Local(anchor, inWindowTooltipKey{}, func() bool { return eligible })
-	if *registered != eligible {
-		*registered = eligible
-		// MyGo chooses a tooltip from the last committed build's anchors.
-		// Rebuild with the new registration before the next input or timer.
-		c.Invalidate()
-	}
-	if !eligible {
-		return ui.Element{}
-	}
-	var tip ui.Element
-	ui.TooltipBase(c, anchor, func(panel ui.Element) {
-		tip = panel
-		if position != nil {
-			position(panel)
-		} else {
-			panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(6, 0, 0, 0).AttachedOrigin()
+// Hover tracks pointer hover independently from focus and touch contacts.
+func Hover(anchor ui.Element) func() bool {
+	c := ui.Current()
+	over, touch := ui.NewSignal(false), ui.NewSignal(false)
+	anchor.OnHover(func(in bool) {
+		over.Set(in)
+		if !in {
+			touch.Set(false)
 		}
-		Bubble(c, panel.MaxWidth(320).Transition(motion.Popup(c)), func() { ui.Text(c, text) })
+	}).OnTouch(func(contact ui.Touch) {
+		if contact.Phase == ui.TouchBegan {
+			touch.Set(true)
+		}
+	}).OnPointer(func(event ui.PointerEvent) {
+		if event.Kind == ui.PointerPress {
+			touch.Set(event.Pointer == ui.PointerTouch)
+		}
 	})
-	return tip
+	return func() bool {
+		return c.Preferences().AnyHover() && over.Get() && !touch.Get()
+	}
+}
+
+type tip struct {
+	open *ui.Signal[bool]
+}
+
+type tipGroup struct {
+	hover, focus, active *tip
+	timer                func()
+	count                int
+}
+
+var groups sync.Map // map[*ui.Context]*tipGroup
+
+func (g *tipGroup) update(c *ui.Context) {
+	next := g.hover
+	if next == nil {
+		next = g.focus
+	}
+	if g.active == next {
+		return
+	}
+	delay := c.Theme().TooltipDelay
+	if delay == 0 {
+		delay = 700 * time.Millisecond
+	}
+	if g.active != nil {
+		if g.active.open.Peek() {
+			delay = 0
+		}
+		g.active.open.Set(false)
+	}
+	if g.timer != nil {
+		g.timer()
+		g.timer = nil
+	}
+	g.active = next
+	if next != nil {
+		if delay <= 0 {
+			next.open.Set(true)
+		} else {
+			g.timer = c.After(delay, func() {
+				g.timer = nil
+				next.open.Set(true)
+			})
+		}
+	}
+}
+
+func (g *tipGroup) dismiss(t *tip) {
+	if g.active != t {
+		return
+	}
+	if g.timer != nil {
+		g.timer()
+		g.timer = nil
+	}
+	t.open.Set(false)
+}
+
+// InWindow describes the anchor and builds the bubble only while it is open.
+func InWindow(anchor ui.Element, text string, hoverOnly func() bool, place ui.Placement, configure func(ui.Element)) {
+	if text == "" {
+		return
+	}
+	c := ui.Current()
+	anchor.Description(text)
+	hovered := Hover(anchor)
+	value, _ := groups.LoadOrStore(c, &tipGroup{})
+	group := value.(*tipGroup)
+	group.count++
+	t := &tip{open: ui.NewSignal(false)}
+	ui.Watch(hovered, func(over, _ bool) {
+		if over {
+			group.hover = t
+		} else if group.hover == t {
+			group.hover = nil
+		}
+		group.update(c)
+	})
+	ui.Watch(func() bool { return (hoverOnly == nil || !hoverOnly()) && anchor.FocusVisible() }, func(focused, _ bool) {
+		if focused {
+			group.focus = t
+		} else if group.focus == t {
+			group.focus = nil
+		}
+		group.update(c)
+	})
+	anchor.OnPointer(func(event ui.PointerEvent) {
+		if event.Kind == ui.PointerPress {
+			group.dismiss(t)
+		}
+	})
+	ui.OnCleanup(func() {
+		if group.hover == t {
+			group.hover = nil
+		}
+		if group.focus == t {
+			group.focus = nil
+		}
+		if group.active == t {
+			if group.timer != nil {
+				group.timer()
+				group.timer = nil
+			}
+			group.active = nil
+		}
+		group.count--
+		if group.count == 0 {
+			groups.Delete(c)
+		}
+	})
+	ui.Show(t.open, func() {
+		// An attached layer owns pointer hits in its entire layout box,
+		// even with IgnoreInput. A passive window layer lets a tooltip
+		// appear over another target without taking away that target's hover.
+		direction := c.Direction()
+		anchor.Children(func() { direction = c.Direction() })
+		anchorRect := ui.NewSignal(anchor.Bounds())
+		ui.Overlay(func() {
+			panel := ui.Column().IgnoreInput(true).PassThrough(true).
+				Style(s.Position(s.Absolute), s.MaxWidth(func() float32 { return max(1, min(320, c.Size().Get().Width-16)) }), motion.Popup()).
+				OverlayShortcut(0, ui.KeyEscape, func() { group.dismiss(t) })
+			size := panel.Size()
+			position := ui.NewMemo(func() ui.Point {
+				return tooltipPosition(anchorRect.Get(), size.Get(), c.Size().Get(), place, direction)
+			})
+			panel.Style(s.Left(func() float32 { return position.Get().X }), s.Top(func() float32 { return position.Get().Y })).Draw(func(_ *ui.Painter, _ ui.Rect) {
+				if current := anchor.Bounds(); anchorRect.Peek() != current {
+					anchorRect.Set(current)
+				}
+			})
+			if configure != nil {
+				configure(panel)
+			}
+			Bubble(panel, func() { ui.Text(text) })
+		})
+	})
+}
+
+func tooltipPosition(a ui.Rect, size, window ui.Size, place ui.Placement, direction ui.Direction) ui.Point {
+	const margin = 8
+	align := func(start, extent, length float32, mirror bool) float32 {
+		if place.Align == s.Center {
+			return start + (extent-length)/2
+		}
+		if (place.Align == s.End) != mirror {
+			return start + extent - length
+		}
+		return start
+	}
+	edge := func(start, end, length, available float32, after bool) float32 {
+		before, beyond := start-margin, available-end-margin
+		if after && length+place.Offset > beyond && before > beyond {
+			after = false
+		} else if !after && length+place.Offset > before && beyond > before {
+			after = true
+		}
+		if after {
+			return end + place.Offset
+		}
+		return start - length - place.Offset
+	}
+	var x, y float32
+	if place.Side == ui.SideLeft || place.Side == ui.SideRight {
+		x = edge(a.X, a.X+a.W, size.Width, window.Width, place.Side == ui.SideRight)
+		y = align(a.Y, a.H, size.Height, false)
+	} else {
+		x = align(a.X, a.W, size.Width, direction == ui.RightToLeft)
+		y = edge(a.Y, a.Y+a.H, size.Height, window.Height, place.Side != ui.SideTop)
+	}
+	return ui.Point{X: min(max(margin, x), max(margin, window.Width-size.Width-margin)),
+		Y: min(max(margin, y), max(margin, window.Height-size.Height-margin))}
 }

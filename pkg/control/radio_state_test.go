@@ -23,8 +23,8 @@ func TestRadioGroupLocalDefaultDistinguishesEmptyValue(t *testing.T) {
 			}
 			var notifications []string
 			changes := 0
-			r := tester(func(c *ui.Context) {
-				group := RadioGroup(c, nil, RadioGroupProps{
+			r := tester(func() {
+				group := RadioGroup(nil, RadioGroupProps{
 					DefaultValue: defaultValue, Orientation: ui.Horizontal,
 					Options: []Option{
 						{Value: "", Label: "Free"},
@@ -34,9 +34,9 @@ func TestRadioGroupLocalDefaultDistinguishesEmptyValue(t *testing.T) {
 					},
 					OnValueChange: func(value string) { notifications = append(notifications, value) },
 				})
-				if group.Changed() {
+				group.OnChange(func() {
 					changes++
-				}
+				})
 			})
 			if info := choiceAccess(t, r, ui.RoleRadio, "Free"); info.Checked != tc.initial {
 				t.Fatalf("initial checked=%v, expected %v", info.Checked, tc.initial)
@@ -71,11 +71,11 @@ func TestRadioGroupLocalDefaultDistinguishesEmptyValue(t *testing.T) {
 }
 
 func TestRadioGroupDefaultFollowsValueWhenOptionAppears(t *testing.T) {
-	initial, bound := "later", "first"
-	items := []Option{{Value: "first", Label: "First"}}
-	r := tester(func(c *ui.Context) {
-		RadioGroup(c.Key("local"), nil, RadioGroupProps{DefaultValue: &initial, Options: items})
-		RadioGroup(c.Key("bound"), &bound, RadioGroupProps{DefaultValue: &initial, Options: []Option{
+	initial, bound := "later", ui.NewSignal("first")
+	items := testSignalValue([]Option{{Value: "first", Label: "First"}})
+	r := tester(func() {
+		RadioGroup(nil, RadioGroupProps{DefaultValue: &initial, OptionsSource: items.Get})
+		RadioGroup(bound, RadioGroupProps{DefaultValue: &initial, Options: []Option{
 			{Value: "first", Label: "Bound first"}, {Value: "later", Label: "Bound later"},
 		}})
 	})
@@ -83,7 +83,7 @@ func TestRadioGroupDefaultFollowsValueWhenOptionAppears(t *testing.T) {
 		t.Fatal("the absent default or caller binding did not preserve its value")
 	}
 	initial = "first"
-	items = append(items, Option{Value: "later", Label: "Later"})
+	items.Set([]Option{{Value: "first", Label: "First"}, {Value: "later", Label: "Later"}})
 	r.Frame()
 	if !choiceAccess(t, r, ui.RoleRadio, "Later").Checked || !choiceAccess(t, r, ui.RoleRadio, "Bound first").Checked {
 		t.Fatal("a late option did not recover the mounted default or overwrote the caller binding")
@@ -91,18 +91,18 @@ func TestRadioGroupDefaultFollowsValueWhenOptionAppears(t *testing.T) {
 }
 
 func TestRadioGroupReadOnlyMovesFocusWithoutSelecting(t *testing.T) {
-	selected, readOnly := "one", true
+	selected, readOnly := ui.NewSignal("one"), ui.NewSignal(true)
 	var changes []string
 	var changed int
-	r := tester(func(c *ui.Context) {
-		group := RadioGroup(c, &selected, RadioGroupProps{
-			Label: "Plan", ReadOnly: readOnly, Orientation: ui.Horizontal, NoLoop: true,
+	r := tester(func() {
+		group := RadioGroup(selected, RadioGroupProps{
+			Label: "Plan", ReadOnlySource: readOnly.Get, Orientation: ui.Horizontal, NoLoop: true,
 			Options:       []Option{{Value: "one", Label: "Starter"}, {Value: "locked", Label: "Locked", Disabled: true}, {Value: "three", Label: "Business"}},
 			OnValueChange: func(value string) { changes = append(changes, value) },
 		})
-		if group.Changed() {
+		group.OnChange(func() {
 			changed++
-		}
+		})
 	})
 	if info := choiceAccess(t, r, ui.RoleRadioGroup, "Plan"); !info.ReadOnly || info.Disabled {
 		t.Fatalf("read-only group semantics: %+v", info)
@@ -114,44 +114,45 @@ func TestRadioGroupReadOnlyMovesFocusWithoutSelecting(t *testing.T) {
 	r.Key(0, ui.KeyRight)
 	r.Key(0, ui.KeyRight)
 	r.Key(0, ui.KeySpace)
-	if !r.Focused("Business") || !choiceAccess(t, r, ui.RoleRadio, "Starter").Checked || selected != "one" || len(changes) != 0 || changed != 0 {
-		t.Fatalf("read-only keyboard input should only change focus: selected=%q changes=%v", selected, changes)
+	if !r.Focused("Business") || !choiceAccess(t, r, ui.RoleRadio, "Starter").Checked || selected.Get() != "one" || len(changes) != 0 || changed != 0 {
+		t.Fatalf("read-only keyboard input should only change focus: selected=%q changes=%v", selected.Get(), changes)
 	}
 	r.Key(0, ui.KeyHome)
 	if !r.Focused("Starter") {
 		t.Fatal("Home could not move focus within the read-only group")
 	}
 	choiceActivate(t, r, "Business")
-	if !r.Focused("Business") || selected != "one" || len(changes) != 0 || changed != 0 {
+	if !r.Focused("Business") || selected.Get() != "one" || len(changes) != 0 || changed != 0 {
 		t.Fatal("clicking a read-only item should only move focus")
 	}
-	selected = "three"
+	selected.Set("three")
 	r.Frame()
 	if !choiceAccess(t, r, ui.RoleRadio, "Business").Checked || len(changes) != 0 || changed != 0 {
 		t.Fatal("read-only group did not display the updated application value")
 	}
-	readOnly = false
+	readOnly.Set(false)
 	r.Frame()
 	r.Key(0, ui.KeyHome)
-	if selected != "one" || !r.Focused("Starter") || !slices.Equal(changes, []string{"one"}) || changed != 1 {
-		t.Fatalf("unlocking did not restore native arrow selection: selected=%q changes=%v count=%d", selected, changes, changed)
+	if selected.Get() != "one" || !r.Focused("Starter") || !slices.Equal(changes, []string{"one"}) || changed != 1 {
+		t.Fatalf("unlocking did not restore native arrow selection: selected=%q changes=%v count=%d", selected.Get(), changes, changed)
 	}
 }
 
 func TestReadOnlyRadioLabelFocusesWithoutSelecting(t *testing.T) {
-	var selected string
-	var caption ui.Rect
-	r := tester(func(c *ui.Context) {
-		radio := RadioWith(c, &selected, "pro", "", RadioProps{ReadOnly: true})
-		caption = FieldLabel(c, FieldLabelProps{Text: "Pro plan", Target: radio}, nil).LayoutBounds()
-		if radio.Changed() {
+	var selected *ui.Signal[string] = ui.NewSignal("")
+	var label ui.Element
+	r := tester(func() {
+		radio := RadioWith(selected, "pro", "", RadioProps{ReadOnly: true})
+		label = FieldLabel(FieldLabelProps{Text: "Pro plan", Target: radio}, nil)
+		radio.OnChange(func() {
 			t.Fatal("read-only radio reported a selection change")
-		}
+		})
 	})
 	r.Frame()
-	r.ClickAt(caption.X+caption.W/2, caption.Y+caption.H/2)
-	if info := choiceAccess(t, r, ui.RoleRadio, "Pro plan"); !info.Focused || info.Checked || selected != "" {
-		t.Fatalf("linked label should focus the read-only radio: %+v, selected=%q", info, selected)
+	caption := label.LayoutBounds()
+	r.ClickAt(ui.Point{X: caption.X + caption.W/2, Y: caption.Y + caption.H/2})
+	if info := choiceAccess(t, r, ui.RoleRadio, "Pro plan"); !info.Focused || info.Checked || selected.Get() != "" {
+		t.Fatalf("linked label should focus the read-only radio: %+v, selected=%q", info, selected.Get())
 	}
 }
 
@@ -161,28 +162,28 @@ func TestRadioGroupRejectsPointerAndKeyboardProposals(t *testing.T) {
 		bound bool
 	}{{"local", false}, {"bound", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			initial, selected, expected := "starter", "starter", "starter"
-			var binding *string
+			initial, selected, expected := "starter", ui.NewSignal("starter"), "starter"
+			var binding *ui.Signal[string]
 			if tc.bound {
-				binding = &selected
+				binding = selected
 			}
 			allow := false
 			var proposals, commits []string
 			changed := 0
 			contentSelection := map[string]bool{}
-			r := tester(func(c *ui.Context) {
-				group := RadioGroup(c, binding, RadioGroupProps{
+			r := tester(func() {
+				group := RadioGroup(binding, RadioGroupProps{
 					DefaultValue: &initial, Orientation: ui.Horizontal,
 					Options: []Option{
 						{Value: "starter", Label: "Starter"}, {Value: "locked", Label: "Locked", Disabled: true},
 						{Value: "pro", Label: "Pro"}, {Value: "business", Label: "Business"},
 					},
-					ItemContent: func(c *ui.Context, option Option, selected bool) {
-						contentSelection[option.Value] = selected
-						ui.Text(c, option.Label)
+					ItemContent: func(option Option, selected func() bool) {
+						ui.Effect(func() { contentSelection[option.Value] = selected() })
+						ui.Text(option.Label)
 					},
 					OnBeforeValueChange: func(next string) bool {
-						if tc.bound && selected != expected {
+						if tc.bound && selected.Peek() != expected {
 							t.Fatal("the bound selection changed before the proposal was accepted")
 						}
 						proposals = append(proposals, next)
@@ -190,21 +191,21 @@ func TestRadioGroupRejectsPointerAndKeyboardProposals(t *testing.T) {
 					},
 					OnValueChange: func(value string) { commits = append(commits, value) },
 				})
-				if group.Changed() {
+				group.OnChange(func() {
 					changed++
-				}
+				})
 			})
 			choiceActivate(t, r, "Locked")
 			choiceActivate(t, r, "Pro")
 			if !r.Focused("Pro") || !choiceAccess(t, r, ui.RoleRadio, "Starter").Checked || choiceAccess(t, r, ui.RoleRadio, "Pro").Checked || contentSelection["pro"] ||
-				!slices.Equal(proposals, []string{"pro"}) || len(commits) != 0 || changed != 0 || selected != "starter" {
+				!slices.Equal(proposals, []string{"pro"}) || len(commits) != 0 || changed != 0 || selected.Peek() != "starter" {
 				t.Fatalf("rejected pointer proposal changed selection: proposed=%v committed=%v changed=%d", proposals, commits, changed)
 			}
 			allow = true
 			r.Key(0, ui.KeySpace)
 			if !choiceAccess(t, r, ui.RoleRadio, "Pro").Checked || choiceAccess(t, r, ui.RoleRadio, "Starter").Checked || !contentSelection["pro"] ||
-				!slices.Equal(commits, []string{"pro"}) || changed != 1 || tc.bound && selected != "pro" {
-				t.Fatalf("accepted Space did not change selection once: value=%q committed=%v changed=%d valid=%v", selected, commits, changed, contentSelection)
+				!slices.Equal(commits, []string{"pro"}) || changed != 1 || tc.bound && selected.Peek() != "pro" {
+				t.Fatalf("accepted Space did not change selection once: value=%q committed=%v changed=%d valid=%v", selected.Peek(), commits, changed, contentSelection)
 			}
 			expected = "pro"
 			allow = false
@@ -215,7 +216,7 @@ func TestRadioGroupRejectsPointerAndKeyboardProposals(t *testing.T) {
 				t.Fatalf("rejected arrow proposal lost focus or changed selection: proposed=%v committed=%v changed=%d", proposals, commits, changed)
 			}
 			if tc.bound {
-				selected = "business"
+				selected.Set("business")
 				r.Frame()
 				if !choiceAccess(t, r, ui.RoleRadio, "Business").Checked || len(proposals) != 3 || len(commits) != 1 || changed != 1 {
 					t.Fatal("programmatic selection did not apply directly")

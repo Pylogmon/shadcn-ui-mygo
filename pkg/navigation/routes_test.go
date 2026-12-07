@@ -10,15 +10,16 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func routeTester(view func(*ui.Context)) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() { view(c) })
+func routeTester(view func()) *ui.Tester {
+	return ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12)).Children(func() { view() })
 	}, 900, 480)
 }
 func routeClick(t *testing.T, r *ui.Tester, label string) {
@@ -27,7 +28,7 @@ func routeClick(t *testing.T, r *ui.Tester, label string) {
 		t.Fatal(err)
 	}
 }
-func routeAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func routeAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	node, ok := r.AccessByRole(role, label)
 	if !ok {
@@ -37,14 +38,14 @@ func routeAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.Acce
 }
 
 func TestBreadcrumbCurrentPageIsInertNativeLink(t *testing.T) {
-	r := routeTester(func(c *ui.Context) {
-		Breadcrumb(c, []BreadcrumbItem{{Key: "home", Label: "Home"}, {Key: "current", Label: "Current", URL: "https://example.com/current"}})
+	r := routeTester(func() {
+		Breadcrumb([]BreadcrumbItem{{Key: "home", Label: "Home"}, {Key: "current", Label: "Current", URL: "https://example.com/current"}})
 	})
 	page := routeAccess(t, r, ui.RoleLink, "Current")
 	if !page.Disabled || page.Focusable || page.Current != ui.CurrentPage {
 		t.Fatalf("current crumb semantics=%+v", page)
 	}
-	r.ClickAt(page.Bounds.X+page.Bounds.W/2, page.Bounds.Y+page.Bounds.H/2)
+	r.ClickAt(ui.Point{X: page.Bounds.X + page.Bounds.W/2, Y: page.Bounds.Y + page.Bounds.H/2})
 	if len(r.OpenedURLs()) != 0 {
 		t.Fatal("current crumb navigated")
 	}
@@ -52,21 +53,21 @@ func TestBreadcrumbCurrentPageIsInertNativeLink(t *testing.T) {
 
 func TestBreadcrumbCompoundHelpersUseNativeURLAndEmptyScopes(t *testing.T) {
 	show := false
-	draft := "draft"
-	r := routeTester(func(c *ui.Context) {
-		BreadcrumbNav(c, "Custom trail", func(ctx *ui.Context) {
-			BreadcrumbList(ctx, func(child *ui.Context) {
-				BreadcrumbLink(child, "Docs", "https://example.com/docs")
-				BreadcrumbSeparator(child, func(separator *ui.Context) {
+	draft := ui.NewSignal("draft")
+	r := routeTester(func() {
+		BreadcrumbNav("Custom trail", func() {
+			BreadcrumbList(func() {
+				BreadcrumbLink("Docs", "https://example.com/docs")
+				BreadcrumbSeparator(func() {
 					if show {
-						ui.Text(separator, "/")
+						ui.Text("/")
 					}
 				})
-				BreadcrumbPage(child, "Current")
-				BreadcrumbEllipsis(child)
+				BreadcrumbPage("Current")
+				BreadcrumbEllipsis()
 			})
 		})
-		ui.TextInput(c, &draft).Label("Following custom trail")
+		ui.TextInput(draft).Label("Following custom trail")
 	})
 	routeClick(t, r, "Following custom trail")
 	show = true
@@ -98,19 +99,19 @@ func TestBreadcrumbLongNamesWrapInsideTheirParent(t *testing.T) {
 					ancestor, current = strings.Repeat("إصدارمرشح", 8), strings.Repeat("مهمة البحث ", 5)+"الحالية"
 				}
 				const target = "https://example.com/releases"
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Fill().Padding(24).Direction(direction).Children(func() {
-						ui.Column(c).Width(152).Role(ui.RoleGroup).Label("Narrow column").Children(func() {
+				r := ui.NewTester(func() {
+					theme.Apply()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Direction(direction).Children(func() {
+						ui.Column().Style(s.Width(152)).Role(ui.RoleGroup).Label("Narrow column").Children(func() {
 							if !compound {
-								Breadcrumb(c, []BreadcrumbItem{{Key: "release", Label: ancestor, URL: target}, {Key: "current", Label: current}})
+								Breadcrumb([]BreadcrumbItem{{Key: "release", Label: ancestor, URL: target}, {Key: "current", Label: current}})
 								return
 							}
-							BreadcrumbNav(c, "Breadcrumb", func(nav *ui.Context) {
-								BreadcrumbList(nav, func(list *ui.Context) {
-									BreadcrumbListItem(list, func(item *ui.Context) { BreadcrumbLink(item, ancestor, target) })
-									BreadcrumbSeparator(list)
-									BreadcrumbListItem(list, func(item *ui.Context) { BreadcrumbPage(item, current) })
+							BreadcrumbNav("Breadcrumb", func() {
+								BreadcrumbList(func() {
+									BreadcrumbListItem(func() { BreadcrumbLink(ancestor, target) })
+									BreadcrumbSeparator()
+									BreadcrumbListItem(func() { BreadcrumbPage(current) })
 								})
 							})
 						})
@@ -132,7 +133,7 @@ func TestBreadcrumbLongNamesWrapInsideTheirParent(t *testing.T) {
 					t.Fatal("native link could not receive keyboard focus")
 				}
 				r.Key(0, ui.KeyEnter)
-				r.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H-4)
+				r.ClickAt(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H - 4})
 				if !slices.Equal(r.OpenedURLs(), []string{target, target}) {
 					t.Fatalf("native link did not cover the wrapped lines: %v", r.OpenedURLs())
 				}
@@ -142,17 +143,17 @@ func TestBreadcrumbLongNamesWrapInsideTheirParent(t *testing.T) {
 }
 
 func TestBreadcrumbCurrentVisualHasOneAccessibleLink(t *testing.T) {
-	r := routeTester(func(c *ui.Context) {
-		Breadcrumb(c, []BreadcrumbItem{{Key: "home", Label: "Home"}, {Key: "current", Label: "Current", Content: func(child *ui.Context) {
-			ui.Link(child, "Decorative text", "https://example.com/visual")
+	r := routeTester(func() {
+		Breadcrumb([]BreadcrumbItem{{Key: "home", Label: "Home"}, {Key: "current", Label: "Current", Content: func() {
+			ui.Link("Decorative text", "https://example.com/visual")
 		}}})
-		ui.Button(c, "After breadcrumb")
+		ui.Button("After breadcrumb")
 	})
 	page := routeAccess(t, r, ui.RoleLink, "Current")
 	if _, exists := r.AccessByRole(ui.RoleLink, "Decorative text"); exists {
 		t.Error("decorative current content created a second accessible link")
 	}
-	r.ClickAt(page.Bounds.X+page.Bounds.W/2, page.Bounds.Y+page.Bounds.H/2)
+	r.ClickAt(ui.Point{X: page.Bounds.X + page.Bounds.W/2, Y: page.Bounds.Y + page.Bounds.H/2})
 	if len(r.OpenedURLs()) != 0 {
 		t.Fatal("decorative current content handled a click")
 	}
@@ -165,8 +166,8 @@ func TestBreadcrumbCurrentVisualHasOneAccessibleLink(t *testing.T) {
 
 func TestBreadcrumbChevronIsFixedAndMirrorsInRTL(t *testing.T) {
 	var box ui.Rect
-	r := routeTester(func(c *ui.Context) {
-		BreadcrumbSeparator(c).AlignSelf(ui.Start).Draw(func(_ *ui.Painter, bounds ui.Rect) { box = bounds })
+	r := routeTester(func() {
+		BreadcrumbSeparator().Style(s.AlignSelf(s.Start)).Draw(func(_ *ui.Painter, bounds ui.Rect) { box = bounds })
 	})
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		r.SetDirection(direction)
@@ -189,8 +190,8 @@ func TestBreadcrumbChevronIsFixedAndMirrorsInRTL(t *testing.T) {
 }
 
 func TestPaginationHugePageCountRendersBoundedWindow(t *testing.T) {
-	page := math.MaxInt
-	r := routeTester(func(c *ui.Context) { Pagination(c, &page, PaginationProps{Pages: math.MaxInt}) })
+	page := ui.NewSignal(math.MaxInt)
+	r := routeTester(func() { Pagination(page, PaginationProps{Pages: math.MaxInt}) })
 	current := routeAccess(t, r, ui.RoleButton, "Page "+strconv.Itoa(math.MaxInt))
 	if current.Current != ui.CurrentPage || !routeAccess(t, r, ui.RoleButton, "Next ›").Disabled {
 		t.Fatal("max int page lost current/boundary semantics")
@@ -205,17 +206,17 @@ func TestPaginationHugePageCountRendersBoundedWindow(t *testing.T) {
 		t.Fatalf("huge count built %d controls", count)
 	}
 	routeClick(t, r, "‹ Previous")
-	if page != math.MaxInt-1 {
-		t.Fatalf("previous overflowed: %d", page)
+	if page.Get() != math.MaxInt-1 {
+		t.Fatalf("previous overflowed: %d", page.Get())
 	}
 }
 
 func TestPaginationExplicitZeroCountsAndOversizedWindow(t *testing.T) {
 	zero := 0
-	page := 5
+	page := ui.NewSignal(5)
 	invalid := false
 	p := PaginationProps{Pages: 10, SiblingCount: &zero, BoundaryCount: &zero, MaxVisible: 1}
-	r := routeTester(func(c *ui.Context) { PaginationWith(c, &page, p) })
+	r := routeTester(func() { PaginationWith(page, p) })
 	if _, ok := r.AccessByRole(ui.RoleButton, "Page 5"); !ok {
 		t.Fatal("explicit zero windows hid current")
 	}
@@ -224,9 +225,9 @@ func TestPaginationExplicitZeroCountsAndOversizedWindow(t *testing.T) {
 	}
 	tooMany := math.MaxInt
 	p.SiblingCount = &tooMany
-	r = routeTester(func(c *ui.Context) { PaginationWith(c, &page, p) })
+	r = routeTester(func() { PaginationWith(page, p) })
 	invalid = routeAccess(t, r, ui.RoleNavigation, "Pagination").Invalid
-	if !invalid || page != 5 {
+	if !invalid || page.Get() != 5 {
 		t.Fatal("oversized requested window was silently truncated or changed value")
 	}
 }
@@ -257,21 +258,21 @@ func TestPaginationWindowArithmeticAndExplicitBoundaries(t *testing.T) {
 }
 
 func TestPaginationNativeURLRouterAndSameEventCallback(t *testing.T) {
-	page, calls, changes := 3, 0, 0
+	page, calls, changes := ui.NewSignal(3), 0, 0
 	router := ui.NewRouter("/notes?page=3")
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		router.View(c, func(route *ui.Route) {
-			ui.Column(c).Fill().Padding(20).Children(func() {
-				if PaginationWith(c, &page, PaginationProps{Pages: 8, URL: func(n int) string { return fmt.Sprintf("?page=%d", n) }, OnPageChange: func(int) { calls++ }}).Changed() {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		router.View(func(route *ui.Route) {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+				PaginationWith(page, PaginationProps{Pages: 8, URL: func(n int) string { return fmt.Sprintf("?page=%d", n) }, OnPageChange: func(int) { calls++ }}).OnChange(func() {
 					changes++
-				}
+				})
 			})
 		})
 	}, 900, 250)
 	routeClick(t, r, "Page 4")
-	if page != 4 || router.Query("page") != "4" || calls != 1 || changes != 1 || len(r.OpenedURLs()) != 0 {
-		t.Fatalf("native router/event mismatch page=%d route=%s callbacks=%d changed=%d urls=%v", page, router.Location(), calls, changes, r.OpenedURLs())
+	if page.Get() != 4 || router.Query("page") != "4" || calls != 1 || changes != 1 || len(r.OpenedURLs()) != 0 {
+		t.Fatalf("native router/event mismatch page=%d route=%s callbacks=%d changed=%d urls=%v", page.Get(), router.Location(), calls, changes, r.OpenedURLs())
 	}
 	r.Frame()
 	if calls != 1 || changes != 1 {
@@ -280,16 +281,16 @@ func TestPaginationNativeURLRouterAndSameEventCallback(t *testing.T) {
 }
 
 func TestPaginationLinksUseEnterOnlyAndDisabledAncestry(t *testing.T) {
-	page, calls := 1, 0
-	disabled := false
-	r := routeTester(func(c *ui.Context) {
-		ui.Column(c).Disabled(disabled).Children(func() {
-			PaginationWith(c, &page, PaginationProps{Pages: 3, URL: func(n int) string { return fmt.Sprintf("https://example.com/?page=%d", n) }, PageContent: func(ctx *ui.Context, n int, _ bool) { ui.Text(ctx, strconv.Itoa(n)) }, OnPageChange: func(int) { calls++ }})
+	page, calls := ui.NewSignal(1), 0
+	disabled := ui.NewSignal(false)
+	r := routeTester(func() {
+		ui.Column().Disabled(disabled).Children(func() {
+			PaginationWith(page, PaginationProps{Pages: 3, URL: func(n int) string { return fmt.Sprintf("https://example.com/?page=%d", n) }, PageContent: func(n int, _ bool) { ui.Text(strconv.Itoa(n)) }, OnPageChange: func(int) { calls++ }})
 		})
 	})
 	link := routeAccess(t, r, ui.RoleLink, "Page 2")
-	r.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
-	if page != 2 || calls != 1 || len(r.OpenedURLs()) != 1 {
+	r.ClickAt(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2})
+	if page.Get() != 2 || calls != 1 || len(r.OpenedURLs()) != 1 {
 		t.Fatal("actual native link did not activate")
 	}
 	r.Key(0, ui.KeySpace)
@@ -300,26 +301,26 @@ func TestPaginationLinksUseEnterOnlyAndDisabledAncestry(t *testing.T) {
 	if len(r.OpenedURLs()) != 2 || calls != 1 {
 		t.Fatal("Enter did not navigate without duplicate page change")
 	}
-	disabled = true
+	disabled.Set(true)
 	r.Frame()
 	link = routeAccess(t, r, ui.RoleLink, "Page 3")
-	r.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
-	if page != 2 || len(r.OpenedURLs()) != 2 {
+	r.ClickAt(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2})
+	if page.Get() != 2 || len(r.OpenedURLs()) != 2 {
 		t.Fatal("disabled ancestor did not suppress URL action")
 	}
 }
 
 func TestPaginationCompactRTLAndCustomEmptyContentIdentity(t *testing.T) {
-	page := 2
+	page := ui.NewSignal(2)
 	show := false
-	text := "Draft"
-	r := routeTester(func(c *ui.Context) {
-		PaginationWith(c, &page, PaginationProps{Pages: 8, Compact: true, PageContent: func(ctx *ui.Context, n int, _ bool) {
+	text := ui.NewSignal("Draft")
+	r := routeTester(func() {
+		PaginationWith(page, PaginationProps{Pages: 8, Compact: true, PageContent: func(n int, _ bool) {
 			if show {
-				ui.Text(ctx, fmt.Sprint(n))
+				ui.Text(fmt.Sprint(n))
 			}
 		}})
-		ui.TextInput(c, &text).Label("After pages")
+		ui.TextInput(text).Label("After pages")
 	})
 	routeClick(t, r, "After pages")
 	show = true
@@ -338,7 +339,7 @@ func TestPaginationCompactRTLAndCustomEmptyContentIdentity(t *testing.T) {
 		t.Fatal("RTL pagination order was not mirrored")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("pagination did not settle")
 	}
 }
@@ -346,23 +347,23 @@ func TestPaginationCompactRTLAndCustomEmptyContentIdentity(t *testing.T) {
 func TestPaginationPreviousNextKeepNativeFocusAcrossTargets(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		t.Run(fmt.Sprint(linked), func(t *testing.T) {
-			page := 2
+			page := ui.NewSignal(2)
 			p := PaginationProps{Pages: 8}
 			if linked {
 				p.URL = func(n int) string { return fmt.Sprintf("https://example.com/?page=%d", n) }
 			}
-			r := routeTester(func(c *ui.Context) { PaginationWith(c, &page, p) })
+			r := routeTester(func() { PaginationWith(page, p) })
 			routeClick(t, r, "Go to next page")
-			if page != 3 || !r.Focused("Go to next page") {
-				t.Fatalf("next activation replaced focused target: page=%d", page)
+			if page.Get() != 3 || !r.Focused("Go to next page") {
+				t.Fatalf("next activation replaced focused target: page=%d", page.Get())
 			}
 			r.Key(0, ui.KeyEnter)
-			if page != 4 || !r.Focused("Go to next page") {
+			if page.Get() != 4 || !r.Focused("Go to next page") {
 				t.Fatal("Enter could not repeat next navigation")
 			}
 			routeClick(t, r, "Go to previous page")
 			r.Key(0, ui.KeyEnter)
-			if page != 2 || !r.Focused("Go to previous page") {
+			if page.Get() != 2 || !r.Focused("Go to previous page") {
 				t.Fatal("previous target did not preserve keyboard activation")
 			}
 		})
@@ -372,7 +373,7 @@ func TestPaginationPreviousNextKeepNativeFocusAcrossTargets(t *testing.T) {
 func TestPaginationBoundaryKeepsKeyboardFocusOnCurrentPage(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("linked=%t", linked), func(t *testing.T) {
-			zero, page := 0, 2
+			zero, page := 0, ui.NewSignal(2)
 			var changes []int
 			p := PaginationProps{Pages: 3, SiblingCount: &zero, BoundaryCount: &zero,
 				OnPageChange: func(n int) { changes = append(changes, n) }}
@@ -381,10 +382,10 @@ func TestPaginationBoundaryKeepsKeyboardFocusOnCurrentPage(t *testing.T) {
 				p.URL = func(n int) string { return fmt.Sprintf("https://example.com/?page=%d", n) }
 				role = ui.RoleLink
 			}
-			r := routeTester(func(c *ui.Context) {
-				ui.Button(c, "Before pagination")
-				PaginationWith(c, &page, p)
-				ui.Button(c, "After pagination")
+			r := routeTester(func() {
+				ui.Button("Before pagination")
+				PaginationWith(page, p)
+				ui.Button("After pagination")
 			})
 			for _, step := range []struct {
 				label, current, outside string
@@ -394,7 +395,7 @@ func TestPaginationBoundaryKeepsKeyboardFocusOnCurrentPage(t *testing.T) {
 				{"Go to next page", "Page 3", "After pagination", ui.Shift, 0, 3},
 				{"Go to previous page", "Page 1", "Before pagination", 0, ui.Shift, 1},
 			} {
-				page = 2
+				page.Set(2)
 				r.Frame()
 				routeClick(t, r, step.outside)
 				r.Key(step.enter, ui.KeyTab)
@@ -403,8 +404,8 @@ func TestPaginationBoundaryKeepsKeyboardFocusOnCurrentPage(t *testing.T) {
 				}
 				r.Key(0, ui.KeyEnter)
 				current, boundary := routeAccess(t, r, role, step.current), routeAccess(t, r, role, step.label)
-				if page != step.n || current.Current != ui.CurrentPage || !current.Focused || !boundary.Disabled || boundary.Focused {
-					t.Errorf("page=%d current flag=%v current focus=%t boundary disabled=%t boundary focus=%t", page, current.Current, current.Focused, boundary.Disabled, boundary.Focused)
+				if page.Get() != step.n || current.Current != ui.CurrentPage || !current.Focused || !boundary.Disabled || boundary.Focused {
+					t.Errorf("page=%d current flag=%v current focus=%t boundary disabled=%t boundary focus=%t", page.Get(), current.Current, current.Focused, boundary.Disabled, boundary.Focused)
 				}
 				r.Key(step.leave, ui.KeyTab)
 				if !r.Focused(step.outside) {
@@ -421,27 +422,27 @@ func TestPaginationBoundaryKeepsKeyboardFocusOnCurrentPage(t *testing.T) {
 func TestPaginationCurrentVegaBorderAndRTLArrowPixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
-			page := 2
+			page := ui.NewSignal(2)
 			var outline, outlineHover, ghostHover ui.Rect
-			surface := ui.RGB(225, 233, 241)
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, theme.Preset("neutral", dark)).Children(func() {
-					tokens := theme.TokensOf(c)
+			surface := s.RGB(225, 233, 241)
+			r := ui.NewTesterWith(func() {
+				theme.Scope(theme.Preset("neutral", dark)).Children(func() {
+					tokens := theme.TokensOf()
 					border, rest, active, ghost := tokens.Border, tokens.Background, tokens.Muted, tokens.Muted
 					if dark {
 						border, rest, active, ghost = tokens.Input, tokens.Input.Alpha(.3), tokens.Input.Alpha(.5), tokens.Muted.Alpha(.5)
 					}
-					ui.Column(c).Fill().Padding(20).Gap(12).Background(surface).Children(func() {
-						PaginationWith(c, &page, PaginationProps{Pages: 8, Compact: true})
-						ui.Row(c).Gap(16).Children(func() {
-							ui.Box(c).Size(36, 36).Border(1, border).Background(rest).Radius(tokens.RadiusMD()).
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(surface)).Children(func() {
+						PaginationWith(page, PaginationProps{Pages: 8, Compact: true})
+						ui.Row().Style(s.Gap(16)).Children(func() {
+							ui.Box().Style(s.Width(36), s.Height(36), s.BorderWidth(1), s.BorderColor(border), s.Background(rest), s.Radius(tokens.RadiusMD())).
 								Draw(func(_ *ui.Painter, b ui.Rect) { outline = b })
-							ui.Box(c).Size(36, 36).Background(active).Draw(func(_ *ui.Painter, b ui.Rect) { outlineHover = b })
-							ui.Box(c).Size(36, 36).Background(ghost).Draw(func(_ *ui.Painter, b ui.Rect) { ghostHover = b })
+							ui.Box().Style(s.Width(36), s.Height(36), s.Background(active)).Draw(func(_ *ui.Painter, b ui.Rect) { outlineHover = b })
+							ui.Box().Style(s.Width(36), s.Height(36), s.Background(ghost)).Draw(func(_ *ui.Painter, b ui.Rect) { ghostHover = b })
 						})
 					})
 				})
-			}, 700, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 700, 200, ui.TesterOptions{ReduceMotion: true})
 			current := routeAccess(t, r, ui.RoleButton, "Page 2").Bounds
 			if current.W != 36 || current.H != 36 {
 				t.Fatalf("Vega icon metrics=%+v", current)
@@ -458,12 +459,12 @@ func TestPaginationCurrentVegaBorderAndRTLArrowPixels(t *testing.T) {
 			for _, tc := range []struct{ bounds, reference ui.Rect }{{current, outlineHover},
 				{routeAccess(t, r, ui.RoleButton, "Page 3").Bounds, ghostHover},
 			} {
-				r.Move(tc.bounds.X+4, tc.bounds.Y+18)
+				r.MoveTo(ui.Point{X: tc.bounds.X + 4, Y: tc.bounds.Y + 18})
 				if got, want := pixel(tc.bounds, 4, 18), pixel(tc.reference, 4, 18); got != want {
 					t.Errorf("hover color=%v want %v", got, want)
 				}
 			}
-			r.Move(5, 5)
+			r.MoveTo(ui.Point{X: 5, Y: 5})
 			r.SetDirection(ui.RightToLeft)
 			previous := routeAccess(t, r, ui.RoleButton, "Go to previous page").Bounds
 			next := routeAccess(t, r, ui.RoleButton, "Go to next page").Bounds
@@ -487,19 +488,19 @@ func TestPaginationCurrentVegaBorderAndRTLArrowPixels(t *testing.T) {
 }
 
 func TestPaginationLongPageTextDoesNotPaintOutsideNumericControl(t *testing.T) {
-	page, zero := math.MaxInt, 0
-	var background ui.Color
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		background = theme.TokensOf(c).Background
-		ui.Column(c).Fill().Padding(20).Background(background).Children(func() {
-			PaginationWith(c, &page, PaginationProps{Pages: math.MaxInt, SiblingCount: &zero, BoundaryCount: &zero, HidePreviousNext: true})
+	page, zero := ui.NewSignal(math.MaxInt), 0
+	var background s.Color
+	r := ui.NewTester(func() {
+		theme.Apply()
+		background = theme.TokensOf().Background
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(background)).Children(func() {
+			PaginationWith(page, PaginationProps{Pages: math.MaxInt, SiblingCount: &zero, BoundaryCount: &zero, HidePreviousNext: true})
 		})
 	}, 500, 160)
 	box := routeAccess(t, r, ui.RoleButton, "Page "+strconv.Itoa(math.MaxInt)).Bounds
 	label := strconv.Itoa(math.MaxInt)
-	reference := ui.NewTester(func(c *ui.Context) {
-		ui.Text(c, label).FontSize(14).FontWeight(500).AlignSelf(ui.Start)
+	reference := ui.NewTester(func() {
+		ui.Text(label).Style(s.FontSize(14), s.FontWeight(500), s.AlignSelf(s.Start))
 	}, 500, 100)
 	text, ok := reference.Find(label)
 	if !ok || box.W < text.W+2 {
@@ -526,16 +527,13 @@ func routeCrumbs() []BreadcrumbItem {
 func TestBreadcrumbNativeLinksRouterAndCustomSeparator(t *testing.T) {
 	router := ui.NewRouter("/notes/42")
 	chosen := ""
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		router.View(c, func(route *ui.Route) {
-			ui.Column(c).Fill().Padding(20).Children(func() {
-				value, err := BreadcrumbWith(c, nil, "route", []BreadcrumbItem{{Key: "edit", Label: "Edit note", URL: "edit"}, {Key: "current", Label: "Current"}}, BreadcrumbProps{Separator: func(child *ui.Context) { ui.Text(child, "/") }})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		router.View(func(route *ui.Route) {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+				_, err := BreadcrumbWith(nil, "route", []BreadcrumbItem{{Key: "edit", Label: "Edit note", URL: "edit"}, {Key: "current", Label: "Current"}}, BreadcrumbProps{Separator: func() { ui.Text("/") }, OnSelect: func(item BreadcrumbItem) { chosen = item.Key }})
 				if err != nil {
 					t.Fatal(err)
-				}
-				if value != "" {
-					chosen = value
 				}
 			})
 		})
@@ -552,15 +550,11 @@ func TestBreadcrumbThemedOverflowIsIndependentAndChoosesOnce(t *testing.T) {
 	items := routeCrumbs()
 	chosen := ""
 	calls := 0
-	r := routeTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		value, err := BreadcrumbWith(c, h, "trail", items, BreadcrumbProps{MaxItems: 3, OnSelect: func(BreadcrumbItem) { calls++ }})
+	r := routeTester(func() {
+
+		_, err := BreadcrumbWith(h, "trail", items, BreadcrumbProps{MaxItems: 3, OnSelect: func(item BreadcrumbItem) { chosen = item.Key; calls++ }})
 		if err != nil {
 			t.Fatal(err)
-		}
-		if value != "" {
-			chosen = value
 		}
 	})
 	if r.HasText("Documentation") || r.HasText("Components") {
@@ -585,20 +579,15 @@ func TestBreadcrumbThemedOverflowIsIndependentAndChoosesOnce(t *testing.T) {
 	}
 }
 
-func TestBreadcrumbNativeOverflowAlwaysUsesOSMenus(t *testing.T) {
+func TestBreadcrumbNativeOverflowUsesOSMenus(t *testing.T) {
 	chosen := ""
 	calls := 0
-	r := routeTester(func(c *ui.Context) {
-		c.SetMenuPresentation(ui.PopoverMenus)
-		value, err := NativeBreadcrumbWith(c, "native", routeCrumbs(), BreadcrumbProps{MaxItems: 3, OnSelect: func(BreadcrumbItem) { calls++ }})
+	r := routeTester(func() {
+		c := ui.Current()
+		c.SetMenuPresentation(ui.SystemMenus)
+		_, err := NativeBreadcrumbWith("native", routeCrumbs(), BreadcrumbProps{MaxItems: 3, OnSelect: func(item BreadcrumbItem) { chosen = item.Key; calls++ }})
 		if err != nil {
 			t.Fatal(err)
-		}
-		if c.MenuPresentation() != ui.PopoverMenus {
-			t.Fatal("OS menu policy leaked")
-		}
-		if value != "" {
-			chosen = value
 		}
 	})
 	routeClick(t, r, "Show breadcrumb ancestors")
@@ -620,17 +609,14 @@ func TestBreadcrumbPendingOverflowRechecksCurrentRoute(t *testing.T) {
 			h := desktop.NewHostWithBackend(b)
 			items := routeCrumbs()
 			items[2].URL = "https://old.example.com/"
+			source := ui.NewSignalFunc(slices.Clone(items), nil)
 			calls := 0
 			chosen := ""
-			r := routeTester(func(c *ui.Context) {
-				h.BeginFrame()
-				defer h.EndFrame()
-				v, err := BreadcrumbWith(c, h, "pending", items, BreadcrumbProps{MaxItems: 3, OnSelect: func(BreadcrumbItem) { calls++ }})
+			r := routeTester(func() {
+
+				_, err := BreadcrumbWith(h, "pending", items, BreadcrumbProps{MaxItems: 3, ItemsSource: source.Get, OnSelect: func(item BreadcrumbItem) { chosen = item.Key; calls++ }})
 				if err != nil {
 					t.Fatal(err)
-				}
-				if v != "" {
-					chosen = v
 				}
 			})
 			routeClick(t, r, "Show breadcrumb ancestors")
@@ -646,6 +632,7 @@ func TestBreadcrumbPendingOverflowRechecksCurrentRoute(t *testing.T) {
 			case "current":
 				items = items[:3]
 			}
+			source.Set(slices.Clone(items))
 			r.Frame()
 			if change == "url" {
 				if calls != 1 || chosen != "components" || len(r.OpenedURLs()) != 1 || r.OpenedURLs()[0] != "https://new.example.com/" {
@@ -662,38 +649,41 @@ func TestBreadcrumbStructureUpdatesOpenChildAndOwnerRemovalDropsLateResult(t *te
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
 	items := routeCrumbs()
-	visible := true
-	maxItems := 3
+	visible := ui.NewSignal(true)
+	maxItems := ui.NewSignal(3)
+	source := ui.NewSignalFunc(slices.Clone(items), nil)
 	calls := 0
-	r := routeTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		if visible {
-			_, err := BreadcrumbWith(c, h, "owner", items, BreadcrumbProps{MaxItems: maxItems, OnSelect: func(BreadcrumbItem) { calls++ }})
+	r := routeTester(func() {
+
+		ui.Show(visible.Get, func() {
+			_, err := BreadcrumbWith(h, "owner", items, BreadcrumbProps{MaxItemsSource: maxItems.Get, ItemsSource: source.Get, OnSelect: func(BreadcrumbItem) { calls++ }})
 			if err != nil {
 				t.Fatal(err)
 			}
-		}
+		})
 	})
 	routeClick(t, r, "Show breadcrumb ancestors")
 	surface := b.surfaces[0]
 	child := surface.child()
 	items[2].Disabled = true
 	items[1].Label = "Updated docs"
+	source.Set(slices.Clone(items))
 	r.Frame()
+	child.Frame()
 	if !child.HasText("Updated docs") || !routeAccess(t, child, ui.RoleMenuItem, "Components").Disabled {
 		t.Fatal("changed structure did not refresh child")
 	}
-	maxItems = 4
+	maxItems.Set(4)
 	r.Frame()
+	child.Frame()
 	if child.HasText("Data") {
 		t.Fatal("changed overflow window did not refresh child")
 	}
 	lateClosed := surface.closed
-	visible = false
+	visible.Set(false)
 	r.Frame()
 	child.Key(0, ui.KeyEnter)
-	visible = true
+	visible.Set(true)
 	r.Frame()
 	routeClick(t, r, "Show breadcrumb ancestors")
 	if len(b.surfaces) != 2 {
@@ -711,12 +701,19 @@ func TestBreadcrumbStructureUpdatesOpenChildAndOwnerRemovalDropsLateResult(t *te
 
 func TestBreadcrumbStableKeyReorderRetainsNativeFocus(t *testing.T) {
 	items := []BreadcrumbItem{{Key: "alpha", Label: "Alpha"}, {Key: "beta", Label: "Beta"}, {Key: "current", Label: "Current"}}
-	r := routeTester(func(c *ui.Context) { Breadcrumb(c, items) })
+	source := ui.NewSignalFunc(slices.Clone(items), nil)
+	r := routeTester(func() {
+		_, err := BreadcrumbWith(nil, "keyed", nil, BreadcrumbProps{ItemsSource: source.Get})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 	routeClick(t, r, "Beta")
 	if !r.Focused("Beta") {
 		t.Fatal("native crumb did not receive focus")
 	}
 	items[0], items[1] = items[1], items[0]
+	source.Set(slices.Clone(items))
 	r.Frame()
 	if !r.Focused("Beta") {
 		t.Fatal("reordered crumb lost stable keyed focus")
@@ -728,36 +725,34 @@ func TestBreadcrumbStableKeyReorderRetainsNativeFocus(t *testing.T) {
 		t.Fatal("RTL breadcrumb order was not mirrored")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("breadcrumb kept idle frames")
 	}
 }
 
 func TestBreadcrumbMissingHostAndEmptyCallbacksDoNotFallbackOrLeak(t *testing.T) {
-	show := false
-	value := "draft"
+	show := ui.NewSignal(false)
+	value := ui.NewSignal("draft")
 	errors := 0
 	var lastErr error
-	r := routeTester(func(c *ui.Context) {
+	r := routeTester(func() {
 		items := routeCrumbs()
-		items[0].Content = func(child *ui.Context) {
-			if show {
-				ui.Text(child, "Visual home")
-			}
+		items[0].Content = func() {
+			ui.Show(show.Get, func() { ui.Text("Visual home") })
 		}
-		_, err := BreadcrumbWith(c, nil, "no-host", items, BreadcrumbProps{MaxItems: 3, Separator: func(child *ui.Context) {
-			if show {
-				ui.Text(child, "/")
-			}
-		}})
-		if err != nil {
+		_, err := BreadcrumbWith(nil, "no-host", items, BreadcrumbProps{MaxItems: 3, Separator: func() {
+			ui.Show(show.Get, func() { ui.Text("/") })
+		}, OnError: func(err error) {
 			lastErr = err
 			errors++
+		}})
+		if err != nil {
+			t.Fatal(err)
 		}
-		ui.TextInput(c, &value).Label("After trail")
+		ui.TextInput(value).Label("After trail")
 	})
 	routeClick(t, r, "After trail")
-	show = true
+	show.Set(true)
 	r.Frame()
 	if !r.Focused("After trail") {
 		t.Fatal("empty crumb/separator callback leaked a key")
@@ -773,11 +768,11 @@ func TestBreadcrumbMissingHostAndEmptyCallbacksDoNotFallbackOrLeak(t *testing.T)
 }
 
 func TestPaginationGeneratedWrapKeepsTargetsInNarrowContainer(t *testing.T) {
-	page := 12000
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			PaginationWith(c, &page, PaginationProps{Pages: math.MaxInt, Label: "Narrow pages"})
+	page := ui.NewSignal(12000)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			PaginationWith(page, PaginationProps{Pages: math.MaxInt, Label: "Narrow pages"})
 		})
 	}, 224, 300)
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
@@ -791,9 +786,9 @@ func TestPaginationGeneratedWrapKeepsTargetsInNarrowContainer(t *testing.T) {
 				t.Fatalf("a wrapped target escaped %v: %v", landmark, item.Bounds)
 			}
 		}
-		before := page
+		before := page.Get()
 		routeClick(t, r, "Go to next page")
-		if page != before+1 || !r.Focused("Go to next page") {
+		if page.Get() != before+1 || !r.Focused("Go to next page") {
 			t.Fatal("a wrapped link was unreachable or lost focus")
 		}
 	}

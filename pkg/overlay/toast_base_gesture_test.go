@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,24 +23,24 @@ func TestBaseToastSwipeUsesAllowedDistanceForMouseAndTouch(t *testing.T) {
 		{name: "touch fast opposite direction", device: ui.PointerTouch, delta: -81},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			entry := &toastEntry{options: ToastOptions{Layout: ToastLayoutBase}}
+			entry := &toastGestureProbe{toastEntry: toastEntry{options: ToastOptions{Layout: ToastLayoutBase}}}
 			props, position := ToasterProps{}, ToastBottomRight
 			r := toastGestureTester(entry, &props, &position)
 			r.UsePointer(test.device, .5)
-			r.Press(220, 150)
+			r.Press(ui.Point{X: 220, Y: 150}, 0)
 			r.Advance(10 * time.Millisecond)
-			r.Move(220+test.delta, 150)
-			if test.delta == -81 && entry.drag.X != -9 {
-				t.Fatalf("reverse travel should use signed square root: %v", entry.drag)
+			r.MoveTo(ui.Point{X: 220 + test.delta, Y: 150})
+			if test.delta == -81 && entry.offset().X != -9 {
+				t.Fatalf("reverse travel should use signed square root: %v", entry.offset())
 			}
-			r.Release(220+test.delta, 150)
+			r.Release(ui.Point{X: 220 + test.delta, Y: 150})
 			if got := entry.pending == toastDismiss; got != test.dismiss {
-				t.Fatalf("dismiss=%v want=%v drag=%v", got, test.dismiss, entry.drag)
+				t.Fatalf("dismiss=%v want=%v drag=%v", got, test.dismiss, entry.offset())
 			}
 			if !test.dismiss {
 				r.Advance(520 * time.Millisecond)
-				if entry.drag != (ui.Point{}) || entry.swiping || r.FramePending() {
-					t.Fatalf("card did not settle after short drag: drag=%v frame=%v", entry.drag, r.FramePending())
+				if entry.offset() != (ui.Point{}) || entry.swiping() || r.FrameRequested() {
+					t.Fatalf("card did not settle after short drag: drag=%v frame=%v", entry.offset(), r.FrameRequested())
 				}
 			}
 		})
@@ -61,19 +62,19 @@ func TestBaseToastSwipeReversalAndDirectionLock(t *testing.T) {
 		{"two axes lock to first real movement", nil, []ui.Point{{X: .5}, {X: 1, Y: 3}, {X: 58, Y: 10}}, ui.Point{Y: 10}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			entry := &toastEntry{options: ToastOptions{Layout: ToastLayoutBase}}
+			entry := &toastGestureProbe{toastEntry: toastEntry{options: ToastOptions{Layout: ToastLayoutBase}}}
 			props := ToasterProps{SwipeDirections: test.directions}
 			position := ToastBottomRight
 			r := toastGestureTester(entry, &props, &position)
-			r.Press(220, 150)
+			r.Press(ui.Point{X: 220, Y: 150}, 0)
 			for _, p := range test.moves {
-				r.Move(220+p.X, 150+p.Y)
+				r.MoveTo(ui.Point{X: 220 + p.X, Y: 150 + p.Y})
 			}
-			if entry.drag != test.drag {
-				t.Fatalf("dragging painted %v, want %v", entry.drag, test.drag)
+			if entry.offset() != test.drag {
+				t.Fatalf("dragging painted %v, want %v", entry.offset(), test.drag)
 			}
 			last := test.moves[len(test.moves)-1]
-			r.Release(220+last.X, 150+last.Y)
+			r.Release(ui.Point{X: 220 + last.X, Y: 150 + last.Y})
 			if got := entry.pending == toastDismiss; got != test.dismiss {
 				t.Fatalf("dismiss=%v want=%v", got, test.dismiss)
 			}
@@ -84,12 +85,12 @@ func TestBaseToastSwipeReversalAndDirectionLock(t *testing.T) {
 func TestBaseToastSwipeFreezesPaintedStackDuringTouchCapture(t *testing.T) {
 	var state ToasterState
 	props := ToasterProps{Position: ToastBottomLeft, Width: 200, SwipeDirections: []ToastSwipeDirection{ToastSwipeRight}}
-	fill := ui.RGB(201, 23, 45)
+	fill := s.RGB(201, 23, 45)
 	showBaseMotionToast(&state, "older", 80, fill, nil)
-	showBaseMotionToast(&state, "front", 80, ui.RGB(35, 69, 201), nil)
+	showBaseMotionToast(&state, "front", 80, s.RGB(35, 69, 201), nil)
 	r := ui.NewTester(toastTestView(&state, &props), 800, 500)
 	r.Advance(time.Second)
-	r.Move(100, 460)
+	r.MoveTo(ui.Point{X: 100, Y: 460})
 	r.Advance(160 * time.Millisecond)
 	r.Frame()
 	before := baseMotionPixels(r, fill)
@@ -99,12 +100,12 @@ func TestBaseToastSwipeFreezesPaintedStackDuringTouchCapture(t *testing.T) {
 	x := float32((before.Min.X + before.Max.X) / 2)
 	y := float32((before.Min.Y + before.Max.Y) / 2)
 	r.UsePointer(ui.PointerTouch, .5)
-	r.Press(x, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
 	r.Advance(160 * time.Millisecond)
 	if held := baseMotionPixels(r, fill); held != before {
 		t.Fatalf("touch-down should hold the painted pose: before=%v held=%v", before, held)
 	}
-	r.Move(x+55, y)
+	r.MoveTo(ui.Point{X: x + 55, Y: y})
 	dragged := baseMotionPixels(r, fill)
 	if math.Abs(float64(dragged.Min.X-before.Min.X-55)) > 1 || dragged.Min.Y != before.Min.Y {
 		t.Fatalf("touch should track window DIPs while the card is scaled: before=%v dragged=%v", before, dragged)
@@ -114,8 +115,8 @@ func TestBaseToastSwipeFreezesPaintedStackDuringTouchCapture(t *testing.T) {
 		t.Fatal("system touch cancellation committed a swipe past threshold")
 	}
 	r.Advance(550 * time.Millisecond)
-	if state.entries[0].drag != (ui.Point{}) || state.entries[0].swiping || r.FramePending() {
-		t.Fatalf("canceled swipe left a drag or requested frames: drag=%v frame=%v", state.entries[0].drag, r.FramePending())
+	if state.viewport.Peek().dragging.Peek() || r.FrameRequested() {
+		t.Fatalf("canceled swipe left a drag or requested frames: frame=%v", r.FrameRequested())
 	}
 }
 
@@ -128,15 +129,16 @@ func TestBaseToastKeepsStackOpenAcrossCardGap(t *testing.T) {
 			state.Show(ui.Toast{Title: "front", Timeout: time.Second}, ToastOptions{Layout: ToastLayoutBase})
 			var outsideHovered bool
 			view := toastTestView(&state, &props)
-			r := ui.NewTester(func(c *ui.Context) {
-				outsideHovered = ui.Box(c).Fill().Hovered()
-				view(c)
+			r := ui.NewTester(func() {
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).OnHover(func(over bool) { outsideHovered = over })
+				view()
 			}, 800, 500)
 			r.Advance(520 * time.Millisecond)
 			front := toastTestNode(t, r, "front").Bounds
 			x := front.X + front.W/2
-			r.Move(x, front.Y+front.H/2)
-			if !state.expanded {
+			r.MoveTo(ui.Point{X: x, Y: front.Y + front.H/2})
+			if !state.viewport.Peek().expanded.Peek() {
 				t.Fatal("hover did not open the stack")
 			}
 			r.Advance(520 * time.Millisecond)
@@ -150,13 +152,13 @@ func TestBaseToastKeepsStackOpenAcrossCardGap(t *testing.T) {
 				t.Fatalf("expected a 12 DIP gap: front=%v older=%v gap=%v", front, older, high-low)
 			}
 			y := (low + high) / 2
-			r.Move(x, y)
+			r.MoveTo(ui.Point{X: x, Y: y})
 			r.Advance(1500 * time.Millisecond)
-			if outsideHovered || !state.expanded || len(state.Toasts()) != 2 {
-				t.Fatalf("moving through the gap lost hover or resumed the timer: underlying hover=%v expanded=%v live=%v", outsideHovered, state.expanded, state.Toasts())
+			if outsideHovered || !state.viewport.Peek().expanded.Peek() || len(state.Toasts()) != 2 {
+				t.Fatalf("moving through the gap lost hover or resumed the timer: underlying hover=%v expanded=%v live=%v", outsideHovered, state.viewport.Peek().expanded.Peek(), state.Toasts())
 			}
-			r.Move(x+front.W, y)
-			if !outsideHovered || state.expanded {
+			r.MoveTo(ui.Point{X: x + front.W, Y: y})
+			if !outsideHovered || state.viewport.Peek().expanded.Peek() {
 				t.Fatal("moving past the stack did not collapse it and return hover to the app")
 			}
 			r.Advance(1100 * time.Millisecond)
@@ -182,22 +184,22 @@ func TestBaseToastResumesTimerAfterReleaseOutsideStack(t *testing.T) {
 			r.Advance(520 * time.Millisecond)
 			front := toastTestNode(t, r, "front").Bounds
 			x, y := front.X+front.W/2, front.Y+front.H/2
-			r.Move(x, y)
+			r.MoveTo(ui.Point{X: x, Y: y})
 			r.Advance(520 * time.Millisecond)
 			if startAtGap {
 				y = front.Y - 6
-				r.Move(x, y)
+				r.MoveTo(ui.Point{X: x, Y: y})
 			}
-			r.Press(x, y)
-			r.Move(x-250, y)
+			r.Press(ui.Point{X: x, Y: y}, 0)
+			r.MoveTo(ui.Point{X: x - 250, Y: y})
 			r.Advance(3 * time.Second)
 			if len(state.Toasts()) != 2 {
 				t.Fatal("captured press should pause the timer outside the stack")
 			}
-			r.Release(x-250, y)
+			r.Release(ui.Point{X: x - 250, Y: y})
 			r.Advance(2300 * time.Millisecond)
-			if got := state.Toasts(); len(got) != 1 || got[0].Title != "front" || state.expanded {
-				t.Fatalf("outside release left the stack open or stalled its timer: expanded=%v live=%v", state.expanded, got)
+			if got := state.Toasts(); len(got) != 1 || got[0].Title != "front" || state.viewport.Peek().expanded.Peek() {
+				t.Fatalf("outside release left the stack open or stalled its timer: expanded=%v live=%v", state.viewport.Peek().expanded.Peek(), got)
 			}
 		})
 	}

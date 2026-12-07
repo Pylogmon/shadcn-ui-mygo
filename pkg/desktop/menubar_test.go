@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -21,27 +22,38 @@ func testMenubarItems() []overlay.MenubarItem {
 	}
 }
 
-func menubarTester(t *testing.T, b *fakeBackend, s *MenubarState, p *MenubarProps, rtl bool, before, after *ui.Handle, result func(string)) (*ui.Tester, *Host) {
+func menubarTester(t *testing.T, b Backend, s *MenubarState, p *MenubarProps, rtl bool, before, after *ui.Element, result func(string)) (*ui.Tester, *Host) {
 	t.Helper()
 	h := NewHostWithBackend(b)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		column := ui.Column(c).Padding(16).Gap(8)
+	r := ui.NewTester(func() {
+		theme.Apply()
+
+		column := ui.Column().Style(style.Padding(16), style.Gap(8))
 		if rtl {
 			column.Direction(ui.RightToLeft)
 		}
 		column.Children(func() {
-			ui.Button(c, "Before").Bind(before)
-			value, err := Menubar(c, h, "main-menubar", s, *p)
+			buttonBefore := ui.Button("Before")
+			if before != nil {
+				buttonBefore.Ref(before)
+			}
+			config := *p
+			config.OnChoose = func(value string) {
+				if p.OnChoose != nil {
+					p.OnChoose(value)
+				}
+				if result != nil {
+					result(value)
+				}
+			}
+			_, err := Menubar(h, "main-menubar", s, config)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if value != "" && result != nil {
-				result(value)
+			buttonAfter := ui.Button("After")
+			if after != nil {
+				buttonAfter.Ref(after)
 			}
-			ui.Button(c, "After").Bind(after)
 		})
 	}, 520, 230)
 	return r, h
@@ -73,20 +85,22 @@ func TestMenubarKeyboardGroupAndArrowOpening(t *testing.T) {
 				next = ui.KeyLeft
 			}
 			parent.Key(0, next)
-			if !parent.Focused("Edit") || s.Open {
+			if !parent.Focused("Edit") || s.Open.Peek() {
 				t.Fatal("closed-bar arrow did not skip disabled item without opening")
 			}
 			parent.Key(0, ui.KeyUp)
 			child := menubarChild(t, b)
-			if !s.Open || s.Active != "edit" || len(s.menu.Highlighted) != 1 || s.menu.Highlighted[0] != "paste" {
+			paste, _ := child.AccessByRole(ui.RoleMenuItem, "Paste")
+			if !s.Open.Peek() || s.Active.Peek() != "edit" || !paste.Focused {
 				t.Fatalf("Up did not open at last enabled item: %+v", s)
 			}
 			if parent.HasText("Copy") || b.surfaces[0].spec.SystemPopover || !child.HasText("Copy") {
 				t.Fatal("themed menu did not belong to an independent plain Flyout")
 			}
 			child.Key(0, ui.KeyEscape)
+			child.Advance(150 * time.Millisecond)
 			parent.Frame()
-			if s.Open || !parent.Focused("Edit") || b.surfaces[0].closes != 1 {
+			if s.Open.Peek() || !parent.Focused("Edit") || b.surfaces[0].closes != 1 {
 				t.Fatal("Escape did not close once and restore active trigger")
 			}
 			parent.Key(0, ui.KeyTab)
@@ -119,7 +133,7 @@ func TestMenubarChildSiblingSwitchSubmenuPriorityAndReanchor(t *testing.T) {
 			}
 			child.Key(0, ui.KeyEnd)
 			child.Key(0, forward)
-			if s.Active != "file" || !child.HasText("First project") || s.menu.ActiveDepth != 1 {
+			if s.Active.Peek() != "file" || !child.HasText("First project") {
 				t.Fatal("submenu arrow switched top-level menus prematurely")
 			}
 			rootPanel, _ := child.AccessByRole(ui.RoleMenu, "File")
@@ -128,14 +142,14 @@ func TestMenubarChildSiblingSwitchSubmenuPriorityAndReanchor(t *testing.T) {
 				t.Fatal("independent child did not inherit the parent's submenu direction")
 			}
 			child.Key(0, backward)
-			if s.Active != "file" || s.menu.ActiveDepth != 0 {
+			if _, exposed := child.AccessByRole(ui.RoleMenuItem, "First project"); s.Active.Peek() != "file" || exposed {
 				t.Fatal("submenu close arrow skipped closing its own submenu")
 			}
 			child.Key(0, ui.KeyHome)
 			child.Key(0, forward)
 			parent.Frame()
 			child.Frame()
-			if s.Active != "edit" || !s.Open || len(b.surfaces) != 1 || b.surfaces[0].closes != 0 || !child.HasText("Copy") || child.HasText("New") {
+			if s.Active.Peek() != "edit" || !s.Open.Peek() || len(b.surfaces) != 1 || b.surfaces[0].closes != 0 || !child.HasText("Copy") || child.HasText("New") {
 				t.Fatalf("sibling switch replaced/lost its Flyout: active=%q open=%v surfaces=%d texts=%v", s.Active, s.Open, len(b.surfaces), child.Texts())
 			}
 			if anchor == b.surfaces[0].spec.Anchor {
@@ -144,7 +158,7 @@ func TestMenubarChildSiblingSwitchSubmenuPriorityAndReanchor(t *testing.T) {
 			child.Key(0, backward)
 			parent.Frame()
 			child.Frame()
-			if s.Active != "file" || !child.HasText("New") {
+			if s.Active.Peek() != "file" || !child.HasText("New") {
 				t.Fatal("root close direction did not switch to previous enabled menu")
 			}
 		})
@@ -154,10 +168,12 @@ func TestMenubarChildSiblingSwitchSubmenuPriorityAndReanchor(t *testing.T) {
 func TestMenubarHoverSwitchAndDynamicContentDoNotScheduleIdleFrames(t *testing.T) {
 	b, s := &fakeBackend{}, &MenubarState{}
 	p := MenubarProps{Items: testMenubarItems()}
+	items := ui.NewSignalFunc(p.Items, nil)
+	p.ItemsSource = items.Get
 	parent, _ := menubarTester(t, b, s, &p, false, nil, nil, nil)
 	view, _ := parent.Find("View")
-	parent.Move(view.X+view.W/2, view.Y+view.H/2)
-	if s.Open || len(b.surfaces) != 0 {
+	parent.MoveTo(ui.Point{X: view.X + view.W/2, Y: view.Y + view.H/2})
+	if s.Open.Peek() || len(b.surfaces) != 0 {
 		t.Fatal("closed menubar opened merely on hover")
 	}
 	if err := parent.Click("File"); err != nil {
@@ -165,15 +181,16 @@ func TestMenubarHoverSwitchAndDynamicContentDoNotScheduleIdleFrames(t *testing.T
 	}
 	child := menubarChild(t, b)
 	edit, _ := parent.Find("Edit")
-	parent.Move(edit.X+edit.W/2, edit.Y+edit.H/2)
+	parent.MoveTo(ui.Point{X: edit.X + edit.W/2, Y: edit.Y + edit.H/2})
 	child.Frame()
-	if s.Active != "edit" || !child.HasText("Copy") || len(b.surfaces) != 1 {
+	if s.Active.Peek() != "edit" || !child.HasText("Copy") || len(b.surfaces) != 1 {
 		t.Fatalf("hover did not switch the open sibling: active=%q texts=%v", s.Active, child.Texts())
 	}
 	p.Items[2].Items[0].Label = "Copy updated"
+	items.Set(p.Items)
 	parent.Frame()
-	if b.surfaces[0].invalidates == 0 {
-		t.Fatal("structural menu update did not invalidate independent child")
+	if !child.FrameRequested() {
+		t.Fatal("structural menu update did not request independent child frame")
 	}
 	child.Frame()
 	if !child.HasText("Copy updated") {
@@ -183,7 +200,7 @@ func TestMenubarHoverSwitchAndDynamicContentDoNotScheduleIdleFrames(t *testing.T
 	child.Advance(time.Second)
 	b.surfaces[0].invalidates, b.surfaces[0].moves = 0, 0
 	parent.Frame()
-	if b.surfaces[0].invalidates != 0 || b.surfaces[0].moves != 0 || parent.FramePending() || child.FramePending() {
+	if b.surfaces[0].invalidates != 0 || b.surfaces[0].moves != 0 || parent.FrameRequested() || child.FrameRequested() {
 		t.Fatal("idle menubar scheduled native moves or redraws")
 	}
 }
@@ -191,8 +208,8 @@ func TestMenubarHoverSwitchAndDynamicContentDoNotScheduleIdleFrames(t *testing.T
 func TestMenubarSelectionCallbackAndReturnEachOccurOnce(t *testing.T) {
 	b, s := &fakeBackend{}, &MenubarState{}
 	callbacks, returns, dismissals := 0, 0, 0
-	checked, closeOnSelect := false, true
-	p := MenubarProps{Items: []overlay.MenubarItem{{Key: "view", Label: "View", Items: []overlay.MenuItem{{Key: "grid", Label: "Show grid", Checked: &checked, CloseOnSelect: &closeOnSelect}}}},
+	checked, closeOnSelect := ui.NewSignal(false), true
+	p := MenubarProps{Items: []overlay.MenubarItem{{Key: "view", Label: "View", Items: []overlay.MenuItem{{Key: "grid", Label: "Show grid", Checked: checked, CloseOnSelect: &closeOnSelect}}}},
 		OnChoose: func(value string) {
 			callbacks++
 			if value != "grid" {
@@ -212,8 +229,8 @@ func TestMenubarSelectionCallbackAndReturnEachOccurOnce(t *testing.T) {
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
 	parent.Frame()
-	if !checked || callbacks != 1 || returns != 1 || dismissals != 0 || s.Open || b.surfaces[0].closes != 1 || !parent.Focused("View") {
-		t.Fatalf("selection checked=%v callbacks=%d returns=%d dismiss=%d open=%v", checked, callbacks, returns, dismissals, s.Open)
+	if !checked.Get() || callbacks != 1 || returns != 1 || dismissals != 0 || s.Open.Peek() || b.surfaces[0].closes != 1 || !parent.Focused("View") {
+		t.Fatalf("selection checked=%v callbacks=%d returns=%d dismiss=%d open=%v", checked.Get(), callbacks, returns, dismissals, s.Open)
 	}
 }
 
@@ -227,7 +244,7 @@ func TestMenubarChildSwitchCommitsCurrentSiblingBeforeParentFrame(t *testing.T) 
 	}
 	child := menubarChild(t, b)
 	child.Key(ui.Ctrl, ui.KeyRight)
-	if s.Active != "file" {
+	if s.Active.Peek() != "file" {
 		t.Fatal("modified arrow was treated as an unmodified menu switch")
 	}
 	child.Key(0, ui.KeyRight)
@@ -235,7 +252,7 @@ func TestMenubarChildSwitchCommitsCurrentSiblingBeforeParentFrame(t *testing.T) 
 	// child key can arrive before the reanchoring parent has built its frame.
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
-	if chosen != "paste" || s.Open {
+	if chosen != "paste" || s.Open.Peek() {
 		t.Fatalf("fast sibling key sequence acted on stale menu: chosen=%q active=%q", chosen, s.Active)
 	}
 	parent.Frame()
@@ -245,25 +262,28 @@ func TestMenubarChildSwitchCommitsCurrentSiblingBeforeParentFrame(t *testing.T) 
 }
 
 func TestMenubarEmptyMenuCanSwitchAndDismiss(t *testing.T) {
-	b, s := &fakeBackend{}, &MenubarState{}
+	b, s := &sizeBackend{}, &MenubarState{}
 	p := MenubarProps{Items: []overlay.MenubarItem{{Key: "empty", Label: "Empty"}, {Key: "edit", Label: "Edit", Items: []overlay.MenuItem{{Key: "copy", Label: "Copy"}}}}}
 	parent, _ := menubarTester(t, b, s, &p, false, nil, nil, nil)
 	if err := parent.Click("Empty"); err != nil {
 		t.Fatal(err)
 	}
-	child := menubarChild(t, b)
+	child := menubarChild(t, &b.fakeBackend)
 	child.Key(0, ui.KeyRight)
-	parent.Frame()
-	child.Frame()
-	if s.Active != "edit" || !child.HasText("Copy") {
+	if s.Active.Peek() != "edit" {
 		t.Fatal("empty menu trapped horizontal keyboard navigation")
+	}
+	parent.Frame()
+	child.Advance(120 * time.Millisecond)
+	if !child.HasText("Copy") {
+		t.Fatal("native sibling did not paint after switching from the empty menu")
 	}
 	child.Key(0, ui.KeyLeft)
 	parent.Frame()
 	child.Frame()
 	child.Key(0, ui.KeyEscape)
 	parent.Frame()
-	if s.Open || !parent.Focused("Empty") {
+	if s.Open.Peek() || !parent.Focused("Empty") {
 		t.Fatal("empty menu could not dismiss with Escape")
 	}
 }
@@ -272,7 +292,7 @@ func TestMenubarTabDismissalCanFocusAdjacentParentControls(t *testing.T) {
 	for _, backward := range []bool{false, true} {
 		t.Run(fmt.Sprintf("backward=%v", backward), func(t *testing.T) {
 			b, s := &fakeBackend{}, &MenubarState{}
-			var before, after ui.Handle
+			var before, after ui.Element
 			p := MenubarProps{Items: testMenubarItems(), OnTab: func(back bool) {
 				if back {
 					before.Focus()
@@ -295,7 +315,7 @@ func TestMenubarTabDismissalCanFocusAdjacentParentControls(t *testing.T) {
 			if backward {
 				label = "Before"
 			}
-			if s.Open || !parent.Focused(label) || b.surfaces[0].closes != 1 {
+			if s.Open.Peek() || !parent.Focused(label) || b.surfaces[0].closes != 1 {
 				t.Fatalf("Tab did not cross back into parent %s", label)
 			}
 		})
@@ -305,28 +325,32 @@ func TestMenubarTabDismissalCanFocusAdjacentParentControls(t *testing.T) {
 func TestMenubarDisabledRemovedTriggersAndHostCleanup(t *testing.T) {
 	b, s := &fakeBackend{}, &MenubarState{}
 	p := MenubarProps{Items: testMenubarItems()}
+	items := ui.NewSignalFunc(p.Items, nil)
+	p.ItemsSource = items.Get
 	parent, h := menubarTester(t, b, s, &p, false, nil, nil, nil)
 	if err := parent.Click("Edit"); err != nil {
 		t.Fatal(err)
 	}
 	_ = menubarChild(t, b)
 	p.Items[2].Disabled = true
+	items.Set(p.Items)
 	parent.Frame()
-	if s.Open || h.IsOpen("main-menubar") || !parent.Focused("File") {
+	if s.Open.Peek() || h.IsOpen("main-menubar") || !parent.Focused("File") {
 		t.Fatal("disabled active trigger retained menu or stranded focus")
 	}
 	p.Items = p.Items[1:]
+	items.Set(p.Items)
 	parent.Frame()
-	if s.Active != "view" {
+	if s.Active.Peek() != "view" {
 		t.Fatalf("removed key did not normalize to enabled survivor: %q", s.Active)
 	}
-	s.Open = true
+	s.Open.Set(true)
 	parent.Frame()
 	if !h.IsOpen("main-menubar") {
 		t.Fatal("controlled Open did not reopen its retained active key")
 	}
 	h.CloseAll()
-	if s.Open {
+	if s.Open.Peek() {
 		t.Fatal("Host cleanup did not clear caller-owned Open")
 	}
 }
@@ -335,9 +359,11 @@ func TestMenubarMissingHostAndDuplicateKeysAreExplicitErrors(t *testing.T) {
 	s := MenubarState{}
 	var currentErr error
 	sawMissing := false
-	p := MenubarProps{Items: testMenubarItems()}
-	parent := ui.NewTester(func(c *ui.Context) {
-		_, currentErr = Menubar(c, nil, "missing", &s, p)
+	p := MenubarProps{Items: testMenubarItems(), OnError: func(err error) { sawMissing = true; currentErr = err }}
+	items := ui.NewSignalFunc(p.Items, nil)
+	p.ItemsSource = items.Get
+	parent := ui.NewTester(func() {
+		_, currentErr = Menubar(nil, "missing", &s, p)
 		if currentErr != nil {
 			sawMissing = true
 		}
@@ -348,10 +374,11 @@ func TestMenubarMissingHostAndDuplicateKeysAreExplicitErrors(t *testing.T) {
 	if err := parent.Click("File"); err != nil {
 		t.Fatal(err)
 	}
-	if !sawMissing || s.Open || parent.HasText("New") {
+	if !sawMissing || s.Open.Peek() || parent.HasText("New") {
 		t.Fatal("opening without Host did not report error without an in-window fallback")
 	}
 	p.Items[1].Key = "file"
+	items.Set(p.Items)
 	parent.Frame()
 	if currentErr == nil {
 		t.Fatal("ambiguous top-level keys were accepted")
@@ -361,17 +388,16 @@ func TestMenubarMissingHostAndDuplicateKeysAreExplicitErrors(t *testing.T) {
 func TestMenubarOutsideDismissLateCallbackAndDisappearingOwner(t *testing.T) {
 	b, s := &fakeBackend{}, &MenubarState{}
 	h := NewHostWithBackend(b)
-	visible, dismissals := true, 0
+	visible, dismissals := ui.NewSignal(true), 0
 	p := MenubarProps{Items: testMenubarItems(), OnDismiss: func() { dismissals++ }}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		if visible {
-			if _, err := Menubar(c, h, "owned-bar", s, p); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Show(visible, func() {
+			if _, err := Menubar(h, "owned-bar", s, p); err != nil {
 				t.Fatal(err)
 			}
-		}
+		})
 	}, 450, 170)
 	if err := parent.Click("File"); err != nil {
 		t.Fatal(err)
@@ -379,45 +405,36 @@ func TestMenubarOutsideDismissLateCallbackAndDisappearingOwner(t *testing.T) {
 	first := b.surfaces[0]
 	first.dismiss()
 	parent.Frame()
-	if s.Open || dismissals != 1 || !parent.Focused("File") {
+	if s.Open.Peek() || dismissals != 1 || !parent.Focused("File") {
 		t.Fatal("native outside dismissal did not close and restore once")
 	}
 	if err := parent.Click("Edit"); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.surfaces) != 2 || !s.Open || s.Active != "edit" {
+	if len(b.surfaces) != 2 || !s.Open.Peek() || s.Active.Peek() != "edit" {
 		t.Fatal("menubar did not reopen another sibling")
 	}
 	first.dismiss()
 	parent.Frame()
-	if !s.Open || dismissals != 1 || !h.IsOpen("owned-bar") {
+	if !s.Open.Peek() || dismissals != 1 || !h.IsOpen("owned-bar") {
 		t.Fatal("late native close callback dismissed the replacement menu")
 	}
-	visible = false
+	visible.Set(false)
 	parent.Frame()
-	if s.Open || h.IsPresent("owned-bar") || b.surfaces[1].closes != 1 || dismissals != 1 {
+	if s.Open.Peek() || h.IsPresent("owned-bar") || b.surfaces[1].closes != 1 || dismissals != 1 {
 		t.Fatal("disappearing owner left an open menubar surface or duplicate callback")
 	}
 }
 
-func TestNativeMenubarUsesSystemMenusAndRestoresCallerPolicy(t *testing.T) {
+func TestNativeMenubarUsesSystemMenus(t *testing.T) {
 	items := testMenubarItems()
-	checked := false
-	items[2].Items = []overlay.MenuItem{{Key: "grid", Label: "Grid", Checked: &checked}, {Key: "blocked", Label: "Blocked", Disabled: true}}
+	checked := ui.NewSignal(false)
+	items[2].Items = []overlay.MenuItem{{Key: "grid", Label: "Grid", Checked: checked}, {Key: "blocked", Label: "Blocked", Disabled: true}}
 	chosen, returns := "", 0
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		c.SetMenuPresentation(ui.PopoverMenus)
-		value, err := NativeMenubar(c, items)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.MenuPresentation() != ui.PopoverMenus {
-			t.Fatal("NativeMenubar leaked the system-menu policy")
-		}
-		if value != "" {
-			chosen, returns = value, returns+1
-		}
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		ui.Current().SetMenuPresentation(ui.SystemMenus)
+		NativeMenubar(items, func(value string) { chosen = value; returns++ })
 	}, 450, 160)
 	parent.Key(0, ui.KeyTab)
 	parent.Key(0, ui.KeyRight)
@@ -435,7 +452,7 @@ func TestNativeMenubarUsesSystemMenusAndRestoresCallerPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent.Frame()
-	if !checked || chosen != "grid" || returns != 1 {
-		t.Fatalf("native check/return checked=%v chosen=%q returns=%d", checked, chosen, returns)
+	if !checked.Get() || chosen != "grid" || returns != 1 {
+		t.Fatalf("native check/return checked=%v chosen=%q returns=%d", checked.Get(), chosen, returns)
 	}
 }

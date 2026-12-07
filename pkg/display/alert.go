@@ -1,6 +1,7 @@
 package display
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -18,7 +19,7 @@ type AlertProps struct {
 type AlertSlots struct {
 	// Icon, Title and Description replace their matching props when non-nil.
 	// Content follows the description, and Action remains at the logical end.
-	Icon, Title, Description, Content, Action func(*ui.Context)
+	Icon, Title, Description, Content, Action func()
 }
 
 type alertSlotKey uint8
@@ -34,101 +35,105 @@ const (
 	alertActionContentKey
 )
 
-type alertLayout struct{ width, actionWidth, actionHeight float32 }
-
 // Alert exposes MyGo's assertive, atomic live-region role without taking
 // keyboard focus. Content controls, such as an undo action or a link, keep
 // their own native keyboard and accessibility semantics.
-func Alert(c *ui.Context, p AlertProps) ui.Element { return AlertWith(c, p, AlertSlots{}) }
+func Alert(p AlertProps) ui.Element { return AlertWith(p, AlertSlots{}) }
 
 // AlertWith composes a leading icon, wrapping title/description and an action.
 // The action participates in native layout, reserving its actual width rather
 // than painting over text when it is wider than the usual upstream undo button.
-func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
-	t := theme.TokensOf(c)
-	style := alertStyleOf(t.Style)
-	font := theme.ControlFontSize(c, style.font, 0)
-	foreground := t.CardForeground
-	if p.Destructive {
-		foreground = t.Destructive
-	}
-	root := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(16).Padding(style.y, style.x).
-		Radius(t.Radius*style.radius).Border(1, t.Border).Background(t.Card).TextColor(foreground).
-		FontSize(font).LineHeight(style.line).Role(ui.RoleAlert)
+func AlertWith(p AlertProps, slots AlertSlots) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	look := func() alertStyle { return alertStyleOf(tokens().Style) }
+	root := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Start), mygostyle.Wrap(true), mygostyle.Gap(16),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			style := look()
+			foreground := t.CardForeground
+			if p.Destructive {
+				foreground = t.Destructive
+			}
+			return mygostyle.Of(mygostyle.Padding(style.y, style.x), mygostyle.Radius(t.Radius*style.radius), mygostyle.BorderWidth(1),
+				mygostyle.BorderColor(t.Border), mygostyle.Background(t.Card), mygostyle.TextColor(foreground),
+				mygostyle.FontSize(theme.ControlFontSizeIn(c, style.font, 0)), mygostyle.LineHeight(style.line))
+		}),
+	).Role(ui.RoleAlert)
 	if p.Label != "" {
 		root.Label(p.Label)
 	}
-	s := ui.Local(root, "alert-layout", func() alertLayout { return alertLayout{} })
+	actionSize := ui.NewSignal(ui.Size{})
 	hasBody := p.Icon != nil || slots.Icon != nil || p.Title != "" || p.Description != "" || p.Content != nil || slots.Title != nil || slots.Description != nil || slots.Content != nil
 	minimumBody := float32(0)
 	if hasBody {
 		minimumBody = 96
 	}
-	stacked := slots.Action != nil && s.width > 0 && s.width-2*(style.x+1) < s.actionWidth+16+minimumBody
-	if stacked {
-		root.Column().Gap(12)
+	type stripeStyle struct {
+		visible bool
+		rtl     bool
+		color   mygostyle.Color
 	}
-	if slots.Action != nil || style.stripe {
-		rtl := c.Direction() == ui.RightToLeft
-		stripe := t.Foreground
+	readStripe := func() stripeStyle {
+		t := tokens()
+		color := t.Foreground
 		if p.Destructive {
-			stripe = t.Destructive
+			color = t.Destructive
 		}
-		root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-			if slots.Action != nil && s.width != bounds.W {
-				s.width = bounds.W
-				c.Invalidate()
-			}
-			if style.stripe {
-				x := bounds.X
-				if rtl {
-					x += bounds.W - 2
-				}
-				painter.Fill(ui.Rect{X: x, Y: bounds.Y, W: 2, H: bounds.H}, stripe, 0)
-			}
-		})
+		return stripeStyle{look().stripe, c.Direction() == ui.RightToLeft, color}
 	}
-	root.Children(func() {
-		body := ui.Row(c.Key(alertBodyKey)).MinWidth(0).AlignItems(ui.Start).Gap(style.iconGap)
-		if stacked {
-			body.FillWidth().Shrink(0)
-		} else {
-			body.Basis(0).Grow(1)
+	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+		stripe := readStripe()
+		if !stripe.visible {
+			return
 		}
+		x := bounds.X
+		if stripe.rtl {
+			x += bounds.W - 2
+		}
+		painter.Fill(ui.Rect{X: x, Y: bounds.Y, W: 2, H: bounds.H}, stripe.color, 0)
+	})
+	ui.Watch(readStripe, func(_, _ stripeStyle) { root.Repaint() })
+	root.Children(func() {
+		body := ui.Row().Key(alertBodyKey).Style(mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Start), mygostyle.Gap(func() float32 { return look().iconGap }))
+		body.Style(mygostyle.Basis(minimumBody), mygostyle.Grow(1))
+
 		body.Children(func() {
 			if slots.Icon != nil || p.Icon != nil {
-				ui.Box(c.Key(alertIconKey)).Size(style.icon, style.icon).Shrink(0).Margin(style.iconTop, 0, 0, 0).IgnoreInput(true).AccessHidden(true).Children(func() {
+				ui.Box().Key(alertIconKey).Style(mygostyle.NoShrink(true), mygostyle.Dynamic(func() mygostyle.Attr {
+					style := look()
+					return mygostyle.Of(mygostyle.Width(style.icon), mygostyle.Height(style.icon), mygostyle.Margin(style.iconTop, 0, 0, 0))
+				})).IgnoreInput(true).AccessHidden(true).Children(func() {
 					if slots.Icon != nil {
-						slots.Icon(c)
+						slots.Icon()
 					} else {
-						ui.Icon(c, p.Icon).Size(style.icon, style.icon).AccessHidden(true)
+						ui.Icon(p.Icon).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).AccessHidden(true)
 					}
 				})
 			}
-			ui.Column(c.Key(alertTextKey)).Basis(0).Grow(1).MinWidth(0).Gap(style.gap).Children(func() {
+			ui.Column().Key(alertTextKey).Style(mygostyle.Basis(0), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(func() float32 { return look().gap })).Children(func() {
 				if slots.Title != nil || p.Title != "" {
-					ui.Column(c.Key(alertTitleKey)).FillWidth().MinWidth(0).FontWeight(style.weight).Children(func() {
+					ui.Column().Key(alertTitleKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.FontWeight(func() mygostyle.Weight { return mygostyle.Weight(look().weight) })).Children(func() {
 						if slots.Title != nil {
-							slots.Title(c)
+							slots.Title()
 						} else {
-							AlertTitle(c, p.Title)
+							AlertTitle(p.Title)
 						}
 					})
 				}
 				if slots.Description != nil || p.Description != "" {
-					ui.Column(c.Key(alertDescriptionKey)).FillWidth().MinWidth(0).Gap(style.paragraphGap).LineHeight(style.descriptionLine).
-						TextColor(alertDescriptionColor(c, p.Destructive)).Children(func() {
+					ui.Column().Key(alertDescriptionKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(func() float32 { return look().paragraphGap }), mygostyle.LineHeight(func() float32 { return look().descriptionLine }), mygostyle.TextColor(func() mygostyle.Color { return alertDescriptionColor(tokens(), p.Destructive) })).Children(func() {
 						if slots.Description != nil {
-							slots.Description(c)
+							slots.Description()
 						} else {
-							AlertDescription(c, p.Description, p.Destructive)
+							AlertDescription(p.Description, p.Destructive)
 						}
 					})
 				}
 				if slots.Content != nil || p.Content != nil {
-					ui.Column(c.Key(alertContentKey)).FillWidth().MinWidth(0).Gap(12).Children(func() {
+					ui.Column().Key(alertContentKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(12)).Children(func() {
 						if slots.Content != nil {
-							slots.Content(c)
+							slots.Content()
 						}
 						if p.Content != nil {
 							p.Content()
@@ -140,48 +145,68 @@ func AlertWith(c *ui.Context, p AlertProps, slots AlertSlots) ui.Element {
 		if slots.Action != nil {
 			// Keep one stable hierarchy across inline/stacked layouts so an
 			// action editor retains its caret and state on a container resize.
-			actions := ui.ScrollHorizontal(c.Key(alertActionKey)).MinWidth(0).Shrink(0).Height(max(24, s.actionHeight)).Label("Alert actions")
-			if stacked {
-				actions.FillWidth()
-			} else {
-				actions.Width(max(44, s.actionWidth)).Margin(style.actionTop-style.y, 0, -1, 0).MarginEnd(style.actionEnd - style.x)
-			}
+			scroll := ui.NewScrollState()
+			actions := ui.ScrollView().Scrollbars(false).TrackScroll(scroll).Key(alertActionKey).Label("Alert actions").
+				Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX), mygostyle.MinWidth(0),
+					mygostyle.NoShrink(true), mygostyle.Height(func() float32 { return max(24, actionSize.Get().Height) }),
+					mygostyle.Width(func() float32 { return max(44, actionSize.Get().Width) }),
+					mygostyle.MaxWidth(mygostyle.Percent(100)),
+					mygostyle.Dynamic(func() mygostyle.Attr {
+						style := look()
+						return mygostyle.Of(mygostyle.Margin(style.actionTop-style.y, 0, -1, 0), mygostyle.MarginEnd(style.actionEnd-style.x))
+					}))
 			actions.Children(func() {
-				AlertAction(c.Key(alertActionContentKey), slots.Action).MinWidth(44).Draw(func(_ *ui.Painter, bounds ui.Rect) {
-					if s.actionWidth != bounds.W || s.actionHeight != bounds.H {
-						s.actionWidth, s.actionHeight = bounds.W, bounds.H
-						c.Invalidate()
-					}
-				})
+				e := AlertAction(slots.Action).Style(mygostyle.MinWidth(44), mygostyle.NoShrink(true))
+				measure := func() {
+					const maximum = 1 << 16
+					width, height := e.MeasureWithin(maximum, maximum)
+					actionSize.Set(ui.Size{Width: width, Height: height})
+				}
+				measure()
+				size := e.Size()
+				ui.Watch(func() [3]float32 {
+					current := size.Get()
+					return [3]float32{current.Width, current.Height, scroll.MaxX()}
+				}, func(_, _ [3]float32) { measure() })
 			})
 		}
 	})
 	return root
 }
 
-func AlertTitle(c *ui.Context, title string) ui.Element {
-	s := alertStyleOf(theme.TokensOf(c).Style)
-	return ui.Text(c, title).FontSize(theme.ControlFontSize(c, s.font, 0)).FontWeight(s.weight).LineHeight(s.line)
+func AlertTitle(title string) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	return ui.Text(title).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		style := alertStyleOf(tokens().Style)
+		return mygostyle.Of(mygostyle.FontSize(theme.ControlFontSizeIn(c, style.font, 0)),
+			mygostyle.FontWeight(mygostyle.Weight(style.weight)), mygostyle.LineHeight(style.line))
+	}))
 }
 
-func alertDescriptionColor(c *ui.Context, destructive bool) ui.Color {
-	t := theme.TokensOf(c)
+func alertDescriptionColor(tokens *theme.Tokens, destructive bool) mygostyle.Color {
 	if destructive {
-		return t.Destructive.Alpha(.9)
+		return tokens.Destructive.Alpha(.9)
 	}
-	return t.MutedForeground
+	return tokens.MutedForeground
 }
 
-func AlertDescription(c *ui.Context, description string, destructive ...bool) ui.Element {
+func AlertDescription(description string, destructive ...bool) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
 	red := len(destructive) > 0 && destructive[0]
-	s := alertStyleOf(theme.TokensOf(c).Style)
-	return ui.Text(c, description).FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.descriptionLine).TextColor(alertDescriptionColor(c, red))
+	return ui.Text(description).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		style := alertStyleOf(t.Style)
+		return mygostyle.Of(mygostyle.FontSize(theme.ControlFontSizeIn(c, style.font, 0)),
+			mygostyle.LineHeight(style.descriptionLine), mygostyle.TextColor(alertDescriptionColor(t, red)))
+	}))
 }
 
-func AlertAction(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Row(c).Shrink(0).Gap(8).AlignItems(ui.Center).AlignSelf(ui.Start).Children(func() {
+func AlertAction(content func()) ui.Element {
+	return ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.AlignSelf(mygostyle.Start)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }

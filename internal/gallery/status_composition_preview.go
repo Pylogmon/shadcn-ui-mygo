@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -16,13 +17,11 @@ import (
 // Persistent values belong to the application. Rich slots and menu callbacks
 // are created only in the current window build; none are kept in this model.
 type statusCompositionPreviewState struct {
-	ready, native, enabled, undone bool
-	alertRecipe, emptyRecipe       string
-	alertLanguage, emptyLanguage   string
-	alertAction, emptyAction       string
-	popupError                     string
-	refreshes                      int
-	queries                        map[string]*string
+	alertPicker, emptyPicker sourceRecipePicker
+	enabled, undone          bool
+	alertAction, emptyAction *ui.Signal[string]
+	refreshes                int
+	queries                  map[string]*ui.Signal[string]
 }
 
 var statusAlertRecipes = []control.Option{
@@ -64,87 +63,54 @@ var statusEmptyRecipes = []control.Option{
 	{Value: "card-projects", Label: "Create: Empty in Card"},
 }
 
-func (p *statusCompositionPreviewState) initialize(native bool) {
-	if p.ready {
+func (p *statusCompositionPreviewState) initialize() {
+	if p.alertPicker.recipe != nil {
 		return
 	}
-	p.ready, p.native = true, native
-	p.alertRecipe, p.emptyRecipe = "basic", "projects"
-	p.alertLanguage, p.emptyLanguage = "ar", "ar"
-	p.queries = map[string]*string{}
+	p.alertPicker.recipe, p.emptyPicker.recipe = ui.NewSignal("basic"), ui.NewSignal("projects")
+	p.alertAction, p.emptyAction = ui.NewSignal(""), ui.NewSignal("")
+	p.queries = map[string]*ui.Signal[string]{}
 }
 
-func (p *statusCompositionPreviewState) query(key string) *string {
+func (p *statusCompositionPreviewState) query(key string) *ui.Signal[string] {
 	if q := p.queries[key]; q != nil {
 		return q
 	}
 	q := ""
-	p.queries[key] = &q
-	return &q
+	signal := ui.NewSignal(q)
+	p.queries[key] = signal
+	return signal
 }
 
-func (p *statusCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-		return
+func (p *statusCompositionPreviewState) view(h *desktop.Host, native bool) (ui.Element, ui.Element) {
+	p.initialize()
+	status := func(action *ui.Signal[string]) {
+		ui.Show(func() bool { return action.Get() != "" }, func() {
+			ui.Text(action.Get).Style(s.FontSize(13)).Role(ui.RoleStatus).Label(action.Get)
+		})
 	}
-	if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
-	}
-}
-
-func (p *statusCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) (ui.Element, ui.Element) {
-	p.initialize(native)
-	if p.native != native {
-		p.native, p.popupError = native, ""
-		if h != nil {
-			for _, key := range []string{"status-alert-recipe", "status-empty-recipe", "status-alert-language", "status-empty-language"} {
-				h.Close(key)
-			}
-		}
-	}
-	alert := display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Alert compositions")}, display.CardSlots{
-		Title: tr(c, "Alert compositions"), Description: tr(c, "Source notices, inline links and independent actions."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "status-alert-recipe", &p.alertRecipe, control.SelectProps{Label: tr(child, "Alert configuration"), Options: localizedOptions(child, statusAlertRecipes)})
-			if p.alertRecipe == "rtl" {
-				p.choose(child, h, native, "status-alert-language", &p.alertLanguage, control.SelectProps{Label: tr(child, "Alert language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			ui.Column(child.Key("source-alert:" + p.alertRecipe)).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(16).Children(func() {
-				if p.alertRecipe == "rtl" {
-					ui.Column(child).FillWidth().MinWidth(0).Direction(childDirection(p.alertLanguage)).Gap(16).Children(func() { p.alert(child) })
-				} else {
-					p.alert(child)
-				}
+	alert := display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Alert compositions")}, display.CardSlots{
+		Title: tr("Alert compositions"), Description: tr("Source notices, inline links and independent actions."),
+		Content: func() {
+			p.alertPicker.content(h, native, "status-alert", "Alert configuration", "Alert language", statusAlertRecipes, func() {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(16)).Children(p.alert)
 			})
-			if p.alertAction != "" {
-				ui.Text(child, p.alertAction).FontSize(13).Role(ui.RoleStatus)
-			}
+			status(p.alertAction)
 		},
 	})
-	empty := display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Empty compositions")}, display.CardSlots{
-		Title: tr(c, "Empty compositions"), Description: tr(c, "A useful next step, real search and local actions."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "status-empty-recipe", &p.emptyRecipe, control.SelectProps{Label: tr(child, "Empty configuration"), Options: localizedOptions(child, statusEmptyRecipes)})
-			if p.emptyRecipe == "rtl" {
-				p.choose(child, h, native, "status-empty-language", &p.emptyLanguage, control.SelectProps{Label: tr(child, "Empty language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			ui.Column(child.Key("source-empty:" + p.emptyRecipe)).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() {
-				build := func(current *ui.Context) { p.empty(current) }
-				if p.emptyRecipe == "rtl" {
-					ui.Column(child).FillWidth().MinWidth(0).Direction(childDirection(p.emptyLanguage)).Children(func() { build(child) })
-				} else if p.emptyRecipe == "card-projects" {
-					display.CardWith(child, display.CardProps{}, display.CardSlots{Content: build})
-				} else {
-					build(child)
-				}
+	empty := display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Empty compositions")}, display.CardSlots{
+		Title: tr("Empty compositions"), Description: tr("A useful next step, real search and local actions."),
+		Content: func() {
+			p.emptyPicker.content(h, native, "status-empty", "Empty configuration", "Empty language", statusEmptyRecipes, func() {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+					if p.emptyPicker.recipe.Peek() == "card-projects" {
+						display.CardWith(display.CardProps{}, display.CardSlots{Content: p.empty})
+					} else {
+						p.empty()
+					}
+				})
 			})
-			if p.emptyAction != "" {
-				ui.Text(child, p.emptyAction).FontSize(13).Role(ui.RoleStatus)
-			}
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-			}
+			status(p.emptyAction)
 		},
 	})
 	return alert, empty
@@ -154,31 +120,32 @@ func statusLanguages() []control.Option {
 	return []control.Option{{Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}, {Value: "en", Label: "English"}}
 }
 
-func (p *statusCompositionPreviewState) inline(c *ui.Context, color ui.Color, parts ...statusInlinePart) ui.Element {
-	return ui.RichText(c).FillWidth().MinWidth(0).TextColor(color).Children(func() {
+func (p *statusCompositionPreviewState) inline(color s.Color, parts ...statusInlinePart) ui.Element {
+	return ui.RichText(func() {
 		for _, part := range parts {
 			if part.action == "" {
-				ui.Text(c, tr(c, part.text))
+				ui.Text(tr(part.text))
 			} else {
-				if ui.Link(c, tr(c, part.text), "").TextColor(color).Underline().UnderlineOffset(4).Clicked() {
-					p.alertAction = "Local alert link: " + part.action
-				}
+				ui.Link(tr(part.text), "").Style(s.TextColor(color), s.Underline(true), s.UnderlineOffset(4)).OnClick(func() {
+					p.alertAction.Set("Local alert link: " + part.action)
+				})
 			}
 		}
-	})
+	}).Style(s.Width(s.Fill), s.MinWidth(0), s.TextColor(color))
 }
 
 type statusInlinePart struct{ text, action string }
 
-func (p *statusCompositionPreviewState) alert(c *ui.Context) {
-	t := theme.TokensOf(c)
+func (p *statusCompositionPreviewState) alert() {
+	recipe := p.alertPicker.recipe.Peek()
+	t := theme.TokensOf()
 	props := display.AlertProps{}
 	slots := display.AlertSlots{}
 	width := float32(512)
-	if !strings.Contains(p.alertRecipe, "-") && p.alertRecipe != "session" && p.alertRecipe != "undo" && p.alertRecipe != "badge" {
+	if !strings.Contains(recipe, "-") && recipe != "session" && recipe != "undo" && recipe != "badge" {
 		width = 448
 	}
-	switch p.alertRecipe {
+	switch recipe {
 	case "basic":
 		props.Title, props.Description, props.Icon = "Account updated successfully", "Your profile information has been saved. Changes will be reflected immediately.", outlined.CheckCircle()
 	case "color":
@@ -187,23 +154,23 @@ func (p *statusCompositionPreviewState) alert(c *ui.Context) {
 			foreground, background, border = statusAmber(50), statusAmber(950), statusAmber(900)
 		}
 		props.Title, props.Icon = "Your subscription will expire in 3 days.", outlined.Warning()
-		slots.Description = func(child *ui.Context) {
-			ui.Text(child, tr(child, "Renew now to avoid service interruption or upgrade to a paid plan to continue using the service.")).TextColor(foreground)
+		slots.Description = func() {
+			ui.Text(tr("Renew now to avoid service interruption or upgrade to a paid plan to continue using the service.")).Style(s.TextColor(foreground))
 		}
-		display.AlertWith(c, props, slots).MaxWidth(width).Border(1, border).Background(background).TextColor(foreground)
+		display.AlertWith(props, slots).Style(s.MaxWidth(width), s.BorderWidth(1), s.BorderColor(border), s.Background(background), s.TextColor(foreground))
 		return
 	case "enable":
 		props.Title, props.Description = "Dark mode is now available", "Enable it under your profile settings to get started."
-		slots.Action = func(child *ui.Context) {
-			if control.Button(child, tr(child, "Enable"), control.ButtonProps{Size: control.ExtraSmall}).Clicked() {
+		slots.Action = func() {
+			control.Button(tr("Enable"), control.ButtonProps{Size: control.ExtraSmall}).OnClick(func() {
 				p.enabled = true
-				p.alertAction = "Dark mode preference enabled locally"
-			}
+				p.alertAction.Set("Dark mode preference enabled locally")
+			})
 		}
 	case "docs-payment", "docs-feature":
 		payment, paymentBody, feature, featureBody := statusAlertWords("en")
 		props.Title, props.Description, props.Icon = payment, paymentBody, outlined.CheckCircle()
-		if p.alertRecipe == "docs-feature" {
+		if recipe == "docs-feature" {
 			props.Title, props.Description, props.Icon = feature, featureBody, outlined.Info()
 		}
 		width = 448
@@ -211,26 +178,26 @@ func (p *statusCompositionPreviewState) alert(c *ui.Context) {
 		props.Title, props.Description, props.Icon, props.Destructive = "Payment failed", "Your payment could not be processed. Please check your payment method and try again.", outlined.Error(), true
 		width = 448
 	case "rtl":
-		payment, paymentBody, feature, featureBody := statusAlertWords(p.alertLanguage)
-		display.Alert(c.Key("payment"), display.AlertProps{Title: tr(c, payment), Description: tr(c, paymentBody), Icon: outlined.CheckCircle()}).MaxWidth(448)
-		display.Alert(c.Key("feature"), display.AlertProps{Title: tr(c, feature), Description: tr(c, featureBody), Icon: outlined.Info()}).MaxWidth(448)
+		payment, paymentBody, feature, featureBody := statusAlertWords(p.alertPicker.language.Peek())
+		display.Alert(display.AlertProps{Title: tr(payment), Description: tr(paymentBody), Icon: outlined.CheckCircle()}).Key("payment").Style(s.MaxWidth(448))
+		display.Alert(display.AlertProps{Title: tr(feature), Description: tr(featureBody), Icon: outlined.Info()}).Key("feature").Style(s.MaxWidth(448))
 		return
 	case "basic-title", "basic-both":
 		props.Title = "Success! Your changes have been saved."
-		if p.alertRecipe == "basic-both" {
+		if recipe == "basic-both" {
 			props.Description = "This is an alert with title and description."
 		}
 	case "basic-description":
 		props.Description = "This one has a description only. No title. No icon."
 	case "icon-title-link":
 		props.Icon = outlined.Error()
-		slots.Title = func(child *ui.Context) {
-			p.inline(child, t.CardForeground, statusInlinePart{text: "Let's try one with icon, title and a "}, statusInlinePart{text: "link", action: "title"}, statusInlinePart{text: "."}).FontWeight(500)
+		slots.Title = func() {
+			p.inline(t.CardForeground, statusInlinePart{text: "Let's try one with icon, title and a "}, statusInlinePart{text: "link", action: "title"}, statusInlinePart{text: "."}).Style(s.FontWeight(500))
 		}
 	case "icon-description-links":
 		props.Icon = outlined.Error()
-		slots.Description = func(child *ui.Context) {
-			p.inline(child, t.MutedForeground, statusInlinePart{text: "This one has an icon and a description only. No title. "}, statusInlinePart{text: "But it has a link", action: "first"}, statusInlinePart{text: " and a "}, statusInlinePart{text: "second link", action: "second"}, statusInlinePart{text: "."})
+		slots.Description = func() {
+			p.inline(t.MutedForeground, statusInlinePart{text: "This one has an icon and a description only. No title. "}, statusInlinePart{text: "But it has a link", action: "first"}, statusInlinePart{text: " and a "}, statusInlinePart{text: "second link", action: "second"}, statusInlinePart{text: "."})
 		}
 	case "icon-both":
 		props.Icon, props.Title, props.Description = outlined.Error(), "Success! Your changes have been saved", "This is an alert with icon, title and description."
@@ -245,34 +212,35 @@ func (p *statusCompositionPreviewState) alert(c *ui.Context) {
 		props.Icon, props.Title, props.Description, props.Destructive = outlined.Error(), "Something went wrong!", "Your session has expired. Please log in again.", true
 	case "payment-list":
 		props.Icon, props.Title, props.Destructive = outlined.Error(), "Unable to process your payment.", true
-		slots.Description = func(child *ui.Context) {
-			p.inline(child, t.Destructive.Alpha(.9), statusInlinePart{text: "Please verify your "}, statusInlinePart{text: "billing information", action: "billing"}, statusInlinePart{text: " and try again."})
-			ui.Column(child).FillWidth().MinWidth(0).Role(ui.RoleList).Label(tr(child, "Payment recovery checklist")).Children(func() {
+		slots.Description = func() {
+			p.inline(t.Destructive.Alpha(.9), statusInlinePart{text: "Please verify your "}, statusInlinePart{text: "billing information", action: "billing"}, statusInlinePart{text: " and try again."})
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Role(ui.RoleList).Label(tr("Payment recovery checklist")).Children(func() {
 				for i, text := range []string{"Check your card details", "Ensure sufficient funds", "Verify billing address"} {
-					ui.Row(child.Key(i)).FillWidth().MinWidth(0).Gap(6).Role(ui.RoleListItem).Label(tr(child, text)).PositionInSet(i+1, 3).Children(func() {
-						ui.Text(child, "•").AccessHidden(true)
-						ui.Text(child, tr(child, text)).MinWidth(0).Grow(1).AccessHidden(true)
+					ui.Row().Key(i).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Role(ui.RoleListItem).Label(tr(text)).PositionInSet(i+1, 3).Children(func() {
+						ui.Text("•").AccessHidden(true)
+						ui.Text(tr(text)).Style(s.MinWidth(0), s.Grow(1)).AccessHidden(true)
 					})
 				}
 			})
 		}
 	case "undo", "badge":
 		props.Icon, props.Title = outlined.Error(), "The selected emails have been marked as spam."
-		if p.alertRecipe == "undo" {
-			slots.Action = func(child *ui.Context) {
-				if control.Button(child, tr(child, "Undo"), control.ButtonProps{Size: control.ExtraSmall}).Clicked() {
-					p.undone, p.alertAction = true, "Local spam action undone"
-				}
+		if recipe == "undo" {
+			slots.Action = func() {
+				control.Button(tr("Undo"), control.ButtonProps{Size: control.ExtraSmall}).OnClick(func() {
+					p.undone = true
+					p.alertAction.Set("Local spam action undone")
+				})
 			}
 		} else {
 			props.Description = "This is a very long alert title that demonstrates how the component handles extended text content."
-			slots.Action = func(child *ui.Context) { display.Badge(child, tr(child, "Badge"), display.BadgeSecondary) }
+			slots.Action = func() { display.Badge(tr("Badge"), display.BadgeSecondary) }
 		}
 	}
-	display.AlertWith(c, props, slots).MaxWidth(width)
+	display.AlertWith(props, slots).Style(s.MaxWidth(width))
 }
 
-func statusAmber(shade int) ui.Color { color, _ := theme.Palette("amber", shade); return color }
+func statusAmber(shade int) s.Color { color, _ := theme.Palette("amber", shade); return color }
 
 func statusAlertWords(language string) (string, string, string, string) {
 	switch language {
@@ -285,168 +253,170 @@ func statusAlertWords(language string) (string, string, string, string) {
 	}
 }
 
-func (p *statusCompositionPreviewState) button(c *ui.Context, label string, variant control.Variant, size control.Size, icon *ui.SVG, link bool) ui.Element {
-	props := control.ButtonProps{Variant: variant, Size: size, Icon: icon, Label: tr(c, label)}
+func (p *statusCompositionPreviewState) button(label string, variant control.Variant, size control.Size, icon *ui.SVG, link bool) ui.Element {
+	props := control.ButtonProps{Variant: variant, Size: size, Icon: icon, Label: tr(label)}
 	var e ui.Element
 	if link {
-		e = control.StyleButton(c, ui.Link(c, "", ""), tr(c, label), props)
+		e = control.StyleButton(ui.Link(tr(label), ""), "", props)
 	} else {
-		e = control.Button(c, tr(c, label), props)
+		e = control.Button(tr(label), props)
 	}
-	if e.Clicked() {
-		p.emptyAction = "Local action: " + label
-	}
+	e.OnClick(func() {
+		p.emptyAction.Set("Local action: " + label)
+	})
 	return e
 }
 
-func (p *statusCompositionPreviewState) learnMore(c *ui.Context, label string) {
+func (p *statusCompositionPreviewState) learnMore(label string) {
+	c := ui.Current()
 	var rotation float32
-	if p.emptyRecipe == "rtl" && c.Direction() == ui.RightToLeft {
+	if p.emptyPicker.recipe.Peek() == "rtl" && c.Direction() == ui.RightToLeft {
 		rotation = 270
 	}
-	if previewMutedLink(c, tr(c, label), "", outlined.ArrowOutward(), rotation).Clicked() {
-		p.emptyAction = "Local action: " + label
-	}
+	previewMutedLink(tr(label), "", outlined.ArrowOutward(), rotation).OnClick(func() {
+		p.emptyAction.Set("Local action: " + label)
+	})
 }
 
-func previewMutedLink(c *ui.Context, label, url string, icon *ui.SVG, rotation float32) ui.Element {
-	t := theme.TokensOf(c)
+func previewMutedLink(label, url string, icon *ui.SVG, rotation float32) ui.Element {
+	t := theme.TokensOf()
 	// Native Link is text-only. An actual Link overlays inert visual content,
 	// matching the kit's existing compound Badge/Bubble link contract.
-	face := control.StyleButton(c, ui.Row(c), "", control.ButtonProps{Variant: control.Link, Size: control.Small}).TextColor(t.MutedForeground)
+	face := control.StyleButton(ui.Row(), "", control.ButtonProps{Variant: control.Link, Size: control.Small}).Style(s.TextColor(t.MutedForeground))
 	var target ui.Element
+	hovered := ui.NewSignal(false)
 	face.Children(func() {
-		target = ui.Link(c.Key("learn-target"), "", url).Label(label).Absolute().Left(0).Top(0).Right(0).Bottom(0).FocusRing(false).Cursor(ui.CursorPointer)
-		ui.Row(c.Key("learn-visual")).Gap(6).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
-			text := ui.Text(c, label).SingleLine()
-			if target.Hovered() {
-				text.Underline().UnderlineOffset(4)
-			}
-			material.Icon(c, icon, material.Props{Size: 16}).Rotate(rotation)
+		target = ui.Link("", url).Key("learn-target").OnHover(hovered.Set).Label(label).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Cursor(s.CursorPointer)).FocusRing(false)
+		ui.Row().Key("learn-visual").Style(s.Gap(6), s.Align(s.Center)).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
+			text := ui.Text(label).Style(s.SingleLine(true))
+			text.Style(s.When(hovered, s.Underline(true), s.UnderlineOffset(4)))
+			material.Icon(icon, material.Props{Size: 16}).Style(s.Of(s.Rotate(rotation)))
 		})
 	})
-	if target.FocusVisible() {
-		face.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-	}
+	face.Style(s.When(target.FocusVisible, s.BorderWidth(1), s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)})))
 	return target
 }
 
-func (p *statusCompositionPreviewState) empty(c *ui.Context) {
-	t := theme.TokensOf(c)
-	props := display.EmptyProps{Label: tr(c, "Source empty")}
+func (p *statusCompositionPreviewState) empty() {
+	recipe := p.emptyPicker.recipe.Peek()
+	t := theme.TokensOf()
+	props := display.EmptyProps{Label: tr("Source empty")}
 	slots := display.EmptySlots{}
 	outsideMore, lowerCase, learnLabel := false, false, "Learn More"
 	projectDescription := "You haven't created any projects yet. Get started by creating your first project."
-	switch p.emptyRecipe {
+	switch recipe {
 	case "projects", "rtl", "create-projects", "card-projects":
 		props.Title, props.Description = "No Projects Yet", projectDescription
 		create, importProject := "Create Project", "Import Project"
-		if p.emptyRecipe == "create-projects" || p.emptyRecipe == "card-projects" {
+		if recipe == "create-projects" || recipe == "card-projects" {
 			props.Title, create, importProject, learnLabel, lowerCase = "No projects yet", "Create project", "Import project", "Learn more", true
 		}
-		if p.emptyRecipe != "create-projects" {
+		if recipe != "create-projects" {
 			props.Icon, props.MediaVariant = outlined.FolderCode(), display.EmptyMediaIcon
-			if p.emptyRecipe == "card-projects" {
+			if recipe == "card-projects" {
 				props.Icon = outlined.Folder()
 			}
 		}
-		if p.emptyRecipe == "rtl" {
-			props.Title, props.Description, create, importProject, learnLabel = statusEmptyWords(p.emptyLanguage)
+		if recipe == "rtl" {
+			props.Title, props.Description, create, importProject, learnLabel = statusEmptyWords(p.emptyPicker.language.Peek())
 		}
-		outsideMore = p.emptyRecipe == "projects" || p.emptyRecipe == "rtl"
-		slots.Content = func(child *ui.Context) {
-			ui.Row(child).Wrap().Gap(8).Justify(ui.Center).Children(func() {
-				p.button(child, create, control.Default, control.DefaultSize, nil, lowerCase)
-				p.button(child, importProject, control.Outline, control.DefaultSize, nil, false)
+		outsideMore = recipe == "projects" || recipe == "rtl"
+		slots.Content = func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.Center)).Children(func() {
+				p.button(create, control.Default, control.DefaultSize, nil, lowerCase)
+				p.button(importProject, control.Outline, control.DefaultSize, nil, false)
 			})
 			if !outsideMore {
-				p.learnMore(child, learnLabel)
+				p.learnMore(learnLabel)
 			}
 		}
 	case "avatar":
 		props.Title, props.Description = "User Offline", "This user is currently offline. You can leave a message to notify them or try again later."
-		slots.Media = func(child *ui.Context) {
-			display.Avatar(child, display.AvatarProps{Image: statusGrayAvatars[0], Fallback: "LR", Label: "@shadcn", Size: 48})
+		slots.Media = func() {
+			display.Avatar(display.AvatarProps{Image: statusGrayAvatars[0], Fallback: "LR", Label: "@shadcn", Size: 48})
 		}
-		slots.Content = func(child *ui.Context) { p.button(child, "Leave Message", control.Default, control.Small, nil, false) }
+		slots.Content = func() { p.button("Leave Message", control.Default, control.Small, nil, false) }
 	case "team":
 		props.Title, props.Description = "No Team Members", "Invite your team to collaborate on this project."
-		slots.Media = func(child *ui.Context) {
-			display.AvatarGroup(child, display.AvatarGroupProps{Label: tr(child, "Team invitation avatars"), Items: []display.AvatarProps{
+		slots.Media = func() {
+			display.AvatarGroup(display.AvatarGroupProps{Label: tr("Team invitation avatars"), Items: []display.AvatarProps{
 				{Key: "shadcn", Image: statusGrayAvatars[0], Fallback: "CN", Label: "@shadcn", Size: 48},
 				{Key: "maxleiter", Image: statusGrayAvatars[1], Fallback: "LR", Label: "@maxleiter", Size: 48},
 				{Key: "evilrabbit", Image: statusGrayAvatars[2], Fallback: "ER", Label: "@evilrabbit", Size: 48},
 			}})
 		}
-		slots.Content = func(child *ui.Context) {
-			p.button(child, "Invite Members", control.Default, control.Small, outlined.Add(), false)
+		slots.Content = func() {
+			p.button("Invite Members", control.Default, control.Small, outlined.Add(), false)
 		}
 	case "notifications":
 		props.Title, props.Description, props.Icon, props.MediaVariant = "No Notifications", "You're all caught up. New notifications will appear here.", outlined.Notifications(), display.EmptyMediaIcon
-		slots.Description = func(child *ui.Context) { display.EmptyDescription(child, tr(child, props.Description)).MaxWidth(320) }
-		slots.Content = func(child *ui.Context) {
-			if p.button(child, "Refresh", control.Outline, control.DefaultSize, outlined.Refresh(), false).Clicked() {
+		slots.Description = func() { display.EmptyDescription(tr(props.Description)).Style(s.MaxWidth(320)) }
+		slots.Content = func() {
+			p.button("Refresh", control.Outline, control.DefaultSize, outlined.Refresh(), false).OnClick(func() {
 				p.refreshes++
-				p.emptyAction = fmt.Sprintf("Local notification refresh: %d", p.refreshes)
-			}
+				p.emptyAction.Set(fmt.Sprintf("Local notification refresh: %d", p.refreshes))
+			})
 		}
 	case "cloud":
 		props.Title, props.Description, props.Icon, props.MediaVariant, props.Bordered = "Cloud Storage Empty", "Upload files to your cloud storage to access them anywhere.", outlined.Cloud(), display.EmptyMediaIcon, true
-		slots.Content = func(child *ui.Context) { p.button(child, "Upload Files", control.Outline, control.Small, nil, false) }
+		slots.Content = func() { p.button("Upload Files", control.Outline, control.Small, nil, false) }
 	case "search", "border-search", "muted-search":
 		props.Title, props.Description = "404 - Not Found", "The page you're looking for doesn't exist. Try searching for what you need below."
-		slots.Content = func(child *ui.Context) {
+		slots.Content = func() {
+			child := ui.Current()
 			icon := outlined.ProgressActivity()
-			if p.emptyRecipe == "search" {
+			if recipe == "search" {
 				icon = outlined.Search()
 			}
-			q := p.query(p.emptyRecipe)
-			group := control.InputGroup(child, control.InputGroupProps{Label: tr(child, "Search missing pages"), InlineStart: func() { material.Icon(child, icon, material.Props{Size: 16}) }, InlineEnd: func() { display.Kbd(child, "/") }}, func() ui.Element {
-				return control.Input(child, q, control.InputProps{Label: tr(child, "Search missing pages"), Placeholder: tr(child, "Try searching for pages..."), OnSubmit: func(value string) { p.emptyAction = "Local page search: " + value }})
-			})
-			viewportWidth, _ := child.Size()
-			if p.emptyRecipe != "search" || viewportWidth >= 640 {
-				group.WidthPercent(75)
-			}
-			ui.RichText(child).FillWidth().TextAlign(ui.Center).TextColor(t.MutedForeground).Children(func() {
-				ui.Text(child, tr(child, "Need help? "))
-				if ui.Link(child, tr(child, "Contact support"), "").Underline().UnderlineOffset(4).TextColor(t.MutedForeground).Clicked() {
-					p.emptyAction = "Local help action: Contact support"
+			q := p.query(recipe)
+			group := control.InputGroup(control.InputGroupProps{Label: tr("Search missing pages"), InlineStart: func() { material.Icon(icon, material.Props{Size: 16}) }, InlineEnd: func() { display.Kbd("/") }}, func() ui.Element {
+				return control.Input(q, control.InputProps{Label: tr("Search missing pages"), Placeholder: tr("Try searching for pages..."), OnSubmit: func(value string) { p.emptyAction.Set("Local page search: " + value) }})
+			}).Label(tr("Search"))
+			group.Style(s.Width(func() s.Length {
+				if recipe != "search" || child.Size().Get().Width >= 640 {
+					return s.Percent(75)
 				}
-			})
+				return s.Fill
+			}))
+			ui.RichText(func() {
+				ui.Text(tr("Need help? "))
+				ui.Link(tr("Contact support"), "").Style(s.Underline(true), s.UnderlineOffset(4), s.TextColor(t.MutedForeground)).OnClick(func() {
+					p.emptyAction.Set("Local help action: Contact support")
+				})
+			}).Style(s.Width(s.Fill), s.TextAlign(s.Center), s.TextColor(t.MutedForeground))
 		}
 	case "no-results":
 		props.Title, props.Description, props.Muted = "No results found", "No results found for your search. Try adjusting your search terms.", true
-		slots.Content = func(child *ui.Context) {
-			p.button(child, "Try again", control.Default, control.DefaultSize, nil, false)
-			p.learnMore(child, "Learn more")
+		slots.Content = func() {
+			p.button("Try again", control.Default, control.DefaultSize, nil, false)
+			p.learnMore("Learn more")
 		}
 	case "posts":
 		props.Title, props.Icon, props.MediaVariant = "Nothing to see here", outlined.Folder(), display.EmptyMediaIcon
-		slots.Description = func(child *ui.Context) {
-			ui.RichText(child).FillWidth().TextAlign(ui.Center).TextColor(t.MutedForeground).Children(func() {
-				ui.Text(child, tr(child, "No posts have been created yet. Get started by "))
-				if ui.Link(child, tr(child, "creating your first post"), "").TextColor(t.MutedForeground).Underline().UnderlineOffset(4).Clicked() {
-					p.emptyAction = "Local action: creating your first post"
-				}
-				ui.Text(child, ".")
-			})
+		slots.Description = func() {
+			ui.RichText(func() {
+				ui.Text(tr("No posts have been created yet. Get started by "))
+				ui.Link(tr("creating your first post"), "").Style(s.TextColor(t.MutedForeground), s.Underline(true), s.UnderlineOffset(4)).OnClick(func() {
+					p.emptyAction.Set("Local action: creating your first post")
+				})
+				ui.Text(".")
+			}).Style(s.Width(s.Fill), s.TextAlign(s.Center), s.TextColor(t.MutedForeground))
 		}
-		slots.Content = func(child *ui.Context) {
-			p.button(child, "New Post", control.Outline, control.DefaultSize, outlined.Add(), false)
+		slots.Content = func() {
+			p.button("New Post", control.Outline, control.DefaultSize, outlined.Add(), false)
 		}
 	}
-	root := display.EmptyWith(c, props, slots)
-	switch p.emptyRecipe {
+	root := display.EmptyWith(props, slots)
+	switch recipe {
 	case "notifications":
-		root.Background(t.Muted.Alpha(.3))
+		root.Style(s.Background(t.Muted.Alpha(.3)))
 	case "border-search", "posts":
-		root.Border(1, t.Border).BorderStyle(ui.BorderSolid)
+		root.Style(s.BorderWidth(1), s.BorderColor(t.Border), s.BorderStyle(s.Solid))
 	case "muted-search":
-		root.Background(t.Muted.Alpha(.5))
+		root.Style(s.Background(t.Muted.Alpha(.5)))
 	}
 	if outsideMore {
-		root.Children(func() { p.learnMore(c, learnLabel) })
+		root.Children(func() { p.learnMore(learnLabel) })
 	}
 }
 

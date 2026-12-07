@@ -4,14 +4,15 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestNativeScopePreservesPlatformThemeAndRestoresParent(t *testing.T) {
 	native := *ui.DarkTheme()
-	native.Accent = ui.RGB(12, 86, 171)
-	native.Surface = ui.RGB(31, 47, 63)
-	native.SurfaceHover = ui.RGB(50, 66, 80)
+	native.Accent = s.RGB(12, 86, 171)
+	native.Surface = s.RGB(31, 47, 63)
+	native.SurfaceHover = s.RGB(50, 66, 80)
 	native.Font = "monospace"
 	native.FontSize = 17
 	native.FocusRingWidth = 5
@@ -20,10 +21,14 @@ func TestNativeScopePreservesPlatformThemeAndRestoresParent(t *testing.T) {
 	var captured ui.Theme
 	var tokens Tokens
 	var parent *ui.Theme
-	r := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(&native)
-		NativeScope(c).Children(func() { captured = *c.Theme(); tokens = *TokensOf(c); ui.Button(c, "Native control") })
-		parent = c.Theme()
+	settings := ui.NewSignal(&native)
+	r := ui.NewTester(func() {
+		c := ui.Current()
+		ui.DynamicOn(settings.Get, func(native *ui.Theme) {
+			c.SetTheme(native)
+			NativeScope().Children(func() { captured = *c.Theme(); tokens = *TokensOf(); ui.Button("Native control") })
+			parent = c.Theme()
+		})
 	}, 260, 120)
 	if captured != native {
 		t.Fatalf("native properties were reconstructed: got %+v want %+v", captured, native)
@@ -37,9 +42,11 @@ func TestNativeScopePreservesPlatformThemeAndRestoresParent(t *testing.T) {
 	if _, ok := r.Find("Native control"); !ok {
 		t.Fatal("native content not built")
 	}
-	native.Accent = ui.RGB(200, 100, 30)
+	next := native
+	next.Accent = s.RGB(200, 100, 30)
+	settings.Set(&next)
 	r.Frame()
-	if tokens.Primary != native.Accent || captured != native {
+	if tokens.Primary != next.Accent || captured != next {
 		t.Fatal("platform theme changes did not reach new scope")
 	}
 }

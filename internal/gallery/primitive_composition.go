@@ -1,12 +1,13 @@
 package gallery
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/navigation"
 )
 
-func (s *State) composedProjectTabs(c *ui.Context) {
+func (s *State) composedProjectTabs() {
 	items := []struct{ value, label, content string }{
 		{"overview", "Overview", "Your project at a glance."},
 		{"activity", "Activity", "Your latest project updates."},
@@ -15,35 +16,35 @@ func (s *State) composedProjectTabs(c *ui.Context) {
 	if s.lineTab < 0 || s.lineTab >= len(items) {
 		s.lineTab = 0
 	}
-	// The existing application model remains authoritative. TabsRoot consumes
-	// the current value only during this synchronous build and retains no pointer.
-	value := items[s.lineTab].value
-	navigation.TabsRoot(c, &value, navigation.TabsRootProps{Key: "project-tabs", Label: tr(c, "Project view")}, func(c *ui.Context) {
-		ui.Row(c).FillWidth().Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-			navigation.TabsList(c, navigation.TabsListProps{Variant: navigation.TabsLine}, func(c *ui.Context) {
+	value := ui.NewSignal(items[s.lineTab].value)
+	navigation.TabsRoot(value, navigation.TabsRootProps{Key: "project-tabs", Label: tr("Project view")}, func() {
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+			navigation.TabsList(navigation.TabsListProps{Variant: navigation.TabsLine}, func() {
 				for _, item := range items {
-					navigation.TabsTrigger(c, item.value, navigation.TabsTriggerProps{Label: tr(c, item.label)})
+					navigation.TabsTrigger(item.value, navigation.TabsTriggerProps{Label: tr(item.label)})
 				}
 			})
-			ui.Box(c).Grow(1).MinWidth(0)
-			if control.Button(c, tr(c, "Show current view"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+			ui.Box().Style(style.Grow(1), style.MinWidth(0))
+			control.Button(tr("Show current view"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
 				for _, item := range items {
-					if item.value == value {
-						s.status = "Current view: " + item.label
+					if item.value == value.Get() {
+						signalField(&s.status).Set("Current view: " + item.label)
 					}
 				}
-			}
+			})
 		})
 		for _, item := range items {
-			navigation.TabsContent(c, item.value, navigation.TabsContentProps{}, func(c *ui.Context) {
-				ui.Text(c, tr(c, item.content)).Padding(12)
+			navigation.TabsContent(item.value, navigation.TabsContentProps{}, func() {
+				ui.Text(tr(item.content)).Style(style.Padding(12))
 			})
 		}
 	})
-	for index, item := range items {
-		if item.value == value {
-			s.lineTab = index
-			break
+	ui.Watch(value.Get, func(selected, _ string) {
+		for index, item := range items {
+			if item.value == selected {
+				s.lineTab = index
+				return
+			}
 		}
-	}
+	})
 }

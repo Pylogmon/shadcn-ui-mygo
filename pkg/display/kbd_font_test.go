@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -11,13 +12,13 @@ import (
 func TestKbdUsesThemeBodyFamilyInsideSpecializedFontScope(t *testing.T) {
 	native := theme.Light().Theme()
 	native.Font = "serif"
-	view := func(parent, override string) func(*ui.Context) {
-		return func(c *ui.Context) {
-			ui.Themed(c, native).Fill().Background(native.Background).Children(func() {
-				ui.Column(c).Padding(20).Font(parent).Children(func() {
-					key := Kbd(c, "Command").Label("Key cap")
+	view := func(parent, override string) func() {
+		return func() {
+			ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(native.Background)).Children(func() {
+				ui.Column().Style(s.Padding(20), s.Font(parent)).Children(func() {
+					key := Kbd("Command").Label("Key cap")
 					if override != "" {
-						key.Font(override)
+						key.Style(s.Font(override))
 					}
 				})
 			})

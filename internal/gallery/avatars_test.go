@@ -3,6 +3,7 @@ package gallery
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -12,9 +13,9 @@ func TestCreatorAvatarPreviewControlledModesAndGroup(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			s := New()
 			s.Theme.Mode = mode
-			r := ui.NewTester(func(c *ui.Context) {
-				s.Theme.Apply(c)
-				ui.Column(c).Width(400).Padding(24).Children(func() { s.avatarsPreview(c) })
+			r := ui.NewTester(func() {
+				s.Theme.Apply()
+				ui.Column().Style(style.Width(400), style.Padding(24)).Children(func() { s.avatarsPreview() })
 			}, 450, 500)
 			if !r.HasText("Image ready") || r.HasText("SD") {
 				t.Fatal("decoded sample did not paint before fallback")

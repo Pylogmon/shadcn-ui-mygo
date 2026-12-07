@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -17,9 +18,9 @@ import (
 
 func TestTraceStaticStepDoesNotCreateNativeAction(t *testing.T) {
 	var state TraceState
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Trace(c, &state, []TraceStep{{ID: "static", Title: "Read configuration", Status: Complete}})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Trace(&state, []TraceStep{{ID: "static", Title: "Read configuration", Status: Complete}})
 	}, 400, 180)
 	for _, a := range r.AccessAll() {
 		if (a.Role == ui.RoleButton || a.Role == ui.RoleDisclosure) && a.Name == "Read configuration" {
@@ -31,7 +32,7 @@ func TestTraceStaticStepDoesNotCreateNativeAction(t *testing.T) {
 	}
 }
 
-func traceAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func traceAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, name)
 	if !ok {
@@ -44,15 +45,15 @@ func TestTraceCompleteAndDefaultHaveIdenticalMutedNativePixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			render := func(status TraceStatus) *ui.Tester {
-				return ui.NewTesterWith(func(c *ui.Context) {
+				return ui.NewTesterWith(func() {
 					tokens := theme.Light()
 					if dark {
 						tokens = theme.Dark()
 					}
-					theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-						TraceLine(c, TraceLineProps{Status: status}, func(child *ui.Context) { TraceTitle(child, "Completed operation"); TraceDescription(child, "14s") })
+					theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+						TraceLine(TraceLineProps{Status: status}, func() { TraceTitle("Completed operation"); TraceDescription("14s") })
 					})
-				}, 360, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				}, 360, 100, ui.TesterOptions{ReduceMotion: true})
 			}
 			normal, complete := render(""), render(Complete)
 			if !bytes.Equal(normal.Image().Pix, complete.Image().Pix) {
@@ -64,16 +65,16 @@ func TestTraceCompleteAndDefaultHaveIdenticalMutedNativePixels(t *testing.T) {
 
 func TestTraceStaticGeometryTruncatesTitleAndKeepsDescription(t *testing.T) {
 	title := "Edited components/settings/notification-preferences-form.tsx"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceGroup(c, func(group *ui.Context) {
-			TraceLine(group, TraceLineProps{}, func(child *ui.Context) {
-				TraceIcon(child, traceChevronIcon)
-				TraceTitle(child, title)
-				TraceDescription(child, "+48 −12")
-				TraceIcon(child, traceChevronIcon, TraceIconProps{Suffix: true})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TraceGroup(func() {
+			TraceLine(TraceLineProps{}, func() {
+				TraceIcon(traceChevronIcon)
+				TraceTitle(title)
+				TraceDescription("+48 −12")
+				TraceIcon(traceChevronIcon, TraceIconProps{Suffix: true})
 			})
-			TraceLine(group, TraceLineProps{}, func(child *ui.Context) { TraceTitle(child, "Second row") })
+			TraceLine(TraceLineProps{}, func() { TraceTitle("Second row") })
 		})
 	}, 240, 160)
 	a := traceAccess(t, r, ui.RoleText, title)
@@ -95,11 +96,11 @@ func TestTraceStaticGeometryTruncatesTitleAndKeepsDescription(t *testing.T) {
 func TestTraceCollapsibleUsesSourceIndentAndRealControlledNativeRegion(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			open := true
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Details", Trigger: func(child *ui.Context) { TraceTitle(child, "Details") }, Content: func(child *ui.Context) { ui.Text(child, "Native details").Label("Native details") }})
-			}, 400, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			open := ui.NewSignal(true)
+			r := ui.NewTesterWith(func() {
+				theme.Apply()
+				TraceCollapsible(open, TraceCollapsibleProps{Label: "Details", Trigger: func() { TraceTitle("Details") }, Content: func() { ui.Text("Native details").Label("Native details") }})
+			}, 400, 220, ui.TesterOptions{ReduceMotion: true})
 			r.SetDirection(direction)
 			trigger := traceAccess(t, r, ui.RoleButton, "Details")
 			panel := traceAccess(t, r, ui.RoleRegion, "Details")
@@ -119,7 +120,7 @@ func TestTraceCollapsibleUsesSourceIndentAndRealControlledNativeRegion(t *testin
 			if err := r.Click("Details"); err != nil {
 				t.Fatal(err)
 			}
-			if open {
+			if open.Get() {
 				t.Fatal("native disclosure did not change caller state")
 			}
 		})
@@ -127,14 +128,14 @@ func TestTraceCollapsibleUsesSourceIndentAndRealControlledNativeRegion(t *testin
 }
 
 func TestTraceCollapsibleReversesMeasuredHeightAndClosesInputImmediately(t *testing.T) {
-	open := false
-	draft := ""
+	open := ui.NewSignal(false)
+	draft := ui.NewSignal("")
 	var bounds ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		root := TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Output", Trigger: func(child *ui.Context) { TraceTitle(child, "Output") }, Content: func(child *ui.Context) {
-			control.Input(child, &draft, control.InputProps{Label: "Detail draft"}).Width(180)
-			ui.Box(child).Height(80)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		root := TraceCollapsible(open, TraceCollapsibleProps{Label: "Output", Trigger: func() { TraceTitle("Output") }, Content: func() {
+			control.Input(draft, control.InputProps{Label: "Detail draft"}).Style(s.Width(180))
+			ui.Box().Style(s.Height(80))
 		}})
 		root.Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
 	}, 400, 300)
@@ -147,7 +148,7 @@ func TestTraceCollapsibleReversesMeasuredHeightAndClosesInputImmediately(t *test
 	if middle <= closed {
 		t.Fatal("200ms source panel did not grow actual height")
 	}
-	open = false
+	open.Set(false)
 	r.Frame()
 	startClosing := bounds.H
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Detail draft"); ok {
@@ -158,7 +159,7 @@ func TestTraceCollapsibleReversesMeasuredHeightAndClosesInputImmediately(t *test
 	if closing >= startClosing {
 		t.Fatal("native close animation did not reverse smoothly")
 	}
-	open = true
+	open.Set(true)
 	r.Frame()
 	r.Advance(250 * time.Millisecond)
 	if bounds.H <= middle || !traceAccess(t, r, ui.RoleButton, "Output").Expanded {
@@ -169,14 +170,14 @@ func TestTraceCollapsibleReversesMeasuredHeightAndClosesInputImmediately(t *test
 	}
 	r.Type("open")
 	field := traceAccess(t, r, ui.RoleTextField, "Detail draft").Bounds
-	open = false
+	open.Set(false)
 	r.Frame()
 	if !r.Focused("Output") {
 		t.Fatal("controlled close did not restore focus from native content")
 	}
-	r.ClickAt(field.X+10, field.Y+field.H/2)
+	r.ClickAt(ui.Point{X: field.X + 10, Y: field.Y + field.H/2})
 	r.Type("closed")
-	if draft != "open" {
+	if draft.Get() != "open" {
 		t.Fatal("closing native input accepted text")
 	}
 	r.Advance(250 * time.Millisecond)
@@ -186,16 +187,16 @@ func TestTraceCollapsibleReversesMeasuredHeightAndClosesInputImmediately(t *test
 }
 
 func TestTraceKeepMountedIsLazyAndPreservesNativeSelection(t *testing.T) {
-	open := false
-	draft := ""
+	open := ui.NewSignal(false)
+	draft := ui.NewSignal("")
 	built := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Retained", KeepMounted: true, Trigger: func(child *ui.Context) { TraceTitle(child, "Retained") }, Content: func(child *ui.Context) {
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		TraceCollapsible(open, TraceCollapsibleProps{Label: "Retained", KeepMounted: true, Trigger: func() { TraceTitle("Retained") }, Content: func() {
 			built++
-			control.Input(child, &draft, control.InputProps{Label: "Retained draft"}).Width(180)
+			control.Input(draft, control.InputProps{Label: "Retained draft"}).Style(s.Width(180))
 		}})
-	}, 400, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 240, ui.TesterOptions{ReduceMotion: true})
 	if built != 0 {
 		t.Fatal("initially closed keep-mounted content was eagerly built")
 	}
@@ -207,7 +208,7 @@ func TestTraceKeepMountedIsLazyAndPreservesNativeSelection(t *testing.T) {
 	}
 	r.Type("selected")
 	r.Key(ui.Cmd, ui.KeyA)
-	open = false
+	open.Set(false)
 	r.Frame()
 	if !r.Focused("Retained") {
 		t.Fatal("closing retained editor did not restore native trigger focus")
@@ -218,43 +219,43 @@ func TestTraceKeepMountedIsLazyAndPreservesNativeSelection(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Key(0, ui.KeyTab)
 	r.Type("replacement")
-	if draft != "replacement" || !r.Focused("Retained draft") {
-		t.Fatalf("retained native editor lost selection/identity: %q", draft)
+	if draft.Get() != "replacement" || !r.Focused("Retained draft") {
+		t.Fatalf("retained native editor lost selection/identity: %q", draft.Get())
 	}
 }
 
 func TestTraceNestedOpenPointersDuplicateAndFallbackIDsStayIndependent(t *testing.T) {
 	var state TraceState
-	nested := false
-	steps := []TraceStep{{ID: "same", Title: "Duplicate one", Detail: "One detail"}, {ID: "same", Title: "Duplicate two", Detail: "Two detail"}, {Title: "Fallback", Detail: "Fallback detail"}, {ID: "step-2", Title: "Explicit", Detail: "Explicit detail"}, {ID: "parent", Title: "Parent", Open: new(bool), Children: []TraceStep{{ID: "nested", Title: "Nested", Open: &nested, Detail: "Nested detail"}}}}
-	*steps[4].Open = true
-	r := ui.NewTesterWith(func(c *ui.Context) { theme.Apply(c); Trace(c, &state, steps) }, 500, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	nested := ui.NewSignal(false)
+	steps := []TraceStep{{ID: "same", Title: "Duplicate one", Detail: "One detail"}, {ID: "same", Title: "Duplicate two", Detail: "Two detail"}, {Title: "Fallback", Detail: "Fallback detail"}, {ID: "step-2", Title: "Explicit", Detail: "Explicit detail"}, {ID: "parent", Title: "Parent", Open: ui.NewSignal(false), Children: []TraceStep{{ID: "nested", Title: "Nested", Open: nested, Detail: "Nested detail"}}}}
+	steps[4].Open.Set(true)
+	r := ui.NewTesterWith(func() { theme.Apply(); Trace(&state, steps) }, 500, 400, ui.TesterOptions{ReduceMotion: true})
 	for _, title := range []string{"Duplicate one", "Fallback", "Nested"} {
 		if err := r.Click(title); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !nested || !r.HasText("One detail") || r.HasText("Two detail") || !r.HasText("Fallback detail") || r.HasText("Explicit detail") {
+	if !nested.Peek() || !r.HasText("One detail") || r.HasText("Two detail") || !r.HasText("Fallback detail") || r.HasText("Explicit detail") {
 		t.Fatal("duplicate/fallback/path identities linked unrelated disclosures")
 	}
-	if state.Expanded["same"] || state.Expanded["step-2"] {
+	if same, explicit := state.Expanded["same"], state.Expanded["step-2"]; same != nil && same.Peek() || explicit != nil && explicit.Peek() {
 		t.Fatal("private duplicate/fallback paths polluted compatible explicit IDs")
 	}
 }
 
 func TestTraceActionsLinksDialogsAndCodeBlockUseActualNativeCapabilities(t *testing.T) {
 	var state TraceState
-	dialog, sheet := false, false
+	dialog, sheet := ui.NewSignal(false), ui.NewSignal(false)
 	calls := 0
 	var code display.CodeBlockState
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		Trace(c, &state, []TraceStep{{ID: "dialog", Title: "Search results", OnAction: func() { calls++; dialog = true }}, {ID: "sheet", Title: "Explore files", OnAction: func() { sheet = true }}, {ID: "url", Title: "Open docs", URL: "https://example.com/docs"}, {ID: "code", Title: "Command output", Content: func(child *ui.Context) {
-			display.CodeBlock(child, display.CodeBlockProps{Label: "Native output", Code: "alpha\nbeta", Height: 80, State: &code, HideHeader: true})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		Trace(&state, []TraceStep{{ID: "dialog", Title: "Search results", OnAction: func() { calls++; dialog.Set(true) }}, {ID: "sheet", Title: "Explore files", OnAction: func() { sheet.Set(true) }}, {ID: "url", Title: "Open docs", URL: "https://example.com/docs"}, {ID: "code", Title: "Command output", Content: func() {
+			display.CodeBlock(display.CodeBlockProps{Label: "Native output", Code: "alpha\nbeta", Height: 80, State: &code, HideHeader: true})
 		}}})
-		overlay.Dialog(c, &dialog, overlay.DialogProps{Title: "Results"}, func() { ui.Text(c, "Three sources") })
-		overlay.Sheet(c, &sheet, overlay.SheetProps{Title: "Files", Side: overlay.Right}, func() { ui.Text(c, "Read four files") })
-	}, 600, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		overlay.Dialog(dialog, overlay.DialogProps{Title: "Results"}, func() { ui.Text("Three sources") })
+		overlay.Sheet(sheet, overlay.SheetProps{Title: "Files", Side: overlay.Right}, func() { ui.Text("Read four files") })
+	}, 600, 420, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Search results"); err != nil {
 		t.Fatal(err)
 	}
@@ -292,18 +293,18 @@ func TestTraceActionsLinksDialogsAndCodeBlockUseActualNativeCapabilities(t *test
 
 func TestTraceCompoundLinkActivatesAcrossNativeRow(t *testing.T) {
 	const label, url = "Read the reference", "https://example.com/trace"
-	disabled, activations := false, 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		row := TraceLinkWith(c, url, TraceLineProps{Label: label, Disabled: disabled}, func(child *ui.Context) {
-			TraceIcon(child, traceChevronIcon)
-			TraceTitle(child, label)
-			TraceDescription(child, "2 pages")
-			TraceIcon(child, traceChevronIcon, TraceIconProps{Suffix: true})
+	disabled, activations := ui.NewSignal(false), 0
+	r := ui.NewTester(func() {
+		theme.Apply()
+		row := TraceLinkWith(url, TraceLineProps{Label: label, DisabledSource: disabled.Get}, func() {
+			TraceIcon(traceChevronIcon)
+			TraceTitle(label)
+			TraceDescription("2 pages")
+			TraceIcon(traceChevronIcon, TraceIconProps{Suffix: true})
 		})
-		if row.Changed() {
+		row.OnChange(func() {
 			activations++
-		}
+		})
 	}, 350, 100)
 	link := traceAccess(t, r, ui.RoleLink, label)
 	for _, node := range r.AccessAll() {
@@ -312,16 +313,16 @@ func TestTraceCompoundLinkActivatesAcrossNativeRow(t *testing.T) {
 		}
 	}
 	b := link.Bounds
-	r.ClickAt(b.X+5, b.Y+b.H/2)
-	r.ClickAt(b.X+b.W-5, b.Y+b.H/2)
+	r.ClickAt(ui.Point{X: b.X + 5, Y: b.Y + b.H/2})
+	r.ClickAt(ui.Point{X: b.X + b.W - 5, Y: b.Y + b.H/2})
 	r.Key(0, ui.KeySpace)
 	if activations != 2 || len(r.OpenedURLs()) != 2 {
 		t.Fatalf("the leading and trailing icon hit areas did not activate exactly once: %d / %v", activations, r.OpenedURLs())
 	}
 	r.Key(0, ui.KeyEnter)
-	disabled = true
+	disabled.Set(true)
 	r.Frame()
-	r.ClickAt(b.X+5, b.Y+b.H/2)
+	r.ClickAt(ui.Point{X: b.X + 5, Y: b.Y + b.H/2})
 	if activations != 3 || len(r.OpenedURLs()) != 3 || !traceAccess(t, r, ui.RoleLink, label).Disabled {
 		t.Fatalf("native Enter or disabled behavior was lost: %d / %v", activations, r.OpenedURLs())
 	}
@@ -330,28 +331,28 @@ func TestTraceCompoundLinkActivatesAcrossNativeRow(t *testing.T) {
 func TestTraceRunningTitleInheritsShimmerAndStopsWithoutPendingFrames(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
-			status := Running
-			r := ui.NewTester(func(c *ui.Context) {
+			status := ui.NewSignal(Running)
+			r := ui.NewTester(func() {
 				tokens := theme.Light()
 				if dark {
 					tokens = theme.Dark()
 				}
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					TraceLine(c, TraceLineProps{Status: status}, func(child *ui.Context) { TraceTitle(child, "Running native 字形 text") })
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					TraceLine(TraceLineProps{StatusSource: status.Get}, func() { TraceTitle("Running native 字形 text") })
 				})
 			}, 360, 100)
 			before := append([]byte(nil), r.Image().Pix...)
 			r.Advance(time.Second)
-			if bytes.Equal(before, r.Image().Pix) || !r.FramePending() {
+			if bytes.Equal(before, r.Image().Pix) || !r.FrameRequested() {
 				t.Fatal("default title did not inherit source running shimmer")
 			}
 			traceAccess(t, r, ui.RoleText, "Running native 字形 text")
-			status = Complete
+			status.Set(Complete)
 			r.Frame()
 			r.Advance(250 * time.Millisecond)
 			idle := append([]byte(nil), r.Image().Pix...)
 			r.Advance(3 * time.Second)
-			if !bytes.Equal(idle, r.Image().Pix) || r.FramePending() {
+			if !bytes.Equal(idle, r.Image().Pix) || r.FrameRequested() {
 				t.Fatal("completed trace title retained shimmer/timer")
 			}
 		})
@@ -360,23 +361,23 @@ func TestTraceRunningTitleInheritsShimmerAndStopsWithoutPendingFrames(t *testing
 
 func TestTracePendingAppliesSourceOpacityToWholeLine(t *testing.T) {
 	render := func(status TraceStatus, reference bool) *ui.Tester {
-		return ui.NewTesterWith(func(c *ui.Context) {
+		return ui.NewTesterWith(func() {
 			tokens := theme.Light()
-			tokens.Background = ui.RGB(20, 40, 60)
-			theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-				parent := ui.Column(c)
+			tokens.Background = s.RGB(20, 40, 60)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+				parent := ui.Column()
 				if reference {
-					parent.Opacity(.6)
+					parent.Style(s.Opacity(.6))
 				}
 				parent.Children(func() {
-					TraceLine(c, TraceLineProps{Status: status}, func(child *ui.Context) {
-						TraceIcon(child, traceChevronIcon)
-						TraceTitle(child, "Pending operation")
-						TraceDescription(child, "14s")
+					TraceLine(TraceLineProps{Status: status}, func() {
+						TraceIcon(traceChevronIcon)
+						TraceTitle("Pending operation")
+						TraceDescription("14s")
 					})
 				})
 			})
-		}, 360, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}, 360, 100, ui.TesterOptions{ReduceMotion: true})
 	}
 	actual, reference := render(Pending, false), render(Complete, true)
 	if !bytes.Equal(actual.Image().Pix, reference.Image().Pix) {
@@ -385,14 +386,14 @@ func TestTracePendingAppliesSourceOpacityToWholeLine(t *testing.T) {
 }
 
 func TestTraceErrorLinkHoverKeepsInheritedDestructiveColor(t *testing.T) {
-	r := ui.NewTesterWith(func(c *ui.Context) {
+	r := ui.NewTesterWith(func() {
 		tokens := theme.Light()
-		tokens.Destructive = ui.RGB(220, 10, 20)
-		tokens.Foreground = ui.RGB(10, 120, 220)
-		theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-			TraceLine(c, TraceLineProps{Status: Error}, func(child *ui.Context) { TraceLink(child, "Error documentation", "https://example.com/error") })
+		tokens.Destructive = s.RGB(220, 10, 20)
+		tokens.Foreground = s.RGB(10, 120, 220)
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+			TraceLine(TraceLineProps{Status: Error}, func() { TraceLink("Error documentation", "https://example.com/error") })
 		})
-	}, 400, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 100, ui.TesterOptions{ReduceMotion: true})
 	link := traceAccess(t, r, ui.RoleLink, "Error documentation")
 	redPixels := func() int {
 		count := 0
@@ -408,7 +409,7 @@ func TestTraceErrorLinkHoverKeepsInheritedDestructiveColor(t *testing.T) {
 		return count
 	}
 	before := redPixels()
-	r.Move(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
+	r.MoveTo(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2})
 	after := redPixels()
 	if before == 0 || after != before {
 		t.Fatalf("hover replaced inherited error color: red=%d->%d", before, after)
@@ -416,24 +417,24 @@ func TestTraceErrorLinkHoverKeepsInheritedDestructiveColor(t *testing.T) {
 }
 
 func TestTraceControlledCallbackReversalDoesNotReplayOrExposeContent(t *testing.T) {
-	open := false
+	open := ui.NewSignal(false)
 	calls := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Controlled", Trigger: func(child *ui.Context) { TraceTitle(child, "Controlled") }, OnOpenChange: func(next bool) { calls++; open = false }, Content: func(child *ui.Context) {
-			control.Input(child, new(string), control.InputProps{Label: "Must stay closed"})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		TraceCollapsible(open, TraceCollapsibleProps{Label: "Controlled", Trigger: func() { TraceTitle("Controlled") }, OnOpenChange: func(next bool) { calls++; open.Set(false) }, Content: func() {
+			control.Input(ui.NewSignal(""), control.InputProps{Label: "Must stay closed"})
 		}})
-	}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 180, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Controlled"); err != nil {
 		t.Fatal(err)
 	}
-	if open || calls != 1 || traceAccess(t, r, ui.RoleButton, "Controlled").Expanded {
+	if open.Get() || calls != 1 || traceAccess(t, r, ui.RoleButton, "Controlled").Expanded {
 		t.Fatal("callback reversal was overwritten or left native expanded state stale")
 	}
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Must stay closed"); ok {
 		t.Fatal("rejected controlled opening exposed content")
 	}
-	open = true
+	open.Set(true)
 	r.Frame()
 	if calls != 1 {
 		t.Fatal("programmatic controlled opening replayed onOpenChange")
@@ -442,10 +443,10 @@ func TestTraceControlledCallbackReversalDoesNotReplayOrExposeContent(t *testing.
 
 func TestTraceStructuredCallbackCanReplaceCompatibleMap(t *testing.T) {
 	state := TraceState{}
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		Trace(c, &state, []TraceStep{{ID: "controlled", Title: "Controlled map", Detail: "Hidden result", OnOpenChange: func(bool) { state.Expanded = map[string]bool{"controlled": false} }}})
-	}, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		Trace(&state, []TraceStep{{ID: "controlled", Title: "Controlled map", Detail: "Hidden result", OnOpenChange: func(bool) { state.Expanded = map[string]*ui.Signal[bool]{"controlled": ui.NewSignal(false)} }}})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Controlled map"); err != nil {
 		t.Fatal(err)
 	}
@@ -455,15 +456,15 @@ func TestTraceStructuredCallbackCanReplaceCompatibleMap(t *testing.T) {
 }
 
 func TestTraceKeepMountedAutoFocusIsLazyAndCannotReclaimClosedFocus(t *testing.T) {
-	open := false
-	draft := ""
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Outside")
-		TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Autofocus", KeepMounted: true, Trigger: func(child *ui.Context) { TraceTitle(child, "Autofocus") }, Content: func(child *ui.Context) {
-			control.Input(child, &draft, control.InputProps{Label: "Auto draft"}).AutoFocus()
+	open := ui.NewSignal(false)
+	draft := ui.NewSignal("")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Button("Outside")
+		TraceCollapsible(open, TraceCollapsibleProps{Label: "Autofocus", KeepMounted: true, Trigger: func() { TraceTitle("Autofocus") }, Content: func() {
+			control.Input(draft, control.InputProps{Label: "Auto draft"}).AutoFocus()
 		}})
-	}, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: true})
 	if r.Focused("Auto draft") {
 		t.Fatal("closed keep-mounted autofocus stole focus")
 	}
@@ -473,7 +474,7 @@ func TestTraceKeepMountedAutoFocusIsLazyAndCannotReclaimClosedFocus(t *testing.T
 	if !r.Focused("Auto draft") {
 		t.Fatal("initial open failed to autofocus actual native content")
 	}
-	open = false
+	open.Set(false)
 	r.Frame()
 	r.Frame()
 	if !r.Focused("Autofocus") {
@@ -483,19 +484,19 @@ func TestTraceKeepMountedAutoFocusIsLazyAndCannotReclaimClosedFocus(t *testing.T
 
 func TestTraceAncestorFontAndSemanticMetadataSurviveCompoundScopes(t *testing.T) {
 	render := func(trace bool) *ui.Tester {
-		return ui.NewTesterWith(func(c *ui.Context) {
+		return ui.NewTesterWith(func() {
 			tokens := theme.Light()
-			tokens.MutedForeground = ui.RGB(30, 80, 140)
+			tokens.MutedForeground = s.RGB(30, 80, 140)
 			native := tokens.Theme()
 			native.Font = "monospace"
-			ui.Themed(c, native).Fill().Background(tokens.Background).Font("serif").Children(func() {
+			ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Font("serif")).Children(func() {
 				if trace {
-					TraceLine(c, TraceLineProps{}, func(child *ui.Context) { TraceTitle(child, "iii WWW 014") })
+					TraceLine(TraceLineProps{}, func() { TraceTitle("iii WWW 014") })
 				} else {
-					ui.Text(c, "iii WWW 014").FontSize(14).LineHeight(10.0 / 7).TextColor(tokens.MutedForeground).SingleLine()
+					ui.Text("iii WWW 014").Style(s.FontSize(14), s.LineHeight(10.0/7), s.TextColor(tokens.MutedForeground), s.SingleLine(true))
 				}
 			})
-		}, 400, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}, 400, 100, ui.TesterOptions{ReduceMotion: true})
 	}
 	actual, reference := render(true), render(false)
 	if !bytes.Equal(actual.Image().Pix, reference.Image().Pix) {
@@ -504,13 +505,13 @@ func TestTraceAncestorFontAndSemanticMetadataSurviveCompoundScopes(t *testing.T)
 }
 
 func TestTraceCompoundSlotsPreserveAncestorFont(t *testing.T) {
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Font("monospace").Children(func() {
-			TraceLine(c, TraceLineProps{}, func(c *ui.Context) { TraceTitle(c, "iii WWW 014").Label("Trace sample") })
-			ui.Text(c, "iii WWW 014").FontSize(14).LineHeight(10.0 / 7).AlignSelf(ui.Start).SingleLine().Label("Inherited sample")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Font("monospace")).Children(func() {
+			TraceLine(TraceLineProps{}, func() { TraceTitle("iii WWW 014").Label("Trace sample") })
+			ui.Text("iii WWW 014").Style(s.FontSize(14), s.LineHeight(10.0/7), s.AlignSelf(s.Start), s.SingleLine(true)).Label("Inherited sample")
 		})
-	}, 400, 160, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 160, ui.TesterOptions{ReduceMotion: true})
 	actual, _ := r.Find("Trace sample")
 	want, _ := r.Find("Inherited sample")
 	if math.Abs(float64(actual.W-want.W)) > .1 {
@@ -525,56 +526,53 @@ func TestTraceCompoundFamilyAndWeightMatchInheritedNativePixels(t *testing.T) {
 				for _, slot := range []string{"line", "link", "content", "action"} {
 					t.Run(fmt.Sprintf("%s/%d/fluent%v/%s", family, weight, fluent, slot), func(t *testing.T) {
 						render := func(actual bool) *ui.Tester {
-							return ui.NewTesterWith(func(c *ui.Context) {
-								theme.Apply(c)
-								tokens := theme.TokensOf(c)
-								parent := ui.Column(c).Fill().Font("system-ui").FontWeight(400).Background(tokens.Background)
+							return ui.NewTesterWith(func() {
+								theme.Apply()
+								tokens := theme.TokensOf()
+								parent := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Font("system-ui"), s.FontWeight(400), s.Background(tokens.Background))
 								if !fluent {
-									parent.Font(family).FontWeight(weight)
+									parent.Style(s.Font(family), s.FontWeight(s.Weight(weight)))
 								}
 								parent.Children(func() {
 									var element ui.Element
-									sourceLine := func(c *ui.Context) ui.Element {
-										return ui.Row(c).AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).Gap(8).AlignItems(ui.Center).
-											FontSize(14).LineHeight(10.0 / 7).TextColor(tokens.MutedForeground).Children(func() {
-											ui.Text(c, "iii WWW 014").MinWidth(0).Shrink(1).SingleLine()
-											ui.Text(c, "+48 −12").FontSize(14).LineHeight(10.0 / 7).TextColor(tokens.MutedForeground.Alpha(.7)).FontFeatures("tnum").Shrink(0).SingleLine()
+									sourceLine := func() ui.Element {
+										return ui.Row().Style(s.AlignSelf(s.Start), s.Shrink(1), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.FontSize(14), s.LineHeight(10.0/7), s.TextColor(tokens.MutedForeground)).Children(func() {
+											ui.Text("iii WWW 014").Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
+											ui.Text("+48 −12").Style(s.FontSize(14), s.LineHeight(10.0/7), s.TextColor(tokens.MutedForeground.Alpha(.7)), s.FontFeatures("tnum"), s.NoShrink(true), s.SingleLine(true))
 										})
 									}
-									lineSlots := func(c *ui.Context) { TraceTitle(c, "iii WWW 014"); TraceDescription(c, "+48 −12") }
+									lineSlots := func() { TraceTitle("iii WWW 014"); TraceDescription("+48 −12") }
 									switch slot {
 									case "line":
 										if actual {
-											element = TraceLine(c, TraceLineProps{}, lineSlots)
+											element = TraceLine(TraceLineProps{}, lineSlots)
 										} else {
-											element = sourceLine(c)
+											element = sourceLine()
 										}
 									case "link":
 										if actual {
-											element = TraceLink(c, "iii WWW 014", "https://example.com")
+											element = TraceLink("iii WWW 014", "https://example.com")
 										} else {
-											element = ui.Link(c, "iii WWW 014", "https://example.com").FontSize(14).LineHeight(10.0 / 7).TextColor(tokens.MutedForeground).MinWidth(0).Shrink(1).SingleLine()
+											element = ui.Link("iii WWW 014", "https://example.com").Style(s.FontSize(14), s.LineHeight(10.0/7), s.TextColor(tokens.MutedForeground), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 										}
 									case "content":
 										if actual {
-											element = TraceCollapsibleContent(c, func(c *ui.Context) { ui.Text(c, "iii WWW 014") })
+											element = TraceCollapsibleContent(func() { ui.Text("iii WWW 014") })
 										} else {
-											element = ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Margin(8, 0, 4, 7).BorderWidth(0, 0, 0, 1).BorderColor(tokens.Border).
-												Padding(0, 4, 0, 16).LineHeight(1.625).TextColor(tokens.MutedForeground).Children(func() { ui.Text(c, "iii WWW 014") })
+											element = ui.Column().Style(s.AlignSelf(s.Stretch), s.MinWidth(0), s.NoShrink(true), s.Margin(8, 0, 4, 7), s.BorderColor(tokens.Border), s.Padding(0, 4, 0, 16), s.LineHeight(1.625), s.TextColor(tokens.MutedForeground), s.BorderWidth(0, 0, 0, 1)).Children(func() { ui.Text("iii WWW 014") })
 										}
 									case "action":
 										if actual {
-											element = TraceAction(c, TraceLineProps{Label: "Native action"}, lineSlots)
+											element = TraceAction(TraceLineProps{Label: "Native action"}, lineSlots)
 										} else {
-											element = ui.ButtonBase(c).Row().AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).Radius(tokens.RadiusMD()).
-												DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer).Label("Native action").Gap(0).Children(func() { sourceLine(c) })
+											element = ui.ButtonBase().Style(s.Direction(s.Horizontal), s.AlignSelf(s.Start), s.Shrink(1), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Align(s.Center), s.Radius(tokens.RadiusMD()), s.Cursor(s.CursorPointer), s.Gap(0)).DimDisabled(false).FocusRing(false).Label("Native action").Children(func() { sourceLine() })
 										}
 									}
 									if fluent {
-										element.Font(family).FontWeight(weight)
+										element.Style(s.Font(family), s.FontWeight(s.Weight(weight)))
 									}
 								})
-							}, 400, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+							}, 400, 120, ui.TesterOptions{ReduceMotion: true})
 						}
 						actual, reference := render(true), render(false)
 						if !bytes.Equal(actual.Image().Pix, reference.Image().Pix) {
@@ -589,7 +587,7 @@ func TestTraceCompoundFamilyAndWeightMatchInheritedNativePixels(t *testing.T) {
 						if _, ok := actual.AccessByRole(role, label); !ok {
 							t.Fatal("inherited glyph styling lost native accessibility")
 						}
-						if actual.FramePending() {
+						if actual.FrameRequested() {
 							t.Fatal("static inherited text retained animation work")
 						}
 					})
@@ -603,42 +601,41 @@ func TestTracePrimitiveTypographyInheritsNativeSizeAndLineHeight(t *testing.T) {
 	for _, slot := range []string{"description", "content", "fluent line"} {
 		t.Run(slot, func(t *testing.T) {
 			render := func(actual bool) *ui.Tester {
-				return ui.NewTesterWith(func(c *ui.Context) {
-					theme.Apply(c)
-					tokens := theme.TokensOf(c)
-					ui.Column(c).Fill().Font("monospace").FontSize(22).FontWeight(700).LineHeight(2).Background(tokens.Background).Children(func() {
+				return ui.NewTesterWith(func() {
+					theme.Apply()
+					tokens := theme.TokensOf()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Font("monospace"), s.FontSize(22), s.FontWeight(700), s.LineHeight(2), s.Background(tokens.Background)).Children(func() {
 						switch slot {
 						case "description":
 							if actual {
-								TraceDescription(c, "003.25 seconds")
+								TraceDescription("003.25 seconds")
 							} else {
-								ui.Text(c, "003.25 seconds").TextColor(tokens.MutedForeground.Alpha(.7)).FontFeatures("tnum").Shrink(0).SingleLine()
+								ui.Text("003.25 seconds").Style(s.TextColor(tokens.MutedForeground.Alpha(.7)), s.FontFeatures("tnum"), s.NoShrink(true), s.SingleLine(true))
 							}
 						case "content":
 							if actual {
-								TraceCollapsibleContent(c, func(c *ui.Context) { ui.Text(c, "Inherited native panel") })
+								TraceCollapsibleContent(func() { ui.Text("Inherited native panel") })
 							} else {
-								ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Margin(8, 0, 4, 7).BorderWidth(0, 0, 0, 1).BorderColor(tokens.Border).
-									Padding(0, 4, 0, 16).LineHeight(1.625).TextColor(tokens.MutedForeground).Children(func() { ui.Text(c, "Inherited native panel") })
+								ui.Column().Style(s.AlignSelf(s.Stretch), s.MinWidth(0), s.NoShrink(true), s.Margin(8, 0, 4, 7), s.BorderColor(tokens.Border), s.Padding(0, 4, 0, 16), s.LineHeight(1.625), s.TextColor(tokens.MutedForeground), s.BorderWidth(0, 0, 0, 1)).Children(func() { ui.Text("Inherited native panel") })
 							}
 						case "fluent line":
 							if actual {
-								TraceLine(c, TraceLineProps{}, func(c *ui.Context) { TraceTitle(c, "Glyphs"); TraceDescription(c, "14s") }).FontSize(22)
+								TraceLine(TraceLineProps{}, func() { TraceTitle("Glyphs"); TraceDescription("14s") }).Style(s.FontSize(22))
 							} else {
-								ui.Row(c).AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).Gap(8).AlignItems(ui.Center).FontSize(22).LineHeight(10.0 / 7).TextColor(tokens.MutedForeground).Children(func() {
-									ui.Text(c, "Glyphs").MinWidth(0).Shrink(1).SingleLine()
-									ui.Text(c, "14s").TextColor(tokens.MutedForeground.Alpha(.7)).FontFeatures("tnum").Shrink(0).SingleLine()
+								ui.Row().Style(s.AlignSelf(s.Start), s.Shrink(1), s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.FontSize(22), s.LineHeight(10.0/7), s.TextColor(tokens.MutedForeground)).Children(func() {
+									ui.Text("Glyphs").Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
+									ui.Text("14s").Style(s.TextColor(tokens.MutedForeground.Alpha(.7)), s.FontFeatures("tnum"), s.NoShrink(true), s.SingleLine(true))
 								})
 							}
 						}
 					})
-				}, 500, 160, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				}, 500, 160, ui.TesterOptions{ReduceMotion: true})
 			}
 			actual, reference := render(true), render(false)
 			if !bytes.Equal(actual.Image().Pix, reference.Image().Pix) {
 				t.Fatal("primitive reset inherited22DIP size, native line height or bold glyphs")
 			}
-			if actual.FramePending() {
+			if actual.FrameRequested() {
 				t.Fatal("inherited static primitive retained animation work")
 			}
 		})
@@ -646,52 +643,52 @@ func TestTracePrimitiveTypographyInheritsNativeSizeAndLineHeight(t *testing.T) {
 }
 
 func TestTraceDisabledNativeTriggerAndActionIgnorePointerAndKeys(t *testing.T) {
-	open := false
+	open := ui.NewSignal(false)
 	calls := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Disabled disclosure", Disabled: true, Trigger: func(child *ui.Context) { TraceTitle(child, "Disabled disclosure") }, Content: func(child *ui.Context) { ui.Text(child, "Hidden") }, OnOpenChange: func(bool) { calls++ }})
-		if TraceAction(c, TraceLineProps{Label: "Disabled action", Disabled: true}, func(child *ui.Context) { TraceTitle(child, "Disabled action") }).Clicked() {
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		TraceCollapsible(open, TraceCollapsibleProps{Label: "Disabled disclosure", Disabled: true, Trigger: func() { TraceTitle("Disabled disclosure") }, Content: func() { ui.Text("Hidden") }, OnOpenChange: func(bool) { calls++ }})
+		TraceAction(TraceLineProps{Label: "Disabled action", Disabled: true}, func() { TraceTitle("Disabled action") }).OnClick(func() {
 			calls++
-		}
-	}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		})
+	}, 400, 180, ui.TesterOptions{ReduceMotion: true})
 	for _, name := range []string{"Disabled disclosure", "Disabled action"} {
 		a := traceAccess(t, r, ui.RoleButton, name)
 		if !a.Disabled {
 			t.Fatal("native disabled state missing")
 		}
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Key(0, ui.KeyEnter)
 		r.Key(0, ui.KeySpace)
 	}
-	if open || calls != 0 || r.HasText("Hidden") {
+	if open.Get() || calls != 0 || r.HasText("Hidden") {
 		t.Fatal("disabled native controls accepted input")
 	}
 }
 
 func TestTraceTitleExplicitStatusAndScopeRestorationDoNotShimmer(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceLine(c, TraceLineProps{Status: Running}, func(child *ui.Context) { TraceTitle(child, "Explicit normal", TraceTitleProps{Status: Complete}) })
-		TraceTitle(c, "Outside line")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TraceLine(TraceLineProps{Status: Running}, func() { TraceTitle("Explicit normal", TraceTitleProps{Status: Complete}) })
+		TraceTitle("Outside line")
 	}, 400, 180)
 	before := append([]byte(nil), r.Image().Pix...)
 	r.Advance(3 * time.Second)
-	if !bytes.Equal(before, r.Image().Pix) || r.FramePending() {
+	if !bytes.Equal(before, r.Image().Pix) || r.FrameRequested() {
 		t.Fatal("explicit status or numeric scope restoration leaked running shimmer")
 	}
 }
 
 func TestTraceEmptySlotsDoNotInjectTextLineHeight(t *testing.T) {
 	var h float32
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceLine(c, TraceLineProps{}, func(child *ui.Context) { TraceTitle(child, ""); TraceDescription(child, "") }).Draw(func(_ *ui.Painter, bounds ui.Rect) { h = bounds.H })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TraceLine(TraceLineProps{}, func() { TraceTitle(""); TraceDescription("") }).Draw(func(_ *ui.Painter, bounds ui.Rect) { h = bounds.H })
 	}, 400, 180)
 	if h != 0 {
 		t.Fatalf("empty source spans injected line height: %g", h)
 	}
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("empty slots left animation work")
 	}
 }
@@ -699,14 +696,14 @@ func TestTraceEmptySlotsDoNotInjectTextLineHeight(t *testing.T) {
 func TestTraceContentPhysicalBorderAndPaddingPixelsInRTL(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			open := true
+			open := ui.NewSignal(true)
 			tokens := theme.Light()
-			tokens.Border = ui.RGB(220, 20, 70)
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Panel", Trigger: func(child *ui.Context) { TraceTitle(child, "Panel") }, Content: func(child *ui.Context) { ui.Box(child).FillWidth().Height(30).Background(ui.RGB(20, 80, 180)) }})
+			tokens.Border = s.RGB(220, 20, 70)
+			r := ui.NewTesterWith(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					TraceCollapsible(open, TraceCollapsibleProps{Label: "Panel", Trigger: func() { TraceTitle("Panel") }, Content: func() { ui.Box().Style(s.Width(s.Fill), s.Height(30), s.Background(s.RGB(20, 80, 180))) }})
 				})
-			}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 400, 180, ui.TesterOptions{ReduceMotion: true})
 			r.SetDirection(direction)
 			trigger := traceAccess(t, r, ui.RoleButton, "Panel")
 			y := int(trigger.Bounds.Y + trigger.Bounds.H + 10)
@@ -722,17 +719,17 @@ func TestTraceContentPhysicalBorderAndPaddingPixelsInRTL(t *testing.T) {
 }
 
 func TestTraceNativeActionTitleHoverInterpolatesSourceColor(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
 		tokens := theme.Light()
-		tokens.MutedForeground = ui.RGB(30, 70, 120)
-		tokens.Foreground = ui.RGB(220, 80, 20)
-		theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-			TraceAction(c, TraceLineProps{Label: "Hover action"}, func(child *ui.Context) { TraceTitle(child, "MMMM native glyphs") })
+		tokens.MutedForeground = s.RGB(30, 70, 120)
+		tokens.Foreground = s.RGB(220, 80, 20)
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+			TraceAction(TraceLineProps{Label: "Hover action"}, func() { TraceTitle("MMMM native glyphs") })
 		})
 	}, 400, 160)
 	before := append([]byte(nil), r.Image().Pix...)
 	action := traceAccess(t, r, ui.RoleButton, "Hover action")
-	r.Move(action.Bounds.X+action.Bounds.W/2, action.Bounds.Y+action.Bounds.H/2)
+	r.MoveTo(ui.Point{X: action.Bounds.X + action.Bounds.W/2, Y: action.Bounds.Y + action.Bounds.H/2})
 	r.Advance(75 * time.Millisecond)
 	middle := append([]byte(nil), r.Image().Pix...)
 	r.Advance(100 * time.Millisecond)
@@ -743,33 +740,33 @@ func TestTraceNativeActionTitleHoverInterpolatesSourceColor(t *testing.T) {
 }
 
 func TestTraceDynamicOffscreenContentUsesFreshNaturalHeight(t *testing.T) {
-	open := true
-	height := float32(40)
+	open := ui.NewSignal(true)
+	height := ui.NewSignal(float32(40))
 	var trace layouttest.BoundsProbe
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Children(func() {
-			ui.Box(c).Height(500).Shrink(0)
-			root := TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Offscreen", KeepMounted: true, Trigger: func(child *ui.Context) { TraceTitle(child, "Offscreen") }, Content: func(child *ui.Context) { ui.Box(child).Height(height).Shrink(0) }}).Role(ui.RoleGroup).Label("Offscreen trace")
-			trace.Bind(c, root)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.Height(500), s.NoShrink(true))
+			root := TraceCollapsible(open, TraceCollapsibleProps{Label: "Offscreen", KeepMounted: true, Trigger: func() { TraceTitle("Offscreen") }, Content: func() { ui.Box().Style(s.Height(height.Get), s.NoShrink(true)) }}).Role(ui.RoleGroup).Label("Offscreen trace")
+			trace.Bind(root)
 		})
 	}, 400, 240)
-	height = 240
+	height.Set(240)
 	r.Frame()
 	full := trace.Bounds().H
 	if math.Abs(float64(full-272)) > .1 {
 		t.Fatalf("offscreen open natural height=%g want272", full)
 	}
-	open = false
+	open.Set(false)
 	r.Frame()
 	r.Advance(100 * time.Millisecond)
 	middle := trace.Bounds().H
 	if middle <= 20 || middle >= full {
 		t.Fatalf("offscreen closing did not use newly measured height: %g", middle)
 	}
-	open = true
+	open.Set(true)
 	r.Frame()
-	height = 320
+	height.Set(320)
 	r.Frame()
 	r.Advance(250 * time.Millisecond)
 	if got := trace.Bounds().H; math.Abs(float64(got-352)) > .1 {
@@ -778,40 +775,40 @@ func TestTraceDynamicOffscreenContentUsesFreshNaturalHeight(t *testing.T) {
 }
 
 func TestTraceLateSecondDisclosureDoesNotPingPongIdleFrames(t *testing.T) {
-	first, second := true, true
-	late := false
+	first, second := ui.NewSignal(true), ui.NewSignal(true)
+	late := ui.NewSignal(false)
 	builds := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
+	r := ui.NewTesterWith(func() {
+		c := ui.Current()
 		builds++
-		theme.Apply(c)
-		services := c.Services()
-		TraceGroup(c, func(group *ui.Context) {
-			TraceCollapsible(group.Key("first"), &first, TraceCollapsibleProps{Label: "First", Trigger: func(child *ui.Context) { TraceTitle(child, "First") }, Content: func(child *ui.Context) { ui.Box(child).Height(40) }}).Draw(func(_ *ui.Painter, _ ui.Rect) {
-				if !late {
-					late = true
-					services.Invalidate()
+		theme.Apply()
+		TraceGroup(func() {
+			TraceCollapsible(first, TraceCollapsibleProps{Label: "First", Trigger: func() { TraceTitle("First") }, Content: func() { ui.Box().Style(s.Height(40)) }}).Draw(func(_ *ui.Painter, _ ui.Rect) {
+				if !late.Peek() {
+					c.Post(func() { late.Set(true) })
 				}
 			})
-			if late {
-				TraceCollapsible(group.Key("second"), &second, TraceCollapsibleProps{Label: "Second", Trigger: func(child *ui.Context) { TraceTitle(child, "Second") }, Content: func(child *ui.Context) { ui.Box(child).Height(70) }})
-			}
+			ui.Show(late, func() {
+				TraceCollapsible(second, TraceCollapsibleProps{Label: "Second", Trigger: func() { TraceTitle("Second") }, Content: func() { ui.Box().Style(s.Height(70)) }})
+			})
 		})
-	}, 400, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	if builds >= 20 || r.FramePending() {
-		t.Fatalf("independent disclosures ping-ponged correction frames: builds=%d pending=%v", builds, r.FramePending())
+	}, 400, 240, ui.TesterOptions{ReduceMotion: true})
+	r.Advance(80 * time.Millisecond)
+	if builds != 1 || r.FrameRequested() {
+		t.Fatalf("independent disclosures ping-ponged correction frames: builds=%d pending=%v", builds, r.FrameRequested())
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("static multi-Trace view did not remain idle")
 	}
 }
 
 func TestTraceEmptyContentMarginsStillAnimate(t *testing.T) {
-	open := false
+	open := ui.NewSignal(false)
 	var height float32
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Empty details", Trigger: func(child *ui.Context) { TraceTitle(child, "Empty details") }, Content: func(*ui.Context) {}}).Draw(func(_ *ui.Painter, b ui.Rect) { height = b.H })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TraceCollapsible(open, TraceCollapsibleProps{Label: "Empty details", Trigger: func() { TraceTitle("Empty details") }, Content: func() {}}).Draw(func(_ *ui.Painter, b ui.Rect) { height = b.H })
 	}, 400, 180)
 	if err := r.Click("Empty details"); err != nil {
 		t.Fatal(err)
@@ -827,12 +824,12 @@ func TestTraceEmptyContentMarginsStillAnimate(t *testing.T) {
 }
 
 func TestTraceNestedDuplicateIDsKeepIndependentOpenState(t *testing.T) {
-	state := TraceState{Expanded: map[string]bool{"first": true, "second": true}}
+	state := TraceState{Expanded: map[string]*ui.Signal[bool]{"first": ui.NewSignal(true), "second": ui.NewSignal(true)}}
 	steps := []TraceStep{
 		{ID: "first", Title: "First branch", Children: []TraceStep{{ID: "shared", Title: "First child", Detail: "First details"}}},
 		{ID: "second", Title: "Second branch", Children: []TraceStep{{ID: "shared", Title: "Second child", Detail: "Second details"}}},
 	}
-	r := ui.NewTesterWith(func(c *ui.Context) { theme.Apply(c); Trace(c, &state, steps) }, 500, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() { theme.Apply(); Trace(&state, steps) }, 500, 400, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("First child"); err != nil {
 		t.Fatal(err)
 	}
@@ -842,29 +839,29 @@ func TestTraceNestedDuplicateIDsKeepIndependentOpenState(t *testing.T) {
 }
 
 func TestTraceScaledDisclosureUsesLayoutHeightAndSettles(t *testing.T) {
-	open := false
+	open := ui.NewSignal(false)
 	var actual ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TraceCollapsible(c, &open, TraceCollapsibleProps{Label: "Scaled details", KeepMounted: true,
-			Trigger: func(c *ui.Context) { TraceTitle(c, "Scaled details") },
-			Content: func(c *ui.Context) { ui.Box(c).Height(80).Shrink(0) },
-		}).Scale(.75, .75).Draw(func(_ *ui.Painter, bounds ui.Rect) { actual = bounds })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TraceCollapsible(open, TraceCollapsibleProps{Label: "Scaled details", KeepMounted: true,
+			Trigger: func() { TraceTitle("Scaled details") },
+			Content: func() { ui.Box().Style(s.Height(80), s.NoShrink(true)) },
+		}).Style(s.Scale(.75)).Draw(func(_ *ui.Painter, bounds ui.Rect) { actual = bounds })
 	}, 400, 250)
-	open = true
+	open.Set(true)
 	r.Frame()
 	r.Advance(100 * time.Millisecond)
 	if actual.H <= 20 || actual.H >= 112 {
 		t.Fatalf("scaled opening did not animate true layout height: %v", actual)
 	}
 	r.Advance(150 * time.Millisecond)
-	if math.Abs(float64(actual.H-112)) > .1 || r.FramePending() {
-		t.Fatalf("scaled open disclosure did not settle: height=%v frame=%v", actual.H, r.FramePending())
+	if math.Abs(float64(actual.H-112)) > .1 || r.FrameRequested() {
+		t.Fatalf("scaled open disclosure did not settle: height=%v frame=%v", actual.H, r.FrameRequested())
 	}
-	open = false
+	open.Set(false)
 	r.Frame()
 	r.Advance(250 * time.Millisecond)
-	if math.Abs(float64(actual.H-20)) > .1 || r.FramePending() {
-		t.Fatalf("scaled close did not settle: height=%v frame=%v", actual.H, r.FramePending())
+	if math.Abs(float64(actual.H-20)) > .1 || r.FrameRequested() {
+		t.Fatalf("scaled close did not settle: height=%v frame=%v", actual.H, r.FrameRequested())
 	}
 }

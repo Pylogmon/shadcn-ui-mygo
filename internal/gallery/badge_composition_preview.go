@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -12,13 +13,12 @@ import (
 // Application values and public native state only. All content and callbacks
 // are constructed by the current view; no Context or Element survives a frame.
 type badgeCompositionPreviewState struct {
-	ready, native            bool
-	recipe, language, action string
-	popupError               string
-	router                   *ui.Router
-	longScroll               ui.ScrollState
-	activations              int
-	lastVariant              display.BadgeVariant
+	sourceRecipePicker
+	action      *ui.Signal[string]
+	router      *ui.Router
+	longScroll  *ui.ScrollState
+	activations int
+	lastVariant display.BadgeVariant
 }
 
 var badgeCompositionRecipes = []control.Option{
@@ -38,49 +38,22 @@ var badgeCompositionRecipes = []control.Option{
 	{Value: "create-colors", Label: "Create: Custom Colors"},
 }
 
-func (p *badgeCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
+func (p *badgeCompositionPreviewState) view(h *desktop.Host, native bool) {
+	if p.router == nil {
+		// Keep the example's hash-only links on their native local route.
+		p.router = ui.NewRouter("/badge-examples")
+		p.router.Transition = ui.PageNone
 	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-	// The original source links are hash-only targets. A native Router consumes
-	// their real hrefs locally rather than passing a browser fragment to the OS.
-	p.router = ui.NewRouter("/badge-examples")
-	p.router.Transition = ui.TransitionNone
-}
-
-func (p *badgeCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
-	}
-}
-
-func (p *badgeCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			h.Close("source-badge-config")
-			h.Close("source-badge-language")
-		}
-		p.native, p.popupError = native, ""
-	}
-	p.router.View(c, func(_ *ui.Route) {
-		display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Badge compositions")}, display.CardSlots{
-			Title: tr(c, "Badge compositions"), Description: tr(c, "Source variants, icons, loading cues and native links."),
-			Content: func(child *ui.Context) {
-				p.choose(child, h, native, "source-badge-config", &p.recipe, control.SelectProps{Label: tr(child, "Badge configuration"), Options: localizedOptions(child, badgeCompositionRecipes)})
-				if p.recipe == "rtl" {
-					p.choose(child, h, native, "source-badge-language", &p.language, control.SelectProps{Label: tr(child, "Badge language"), Options: localizedOptions(child, statusLanguages())})
-				}
-				p.draw(child.Key(p.recipe))
-				if p.action != "" {
-					ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus).Label(tr(child, p.action))
-				}
-				if p.popupError != "" {
-					ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-				}
+	action := signalField(&p.action)
+	p.router.View(func(_ *ui.Route) {
+		display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Badge compositions")}, display.CardSlots{
+			Title: tr("Badge compositions"), Description: tr("Source variants, icons, loading cues and native links."),
+			Content: func() {
+				p.sourceRecipePicker.content(h, native, "source-badge", "Badge configuration", "Badge language", badgeCompositionRecipes, p.draw)
+				label := func() string { return tr(action.Get()) }
+				ui.Show(func() bool { return action.Get() != "" }, func() {
+					ui.Text(label).Style(s.FontSize(13)).Role(ui.RoleStatus).Label(label)
+				})
 			},
 		})
 	})
@@ -116,17 +89,17 @@ func badgeSourceWords(language string) [6]string {
 }
 
 func (p *badgeCompositionPreviewState) specs() []badgeSourceSpec {
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "demo", "rtl":
 		words := badgeSourceWords("en")
-		if p.recipe == "rtl" {
-			words = badgeSourceWords(p.language)
+		if signalField(&p.recipe).Get() == "rtl" {
+			words = badgeSourceWords(signalField(&p.language).Get())
 		}
 		result := []badgeSourceSpec{
 			{text: words[0]}, {text: words[1], variant: display.BadgeSecondary},
 			{text: words[2], variant: display.BadgeSoft}, {text: words[3], variant: display.BadgeOutline},
 		}
-		if p.recipe == "rtl" {
+		if signalField(&p.recipe).Get() == "rtl" {
 			result = append(result, badgeSourceSpec{text: words[4], variant: display.BadgeSecondary, icon: outlined.Verified()}, badgeSourceSpec{text: words[5], variant: display.BadgeOutline, endIcon: outlined.Bookmark()})
 		}
 		return result
@@ -138,7 +111,7 @@ func (p *badgeCompositionPreviewState) specs() []badgeSourceSpec {
 		return []badgeSourceSpec{{text: "Open Link", url: "#link", endIcon: outlined.ArrowOutward()}}
 	case "colors", "create-colors":
 		result := []badgeSourceSpec{}
-		if p.recipe == "create-colors" {
+		if signalField(&p.recipe).Get() == "create-colors" {
 			for i, name := range []string{"blue", "green", "sky", "purple"} {
 				result = append(result, badgeSourceSpec{text: []string{"Blue", "Green", "Sky", "Purple"}[i], palette: name, solid: true})
 			}
@@ -158,11 +131,11 @@ func (p *badgeCompositionPreviewState) specs() []badgeSourceSpec {
 	default:
 		result := []badgeSourceSpec{}
 		for i, variant := range badgeSourceVariants {
-			if p.recipe == "variants" && i == 5 {
+			if signalField(&p.recipe).Get() == "variants" && i == 5 {
 				break
 			}
 			spec := badgeSourceSpec{text: variant.text, variant: variant.variant}
-			switch p.recipe {
+			switch signalField(&p.recipe).Get() {
 			case "create-icon-left":
 				spec.icon = outlined.Verified()
 			case "create-icon-right":
@@ -176,7 +149,7 @@ func (p *badgeCompositionPreviewState) specs() []badgeSourceSpec {
 	}
 }
 
-func badgeSourceColors(palette string, solid, dark bool) (ui.Color, ui.Color) {
+func badgeSourceColors(palette string, solid, dark bool) (s.Color, s.Color) {
 	background, foreground := 50, 700
 	if solid {
 		background, foreground = 600, 50
@@ -188,13 +161,13 @@ func badgeSourceColors(palette string, solid, dark bool) (ui.Color, ui.Color) {
 	return bg, fg
 }
 
-func (p *badgeCompositionPreviewState) badge(c *ui.Context, spec badgeSourceSpec) {
+func (p *badgeCompositionPreviewState) badge(spec badgeSourceSpec) {
 	props := display.BadgeProps{Variant: spec.variant, Icon: spec.icon, EndIcon: spec.endIcon, URL: spec.url, Busy: spec.spinnerStart || spec.spinnerEnd}
 	if spec.variant == display.BadgeSoft {
 		// Fixed source recipes retain their original Destructive appearance.
-		props.Color = &theme.TokensOf(c).Destructive
+		props.Color = &theme.TokensOf().Destructive
 	}
-	spinner := func(child *ui.Context) { display.Spinner(child, display.SpinnerProps{Size: 12, Decorative: true}) }
+	spinner := func() { display.Spinner(display.SpinnerProps{Size: 12, Decorative: true}) }
 	if spec.spinnerStart {
 		props.Leading = spinner
 	}
@@ -203,37 +176,34 @@ func (p *badgeCompositionPreviewState) badge(c *ui.Context, spec badgeSourceSpec
 	}
 	if spec.url != "" {
 		props.OnActivate = func() {
-			p.action = "Local badge action: " + spec.text
+			p.action.Set("Local badge action: " + spec.text)
 			p.activations++
 			p.lastVariant = spec.variant
 		}
 	}
-	b := display.BadgeWith(c, tr(c, spec.text), props)
+	b := display.BadgeWith(tr(spec.text), props)
 	if spec.palette != "" {
-		bg, fg := badgeSourceColors(spec.palette, spec.solid, theme.TokensOf(c).Dark)
-		b.Background(bg).TextColor(fg)
+		bg, fg := badgeSourceColors(spec.palette, spec.solid, theme.TokensOf().Dark)
+		b.Style(s.Background(bg), s.TextColor(fg))
 	}
 }
 
-func (p *badgeCompositionPreviewState) draw(c *ui.Context) {
-	if p.recipe == "create-long-text" {
+func (p *badgeCompositionPreviewState) draw() {
+	if signalField(&p.recipe).Get() == "create-long-text" {
 		// Source Badge is shrink-0/whitespace-nowrap. Keep that complete string
 		// reachable in a narrow native parent rather than clipping its label.
-		ui.ScrollHorizontal(c).FillWidth().MinWidth(0).Height(28).TrackScroll(&p.longScroll).Role(ui.RoleRegion).Label(tr(c, "Long badge viewport")).Children(func() {
-			p.badge(c, p.specs()[0])
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0), s.Height(28)).TrackScroll(scrollState(&p.longScroll)).Role(ui.RoleRegion).Label(tr("Long badge viewport")).Children(func() {
+			p.badge(p.specs()[0])
 		})
 		return
 	}
-	row := ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(8)
-	if p.recipe == "demo" || p.recipe == "rtl" {
-		row.Justify(ui.Center)
-	}
-	if p.recipe == "rtl" {
-		row.Direction(childDirection(p.language))
+	row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(8))
+	if signalField(&p.recipe).Get() == "demo" || signalField(&p.recipe).Get() == "rtl" {
+		row.Style(s.Justify(s.Center))
 	}
 	row.Children(func() {
-		for i, spec := range p.specs() {
-			p.badge(c.Key(i), spec)
+		for _, spec := range p.specs() {
+			p.badge(spec)
 		}
 	})
 }

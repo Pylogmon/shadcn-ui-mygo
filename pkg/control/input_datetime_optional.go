@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -16,7 +17,7 @@ import (
 // Opening the picker creates a draft. Apply publishes it, including when it
 // equals the retained value. Cancel leaves both bindings unchanged.
 type DateTimeOptionalProps struct {
-	Empty                               *bool
+	Empty                               *ui.Signal[bool]
 	Placeholder                         string
 	ApplyLabel, CancelLabel, ClearLabel string
 	// AutoFocus focuses the optional field on mount. The picker opens only
@@ -26,165 +27,136 @@ type DateTimeOptionalProps struct {
 	OnEmptyChange func(bool)
 }
 
-type optionalDateTimeState struct {
-	value     *time.Time
-	empty     *bool
-	clock     bool
-	base      time.Time
-	baseEmpty bool
-	draft     time.Time
-	open      bool
-}
-
-type optionalDateTimeAction uint8
-
-const (
-	optionalDateTimeNoAction optionalDateTimeAction = iota
-	optionalDateTimeClear
-	optionalDateTimeCancel
-	optionalDateTimeApply
-)
-
-func optionalDateTimeInput(c *ui.Context, value *time.Time, p InputProps, handle *ui.Handle, opts DateTimeOptionalProps, onChange func(time.Time), clock bool) ui.Element {
-	tokens := theme.TokensOf(c)
+func optionalDateTimeInput(value *ui.Signal[time.Time], p InputProps, handle *ui.Element, opts DateTimeOptionalProps, onChange func(time.Time), clock bool) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensOf()
 	placeholder, icon := dateTimePlaceholder(opts, clock), outlined.CalendarMonth
 	if clock {
 		icon = outlined.Schedule
 	}
 	p.Label = cmp.Or(p.Label, placeholder)
 	p.AutoFocus = p.AutoFocus || opts.AutoFocus
-	trigger := dateTimeAppearance(c, ui.ButtonBase(c), p, handle).
-		Role(ui.RolePopUpButton).HasPopup(ui.PopupDialog).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(8)
-	if !trigger.IsDisabled() {
-		trigger.Cursor(ui.CursorPointer)
+	trigger := dateTimeAppearance(ui.ButtonBase(), p, handle).Role(ui.RolePopUpButton).HasPopup(ui.PopupDialog).
+		Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer))
+	open := ui.NewSignal(false)
+	draft := ui.NewSignal(value.Peek())
+	type current struct {
+		value time.Time
+		empty bool
 	}
-	state := ui.Local(trigger, "optional-date-time", func() optionalDateTimeState { return optionalDateTimeState{} })
-	if state.value != value || state.empty != opts.Empty || state.clock != clock {
-		*state = optionalDateTimeState{value: value, empty: opts.Empty, clock: clock}
-	}
-	same := func(a, b time.Time) bool { return a.Equal(b) && a.Location() == b.Location() }
-	if trigger.IsDisabled() || state.open && (!same(state.base, *value) || state.baseEmpty != *opts.Empty) {
-		state.open = false
-	}
-	action := optionalDateTimeNoAction
-	if !trigger.IsDisabled() {
-		switch {
-		case !state.open && !*opts.Empty && (trigger.Shortcut(0, ui.KeyBackspace) || trigger.Shortcut(0, ui.KeyDelete)):
-			action = optionalDateTimeClear
-		case trigger.Clicked():
-			if state.open {
-				action = optionalDateTimeCancel
-			} else {
-				state.open, state.base, state.baseEmpty = true, *value, *opts.Empty
-				state.draft = *value
-				if *opts.Empty && value.IsZero() {
-					now := c.Now().In(time.Local)
-					y, m, d := now.Date()
-					state.draft = time.Date(y, m, d, 0, 0, 0, 0, now.Location())
-				}
-			}
+	read := func() current { return current{value.Get(), opts.Empty.Get()} }
+	ui.Watch(read, func(_, _ current) {
+		if open.Peek() {
+			open.Set(false)
 		}
-	}
-	if action == optionalDateTimeNoAction {
-		panel := ui.PopoverBase(c, trigger, &state.open, func(panel ui.Element) {
-			panel.Role(ui.RoleDialog).Label(p.Label).Margin(4, 0, 0, 0).Column().Gap(8).Padding(8).
-				Background(tokens.Popover).TextColor(tokens.PopoverForeground).Border(1, tokens.Border).Radius(tokens.RadiusMD()).Transition(motion.Popup(c))
-			if clock {
-				panel.Focusable().AutoFocus()
-				ui.TimeInput(c, &state.draft).Label(p.Label)
-			} else {
-				ui.Calendar(c, &state.draft).AutoFocus()
-			}
-			ui.Row(c).Gap(4).Justify(ui.End).Wrap().Children(func() {
-				if !*opts.Empty && Button(c.Key("clear"), cmp.Or(opts.ClearLabel, "Clear"), ButtonProps{Variant: Ghost, Size: Small}).Clicked() {
-					action = optionalDateTimeClear
-				}
-				if Button(c.Key("cancel"), cmp.Or(opts.CancelLabel, "Cancel"), ButtonProps{Variant: Outline, Size: Small}).Clicked() {
-					action = optionalDateTimeCancel
-				}
-				if Button(c.Key("apply"), cmp.Or(opts.ApplyLabel, "Apply"), ButtonProps{Size: Small}).Clicked() {
-					action = optionalDateTimeApply
-				}
-			})
-		})
-		if panel.Valid() {
-			trigger.Controls(panel)
-			if panel.Dismissed() || state.open && panel.FocusLeft() && !panel.FocusWithin() && !trigger.FocusWithin() {
-				state.open, action = false, optionalDateTimeNoAction
-				if panel.Dismissed() && !panel.PressedOutside() {
-					trigger.Focus()
-				}
-			}
+	})
+	trigger.OnClick(func() {
+		if open.Peek() {
+			open.Set(false)
+			return
 		}
-	}
-	if action != optionalDateTimeNoAction {
-		state.open = false
-		trigger.Focus()
-		previous, wasEmpty := *value, *opts.Empty
-		switch action {
-		case optionalDateTimeClear:
-			*opts.Empty = true
-		case optionalDateTimeApply:
-			*opts.Empty, *value = false, state.draft
+		start := value.Peek()
+		if opts.Empty.Peek() && start.IsZero() {
+			now := c.Now().In(time.Local)
+			y, m, d := now.Date()
+			start = time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 		}
-		if wasEmpty != *opts.Empty && opts.OnEmptyChange != nil {
-			opts.OnEmptyChange(*opts.Empty)
+		draft.Set(start)
+		open.Set(true)
+	})
+	finish := func(apply, clear bool) {
+		before := read()
+		open.Set(false)
+		if clear {
+			opts.Empty.Set(true)
 		}
-		if action == optionalDateTimeApply && *opts.Empty && same(*value, state.draft) {
-			*value = previous
+		if apply {
+			value.Set(draft.Peek())
+			opts.Empty.Set(false)
 		}
-		changed := !*opts.Empty && (wasEmpty || !same(*value, previous))
+		if before.empty != opts.Empty.Peek() && opts.OnEmptyChange != nil {
+			opts.OnEmptyChange(opts.Empty.Peek())
+		}
+		if apply && opts.Empty.Peek() && value.Peek() == draft.Peek() {
+			value.Set(before.value)
+		}
+		after := read()
+		changed := !after.empty && (before.empty || before.value != after.value)
 		if changed && onChange != nil {
-			onChange(*value)
+			onChange(after.value)
 		}
-		if changed || wasEmpty != *opts.Empty {
+		if changed || before.empty != after.empty {
 			trigger.SetChanged()
 		}
-		c.Invalidate()
+		trigger.Focus()
 	}
-	text, color := placeholder, tokens.MutedForeground
-	if !*opts.Empty {
-		text, color = formatDateTimeInput(c, *value, clock), tokens.Foreground
-		trigger.Value(text)
+	trigger.OnKey(func(key ui.KeyEvent) bool {
+		if key.Mods != 0 || open.Peek() || opts.Empty.Peek() || key.Key != ui.KeyDelete && key.Key != ui.KeyBackspace {
+			return false
+		}
+		finish(false, true)
+		return true
+	})
+	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+		trigger.Controls(panel)
+		panel.Role(ui.RoleDialog).Label(p.Label).Style(s.Direction(s.Vertical), s.Gap(8), s.Padding(8),
+			s.Background(tokens.Popover), s.TextColor(tokens.PopoverForeground), s.BorderWidth(1),
+			s.BorderColor(tokens.Border), s.Radius(tokens.RadiusMD()), motion.Popup()).
+			OnFocusLeave(func() {
+				if !trigger.Focused() {
+					open.Set(false)
+				}
+			})
+		if clock {
+			panel.Focusable().AutoFocus()
+			ui.TimeInput(draft).Label(p.Label)
+		} else {
+			ui.Calendar(draft).AutoFocus()
+		}
+		ui.Row().Style(s.Gap(4), s.Justify(s.End), s.Wrap(true)).Children(func() {
+			ui.Show(func() bool { return !opts.Empty.Get() }, func() {
+				Button(cmp.Or(opts.ClearLabel, "Clear"), ButtonProps{Variant: Ghost, Size: Small}).OnClick(func() { finish(false, true) })
+			})
+			Button(cmp.Or(opts.CancelLabel, "Cancel"), ButtonProps{Variant: Outline, Size: Small}).OnClick(func() { finish(false, false) })
+			Button(cmp.Or(opts.ApplyLabel, "Apply"), ButtonProps{Size: Small}).OnClick(func() { finish(true, false) })
+		})
+	}, ui.Placement{Side: ui.SideBottom, Offset: 4})
+	valueText := func() string {
+		if opts.Empty.Get() {
+			return ""
+		}
+		return formatDateTimeInput(c, value.Get(), clock)
 	}
-	trigger.Expanded(state.open).Children(func() {
-		ui.Text(c, text).SingleLine().MinWidth(0).TextColor(color).FontFeatures("tnum").AccessHidden(true)
-		ui.Icon(c, icon()).Size(16, 16).Shrink(0).TextColor(tokens.MutedForeground).AccessHidden(true)
+	trigger.Value(valueText).Children(func() {
+		ui.Text(func() string { return cmp.Or(valueText(), placeholder) }).
+			Style(s.SingleLine(true), s.MinWidth(0), s.TextColor(tokens.Foreground),
+				s.When(opts.Empty.Get, s.TextColor(tokens.MutedForeground)), s.FontFeatures("tnum")).AccessHidden(true)
+		ui.Icon(icon()).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(tokens.MutedForeground)).AccessHidden(true)
 	})
 	return trigger
 }
 
-type readOnlyDateTimeKey uint64
-type readOnlyDateTimeIdentity struct{}
-
-func readOnlyDateTimeInput(c *ui.Context, value time.Time, p InputProps, handle *ui.Handle, opts DateTimeOptionalProps, clock bool) ui.Element {
+func readOnlyDateTimeInput(value *ui.Signal[time.Time], p InputProps, handle *ui.Element, opts DateTimeOptionalProps, clock bool) ui.Element {
+	c := ui.Current()
 	label := "Date"
 	if clock {
 		label = "Time"
 	}
-	text := ""
 	if opts.Empty != nil {
 		p.Placeholder = dateTimePlaceholder(opts, clock)
 		p.AutoFocus = p.AutoFocus || opts.AutoFocus
 	}
 	p.Label = cmp.Or(p.Label, label)
-	if opts.Empty == nil || !*opts.Empty {
-		text = formatDateTimeInput(c, value, clock)
+	text := func() string {
+		if opts.Empty != nil && opts.Empty.Get() {
+			return ""
+		}
+		return formatDateTimeInput(c, value.Get(), clock)
 	}
-	// Derive a separate identity from a child of the caller's scope. Reading
-	// the child's ID leaves the wrapper free to take its read-only key before
-	// it builds the editor, so the editable picker's old state can unmount.
-	root := ui.Box(c).FillWidth().MinWidth(0)
-	var identity uint64
-	root.Children(func() {
-		identity = ui.Box(c.Key(readOnlyDateTimeIdentity{})).Hidden(true).ID()
-	})
-	root.Key(readOnlyDateTimeKey(identity))
-	var field ui.Element
-	root.Children(func() {
-		field = dateTimeAppearance(c, ui.TextInputBase(c, &text).FontFeatures("tnum"), p, handle)
-	})
-	return field
+	formatted := ui.NewSignal(ui.Untrack(text))
+	ui.Watch(text, func(next, _ string) { formatted.Set(next) })
+	editor := ui.TextInputBase(formatted).ReadOnly(true).Placeholder(p.Placeholder)
+	return dateTimeAppearance(editor.Element.Style(s.FontFeatures("tnum")), p, handle)
 }
 
 func dateTimePlaceholder(opts DateTimeOptionalProps, clock bool) string {
@@ -195,7 +167,7 @@ func dateTimePlaceholder(opts DateTimeOptionalProps, clock bool) string {
 }
 
 func formatDateTimeInput(c *ui.Context, value time.Time, clock bool) string {
-	region := c.Region()
+	region := c.Region().Get()
 	if region.HourCycle != 12 && region.HourCycle != 24 {
 		region = i18n.RegionFor(c.Locale())
 		region.Locale = ""

@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -26,16 +27,10 @@ func projectMenuItems() []overlay.MenuItem {
 	}
 }
 
-func (s *State) projectContextMenu(c *ui.Context, target ui.Element, items []overlay.MenuItem) {
-	items = localizedMenuItems(c, items)
+func (s *State) projectContextMenu(target ui.Element, items []overlay.MenuItem) {
+	items = localizedMenuItems(items)
 	if s.Config.NativeMenus {
-		chosen, err := desktop.NativeContextMenu(c, target, overlay.MenuProps{Items: items})
-		if err != nil {
-			s.popupError(c, err)
-		}
-		if chosen != "" {
-			s.pendingMenuAction = chosen
-		}
+		desktop.NativeContextMenu(target, overlay.MenuProps{Items: items, OnChoose: s.showMenuAction})
 		return
 	}
 	const key = "navigation-project-context"
@@ -47,12 +42,12 @@ func (s *State) projectContextMenu(c *ui.Context, target ui.Element, items []ove
 		state = &creatorMenu{}
 		s.menuStates[key] = state
 	}
-	_, err := desktop.ContextMenu(c, s.Popovers, key, target, &state.Open, &state.Menu, desktop.MenuProps{
-		Label: tr(c, "Project workspace actions"), Items: items,
-		OnChoose: func(chosen string) { s.pendingMenuAction = chosen },
+	err := desktop.ContextMenu(s.Popovers, key, target, signalField(&state.Open), &state.Menu, desktop.MenuProps{
+		Label: tr("Project workspace actions"), Items: items,
+		OnChoose: s.showMenuAction,
 	})
 	if err != nil {
-		s.popupError(c, err)
+		s.popupError(err)
 	}
 }
 
@@ -69,63 +64,64 @@ func menuActionLabel(key string) string {
 	return key
 }
 
-func (s *State) projectMenuActionPreview(c *ui.Context) {
-	if s.pendingMenuAction != "" {
-		s.navigationMenuAction = menuActionLabel(s.pendingMenuAction)
-	}
-	if s.navigationMenuAction != "" {
-		ui.Text(c, tr(c, "Last action: ")+tr(c, s.navigationMenuAction)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
-	}
+func (s *State) projectMenuActionPreview() {
+	t := theme.TokensOf()
+	action := signalField(&s.navigationMenuAction)
+	ui.Show(func() bool { return action.Get() != "" }, func() {
+		ui.Text(func() string { return tr("Last action: ") + tr(action.Get()) }).Style(style.FontSize(12), style.TextColor(t.MutedForeground))
+	})
 }
 
-func (s *State) cardHeader(c *ui.Context, title, description string) ui.Element {
-	t := theme.TokensOf(c)
-	return ui.Column(c).Gap(6).Children(func() {
-		theme.StyleHeading(c, ui.Text(c, tr(c, title)).FontSize(18).FontWeight(600))
+func (s *State) cardHeader(title, description string) ui.Element {
+	t := theme.TokensOf()
+	return ui.Column().Style(style.Gap(6)).Children(func() {
+		theme.StyleHeading(ui.Text(tr(title)).Style(style.FontSize(18), style.FontWeight(600)))
 		if description != "" {
-			ui.Text(c, tr(c, description)).FontSize(14).TextColor(t.MutedForeground)
+			ui.Text(tr(description)).Style(style.FontSize(14), style.TextColor(t.MutedForeground))
 		}
 	})
 }
-func (s *State) navigationPreview(c *ui.Context) {
-	s.heading(c, "Find your way.", "Tabs, routes and menus with native keyboard and focus behavior.")
-	s.breadcrumbPreview(c)
-	s.componentPreview(c, "breadcrumb", func() { s.breadcrumbCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	columns(c, func() {
-		display.Card(c, func() {
-			s.cardHeader(c, "Tabs", "Arrow keys select a tab. The header action shares the selected view.")
-			s.composedProjectTabs(c)
-			display.Separator(c, false)
-			s.cardHeader(c, "Manual activation", "Move focus with arrows; press Enter to select.")
-			navigation.Tabs(c, &s.manualTab, navigation.TabsProps{Label: tr(c, "Manual tabs"), Manual: true, Items: []navigation.TabItem{{Label: tr(c, "Account")}, {Label: tr(c, "Security")}, {Label: tr(c, "Unavailable"), Disabled: true}}}, func(i int) {
-				ui.Text(c, tr(c, []string{"Update your account information.", "Review your sign-in preferences.", ""}[i])).Padding(12)
+func (s *State) navigationPreview() {
+	s.heading("Find your way.", "Tabs, routes and menus with native keyboard and focus behavior.")
+	s.breadcrumbPreview()
+	s.componentPreview("breadcrumb", func() {
+		s.breadcrumbCompositions.nativeSource = s.nativeMenus
+		s.breadcrumbCompositions.view(s.Popovers, s.Config.NativeMenus)
+	})
+	columns(func() {
+		display.Card(func() {
+			s.cardHeader("Tabs", "Arrow keys select a tab. The header action shares the selected view.")
+			s.composedProjectTabs()
+			display.Separator(false)
+			s.cardHeader("Manual activation", "Move focus with arrows; press Enter to select.")
+			navigation.Tabs(signalField(&s.manualTab), navigation.TabsProps{Label: tr("Manual tabs"), Manual: true, Items: []navigation.TabItem{{Label: tr("Account")}, {Label: tr("Security")}, {Label: tr("Unavailable"), Disabled: true}}}, func(i int) {
+				ui.Text(tr([]string{"Update your account information.", "Review your sign-in preferences.", ""}[i])).Style(style.Padding(12))
 			})
 		})
 	}, func() {
-		display.Card(c, func() {
-			s.cardHeader(c, "Menu presentation", "Native menus follow the desktop; choose Shadcn Flyout to compare themed menus.")
-			s.menubarPreview(c)
+		display.Card(func() {
+			s.cardHeader("Menu presentation", "Native menus follow the desktop; choose Shadcn Flyout to compare themed menus.")
+			s.menubarPreview()
 			menu := overlay.MenuProps{Items: projectMenuItems()}
-			s.previewMenu(c, "navigation-project-actions", "Project actions", menu)
-			tokens := theme.TokensOf(c)
-			target := ui.Column(c).FillWidth().MinWidth(0).MinHeight(92).Padding(16).Gap(6).
-				Border(1, tokens.Border).Radius(tokens.RadiusMD()).Background(tokens.Muted.Alpha(.3)).
-				Focusable().Role(ui.RoleGroup).Label(tr(c, "Project workspace")).
-				Description(tr(c, "Right-click or press Shift+F10 for project actions.")).Children(func() {
-				ui.Text(c, tr(c, "Project workspace")).FontSize(14).FontWeight(500)
-				ui.Text(c, tr(c, "Right-click or press Shift+F10 for project actions.")).FontSize(12).TextColor(tokens.MutedForeground)
+			s.previewMenu("navigation-project-actions", "Project actions", menu)
+			tokens := theme.TokensOf()
+			target := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(92), style.Padding(16), style.Gap(6), style.BorderWidth(1), style.BorderColor(tokens.Border), style.Radius(tokens.RadiusMD()), style.Background(tokens.Muted.Alpha(.3))).
+				Focusable().Role(ui.RoleGroup).Label(tr("Project workspace")).
+				Description(tr("Right-click or press Shift+F10 for project actions.")).Children(func() {
+				ui.Text(tr("Project workspace")).Style(style.FontSize(14), style.FontWeight(500))
+				ui.Text(tr("Right-click or press Shift+F10 for project actions.")).Style(style.FontSize(12), style.TextColor(tokens.MutedForeground))
 			})
-			s.projectContextMenu(c, target, menu.Items)
-			s.projectMenuActionPreview(c)
-		}).Label(tr(c, "Project menu preview"))
+			s.projectContextMenu(target, menu.Items)
+			s.projectMenuActionPreview()
+		}).Label(tr("Project menu preview"))
 	})
-	s.routePanelsPreview(c)
-	s.componentPreview(c, "navigation-menu", func() { s.navigationMenuCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.componentPreview(c, "tabs", func() { s.tabsCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.componentPreview(c, "context-menu", func() { s.contextMenuCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.componentPreview(c, "menubar", func() { s.menubarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.sidebarPreview(c)
-	s.componentPreview(c, "sidebar", func() { s.sidebarCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.paginationPreview(c)
-	s.componentPreview(c, "pagination", func() { s.paginationCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+	s.routePanelsPreview()
+	s.componentPreview("navigation-menu", func() { s.navigationMenuCompositions.view(s.Popovers, s.Config.NativeMenus, s.nativeMenus) })
+	s.componentPreview("tabs", func() { s.tabsCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview("context-menu", func() { s.contextMenuCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview("menubar", func() { s.menubarCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.sidebarPreview()
+	s.componentPreview("sidebar", func() { s.sidebarCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.paginationPreview()
+	s.componentPreview("pagination", func() { s.paginationCompositions.view(s.Popovers, s.Config.NativeMenus) })
 }

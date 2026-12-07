@@ -3,12 +3,10 @@ package control
 import (
 	"slices"
 	"strings"
-	"time"
-	"unicode"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -20,18 +18,21 @@ type ComboboxValue struct {
 	Valid bool
 }
 
-// ComboboxWithProps configures the selection comboboxes. Unlike the legacy
-// free-text Combobox, typing edits the query and choosing commits an option.
+// ComboboxWithProps configures selection comboboxes with a separate query.
 // Clearing a single external editor also clears its selected value, matching
 // Base UI. AutoHighlight is opt-in; manual loops include the unhighlighted input.
 type ComboboxWithProps struct {
 	Options                       []Option
+	OptionsSource                 func() []Option
 	Label, Placeholder, EmptyText string
 	// PopupInput uses a native button with combobox/dialog accessibility semantics
 	// and places a list-autocomplete combobox editor inside its nonmodal dialog.
 	PopupInput                                                bool
 	InputPlaceholder                                          string
 	Disabled, Invalid, ReadOnly                               bool
+	DisabledSource, ReadOnlySource, HideRemoveSource          func() bool
+	ChipRemoveTabStop                                         bool
+	InvalidSource                                             func() bool
 	ShowClear, HideTrigger, AutoHighlight, NoLoop, HideRemove bool
 	Size                                                      Size
 	MaxSelected                                               int
@@ -41,25 +42,13 @@ type ComboboxWithProps struct {
 	// Filter receives the unmodified query and can search additional metadata.
 	Locale         string
 	Filter         func(Option, string) bool
-	ItemContent    func(*ui.Context, Option)
-	TriggerContent func(*ui.Context, Option)
+	ItemContent    func(Option)
+	TriggerContent func(Option)
 	OnValueChange  func(ComboboxValue)
 	OnValuesChange func([]string)
 	OnInputChange  func(string)
 	OnOpenChange   func(bool)
-}
-
-type comboboxComposition struct{ composing, suppressChoice bool }
-
-func (s *comboboxComposition) observe(ev ui.InputEvent) {
-	switch ev.Kind {
-	case ui.InputCompose:
-		s.composing = ev.Text != ""
-	case ui.InputText:
-		s.composing = false
-	case ui.InputKeyDown:
-		s.suppressChoice = s.composing && ev.Key == ui.KeyEnter
-	}
+	OnSubmit       func()
 }
 
 type comboEntry struct {
@@ -67,485 +56,6 @@ type comboEntry struct {
 	selected bool
 }
 
-type comboVirtualPosition struct {
-	key            string
-	index, columns int
-	valid          bool
-}
-
-type comboRuntime struct {
-	style                                                     theme.Style
-	open, wasOpen, initialized, enabled, multiple, popupInput bool
-	autoHighlight, noLoop, composing, filtering, queryEmpty   bool
-	active                                                    string
-	hasActive, reveal                                         bool
-	items                                                     []comboEntry
-	pending                                                   string
-	hasPending, pendingRevealed                               bool
-	openKey                                                   ui.Key
-	remove                                                    string
-	hasRemove, clear                                          bool
-	input, trigger                                            ui.Handle
-	chips                                                     map[string]*ui.Handle
-	selected                                                  []string
-	direction                                                 ui.Direction
-	selectionStart, selectionEnd                              int
-	previousLabel                                             string
-	previousQuery                                             string
-	previousValue                                             ComboboxValue
-	pointerOver                                               bool
-	closing                                                   bool
-	closeQuery                                                string
-	closeFiltering                                            bool
-	motion                                                    comboMotion
-	committedQuery, previousFilterQuery                       string
-	compositionCommit                                         bool
-	dismissOnSubmit                                           bool
-	editorKeys                                                []ui.Key
-	editorKeyQuery                                            string
-	pointerHighlight                                          bool
-	pointerMoved, pointerTouch                                bool
-	typeahead                                                 string
-	typeaheadAt                                               time.Time
-	typeaheadPrevious, typeaheadMatch                         int
-	typeaheadIME, typeaheadSpace                              bool
-	typeaheadValue                                            string
-	hasTypeaheadValue                                         bool
-	closed, boundOpenInitialized, lastBoundOpen               bool
-	lastActive                                                string
-	lastHasActive, completeInitialized, completeOpen          bool
-	grid, gridVirtualized                                     bool
-	gridColumns                                               int
-	manualOptions                                             []Option
-	slotDisabled                                              map[string]bool
-	gridCells                                                 []comboGridCell
-	virtualPosition                                           comboVirtualPosition
-	virtualRevealRequested                                    bool
-}
-
-func (s *comboRuntime) filterQuery(query string) string {
-	if s.composing || s.compositionCommit {
-		return s.committedQuery
-	}
-	return query
-}
-
-func (s *comboRuntime) highlightSelected() bool {
-	if len(s.selected) == 0 {
-		return false
-	}
-	value := s.selected[len(s.selected)-1]
-	for _, e := range s.items {
-		if !e.option.Separator && e.option.Value == value {
-			s.active, s.hasActive, s.reveal, s.pointerHighlight = value, true, true, false
-			return true
-		}
-	}
-	return false
-}
-
-func (s *comboRuntime) captureClose(query string) {
-	if !s.closing {
-		s.closing = true
-		s.closeQuery, s.closeFiltering = query, s.filtering
-	}
-}
-
-func (s *comboRuntime) toggle(query string) {
-	if s.open {
-		s.captureClose(query)
-		s.open = false
-	} else {
-		s.open = true
-		if !s.closing {
-			s.filtering = false
-		}
-	}
-	s.hasActive = false
-}
-
-func (s *comboRuntime) eligible(i int) bool {
-	return i >= 0 && i < len(s.items) && !s.items[i].option.Disabled
-}
-func (s *comboRuntime) setActive(i int) {
-	if !s.eligible(i) {
-		s.hasActive = false
-		return
-	}
-	if !s.hasActive || s.active != s.items[i].option.Value {
-		s.reveal = true
-	}
-	s.active, s.hasActive = s.items[i].option.Value, true
-	s.pointerHighlight = false
-}
-func (s *comboRuntime) move(delta int) {
-	i := -1
-	if delta < 0 {
-		i = len(s.items)
-	}
-	if s.hasActive {
-		for n, e := range s.items {
-			if e.option.Value == s.active {
-				i = n
-				break
-			}
-		}
-	}
-	for range len(s.items) {
-		i += delta
-		if i < 0 || i >= len(s.items) {
-			if s.noLoop {
-				return
-			}
-			if s.hasActive && !s.autoHighlight {
-				s.hasActive, s.pointerHighlight = false, false
-				return
-			}
-			i = (i + len(s.items)) % len(s.items)
-		}
-		if s.eligible(i) {
-			s.setActive(i)
-			return
-		}
-	}
-}
-func (s *comboRuntime) edge(last bool) {
-	i, d := 0, 1
-	if last {
-		i, d = len(s.items)-1, -1
-	}
-	for ; i >= 0 && i < len(s.items); i += d {
-		if s.eligible(i) {
-			s.setActive(i)
-			return
-		}
-	}
-}
-func (s *comboRuntime) observe(ev ui.InputEvent) {
-	if ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText {
-		s.pointerHighlight = false
-	}
-	switch ev.Kind {
-	case ui.InputCompose:
-		s.composing = ev.Text != ""
-		if s.enabled && strings.TrimSpace(ev.Text) != "" {
-			s.open = true
-		}
-	case ui.InputText:
-		s.compositionCommit = s.composing
-		s.composing = false
-	}
-}
-
-func (s *comboRuntime) pointerEvent(ev ui.InputEvent) bool {
-	if ev.Kind == ui.InputPointerMove {
-		s.pointerMoved = true
-		s.pointerTouch = ev.Pointer == ui.PointerTouch
-	}
-	return false
-}
-func (s *comboRuntime) inputEvent(ev ui.InputEvent) bool {
-	if !s.enabled || s.composing || ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
-		return false
-	}
-	if (ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight) && s.gridMove(ev.Key) {
-		return true
-	}
-	switch ev.Key {
-	case ui.KeyBackspace:
-		if s.multiple && s.queryEmpty && len(s.selected) > 0 {
-			s.remove, s.hasRemove = s.selected[len(s.selected)-1], true
-			return true
-		}
-	case ui.KeyLeft, ui.KeyRight:
-		previous := ui.KeyLeft
-		if s.direction == ui.RightToLeft {
-			previous = ui.KeyRight
-		}
-		if s.multiple && ev.Key == previous && s.selectionStart == 0 && s.selectionEnd == 0 && len(s.selected) > 0 {
-			if h := s.chips[s.selected[len(s.selected)-1]]; h != nil {
-				h.Focus()
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (s *comboRuntime) editorKey(key ui.TextKey) bool {
-	if key.Key == ui.KeyEnter && key.Mods == 0 {
-		s.dismissOnSubmit = false
-	}
-	if key.Mods != 0 || !s.enabled || s.composing {
-		return false
-	}
-	switch key.Key {
-	case ui.KeyEnter:
-		// TextKey has already applied queued edits. A highlight from an older
-		// query must not select an option on behalf of the new text.
-		if s.open && s.hasActive && key.Text() == s.committedQuery && !s.queuedEscape() {
-			s.pending, s.hasPending = s.active, true
-			s.pendingRevealed = false
-			return true
-		}
-		s.dismissOnSubmit = true
-	case ui.KeyEscape:
-		query := key.Text()
-		if s.open || query != s.committedQuery {
-			s.editorKeys, s.editorKeyQuery = append(s.editorKeys[:0], ui.KeyEscape), query
-			return true
-		}
-		if len(s.selected) > 0 {
-			s.clear = true
-			return true
-		}
-	case ui.KeyDown, ui.KeyUp:
-		query := key.Text()
-		if query == s.committedQuery {
-			if s.queuedEscape() {
-				s.open, s.hasActive = false, false
-			}
-			s.editorKeys, s.editorKeyQuery = nil, ""
-			s.moveEditor(key.Key)
-		} else {
-			if s.editorKeyQuery != query || s.queuedEscape() {
-				s.editorKeys = s.editorKeys[:0]
-			}
-			s.editorKeys, s.editorKeyQuery = append(s.editorKeys, key.Key), query
-		}
-		return true
-	}
-	return false
-}
-
-func (s *comboRuntime) queuedEscape() bool {
-	return len(s.editorKeys) > 0 && s.editorKeys[0] == ui.KeyEscape
-}
-
-func (s *comboRuntime) moveEditor(key ui.Key) {
-	if s.gridMove(key) {
-		return
-	}
-	if !s.open {
-		s.open, s.openKey = true, key
-		if s.grid || s.highlightSelected() {
-			return
-		}
-	}
-	delta := 1
-	if key == ui.KeyUp {
-		delta = -1
-	}
-	s.move(delta)
-}
-
-func (s *comboRuntime) chipEvent(value string, ev ui.InputEvent) bool {
-	if !s.enabled || ev.Kind != ui.InputKeyDown {
-		return false
-	}
-	if ev.Mods&^ui.Shift == 0 && ev.Key != ui.KeySpace && comboPrintableKey(ev) {
-		s.input.Focus()
-		return false // Native text, composition, selection and undo stay in the editor.
-	}
-	if ev.Mods != 0 {
-		return false
-	}
-	i := slices.Index(s.selected, value)
-	if i < 0 {
-		return false
-	}
-	previous, next := ui.KeyLeft, ui.KeyRight
-	if s.direction == ui.RightToLeft {
-		previous, next = next, previous
-	}
-	switch ev.Key {
-	case previous, next:
-		j := i + 1
-		if ev.Key == previous {
-			j = i - 1
-		}
-		if j < 0 || j >= len(s.selected) {
-			s.input.Focus()
-		} else if h := s.chips[s.selected[j]]; h != nil {
-			h.Focus()
-		}
-		return true
-	case ui.KeyBackspace, ui.KeyDelete:
-		s.remove, s.hasRemove = value, true
-		j := i
-		if j == len(s.selected)-1 {
-			j--
-		}
-		if j < 0 {
-			s.input.Focus()
-		} else {
-			if j >= i {
-				j++
-			}
-			if h := s.chips[s.selected[j]]; h != nil {
-				h.Focus()
-			}
-		}
-		return true
-	case ui.KeyEnter, ui.KeySpace:
-		s.input.Focus()
-		return true
-	case ui.KeyDown, ui.KeyUp:
-		s.open = true
-		s.input.Focus()
-		return true
-	}
-	return false
-}
-
-func comboPrintableKey(ev ui.InputEvent) bool {
-	if ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ || ev.Key >= ui.Key0 && ev.Key <= ui.Key9 {
-		return true
-	}
-	switch ev.Key {
-	case ui.KeyUnknown:
-		return ev.Code == ui.CodeUnknown
-	case ui.KeySpace, ui.KeyMinus, ui.KeyEqual, ui.KeyComma, ui.KeyPeriod, ui.KeySlash, ui.KeySemicolon, ui.KeyQuote, ui.KeyBracketLeft, ui.KeyBracketRight, ui.KeyBackslash, ui.KeyBackquote:
-		return true
-	}
-	return false
-}
-
-// The closed single-value trigger has Base's 750ms startsWith session. Unlike
-// open list navigation, Base does not pass disabledIndices to this typeahead.
-func (s *comboRuntime) typeaheadInput(text string, now time.Time) {
-	if now.Sub(s.typeaheadAt) >= 750*time.Millisecond {
-		s.typeahead = ""
-	}
-	type prefixItem struct{ key, label string }
-	items := make([]prefixItem, 0, len(s.items))
-	// The source uses default Unicode lowercasing on the entire string,
-	// including contextual final sigma and expansions such as İ → i + dot.
-	lower := cases.Lower(language.Und)
-	rapid := true
-	for _, e := range s.items {
-		if e.option.Separator {
-			continue
-		}
-		label := optionLabel(e.option)
-		items = append(items, prefixItem{e.option.Value, lower.String(label)})
-		if rapid && label != "" {
-			first, width := utf8.DecodeRuneInString(label)
-			if first <= 0xffff && width < len(label) {
-				second, _ := utf8.DecodeRuneInString(label[width:])
-				rapid = lower.String(string(first)) != lower.String(string(second))
-			}
-		}
-	}
-	for _, ch := range text {
-		if !unicode.IsPrint(ch) {
-			continue
-		}
-		key := string(ch)
-		fresh := s.typeahead == ""
-		if fresh {
-			s.typeaheadPrevious = -1
-			for i, o := range items {
-				if len(s.selected) > 0 && o.key == s.selected[0] {
-					s.typeaheadPrevious = i
-					break
-				}
-			}
-		}
-		if rapid && s.typeahead == key {
-			s.typeahead = ""
-			s.typeaheadPrevious = s.typeaheadMatch
-		}
-		s.typeahead += key
-		s.typeaheadAt = now
-		prefix := lower.String(s.typeahead)
-		found := -1
-		for n := range len(items) {
-			i := (s.typeaheadPrevious + 1 + n + len(items)) % len(items)
-			if strings.HasPrefix(items[i].label, prefix) {
-				found = i
-				break
-			}
-		}
-		if found >= 0 {
-			s.typeaheadMatch = found
-			s.typeaheadValue, s.hasTypeaheadValue = items[found].key, true
-		} else if key != " " {
-			s.typeahead = ""
-		}
-	}
-}
-
-func (s *comboRuntime) triggerEvent(ev ui.InputEvent) bool {
-	if !s.enabled {
-		return false
-	}
-	if ev.Kind == ui.InputCompose {
-		s.typeaheadIME = ev.Text != ""
-		return false
-	}
-	if ev.Kind == ui.InputKeyUp {
-		s.typeaheadSpace = false
-		return false
-	}
-	if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && s.gridMove(ev.Key) {
-		return true
-	}
-	if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && (ev.Key == ui.KeyDown || ev.Key == ui.KeyUp) {
-		d := 1
-		if ev.Key == ui.KeyUp {
-			d = -1
-		}
-		if !s.open {
-			s.open = true
-			s.openKey = ev.Key
-			if s.grid {
-				s.input.Focus()
-				return true
-			}
-			if s.highlightSelected() {
-				return true
-			}
-		}
-		s.move(d)
-		s.input.Focus()
-		return true
-	}
-	if s.open || s.multiple || ev.Mods&(ui.Ctrl|ui.Super|ui.Alt) != 0 {
-		return false
-	}
-	if ev.Time.Sub(s.typeaheadAt) >= 750*time.Millisecond {
-		s.typeahead = ""
-	}
-	if ev.Kind == ui.InputText {
-		if s.typeaheadIME {
-			s.typeaheadIME = false
-			return false
-		}
-		if s.typeaheadSpace && ev.Text == " " {
-			s.typeaheadSpace = false
-			return true
-		}
-		s.typeaheadInput(ev.Text, ev.Time)
-		return ev.Text != ""
-	}
-	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeySpace && !s.typeaheadIME && s.typeahead != "" {
-		// Consume Space before the native button can activate. Other
-		// characters arrive through InputText in the active keyboard layout.
-		s.typeaheadInput(" ", ev.Time)
-		s.typeaheadSpace = true
-		return true
-	}
-	return false
-}
-func comboLabel(options []Option, value string) string {
-	for _, o := range options {
-		if !o.Separator && o.Value == value {
-			return optionLabel(o)
-		}
-	}
-	return value
-}
 func comboEntries(p ComboboxWithProps, q string, filtering bool, selected []string) []comboEntry {
 	out := make([]comboEntry, 0, len(p.Options))
 	seen := map[string]bool{}
@@ -602,125 +112,360 @@ func comboEntries(p ComboboxWithProps, q string, filtering bool, selected []stri
 	return out
 }
 
-// ComboboxWith chooses an option Value independently of the native editor's
-// query. A choice displays its Label; dismissal restores that label, while a
-// popup-contained editor is cleared. Programmatic changes do not emit callbacks.
-func ComboboxWith(c *ui.Context, selected *ComboboxValue, query *string, p ComboboxWithProps) ui.Element {
-	if selected == nil || query == nil {
-		panic("control.ComboboxWith: selected and query must not be nil")
+func (b *ComboboxScope[T]) triggerTypeahead(text string) {
+	now := b.ctx.Now()
+	entries := b.options.Peek()
+	state := b.model.Peek()
+	selected := b.selectedKeys(state, entries)
+	if now.Sub(b.prefixAt) >= selectTypeaheadTimeout {
+		b.prefix = ""
 	}
-	values := []string(nil)
-	if selected.Valid {
-		values = []string{selected.Value}
+	type prefixItem struct{ key, label string }
+	items := make([]prefixItem, 0, len(entries))
+	// The source uses default Unicode lowercasing on the entire string,
+	// including contextual final sigma and expansions such as İ → i + dot.
+	lower := cases.Lower(language.Und)
+	rapid := true
+	for _, e := range entries {
+		if e.Separator {
+			continue
+		}
+		label := optionLabel(e)
+		items = append(items, prefixItem{e.Value, lower.String(label)})
+		if rapid && label != "" {
+			first, width := utf8.DecodeRuneInString(label)
+			if first <= 0xffff && width < len(label) {
+				second, _ := utf8.DecodeRuneInString(label[width:])
+				rapid = lower.String(string(first)) != lower.String(string(second))
+			}
+		}
 	}
-	return selectionCombobox(c, selected, &values, query, p, false)
-}
-
-// MultiComboboxWith toggles selected Values and keeps them visible in the
-// list. Chips share the native input's wrapping field; PopupInput instead uses
-// a button summarizing the chosen labels. A filtered choice closes
-// an external-input popup; an unfiltered choice keeps it open.
-func MultiComboboxWith(c *ui.Context, selected *[]string, query *string, p ComboboxWithProps) ui.Element {
-	if selected == nil || query == nil {
-		panic("control.MultiComboboxWith: selected and query must not be nil")
-	}
-	return selectionCombobox(c, nil, selected, query, p, true)
-}
-
-func selectionCombobox(c *ui.Context, single *ComboboxValue, selected *[]string, query *string, p ComboboxWithProps, multiple bool) ui.Element {
-	f := newComboFrame(c, query, single, selected, query, nil, p, multiple)
-	defer f.finish()
-	var root ui.Element
-	if p.PopupInput {
-		f.prepare()
-		var children func()
-		if p.TriggerContent != nil && !multiple && single.Valid {
-			var option Option
-			for _, o := range p.Options {
-				if !o.Separator && o.Value == single.Value {
-					option = o
+	{
+		key := text
+		fresh := b.prefix == ""
+		if fresh {
+			b.prefixFrom = -1
+			for i, o := range items {
+				if len(selected) > 0 && o.key == selected[0] {
+					b.prefixFrom = i
 					break
 				}
 			}
-			children = func() {
-				ui.Row(c).Grow(1).MinWidth(0).Children(func() { p.TriggerContent(c, option) })
+		}
+		if rapid && b.prefix == key {
+			b.prefix = ""
+			b.prefixFrom = b.prefixMatch
+		}
+		b.prefix += key
+		b.prefixAt = now
+		prefix := lower.String(b.prefix)
+		found := -1
+		for n := range len(items) {
+			i := (b.prefixFrom + 1 + n + len(items)) % len(items)
+			if strings.HasPrefix(items[i].label, prefix) {
+				found = i
+				break
 			}
 		}
-		root = f.trigger(c, ComboboxTriggerProps{Label: p.Label, Button: ButtonProps{Variant: Outline, Invalid: p.Invalid, Size: p.Size}}, children).FillWidth()
-	} else if multiple {
-		root = f.chips(c, ComboboxChipsProps{Label: p.Label, Invalid: p.Invalid}, func() {
-			seen := map[string]bool{}
-			for _, key := range slices.Clone(*selected) {
-				if seen[key] {
-					continue
+		if found >= 0 {
+			b.prefixMatch = found
+			item := b.byKey[items[found].key]
+			b.setValue(ComboboxSelection[T]{item, true}, "typeahead")
+		} else if key != " " {
+			b.prefix = ""
+		}
+	}
+}
+
+func ComboboxWith(selected *ui.Signal[ComboboxValue], query *ui.Signal[string], p ComboboxWithProps) ui.Element {
+	if selected == nil || query == nil {
+		panic("control.ComboboxWith: selected and query are required")
+	}
+	return selectionCombobox(selected, nil, query, p, false, false)
+}
+
+func MultiComboboxWith(selected *ui.Signal[[]string], query *ui.Signal[string], p ComboboxWithProps) ui.Element {
+	if selected == nil || query == nil {
+		panic("control.MultiComboboxWith: selected and query are required")
+	}
+	return selectionCombobox(nil, selected, query, p, true, false)
+}
+
+func selectionCombobox(single *ui.Signal[ComboboxValue], selected *ui.Signal[[]string], query *ui.Signal[string], p ComboboxWithProps, multiple, freeText bool) ui.Element {
+	options := p.OptionsSource
+	if options == nil {
+		options = func() []Option { return p.Options }
+	}
+	initialOptions := ui.Untrack(options)
+	items := make([]Option, 0, len(initialOptions))
+	for _, option := range initialOptions {
+		if !option.Separator && !slices.ContainsFunc(items, func(o Option) bool { return o.Value == option.Value }) {
+			items = append(items, option)
+		}
+	}
+	optionFor := func(value string) Option {
+		for _, option := range ui.Untrack(options) {
+			if !option.Separator && option.Value == value {
+				return option
+			}
+		}
+		return Option{Value: value}
+	}
+	valuesFor := func(values []string) []Option {
+		items := make([]Option, 0, len(values))
+		for _, value := range values {
+			if !slices.ContainsFunc(items, func(o Option) bool { return o.Value == value }) {
+				items = append(items, optionFor(value))
+			}
+		}
+		return items
+	}
+	initial := ComboboxState[Option]{Query: query.Peek()}
+	if multiple {
+		initial.Values = valuesFor(selected.Peek())
+	} else if single != nil {
+		v := single.Peek()
+		initial.Value = ComboboxSelection[Option]{optionFor(v.Value), v.Valid}
+	}
+	state := NewComboboxState(initial)
+	ui.Watch(query.Get, func(q, _ string) {
+		v := state.Peek()
+		v.Query = q
+		state.Set(v)
+	})
+	ui.Watch(func() string { return state.Get().Query }, func(q, _ string) { query.Set(q) })
+	root := ComboboxRootProps[Option]{
+		Items: items, Adapter: ComboboxOptionAdapter(), Multiple: multiple, Disabled: p.Disabled, ReadOnly: p.ReadOnly,
+		DisabledSource: p.DisabledSource, ReadOnlySource: p.ReadOnlySource,
+		NoLoop: p.NoLoop, Locale: p.Locale, Filter: p.Filter, QueryControlled: freeText,
+		OnOpenChange: func(open bool, _ *ComboboxChange) {
+			if p.OnOpenChange != nil {
+				p.OnOpenChange(open)
+			}
+		},
+		OnQueryChange: func(q string, e *ComboboxChange) {
+			query.Set(q)
+			if p.OnInputChange != nil && e.Reason != "close-reset" {
+				p.OnInputChange(q)
+			}
+			if query.Peek() != q {
+				e.Cancel()
+			}
+		},
+	}
+	if p.AutoHighlight {
+		root.AutoHighlight = ComboboxHighlightOnInput
+	}
+	switch {
+	case multiple:
+		ui.WatchFunc(selected.Get, func(values, _ []string) {
+			next := state.Peek()
+			next.Values = valuesFor(values)
+			state.Set(next)
+		}, slices.Equal)
+		root.OnValuesChange = func(items []Option, e *ComboboxChange) {
+			values := make([]string, 0, len(items))
+			for _, option := range items {
+				values = append(values, option.Value)
+			}
+			selected.Set(values)
+			if p.OnValuesChange != nil {
+				p.OnValuesChange(slices.Clone(values))
+			}
+			if !slices.Equal(selected.Peek(), values) {
+				e.Cancel()
+			}
+		}
+	case single != nil:
+		ui.Watch(single.Get, func(v, _ ComboboxValue) {
+			next := state.Peek()
+			next.Value = ComboboxSelection[Option]{optionFor(v.Value), v.Valid}
+			if !p.PopupInput && !next.Open {
+				next.Query = ""
+				if v.Valid {
+					next.Query = optionLabel(optionFor(v.Value))
 				}
-				seen[key] = true
-				f.chip(c, key, f.label(key), ComboboxChipProps{HideRemove: p.HideRemove}, nil)
 			}
-			f.editor(c, ComboboxInputProps{Label: p.Label, Placeholder: p.Placeholder, Size: p.Size, Invalid: p.Invalid}, false, true)
-			if p.ShowClear && len(*selected) > 0 {
-				f.clear(c, "Clear "+p.Label)
-			} else if !p.HideTrigger {
-				f.triggerIcon(c, p.Label)
-			}
+			state.Set(next)
 		})
-	} else {
-		root = f.input(c, ComboboxInputProps{Label: p.Label, Placeholder: p.Placeholder, Size: p.Size, Invalid: p.Invalid, HideTrigger: p.HideTrigger, ShowClear: p.ShowClear}).Root
-	}
-	content := ComboboxContentProps{MaxHeight: p.MaxHeight}
-	var anchor ui.Handle
-	if multiple && !p.PopupInput {
-		root.Bind(&anchor)
-		content.Anchor = &anchor
-	}
-	f.content(c, content, func() {
-		if p.PopupInput {
-			f.input(c, ComboboxInputProps{Label: p.Label, Placeholder: p.InputPlaceholder, Size: p.Size, Invalid: p.Invalid, HideTrigger: true, ShowClear: p.ShowClear})
-		}
-		empty := p.EmptyText
-		if empty == "" {
-			empty = "No items found."
-		}
-		f.empty(c, empty)
-		f.list(c, ComboboxListProps{Label: p.Label + " options"}, func() {
-			render := func(e comboEntry) {
-				o := e.option
-				f.item(c, o.Value, ComboboxItemProps{}, func() {
-					if p.ItemContent != nil {
-						p.ItemContent(c, o)
-					} else {
-						ui.Text(c, optionLabel(o)).SingleLine()
-					}
-				})
+		root.OnValueChange = func(next ComboboxSelection[Option], e *ComboboxChange) {
+			v := ComboboxValue{next.Value.Value, next.Valid}
+			single.Set(v)
+			if p.OnValueChange != nil {
+				p.OnValueChange(v)
 			}
-			for i := 0; i < len(f.s.items); {
-				if f.s.items[i].option.Separator {
-					f.separator(c)
-					i++
-					continue
+			if single.Peek() != v {
+				e.Cancel()
+			}
+		}
+	}
+	var trigger ui.Element
+	ComboboxRoot(state, root, func(b *ComboboxScope[Option]) {
+		b.maxSelected, b.freeText = p.MaxSelected, freeText
+		b.options.Set(slices.Clone(initialOptions))
+		if p.OptionsSource != nil {
+			ui.WatchFunc(options, func(current, _ []Option) {
+				clear(b.byKey)
+				for _, option := range current {
+					if _, exists := b.byKey[option.Value]; !exists && !option.Separator {
+						b.byKey[option.Value] = option
+					}
 				}
-				start, end, name := i, i+1, f.s.items[i].option.Group
-				for end < len(f.s.items) && !f.s.items[end].option.Separator && f.s.items[end].option.Group == name {
-					end++
-				}
-				if name != "" {
-					ui.Column(c.Key(struct {
-						Name  string
-						Start int
-					}{name, start})).FillWidth().Role(ui.RoleGroup).Label(name).Children(func() {
-						f.groupTitle(c, name)
-						for j := start; j < end; j++ {
-							render(f.s.items[j])
+				b.options.Set(slices.Clone(current))
+				next := state.Peek()
+				if key := next.Value.Value.Value; next.Value.Valid {
+					if updated, exists := b.byKey[key]; exists {
+						previous := optionLabel(next.Value.Value)
+						next.Value.Value = updated
+						if !p.PopupInput && !next.Open && next.Query == previous {
+							next.Query = optionLabel(updated)
 						}
-					})
-				} else {
-					for j := start; j < end; j++ {
-						render(f.s.items[j])
 					}
 				}
-				i = end
+				if len(next.Values) > 0 {
+					next.Values = slices.Clone(next.Values)
+					for i, previous := range next.Values {
+						if updated, exists := b.byKey[previous.Value]; exists {
+							next.Values[i] = updated
+						}
+					}
+				}
+				state.Set(next)
+			}, slices.Equal)
+		}
+		input := ComboboxInputProps{Label: p.Label, Placeholder: p.Placeholder, Size: p.Size, Invalid: p.Invalid,
+			InvalidSource: p.InvalidSource, ShowClear: p.ShowClear, HideTrigger: p.HideTrigger, OnSubmit: p.OnSubmit}
+		switch {
+		case p.PopupInput:
+			trigger = b.Trigger(ComboboxTriggerProps{Label: p.Label, Button: ButtonProps{Variant: Outline, Size: p.Size, Invalid: p.Invalid, InvalidSource: p.InvalidSource}}, func() {
+				b.Value(ComboboxValueProps{Placeholder: p.Placeholder}, func(v ComboboxValueView[Option]) {
+					if !v.Multiple && v.Value.Valid && p.TriggerContent != nil {
+						p.TriggerContent(v.Value.Value)
+						return
+					}
+					ui.Text(b.labelText(ComboboxState[Option]{Value: v.Value, Values: v.Values}, p.Placeholder)).Style(s.SingleLine(true))
+				})
+			}).Style(s.Width(s.Fill))
+		case multiple:
+			trigger = b.Chips(ComboboxChipsProps{Label: p.Label, Invalid: p.Invalid}, func() {
+				ui.For(func() []Option { return state.Get().Values }, func(o Option) string { return o.Value }, func(o Option) {
+					b.Chip(o, ComboboxChipProps{HideRemove: p.HideRemove, HideRemoveSource: p.HideRemoveSource, RemoveTabStop: p.ChipRemoveTabStop}, nil)
+				})
+				b.ChipsInput(input)
+				chevron := func() {
+					if !p.HideTrigger {
+						b.triggerIcon(p.Label, p.Size)
+					}
+				}
+				if p.ShowClear {
+					ui.Show(b.hasSelection, func() { b.Clear("Clear " + p.Label) }, chevron)
+				} else {
+					chevron()
+				}
+			})
+		default:
+			trigger = b.Input(input).Root
+		}
+		b.Content(ComboboxContentProps{MaxHeight: p.MaxHeight}, func() {
+			if p.PopupInput {
+				search := input
+				search.Placeholder, search.HideTrigger = p.InputPlaceholder, true
+				b.Input(search)
 			}
+			empty := p.EmptyText
+			if empty == "" {
+				empty = "No items found."
+			}
+			b.Empty(empty)
+			b.List(ComboboxListProps{}, func() {
+				ui.Dynamic(func() { b.optionRuns(b.options.Get(), p.ItemContent) })
+			})
 		})
 	})
-	return root
+	return trigger
+}
+
+type comboOptionRun struct {
+	index     int
+	name      string
+	separator bool
+	keys      []string
+}
+
+func (b *ComboboxScope[T]) optionRuns(options []Option, render func(Option)) {
+	runs := []comboOptionRun{}
+	for _, option := range options {
+		if option.Separator {
+			runs = append(runs, comboOptionRun{index: len(runs), separator: true})
+			continue
+		}
+		if i := len(runs) - 1; i >= 0 && !runs[i].separator && runs[i].name == option.Group {
+			runs[i].keys = append(runs[i].keys, option.Value)
+		} else {
+			runs = append(runs, comboOptionRun{index: len(runs), name: option.Group, keys: []string{option.Value}})
+		}
+	}
+	visible := ui.NewMemoFunc(func() []comboOptionRun {
+		keys := make(map[string]bool)
+		for _, e := range b.items.Get() {
+			if !e.option.Separator {
+				keys[e.option.Value] = true
+			}
+		}
+		var out []comboOptionRun
+		pending := -1
+		for _, run := range runs {
+			if run.separator {
+				if len(out) > 0 {
+					pending = run.index
+				}
+				continue
+			}
+			if !slices.ContainsFunc(run.keys, func(k string) bool { return keys[k] }) {
+				continue
+			}
+			if pending >= 0 {
+				out = append(out, runs[pending])
+				pending = -1
+			}
+			out = append(out, run)
+		}
+		return out
+	}, func(a, b []comboOptionRun) bool {
+		return slices.EqualFunc(a, b, func(a, b comboOptionRun) bool { return a.index == b.index })
+	})
+	ui.For(visible, func(run comboOptionRun) int { return run.index }, func(run comboOptionRun) {
+		if run.separator {
+			b.Separator()
+			return
+		}
+		rows := func() {
+			ui.For(func() []Option {
+				var options []Option
+				for _, e := range b.items.Get() {
+					if !e.option.Separator && slices.Contains(run.keys, e.option.Value) {
+						options = append(options, e.option)
+					}
+				}
+				return options
+			}, func(o Option) string { return o.Value }, func(o Option) {
+				content := func() {
+					if render != nil {
+						render(o)
+					} else {
+						ui.Text(optionLabel(o)).Style(s.SingleLine(true))
+					}
+				}
+				b.Item(b.byKey[o.Value], ComboboxItemProps{}, content)
+			})
+		}
+		if run.name == "" {
+			rows()
+		} else {
+			ui.Column().Role(ui.RoleGroup).Label(run.name).Style(s.Width(s.Fill)).Children(func() {
+				b.Label(run.name)
+				rows()
+			})
+		}
+	})
 }

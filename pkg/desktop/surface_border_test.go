@@ -20,21 +20,22 @@ func TestWindowsStyledSurfacesKeepPaintedBordersDuringExit(t *testing.T) {
 			t.Run(family+map[bool]string{false: "/light", true: "/dark"}[dark], func(t *testing.T) {
 				backend := &presenceBackend{}
 				host := NewHostWithBackend(backend)
-				open, state := true, MenuState{}
-				combo := control.ComboboxState[string]{Open: true}
-				parent := ui.NewTester(func(c *ui.Context) {
+				open, state := ui.NewSignal(true), MenuState{}
+				combo := testSignalValue(control.ComboboxState[string]{Open: true})
+				parent := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(theme.Preset("neutral", dark).Theme())
-					anchor := control.Button(c, "Open", control.ButtonProps{})
+					anchor := control.Button("Open", control.ButtonProps{})
 					var err error
 					switch family {
 					case "popover":
-						err = Popover(c, host, "panel", anchor, &open, PopoverProps{Label: "Panel"}, func(child *ui.Context) { ui.Text(child, "Content") })
+						err = Popover(host, "panel", anchor, open, PopoverProps{Label: "Panel"}, func() { ui.Text("Content") })
 					case "hover-card":
-						err = HoverCard(c, host, "panel", anchor, HoverCardProps{Label: "Panel"}, func(child *ui.Context) { ui.Text(child, "Content") })
+						err = HoverCard(host, "panel", anchor, HoverCardProps{Label: "Panel"}, func() { ui.Text("Content") })
 					case "menu":
-						_, err = Menu(c, host, "panel", anchor, &open, &state, MenuProps{Label: "Panel", Items: []overlay.MenuItem{{Key: "one", Label: "One"}}})
+						err = Menu(host, "panel", anchor, open, &state, MenuProps{Label: "Panel", Items: []overlay.MenuItem{{Key: "one", Label: "One"}}})
 					case "combobox":
-						_, err = Combobox(c, host, "panel", &combo, ComboboxProps{Label: "Panel"}, func(*ui.Context) control.ComboboxRootProps[string] {
+						_, err = Combobox(host, "panel", combo, ComboboxProps{Label: "Panel"}, func() control.ComboboxRootProps[string] {
 							return control.ComboboxRootProps[string]{Items: []string{"One"}, Adapter: control.ComboboxAdapter[string]{Key: func(value string) string { return value }}}
 						})
 					}

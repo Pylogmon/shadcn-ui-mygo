@@ -11,15 +11,15 @@ import (
 )
 
 func exampleInput(s *appState) *ui.Tester {
-	return ui.NewTesterWith(s.view, 880, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	return ui.NewTesterWith(s.view, 880, 720, ui.TesterOptions{ReduceMotion: true})
 }
-func clickRole(t *testing.T, r *ui.Tester, role ui.Role, name string) {
+func clickRole(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) {
 	t.Helper()
 	a, ok := r.AccessByRole(role, name)
 	if !ok {
 		t.Fatalf("missing %v %q", role, name)
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 func enter(t *testing.T, r *ui.Tester, name, value string) {
@@ -60,7 +60,7 @@ func TestFixedInputExamplesAndFieldStates(t *testing.T) {
 					t.Fatal("password/search native semantics lost")
 				}
 				for _, item := range []struct {
-					role ui.Role
+					role ui.AccessRole
 					name string
 				}{{ui.RolePopUpButton, "Date"}, {ui.RolePopUpButton, "Time"}, {ui.RoleButton, "File"}} {
 					if _, ok := r.AccessByRole(item.role, item.name); !ok {
@@ -97,8 +97,8 @@ func TestInputTypesNativeWorkflowAndReview(t *testing.T) {
 	r := exampleInput(s)
 	r.SetRegion(i18n.Region{Locale: "en-US", HourCycle: 24, FirstWeekday: time.Monday})
 	clickRole(t, r, ui.RoleButton, "Review values")
-	if !strings.Contains(s.status, "No date · No time") {
-		t.Fatalf("empty inputs were reported as values: %s", s.status)
+	if !strings.Contains(s.status.Peek(), "No date · No time") {
+		t.Fatalf("empty inputs were reported as values: %s", s.status.Peek())
 	}
 	enter(t, r, "Number", "42")
 	r.Key(0, ui.KeyEnter)
@@ -112,10 +112,10 @@ func TestInputTypesNativeWorkflowAndReview(t *testing.T) {
 	r.Key(0, ui.KeyUp)
 	clickRole(t, r, ui.RoleButton, "Apply")
 	clickRole(t, r, ui.RoleButton, "File")
-	await(t, r, func() bool { return len(s.paths) == 1 })
+	await(t, r, func() bool { return len(s.paths.Peek()) == 1 })
 	clickRole(t, r, ui.RoleButton, "Review values")
-	if s.dateEmpty || s.timeEmpty || s.number != 42 || s.date.Day() != 12 || s.clock.Hour() != 16 || !strings.Contains(s.status, "Number 42 · 2026-11-12 · 16:30 · 1 attachment(s)") {
-		t.Fatalf("actual native review %s", s.status)
+	if s.dateEmpty.Peek() || s.timeEmpty.Peek() || s.number.Peek() != 42 || s.date.Peek().Day() != 12 || s.clock.Peek().Hour() != 16 || !strings.Contains(s.status.Peek(), "Number 42 · 2026-11-12 · 16:30 · 1 attachment(s)") {
+		t.Fatalf("actual native review %s", s.status.Peek())
 	}
 }
 func TestInputCompositionActionsAndApplicationValidation(t *testing.T) {
@@ -126,15 +126,15 @@ func TestInputCompositionActionsAndApplicationValidation(t *testing.T) {
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("25.5")
-	if s.number != 25.5 {
+	if s.number.Peek() != 25.5 {
 		t.Fatal("InputGroup prefix did not focus real numeric editor")
 	}
 	enter(t, r, "Search text", "native form")
 	clickRole(t, r, ui.RoleButton, "Search")
-	if s.status != "Search: native form" {
+	if s.status.Peek() != "Search: native form" {
 		t.Fatal("source search button is inert")
 	}
-	s.section = "types"
+	s.section.Set("types")
 	r.Frame()
 	enter(t, r, "URL", "broken")
 	a, _ := r.AccessByRole(ui.RoleTextField, "URL")
@@ -161,11 +161,11 @@ func TestInputFormValidationSubmitAndCancel(t *testing.T) {
 	enter(t, r, "Phone", "+1 (555) 123-4567")
 	enter(t, r, "Address", "123 Main St")
 	clickRole(t, r, ui.RoleButton, "Submit")
-	if s.status != "Submitted for Ada · ada@example.com" {
-		t.Fatal("form did not use current values", s.status)
+	if s.status.Peek() != "Submitted for Ada · ada@example.com" {
+		t.Fatal("form did not use current values", s.status.Peek())
 	}
 	clickRole(t, r, ui.RoleButton, "Cancel")
-	if s.name != "" || s.email != "" || s.address != "" || s.attempted || s.status != "Form cleared." {
+	if s.name.Peek() != "" || s.email.Peek() != "" || s.address.Peek() != "" || s.attempted.Peek() || s.status.Peek() != "Form cleared." {
 		t.Fatal("cancel did not reset form")
 	}
 }

@@ -1,7 +1,7 @@
 package gallery
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -20,7 +20,7 @@ func compileCodeSourceHighlights(source string, tokens []codeSourceHighlightSpan
 			if i == 1 {
 				color = token.dark
 			}
-			spans[j] = display.CodeBlockHighlightSpan{Start: token.start, End: token.end, Foreground: ui.Hex(color)}
+			spans[j] = display.CodeBlockHighlightSpan{Start: token.start, End: token.end, Foreground: s.Hex(color)}
 		}
 		var err error
 		result[i], err = display.NewCodeBlockHighlights(source, spans)
@@ -31,9 +31,9 @@ func compileCodeSourceHighlights(source string, tokens []codeSourceHighlightSpan
 	return result
 }
 
-func codeRecipeHighlights(c *ui.Context, language string) *display.CodeBlockHighlights {
+func codeRecipeHighlights(language string) *display.CodeBlockHighlights {
 	palette := codeSourceHighlights[language]
-	if theme.TokensOf(c).Dark {
+	if theme.TokensOf().Dark {
 		return palette[1]
 	}
 	return palette[0]

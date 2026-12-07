@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -14,8 +15,8 @@ import (
 
 func TestAspectRatioRejectsNonfiniteAndUnrepresentableGeometry(t *testing.T) {
 	for _, ratio := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1)), 0, -1, math.SmallestNonzeroFloat32} {
-		r := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Width(240).Children(func() { AspectRatio(c, ratio, nil).Label("Ratio") })
+		r := ui.NewTester(func() {
+			ui.Column().Style(s.Width(240)).Children(func() { AspectRatio(ratio, nil).Label("Ratio") })
 		}, 300, 300)
 		box, ok := r.Find("Ratio")
 		if !ok || math.IsNaN(float64(box.W)) || math.IsNaN(float64(box.H)) || math.IsInf(float64(box.W), 0) || math.IsInf(float64(box.H), 0) || box.H != 240 {
@@ -40,11 +41,11 @@ func aspectPicture() *ui.Bitmap {
 
 func TestAspectRatioSourceImageShapesPaintCoverWithinActualBounds(t *testing.T) {
 	for _, example := range []struct{ ratio, width, height float32 }{{16.0 / 9, 160, 90}, {21.0 / 9, 210, 90}, {1, 120, 120}, {9.0 / 16, 90, 160}} {
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Padding(20).Children(func() {
-				AspectRatioWith(c, AspectRatioProps{Ratio: example.ratio, Width: example.width, Label: "Photo frame", Clip: true}, func(child *ui.Context) {
-					ui.Image(child, aspectPicture()).Fill().Fit(ui.Cover).Label("Photo")
+		r := ui.NewTester(func() {
+			theme.Apply()
+			ui.Column().Style(s.Padding(20)).Children(func() {
+				AspectRatioWith(AspectRatioProps{Ratio: example.ratio, Width: example.width, Label: "Photo frame", Clip: true}, func() {
+					ui.Image(aspectPicture()).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Photo")
 				})
 			})
 		}, 300, 260)
@@ -64,15 +65,15 @@ func TestAspectRatioSourceImageShapesPaintCoverWithinActualBounds(t *testing.T) 
 
 func TestAspectRatioWithAllowsSourceOverflowAndLegacyRemainsClipped(t *testing.T) {
 	for _, mode := range []string{"visible", "clipped", "legacy"} {
-		r := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(20).Background(ui.RGB(255, 255, 255)).Children(func() {
-				content := func(child *ui.Context) {
-					ui.Box(child).Absolute().Left(90).Top(20).Size(40, 20).Background(ui.RGB(230, 20, 40))
+		r := ui.NewTester(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(s.RGB(255, 255, 255))).Children(func() {
+				content := func() {
+					ui.Box().Style(s.Position(s.Absolute), s.Left(90), s.Top(20), s.Width(40), s.Height(20), s.Background(s.RGB(230, 20, 40)))
 				}
 				if mode == "legacy" {
-					AspectRatio(c, 1, func() { content(c) }).Width(100)
+					AspectRatio(1, func() { content() }).Style(s.Width(100))
 				} else {
-					AspectRatioWith(c, AspectRatioProps{Ratio: 1, Width: 100, Clip: mode == "clipped"}, content)
+					AspectRatioWith(AspectRatioProps{Ratio: 1, Width: 100, Clip: mode == "clipped"}, content)
 				}
 			})
 		}, 200, 180)
@@ -90,8 +91,8 @@ func TestAspectRatioWidthAndHeightConstraintsAreFiniteAndExplicit(t *testing.T) 
 		{Ratio: float32(math.Inf(1)), Width: 120, Label: "Constrained"},
 		{Ratio: 1, Width: float32(math.NaN()), MaxWidth: 120, Label: "Constrained"},
 	} {
-		r := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Width(240).Children(func() { AspectRatioWith(c, p, nil) })
+		r := ui.NewTester(func() {
+			ui.Column().Style(s.Width(240)).Children(func() { AspectRatioWith(p, nil) })
 		}, 300, 300)
 		frame, ok := r.AccessByRole(ui.RoleGroup, "Constrained")
 		if !ok || !aspectFinite(frame.Bounds.W) || !aspectFinite(frame.Bounds.H) {
@@ -107,30 +108,29 @@ func TestAspectRatioWidthAndHeightConstraintsAreFiniteAndExplicit(t *testing.T) 
 }
 
 func TestAspectRatioResizeAndEmptyContentKeepNativeChildAndFollowingIdentity(t *testing.T) {
-	width, ratio, show := float32(160), float32(16.0/9), false
-	inside, following, created := "inside", "following", 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(20).Children(func() {
-			AspectRatioWith(c, AspectRatioProps{Ratio: ratio, Width: width, Label: "Resizable ratio"}, func(child *ui.Context) {
-				owner := ui.Column(child)
-				ui.Local(owner, "native editor", func() bool { created++; return true })
-				owner.Children(func() { control.Input(child, &inside, control.InputProps{Label: "Inside ratio"}) })
+	width, ratio, show := ui.NewSignal(float32(160)), ui.NewSignal(float32(16.0/9)), ui.NewSignal(false)
+	inside, following, created := ui.NewSignal("inside"), ui.NewSignal("following"), 0
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			AspectRatioWith(AspectRatioProps{RatioSource: ratio.Get, WidthSource: width.Get, Label: "Resizable ratio"}, func() {
+				owner := ui.Column()
+				func() bool { created++; return true }()
+				owner.Children(func() { control.Input(inside, control.InputProps{Label: "Inside ratio"}) })
 			})
-			AspectRatioWith(c, AspectRatioProps{Ratio: 2, Width: width}, func(child *ui.Context) {
-				if show {
-					ui.Text(child, "Optional caption")
-				}
+			AspectRatioWith(AspectRatioProps{Ratio: 2, WidthSource: width.Get}, func() {
+				ui.Show(show.Get, func() { ui.Text("Optional caption") })
 			})
-			control.Input(c, &following, control.InputProps{Label: "Following ratio"})
+			control.Input(following, control.InputProps{Label: "Following ratio"})
 		})
 	}, 400, 500)
 	displayClick(t, r, "Inside ratio")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("saved native draft")
-	width, ratio = 240, 2
+	width.Set(240)
+	ratio.Set(2)
 	r.Frame()
-	if created != 1 || !r.Focused("Inside ratio") || inside != "saved native draft" {
+	if created != 1 || !r.Focused("Inside ratio") || inside.Get() != "saved native draft" {
 		t.Fatal("ratio/width update recreated the native editor")
 	}
 	frame, _ := r.Find("Resizable ratio")
@@ -138,13 +138,13 @@ func TestAspectRatioResizeAndEmptyContentKeepNativeChildAndFollowingIdentity(t *
 		t.Fatalf("controlled ratio failed to resize: %+v", frame)
 	}
 	displayClick(t, r, "Following ratio")
-	show = true
+	show.Set(true)
 	r.Frame()
-	if !r.Focused("Following ratio") || following != "following" {
+	if !r.Focused("Following ratio") || following.Get() != "following" {
 		t.Fatal("empty ratio callback leaked a pending widget identity")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("a stable ratio retained an idle frame")
 	}
 }

@@ -1,8 +1,10 @@
 package gallery
 
 import (
+	"fmt"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/commandstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -17,11 +19,14 @@ type commandCompositionPreviewState struct {
 	drafts map[string]*commandSourceDraft
 }
 
-type commandSourceDraft struct{ query, selected string }
+type commandSourceDraft struct {
+	query    *ui.Signal[string]
+	selected *ui.Signal[string]
+}
 
 type commandSourceMount struct {
-	open   bool
-	opener ui.Handle
+	open   *ui.Signal[bool]
+	opener ui.Element
 }
 
 var commandCompositionRecipes = []control.Option{
@@ -104,17 +109,17 @@ var commandSourceMany = []overlay.CommandItem{
 	commandSourceRow("Code Editor", "Tools", "", outlined.Code()),
 }
 
-func (p *commandCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
+func (p *commandCompositionPreviewState) view(host *desktop.Host, native bool) {
 	if p.drafts == nil {
 		p.drafts = make(map[string]*commandSourceDraft)
 	}
-	p.sourceRecipePicker.view(c, host, native, "source-command", "Command compositions", "Command configuration",
+	p.sourceRecipePicker.view(host, native, "source-command", "Command compositions", "Command configuration",
 		"Command language", commandCompositionRecipes, p.draw)
 }
 
 func (p *commandCompositionPreviewState) translate(text string) string {
-	if p.recipe == "rtl" {
-		if result := commandSourceTranslations[p.language][text]; result != "" {
+	if signalField(&p.recipe).Get() == "rtl" {
+		if result := commandSourceTranslations[signalField(&p.language).Get()][text]; result != "" {
 			return result
 		}
 	}
@@ -122,7 +127,7 @@ func (p *commandCompositionPreviewState) translate(text string) string {
 }
 
 func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, bool) {
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "basic", "create-basic":
 		items := slices.Clone(commandSourceSuggestions)
 		for i := range items {
@@ -142,7 +147,7 @@ func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, b
 		}, false
 	}
 	items := slices.Concat(commandSourceSuggestions, []overlay.CommandItem{{Separator: true}}, commandSourceSettings)
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "usage":
 		for i := range items {
 			items[i].Icon, items[i].Shortcut = nil, ""
@@ -153,14 +158,14 @@ func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, b
 			items[i].Label, items[i].Group = p.translate(items[i].Label), p.translate(items[i].Group)
 		}
 	}
-	return items, p.recipe == "groups" || p.recipe == "create-groups"
+	return items, signalField(&p.recipe).Get() == "groups" || signalField(&p.recipe).Get() == "create-groups"
 }
 
-func (p *commandCompositionPreviewState) draw(c *ui.Context) {
-	draft := p.drafts[p.recipe]
+func (p *commandCompositionPreviewState) draw() {
+	draft := p.drafts[signalField(&p.recipe).Get()]
 	if draft == nil {
 		draft = &commandSourceDraft{}
-		p.drafts[p.recipe] = draft
+		p.drafts[p.recipe.Get()] = draft
 	}
 	items, dialog := p.sourceItems()
 	props := overlay.CommandProps{
@@ -168,44 +173,52 @@ func (p *commandCompositionPreviewState) draw(c *ui.Context) {
 		Placeholder: p.translate(commandSourcePlaceholder), EmptyText: p.translate(commandSourceEmpty), NoLoop: true,
 		Filter: func(item overlay.CommandItem, query string) float64 { return overlay.CommandScore(item.Label, query) },
 		OnSelect: func(item overlay.CommandItem) {
-			draft.selected = item.Value
+			signalField(&draft.selected).Set(item.Value)
 		},
 	}
-	if p.recipe == "retained-groups" {
+	if signalField(&p.recipe).Get() == "retained-groups" {
 		props.DefaultActiveKey = "Help & Support"
 		props.Groups = map[string]overlay.CommandGroup{
-			"workspace": {Label: tr(c, "Suggestions")},
-			"help":      {Label: tr(c, "Always available"), ForceMount: true},
+			"workspace": {Label: tr("Suggestions")},
+			"help":      {Label: tr("Always available"), ForceMount: true},
 		}
-		props.Placeholder, props.EmptyText = tr(c, commandSourcePlaceholder), tr(c, commandSourceEmpty)
+		props.Placeholder, props.EmptyText = tr(commandSourcePlaceholder), tr(commandSourceEmpty)
 		for i := range items {
-			items[i].Label = tr(c, items[i].Value)
+			items[i].Label = tr(items[i].Value)
 		}
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(12)
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(12))
 	root.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if dialog {
-			mount := ui.Local(root, "command-source-mount", func() commandSourceMount { return commandSourceMount{} })
-			if control.Button(c, "Open Menu", control.ButtonProps{Variant: control.Outline}).Bind(&mount.opener).Clicked() {
-				mount.open = true
-			}
+			mount := new(commandSourceMount)
+			control.Button("Open Menu", control.ButtonProps{Variant: control.Outline}).Ref(&mount.opener).OnClick(func() {
+				signalField(&mount.open).Set(true)
+			})
 			props.DialogTitle, props.DialogDescription = "Command Palette", "Search for a command to run..."
 			props.KeepOpenOnSelect, props.ReturnFocus = true, &mount.opener
-			overlay.CommandDialog(c, &mount.open, &draft.query, props)
+			overlay.CommandDialog(signalField(&mount.open), signalField(&draft.query), props)
 		} else {
-			t := theme.TokensOf(c)
-			frame := ui.Column(c).FillWidth().MinWidth(0).Radius(t.Radius*commandstyle.Of(t.Style).Radius).Border(1, t.Border).Clip()
-			if p.recipe != "create-inline" {
-				frame.MaxWidth(384)
+			tokens := theme.TokensReader()
+			frame := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.BorderWidth(1), s.Overflow(s.Clip),
+				s.Radius(func() float32 { t := tokens(); return t.Radius * commandstyle.Of(t.Style).Radius }),
+				s.BorderColor(func() s.Color { return tokens().Border }))
+			if signalField(&p.recipe).Get() != "create-inline" {
+				frame.Style(s.MaxWidth(384))
 			}
-			frame.Children(func() { overlay.Command(c, &draft.query, props) })
+			frame.Children(func() { overlay.Command(signalField(&draft.query), props) })
 		}
-		if draft.selected != "" {
-			label := p.translate(draft.selected)
-			if p.recipe == "retained-groups" {
-				label = tr(c, label)
-			}
-			ui.Text(c, trf(c, "Selected command: %s", label)).FontSize(13).Role(ui.RoleStatus)
-		}
+		selected := signalField(&draft.selected)
+		locale := ui.Current().Locale()
+		message := messages.Format(locale, "Selected command: %s", nil)
+		ui.Show(func() bool { return selected.Get() != "" }, func() {
+			ui.Text(func() string {
+				label := p.translate(selected.Get())
+				if signalField(&p.recipe).Get() == "retained-groups" {
+					label = messages.Format(locale, label, nil)
+				}
+				return fmt.Sprintf(message, label)
+			}).Style(s.FontSize(13)).Role(ui.RoleStatus)
+		})
 	})
 }

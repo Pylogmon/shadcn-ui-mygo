@@ -1,6 +1,7 @@
 package control
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"image"
@@ -27,53 +28,53 @@ func selectionComboInput(t *testing.T, r *ui.Tester, label string) ui.AccessInfo
 func openSelectionCombo(t *testing.T, r *ui.Tester, label string) {
 	t.Helper()
 	n := selectionComboInput(t, r, label)
-	r.ClickAt(n.Bounds.X+8, n.Bounds.Y+n.Bounds.H/2)
+	r.ClickAt(ui.Point{X: n.Bounds.X + 8, Y: n.Bounds.Y + n.Bounds.H/2})
 	r.Frame()
 }
 func clickComboOption(t *testing.T, r *ui.Tester, label string) {
 	t.Helper()
-	n, ok := r.AccessByRole(ui.RoleOption, label)
+	n, ok := r.AccessByRole(ui.RoleListItem, label)
 	if !ok {
 		t.Fatalf("missing option %q: %v", label, r.AccessAll())
 	}
-	r.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+	r.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 	r.Frame()
 }
 func TestComboboxSelectionSeparatesValueLabelAndQuery(t *testing.T) {
-	value := ComboboxValue{}
-	q := ""
+	value := ui.NewSignal(ComboboxValue{})
+	q := ui.NewSignal("")
 	changes, inputs := 0, 0
 	options := []Option{{Value: "next", Label: "Next.js"}, {Value: "go", Label: "Go"}, {Value: "", Label: "None"}}
-	r := tester(func(c *ui.Context) {
-		ComboboxWith(c, &value, &q, ComboboxWithProps{Label: "Framework", Options: options, ShowClear: true, OnValueChange: func(v ComboboxValue) { changes++ }, OnInputChange: func(string) { inputs++ }}).Width(260)
+	r := tester(func() {
+		ComboboxWith(value, q, ComboboxWithProps{Label: "Framework", Options: options, ShowClear: true, OnValueChange: func(v ComboboxValue) { changes++ }, OnInputChange: func(string) { inputs++ }}).Style(style.Width(260))
 	})
 	openSelectionCombo(t, r, "Framework")
 	r.Type("Next")
-	if value.Valid || q != "Next" {
-		t.Fatalf("typing committed value or changed query: %+v %q", value, q)
+	if value.Get().Valid || q.Get() != "Next" {
+		t.Fatalf("typing committed value or changed query: %+v %q", value.Get(), q.Get())
 	}
 	for _, n := range r.AccessAll() {
-		if n.Role == ui.RoleOption && n.Focused {
+		if n.Role == ui.RoleListItem && n.Focused {
 			t.Fatal("default unexpectedly auto-highlighted first item")
 		}
 	}
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value.Valid || selectionComboInput(t, r, "Framework").Expanded {
-		t.Fatalf("unhighlighted Enter failed to dismiss/reset without selection: %+v %q", value, q)
+	if value.Get().Valid || selectionComboInput(t, r, "Framework").Expanded {
+		t.Fatalf("unhighlighted Enter failed to dismiss/reset without selection: %+v %q", value.Get(), q.Get())
 	}
 	r.Advance(comboMotionDuration)
 	r.Frame()
-	if q != "" {
-		t.Fatalf("completed Enter exit failed to reset query: %q", q)
+	if q.Get() != "" {
+		t.Fatalf("completed Enter exit failed to reset query: %q", q.Get())
 	}
 	openSelectionCombo(t, r, "Framework")
 	r.Type("Next")
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value != (ComboboxValue{"next", true}) || q != "Next.js" || changes != 1 {
-		t.Fatalf("selection=%+v query=%q calls=%d", value, q, changes)
+	if value.Get() != (ComboboxValue{"next", true}) || q.Get() != "Next.js" || changes != 1 {
+		t.Fatalf("selection=%+v query=%q calls=%d", value.Get(), q.Get(), changes)
 	}
 	if r.HasText("None") {
 		t.Fatal("single selection left popup open")
@@ -82,19 +83,19 @@ func TestComboboxSelectionSeparatesValueLabelAndQuery(t *testing.T) {
 		t.Fatal("missing native list autocomplete")
 	}
 	click(t, r, "Clear Framework")
-	if value.Valid || q != "" || changes != 2 {
-		t.Fatalf("clear=%+v %q calls%d", value, q, changes)
+	if value.Get().Valid || q.Get() != "" || changes != 2 {
+		t.Fatalf("clear=%+v %q calls%d", value.Get(), q.Get(), changes)
 	}
 	openSelectionCombo(t, r, "Framework")
 	clickComboOption(t, r, "None")
-	if value != (ComboboxValue{"", true}) || q != "None" {
-		t.Fatalf("empty identity lost: %+v %q", value, q)
+	if value.Get() != (ComboboxValue{"", true}) || q.Get() != "None" {
+		t.Fatalf("empty identity lost: %+v %q", value.Get(), q.Get())
 	}
 	old := changes
-	value = ComboboxValue{"go", true}
+	value.Set(ComboboxValue{"go", true})
 	r.Frame()
-	if q != "Go" || changes != old {
-		t.Fatalf("programmatic value=%+v q=%q callbacks=%d", value, q, changes)
+	if q.Get() != "Go" || changes != old {
+		t.Fatalf("programmatic value=%+v q=%q callbacks=%d", value.Get(), q.Get(), changes)
 	}
 	r.Frame()
 	if changes != old {
@@ -108,10 +109,10 @@ func TestComboboxKeyboardSkipsDisabledLoopsAndControlsHighlight(t *testing.T) {
 	for _, auto := range []bool{false, true} {
 		for _, noLoop := range []bool{false, true} {
 			t.Run(map[bool]string{false: "manual", true: "auto"}[auto]+map[bool]string{false: "/loop", true: "/no-loop"}[noLoop], func(t *testing.T) {
-				value := ComboboxValue{}
-				q := ""
-				r := tester(func(c *ui.Context) {
-					ComboboxWith(c, &value, &q, ComboboxWithProps{Label: "Language", AutoHighlight: auto, NoLoop: noLoop, ShowClear: true, Options: []Option{{Value: "off", Label: "Unavailable", Disabled: true}, {Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
+				value := ui.NewSignal(ComboboxValue{})
+				q := ui.NewSignal("")
+				r := tester(func() {
+					ComboboxWith(value, q, ComboboxWithProps{Label: "Language", AutoHighlight: auto, NoLoop: noLoop, ShowClear: true, Options: []Option{{Value: "off", Label: "Unavailable", Disabled: true}, {Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
 				})
 				openSelectionCombo(t, r, "Language")
 				r.Advance(comboMotionDuration)
@@ -135,8 +136,8 @@ func TestComboboxKeyboardSkipsDisabledLoopsAndControlsHighlight(t *testing.T) {
 				if noLoop {
 					want = "go"
 				}
-				if value != (ComboboxValue{want, true}) {
-					t.Fatalf("selected=%+v want%s", value, want)
+				if value.Get() != (ComboboxValue{want, true}) {
+					t.Fatalf("selected=%+v want%s", value.Get(), want)
 				}
 				click(t, r, "Clear Language")
 			})
@@ -144,21 +145,21 @@ func TestComboboxKeyboardSkipsDisabledLoopsAndControlsHighlight(t *testing.T) {
 	}
 }
 func TestComboboxClearAutoHighlightAndDismissal(t *testing.T) {
-	value := ComboboxValue{"go", true}
-	q := ""
+	value := ui.NewSignal(ComboboxValue{"go", true})
+	q := ui.NewSignal("")
 	opens := []bool{}
-	other := ""
-	r := tester(func(c *ui.Context) {
-		ComboboxWith(c, &value, &q, ComboboxWithProps{Label: "Language", ShowClear: true, AutoHighlight: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}, OnOpenChange: func(v bool) { opens = append(opens, v) }})
-		Input(c, &other, InputProps{Label: "Other"})
+	other := ui.NewSignal("")
+	r := tester(func() {
+		ComboboxWith(value, q, ComboboxWithProps{Label: "Language", ShowClear: true, AutoHighlight: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}, OnOpenChange: func(v bool) { opens = append(opens, v) }})
+		Input(other, InputProps{Label: "Other"})
 	})
 	openSelectionCombo(t, r, "Language")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Ru")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value.Value != "rust" || q != "Rust" {
-		t.Fatalf("auto selection %+v %q", value, q)
+	if value.Get().Value != "rust" || q.Get() != "Rust" {
+		t.Fatalf("auto selection %+v %q", value.Get(), q.Get())
 	}
 	openSelectionCombo(t, r, "Language")
 	r.Key(ui.Cmd, ui.KeyA)
@@ -170,8 +171,8 @@ func TestComboboxClearAutoHighlightAndDismissal(t *testing.T) {
 	}
 	r.Advance(comboMotionDuration)
 	r.Frame()
-	if q != "Rust" || value.Value != "rust" {
-		t.Fatalf("blur failed restore %+v %q", value, q)
+	if q.Get() != "Rust" || value.Get().Value != "rust" {
+		t.Fatalf("blur failed restore %+v %q", value.Get(), q.Get())
 	}
 	openSelectionCombo(t, r, "Language")
 	r.Key(0, ui.KeyEscape)
@@ -181,7 +182,7 @@ func TestComboboxClearAutoHighlightAndDismissal(t *testing.T) {
 	}
 	r.Key(0, ui.KeyEscape)
 	r.Frame()
-	if value.Valid {
+	if value.Get().Valid {
 		t.Fatal("closed Escape did not clear selected value")
 	}
 	if len(opens) < 4 {
@@ -190,77 +191,77 @@ func TestComboboxClearAutoHighlightAndDismissal(t *testing.T) {
 }
 func TestComboboxCompositionDoesNotChooseOrRemoveChip(t *testing.T) {
 	t.Run("single", func(t *testing.T) {
-		v := ComboboxValue{}
-		q := ""
-		r := tester(func(c *ui.Context) {
-			ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Language", AutoHighlight: true, Options: []Option{{Value: "zh", Label: "你好"}}})
+		v := ui.NewSignal(ComboboxValue{})
+		q := ui.NewSignal("")
+		r := tester(func() {
+			ComboboxWith(v, q, ComboboxWithProps{Label: "Language", AutoHighlight: true, Options: []Option{{Value: "zh", Label: "你好"}}})
 		})
 		openSelectionCombo(t, r, "Language")
 		r.Compose("你好", 2)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if v.Valid {
-			t.Fatalf("candidate Enter chose %+v", v)
+		if v.Get().Valid {
+			t.Fatalf("candidate Enter chose %+v", v.Get())
 		}
 	})
 	t.Run("multiple", func(t *testing.T) {
-		v := []string{"go"}
-		q := ""
-		r := tester(func(c *ui.Context) {
-			MultiComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Language", AutoHighlight: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "zh", Label: "你好"}}})
+		v := testSignalValue([]string{"go"})
+		q := ui.NewSignal("")
+		r := tester(func() {
+			MultiComboboxWith(v, q, ComboboxWithProps{Label: "Language", AutoHighlight: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "zh", Label: "你好"}}})
 		})
 		openSelectionCombo(t, r, "Language")
 		r.Compose("你好", 2)
 		r.Key(0, ui.KeyBackspace)
 		r.Frame()
-		if !slices.Equal(v, []string{"go"}) {
-			t.Fatalf("IME backspace removed %+v", v)
+		if !slices.Equal(v.Get(), []string{"go"}) {
+			t.Fatalf("IME backspace removed %+v", v.Get())
 		}
 		r.Compose("你好", 2)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if !slices.Equal(v, []string{"go"}) {
-			t.Fatalf("IME Enter chose %+v", v)
+		if !slices.Equal(v.Get(), []string{"go"}) {
+			t.Fatalf("IME Enter chose %+v", v.Get())
 		}
 	})
 }
 func TestMultiComboboxTogglesKeepsVisibleAndSharesChipField(t *testing.T) {
-	values := []string{}
-	q := ""
+	values := testSignalValue([]string{})
+	q := ui.NewSignal("")
 	calls := 0
-	r := tester(func(c *ui.Context) {
-		MultiComboboxWith(c, &values, &q, ComboboxWithProps{Label: "Language", ShowClear: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}, {Value: "off", Label: "Unavailable", Disabled: true}}, OnValuesChange: func(v []string) {
+	r := tester(func() {
+		MultiComboboxWith(values, q, ComboboxWithProps{Label: "Language", ShowClear: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}, {Value: "off", Label: "Unavailable", Disabled: true}}, OnValuesChange: func(v []string) {
 			calls++
 			if len(v) > 0 {
 				v[0] = "mutated callback"
 			}
-		}}).Width(300)
+		}}).Style(style.Width(300))
 	})
 	openSelectionCombo(t, r, "Language")
-	if list, ok := r.AccessByRole(ui.RoleListBox, "Language options"); !ok || !list.Multiselectable {
+	if list, ok := r.AccessByRole(ui.RoleList, "Language options"); !ok || !list.Multiselectable {
 		t.Fatal("multiple listbox semantics missing")
 	}
 	clickComboOption(t, r, "Go")
-	if !slices.Equal(values, []string{"go"}) || calls != 1 {
-		t.Fatalf("selected=%v calls=%d", values, calls)
+	if !slices.Equal(values.Get(), []string{"go"}) || calls != 1 {
+		t.Fatalf("selected=%v calls=%d", values.Get(), calls)
 	}
 	n := selectionComboInput(t, r, "Language")
 	if !n.Expanded {
 		t.Fatal("unfiltered selection closed popup")
 	}
-	if _, ok := r.AccessByRole(ui.RoleOption, "Go"); !ok {
+	if _, ok := r.AccessByRole(ui.RoleListItem, "Go"); !ok {
 		t.Fatal("selected option disappeared")
 	}
 	clickComboOption(t, r, "Go")
-	if len(values) != 0 || calls != 2 {
-		t.Fatalf("toggle=%v calls=%d", values, calls)
+	if len(values.Get()) != 0 || calls != 2 {
+		t.Fatalf("toggle=%v calls=%d", values.Get(), calls)
 	}
 	r.Type("Rust")
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if !slices.Equal(values, []string{"rust"}) || q != "" {
-		t.Fatalf("filtered selection=%v %q", values, q)
+	if !slices.Equal(values.Get(), []string{"rust"}) || q.Get() != "" {
+		t.Fatalf("filtered selection=%v %q", values.Get(), q.Get())
 	}
 	if selectionComboInput(t, r, "Language").Expanded {
 		t.Fatal("filtered external selection kept popup open")
@@ -274,15 +275,15 @@ func TestMultiComboboxTogglesKeepsVisibleAndSharesChipField(t *testing.T) {
 		t.Fatal("chips and input occupy different rows with available room")
 	}
 	click(t, r, "Clear Language")
-	if len(values) != 0 || q != "" {
+	if len(values.Get()) != 0 || q.Get() != "" {
 		t.Fatal("clear multiple failed")
 	}
 }
 func TestComboboxPopupSearchAndNativeFocusReturn(t *testing.T) {
-	v := ComboboxValue{}
-	q := ""
-	r := tester(func(c *ui.Context) {
-		ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Country", PopupInput: true, Placeholder: "Choose country", InputPlaceholder: "Find country", Options: []Option{{Value: "us", Label: "United States"}, {Value: "jp", Label: "Japan"}}}).Width(260)
+	v := ui.NewSignal(ComboboxValue{})
+	q := ui.NewSignal("")
+	r := tester(func() {
+		ComboboxWith(v, q, ComboboxWithProps{Label: "Country", PopupInput: true, Placeholder: "Choose country", InputPlaceholder: "Find country", Options: []Option{{Value: "us", Label: "United States"}, {Value: "jp", Label: "Japan"}}}).Style(style.Width(260))
 	})
 	click(t, r, "Country")
 	if !r.Focused("Country") {
@@ -292,8 +293,8 @@ func TestComboboxPopupSearchAndNativeFocusReturn(t *testing.T) {
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if v != (ComboboxValue{"jp", true}) || q != "Japan" {
-		t.Fatalf("popup selection %+v %q", v, q)
+	if v.Get() != (ComboboxValue{"jp", true}) || q.Get() != "Japan" {
+		t.Fatalf("popup selection %+v %q", v.Get(), q.Get())
 	}
 	if !r.Focused("Country") {
 		t.Fatal("popup did not restore trigger focus")
@@ -303,34 +304,36 @@ func TestComboboxPopupSearchAndNativeFocusReturn(t *testing.T) {
 	}
 	r.Advance(comboMotionDuration)
 	r.Frame()
-	if q != "" {
-		t.Fatalf("popup query survived completed exit: %q", q)
+	if q.Get() != "" {
+		t.Fatalf("popup query survived completed exit: %q", q.Get())
 	}
 }
 
 func TestComboboxDynamicOptionsDisabledAndCallbacks(t *testing.T) {
 	for _, ancestor := range []bool{false, true} {
 		t.Run(map[bool]string{false: "explicit", true: "ancestor"}[ancestor], func(t *testing.T) {
-			value := ComboboxValue{"go", true}
-			q := ""
-			disabled := false
+			value := ui.NewSignal(ComboboxValue{"go", true})
+			q := ui.NewSignal("")
+			disabled := ui.NewSignal(false)
 			calls, changed := 0, 0
-			options := []Option{{Value: "go", Label: "Go old"}, {Value: "rust", Label: "Rust"}}
-			r := tester(func(c *ui.Context) {
-				ui.Column(c).Disabled(ancestor && disabled).Children(func() {
-					root := ComboboxWith(c, &value, &q, ComboboxWithProps{Label: "Language", Options: options, Disabled: !ancestor && disabled, OnValueChange: func(ComboboxValue) { calls++ }})
-					if root.Changed() {
+			options := ui.NewSignalFunc([]Option{{Value: "go", Label: "Go old"}, {Value: "rust", Label: "Rust"}}, slices.Equal)
+			r := tester(func() {
+				ui.Column().Disabled(func() bool { return ancestor && disabled.Get() }).Children(func() {
+					root := ComboboxWith(value, q, ComboboxWithProps{Label: "Language", OptionsSource: options.Get, DisabledSource: disabled.Get, OnValueChange: func(ComboboxValue) { calls++ }})
+					root.OnChange(func() {
 						changed++
-					}
+					})
 				})
 			})
-			if q != "Go old" {
-				t.Fatalf("initial label=%q", q)
+			if q.Get() != "Go old" {
+				t.Fatalf("initial label=%q", q.Get())
 			}
-			options[0].Label = "Go new"
+			next := slices.Clone(options.Peek())
+			next[0].Label = "Go new"
+			options.Set(next)
 			r.Frame()
-			if q != "Go new" || calls != 0 {
-				t.Fatalf("async label=%q callback%d", q, calls)
+			if q.Get() != "Go new" || calls != 0 {
+				t.Fatalf("async label=%q callback%d", q.Get(), calls)
 			}
 			openSelectionCombo(t, r, "Language")
 			r.Advance(comboMotionDuration)
@@ -338,24 +341,24 @@ func TestComboboxDynamicOptionsDisabledAndCallbacks(t *testing.T) {
 			if comboBehaviorActive(r) != "Go new" {
 				t.Fatal("opening did not highlight selected stable identity")
 			}
-			options = options[1:]
+			options.Set(options.Peek()[1:])
 			r.Frame()
 			r.Key(0, ui.KeyEnter)
 			r.Frame()
-			if value.Value != "go" || calls != 0 {
-				t.Fatalf("removed active chosen=%+v calls%d", value, calls)
+			if value.Get().Value != "go" || calls != 0 {
+				t.Fatalf("removed active chosen=%+v calls%d", value.Get(), calls)
 			}
 			r.Key(0, ui.KeyDown)
 			r.Key(0, ui.KeyEnter)
 			r.Frame()
-			if value.Value != "rust" || calls != 1 || changed == 0 {
-				t.Fatalf("real choice=%+v calls%d changed%d", value, calls, changed)
+			if value.Get().Value != "rust" || calls != 1 || changed == 0 {
+				t.Fatalf("real choice=%+v calls%d changed%d", value.Get(), calls, changed)
 			}
 			openSelectionCombo(t, r, "Language")
-			disabled = true
+			disabled.Set(true)
 			r.Frame()
 			for _, n := range r.AccessAll() {
-				if n.Role == ui.RoleOption {
+				if n.Role == ui.RoleListItem {
 					t.Fatal("disabled combobox retained active AX options")
 				}
 			}
@@ -367,16 +370,19 @@ func TestComboboxDynamicOptionsDisabledAndCallbacks(t *testing.T) {
 	}
 }
 func TestComboboxLabelOnlyLocaleFilterGroupsAndCustomContent(t *testing.T) {
-	v := ComboboxValue{}
-	q := ""
-	custom := false
+	v := ui.NewSignal(ComboboxValue{})
+	q := ui.NewSignal("")
+	custom := ui.NewSignal(false)
 	options := []Option{{Value: "secret", Label: "Café", Group: "Drinks"}, {Separator: true}, {Value: "b", Label: "Tea", Group: "Drinks"}, {Value: "c", Label: "Milk", Group: "Other"}}
-	r := tester(func(c *ui.Context) {
-		p := ComboboxWithProps{Label: "Drink", Options: options, Locale: "en", AutoHighlight: true, ItemContent: func(c *ui.Context, o Option) { ui.Text(c, "Drink: "+optionLabel(o)).Label("Custom " + o.Label) }}
-		if custom {
-			p.Filter = func(o Option, s string) bool { return strings.Contains(o.Value, s) }
+	r := tester(func() {
+		p := ComboboxWithProps{Label: "Drink", Options: options, Locale: "en", AutoHighlight: true, ItemContent: func(o Option) { ui.Text("Drink: " + optionLabel(o)).Label("Custom " + o.Label) }}
+		p.Filter = func(o Option, query string) bool {
+			if custom.Get() {
+				return strings.Contains(o.Value, query)
+			}
+			return newComboLabelFilter(query, "en").contains(optionLabel(o))
 		}
-		ComboboxWith(c, &v, &q, p)
+		ComboboxWith(v, q, p)
 	})
 	openSelectionCombo(t, r, "Drink")
 	if _, ok := r.AccessByRole(ui.RoleGroup, "Drinks"); !ok {
@@ -386,37 +392,38 @@ func TestComboboxLabelOnlyLocaleFilterGroupsAndCustomContent(t *testing.T) {
 		t.Fatal("group separator semantics missing")
 	}
 	r.Type("cafe")
-	if _, ok := r.AccessByRole(ui.RoleOption, "Café"); !ok {
+	if _, ok := r.AccessByRole(ui.RoleListItem, "Café"); !ok {
 		t.Fatal("diacritic-insensitive label missing")
 	}
 	r.Key(0, ui.KeyEnter)
-	if v.Value != "secret" || q != "Café" {
-		t.Fatalf("custom option selected wrong %+v %q", v, q)
+	if v.Get().Value != "secret" || q.Get() != "Café" {
+		t.Fatalf("custom option selected wrong %+v %q", v.Get(), q.Get())
 	}
 	openSelectionCombo(t, r, "Drink")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("secret")
-	if _, ok := r.AccessByRole(ui.RoleOption, "Café"); ok {
+	if _, ok := r.AccessByRole(ui.RoleListItem, "Café"); ok {
 		t.Fatal("default searched serialized identity")
 	}
-	custom = true
+	custom.Set(true)
 	r.Frame()
-	if _, ok := r.AccessByRole(ui.RoleOption, "Café"); !ok {
+	if _, ok := r.AccessByRole(ui.RoleListItem, "Café"); !ok {
 		t.Fatal("explicit custom filter not applied")
 	}
 }
 func TestMultiComboboxChipKeyboardRTLStableReorderAndLimits(t *testing.T) {
 	for _, rtl := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ltr", true: "rtl"}[rtl], func(t *testing.T) {
-			values := []string{"go", "rust"}
-			q := ""
-			hide := false
-			disabled := false
-			r := tester(func(c *ui.Context) {
+			values := testSignalValue([]string{"go", "rust"})
+			q := ui.NewSignal("")
+			hide := ui.NewSignal(false)
+			disabled := ui.NewSignal(false)
+			r := tester(func() {
+				c := ui.Current()
 				if rtl {
 					c.Root().Direction(ui.RightToLeft)
 				}
-				MultiComboboxWith(c, &values, &q, ComboboxWithProps{Label: "Language", HideRemove: hide, Disabled: disabled, MaxSelected: 2, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}, {Value: "swift", Label: "Swift"}}}).Width(360)
+				MultiComboboxWith(values, q, ComboboxWithProps{Label: "Language", HideRemoveSource: hide.Get, DisabledSource: disabled.Get, MaxSelected: 2, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}, {Value: "swift", Label: "Swift"}}}).Style(style.Width(360))
 			})
 			openSelectionCombo(t, r, "Language")
 			r.Key(0, ui.KeyHome)
@@ -429,7 +436,7 @@ func TestMultiComboboxChipKeyboardRTLStableReorderAndLimits(t *testing.T) {
 			if !r.Focused("Rust") {
 				t.Fatalf("previous at caret0 did not focus last chip: %+v", r.AccessAll())
 			}
-			values = []string{"rust", "go"}
+			values.Set([]string{"rust", "go"})
 			r.Frame()
 			if !r.Focused("Rust") {
 				t.Fatal("chip focus changed after stable-value reorder")
@@ -439,15 +446,15 @@ func TestMultiComboboxChipKeyboardRTLStableReorderAndLimits(t *testing.T) {
 			if !r.Focused("Go") {
 				t.Fatal("logical next did not follow reordered chip")
 			}
-			hide = true
+			hide.Set(true)
 			r.Frame()
 			if r.HasText("Remove Go") {
 				t.Fatal("hidden remove button still shown")
 			}
 			r.Key(0, ui.KeyBackspace)
 			r.Frame()
-			if !slices.Equal(values, []string{"rust"}) || !r.Focused("Rust") {
-				t.Fatalf("keyboard removal=%v focused=%v", values, r.AccessAll())
+			if !slices.Equal(values.Get(), []string{"rust"}) || !r.Focused("Rust") {
+				t.Fatalf("keyboard removal=%v focused=%v", values.Get(), r.AccessAll())
 			}
 			r.Key(0, ui.KeyEnter)
 			r.Frame()
@@ -459,31 +466,31 @@ func TestMultiComboboxChipKeyboardRTLStableReorderAndLimits(t *testing.T) {
 			r.Key(0, ui.KeyDown)
 			r.Key(0, ui.KeyEnter)
 			r.Frame()
-			if len(values) > 2 {
+			if len(values.Get()) > 2 {
 				t.Fatal("max selected ignored")
 			}
-			disabled = true
+			disabled.Set(true)
 			r.Frame()
-			old := slices.Clone(values)
+			old := slices.Clone(values.Get())
 			r.Key(0, ui.KeyBackspace)
-			if !slices.Equal(values, old) {
+			if !slices.Equal(values.Get(), old) {
 				t.Fatal("disabled removed chip")
 			}
 		})
 	}
 }
 func TestComboboxPreservesNativeEditorSelectionAndNoKeyLeak(t *testing.T) {
-	v := ComboboxValue{}
-	q := "draft"
-	other := ""
+	v := ui.NewSignal(ComboboxValue{})
+	q := ui.NewSignal("draft")
+	other := ui.NewSignal("")
 	prefix := false
 	options := []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}
-	r := tester(func(c *ui.Context) {
+	r := tester(func() {
 		if prefix {
-			ui.Text(c, "Inserted sibling")
+			ui.Text("Inserted sibling")
 		}
-		ComboboxWith(c.Key("stable-combo"), &v, &q, ComboboxWithProps{Label: "Language", Options: options})
-		Input(c.Key("stable-other"), &other, InputProps{Label: "Other"})
+		ComboboxWith(v, q, ComboboxWithProps{Label: "Language", Options: options})
+		Input(other, InputProps{Label: "Other"})
 	})
 	openSelectionCombo(t, r, "Language")
 	r.Key(ui.Cmd, ui.KeyA)
@@ -491,8 +498,8 @@ func TestComboboxPreservesNativeEditorSelectionAndNoKeyLeak(t *testing.T) {
 	options = []Option{options[1], options[0]}
 	r.Frame()
 	r.Type("replacement")
-	if q != "replacement" {
-		t.Fatalf("native selection lost=%q", q)
+	if q.Get() != "replacement" {
+		t.Fatalf("native selection lost=%q", q.Get())
 	}
 	r.Key(0, ui.KeyTab)
 	r.Frame()
@@ -500,7 +507,7 @@ func TestComboboxPreservesNativeEditorSelectionAndNoKeyLeak(t *testing.T) {
 		t.Fatal("Tab after open lost following native editor")
 	}
 	r.Type("outside")
-	if other != "outside" {
+	if other.Get() != "outside" {
 		t.Fatal("outside native editor lost focus on popup close")
 	}
 	r.Key(ui.Shift, ui.KeyTab)
@@ -521,69 +528,69 @@ func legacyComboClick(t *testing.T, r *ui.Tester) {
 	if !ok {
 		t.Fatal("missing legacy combo")
 	}
-	r.ClickAt(n.Bounds.X+8, n.Bounds.Y+8)
+	r.ClickAt(ui.Point{X: n.Bounds.X + 8, Y: n.Bounds.Y + 8})
 	r.Frame()
 }
 func TestLegacyComboDisabledCannotChooseKeyboard(t *testing.T) {
-	value := ""
-	r := tester(func(c *ui.Context) {
-		Combobox(c, &value, ComboboxProps{Label: "Language", Options: []Option{{Value: "off", Label: "Unavailable", Disabled: true}, {Value: "go", Label: "Go"}}})
+	value := ui.NewSignal("")
+	r := tester(func() {
+		Combobox(value, ComboboxProps{Label: "Language", Options: []Option{{Value: "off", Label: "Unavailable", Disabled: true}, {Value: "go", Label: "Go"}}})
 	})
 	legacyComboClick(t, r)
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value == "off" {
+	if value.Get() == "off" {
 		t.Fatal("disabled option selected by native Enter")
 	}
-	t.Logf("value=%q", value)
+	t.Logf("value=%q", value.Get())
 }
 func TestLegacyMultiDisabledSkippedByKeyboard(t *testing.T) {
-	selected := []string{}
-	query := ""
-	r := tester(func(c *ui.Context) {
-		MultiCombobox(c, &selected, &query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "off", Label: "Unavailable", Disabled: true}, {Value: "go", Label: "Go"}}})
+	selected := testSignalValue([]string{})
+	query := ui.NewSignal("")
+	r := tester(func() {
+		MultiCombobox(selected, query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "off", Label: "Unavailable", Disabled: true}, {Value: "go", Label: "Go"}}})
 	})
 	legacyComboClick(t, r)
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if !slices.Equal(selected, []string{"go"}) {
-		t.Fatalf("keyboard did not skip disabled option, selected=%v query=%q", selected, query)
+	if !slices.Equal(selected.Get(), []string{"go"}) {
+		t.Fatalf("keyboard did not skip disabled option, selected=%v query=%q", selected.Get(), query.Get())
 	}
 }
 func TestLegacyMultiBackspaceOnlyRemovesChipOutsideIME(t *testing.T) {
-	selected := []string{"go"}
-	query := ""
-	r := tester(func(c *ui.Context) {
-		MultiCombobox(c, &selected, &query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "zh", Label: "中文"}}})
+	selected := testSignalValue([]string{"go"})
+	query := ui.NewSignal("")
+	r := tester(func() {
+		MultiCombobox(selected, query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "zh", Label: "中文"}}})
 	})
 	legacyComboClick(t, r)
 	r.Compose("你好", 2)
 	r.Key(0, ui.KeyBackspace)
 	r.Frame()
-	if !slices.Equal(selected, []string{"go"}) {
-		t.Fatalf("IME backspace removed selected chip: selected=%v query=%q", selected, query)
+	if !slices.Equal(selected.Get(), []string{"go"}) {
+		t.Fatalf("IME backspace removed selected chip: selected=%v query=%q", selected.Get(), query.Get())
 	}
 }
 func TestLegacyMultiFinalTextBackspaceDoesNotRemoveChip(t *testing.T) {
-	selected := []string{"go"}
-	query := "x"
-	r := tester(func(c *ui.Context) {
-		MultiCombobox(c, &selected, &query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}})
+	selected := testSignalValue([]string{"go"})
+	query := ui.NewSignal("x")
+	r := tester(func() {
+		MultiCombobox(selected, query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}})
 	})
 	legacyComboClick(t, r)
 	r.Key(0, ui.KeyEnd)
 	r.Key(0, ui.KeyBackspace)
 	r.Frame()
-	if !slices.Equal(selected, []string{"go"}) || query != "" {
-		t.Fatalf("text backspace mutated chip or query: selected=%v query=%q", selected, query)
+	if !slices.Equal(selected.Get(), []string{"go"}) || query.Get() != "" {
+		t.Fatalf("text backspace mutated chip or query: selected=%v query=%q", selected.Get(), query.Get())
 	}
 }
 func TestLegacyComboAdvertisesListAutocomplete(t *testing.T) {
-	value := ""
-	r := tester(func(c *ui.Context) {
-		Combobox(c, &value, ComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}})
+	value := ui.NewSignal("")
+	r := tester(func() {
+		Combobox(value, ComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}})
 	})
 	a, _ := r.AccessByRole(ui.RoleComboBox, "Language")
 	if a.AutoComplete != ui.AutoCompleteList {
@@ -592,19 +599,19 @@ func TestLegacyComboAdvertisesListAutocomplete(t *testing.T) {
 }
 
 func TestLegacyComboDisabledWhileOpenCannotChoose(t *testing.T) {
-	value := ""
-	disabled := false
-	r := tester(func(c *ui.Context) {
-		Combobox(c, &value, ComboboxProps{Label: "Language", Disabled: disabled, Options: []Option{{Value: "go", Label: "Go"}}})
+	value := ui.NewSignal("")
+	disabled := ui.NewSignal(false)
+	r := tester(func() {
+		Combobox(value, ComboboxProps{Label: "Language", DisabledSource: disabled.Get, Options: []Option{{Value: "go", Label: "Go"}}})
 	})
 	legacyComboClick(t, r)
 	r.Key(0, ui.KeyDown)
-	disabled = true
+	disabled.Set(true)
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value != "" {
-		t.Fatalf("disabled open combo chose %q", value)
+	if value.Get() != "" {
+		t.Fatalf("disabled open combo chose %q", value.Get())
 	}
 	for _, a := range r.AccessAll() {
 		if a.Role == ui.RoleListItem {
@@ -613,87 +620,87 @@ func TestLegacyComboDisabledWhileOpenCannotChoose(t *testing.T) {
 	}
 }
 func TestLegacyComboCandidateEnterDoesNotChoose(t *testing.T) {
-	value := ""
-	r := tester(func(c *ui.Context) {
-		Combobox(c, &value, ComboboxProps{Label: "Language", Options: []Option{{Value: "zh", Label: "你好"}}})
+	value := ui.NewSignal("")
+	r := tester(func() {
+		Combobox(value, ComboboxProps{Label: "Language", Options: []Option{{Value: "zh", Label: "你好"}}})
 	})
 	legacyComboClick(t, r)
 	r.Compose("你好", 2)
 	r.Key(0, ui.KeyEnter)
-	if value != "" {
-		t.Fatalf("candidate Enter changed the committed value: %q", value)
+	if value.Get() != "" {
+		t.Fatalf("candidate Enter changed the committed value: %q", value.Get())
 	}
 	r.Type("你好")
-	if value != "你好" {
-		t.Fatalf("native text commit did not retain the free-text value: %q", value)
+	if value.Get() != "你好" {
+		t.Fatalf("native text commit did not retain the free-text value: %q", value.Get())
 	}
 }
 func TestLegacyMultiRemoveFocusSurvivesReorder(t *testing.T) {
-	selected := []string{"go", "rust"}
-	query := ""
-	r := tester(func(c *ui.Context) {
-		MultiCombobox(c, &selected, &query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
+	selected := testSignalValue([]string{"go", "rust"})
+	query := ui.NewSignal("")
+	r := tester(func() {
+		MultiCombobox(selected, query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
 	})
 	r.Key(0, ui.KeyTab)
 	r.Frame()
 	if !r.Focused("Remove Go") {
 		t.Fatalf("initial Tab did not focus Remove Go: AX=%+v", r.AccessAll())
 	}
-	selected = []string{"rust", "go"}
+	selected.Set([]string{"rust", "go"})
 	r.Frame()
 	if !r.Focused("Remove Go") {
 		t.Fatalf("keyed chip focus moved on reorder: AX=%+v", r.AccessAll())
 	}
 }
 func TestLegacyComboChoiceReportsChanged(t *testing.T) {
-	value := ""
+	value := ui.NewSignal("")
 	changes := 0
-	r := tester(func(c *ui.Context) {
-		if Combobox(c, &value, ComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}}).Changed() {
+	r := tester(func() {
+		Combobox(value, ComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}}).OnChange(func() {
 			changes++
-		}
+		})
 	})
 	legacyComboClick(t, r)
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if value != "go" || changes != 1 {
-		t.Fatalf("choice value=%q Changed count=%d", value, changes)
+	if value.Get() != "go" || changes != 1 {
+		t.Fatalf("choice value=%q Changed count=%d", value.Get(), changes)
 	}
 }
 
 func TestLegacyComboOpenThenDisableRejectsPointerChoice(t *testing.T) {
-	value := ""
-	disabled := false
-	r := tester(func(c *ui.Context) {
-		Combobox(c, &value, ComboboxProps{Label: "Language", Disabled: disabled, Options: []Option{{Value: "go", Label: "Go"}}})
+	value := ui.NewSignal("")
+	disabled := ui.NewSignal(false)
+	r := tester(func() {
+		Combobox(value, ComboboxProps{Label: "Language", DisabledSource: disabled.Get, Options: []Option{{Value: "go", Label: "Go"}}})
 	})
 	legacyComboClick(t, r)
-	disabled = true
+	disabled.Set(true)
 	r.Frame()
 	if a, ok := r.AccessByRole(ui.RoleListItem, "Go"); ok {
-		r.ClickAt(a.Bounds.X+8, a.Bounds.Y+8)
+		r.ClickAt(ui.Point{X: a.Bounds.X + 8, Y: a.Bounds.Y + 8})
 		r.Frame()
 	}
-	if value != "" {
-		t.Fatalf("disabled combo accepted popup pointer choice %q", value)
+	if value.Get() != "" {
+		t.Fatalf("disabled combo accepted popup pointer choice %q", value.Get())
 	}
 }
 func TestLegacyMultiCandidateEnterDoesNotAddChip(t *testing.T) {
-	selected := []string{"go"}
-	query := ""
-	r := tester(func(c *ui.Context) {
-		MultiCombobox(c, &selected, &query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "zh", Label: "你好"}}})
+	selected := testSignalValue([]string{"go"})
+	query := ui.NewSignal("")
+	r := tester(func() {
+		MultiCombobox(selected, query, MultiComboboxProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "zh", Label: "你好"}}})
 	})
 	legacyComboClick(t, r)
 	r.Compose("你好", 2)
 	r.Key(0, ui.KeyEnter)
-	if !slices.Equal(selected, []string{"go"}) || query != "" {
-		t.Fatalf("candidate Enter changed the committed selection or query: selected=%v query=%q", selected, query)
+	if !slices.Equal(selected.Get(), []string{"go"}) || query.Get() != "" {
+		t.Fatalf("candidate Enter changed the committed selection or query: selected=%v query=%q", selected.Get(), query.Get())
 	}
 	r.Type("你好")
-	if !slices.Equal(selected, []string{"go"}) || query != "你好" {
-		t.Fatalf("native text commit changed the selection or lost the query: selected=%v query=%q", selected, query)
+	if !slices.Equal(selected.Get(), []string{"go"}) || query.Get() != "你好" {
+		t.Fatalf("native text commit changed the selection or lost the query: selected=%v query=%q", selected.Get(), query.Get())
 	}
 }
 
@@ -704,12 +711,12 @@ func TestComboboxNativeSizeBoundsAndTextScale(t *testing.T) {
 		height float32
 	}{{"default", DefaultSize, 36}, {"small", Small, 32}, {"extra-small", ExtraSmall, 24}, {"large", Large, 40}} {
 		t.Run(tc.name, func(t *testing.T) {
-			v := ComboboxValue{}
-			q := ""
-			var handle ui.Handle
+			v := ui.NewSignal(ComboboxValue{})
+			q := ui.NewSignal("")
+			var handle ui.Element
 			var bounds ui.Rect
-			r := tester(func(c *ui.Context) {
-				ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Language", Size: tc.size, Options: []Option{{Value: "go", Label: "Go"}}}).Bind(&handle).Width(240).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
+			r := tester(func() {
+				ComboboxWith(v, q, ComboboxWithProps{Label: "Language", Size: tc.size, Options: []Option{{Value: "go", Label: "Go"}}}).Ref(&handle).Style(style.Width(240)).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
 			})
 			if box := bounds; box.H != tc.height {
 				t.Fatalf("native size %s height=%v want%v", tc.name, box.H, tc.height)
@@ -720,12 +727,12 @@ func TestComboboxNativeSizeBoundsAndTextScale(t *testing.T) {
 			}
 		})
 	}
-	v := ComboboxValue{}
-	q := ""
-	var handle ui.Handle
+	v := ui.NewSignal(ComboboxValue{})
+	q := ui.NewSignal("")
+	var handle ui.Element
 	var bounds ui.Rect
-	r := tester(func(c *ui.Context) {
-		ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Language", Size: ExtraSmall, Options: []Option{{Value: "go", Label: "Go"}}}).Bind(&handle).Width(220).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
+	r := tester(func() {
+		ComboboxWith(v, q, ComboboxWithProps{Label: "Language", Size: ExtraSmall, Options: []Option{{Value: "go", Label: "Go"}}}).Ref(&handle).Style(style.Width(220)).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
 	})
 	preferences := ui.Preferences{}
 	preferences.TextScale = 2
@@ -736,13 +743,13 @@ func TestComboboxNativeSizeBoundsAndTextScale(t *testing.T) {
 	}
 }
 func TestComboboxFieldAndInputGroupKeepNativeTargetAndFocusRing(t *testing.T) {
-	v := ComboboxValue{}
-	q := ""
-	var handle ui.Handle
-	r := tester(func(c *ui.Context) {
-		Field(c, FieldProps{Label: "Language field", Error: "Choose language", Description: "Select one"}, func() ui.Element {
-			return InputGroup(c, InputGroupProps{Prefix: "Code"}, func() ui.Element {
-				return ComboboxWith(c, &v, &q, ComboboxWithProps{Options: []Option{{Value: "go", Label: "Go"}}}).Bind(&handle)
+	v := ui.NewSignal(ComboboxValue{})
+	q := ui.NewSignal("")
+	var handle ui.Element
+	r := tester(func() {
+		Field(FieldProps{Label: "Language field", Error: "Choose language", Description: "Select one"}, func() ui.Element {
+			return InputGroup(InputGroupProps{Prefix: "Code"}, func() ui.Element {
+				return ComboboxWith(v, q, ComboboxWithProps{Options: []Option{{Value: "go", Label: "Go"}}}).Ref(&handle)
 			})
 		})
 	})
@@ -755,15 +762,15 @@ func TestComboboxFieldAndInputGroupKeepNativeTargetAndFocusRing(t *testing.T) {
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if v != (ComboboxValue{"go", true}) {
-		t.Fatalf("InputGroup native keyboard chose %+v", v)
+	if v.Get() != (ComboboxValue{"go", true}) {
+		t.Fatalf("InputGroup native keyboard chose %+v", v.Get())
 	}
-	q = ""
-	v = ComboboxValue{}
-	var outer ui.Handle
+	q.Set("")
+	v.Set(ComboboxValue{})
+	var outer ui.Element
 	var outerBounds ui.Rect
-	r = tester(func(c *ui.Context) {
-		ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Plain", Options: []Option{{Value: "go", Label: "Go"}}}).Bind(&outer).Width(240).Draw(func(_ *ui.Painter, r ui.Rect) { outerBounds = r })
+	r = tester(func() {
+		ComboboxWith(v, q, ComboboxWithProps{Label: "Plain", Options: []Option{{Value: "go", Label: "Go"}}}).Ref(&outer).Style(style.Width(240)).Draw(func(_ *ui.Painter, r ui.Rect) { outerBounds = r })
 	})
 	box := outerBounds
 	p := r.Image().RGBAAt(int(box.X)-2, int(box.Y+box.H/2))
@@ -777,13 +784,13 @@ func TestComboboxFieldAndInputGroupKeepNativeTargetAndFocusRing(t *testing.T) {
 func TestComboboxPopupSearchTabOrderAndEscapeReturn(t *testing.T) {
 	for _, mode := range []string{"closed", "open", "typed"} {
 		t.Run(mode, func(t *testing.T) {
-			v := ComboboxValue{"go", true}
-			q := ""
-			before, after := "", ""
-			r := tester(func(c *ui.Context) {
-				Input(c, &before, InputProps{Label: "Before"})
-				ComboboxWith(c, &v, &q, ComboboxWithProps{Label: "Language", PopupInput: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
-				Input(c, &after, InputProps{Label: "After"})
+			v := ui.NewSignal(ComboboxValue{"go", true})
+			q := ui.NewSignal("")
+			before, after := ui.NewSignal(""), ui.NewSignal("")
+			r := tester(func() {
+				Input(before, InputProps{Label: "Before"})
+				ComboboxWith(v, q, ComboboxWithProps{Label: "Language", PopupInput: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
+				Input(after, InputProps{Label: "After"})
 			})
 			click(t, r, "Language")
 			if mode == "closed" {
@@ -801,7 +808,7 @@ func TestComboboxPopupSearchTabOrderAndEscapeReturn(t *testing.T) {
 				t.Fatalf("popup-input %s Tab did not follow anchor order: %+v", mode, r.AccessAll())
 			}
 			r.Type("next")
-			if after != "next" {
+			if after.Get() != "next" {
 				t.Fatal("native next editor lost focus")
 			}
 		})
@@ -811,16 +818,16 @@ func TestComboboxPopupSearchTabOrderAndEscapeReturn(t *testing.T) {
 func TestComboboxPopupClearAndMultipleSelectedSummary(t *testing.T) {
 	for _, multiple := range []bool{false, true} {
 		t.Run(map[bool]string{false: "single", true: "multiple"}[multiple], func(t *testing.T) {
-			single := ComboboxValue{"go", true}
-			values := []string{"go", "rust"}
-			q := ""
+			single := ui.NewSignal(ComboboxValue{"go", true})
+			values := testSignalValue([]string{"go", "rust"})
+			q := ui.NewSignal("")
 			calls := 0
-			r := tester(func(c *ui.Context) {
+			r := tester(func() {
 				p := ComboboxWithProps{Label: "Language", PopupInput: true, ShowClear: true, Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}, OnValueChange: func(ComboboxValue) { calls++ }, OnValuesChange: func([]string) { calls++ }}
 				if multiple {
-					MultiComboboxWith(c, &values, &q, p)
+					MultiComboboxWith(values, q, p)
 				} else {
-					ComboboxWith(c, &single, &q, p)
+					ComboboxWith(single, q, p)
 				}
 			})
 			if multiple && !r.HasText("Go, Rust") {
@@ -829,8 +836,8 @@ func TestComboboxPopupClearAndMultipleSelectedSummary(t *testing.T) {
 			click(t, r, "Language")
 			click(t, r, "Clear Language")
 			r.Frame()
-			if (multiple && len(values) != 0) || (!multiple && single.Valid) || q != "" || calls != 1 {
-				t.Fatalf("popup clear single=%+v multi=%v q=%q calls=%d", single, values, q, calls)
+			if (multiple && len(values.Get()) != 0) || (!multiple && single.Get().Valid) || q.Get() != "" || calls != 1 {
+				t.Fatalf("popup clear single=%+v multi=%v q=%q calls=%d", single.Get(), values.Get(), q.Get(), calls)
 			}
 			if !r.Focused("Language") {
 				t.Fatal("popup clear moved focus away from native search")
@@ -843,22 +850,22 @@ func TestComboboxPopupButtonGroupMatchesJoinedNativeButtonGeometryAndPixels(t *t
 	for _, last := range []bool{false, true} {
 		t.Run(map[bool]string{false: "first", true: "last"}[last], func(t *testing.T) {
 			render := func(combo bool) (*ui.Tester, ui.Rect) {
-				value := ComboboxValue{}
-				query := ""
+				value := ui.NewSignal(ComboboxValue{})
+				query := ui.NewSignal("")
 				var outer ui.Rect
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Padding(20).Children(func() {
-						ButtonGroup(c, func() {
-							before := func() { Button(c, "Before", ButtonProps{Variant: Outline}).Width(80) }
+				r := ui.NewTester(func() {
+					theme.Apply()
+					ui.Column().Style(style.Padding(20)).Children(func() {
+						ButtonGroup(func() {
+							before := func() { Button("Before", ButtonProps{Variant: Outline}).Style(style.Width(80)) }
 							choice := func() {
 								var root ui.Element
 								if combo {
-									root = ComboboxWith(c, &value, &query, ComboboxWithProps{Label: "Choice", Placeholder: "Pick", PopupInput: true})
+									root = ComboboxWith(value, query, ComboboxWithProps{Label: "Choice", Placeholder: "Pick", PopupInput: true})
 								} else {
-									root = Button(c, "Pick", ButtonProps{Variant: Outline, Label: "Choice"})
+									root = Button("Pick", ButtonProps{Variant: Outline, Label: "Choice"})
 								}
-								root.Width(180).Draw(func(_ *ui.Painter, r ui.Rect) { outer = r })
+								root.Style(style.Width(180)).Draw(func(_ *ui.Painter, r ui.Rect) { outer = r })
 							}
 							if last {
 								before()
@@ -867,7 +874,7 @@ func TestComboboxPopupButtonGroupMatchesJoinedNativeButtonGeometryAndPixels(t *t
 								choice()
 								before()
 							}
-						}).Width(259)
+						}).Style(style.Width(259))
 					})
 				}, 320, 100)
 				return r, outer
@@ -914,83 +921,73 @@ func TestComboboxUnhighlightedEnterDismissesAndPreservesNativeSubmission(t *test
 		want     string
 	}{{"matching-unselected", ComboboxValue{}, "Go", ""}, {"unmatched-unselected", ComboboxValue{}, "not found", ""}, {"restore-selected-label", ComboboxValue{"go", true}, "Rust", "Go language"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			value := tc.selected
-			query := ""
+			value := ui.NewSignal(tc.selected)
+			query := ui.NewSignal("")
 			calls, submits := 0, 0
-			r := tester(func(c *ui.Context) {
-				root := ComboboxWith(c, &value, &query, ComboboxWithProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go language"}, {Value: "rust", Label: "Rust language"}}, OnValueChange: func(ComboboxValue) { calls++ }})
-				// This package-level composition check resolves the existing editor target
-				// and reads its real public native Submitted flag; external callers are not
-				// claimed to have a child-element lookup API.
-				if fieldTarget(c, root).Submitted() {
-					submits++
-				}
+			r := tester(func() {
+				ComboboxWith(value, query, ComboboxWithProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go language"}, {Value: "rust", Label: "Rust language"}}, OnValueChange: func(ComboboxValue) { calls++ }, OnSubmit: func() { submits++ }})
 			})
 			openSelectionCombo(t, r, "Language")
 			r.Key(ui.Cmd, ui.KeyA)
 			r.Type(tc.typed)
-			if value != tc.selected || query != tc.typed || calls != 0 {
-				t.Fatalf("typing changed selected value: %+v q=%q calls%d", value, query, calls)
+			if value.Get() != tc.selected || query.Get() != tc.typed || calls != 0 {
+				t.Fatalf("typing changed selected value: %+v q=%q calls%d", value.Get(), query.Get(), calls)
 			}
 			for _, n := range r.AccessAll() {
-				if n.Role == ui.RoleOption && n.Focused {
+				if n.Role == ui.RoleListItem && n.Focused {
 					t.Fatal("default unexpectedly highlighted an option")
 				}
 			}
 			r.Key(0, ui.KeyEnter)
 			r.Frame()
-			if selectionComboInput(t, r, "Language").Expanded || value != tc.selected || calls != 0 {
-				t.Fatalf("unhighlighted Enter selected=%+v q=%q want=%q calls%d", value, query, tc.want, calls)
+			if selectionComboInput(t, r, "Language").Expanded || value.Get() != tc.selected || calls != 0 {
+				t.Fatalf("unhighlighted Enter selected=%+v q=%q want=%q calls%d", value.Get(), query.Get(), tc.want, calls)
 			}
 			if submits != 1 {
 				t.Fatalf("native Enter submission count=%d want1", submits)
 			}
 			r.Advance(comboMotionDuration)
 			r.Frame()
-			if query != tc.want || value != tc.selected || calls != 0 {
-				t.Fatalf("completed Enter exit selected=%+v query=%q want=%q calls%d", value, query, tc.want, calls)
+			if query.Get() != tc.want || value.Get() != tc.selected || calls != 0 {
+				t.Fatalf("completed Enter exit selected=%+v query=%q want=%q calls%d", value.Get(), query.Get(), tc.want, calls)
 			}
 		})
 	}
 	t.Run("multiple", func(t *testing.T) {
-		values := []string{"go"}
-		query := ""
+		values := testSignalValue([]string{"go"})
+		query := ui.NewSignal("")
 		submits := 0
-		r := tester(func(c *ui.Context) {
-			root := MultiComboboxWith(c, &values, &query, ComboboxWithProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}})
-			if fieldTarget(c, root).Submitted() {
-				submits++
-			}
+		r := tester(func() {
+			MultiComboboxWith(values, query, ComboboxWithProps{Label: "Language", Options: []Option{{Value: "go", Label: "Go"}, {Value: "rust", Label: "Rust"}}, OnSubmit: func() { submits++ }})
 		})
 		openSelectionCombo(t, r, "Language")
 		r.Type("Rust")
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if !slices.Equal(values, []string{"go"}) || query != "" || selectionComboInput(t, r, "Language").Expanded || submits != 1 {
-			t.Fatalf("unhighlighted multiple Enter values=%v query=%q submits=%d", values, query, submits)
+		if !slices.Equal(values.Get(), []string{"go"}) || query.Get() != "" || selectionComboInput(t, r, "Language").Expanded || submits != 1 {
+			t.Fatalf("unhighlighted multiple Enter values=%v query=%q submits=%d", values.Get(), query.Get(), submits)
 		}
 	})
 	t.Run("highlighted Enter is a choice rather than a submission", func(t *testing.T) {
-		value, query := ComboboxValue{}, ""
+		value, query := ui.NewSignal(ComboboxValue{}), ui.NewSignal("")
 		submits := 0
-		r := tester(func(c *ui.Context) {
-			root := ComboboxWith(c, &value, &query, ComboboxWithProps{
-				Label: "Language", Options: []Option{{Value: "go", Label: "Go"}},
+		r := tester(func() {
+			ComboboxWith(value, query, ComboboxWithProps{
+				Label: "Language", Options: []Option{{Value: "go", Label: "Go"}}, OnSubmit: func() { submits++ },
 			})
-			fieldTarget(c, root).OnSubmit(func() { submits++ })
 		})
 		openSelectionCombo(t, r, "Language")
 		r.Key(0, ui.KeyDown)
 		r.Key(0, ui.KeyEnter)
-		if value != (ComboboxValue{"go", true}) || query != "Go" || selectionComboInput(t, r, "Language").Expanded || submits != 0 {
-			t.Fatalf("highlighted Enter: value=%+v query=%q submits=%d", value, query, submits)
+		if value.Get() != (ComboboxValue{"go", true}) || query.Get() != "Go" || selectionComboInput(t, r, "Language").Expanded || submits != 0 {
+			t.Fatalf("highlighted Enter: value=%+v query=%q submits=%d", value.Get(), query.Get(), submits)
 		}
 	})
 	t.Run("canceled dismissal still submits once", func(t *testing.T) {
-		state := ComboboxState[string]{}
+		state := NewComboboxState(ComboboxState[string]{})
 		closes, submits := 0, 0
-		r := tester(func(c *ui.Context) {
-			ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter(),
+		r := tester(func() {
+			ComboboxRoot(state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter(),
 				OnOpenChange: func(open bool, change *ComboboxChange) {
 					if !open {
 						closes++
@@ -998,45 +995,45 @@ func TestComboboxUnhighlightedEnterDismissesAndPreservesNativeSubmission(t *test
 					}
 				},
 			}, func(b *ComboboxScope[string]) {
-				b.Input(c, ComboboxInputProps{Label: "Language"}).Editor.OnSubmit(func() { submits++ })
-				b.Content(c, ComboboxContentProps{}, func() {
-					b.List(c, ComboboxListProps{}, func() { b.Item(c, "Go", ComboboxItemProps{}, nil) })
+				b.Input(ComboboxInputProps{Label: "Language"}).TextInput.OnSubmit(func() { submits++ })
+				b.Content(ComboboxContentProps{}, func() {
+					b.List(ComboboxListProps{}, func() { b.Item("Go", ComboboxItemProps{}, nil) })
 				})
 			})
 		})
 		openSelectionCombo(t, r, "Language")
 		r.Key(0, ui.KeyEnter)
-		if !state.Open || state.Value.Valid || closes != 1 || submits != 1 {
+		if !state.Peek().Open || state.Peek().Value.Valid || closes != 1 || submits != 1 {
 			t.Fatalf("vetoed dismissal: state=%+v close requests=%d submits=%d", state, closes, submits)
 		}
 	})
 	t.Run("composition", func(t *testing.T) {
-		value := ComboboxValue{}
-		query := ""
-		r := tester(func(c *ui.Context) {
-			ComboboxWith(c, &value, &query, ComboboxWithProps{Label: "Language", Options: []Option{{Value: "zh", Label: "你好"}}})
+		value := ui.NewSignal(ComboboxValue{})
+		query := ui.NewSignal("")
+		r := tester(func() {
+			ComboboxWith(value, query, ComboboxWithProps{Label: "Language", Options: []Option{{Value: "zh", Label: "你好"}}})
 		})
 		openSelectionCombo(t, r, "Language")
 		r.Compose("你好", 2)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if value.Valid || query != "" || !selectionComboInput(t, r, "Language").Expanded {
-			t.Fatalf("IME candidate Enter changed committed state or dismissed popup: %+v %q", value, query)
+		if value.Get().Valid || query.Get() != "" || !selectionComboInput(t, r, "Language").Expanded {
+			t.Fatalf("IME candidate Enter changed committed state or dismissed popup: %+v %q", value.Get(), query.Get())
 		}
 		// MyGo forwards composing keys to the IME. Type delivers its committed text.
 		r.Type("你好")
-		if value.Valid || query != "你好" || !selectionComboInput(t, r, "Language").Expanded {
-			t.Fatalf("IME commit changed choice or dismissed popup: %+v %q", value, query)
+		if value.Get().Valid || query.Get() != "你好" || !selectionComboInput(t, r, "Language").Expanded {
+			t.Fatalf("IME commit changed choice or dismissed popup: %+v %q", value.Get(), query.Get())
 		}
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if value.Valid || selectionComboInput(t, r, "Language").Expanded {
-			t.Fatalf("normal second Enter failed unhighlighted dismissal: %+v %q", value, query)
+		if value.Get().Valid || selectionComboInput(t, r, "Language").Expanded {
+			t.Fatalf("normal second Enter failed unhighlighted dismissal: %+v %q", value.Get(), query.Get())
 		}
 		r.Advance(comboMotionDuration)
 		r.Frame()
-		if query != "" {
-			t.Fatalf("completed IME dismissal did not reset query: %q", query)
+		if query.Get() != "" {
+			t.Fatalf("completed IME dismissal did not reset query: %q", query.Get())
 		}
 	})
 }

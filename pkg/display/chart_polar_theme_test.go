@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -61,10 +62,10 @@ func TestPolarScopedBlueMarksUseTheActualLegendPalette(t *testing.T) {
 				}
 				p := ChartProps{Kind: test.kind, Stacked: test.stacked, Height: 240, Label: "Scoped blue", Labels: []string{"Alpha", "Beta", "Gamma", "Delta"}, Legend: true, HideTooltip: true,
 					Series: []ChartSeries{{Name: "Desktop", Values: values}, {Name: "Mobile", Values: []float64{1, 2, 3, 1}}}}
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c) // The window remains Neutral while this subtree is Blue.
+				r := ui.NewTester(func() {
+					theme.Apply() // The window remains Neutral while this subtree is Blue.
 					tokens := theme.Preset("blue", dark)
-					theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Children(func() { Chart(c, p) })
+					theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(20)).Children(func() { Chart(p) })
 				}, 400, 340)
 				// Sample final scoped palette rather than the initial sector entrance.
 				r.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -103,18 +104,18 @@ func TestPolarExplicitColorsKeepOverridesAndScopedFallbacks(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			explicitCategory := ui.RGB(200, 35, 65)
-			explicitSeries := ui.RGB(210, 95, 20)
+			explicitCategory := s.RGB(200, 35, 65)
+			explicitSeries := s.RGB(210, 95, 20)
 			values := []float64{4, 3, 2, 4}
 			if test.missing {
 				values[1] = math.NaN()
 			}
 			p := ChartProps{Kind: test.kind, Stacked: test.stacked, Height: 240, Label: "Explicit scoped chart", Labels: []string{"Alpha", "Beta", "Gamma", "Delta"}, Legend: true, HideTooltip: true,
-				CategoryColors: []ui.Color{explicitCategory}, Series: []ChartSeries{{Name: "Desktop", Values: values, Color: explicitSeries}, {Name: "Mobile", Values: []float64{1, 2, 3, 1}}}}
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
+				CategoryColors: []s.Color{explicitCategory}, Series: []ChartSeries{{Name: "Desktop", Values: values, Color: explicitSeries}, {Name: "Mobile", Values: []float64{1, 2, 3, 1}}}}
+			r := ui.NewTester(func() {
+				theme.Apply()
 				tk := theme.Preset("blue", false)
-				theme.Scope(c, tk).Fill().Background(tk.Background).Padding(20).Children(func() { Chart(c, p) })
+				theme.Scope(tk).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background), s.Padding(20)).Children(func() { Chart(p) })
 			}, 400, 340)
 			// This is a final palette/scope pixel contract, not entry timing.
 			r.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -139,23 +140,29 @@ func TestPolarExplicitColorsKeepOverridesAndScopedFallbacks(t *testing.T) {
 }
 
 func TestPolarSiblingScopesAndLiveThemeChangesPreserveNativeInspection(t *testing.T) {
-	brand := "blue"
-	leftSelected, rightSelected, windowSelected := -1, -1, -1
-	r := ui.NewTester(func(c *ui.Context) {
+	brand := ui.NewSignal("blue")
+	leftSelected, rightSelected, windowSelected := ui.NewSignal(-1), ui.NewSignal(-1), ui.NewSignal(-1)
+	r := ui.NewTester(func() {
+		c := ui.Current()
 		neutral := theme.Light()
 		c.SetTheme(neutral.Theme())
-		ui.Column(c).Fill().Background(neutral.Background).Padding(12).Children(func() {
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				for i, preset := range []string{brand, "green", "neutral"} {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(neutral.Background), s.Padding(12)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				for i, preset := range []string{"blue", "green", "neutral"} {
 					tk := theme.Preset(preset, false)
 					title := []string{"Left", "Right", "Window"}[i]
-					selected := []*int{&leftSelected, &rightSelected, &windowSelected}[i]
+					selected := []*ui.Signal[int]{leftSelected, rightSelected, windowSelected}[i]
 					p := ChartProps{Kind: DonutChart, Height: 220, Label: title + " scoped plot", Labels: []string{title + " alpha", title + " beta"}, Legend: true, HideTooltip: true, Selected: selected, Series: []ChartSeries{{Name: "Visitors", Values: []float64{1, 1}}}}
 					if i == 2 {
-						ui.Column(c).Width(270).Shrink(0).Children(func() { Chart(c, p) })
+						ui.Column().Style(s.Width(270), s.NoShrink(true)).Children(func() { Chart(p) })
 						continue
 					}
-					theme.Scope(c, tk).Width(270).Shrink(0).Background(tk.Background).Children(func() { Chart(c, p) })
+					theme.ScopeFrom(func() *theme.Tokens {
+						if i == 0 {
+							return theme.Preset(brand.Get(), false)
+						}
+						return tk
+					}).Style(s.Width(270), s.NoShrink(true), s.Background(tk.Background)).Children(func() { Chart(p) })
 				}
 			})
 		})
@@ -182,10 +189,10 @@ func TestPolarSiblingScopesAndLiveThemeChangesPreserveNativeInspection(t *testin
 		t.Fatal(err)
 	}
 	r.Key(0, ui.KeyHome)
-	if leftSelected != 0 || rightSelected != -1 {
+	if leftSelected.Peek() != 0 || rightSelected.Peek() != -1 {
 		t.Fatalf("native inspection selected left%d right%d", leftSelected, rightSelected)
 	}
-	brand = "rose"
+	brand.Set("rose")
 	r.Frame()
 	check()
 	if got := polarThemeLegendColor(t, r, "Left alpha"); got == beforeLeft {
@@ -198,11 +205,11 @@ func TestPolarSiblingScopesAndLiveThemeChangesPreserveNativeInspection(t *testin
 		t.Fatal("scoped update leaked into Neutral window")
 	}
 	plot, _ := r.AccessByRole(ui.RoleGroup, "Left scoped plot")
-	if !plot.Focused || leftSelected != 0 {
+	if !plot.Focused || leftSelected.Peek() != 0 {
 		t.Fatalf("theme change lost native focus/selection: %+v selected%d", plot, leftSelected)
 	}
 	r.Key(0, ui.KeyEnd)
-	if leftSelected != 1 || rightSelected != -1 || windowSelected != -1 {
+	if leftSelected.Peek() != 1 || rightSelected.Peek() != -1 || windowSelected.Peek() != -1 {
 		t.Fatalf("post-theme keyboard selected left%d right%d", leftSelected, rightSelected)
 	}
 }
@@ -211,14 +218,15 @@ func TestPolarRadarLabelsKeepScopedNativeFontAndForeground(t *testing.T) {
 	for _, family := range []string{"serif", "monospace"} {
 		t.Run(family, func(t *testing.T) {
 			tk := theme.Preset("blue", false)
-			r := ui.NewTester(func(c *ui.Context) {
+			r := ui.NewTester(func() {
+				c := ui.Current()
 				window := theme.Light().Theme()
 				window.Font = "system-ui"
 				c.SetTheme(window)
 				native := tk.Theme()
 				native.Font = family
-				ui.Themed(c, native).Fill().Background(tk.Background).FontWeight(700).Padding(20).Children(func() {
-					Chart(c, ChartProps{Kind: RadarChart, Height: 240, Labels: []string{"January", "February", "March", "April"}, Series: []ChartSeries{{Name: "Desktop", Values: []float64{4, 3, 2, 4}}}, HideTooltip: true})
+				ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background), s.FontWeight(700), s.Padding(20)).Children(func() {
+					Chart(ChartProps{Kind: RadarChart, Height: 240, Labels: []string{"January", "February", "March", "April"}, Series: []ChartSeries{{Name: "Desktop", Values: []float64{4, 3, 2, 4}}}, HideTooltip: true})
 				})
 			}, 400, 300)
 			var label ui.AccessInfo
@@ -235,10 +243,10 @@ func TestPolarRadarLabelsKeepScopedNativeFontAndForeground(t *testing.T) {
 			// Independently shape only this label at its resolved native coordinates.
 			// The scope is gone by drawing time; neither font nor semantic foreground
 			// may be recovered from the Neutral window's Context then.
-			reference := ui.NewTester(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(tk.Background).Children(func() {
-					ui.Box(c).Absolute().Left(plot.Bounds.X).Top(plot.Bounds.Y).Size(plot.Bounds.W, plot.Bounds.H).Children(func() {
-						ui.Text(c, label.Name).Absolute().LeftPercent(50).TopPercent(6).TranslatePercent(-50, -50).MaxWidth(90).SingleLine().Font(family).FontSize(11).FontWeight(700).TextColor(tk.MutedForeground)
+			reference := ui.NewTester(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+					ui.Box().Style(s.Position(s.Absolute), s.Left(plot.Bounds.X), s.Top(plot.Bounds.Y), s.Width(plot.Bounds.W), s.Height(plot.Bounds.H)).Children(func() {
+						ui.Text(label.Name).Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.Top(s.Percent(6)), s.MaxWidth(90), s.SingleLine(true), s.Font(family), s.FontSize(11), s.FontWeight(700), s.TextColor(tk.MutedForeground)).Style(s.TranslatePercent(-50, -50))
 					})
 				})
 			}, 400, 300)

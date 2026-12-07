@@ -2,11 +2,14 @@ package display
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -75,53 +78,71 @@ type CodeBlockState struct {
 
 type CodeBlockProps struct {
 	Title, Language, Code string
+	Source                *ui.Signal[string] // Overrides Code while mounted.
+	LanguageSource        *ui.Signal[string]
 	LineNumbers           bool
 	// Height is the native viewport's height. CodeBlock defaults it to 200;
 	// CodeBlockWith defaults to content height. FitContent requests auto sizing
 	// explicitly, with optional MinHeight/MaxHeight bounds.
 	Height, MinHeight, MaxHeight float32
 	FitContent, Wrap             bool
+	WrapSource                   func() bool
+	MaxHeightSource              func() float32
 	HideCopy, HideHeader         bool
 	Variant                      CodeBlockVariant
 	Size                         CodeBlockSize
+	SizeSource                   func() CodeBlockSize
 	ScrollFade                   CodeBlockScrollFade
+	ScrollFadeSource             func() CodeBlockScrollFade
 	Label, Description           string
 	StartLine                    int
 	Lines                        []CodeBlockLine
+	LinesSource                  func() []CodeBlockLine
 	// SkipTab skips the code editor during Tab and Shift+Tab traversal.
 	// It still accepts pointer and explicit focus, and actions keep their order.
-	SkipTab bool
+	SkipTab       bool
+	SkipTabSource func() bool
 	// Highlights supplies precomputed token styles for the current Code.
 	// ANSI and mismatched source use their ordinary highlighting.
-	Highlights  *CodeBlockHighlights
-	State       *CodeBlockState
-	Handle      *ui.Handle
-	OnCopy      func(string)
-	OnCopyError func(error)
+	Highlights      *CodeBlockHighlights
+	HighlightSource *ui.Signal[*CodeBlockHighlights]
+	State           *CodeBlockState
+	Handle          *ui.Element
+	OnCopy          func(string)
+	OnCopyError     func(error)
 }
 
 type CodeBlockSlots struct {
 	// Header replaces the title area; Actions replaces the default copy action.
 	// Without a header, Actions float at the logical end as in the source.
-	Header, Actions, Footer func(*ui.Context)
+	Header, Actions, Footer func()
 }
 
 type CodeBlockContentProps struct {
 	Language, Label, Description string
 	Wrap, LineNumbers            bool
+	WrapSource                   func() bool
 	StartLine                    int
 	Height, MinHeight, MaxHeight float32
+	MaxHeightSource              func() float32
 	ScrollFade                   CodeBlockScrollFade
+	ScrollFadeSource             func() CodeBlockScrollFade
 	Lines                        []CodeBlockLine
+	LinesSource                  func() []CodeBlockLine
 	SkipTab                      bool
+	SkipTabSource                func() bool
 	Highlights                   *CodeBlockHighlights
+	HighlightSource              *ui.Signal[*CodeBlockHighlights]
+	LanguageSource               *ui.Signal[string]
 	State                        *CodeBlockState
-	Handle                       *ui.Handle
+	Source                       *ui.Signal[string]
+	Handle                       *ui.Element
 }
 
 type CodeBlockCopyProps struct {
 	Label, CopiedLabel string
 	Disabled           bool
+	DisabledSource     func() bool
 	OnCopy             func(string)
 	OnError            func(error)
 }
@@ -139,25 +160,34 @@ const (
 	codeCopy
 )
 
-type codeBlockScopeKey struct{}
-type codeBlockContentStateKey struct{}
-type codeBlockGeometryKey struct{}
-type codeBlockTargetKey struct{}
-type codeCopyStateKey struct{}
 type codeBlockScope struct {
-	size           CodeBlockSize
-	variant        CodeBlockVariant
-	header, footer bool
-	floating       bool
+	size                     func() CodeBlockSize
+	variant                  CodeBlockVariant
+	header, footer, floating bool
 }
 
-func codeScope(c *ui.Context) *codeBlockScope {
-	return ui.Local(c.Root(), codeBlockScopeKey{}, func() codeBlockScope { return codeBlockScope{} })
+func (s codeBlockScope) currentSize() CodeBlockSize {
+	if s.size == nil {
+		return CodeBlockDefaultSize
+	}
+	return s.size()
 }
 
-func codeForeground(c *ui.Context) ui.Color {
-	t := theme.TokensOf(c)
-	if codeScope(c).variant == CodeBlockDestructive {
+var codeBlockScopes sync.Map // map[*ui.Context]codeBlockScope
+
+func codeScope() codeBlockScope {
+	if scope, ok := codeBlockScopes.Load(ui.Current()); ok {
+		return scope.(codeBlockScope)
+	}
+	return codeBlockScope{}
+}
+
+func codeForeground() mygostyle.Color {
+	return codeBlockInk(theme.TokensOf(), codeScope().variant)
+}
+
+func codeBlockInk(t *theme.Tokens, variant CodeBlockVariant) mygostyle.Color {
+	if variant == CodeBlockDestructive {
 		return t.Destructive
 	}
 	return t.Foreground
@@ -165,67 +195,82 @@ func codeForeground(c *ui.Context) ui.Color {
 
 // CodeBlock retains the original bounded native-editor API. CodeBlockWith is
 // the compound/content-sized entry point.
-func CodeBlock(c *ui.Context, p CodeBlockProps) ui.Element {
+func CodeBlock(p CodeBlockProps) ui.Element {
 	if p.Height == 0 && !p.FitContent {
 		p.Height = 200
 	}
-	return CodeBlockWith(c, p, CodeBlockSlots{})
+	return CodeBlockWith(p, CodeBlockSlots{})
 }
 
-func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Element {
-	t := theme.TokensOf(c)
-	style := codeBlockStyleOf(t.Style)
-	dimensions := style.dimensions(p.Size)
-	bg, edge := style.surface(t, p.Variant)
-	scope := codeScope(c)
-	previous := *scope
+func CodeBlockWith(p CodeBlockProps, slots CodeBlockSlots) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	size := p.SizeSource
+	if size == nil {
+		size = func() CodeBlockSize { return p.Size }
+	}
 	header := !p.HideHeader && (slots.Header != nil || p.Title != "" || p.Language != "")
-	*scope = codeBlockScope{size: p.Size, variant: p.Variant, header: header, footer: slots.Footer != nil, floating: !header}
-	defer func() { *scope = previous }()
-	root := ui.Column(c).FillWidth().MinWidth(0).Radius(t.Radius * dimensions.radius).Clip().Background(bg).TextColor(codeForeground(c))
-	if !style.mutedSurface {
-		root.Border(1, edge)
-	}
+	previous, nested := codeBlockScopes.Swap(c, codeBlockScope{size: size, variant: p.Variant, header: header, footer: slots.Footer != nil, floating: !header})
+	defer func() {
+		if nested {
+			codeBlockScopes.Store(c, previous)
+		} else {
+			codeBlockScopes.Delete(c)
+		}
+	}()
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.Clip))
 	if p.State == nil {
-		p.State = ui.Local(root, codeBlockContentStateKey{}, func() CodeBlockState { return CodeBlockState{} })
+		p.State = &CodeBlockState{}
 	}
-	copyValue := p.Code
-	if codeANSILanguage(p.Language) {
-		copyValue = p.State.ansiDocument(p.Code).text
+	copyValue := func() string {
+		value := p.Code
+		if p.Source != nil {
+			value = p.Source.Peek()
+		}
+		language := p.Language
+		if p.LanguageSource != nil {
+			language = p.LanguageSource.Peek()
+		}
+		if codeANSILanguage(language) {
+			return p.State.ansiDocument(value).text
+		}
+		return value
 	}
-	font, leading := float32(14), float32(20.0/14.0)
-	if p.Size == CodeBlockSmall {
-		font, leading = 12, 16.0/12.0
-	}
-	root.FontSize(font).LineHeight(leading)
+	root.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		if size() == CodeBlockSmall {
+			return mygostyle.Of(mygostyle.FontSize(12), mygostyle.LineHeight(16.0/12.0))
+		}
+		return mygostyle.Of(mygostyle.FontSize(14), mygostyle.LineHeight(20.0/14.0))
+	}))
 	if p.Label != "" {
 		root.Role(ui.RoleGroup).Label(p.Label).Description(p.Description)
 	}
-	root.Invalid(!codeFinite(p.Height) || !codeFinite(p.MinHeight) || !codeFinite(p.MaxHeight) || p.Height < 0 || p.MinHeight < 0 || p.MaxHeight < 0)
-	var body ui.Element
-	actions := func(child *ui.Context) {
+	var target ui.Element
+	invalid := ui.NewSignal(false)
+	root.Invalid(func() bool { return invalid.Get() || !codeFinite(p.Height) || p.Height < 0 }).Group()
+	actions := func() {
 		if slots.Actions != nil {
-			slots.Actions(child)
+			slots.Actions()
 		} else if !p.HideCopy {
-			CodeBlockCopyButton(child, copyValue, CodeBlockCopyProps{Label: "Copy code", OnCopy: p.OnCopy, OnError: p.OnCopyError})
+			codeBlockCopyButton(copyValue, CodeBlockCopyProps{Label: "Copy code", OnCopy: p.OnCopy, OnError: p.OnCopyError})
 		}
 	}
 	root.Children(func() {
 		if header {
-			CodeBlockHeader(c.Key(codeHeader), func(child *ui.Context) {
-				ui.Row(child).Key(codeTitle).Basis(0).Grow(1).MinWidth(0).Children(func() {
+			CodeBlockHeader(func() {
+				ui.Row().Key(codeTitle).Style(mygostyle.Basis(0), mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
 					if slots.Header != nil {
-						slots.Header(child)
+						slots.Header()
 					} else {
 						title := p.Title
 						if title == "" {
 							title = p.Language
 						}
-						CodeBlockTitle(child, title)
+						CodeBlockTitle(title)
 					}
 				})
 				if slots.Actions != nil || !p.HideCopy {
-					CodeBlockActions(child.Key(codeActions), actions)
+					CodeBlockActions(actions)
 				}
 			})
 		}
@@ -237,170 +282,205 @@ func CodeBlockWith(c *ui.Context, p CodeBlockProps, slots CodeBlockSlots) ui.Ele
 		if label == "" {
 			label = p.Title
 		}
-		body = CodeBlockContent(c.Key(codeContent), p.Code, CodeBlockContentProps{Language: p.Language, Label: label, Description: p.Description,
-			Wrap: p.Wrap, LineNumbers: p.LineNumbers, StartLine: p.StartLine, Height: height, MinHeight: p.MinHeight, MaxHeight: p.MaxHeight,
-			ScrollFade: p.ScrollFade, Lines: p.Lines, SkipTab: p.SkipTab, Highlights: p.Highlights, State: p.State, Handle: p.Handle})
+		codeBlockContent(p.Code, CodeBlockContentProps{Language: p.Language, Label: label, Description: p.Description,
+			Wrap: p.Wrap, WrapSource: p.WrapSource, LineNumbers: p.LineNumbers, StartLine: p.StartLine,
+			Height: height, MinHeight: p.MinHeight, MaxHeight: p.MaxHeight, MaxHeightSource: p.MaxHeightSource,
+			ScrollFade: p.ScrollFade, ScrollFadeSource: p.ScrollFadeSource, Lines: p.Lines, LinesSource: p.LinesSource, SkipTab: p.SkipTab, SkipTabSource: p.SkipTabSource,
+			Highlights: p.Highlights, HighlightSource: p.HighlightSource, LanguageSource: p.LanguageSource, State: p.State, Source: p.Source, Handle: p.Handle}, &target, invalid)
 		if slots.Footer != nil {
-			CodeBlockFooter(c.Key(codeFooter), slots.Footer)
+			CodeBlockFooter(slots.Footer)
 		}
 		if !header && (slots.Actions != nil || !p.HideCopy) {
-			offset := dimensions.actionOffset
-			a := CodeBlockActions(c.Key(codeActions), actions).Absolute().Top(offset).ZIndex(1).Margin(0)
-			if c.Direction() == ui.RightToLeft {
-				a.Left(offset)
-			} else {
-				a.Right(offset)
-			}
-			if c.Preferences().Pointer != ui.PointerCoarse && !root.Hovered() && !root.FocusWithin() {
-				a.Opacity(0)
-			}
-			if !motion.Reduced(c) {
-				a.Transition(ui.ElementTransition{Duration: motion.Normal, Ease: motion.EaseOut})
+			offset := func() float32 { return codeBlockStyleOf(tokens().Style).dimensions(size()).actionOffset }
+			a := CodeBlockActions(actions).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(offset), mygostyle.ZIndex(1), mygostyle.Margin(0))
+			a.Style(mygostyle.InsetEnd(offset),
+				mygostyle.Opacity(func() float32 {
+					prefs := c.Preferences()
+					if prefs.Pointer == ui.PointerCoarse || prefs.NoHover {
+						return 1
+					}
+					return 0
+				}), mygostyle.GroupHover(mygostyle.Opacity(1)), mygostyle.GroupFocusWithin(mygostyle.Opacity(1)))
+			if !motion.Reduced() {
+				a.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion.Normal, Ease: motion.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true}))
 			}
 		}
 	})
-	if geometry := ui.Local(body, codeBlockGeometryKey{}, func() codeContentGeometry { return codeContentGeometry{} }); geometry.invalid {
-		root.Invalid(true)
-	}
-	if handle := ui.Local(body, codeBlockTargetKey{}, func() ui.Handle { return ui.Handle{} }); c.Resolve(*handle).FocusVisible() {
-		root.Shadow(0, 0, 0, style.focusWidth, t.Ring.Alpha(style.focusAlpha))
-		if !style.mutedSurface && p.Variant != CodeBlockDestructive {
-			root.BorderColor(t.Ring)
+	root.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		profile := codeBlockStyleOf(t.Style)
+		bg, edge := profile.surface(t, p.Variant)
+		dimensions := profile.dimensions(size())
+		border := float32(1)
+		var shadows []mygostyle.BoxShadow
+		if profile.mutedSurface {
+			border = 0
+			shadows = append(shadows, mygostyle.BoxShadow{Spread: 1, Color: edge})
 		}
-	} else if style.mutedSurface {
-		root.Shadow(0, 0, 0, 1, edge)
-	}
+		if target.FocusVisible() {
+			shadows = append(shadows, mygostyle.BoxShadow{Spread: profile.focusWidth, Color: t.Ring.Alpha(profile.focusAlpha)})
+			if !profile.mutedSurface && p.Variant != CodeBlockDestructive {
+				edge = t.Ring
+			}
+		}
+		return mygostyle.Of(mygostyle.Radius(t.Radius*dimensions.radius), mygostyle.Background(bg), mygostyle.TextColor(codeBlockInk(t, p.Variant)),
+			mygostyle.BorderWidth(border), mygostyle.BorderColor(edge), mygostyle.Shadow(shadows))
+	}))
 	return root
 }
 
-func CodeBlockHeader(c *ui.Context, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(c)
-	pad := codeBlockStyleOf(t.Style).dimensions(codeScope(c).size).padding
-	color := t.MutedForeground
-	if codeScope(c).variant == CodeBlockDestructive {
-		color = codeForeground(c)
-	}
-	return ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(pad, pad, 0).TextColor(color).Children(func() {
+func CodeBlockHeader(content func()) ui.Element {
+	tokens, scope := theme.TokensReader(), codeScope()
+	return ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(8)).
+		Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			pad := codeBlockStyleOf(t.Style).dimensions(scope.currentSize()).padding
+			color := t.MutedForeground
+			if scope.variant == CodeBlockDestructive {
+				color = t.Destructive
+			}
+			return mygostyle.Of(mygostyle.Padding(pad, pad, 0, pad), mygostyle.TextColor(color))
+		})).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func CodeBlockTitle(c *ui.Context, title string) ui.Element {
-	font := codeBlockStyleOf(theme.TokensOf(c).Style).dimensions(codeScope(c).size).titleSize
-	leading := float32(20.0 / 14.0)
-	if font == 12 {
-		leading = 16.0 / 12.0
+func CodeBlockTitle(title string) ui.Element {
+	c := ui.Current()
+	tokens, scope := theme.TokensReader(), codeScope()
+	family := func() string {
+		if font := c.Theme().Font; font != "" {
+			return font
+		}
+		return "system-ui"
 	}
-	return ui.Text(c, title).MinWidth(0).Font(c.Theme().Font).FontSize(font).LineHeight(leading).FontWeight(500).TextColor(codeForeground(c)).SingleLine()
+	return ui.Text(title).Style(mygostyle.MinWidth(0), mygostyle.Font(family), mygostyle.FontWeight(500), mygostyle.SingleLine(true),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			font := codeBlockStyleOf(t.Style).dimensions(scope.currentSize()).titleSize
+			leading := float32(20.0 / 14.0)
+			if font == 12 {
+				leading = 16.0 / 12.0
+			}
+			return mygostyle.Of(mygostyle.FontSize(font), mygostyle.LineHeight(leading), mygostyle.TextColor(codeBlockInk(t, scope.variant)))
+		}))
 }
 
-func CodeBlockActions(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Row(c).AlignItems(ui.Center).Shrink(0).Gap(4).Margin(-4, 0).MarginEnd(-6).Children(func() {
+func CodeBlockActions(content func()) ui.Element {
+	return ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true), mygostyle.Gap(4), mygostyle.Margin(-4, 0), mygostyle.MarginEnd(-6)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
 // CodeBlockAction applies the code block's action surface to a native button.
-func CodeBlockAction(c *ui.Context, button ui.Element) ui.Element {
-	t := theme.TokensOf(c)
-	if codeScope(c).floating {
-		button.Background(t.Background)
-		if !button.FocusVisible() {
-			button.Shadow(0, 0, 0, 1, t.Foreground.Alpha(.1))
-		}
-	} else if codeBlockStyleOf(t.Style).mutedSurface && button.Hovered() && !button.IsDisabled() {
-		button.Background(t.Foreground.Alpha(codeBlockTintAlpha(t)))
+func CodeBlockAction(button ui.Element) ui.Element {
+	t := theme.TokensOf()
+	if codeScope().floating {
+		button.Style(mygostyle.Background(t.Background), mygostyle.When(func() bool { return !button.FocusVisible() },
+			mygostyle.Shadow(mygostyle.BoxShadow{Spread: 1, Color: t.Foreground.Alpha(.1)})))
+	} else if codeBlockStyleOf(t.Style).mutedSurface {
+		button.Style(mygostyle.Hover(mygostyle.Background(t.Foreground.Alpha(codeBlockTintAlpha(t)))))
 	}
 	return button
 }
 
-func CodeBlockFooter(c *ui.Context, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(c)
-	pad := codeBlockStyleOf(t.Style).dimensions(codeScope(c).size).padding
-	return ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(0, pad, pad).TextColor(t.MutedForeground).Children(func() {
+func CodeBlockFooter(content func()) ui.Element {
+	tokens, scope := theme.TokensReader(), codeScope()
+	return ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(8)).
+		Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			pad := codeBlockStyleOf(t.Style).dimensions(scope.currentSize()).padding
+			return mygostyle.Of(mygostyle.Padding(0, pad, pad, pad), mygostyle.TextColor(t.MutedForeground))
+		})).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-type codeCopyState struct {
-	sequence      uint64
-	ready, copied bool
-	err           error
-	value         string
-	until         time.Time
+// CodeBlockCopyButton confirms the clipboard write before showing feedback.
+func CodeBlockCopyButton(value string, options ...CodeBlockCopyProps) ui.Element {
+	return codeBlockCopyButton(func() string { return value }, options...)
 }
 
-// CodeBlockCopyButton confirms the native clipboard write before showing the
-// source's two-second feedback. The deferred completion keeps only local data,
-// never a Context or an Element; callbacks/announcements run in a live build.
-func CodeBlockCopyButton(c *ui.Context, value string, options ...CodeBlockCopyProps) ui.Element {
+// CodeBlockCopyButtonFrom copies the current source when the button is pressed.
+func CodeBlockCopyButtonFrom(value func() string, options ...CodeBlockCopyProps) ui.Element {
+	return codeBlockCopyButton(value, options...)
+}
+
+func codeBlockCopyButton(read func() string, options ...CodeBlockCopyProps) ui.Element {
+	c := ui.Current()
 	p := CodeBlockCopyProps{}
 	if len(options) > 0 {
 		p = options[0]
 	}
-	root := ui.Box(c)
-	s := ui.Local(root, codeCopyStateKey{}, func() codeCopyState { return codeCopyState{} })
-	if s.copied && !c.Now().Before(s.until) {
-		s.copied = false
-	}
-	if s.ready {
-		s.ready = false
-		if s.err == nil {
-			if !s.copied {
-				s.until = c.Now().Add(2 * time.Second)
-			}
-			s.copied = true
-			c.Announce("Copied")
-			root.SetChanged()
-			if p.OnCopy != nil {
-				p.OnCopy(s.value)
-			}
-		} else if p.OnError != nil {
-			p.OnError(s.err)
-		}
-	}
-	label := p.Label
+	label, copiedLabel := p.Label, p.CopiedLabel
 	if label == "" {
 		label = "Copy"
 	}
-	icon := codeCopyIcon
-	if s.copied {
-		icon = codeCopiedIcon
-		label = p.CopiedLabel
-		if label == "" {
-			label = "Copied"
-		}
-		c.After(s.until.Sub(c.Now()))
+	if copiedLabel == "" {
+		copiedLabel = "Copied"
 	}
-	root.Children(func() {
-		button := control.Button(c.Key(codeCopy), "", control.ButtonProps{Variant: control.Ghost, Size: control.IconExtraSmall, Label: label, Icon: icon, Disabled: p.Disabled})
-		if !button.Hovered() && !button.Pressed() {
-			button.TextColor(codeForeground(c))
-		}
-		CodeBlockAction(c, button)
-		if button.Clicked() && !button.IsDisabled() {
-			s.sequence++
-			sequence := s.sequence
-			c.WriteClipboardThen(value, func(err error) {
-				if s.sequence == sequence {
-					s.err, s.value, s.ready = err, value, true
-				}
-			})
+	copied := ui.NewSignal(false)
+	var sequence uint64
+	var cancel func()
+	mounted := true
+	ui.OnCleanup(func() {
+		mounted = false
+		if cancel != nil {
+			cancel()
 		}
 	})
-	return root
+	button := ui.ButtonBase().Key(codeCopy).Label(func() string {
+		if copied.Get() {
+			return copiedLabel
+		}
+		return label
+	})
+	_, iconSize, _ := control.StyleButtonSurface(button, button, control.ButtonProps{
+		Variant: control.Ghost, Size: control.IconExtraSmall, Disabled: p.Disabled, DisabledSource: p.DisabledSource,
+	})
+	CodeBlockAction(button.Style(mygostyle.TextColor(codeForeground())))
+	button.Children(func() {
+		ui.Show(copied, func() {
+			ui.Icon(codeCopiedIcon).Style(mygostyle.Width(iconSize), mygostyle.Height(iconSize)).AccessHidden(true)
+		}, func() {
+			ui.Icon(codeCopyIcon).Style(mygostyle.Width(iconSize), mygostyle.Height(iconSize)).AccessHidden(true)
+		})
+	})
+	button.OnClick(func() {
+		sequence++
+		at, value := sequence, read()
+		c.WriteClipboardThen(value, func(err error) {
+			if !mounted || sequence != at {
+				return
+			}
+			if err != nil {
+				if p.OnError != nil {
+					p.OnError(err)
+				}
+				return
+			}
+			if !copied.Peek() {
+				copied.Set(true)
+				cancel = c.After(2*time.Second, func() { copied.Set(false) })
+			}
+			c.Announce(copiedLabel)
+			button.SetChanged()
+			if p.OnCopy != nil {
+				p.OnCopy(value)
+			}
+		})
+	})
+	return button
 }
 
 type codeContentGeometry struct {
-	height              float32
-	fadeTop, fadeBottom float32
-	invalid             bool
+	height, scroll, viewport float32
 }
 
 func codeFinite(value float32) bool {
@@ -470,172 +550,274 @@ func codeViewerBindings(previous []editor.Binding) []editor.Binding {
 	return bindings
 }
 
-func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.Element {
-	scope := *codeScope(c)
-	t := theme.TokensOf(c)
-	style := codeBlockStyleOf(t.Style)
-	pad := style.dimensions(scope.size).padding
-	font := float32(14)
-	if scope.size == CodeBlockSmall {
-		font = 12
-	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Direction(ui.LeftToRight)
+func CodeBlockContent(code string, p CodeBlockContentProps) ui.Element {
+	return codeBlockContent(code, p, new(ui.Element), ui.NewSignal(false))
+}
+
+func codeBlockContent(code string, p CodeBlockContentProps, target *ui.Element, invalid *ui.Signal[bool]) ui.Element {
+	c := ui.Current()
+	scope := codeScope()
+	tokens := theme.TokensReader()
+	padding := func() float32 { return codeBlockStyleOf(tokens().Style).dimensions(scope.currentSize()).padding }
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Direction(ui.LeftToRight).Invalid(invalid)
 	s := p.State
 	if s == nil {
-		s = ui.Local(root, codeBlockContentStateKey{}, func() CodeBlockState { return CodeBlockState{} })
+		s = &CodeBlockState{}
 	}
-	geometry := ui.Local(root, codeBlockGeometryKey{}, func() codeContentGeometry { return codeContentGeometry{} })
-	language := editor.LanguageNamed(p.Language)
-	var ansi *codeANSIDocument
-	var highlights *CodeBlockHighlights
-	if codeANSILanguage(p.Language) {
-		ansi = s.ansiDocument(code)
-		code, language = ansi.text, &ansi.language
-	} else {
-		s.ansi = nil
+	geometry := ui.NewSignal(codeContentGeometry{})
+	type metrics struct {
+		size, lineHeight, minimum float32
+		valid                     bool
 	}
-	normalized := codeSync(s, code)
-	if ansi == nil && p.Highlights != nil && p.Highlights.source == normalized {
-		highlights = p.Highlights
+	valid := codeFinite(p.Height) && codeFinite(p.MinHeight) && p.Height >= 0 && p.MinHeight >= 0
+	measure := ui.NewMemo(func() metrics {
+		font := float32(14)
+		if scope.currentSize() == CodeBlockSmall {
+			font = 12
+		}
+		scale := c.Preferences().TextScale
+		if !codeFinite(scale) || scale <= 0 {
+			scale = 1
+		}
+		size := font * scale
+		sizeValid := codeFinite(size) && codeFinite(size*1.625)
+		if !sizeValid {
+			size = font
+		}
+		lineHeight := size * 1.625
+		minimum := lineHeight
+		if valid {
+			minimum = max(minimum, p.MinHeight)
+		}
+		return metrics{size, lineHeight, minimum, sizeValid}
+	})
+	readMaximum := func() float32 {
+		if p.MaxHeightSource != nil {
+			return p.MaxHeightSource()
+		}
+		return p.MaxHeight
 	}
-	s.Editor.Buffer.SetLanguage(s.highlightLanguage(language, highlights))
-	scale := c.Preferences().TextScale
-	if !codeFinite(scale) || scale <= 0 {
-		scale = 1
+	validMaximum := func(maximum float32) bool {
+		return codeFinite(maximum) && (maximum == 0 || maximum >= measure.Get().minimum)
 	}
-	size := font * scale
-	geometry.invalid = false
-	if !codeFinite(size) || !codeFinite(size*1.625) {
-		size, geometry.invalid = font, true
+	initialHeight := p.Height
+	if !valid || !ui.Untrack(func() bool { return validMaximum(readMaximum()) }) {
+		initialHeight = 200
 	}
-	lineHeight := size * 1.625
-	minimum, maximum := max(lineHeight, p.MinHeight), p.MaxHeight
-	valid := codeFinite(p.Height) && codeFinite(p.MinHeight) && codeFinite(maximum) && p.Height >= 0 && p.MinHeight >= 0 && maximum >= 0
-	if !valid {
-		minimum, maximum = lineHeight, 0
-	}
-	if maximum > 0 && maximum < minimum {
-		maximum, valid = minimum, false
-	}
-	height := p.Height
-	if !valid {
-		height = 200
-	}
-	auto := height == 0
-	if auto {
-		height = max(lineHeight, geometry.height)
-	}
-	height = max(minimum, height)
-	if maximum > 0 {
-		height = min(height, maximum)
+	auto := initialHeight == 0
+	height := func() float32 {
+		h := initialHeight
+		if auto {
+			h = geometry.Get().height
+		}
+		minimum := measure.Get().minimum
+		h = max(minimum, h)
+		maximum := readMaximum()
+		if codeFinite(maximum) && maximum > 0 {
+			h = min(h, max(minimum, maximum))
+		}
+		return h
 	}
 	st := &s.Editor
-	st.Font = ui.Font{Family: "monospace", Size: size}
 	st.LineHeight = 1.625
 	st.ReadOnly, st.NoActiveLine, st.NoFolding, st.NoIndentGuides, st.NoScrollPastEnd = true, true, true, true, true
 	st.Whitespace = editor.WhitespaceNone
-	st.SoftWrap, st.FitContent = p.Wrap, false
+	readWrap := func() bool {
+		if p.WrapSource != nil {
+			return p.WrapSource()
+		}
+		return p.Wrap
+	}
+	st.SoftWrap, st.FitContent = ui.Untrack(readWrap), false
 	st.LineNumbers = editor.LineNumbersOff
-	// The viewer owns Wrap and its offset/decoration gutter. Prevent the native
-	// editor's display-only commands from installing a second gutter or reversing
-	// the app's Wrap value; ordinary selection/find/copy bindings remain native.
 	st.Bindings = codeViewerBindings(st.Bindings)
 	st.Label = p.Label
 	if st.Label == "" {
 		st.Label = "Code"
 	}
-	ct := editor.DefaultTheme(c.Theme())
-	// A nonzero RGB with zero alpha survives the editor theme's zero-means-
-	// default resolver and leaves the actual themed parent surface visible.
-	ct.Background = ui.RGB(1, 1, 1).Alpha(0)
-	ct.Text, ct.LineNumber, ct.ActiveLineNumber = codeForeground(c), t.MutedForeground, t.MutedForeground
-	if ansi != nil {
-		fill, _ := style.surface(t, scope.variant)
-		surface := theme.Composite(fill, theme.SurfaceOf(c))
-		s.applyANSI(ansi, ct, surface, t.Dark)
-	} else if highlights != nil {
-		s.applyHighlights(highlights, ct)
-	} else if s.usingDecorations {
-		st.TextBackgrounds, s.callerBackgrounds, s.usingDecorations = s.callerBackgrounds, nil, false
-	}
-	st.Theme = ct
-	st.LineBackgrounds = st.LineBackgrounds[:0]
-	start := p.StartLine
-	if start <= 0 {
-		start = 1
-	}
-	if start > math.MaxInt-st.Buffer.LineCount()+1 {
-		start, valid = 1, false
-	}
-	geometry.invalid = geometry.invalid || !valid
-	span := func(text string, color ui.Color) ui.Span {
-		return ui.Span{Text: text, Font: "monospace", Size: size, Color: color}
-	}
-	gutterWidth := float32(0)
-	if p.LineNumbers {
-		gutterWidth, _ = c.MeasureText(0, span(strconv.Itoa(start+st.Buffer.LineCount()-1), t.MutedForeground))
-		gutterWidth = max(24, gutterWidth) + 12
-	} else if len(p.Lines) > 0 {
-		gutterWidth = 16
-	}
-	top, bottom := pad, pad
-	if scope.header {
-		top = 8
-		if scope.size == CodeBlockSmall {
-			top = 6
+	parentSurface := theme.SurfaceOf()
+	type document struct{ start, count int }
+	meta := ui.NewSignal(document{start: 1, count: 1})
+	var revision uint64
+	load := func(value, name string, prepared *CodeBlockHighlights, t *theme.Tokens, metrics metrics, maximum float32) {
+		st.Font = editor.Font{Family: "monospace", Size: metrics.size}
+		language := editor.LanguageNamed(name)
+		var ansi *codeANSIDocument
+		var highlights *CodeBlockHighlights
+		if codeANSILanguage(name) {
+			ansi = s.ansiDocument(value)
+			value, language = ansi.text, &ansi.language
+		} else {
+			s.ansi = nil
+		}
+		normalized := codeSync(s, value)
+		if ansi == nil && prepared != nil && prepared.source == normalized {
+			highlights = prepared
+		}
+		st.Buffer.SetLanguage(s.highlightLanguage(language, highlights))
+		ct := editor.DefaultTheme(c.Theme())
+		ct.Background = mygostyle.RGB(1, 1, 1).Alpha(0)
+		ct.Text, ct.LineNumber, ct.ActiveLineNumber = codeBlockInk(t, scope.variant), t.MutedForeground, t.MutedForeground
+		if ansi != nil {
+			fill, _ := codeBlockStyleOf(t.Style).surface(t, scope.variant)
+			s.applyANSI(ansi, ct, theme.Composite(fill, parentSurface), t.Dark)
+		} else if highlights != nil {
+			s.applyHighlights(highlights, ct)
+		} else if s.usingDecorations {
+			st.TextBackgrounds, s.callerBackgrounds, s.usingDecorations = s.callerBackgrounds, nil, false
+		}
+		st.Theme = ct
+		st.LineBackgrounds = st.LineBackgrounds[:0]
+		count := st.Buffer.LineCount()
+		if auto && !st.SoftWrap {
+			current := geometry.Peek()
+			current.height = float32(count) * metrics.lineHeight
+			geometry.Set(current)
+		}
+		start := max(1, p.StartLine)
+		overflow := start > math.MaxInt-count+1
+		if overflow {
+			start = 1
+		}
+		meta.Set(document{start, count})
+		invalid.Set(!metrics.valid || !valid || !validMaximum(maximum) || overflow)
+		revision++
+		if target.Valid() {
+			st.Refresh()
+			root.Repaint()
 		}
 	}
-	if scope.footer {
-		bottom = 8
+	type source struct {
+		text, language string
+		highlights     *CodeBlockHighlights
+		maximum        float32
+		wrap           bool
+		tokens         *theme.Tokens
+		theme          *ui.Theme
+		metrics        metrics
 	}
-	// The native editor already reserves eight DIPs before its text.
-	root.Padding(top, pad-8, bottom).Invalid(!valid || geometry.invalid)
-	fadeTop, fadeBottom := float32(0), float32(0)
-	totalHeight := top + height + bottom
-	fadeLimit := min(.12, 40/totalHeight)
-	fade := p.ScrollFade
-	if fade == CodeBlockScrollFadeAuto && p.Wrap {
-		fade = CodeBlockScrollFadeVertical
+	ui.Watch(func() source {
+		doc := source{code, p.Language, p.Highlights, readMaximum(), readWrap(), tokens(), c.Theme(), measure.Get()}
+		if p.Source != nil {
+			doc.text = p.Source.Get()
+		}
+		if p.LanguageSource != nil {
+			doc.language = p.LanguageSource.Get()
+		}
+		if p.HighlightSource != nil {
+			doc.highlights = p.HighlightSource.Get()
+		}
+		return doc
+	}, func(doc, _ source) {
+		st.SoftWrap = doc.wrap
+		load(doc.text, doc.language, doc.highlights, doc.tokens, doc.metrics, doc.maximum)
+	})
+	fontStyle := func() mygostyle.Attr {
+		return mygostyle.Of(mygostyle.Font("monospace"), mygostyle.FontSize(measure.Get().size))
 	}
-	switch fade {
-	case CodeBlockScrollFadeBottom:
-		fadeBottom = fadeLimit
-	case CodeBlockScrollFadeVertical:
-		fadeTop, fadeBottom = fadeLimit*geometry.fadeTop, fadeLimit*geometry.fadeBottom
+	lines := ui.NewMemoFunc(func() []CodeBlockLine {
+		if p.LinesSource != nil {
+			return p.LinesSource()
+		}
+		return p.Lines
+	}, slices.Equal)
+	markers := len(p.Lines) > 0 || p.LinesSource != nil
+	gutterWidth := func() float32 {
+		if p.LineNumbers {
+			d := meta.Get()
+			n := strconv.Itoa(d.start + d.count - 1)
+			return max(24, ui.ShapeText(n, fontStyle(), 0).Width) + 12
+		}
+		if len(lines.Get()) > 0 {
+			return 16
+		}
+		return 0
 	}
-	if masks := appendScrollFade(nil, 180, fadeTop, fadeBottom); len(masks) > 0 {
-		root.Masks(masks...)
+	topPadding := func() float32 {
+		if !scope.header {
+			return padding()
+		}
+		if scope.currentSize() == CodeBlockSmall {
+			return 6
+		}
+		return 8
 	}
-	target := ui.Local(root, codeBlockTargetKey{}, func() ui.Handle { return ui.Handle{} })
+	bottomPadding := func() float32 {
+		if scope.footer {
+			return 8
+		}
+		return padding()
+	}
+	root.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		pad := padding() - 8
+		return mygostyle.Padding(topPadding(), pad, bottomPadding(), pad)
+	}))
+	readFade := func() CodeBlockScrollFade {
+		fade := p.ScrollFade
+		if p.ScrollFadeSource != nil {
+			fade = p.ScrollFadeSource()
+		}
+		if fade == CodeBlockScrollFadeAuto && readWrap() {
+			return CodeBlockScrollFadeVertical
+		}
+		return fade
+	}
+	if p.ScrollFade == CodeBlockScrollFadeBottom || p.ScrollFade == CodeBlockScrollFadeVertical ||
+		p.ScrollFade == CodeBlockScrollFadeAuto || p.ScrollFadeSource != nil {
+		type edges struct{ top, bottom float32 }
+		ui.Watch(func() edges {
+			fade := readFade()
+			limit := min(.12, 40/(topPadding()+height()+bottomPadding()))
+			if fade == CodeBlockScrollFadeBottom {
+				return edges{bottom: limit}
+			}
+			if fade != CodeBlockScrollFadeVertical {
+				return edges{}
+			}
+			g := geometry.Get()
+			return edges{
+				limit * scrollFadeReveal(g.scroll, scrollFadeDefaultReveal),
+				limit * scrollFadeReveal(g.height-g.scroll-g.viewport, scrollFadeDefaultReveal),
+			}
+		}, func(value, _ edges) { root.Mask(appendScrollFade(nil, 180, value.top, value.bottom)...) })
+	}
+	var gutter ui.Element
+	var firstPoint int
+	var linePoints []float32
+	var nativeLineHeight float32
+	lineTop := func(index int) float32 {
+		if i := index - firstPoint; st.SoftWrap && i >= 0 && i < len(linePoints) {
+			return linePoints[i]
+		}
+		if !st.SoftWrap && nativeLineHeight > 0 {
+			return float32(index) * nativeLineHeight
+		}
+		return float32(index) * measure.Peek().lineHeight
+	}
 	root.Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Direction(ui.LeftToRight).Children(func() {
-			if gutterWidth > 0 {
-				ui.Box(c.Key(codeGutter)).Width(gutterWidth).Height(height).Shrink(0).AccessHidden(true).IgnoreInput(true).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
+			if p.LineNumbers || markers {
+				gutter = ui.Box().Key(codeGutter).Style(mygostyle.Width(gutterWidth), mygostyle.Height(height), mygostyle.NoShrink(true)).
+					AccessHidden(true).IgnoreInput(true).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+					t, pad := tokens(), padding()
+					fontStyle, lineHeight := fontStyle(), measure.Peek().lineHeight
 					clip := bounds
 					clip.X -= pad - 8
 					clip.W += pad - 8
 					painter.Clip(clip, 0, func() {
-						count := st.Buffer.LineCount()
-						low, high := 0, count
-						for low < high {
-							middle := low + (high-low)/2
-							if st.LineTop(middle) < st.ScrollY() {
-								low = middle + 1
-							} else {
-								high = middle
-							}
-						}
-						for index := max(0, low-1); index < count; index++ {
-							y := bounds.Y + float32(st.LineTop(index)-st.ScrollY())
+						d := meta.Peek()
+						yScroll := float32(st.ScrollY())
+						first, last := st.VisibleLines()
+						for index := max(0, first-1); index < min(last+1, d.count); index++ {
+							y := bounds.Y + lineTop(index) - yScroll
 							if y >= bounds.Y+bounds.H {
 								break
 							}
 							if p.LineNumbers {
-								text := span(strconv.Itoa(start+index), t.MutedForeground)
-								w, h := painter.MeasureText(0, text)
-								painter.RichText(bounds.X+bounds.W-4-w, y+(lineHeight-h)/2, 0, text)
+								text := ui.ShapeText(strconv.Itoa(d.start+index), fontStyle, 0)
+								painter.Text(text, bounds.X+bounds.W-4-text.Width, y+(lineHeight-text.Height)/2, t.MutedForeground)
 							}
-							for _, line := range p.Lines {
+							for _, line := range lines.Peek() {
 								if line.Index != index {
 									continue
 								}
@@ -647,68 +829,99 @@ func CodeBlockContent(c *ui.Context, code string, p CodeBlockContentProps) ui.El
 									text, color = "−", t.Destructive
 								}
 								if text != "" {
-									painter.RichText(bounds.X+4-(pad-8), y, 0, span(text, color))
+									painter.Text(ui.ShapeText(text, fontStyle, 0), bounds.X+4-(pad-8), y, color)
 								}
 							}
 						}
 					})
 				})
 			}
-			e := editor.View(c.Key(codeNativeEditor), st).Grow(1).MinWidth(0).Height(height).
-				TabStop(!p.SkipTab).Bind(target).Description(p.Description).Invalid(geometry.invalid)
+			e := editor.View(st).Key(codeNativeEditor).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(height)).
+				TabStop(!p.SkipTab).Ref(target).Description(p.Description).Invalid(invalid)
+			if p.SkipTabSource != nil {
+				ui.Watch(p.SkipTabSource, func(skip, _ bool) { e.TabStop(!skip) })
+			}
 			if p.Handle != nil {
-				e.Bind(p.Handle)
+				e.Ref(p.Handle)
+			}
+			if auto || p.ScrollFade != CodeBlockScrollFadeNone || p.ScrollFadeSource != nil || gutter.Valid() {
+				type sampleKey struct {
+					width, scroll, viewport float32
+					revision                uint64
+				}
+				var sampled sampleKey
+				e.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+					key := sampleKey{bounds.W, float32(st.ScrollY()), float32(st.ViewportHeight()), revision}
+					if key == sampled {
+						return
+					}
+					sampled = key
+					count := st.Buffer.LineCount()
+					contentHeight := float32(st.LineTop(count))
+					if st.SoftWrap {
+						if gutter.Valid() {
+							first, last := st.VisibleLines()
+							firstPoint = max(0, first-1)
+							linePoints = linePoints[:0]
+							for index := firstPoint; index <= min(count, last+2); index++ {
+								linePoints = append(linePoints, float32(st.LineTop(index)))
+							}
+						}
+					} else if count > 0 {
+						nativeLineHeight = contentHeight / float32(count)
+					}
+					next := codeContentGeometry{height: contentHeight, scroll: key.scroll, viewport: key.viewport}
+					if !codeFinite(next.height) {
+						return
+					}
+					c.Post(func() {
+						if !e.Valid() {
+							return
+						}
+						geometry.Set(next)
+						if gutter.Valid() {
+							gutter.Repaint()
+						}
+						root.Repaint()
+					})
+				})
 			}
 		})
 	})
-	markedLine := t.Muted
-	if style.mutedSurface {
-		markedLine = t.Foreground.Alpha(.05)
-	}
-	if auto || fade == CodeBlockScrollFadeVertical {
-		// The editor resolves wrapped lines using this frame's width as it
-		// draws. Reading before its paint would see the previous width.
-		root.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-			next := float32(st.LineTop(st.Buffer.LineCount()))
-			if !codeFinite(next) {
-				return
+	if markers {
+		ui.WatchFunc(lines.Get, func(_, _ []CodeBlockLine) {
+			gutter.Repaint()
+			root.Repaint()
+		}, slices.Equal)
+		root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+			t, top := tokens(), topPadding()
+			markedLine := t.Muted
+			if codeBlockStyleOf(t.Style).mutedSurface {
+				markedLine = t.Foreground.Alpha(.05)
 			}
-			if auto && math.Abs(float64(next-geometry.height)) > .25 {
-				geometry.height = next
-				c.Invalidate()
-			}
-			if fade == CodeBlockScrollFadeVertical {
-				scroll := float32(st.ScrollY())
-				before := scrollFadeReveal(scroll, scrollFadeDefaultReveal)
-				after := scrollFadeReveal(next-scroll-float32(st.ViewportHeight()), scrollFadeDefaultReveal)
-				if before != geometry.fadeTop || after != geometry.fadeBottom {
-					geometry.fadeTop, geometry.fadeBottom = before, after
-					c.Invalidate()
+			painter.Clip(ui.Rect{X: bounds.X, Y: bounds.Y + top, W: bounds.W, H: height()}, 0, func() {
+				for _, line := range lines.Peek() {
+					if line.Index < 0 || line.Index >= st.Buffer.LineCount() {
+						continue
+					}
+					color := mygostyle.Transparent
+					switch line.Variant {
+					case CodeLineAdded, CodeLineHighlighted:
+						color = markedLine
+					case CodeLineRemoved:
+						color = t.Destructive.Alpha(.1)
+					}
+					if color.A != 0 {
+						if st.SoftWrap && len(linePoints) > 0 && (line.Index < firstPoint || line.Index+1 >= firstPoint+len(linePoints)) {
+							continue
+						}
+						y := bounds.Y + top + lineTop(line.Index) - float32(st.ScrollY())
+						h := lineTop(line.Index+1) - lineTop(line.Index)
+						painter.Fill(ui.Rect{X: bounds.X, Y: y, W: bounds.W, H: h}, color, 0)
+					}
 				}
-			}
+			})
 		})
 	}
-	root.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		painter.Clip(ui.Rect{X: bounds.X, Y: bounds.Y + top, W: bounds.W, H: height}, 0, func() {
-			for _, line := range p.Lines {
-				if line.Index < 0 || line.Index >= st.Buffer.LineCount() {
-					continue
-				}
-				color := ui.Transparent
-				switch line.Variant {
-				case CodeLineAdded, CodeLineHighlighted:
-					color = markedLine
-				case CodeLineRemoved:
-					color = t.Destructive.Alpha(.1)
-				}
-				if color.A == 0 {
-					continue
-				}
-				y := bounds.Y + top + float32(st.LineTop(line.Index)-st.ScrollY())
-				h := float32(st.LineTop(line.Index+1) - st.LineTop(line.Index))
-				painter.Fill(ui.Rect{X: bounds.X, Y: y, W: bounds.W, H: h}, color, 0)
-			}
-		})
-	})
 	return root
 }

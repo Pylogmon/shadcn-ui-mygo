@@ -2,156 +2,13 @@ package overlay
 
 import (
 	"math"
+	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 )
-
-type toastSwipeKey struct{}
-
-// Only model and numeric event data survive a build. Native press ownership
-// keeps buttons and selectable custom content out of the toast's gesture.
-type toastSwipeRuntime struct {
-	entry              *toastEntry
-	version            uint64
-	down               ui.Point
-	downAt             time.Time
-	total              ui.Point
-	blocked, observed  bool
-	returnAt           time.Time
-	returnFrom         ui.Point
-	outAt              time.Time
-	outFrom, outTravel ui.Point
-}
-
-func (s *toastSwipeRuntime) Close() error {
-	if s.entry != nil {
-		s.entry.drag, s.entry.swiping, s.entry.swipeAxis = ui.Point{}, false, 0
-		s.entry.swipeExit = false
-	}
-	return nil
-}
-
-var toastSwipeReturnEase = ui.CubicBezier(.25, .1, .25, 1)
-var toastSwipeExitEase = ui.CubicBezier(0, 0, .58, 1)
-
-func toastSwipe(c *ui.Context, root ui.Element, entry *toastEntry, props ToasterProps, position ToastPosition) {
-	if entry == nil {
-		return
-	}
-	if entry.options.Layout == ToastLayoutBase {
-		baseToastSwipe(c, root, entry, toastSwipeDirections(props, position))
-		return
-	}
-	s := ui.Local(root, toastSwipeKey{}, func() toastSwipeRuntime {
-		return toastSwipeRuntime{entry: entry, version: entry.version}
-	})
-	if s.entry != entry || s.version != entry.version {
-		s.Close()
-		*s = toastSwipeRuntime{entry: entry, version: entry.version, blocked: true}
-	}
-	root.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-			s.down, s.downAt = ui.Point{X: ev.X, Y: ev.Y}, ev.Time
-			s.observed, s.blocked = true, false
-		}
-	})
-	// Dragged uses native capture, continues outside the element/window, and
-	// reports only the actual press target. A child button retains its press.
-	dx, dy, held := root.Dragged()
-	canceled := root.PressCanceled()
-	if !s.outAt.IsZero() {
-		progress := toastSwipeProgress(c, s.outAt, 200*time.Millisecond)
-		eased := toastSwipeExitEase(progress)
-		entry.drag = ui.Point{X: s.outFrom.X + s.outTravel.X*eased, Y: s.outFrom.Y + s.outTravel.Y*eased}
-		return
-	}
-	eligible := entry.model.Type != "loading" && toastBool(entry.options.Dismissible, true) &&
-		entry.pending == toastNone && entry.closing.IsZero() && !root.IsDisabled()
-	if !eligible {
-		entry.drag, entry.swiping, entry.swipeAxis = ui.Point{}, false, 0
-		s.total, s.returnAt, s.blocked = ui.Point{}, time.Time{}, held
-		return
-	}
-	if canceled {
-		entry.swiping, entry.swipeAxis = false, 0
-		s.total, s.observed = ui.Point{}, false
-		s.returnFrom, s.returnAt = entry.drag, c.Now()
-	} else if held {
-		if s.blocked {
-			return
-		}
-		if !entry.swiping {
-			entry.swiping, entry.swipeAxis = true, 0
-			entry.swipeStart, entry.swipeAt = s.down, s.downAt
-			if !s.observed {
-				entry.swipeAt = c.Now()
-			}
-			s.total, s.returnAt = ui.Point{}, time.Time{}
-		}
-		s.total.X += dx
-		s.total.Y += dy
-		if entry.swipeAxis == 0 && (math.Abs(float64(s.total.X)) > 1 || math.Abs(float64(s.total.Y)) > 1) {
-			entry.swipeAxis = 2
-			if math.Abs(float64(s.total.X)) > math.Abs(float64(s.total.Y)) {
-				entry.swipeAxis = 1
-			}
-		}
-		entry.drag = toastSwipeAmount(s.total, entry.swipeAxis, toastSwipeDirections(props, position))
-		return
-	} else if entry.swiping {
-		entry.swiping = false
-		s.observed = false
-		_, _, released := root.DragEnded()
-		amount := entry.drag.Y
-		if entry.swipeAxis == 1 {
-			amount = entry.drag.X
-		}
-		milliseconds := float64(c.Now().Sub(entry.swipeAt)) / float64(time.Millisecond)
-		velocity := float64(0)
-		if milliseconds > 0 {
-			velocity = math.Abs(float64(amount)) / milliseconds
-		} else if amount != 0 {
-			velocity = math.Inf(1)
-		}
-		if released && (math.Abs(float64(amount)) >= 45 || velocity > .11) {
-			entry.swipeExit = true
-			s.outFrom, s.outAt = entry.drag, c.Now()
-			entry.pending = toastDismiss
-			c.Invalidate()
-			bounds := root.Bounds()
-			if entry.swipeAxis == 1 {
-				s.outTravel.X = float32(math.Copysign(float64(bounds.W), float64(amount)))
-			} else {
-				s.outTravel.Y = float32(math.Copysign(float64(bounds.H), float64(amount)))
-			}
-			toastSwipeProgress(c, s.outAt, 200*time.Millisecond)
-			return
-		}
-		entry.swipeAxis = 0
-		s.returnFrom, s.returnAt = entry.drag, c.Now()
-	}
-	if !s.returnAt.IsZero() {
-		progress := toastSwipeProgress(c, s.returnAt, 400*time.Millisecond)
-		amount := 1 - toastSwipeReturnEase(progress)
-		entry.drag = ui.Point{X: s.returnFrom.X * amount, Y: s.returnFrom.Y * amount}
-		if progress == 1 {
-			s.returnAt = time.Time{}
-		}
-	}
-}
-
-func toastSwipeProgress(c *ui.Context, start time.Time, duration time.Duration) float32 {
-	if motion.Reduced(c) {
-		return 1
-	}
-	progress := min(float32(1), max(float32(0), float32(c.Now().Sub(start))/float32(duration)))
-	if progress < 1 {
-		c.AnimationFrame()
-	}
-	return progress
-}
 
 func toastSwipeDirections(props ToasterProps, position ToastPosition) []ToastSwipeDirection {
 	if props.SwipeDirections != nil {
@@ -200,4 +57,189 @@ func toastSwipeAmount(total ui.Point, axis int, directions []ToastSwipeDirection
 		return ui.Point{Y: dampen(total.Y, total.Y < 0 && top || total.Y > 0 && bottom)}
 	}
 	return ui.Point{}
+}
+
+type toastGesture struct {
+	x, y     *ui.Animated
+	dragging *ui.Signal[bool]
+	exit     *ui.Signal[ui.Point]
+}
+
+func bindToastSwipe(card ui.Element, e *toastEntry, directions []ToastSwipeDirection, view *toastViewport, dismiss func(toastReason)) *toastGesture {
+	base := e.options.Layout == ToastLayoutBase
+	returnAnimation := ui.Animation{Duration: 400 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1)}
+	if base {
+		returnAnimation = ui.Animation{Duration: 500 * time.Millisecond, Ease: motion.EaseOut}
+	}
+	gesture := &toastGesture{x: ui.NewAnimated(0, returnAnimation), y: ui.NewAnimated(0, returnAnimation),
+		dragging: ui.NewSignal(false), exit: ui.NewSignal(ui.Point{})}
+	if len(directions) == 0 {
+		return gesture
+	}
+	c := ui.Current()
+	var origin ui.Point
+	var started time.Time
+	var baseState baseToastSwipeState
+	held, axis := false, 0
+	endDrag := func() {
+		if held {
+			view.dragging.Set(false)
+		}
+		held = false
+		gesture.dragging.Set(false)
+	}
+	reset := func() {
+		endDrag()
+		if motion.ReducedIn(c) {
+			gesture.x.Jump(0)
+			gesture.y.Jump(0)
+		} else {
+			gesture.x.Set(0)
+			gesture.y.Set(0)
+		}
+	}
+	ui.OnCleanup(endDrag)
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		if !active {
+			reset()
+		}
+	})
+	if e.revision != nil {
+		ui.Watch(e.revision.Get, func(next, previous uint64) {
+			if next != previous && held {
+				endDrag()
+				gesture.x.Jump(0)
+				gesture.y.Jump(0)
+			}
+		})
+	}
+	horizontal := slices.Contains(directions, ToastSwipeLeft) || slices.Contains(directions, ToastSwipeRight)
+	vertical := slices.Contains(directions, ToastSwipeTop) || slices.Contains(directions, ToastSwipeBottom)
+	if horizontal {
+		card.DragAxis(style.Horizontal)
+	} else if vertical {
+		card.DragAxis(style.Vertical)
+	}
+	handle := func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			if e.model.Type == "loading" || !toastBool(e.options.Dismissible, true) || e.closing || e.pending != toastNone {
+				return
+			}
+			held, origin, started = true, ev.Window, c.Now()
+			view.dragging.Set(true)
+			if base {
+				gesture.dragging.Set(true)
+			}
+			axis = 0
+			baseState.begin(ev.Window, ui.Point{X: gesture.x.Peek(), Y: gesture.y.Peek()})
+		case ui.PointerMove:
+			if !held {
+				return
+			}
+			delta := ui.Point{X: ev.Window.X - origin.X, Y: ev.Window.Y - origin.Y}
+			var offset ui.Point
+			if base {
+				offset = baseState.move(ev.Window, directions)
+				if !baseState.real {
+					return
+				}
+			} else {
+				if axis == 0 {
+					x, y := math.Abs(float64(delta.X)), math.Abs(float64(delta.Y))
+					if max(x, y) <= 1 {
+						return
+					}
+					axis = 2
+					if x > y {
+						axis = 1
+					}
+				}
+				offset = toastSwipeAmount(delta, axis, directions)
+			}
+			gesture.dragging.Set(true)
+			view.dragging.Set(true)
+			gesture.x.Jump(offset.X)
+			gesture.y.Jump(offset.Y)
+		case ui.PointerCancel:
+			reset()
+		case ui.PointerRelease:
+			if !held {
+				return
+			}
+			var exitDirection ToastSwipeDirection
+			if base && baseState.real && !baseState.reversed {
+				delta := ui.Point{X: gesture.x.Peek() - baseState.initialDrag.X, Y: gesture.y.Peek() - baseState.initialDrag.Y}
+				for _, direction := range directions {
+					if baseToastDisplacement(direction, delta) > baseToastSwipeThreshold {
+						exitDirection = direction
+						break
+					}
+				}
+			} else if !base && axis != 0 {
+				delta := ui.Point{X: ev.Window.X - origin.X, Y: ev.Window.Y - origin.Y}
+				direction := baseToastSwipeDirection(delta, axis, false)
+				distance := baseToastDisplacement(direction, delta)
+				elapsed := c.Now().Sub(started).Seconds()
+				if slices.Contains(directions, direction) && (distance >= 45 || float64(distance) > 110*elapsed) {
+					exitDirection = direction
+				}
+			}
+			if exitDirection == "" {
+				reset()
+				return
+			}
+			endDrag()
+			bounds := card.LayoutBounds()
+			travel := ui.Point{X: gesture.x.Peek(), Y: gesture.y.Peek()}
+			switch exitDirection {
+			case ToastSwipeLeft:
+				travel.X -= bounds.W
+			case ToastSwipeRight:
+				travel.X += bounds.W
+			case ToastSwipeTop:
+				travel.Y -= bounds.H
+			case ToastSwipeBottom:
+				travel.Y += bounds.H
+			}
+			gesture.exit.Set(travel)
+			dismiss(toastDismiss)
+		}
+	}
+	var finger uint64
+	rawTouch := false
+	card.OnTouch(func(t ui.Touch) {
+		var kind ui.PointerEventKind
+		switch t.Phase {
+		case ui.TouchBegan:
+			if rawTouch {
+				return
+			}
+			finger, rawTouch, kind = t.ID, true, ui.PointerPress
+		case ui.TouchMoved:
+			kind = ui.PointerMove
+		case ui.TouchEnded:
+			kind = ui.PointerRelease
+		case ui.TouchCanceled:
+			kind = ui.PointerCancel
+		}
+		if t.ID != finger || !rawTouch {
+			return
+		}
+		x, y := card.LocalToWindow(t.X, t.Y)
+		handle(ui.PointerEvent{Kind: kind, Window: ui.Point{X: x, Y: y}, Pointer: ui.PointerTouch})
+		if kind == ui.PointerRelease || kind == ui.PointerCancel {
+			rawTouch = false
+		}
+	}).OnPointer(func(event ui.PointerEvent) {
+		// A native touch contact already supplies both axes. Some adapters
+		// also send a compatibility press for the same finger.
+		if !rawTouch {
+			handle(event)
+		}
+	})
+	return gesture
 }

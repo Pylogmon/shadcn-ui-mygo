@@ -4,39 +4,41 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func bubbleSourceTester(p *bubbleCompositionPreviewState, queue *overlay.ToasterState, backend *sourcePopupBackend, native, visible *bool, width, height int, dark bool) *ui.Tester {
+func bubbleSourceTester(p *bubbleCompositionPreviewState, queue *overlay.ToasterState, backend *sourcePopupBackend, native, visible *ui.Signal[bool], width, height int, dark bool) *ui.Tester {
 	host := desktop.NewHostWithBackend(backend)
-	return ui.NewTesterWith(func(c *ui.Context) {
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			if visible == nil || *visible {
-				ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native, queue) })
-			}
-			overlay.ToasterWith(c, overlay.ToasterProps{State: queue})
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.Show(func() bool { return visible == nil || visible.Get() }, func() {
+				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.DynamicOn(native.Get, func(on bool) { p.view(host, on, queue) })
+				})
+			})
+			overlay.ToasterWith(overlay.ToasterProps{State: queue})
 		})
-	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), float32(height), ui.TesterOptions{Dark: dark, ReduceMotion: true})
 }
 
 func TestCreatorBubbleSourceVariantsMarkdownAndDisclosure(t *testing.T) {
 	var p bubbleCompositionPreviewState
 	var queue overlay.ToasterState
-	native := true
-	r := bubbleSourceTester(&p, &queue, &sourcePopupBackend{}, &native, nil, 490, 1900, false)
+	native := ui.NewSignal(true)
+	r := bubbleSourceTester(&p, &queue, &sourcePopupBackend{}, native, nil, 490, 1900, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Bubble configuration", label) }
 	if len(bubbleGuideRecipes) != 13 || len(bubbleCreateRecipes) != 8 || len(bubbleRecipes) != 21 {
 		t.Fatal("expected nine guide previews, one Markdown example, three inline uses and eight Create examples")
 	}
 	for _, recipe := range bubbleRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("could not mount %q: recipe=%q picker=%q", recipe.Label, p.recipe, p.popupError)
 		}
 	}
@@ -75,7 +77,7 @@ func TestCreatorBubbleSourceVariantsMarkdownAndDisclosure(t *testing.T) {
 		t.Fatal("the three-paragraph size example was incomplete")
 	}
 	choose("Bubble Alignment (Create)")
-	r.SetSize(325, 700)
+	r.Resize(325, 700)
 	r.SetDirection(ui.RightToLeft)
 	start, startOK := r.Find("This bubble is aligned to the start.")
 	end, endOK := r.Find("This bubble is aligned to the end.")
@@ -88,8 +90,8 @@ func TestCreatorBubbleSourceVariantsMarkdownAndDisclosure(t *testing.T) {
 func TestCreatorBubbleSourceReactionButtonsAndLocalLinks(t *testing.T) {
 	var p bubbleCompositionPreviewState
 	var queue overlay.ToasterState
-	native := true
-	r := bubbleSourceTester(&p, &queue, &sourcePopupBackend{}, &native, nil, 334, 1840, true)
+	native := ui.NewSignal(true)
+	r := bubbleSourceTester(&p, &queue, &sourcePopupBackend{}, native, nil, 334, 1840, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Bubble configuration", label) }
 	checkToast := func(button, title string) {
 		t.Helper()
@@ -138,14 +140,14 @@ func TestCreatorBubbleSourceReactionButtonsAndLocalLinks(t *testing.T) {
 func TestCreatorBubbleReadReceiptAndErrorUseIndependentWindows(t *testing.T) {
 	var p bubbleCompositionPreviewState
 	var queue overlay.ToasterState
-	native, visible := true, true
+	native, visible := ui.NewSignal(true), ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := bubbleSourceTester(&p, &queue, backend, &native, &visible, 326, 710, true)
+	r := bubbleSourceTester(&p, &queue, backend, native, visible, 326, 710, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Bubble configuration", label) }
 	choose("Bubble Tooltip (docs)")
 	tip := hoverSourceTooltip(t, r, backend, ui.RoleButton, "Read receipt", bubbleReadText)
 	popupCompositionSnapshot(t, tip.tester, "bubble-read-tooltip")
-	r.Move(323, 709)
+	r.MoveTo(ui.Point{X: 323, Y: 709})
 	r.Advance(time.Second)
 	if !tip.didClose {
 		t.Fatal("the read receipt stayed open after hover ended")
@@ -165,7 +167,7 @@ func TestCreatorBubbleReadReceiptAndErrorUseIndependentWindows(t *testing.T) {
 	if routeCompositionAccess(t, r, ui.RoleButton, "Show error details").Expanded || !r.Focused("Show error details") {
 		t.Fatal("native dismissal lost the expanded state or button focus")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleButton, "Show error details")
 	styled := backend.surfaces[len(backend.surfaces)-1]
@@ -173,11 +175,11 @@ func TestCreatorBubbleReadReceiptAndErrorUseIndependentWindows(t *testing.T) {
 		t.Fatal("the styled setting did not open a separate shadcn Flyout")
 	}
 	popupCompositionSnapshot(t, styled.tester, "bubble-error-flyout")
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	visible = true
+	visible.Set(true)
 	r.Frame()
-	if !styled.didClose || p.drafts["popover"].popover || routeCompositionAccess(t, r, ui.RoleButton, "Show error details").Expanded {
+	if !styled.didClose || signalField(&p.drafts["popover"].popover).Peek() || routeCompositionAccess(t, r, ui.RoleButton, "Show error details").Expanded {
 		t.Fatal("returning to the page reopened a stale error popup")
 	}
 }

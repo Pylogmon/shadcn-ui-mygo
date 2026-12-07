@@ -4,15 +4,16 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestInWindowTooltipHoverOnlyKeepsDescriptionWithoutFocusOpening(t *testing.T) {
-	hoverOnly := true
-	r := ui.NewTester(view(func(c *ui.Context) {
-		anchor := ui.Button(c, "Trigger")
-		InWindowTooltip(c, anchor, "Helpful hint", TooltipProps{HoverOnly: hoverOnly})
+	hoverOnly := ui.NewSignal(true)
+	r := ui.NewTester(view(func() {
+		anchor := ui.Button("Trigger")
+		InWindowTooltip(anchor, "Helpful hint", TooltipProps{HoverOnlySource: hoverOnly.Get})
 	}), 600, 300)
 	r.Key(0, ui.KeyTab)
 	r.Advance(time.Second)
@@ -20,17 +21,17 @@ func TestInWindowTooltipHoverOnlyKeepsDescriptionWithoutFocusOpening(t *testing.
 	if !ok || !trigger.Focused || trigger.Description != "Helpful hint" || r.HasText("Helpful hint") {
 		t.Fatalf("focus-only trigger lost its description or opened a tooltip: %+v", trigger)
 	}
-	r.Move(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	r.MoveTo(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	r.Advance(time.Second)
 	if !r.HasText("Helpful hint") {
 		t.Fatal("hover did not open the tooltip")
 	}
-	r.Move(580, 280)
+	r.MoveTo(ui.Point{X: 580, Y: 280})
 	r.Advance(time.Second)
 	if r.HasText("Helpful hint") || !r.Focused("Trigger") {
 		t.Fatal("focus retained the tooltip after the pointer left")
 	}
-	hoverOnly = false
+	hoverOnly.Set(false)
 	r.Frame()
 	r.Advance(time.Second)
 	if !r.HasText("Helpful hint") || !r.Focused("Trigger") {
@@ -39,22 +40,23 @@ func TestInWindowTooltipHoverOnlyKeepsDescriptionWithoutFocusOpening(t *testing.
 }
 
 func TestInWindowTooltipUsesSharedInverseBubble(t *testing.T) {
-	tokens := theme.Light()
-	tokens.Radius = 14
-	tokens.Foreground, tokens.Primary = ui.RGB(20, 60, 100), ui.RGB(200, 0, 0)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() {
-			anchor := ui.Button(c, "Trigger").Absolute().Left(50).Top(50)
-			InWindowTooltip(c, anchor, "Helpful hint", TooltipProps{}).Role(ui.RoleGroup).Label("Bubble")
+	initial := *theme.Light()
+	initial.Radius = 14
+	initial.Foreground, initial.Primary = s.RGB(20, 60, 100), s.RGB(200, 0, 0)
+	tokens := ui.NewSignal(initial)
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens { value := tokens.Get(); return &value }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			anchor := ui.Button("Trigger").Style(s.Position(s.Absolute), s.Left(50), s.Top(50))
+			InWindowTooltip(anchor, "Helpful hint", TooltipProps{ConfigurePanel: func(panel ui.Element) { panel.Role(ui.RoleGroup).Label("Bubble") }})
 		})
-	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 320, 180, ui.TesterOptions{ReduceMotion: true})
 	r.Key(0, ui.KeyTab)
 	r.Advance(time.Second)
 	bounds := dialogBounds(t, r, ui.RoleGroup, "Bubble")
 	vegaImage := r.Image()
 	vegaCorner := vegaImage.RGBAAt(int(bounds.X), int(bounds.Y))
 	vegaCenter := vegaImage.RGBAAt(int(bounds.X+bounds.W/2), int(bounds.Y+2))
-	tokens.Style = theme.StyleLyra
+	tokens.Update(func(value theme.Tokens) theme.Tokens { value.Style = theme.StyleLyra; return value })
 	r.Frame()
 	bounds = dialogBounds(t, r, ui.RoleGroup, "Bubble")
 	lyraCorner := r.Image().RGBAAt(int(bounds.X), int(bounds.Y))
@@ -65,15 +67,15 @@ func TestInWindowTooltipUsesSharedInverseBubble(t *testing.T) {
 }
 
 func TestInWindowTooltipRespectsTouchOnlyPreferencesAndKeepsKeyboard(t *testing.T) {
-	r := ui.NewTesterWith(view(func(c *ui.Context) {
-		anchor := ui.Button(c, "Share")
-		InWindowTooltip(c, anchor, "Share details", TooltipProps{})
+	r := ui.NewTesterWith(view(func() {
+		anchor := ui.Button("Share")
+		InWindowTooltip(anchor, "Share details", TooltipProps{})
 	}), 400, 220, ui.TesterOptions{Preferences: ui.Preferences{NoHover: true, NoAnyHover: true, Pointer: ui.PointerCoarse}})
 	trigger, ok := r.AccessByRole(ui.RoleButton, "Share")
 	if !ok || trigger.Description != "Share details" {
 		t.Fatalf("missing accessible description: %+v", trigger)
 	}
-	r.Move(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	r.MoveTo(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	r.Advance(time.Second)
 	if r.HasText("Share details") {
 		t.Fatal("pointer hover opened a tooltip on a device without hover")
@@ -87,10 +89,10 @@ func TestInWindowTooltipRespectsTouchOnlyPreferencesAndKeepsKeyboard(t *testing.
 
 func TestInWindowTooltipIneligibleAnchorDoesNotHideAnotherHint(t *testing.T) {
 	t.Run("touch-only pointer", func(t *testing.T) {
-		r := ui.NewTesterWith(view(func(c *ui.Context) {
-			InWindowTooltip(c, ui.Button(c, "Save"), "Save details", TooltipProps{})
-			InWindowTooltip(c, ui.Button(c, "Share"), "Share details", TooltipProps{})
-		}), 400, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, NoHover: true, NoAnyHover: true, Pointer: ui.PointerCoarse}})
+		r := ui.NewTesterWith(view(func() {
+			InWindowTooltip(ui.Button("Save"), "Save details", TooltipProps{})
+			InWindowTooltip(ui.Button("Share"), "Share details", TooltipProps{})
+		}), 400, 220, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{NoHover: true, NoAnyHover: true, Pointer: ui.PointerCoarse}})
 		r.Key(0, ui.KeyTab)
 		r.Advance(time.Second)
 		if !r.Focused("Save") || !r.HasText("Save details") {
@@ -100,7 +102,7 @@ func TestInWindowTooltipIneligibleAnchorDoesNotHideAnotherHint(t *testing.T) {
 		if !ok {
 			t.Fatal("missing the other button")
 		}
-		r.Move(share.X+share.W/2, share.Y+share.H/2)
+		r.MoveTo(ui.Point{X: share.X + share.W/2, Y: share.Y + share.H/2})
 		if !r.HasText("Save details") {
 			t.Fatal("keyboard hint vanished as the pointer entered the other button")
 		}
@@ -116,15 +118,15 @@ func TestInWindowTooltipIneligibleAnchorDoesNotHideAnotherHint(t *testing.T) {
 	})
 
 	t.Run("hover-only keyboard focus", func(t *testing.T) {
-		r := ui.NewTester(view(func(c *ui.Context) {
-			InWindowTooltip(c, ui.Button(c, "Save"), "Save details", TooltipProps{})
-			InWindowTooltip(c, ui.Button(c, "Share"), "Share details", TooltipProps{HoverOnly: true})
+		r := ui.NewTester(view(func() {
+			InWindowTooltip(ui.Button("Save"), "Save details", TooltipProps{})
+			InWindowTooltip(ui.Button("Share"), "Share details", TooltipProps{HoverOnly: true})
 		}), 400, 220)
 		save, ok := r.Find("Save")
 		if !ok {
 			t.Fatal("missing the hovered button")
 		}
-		r.Move(save.X+save.W/2, save.Y+save.H/2)
+		r.MoveTo(ui.Point{X: save.X + save.W/2, Y: save.Y + save.H/2})
 		r.Advance(time.Second)
 		if !r.HasText("Save details") {
 			t.Fatal("pointer hover did not open the first hint")

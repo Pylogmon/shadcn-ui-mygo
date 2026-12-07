@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -10,50 +11,23 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-type loadingCompositionPicker struct {
-	recipe, language string
-	native           bool
-}
+type loadingCompositionPicker struct{ sourceRecipePicker }
 
-func (p *loadingCompositionPicker) view(c *ui.Context, h *desktop.Host, native bool, key, title, configuration, language, pause string, recipes []control.Option, static *bool, draw func(*ui.Context, bool)) {
-	if p.recipe == "" {
-		p.recipe, p.language = "demo", "ar"
-	}
-	if p.native != native && h != nil {
-		h.Close(key + "-configuration")
-		h.Close(key + "-language")
-	}
-	p.native = native
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, title)}, display.CardSlots{
-		Title: tr(c, title),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, key+"-configuration", &p.recipe, configuration, recipes)
-			direction := child.Direction()
-			if p.recipe == "rtl" {
-				p.choose(child, h, key+"-language", &p.language, language, statusLanguages())
-				direction = childDirection(p.language)
-			}
-			control.Switch(child, static, control.SwitchProps{Label: tr(child, pause), Size: control.Small})
-			ui.Column(child.Key(p.recipe)).FillWidth().MinWidth(0).Direction(direction).Children(func() {
-				draw(child, *static)
-			})
+func (p *loadingCompositionPicker) view(h *desktop.Host, native bool, key, title, configuration, language, pause string, recipes []control.Option, static *ui.Signal[bool], draw func(func() bool)) {
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr(title)}, display.CardSlots{
+		Title: tr(title),
+		Content: func() {
+			control.Switch(static, control.SwitchProps{Label: tr(pause), Size: control.Small})
+			p.sourceRecipePicker.content(h, native, key, configuration, language, recipes, func() { draw(static.Get) })
 		},
 	})
 }
 
-func (p *loadingCompositionPicker) choose(c *ui.Context, h *desktop.Host, key string, value *string, label string, options []control.Option) {
-	props := control.SelectProps{Label: tr(c, label), Options: localizedOptions(c, options)}
-	if p.native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		ui.Text(c, err.Error()).Role(ui.RoleAlert)
-	}
-}
-
 type spinnerCompositionPreviewState struct {
 	loadingCompositionPicker
-	search, disabledMessage, disabledNote string
+	search, disabledMessage, disabledNote *ui.Signal[string]
 	actions                               map[string]string
+	actionChanged                         *ui.Signal[uint64]
 }
 
 var spinnerCompositionRecipes = []control.Option{
@@ -73,61 +47,68 @@ var spinnerCompositionRecipes = []control.Option{
 	{Value: "create-empty", Label: "Create: In Empty State"},
 }
 
-func (p *spinnerCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool, static *bool) {
-	p.loadingCompositionPicker.view(c, h, native, "source-spinner", "Spinner compositions", "Spinner configuration", "Spinner language", "Pause source spinner animations", spinnerCompositionRecipes, static, p.draw)
+func (p *spinnerCompositionPreviewState) view(h *desktop.Host, native bool, static *ui.Signal[bool]) {
+	p.loadingCompositionPicker.view(h, native, "source-spinner", "Spinner compositions", "Spinner configuration", "Spinner language", "Pause source spinner animations", spinnerCompositionRecipes, static, p.draw)
 }
 
 func (p *spinnerCompositionPreviewState) record(action string) {
 	if p.actions == nil {
 		p.actions = make(map[string]string)
 	}
-	p.actions[p.recipe] = action
+	p.actions[p.recipe.Peek()] = action
+	signalField(&p.actionChanged).Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
-func (p *spinnerCompositionPreviewState) draw(c *ui.Context, static bool) {
-	switch p.recipe {
+func (p *spinnerCompositionPreviewState) draw(static func() bool) {
+	switch signalField(&p.recipe).Get() {
 	case "demo", "rtl":
-		p.payment(c, static)
+		p.payment(static)
 	case "usage", "custom", "sizes", "create-basic":
-		spinnerSizeExample(c, p.recipe, static)
+		spinnerSizeExample(signalField(&p.recipe).Get(), static)
 	case "button", "create-button":
-		p.buttons(c, static)
+		p.buttons(static)
 	case "badge", "create-badge":
-		spinnerBadges(c, p.recipe == "create-badge", static)
+		spinnerBadges(signalField(&p.recipe).Get() == "create-badge", static)
 	case "input-group", "create-input-group":
-		p.inputGroup(c, static)
+		p.inputGroup(static)
 	case "empty", "create-empty":
-		p.empty(c, static)
+		p.empty(static)
 	}
-	if action := p.actions[p.recipe]; action != "" {
-		ui.Text(c, tr(c, action)).Role(ui.RoleStatus).Label(tr(c, action)).FontSize(13)
-	}
+	recipe := p.recipe.Peek()
+	recipeStatus(func() string {
+		signalField(&p.actionChanged).Get()
+		return p.actions[recipe]
+	}, ui.RoleStatus, s.FontSize(13))
 }
 
-func (p *spinnerCompositionPreviewState) payment(c *ui.Context, static bool) {
+func (p *spinnerCompositionPreviewState) payment(static func() bool) {
 	title, amount := "Processing payment...", "$100.00"
-	if p.recipe == "rtl" {
-		switch p.language {
+	if signalField(&p.recipe).Get() == "rtl" {
+		switch signalField(&p.language).Get() {
 		case "ar":
 			title, amount = "جاري معالجة الدفع...", "١٠٠.٠٠ دولار"
 		case "he":
 			title = "מעבד תשלום..."
 		}
 	}
-	palette := *theme.TokensOf(c)
-	palette.Radius = 16
-	theme.Scope(c, &palette).FillWidth().MinWidth(0).MaxWidth(320).AlignSelf(ui.Center).Children(func() {
-		display.Item(c, display.ItemProps{
+	parent := theme.TokensReader()
+	theme.ScopeFrom(func() *theme.Tokens {
+		palette := *parent()
+		palette.Radius = 16
+		return &palette
+	}).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.AlignSelf(s.Center)).Children(func() {
+		display.Item(display.ItemProps{
 			Title: title, Variant: display.ItemMuted,
-			Media: &display.ItemMediaProps{Content: func(child *ui.Context) {
-				display.Spinner(child, display.SpinnerProps{Label: title, Static: static})
+			Media: &display.ItemMediaProps{Content: func() {
+				display.Spinner(display.SpinnerProps{Label: title, StaticSource: static})
 			}},
-			Actions: func(child *ui.Context) { ui.Text(child, amount).SingleLine().FontSize(14).FontFeatures("tnum") },
+			Actions: func() { ui.Text(amount).Style(s.SingleLine(true), s.FontSize(14), s.FontFeatures("tnum")) },
 		})
 	})
 }
 
-func spinnerSizeExample(c *ui.Context, recipe string, static bool) {
+func spinnerSizeExample(recipe string, static func() bool) {
+
 	sizes := []float32{16}
 	var icon *ui.SVG
 	switch recipe {
@@ -138,14 +119,14 @@ func spinnerSizeExample(c *ui.Context, recipe string, static bool) {
 	case "create-basic":
 		sizes = []float32{16, 24}
 	}
-	ui.Row(c).Wrap().Gap(24).AlignSelf(ui.Center).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Gap(24), s.AlignSelf(s.Center), s.Align(s.Center)).Children(func() {
 		for _, size := range sizes {
-			display.Spinner(c.Key(size), display.SpinnerProps{Size: size, Icon: icon, Static: static, Label: tr(c, "Loading")})
+			display.Spinner(display.SpinnerProps{Size: size, Icon: icon, StaticSource: static, Label: tr("Loading")}).Key(size)
 		}
 	})
 }
 
-func (p *spinnerCompositionPreviewState) buttons(c *ui.Context, static bool) {
+func (p *spinnerCompositionPreviewState) buttons(static func() bool) {
 	type example struct {
 		text, label string
 		props       control.ButtonProps
@@ -155,15 +136,15 @@ func (p *spinnerCompositionPreviewState) buttons(c *ui.Context, static bool) {
 		{text: "Please wait", props: control.ButtonProps{Size: control.Small, Variant: control.Outline, Disabled: true}},
 		{text: "Processing", props: control.ButtonProps{Size: control.Small, Variant: control.Secondary, Disabled: true}},
 	}
-	layout := ui.Column(c).Gap(16).AlignSelf(ui.Center).AlignItems(ui.Center)
-	if p.recipe == "create-button" {
+	layout := ui.Column().Style(s.Gap(16), s.AlignSelf(s.Center), s.Align(s.Center))
+	if signalField(&p.recipe).Get() == "create-button" {
 		examples = []example{
 			{text: "Submit"},
 			{text: "Disabled", props: control.ButtonProps{Disabled: true}},
 			{text: "Outline", props: control.ButtonProps{Variant: control.Outline, Disabled: true}},
 			{label: "Loading...", props: control.ButtonProps{Size: control.Icon, Variant: control.Outline, Disabled: true}},
 		}
-		layout.Row().Wrap()
+		layout.Style(s.Direction(s.Horizontal), s.Wrap(true))
 	}
 	layout.Children(func() {
 		for _, item := range examples {
@@ -171,29 +152,30 @@ func (p *spinnerCompositionPreviewState) buttons(c *ui.Context, static bool) {
 			if label == "" {
 				label = item.text
 			}
-			item.props.Label = tr(c, label)
-			button := control.StyleButton(c, ui.ButtonBase(c.Key(label)), "", item.props).AlignSelf(ui.Center).Busy(true)
+			item.props.Label = tr(label)
+			button := control.StyleButton(ui.ButtonBase().Key(label), "", item.props).Style(s.AlignSelf(s.Center)).Busy(true)
 			if item.text != "" {
 				padding := float32(8)
 				if item.props.Size == control.Small {
 					padding = 6
 				}
-				button.PaddingStart(padding)
+				button.Style(s.PaddingStart(padding))
 			}
 			button.Children(func() {
-				display.Spinner(c, display.SpinnerProps{Static: static, Decorative: true})
+				display.Spinner(display.SpinnerProps{StaticSource: static, Decorative: true})
 				if item.text != "" {
-					ui.Text(c, tr(c, item.text)).SingleLine()
+					ui.Text(tr(item.text)).Style(s.SingleLine(true))
 				}
 			})
-			if button.Clicked() && !button.IsDisabled() {
+			button.OnClick(func() {
 				p.record("Submit requested")
-			}
+			})
 		}
 	})
 }
 
-func spinnerBadges(c *ui.Context, create, static bool) {
+func spinnerBadges(create bool, static func() bool) {
+
 	type badgeExample struct {
 		label   string
 		variant display.BadgeVariant
@@ -207,91 +189,93 @@ func spinnerBadges(c *ui.Context, create, static bool) {
 			{"Badge", display.BadgeSoft}, {"Badge", display.BadgeOutline},
 		}
 	}
-	ui.Row(c).Wrap().Gap(16).AlignSelf(ui.Center).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Gap(16), s.AlignSelf(s.Center), s.Align(s.Center)).Children(func() {
 		for _, option := range options {
 			props := display.BadgeProps{
 				Variant: option.variant,
 				Busy:    true,
-				Leading: func(child *ui.Context) {
-					display.Spinner(child, display.SpinnerProps{Size: 12, Static: static, Decorative: true})
+				Leading: func() {
+					display.Spinner(display.SpinnerProps{Size: 12, StaticSource: static, Decorative: true})
 				},
 			}
 			if option.variant == display.BadgeSoft {
-				props.Color = &theme.TokensOf(c).Destructive
+				props.Color = &theme.TokensOf().Destructive
 			}
-			display.BadgeWith(c.Key(option.variant), tr(c, option.label), props)
+			display.BadgeWith(tr(option.label), props).Key(option.variant)
 		}
 	})
 }
 
-func (p *spinnerCompositionPreviewState) inputGroup(c *ui.Context, static bool) {
-	spinner := func() { display.Spinner(c, display.SpinnerProps{Static: static}) }
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(448).AlignSelf(ui.Center).Gap(16).Children(func() {
-		if p.recipe == "create-input-group" {
-			control.Field(c, control.FieldProps{Label: tr(c, "Input Group")}, func() ui.Element {
-				return control.InputGroup(c, control.InputGroupProps{InlineStart: spinner}, func() ui.Element {
-					return control.Input(c, &p.search, control.InputProps{})
+func (p *spinnerCompositionPreviewState) inputGroup(static func() bool) {
+
+	spinner := func() { display.Spinner(display.SpinnerProps{StaticSource: static}) }
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(448), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
+		if signalField(&p.recipe).Get() == "create-input-group" {
+			control.Field(control.FieldProps{Label: tr("Input Group")}, func() ui.Element {
+				return control.InputGroup(control.InputGroupProps{InlineStart: spinner}, func() ui.Element {
+					return control.Input(signalField(&p.search), control.InputProps{})
 				})
 			})
 			return
 		}
-		placeholder := tr(c, "Send a message...")
-		control.InputGroup(c.Key("message"), control.InputGroupProps{Label: tr(c, "Loading message"), InlineEnd: spinner}, func() ui.Element {
-			return control.Input(c, &p.disabledMessage, control.InputProps{Placeholder: placeholder, Disabled: true}).Opacity(1)
-		}).Opacity(.5)
-		control.InputGroup(c.Key("note"), control.InputGroupProps{Label: tr(c, "Validating message"), BlockEnd: func() {
-			display.Spinner(c, display.SpinnerProps{Static: static, Decorative: true})
-			ui.Text(c, tr(c, "Validating...")).Role(ui.RoleStatus).Label(tr(c, "Validating...")).Grow(1)
-			if control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Send"), Size: control.IconExtraSmall, Icon: outlined.ArrowUpward()}).Clicked() {
+		placeholder := tr("Send a message...")
+		control.InputGroup(control.InputGroupProps{Label: tr("Loading message"), InlineEnd: spinner}, func() ui.Element {
+			return control.Input(signalField(&p.disabledMessage), control.InputProps{Placeholder: placeholder, Disabled: true}).Style(s.Opacity(1))
+		}).Key("message").Style(s.Opacity(.5))
+		control.InputGroup(control.InputGroupProps{Label: tr("Validating message"), BlockEnd: func() {
+			display.Spinner(display.SpinnerProps{StaticSource: static, Decorative: true})
+			ui.Text(tr("Validating...")).Role(ui.RoleStatus).Label(tr("Validating...")).Style(s.Grow(1))
+			control.InputGroupButton("", control.ButtonProps{Label: tr("Send"), Size: control.IconExtraSmall, Icon: outlined.ArrowUpward()}).OnClick(func() {
 				p.record("Send requested")
-			}
+			})
 		}}, func() ui.Element {
-			return control.Textarea(c, &p.disabledNote, control.TextareaProps{Placeholder: placeholder, Disabled: true}).Opacity(1)
-		}).Opacity(.5)
+			return control.Textarea(signalField(&p.disabledNote), control.TextareaProps{Placeholder: placeholder, Disabled: true}).Style(s.Opacity(1))
+		}).Key("note").Style(s.Opacity(.5))
 	})
 }
 
-func (p *spinnerCompositionPreviewState) empty(c *ui.Context, static bool) {
-	media := func(child *ui.Context) {
-		display.Spinner(child, display.SpinnerProps{Static: static})
+func (p *spinnerCompositionPreviewState) empty(static func() bool) {
+	media := func() {
+		display.Spinner(display.SpinnerProps{StaticSource: static})
 	}
-	if p.recipe == "empty" {
-		display.EmptyWith(c, display.EmptyProps{
-			Title:        tr(c, "Processing your request"),
-			Description:  tr(c, "Please wait while we process your request. Do not refresh the page."),
+	if signalField(&p.recipe).Get() == "empty" {
+		display.EmptyWith(display.EmptyProps{
+			Title:        tr("Processing your request"),
+			Description:  tr("Please wait while we process your request. Do not refresh the page."),
 			MediaVariant: display.EmptyMediaIcon,
-		}, display.EmptySlots{Media: media, Content: func(child *ui.Context) {
-			if control.Button(child, tr(child, "Cancel"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+		}, display.EmptySlots{Media: media, Content: func() {
+			control.Button(tr("Cancel"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
 				p.record("Cancel requested")
-			}
+			})
 		}})
 		return
 	}
-	owner := ui.Column(c).FillWidth().MinWidth(0)
-	router := ui.Local(owner, "project-empty-router", func() *ui.Router {
+	owner := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0))
+	router := new(func() *ui.Router {
 		r := ui.NewRouter("/loading-examples")
-		r.Transition = ui.TransitionNone
+		r.Transition = ui.PageNone
 		return r
-	})
+	}())
 	owner.Children(func() {
-		(*router).View(c, func(_ *ui.Route) {
-			display.EmptyWith(c, display.EmptyProps{
-				Title:        tr(c, "No projects yet"),
-				Description:  tr(c, "You haven't created any projects yet. Get started by creating your first project."),
+		(*router).View(func(_ *ui.Route) {
+			display.EmptyWith(display.EmptyProps{
+				Title:        tr("No projects yet"),
+				Description:  tr("You haven't created any projects yet. Get started by creating your first project."),
 				MediaVariant: display.EmptyMediaIcon,
-			}, display.EmptySlots{Media: media, Content: func(child *ui.Context) {
-				ui.Row(child).Wrap().Gap(8).Justify(ui.Center).Children(func() {
-					if control.StyleButton(child, ui.Link(child.Key("create"), "", "#"), tr(child, "Create project"), control.ButtonProps{}).Clicked() {
+			}, display.EmptySlots{Media: media, Content: func() {
+				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.Center)).Children(func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+					control.StyleButton(ui.Link(tr("Create project"), "#").Key("create"), "", control.ButtonProps{}).OnClick(func() {
 						p.record("Create project requested")
-					}
-					if control.Button(child, tr(child, "Import project"), control.ButtonProps{Variant: control.Outline}).Clicked() {
+					})
+					control.Button(tr("Import project"), control.ButtonProps{Variant: control.Outline}).OnClick(func() {
 						p.record("Import project requested")
-					}
+					})
 				})
-				if previewMutedLink(child, tr(child, "Learn more"), "#", outlined.ArrowForward(), 0).Clicked() {
+				previewMutedLink(tr("Learn more"), "#", outlined.ArrowForward(), 0).OnClick(func() {
 					p.record("Learn more requested")
-				}
-			}}).MinHeight(300)
-		}).Grow(0)
+				})
+			}}).Style(s.MinHeight(300))
+		}).Style(s.Grow(0))
 	})
 }

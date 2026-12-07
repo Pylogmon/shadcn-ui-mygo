@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -13,23 +14,23 @@ func TestCreatorBreadcrumbSourceWorkflow(t *testing.T) {
 	var p breadcrumbCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native := true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Scroll(c).Fill().Children(func() {
-			p.view(c, host, native)
-			ui.Box(c).Height(440).Shrink(0)
+	native := ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			p.view(host, native.Peek())
+			ui.Box().Style(s.Height(440), s.NoShrink(true))
 		})
-	}, 500, 440, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 440, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Breadcrumb configuration", label)
 	}
 	for _, recipe := range breadcrumbCompositionRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source selection %q built %q", recipe.Label, p.recipe)
 		}
 	}
@@ -62,7 +63,7 @@ func TestCreatorBreadcrumbSourceWorkflow(t *testing.T) {
 	if after.Y >= before.Y-50 {
 		t.Fatalf("the fragment did not reveal its local preview: before=%v after=%v", before, after)
 	}
-	r.Scroll(490, 50, 0, -440)
+	r.Scroll(ui.Point{X: 490, Y: 50}, 0, -440)
 
 	choose("Translated Breadcrumb")
 	home := routeCompositionAccess(t, r, ui.RoleLink, "الرئيسية")
@@ -79,7 +80,7 @@ func TestCreatorBreadcrumbSourceWorkflow(t *testing.T) {
 	if !r.HasText("Selected breadcrumb: תיעוד") {
 		t.Fatal("changing languages did not translate the retained selection")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleButton, "רכיבים")
 	if len(backend.surfaces) != 1 {
@@ -96,7 +97,7 @@ func TestCreatorBreadcrumbSourceWorkflow(t *testing.T) {
 	if !menu.didClose || !r.HasText("Selected breadcrumb: ערכות נושא") {
 		t.Fatal("the styled RTL menu did not close on selection")
 	}
-	if p.drafts["demo"].selected != "themes" {
+	if p.drafts["demo"].selected.Peek() != "themes" {
 		t.Fatal("changing recipes lost the original menu selection")
 	}
 }
@@ -105,20 +106,19 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 	var p paginationCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native := true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() { p.view(c, host, native) })
-	}, 520, 460, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	native := ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() { ui.DynamicOn(native.Get, func(mode bool) { p.view(host, mode) }) })
+	}, 520, 460, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Pagination configuration", label)
 	}
 	for _, recipe := range paginationCompositionRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source selection %q built %q", recipe.Label, p.recipe)
 		}
 	}
@@ -130,12 +130,12 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 		routeCompositionAccess(t, r, ui.RoleLink, "Next").Bounds)
 	clickRouteComposition(t, r, ui.RoleLink, "Next")
 	r.Key(0, ui.KeyEnter)
-	if p.drafts["demo"].page != 4 || !r.Focused("Next") || len(r.OpenedURLs()) > 0 {
+	if p.drafts["demo"].page.Peek() != 4 || !r.Focused("Next") || len(r.OpenedURLs()) > 0 {
 		t.Fatal("Next did not remain focused across repeated local navigation")
 	}
 	choose("Simple Pagination (docs)")
 	clickRouteComposition(t, r, ui.RoleLink, "Page 5")
-	if p.drafts["simple"].page != 5 {
+	if p.drafts["simple"].page.Peek() != 5 {
 		t.Fatal("simple numbered links did not select their destination")
 	}
 	if _, ok := r.AccessByRole(ui.RoleLink, "Next"); ok {
@@ -172,11 +172,11 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 		t.Fatal("arrows-only pagination includes a page number control")
 	}
 	chooseRouteComposition(t, r, "Rows per page", "100")
-	if d := p.drafts["create-select"]; d.page != 1 || d.rows != "100" || !routeCompositionAccess(t, r, ui.RoleLink, "Previous").Disabled {
+	if d := p.drafts["create-select"]; d.page.Peek() != 1 || signalField(&d.rows).Peek() != "100" || !routeCompositionAccess(t, r, ui.RoleLink, "Previous").Disabled {
 		t.Fatalf("row selection did not reset the page or disable Previous: %+v", d)
 	}
 	clickRouteComposition(t, r, ui.RoleLink, "Next")
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "Rows per page")
 	if len(backend.surfaces) != 1 {
@@ -188,10 +188,10 @@ func TestCreatorPaginationSourceWorkflow(t *testing.T) {
 	rows.tester.Key(0, ui.KeyDown)
 	rows.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if d := p.drafts["create-select"]; d.page != 1 || d.rows != "50" || !rows.didClose {
+	if d := p.drafts["create-select"]; d.page.Peek() != 1 || signalField(&d.rows).Peek() != "50" || !rows.didClose {
 		t.Fatalf("styled row selection did not reset after updating in the child: %+v", d)
 	}
-	if p.drafts["demo"].page != 4 || p.drafts["simple"].page != 5 {
+	if p.drafts["demo"].page.Peek() != 4 || p.drafts["simple"].page.Peek() != 5 {
 		t.Fatal("switching source configurations reset independent page state")
 	}
 }

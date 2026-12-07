@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -39,32 +40,32 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	p := &buttonCompositionPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("neutral", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave button examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show button examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("neutral", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12),
+			style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button("Leave button examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show button examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label("Button workspace").Children(func() {
-				ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-					if visible {
-						p.view(c, h, native)
-					} else {
-						ui.Text(c, "Another application page")
-					}
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Role(ui.RoleRegion).Label("Button workspace").Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+					ui.Show(visible, func() {
+						ui.DynamicOn(native.Get, func(mode bool) { p.view(h, mode) })
+					}, func() {
+						ui.Text("Another application page")
+					})
 				})
 			})
 		})
-	}, 620, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	}, 620, 900, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		for range 8 {
 			a, ok := r.AccessByRole(role, name)
@@ -78,15 +79,15 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 				}
 				return a
 			}
-			r.Scroll(v.Bounds.X+v.Bounds.W-8, v.Bounds.Y+v.Bounds.H/2, 0, a.Bounds.Y+a.Bounds.H/2-v.Bounds.Y-v.Bounds.H/2)
+			r.Scroll(ui.Point{X: v.Bounds.X + v.Bounds.W - 8, Y: v.Bounds.Y + v.Bounds.H/2}, 0, a.Bounds.Y+a.Bounds.H/2-v.Bounds.Y-v.Bounds.H/2)
 		}
 		t.Fatalf("cannot reveal source target %s", name)
 		return ui.AccessInfo{}
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		a := access(role, name)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	choose := func(value string) {
@@ -102,11 +103,11 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatalf("unknown source recipe %s", value)
 		}
 		role := ui.RoleMenuButton
-		if !native {
+		if !native.Peek() {
 			role = ui.RoleComboBox
 		}
 		click(role, "Button configuration")
-		if native {
+		if native.Peek() {
 			if err := r.ChooseMenuItem(buttonCompositionRecipes[index].Label); err != nil {
 				t.Fatal(err)
 			}
@@ -119,17 +120,17 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 			child.Key(0, ui.KeyEnter)
 		}
 		r.Frame()
-		if p.recipe != value || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != value || p.popupError != "" {
 			t.Fatalf("source configuration %s built %s error=%s", value, p.recipe, p.popupError)
 		}
 	}
-	if p.recipe != "demo" {
+	if signalField(&p.recipe).Peek() != "demo" {
 		t.Fatal("docs demo is not the source default")
 	}
 	click(ui.RoleButton, "Button")
 	r.Key(0, ui.KeySpace)
 	r.Key(0, ui.KeyEnter)
-	if p.action != "Local button action: Button" || p.counts["demo"] != 3 {
+	if p.action() != "Local button action: Button" || p.counts["demo"] != 3 {
 		t.Fatal("native pointer/Space/Enter did not activate the source button exactly once each")
 	}
 	for _, recipe := range buttonCompositionRecipes {
@@ -161,7 +162,7 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	}
 	buttonSourceSnapshot(t, r, "button-create-icon-right-light")
 	click(ui.RoleButton, "Outline (large)")
-	if p.action != "Local button action: Outline (large)" {
+	if p.action() != "Local button action: Outline (large)" {
 		t.Fatal("source icon matrix button was inert")
 	}
 	choose("create-invalid")
@@ -173,7 +174,7 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	if p.counts["create-invalid"] != 1 {
 		t.Fatal("invalid source button could not be activated")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	choose("spinner")
 	for _, label := range []string{"Generating", "Downloading"} {
@@ -190,12 +191,12 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	// A high-contrast witness separates actual opacity from antialiased glyphs
 	// and translucent borders. The old explicitly-disabled source drew at64;
 	// source0.5 must draw128, preserving loading-only and inherited behavior.
-	opacity := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Gap(8).Background(ui.RGB(0, 0, 0)).Children(func() {
-			control.Button(c, "", control.ButtonProps{Label: "Disabled opacity", Disabled: true}).Size(40, 40).Background(ui.RGB(255, 255, 255)).Border(0, ui.Transparent)
-			control.Button(c, "", control.ButtonProps{Label: "Loading opacity", Loading: true}).Size(40, 40).Background(ui.RGB(255, 255, 255)).Border(0, ui.Transparent)
-			ui.Row(c).Disabled(true).Children(func() {
-				control.Button(c, "", control.ButtonProps{Label: "Inherited opacity"}).Size(40, 40).Background(ui.RGB(255, 255, 255)).Border(0, ui.Transparent)
+	opacity := ui.NewTester(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(8), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			control.Button("", control.ButtonProps{Label: "Disabled opacity", Disabled: true}).Style(style.Width(40), style.Height(40), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(0), style.BorderColor(style.Transparent))
+			control.Button("", control.ButtonProps{Label: "Loading opacity", Loading: true}).Style(style.Width(40), style.Height(40), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(0), style.BorderColor(style.Transparent))
+			ui.Row().Disabled(true).Children(func() {
+				control.Button("", control.ButtonProps{Label: "Inherited opacity"}).Style(style.Width(40), style.Height(40), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(0), style.BorderColor(style.Transparent))
 			})
 		})
 	}, 180, 60)
@@ -209,11 +210,11 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatalf("%s pixel=%v want one half-opacity layer", name, pixel)
 		}
 	}
-	dark = false
+	dark.Set(false)
 	r.Frame()
 	choose("render")
 	click(ui.RoleLink, "Login")
-	if p.action != "Local button link: Login" || p.counts["render"] != 1 || len(r.OpenedURLs()) != 0 {
+	if p.action() != "Local button link: Login" || p.counts["render"] != 1 || len(r.OpenedURLs()) != 0 {
 		t.Fatal("actual native hash link did not stay in its router")
 	}
 	if _, ok := r.AccessByRole(ui.RoleButton, "Login"); ok {
@@ -244,7 +245,7 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	choose("create-examples")
 	click(ui.RoleButton, "Cancel")
 	click(ui.RoleLink, "Link")
-	if p.action != "Local button link: Link" || p.counts["create-examples"] != 2 || len(r.OpenedURLs()) != 0 {
+	if p.action() != "Local button link: Link" || p.counts["create-examples"] != 2 || len(r.OpenedURLs()) != 0 {
 		t.Fatal("Create's default anchor or independent native action group was lost")
 	}
 	choose("link")
@@ -262,10 +263,10 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return n
 	}
-	r.Move(0, 0)
+	r.MoveTo(ui.Point{X: 0, Y: 0})
 	r.Frame()
 	quiet := linkInk()
-	r.Move(link.X+link.W/2, link.Y+link.H/2)
+	r.MoveTo(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	r.Frame()
 	hovered := linkInk()
 	if hovered <= quiet+5 {
@@ -282,26 +283,26 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	}
 	r.Frame()
 	click(ui.RoleButton, "שלח")
-	if p.action != "Local button action: שלח" || p.language != "he" {
+	if p.action() != "Local button action: שלח" || signalField(&p.language).Peek() != "he" {
 		t.Fatal("translated source action lost its verbatim text")
 	}
 	if !access(ui.RoleButton, "טוען").Disabled {
 		t.Fatal("translated loading button became interactive")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	buttonSourceSnapshot(t, r, "button-rtl-hebrew-dark")
 	// The global presentation selector changes the source configuration picker;
 	// actual source actions remain native MyGo buttons in both modes.
-	native = false
+	native.Set(false)
 	r.Frame()
 	choose("with-icon")
 	click(ui.RoleButton, "Fork")
-	if p.action != "Local button action: Fork" {
+	if p.action() != "Local button action: Fork" {
 		t.Fatal("Flyout configuration selection lost the current source native button")
 	}
 	choose("demo")
-	if p.counts["demo"] != 3 || p.action != "Local button action: Button" {
+	if p.counts["demo"] != 3 || p.action() != "Local button action: Button" {
 		t.Fatal("recipe changes replaced the independent source action history")
 	}
 	if err := r.Click("Leave button examples"); err != nil {
@@ -310,7 +311,7 @@ func TestButtonCompositionsSourceWorkflow(t *testing.T) {
 	if err := r.Click("Show button examples"); err != nil {
 		t.Fatal(err)
 	}
-	if p.recipe != "demo" || p.counts["demo"] != 3 || p.action != "Local button action: Button" {
+	if signalField(&p.recipe).Peek() != "demo" || p.counts["demo"] != 3 || p.action() != "Local button action: Button" {
 		t.Fatal("source state did not survive leaving and returning")
 	}
 }

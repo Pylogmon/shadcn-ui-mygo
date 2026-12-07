@@ -1,22 +1,25 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"strconv"
 )
 
 // Keycaps are inert visuals. Only values and counters survive the current
 // build; native editors and tooltip child Contexts are never retained here.
 type kbdCompositionPreviewState struct {
-	ready, native                        bool
-	recipe, language, action, popupError string
-	drafts                               map[string]*string
-	changes                              map[string]int
-	accepted                             int
+	sourceRecipePicker
+	action, tooltipError *ui.Signal[string]
+	drafts               map[string]*ui.Signal[string]
+	changes              map[string]int
+	accepted             int
+	previewMount         uint64
 }
 
 var kbdCompositionRecipes = []control.Option{
@@ -39,185 +42,167 @@ var kbdCompositionRecipes = []control.Option{
 	{Value: "create-samp", Label: "Create: With samp"},
 }
 
-func (p *kbdCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
-	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-	p.drafts, p.changes = map[string]*string{}, map[string]int{}
-}
-
-func (p *kbdCompositionPreviewState) draft() *string {
-	if value := p.drafts[p.recipe]; value != nil {
+func (p *kbdCompositionPreviewState) draft(recipe string) *ui.Signal[string] {
+	if value := p.drafts[recipe]; value != nil {
 		return value
 	}
-	value := ""
-	p.drafts[p.recipe] = &value
-	return &value
+	value := ui.NewSignal("")
+	p.drafts[recipe] = value
+	return value
 }
 
-func (p *kbdCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+func (p *kbdCompositionPreviewState) view(h *desktop.Host, native bool) {
+	if p.drafts == nil {
+		p.drafts, p.changes = map[string]*ui.Signal[string]{}, map[string]int{}
 	}
-}
-
-func (p *kbdCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			for _, key := range []string{"source-kbd-config", "source-kbd-language", "source-kbd-save", "source-kbd-print", "source-kbd-create-save"} {
-				h.Close(key)
-			}
-		}
-		p.native, p.popupError = native, ""
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Kbd compositions")}, display.CardSlots{
-		Title: tr(c, "Kbd compositions"), Description: tr(c, "Source keycaps, inert shortcut notation and real button, input and tooltip compositions."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-kbd-config", &p.recipe, control.SelectProps{Label: tr(child, "Kbd configuration"), Options: localizedOptions(child, kbdCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-kbd-language", &p.language, control.SelectProps{Label: tr(child, "Kbd language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			preview := ui.Column(child.Key("kbd-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center)
-			if p.recipe == "rtl" {
-				preview.Direction(childDirection(p.language))
-			}
-			preview.Children(func() { p.draw(child, h, native) })
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-			}
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).Role(ui.RoleAlert)
-			}
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Kbd compositions")}, display.CardSlots{
+		Title: tr("Kbd compositions"), Description: tr("Source keycaps, inert shortcut notation and real button, input and tooltip compositions."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "source-kbd", "Kbd configuration", "Kbd language", kbdCompositionRecipes, func() {
+				mode := func() bool {
+					if p.nativeSource != nil {
+						return p.nativeSource()
+					}
+					return native
+				}
+				ui.DynamicOn(mode, func(native bool) {
+					p.previewMount++
+					signalField(&p.tooltipError).Set("")
+					p.draw(h, native)
+				})
+			})
+			recipeStatus(signalField(&p.action).Get, ui.RoleStatus, s.FontSize(13))
+			ui.Show(func() bool { return signalField(&p.tooltipError).Get() != "" }, func() {
+				ui.Text(p.tooltipError).Role(ui.RoleAlert)
+			})
 		},
 	})
 }
 
-func kbdSourceGroup(c *ui.Context, keys ...string) ui.Element {
-	return display.KbdGroup(c, func(child *ui.Context) {
+func kbdSourceGroup(keys ...string) ui.Element {
+	return display.KbdGroup(func() {
 		for _, key := range keys {
-			display.Kbd(child, key)
+			display.Kbd(key)
 		}
-	}).AlignSelf(ui.Center)
+	}).Style(s.AlignSelf(s.Center))
 }
 
-func (p *kbdCompositionPreviewState) tooltip(c *ui.Context, h *desktop.Host, native bool, anchor ui.Element, key, text string, keys []string, create bool) {
+func (p *kbdCompositionPreviewState) tooltip(h *desktop.Host, native bool, anchor ui.Element, key, text string, keys []string, create bool) {
 	description := text
 	for _, key := range keys {
 		description += " " + key
 	}
-	props := desktop.TooltipProps{Description: tr(c, description), Gap: 4, MaxWidth: 240}
+	key += "-" + strconv.FormatUint(p.previewMount, 10)
+	props := desktop.TooltipProps{Description: tr(description), Gap: 4, MaxWidth: 240}
 	// Only copied text/keys and presentation values enter the SDK-owned child
 	// provider. The child builds using its own current Context.
-	content := func(child *ui.Context) {
+	content := func() {
 		gap := float32(4)
 		if create {
 			gap = 8
 		}
-		row := ui.Row(child).Gap(gap).AlignItems(ui.Center)
+		row := ui.Row().Style(s.Gap(gap), s.Align(s.Center))
 		if create && !native {
-			row.MarginEnd(-6)
+			row.Style(s.MarginEnd(-6))
 		}
 		row.Children(func() {
-			ui.Text(child, tr(child, text)).SingleLine()
-			display.KbdGroup(child, func(current *ui.Context) {
+			ui.Text(tr(text)).Style(s.SingleLine(true))
+			display.KbdGroup(func() {
 				for _, key := range keys {
-					display.KbdWith(current, key, display.KbdProps{InTooltip: !native})
+					display.KbdWith(key, display.KbdProps{InTooltip: !native})
 				}
 			})
 		})
 	}
 	var err error
 	if native {
-		err = desktop.NativeTooltipWith(c, h, key, anchor, props, content)
+		err = desktop.NativeTooltipWith(h, key, anchor, props, content)
 	} else {
-		err = desktop.TooltipWith(c, h, key, anchor, props, content)
+		err = desktop.TooltipWith(h, key, anchor, props, content)
 	}
 	if err != nil {
-		p.popupError = err.Error()
+		signalField(&p.tooltipError).Set(err.Error())
 	}
 }
 
-func (p *kbdCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(560).AlignItems(ui.Center).Gap(16).Children(func() {
-		switch p.recipe {
+func (p *kbdCompositionPreviewState) draw(h *desktop.Host, native bool) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(560), s.Align(s.Center), s.Gap(16)).Children(func() {
+		recipe := p.recipe.Peek()
+		switch recipe {
 		case "demo", "rtl":
-			kbdSourceGroup(c, "⌘", "⇧", "⌥", "⌃")
-			display.KbdGroup(c, func(child *ui.Context) { display.Kbd(child, "Ctrl"); ui.Text(child, "+"); display.Kbd(child, "B") }).AlignSelf(ui.Center)
+			kbdSourceGroup("⌘", "⇧", "⌥", "⌃")
+			display.KbdGroup(func() { display.Kbd("Ctrl"); ui.Text("+"); display.Kbd("B") }).Style(s.AlignSelf(s.Center))
 		case "group":
-			ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground).Children(func() {
-				ui.Text(c, tr(c, "Use"))
-				kbdSourceGroup(c, "Ctrl + B", "Ctrl + K")
-				ui.Text(c, tr(c, "to open the command palette"))
+			ui.Row().Style(s.Wrap(true), s.Gap(4), s.Align(s.Center), s.FontSize(14), s.TextColor(theme.TokensOf().MutedForeground)).Children(func() {
+				ui.Text(tr("Use"))
+				kbdSourceGroup("Ctrl + B", "Ctrl + K")
+				ui.Text(tr("to open the command palette"))
 			})
 		case "usage":
-			display.Kbd(c, "Ctrl").AlignSelf(ui.Center)
+			display.Kbd("Ctrl").Style(s.AlignSelf(s.Center))
 		case "usage-group":
-			kbdSourceGroup(c, "Ctrl", "B")
+			kbdSourceGroup("Ctrl", "B")
 		case "button":
-			button := control.Button(c, "", control.ButtonProps{Label: tr(c, "Accept"), Variant: control.Outline}).PaddingEnd(8)
-			button.Children(func() { ui.Text(c, tr(c, "Accept")); display.Kbd(c, "⏎").Translate(2, 0) })
-			if button.Clicked() {
+			button := control.Button("", control.ButtonProps{Label: tr("Accept"), Variant: control.Outline}).Style(s.PaddingEnd(8))
+			button.Children(func() { ui.Text(tr("Accept")); display.Kbd("⏎").Style(s.X(2), s.Y(0)) })
+			button.OnClick(func() {
 				p.accepted++
-				p.action = "Local Kbd action: Accept"
-			}
+				signalField(&p.action).Set("Local Kbd action: Accept")
+			})
 		case "tooltip":
-			control.ButtonGroup(c, func() {
-				save := control.Button(c, tr(c, "Save"), control.ButtonProps{Variant: control.Outline})
-				p.tooltip(c, h, native, save, "source-kbd-save", "Save Changes", []string{"S"}, false)
-				print := control.Button(c, tr(c, "Print"), control.ButtonProps{Variant: control.Outline})
-				p.tooltip(c, h, native, print, "source-kbd-print", "Print Document", []string{"Ctrl", "P"}, false)
+			control.ButtonGroup(func() {
+				save := control.Button(tr("Save"), control.ButtonProps{Variant: control.Outline})
+				p.tooltip(h, native, save, "source-kbd-save", "Save Changes", []string{"S"}, false)
+				print := control.Button(tr("Print"), control.ButtonProps{Variant: control.Outline})
+				p.tooltip(h, native, print, "source-kbd-print", "Print Document", []string{"Ctrl", "P"}, false)
 			})
 		case "input-group", "create-input":
-			ui.Column(c).FillWidth().MinWidth(0).MaxWidth(320).Gap(24).Children(func() {
-				props := control.InputGroupProps{Label: tr(c, "Kbd source input")}
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.Gap(24)).Children(func() {
+				props := control.InputGroupProps{Label: tr("Kbd source input")}
 				placeholder := ""
-				if p.recipe == "input-group" {
+				if recipe == "input-group" {
 					placeholder = "Search..."
-					props.InlineStart = func() { ui.Icon(c, outlined.Search()).Size(16, 16).AccessHidden(true) }
-					props.InlineEnd = func() { display.Kbd(c, "⌘"); display.Kbd(c, "K") }
+					props.InlineStart = func() { ui.Icon(outlined.Search()).Style(s.Width(16), s.Height(16)).AccessHidden(true) }
+					props.InlineEnd = func() { display.Kbd("⌘"); display.Kbd("K") }
 				} else {
-					props.InlineStart = func() { display.Kbd(c, "Space") }
+					props.InlineStart = func() { display.Kbd("Space") }
 				}
-				control.InputGroup(c, props, func() ui.Element {
-					return control.Input(c, p.draft(), control.InputProps{Label: tr(c, "Kbd source input"), Placeholder: tr(c, placeholder), OnChange: func(string) { p.changes[p.recipe]++ }})
+				control.InputGroup(props, func() ui.Element {
+					return control.Input(p.draft(recipe), control.InputProps{Label: tr("Kbd source input"), Placeholder: tr(placeholder), OnChange: func(string) { p.changes[recipe]++ }})
 				})
 			})
 		case "create-basic":
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				for _, key := range []string{"Ctrl", "⌘K", "Ctrl + B"} {
-					display.Kbd(c, key)
+					display.Kbd(key)
 				}
 			})
 		case "create-modifiers":
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { display.Kbd(c, "⌘"); display.Kbd(c, "C") })
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() { display.Kbd("⌘"); display.Kbd("C") })
 		case "create-group":
-			kbdSourceGroup(c, "Ctrl", "Shift", "P")
+			kbdSourceGroup("Ctrl", "Shift", "P")
 		case "create-arrows":
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				for _, key := range []string{"↑", "↓", "←", "→"} {
-					display.Kbd(c, key)
+					display.Kbd(key)
 				}
 			})
 		case "create-icons":
-			display.KbdGroup(c, func(child *ui.Context) {
-				display.KbdWith(child, "", display.KbdProps{Label: tr(child, "Dashed circle"), Icon: outlined.MotionPhotosOn()})
-				display.KbdWith(child, "", display.KbdProps{Label: tr(child, "Arrow left"), Icon: outlined.ArrowBack()})
-				display.KbdWith(child, "", display.KbdProps{Label: tr(child, "Arrow right"), Icon: outlined.ArrowForward()})
-			}).AlignSelf(ui.Center)
+			display.KbdGroup(func() {
+				display.KbdWith("", display.KbdProps{Label: tr("Dashed circle"), Icon: outlined.MotionPhotosOn()})
+				display.KbdWith("", display.KbdProps{Label: tr("Arrow left"), Icon: outlined.ArrowBack()})
+				display.KbdWith("", display.KbdProps{Label: tr("Arrow right"), Icon: outlined.ArrowForward()})
+			}).Style(s.AlignSelf(s.Center))
 		case "create-icon-text":
-			display.KbdGroup(c, func(child *ui.Context) {
-				display.KbdWith(child, "Left", display.KbdProps{Icon: outlined.ArrowBack()})
-				display.KbdWith(child, "Voice Enabled", display.KbdProps{Icon: outlined.MotionPhotosOn()})
-			}).AlignSelf(ui.Center)
+			display.KbdGroup(func() {
+				display.KbdWith("Left", display.KbdProps{Icon: outlined.ArrowBack()})
+				display.KbdWith("Voice Enabled", display.KbdProps{Icon: outlined.MotionPhotosOn()})
+			}).Style(s.AlignSelf(s.Center))
 		case "create-tooltip":
-			button := control.Button(c, "", control.ButtonProps{Label: tr(c, "Save changes"), Variant: control.Outline, Size: control.IconSmall, Icon: outlined.Save()})
-			p.tooltip(c, h, native, button, "source-kbd-create-save", "Save Changes", []string{"S"}, true)
+			button := control.Button("", control.ButtonProps{Label: tr("Save changes"), Variant: control.Outline, Size: control.IconSmall, Icon: outlined.Save()})
+			p.tooltip(h, native, button, "source-kbd-create-save", "Save Changes", []string{"S"}, true)
 		case "create-samp":
-			display.KbdWith(c, "", display.KbdProps{Label: tr(c, "File"), Content: func(child *ui.Context) { ui.Text(child, tr(child, "File")).Font("monospace").SingleLine() }}).AlignSelf(ui.Center)
+			display.KbdWith("", display.KbdProps{Label: tr("File"), Content: func() { ui.Text(tr("File")).Style(s.Font("monospace"), s.SingleLine(true)) }}).Style(s.AlignSelf(s.Center))
 		}
 	})
 }

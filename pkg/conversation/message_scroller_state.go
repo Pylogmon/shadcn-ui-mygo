@@ -43,8 +43,20 @@ type MessageScrollerProviderProps struct {
 	// Defaults: no automatic following, opening at the end, an 8-DIP edge
 	// tolerance, a 64-DIP previous-turn peek, and zero command margin.
 	AutoScroll                                                bool
+	AutoScrollSource                                          func() bool
 	DefaultScrollPosition                                     MessageScrollerPosition
+	DefaultScrollPositionSource                               func() MessageScrollerPosition
 	ScrollEdgeThreshold, ScrollPreviousItemPeek, ScrollMargin *float32
+	ScrollPreviousItemPeekSource                              func() float32
+}
+
+func (p MessageScrollerProviderProps) previousPeek() float32 {
+	if p.ScrollPreviousItemPeekSource != nil {
+		if peek := p.ScrollPreviousItemPeekSource(); scrollerFinite(peek) {
+			return peek
+		}
+	}
+	return scrollerValue(p.ScrollPreviousItemPeek, 64)
 }
 
 type MessageScrollerScrollable struct{ Start, End bool }
@@ -84,6 +96,7 @@ type MessageScrollerButtonProps struct {
 }
 
 type messageScrollerItem struct {
+	element     ui.Element
 	id          string
 	anchor      bool
 	top, height float32
@@ -109,13 +122,14 @@ type messageScrollerRequest struct {
 // its coordinates remain usable for application restore and native inspection.
 // A state belongs to one mounted provider at a time.
 type MessageScrollerState struct {
-	Scroll                                        ui.ScrollState
+	Scroll                                        *ui.ScrollState
 	mode                                          MessageScrollerMode
 	props                                         MessageScrollerProviderProps
 	items                                         []*messageScrollerItem
 	request                                       *messageScrollerRequest
 	pendingMessage                                *messageScrollerRequest
 	itemCount                                     int
+	itemLayoutPending                             bool
 	committedItemCount                            int
 	anchor, prepend                               *messageScrollerItem
 	restyle                                       messageScrollerReading
@@ -127,33 +141,39 @@ type MessageScrollerState struct {
 	defaultApplied, initialized, pending, mounted bool
 	preserve                                      bool
 	lastY                                         float32
+	manualY                                       float32
+	awaitingUserScroll                            bool
 	autoUntil                                     time.Time
 	now                                           time.Time
-	services                                      ui.Services
+	ctx                                           *ui.Context
+	providerMount                                 uint64
+	changed                                       *ui.Signal[uint64]
+	root, viewport, contentRoot                   ui.Element
+	measureTimer, autoTimer                       func()
 	rows                                          []messageScrollerRowSnapshot
 	handled                                       map[*messageScrollerItem]bool
 	lastHeight, lastBottom                        float32
-	lastAcceptedY, lastMaxY                       float32
 	content                                       ui.Rect
-	owner                                         *messageScrollerOwner
 	move                                          *float32
 	moveSmooth                                    bool
 	smoothTarget                                  *float32
 	snapshotY                                     float32
 	viewportMounted                               bool
-	viewportOwner                                 *messageScrollerViewportOwner
-	contentOwner                                  *messageScrollerContentOwner
 	invalid                                       bool
 	autoChanged                                   bool
 }
 
-func (s *MessageScrollerState) Scrollable() MessageScrollerScrollable { return s.scrollable }
+func (s *MessageScrollerState) Scrollable() MessageScrollerScrollable { s.track(); return s.scrollable }
 func (s *MessageScrollerState) Visibility() MessageScrollerVisibility {
+	s.track()
+	if !s.viewportMounted || !s.contentRoot.Valid() {
+		return MessageScrollerVisibility{}
+	}
 	// Compute only when requested; geometry collection does not allocate a
 	// visibility snapshot for transcripts with no visibility consumer.
 	v := MessageScrollerVisibility{}
 	y := s.snapshotY
-	line := y + scrollerValue(s.props.ScrollMargin, 0) + scrollerValue(s.props.ScrollPreviousItemPeek, 64)
+	line := y + scrollerValue(s.props.ScrollMargin, 0) + s.props.previousPeek()
 	for _, item := range s.items {
 		if item.id == "" || !item.measured {
 			continue
@@ -167,10 +187,17 @@ func (s *MessageScrollerState) Visibility() MessageScrollerVisibility {
 	}
 	return v
 }
-func (s *MessageScrollerState) Mode() MessageScrollerMode { return s.mode }
-func (s *MessageScrollerState) Pending() bool             { return s.pending }
-func (s *MessageScrollerState) AutoScrolling() bool       { return s.now.Before(s.autoUntil) }
-func (s *MessageScrollerState) TailSpace() float32        { return s.spacer }
+func (s *MessageScrollerState) Mode() MessageScrollerMode { s.track(); return s.mode }
+func (s *MessageScrollerState) Pending() bool             { s.track(); return s.pending }
+func (s *MessageScrollerState) AutoScrolling() bool       { s.track(); return s.now.Before(s.autoUntil) }
+func (s *MessageScrollerState) TailSpace() float32        { s.track(); return s.spacer }
+
+// Scrolling reports whether the mounted native viewport is moving toward a
+// programmatic target.
+func (s *MessageScrollerState) Scrolling() bool {
+	s.track()
+	return s.viewportMounted && s.Scroll.Scrolling()
+}
 
 func (s *MessageScrollerState) ScrollToMessage(id string, options ...MessageScrollerScrollOptions) bool {
 	if id == "" || len(options) > 1 {
@@ -198,7 +225,7 @@ func (s *MessageScrollerState) ScrollToMessage(id string, options ...MessageScro
 	}
 	s.defaultApplied = true
 	s.pending = false
-	s.services.Invalidate()
+	s.schedule()
 	return true
 }
 func (s *MessageScrollerState) ScrollToStart(options ...MessageScrollerScrollOptions) bool {
@@ -216,6 +243,6 @@ func (s *MessageScrollerState) requestEdge(edge MessageScrollerPosition, options
 		o = options[0]
 	}
 	s.request = &messageScrollerRequest{edge: edge, options: o}
-	s.services.Invalidate()
+	s.schedule()
 	return true
 }

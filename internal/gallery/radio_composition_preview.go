@@ -1,20 +1,20 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // Application-owned drafts only. Every Field scope, Element and callback is
 // constructed with the current view Context and is consumed during that build.
 type radioCompositionPreviewState struct {
-	ready, native                        bool
-	recipe, language, action, popupError string
-	values                               map[string]*string
-	changes                              map[string]int
+	sourceRecipePicker
+	action  string
+	values  map[string]*ui.Signal[string]
+	changes map[string]int
 }
 
 var radioCompositionRecipes = []control.Option{
@@ -98,118 +98,84 @@ func radioSourceRecipeFor(key, language string) radioSourceRecipe {
 	return r
 }
 
-func (p *radioCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
-	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-	p.values, p.changes = map[string]*string{}, map[string]int{}
-}
-
-func (p *radioCompositionPreviewState) selected(key string) *string {
+func (p *radioCompositionPreviewState) selected(key string) *ui.Signal[string] {
 	if value := p.values[key]; value != nil {
 		return value
 	}
-	value := radioSourceRecipeFor(key, p.language).initial
-	p.values[key] = &value
-	return &value
+	value := radioSourceRecipeFor(key, signalField(&p.language).Get()).initial
+	signal := ui.NewSignal(value)
+	p.values[key] = signal
+	return signal
 }
 
-func (p *radioCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+func (p *radioCompositionPreviewState) view(h *desktop.Host, native bool) {
+	if p.values == nil {
+		p.values = make(map[string]*ui.Signal[string])
+		p.changes = make(map[string]int)
 	}
+	p.sourceRecipePicker.view(h, native, "source-radio", "Radio Group compositions", "Radio Group configuration",
+		"Radio Group language", radioCompositionRecipes, p.draw)
 }
 
-func (p *radioCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			h.Close("source-radio-config")
-			h.Close("source-radio-language")
-		}
-		p.native, p.popupError = native, ""
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Radio Group compositions")}, display.CardSlots{
-		Title: tr(c, "Radio Group compositions"), Description: tr(c, "Source spacing, plan cards, native groups and independent selections."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-radio-config", &p.recipe, control.SelectProps{Label: tr(child, "Radio Group configuration"), Options: localizedOptions(child, radioCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-radio-language", &p.language, control.SelectProps{Label: tr(child, "Radio Group language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			ui.Column(child.Key(p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() {
-				if p.recipe == "rtl" {
-					ui.Column(child).FillWidth().MinWidth(0).AlignItems(ui.Center).Direction(childDirection(p.language)).Children(func() { p.draw(child) })
-				} else {
-					p.draw(child)
-				}
-			})
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-			}
-		},
-	})
-}
-
-func (p *radioCompositionPreviewState) draw(c *ui.Context) {
-	r := radioSourceRecipeFor(p.recipe, p.language)
-	value := p.selected(p.recipe)
-	before := *value
-	group := func(child *ui.Context) {
-		g := ui.RadioGroup(child, func() {
+func (p *radioCompositionPreviewState) draw() {
+	key := p.recipe.Peek()
+	r := radioSourceRecipeFor(key, p.language.Peek())
+	value := p.selected(key)
+	prefix := tr("Selected value: ")
+	tokens := theme.TokensReader()
+	group := func() {
+		g := ui.RadioGroup(func() {
 			for _, option := range r.options {
-				p.option(child.Key(option.value), value, option, r)
+				p.option(value, option, r, func() {
+					p.action = "Local radio choice: " + option.label
+					p.changes[key]++
+				})
 			}
-		}).Gap(12).FillWidth().MinWidth(0).Role(ui.RoleRadioGroup).Label(tr(child, "Source radio group")).FocusGroup(ui.Horizontal | ui.Vertical).Disabled(r.disabled).DimDisabled(false).Invalid(r.invalid)
+		}).Style(s.Gap(12), s.Width(s.Fill), s.MinWidth(0)).Role(ui.RoleRadioGroup).Label(tr("Source radio group")).FocusGroup(ui.Horizontal | ui.Vertical).Disabled(r.disabled).DimDisabled(false).Invalid(r.invalid)
 		if r.grid {
-			g.Grid().Columns(2).Gap(8)
+			g.Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8))
 		}
 	}
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(r.width).Gap(12).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(r.width), s.Gap(12)).Children(func() {
 		if r.legend != "" {
-			control.FieldSetWith(c, control.FieldSetProps{Legend: r.legend, Description: tr(c, r.description)}, control.FieldSetSlots{
-				Legend: func(child *ui.Context) ui.Element {
+			control.FieldSetWith(control.FieldSetProps{Legend: r.legend, Description: tr(r.description)}, control.FieldSetSlots{
+				Legend: func() ui.Element {
 					variant := control.FieldLegendDefault
 					if r.legendLabel {
 						variant = control.FieldLegendLabel
 					}
-					return control.FieldLegend(child, tr(child, r.legend), variant)
+					return control.FieldLegend(tr(r.legend), variant)
 				},
 				Content: group,
 			})
 		} else {
-			group(c)
+			group()
 		}
-		label := ""
-		for _, option := range r.options {
-			if option.value == *value {
-				label = option.label
-				break
+		status := func() string {
+			for _, option := range r.options {
+				if option.value == value.Get() {
+					return prefix + option.label
+				}
 			}
+			return prefix
 		}
-		if before != *value {
-			p.action = "Local radio choice: " + label
-			p.changes[p.recipe]++
-		}
-		ui.Text(c, tr(c, "Selected value: ")+label).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground).Role(ui.RoleStatus).Label(tr(c, "Selected value: ") + label)
+		ui.Text(status).Style(s.FontSize(12), s.TextColor(func() s.Color { return tokens().MutedForeground })).Role(ui.RoleStatus).Label(status)
 	})
 }
 
-func (p *radioCompositionPreviewState) option(c *ui.Context, selected *string, option radioSourceOption, r radioSourceRecipe) {
+func (p *radioCompositionPreviewState) option(selected *ui.Signal[string], option radioSourceOption, r radioSourceRecipe, changed func()) {
 	disabled := r.disabled || option.disabled
-	control.FieldWith(c, control.FieldProps{Orientation: control.FieldHorizontal, Disabled: disabled, Invalid: r.invalid}, func(f *control.FieldScope) {
+	control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal, Disabled: disabled, Invalid: r.invalid}, func(f *control.FieldScope) {
 		buildControl := func() {
-			f.Control(c, func() ui.Element {
-				return control.RadioWith(c, selected, option.value, "", control.RadioProps{Disabled: disabled, Invalid: r.invalid})
+			f.Control(func() ui.Element {
+				return control.RadioWith(selected, option.value, "", control.RadioProps{Disabled: disabled, Invalid: r.invalid}).OnChange(changed)
 			})
 		}
 		if r.card {
-			f.Label(c, control.FieldLabelProps{Label: tr(c, option.label), Choice: true, Selected: *selected == option.value}, func() {
-				ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+			f.Label(control.FieldLabelProps{Label: tr(option.label), Choice: true, SelectedSource: func() bool { return selected.Get() == option.value }}, func() {
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
 					caption := func() {
-						f.Content(c, func() { control.FieldTitle(c, tr(c, option.label)); f.Description(c, tr(c, option.description)) })
+						f.Content(func() { control.FieldTitle(tr(option.label)); f.Description(tr(option.description)) })
 					}
 					if r.grid {
 						buildControl()
@@ -224,14 +190,14 @@ func (p *radioCompositionPreviewState) option(c *ui.Context, selected *string, o
 		}
 		buildControl()
 		caption := func() {
-			label := f.Label(c, control.FieldLabelProps{Text: tr(c, option.label), Disabled: disabled}, nil)
+			label := f.Label(control.FieldLabelProps{Text: tr(option.label), Disabled: disabled}, nil)
 			if !r.medium {
-				label.FontWeight(400)
+				label.Style(s.FontWeight(400))
 			}
-			f.Description(c, tr(c, option.description))
+			f.Description(tr(option.description))
 		}
 		if option.description != "" {
-			f.Content(c, caption)
+			f.Content(caption)
 		} else {
 			caption()
 		}

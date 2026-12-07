@@ -20,7 +20,7 @@ func TestCreatorSelectCompositionSearchChoiceAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("search %q reached %q", query, s.Page)
 		}
 	}
@@ -36,26 +36,30 @@ func TestCreatorSelectCompositionSearchChoiceAndPageReturn(t *testing.T) {
 	oldFramework := s.Framework
 	navigate("Select", "controls")
 	a := trigger()
-	if s.selectCompositions.drafts["demo"].choices["main"].Value.Valid {
+	if s.selectCompositions.drafts["demo"].choices["main"].Peek().Value.Valid {
 		t.Fatal("the source Select lost its unselected default")
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
-	apple, ok := r.AccessByRole(ui.RoleOption, "Apple")
+	apple, ok := r.AccessByRole(ui.RoleListItem, "Apple")
 	if !ok || apple.Offscreen {
 		t.Fatal("the source Select did not expose its actual Apple option")
 	}
-	r.ClickAt(apple.Bounds.X+apple.Bounds.W/2, apple.Bounds.Y+apple.Bounds.H/2)
+	r.ClickAt(ui.Point{X: apple.Bounds.X + apple.Bounds.W/2, Y: apple.Bounds.Y + apple.Bounds.H/2})
 	r.Frame()
 	state := s.selectCompositions.drafts["demo"].choices["main"]
-	if !state.Value.Valid || state.Value.Value != "apple" || state.Open || s.selectCompositions.drafts["demo"].changes != 1 || s.selectCompositions.action != "Local select choice: apple" {
+	if !state.Peek().Value.Valid || state.Peek().Value.Value != "apple" || state.Peek().Open || s.selectCompositions.drafts["demo"].changes != 1 || s.selectCompositions.action.Peek() != "Local select choice: apple" {
 		t.Fatal("the actual source option failed one selection and close")
 	}
 	navigate("Badge", "content")
-	s.Config.Style = theme.StyleSera
+	preset := s.Config
+	preset.Style = theme.StyleSera
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	navigate("Select", "controls")
 	restyled := trigger()
-	if restyled.Value != "Apple" || s.selectCompositions.recipe != "demo" || state.Value.Value != "apple" || s.selectCompositions.drafts["demo"].changes != 1 || s.Framework != oldFramework {
+	if restyled.Value != "Apple" || signalField(&s.selectCompositions.recipe).Peek() != "demo" || state.Peek().Value.Value != "apple" || s.selectCompositions.drafts["demo"].changes != 1 || signalField(&s.Framework).Peek() != oldFramework.Peek() {
 		t.Fatal("Select page return lost the independent source value or changed the original Framework")
 	}
 	if restyled.Bounds.H != 40 || restyled.Bounds.H == a.Bounds.H {

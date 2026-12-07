@@ -5,16 +5,17 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func resizablePreviewTester(p *resizableCompositionPreviewState, width int, palette *theme.Tokens) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			p.view(c, nil, true)
+	return ui.NewTesterWith(func() {
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			p.view(nil, true)
 		})
-	}, width, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), 420, ui.TesterOptions{ReduceMotion: true})
 }
 
 func TestCreatorResizableSourceConfigurations(t *testing.T) {
@@ -83,9 +84,9 @@ func TestCreatorResizableSourceDragAndControlledValues(t *testing.T) {
 		t.Helper()
 		b := splitter(label).Bounds
 		x, y := b.X+b.W/2, b.Y+b.H/2
-		r.Press(x, y)
-		r.Move(x+dx, y+dy)
-		r.Release(x+dx, y+dy)
+		r.Press(ui.Point{X: x, Y: y}, 0)
+		r.MoveTo(ui.Point{X: x + dx, Y: y + dy})
+		r.Release(ui.Point{X: x + dx, Y: y + dy})
 		r.Frame()
 	}
 	choose("Create: Nested Resizable")
@@ -153,9 +154,9 @@ func TestCreatorResizableNativeLengthConstraints(t *testing.T) {
 	}
 	h := routeCompositionAccess(t, r, ui.RoleSplitter, "Resize Inspector").Bounds
 	x, y := h.X+h.W/2, h.Y+h.H/2
-	r.Press(x, y)
-	r.Move(x+350, y)
-	r.Release(x+350, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
+	r.MoveTo(ui.Point{X: x + 350, Y: y})
+	r.Release(ui.Point{X: x + 350, Y: y})
 	if w := width(); w != 240 || !r.HasText("240 DIP") {
 		t.Fatalf("native maximum width=%g", w)
 	}
@@ -193,7 +194,7 @@ func TestCreatorResizableSourceRTLAndHandlePixels(t *testing.T) {
 		}
 	}
 
-	r.SetSize(240, 420)
+	r.Resize(240, 420)
 	chooseRouteComposition(t, r, "Resizable configuration", "Translated Resizable")
 	first := routeCompositionAccess(t, r, ui.RoleGroup, "واحد").Bounds
 	inner := routeCompositionAccess(t, r, ui.RoleGroup, "اثنان").Bounds

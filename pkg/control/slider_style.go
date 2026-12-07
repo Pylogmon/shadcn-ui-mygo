@@ -4,6 +4,8 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -17,6 +19,50 @@ type sliderStyle struct {
 	border, primaryBorder, primaryFill   bool
 	shadow, raised, activeRing           bool
 	ringDuration                         time.Duration
+}
+
+func (look sliderStyle) thumbAttributes(tokens theme.Tokens, vertical, dragging, keyboardRing, reduced bool) s.Attr {
+	width, height := look.thumbLength, look.thumbCross
+	if vertical {
+		width, height = height, width
+	}
+	fill := s.RGB(255, 255, 255)
+	if look.primaryFill {
+		fill = tokens.Primary
+	}
+	attrs := []s.Attr{
+		s.Width(width), s.Height(height), s.Translate(-width/2, -height/2), s.Background(fill),
+		s.Radius(sliderCorner(look.thumbRadius, tokens.Radius, min(width, height))),
+	}
+	if look.border {
+		border := tokens.Ring
+		if look.primaryBorder {
+			border = tokens.Primary
+		}
+		attrs = append(attrs, s.BorderWidth(1), s.BorderColor(border))
+	}
+	if look.raised {
+		attrs = append(attrs, s.Shadow(s.BoxShadow{Y: 4, Blur: 6, Spread: -1, Color: s.RGBA(0, 0, 0, .1)},
+			s.BoxShadow{Y: 2, Blur: 4, Spread: -2, Color: s.RGBA(0, 0, 0, .1)},
+			s.BoxShadow{Spread: 1, Color: s.RGBA(0, 0, 0, .1)}))
+	} else if look.shadow {
+		attrs = append(attrs, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
+	}
+	var transition *ui.Transition
+	if look.ringWidth > 0 {
+		ring := s.Shadow(s.BoxShadow{Spread: look.ringWidth, Color: tokens.Ring.Alpha(look.ringAlpha)})
+		attrs = append(attrs, s.Hover(ring))
+		if keyboardRing {
+			attrs = append(attrs, s.FocusVisible(ring))
+		}
+		if look.activeRing && dragging {
+			attrs = append(attrs, ring)
+		}
+		if look.ringDuration > 0 && !reduced {
+			transition = &ui.Transition{Animation: ui.Animation{Duration: look.ringDuration, Ease: ui.CubicBezier(.4, 0, .2, 1)}, Shadow: true}
+		}
+	}
+	return s.Of(append(attrs, ui.Animate(transition))...)
 }
 
 func sliderStyleOf(style theme.Style) sliderStyle {

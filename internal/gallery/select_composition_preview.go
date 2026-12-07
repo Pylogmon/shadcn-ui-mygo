@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -17,14 +18,14 @@ import (
 // Only values and public SelectState survive a build. Scopes, native Elements
 // and view callbacks belong to the current parent or selector child context.
 type selectCompositionPreviewState struct {
-	ready, native                        bool
-	recipe, language, action, popupError string
-	drafts                               map[string]*selectCompositionDraft
+	sourceRecipePicker
+	action *ui.Signal[string]
+	drafts map[string]*selectCompositionDraft
 }
 type selectCompositionDraft struct {
-	choices          map[string]*control.SelectState
-	align, dialog    bool
-	query, sort      string
+	choices          map[string]*ui.Signal[control.SelectState]
+	align, dialog    *ui.Signal[bool]
+	query, sort      *ui.Signal[string]
 	changes, submits int
 	submitted        []string
 }
@@ -46,68 +47,45 @@ var selectCompositionRecipes = []control.Option{
 
 const selectSourceNone = "source-null"
 
-func (p *selectCompositionPreviewState) initialize(native bool) {
-	if !p.ready {
-		p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-		p.drafts = map[string]*selectCompositionDraft{}
-	}
-}
 func (p *selectCompositionPreviewState) draft() *selectCompositionDraft {
-	if d := p.drafts[p.recipe]; d != nil {
+	recipe := p.recipe.Peek()
+	if d := p.drafts[recipe]; d != nil {
 		return d
 	}
-	d := &selectCompositionDraft{choices: map[string]*control.SelectState{}, align: true}
-	p.drafts[p.recipe] = d
+	d := &selectCompositionDraft{choices: map[string]*ui.Signal[control.SelectState]{}, align: ui.NewSignal(true)}
+	p.drafts[recipe] = d
 	return d
 }
-func (d *selectCompositionDraft) choice(key string) *control.SelectState {
+func (d *selectCompositionDraft) choice(key string) *ui.Signal[control.SelectState] {
 	if s := d.choices[key]; s != nil {
 		return s
 	}
-	s := &control.SelectState{}
+	s := control.SelectState{}
 	if key == "aligned-demo" {
 		s.Value = control.SelectSelection{Value: "banana", Valid: true}
 	}
 	if key == "plan" {
 		s.Value = control.SelectSelection{Value: "Starter", Valid: true}
 	}
-	d.choices[key] = s
-	return s
+	model := control.NewSelectState(s)
+	d.choices[key] = model
+	return model
 }
-func (p *selectCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+func (p *selectCompositionPreviewState) view(h *desktop.Host, native bool) {
+	if p.drafts == nil {
+		p.drafts = map[string]*selectCompositionDraft{}
 	}
-}
-func (p *selectCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			h.Close("source-select-config")
-			h.Close("source-select-language")
-		}
-		p.native, p.popupError = native, ""
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Select compositions")}, display.CardSlots{
-		Title: tr(c, "Select compositions"), Description: tr(c, "Source listboxes, grouped choices, rich plans and independent selections."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-select-config", &p.recipe, control.SelectProps{Label: tr(child, "Select configuration"), Options: localizedOptions(child, selectCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-select-language", &p.language, control.SelectProps{Label: tr(child, "Select language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			box := ui.Column(child.Key("source-select:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center)
-			if p.recipe == "rtl" {
-				box.Direction(childDirection(p.language))
-			}
-			box.Children(func() { p.draw(child, p.draft()) })
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus).Label(tr(child, p.action))
-			}
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).Role(ui.RoleAlert)
-			}
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Select compositions")}, display.CardSlots{
+		Title: tr("Select compositions"), Description: tr("Source listboxes, grouped choices, rich plans and independent selections."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "source-select", "Select configuration", "Select language", selectCompositionRecipes, func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center)).Children(func() { p.draw(p.draft()) })
+			})
+			action := signalField(&p.action)
+			message := func() string { return tr(action.Get()) }
+			ui.Show(func() bool { return action.Get() != "" }, func() {
+				ui.Text(message).Style(style.FontSize(13)).Role(ui.RoleStatus).Label(message)
+			})
 		},
 	})
 }
@@ -163,20 +141,21 @@ type selectSourceProps struct {
 	disabled, invalid       bool
 	icons, plan, multiple   bool
 	align                   *bool
+	alignSource             func() bool
 	side                    control.SelectSide
 }
 
-func selectSourcePlanVisual(c *ui.Context, key string) {
+func selectSourcePlanVisual(key string) {
 	for _, plan := range selectSourcePlans {
 		if plan.name == key {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
-				ui.Text(c, plan.name).FontSize(14).FontWeight(500).LineHeight(20.0 / 14)
-				ui.Text(c, tr(c, plan.description)).FontSize(12).FontWeight(400).LineHeight(4.0 / 3).TextColor(theme.TokensOf(c).MutedForeground)
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(0)).Children(func() {
+				ui.Text(plan.name).Style(style.FontSize(14), style.FontWeight(500), style.LineHeight(20.0/14))
+				ui.Text(tr(plan.description)).Style(style.FontSize(12), style.FontWeight(400), style.LineHeight(4.0/3), style.TextColor(theme.TokensOf().MutedForeground))
 			})
 		}
 	}
 }
-func selectSourceIcon(c *ui.Context, key string) {
+func selectSourceIcon(key string) {
 	icon := outlined.ShowChart()
 	switch key {
 	case "bar":
@@ -184,29 +163,30 @@ func selectSourceIcon(c *ui.Context, key string) {
 	case "pie":
 		icon = outlined.PieChart()
 	}
-	ui.Icon(c, icon).Size(16, 16).AccessHidden(true)
+	ui.Icon(icon).Style(style.Width(16), style.Height(16)).AccessHidden(true)
 }
-func (p *selectCompositionPreviewState) selectView(c *ui.Context, d *selectCompositionDraft, props selectSourceProps) ui.Element {
+func (p *selectCompositionPreviewState) selectView(d *selectCompositionDraft, props selectSourceProps) ui.Element {
+
 	state := d.choice(props.key)
 	var trigger ui.Element
-	control.SelectRoot(c.Key(props.key), state, control.SelectRootProps{Options: localizedOptions(c, props.options), Disabled: props.disabled, Multiple: props.multiple, UnselectedValue: stringPointer(selectSourceNone),
+	control.SelectRoot(state, control.SelectRootProps{Options: localizedOptions(props.options), Disabled: props.disabled, Multiple: props.multiple, UnselectedValue: stringPointer(selectSourceNone),
 		OnValueChange: func(next control.SelectSelection, _ *control.SelectChange) {
-			if next != state.Value {
+			if next != state.Get().Value {
 				d.changes++
-				p.action = "Local select choice: " + next.Value
+				p.action.Set("Local select choice: " + next.Value)
 			}
 		}, OnValuesChange: func(next []string, _ *control.SelectChange) {
-			if !slices.Equal(next, state.Values) {
+			if !slices.Equal(next, state.Get().Values) {
 				d.changes++
-				p.action = "Local select choices: " + strings.Join(next, ", ")
+				p.action.Set("Local select choices: " + strings.Join(next, ", "))
 			}
 		}}, func(b *control.SelectScope) {
-		trigger = b.Trigger(c, control.SelectTriggerProps{Label: tr(c, props.label), Size: props.size, Invalid: props.invalid}, func() {
+		trigger = b.Trigger(control.SelectTriggerProps{Label: tr(props.label), Size: props.size, Invalid: props.invalid}, func() {
 			var content func(control.SelectValueView)
 			if props.plan || props.icons || props.multiple {
 				content = func(v control.SelectValueView) {
 					if props.plan {
-						selectSourcePlanVisual(c, v.Value.Value)
+						selectSourcePlanVisual(v.Value.Value)
 						return
 					}
 					text, key := props.placeholder, selectSourceNone
@@ -225,26 +205,26 @@ func (p *selectCompositionPreviewState) selectView(c *ui.Context, d *selectCompo
 						}
 					}
 					if props.icons {
-						selectSourceIcon(c, key)
+						selectSourceIcon(key)
 					}
-					ui.Text(c, tr(c, text)).SingleLine()
+					ui.Text(tr(text)).Style(style.SingleLine(true))
 				}
 			}
-			b.Value(c, control.SelectValueProps{Placeholder: tr(c, props.placeholder)}, content)
-		}).MinWidth(0)
+			b.Value(control.SelectValueProps{Placeholder: tr(props.placeholder)}, content)
+		}).Style(style.MinWidth(0))
 		if props.width > 0 {
-			trigger.Width(props.width).MaxWidthPercent(100)
+			trigger.Style(style.Width(props.width), style.MaxWidth(style.Percent(100)))
 		} else {
-			trigger.FillWidth()
+			trigger.Style(style.Width(style.Fill))
 		}
 		if props.plan {
-			trigger.MinHeight(0).PaddingY(8)
+			trigger.Style(style.MinHeight(0), style.Padding(8, 0, 8, 0))
 		}
-		b.Content(c, control.SelectContentProps{Side: props.side, AlignItemWithTrigger: props.align}, func() {
-			b.List(c, control.SelectListProps{Label: props.label + " options"}, func() {
+		b.Content(control.SelectContentProps{Side: props.side, AlignItemWithTrigger: props.align, AlignItemWithTriggerSource: props.alignSource}, func() {
+			b.List(control.SelectListProps{Label: props.label + " options"}, func() {
 				for i := 0; i < len(props.options); {
 					if props.options[i].Separator {
-						b.Separator(c)
+						b.Separator()
 						i++
 						continue
 					}
@@ -252,42 +232,43 @@ func (p *selectCompositionPreviewState) selectView(c *ui.Context, d *selectCompo
 					for i < len(props.options) && !props.options[i].Separator && props.options[i].Group == group {
 						i++
 					}
-					b.Group(c.Key(start), group, func() {
+					b.Group(group, func() {
 						for _, o := range props.options[start:i] {
 							var content func()
 							if props.plan {
-								content = func() { selectSourcePlanVisual(c, o.Value) }
+								content = func() { selectSourcePlanVisual(o.Value) }
 							} else if props.icons {
-								content = func() { selectSourceIcon(c, o.Value); ui.Text(c, tr(c, o.Label)).SingleLine() }
+								content = func() { selectSourceIcon(o.Value); ui.Text(tr(o.Label)).Style(style.SingleLine(true)) }
 							}
-							b.Item(c, o.Value, control.SelectItemProps{}, content)
+							b.Item(o.Value, control.SelectItemProps{}, content)
 						}
-					})
+					}).Key(start)
 				}
 			})
-			b.ScrollUpButton(c)
-			b.ScrollDownButton(c)
+			b.ScrollUpButton()
+			b.ScrollDownButton()
 		})
 	})
-	return trigger
+	return trigger.Key(props.key)
 }
 func stringPointer(v string) *string { return &v }
 
-func (p *selectCompositionPreviewState) field(c *ui.Context, d *selectCompositionDraft, label, description, errorText string, props selectSourceProps) {
-	control.FieldWith(c.Key(props.key+":field"), control.FieldProps{Invalid: props.invalid, Error: tr(c, errorText)}, func(f *control.FieldScope) {
-		f.Label(c, control.FieldLabelProps{Text: tr(c, label)}, nil)
-		f.Control(c, func() ui.Element { return p.selectView(c, d, props) })
+func (p *selectCompositionPreviewState) field(d *selectCompositionDraft, label, description, errorText string, props selectSourceProps) {
+
+	control.FieldWith(control.FieldProps{Invalid: props.invalid, Error: tr(errorText)}, func(f *control.FieldScope) {
+		f.Label(control.FieldLabelProps{Text: tr(label)}, nil)
+		f.Control(func() ui.Element { return p.selectView(d, props) })
 		if description != "" {
-			f.Description(c, tr(c, description))
+			f.Description(tr(description))
 		}
 		if errorText != "" {
-			f.Error(c)
+			f.Error()
 		}
-	})
+	}).Key(props.key + ":field")
 }
-func (p *selectCompositionPreviewState) draw(c *ui.Context, d *selectCompositionDraft) {
+func (p *selectCompositionPreviewState) draw(d *selectCompositionDraft) {
 	width := float32(384)
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "demo", "groups", "disabled", "invalid":
 		width = 192
 	case "scrollable":
@@ -302,122 +283,125 @@ func (p *selectCompositionPreviewState) draw(c *ui.Context, d *selectComposition
 		width = 560
 	}
 	gap := float32(16)
-	if p.recipe == "align" {
+	if signalField(&p.recipe).Get() == "align" {
 		gap = 28
 	}
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(width).Gap(gap).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(width), style.Gap(gap)).Children(func() {
 		base := selectSourceProps{key: "main", label: "Source fruit", placeholder: "Select a fruit", options: selectSourceFruits(5, true, false)}
-		switch p.recipe {
+		switch signalField(&p.recipe).Get() {
 		case "demo":
 			for i := range base.options {
 				base.options[i].Group = "Fruits"
 			}
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "align":
-			control.FieldWith(c, control.FieldProps{Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
-				f.Content(c, func() {
-					f.Label(c, control.FieldLabelProps{Text: tr(c, "Align Item")}, nil)
-					f.Description(c, tr(c, "Toggle to align the item with the trigger."))
+			control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
+				f.Content(func() {
+					f.Label(control.FieldLabelProps{Text: tr("Align Item")}, nil)
+					f.Description(tr("Toggle to align the item with the trigger."))
 				})
-				f.Control(c, func() ui.Element { return control.Switch(c, &d.align, control.SwitchProps{Label: tr(c, "Align Item")}) })
+				f.Control(func() ui.Element {
+					return control.Switch(signalField(&d.align), control.SwitchProps{Label: tr("Align Item")})
+				})
 			})
-			base.key, base.align = "aligned-demo", &d.align
-			p.selectView(c, d, base)
+			base.key, base.alignSource = "aligned-demo", d.align.Get
+			p.selectView(d, base)
 		case "groups", "create-groups", "rtl":
 			language := "en"
-			if p.recipe == "rtl" {
-				language = p.language
+			if signalField(&p.recipe).Get() == "rtl" {
+				language = signalField(&p.language).Get()
 			}
-			base.placeholder, base.options = selectSourceGroups(language, p.recipe == "rtl")
-			p.selectView(c, d, base)
+			base.placeholder, base.options = selectSourceGroups(language, signalField(&p.recipe).Get() == "rtl")
+			p.selectView(d, base)
 		case "scrollable":
 			base.label, base.placeholder, base.options = "Source timezone", "Select a timezone", selectSourceTimezones
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "disabled", "create-disabled":
 			base.disabled, base.options = true, selectSourceFruits(5, true, true)
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "invalid":
 			base.label, base.invalid, base.options = "Fruit", true, selectSourceFruits(3, true, false)
-			p.field(c, d, "Fruit", "", "Please select a fruit.", base)
+			p.field(d, "Fruit", "", "Please select a fruit.", base)
 		case "create-basic":
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "create-aligned":
-			base.options, base.align = selectSourceFruits(5, true, true), &d.align
-			p.selectView(c, d, base)
+			base.options, base.alignSource = selectSourceFruits(5, true, true), d.align.Get
+			p.selectView(d, base)
 		case "create-sizes", "create-icons", "create-button":
 			for i, size := range []control.Size{control.Small, control.DefaultSize} {
 				base.key, base.label, base.size = fmt.Sprint(i), []string{"Small fruit", "Default fruit"}[i], size
 				base.options = selectSourceFruits(3, true, false)
-				if p.recipe == "create-icons" {
+				if signalField(&p.recipe).Get() == "create-icons" {
 					base.label, base.placeholder, base.icons = []string{"Small chart type", "Default chart type"}[i], "Chart Type", true
-					base.options = []control.Option{{Value: selectSourceNone, Label: tr(c, "Chart Type")}, {Value: "line", Label: tr(c, "Line")}, {Value: "bar", Label: tr(c, "Bar")}, {Value: "pie", Label: tr(c, "Pie")}}
+					base.options = []control.Option{{Value: selectSourceNone, Label: tr("Chart Type")}, {Value: "line", Label: tr("Line")}, {Value: "bar", Label: tr("Bar")}, {Value: "pie", Label: tr("Pie")}}
 				}
-				if p.recipe == "create-button" {
-					ui.Row(c.Key(i)).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-						p.selectView(c, d, base).Grow(1)
-						if control.Button(c, tr(c, "Submit"), control.ButtonProps{Variant: control.Outline, Size: size, Label: tr(c, []string{"Submit small fruit", "Submit default fruit"}[i])}).Clicked() {
+				if signalField(&p.recipe).Get() == "create-button" {
+					props := base
+					ui.Row().Key(i).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+						p.selectView(d, props).Style(style.Grow(1))
+						control.Button(tr("Submit"), control.ButtonProps{Variant: control.Outline, Size: size, Label: tr([]string{"Submit small fruit", "Submit default fruit"}[i])}).OnClick(func() {
 							d.submits++
 							d.submitted = nil
-							if v := d.choice(base.key).Value; v.Valid {
+							if v := d.choice(props.key).Get().Value; v.Valid {
 								d.submitted = []string{v.Value}
 							}
-							p.action = "Local select action: Submit"
-						}
+							p.action.Set("Local select action: Submit")
+						})
 					})
 				} else {
-					p.selectView(c, d, base)
+					p.selectView(d, base)
 				}
 			}
 		case "create-sides":
-			ui.Row(c).Wrap().FillWidth().Gap(8).Justify(ui.Center).Children(func() {
+			ui.Row().Style(style.Wrap(true), style.Width(style.Fill), style.Gap(8), style.Justify(style.Center)).Children(func() {
 				aligned := false
 				for _, side := range []control.SelectSide{control.SelectSideInlineStart, control.SelectSideLeft, control.SelectSideTop, control.SelectSideBottom, control.SelectSideRight, control.SelectSideInlineEnd} {
 					base.key, base.side, base.align, base.width = string(side), side, &aligned, 112
 					base.label, base.placeholder, base.options = "Side "+string(side), strings.Title(strings.ReplaceAll(string(side), "-", " ")), selectSourceFruits(3, true, false)
 					base.options[0].Label = "Select"
-					p.selectView(c, d, base)
+					p.selectView(d, base)
 				}
 			})
 		case "create-large":
-			base.placeholder, base.options = "Select an item", []control.Option{{Value: selectSourceNone, Label: tr(c, "Select an item")}}
+			base.placeholder, base.options = "Select an item", []control.Option{{Value: selectSourceNone, Label: tr("Select an item")}}
 			for i := range 100 {
-				base.options = append(base.options, control.Option{Value: fmt.Sprintf("item-%d", i), Label: fmt.Sprintf(tr(c, "Item %d"), i)})
+				base.options = append(base.options, control.Option{Value: fmt.Sprintf("item-%d", i), Label: fmt.Sprintf(tr("Item %d"), i)})
 			}
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "create-multiple":
 			base.label, base.multiple, base.placeholder, base.options = "Source fruits", true, "Select fruits", selectSourceFruits(7, false, false)
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "create-plan":
 			base.key, base.label, base.plan, base.options = "plan", "Subscription Plan", true, nil
 			for _, plan := range selectSourcePlans {
-				base.options = append(base.options, control.Option{Value: plan.name, Label: tr(c, plan.name)})
+				base.options = append(base.options, control.Option{Value: plan.name, Label: tr(plan.name)})
 			}
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 		case "create-field":
 			base.label = "Favorite Fruit"
-			p.field(c, d, "Favorite Fruit", "Choose your favorite fruit from the list.", "", base)
+			p.field(d, "Favorite Fruit", "Choose your favorite fruit from the list.", "", base)
 		case "create-invalid":
 			base.invalid, base.label = true, "Invalid fruit"
-			p.selectView(c, d, base)
+			p.selectView(d, base)
 			base.key, base.label = "field", "Favorite Fruit"
-			p.field(c, d, "Favorite Fruit", "", "Please select a valid fruit.", base)
+			p.field(d, "Favorite Fruit", "", "Please select a valid fruit.", base)
 		case "create-inline":
-			ui.ScrollHorizontal(c).FillWidth().MinWidth(0).Children(func() {
-				ui.Row(c).MinWidth(328).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					control.Input(c, &d.query, control.InputProps{Label: tr(c, "Source inline search"), Placeholder: tr(c, "Search...")}).Grow(1).MinWidth(32)
+			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+				ui.Row().Style(style.MinWidth(328), style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					control.Input(signalField(&d.query), control.InputProps{Label: tr("Source inline search"), Placeholder: tr("Search...")}).Style(style.Grow(1), style.MinWidth(32))
 					base.label, base.placeholder, base.width = "Source filter", "Filter", 140
-					base.options = []control.Option{{Value: selectSourceNone, Label: tr(c, "Filter")}, {Value: "all", Label: tr(c, "All")}, {Value: "active", Label: tr(c, "Active")}, {Value: "inactive", Label: tr(c, "Inactive")}}
-					p.selectView(c, d, base).Shrink(0)
-					control.NativeSelect(c, &d.sort, control.SelectProps{Label: tr(c, "Source sort order"), Options: localizedOptions(c, []control.Option{{Value: "", Label: "Sort by"}, {Value: "name", Label: "Name"}, {Value: "date", Label: "Date"}, {Value: "status", Label: "Status"}})}).MinWidth(0).Width(140).Shrink(0)
+					base.options = []control.Option{{Value: selectSourceNone, Label: tr("Filter")}, {Value: "all", Label: tr("All")}, {Value: "active", Label: tr("Active")}, {Value: "inactive", Label: tr("Inactive")}}
+					p.selectView(d, base).Style(style.NoShrink(true))
+					control.NativeSelect(signalField(&d.sort), control.SelectProps{Label: tr("Source sort order"), Options: localizedOptions([]control.Option{{Value: "", Label: "Sort by"}, {Value: "name", Label: "Name"}, {Value: "date", Label: "Date"}, {Value: "status", Label: "Status"}})}).Style(style.MinWidth(0), style.Width(140), style.NoShrink(true))
 				})
 			})
 		case "create-dialog":
-			if control.Button(c, tr(c, "Open Dialog"), control.ButtonProps{Variant: control.Outline}).Clicked() {
-				d.dialog = true
-			}
-			overlay.Dialog(c, &d.dialog, overlay.DialogProps{Title: tr(c, "Select Example"), Description: tr(c, "Use the select below to choose a fruit.")}, func() {
+			control.Button(tr("Open Dialog"), control.ButtonProps{Variant: control.Outline}).OnClick(func() {
+				signalField(&d.dialog).Set(true)
+			})
+			overlay.Dialog(signalField(&d.dialog), overlay.DialogProps{Title: tr("Select Example"), Description: tr("Use the select below to choose a fruit.")}, func() {
 				base.label = "Dialog fruit"
-				p.selectView(c, d, base)
+				p.selectView(d, base)
 			})
 		}
 	})

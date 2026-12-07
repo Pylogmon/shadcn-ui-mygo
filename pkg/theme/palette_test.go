@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestCompleteTailwindScalesAndKnownCoordinates(t *testing.T) {
@@ -25,10 +25,10 @@ func TestCompleteTailwindScalesAndKnownCoordinates(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		shade int
-		want  ui.Color
+		want  s.Color
 	}{
 		{"blue", 500, OKLCH(.623, .214, 259.815)},
-		{"neutral", 950, ui.RGB(10, 10, 10)},
+		{"neutral", 950, s.RGB(10, 10, 10)},
 		{"mauve", 500, OKLCH(.542, .034, 322.5)},
 		{"olive", 500, OKLCH(.58, .031, 107.3)},
 		{"mist", 500, OKLCH(.56, .021, 213.5)},
@@ -53,7 +53,7 @@ func TestCompleteTailwindScalesAndKnownCoordinates(t *testing.T) {
 	if PaletteNames()[0] == "changed" || Shades()[0] != 50 {
 		t.Fatal("returned metadata aliases library state")
 	}
-	if parsed, err := ParseColor("oklch(14.5% 0 none)"); err != nil || parsed != ui.RGB(10, 10, 10) {
+	if parsed, err := ParseColor("oklch(14.5% 0 none)"); err != nil || parsed != s.RGB(10, 10, 10) {
 		t.Fatalf("missing hue: %+v %v", parsed, err)
 	}
 }
@@ -90,7 +90,7 @@ func TestRegistryPresetFidelityAndInheritance(t *testing.T) {
 	if *Preset("unknown", false) != *light {
 		t.Fatal("unknown preset fallback changed")
 	}
-	blue.Primary = ui.RGB(1, 2, 3)
+	blue.Primary = s.RGB(1, 2, 3)
 	if Preset("blue", false).Primary == blue.Primary {
 		t.Fatal("presets share mutable returned tokens")
 	}

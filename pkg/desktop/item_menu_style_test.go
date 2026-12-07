@@ -3,6 +3,7 @@ package desktop
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -19,21 +20,22 @@ func TestDropdownMenuExtraSmallItemUsesOnlyItsBorderPadding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			backend := &fakeBackend{}
 			host := NewHostWithBackend(backend)
-			open := true
+			open := ui.NewSignal(true)
 			state := MenuState{}
-			options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}
-			ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
+			options := ui.TesterOptions{ReduceMotion: true}
+			ui.NewTesterWith(func() {
+				theme.Apply()
 				props := MenuProps{
 					Items: []overlay.MenuItem{{Key: "report", Label: "Report"}}, Width: 240, ItemHeight: 60,
-					ItemContent: func(child *ui.Context, _ overlay.MenuItem) {
-						display.Item(child, display.ItemProps{
+					ItemContent: func(_ overlay.MenuItem) {
+						display.Item(display.ItemProps{
 							Label: "Report item", Size: display.ItemExtraSmall,
-							Leading: func() { ui.Text(child, "Thumbnail").FontSize(12).Size(16, 16) },
+							Leading: func() { ui.Text("Thumbnail").Style(s.FontSize(12), s.Width(16), s.Height(16)) },
 						})
 					},
 				}
-				if _, err := build(c, host, "reports", ui.Button(c, "Open"), &open, &state, props); err != nil {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if err := build(host, "reports", ui.Button("Open"), open, &state, props); err != nil {
 					t.Fatal(err)
 				}
 			}, 400, 240, options)

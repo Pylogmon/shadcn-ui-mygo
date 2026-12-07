@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -18,46 +19,46 @@ import (
 
 func (p *sidebarCompositionPreviewState) createSidebar(host *desktop.Host, draft *sidebarCompositionDraft, props *navigation.SidebarLayoutProps) {
 	props.HideRail = false
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "create-default":
-		if draft.version == "" {
-			draft.version = "1.0.1"
+		if signalField(&draft.version).Get() == "" {
+			draft.version.Set("1.0.1")
 		}
-		if draft.selected == "" {
-			draft.selected = "doc-1-1"
+		if signalField(&draft.selected).Get() == "" {
+			signalField(&draft.selected).Set("doc-1-1")
 		}
 		for _, item := range sidebarSourceDocs(false) {
 			props.Groups = append(props.Groups, navigation.SidebarGroup{Key: item.Key, Label: item.Label, Items: item.Children})
 		}
-		props.Header = func(c *ui.Context) { p.versionsAndSearch(c, host, draft) }
+		props.Header = func() { p.versionsAndSearch(host, draft) }
 	case "create-floating":
 		props.Variant = navigation.SidebarFloating
-		props.Header = func(c *ui.Context) {
-			button := ui.ButtonBase(c).Role(ui.RoleLink)
-			navigation.StyleSidebarMenuButton(c, button, navigation.SidebarMenuButtonProps{Label: "Documentation", Size: navigation.SidebarItemLarge}, func(child *ui.Context) {
-				sidebarVersionFace(child, "v1.0.0", nil)
-			}).FillWidth()
-			if button.Clicked() {
-				draft.last = "Documentation"
-			}
+		props.Header = func() {
+			button := ui.ButtonBase().Role(ui.RoleLink)
+			navigation.StyleSidebarMenuButton(button, navigation.SidebarMenuButtonProps{Label: "Documentation", Size: navigation.SidebarItemLarge}, func() {
+				sidebarVersionFace(func() string { return "v1.0.0" }, nil)
+			}).Style(s.Width(s.Fill))
+			button.OnClick(func() {
+				signalField(&draft.last).Set("Documentation")
+			})
 		}
-		props.Groups = []navigation.SidebarGroup{{Key: "documentation", Content: func(c *ui.Context) {
+		props.Groups = []navigation.SidebarGroup{{Key: "documentation", Content: func() {
 			for _, item := range sidebarSourceDocs(false) {
 				var options []overlay.MenuItem
 				for _, sub := range item.Children {
 					options = append(options, overlay.MenuItem{Key: sub.Key, Label: sub.Label})
 				}
-				p.menu(c, host, draft, item.Key, item.Label, sidebarMenuPlacement(c, draft, true, false), 216, options, func(child *ui.Context) {
-					ui.Text(child, item.Label).Grow(1).MinWidth(0).SingleLine()
-					ui.Icon(child, outlined.MoreHoriz()).Size(16, 16).AccessHidden(true)
+				p.menu(host, draft, item.Key, item.Label, sidebarMenuPlacement(draft, true, false), 216, options, func() {
+					ui.Text(item.Label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					ui.Icon(outlined.MoreHoriz()).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 				})
 			}
 		}}}
-		props.Footer = func(c *ui.Context) { sidebarNewsletter(c, draft) }
+		props.Footer = func() { sidebarNewsletter(draft) }
 	case "create-inset":
 		props.Variant = navigation.SidebarInset
-		if draft.selected == "" {
-			draft.selected = "dashboard-0"
+		if signalField(&draft.selected).Get() == "" {
+			signalField(&draft.selected).Set("dashboard-0")
 		}
 		group := navigation.SidebarGroup{Key: "dashboard", Label: "Dashboard"}
 		for i, groupItem := range []struct {
@@ -81,87 +82,93 @@ func (p *sidebarCompositionPreviewState) createSidebar(host *desktop.Host, draft
 			group.Items = append(group.Items, item)
 		}
 		props.Groups = []navigation.SidebarGroup{group}
-		props.Footer = func(c *ui.Context) {
+		props.Footer = func() {
 			for _, item := range sidebarSourceProjects(false)[3:] {
-				button := ui.ButtonBase(c.Key(item.Key)).Role(ui.RoleLink)
-				navigation.StyleSidebarMenuButton(c, button, navigation.SidebarMenuButtonProps{Label: item.Label, Icon: item.Icon, Size: navigation.SidebarItemSmall}, nil).FillWidth()
-				if button.Clicked() {
-					draft.last = item.Label
-				}
+				button := ui.ButtonBase().Key(item.Key).Role(ui.RoleLink)
+				navigation.StyleSidebarMenuButton(button, navigation.SidebarMenuButtonProps{Label: item.Label, Icon: item.Icon, Size: navigation.SidebarItemSmall}, nil).Style(s.Width(s.Fill))
+				button.OnClick(func() {
+					signalField(&draft.last).Set(item.Label)
+				})
 			}
 		}
 	}
 }
 
-func (p *sidebarCompositionPreviewState) versionsAndSearch(c *ui.Context, host *desktop.Host, draft *sidebarCompositionDraft) {
-	var versions []overlay.MenuItem
-	for _, version := range []string{"1.0.1", "1.1.0-alpha", "2.0.0-beta1"} {
-		item := overlay.MenuItem{Key: version, Label: "v" + version}
-		if version == draft.version {
-			item.Icon = outlined.Check()
+func (p *sidebarCompositionPreviewState) versionsAndSearch(host *desktop.Host, draft *sidebarCompositionDraft) {
+	version := signalField(&draft.version)
+	versions := func() []overlay.MenuItem {
+		current := version.Get()
+		var versions []overlay.MenuItem
+		for _, release := range []string{"1.0.1", "1.1.0-alpha", "2.0.0-beta1"} {
+			item := overlay.MenuItem{Key: release, Label: "v" + release}
+			if release == current {
+				item.Icon = outlined.Check()
+			}
+			versions = append(versions, item)
 		}
-		versions = append(versions, item)
+		return versions
 	}
-	if selected := p.menu(c, host, draft, "docs-version", "Documentation version", mygo.PlacementBottomStart, 224, versions, func(child *ui.Context) {
-		sidebarVersionFace(child, "v"+draft.version, outlined.UnfoldMore())
-	}); selected != "" {
-		draft.version = selected
-		c.Invalidate()
-	}
-	control.InputGroup(c, control.InputGroupProps{InlineStart: func() {
-		ui.Icon(c, outlined.Search()).Size(16, 16).AccessHidden(true)
+	p.menuFrom(host, draft, "docs-version", "Documentation version", mygo.PlacementBottomStart, 224, versions, func() {
+		sidebarVersionFace(func() string { return "v" + version.Get() }, outlined.UnfoldMore())
+	}, version.Set)
+	control.InputGroup(control.InputGroupProps{InlineStart: func() {
+		ui.Icon(outlined.Search()).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 	}}, func() ui.Element {
-		return control.Input(c, &draft.query, control.InputProps{Label: "Search", Placeholder: "Search the docs...", Size: control.Small})
+		return control.Input(signalField(&draft.query), control.InputProps{Label: "Search", Placeholder: "Search the docs...", Size: control.Small})
 	})
 }
 
-func sidebarVersionFace(c *ui.Context, version string, icon *ui.SVG) {
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		ui.Text(c, "Documentation").FontSize(14).FontWeight(500).SingleLine()
-		ui.Text(c, version).FontSize(12).SingleLine().Opacity(.75)
+func sidebarVersionFace(version func() string, icon *ui.SVG) {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+		ui.Text("Documentation").Style(s.FontSize(14), s.FontWeight(500), s.SingleLine(true))
+		ui.Text(version).Style(s.FontSize(12), s.SingleLine(true), s.Opacity(.75))
 	})
 	if icon != nil {
-		ui.Icon(c, icon).Size(16, 16).AccessHidden(true)
+		ui.Icon(icon).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 	}
 }
 
-func sidebarNewsletter(c *ui.Context, draft *sidebarCompositionDraft) {
+func sidebarNewsletter(draft *sidebarCompositionDraft) {
+	message := signalField(&draft.mailError)
 	register := func(raw string) {
 		address := strings.TrimSpace(raw)
 		parsed, err := mail.ParseAddress(address)
 		if err != nil || parsed.Address != address {
-			draft.mailError = "Enter an email address."
+			message.Set("Enter an email address.")
 			return
 		}
-		draft.mailError, draft.last = "", "Subscribed: "+address
+		message.Set("")
+		signalField(&draft.last).Set("Subscribed: " + address)
 	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall}, display.CardSlots{
+	display.CardWith(display.CardProps{Size: display.CardSmall}, display.CardSlots{
 		Title: "Subscribe to our newsletter", Description: "Opt-in to receive updates and news about the sidebar.",
-		Content: func(child *ui.Context) {
-			control.Field(child, control.FieldProps{Error: draft.mailError}, func() ui.Element {
-				return control.Input(child, &draft.mail, control.InputProps{Label: "Email", Placeholder: "Email", Size: control.Small,
-					OnSubmit: register, OnChange: func(string) { draft.mailError = "" }})
+		Content: func() {
+			control.Field(control.FieldProps{ErrorSource: message.Get}, func() ui.Element {
+				return control.Input(signalField(&draft.mail), control.InputProps{Label: "Email", Placeholder: "Email", Size: control.Small,
+					OnSubmit: register, OnChange: func(string) { message.Set("") }})
 			})
-			tokens := theme.TokensOf(child)
-			if control.Button(child, "Subscribe", control.ButtonProps{Size: control.Small, Color: &tokens.SidebarPrimary}).FillWidth().Clicked() {
-				register(draft.mail)
-			}
+			tokens := theme.TokensOf()
+			control.Button("Subscribe", control.ButtonProps{Size: control.Small, Color: &tokens.SidebarPrimary}).Style(s.Width(s.Fill)).OnClick(func() {
+				register(signalField(&draft.mail).Get())
+			})
 		},
 	})
 }
 
-func sidebarCreateMain(c *ui.Context, mobile bool) {
-	tokens := theme.TokensOf(c)
-	columns, tail := 3, float32(240)
-	if mobile {
-		columns, tail = 1, 380
+func sidebarCreateMain(mobile func() bool) {
+	tokens := theme.TokensOf()
+	tail := func() float32 {
+		if mobile() {
+			return 380
+		}
+		return 240
 	}
-	ui.Scroll(c).Fill().Padding(16).Gap(16).Children(func() {
-		ui.Grid(c).Columns(columns).FillWidth().Gap(16).AccessHidden(true).Children(func() {
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(16)).Children(func() {
+		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.When(mobile, s.Columns(s.Repeat(1, s.Fr(1)))), s.Width(s.Fill), s.Gap(16)).AccessHidden(true).Children(func() {
 			for range 3 {
-				ui.Box(c).FillWidth().AspectRatio(16.0 / 9).Radius(tokens.RadiusLG()).Background(tokens.Muted.Alpha(.5))
+				ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/9), s.Radius(tokens.RadiusLG()), s.Background(tokens.Muted.Alpha(.5)))
 			}
 		})
-		ui.Box(c).Height(tail).FillWidth().Radius(tokens.RadiusLG()).Background(tokens.Muted.Alpha(.5)).AccessHidden(true)
+		ui.Box().Style(s.Height(tail), s.Width(s.Fill), s.Radius(tokens.RadiusLG()), s.Background(tokens.Muted.Alpha(.5))).AccessHidden(true)
 	})
 }

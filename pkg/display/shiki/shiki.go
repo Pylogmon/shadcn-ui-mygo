@@ -12,7 +12,7 @@ import (
 	"os/exec"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 )
 
@@ -225,16 +225,16 @@ func (s ink) span(start, end int) (display.CodeBlockHighlightSpan, error) {
 		Foreground: fg, Background: bg, Bold: s.Bold, Italic: s.Italic}, nil
 }
 
-func tokenColor(value string) (ui.Color, error) {
+func tokenColor(value string) (style.Color, error) {
 	if value == "" {
-		return ui.Color{}, nil
+		return style.Color{}, nil
 	}
 	if (len(value) != 7 && len(value) != 9) || value[0] != '#' {
-		return ui.Color{}, fmt.Errorf("invalid shiki color %q", value)
+		return style.Color{}, fmt.Errorf("invalid shiki color %q", value)
 	}
 	color := [4]byte{0, 0, 0, 255}
 	if _, err := hex.Decode(color[:], []byte(value[1:])); err != nil {
-		return ui.Color{}, fmt.Errorf("invalid shiki color %q: %w", value, err)
+		return style.Color{}, fmt.Errorf("invalid shiki color %q: %w", value, err)
 	}
-	return ui.Color{R: color[0], G: color[1], B: color[2], A: color[3]}, nil
+	return style.RGBA(color[0], color[1], color[2], float32(color[3])/255), nil
 }

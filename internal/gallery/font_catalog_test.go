@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/fonts"
@@ -22,16 +23,16 @@ type fontGalleryBackend struct {
 	roles theme.FontRoles
 }
 
-func (b *fontGalleryBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
-	surface, err := b.creatorPopupBackend.Open(spec, func(c *ui.Context) {
-		view(c)
-		b.roles = theme.FontsOf(c)
+func (b *fontGalleryBackend) Open(spec desktop.Spec, view func(), closed func()) (desktop.Surface, error) {
+	surface, err := b.creatorPopupBackend.Open(spec, func() {
+		view()
+		ui.Watch(theme.FontsOf, func(roles, _ theme.FontRoles) { b.roles = roles })
 	}, closed)
 	if err == nil && spec.FitContent && spec.MaxHeight > spec.Height {
 		// Tester has no native FitContent sizing negotiation. Give this menu
 		// its declared bounded canvas; do not mistake the provisional 200-DIP
 		// Spec.Height for a measured OS Flyout or claim platform sizing here.
-		b.surfaces[len(b.surfaces)-1].tester.SetSize(max(1, spec.Width), spec.MaxHeight)
+		b.surfaces[len(b.surfaces)-1].tester.Resize(float32(max(1, spec.Width)), float32(spec.MaxHeight))
 	}
 	return surface, err
 }
@@ -79,17 +80,17 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	}
 	b := &fontGalleryBackend{}
 	s.Popovers = desktop.NewHostWithBackend(b)
-	var selection [2]int
-	r := ui.NewTester(func(c *ui.Context) {
-		s.View(c)
-		if editor := c.Resolve(s.inputGroups.draftHandle); editor.Valid() {
+	readSelection := func() (selection [2]int) {
+		if editor := s.inputGroups.draftHandle; editor != nil && editor.Valid() {
 			selection[0], selection[1] = editor.TextSelection()
 		}
-	}, 1280, 900)
+		return selection
+	}
+	r := ui.NewTester(s.View, 1280, 900)
 	choose := func(label, value string) {
 		t.Helper()
 		a := advancedAccess(t, r, ui.RoleMenuButton, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		if err := r.ChooseMenuItem(value); err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +98,7 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	}
 	// The actual Font menu exposes every fixed family under its readable name.
 	a := advancedAccess(t, r, ui.RoleMenuButton, "Font")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	for _, font := range fonts.Catalog() {
 		if !slices.Contains(r.Menu(), font.Name) || !slices.Contains(bodyFonts, font.ID) || !slices.Contains(headingFonts, font.ID) {
 			t.Fatalf("source font unavailable in the native choices: %s", font.Name)
@@ -108,19 +109,19 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	}
 	r.Frame()
 	a = revealPreviewPart(t, r, "Forms & controls", ui.RoleTextField, "Draft text")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("alpha beta")
 	r.Key(ui.Shift, ui.KeyLeft)
 	r.Key(ui.Shift, ui.KeyLeft)
-	before := selection
+	before := readSelection()
 	if before[0] == before[1] {
 		t.Fatal("native draft selection fixture was empty")
 	}
 	choose("Font", "JetBrains Mono")
 	choose("Heading", "Playfair Display")
-	if s.Config.BodyFont != "jetbrains-mono" || s.Config.HeadingFont != "playfair-display" || s.fontError != "" || s.inputGroups.draft != "alpha beta" || selection != before {
-		t.Fatalf("font controls lost their actual model/editor: %+v selection=%v/%v", s.Config, before, selection)
+	if s.Config.BodyFont != "jetbrains-mono" || s.Config.HeadingFont != "playfair-display" || s.fontError != "" || signalField(&s.inputGroups.draft).Peek() != "alpha beta" || readSelection() != before {
+		t.Fatalf("font controls lost their actual model/editor: %+v selection=%v/%v", s.Config, before, readSelection())
 	}
 	registered := map[string]bool{}
 	for _, font := range ui.FontFamilies() {
@@ -136,33 +137,33 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	}
 	// Equal named catalogue fonts persist as inherit, so later body changes flow.
 	choose("Heading", "JetBrains Mono")
-	if s.Config.HeadingFont != theme.FontInherit || s.Config.FontRoles().Heading != theme.FontInherit || selection != before {
+	if s.Config.HeadingFont != theme.FontInherit || s.Config.FontRoles().Heading != theme.FontInherit || readSelection() != before {
 		t.Fatal("equal body/heading was frozen to a concrete previous family")
 	}
 	if err := r.Click("Undo design change"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Config != selected || selection != before {
+	if s.Config != selected || readSelection() != before {
 		t.Fatal("UI undo did not restore the exact independent font roles/editor")
 	}
 	if err := r.Click("Redo design change"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Config.HeadingFont != theme.FontInherit || selection != before {
+	if s.Config.HeadingFont != theme.FontInherit || readSelection() != before {
 		t.Fatal("UI redo did not restore inherited headings and the draft selection")
 	}
 	if !s.Undo() {
 		t.Fatal("no font change to restore")
 	}
-	s.Page = "overview"
+	s.selectPreview("overview")
 	r.Frame()
 	actualTitle := advancedAccess(t, r, ui.RoleText, "Create an account")
 	actualDescription := advancedAccess(t, r, ui.RoleText, "Enter your email below to create your account.")
 	titleInk, bodyInk := galleryFontInk(r.Image(), actualTitle.Bounds), galleryFontInk(r.Image(), actualDescription.Bounds)
-	ref := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(20).Gap(12).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(0, 0, 0)).Children(func() {
-			ui.Text(c, "Create an account").Font("Playfair Display").FontSize(18).FontWeight(600).Label("Independent heading reference")
-			ui.Text(c, "Create an account").Font("JetBrains Mono").FontSize(18).FontWeight(600).Label("Independent body reference")
+	ref := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(style.RGB(255, 255, 255)), style.TextColor(style.RGB(0, 0, 0))).Children(func() {
+			ui.Text("Create an account").Style(style.Font("Playfair Display"), style.FontSize(18), style.FontWeight(600)).Label("Independent heading reference")
+			ui.Text("Create an account").Style(style.Font("JetBrains Mono"), style.FontSize(18), style.FontWeight(600)).Label("Independent body reference")
 		})
 	}, 500, 120)
 	headingRef := galleryFontInk(ref.Image(), advancedAccess(t, ref, ui.RoleText, "Independent heading reference").Bounds)
@@ -210,7 +211,7 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	if err := s.ApplyPreset(styled); err != nil {
 		t.Fatal(err)
 	}
-	s.Page = "overlays"
+	s.selectPreview("overlays")
 	r.Frame()
 	advancedClick(t, r, "Popover")
 	if len(b.surfaces) != 1 || b.surfaces[0].spec.SystemPopover || b.roles != selected.FontRoles() {
@@ -224,7 +225,7 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	}
 	r.Frame()
 	if len(b.surfaces) != 1 || b.roles != styled.FontRoles() || b.surfaces[0] != child {
-		t.Fatal("font-only preset update replaced the existing Flyout or lost its roles")
+		t.Fatalf("font-only preset update changed the Flyout: count=%d closed=%v roles=%+v want=%+v", len(b.surfaces), child.didClose, b.roles, styled.FontRoles())
 	}
 	child.tester.Key(0, ui.KeyEscape)
 	r.Frame()
@@ -249,7 +250,7 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 	if !found {
 		trigger = advancedAccess(t, r, ui.RoleComboBox, "Font")
 	}
-	r.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	r.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	if len(b.surfaces) != 3 || b.surfaces[2].spec.SystemPopover {
 		t.Fatal("the full font picker did not use the selected styled window route")
 	}
@@ -261,14 +262,14 @@ func TestCreatorNamedFontsKeepNativeDraftHistoryAndWindowRoles(t *testing.T) {
 		picker.Key(0, ui.KeyUp)
 	}
 	picker.Advance(time.Second)
-	lastFont, present := picker.Access("Instrument Serif")
+	lastFont, present := picker.AccessNamed("Instrument Serif")
 	fontGallerySnapshot(t, picker, "font-gallery-scroll-picker")
 	if !present || lastFont.Offscreen || lastFont.Bounds.Y < 0 || lastFont.Bounds.Y+lastFont.Bounds.H > float32(picker.Image().Bounds().Dy())+1 {
 		t.Fatalf("the final named font was not revealed in the bounded picker: present=%v node=%+v spec=%+v image=%v", present, lastFont, b.surfaces[2].spec, picker.Image().Bounds())
 	}
 	picker.Key(0, ui.KeyEnter)
 	r.Frame()
-	if s.Config.BodyFont != "instrument-serif" || s.Config.BodyFamily() != "Instrument Serif" || s.fontError != "" || s.inputGroups.draft != "alpha beta" {
+	if s.Config.BodyFont != "instrument-serif" || s.Config.BodyFamily() != "Instrument Serif" || s.fontError != "" || signalField(&s.inputGroups.draft).Peek() != "alpha beta" {
 		t.Fatal("the scrolled source font choice did not register/apply or lost the draft")
 	}
 }

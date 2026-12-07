@@ -3,100 +3,90 @@ package gallery
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 )
 
-func (s *State) notificationProps() overlay.ToasterProps {
-	returnFocus := s.toastReturnFocus
-	if s.Page != "overlays" {
-		returnFocus = &s.toastPageReturn
-	}
-	return overlay.ToasterProps{
-		State: &s.toastPreview, Position: overlay.ToastPosition(s.toastPosition),
-		RichColors: s.toastRich, CloseButton: s.toastClose, Expand: s.toastExpand,
-		ReturnFocus: returnFocus,
-	}
+func (s *State) notificationViewport() {
+	overlay.ToasterWith(overlay.ToasterProps{
+		State: &s.toastPreview,
+		Presentation: func() overlay.ToastPresentation {
+			return overlay.ToastPresentation{
+				Position: overlay.ToastPosition(signalField(&s.toastPosition).Get()), RichColors: signalField(&s.toastRich).Get(),
+				CloseButton: signalField(&s.toastClose).Get(), Expand: signalField(&s.toastExpand).Get(),
+			}
+		},
+		ReturnFocusTarget: func() ui.Element {
+			if s.Page == "overlays" && s.toastReturnFocus != nil && s.toastReturnFocus.Valid() {
+				return *s.toastReturnFocus
+			}
+			return s.toastPageReturn
+		},
+	})
 }
 
-func (s *State) notificationViewport(c *ui.Context) ui.Element {
-	s.baseToastCompositions.advance(c, &s.toastPreview)
-	s.sonnerCompositions.advance(c, &s.toastPreview)
-	props := s.notificationProps()
-	if props.ReturnFocus != nil {
-		target := c.Resolve(*props.ReturnFocus)
-		if !target.Valid() || target.IsDisabled() {
-			props.ReturnFocus = &s.toastPageReturn
-		}
-	}
-	return overlay.ToasterWith(c, props)
-}
-
-func (s *State) notificationsPreview(c *ui.Context) {
-	if s.toastKind == "" {
-		s.toastKind = "normal"
-	}
-	if s.toastPosition == "" {
-		s.toastPosition = string(overlay.ToastBottomRight)
-	}
-	display.Card(c, func() {
-		s.cardHeader(c, "Notifications", "Stack a few updates, choose a position and try an action.")
-		control.RadioGroup(c, &s.toastKind, control.RadioGroupProps{Label: tr(c, "Notification type"), Horizontal: true,
-			Options: localizedOptions(c, []control.Option{{Value: "normal", Label: "Normal"}, {Value: "success", Label: "Success"}, {Value: "info", Label: "Info"}, {Value: "warning", Label: "Warning"}, {Value: "error", Label: "Error"}, {Value: "loading", Label: "Loading"}}),
-		}).Wrap()
-		control.RadioGroup(c, &s.toastPosition, control.RadioGroupProps{Label: tr(c, "Notification position"), Horizontal: true,
-			Options: localizedOptions(c, []control.Option{{Value: string(overlay.ToastTopLeft), Label: "Top left"}, {Value: string(overlay.ToastTopCenter), Label: "Top center"}, {Value: string(overlay.ToastTopRight), Label: "Top right"}, {Value: string(overlay.ToastBottomLeft), Label: "Bottom left"}, {Value: string(overlay.ToastBottomCenter), Label: "Bottom center"}, {Value: string(overlay.ToastBottomRight), Label: "Bottom right"}}),
-		}).Wrap()
-		ui.Row(c).Wrap().Gap(16).Children(func() {
-			control.Switch(c, &s.toastRich, control.SwitchProps{Label: tr(c, "Rich notification colors"), Size: control.Small})
-			control.Switch(c, &s.toastClose, control.SwitchProps{Label: tr(c, "Show notification close button"), Size: control.Small})
-			control.Switch(c, &s.toastExpand, control.SwitchProps{Label: tr(c, "Expand notifications"), Size: control.Small})
+func (s *State) notificationsPreview() {
+	c := ui.Current()
+	uploadID, result := signalField(&s.toastUploadID), signalField(&s.toastResult)
+	display.Card(func() {
+		s.cardHeader("Notifications", "Stack a few updates, choose a position and try an action.")
+		control.RadioGroup(signalField(&s.toastKind), control.RadioGroupProps{Label: tr("Notification type"), Horizontal: true,
+			Options: localizedOptions([]control.Option{{Value: "normal", Label: "Normal"}, {Value: "success", Label: "Success"}, {Value: "info", Label: "Info"}, {Value: "warning", Label: "Warning"}, {Value: "error", Label: "Error"}, {Value: "loading", Label: "Loading"}}),
+		}).Style(style.Wrap(true))
+		control.RadioGroup(signalField(&s.toastPosition), control.RadioGroupProps{Label: tr("Notification position"), Horizontal: true,
+			Options: localizedOptions([]control.Option{{Value: string(overlay.ToastTopLeft), Label: "Top left"}, {Value: string(overlay.ToastTopCenter), Label: "Top center"}, {Value: string(overlay.ToastTopRight), Label: "Top right"}, {Value: string(overlay.ToastBottomLeft), Label: "Bottom left"}, {Value: string(overlay.ToastBottomCenter), Label: "Bottom center"}, {Value: string(overlay.ToastBottomRight), Label: "Bottom right"}}),
+		}).Style(style.Wrap(true))
+		ui.Row().Style(style.Wrap(true), style.Gap(16)).Children(func() {
+			control.Switch(signalField(&s.toastRich), control.SwitchProps{Label: tr("Rich notification colors"), Size: control.Small})
+			control.Switch(signalField(&s.toastClose), control.SwitchProps{Label: tr("Show notification close button"), Size: control.Small})
+			control.Switch(signalField(&s.toastExpand), control.SwitchProps{Label: tr("Expand notifications"), Size: control.Small})
 		})
-		control.Checkbox(c, &s.toastKeepOpen, tr(c, "Keep open after action"), control.CheckboxProps{})
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			if control.Button(c, tr(c, "Show notification"), control.ButtonProps{Size: control.Small}).Bind(&s.toastShow).Clicked() {
+		control.Checkbox(signalField(&s.toastKeepOpen), tr("Keep open after action"), control.CheckboxProps{})
+		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			control.Button(tr("Show notification"), control.ButtonProps{Size: control.Small}).Ref(&s.toastShow).OnClick(func() {
 				s.toastReturnFocus = &s.toastShow
-				s.toastPreview.Show(ui.Toast{Title: tr(c, notificationTitle(s.toastKind)), Description: tr(c, "Your workspace has a new update."), Type: s.toastKind, Action: "Review"}, overlay.ToastOptions{
-					Cancel: "Later", OnCancel: func() { s.toastResult = "Notification postponed" },
+				s.toastPreview.Show(ui.Toast{Title: tr(notificationTitle(signalField(&s.toastKind).Get())), Description: tr("Your workspace has a new update."), Type: signalField(&s.toastKind).Get(), Action: "Review"}, overlay.ToastOptions{
+					Cancel: "Later", OnCancel: func() { result.Set("Notification postponed") },
 					Action: func(event *overlay.ToastActionEvent) {
-						s.toastResult = "Notification action selected"
-						if s.toastKeepOpen {
+						result.Set("Notification action selected")
+						if signalField(&s.toastKeepOpen).Get() {
 							event.PreventDefault()
 						}
 					},
 				})
-			}
-			if control.Button(c, tr(c, "Stack three updates"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Bind(&s.toastStack).Clicked() {
+			})
+			control.Button(tr("Stack three updates"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Ref(&s.toastStack).OnClick(func() {
 				s.toastReturnFocus = &s.toastStack
 				for i := 1; i <= 3; i++ {
-					s.toastPreview.Show(ui.Toast{Title: fmt.Sprintf(tr(c, "Workspace update %d"), i), Description: tr(c, "A little progress, one step at a time."), Type: "success"})
+					s.toastPreview.Show(ui.Toast{Title: fmt.Sprintf(tr("Workspace update %d"), i), Description: tr("A little progress, one step at a time."), Type: "success"})
 				}
-			}
-			if control.Button(c, tr(c, "Start upload"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Bind(&s.toastStart).Clicked() {
+			})
+			control.Button(tr("Start upload"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Ref(&s.toastStart).OnClick(func() {
 				s.toastReturnFocus = &s.toastStart
-				s.toastUploadID = s.toastPreview.Show(ui.Toast{ID: "gallery-upload", Title: tr(c, "Uploading your file"), Description: tr(c, "You can keep working while this finishes."), Type: "loading"})
-			}
-			if control.Button(c, tr(c, "Complete upload"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Disabled: s.toastUploadID == ""}).Bind(&s.toastComplete).Clicked() {
+				uploadID.Set(s.toastPreview.Show(ui.Toast{ID: "gallery-upload", Title: tr("Uploading your file"), Description: tr("You can keep working while this finishes."), Type: "loading"}))
+			})
+			control.Button(tr("Complete upload"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Disabled(func() bool { return uploadID.Get() == "" }).Ref(&s.toastComplete).OnClick(func() {
 				s.toastReturnFocus = &s.toastStart
-				if s.toastPreview.Update(s.toastUploadID, ui.Toast{Title: tr(c, "Upload complete"), Description: tr(c, "Your file is ready to share."), Type: "success"}) {
-					s.toastResult = "Upload notification updated"
+				if s.toastPreview.Update(uploadID.Peek(), ui.Toast{Title: tr("Upload complete"), Description: tr("Your file is ready to share."), Type: "success"}) {
+					result.Set("Upload notification updated")
 				}
-				s.toastUploadID = ""
-				if s.toastComplete.Focused(c) {
-					s.toastStart.Focus(c)
+				uploadID.Set("")
+				if s.toastComplete.Focused() {
+					s.toastStart.Focus()
 				}
-			}
-			if control.Button(c, tr(c, "Clear preview notifications"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Clicked() {
+			})
+			control.Button(tr("Clear preview notifications"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).OnClick(func() {
 				s.toastPreview.Dismiss("")
 				c.CloseToast("")
-				s.toastUploadID = ""
-			}
+				uploadID.Set("")
+			})
 		})
-		if s.toastResult != "" {
-			ui.Text(c, s.toastResult).Role(ui.RoleStatus).FontSize(14)
-		}
+		ui.Show(func() bool { return result.Get() != "" }, func() {
+			ui.Text(result).Role(ui.RoleStatus).Style(style.FontSize(14))
+		})
 	})
 }
 

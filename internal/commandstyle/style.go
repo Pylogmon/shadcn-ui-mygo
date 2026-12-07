@@ -1,7 +1,6 @@
 package commandstyle
 
 import (
-	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -74,13 +73,16 @@ func Of(style theme.Style) Profile {
 	return p
 }
 
-func (p Profile) ResolvedInputHeight(c *ui.Context) float32 {
-	font := theme.ControlFontSize(c, p.Font, 0)
+func (p Profile) ResolvedInputHeight() float32 {
+	return p.InputHeightForFont(theme.ControlFontSize(p.Font, 0))
+}
+
+func (p Profile) InputHeightForFont(font float32) float32 {
 	return max(p.InputHeight, p.InputHeight+(font-p.Font)*p.Line)
 }
 
-func (p Profile) InputBlockHeight(c *ui.Context) float32 {
-	height := p.ResolvedInputHeight(c) + p.InputInset + p.InputBottom
+func (p Profile) InputBlockHeight() float32 {
+	height := p.ResolvedInputHeight() + p.InputInset + p.InputBottom
 	if p.InputDivider {
 		height++
 	}

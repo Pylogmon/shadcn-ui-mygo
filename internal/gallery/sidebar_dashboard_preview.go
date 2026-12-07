@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -14,8 +15,8 @@ import (
 )
 
 func (p *sidebarCompositionPreviewState) word(english string) string {
-	if p.recipe == "rtl" {
-		if translated := sidebarTranslations[p.language][english]; translated != "" {
+	if signalField(&p.recipe).Get() == "rtl" {
+		if translated := sidebarTranslations[signalField(&p.language).Get()][english]; translated != "" {
 			return translated
 		}
 	}
@@ -24,11 +25,11 @@ func (p *sidebarCompositionPreviewState) word(english string) string {
 
 func (p *sidebarCompositionPreviewState) dashboard(host *desktop.Host, draft *sidebarCompositionDraft, props *navigation.SidebarLayoutProps) {
 	props.Collapse, props.HideRail = navigation.SidebarIcon, false
-	if p.recipe == "rtl" {
+	if signalField(&p.recipe).Get() == "rtl" {
 		props.Variant = navigation.SidebarFloating
 	}
-	props.Header = func(ctx *ui.Context) { p.dashboardTeam(ctx, host, draft) }
-	props.Footer = func(ctx *ui.Context) { p.dashboardAccount(ctx, host, draft) }
+	props.Header = func() { p.dashboardTeam(host, draft) }
+	props.Footer = func() { p.dashboardAccount(host, draft) }
 	plat := navigation.SidebarGroup{Key: "platform", Label: p.word("Platform")}
 	for i, group := range []struct {
 		label    string
@@ -51,14 +52,13 @@ func (p *sidebarCompositionPreviewState) dashboard(host *desktop.Host, draft *si
 	for i := range projects.Items {
 		item := &projects.Items[i]
 		item.Label = p.word(item.Label)
-		if p.recipe != "create-icon" {
+		if signalField(&p.recipe).Get() != "create-icon" {
 			key, title := item.Key, item.Label
-			item.Action = func(ctx *ui.Context) { p.projectMenu(ctx, host, draft, key, title, true) }
-			menu := draft.menus[key+"-actions"]
-			item.ActionOnHover = menu == nil || !menu.open
+			item.Action = func() { p.projectMenu(host, draft, key, title, true) }
+			item.ActionOnHover = true
 		}
 	}
-	if p.recipe != "create-icon" {
+	if signalField(&p.recipe).Get() != "create-icon" {
 		projects.Items = append(projects.Items, navigation.SidebarItem{Key: "more", Label: p.word("More"), Icon: outlined.MoreHoriz(), Button: true})
 	}
 	props.Groups = []navigation.SidebarGroup{plat, projects}
@@ -69,29 +69,35 @@ type sidebarSourceTeam struct {
 	icon            *ui.SVG
 }
 
-func (p *sidebarCompositionPreviewState) dashboardTeam(c *ui.Context, host *desktop.Host, draft *sidebarCompositionDraft) {
+func (p *sidebarCompositionPreviewState) dashboardTeam(host *desktop.Host, draft *sidebarCompositionDraft) {
 	teams := []sidebarSourceTeam{
 		{"acme", p.word("Acme Inc"), p.word("Enterprise"), outlined.ViewSidebar()},
 		{"corp", "Acme Corp.", "Startup", outlined.GraphicEq()},
 		{"evil", "Evil Corp.", "Free", outlined.Apps()},
 	}
-	active := teams[0]
-	for _, team := range teams {
-		if team.key == draft.team && p.recipe != "rtl" {
-			active = team
+	teamKey := signalField(&draft.team)
+	active := func() sidebarSourceTeam {
+		selected := teamKey.Get()
+		for _, team := range teams {
+			if team.key == selected {
+				return team
+			}
 		}
+		return teams[0]
 	}
-	if p.recipe == "rtl" {
-		button := ui.ButtonBase(c).Role(ui.RoleLink)
-		navigation.StyleSidebarMenuButton(c, button, navigation.SidebarMenuButtonProps{Label: active.name, Size: navigation.SidebarItemLarge}, func(ctx *ui.Context) {
-			sidebarIdentity(ctx, draft, active.name, active.plan, false, func(iconCtx *ui.Context) { sidebarTeamIcon(iconCtx, active.icon) })
-		}).FillWidth().MinWidth(0)
-		if draft.state.Collapsed && !draft.state.IsMobile() {
-			button.Size(32, 32).Padding(0).Center()
-		}
-		if button.Clicked() {
-			draft.last = active.name
-		}
+	name := func() string { return active().name }
+	plan := func() string { return active().plan }
+	if signalField(&p.recipe).Get() == "rtl" {
+		team := teams[0]
+		button := ui.ButtonBase().Role(ui.RoleLink)
+		navigation.StyleSidebarMenuButton(button, navigation.SidebarMenuButtonProps{Label: team.name, Size: navigation.SidebarItemLarge}, func() {
+			sidebarIdentity(draft, func() string { return team.name }, func() string { return team.plan }, false, func() { sidebarTeamIcon(team.icon) })
+		}).Style(s.Width(s.Fill), s.MinWidth(0),
+			s.When(func() bool { return draft.state.Collapsed.Get() && !draft.state.IsMobile() },
+				s.Width(32), s.Height(32), s.Padding(0), s.Align(s.Center), s.Justify(s.Center)))
+		button.OnClick(func() {
+			signalField(&draft.last).Set(team.name)
+		})
 		return
 	}
 	var items []overlay.MenuItem
@@ -99,39 +105,40 @@ func (p *sidebarCompositionPreviewState) dashboardTeam(c *ui.Context, host *desk
 		items = append(items, overlay.MenuItem{Key: team.key, Label: team.name, Icon: team.icon, Group: "Teams", Shortcut: fmt.Sprintf("⌘%d", i+1)})
 	}
 	items = append(items, overlay.MenuItem{Separator: true}, overlay.MenuItem{Key: "add", Label: "Add team", Icon: outlined.Add()})
-	selected := p.menu(c, host, draft, "team", active.name, sidebarMenuPlacement(c, draft, true, false), 224, items, func(ctx *ui.Context) {
-		sidebarIdentity(ctx, draft, active.name, active.plan, true, func(iconCtx *ui.Context) { sidebarTeamIcon(iconCtx, active.icon) })
-	})
-	for _, team := range teams {
-		if selected == team.key {
-			draft.team = team.key
-			c.Invalidate()
+	p.menu(host, draft, "team", name(), sidebarMenuPlacement(draft, true, false), 224, items, func() {
+		sidebarIdentity(draft, name, plan, true, func() {
+			ui.DynamicOn(func() *ui.SVG { return active().icon }, sidebarTeamIcon)
+		})
+	}, func(selected string) {
+		for _, team := range teams {
+			if selected == team.key {
+				teamKey.Set(team.key)
+				return
+			}
 		}
-	}
+	}).Label(name)
 }
 
-func sidebarTeamIcon(c *ui.Context, icon *ui.SVG) {
-	tokens := theme.TokensOf(c)
-	ui.Box(c).Size(32, 32).Shrink(0).Radius(tokens.RadiusMD()).Background(tokens.SidebarPrimary).TextColor(tokens.SidebarPrimaryForeground).Center().Children(func() {
-		ui.Icon(c, icon).Size(16, 16).AccessHidden(true)
+func sidebarTeamIcon(icon *ui.SVG) {
+	tokens := theme.TokensOf()
+	ui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Radius(tokens.RadiusMD()), s.Background(tokens.SidebarPrimary), s.TextColor(tokens.SidebarPrimaryForeground), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Icon(icon).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 	})
 }
 
-func sidebarIdentity(c *ui.Context, draft *sidebarCompositionDraft, title, subtitle string, chevron bool, icon func(*ui.Context)) {
-	icon(c)
-	if draft.state.Collapsed && !draft.state.IsMobile() {
-		return
-	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-		ui.Text(c, title).FontSize(14).FontWeight(500).SingleLine()
-		ui.Text(c, subtitle).FontSize(12).SingleLine()
+func sidebarIdentity(draft *sidebarCompositionDraft, title, subtitle func() string, chevron bool, icon func()) {
+	icon()
+	compact := func() bool { return draft.state.Collapsed.Get() && !draft.state.IsMobile() }
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Hidden(compact).AccessHidden(true).Children(func() {
+		ui.Text(title).Style(s.FontSize(14), s.FontWeight(500), s.SingleLine(true))
+		ui.Text(subtitle).Style(s.FontSize(12), s.SingleLine(true))
 	})
 	if chevron {
-		ui.Icon(c, outlined.UnfoldMore()).Size(16, 16).Shrink(0).AccessHidden(true)
+		ui.Icon(outlined.UnfoldMore()).Style(s.Width(16), s.Height(16), s.NoShrink(true)).Hidden(compact).AccessHidden(true)
 	}
 }
 
-func (p *sidebarCompositionPreviewState) dashboardAccount(c *ui.Context, host *desktop.Host, draft *sidebarCompositionDraft) {
+func (p *sidebarCompositionPreviewState) dashboardAccount(host *desktop.Host, draft *sidebarCompositionDraft) {
 	items := []overlay.MenuItem{
 		{Key: "upgrade", Label: p.word("Upgrade to Pro"), Icon: outlined.WorkspacePremium()}, {Separator: true},
 		{Key: "account", Label: p.word("Account"), Icon: outlined.Person()},
@@ -139,9 +146,9 @@ func (p *sidebarCompositionPreviewState) dashboardAccount(c *ui.Context, host *d
 		{Key: "notifications", Label: p.word("Notifications"), Icon: outlined.Notifications()}, {Separator: true},
 		{Key: "logout", Label: p.word("Log out"), Icon: outlined.Logout()},
 	}
-	p.menu(c, host, draft, "account", "shadcn", sidebarMenuPlacement(c, draft, true, true), 224, items, func(ctx *ui.Context) {
-		sidebarIdentity(ctx, draft, "shadcn", "m@example.com", true, func(iconCtx *ui.Context) {
-			display.Avatar(iconCtx, display.AvatarProps{Label: "shadcn", Image: sidebarSourceAvatar, Size: 32, Fallback: "CN", Decorative: true}).Radius(theme.TokensOf(iconCtx).RadiusMD()).Shrink(0)
+	p.menu(host, draft, "account", "shadcn", sidebarMenuPlacement(draft, true, true), 224, items, func() {
+		sidebarIdentity(draft, func() string { return "shadcn" }, func() string { return "m@example.com" }, true, func() {
+			display.Avatar(display.AvatarProps{Label: "shadcn", Image: sidebarSourceAvatar, Size: 32, Fallback: "CN", Decorative: true}).Style(s.Radius(theme.TokensOf().RadiusMD()), s.NoShrink(true))
 		})
 	})
 }

@@ -1,6 +1,7 @@
 package popupstyle
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -91,17 +92,22 @@ func (s Style) Apply(panel ui.Element, t *theme.Tokens, padding, font float32) {
 		alpha = s.DarkRing
 	}
 	ring := t.Foreground.Alpha(alpha)
-	panel.Column().Padding(padding).Gap(s.Gap).Radius(radius).Background(t.Popover).
-		TextColor(t.PopoverForeground).FontSize(font).LineHeight(s.Line).
-		DrawOver(func(p *ui.Painter, r ui.Rect) { p.Stroke(r, ring, radius, 1) })
+	panel.Style(s.Attributes(t, padding, font)).
+		DrawOver(func(p *ui.Painter, r ui.Rect) { p.Border(r, ring, 1, radius) })
+}
+
+func (s Style) Attributes(t *theme.Tokens, padding, font float32) style.Attr {
+	base := style.Of(style.Direction(style.Vertical), style.Padding(padding), style.Gap(s.Gap), style.Radius(t.Radius*s.Radius), style.Background(t.Popover), style.TextColor(t.PopoverForeground), style.FontSize(font), style.LineHeight(s.Line))
+	var shadow style.Attr
 	switch s.Shadow {
 	case 0:
-		panel.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, .1))
+		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: -1, Color: style.RGBA(0, 0, 0, .1)})
 	case 3:
-		panel.Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, .25))
+		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, .25)})
 	case 2:
-		panel.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, .1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, .1))
+		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: style.RGBA(0, 0, 0, .1)})
 	default:
-		panel.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .1))
+		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -1, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 2, Blur: 4, Spread: -2, Color: style.RGBA(0, 0, 0, .1)})
 	}
+	return style.Of(base, shadow)
 }

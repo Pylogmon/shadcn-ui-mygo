@@ -6,11 +6,11 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -18,16 +18,43 @@ import (
 
 type inputGroupCompositionPreviewState struct {
 	sourceRecipePicker
-	values                         map[string]*string
-	feedback, output               map[string]string
+	values                         map[string]*ui.Signal[string]
+	results                        map[string]*ui.Signal[inputGroupResult]
 	copyRevision                   uint64
-	copiedKey, copiedText          string
-	favorites                      map[string]bool
-	secure                         map[string]*bool
+	copied                         *ui.Signal[inputGroupCopy]
+	favorites                      map[string]*ui.Signal[bool]
+	secure                         map[string]*ui.Signal[bool]
 	fileMenu, searchMenu, areaMenu controlCompoundMenu
-	searchTarget, country          string
-	code                           ui.Handle
+	searchTarget, country          *ui.Signal[string]
+	code                           *ui.TextAreaElement
 	tips                           desktop.TooltipGroup
+}
+
+type inputGroupResult struct {
+	feedback, output string
+	submitted        bool
+}
+
+type inputGroupCopy struct{ key, text string }
+
+func (p *inputGroupCompositionPreviewState) result(recipe string) *ui.Signal[inputGroupResult] {
+	if state := p.results[recipe]; state != nil {
+		return state
+	}
+	state := ui.NewSignal(inputGroupResult{})
+	p.results[recipe] = state
+	return state
+}
+
+func (p *inputGroupCompositionPreviewState) feedback(recipe, text string) {
+	p.result(recipe).Update(func(current inputGroupResult) inputGroupResult {
+		current.feedback = text
+		return current
+	})
+}
+
+func (p *inputGroupCompositionPreviewState) submitted(status, text string) {
+	p.result(p.recipe.Peek()).Set(inputGroupResult{feedback: status, output: text, submitted: true})
 }
 
 var inputGroupCompositionRecipes = []control.Option{
@@ -55,16 +82,17 @@ var inputGroupCompositionRecipes = []control.Option{
 	{Value: "create-textarea", Label: "Create: Input Group Textarea"},
 }
 
-func (p *inputGroupCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native, static bool) {
+func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native, static bool) {
 	if p.values == nil {
-		p.values, p.feedback, p.output = map[string]*string{}, map[string]string{}, map[string]string{}
-		p.favorites, p.secure = map[string]bool{}, map[string]*bool{}
-		p.country = "+1"
+		p.values, p.results = map[string]*ui.Signal[string]{}, map[string]*ui.Signal[inputGroupResult]{}
+		p.favorites, p.secure = map[string]*ui.Signal[bool]{}, map[string]*ui.Signal[bool]{}
+		p.copied = ui.NewSignal(inputGroupCopy{})
+		p.country, p.searchTarget = ui.NewSignal("+1"), ui.NewSignal("")
 	}
 	if native != p.native {
 		p.fileMenu, p.searchMenu, p.areaMenu = controlCompoundMenu{}, controlCompoundMenu{}, controlCompoundMenu{}
 		for _, open := range p.secure {
-			*open = false
+			open.Set(false)
 		}
 		if h != nil {
 			for _, key := range []string{"file", "search", "country", "button-secure", "create-secure"} {
@@ -72,360 +100,427 @@ func (p *inputGroupCompositionPreviewState) view(c *ui.Context, h *desktop.Host,
 			}
 		}
 	}
-	p.sourceRecipePicker.view(c, h, native, "source-input-group", "Input Group compositions", "Input Group configuration",
-		"Input Group language", inputGroupCompositionRecipes, func(child *ui.Context) {
-			stack := ui.Column(child).FillWidth().MinWidth(0).MaxWidth(384).AlignSelf(ui.Center).Gap(16)
-			if p.recipe == "textarea" {
-				stack.MaxWidth(448)
+	p.sourceRecipePicker.view(h, native, "source-input-group", "Input Group compositions", "Input Group configuration",
+		"Input Group language", inputGroupCompositionRecipes, func() {
+			stack := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(384), s.AlignSelf(s.Center), s.Gap(16))
+			if signalField(&p.recipe).Get() == "textarea" {
+				stack.Style(s.MaxWidth(448))
 			}
-			stack.Children(func() { p.draw(child, h, static) })
-			if text := p.feedback[p.recipe]; text != "" {
-				ui.Text(child, tr(child, text)).FontSize(13).Role(ui.RoleStatus)
-			}
-			if text, ok := p.output[p.recipe]; ok {
-				ui.Text(child, text).MinWidth(0).Font("monospace").Label(tr(child, "Submitted preview"))
-			}
+			stack.Children(func() { p.draw(h, static) })
+			result := p.result(p.recipe.Peek())
+			window := ui.Current()
+			ui.Show(func() bool { return result.Get().feedback != "" }, func() {
+				ui.Text(func() string { return messages.Format(window.Locale(), result.Get().feedback, nil) }).Style(s.FontSize(13)).Role(ui.RoleStatus)
+			})
+			ui.Show(func() bool { return result.Get().submitted }, func() {
+				ui.Text(func() string { return result.Get().output }).Style(s.MinWidth(0), s.Font("monospace")).Label(tr("Submitted preview"))
+			})
 		})
 }
 
-func (p *inputGroupCompositionPreviewState) value(id, initial string) *string {
-	key := p.recipe + "/" + id
+func (p *inputGroupCompositionPreviewState) value(id, initial string) *ui.Signal[string] {
+	key := signalField(&p.recipe).Get() + "/" + id
 	if value := p.values[key]; value != nil {
 		return value
 	}
-	p.values[key] = &initial
-	return &initial
+	signal := ui.NewSignal(initial)
+	p.values[key] = signal
+	return signal
 }
 
-func (p *inputGroupCompositionPreviewState) input(c *ui.Context, id string, input control.InputProps, group control.InputGroupProps) ui.Element {
+func (p *inputGroupCompositionPreviewState) input(id string, input control.InputProps, group control.InputGroupProps) ui.Element {
+
 	if input.Label == "" {
 		input.Label = input.Placeholder
 	}
-	input.Placeholder, input.Label = tr(c, input.Placeholder), tr(c, input.Label)
+	input.Placeholder, input.Label = tr(input.Placeholder), tr(input.Label)
 	value := p.value(id, "")
-	return control.InputGroup(c.Key(id), group, func() ui.Element { return control.Input(c, value, input) })
+	return control.InputGroup(group, func() ui.Element { return control.Input(value, input) }).Key(id)
 }
 
-func (p *inputGroupCompositionPreviewState) textarea(c *ui.Context, id string, editor control.TextareaProps, group control.InputGroupProps, style func(ui.Element)) ui.Element {
+func (p *inputGroupCompositionPreviewState) textarea(id string, editor control.TextareaProps, group control.InputGroupProps, style func(ui.Element)) ui.Element {
+
 	if editor.Label == "" {
 		editor.Label = editor.Placeholder
 	}
-	editor.Placeholder, editor.Label = tr(c, editor.Placeholder), tr(c, editor.Label)
+	editor.Placeholder, editor.Label = tr(editor.Placeholder), tr(editor.Label)
 	value := p.value(id, "")
-	return control.InputGroup(c.Key(id), group, func() ui.Element {
-		element := control.Textarea(c, value, editor)
+	return control.InputGroup(group, func() ui.Element {
+		element := control.Textarea(value, editor)
 		if style != nil {
 			style(element)
 		}
 		return element
+	}).Key(id)
+}
+
+func inputGroupIcons(icons ...*ui.SVG) func() {
+	return func() {
+		for index, icon := range icons {
+			ui.Icon(icon).Key(index).Style(s.Width(16), s.Height(16)).IgnoreInput(true).AccessHidden(true)
+		}
+	}
+}
+
+func inputGroupAddonButton(label string, icon *ui.SVG) ui.Element {
+	return control.InputGroupButton("", control.ButtonProps{Label: tr(label), Icon: icon, Variant: control.Ghost, Size: control.IconExtraSmall})
+}
+
+func inputGroupSourceField(label, description string, editor func() ui.Element) {
+	control.Field(control.FieldProps{Label: tr(label), Description: tr(description)}, editor)
+}
+
+func (p *inputGroupCompositionPreviewState) spinner(label string, static bool) func() {
+	return func() {
+		if label != "" {
+			ui.Text(tr(label))
+		}
+		display.Spinner(display.SpinnerProps{Static: static, Decorative: true}).IgnoreInput(true)
+	}
+}
+
+func (p *inputGroupCompositionPreviewState) draw(h *desktop.Host, static bool) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
+	case "usage", "demo", "kbd":
+		group := control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search())}
+		if signalField(&p.recipe).Get() == "demo" {
+			group.Suffix = tr("12 results")
+		} else if signalField(&p.recipe).Get() == "kbd" {
+			group.InlineEnd = func() { display.Kbd("⌘K") }
+		}
+		p.input("search", control.InputProps{Placeholder: "Search..."}, group)
+	case "inline-start", "inline-end":
+		placeholder, description := "Search...", "Icon positioned at the start."
+		group := control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search())}
+		password := signalField(&p.recipe).Get() == "inline-end"
+		if password {
+			placeholder, description = "Enter password", "Icon positioned at the end."
+			group.InlineStart, group.InlineEnd = nil, inputGroupIcons(outlined.VisibilityOff())
+		}
+		inputGroupSourceField("Input", description, func() ui.Element {
+			return p.input("inline", control.InputProps{Placeholder: placeholder, Password: password}, group)
+		})
+	case "block-start", "block-end":
+		p.blocks()
+	case "icon":
+		p.input("search", control.InputProps{Placeholder: "Search..."}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search())})
+		p.input("email", control.InputProps{Placeholder: "Enter your email"}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Mail())})
+		p.input("card", control.InputProps{Placeholder: "Card number"}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.CreditCard()), InlineEnd: inputGroupIcons(outlined.Check())})
+		p.input("card-actions", control.InputProps{Placeholder: "Card number"}, control.InputGroupProps{InlineEnd: inputGroupIcons(outlined.Star(), outlined.Info())})
+	case "text":
+		p.input("amount", control.InputProps{Placeholder: "0.00"}, control.InputGroupProps{Prefix: "$", Suffix: "USD"})
+		p.input("domain", control.InputProps{Placeholder: "example.com"}, control.InputGroupProps{Prefix: "https://", Suffix: ".com"})
+		p.input("username", control.InputProps{Placeholder: "Enter your username"}, control.InputGroupProps{Suffix: "@company.com"})
+		p.textarea("message", control.TextareaProps{Placeholder: "Enter your message", MaxLength: 120}, control.InputGroupProps{BlockEnd: func() {
+			remaining := 120 - len(utf16.Encode([]rune(p.value("message", "").Get())))
+			ui.Text(trf("%d characters left", remaining)).Style(s.FontSize(12))
+		}}, nil)
+	case "button":
+		p.buttons(h)
+	case "dropdown":
+		p.dropdowns(h)
+	case "spinner":
+		p.input("searching", control.InputProps{Placeholder: "Searching..."}, control.InputGroupProps{InlineEnd: p.spinner("", static)})
+		p.input("processing", control.InputProps{Placeholder: "Processing..."}, control.InputGroupProps{InlineStart: p.spinner("", static)})
+		p.input("saving", control.InputProps{Placeholder: "Saving changes..."}, control.InputGroupProps{InlineEnd: p.spinner("Saving...", static)})
+		p.input("refreshing", control.InputProps{Placeholder: "Refreshing data..."}, control.InputGroupProps{InlineStart: p.spinner("", static), Suffix: tr("Please wait...")})
+	case "textarea":
+		p.codeEditor("code", 200, true)
+	case "custom":
+		p.textarea("custom", control.TextareaProps{Placeholder: "Autoresize textarea..."}, control.InputGroupProps{BlockEnd: func() {
+			ui.Box().Style(s.Grow(1))
+			p.submit("custom", "Submit", "Draft submitted in preview", nil)
+		}}, nil)
+	case "rtl":
+		p.rtl(static)
+	case "create-basic":
+		p.createBasic()
+	case "create-addons":
+		p.createAddons()
+	case "create-buttons":
+		p.createButtons()
+	case "create-popups":
+		p.createPopups(h)
+	case "create-kbd":
+		p.createKbd(static)
+	case "create-card":
+		p.createCard()
+	case "create-textarea":
+		p.createTextareas()
+	}
+}
+
+func (p *inputGroupCompositionPreviewState) submit(id, label, status string, icon *ui.SVG) {
+	button := control.InputGroupButton(tr(label), control.ButtonProps{Variant: control.Default, Size: control.Small})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if icon != nil {
+		button.Children(func() { ui.Icon(icon).Style(s.Width(14), s.Height(14)).AccessHidden(true) })
+	}
+	button.OnClick(func() {
+		p.submitted(status, p.value(id, "").Get())
 	})
 }
 
-func inputGroupIcons(c *ui.Context, icons ...*ui.SVG) func() {
-	return func() {
-		for index, icon := range icons {
-			ui.Icon(c.Key(index), icon).Size(16, 16).IgnoreInput(true).AccessHidden(true)
-		}
-	}
-}
-
-func inputGroupAddonButton(c *ui.Context, label string, icon *ui.SVG) ui.Element {
-	return control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, label), Icon: icon, Variant: control.Ghost, Size: control.IconExtraSmall})
-}
-
-func inputGroupSourceField(c *ui.Context, label, description string, editor func() ui.Element) {
-	control.Field(c, control.FieldProps{Label: tr(c, label), Description: tr(c, description)}, editor)
-}
-
-func (p *inputGroupCompositionPreviewState) spinner(c *ui.Context, label string, static bool) func() {
-	return func() {
-		if label != "" {
-			ui.Text(c, tr(c, label))
-		}
-		display.Spinner(c, display.SpinnerProps{Static: static, Decorative: true}).IgnoreInput(true)
-	}
-}
-
-func (p *inputGroupCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, static bool) {
-	switch p.recipe {
-	case "usage", "demo", "kbd":
-		group := control.InputGroupProps{InlineStart: inputGroupIcons(c, outlined.Search())}
-		if p.recipe == "demo" {
-			group.Suffix = tr(c, "12 results")
-		} else if p.recipe == "kbd" {
-			group.InlineEnd = func() { display.Kbd(c, "⌘K") }
-		}
-		p.input(c, "search", control.InputProps{Placeholder: "Search..."}, group)
-	case "inline-start", "inline-end":
-		placeholder, description := "Search...", "Icon positioned at the start."
-		group := control.InputGroupProps{InlineStart: inputGroupIcons(c, outlined.Search())}
-		password := p.recipe == "inline-end"
-		if password {
-			placeholder, description = "Enter password", "Icon positioned at the end."
-			group.InlineStart, group.InlineEnd = nil, inputGroupIcons(c, outlined.VisibilityOff())
-		}
-		inputGroupSourceField(c, "Input", description, func() ui.Element {
-			return p.input(c, "inline", control.InputProps{Placeholder: placeholder, Password: password}, group)
-		})
-	case "block-start", "block-end":
-		p.blocks(c)
-	case "icon":
-		p.input(c, "search", control.InputProps{Placeholder: "Search..."}, control.InputGroupProps{InlineStart: inputGroupIcons(c, outlined.Search())})
-		p.input(c, "email", control.InputProps{Placeholder: "Enter your email"}, control.InputGroupProps{InlineStart: inputGroupIcons(c, outlined.Mail())})
-		p.input(c, "card", control.InputProps{Placeholder: "Card number"}, control.InputGroupProps{InlineStart: inputGroupIcons(c, outlined.CreditCard()), InlineEnd: inputGroupIcons(c, outlined.Check())})
-		p.input(c, "card-actions", control.InputProps{Placeholder: "Card number"}, control.InputGroupProps{InlineEnd: inputGroupIcons(c, outlined.Star(), outlined.Info())})
-	case "text":
-		p.input(c, "amount", control.InputProps{Placeholder: "0.00"}, control.InputGroupProps{Prefix: "$", Suffix: "USD"})
-		p.input(c, "domain", control.InputProps{Placeholder: "example.com"}, control.InputGroupProps{Prefix: "https://", Suffix: ".com"})
-		p.input(c, "username", control.InputProps{Placeholder: "Enter your username"}, control.InputGroupProps{Suffix: "@company.com"})
-		p.textarea(c, "message", control.TextareaProps{Placeholder: "Enter your message", MaxLength: 120}, control.InputGroupProps{BlockEnd: func() {
-			remaining := 120 - len(utf16.Encode([]rune(*p.value("message", ""))))
-			ui.Text(c, trf(c, "%d characters left", remaining)).FontSize(12)
-		}}, nil)
-	case "button":
-		p.buttons(c, h)
-	case "dropdown":
-		p.dropdowns(c, h)
-	case "spinner":
-		p.input(c, "searching", control.InputProps{Placeholder: "Searching..."}, control.InputGroupProps{InlineEnd: p.spinner(c, "", static)})
-		p.input(c, "processing", control.InputProps{Placeholder: "Processing..."}, control.InputGroupProps{InlineStart: p.spinner(c, "", static)})
-		p.input(c, "saving", control.InputProps{Placeholder: "Saving changes..."}, control.InputGroupProps{InlineEnd: p.spinner(c, "Saving...", static)})
-		p.input(c, "refreshing", control.InputProps{Placeholder: "Refreshing data..."}, control.InputGroupProps{InlineStart: p.spinner(c, "", static), Suffix: tr(c, "Please wait...")})
-	case "textarea":
-		p.codeEditor(c, "code", 200, true)
-	case "custom":
-		p.textarea(c, "custom", control.TextareaProps{Placeholder: "Autoresize textarea..."}, control.InputGroupProps{BlockEnd: func() {
-			ui.Box(c).Grow(1)
-			p.submit(c, "custom", "Submit", "Draft submitted in preview", nil)
-		}}, nil)
-	case "rtl":
-		p.rtl(c, static)
-	case "create-basic":
-		p.createBasic(c)
-	case "create-addons":
-		p.createAddons(c)
-	case "create-buttons":
-		p.createButtons(c)
-	case "create-popups":
-		p.createPopups(c, h)
-	case "create-kbd":
-		p.createKbd(c, static)
-	case "create-card":
-		p.createCard(c)
-	case "create-textarea":
-		p.createTextareas(c)
-	}
-}
-
-func (p *inputGroupCompositionPreviewState) submit(c *ui.Context, id, label, status string, icon *ui.SVG) {
-	button := control.InputGroupButton(c, tr(c, label), control.ButtonProps{Variant: control.Default, Size: control.Small})
-	if icon != nil {
-		button.Children(func() { ui.Icon(c, icon).Size(14, 14).AccessHidden(true) })
-	}
-	if button.Clicked() {
-		p.feedback[p.recipe], p.output[p.recipe] = status, *p.value(id, "")
-	}
-}
-
-func (p *inputGroupCompositionPreviewState) copy(c *ui.Context, id, text string) {
-	key, recipe := p.recipe+"/"+id, p.recipe
+func (p *inputGroupCompositionPreviewState) copy(id, text string) {
+	c := ui.Current()
+	key, recipe := signalField(&p.recipe).Get()+"/"+id, signalField(&p.recipe).Get()
 	p.copyRevision++
 	revision := p.copyRevision
-	if p.copiedKey == key {
-		p.copiedKey = ""
+	if p.copied.Peek().key == key {
+		p.copied.Set(inputGroupCopy{})
 	}
 	c.WriteClipboardThen(text, func(err error) {
 		if p.copyRevision != revision {
 			return
 		}
 		if err != nil {
-			p.feedback[recipe] = "Copy failed"
+			p.feedback(recipe, "Copy failed")
 			return
 		}
-		p.copiedKey, p.copiedText, p.feedback[recipe] = key, text, "Copied to clipboard"
+		p.copied.Set(inputGroupCopy{key, text})
+		p.feedback(recipe, "Copied to clipboard")
 	})
 }
 
-func (p *inputGroupCompositionPreviewState) copyButton(c *ui.Context, id, text string) {
-	icon := outlined.ContentCopy()
-	if p.copiedKey == p.recipe+"/"+id && p.copiedText == text {
-		icon = outlined.Check()
-	}
-	if inputGroupAddonButton(c, "Copy", icon).Clicked() {
-		p.copy(c, id, text)
-	}
+func (p *inputGroupCompositionPreviewState) copyButton(id string, text func() string) {
+	key := p.recipe.Peek() + "/" + id
+	inputGroupAddonButton("Copy", nil).OnClick(func() { p.copy(id, text()) }).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if p.copied.Get() == (inputGroupCopy{key, text()}) {
+				return outlined.Check()
+			}
+			return outlined.ContentCopy()
+		}).Style(s.Width(14), s.Height(14)).AccessHidden(true)
+	})
 }
 
-func (p *inputGroupCompositionPreviewState) blocks(c *ui.Context) {
-	if p.recipe == "block-start" {
-		inputGroupSourceField(c, "Input", "Header positioned above the input.", func() ui.Element {
-			return p.input(c, "name", control.InputProps{Placeholder: "Enter your name"}, control.InputGroupProps{BlockStart: func() { ui.Text(c, tr(c, "Full Name")) }})
+func (p *inputGroupCompositionPreviewState) blocks() {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if signalField(&p.recipe).Get() == "block-start" {
+		inputGroupSourceField("Input", "Header positioned above the input.", func() ui.Element {
+			return p.input("name", control.InputProps{Placeholder: "Enter your name"}, control.InputGroupProps{BlockStart: func() { ui.Text(tr("Full Name")) }})
 		})
-		inputGroupSourceField(c, "Textarea", "Header positioned above the textarea.", func() ui.Element {
-			return p.textarea(c, "script", control.TextareaProps{Placeholder: inputGroupInitialDraft}, control.InputGroupProps{BlockStart: func() {
-				inputGroupIcons(c, outlined.Code())()
-				ui.Text(c, "script.js").Font("monospace").Grow(1).MinWidth(0)
-				p.copyButton(c, "script", *p.value("script", ""))
-			}}, func(editor ui.Element) { editor.Font("monospace") })
+		inputGroupSourceField("Textarea", "Header positioned above the textarea.", func() ui.Element {
+			return p.textarea("script", control.TextareaProps{Placeholder: inputGroupInitialDraft}, control.InputGroupProps{BlockStart: func() {
+				inputGroupIcons(outlined.Code())()
+				ui.Text("script.js").Style(s.Font("monospace"), s.Grow(1), s.MinWidth(0))
+				p.copyButton("script", p.value("script", "").Get)
+			}}, func(editor ui.Element) { editor.Style(s.Font("monospace")) })
 		})
 		return
 	}
-	inputGroupSourceField(c, "Input", "Footer positioned below the input.", func() ui.Element {
-		return p.input(c, "amount", control.InputProps{Placeholder: "Enter amount"}, control.InputGroupProps{BlockEnd: func() { ui.Text(c, "USD") }})
+	inputGroupSourceField("Input", "Footer positioned below the input.", func() ui.Element {
+		return p.input("amount", control.InputProps{Placeholder: "Enter amount"}, control.InputGroupProps{BlockEnd: func() { ui.Text("USD") }})
 	})
-	p.comment(c, "comment", "Textarea", "Write a comment...", "Post", "Footer positioned below the textarea.", "")
+	p.comment("comment", "Textarea", "Write a comment...", "Post", "Footer positioned below the textarea.", "")
 }
 
-func (p *inputGroupCompositionPreviewState) comment(c *ui.Context, id, label, placeholder, post, description, language string) {
-	inputGroupSourceField(c, label, description, func() ui.Element {
-		return p.textarea(c, id, control.TextareaProps{Placeholder: placeholder, MaxLength: 280}, control.InputGroupProps{BlockEnd: func() {
-			count := fmt.Sprintf("%d/280", len(utf16.Encode([]rune(*p.value(id, "")))))
-			if language == "ar" {
-				count = strings.Map(func(r rune) rune {
+func (p *inputGroupCompositionPreviewState) comment(id, label, placeholder, post, description, language string) {
+	inputGroupSourceField(label, description, func() ui.Element {
+		return p.textarea(id, control.TextareaProps{Placeholder: placeholder, MaxLength: 280}, control.InputGroupProps{BlockEnd: func() {
+			value := p.value(id, "")
+			ui.Text(func() string {
+				count := fmt.Sprintf("%d/280", len(utf16.Encode([]rune(value.Get()))))
+				if language != "ar" {
+					return count
+				}
+				return strings.Map(func(r rune) rune {
 					if r >= '0' && r <= '9' {
 						return r - '0' + '٠'
 					}
 					return r
 				}, count)
-			}
-			ui.Text(c, count).Grow(1).MinWidth(0)
-			p.submit(c, id, post, "Comment posted in preview", nil)
+			}).Style(s.Grow(1), s.MinWidth(0))
+			p.submit(id, post, "Comment posted in preview", nil)
 		}}, nil)
 	})
 }
 
-func (p *inputGroupCompositionPreviewState) buttons(c *ui.Context, h *desktop.Host) {
+func (p *inputGroupCompositionPreviewState) buttons(h *desktop.Host) {
 	const share = "https://x.com/shadcn"
 	p.value("link", share)
-	p.input(c, "link", control.InputProps{Placeholder: share, Label: "Share link", ReadOnly: true}, control.InputGroupProps{InlineEnd: func() {
-		p.copyButton(c, "link", share)
+	p.input("link", control.InputProps{Placeholder: share, Label: "Share link", ReadOnly: true}, control.InputGroupProps{InlineEnd: func() {
+		p.copyButton("link", func() string { return share })
 	}})
-	p.siteInput(c, h, "button-secure").Radius(999)
+	p.siteInput(h, "button-secure").Style(s.Radius(999))
 	search := func() {
-		p.feedback[p.recipe] = "Search submitted in preview"
-		p.output[p.recipe] = *p.value("search", "")
+		p.submitted("Search submitted in preview", p.value("search", "").Get())
 	}
-	p.input(c, "search", control.InputProps{Placeholder: "Type to search...", OnSubmit: func(string) { search() }}, control.InputGroupProps{InlineEnd: func() {
-		if control.InputGroupButton(c, tr(c, "Search"), control.ButtonProps{Variant: control.Secondary}).Clicked() {
+	p.input("search", control.InputProps{Placeholder: "Type to search...", OnSubmit: func(string) { search() }}, control.InputGroupProps{InlineEnd: func() {
+		control.InputGroupButton(tr("Search"), control.ButtonProps{Variant: control.Secondary}).OnClick(func() {
 			search()
-		}
+		})
 	}})
 }
 
-func (p *inputGroupCompositionPreviewState) siteInput(c *ui.Context, h *desktop.Host, id string) ui.Element {
+func (p *inputGroupCompositionPreviewState) siteInput(h *desktop.Host, id string) ui.Element {
 	open := p.secure[id]
 	if open == nil {
-		open = new(bool)
+		open = ui.NewSignal(false)
 		p.secure[id] = open
 	}
-	return p.input(c, id, control.InputProps{Label: "Website URL"}, control.InputGroupProps{InlineStart: func() {
-		anchor := control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Site information"), Variant: control.Secondary,
+	return p.input(id, control.InputProps{Label: "Website URL"}, control.InputGroupProps{InlineStart: func() {
+		anchor := control.InputGroupButton("", control.ButtonProps{Label: tr("Site information"), Variant: control.Secondary,
 			Size: control.IconExtraSmall, Icon: outlined.Info()})
-		if h != nil || anchor.Clicked() {
+		if h != nil {
 			build := desktop.Popover
 			if p.native {
 				build = desktop.NativePopover
 			}
-			err := build(c, h, "source-input-group-"+id, anchor, open, desktop.PopoverProps{Label: tr(c, "Site information"), Width: 280,
-				Placement: mygo.PlacementBottomStart, FitContent: true}, func(child *ui.Context) {
-				ui.Column(child).Gap(5).Children(func() {
-					ui.Text(child, tr(child, "Your connection is not secure.")).FontWeight(500)
-					ui.Text(child, tr(child, "You should not enter any sensitive information on this site."))
+			err := build(h, "source-input-group-"+id, anchor, open, desktop.PopoverProps{Label: tr("Site information"), Width: 280,
+				Placement: mygo.PlacementBottomStart, FitContent: true}, func() {
+				ui.Column().Style(s.Gap(5)).Children(func() {
+					ui.Text(tr("Your connection is not secure.")).Style(s.FontWeight(500))
+					ui.Text(tr("You should not enter any sensitive information on this site."))
 				})
 			})
 			if err != nil {
 				p.popupError = err.Error()
 			}
 		}
-		ui.Text(c, "https://")
+		ui.Text("https://")
 	}, InlineEnd: func() {
-		fill := material.Unfilled
 		favorite := p.favorites[id]
-		if favorite {
-			fill = material.Filled
+		if favorite == nil {
+			favorite = ui.NewSignal(false)
+			p.favorites[id] = favorite
 		}
-		if inputGroupAddonButton(c, "Favorite site toggle", outlined.Star(fill)).Checked(favorite).Clicked() {
-			p.favorites[id] = !favorite
-		}
+		inputGroupAddonButton("Favorite site toggle", nil).Checked(favorite).OnClick(func() {
+			favorite.Set(!favorite.Peek())
+		}).Children(func() {
+			ui.Icon(func() *ui.SVG { return outlined.Star(toggleIconFill(favorite.Get())) }).Style(s.Width(14), s.Height(14)).AccessHidden(true)
+		})
 	}})
 }
 
-func (p *inputGroupCompositionPreviewState) drop(c *ui.Context, h *desktop.Host, state *controlCompoundMenu, id, label, caption string, icon *ui.SVG, options ...string) string {
+func (p *inputGroupCompositionPreviewState) drop(h *desktop.Host, state *controlCompoundMenu, id, label string, caption func() string, icon *ui.SVG, choose func(string), options ...string) {
 	items := make([]overlay.MenuItem, 0, len(options))
 	for _, option := range options {
-		items = append(items, overlay.MenuItem{Key: option, Label: tr(c, option)})
+		items = append(items, overlay.MenuItem{Key: option, Label: tr(option)})
 	}
-	menu := desktop.MenuProps{Label: tr(c, label), Items: items, Width: 176, Placement: mygo.PlacementBottomEnd, Gap: 8}
+	menu := desktop.MenuProps{OnChoose: choose, Label: tr(label), Items: items, Width: 176, Placement: mygo.PlacementBottomEnd, Gap: 8}
 	if id == "country" {
 		menu.Width, menu.Placement, menu.Gap = 72, mygo.PlacementBottomStart, 10
 	}
-	chosen, err := state.popup(c, h, p.native, "source-input-group-"+id, menu, func(anchor ui.Element) {
-		props := control.ButtonProps{Label: tr(c, label), Variant: control.Ghost, Size: control.IconExtraSmall, Icon: icon}
-		if caption != "" {
-			props.Size = control.ExtraSmall
-			props.Icon = nil
-		}
-		control.StyleButton(c, anchor, tr(c, caption), props)
-		if caption != "" && icon != nil {
-			anchor.Children(func() { ui.Icon(c, icon).Size(12, 12).AccessHidden(true) })
-		}
+	err := state.popup(h, p.native, "source-input-group-"+id, menu, func(anchor ui.Element) {
+		styleInputGroupMenuAnchor(anchor, label, caption, icon)
 	})
 	if err != nil {
 		p.popupError = err.Error()
 	}
-	return chosen
 }
 
-func (p *inputGroupCompositionPreviewState) dropdowns(c *ui.Context, h *desktop.Host) {
-	p.input(c, "file", control.InputProps{Placeholder: "Enter file name"}, control.InputGroupProps{InlineEnd: func() {
-		if chosen := p.drop(c, h, &p.fileMenu, "file", "More", "", outlined.MoreHoriz(), "Settings", "Copy path", "Open location"); chosen != "" {
-			p.feedback[p.recipe] = chosen
-			if chosen == "Copy path" {
-				p.copy(c, "file", *p.value("file", ""))
+func styleInputGroupMenuAnchor(anchor ui.Element, label string, caption func() string, icon *ui.SVG) {
+	props := control.ButtonProps{Label: tr(label), Variant: control.Ghost, Size: control.IconExtraSmall, Icon: icon}
+	if caption != nil {
+		props.Size = control.ExtraSmall
+		props.Icon = nil
+	}
+	control.StyleButton(anchor, "", props)
+	if caption != nil {
+		window := ui.Current()
+		anchor.Children(func() {
+			ui.Text(func() string { return messages.Format(window.Locale(), caption(), nil) }).Style(s.SingleLine(true))
+			if icon != nil {
+				ui.Icon(icon).Style(s.Width(12), s.Height(12)).AccessHidden(true)
 			}
-		}
+		})
+	}
+}
+
+func (p *inputGroupCompositionPreviewState) dropdowns(h *desktop.Host) {
+	p.input("file", control.InputProps{Placeholder: "Enter file name"}, control.InputGroupProps{InlineEnd: func() {
+		p.drop(h, &p.fileMenu, "file", "More", nil, outlined.MoreHoriz(), func(chosen string) {
+			p.feedback(p.recipe.Peek(), chosen)
+			if chosen == "Copy path" {
+				p.copy("file", p.value("file", "").Get())
+			}
+		}, "Settings", "Copy path", "Open location")
 	}})
-	p.input(c, "query", control.InputProps{Placeholder: "Enter search query"}, control.InputGroupProps{InlineEnd: func() {
-		caption := p.searchTarget
-		if caption == "" {
-			caption = "Search In..."
+	p.input("query", control.InputProps{Placeholder: "Enter search query"}, control.InputGroupProps{InlineEnd: func() {
+		caption := func() string {
+			if target := p.searchTarget.Get(); target != "" {
+				return target
+			}
+			return "Search In..."
 		}
-		if chosen := p.drop(c, h, &p.searchMenu, "search", "Search target", caption, outlined.ExpandMore(), "Documentation", "Blog Posts", "Changelog"); chosen != "" {
-			p.searchTarget, p.feedback[p.recipe] = chosen, chosen
-		}
+		p.drop(h, &p.searchMenu, "search", "Search target", caption, outlined.ExpandMore(), func(chosen string) {
+			p.searchTarget.Set(chosen)
+			p.feedback(p.recipe.Peek(), chosen)
+		}, "Documentation", "Blog Posts", "Changelog")
 	}})
 }
 
-func (p *inputGroupCompositionPreviewState) codeEditor(c *ui.Context, id string, height float32, run bool) ui.Element {
+func (p *inputGroupCompositionPreviewState) codeEditor(id string, height float32, run bool) ui.Element {
 	style := func(align control.InputGroupAlign, addon ui.Element) {
-		border := theme.TokensOf(c).Border
+		border := theme.TokensOf().Border
 		if align == control.InputGroupBlockStart {
-			addon.InsetShadow(0, -1, 0, 0, border)
+			addon.Style(s.Shadow(s.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: border, Inset: true}))
 		} else if align == control.InputGroupBlockEnd {
-			addon.InsetShadow(0, 1, 0, 0, border)
+			addon.Style(s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: border, Inset: true}))
 		}
 	}
 	value := p.value(id, "")
-	return p.textarea(c, id, control.TextareaProps{Label: "Code editor", Placeholder: inputGroupInitialDraft, Handle: &p.code}, control.InputGroupProps{
+	window := ui.Current()
+	caret := ui.NewSignal([2]int{1, 1})
+	var start, end int
+	backward := false
+	pending, mounted := false, true
+	updateCaret := func() {
+		if pending {
+			return
+		}
+		pending = true
+		window.Post(func() {
+			pending = false
+			if !mounted || p.code == nil || !p.code.Valid() {
+				return
+			}
+			low, high := p.code.TextSelection()
+			// MyGo reports an ordered range. The endpoint that moved is the
+			// caret when the other endpoint remains the selection anchor.
+			if low != start || high != end {
+				backward = low < high && low != start && high == end
+			}
+			start, end = low, high
+			index := end
+			if backward {
+				index = start
+			}
+			line, column := inputGroupCaretPosition(value.Peek(), index)
+			caret.Set([2]int{line, column})
+		})
+	}
+	ui.OnCleanup(func() { mounted = false })
+	ui.Watch(value.Get, func(_, _ string) { updateCaret() })
+	return p.textarea(id, control.TextareaProps{Label: "Code editor", Placeholder: inputGroupInitialDraft, Editor: &p.code}, control.InputGroupProps{
 		StyleAddon: style,
 		BlockStart: func() {
-			inputGroupIcons(c, outlined.Javascript())()
-			ui.Text(c, "script.js").Font("monospace").Grow(1).MinWidth(0)
-			if inputGroupAddonButton(c, "Reset draft", outlined.Refresh()).Clicked() {
-				*value = ""
-			}
-			p.copyButton(c, id, *value)
+			inputGroupIcons(outlined.Javascript())()
+			ui.Text("script.js").Style(s.Font("monospace"), s.Grow(1), s.MinWidth(0))
+			// TODO(mygo 1.0): this handler changes *value, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			inputGroupAddonButton("Reset draft", outlined.Refresh()).OnClick(func() {
+				value.Set("")
+			})
+			p.copyButton(id, value.Get)
 		},
 		BlockEnd: func() {
-			line, column := inputGroupCaret(c, p.code, *value)
-			ui.Text(c, trf(c, "Line %d, Column %d", line, column)).Grow(1).MinWidth(0).FontSize(12)
+			format := tr("Line %d, Column %d")
+			ui.Text(func() string {
+				position := caret.Get()
+				return fmt.Sprintf(format, position[0], position[1])
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12))
 			if run {
-				p.submit(c, id, "Run", "Code preview updated", outlined.KeyboardReturn())
+				p.submit(id, "Run", "Code preview updated", outlined.KeyboardReturn())
 			} else {
-				ui.Text(c, "JavaScript").FontSize(12)
+				ui.Text("JavaScript").Style(s.FontSize(12))
 			}
 		},
-	}, func(editor ui.Element) { editor.MinHeight(height).Font("monospace") })
+	}, func(editor ui.Element) {
+		p.code.OnTextKey(func(ui.TextKey) bool { updateCaret(); return false })
+		editor.Style(s.MinHeight(height), s.Font("monospace")).OnPointer(func(ui.PointerEvent) { updateCaret() })
+	})
 }
 
 type inputGroupRTLWords struct {
@@ -438,10 +533,10 @@ var inputGroupTranslations = map[string]inputGroupRTLWords{
 	"he": {"חפש...", "12 תוצאות", "מחפש...", "שומר...", "שומר שינויים...", "אזור טקסט", "כתוב תגובה...", "פרסם", "כותרת תחתונה ממוקמת מתחת לאזור הטקסט."},
 }
 
-func (p *inputGroupCompositionPreviewState) rtl(c *ui.Context, static bool) {
-	w := inputGroupTranslations[p.language]
-	p.input(c, "search", control.InputProps{Placeholder: w.search}, control.InputGroupProps{InlineStart: inputGroupIcons(c, outlined.Search()), Suffix: w.count}).MaxWidth(320)
-	p.input(c, "searching", control.InputProps{Placeholder: w.searching}, control.InputGroupProps{InlineEnd: p.spinner(c, "", static)})
-	p.input(c, "saving", control.InputProps{Placeholder: w.changes}, control.InputGroupProps{InlineEnd: p.spinner(c, w.saving, static)})
-	p.comment(c, "comment", w.label, w.placeholder, w.post, w.description, p.language)
+func (p *inputGroupCompositionPreviewState) rtl(static bool) {
+	w := inputGroupTranslations[signalField(&p.language).Get()]
+	p.input("search", control.InputProps{Placeholder: w.search}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search()), Suffix: w.count}).Style(s.MaxWidth(320))
+	p.input("searching", control.InputProps{Placeholder: w.searching}, control.InputGroupProps{InlineEnd: p.spinner("", static)})
+	p.input("saving", control.InputProps{Placeholder: w.changes}, control.InputGroupProps{InlineEnd: p.spinner(w.saving, static)})
+	p.comment("comment", w.label, w.placeholder, w.post, w.description, signalField(&p.language).Get())
 }

@@ -7,128 +7,144 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type drawerBodySwipe struct {
-	gesture       drawerBodyGesture
-	ignoreFlingTo time.Time
-	settling      bool
+type drawerDrag struct {
+	ctx                   *ui.Context
+	side                  Placement
+	offset                *ui.Animated
+	dragging              *ui.Signal[bool]
+	allowed               func() bool
+	limit                 func() float32
+	release               func(float32, bool)
+	onBegin, onEnd        func()
+	held                  bool
+	from                  ui.Point
+	start, last, velocity float32
+	sampleAt              time.Time
 }
 
-type drawerBodyScrollKey struct{}
-
-type drawerBodyGesture struct {
-	id                               uint64
-	active, moved, scrolled, claimed bool
-	pendingCrossing                  bool
-	lastY, expectedY                 float32
-	offset, velocity                 float32
-	panAt, movedAt                   time.Time
+func (d *drawerDrag) begin(point ui.Point) {
+	if !d.allowed() {
+		return
+	}
+	d.held, d.from, d.start = true, point, d.offset.Get()
+	d.velocity, d.last, d.sampleAt = 0, 0, d.ctx.Now()
+	if d.onBegin != nil {
+		d.onBegin()
+	}
 }
 
-func (s *drawerBodySwipe) update(c *ui.Context, body ui.Element, scroll *ui.ScrollState, enabled bool) (ended, canceled bool) {
-	g := &s.gesture
-	if !enabled {
-		g.active = false
-		return g.claimed, true
+func (d *drawerDrag) move(point ui.Point) {
+	if !d.held {
+		return
 	}
-	var tracked bool
-	canceled = true
-	for _, touch := range body.Touches() {
-		if !g.active && !g.claimed && touch.Phase == ui.TouchBegan {
-			*g = drawerBodyGesture{id: touch.ID, active: true}
-		}
-		if !g.active || touch.ID != g.id {
-			continue
-		}
-		tracked = touch.Phase < ui.TouchEnded
-		canceled = touch.Phase != ui.TouchEnded
-		g.moved = g.moved || touch.Phase == ui.TouchMoved ||
-			touch.Phase == ui.TouchBegan && (touch.X != touch.StartX || touch.Y != touch.StartY)
-		break
+	if !d.allowed() {
+		d.end(true)
+		return
 	}
-	if tracked {
-		contacts := 0
-		for _, touch := range c.Root().Touches() {
-			if touch.Phase < ui.TouchEnded {
-				contacts++
+	delta := drawerAxis(ui.Point{X: point.X - d.from.X, Y: point.Y - d.from.Y}, d.side)
+	if !d.dragging.Peek() && math.Abs(float64(delta)) < 3 {
+		return
+	}
+	d.dragging.Set(true)
+	now := d.ctx.Now()
+	if delta != d.last {
+		d.velocity = (delta - d.last) / float32(max(time.Millisecond, now.Sub(d.sampleAt)).Seconds())
+		d.last, d.sampleAt = delta, now
+	}
+	d.offset.Jump(max(0, min(d.limit(), d.start+delta)))
+}
+
+func (d *drawerDrag) end(cancel bool) {
+	if !d.held {
+		return
+	}
+	d.held = false
+	if d.onEnd != nil {
+		defer d.onEnd()
+	}
+	if !d.dragging.Peek() {
+		return
+	}
+	velocity := d.velocity
+	if d.ctx.Now().Sub(d.sampleAt) > 100*time.Millisecond {
+		velocity = 0
+	}
+	d.release(velocity, cancel)
+}
+
+func (d *drawerDrag) pointer(event ui.PointerEvent) {
+	if event.Button != 0 {
+		return
+	}
+	switch event.Kind {
+	case ui.PointerPress:
+		d.begin(event.Window)
+	case ui.PointerMove:
+		d.move(event.Window)
+	case ui.PointerRelease:
+		d.end(!d.allowed())
+	case ui.PointerCancel:
+		d.end(true)
+	}
+}
+
+// A vertical touch starts dragging the drawer at the scroll boundary.
+// The scroll view continues to own wheel input and ordinary touch scrolling.
+func bindDrawerBodySwipe(body ui.Element, scroll *ui.ScrollState, drag *drawerDrag, enabled func() bool) {
+	var id uint64
+	var room float32
+	var latest ui.Touch
+	touching, moved, claimed := false, false, false
+	remaining := func() float32 {
+		current := scroll.Y()
+		if drag.side == Top {
+			return scroll.MaxY() - current
+		}
+		return current
+	}
+	move := func(finger ui.Touch) {
+		x, y := body.LocalToWindow(finger.X, finger.Y)
+		point := ui.Point{X: x, Y: y}
+		if !claimed {
+			horizontal, vertical := finger.X-finger.StartX, finger.Y-finger.StartY
+			delta := drawerAxis(ui.Point{X: horizontal, Y: vertical}, drag.side)
+			// The scroll state can catch up after the raw touch reaches
+			// its edge. Only hand off a pan the body itself took.
+			distance := delta - room
+			if distance < 3 || room > 0 && remaining() >= room || delta <= float32(math.Abs(float64(horizontal))) || !enabled() || !drag.allowed() {
+				return
+			}
+			claimed = true
+			drag.begin(point)
+			drag.from.Y -= drawerPoint(distance, drag.side).Y
+		}
+		drag.move(point)
+	}
+	ui.Watch(remaining, func(_, _ float32) {
+		if touching && moved && !claimed {
+			move(latest)
+		}
+	})
+	body.OnTouch(func(finger ui.Touch) {
+		if finger.Phase == ui.TouchBegan {
+			if !touching && enabled() && drag.allowed() {
+				id, touching, moved, claimed = finger.ID, true, false, false
+				room = remaining()
+			}
+			return
+		}
+		if !touching || finger.ID != id {
+			return
+		}
+		switch finger.Phase {
+		case ui.TouchMoved:
+			latest, moved = finger, true
+			move(finger)
+		case ui.TouchEnded, ui.TouchCanceled:
+			touching = false
+			if claimed {
+				drag.end(finger.Phase == ui.TouchCanceled || !drag.allowed())
 			}
 		}
-		if contacts > 1 {
-			tracked, canceled = false, true
-		}
-	}
-	if tracked || !canceled {
-		g.observeScroll(scroll.Y)
-	}
-	g.active = tracked
-	return !tracked && g.claimed, canceled
-}
-
-func (s *drawerBodySwipe) pan(ev ui.InputEvent, scroll *ui.ScrollState, side Placement, shown, closed float32) bool {
-	g := &s.gesture
-	if ev.Kind != ui.InputScroll || ev.Mods != 0 {
-		return false
-	}
-	if ev.Momentum {
-		// The native pan recognizer still sees the release. Its fling
-		// belongs to the drawer once the body handed that gesture over.
-		return ev.Precise && (g.claimed || ev.Time.Before(s.ignoreFlingTo))
-	}
-	s.ignoreFlingTo = time.Time{}
-	if !g.active || !g.moved || !ev.Precise {
-		return false
-	}
-
-	distance := drawerAxis(ui.Point{Y: -ev.DY}, side)
-	y := scroll.Y
-	remaining := y
-	if side == Top {
-		remaining = scroll.MaxY - y
-	}
-	// Input is offered before MyGo applies it to its chosen native
-	// scroller. A Y change since the last pan identifies this body as
-	// that scroller, rather than a nested list or editor.
-	g.observeScroll(y)
-	g.lastY, g.expectedY = y, min(scroll.MaxY, max(0, y+ev.DY))
-	prior := g.panAt
-	g.panAt = ev.Time
-	if !g.claimed {
-		if distance <= remaining || !g.scrolled && remaining <= 0 {
-			return false
-		}
-		distance -= max(0, remaining)
-		g.offset = shown
-		if !g.scrolled {
-			// The first moving packet can cross the edge. Let it scroll
-			// natively and keep the excess until the body's offset confirms
-			// that this packet belonged to it.
-			g.pendingCrossing = true
-		} else {
-			scroll.Y = g.expectedY
-			g.claimed = true
-		}
-	}
-	if distance != 0 {
-		if !prior.IsZero() {
-			seconds := float32(max(16*time.Millisecond, ev.Time.Sub(prior)).Seconds())
-			g.velocity = min(4000, max(-4000, distance/seconds))
-		}
-		g.offset = min(closed, max(0, g.offset+distance))
-		g.movedAt = ev.Time
-	}
-	return g.claimed
-}
-
-func (g *drawerBodyGesture) observeScroll(y float32) {
-	if g.lastY != g.expectedY && y != g.lastY && math.Abs(float64(y-g.expectedY)) <= .125 {
-		g.scrolled = true
-		g.claimed = g.claimed || g.pendingCrossing
-	}
-	g.pendingCrossing = false
-}
-
-func (g drawerBodyGesture) releaseVelocity(now time.Time) float32 {
-	if g.movedAt.IsZero() || now.Sub(g.movedAt) > 100*time.Millisecond {
-		return 0
-	}
-	return g.velocity
+	})
 }

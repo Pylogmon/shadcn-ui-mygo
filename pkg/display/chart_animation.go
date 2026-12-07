@@ -2,8 +2,10 @@ package display
 
 import (
 	"math"
+	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -13,8 +15,7 @@ import (
 // and Begin use the fixed Recharts 3.8.0 family defaults: Bar 400ms/0, Pie and
 // Donut 1500ms/400ms, and Line/Area/Radar/Radial 1500ms/0. Explicit nonpositive
 // Duration completes immediately; negative Begin is zero. Nil Ease uses CSS
-// ease (.25,.1,.25,1), rather than the native cubic ease-out. Ease is evaluated
-// only during the current build and is never retained in state or Draw.
+// ease (.25,.1,.25,1). The mounted animation samples Ease on frames.
 // Reduced motion, Instant, Disabled, a hidden window or an offscreen plot
 // finish at the target. Showing it again does not replay unchanged data.
 type ChartAnimationProps struct {
@@ -24,8 +25,6 @@ type ChartAnimationProps struct {
 }
 
 var chartSourceEase = ui.CubicBezier(.25, .1, .25, 1)
-
-type chartAnimationKey struct{}
 
 // A datum contains only normalized, finite geometry. Its meanings are family
 // specific: rectangle edges; x/y/baseline; pie span; or radial start/end.
@@ -50,9 +49,10 @@ type chartSeriesAnimation struct {
 	active                            bool
 }
 type chartGeometryAnimation struct {
-	family                       ChartKind
-	initialized, visibilityKnown bool
-	series                       []chartSeriesAnimation
+	family      ChartKind
+	initialized bool
+	series      []chartSeriesAnimation
+	sampled     time.Time
 }
 
 func (s *chartGeometryAnimation) Close() error { clear(s.series); s.series = nil; return nil }
@@ -182,12 +182,57 @@ func chartSafeEase(ease ui.Easing, t float64) float64 {
 	return min(1, max(0, v))
 }
 
-func animateChartGeometry(c *ui.Context, owner ui.Element, kind ChartKind, p ChartAnimationProps, plans []chartGeometryPlan) []chartGeometryFrame {
-	return animateChartGeometryWithKey(c, owner, kind, p, plans, chartAnimationKey{})
+type chartClock struct {
+	now  time.Time
+	snap bool
 }
 
-func animateChartGeometryWithKey(c *ui.Context, owner ui.Element, kind ChartKind, p ChartAnimationProps, plans []chartGeometryPlan, key any) []chartGeometryFrame {
-	state := ui.Local(owner, key, func() chartGeometryAnimation { return chartGeometryAnimation{} })
+func chartLiveClock(area ui.Element, read func() *ChartProps, animation *chartGeometryAnimation) (func() chartClock, func()) {
+	c := ui.Current()
+	start := c.Now()
+	visible := area.InView(ui.InViewOptions{})
+	snap := func() bool {
+		p := read()
+		duration, _, _ := chartAnimationSettings(p.Kind, p.Animation)
+		return motion.ReducedIn(c) || p.Animation.Disabled || duration <= 0 || c.WindowHidden().Get()
+	}
+	clock := ui.NewSignal(chartClock{start, ui.Untrack(snap)})
+	first := true
+	delay := time.Duration(0)
+	loop := ui.OnFrame(func(frame ui.Frame) bool {
+		if !animation.active() {
+			return false
+		}
+		if first {
+			first = false
+			delay = frame.Now.Sub(start)
+			return true
+		}
+		settled := snap() || !visible.Get()
+		clock.Set(chartClock{frame.Now.Add(-delay), settled})
+		return !settled
+	})
+	ui.Watch(read, func(_, previous *ChartProps) {
+		if previous != nil {
+			start = animation.sampled
+			first, delay = true, 0
+			clock.Set(chartClock{start, ui.Untrack(snap)})
+		}
+	})
+	ui.Watch(snap, func(stop, _ bool) {
+		if stop {
+			clock.Set(chartClock{c.Now(), true})
+			loop.Stop()
+		}
+	})
+	return clock.Get, loop.Start
+}
+
+func (state *chartGeometryAnimation) active() bool {
+	return slices.ContainsFunc(state.series, func(series chartSeriesAnimation) bool { return series.active })
+}
+
+func (state *chartGeometryAnimation) step(kind ChartKind, p ChartAnimationProps, plans []chartGeometryPlan, clock chartClock) []chartGeometryFrame {
 	// Pie and donut are one source component; changing the hole applies the new
 	// target radius immediately while continuing/interpolating its angle spans.
 	family := kind
@@ -198,7 +243,6 @@ func animateChartGeometryWithKey(c *ui.Context, owner ui.Element, kind ChartKind
 		state.Close()
 		*state = chartGeometryAnimation{}
 	}
-	first := !state.initialized
 	state.initialized = true
 	state.family = family
 	if len(state.series) > len(plans) {
@@ -209,19 +253,10 @@ func animateChartGeometryWithKey(c *ui.Context, owner ui.Element, kind ChartKind
 		state.series = append(state.series, chartSeriesAnimation{})
 	}
 	duration, begin, ease := chartAnimationSettings(kind, p)
-	reduced := motion.Reduced(c) || p.Disabled || duration <= 0
-	hidden := c.WindowHidden()
-	visible := owner.InView()
-	// InView deliberately describes the preceding layout. Probe exactly once
-	// before treating false as offscreen, so a visible first mount still enters.
-	waiting := first && !visible && !reduced && !hidden
-	offscreen := !visible && state.visibilityKnown
-	state.visibilityKnown = true
-	if waiting {
-		c.Invalidate()
-	}
+	reduced := clock.snap || p.Disabled || duration <= 0
 	frames := make([]chartGeometryFrame, len(plans))
-	now := c.Now()
+	now := clock.now
+	state.sampled = now
 	for j, plan := range plans {
 		s := &state.series[j]
 		changed := !chartGeometryEqual(s.target, plan.points)
@@ -257,7 +292,7 @@ func animateChartGeometryWithKey(c *ui.Context, owner ui.Element, kind ChartKind
 				s.current = chartCopyGeometry(s.target)
 			}
 		}
-		if reduced || hidden || offscreen || !chartGeometryDrawable(s.target, kind) {
+		if reduced || !chartGeometryDrawable(s.target, kind) {
 			s.active = false
 			s.current = chartCopyGeometry(s.target)
 			s.from = nil
@@ -285,13 +320,6 @@ func animateChartGeometryWithKey(c *ui.Context, owner ui.Element, kind ChartKind
 				s.reveal = s.fromReveal + (1-s.fromReveal)*s.progress
 			}
 			s.raw = raw
-			if s.active && !waiting {
-				if elapsed < 0 {
-					c.After(-elapsed)
-				} else {
-					c.AnimationFrame()
-				}
-			}
 		}
 		frames[j] = chartGeometryFrame{points: s.current, progress: s.progress, reveal: s.reveal, lineStart: s.lineStart, state: s}
 	}
@@ -441,7 +469,7 @@ func chartPathCoordinates(points []chartGeometryDatum) (xs, ys, base []float32) 
 	return
 }
 
-func drawAnimatedCartesian(painter *ui.Painter, r ui.Rect, frame chartGeometryFrame, isArea bool, color ui.Color) {
+func drawAnimatedCartesian(painter *ui.Painter, r ui.Rect, frame chartGeometryFrame, isArea bool, color style.Color) {
 	drawStyledCartesian(painter, r, frame, isArea, chartCartesianPaint{curve: ChartCurveMonotone, fill: color.Alpha(.2), stroke: color, width: 2})
 }
 
@@ -496,7 +524,7 @@ func drawStyledCartesian(painter *ui.Painter, r ui.Rect, frame chartGeometryFram
 	}
 }
 
-func animatePolarPaint(c *ui.Context, area ui.Element, p ChartProps, paint *polarPaintSnapshot) {
+func animatePolarPaint(state *chartGeometryAnimation, clock chartClock, p ChartProps, paint *polarPaintSnapshot) {
 	var plans []chartGeometryPlan
 	switch p.Kind {
 	case PieChart, DonutChart:
@@ -555,7 +583,7 @@ func animatePolarPaint(c *ui.Context, area ui.Element, p ChartProps, paint *pola
 			plans[j] = chartGeometryPlan{points: points, seeds: seeds}
 		}
 	}
-	frames := animateChartGeometry(c, area, p.Kind, p.Animation, plans)
+	frames := state.step(p.Kind, p.Animation, plans, clock)
 	switch p.Kind {
 	case PieChart, DonutChart:
 		for j := range paint.pies {

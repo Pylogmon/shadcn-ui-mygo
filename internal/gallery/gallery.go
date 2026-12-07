@@ -3,11 +3,13 @@ package gallery
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/chartcatalog"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -18,6 +20,54 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
+
+func newSignalValue[T any](value T) *ui.Signal[T] {
+	return ui.NewSignalFunc(value, func(a, b T) bool { return reflect.DeepEqual(a, b) })
+}
+
+func signalField[T any](value **ui.Signal[T]) *ui.Signal[T] {
+	if *value == nil {
+		var zero T
+		*value = newSignalValue(zero)
+	}
+	return *value
+}
+
+func scrollState(state **ui.ScrollState) *ui.ScrollState {
+	if *state == nil {
+		*state = ui.NewScrollState()
+	}
+	return *state
+}
+
+// timedPreview updates a demo's output when its next scripted step is due.
+func timedPreview(draw func(schedule func(time.Duration))) {
+	c := ui.Current()
+	revision := ui.NewSignal(uint64(0))
+	ui.DynamicOn(revision.Get, func(uint64) {
+		var cancel func()
+		var due time.Time
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+		draw(func(delay time.Duration) {
+			next := c.Now().Add(delay)
+			if cancel != nil && !next.Before(due) {
+				return
+			}
+			if cancel != nil {
+				cancel()
+			}
+			due = next
+			cancel = c.After(max(time.Duration(0), delay), func() {
+				cancel = nil
+				revision.Update(func(value uint64) uint64 { return value + 1 })
+			})
+		})
+	})
+}
 
 type State struct {
 	// OnLocaleChange lets an embedding host apply language changes. By default,
@@ -30,144 +80,157 @@ type State struct {
 	lastSolidMenuAccent theme.MenuAccent
 	// Theme.Mode remains supported for command-line appearance selection.
 	// The creator's Config controls the scoped live preview independently of chrome.
-	Theme                                                                          theme.Controller
-	Config                                                                         Preset
-	Window                                                                         *mygo.Window
-	Popovers                                                                       *desktop.Host
-	Page                                                                           string
-	pendingPreview                                                                 string
-	Name, Email, Bio, Framework, Plan, OTP, Query                                  string
-	Notifications, Marketing, Checked, Bold, Dialog, Sheet, Popover, Menu, Command bool
-	Accordion, Collapsible                                                         bool
-	AccordionTheme, AccordionDisabled                                              bool
-	Slider                                                                         float64
-	SliderRange                                                                    [2]float64
-	SliderBands                                                                    []float64
-	VerticalLevel                                                                  float64
-	WorkspaceLayout, EditorLayout                                                  display.ResizableLayout
-	Menubar                                                                        desktop.MenubarState
-	Sidebar                                                                        navigation.SidebarState
-	Tab, Slide, PageNumber                                                         int
-	Date                                                                           time.Time
-	DateRange                                                                      display.DateRange
-	Table                                                                          display.DataTableState
-	tablePreview                                                                   tablePreviewState
-	tableCompositions                                                              tableCompositionPreviewState
-	nativeSelectCompositions                                                       nativeSelectCompositionPreviewState
-	payments                                                                       paymentsPreviewState
-	dataTableCompositions                                                          dataTableCompositionPreviewState
-	recipes                                                                        recipeCompositionState
-	typedInputs                                                                    typedInputPreviewState
-	colorPicker                                                                    colorPickerPreviewState
-	inputGroups                                                                    inputGroupPreviewState
-	inputGroupCompositions                                                         inputGroupCompositionPreviewState
-	controlCompounds                                                               controlCompoundsPreviewState
-	cardCompositions                                                               cardCompositionPreviewState
-	directionCompositions                                                          directionCompositionPreviewState
-	fieldCompositions                                                              fieldCompositionPreviewState
-	statusCompositions                                                             statusCompositionPreviewState
-	disclosureCompositions                                                         disclosureCompositionPreviewState
-	itemCompositions                                                               itemCompositionPreviewState
-	popupCompositions                                                              popupCompositionPreviewState
-	dropdownCompositions                                                           dropdownCompositionPreviewState
-	contextMenuCompositions                                                        contextMenuCompositionPreviewState
-	menubarCompositions                                                            menubarCompositionPreviewState
-	navigationMenuCompositions                                                     navigationMenuCompositionPreviewState
-	breadcrumbCompositions                                                         breadcrumbCompositionPreviewState
-	paginationCompositions                                                         paginationCompositionPreviewState
-	spinnerCompositions                                                            spinnerCompositionPreviewState
-	skeletonCompositions                                                           skeletonCompositionPreviewState
-	progressCompositions                                                           progressCompositionPreviewState
-	resizableCompositions                                                          resizableCompositionPreviewState
-	avatarCompositions                                                             avatarCompositionPreviewState
-	tooltipCompositions                                                            tooltipCompositionPreviewState
-	calendarCompositions                                                           calendarCompositionPreviewState
-	datePickerCompositions                                                         datePickerCompositionPreviewState
-	separatorCompositions                                                          separatorCompositionPreviewState
-	scrollAreaCompositions                                                         scrollAreaCompositionPreviewState
-	aspectRatioCompositions                                                        aspectRatioCompositionPreviewState
-	badgeCompositions                                                              badgeCompositionPreviewState
-	buttonCompositions                                                             buttonCompositionPreviewState
-	switchCompositions                                                             switchCompositionPreviewState
-	toggleCompositions                                                             toggleCompositionPreviewState
-	toggleGroupCompositions                                                        toggleGroupCompositionPreviewState
-	checkboxCompositions                                                           checkboxCompositionPreviewState
-	radioCompositions                                                              radioCompositionPreviewState
-	textareaCompositions                                                           textareaCompositionPreviewState
-	inputCompositions                                                              inputCompositionPreviewState
-	otpCompositions                                                                otpCompositionPreviewState
-	sliderCompositions                                                             sliderCompositionPreviewState
-	selectCompositions                                                             selectCompositionPreviewState
-	tabsCompositions                                                               tabsCompositionPreviewState
-	dialogCompositions                                                             dialogCompositionPreviewState
-	alertDialogCompositions                                                        alertDialogCompositionPreviewState
-	sheetCompositions                                                              sheetCompositionPreviewState
-	drawerCompositions                                                             drawerCompositionPreviewState
-	commandCompositions                                                            commandCompositionPreviewState
-	baseToastCompositions, sonnerCompositions                                      toastCompositionPreviewState
-	kbdCompositions                                                                kbdCompositionPreviewState
-	typographyCompositions                                                         typographyCompositionPreviewState
-	labelCompositions                                                              labelCompositionPreviewState
-	chartPreview                                                                   chartPreviewState
-	chartCatalogue                                                                 chartcatalog.State
-	comboboxCompound                                                               comboboxCompoundPreviewState
-	comboboxes                                                                     comboboxPreviewState
-	carousels                                                                      carouselPreviewState
-	conversationPreview                                                            conversationPreviewState
-	ConversationComposition                                                        conversationCompositionState
-	Questionnaire                                                                  conversation.QuestionnaireState
-	QuestionnairePreview                                                           questionnairePreviewState
-	questionnaireRecipes                                                           questionnaireRecipesState
-	questionnaireCompositions                                                      questionnaireCompositionPreviewState
-	Trace                                                                          conversation.TraceState
-	undo, redo                                                                     []Preset
-	lastThemeMode                                                                  theme.Mode
-	previewIndex                                                                   int
-	lastPreviewPage                                                                string
-	lastPreviewWidth                                                               float32
-	randomSequence                                                                 uint64
-	designRevision                                                                 uint64
-	importOpen, tokenOpen                                                          bool
-	importText, importError, status                                                string
-	fontError                                                                      string
-	nativeMenuOpen                                                                 bool
-	lineTab, manualTab                                                             int
-	navRoute                                                                       string
-	navigationMenuAction                                                           string
-	sidebarRoute                                                                   string
-	sidebarCompositions                                                            sidebarCompositionPreviewState
-	contentAction, contentProject                                                  string
-	contentPinned, contentDismissed                                                bool
-	formStatus, inviteCode, breadcrumbSelection                                    string
-	websiteName, commandPreviewQuery                                               string
-	formatting                                                                     []string
-	readAccess, writeAccess, quietNotifications                                    bool
-	bioResize                                                                      control.TextareaResizeState
-	loadingStatic, codeWrap, codeCompact                                           bool
-	codeDiff, articleDetails                                                       bool
-	codeLanguage, codeCopied, layoutDraft                                          string
-	codeExample                                                                    display.CodeBlockState
-	codeBlockCompositions                                                          codeBlockCompositionPreviewState
-	traceCompositions                                                              traceCompositionPreviewState
-	markerCompositions                                                             markerCompositionPreviewState
-	attachmentCompositions                                                         attachmentCompositionPreviewState
-	bubbleCompositions                                                             bubbleCompositionPreviewState
-	messageCompositions                                                            messageCompositionPreviewState
-	scrollerCompositions                                                           scrollerCompositionPreviewState
-	articleScroll                                                                  ui.ScrollState
-	toastPreview                                                                   overlay.ToasterState
-	toastKind, toastPosition, toastUploadID, toastResult                           string
-	toastRich, toastClose, toastExpand, toastKeepOpen                              bool
-	toastShow, toastStack, toastStart, toastComplete                               ui.Handle
-	toastPageReturn                                                                ui.Handle
-	toastReturnFocus                                                               *ui.Handle
-	menuStates                                                                     map[string]*creatorMenu
-	pendingMenuAction                                                              string
+	Theme                                                                    theme.Controller
+	Config                                                                   Preset
+	Window                                                                   *mygo.Window
+	Popovers                                                                 *desktop.Host
+	Page                                                                     string
+	pendingPreview                                                           string
+	previewSections                                                          map[string]ui.Element
+	Name, Email, Bio, Framework, Plan, OTP, Query                            *ui.Signal[string]
+	Notifications, Marketing, Checked, Bold, Dialog, Sheet, Popover, Command *ui.Signal[bool]
+	Menu                                                                     bool
+	Accordion, Collapsible                                                   *ui.Signal[bool]
+	AccordionTheme, AccordionDisabled                                        *ui.Signal[bool]
+	Slider                                                                   *ui.Signal[float64]
+	SliderRange                                                              [2]*ui.Signal[float64]
+	SliderBands                                                              *ui.Signal[[]float64]
+	VerticalLevel                                                            *ui.Signal[float64]
+	WorkspaceLayout, EditorLayout                                            *ui.Signal[display.ResizableLayout]
+	Menubar                                                                  desktop.MenubarState
+	Sidebar                                                                  navigation.SidebarState
+	PageNumber                                                               *ui.Signal[int]
+	Tab, Slide                                                               int
+	Date                                                                     *ui.Signal[time.Time]
+	DateRange                                                                *ui.Signal[display.DateRange]
+	Table                                                                    display.DataTableState
+	tablePreview                                                             tablePreviewState
+	tableCompositions                                                        tableCompositionPreviewState
+	nativeSelectCompositions                                                 nativeSelectCompositionPreviewState
+	payments                                                                 paymentsPreviewState
+	dataTableCompositions                                                    dataTableCompositionPreviewState
+	recipes                                                                  recipeCompositionState
+	typedInputs                                                              typedInputPreviewState
+	colorPicker                                                              colorPickerPreviewState
+	inputGroups                                                              inputGroupPreviewState
+	inputGroupCompositions                                                   inputGroupCompositionPreviewState
+	controlCompounds                                                         controlCompoundsPreviewState
+	cardCompositions                                                         cardCompositionPreviewState
+	directionCompositions                                                    directionCompositionPreviewState
+	fieldCompositions                                                        fieldCompositionPreviewState
+	statusCompositions                                                       statusCompositionPreviewState
+	disclosureCompositions                                                   disclosureCompositionPreviewState
+	itemCompositions                                                         itemCompositionPreviewState
+	popupCompositions                                                        popupCompositionPreviewState
+	dropdownCompositions                                                     dropdownCompositionPreviewState
+	contextMenuCompositions                                                  contextMenuCompositionPreviewState
+	menubarCompositions                                                      menubarCompositionPreviewState
+	navigationMenuCompositions                                               navigationMenuCompositionPreviewState
+	breadcrumbCompositions                                                   breadcrumbCompositionPreviewState
+	paginationCompositions                                                   paginationCompositionPreviewState
+	spinnerCompositions                                                      spinnerCompositionPreviewState
+	skeletonCompositions                                                     skeletonCompositionPreviewState
+	progressCompositions                                                     progressCompositionPreviewState
+	resizableCompositions                                                    resizableCompositionPreviewState
+	avatarCompositions                                                       avatarCompositionPreviewState
+	tooltipCompositions                                                      tooltipCompositionPreviewState
+	calendarCompositions                                                     calendarCompositionPreviewState
+	datePickerCompositions                                                   datePickerCompositionPreviewState
+	separatorCompositions                                                    separatorCompositionPreviewState
+	scrollAreaCompositions                                                   scrollAreaCompositionPreviewState
+	aspectRatioCompositions                                                  aspectRatioCompositionPreviewState
+	badgeCompositions                                                        badgeCompositionPreviewState
+	buttonCompositions                                                       buttonCompositionPreviewState
+	switchCompositions                                                       switchCompositionPreviewState
+	toggleCompositions                                                       toggleCompositionPreviewState
+	toggleGroupCompositions                                                  toggleGroupCompositionPreviewState
+	checkboxCompositions                                                     checkboxCompositionPreviewState
+	radioCompositions                                                        radioCompositionPreviewState
+	textareaCompositions                                                     textareaCompositionPreviewState
+	inputCompositions                                                        inputCompositionPreviewState
+	otpCompositions                                                          otpCompositionPreviewState
+	sliderCompositions                                                       sliderCompositionPreviewState
+	selectCompositions                                                       selectCompositionPreviewState
+	tabsCompositions                                                         tabsCompositionPreviewState
+	dialogCompositions                                                       dialogCompositionPreviewState
+	alertDialogCompositions                                                  alertDialogCompositionPreviewState
+	sheetCompositions                                                        sheetCompositionPreviewState
+	drawerCompositions                                                       drawerCompositionPreviewState
+	commandCompositions                                                      commandCompositionPreviewState
+	baseToastCompositions, sonnerCompositions                                toastCompositionPreviewState
+	kbdCompositions                                                          kbdCompositionPreviewState
+	typographyCompositions                                                   typographyCompositionPreviewState
+	labelCompositions                                                        labelCompositionPreviewState
+	chartPreview                                                             chartPreviewState
+	chartCatalogue                                                           chartcatalog.State
+	comboboxCompound                                                         comboboxCompoundPreviewState
+	comboboxes                                                               comboboxPreviewState
+	carousels                                                                carouselPreviewState
+	conversationPreview                                                      conversationPreviewState
+	ConversationComposition                                                  conversationCompositionState
+	Questionnaire                                                            conversation.QuestionnaireState
+	QuestionnairePreview                                                     questionnairePreviewState
+	questionnaireRecipes                                                     questionnaireRecipesState
+	questionnaireCompositions                                                questionnaireCompositionPreviewState
+	Trace                                                                    conversation.TraceState
+	undo, redo                                                               []Preset
+	lastThemeMode                                                            theme.Mode
+	previewIndex                                                             *ui.Signal[int]
+	lastPreviewPage                                                          string
+	lastPreviewWidth                                                         float32
+	randomSequence                                                           uint64
+	designRevision                                                           uint64
+	appearanceChanged                                                        *ui.Signal[uint64]
+	systemDark                                                               *ui.Signal[bool]
+	importOpen, tokenOpen                                                    *ui.Signal[bool]
+	importText                                                               *ui.Signal[string]
+	importError, status                                                      *ui.Signal[string]
+	fontError                                                                string
+	nativeMenuOpen                                                           bool
+	manualTab                                                                *ui.Signal[int]
+	lineTab                                                                  int
+	navRoute                                                                 *ui.Signal[string]
+	navigationMenuAction                                                     *ui.Signal[string]
+	sidebarRoute                                                             *ui.Signal[string]
+	sidebarCompositions                                                      sidebarCompositionPreviewState
+	contentProject                                                           *ui.Signal[string]
+	contentAction                                                            *ui.Signal[string]
+	contentPinned                                                            *ui.Signal[bool]
+	contentDismissed                                                         *ui.Signal[bool]
+	inviteCode                                                               *ui.Signal[string]
+	formStatus, breadcrumbSelection                                          *ui.Signal[string]
+	websiteName, commandPreviewQuery                                         *ui.Signal[string]
+	formatting                                                               *ui.Signal[[]string]
+	readAccess, writeAccess, quietNotifications                              *ui.Signal[bool]
+	bioResize                                                                *ui.Signal[control.TextareaResizeState]
+	loadingStatic, codeWrap, codeCompact                                     *ui.Signal[bool]
+	codeDiff                                                                 *ui.Signal[bool]
+	articleDetails                                                           *ui.Signal[bool]
+	codeLanguage, layoutDraft                                                *ui.Signal[string]
+	codeCopied                                                               *ui.Signal[string]
+	codeExample                                                              display.CodeBlockState
+	codeBlockCompositions                                                    codeBlockCompositionPreviewState
+	traceCompositions                                                        traceCompositionPreviewState
+	markerCompositions                                                       markerCompositionPreviewState
+	attachmentCompositions                                                   attachmentCompositionPreviewState
+	bubbleCompositions                                                       bubbleCompositionPreviewState
+	messageCompositions                                                      messageCompositionPreviewState
+	scrollerCompositions                                                     scrollerCompositionPreviewState
+	articleScroll                                                            *ui.ScrollState
+	toastPreview                                                             overlay.ToasterState
+	toastKind, toastPosition                                                 *ui.Signal[string]
+	toastUploadID, toastResult                                               *ui.Signal[string]
+	toastRich, toastClose, toastExpand, toastKeepOpen                        *ui.Signal[bool]
+	toastShow, toastStack, toastStart, toastComplete                         ui.Element
+	toastPageReturn                                                          ui.Element
+	toastReturnFocus                                                         *ui.Element
+	menuStates                                                               map[string]*creatorMenu
+	pendingMenuAction                                                        string
 }
 
 func New() *State {
 	p := DefaultPreset()
-	return &State{Config: p, Theme: theme.Controller{Mode: p.Appearance, Preset: p.Accent, Radius: p.Radius}, lastThemeMode: p.Appearance, Page: "overview", Name: "Sofia Davis", Email: "sofia@example.com", Framework: "go", Plan: "pro", Slider: 65, SliderRange: [2]float64{25, 75}, SliderBands: []float64{20, 50, 80}, VerticalLevel: 60, Notifications: true, readAccess: true, formatting: []string{"bold"}, Accordion: true, PageNumber: 1, Date: time.Date(2026, 11, 9, 0, 0, 0, 0, time.Local)}
+	return &State{Config: p, Theme: theme.Controller{Mode: p.Appearance, Preset: p.Accent, Radius: p.Radius}, lastThemeMode: p.Appearance, Page: "overview", toastKind: ui.NewSignal("normal"), toastPosition: ui.NewSignal(string(overlay.ToastBottomRight)), Name: ui.NewSignal("Sofia Davis"), Email: ui.NewSignal("sofia@example.com"), Framework: ui.NewSignal("go"), Plan: ui.NewSignal("pro"), Slider: ui.NewSignal(float64(65)), SliderRange: [2]*ui.Signal[float64]{ui.NewSignal(float64(25)), ui.NewSignal(float64(75))}, SliderBands: newSignalValue([]float64{20, 50, 80}), VerticalLevel: ui.NewSignal(float64(60)), Notifications: ui.NewSignal(true), readAccess: ui.NewSignal(true), formatting: newSignalValue([]string{"bold"}), Accordion: ui.NewSignal(true), PageNumber: ui.NewSignal(1), Date: ui.NewSignal(time.Date(2026, 11, 9, 0, 0, 0, 0, time.Local))}
 }
 
 type creatorPage struct {
@@ -187,11 +250,8 @@ var pages = []creatorPage{
 	{Key: "themes", Label: "Colors & themes"},
 }
 
-func (s *State) View(c *ui.Context) {
-	if s.Popovers != nil {
-		s.Popovers.BeginFrame()
-		defer s.Popovers.EndFrame()
-	}
+func (s *State) View() {
+	c := ui.Current()
 	// A command-line mode is an initial application preference, not an undo step.
 	if s.Theme.Mode != s.lastThemeMode {
 		mode := s.Theme.Mode
@@ -203,184 +263,226 @@ func (s *State) View(c *ui.Context) {
 		s.Theme.Mode = mode
 		s.designRevision++
 	}
-	systemDark := c.Theme().Dark
-	if s.Config.ReduceMotion {
-		c.DisableAnimations()
+	if s.previewIndex == nil {
+		s.previewIndex = ui.NewSignal(previewPageIndex(s.Page))
 	}
-	for i, page := range pages {
-		if page.Key == s.Page {
-			s.previewIndex = i
-			break
-		}
-	}
-	preview := s.Config.Tokens(systemDark)
-	chrome := chromeTokens()
-	theme.Scope(c, chrome).Fill().Background(chrome.Background).TextColor(chrome.Foreground).FontSize(13).Children(func() {
-		s.header(c, preview)
-		width, _ := c.Size()
-		compact := width < 980
-		body := ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(20).Gap(20).AlignItems(ui.Stretch)
-		if compact {
-			body.Column().Padding(12).Gap(12)
-		}
-		body.Children(func() {
-			s.customizer(c, compact, preview)
-			theme.FontScope(c, s.previewFonts()).Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-				s.preview(c, preview)
-			})
-		})
-		s.creatorDialogs(c)
+	s.systemDark = ui.NewSignal(c.Theme().Dark)
+	ui.Watch(func() bool { return c.Theme().Dark }, func(dark, _ bool) {
+		s.systemDark.Set(dark)
 	})
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) {
-		s.Redo()
-	} else if c.Shortcut(ui.Cmd, ui.KeyZ) {
-		s.Undo()
+	s.mountCreator()
+	theme.ScopeFrom(s.previewTokens).Children(func() {
+		overlay.ToastProvider(&s.toastPreview, overlay.ToastProviderProps{}, s.notificationViewport)
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() { s.Redo() })
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() { s.Undo() })
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() { signalField(&s.Command).Set(true) })
+}
+
+func previewPageIndex(key string) int {
+	for i, page := range pages {
+		if page.Key == key {
+			return i
+		}
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
-		s.Command = true
+	return 0
+}
+
+func (s *State) selectPreview(key string) {
+	index := previewPageIndex(key)
+	if s.previewIndex == nil {
+		s.previewIndex = ui.NewSignal(index)
+	} else {
+		s.previewIndex.Set(index)
 	}
 }
 
-func (s *State) header(c *ui.Context, preview *theme.Tokens) {
-	t := theme.TokensOf(c)
-	width, _ := c.Size()
-	row := ui.Row(c).Height(58).FillWidth().PaddingX(24).Gap(10).AlignItems(ui.Center).InsetShadow(0, -1, 0, 0, t.Border)
-	if width < 640 {
-		row.PaddingX(12)
+func (s *State) currentPreset() Preset {
+	signalField(&s.appearanceChanged).Get()
+	return s.Config
+}
+
+func (s *State) nativeMenus() bool { return s.currentPreset().NativeMenus }
+
+func (s *State) previewTokens() *theme.Tokens {
+	return s.currentPreset().Tokens(signalField(&s.systemDark).Get())
+}
+
+func (s *State) mountCreator() {
+	size := ui.Current().Size()
+	compact := func() bool { return size.Get().Width < 980 }
+	if s.Config.ReduceMotion {
+		ui.Current().DisableAnimations()
 	}
+	chrome := chromeTokens()
+	theme.ScopeFrom(func() *theme.Tokens {
+		current := *chrome
+		current.ReduceMotion = s.currentPreset().ReduceMotion
+		return &current
+	}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(chrome.Background), mygostyle.TextColor(chrome.Foreground), mygostyle.FontSize(13)).Children(func() {
+		s.header()
+		body := ui.Row().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(20), mygostyle.Gap(20), mygostyle.Align(mygostyle.Stretch))
+		body.Style(mygostyle.When(compact, mygostyle.Direction(mygostyle.Vertical), mygostyle.Padding(12), mygostyle.Gap(12)))
+		body.Children(func() {
+			s.customizer(compact)
+			s.preview()
+		})
+		s.creatorDialogs()
+	})
+}
+
+func (s *State) header() {
+	c := ui.Current()
+	t := theme.TokensOf()
+	size := c.Size()
+	wide := func() bool { return size.Get().Width >= 640 }
+	row := ui.Row().Style(mygostyle.Height(58), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 24, 0, 24), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: t.Border, Inset: true}))
+	row.Style(mygostyle.When(func() bool { return !wide() }, mygostyle.Padding(0, 12, 0, 12)))
 	row.Children(func() {
-		ui.Text(c, "◩").FontSize(25).FontWeight(700)
-		ui.Text(c, "shadcn/ui").FontSize(16).FontWeight(600)
-		if width >= 640 {
-			ui.Text(c, "/").TextColor(t.MutedForeground).Margin(0, 6)
-			ui.Text(c, tr(c, "Create")).FontSize(14).FontWeight(500)
-			display.Badge(c, tr(c, "Native Go"), display.BadgeOutline).AlignSelf(ui.Center)
-		}
-		ui.Box(c).Grow(1)
-		s.languageSwitch(c)
-		if control.Button(c, tr(c, "Search"), control.ButtonProps{Variant: control.Ghost, Size: control.Small, Label: tr(c, "Search components")}).Clicked() {
-			s.Command = true
-		}
-		if control.Button(c, "◐", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Label: tr(c, "Toggle theme")}).Clicked() {
+		ui.Text("◩").Style(mygostyle.FontSize(25), mygostyle.FontWeight(700))
+		ui.Text("shadcn/ui").Style(mygostyle.FontSize(16), mygostyle.FontWeight(600))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		ui.Show(wide, func() {
+			ui.Text("/").Style(mygostyle.TextColor(t.MutedForeground), mygostyle.Margin(0, 6))
+			ui.Text(tr("Create")).Style(mygostyle.FontSize(14), mygostyle.FontWeight(500))
+			display.Badge(tr("Native Go"), display.BadgeOutline).Style(mygostyle.AlignSelf(mygostyle.Center))
+		})
+		ui.Box().Style(mygostyle.Grow(1))
+		s.languageSwitch()
+		control.Button(tr("Search"), control.ButtonProps{Variant: control.Ghost, Size: control.Small, Label: tr("Search components")}).OnClick(func() {
+			signalField(&s.Command).Set(true)
+		})
+		control.Button("◐", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Label: tr("Toggle theme")}).OnClick(func() {
 			p := s.Config
-			if preview.Dark {
+			if s.previewTokens().Dark {
 				p.Appearance = theme.LightMode
 			} else {
 				p.Appearance = theme.DarkMode
 			}
 			_ = s.ApplyPreset(p)
-		}
+		})
 	})
 }
 
-func (s *State) customizer(c *ui.Context, compact bool, preview *theme.Tokens) {
-	t := theme.TokensOf(c)
-	card := ui.Column(c).Width(232).MinHeight(0).Radius(14).Border(1, t.Border).Background(t.Card).Clip()
-	if compact {
-		card.FillWidth().Height(252)
-	}
+func (s *State) customizer(compact func() bool) {
+	c := ui.Current()
+	t := theme.TokensOf()
+	card := ui.Column().Style(mygostyle.Width(232), mygostyle.MinHeight(0), mygostyle.Radius(14), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Background(t.Card), mygostyle.Overflow(mygostyle.Clip))
+	card.Style(mygostyle.When(compact, mygostyle.Width(mygostyle.Fill), mygostyle.Height(252)))
 	card.Children(func() {
-		ui.Row(c).Height(48).FillWidth().PaddingX(14).Gap(6).AlignItems(ui.Center).InsetShadow(0, -1, 0, 0, t.Border).Children(func() {
-			ui.Text(c, tr(c, "Design system")).FontSize(13).FontWeight(600).Grow(1)
-			if control.Button(c, "↶", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Disabled: !s.CanUndo(), Label: tr(c, "Undo design change")}).Clicked() {
+		ui.Row().Style(mygostyle.Height(48), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 14, 0, 14), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: t.Border, Inset: true})).Children(func() {
+			ui.Text(tr("Design system")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.Grow(1))
+			control.Button("↶", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, DisabledSource: func() bool {
+				s.currentPreset()
+				return !s.CanUndo()
+			}, Label: tr("Undo design change")}).OnClick(func() {
 				s.Undo()
-			}
-			if control.Button(c, "↷", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Disabled: !s.CanRedo(), Label: tr(c, "Redo design change")}).Clicked() {
+			})
+			control.Button("↷", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, DisabledSource: func() bool {
+				s.currentPreset()
+				return !s.CanRedo()
+			}, Label: tr("Redo design change")}).OnClick(func() {
 				s.Redo()
-			}
+			})
 		})
-		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(14).Gap(14).Children(func() {
+		ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(14), mygostyle.Gap(14)).Children(func() {
 				styles := theme.Styles()
 				styleChoices := make([]string, len(styles))
 				for i, style := range styles {
 					styleChoices[i] = string(style)
 				}
-				s.choice(c, "Button and input style", string(s.Config.effectiveStyle().Normalized()), styleChoices, func(v string) {
+				s.choice("Button and input style", func(p Preset) string { return string(p.effectiveStyle().Normalized()) }, styleChoices, nil, func(v string) {
 					p := s.Config
 					p.Style, p.ButtonStyle = theme.Style(v), ""
 					_ = s.ApplyPreset(p)
 				})
-				s.choice(c, "Base color", s.Config.Base, baseColors, func(v string) { p := s.Config; p.Base = v; _ = s.ApplyPreset(p) })
-				s.choice(c, "Theme", s.Config.Accent, theme.Presets(), func(v string) { p := s.Config; p.Accent = v; _ = s.ApplyPreset(p) })
-				s.choice(c, "Chart color", s.Config.Chart, theme.Presets(), func(v string) { p := s.Config; p.Chart = v; _ = s.ApplyPreset(p) })
-				display.Separator(c, false)
-				s.choice(c, "Heading", s.Config.HeadingFont, headingFonts, func(v string) { s.setFont(true, v) })
-				s.choice(c, "Font", s.Config.BodyFont, bodyFonts, func(v string) { s.setFont(false, v) })
-				display.Separator(c, false)
+				s.choice("Base color", func(p Preset) string { return p.Base }, baseColors, nil, func(v string) { p := s.Config; p.Base = v; _ = s.ApplyPreset(p) })
+				s.choice("Theme", func(p Preset) string { return p.Accent }, theme.Presets(), nil, func(v string) { p := s.Config; p.Accent = v; _ = s.ApplyPreset(p) })
+				s.choice("Chart color", func(p Preset) string { return p.Chart }, theme.Presets(), nil, func(v string) { p := s.Config; p.Chart = v; _ = s.ApplyPreset(p) })
+				display.Separator(false)
+				s.choice("Heading", func(p Preset) string { return p.HeadingFont }, headingFonts, nil, func(v string) { s.setFont(true, v) })
+				s.choice("Font", func(p Preset) string { return p.BodyFont }, bodyFonts, nil, func(v string) { s.setFont(false, v) })
+				display.Separator(false)
 				radii := make([]string, len(radiusValues))
 				for i, r := range radiusValues {
 					radii[i] = strconv.FormatFloat(float64(r), 'f', -1, 32)
 				}
-				radiusValue := strconv.FormatFloat(float64(s.Config.Radius), 'f', -1, 32)
-				foundRadius := false
-				for _, r := range radii {
-					if r == radiusValue {
-						foundRadius = true
-						break
+				radiusValue := func(p Preset) string { return strconv.FormatFloat(float64(p.Radius), 'f', -1, 32) }
+				radiusOptions := func(p Preset) []string {
+					current := radiusValue(p)
+					for _, radius := range radii {
+						if current == radius {
+							return radii
+						}
 					}
+					return append(append([]string(nil), radii...), current)
 				}
-				if !foundRadius {
-					radii = append(radii, radiusValue)
-				}
-				s.choice(c, "Radius", radiusValue, radii, func(v string) {
+				s.choice("Radius", radiusValue, nil, radiusOptions, func(v string) {
 					r, _ := strconv.ParseFloat(v, 32)
 					p := s.Config
 					p.Radius = float32(r)
 					_ = s.ApplyPreset(p)
 				})
-				s.choice(c, "Appearance", string(s.Config.Appearance), []string{"system", "light", "dark"}, func(v string) { p := s.Config; p.Appearance = theme.Mode(v); _ = s.ApplyPreset(p) })
-				display.Separator(c, false)
-				presentation := "flyout"
-				if s.Config.NativeMenus {
-					presentation = "native"
+				s.choice("Appearance", func(p Preset) string { return string(p.Appearance) }, []string{"system", "light", "dark"}, nil, func(v string) { p := s.Config; p.Appearance = theme.Mode(v); _ = s.ApplyPreset(p) })
+				display.Separator(false)
+				presentation := func(p Preset) string {
+					if p.NativeMenus {
+						return "native"
+					}
+					return "flyout"
 				}
-				s.choice(c, "Menu style", presentation, []string{"flyout", "native"}, func(value string) { p := s.Config; p.NativeMenus = value == "native"; _ = s.ApplyPreset(p) })
-				if !(theme.MenuOptions{Color: s.Config.MenuColor}).ColorIsTranslucent() {
-					s.lastSolidMenuAccent = s.Config.MenuAccent
+				s.choice("Menu style", presentation, []string{"flyout", "native"}, nil, func(value string) { p := s.Config; p.NativeMenus = value == "native"; _ = s.ApplyPreset(p) })
+				s.choice("Menu color", func(p Preset) string { return string(p.MenuColor) }, []string{"default", "inverted", "default-translucent", "inverted-translucent"}, nil, func(value string) { s.setMenuColor(theme.MenuColor(value)) })
+				accentOptions := func(p Preset) []string {
+					if (theme.MenuOptions{Color: p.MenuColor}).ColorIsTranslucent() {
+						return []string{"subtle"}
+					}
+					return []string{"subtle", "bold"}
 				}
-				s.choice(c, "Menu color", string(s.Config.MenuColor), []string{"default", "inverted", "default-translucent", "inverted-translucent"}, func(value string) { s.setMenuColor(theme.MenuColor(value)) })
-				accents := []string{"subtle", "bold"}
-				if (theme.MenuOptions{Color: s.Config.MenuColor}).ColorIsTranslucent() {
-					accents = []string{"subtle"}
-				}
-				s.choice(c, "Menu accent", string(s.Config.MenuAccent), accents, func(value string) { p := s.Config; p.MenuAccent = theme.MenuAccent(value); _ = s.ApplyPreset(p) })
-				s.choiceSwitch(c, "Reduce motion", s.Config.ReduceMotion, func(value bool) { p := s.Config; p.ReduceMotion = value; _ = s.ApplyPreset(p) })
+				s.choice("Menu accent", func(p Preset) string { return string(p.MenuAccent) }, nil, accentOptions, func(value string) { p := s.Config; p.MenuAccent = theme.MenuAccent(value); _ = s.ApplyPreset(p) })
+				s.choiceSwitch("Reduce motion", func(p Preset) bool { return p.ReduceMotion }, func(value bool) { p := s.Config; p.ReduceMotion = value; _ = s.ApplyPreset(p) })
 			})
 		})
-		ui.Column(c).FillWidth().Padding(12).Gap(8).InsetShadow(0, 1, 0, 0, t.Border).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
-				if control.Button(c, tr(c, "Copy preset"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Grow(1).Clicked() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(12), mygostyle.Gap(8), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: t.Border, Inset: true})).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6)).Children(func() {
+				control.Button(tr("Copy preset"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Style(mygostyle.Grow(1)).OnClick(func() {
 					c.WriteClipboardThen(s.ExportPreset(), func(err error) {
 						if err != nil {
-							s.status = "Could not copy preset."
+							signalField(&s.status).Set("Could not copy preset.")
 							return
 						}
-						s.status = "Preset copied"
+						signalField(&s.status).Set("Preset copied")
 					})
-				}
-				if control.Button(c, tr(c, "Open"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr(c, "Open preset")}).Clicked() {
-					s.importOpen = true
-					s.importError = ""
-				}
+				})
+				control.Button(tr("Open"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr("Open preset")}).OnClick(func() {
+					signalField(&s.importOpen).Set(true)
+					signalField(&s.importError).Set("")
+				})
 			})
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
-				if control.Button(c, tr(c, "Shuffle"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr(c, "Randomize design")}).Grow(1).Clicked() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6)).Children(func() {
+				control.Button(tr("Shuffle"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr("Randomize design")}).Style(mygostyle.Grow(1)).OnClick(func() {
 					s.randomSequence++
 					s.Randomize(uint64(c.Now().UnixNano()) ^ s.randomSequence)
-				}
-				if control.Button(c, tr(c, "Reset"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Clicked() {
+				})
+				control.Button(tr("Reset"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).OnClick(func() {
 					s.Reset()
-				}
+				})
 			})
-			anchor := control.Button(c, tr(c, "Inspect theme"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).FillWidth()
-			s.inspector(c, anchor, preview)
-			if s.status != "" {
-				ui.Text(c, tr(c, s.status)).FontSize(11).TextColor(t.MutedForeground).Role(ui.RoleStatus)
+			anchor := control.Button(tr("Inspect theme"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Style(mygostyle.Width(mygostyle.Fill))
+			s.inspector(anchor, s.previewTokens())
+			status := signalField(&s.status)
+			ui.Show(func() bool { return status.Get() != "" }, func() {
+				ui.Text(func() string { return messages.Format(c.Locale(), status.Get(), nil) }).
+					Style(mygostyle.FontSize(11), mygostyle.TextColor(t.MutedForeground)).Role(ui.RoleStatus)
+			})
+			warning := func() string {
+				s.currentPreset()
+				return messages.Format(c.Locale(), s.PresetWarning, nil)
 			}
-			if s.PresetWarning != "" {
-				ui.Text(c, tr(c, s.PresetWarning)).FontSize(11).TextColor(t.Destructive).Role(ui.RoleAlert)
-			}
+			ui.Show(func() bool { return warning() != "" }, func() {
+				ui.Text(warning).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.Destructive)).Role(ui.RoleAlert)
+			})
 		})
 	})
 }
@@ -416,116 +518,133 @@ func choiceLabel(value string) string {
 	}
 	return value
 }
-func (s *State) choice(c *ui.Context, label, value string, values []string, changed func(string)) {
-	t := theme.TokensOf(c)
-	root := ui.Column(c.Key(label)).FillWidth().Gap(6)
-	state := ui.Local(root, "value", func() creatorChoice { return creatorChoice{Value: value, Last: value} })
-	if state.Last != value {
-		state.Value, state.Last = value, value
-	}
+func (s *State) choice(label string, getValue func(Preset) string, values []string, getOptions func(Preset) []string, changed func(string)) {
+	c := ui.Current()
+	t := theme.TokensOf()
+	root := ui.Column().Key(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6))
+	value := ui.NewSignal(getValue(s.Config))
+	ui.Watch(func() string { return getValue(s.currentPreset()) }, func(next, _ string) { value.Set(next) })
 	root.Children(func() {
-		ui.Text(c, tr(c, label)).FontSize(11).FontWeight(500).TextColor(t.MutedForeground)
-		options := make([]control.Option, len(values))
-		for i, v := range values {
-			options[i] = control.Option{Value: v, Label: tr(c, choiceLabel(v))}
-		}
-		props := control.SelectProps{Label: tr(c, label), Options: localizedOptions(c, options), Size: control.Small}
-		var field ui.Element
-		if s.Config.NativeMenus {
-			field = desktop.NativeSelect(c, &state.Value, props)
-		} else {
-			var err error
-			field, err = desktop.Select(c, s.Popovers, "creator-choice:"+label, &state.Value, props)
-			if err != nil {
-				s.popupError(c, err)
+		ui.Text(tr(label)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(500), mygostyle.TextColor(t.MutedForeground))
+		options := ui.NewMemoFunc(func() []control.Option {
+			choices := values
+			if getOptions != nil {
+				choices = getOptions(s.currentPreset())
 			}
-		}
-		field.FillWidth().MinHeight(32).Height(32).FontSize(12)
-		if field.Changed() {
-			state.Last = state.Value
-			changed(state.Value)
-			c.Invalidate()
-		}
+			options := make([]control.Option, len(choices))
+			for i, v := range choices {
+				options[i] = control.Option{Value: v, Label: messages.Format(c.Locale(), choiceLabel(v), nil)}
+			}
+			return options
+		}, func(a, b []control.Option) bool { return reflect.DeepEqual(a, b) })
+		ui.DynamicOn(s.nativeMenus, func(native bool) {
+			props := control.SelectProps{Label: tr(label), OptionsSource: options.Get, Size: control.Small}
+			var field ui.Element
+			if native {
+				field = desktop.NativeSelect(value, props)
+			} else {
+				var err error
+				field, err = previewSelect(s.Popovers, "creator-choice:"+label, value, props)
+				if err != nil {
+					s.popupError(err)
+				}
+			}
+			field.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(32), mygostyle.Height(32), mygostyle.FontSize(12))
+			field.OnChange(func() { changed(value.Peek()) })
+		})
 	})
 }
 
-type creatorChoice struct{ Value, Last string }
-type creatorSwitch struct{ Value, Last bool }
-
-func (s *State) choiceSwitch(c *ui.Context, label string, value bool, changed func(bool)) {
-	root := ui.Column(c.Key(label))
-	state := ui.Local(root, "value", func() creatorSwitch { return creatorSwitch{Value: value, Last: value} })
-	if state.Last != value {
-		state.Value, state.Last = value, value
-	}
-	root.Children(func() {
-		if control.Switch(c, &state.Value, control.SwitchProps{Label: tr(c, label)}).Changed() {
-			state.Last = state.Value
-			changed(state.Value)
-			c.Invalidate()
-		}
+func (s *State) choiceSwitch(label string, getValue func(Preset) bool, changed func(bool)) {
+	value := ui.NewSignal(getValue(s.Config))
+	ui.Watch(func() bool { return getValue(s.currentPreset()) }, func(next, _ bool) { value.Set(next) })
+	ui.Column().Key(label).Children(func() {
+		control.Switch(value, control.SwitchProps{Label: tr(label)}).OnChange(func() { changed(value.Peek()) })
 	})
 }
 
-func (s *State) preview(c *ui.Context, t *theme.Tokens) {
-	theme.MenuScope(c, t, s.Config.MenuOptions()).Grow(1).MinHeight(0).MinWidth(0).Radius(14).Border(1, t.Border).Clip().Background(t.Background).TextColor(t.Foreground).Children(func() {
-		if s.fontError != "" {
-			ui.Text(c, s.fontError).Role(ui.RoleAlert).TextColor(t.Destructive).Padding(12)
+func (s *State) preview() {
+	fonts := ui.NewMemo(func() theme.FontRoles {
+		s.currentPreset()
+		return s.previewFonts()
+	})
+	options := func() theme.MenuOptions { return s.currentPreset().MenuOptions() }
+	tokens := ui.NewMemo(func() theme.Tokens { return *s.previewTokens() })
+	theme.MenuFontScopeFrom(func() *theme.Tokens {
+		t := tokens.Get()
+		return &t
+	}, options, fonts.Get).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.MinWidth(0), mygostyle.Radius(14), mygostyle.BorderWidth(1), mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.BorderColor(func() mygostyle.Color { return tokens.Get().Border }),
+		mygostyle.Background(func() mygostyle.Color { return tokens.Get().Background }),
+		mygostyle.TextColor(func() mygostyle.Color { return tokens.Get().Foreground }),
+	).Children(func() {
+		fontError := func() string {
+			fonts.Get()
+			return s.fontError
 		}
-		var parts ui.TabsParts
+		ui.Show(func() bool { return fontError() != "" }, func() {
+			ui.Text(fontError).Role(ui.RoleAlert).Style(mygostyle.TextColor(func() mygostyle.Color { return tokens.Get().Destructive }), mygostyle.Padding(12))
+		})
 		triggers := make([]ui.Element, len(pages))
-		ui.Row(c).Height(48).FillWidth().InsetShadow(0, -1, 0, 0, t.Border).Background(t.Card).Children(func() {
-			ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
-				parts = ui.TabsBase(c, &s.previewIndex, len(pages))
-				parts.List.Label(tr(c, "Component previews")).Gap(2).PaddingX(12).Height(48).Children(func() {
+		ui.Row().Style(mygostyle.Height(48), mygostyle.Width(mygostyle.Fill),
+			mygostyle.Dynamic(func() mygostyle.Attr {
+				return mygostyle.Shadow(mygostyle.BoxShadow{Y: -1, Color: tokens.Get().Border, Inset: true})
+			}),
+			mygostyle.Background(func() mygostyle.Color { return tokens.Get().Card }),
+		).Children(func() {
+			ui.ScrollView().Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX), mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
+				parts := ui.TabsBase(signalField(&s.previewIndex))
+				parts.List.Label(tr("Component previews")).Style(mygostyle.Gap(2), mygostyle.Padding(0, 12, 0, 12), mygostyle.Height(48)).Children(func() {
 					for i, page := range pages {
-						b := parts.Tab(i).Height(48).PaddingX(11).FontSize(12).TextColor(t.MutedForeground)
-						if i == s.previewIndex {
-							b.TextColor(t.Foreground).InsetShadow(0, -2, 0, 0, t.Primary)
-						}
+						b := parts.Tab().Key(page.Key).Style(mygostyle.Height(48), mygostyle.Padding(0, 11, 0, 11), mygostyle.FontSize(12),
+							mygostyle.Dynamic(func() mygostyle.Attr {
+								t := tokens.Get()
+								if s.previewIndex.Get() == i {
+									return mygostyle.Of(mygostyle.TextColor(t.Foreground), mygostyle.Shadow(mygostyle.BoxShadow{Y: -2, Color: t.Primary, Inset: true}))
+								}
+								return mygostyle.TextColor(t.MutedForeground)
+							}))
 						triggers[i] = b
-						b.Children(func() { ui.Text(c, tr(c, page.Label)).SingleLine() })
+						b.Children(func() { ui.Text(tr(page.Label)).Style(mygostyle.SingleLine(true)) })
 					}
 				})
 			})
 		})
-		s.previewIndex = max(0, min(s.previewIndex, len(pages)-1))
-		s.Page = pages[s.previewIndex].Key
-		triggers[s.previewIndex].Bind(&s.toastPageReturn)
-		width, _ := c.Size()
-		if s.Page != s.lastPreviewPage || width != s.lastPreviewWidth {
-			triggers[s.previewIndex].ScrollIntoView()
-			s.lastPreviewPage = s.Page
-			s.lastPreviewWidth = width
-		}
-		panel := ui.Scroll(c.Key(s.Page)).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label(tr(c, pages[s.previewIndex].Label))
-		panel.LabelledBy(triggers[s.previewIndex])
-		triggers[s.previewIndex].Controls(panel)
-		panel.Children(func() {
-			ui.Column(c).FillWidth().Padding(24).Gap(20).Children(func() {
-				switch s.Page {
-				case "controls":
-					s.controls(c)
-				case "display":
-					s.displays(c)
-				case "content":
-					s.contents(c)
-				case "text-layout":
-					s.textLayout(c)
-				case "overlays":
-					s.overlays(c)
-				case "conversation":
-					s.conversation(c)
-				case "navigation":
-					s.navigationPreview(c)
-				case "themes":
-					s.themes(c)
-				default:
-					s.overview(c)
-				}
+		ui.DynamicOn(signalField(&s.previewIndex).Get, func(index int) {
+			index = max(0, min(index, len(pages)-1))
+			page := pages[index]
+			s.Page = page.Key
+			trigger := triggers[index]
+			s.toastPageReturn = trigger
+			trigger.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			panel := ui.ScrollView().Key(page.Key).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Role(ui.RoleRegion).Label(tr(page.Label))
+			trigger.Controls(panel)
+			panel.Children(func() {
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(24), mygostyle.Gap(20)).Children(func() {
+					switch page.Key {
+					case "controls":
+						s.controls()
+					case "display":
+						s.displays()
+					case "content":
+						s.contents()
+					case "text-layout":
+						s.textLayout()
+					case "overlays":
+						s.overlays()
+					case "conversation":
+						s.conversation()
+					case "navigation":
+						s.navigationPreview()
+					case "themes":
+						s.themes()
+					default:
+						s.overview()
+					}
+				})
 			})
 		})
-		s.previewDialogs(c)
+		s.previewDialogs()
 	})
 }
 
@@ -543,126 +662,156 @@ func creatorPageScore(item overlay.CommandItem, query string) float64 {
 	return score
 }
 
-func (s *State) creatorDialogs(c *ui.Context) {
+func (s *State) creatorDialogs() {
+	c := ui.Current()
 	commands := make([]overlay.CommandItem, len(pages))
 	for i, page := range pages {
 		keywords := []string{page.Label, messages.Format(LocaleChinese, page.Label, nil)}
 		for _, keyword := range page.Keywords {
 			keywords = append(keywords, keyword, messages.Format(LocaleChinese, keyword, nil))
 		}
-		commands[i] = overlay.CommandItem{Key: page.Key, Value: page.Key, Label: tr(c, page.Label), Keywords: keywords}
+		commands[i] = overlay.CommandItem{Key: page.Key, Value: page.Key, Label: tr(page.Label), Keywords: keywords}
 	}
-	if choice := overlay.CommandDialog(c, &s.Command, &s.Query, overlay.CommandProps{Items: commands, Filter: creatorPageScore, Label: tr(c, "Commands"), InputLabel: tr(c, "Search commands"), ListLabel: tr(c, "Command results"), EmptyText: tr(c, "No results found."), Placeholder: tr(c, "Find a preview…")}); choice != "" {
-		s.Page = choice
-		s.pendingPreview = componentSearchTarget(choice, s.Query)
-		s.Command = false
-		c.Invalidate()
-	}
-	overlay.Dialog(c, &s.importOpen, overlay.DialogProps{Title: tr(c, "Open preset"), Description: tr(c, "Paste a Native Go design preset. Changes apply only after validation.")}, func() {
-		control.Textarea(c, &s.importText, control.TextareaProps{Label: tr(c, "Preset JSON"), Placeholder: DefaultPreset().JSON(), MinRows: 8, MaxRows: 12, NoWrap: true, Invalid: s.importError != ""}).FillWidth().Font("monospace")
-		if s.importError != "" {
-			ui.Text(c, s.importError).TextColor(theme.TokensOf(c).Destructive).FontSize(12).Role(ui.RoleAlert)
-		}
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			if control.Button(c, tr(c, "Paste clipboard"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-				if text := c.ReadClipboard(); strings.TrimSpace(text) != "" {
-					s.importText = text
-					s.importError = ""
-				}
+	overlay.CommandDialog(signalField(&s.Command), signalField(&s.Query), overlay.CommandProps{
+		Items: commands, Filter: creatorPageScore, Label: tr("Commands"), InputLabel: tr("Search commands"),
+		ListLabel: tr("Command results"), EmptyText: tr("No results found."), Placeholder: tr("Find a preview…"),
+		OnSelect: func(item overlay.CommandItem) {
+			target := componentSearchTarget(item.Value, signalField(&s.Query).Peek())
+			switch target {
+			case "accordion", "collapsible":
+				s.disclosureCompositions.showFamily(target == "accordion")
+				target = "disclosure"
 			}
-			if control.Button(c, tr(c, "Apply preset"), control.ButtonProps{Size: control.Small}).Clicked() {
-				if err := s.ImportPreset(s.importText); err != nil {
-					s.importError = err.Error()
+			s.pendingPreview = target
+			if item.Value == s.Page {
+				s.scrollToPendingPreview(target, s.previewSections[target])
+			}
+			s.selectPreview(item.Value)
+		},
+	})
+	overlay.Dialog(signalField(&s.importOpen), overlay.DialogProps{Title: tr("Open preset"), Description: tr("Paste a Native Go design preset. Changes apply only after validation.")}, func() {
+		validation := signalField(&s.importError)
+		invalid := func() bool { return validation.Get() != "" }
+		color := theme.TokensOf().Destructive
+		control.Textarea(signalField(&s.importText), control.TextareaProps{
+			Label: tr("Preset JSON"), Placeholder: DefaultPreset().JSON(), MinRows: 8, MaxRows: 12, NoWrap: true,
+		}).Invalid(invalid).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Font("monospace"),
+			mygostyle.When(invalid, mygostyle.BorderColor(color)))
+		ui.Show(invalid, func() {
+			ui.Text(validation).Style(mygostyle.TextColor(color), mygostyle.FontSize(12)).Role(ui.RoleAlert)
+		})
+		ui.Row().Style(mygostyle.Gap(8), mygostyle.Justify(mygostyle.End)).Children(func() {
+			control.Button(tr("Paste clipboard"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
+				if text := c.Clipboard().Text(); strings.TrimSpace(text) != "" {
+					signalField(&s.importText).Set(text)
+					signalField(&s.importError).Set("")
+				}
+			})
+			control.Button(tr("Apply preset"), control.ButtonProps{Size: control.Small}).OnClick(func() {
+				if err := s.ImportPreset(signalField(&s.importText).Get()); err != nil {
+					signalField(&s.importError).Set(err.Error())
 				} else {
-					s.importOpen = false
-					s.importError = ""
-					s.status = "Preset applied"
+					signalField(&s.importOpen).Set(false)
+					signalField(&s.importError).Set("")
+					signalField(&s.status).Set("Preset applied")
 				}
-			}
+			})
 		})
 	})
 }
-func (s *State) previewDialogs(c *ui.Context) {
-	if s.pendingMenuAction != "" {
-		overlay.Toast(c, ui.Toast{Title: tr(c, "Menu action"), Description: tr(c, menuActionLabel(s.pendingMenuAction))})
-		s.pendingMenuAction = ""
-	}
-	overlay.Dialog(c, &s.Dialog, overlay.DialogProps{Title: tr(c, "Edit profile"), Description: tr(c, "Make changes to your profile. Save when you are done.")}, func() {
-		control.Field(c, control.FieldProps{Label: tr(c, "Name")}, func() ui.Element { return control.Input(c, &s.Name, control.InputProps{}) })
-		control.Field(c, control.FieldProps{Label: tr(c, "Email")}, func() ui.Element { return control.Input(c, &s.Email, control.InputProps{}) })
-		if control.Button(c, tr(c, "Save changes"), control.ButtonProps{}).AlignSelf(ui.End).Clicked() {
-			s.Dialog = false
-			overlay.Toast(c, ui.Toast{Title: tr(c, "Profile updated"), Description: tr(c, "Your changes have been saved.")})
-		}
-	})
-	overlay.Sheet(c, &s.Sheet, overlay.SheetProps{Title: tr(c, "Settings"), Description: tr(c, "Your workspace preferences"), Side: overlay.Right}, func() { control.Switch(c, &s.Notifications, control.SwitchProps{Label: tr(c, "Notifications")}) })
-	overlay.ToastProvider(c, &s.toastPreview, overlay.ToastProviderProps{}, func(c *ui.Context) {
-		s.notificationViewport(c)
-	})
+func (s *State) showMenuAction(key string) {
+	s.pendingMenuAction = key
+	label := menuActionLabel(key)
+	signalField(&s.navigationMenuAction).Set(label)
+	s.toastPreview.Show(ui.Toast{Title: tr("Menu action"), Description: tr(label)})
 }
 
-func (s *State) inspector(c *ui.Context, anchor ui.Element, t *theme.Tokens) {
+func (s *State) previewDialogs() {
+
+	overlay.Dialog(signalField(&s.Dialog), overlay.DialogProps{Title: tr("Edit profile"), Description: tr("Make changes to your profile. Save when you are done.")}, func() {
+		control.Field(control.FieldProps{Label: tr("Name")}, func() ui.Element { return control.Input(signalField(&s.Name), control.InputProps{AutoFocus: true}) })
+		control.Field(control.FieldProps{Label: tr("Email")}, func() ui.Element { return control.Input(signalField(&s.Email), control.InputProps{}) })
+		control.Button(tr("Save changes"), control.ButtonProps{}).Style(mygostyle.AlignSelf(mygostyle.End)).OnClick(func() {
+			signalField(&s.Dialog).Set(false)
+			overlay.Toast(ui.Toast{Title: tr("Profile updated"), Description: tr("Your changes have been saved.")})
+		})
+	})
+	overlay.Sheet(signalField(&s.Sheet), overlay.SheetProps{Title: tr("Settings"), Description: tr("Your workspace preferences"), Side: overlay.Right}, func() { control.Switch(signalField(&s.Notifications), control.SwitchProps{Label: tr("Notifications")}) })
+}
+
+func (s *State) inspector(anchor ui.Element, _ *theme.Tokens) {
 	if s.Popovers == nil {
-		if anchor.Clicked() {
-			s.popupError(c, fmt.Errorf("this preview has no desktop window"))
-		}
+		anchor.OnClick(func() {
+			s.popupError(fmt.Errorf("this preview has no desktop window"))
+		})
 		return
 	}
-	revision := s.designRevision
-	if t.Dark {
-		revision ^= 1 << 63
+	native, tokens := s.nativeMenus, s.previewTokens
+	p := desktop.PopoverProps{
+		Label: tr("Theme tokens"), Placement: mygo.PlacementRightStart,
+		Width: 360, Height: 420, FitContent: true, SystemStyleSource: native,
 	}
-	p := desktop.PopoverProps{Label: tr(c, "Theme tokens"), Placement: mygo.PlacementRightStart, Width: 360, Height: 420, FitContent: true, Revision: revision}
-	var err error
-	if s.Config.NativeMenus {
-		err = desktop.NativePopover(c, s.Popovers, "theme-inspector", anchor, &s.tokenOpen, p, func(child *ui.Context) { s.nativeInspectorContent(child, t) })
-	} else {
-		err = desktop.Popover(c, s.Popovers, "theme-inspector", anchor, &s.tokenOpen, p, func(child *ui.Context) { s.inspectorContent(child, t) })
-	}
-	if err != nil {
-		s.tokenOpen = false
-		s.popupError(c, err)
-	}
-}
-func (s *State) popupError(c *ui.Context, err error) {
-	overlay.Toast(c, ui.Toast{Title: tr(c, "Could not open popup"), Description: tr(c, err.Error()), Type: "error"})
-}
-func (s *State) nativeInspectorContent(c *ui.Context, t *theme.Tokens) {
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		ui.Text(c, tr(c, "Theme tokens")).FontSize(16).FontWeight(600)
-		for _, v := range []struct {
-			name  string
-			color ui.Color
-		}{{"Background", t.Background}, {"Foreground", t.Foreground}, {"Primary", t.Primary}, {"Muted", t.Muted}, {"Border", t.Border}, {"Chart 1", t.Chart1}} {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(24, 24).Radius(5).Background(v.color)
-				ui.Text(c, tr(c, v.name)).Grow(1)
-				ui.Text(c, fmt.Sprintf("#%02x%02x%02x", v.color.R, v.color.G, v.color.B)).Font("monospace").FontSize(11)
-			})
-		}
-		if ui.Button(c, tr(c, "Copy preset")).Clicked() {
-			c.WriteClipboard(s.ExportPreset())
-		}
+	err := desktop.Popover(s.Popovers, "theme-inspector", anchor, signalField(&s.tokenOpen), p, func() {
+		s.inspectorContent(tokens, native())
 	})
+	if err != nil {
+		signalField(&s.tokenOpen).Set(false)
+		s.popupError(err)
+	}
 }
 
-func (s *State) inspectorContent(c *ui.Context, t *theme.Tokens) {
-	theme.FontScope(c, s.previewFonts()).FillWidth().Children(func() {
-		theme.MenuScope(c, t, s.Config.MenuOptions()).FillWidth().Padding(16).Gap(12).Background(t.Background).TextColor(t.Foreground).Children(func() {
-			s.cardHeader(c, "Theme tokens", "Your current preview colors.")
-			for _, v := range []struct {
-				name  string
-				color ui.Color
-			}{{"Background", t.Background}, {"Foreground", t.Foreground}, {"Primary", t.Primary}, {"Muted", t.Muted}, {"Border", t.Border}, {"Chart 1", t.Chart1}} {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(24, 24).Radius(5).Background(v.color).Border(1, t.Border)
-					ui.Text(c, tr(c, v.name)).Grow(1).FontSize(12)
-					ui.Text(c, fmt.Sprintf("#%02x%02x%02x", v.color.R, v.color.G, v.color.B)).Font("monospace").FontSize(11).TextColor(t.MutedForeground)
-				})
-			}
-			if control.Button(c, tr(c, "Copy preset"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).FillWidth().Clicked() {
-				c.WriteClipboard(s.ExportPreset())
-			}
+func (s *State) popupError(err error) {
+	overlay.Toast(ui.Toast{Title: tr("Could not open popup"), Description: tr(err.Error()), Type: "error"})
+}
+
+func (s *State) inspectorContent(tokens func() *theme.Tokens, native bool) {
+	c := ui.Current()
+	copyPreset := func() { c.WriteClipboard(s.ExportPreset()) }
+	rows := func() {
+		for _, item := range []struct {
+			name  string
+			color func(*theme.Tokens) mygostyle.Color
+		}{
+			{"Background", func(t *theme.Tokens) mygostyle.Color { return t.Background }},
+			{"Foreground", func(t *theme.Tokens) mygostyle.Color { return t.Foreground }},
+			{"Primary", func(t *theme.Tokens) mygostyle.Color { return t.Primary }},
+			{"Muted", func(t *theme.Tokens) mygostyle.Color { return t.Muted }},
+			{"Border", func(t *theme.Tokens) mygostyle.Color { return t.Border }},
+			{"Chart 1", func(t *theme.Tokens) mygostyle.Color { return t.Chart1 }},
+		} {
+			ui.Row().Style(mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
+				color := func() mygostyle.Color { return item.color(tokens()) }
+				swatch := ui.Box().Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.Radius(5), mygostyle.Background(color))
+				name := ui.Text(tr(item.name)).Style(mygostyle.Grow(1))
+				value := ui.Text(func() string {
+					current := color()
+					return fmt.Sprintf("#%02x%02x%02x", current.R, current.G, current.B)
+				}).Style(mygostyle.Font("monospace"), mygostyle.FontSize(11))
+				if !native {
+					swatch.Style(mygostyle.BorderWidth(1), mygostyle.BorderColor(func() mygostyle.Color { return tokens().Border }))
+					name.Style(mygostyle.FontSize(12))
+					value.Style(mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
+				}
+			})
+		}
+	}
+	if native {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(12)).Children(func() {
+			ui.Text(tr("Theme tokens")).Style(mygostyle.FontSize(16), mygostyle.FontWeight(600))
+			rows()
+			ui.Button(tr("Copy preset")).OnClick(copyPreset)
 		})
+		return
+	}
+	theme.MenuFontScopeFrom(tokens, func() theme.MenuOptions { return s.currentPreset().MenuOptions() }, func() theme.FontRoles {
+		s.currentPreset()
+		return s.previewFonts()
+	}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(16), mygostyle.Gap(12),
+		mygostyle.Background(func() mygostyle.Color { return tokens().Background }),
+		mygostyle.TextColor(func() mygostyle.Color { return tokens().Foreground })).Children(func() {
+		s.cardHeader("Theme tokens", "Your current preview colors.")
+		rows()
+		control.Button(tr("Copy preset"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).
+			Style(mygostyle.Width(mygostyle.Fill)).OnClick(copyPreset)
 	})
 }

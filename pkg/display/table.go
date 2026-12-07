@@ -5,11 +5,9 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // TableColumn sizes a shared static column. Width is its preferred width;
@@ -18,13 +16,16 @@ import (
 type TableColumn struct {
 	Key                       string
 	Width, MinWidth, MaxWidth float32
-	Align                     ui.Align
+	Align                     s.Alignment
 }
 
 type TableOptions struct {
 	Label, Description string
 	Columns            []TableColumn
-	MinWidth           float32
+	// ColumnsSource and SectionsSource provide live descriptions when set.
+	ColumnsSource  func() []TableColumn
+	SectionsSource func() []TableSection
+	MinWidth       float32
 	// Scroll is caller-owned horizontal position. Nil uses MyGo's local scroll.
 	Scroll *ui.ScrollState
 }
@@ -33,14 +34,14 @@ type TableOptions struct {
 // actual native controls in the keyed cell; it is never called to measure it.
 type TableCellProps struct {
 	Key, Text string
-	Content   func(*ui.Context)
+	Content   func()
 	// Style configures the actual native cell after its source defaults. It
 	// runs once during the current build; do not retain the Element.
 	Style   func(ui.Element)
 	ColSpan int
 	// RowSpan covers consecutive rows in this section. Zero uses one row.
 	RowSpan int
-	Align   *ui.Align
+	Align   *s.Alignment
 	// Checkbox is the public equivalent of CSS :has([role=checkbox]): it
 	// removes physical right padding, including in RTL. MyGo exposes no
 	// descendant-role query; set this when custom content contains a checkbox.
@@ -53,11 +54,14 @@ type TableRowProps struct {
 	Key      string
 	Cells    []TableCellProps
 	Selected bool
+	// SelectedState provides live selection when supplied.
+	SelectedState func() bool
 	// Style configures the live native row before its cells are built.
 	Style func(ui.Element)
 	// Expanded follows a child control's aria-expanded state for the source's
 	// :has([aria-expanded=true]) background. The child owns its AX action.
-	Expanded *bool
+	Expanded      *bool
+	ExpandedState func() bool
 }
 
 type TableSection struct {
@@ -123,71 +127,14 @@ type tableIdentity struct {
 	Ordinal int
 }
 type tableCellIdentity struct{ Section, Row, Cell tableIdentity }
-type tableLayoutKey struct{}
-type tableCaptionMeasureKey struct{}
 type tableLayout struct {
-	viewportWidth float32
-	captionWidth  float32
-	widths        map[tableCellIdentity]float32
-	rowHeights    map[tableRowIdentity]float32
-	spanHeights   map[tableCellIdentity]float32
-	primed        bool
+	widths      map[tableCellIdentity]float32
+	rowHeights  map[tableRowIdentity]float32
+	spanHeights map[tableCellIdentity]float32
+	revision    *ui.Signal[uint64]
 }
 
-type tableProbeCoordinatorKey struct{}
-type tableProbeSentinelKey struct{ layout *tableLayout }
-type tableProbeCoordinator struct {
-	wave       *tableProbeWave
-	correction bool
-}
-type tableProbeWave struct {
-	seen     map[*tableLayout]bool
-	drawn    bool
-	followup bool
-}
-
-// All static tables in one window share a post-layout correction wave. A
-// callback in the window overlay paints even when its table is clipped out;
-// it carries no drawing, input or accessibility content. A repeated table
-// before painting marks another native build pass, and invalidates callbacks
-// from the abandoned pass. Only the latest wave may request one follow-up.
-func tableProbe(c *ui.Context, layout *tableLayout, captionMeasure ui.Element) {
-	coordinator := ui.Local(c.Root(), tableProbeCoordinatorKey{}, func() tableProbeCoordinator { return tableProbeCoordinator{} })
-	wave := coordinator.wave
-	if wave == nil || wave.drawn || wave.seen[layout] {
-		wave = &tableProbeWave{seen: map[*tableLayout]bool{}, followup: !coordinator.correction}
-		coordinator.wave = wave
-	}
-	wave.seen[layout] = true
-	if !layout.primed {
-		layout.primed = true
-		wave.followup = true
-	}
-	services := c.Services()
-	ui.Overlay(c, func() {
-		ui.Box(c).Key(tableProbeSentinelKey{layout}).Absolute().Left(0).Top(0).Size(1, 1).
-			Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true).PassThrough().
-			Draw(func(_ *ui.Painter, _ ui.Rect) {
-				if coordinator.wave != wave {
-					return
-				}
-				if captionMeasure.Valid() {
-					if width := captionMeasure.LayoutBounds().W; tableFinite(width) && math.Abs(float64(layout.captionWidth-width)) > .1 {
-						layout.captionWidth = width
-						services.Invalidate()
-					}
-				}
-				if wave.drawn {
-					return
-				}
-				wave.drawn = true
-				coordinator.correction = wave.followup
-				if wave.followup {
-					services.Invalidate()
-				}
-			})
-	})
-}
+func (l *tableLayout) update() { l.revision.Update(func(v uint64) uint64 { return v + 1 }) }
 
 type tablePreparedCell struct {
 	props              TableCellProps
@@ -195,11 +142,13 @@ type tablePreparedCell struct {
 	col, span, rowSpan int
 }
 type tablePreparedRow struct {
-	props     TableRowProps
-	key       tableIdentity
-	cells     []tablePreparedCell
-	crossings []tableColumnRange
-	index     int
+	props        TableRowProps
+	key          tableIdentity
+	cells        []tablePreparedCell
+	crossings    []tableColumnRange
+	index        int
+	sectionIndex int
+	border       bool
 }
 type tablePreparedSection struct {
 	kind        tableSectionKind
@@ -210,11 +159,11 @@ type tablePreparedSection struct {
 
 type tableWidthConstraint struct{ start, span int }
 
-func (layout *tableLayout) measureCellWidth(services ui.Services, key tableCellIdentity, width float32) {
+func (layout *tableLayout) measureCellWidth(key tableCellIdentity, width float32) {
 	previous, measured := layout.widths[key]
 	if tableFinite(width) && (!measured || math.Abs(float64(previous-width)) > .1) {
 		layout.widths[key] = width
-		services.Invalidate()
+		layout.update()
 	}
 }
 
@@ -310,22 +259,21 @@ func tableIdentityFor(kind uint8, name string, index int, seen map[string]int) t
 	return tableIdentity{kind, name, ordinal}
 }
 
-// TableWith is the static source table: natural-height rows, shared measured
-// columns, horizontal overflow, cell spans and real native cell contents.
-// It adds no selection, sorting, filtering or expansion behavior. Applications
-// own those states and actions. For large/lazy data use the virtualized Table.
-func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Element {
-	t := theme.TokensOf(c)
-	style := tableStyleFor(t.Style)
-	font, headingFont := style.cellFont(c, false), style.cellFont(c, true)
-	padding := style.padding
+type tableDescription struct {
+	sections []tablePreparedSection
+	columns  []TableColumn
+	caption  string
+	rows     int
+	invalid  bool
+}
+
+func prepareTable(sourceColumns []TableColumn, sections []TableSection) tableDescription {
 	invalid := false
-	minimum := tableNonnegative(p.MinWidth, &invalid)
 	// Grid cell indexes use int16 in the public runtime. Bound invalid inputs
 	// before passing them into native layout; static tables are not virtual data.
 	const maxTracks = 32767
-	n := min(len(p.Columns), maxTracks)
-	invalid = invalid || len(p.Columns) > maxTracks
+	n := min(len(sourceColumns), maxTracks)
+	invalid = invalid || len(sourceColumns) > maxTracks
 	limit := n
 	if limit == 0 {
 		limit = maxTracks
@@ -334,9 +282,6 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	caption := ""
 	rowIndex := 0
 	sectionSeen := map[string]int{}
-	active := map[tableCellIdentity]bool{}
-	var activeSpanRows map[tableRowIdentity]bool
-	var activeSpans map[tableCellIdentity]bool
 	for _, section := range sections {
 		if section.kind == tableCaption {
 			caption = section.caption
@@ -349,7 +294,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 		for i, row := range section.rows {
 			rk := tableIdentityFor(4, row.Key, i, rowSeen)
 			rowIndex++
-			pr := tablePreparedRow{props: row, key: rk, index: rowIndex}
+			pr := tablePreparedRow{props: row, key: rk, index: rowIndex, sectionIndex: i, border: section.kind == tableHeader || i < len(section.rows)-1}
 			cellSeen := map[string]int{}
 			col := 0
 			for j, cell := range row.Cells {
@@ -362,24 +307,19 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 				}
 				invalid = invalid || cell.ColSpan < 0 || cell.RowSpan < 0 || span < requested
 				rowSpan := min(max(1, cell.RowSpan), len(section.rows)-i, maxTracks)
-				if cell.Align != nil && *cell.Align > ui.End {
-					value := ui.Start
+				if cell.Align != nil && *cell.Align > s.End {
+					value := s.Start
 					cell.Align = &value
 					invalid = true
 				}
 				name := cell.Key
-				if name == "" && col < len(p.Columns) {
-					name = p.Columns[col].Key
+				if name == "" && col < len(sourceColumns) {
+					name = sourceColumns[col].Key
 				}
 				ck := tableCellIdentity{sk, rk, tableIdentityFor(5, name, j, cellSeen)}
 				pr.cells = append(pr.cells, tablePreparedCell{cell, ck, col, span, rowSpan})
-				active[ck] = true
 				if rowSpan > 1 {
 					ps.hasRowSpans = true
-					if activeSpans == nil {
-						activeSpans = make(map[tableCellIdentity]bool)
-					}
-					activeSpans[ck] = true
 					if end := col + span; len(occupied) < end {
 						occupied = append(occupied, make([]int, end-len(occupied))...)
 					}
@@ -393,18 +333,10 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 			pr.crossings = tableSpanCrossings(occupied, i)
 			ps.rows = append(ps.rows, pr)
 		}
-		if ps.hasRowSpans {
-			if activeSpanRows == nil {
-				activeSpanRows = make(map[tableRowIdentity]bool)
-			}
-			for _, row := range ps.rows {
-				activeSpanRows[tableRowIdentity{sk, row.key}] = true
-			}
-		}
 		prepared = append(prepared, ps)
 	}
 	columns := make([]TableColumn, n)
-	copy(columns, p.Columns)
+	copy(columns, sourceColumns)
 	for i := range columns {
 		col := &columns[i]
 		col.Width = tableNonnegative(col.Width, &invalid)
@@ -417,34 +349,24 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 		if col.MaxWidth > 0 {
 			col.MaxWidth = max(1, col.MaxWidth)
 		}
-		if col.Align > ui.End {
-			col.Align = ui.Start
+		if col.Align > s.End {
+			col.Align = s.Start
 			invalid = true
 		}
 	}
-	viewport := ui.ScrollHorizontal(c).FillWidth().MinWidth(0)
-	if p.Scroll != nil {
-		for _, offset := range []*float32{&p.Scroll.X, &p.Scroll.Y} {
-			if !tableFinite(*offset) {
-				*offset = 0
-				invalid = true
-			}
-		}
-		viewport.TrackScroll(p.Scroll)
-	}
-	layout := ui.Local(viewport, tableLayoutKey{}, func() tableLayout { return tableLayout{widths: map[tableCellIdentity]float32{}} })
-	if caption == "" {
-		layout.captionWidth = 0
-	}
-	if width := viewport.LayoutBounds().W; tableFinite(width) && width > 0 {
-		layout.viewportWidth = width
-	}
-	for key := range layout.widths {
-		if !active[key] {
-			delete(layout.widths, key)
-		}
-	}
-	layout.keepSpanMeasurements(activeSpanRows, activeSpans)
+	return tableDescription{prepared, columns, caption, rowIndex, invalid}
+}
+
+type tableTracks struct {
+	total   float32
+	tracks  []s.Track
+	offsets []float32
+}
+
+func (layout *tableLayout) tracks(description tableDescription, padding, minimum, viewportWidth, captionWidth float32) tableTracks {
+	_ = layout.revision.Get()
+	columns := description.columns
+	n := len(columns)
 	widths := make([]float32, n)
 	for i, col := range columns {
 		widths[i] = max(1, col.Width, col.MinWidth)
@@ -453,30 +375,12 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 		}
 	}
 	var spanWidths map[tableWidthConstraint]float32
-	for _, section := range prepared {
+	for _, section := range description.sections {
 		for _, row := range section.rows {
 			for _, cell := range row.cells {
 				want, ok := layout.widths[cell.key]
 				if !ok {
-					want = 2 * padding
-					if cell.props.Checkbox {
-						want = padding
-					}
-				}
-				if !ok && cell.props.Content == nil {
-					weight := 400
-					if cell.props.Medium || cell.props.kind != tableCell || section.kind == tableFooter {
-						weight = 500
-					}
-					text, size, tracking := cell.props.Text, font, float32(0)
-					if cell.props.kind != tableCell {
-						text, size = style.headerText(c, text), headingFont
-						if style.headerUppercase {
-							tracking = headingFont * .05
-						}
-					}
-					width, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight, LetterSpacing: tracking, NoLetterSpacing: tracking == 0})
-					want += width
+					want = tableCellPadding(cell.props, padding).Left + tableCellPadding(cell.props, padding).Right
 				}
 				if cell.span == 1 {
 					if cap := columns[cell.col].MaxWidth; cap > 0 {
@@ -519,7 +423,7 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	for _, width := range widths {
 		total += width
 	}
-	available := max(minimum, layout.viewportWidth, layout.captionWidth, total)
+	available := max(minimum, viewportWidth, captionWidth, total)
 	if total < available && n > 0 {
 		growth := tableGrowEvenly
 		if slices.ContainsFunc(columns, func(col TableColumn) bool { return col.Width == 0 }) {
@@ -529,156 +433,11 @@ func TableWith(c *ui.Context, p TableOptions, sections ...TableSection) ui.Eleme
 	}
 	// An empty table and capped columns still keep the source w-full surface.
 	total = available
-	tracks := make([]ui.Track, n)
+	tracks := make([]s.Track, n)
 	offsets := make([]float32, n+1)
 	for i, width := range widths {
-		tracks[i] = ui.Fixed(width)
+		tracks[i] = s.Fixed(width)
 		offsets[i+1] = offsets[i] + width
 	}
-	services := c.Services()
-	viewport.Draw(func(_ *ui.Painter, r ui.Rect) {
-		if tableFinite(r.W) && math.Abs(float64(layout.viewportWidth-r.W)) > .1 {
-			layout.viewportWidth = r.W
-			services.Invalidate()
-		}
-	})
-	var captionMeasure ui.Element
-	result := viewport.Invalid(invalid).Children(func() {
-		ui.Column(c).Width(max(total, minimum)).MinWidth(0).Gap(0).Children(func() {
-			label := p.Label
-			if label == "" {
-				label = caption
-			}
-			table := ui.Column(c).FillWidth().Gap(0).FontSize(font).LineHeight(style.line).TextColor(t.Foreground).
-				Role(ui.RoleTable).Label(label).Description(p.Description).RowCount(rowIndex).ColumnCount(n).Invalid(invalid)
-			table.Children(func() {
-				for _, section := range prepared {
-					group := ui.Column(c.Key(section.key)).FillWidth().Gap(0).Role(ui.RoleNone)
-					if section.kind == tableFooter {
-						group.Background(t.Muted.Alpha(.5)).FontWeight(500)
-						border := t.Border
-						group.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
-							painter.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, W: bounds.W, H: min(float32(1), bounds.H)}, border, 0)
-						})
-					}
-					group.Children(func() {
-						rowOffsets := layout.spanRowOffsets(section)
-						for i, row := range section.rows {
-							r := ui.Grid(c.Key(row.key)).FillWidth().ColumnTracks(tracks...).Gap(0).AlignItems(ui.Stretch).Role(ui.RoleRow).RowIndex(row.index)
-							if section.hasRowSpans {
-								layout.placeSpanRow(c, r, section, row, i, rowOffsets)
-							}
-							border := section.kind == tableHeader || i < len(section.rows)-1
-							if border && len(row.crossings) == 0 {
-								r.InsetShadow(0, -1, 0, 0, t.Border)
-							}
-							if row.props.Selected {
-								r.Background(t.Muted).AccessSelected(true)
-							} else if r.Hovered() || row.props.Expanded != nil && *row.props.Expanded {
-								r.Background(t.Muted.Alpha(.5))
-							}
-							if !motion.Reduced(c) {
-								r.Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1), Colors: true})
-							}
-							if row.props.Style != nil {
-								row.props.Style(r)
-							}
-							r.Children(func() {
-								if border && len(row.crossings) > 0 {
-									tableSpanningRowBorder(c, t.Border, offsets, row.crossings)
-								}
-								for _, cell := range row.cells {
-									pc := cell.props
-									align := columns[cell.col].Align
-									if pc.Align != nil {
-										align = *pc.Align
-									}
-									if align > ui.End {
-										align = ui.Start
-									}
-									// The source explicitly text-left on th; td inherits direction.
-									if pc.kind != tableCell && pc.Align == nil && columns[cell.col].Align == ui.Start && c.Direction() == ui.RightToLeft {
-										align = ui.End
-									}
-									box := ui.Column(c.Key(cell.key.Cell)).ColumnStart(cell.col + 1).ColumnSpan(cell.span).MinWidth(0).Padding(padding).Justify(ui.Center).AlignItems(align).
-										Role(ui.RoleCell).RowIndex(row.index).ColumnIndex(cell.col + 1)
-									if cell.rowSpan > 1 {
-										left, right := offsets[cell.col], offsets[cell.col+cell.span]
-										height := rowOffsets[i+cell.rowSpan] - rowOffsets[i]
-										box.Absolute().Start(left).Top(0).Width(right - left).Height(max(height, layout.spanHeights[cell.key])).RowSpan(cell.rowSpan)
-									}
-									if pc.Checkbox {
-										box.Padding(padding, 0, padding, padding)
-									}
-									minimumHeight, verticalPadding := float32(0), 2*padding
-									if pc.kind != tableCell {
-										minimumHeight, verticalPadding = style.header, 0
-										box.FontWeight(500).PaddingY(0).MinHeight(minimumHeight)
-										if style.headerUppercase {
-											box.FontSize(headingFont).LineHeight(16.0 / 12).LetterSpacing(headingFont * .05).TextColor(t.MutedForeground)
-										}
-										if pc.kind == tableHead {
-											box.Role(ui.RoleColumnHeader)
-										} else {
-											box.Role(ui.RoleRowHeader)
-										}
-									} else if pc.Medium {
-										box.FontWeight(500)
-									}
-									if pc.Content == nil {
-										box.Label(pc.Text)
-									}
-									if pc.Style != nil {
-										pc.Style(box)
-									}
-									box.Children(func() {
-										// The full-width wrapper measures the cell's content box. The row
-										// inside it still measures the native content at its natural width.
-										contentBox := ui.Column(c).FillWidth().MinWidth(0).Role(ui.RoleNone)
-										contentBox.Children(func() {
-											inner := ui.Row(c).AlignSelf(align).Shrink(0).MinWidth(0).AlignItems(ui.Center)
-											inner.Children(func() {
-												if pc.Content != nil {
-													pc.Content(c)
-												} else if pc.Text != "" {
-													text := pc.Text
-													if pc.kind != tableCell {
-														text = style.headerText(c, text)
-													}
-													ui.Text(c, text).NoWrap().MaxLines(1).Role(ui.RoleNone)
-												}
-											})
-											measure := func(bounds ui.Rect) {
-												if cell.rowSpan > 1 {
-													layout.measureSpanHeight(services, cell.key, max(minimumHeight, bounds.H+verticalPadding))
-												}
-												if width := box.LayoutBounds().W; width > 0 {
-													insets := max(0, width-contentBox.LayoutBounds().W)
-													layout.measureCellWidth(services, cell.key, bounds.W+insets)
-												}
-											}
-											// Offscreen cells are still laid out even when Draw is culled.
-											measure(inner.LayoutBounds())
-											inner.Draw(func(_ *ui.Painter, bounds ui.Rect) { measure(bounds) })
-										})
-									})
-								}
-							})
-						}
-					})
-				}
-			})
-			if caption != "" {
-				// The text shrinks to its native min-content width in a zero-width
-				// row. Keep this measurement out of the actual table and AX tree.
-				ui.Row(c.Key(tableCaptionMeasureKey{})).Absolute().Start(0).Top(0).Size(0, 0).Invisible().Children(func() {
-					captionMeasure = ui.Text(c, caption).Shrink(1).FontSize(font)
-				})
-				ui.Box(c.Key(tableIdentity{Kind: 8})).Height(16)
-				ui.Text(c.Key(tableIdentity{Kind: 7}), caption).FillWidth().TextAlign(ui.Center).FontSize(font).LineHeight(style.line).TextColor(t.MutedForeground)
-			}
-		})
-	})
-	tableProbe(c, layout, captionMeasure)
-	return result
+	return tableTracks{total, tracks, offsets}
 }

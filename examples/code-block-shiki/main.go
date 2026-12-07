@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -20,11 +21,10 @@ type application struct {
 	client *shiki.Client
 	cancel context.CancelFunc
 
-	source, language               string
-	requestSource, requestLanguage string
-	palettes                       shiki.Highlights
-	status                         string
-	appearance                     theme.Controller
+	source, language *ui.Signal[string]
+	palettes         *ui.Signal[shiki.Highlights]
+	status           *ui.Signal[string]
+	dark             *ui.Signal[bool]
 }
 
 var languages = []control.Option{
@@ -37,45 +37,57 @@ var languages = []control.Option{
 	{Value: "text", Label: "Plain text"},
 }
 
-func (a *application) view(c *ui.Context) {
-	a.appearance.Apply(c)
-	tokens := theme.TokensOf(c)
-	ui.Column(c).Fill().Padding(20).Gap(12).Background(tokens.Background).Children(func() {
-		ui.Row(c).Gap(12).Children(func() {
-			control.NativeSelect(c, &a.language, control.SelectProps{Label: "Language", Options: languages}).Width(180)
-			if control.Button(c, "Toggle appearance", control.ButtonProps{Variant: control.Outline}).Clicked() {
-				a.appearance.Toggle(tokens.Dark)
-				c.Invalidate()
-			}
-		})
-		control.Textarea(c, &a.source, control.TextareaProps{Label: "Source to highlight", Rows: 6})
-		a.updateHighlights()
-		palette := a.palettes.Light
-		if tokens.Dark {
-			palette = a.palettes.Dark
+func (a *application) view() {
+	c := ui.Current()
+	type request struct{ source, language string }
+	ui.Watch(func() request { return request{a.source.Get(), a.language.Get()} }, func(next, _ request) {
+		a.updateHighlights(c, next.source, next.language)
+	})
+	ui.OnCleanup(func() {
+		if a.cancel != nil {
+			a.cancel()
 		}
-		display.CodeBlock(c, display.CodeBlockProps{
-			Title: "Highlighted source", Code: a.source, Language: a.language,
-			LineNumbers: true, Height: 220, Highlights: palette,
-		})
-		if a.status != "" {
-			ui.Text(c, a.status).Role(ui.RoleStatus)
+	})
+	ui.DynamicOn(a.dark.Get, func(dark bool) {
+		appearance := theme.Controller{Mode: theme.LightMode}
+		if dark {
+			appearance.Mode = theme.DarkMode
 		}
+		appearance.Apply()
+		tokens := theme.TokensOf()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background)).Children(func() {
+			ui.Row().Style(s.Gap(12)).Children(func() {
+				control.NativeSelect(a.language, control.SelectProps{Label: "Language", Options: languages}).Style(s.Width(180))
+				control.Button("Toggle appearance", control.ButtonProps{Variant: control.Outline}).OnClick(func() {
+					a.dark.Update(func(on bool) bool { return !on })
+				})
+			})
+			control.Textarea(a.source, control.TextareaProps{Label: "Source to highlight", Rows: 6})
+			palette := ui.NewSignal[*display.CodeBlockHighlights](nil)
+			ui.Watch(a.palettes.Get, func(result, _ shiki.Highlights) {
+				if dark {
+					palette.Set(result.Dark)
+				} else {
+					palette.Set(result.Light)
+				}
+			})
+			display.CodeBlock(display.CodeBlockProps{
+				Title: "Highlighted source", Source: a.source, LanguageSource: a.language,
+				LineNumbers: true, Height: 220, HighlightSource: palette,
+			})
+			ui.Show(func() bool { return a.status.Get() != "" }, func() { ui.Text(a.status).Role(ui.RoleStatus) })
+		})
 	})
 }
 
-func (a *application) updateHighlights() {
-	if a.window == nil || a.source == a.requestSource && a.language == a.requestLanguage {
-		return
-	}
+func (a *application) updateHighlights(c *ui.Context, source, language string) {
 	if a.cancel != nil {
 		a.cancel()
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.cancel = cancel
-	source, language := a.source, a.language
-	a.requestSource, a.requestLanguage = source, language
-	a.palettes, a.status = shiki.Highlights{}, "Highlighting…"
+	a.palettes.Set(shiki.Highlights{})
+	a.status.Set("Highlighting…")
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -83,13 +95,15 @@ func (a *application) updateHighlights() {
 		case <-time.After(120 * time.Millisecond):
 		}
 		result, err := a.client.Highlight(ctx, source, language)
-		a.window.Update(func() {
-			if ctx.Err() != nil || a.source != source || a.language != language {
+		c.Post(func() {
+			if ctx.Err() != nil || a.source.Peek() != source || a.language.Peek() != language {
 				return
 			}
-			a.palettes, a.status = result, ""
+			a.palettes.Set(result)
 			if err != nil {
-				a.status = err.Error()
+				a.status.Set(err.Error())
+			} else {
+				a.status.Set("")
 			}
 		})
 	}()
@@ -110,8 +124,8 @@ func main() {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	a := &application{ctx: ctx, client: client, language: "tsx",
-		source: "export function Greeting({ name }: { name: string }) {\n  return <strong>Hello, {name}!</strong>\n}"}
+	a := &application{ctx: ctx, client: client, language: ui.NewSignal("tsx"), status: ui.NewSignal(""), dark: ui.NewSignal(false),
+		palettes: ui.NewSignal(shiki.Highlights{}), source: ui.NewSignal("export function Greeting({ name }: { name: string }) {\n  return <strong>Hello, {name}!</strong>\n}")}
 	mygo.App.OnReady(func() {
 		a.window = mygo.NewWindow(mygo.WindowOptions{Title: "Code Block with Shiki", Width: 670, Height: 530,
 			Hidden: true, Content: ui.View(a.view)})

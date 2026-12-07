@@ -1,1424 +1,965 @@
 package control
 
 import (
-	"math"
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/typeahead"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-// comboFrame is deliberately frame-owned. It is the only place that holds UI
-// objects, current bindings, render functions and application callbacks.
-type comboEmptyFrame struct {
-	c       *ui.Context
-	element ui.Element
-	text    string
-}
-type comboItemFrame struct {
-	c                  *ui.Context
-	element, indicator ui.Element
-	key                string
-	active             bool
-}
-
-type comboFrame struct {
-	style                                                                                comboStyle
-	hosted                                                                               comboHostedFrame
-	c                                                                                    *ui.Context
-	s                                                                                    *comboRuntime
-	p                                                                                    ComboboxWithProps
-	single                                                                               *ComboboxValue
-	values                                                                               *[]string
-	query                                                                                *string
-	boundOpen                                                                            *bool
-	multiple, alive, justMounted, externalOpen, changed                                  bool
-	always, grid, virtualized                                                            bool
-	slotDisabled                                                                         map[string]bool
-	gridCells                                                                            []comboGridCell
-	queryControlled                                                                      bool
-	inputBefore                                                                          string
-	manual                                                                               bool
-	manualEmpty                                                                          []comboEmptyFrame
-	manualItems                                                                          []comboItemFrame
-	manualListEmpty                                                                      bool
-	resolveSelection                                                                     func()
-	manualEntries                                                                        []Option
-	prepared                                                                             bool
-	queryCanceled                                                                        bool
-	contentHeight, contentGap                                                            float32
-	reveal                                                                               func(int)
-	highlighted                                                                          func(string, bool)
-	completed                                                                            func(bool)
-	label, groupLabel                                                                    func(string) string
-	mount, primary, inputRoot, triggerRoot, chipsRoot, editorElement, panel, listElement ui.Element
-	inContent                                                                            bool
-	itemsSynced                                                                          bool
-	labelText                                                                            string
-	itemIndex                                                                            int
-	row                                                                                  int
-	inRow                                                                                bool
-	parentGroup                                                                          *groupBuild
-	beforeGroupItems                                                                     int
-}
-
-func (s *comboRuntime) Close() error { *s = comboRuntime{closed: true}; return nil }
-
-func newComboFrame(c *ui.Context, identity any, single *ComboboxValue, values *[]string, query *string, open *bool, p ComboboxWithProps, multiple bool) *comboFrame {
-	mount := ui.Box(c).Key(comboMountKey{identity}).Absolute().Size(0, 0).IgnoreInput(true).AccessHidden(true)
-	s := ui.Local(mount, "shadcn.control.selection-combobox", func() comboRuntime { return comboRuntime{chips: map[string]*ui.Handle{}} })
-	profile := theme.TokensOf(c).Style.Normalized()
-	if s.style != profile && s.open && s.hasActive {
-		s.reveal, s.virtualRevealRequested = true, false
-	}
-	s.style = profile
-	f := &comboFrame{c: c, s: s, p: p, single: single, values: values, query: query, boundOpen: open, multiple: multiple, alive: true, justMounted: !s.initialized, mount: mount, style: comboStyleOf(profile)}
-	if open != nil && !f.justMounted {
-		p.PopupInput = s.popupInput
-		f.p.PopupInput = p.PopupInput
-	}
-	f.label = func(key string) string { return comboLabel(f.p.Options, key) }
-	f.groupLabel = func(key string) string { return key }
-	if scope := groupScope(c); len(scope.active) > 0 {
-		f.parentGroup = scope.active[len(scope.active)-1]
-		f.beforeGroupItems = len(f.parentGroup.items)
-	}
-	s.enabled, s.multiple, s.autoHighlight, s.noLoop, s.direction = !mount.IsDisabled() && !p.Disabled && !p.ReadOnly, multiple, p.AutoHighlight, p.NoLoop, c.Direction()
-	if open != nil {
-		if !s.boundOpenInitialized {
-			s.open = *open
-			s.wasOpen = *open
-			s.lastBoundOpen = *open
-			s.boundOpenInitialized = true
-		} else if *open != s.lastBoundOpen {
-			s.open = *open
-			f.externalOpen = true
-		}
-	}
-	if !s.initialized {
-		if open == nil && !multiple && single.Valid && *query == "" && !p.PopupInput {
-			*query = f.label(single.Value)
-		}
-		s.committedQuery, s.previousFilterQuery = *query, *query
-		s.initialized = true
-		s.completeInitialized, s.completeOpen = !s.open, false
-	}
-	if open == nil && !multiple && !s.open && !p.PopupInput && (*single != s.previousValue || single.Valid && f.label(single.Value) != s.previousLabel) {
-		if single.Valid {
-			*query = f.label(single.Value)
-		} else {
-			*query = ""
-		}
-	}
-	if !s.composing && !s.compositionCommit {
-		s.committedQuery = *query
-		if open != nil && s.previousQuery != *query {
-			s.filtering = true
-		}
-	}
-	if !s.enabled {
-		s.open, s.hasActive, s.composing = false, false, false
-	}
-	return f
-}
-func (f *comboFrame) prepare() {
-	if f.prepared {
-		return
-	}
-	f.prepared = true
-	s, p, multiple := f.s, f.p, f.multiple
-	if s.hasTypeaheadValue {
-		s.hasTypeaheadValue = false
-		if s.enabled && p.PopupInput && !multiple && !s.open {
-			f.change([]string{s.typeaheadValue})
-		}
-	}
-	if s.clear {
-		s.clear = false
-		f.change(nil)
-		f.setQuery("")
-		s.hasActive, s.filtering = false, false
-		s.input.Focus()
-	}
-	if s.hasRemove {
-		s.hasRemove = false
-		f.remove(s.remove)
-	}
-	s.selected = slices.Clone(*f.values)
-	f.syncItems()
-	if s.hasPending && !f.manual && !f.virtualized {
-		key := s.pending
-		s.hasPending = false
-		f.choose(key)
-	}
-}
-
-func (f *comboFrame) check() { comboRequireScope(f.alive) }
-func (f *comboFrame) setQuery(q string) {
-	if *f.query != q {
-		f.inputBefore = *f.query
-		*f.query = q
-		if !f.s.composing {
-			f.s.committedQuery = q
-		}
-		if f.p.OnInputChange != nil {
-			f.p.OnInputChange(q)
-		}
-		f.s.committedQuery = *f.query
-		f.queryCanceled = false
-	}
-	f.itemsSynced = false
-}
-func (f *comboFrame) change(values []string) {
-	if f.multiple {
-		if !slices.Equal(*f.values, values) {
-			*f.values = slices.Clone(values)
-			if f.p.OnValuesChange != nil {
-				f.p.OnValuesChange(slices.Clone(values))
-			}
-			f.changed = true
-			if f.primary.Valid() {
-				f.primary.SetChanged()
-			}
-		}
-	} else {
-		v := ComboboxValue{}
-		if len(values) > 0 {
-			v = ComboboxValue{values[0], true}
-		}
-		if *f.single != v {
-			*f.single = v
-			*f.values = slices.Clone(values)
-			if f.p.OnValueChange != nil {
-				f.p.OnValueChange(v)
-			}
-			f.changed = true
-			if f.primary.Valid() {
-				f.primary.SetChanged()
-			}
-		}
-	}
-	f.s.selected = slices.Clone(*f.values)
-	f.itemsSynced = false
-}
-func (f *comboFrame) remove(key string) {
-	f.change(slices.DeleteFunc(slices.Clone(*f.values), func(v string) bool { return v == key }))
-}
-func (f *comboFrame) choose(key string) {
-	if !f.s.enabled {
-		return
-	}
-	f.syncItems()
-	var o Option
-	found := false
-	for _, e := range f.s.items {
-		if e.option.Value == key && !e.option.Separator && !e.option.Disabled {
-			o = e.option
-			found = true
-			break
-		}
-	}
-	if !found {
-		return
-	}
-	filtered := f.s.filtering && comboTrimQuery(*f.query) != ""
-	if !f.multiple || filtered && !f.p.PopupInput {
-		f.s.captureClose(f.s.filterQuery(*f.query))
-	}
-	if f.multiple {
-		values := slices.Clone(*f.values)
-		if slices.Contains(values, key) {
-			values = slices.DeleteFunc(values, func(v string) bool { return v == key })
-		} else {
-			values = append(values, key)
-		}
-		f.change(values)
-		if filtered && !f.p.PopupInput {
-			f.s.open = false
-		}
-		if filtered {
-			f.setQuery("")
-		}
-	} else {
-		f.change([]string{key})
-		if !f.p.PopupInput {
-			f.setQuery(optionLabel(o))
-		}
-		f.s.open = false
-	}
-	f.s.filtering, f.s.hasActive, f.s.pointerHighlight = false, false, false
-	if f.p.PopupInput {
-		f.s.trigger.Focus()
-	} else {
-		f.s.input.Focus()
-	}
-}
-func (f *comboFrame) syncItems() {
-	if f.itemsSynced {
-		return
-	}
-	f.itemsSynced = true
-	s := f.s
-	query := s.filterQuery(*f.query)
-	filtering := s.filtering
-	if s.closing {
-		query, filtering = s.closeQuery, s.closeFiltering
-	}
-	s.items = comboEntries(f.p, query, filtering, *f.values)
-	for i := range s.items {
-		s.items[i].option.Disabled = s.items[i].option.Disabled || s.slotDisabled[s.items[i].option.Value]
-	}
-	for i := range s.items {
-		if s.items[i].option.Separator {
-			s.items[i].option.Disabled = true
-		}
-	}
-	if s.previousFilterQuery != query {
-		s.hasActive = false
-		if s.filtering && f.p.AutoHighlight && comboTrimQuery(query) != "" {
-			s.edge(false)
-		}
-	}
-	if s.hasActive {
-		valid := false
-		for _, e := range s.items {
-			if !e.option.Separator && e.option.Value == s.active && (!e.option.Disabled || e.selected) {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			s.hasActive = false
-		}
-	}
-	if s.open && !s.wasOpen && !s.filtering && !s.hasActive {
-		s.highlightSelected()
-	}
-	if (f.always && s.open || s.filtering && f.p.AutoHighlight && comboTrimQuery(query) != "") && !s.hasActive {
-		s.edge(false)
-	}
-}
-func (f *comboFrame) presence() (comboPose, bool) {
-	s := f.s
-	if s.wasOpen && !s.open {
-		s.captureClose(s.filterQuery(*f.query))
-	}
-	if s.open {
-		s.closing = false
-	}
-	pose, present := s.motion.update(f.c, s.open)
-	if s.closing {
-		if f.multiple && !f.p.PopupInput {
-			f.restoreQuery("")
-		}
-		if !present {
-			s.closing, s.filtering, s.hasActive = false, false, false
-			if f.multiple || f.p.PopupInput || !f.single.Valid {
-				f.restoreQuery("")
-			} else {
-				f.restoreQuery(f.label(f.single.Value))
-			}
-			s.committedQuery = *f.query
-		}
-	}
-	return pose, present
-}
-func (f *comboFrame) restoreQuery(query string) {
-	if f.boundOpen != nil {
-		f.setQuery(query)
-	} else {
-		*f.query = query
-	}
-}
-func (f *comboFrame) bindRoot(root ui.Element) {
-	if !f.primary.Valid() {
-		f.primary = root
-		if f.changed {
-			root.SetChanged()
-		}
-	}
-	ref := ui.Local(root, "shadcn.control.combobox-controller", func() comboRuntimeReference { return comboRuntimeReference{f.s} })
-	ref.runtime = f.s
-	if f.p.Disabled {
-		root.Disabled(true)
-	}
-	root.DimDisabled(false)
-}
-func (f *comboFrame) input(c *ui.Context, p ComboboxInputProps) ComboboxInputParts {
-	f.check()
-	f.prepare()
-	f.p.Size = p.Size
-	if f.hosted.native {
-		return f.nativeHostedInput(c, p)
-	}
-	t := theme.TokensOf(c)
-	f.labelText = p.Label
-	if f.labelText == "" {
-		f.labelText = f.p.Label
-	}
-	style := f.style
-	root := ui.Row(c.Key("combobox-input")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(0).Radius(t.Radius * style.field.groupRadius).TextColor(t.Foreground)
-	f.bindRoot(root)
-	f.inputRoot = root
-	invalid := fieldInputInvalid(c, p.Invalid || p.Addons.Invalid)
-	root.Disabled(f.p.Disabled || p.Addons.Disabled)
-	height := style.editorHeight(c, p.Size)
-	root.MinHeight(height).Padding(0)
-	if f.inContent {
-		height = style.popupEditorHeight(c)
-		root.Margin(style.popupMargin, style.popupMargin, 0, style.popupMargin).MinHeight(height).Height(height)
-	}
-	var editor ui.Element
-	renderInline := func() {
-		if p.Addons.InlineStart != nil {
-			ui.Row(c.Key("combobox-addon-start")).Shrink(0).Padding(6, 0).PaddingStart(style.field.addonInlineX).Gap(style.field.addonGap).AlignItems(ui.Center).FontSize(style.field.addonFont).TextColor(t.MutedForeground).Children(p.Addons.InlineStart)
-		}
-		if p.Addons.Prefix != "" {
-			ui.Text(c, p.Addons.Prefix).TextColor(t.MutedForeground)
-		}
-		editor = f.editor(c, p, f.inContent, false)
-		if p.Addons.InlineStart != nil || p.Addons.Prefix != "" {
-			editor.PaddingStart(6)
-		}
-		if p.ShowClear && len(*f.values) > 0 {
-			f.clear(c, "Clear "+f.labelText)
-		} else if !f.inContent {
-			if !p.HideTrigger {
-				f.triggerIcon(c, f.labelText)
-			}
-		}
-		if p.Addons.Suffix != "" {
-			ui.Text(c, p.Addons.Suffix).TextColor(t.MutedForeground)
-		}
-		if p.Addons.InlineEnd != nil {
-			ui.Row(c.Key("combobox-addon-end")).Shrink(0).Padding(6, 0).PaddingEnd(style.field.addonInlineX).Gap(style.field.addonGap).AlignItems(ui.Center).FontSize(style.field.addonFont).TextColor(t.MutedForeground).Children(p.Addons.InlineEnd)
-		}
-	}
-	if p.Addons.BlockStart != nil || p.Addons.BlockEnd != nil {
-		root.Column()
-		root.Children(func() {
-			if p.Addons.BlockStart != nil {
-				ui.Row(c).FillWidth().Padding(8, 10, 2, 10).Children(p.Addons.BlockStart)
-			}
-			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(renderInline)
-			if p.Addons.BlockEnd != nil {
-				ui.Row(c).FillWidth().Padding(2, 10, 8, 10).Children(p.Addons.BlockEnd)
-			}
-		})
-	} else {
-		root.Children(renderInline)
-	}
-
-	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
-	editor.Bind(handle)
-	focused := editor.FocusVisible()
-	style.field.paint(c, root, t, focused, invalid, root.IsDisabled())
-	if f.inContent {
-		root.Background(t.Input.Alpha(style.popupFill))
-		if !focused && !invalid {
-			root.NoShadow()
-			if style.popupBorder && !style.field.underline {
-				root.BorderColor(t.Input.Alpha(.3))
-			} else if !style.field.underline {
-				root.BorderColor(ui.Transparent)
-			}
-		}
-	}
-	if root.IsDisabled() {
-		root.Opacity(.5)
-	}
-	if appearance := ui.Local(c.Root(), inputGroupAppearanceKey{}, func() inputGroupAppearance { return inputGroupAppearance{} }); len(appearance.active) > 0 {
-		root.Border(0, ui.Transparent).Background(ui.Transparent).NoShadow()
-	}
-	root.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 && f.s.enabled {
-			f.s.input.Focus()
-		}
-		return false
-	})
-	registerButtonGroupItem(c, root, groupItem{kind: groupInputBox, focused: focused, invalid: invalid})
-	return ComboboxInputParts{root, editor}
-}
-func (f *comboFrame) editor(c *ui.Context, p ComboboxInputProps, inPopup, chips bool) ui.Element {
-	f.check()
-	f.prepare()
-	if !inPopup && !f.multiple && !f.queryControlled && f.single.Valid && ((f.justMounted && *f.query == "") || !f.s.open && (*f.single != f.s.previousValue || f.label(f.single.Value) != f.s.previousLabel)) {
-		*f.query = f.label(f.single.Value)
-		f.s.committedQuery = *f.query
-	}
-	f.p.PopupInput = inPopup
-	f.s.popupInput = inPopup
-	label := p.Label
-	if label == "" {
-		label = f.labelText
-	}
-	placeholder := p.Placeholder
-	if placeholder == "" && inPopup {
-		placeholder = "Search…"
-	}
-	var input ui.Element
-	if f.hosted.native {
-		input = ui.TextInput(c.Key("combobox-editor"), f.query).Label(label).Placeholder(placeholder).Disabled(f.p.Disabled).ReadOnly(f.p.ReadOnly).Invalid(p.Invalid)
-	} else {
-		input = styleInput(c, ui.TextInputBase(c.Key("combobox-editor"), f.query), InputProps{Label: label, Placeholder: placeholder, Disabled: f.p.Disabled, ReadOnly: f.p.ReadOnly, Invalid: p.Invalid, Size: p.Size}).Border(0, ui.Transparent).Radius(0).Background(ui.Transparent).FocusRing(false).NoShadow().Padding(0)
-	}
-	s := f.s
-	input.Bind(&s.input).Role(ui.RoleComboBox).HasPopup(f.listPopup()).AutoComplete(ui.AutoCompleteList).Expanded(s.open).Grow(1).MinWidth(0).
-		HandleInput(s.inputEvent).ObserveInput(s.observe).OnTextKey(s.editorKey)
-	if !f.hosted.native {
-		style := f.style
-		font := style.editorFont(c, p.Size)
-		height := style.editorHeight(c, p.Size) - style.borderSpace()
-		input.Height(height).FontSize(font).LineHeight(style.list.Line)
-		if !chips && !inPopup {
-			pad := min(style.field.paddingY, max(0, (height-font*style.list.Line)/2))
-			input.Padding(pad, 6, pad, style.field.paddingX)
-		}
-		if inPopup {
-			height = style.popupEditorHeight(c) - style.borderSpace()
-			font = style.editorFont(c, DefaultSize)
-			pad := min(float32(4), max(0, (height-font*style.list.Line)/2))
-			input.Height(height).Padding(pad, 8).FontSize(font)
-		}
-		if chips {
-			input.MinWidth(64).Height(font * style.list.Line)
-		}
-	}
-	f.editorElement = input
-	f.s.enabled = f.s.enabled && !input.IsDisabled() && !f.p.ReadOnly
-	if !f.s.enabled {
-		f.s.open, f.s.hasActive, f.s.composing = false, false, false
-	}
-	wasComposing := f.s.composing
-	f.s.composing = input.Composing()
-	notified := false
-	commit := func() {
-		if notified {
-			return
-		}
-		if input.Composing() {
-			return
-		}
-		notified = true
-		f.s.compositionCommit = false
-		f.inputBefore = f.s.committedQuery
-		if f.p.OnInputChange != nil {
-			f.p.OnInputChange(*f.query)
-		}
-		f.s.committedQuery = *f.query
-		if f.queryCanceled {
-			f.queryCanceled = false
-			return
-		}
-		f.s.open, f.s.filtering, f.s.pointerHighlight = true, true, false
-		f.s.hasActive = false
-		if !f.multiple && !inPopup && *f.query == "" {
-			f.change(nil)
-		}
-		f.itemsSynced = false
-	}
-	input.OnChange(commit)
-	input.OnSubmit(func() {
-		// The native editor delivers changes before submission, including
-		// when text and Enter arrive before the same frame.
-		dismiss := s.dismissOnSubmit
-		s.dismissOnSubmit = false
-		if dismiss && f.dismissEditor() {
-			c.Invalidate()
-		}
-	})
-	// A native Tab can already have moved focus out by the time this editor
-	// builds. Commit its last edit before the root settles that focus change.
-	if len(s.editorKeys) > 0 || f.hosted.tab != 0 || !f.hosted.detached && !input.Focused() {
-		changed := input.Changed()
-		current := !changed || *f.query == s.editorKeyQuery
-		if changed {
-			commit()
-		}
-		// An edit after Escape can reopen suggestions in the external editor.
-		escape := s.queuedEscape()
-		if escape || !current {
-			s.editorKeys, s.editorKeyQuery = nil, ""
-		}
-		if escape && (current || inPopup) {
-			f.dismissEditor()
-		}
-	}
-	if f.s.compositionCommit || wasComposing && !f.s.composing {
-		commit()
-	}
-	if input.Clicked() && f.s.enabled {
-		f.s.open = true
-		f.itemsSynced = false
-	}
-	f.s.queryEmpty = *f.query == ""
-	f.s.selectionStart, f.s.selectionEnd = input.TextSelection()
-	if f.listElement.Valid() {
-		input.Controls(f.listElement)
-	}
-	return input
-}
-
-func (f *comboFrame) dismissEditor() bool {
-	s := f.s
-	if !s.enabled || !s.open {
-		return false
-	}
-	if !f.hosted.detached {
-		s.captureClose(s.committedQuery)
-	}
-	s.open, s.hasActive = false, false
-	if s.popupInput {
-		s.trigger.Focus()
-	}
-	return true
-}
-
-func (f *comboFrame) triggerIcon(c *ui.Context, label string) ui.Element {
-	t := theme.TokensOf(c)
-	height := f.style.editorHeight(c, f.p.Size)
-	size := min(float32(24), height-2)
-	button := ui.ButtonBase(c.Key("combobox-trigger-icon")).Size(size, size).MarginEnd(4).KeepFocus().TabStop(false).Label("Show " + label + " options").Disabled(!f.s.enabled).FocusRing(false).Children(func() {
-		f.style.list.Chevron(c).TextColor(t.MutedForeground)
-	})
-	if button.Clicked() {
-		f.s.toggle(*f.query)
-		f.itemsSynced = false
-		f.s.input.Focus()
-	}
-	return button
-}
-func (f *comboFrame) trigger(c *ui.Context, p ComboboxTriggerProps, children func()) ui.Element {
-	f.check()
-	f.prepare()
-	root := ui.Element{}
-	if p.Render != nil {
-		root = p.Render(c)
-	} else {
-		root = ui.ButtonBase(c)
-		button := p.Button
-		if button.Variant == Default {
-			button.Variant = Outline
-		}
-		button.Label = p.Label
-		button.Disabled = button.Disabled || f.p.Disabled
-		StyleButton(c, root, "", button)
-	}
-	f.bindRoot(root)
-	f.triggerRoot = root
-	f.labelText = p.Label
-	inside := !f.editorElement.Valid() || f.inContent
-	f.p.PopupInput = inside
-	f.s.popupInput = inside
-	f.s.enabled = f.s.enabled && !root.IsDisabled()
-	if !f.s.enabled {
-		f.s.open, f.s.hasActive = false, false
-	}
-	root.ReadOnly(f.p.ReadOnly).Bind(&f.s.trigger).Role(ui.RoleComboBox).HasPopup(ui.PopupDialog).Expanded(f.s.open).Gap(8).Focusable().FocusRing(false).HandleInput(f.s.triggerEvent).Label(p.Label)
-	selected, hasSelection := "", false
-	if f.multiple && len(*f.values) > 0 {
-		labels := make([]string, len(*f.values))
-		for i, key := range *f.values {
-			labels[i] = f.label(key)
-		}
-		selected, hasSelection = strings.Join(labels, ", "), true
-	} else if !f.multiple && f.single.Valid {
-		selected, hasSelection = f.label(f.single.Value), true
-	}
-	if inside {
-		root.Value(selected)
-	} else {
-		root.HasPopup(f.listPopup()).TabStop(false).KeepFocus()
-	}
-	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
-	root.Bind(handle)
-	root.Children(func() {
-		if children != nil {
-			children()
-		} else {
-			label := f.p.Placeholder
-			if hasSelection {
-				label = selected
-			}
-			if label == "" {
-				label = "Select an option"
-			}
-			ui.Text(c, label).Grow(1).SingleLine()
-		}
-		f.style.list.Chevron(c).TextColor(theme.TokensOf(c).MutedForeground)
-	})
-	if root.Clicked() && f.s.enabled {
-		f.s.toggle(*f.query)
-		f.itemsSynced = false
-	}
-	registerButtonGroupItem(c, root, groupItem{kind: groupComboboxTrigger})
-	return root
-}
-func (f *comboFrame) clear(c *ui.Context, label string) ui.Element {
-	f.check()
-	if len(*f.values) == 0 {
-		return ui.Element{}
-	}
-	height := f.style.editorHeight(c, f.p.Size)
-	size := min(float32(24), height-2)
-	button := ui.ButtonBase(c.Key("combobox-clear")).Size(size, size).MarginEnd(4).KeepFocus().TabStop(false).Label(label).Disabled(!f.s.enabled).FocusRing(false).Children(func() { indicator.Close(c) })
-	if button.Clicked() {
-		f.change(nil)
-		f.setQuery("")
-		f.s.hasActive, f.s.filtering = false, false
-		f.s.input.Focus()
-	}
-	return button
-}
-func (f *comboFrame) chips(c *ui.Context, p ComboboxChipsProps, children func()) ui.Element {
-	f.check()
-	f.prepare()
-	t := theme.TokensOf(c)
-	style := f.style
-	root := ui.Row(c.Key("combobox-chips")).FillWidth().MinWidth(0).Wrap().MinHeight(style.field.height).
-		Padding(style.chipsY, style.chipsX).Gap(style.chipsGap).AlignItems(ui.Center).Radius(t.Radius * style.field.radius).TextColor(t.Foreground).Role(ui.RoleToolbar)
-	if len(*f.values) > 0 {
-		root.PaddingX(style.chipsWithValuesX)
-	}
-	f.bindRoot(root)
-	f.chipsRoot = root
-	f.inputRoot = root
-	f.labelText = p.Label
-	root.Children(children)
-	if f.editorElement.Valid() {
-		handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
-		f.editorElement.Bind(handle)
-	}
-	focused, invalid := root.FocusWithin(), fieldInputInvalid(c, p.Invalid)
-	style.field.paint(c, root, t, focused, invalid, root.IsDisabled())
-	root.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 && f.s.enabled {
-			f.s.input.Focus()
-		}
-		return false
-	})
-	registerButtonGroupItem(c, root, groupItem{kind: groupInputBox, focused: focused, invalid: invalid})
-	return root
-}
-func (f *comboFrame) chip(c *ui.Context, key, label string, p ComboboxChipProps, children func()) ui.Element {
-	f.check()
-	t := theme.TokensOf(c)
-	if f.s.chips[key] == nil {
-		f.s.chips[key] = &ui.Handle{}
-	}
-	style := f.style
-	font := theme.ControlFontSize(c, 12, 0)
-	line := float32(4.0 / 3)
-	if style.list.Font == 12 {
-		line = style.list.Line
-	}
-	height := style.chipHeight + max(0, (font-12)*line)
-	chip := ui.Row(c.Key(choiceOptionKey{value: key})).Height(height).Padding(0, style.chipPadding).Gap(4).AlignItems(ui.Center).
-		Radius(max(0, t.Radius*style.chipRadius+style.chipRadiusOffset)).Background(style.chipFill(t)).TextColor(t.Foreground).
-		FontSize(font).LineHeight(line).FontWeight(500).Focusable().TabStop(false).Label(label).Bind(f.s.chips[key]).
-		HandleInput(func(ev ui.InputEvent) bool { return f.s.chipEvent(key, ev) })
-	if !p.HideRemove {
-		chip.PaddingEnd(style.removePadding)
-	}
-	chip.Children(func() {
-		if children != nil {
-			children()
-		} else {
-			ui.Text(c, label).SingleLine()
-		}
-		if !p.HideRemove {
-			remove := ui.ButtonBase(c).Size(style.removeSize, min(height, style.removeSize)).MarginStart(style.removeInset).
-				KeepFocus().TabStop(false).Label("Remove " + label).Disabled(!f.s.enabled).FocusRing(false).Opacity(.5).
-				Children(func() { indicator.Close(c).Size(12, 12).FontSize(12) })
-			if remove.Hovered() {
-				remove.Opacity(1)
-			}
-			if remove.Clicked() {
-				f.remove(key)
-				f.s.input.Focus()
-			}
-		}
-	})
-	return chip
-}
-func (f *comboFrame) empty(c *ui.Context, text string) ui.Element {
-	f.check()
-	f.syncItems()
-	n := 0
-	for _, entry := range f.s.items {
-		if !entry.option.Separator {
-			n++
-		}
-	}
-	status := ui.Row(c.Key("combobox-empty")).FillWidth().Role(ui.RoleStatus).Justify(ui.Center).TextAlign(ui.Center).
-		FontSize(f.style.editorFont(c, DefaultSize)).LineHeight(f.style.list.Line).TextColor(theme.TokensOf(c).MutedForeground)
-	if f.hosted.native {
-		status.FontSize(c.Theme().FontSize).TextColor(c.Theme().TextMuted)
-	}
-	if f.manual {
-		// Manual items register later in this build. Populate this owned status
-		// once from the final collection, before native layout/AX are submitted.
-		f.manualEmpty = append(f.manualEmpty, comboEmptyFrame{c: c, element: status, text: text})
-		return status
-	}
-	if n == 0 {
-		status.Padding(8, 0).Children(func() { ui.Text(c, text) })
-	} else {
-		status.Height(0).IgnoreInput(true).AccessHidden(true)
-	}
-	return status
-}
-func (f *comboFrame) groupTitle(c *ui.Context, label string) ui.Element {
-	if f.hosted.native {
-		return ui.Text(c, label).Padding(c.Theme().Space(1.5), c.Theme().Space(2.5)).FontSize(c.Theme().FontSize).TextColor(c.Theme().TextMuted)
-	}
-	return f.style.list.Caption(c, label, f.style.editorFont(c, DefaultSize), theme.TokensOf(c).MutedForeground)
-}
-func (f *comboFrame) separator(c *ui.Context) ui.Element {
-	style := f.style.list
-	color := theme.MenuOf(c).Separator()
-	if f.hosted.native {
-		return ui.Box(c).Height(1).FillWidth().Margin(4, -4).Background(color).Role(ui.RoleSeparator).Orientation(ui.Horizontal)
-	}
-	if style.HalfSeparator {
-		color = color.Alpha(.5)
-	}
-	return ui.Box(c).Height(1).FillWidth().Margin(style.SeparatorY, -max(float32(4), style.GroupPad)).
-		Background(color).Role(ui.RoleSeparator).Orientation(ui.Horizontal)
-}
-func (f *comboFrame) listPopup() ui.Popup {
-	if f.grid {
+func (b *ComboboxScope[T]) popupRole() ui.Popup {
+	if b.props.Grid {
 		return ui.PopupGrid
 	}
 	return ui.PopupListBox
 }
 
-func (f *comboFrame) list(c *ui.Context, p ComboboxListProps, children func()) ui.Element {
-	f.check()
-	f.syncItems()
-	label := p.Label
-	if label == "" {
-		label = f.labelText + " options"
+func (b *ComboboxScope[T]) Input(p ComboboxInputProps) ComboboxInputParts {
+	if p.Label != "" && b.label == "" {
+		b.label = p.Label
 	}
-	list := ui.Scroll(c.Key("combobox-list")).TabStop(false).FillWidth().Padding(f.style.list.GroupPad).Scrollbars(false).Role(ui.RoleListBox).Multiselectable(f.multiple).Label(label).HandleInput(f.s.pointerEvent)
-	if f.grid {
-		list.Role(ui.RoleGrid).ColumnCount(f.s.gridColumns)
-	}
-	n := 0
-	for _, e := range f.s.items {
-		if !e.option.Separator {
-			n++
-		}
-	}
-	if n == 0 {
-		list.Padding(0)
-	}
-	f.manualListEmpty = n == 0
-	maxHeight := float32(252)
-	if f.panel.Valid() {
-		reserve := f.style.popupHeight + f.style.popupMargin
-		if f.p.PopupInput && !f.hosted.native {
-			reserve = f.style.popupEditorHeight(c) + f.style.popupMargin
-		}
-		available := f.contentAvailable(f.panel)
-		maxHeight = max(float32(0), min(maxHeight, available.H-reserve))
-		if f.contentHeight > 0 {
-			maxHeight = max(float32(1), min(maxHeight, f.contentHeight-reserve))
-		}
-	}
-	if f.hosted.native {
-		list.Scrollbars(true).Padding(c.Theme().Space(1))
-		// Native text metrics can exceed the source's 36DIP input allowance.
-		// Keep the scroll viewport inside the independent window at large fonts.
-		inputHeight := f.inputRoot.LayoutBounds().H
-		if inputHeight <= 0 {
-			inputHeight = c.Theme().FontSize*1.4 + c.Theme().Space(3) + 2
-		}
-		if f.contentHeight > 0 {
-			maxHeight = min(maxHeight, max(float32(1), f.contentHeight-inputHeight-2*c.Theme().Space(1)))
-		}
-	}
-	list.MaxHeight(maxHeight)
-	if p.Scroll != nil {
-		list.TrackScroll(p.Scroll)
-	}
-	f.listElement = list
-	f.itemIndex = 0
-	if f.editorElement.Valid() {
-		f.editorElement.Controls(list).Expanded(f.s.open)
-	}
-	_, _, over := list.PointerPosition()
-	if f.s.pointerOver && !over && f.s.pointerHighlight {
-		f.s.hasActive, f.s.pointerHighlight = false, false
-	}
-	f.s.pointerOver = over
-	list.Children(children)
-	f.s.pointerMoved = false
-	return list
-}
-func (f *comboFrame) item(c *ui.Context, key string, p ComboboxItemProps, children func()) ui.Element {
-	f.check()
-	f.syncItems()
-	entry := comboEntry{}
-	found := false
-	index := -1
-	n := 0
-	for _, e := range f.s.items {
-		if e.option.Separator {
-			continue
-		}
-		if e.option.Value == key {
-			entry, found, index = e, true, n
-		}
-		n++
-	}
-	if !found {
-		return ui.Element{}
-	}
-	if f.slotDisabled == nil {
-		f.slotDisabled = map[string]bool{}
-	}
-	f.slotDisabled[key] = p.Disabled
-	for i := range f.s.items {
-		if f.s.items[i].option.Value == key {
-			baseDisabled := false
-			for _, option := range f.p.Options {
-				if option.Value == key {
-					baseDisabled = option.Disabled
-					break
+	b.disabled = b.disabled || p.Addons.Disabled
+	p.Invalid = fieldInputInvalid(p.Invalid || p.Addons.Invalid)
+	var editor ui.Element
+	addons := p.Addons
+	addons.Invalid = p.Invalid
+	addons.InvalidSource = p.InvalidSource
+	customEnd := addons.InlineEnd
+	inPopup := b.inPopup
+	if p.ShowClear || !p.HideTrigger && !inPopup || customEnd != nil {
+		addons.InlineEnd = func() {
+			toggle := func() {
+				if !p.HideTrigger && !inPopup {
+					b.triggerIcon(b.label, p.Size)
 				}
 			}
-			f.s.items[i].option.Disabled = baseDisabled || p.Disabled
-			entry.option.Disabled = baseDisabled || p.Disabled
-		}
-	}
-	if f.virtualized && f.s.open && f.s.hasActive && f.s.active == key && f.s.hasPending && f.s.pending == key {
-		// Validate the current slot's disabled state before a virtual choice.
-		f.s.hasPending = false
-		f.choose(key)
-		entry.selected = slices.Contains(*f.values, key)
-		f.c.Invalidate()
-	}
-	t := theme.TokensOf(c)
-	style := f.style.list
-	option := ui.ButtonBase(c.Key(choiceOptionKey{value: key})).Role(ui.RoleOption).KeepFocus().TabStop(false).Disabled(entry.option.Disabled || !f.s.enabled).
-		DimDisabled(false).Label(optionLabel(entry.option)).PositionInSet(index+1, n).AccessSelected(entry.selected).FillWidth().MinWidth(0).
-		AlignItems(ui.Center).FocusRing(false).HandleInput(f.s.pointerEvent)
-	if !f.hosted.native {
-		font := f.style.editorFont(c, DefaultSize)
-		option.MinHeight(style.OptionHeight(font)).Padding(style.RowY, style.RowStart).PaddingEnd(style.RowEnd).Gap(style.RowGap).
-			Radius(t.Radius * style.RowRadius).FontSize(font).LineHeight(style.Line).FontWeight(style.RowWeight)
-	}
-	if f.grid && f.inRow {
-		option.Role(ui.RoleCell).RowIndex(f.row + 1).ColumnIndex(f.itemIndex + 1)
-	}
-	if f.grid {
-		row, col := index/comboGridColumns(f.s.gridColumns), index%comboGridColumns(f.s.gridColumns)
-		if f.inRow {
-			row, col = f.row, f.itemIndex
-		}
-		f.gridCells = append(f.gridCells, comboGridCell{key: key, row: row, column: col})
-	}
-	f.itemIndex++
-	active := f.s.hasActive && f.s.active == key
-	pointerMoved := f.s.pointerMoved && !f.s.pointerTouch
-	if active && f.s.pointerHighlight && pointerMoved && !option.Hovered() {
-		f.s.hasActive, f.s.pointerHighlight = false, false
-		active = false
-	}
-	if pointerMoved && option.Hovered() && !entry.option.Disabled && f.s.enabled {
-		f.s.active, f.s.hasActive, f.s.pointerHighlight = key, true, true
-		active = true
-	}
-	if active {
-		background, foreground := theme.MenuOf(c).Highlight(false)
-		option.Background(background).TextColor(foreground)
-		if f.editorElement.Valid() {
-			f.editorElement.ActiveDescendant(option)
-		}
-		if f.s.reveal {
-			option.ScrollIntoView()
-			f.s.reveal = false
-		}
-	}
-	if f.hosted.native {
-		native := c.Theme()
-		option.Padding(native.Space(1.5), native.Space(2.5)).PaddingEnd(native.Space(7)).Gap(8).
-			MinHeight(native.FontSize + native.Space(3)).Radius(native.Radius).FontSize(native.FontSize).DimDisabled(true)
-		if active {
-			option.Background(native.Accent).TextColor(native.AccentText)
-		} else if option.Hovered() {
-			option.Background(native.SurfaceHover).TextColor(native.Text)
-		}
-	}
-	if entry.option.Disabled && !f.hosted.native {
-		option.Opacity(.5)
-	}
-	icon := f.style.list.Icon
-	if f.hosted.native {
-		icon = 16
-	}
-	option.Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-			if children != nil {
-				children()
+			if p.ShowClear {
+				ui.Show(b.hasSelection, func() { b.Clear("Clear " + b.label) }, toggle)
 			} else {
-				ui.Text(c, optionLabel(entry.option)).SingleLine()
+				toggle()
 			}
-		})
-		if f.manual {
-			check := ui.Box(c).Absolute().End(8).TopPercent(50).Size(icon, icon).Translate(0, -icon/2).IgnoreInput(true).AccessHidden(true)
-			f.manualItems = append(f.manualItems, comboItemFrame{c: c, element: option, indicator: check, key: key, active: active})
-		} else if entry.selected {
-			ui.Box(c).Absolute().End(8).TopPercent(50).Size(icon, icon).Translate(0, -icon/2).
-				Children(func() { indicator.Check(c).Size(icon, icon).FontSize(icon) })
+			if customEnd != nil {
+				customEnd()
+			}
+		}
+	}
+	root := InputGroup(addons, func() ui.Element {
+		editor = b.makeEditor(p, false)
+		return editor
+	}).Disabled(b.isDisabled)
+	if !b.inPopup {
+		b.anchor = root
+	} else if !b.native {
+		root.Style(s.Margin(b.look.popupMargin, b.look.popupMargin, b.look.popupMargin))
+	}
+	if b.inPopup && b.native {
+		root.Style(s.Padding(b.ctx.Theme().Space(1)))
+	}
+	return ComboboxInputParts{Root: root, Editor: editor, TextInput: b.editor}
+}
+
+func (b *ComboboxScope[T]) makeEditor(p ComboboxInputProps, chips bool) ui.Element {
+	label := p.Label
+	if label == "" {
+		label = b.label
+	}
+	placeholder := p.Placeholder
+	if placeholder == "" && b.inPopup {
+		placeholder = "Search…"
+	}
+	inPopup := b.inPopup
+	var editor *ui.TextInputElement
+	if b.native {
+		editor = ui.TextInput(b.query)
+	} else {
+		editor = ui.TextInputBase(b.query)
+	}
+	b.editor = editor
+	editor.Placeholder(placeholder).ReadOnly(b.readOnly).AutoComplete(ui.AutoCompleteList)
+	composition := textCompositionState{}
+	editor.ObserveInput(func(event ui.InputEvent) {
+		switch event.Kind {
+		case ui.InputCompose:
+			composition.composing = event.Text != ""
+		case ui.InputText:
+			composition.composing = false
+		case ui.InputKeyDown:
+			composition.suppressSubmit = composition.composing && event.Key == ui.KeyEnter
 		}
 	})
-	if option.Clicked() {
-		f.choose(key)
+	editor.OnTextKey(func(key ui.TextKey) bool {
+		if composition.composing || composition.suppressSubmit && key.Key == ui.KeyEnter {
+			return false
+		}
+		if b.query.Peek() != b.editorQuery(b.model.Peek()) {
+			b.updateEditor()
+		}
+		return b.editorKey(key)
+	}).OnChange(func() {
+		if b.editor == editor && !composition.composing && b.query.Peek() != b.editorQuery(b.model.Peek()) {
+			b.updateEditor()
+		}
+	})
+	if p.OnSubmit != nil {
+		editor.OnSubmit(func() {
+			if !composition.composing && !composition.suppressSubmit {
+				p.OnSubmit()
+			}
+		})
 	}
-	return option
+	element := editor.Element
+	element.Key("combobox-editor").Role(ui.RoleComboBox).HasPopup(b.popupRole()).
+		Expanded(func() bool { return b.model.Get().Open }).Label(label).Invalid(func() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() }).
+		Disabled(b.isDisabled).OnClick(func() {
+		if !b.inPopup {
+			b.setOpen(true, "input-press", ui.KeyUnknown)
+		}
+	})
+	if !b.native {
+		element = StyleInput(element, InputProps{Label: label, Placeholder: placeholder, Size: p.Size,
+			DisabledSource: b.isDisabled, Invalid: p.Invalid, InvalidSource: p.InvalidSource}).ReadOnly(b.readOnly)
+		if !b.inPopup && !chips {
+			tokens := theme.TokensReader()
+			element.Style(s.Height(func() float32 {
+				look := comboStyleOf(tokens().Style)
+				height := look.field.height
+				if p.Size != DefaultSize {
+					height, _ = metrics(p.Size)
+				}
+				font := theme.ControlFontSizeIn(b.ctx, selectReferenceFont(look.list, p.Size), 0)
+				return max(height-2, font*look.list.Line)
+			}))
+		}
+	}
+	if chips || b.inPopup && !b.native {
+		element.Style(s.BorderWidth(0), s.BorderColor(s.Transparent), s.Radius(0), s.Background(s.Transparent),
+			s.Shadow(s.BoxShadow{})).FocusRing(false)
+	}
+	if b.inPopup && !b.native {
+		element.Style(s.Height(b.look.popupEditorHeight()-b.look.borderSpace()), s.Padding(4, 8))
+	}
+	if chips {
+		font := b.look.editorFont(p.Size)
+		element.Style(s.Grow(1), s.MinWidth(64), s.Height(font*b.look.list.Line), s.FontSize(font), s.Padding(0))
+	}
+	if b.list.Valid() {
+		element.Controls(b.list)
+	}
+	if b.inPopup && b.lastSelection != nil {
+		selection := *b.lastSelection
+		b.lastSelection = nil
+		b.ctx.Post(func() {
+			if b.editor == editor && b.query.Peek() == selection.query {
+				editor.SetTextSelection(selection.start, selection.end)
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		if b.editor == editor {
+			if inPopup {
+				start, end := editor.TextSelection()
+				b.lastSelection = &comboEditorSelection{b.query.Peek(), start, end}
+			}
+			b.editor = nil
+		}
+	})
+	return element
 }
-func (f *comboFrame) content(c *ui.Context, p ComboboxContentProps, children func()) ui.Element {
-	f.check()
-	f.prepare()
-	f.syncItems()
-	_, present := f.presence()
-	if !present {
-		return ui.Element{}
+
+func (b *ComboboxScope[T]) Trigger(p ComboboxTriggerProps, children func()) ui.Element {
+	b.popupInput = true
+	b.label = p.Label
+	b.disabled = b.disabled || p.Button.Disabled
+	var trigger ui.Element
+	if p.Render != nil {
+		trigger = p.Render()
+	} else {
+		trigger = Button("", p.Button)
 	}
-	anchor := f.editorElement
-	if f.p.PopupInput || !anchor.Valid() {
-		anchor = f.triggerRoot
+	b.anchor, b.trigger = trigger, trigger
+	t := theme.TokensOf()
+	trigger.TextInputClient(&typeahead.Client{IgnoreComposition: true, Commit: func(text string) {
+		if b.spaceCommit && text == " " {
+			b.spaceCommit = false
+			return
+		}
+		b.spaceCommit = false
+		if !b.blocked() && !b.props.Multiple && !b.model.Peek().Open && b.ctx.Modifiers()&^ui.Shift == 0 {
+			b.triggerTypeahead(text)
+		}
+	}}).Role(ui.RoleComboBox).HasPopup(ui.PopupDialog).Label(p.Label).
+		Value(func() string { return b.labelText(b.model.Get(), "") }).
+		Disabled(p.Button.Disabled || b.props.Disabled).ReadOnly(b.readOnly).
+		Expanded(func() bool { return b.model.Get().Open && !b.blocked() }).
+		OnKey(b.triggerKey).OnClick(func() {
+		b.setOpen(!b.model.Peek().Open, "trigger-press", ui.KeyUnknown)
+	}).OnFocusLeave(func() { b.prefix, b.spaceCommit = "", false }).
+		Children(func() {
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).IgnoreInput(true).Children(func() {
+				if children != nil {
+					children()
+				} else {
+					b.Value(ComboboxValueProps{Placeholder: "Select an option"})
+				}
+			})
+			b.look.list.Chevron().Style(s.TextColor(t.MutedForeground))
+		})
+	return trigger
+}
+
+func (b *ComboboxScope[T]) triggerIcon(label string, size Size) ui.Element {
+	height := float32(24)
+	switch size {
+	case Small:
+		height = 22
+	case ExtraSmall:
+		height = 14
 	}
-	explicit := p.Anchor != nil
-	if explicit {
-		anchor = c.Resolve(*p.Anchor)
+	return ui.ButtonBase().Label("Show "+label+" options").TabStop(false).KeepFocus().FocusRing(false).
+		Disabled(b.blocked).Style(s.Width(20), s.Height(height), s.Align(s.Center), s.Justify(s.Center),
+		s.TextColor(theme.TokensOf().MutedForeground)).OnClick(func() {
+		b.setOpen(!b.model.Peek().Open, "trigger-press", ui.KeyUnknown)
+		if b.editor != nil {
+			b.editor.Focus()
+		}
+	}).Children(func() { b.look.list.Chevron() })
+}
+
+func (b *ComboboxScope[T]) Clear(label string) ui.Element {
+	return ui.ButtonBase().Label(label).Disabled(b.blocked).TabStop(false).KeepFocus().FocusRing(false).
+		Style(s.Width(20), s.Height(24), s.Align(s.Center), s.Justify(s.Center),
+			s.TextColor(theme.TokensOf().MutedForeground)).Children(func() {
+		indicator.Close().Style(s.Width(14), s.Height(14), s.FontSize(14))
+	}).OnClick(func() {
+		var accepted bool
+		if b.props.Multiple {
+			accepted = b.setValues(nil, "clear-press")
+		} else {
+			accepted = b.setValue(ComboboxSelection[T]{}, "clear-press")
+		}
+		if accepted {
+			b.setQuery("", "clear-press")
+			b.highlight(SelectSelection{}, "clear-press", false)
+		}
+		if b.editor != nil {
+			b.editor.Focus()
+		}
+	})
+}
+
+func (b *ComboboxScope[T]) triggerKey(ev ui.KeyEvent) bool {
+	if b.blocked() || ev.Mods&^ui.Shift != 0 {
+		return false
+	}
+	if ev.Key == ui.KeySpace && !b.model.Peek().Open && !b.props.Multiple && b.prefix != "" && b.ctx.Now().Sub(b.prefixAt) < selectTypeaheadTimeout {
+		b.spaceCommit = true
+		b.triggerTypeahead(" ")
+		return true
+	}
+	if ev.Mods != 0 {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyUp, ui.KeyDown:
+		b.setOpen(true, "trigger-key", ev.Key)
+	case ui.KeySpace:
+		b.setOpen(!b.model.Peek().Open, "trigger-key", ev.Key)
+	case ui.KeyEscape:
+		if !b.model.Peek().Open {
+			return false
+		}
+		b.setOpen(false, "escape-key", ev.Key)
+	default:
+		return false
+	}
+	return true
+}
+
+func (b *ComboboxScope[T]) Content(p ComboboxContentProps, children func()) {
+	anchor := b.anchor
+	if p.Anchor != nil && p.Anchor.Valid() {
+		anchor = *p.Anchor
 	}
 	if !anchor.Valid() {
-		return ui.Element{}
-	}
-	side := p.Side
-	if side == "" {
-		side = ComboboxSideBottom
-	}
-	align := p.Align
-	if align == "" {
-		align = ComboboxAlignStart
+		panic("control.ComboboxScope: Content requires an earlier Input, Chips or Trigger")
 	}
 	gap := float32(6)
 	if p.SideOffset != nil {
 		gap = *p.SideOffset
 	}
-	f.contentGap = gap
-	at, self := comboAnchors(side, align, c.Direction())
-	menu := theme.MenuOf(c).ForScene()
-	var panel ui.Element
-	ui.Overlay(c, func() {
-		panel = ui.Themed(c, menu.Theme()).Key(f.s).Role(ui.RolePopup).AttachTo(anchor, at, self).AttachEdgeMargin(5).Clip().IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
-		f.style.list.Panel(c, panel, menu, true)
-		panel.Clicked()
-		f.panel = panel
-		if f.p.PopupInput {
-			panel.Role(ui.RoleDialog).Label(f.labelText + " popup")
-			if f.triggerRoot.Valid() {
-				f.triggerRoot.Controls(panel)
-			}
-		} else {
-			panel.KeepFocus()
+	align := p.Align
+	if align == "" {
+		align = ComboboxAlignStart
+	}
+	b.maxHeight = func() float32 {
+		height := max(1, b.ctx.Size().Get().Height-10)
+		if p.MaxHeight > 0 {
+			height = min(height, p.MaxHeight)
 		}
-		physical := comboPhysicalSide(side, c.Direction())
-		switch physical {
-		case ComboboxSideTop:
-			panel.Margin(0, 0, gap, 0)
-		case ComboboxSideLeft:
-			panel.Margin(0, gap, 0, 0)
-		case ComboboxSideRight:
-			panel.Margin(0, 0, 0, gap)
-		default:
-			panel.Margin(gap, 0, 0, 0)
-		}
-		if physical == ComboboxSideTop || physical == ComboboxSideBottom {
-			offset := p.AlignOffset
-			if c.Direction() == ui.RightToLeft {
-				offset = -offset
-			}
-			panel.Left(offset)
-		} else {
-			panel.Top(p.AlignOffset)
-		}
-		bounds := anchor.LayoutBounds()
-		width := bounds.W
-		if !explicit {
-			width = max(f.style.list.MinimumWidth, width+28)
-		}
-		if p.Width > 0 {
-			width = max(width, p.Width)
-		}
-		avail := f.contentAvailable(panel)
-		width = min(max(float32(1), width), avail.W)
-		panel.Width(width).MaxWidth(avail.W)
-		height := p.MaxHeight
-		if height <= 0 || math.IsNaN(float64(height)) || math.IsInf(float64(height), 0) {
-			height = 288
-		}
-		f.contentHeight = min(height, avail.H)
-		panel.MaxHeight(f.contentHeight)
-		if p.Style != nil {
-			p.Style(panel)
-		}
-		previous := f.inContent
-		f.inContent = true
-		panel.Children(children)
-		f.inContent = previous
-		if f.s.open {
-			outside := panel.PressedOutside()
-			if panel.OverlayShortcut(0, ui.KeyEscape) || outside {
-				f.s.captureClose(f.s.filterQuery(*f.query))
-				f.s.open = false
-				if f.p.PopupInput && !outside {
-					f.s.trigger.Focus()
+		return height
+	}
+	direction := b.ctx.Direction
+	open := func() bool { return b.model.Get().Open && !b.blocked() }
+	animation := ui.Animation{Duration: comboMotionDuration, Ease: comboMotionEase}
+	opacity, offset := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation)
+	mounted := ui.NewSignal(false)
+	entrance := ui.OnFrame(func(ui.Frame) bool {
+		opacity.Set(1)
+		offset.Set(0)
+		return false
+	})
+	entrance.Stop()
+	type presence struct{ open, instant bool }
+	ui.Watch(func() presence {
+		return presence{open(), !b.animated || motion.ReducedIn(b.ctx) || b.ctx.WindowHidden().Get()}
+	}, func(next, previous presence) {
+		if next.open {
+			wasMounted := mounted.Peek()
+			if next.instant {
+				entrance.Stop()
+				opacity.Jump(1)
+				offset.Jump(0)
+			} else {
+				if !wasMounted {
+					offset.Jump(1)
 				}
+				opacity.Jump(opacity.Peek())
+				offset.Jump(offset.Peek())
+				entrance.Start()
+			}
+			mounted.Set(true)
+			if wasMounted && !previous.open && b.panel.Valid() {
+				panel := b.panel
+				b.ctx.Post(func() {
+					if b.panel == panel && open() {
+						b.focusOpening()
+					}
+				})
+			}
+		} else if next.instant {
+			entrance.Stop()
+			opacity.Jump(0)
+			offset.Jump(0)
+			mounted.Set(false)
+		} else {
+			entrance.Stop()
+			opacity.Set(0)
+		}
+	})
+	ui.Watch(func() bool { return opacity.Settled() && opacity.Get() == 0 && !open() }, func(hidden, _ bool) {
+		if hidden {
+			mounted.Set(false)
+		}
+	})
+	ui.Show(mounted, func() {
+		ui.DynamicOn(direction, func(direction ui.Direction) {
+			place := selectPlacement(SelectSide(p.Side), SelectAlign(align), direction, gap)
+			place.MatchWidth = p.Width <= 0 && p.Anchor != nil
+			ui.AttachTo(anchor, place, func(panel ui.Element) {
+				width := p.Width
+				if width > 0 {
+					panel.Style(s.Width(width))
+				} else if !place.MatchWidth {
+					anchorSize := anchor.Size()
+					panel.Style(s.Width(func() float32 {
+						width := anchorSize.Get().Width + 28
+						if b.popupInput {
+							return max(200, width)
+						}
+						return width
+					}))
+				}
+				panel.Style(s.MaxWidth(func() float32 { return max(1, b.ctx.Size().Get().Width-10) }), s.MaxHeight(b.maxHeight),
+					ui.LiveOpacity(opacity), s.Dynamic(func() s.Attr {
+						travel := 8 * offset.Get()
+						var x, y float32
+						switch panel.AttachedPlacement().Side {
+						case ui.SideLeft:
+							x, y = travel, p.AlignOffset
+						case ui.SideRight:
+							x, y = -travel, p.AlignOffset
+						case ui.SideTop:
+							x, y = p.AlignOffset, travel
+						default:
+							x, y = p.AlignOffset, -travel
+						}
+						return s.Of(s.X(x), s.Y(y), s.Scale(.95+.05*opacity.Get()))
+					})).IgnoreInput(func() bool { return !open() }).AccessHidden(func() bool { return !open() })
+				b.buildContent(panel, children)
+				if p.Style != nil {
+					p.Style(panel)
+				}
+			})
+		})
+	})
+}
+
+func (b *ComboboxScope[T]) buildContent(panel ui.Element, children func()) {
+	b.panel = panel
+	panel.Role(ui.RolePopup).Style(s.Overflow(s.Clip))
+	if b.popupInput {
+		panel.Role(ui.RoleDialog).Label(b.label + " popup")
+		b.trigger.Controls(panel)
+	} else {
+		panel.KeepFocus()
+	}
+	menu := theme.MenuOf().ForScene()
+	if !b.native {
+		b.look.list.Panel(panel, menu, !b.hosted)
+	}
+	panel.OnPressOutside(func() {
+		if !b.hosted {
+			b.setOpen(false, "outside-press", ui.KeyUnknown)
+		}
+	}).OnFocusLeave(func() {
+		if !b.hosted && b.popupInput && !b.trigger.FocusWithin() {
+			b.setOpen(false, "focus-out", ui.KeyUnknown)
+		}
+	}).Children(func() {
+		b.inPopup = true
+		defer func() { b.inPopup = false }()
+		if b.native {
+			children()
+		} else {
+			ui.Themed(menu.Theme()).Style(s.Width(s.Fill), s.MinHeight(0), s.Background(s.Transparent)).Children(children)
+		}
+	})
+	b.focusOpening()
+	ui.OnCleanup(func() {
+		if b.panel != panel {
+			return
+		}
+		b.trigger.Controls(ui.Element{})
+		if b.editor != nil {
+			b.editor.Element.Controls(ui.Element{}).ActiveDescendant(ui.Element{})
+		}
+		b.list, b.panel, b.listScroll = ui.Element{}, ui.Element{}, nil
+	})
+}
+
+func (b *ComboboxScope[T]) List(p ComboboxListProps, children func()) ui.Element {
+	label := p.Label
+	if label == "" {
+		label = b.label + " options"
+	}
+	list := ui.ScrollView().Key("combobox-list").TabStop(false).Scrollbars(b.native).
+		Role(ui.RoleListBox).Multiselectable(b.props.Multiple).Label(label).
+		Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(b.look.list.GroupPad),
+			s.MaxHeight(func() float32 {
+				height := float32(252)
+				if b.maxHeight != nil {
+					reserve := float32(0)
+					if b.popupInput {
+						reserve = b.look.popupEditorHeight() + b.look.popupMargin*2
+					}
+					height = min(height, max(1, b.maxHeight()-reserve))
+				}
+				return height
+			})).
+		OnHover(func(in bool) {
+			if !in && b.pointerHighlight {
+				b.pointerHighlight = false
+				b.highlight(SelectSelection{}, "pointer-leave", false)
+			}
+		})
+	empty := func() bool {
+		return !slices.ContainsFunc(b.items.Get(), func(entry comboEntry) bool { return !entry.option.Separator })
+	}
+	list.Style(s.When(empty, s.Height(0), s.MaxHeight(0), s.Padding(0)))
+	if b.props.Grid {
+		list.Role(ui.RoleGrid)
+		type dimensions struct{ rows, columns int }
+		ui.Watch(func() dimensions {
+			columns := comboGridColumns(b.currentProps().GridColumns)
+			counts := map[string]int{}
+			for _, item := range b.items.Get() {
+				if !item.option.Separator {
+					counts[item.option.Group]++
+				}
+			}
+			rows := 0
+			for _, count := range counts {
+				rows += (count + columns - 1) / columns
+			}
+			return dimensions{rows, columns}
+		}, func(size, _ dimensions) { list.RowCount(size.rows).ColumnCount(size.columns) })
+	}
+	b.listScroll = p.Scroll
+	if b.listScroll == nil {
+		b.listScroll = ui.NewScrollState()
+	}
+	list.TrackScroll(b.listScroll)
+	b.list = list
+	if b.props.Virtualized {
+		type virtualCursor struct {
+			key            SelectSelection
+			index, columns int
+			open, ready    bool
+		}
+		size := list.Size()
+		ui.Watch(func() virtualCursor {
+			return virtualCursor{b.active.Get(), b.HighlightedIndex(), b.currentProps().GridColumns, b.model.Get().Open, size.Get().Height > 0}
+		}, func(cursor, _ virtualCursor) {
+			if cursor.key.Valid && cursor.index >= 0 && cursor.open && cursor.ready && b.props.Reveal != nil {
+				b.props.Reveal(cursor.index)
+			}
+		})
+	}
+	ui.Watch(list.Size().Get, func(size, _ ui.Size) {
+		if size.Height <= 0 || b.pointerHighlight || b.props.Virtualized {
+			return
+		}
+		if active := b.active.Peek(); active.Valid {
+			if row := b.optionsByKey[active.Value]; row.Valid() {
+				b.revealRow(active.Value, row)
 			}
 		}
 	})
-	f.s.motion.observe(anchor, panel)
-	pose, _ := f.presence()
-	panel.IgnoreInput(!f.s.open).AccessHidden(!f.s.open)
-	f.s.motion.apply(c, anchor, panel, pose)
-	if f.p.PopupInput && f.s.open && (f.justMounted || !f.s.wasOpen) && f.editorElement.Valid() {
-		f.editorElement.Focus()
+	if b.editor != nil {
+		b.editor.Element.Controls(list)
 	}
-	return panel
+	list.Children(children)
+	return list
 }
-func comboPhysicalSide(side ComboboxSide, direction ui.Direction) ComboboxSide {
-	if side == ComboboxSideInlineStart {
-		if direction == ui.RightToLeft {
-			return ComboboxSideRight
-		}
-		return ComboboxSideLeft
+
+func (b *ComboboxScope[T]) Empty(text string) {
+	if text == "" {
+		text = "No results found."
 	}
-	if side == ComboboxSideInlineEnd {
-		if direction == ui.RightToLeft {
-			return ComboboxSideLeft
-		}
-		return ComboboxSideRight
-	}
-	return side
+	ui.Show(func() bool {
+		return !slices.ContainsFunc(b.items.Get(), func(e comboEntry) bool { return !e.option.Separator })
+	}, func() {
+		ui.Text(text).Role(ui.RoleStatus).Style(s.Width(s.Fill), s.Padding(12, 8), s.TextAlign(s.Center),
+			s.TextColor(theme.TokensOf().MutedForeground))
+	})
 }
-func comboAnchors(side ComboboxSide, align ComboboxAlign, direction ui.Direction) (ui.Anchor, ui.Anchor) {
-	side = comboPhysicalSide(side, direction)
-	if side == ComboboxSideLeft {
-		switch align {
-		case ComboboxAlignCenter:
-			return ui.AnchorLeft, ui.AnchorRight
-		case ComboboxAlignEnd:
-			return ui.AnchorBottomLeft, ui.AnchorBottomRight
-		default:
-			return ui.AnchorTopLeft, ui.AnchorTopRight
-		}
+
+func (b *ComboboxScope[T]) Separator() ui.Element {
+	look := b.look.list
+	color := theme.MenuOf().Separator()
+	if look.HalfSeparator {
+		color = color.Alpha(.5)
 	}
-	if side == ComboboxSideRight {
-		switch align {
-		case ComboboxAlignCenter:
-			return ui.AnchorRight, ui.AnchorLeft
-		case ComboboxAlignEnd:
-			return ui.AnchorBottomRight, ui.AnchorBottomLeft
-		default:
-			return ui.AnchorTopRight, ui.AnchorTopLeft
-		}
+	return ui.Box().Role(ui.RoleSeparator).Orientation(ui.Horizontal).
+		Style(s.Height(1), s.Width(s.Fill), s.Margin(look.SeparatorY, -max(4, look.GroupPad)), s.Background(color))
+}
+
+func (b *ComboboxScope[T]) Label(label string) ui.Element {
+	if b.native {
+		return ui.Text(label).Style(s.Padding(b.ctx.Theme().Space(1.5), b.ctx.Theme().Space(2.5)),
+			s.FontSize(b.ctx.Theme().FontSize), s.TextColor(s.Palette.TextMuted))
 	}
-	if side == ComboboxSideTop {
-		switch align {
-		case ComboboxAlignCenter:
-			return ui.AnchorTop, ui.AnchorBottom
-		case ComboboxAlignEnd:
-			return ui.AnchorTopEnd, ui.AnchorBottomEnd
-		default:
-			return ui.AnchorTopStart, ui.AnchorBottomStart
-		}
-	}
-	switch align {
-	case ComboboxAlignCenter:
-		return ui.AnchorBottom, ui.AnchorTop
-	case ComboboxAlignEnd:
-		return ui.AnchorBottomEnd, ui.AnchorTopEnd
-	default:
-		return ui.AnchorBottomStart, ui.AnchorTopStart
+	return b.look.list.Caption(label, b.look.editorFont(DefaultSize), theme.TokensOf().MutedForeground)
+}
+
+func (b *ComboboxScope[T]) registerManual(value T, group string) {
+	option := b.describe(value, group)
+	if _, exists := b.byKey[option.Value]; !exists {
+		b.byKey[option.Value] = value
+		b.options.Set(append(slices.Clone(b.options.Peek()), option))
 	}
 }
-func (f *comboFrame) contentAvailable(panel ui.Element) ui.Rect {
-	w, h := f.c.Size()
-	available := ui.Rect{W: max(float32(1), w-10), H: max(float32(1), h-10)}
-	// The first pass uses the containing window. Native AttachTo measures and
-	// flips within it; later passes use its observed side and actual anchor gap.
-	a, b := f.s.motion.anchorBounds, f.s.motion.panelBounds
-	if b.W > 0 && b.H > 0 {
-		switch f.s.motion.attachment.side {
-		case comboSideTop:
-			available.H = max(float32(1), a.Y-f.contentGap-5)
-		case comboSideBottom:
-			available.H = max(float32(1), h-a.Y-a.H-f.contentGap-5)
-		case comboSideLeft:
-			available.W = max(float32(1), a.X-f.contentGap-5)
-		case comboSideRight:
-			available.W = max(float32(1), w-a.X-a.W-f.contentGap-5)
-		}
+
+func (b *ComboboxScope[T]) Item(value T, p ComboboxItemProps, children func()) ui.Element {
+	key := b.props.Adapter.Key(value)
+	o := b.describe(value, "")
+	_, known := b.byKey[key]
+	if !known {
+		b.registerManual(value, "")
 	}
-	return available
-}
-func (f *comboFrame) finish() {
-	defer func() {
-		f.alive = false
-		f.reveal = nil
-		f.highlighted = nil
-		f.completed = nil
-		f.label = nil
-		f.groupLabel = nil
-		f.resolveSelection = nil
-		f.hosted.onTab = nil
-		f.manualEmpty, f.manualItems = nil, nil
-	}()
-	f.reconcileManual()
-	if !f.hosted.detached && f.primary.Valid() && f.primary.FocusLeft() && !comboFocusWithin(f.inputRoot) && !comboFocusWithin(f.triggerRoot) && !comboFocusWithin(f.chipsRoot) && !comboFocusWithin(f.panel) {
-		f.s.open, f.s.composing = false, false
-		f.s.typeahead, f.s.typeaheadSpace = "", false
-	}
-	if !f.hosted.detached {
-		f.presence()
-	}
-	if f.s.wasOpen != f.s.open && !f.externalOpen && f.p.OnOpenChange != nil {
-		f.p.OnOpenChange(f.s.open)
-	}
-	if f.boundOpen != nil {
-		*f.boundOpen = f.s.open
-		f.s.lastBoundOpen = *f.boundOpen
-	}
-	if !f.s.open && f.hosted.onTab != nil {
-		f.hosted.onTab(f.hosted.tab < 0)
-	}
-	f.s.gridCells = slices.Clone(f.gridCells)
-	if keys := f.s.editorKeys; len(keys) > 0 {
-		f.s.editorKeys, f.s.editorKeyQuery = nil, ""
-		if f.s.open && f.s.enabled && f.editorElement.Valid() {
-			f.syncItems()
-			for _, key := range keys {
-				f.s.moveEditor(key)
+	look := b.look.list
+	t := theme.TokensOf()
+	activeFill, activeText := theme.MenuOf().Highlight(false)
+	selected := func() bool {
+		for _, e := range b.items.Get() {
+			if !e.option.Separator && e.option.Value == key {
+				return e.selected
 			}
-			f.c.Invalidate()
+		}
+		return false
+	}
+	label := func() string {
+		for _, option := range b.options.Get() {
+			if !option.Separator && option.Value == key {
+				return optionLabel(option)
+			}
+		}
+		return optionLabel(o)
+	}
+	disabled := func() bool {
+		if p.Disabled || b.blocked() {
+			return true
+		}
+		for _, e := range b.items.Get() {
+			if !e.option.Separator && e.option.Value == key {
+				return e.option.Disabled
+			}
+		}
+		return o.Disabled
+	}
+	active := func() bool { return b.active.Get() == (SelectSelection{key, true}) }
+	visible := func() bool {
+		return slices.ContainsFunc(b.items.Get(), func(e comboEntry) bool { return !e.option.Separator && e.option.Value == key })
+	}
+	option := ui.ButtonBase().Key(key).Role(ui.RoleOption).Label(label).Hidden(func() bool { return !visible() }).TabStop(false).
+		Selected(selected).Disabled(disabled).DimDisabled(false).FocusRing(false).KeepFocus().
+		Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(look.RowHeight), s.Align(s.Center),
+			s.Padding(look.RowY, look.RowStart), s.PaddingEnd(look.RowEnd), s.Gap(look.RowGap),
+			s.Radius(t.Radius*look.RowRadius), s.LineHeight(look.Line), s.FontWeight(s.Weight(look.RowWeight)),
+			s.When(disabled, s.Opacity(.5)), s.When(active, s.Background(activeFill), s.TextColor(activeText))).
+		OnClick(func() { b.choose(key) }).OnPointerMove(func(_, _ float32) {
+		if b.model.Peek().Open && b.ctx.Preferences().AnyHover() && !ui.Untrack(disabled) {
+			b.pointerHighlight = true
+			b.highlight(SelectSelection{key, true}, "pointer-move", false)
+		}
+	}).OnHover(func(in bool) {
+		if !in && b.pointerHighlight {
+			b.ctx.Post(func() {
+				if b.pointerHighlight && b.active.Peek() == (SelectSelection{key, true}) {
+					b.pointerHighlight = false
+					b.highlight(SelectSelection{}, "pointer-leave", false)
+				}
+			})
+		}
+	})
+	if b.props.Grid {
+		option.Role(ui.RoleCell).Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1))
+		if b.inRow {
+			option.RowIndex(b.row + 1).ColumnIndex(b.column + 1)
+			b.gridCells[key] = comboGridCell{key, b.row, b.column}
+			b.column++
 		}
 	}
-	openKey := f.s.openKey
-	f.s.openKey = ui.KeyUnknown
-	if f.grid && f.s.open && openKey != ui.KeyUnknown {
-		selected := f.s.highlightSelected()
-		if !selected || !f.virtualized && !slices.ContainsFunc(f.gridCells, func(cell comboGridCell) bool { return cell.key == f.s.active }) {
-			f.s.hasActive, f.s.reveal = false, false
-			f.s.gridMove(openKey)
-		}
-		if f.s.hasActive {
-			f.c.Invalidate()
+	if b.props.Virtualized {
+		entries := b.FilteredItems()
+		index := slices.IndexFunc(entries, func(v T) bool { return b.props.Adapter.Key(v) == key })
+		option.PositionInSet(index+1, len(entries))
+	}
+	if b.native {
+		option.Style(s.MinHeight(28), s.Padding(3, 8), s.FontSize(b.ctx.Theme().FontSize),
+			s.When(active, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)))
+	}
+	option.Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0)).IgnoreInput(true).AccessHidden(true).Children(func() {
+			if children == nil {
+				ui.Text(label).Style(s.SingleLine(true))
+			} else {
+				children()
+			}
+		})
+		ui.Show(selected, func() {
+			indicator.Check().Style(s.Position(s.Absolute), s.InsetEnd(8), s.Top(s.Percent(50)), s.Y(-look.Icon/2),
+				s.Width(look.Icon), s.Height(look.Icon), s.FontSize(look.Icon)).IgnoreInput(true).AccessHidden(true)
+		})
+	})
+	b.optionsByKey[key], b.slotsDisabled[key] = option, p.Disabled
+	if b.editor != nil && b.active.Peek() == (SelectSelection{key, true}) {
+		b.editor.Element.ActiveDescendant(option)
+	}
+	if b.pendingVirtualChoice == (SelectSelection{key, true}) {
+		b.pendingVirtualChoice = SelectSelection{}
+		if !p.Disabled && !o.Disabled {
+			b.ctx.Post(func() {
+				if b.model.Peek().Open && b.active.Peek() == (SelectSelection{key, true}) && b.optionsByKey[key] == option && option.Valid() {
+					b.choose(key)
+				}
+			})
 		}
 	}
-	confirmReveal := false
-	if f.virtualized && f.s.hasPending {
-		if f.s.open && f.s.hasActive && f.s.active == f.s.pending && f.reveal != nil && !f.s.pendingRevealed {
-			f.s.pendingRevealed, f.s.reveal = true, true
-			confirmReveal = true
+	ui.OnCleanup(func() {
+		if b.optionsByKey[key] == option {
+			delete(b.optionsByKey, key)
+			delete(b.slotsDisabled, key)
+			delete(b.gridCells, key)
+			if !known && !b.disposed {
+				delete(b.byKey, key)
+				b.options.Update(func(options []Option) []Option {
+					return slices.DeleteFunc(slices.Clone(options), func(option Option) bool { return !option.Separator && option.Value == key })
+				})
+			}
+		}
+	})
+	return option
+}
+
+func (b *ComboboxScope[T]) FilteredItems() []T {
+	items := b.items.Get()
+	result := make([]T, 0, len(items))
+	for _, e := range items {
+		if !e.option.Separator {
+			result = append(result, b.byKey[e.option.Value])
+		}
+	}
+	return result
+}
+
+type comboIndexedItem struct {
+	key   string
+	index int
+}
+
+func (b *ComboboxScope[T]) Collection(render func(T, int)) {
+	b.collection(b.group, b.grouped, render)
+}
+
+func (b *ComboboxScope[T]) collection(group string, grouped bool, render func(T, int)) {
+	ui.For(func() []comboIndexedItem {
+		var result []comboIndexedItem
+		for _, e := range b.items.Get() {
+			o := e.option
+			if !o.Separator && (!grouped || o.Group == group) {
+				result = append(result, comboIndexedItem{o.Value, len(result)})
+			}
+		}
+		return result
+	}, func(v comboIndexedItem) string { return v.key }, func(v comboIndexedItem) {
+		value := b.byKey[v.key]
+		if render == nil {
+			b.Item(value, ComboboxItemProps{}, nil)
 		} else {
-			f.s.hasPending, f.s.reveal = false, false
+			render(value, v.index)
 		}
+	})
+}
+
+func (b *ComboboxScope[T]) Group(group ComboboxGroupData[T], children func()) ui.Element {
+	for _, v := range group.Items {
+		b.registerManual(v, group.Key)
 	}
-	f.updateVirtualReveal(confirmReveal)
-	if f.highlighted != nil && (f.s.lastHasActive != f.s.hasActive || f.s.hasActive && f.s.lastActive != f.s.active) {
-		f.highlighted(f.s.active, f.s.hasActive)
-	}
-	f.s.lastActive, f.s.lastHasActive = f.s.active, f.s.hasActive
-	if f.grid && f.listElement.Valid() {
-		rows, cols := 0, f.s.gridColumns
-		if f.virtualized {
-			// A uniform virtual grid exposes the full filtered row count even
-			// while only a window of Row slots exists in the native tree.
-			n := 0
-			for _, item := range f.s.items {
-				if !item.option.Separator {
-					n++
+	return ui.Column().Key(group.Key).Role(ui.RoleGroup).Label(group.Label).Style(s.Width(s.Fill)).Children(func() {
+		previous, grouped := b.group, b.grouped
+		b.group, b.grouped = group.Key, true
+		defer func() { b.group, b.grouped = previous, grouped }()
+		if children != nil {
+			children()
+		}
+	})
+}
+
+func (b *ComboboxScope[T]) Groups(render func(ComboboxGroupData[T], int)) {
+	type groupIndex struct{ index, visibleIndex int }
+	ui.For(func() []groupIndex {
+		items := b.items.Get()
+		var groups []groupIndex
+		for i, g := range b.props.Groups {
+			if slices.ContainsFunc(items, func(e comboEntry) bool { return !e.option.Separator && e.option.Group == g.Key }) {
+				groups = append(groups, groupIndex{i, len(groups)})
+			}
+		}
+		return groups
+	}, func(v groupIndex) int { return v.index }, func(v groupIndex) {
+		g := b.props.Groups[v.index]
+		if render != nil {
+			copy := g
+			copy.Items = nil
+			for _, e := range b.items.Get() {
+				if !e.option.Separator && e.option.Group == g.Key {
+					copy.Items = append(copy.Items, b.byKey[e.option.Value])
 				}
 			}
-			if n > 0 {
-				rows = (n-1)/cols + 1
-			}
+			render(copy, v.visibleIndex)
+		} else {
+			b.Group(g, func() {
+				b.Label(g.Label)
+				b.collection(g.Key, true, nil)
+			})
 		}
-		for _, cell := range f.gridCells {
-			rows, cols = max(rows, cell.row+1), max(cols, cell.column+1)
-		}
-		f.listElement.RowCount(rows).ColumnCount(cols)
-	}
-	if f.manual && (f.manualEntries != nil || f.panel.Valid()) {
-		f.s.manualOptions = slices.Clone(f.manualEntries)
-	}
-	if !f.virtualized || f.slotDisabled != nil {
-		f.s.slotDisabled = f.slotDisabled
-	}
-	if f.completed != nil && f.completionReady() && (!f.s.completeInitialized || f.s.completeOpen != f.s.open) {
-		f.s.completeOpen, f.s.completeInitialized = f.s.open, true
-		f.completed(f.s.open)
-	}
-	f.s.wasOpen = f.s.open
-	f.s.previousQuery = *f.query
-	f.s.previousFilterQuery = f.s.filterQuery(*f.query)
-	if !f.multiple {
-		f.s.previousValue = *f.single
-		f.s.previousLabel = f.label(f.single.Value)
-	}
-	if f.s.open {
-		f.s.typeahead, f.s.typeaheadSpace = "", false
-	}
-	if f.parentGroup != nil {
-		primary := groupItem{}
-		for _, item := range f.parentGroup.items[f.beforeGroupItems:] {
-			if item.element == f.primary {
-				primary = item
-				break
-			}
-		}
-		f.parentGroup.items = f.parentGroup.items[:f.beforeGroupItems]
-		if f.primary.Valid() {
-			registerButtonGroupItem(f.c, f.primary, primary)
-		}
-	}
+	})
 }
 
-func (f *comboFrame) updateVirtualReveal(confirm bool) {
-	s := f.s
-	previous := s.virtualPosition
-	s.virtualPosition = comboVirtualPosition{}
-	if f.virtualized && s.open && s.hasActive {
-		columns := 0
-		if f.grid {
-			columns = s.gridColumns
+func (b *ComboboxScope[T]) Value(p ComboboxValueProps, render ...func(ComboboxValueView[T])) {
+	if len(render) > 0 && render[0] != nil {
+		ui.Dynamic(func() {
+			state := b.model.Get()
+			render[0](ComboboxValueView[T]{Value: state.Value, Values: slices.Clone(state.Values), Multiple: b.props.Multiple})
+		})
+		return
+	}
+	ui.Text(func() string { return b.labelText(b.model.Get(), p.Placeholder) }).Style(s.SingleLine(true))
+}
+
+func (b *ComboboxScope[T]) labelText(state ComboboxState[T], placeholder string) string {
+	if b.props.Multiple {
+		if len(state.Values) > 0 {
+			labels := make([]string, 0, len(state.Values))
+			for _, v := range state.Values {
+				labels = append(labels, b.props.Adapter.Label(v))
+			}
+			return strings.Join(labels, ", ")
 		}
-		index := 0
-		for _, entry := range s.items {
-			if entry.option.Separator {
-				continue
+	} else if state.Value.Valid {
+		return b.props.Adapter.Label(state.Value.Value)
+	}
+	return placeholder
+}
+
+func (b *ComboboxScope[T]) Chips(p ComboboxChipsProps, children func()) ui.Element {
+	t := theme.TokensOf()
+	look := b.look
+	b.label = p.Label
+	root := ui.Row().Role(ui.RoleToolbar).Label(p.Label).Disabled(b.props.Disabled).
+		Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.MinHeight(look.field.height),
+			s.Padding(look.chipsY, look.chipsX), s.Gap(look.chipsGap), s.Align(s.Center),
+			s.Radius(t.Radius*look.field.radius), s.TextColor(t.Foreground),
+			s.When(b.hasSelection, s.Padding(0, look.chipsWithValuesX))).
+		OnFocusLeave(func() { b.setOpen(false, "focus-out", ui.KeyUnknown) })
+	b.anchor = root
+	root.Children(children)
+	invalid := fieldInputInvalid(p.Invalid)
+	look.field.paint(root, t, root.FocusWithin, func() bool { return invalid }, b.props.Disabled)
+	registerButtonGroupItem(root, groupItem{kind: groupInputBox, focused: root.FocusWithin, invalid: invalid})
+	if b.editor != nil {
+		registerEditorTarget(root, b.editor.Element)
+	}
+	return root
+}
+
+func (b *ComboboxScope[T]) ChipsInput(p ComboboxInputProps) ui.Element { return b.makeEditor(p, true) }
+
+func (b *ComboboxScope[T]) Chip(value T, p ComboboxChipProps, children func()) ui.Element {
+	key, label := b.props.Adapter.Key(value), b.props.Adapter.Label(value)
+	t := theme.TokensOf()
+	look := b.look
+	font := theme.ControlFontSize(12, 0)
+	line := float32(4.0 / 3.0)
+	if look.list.Font == 12 {
+		line = look.list.Line
+	}
+	height := look.chipHeight + max(0, (font-12)*line)
+	chip := ui.Row().Key(key).Focusable().TabStop(false).Label(label).
+		Style(s.Height(height), s.Padding(0, look.chipPadding), s.Gap(4), s.Align(s.Center),
+			s.Radius(max(0, t.Radius*look.chipRadius+look.chipRadiusOffset)), s.Background(look.chipFill(t)),
+			s.TextColor(t.Foreground), s.FontSize(font), s.LineHeight(line), s.FontWeight(500)).
+		OnKey(func(ev ui.KeyEvent) bool { return b.chipKey(value, ev) })
+	chip.TextInputClient(&typeahead.Client{Commit: func(text string) {
+		if b.blocked() || b.editor == nil || b.ctx.Modifiers()&^ui.Shift != 0 {
+			return
+		}
+		editor := b.editor
+		editor.Focus()
+		b.ctx.Post(func() {
+			if b.editor == editor && editor.Focused() {
+				start, end := editor.TextSelection()
+				editor.ReplaceText(start, end, text)
 			}
-			if entry.option.Value == s.active {
-				s.virtualPosition = comboVirtualPosition{key: s.active, index: index, columns: columns, valid: true}
-				break
-			}
+		})
+	}})
+	showRemove := func() bool { return !p.HideRemove && (p.HideRemoveSource == nil || !p.HideRemoveSource()) }
+	chip.Style(s.When(showRemove, s.PaddingEnd(look.removePadding)))
+	chip.Children(func() {
+		if children == nil {
+			ui.Text(label).Style(s.SingleLine(true))
+		} else {
+			children()
+		}
+		ui.Show(showRemove, func() {
+			ui.ButtonBase().Label("Remove "+label).KeepFocus().TabStop(p.RemoveTabStop).Disabled(b.blocked).FocusRing(false).
+				Style(s.Width(look.removeSize), s.Height(min(height, look.removeSize)), s.MarginStart(look.removeInset),
+					s.Opacity(.5), s.Hover(s.Opacity(1))).
+				OnClick(func() {
+					b.removeChip(value)
+					if b.editor != nil {
+						b.editor.Focus()
+					}
+				}).
+				Children(func() { indicator.Close().Style(s.Width(12), s.Height(12), s.FontSize(12)) })
+		})
+	})
+	b.chips[key] = chip
+	ui.OnCleanup(func() {
+		if b.chips[key] == chip {
+			delete(b.chips, key)
+		}
+	})
+	return chip
+}
+
+func (b *ComboboxScope[T]) removeChip(value T) {
+	if b.blocked() || b.describe(value, "").Disabled {
+		return
+	}
+	values := slices.Clone(b.model.Peek().Values)
+	b.setValues(slices.DeleteFunc(values, func(v T) bool { return b.props.Adapter.Equal(v, value) }), "chip-remove")
+}
+
+func (b *ComboboxScope[T]) towardChips(key ui.Key) bool {
+	if b.editor == nil || len(b.model.Peek().Values) == 0 {
+		return false
+	}
+	values := b.model.Peek().Values
+	last := b.chips[b.props.Adapter.Key(values[len(values)-1])].LayoutBounds()
+	editor := b.editor.LayoutBounds()
+	rtl := b.ctx.Direction() == ui.RightToLeft
+	if last.W > 0 && editor.W > 0 && last.Y < editor.Y+editor.H && editor.Y < last.Y+last.H && last.X != editor.X {
+		rtl = last.X > editor.X
+	}
+	return key == ui.KeyLeft && !rtl || key == ui.KeyRight && rtl
+}
+
+func (b *ComboboxScope[T]) editChips(key ui.Key) bool {
+	if !b.props.Multiple || b.editor == nil || b.editor.Composing() {
+		return false
+	}
+	values := b.model.Peek().Values
+	if len(values) == 0 {
+		return false
+	}
+	start, end := b.editor.TextSelection()
+	if start != 0 || end != 0 {
+		return false
+	}
+	last := values[len(values)-1]
+	if key == ui.KeyBackspace && b.query.Peek() == "" {
+		b.removeChip(last)
+		return true
+	}
+	if b.towardChips(key) {
+		chip := b.chips[b.props.Adapter.Key(last)]
+		if chip.Valid() {
+			chip.Focus()
+			return true
+		}
+	}
+	return false
+}
+
+func (b *ComboboxScope[T]) chipKey(value T, ev ui.KeyEvent) bool {
+	if b.blocked() || ev.Mods&^ui.Shift != 0 || b.editor == nil {
+		return false
+	}
+	values := b.model.Peek().Values
+	index := slices.IndexFunc(values, func(v T) bool { return b.props.Adapter.Equal(v, value) })
+	if index < 0 {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyLeft, ui.KeyRight:
+		if b.towardChips(ev.Key) {
+			index--
+		} else {
 			index++
 		}
-	}
-	position := s.virtualPosition
-	if previous != position || !position.valid {
-		s.virtualRevealRequested = false
-	}
-	if !position.valid {
-		return
-	}
-	// A stable highlight follows data or column changes. Scrolling alone keeps
-	// the same position and must not pull the viewport back to that highlight.
-	moved := previous.valid && previous.key == position.key && previous != position
-	if _, rendered := f.slotDisabled[position.key]; rendered {
-		s.virtualRevealRequested = false
-		if moved {
-			s.reveal = true
-			f.c.Invalidate()
+	case ui.KeyBackspace, ui.KeyDelete:
+		b.removeChip(value)
+		values = b.model.Peek().Values
+		if ev.Key == ui.KeyBackspace {
+			index--
 		}
-		return
+	case ui.KeyEnter:
+		b.editor.Focus()
+		return true
+	default:
+		return false
 	}
-	if (s.reveal || moved) && f.reveal != nil && (!s.virtualRevealRequested || confirm) {
-		// The virtualizer can mount the item later. Its eventual Item build
-		// still performs ScrollIntoView, without polling for it each frame.
-		s.virtualRevealRequested, s.reveal = true, true
-		f.reveal(position.index)
-		f.c.Invalidate()
+	if index >= 0 && index < len(values) {
+		b.chips[b.props.Adapter.Key(values[index])].Focus()
+	} else {
+		b.editor.Focus()
 	}
+	return true
 }
-
-// reconcileManual completes only frame-owned native slots. It never calls
-// the application's build/render functions a second time or waits for a frame.
-func (f *comboFrame) reconcileManual() {
-	if !f.manual || f.manualEntries == nil && !f.panel.Valid() {
-		return
-	}
-	f.p.Options = slices.Clone(f.manualEntries)
-	f.s.slotDisabled = f.slotDisabled
-	if f.resolveSelection != nil {
-		f.resolveSelection()
-	}
-	f.itemsSynced = false
-	f.syncItems()
-	f.s.hasPending = false
-	count := 0
-	positions := map[string]int{}
-	selected := map[string]bool{}
-	for _, entry := range f.s.items {
-		if entry.option.Separator {
-			continue
-		}
-		count++
-		positions[entry.option.Value] = count
-		selected[entry.option.Value] = entry.selected
-	}
-	for _, empty := range f.manualEmpty {
-		if count == 0 {
-			empty.element.Padding(8, 0).Children(func() { ui.Text(empty.c, empty.text) })
-		} else {
-			empty.element.Height(0).IgnoreInput(true).AccessHidden(true)
-		}
-	}
-	if f.listElement.Valid() && f.manualListEmpty != (count == 0) {
-		if count == 0 {
-			f.listElement.Padding(0)
-		} else {
-			pad := f.style.list.GroupPad
-			if f.hosted.native {
-				pad = f.c.Theme().Space(1)
-			}
-			f.listElement.Padding(pad)
-		}
-	}
-	if f.editorElement.Valid() {
-		f.editorElement.ActiveDescendant(ui.Element{})
-	}
-	for _, item := range f.manualItems {
-		position, exists := positions[item.key]
-		item.element.PositionInSet(position, count).AccessSelected(selected[item.key])
-		if !exists {
-			item.element.IgnoreInput(true).AccessHidden(true)
-			continue
-		}
-		active := f.s.hasActive && f.s.active == item.key
-		if active != item.active {
-			t := theme.TokensOf(item.c)
-			if active {
-				background, foreground := theme.MenuOf(item.c).Highlight(false)
-				item.element.Background(background).TextColor(foreground)
-			} else {
-				item.element.Background(ui.Transparent).TextColor(t.PopoverForeground)
-			}
-		}
-		if active {
-			if f.editorElement.Valid() {
-				f.editorElement.ActiveDescendant(item.element)
-			}
-			if f.s.reveal {
-				item.element.ScrollIntoView()
-				f.s.reveal = false
-			}
-		}
-		if selected[item.key] {
-			size := f.style.list.Icon
-			if f.hosted.native {
-				size = 16
-			}
-			item.indicator.Children(func() { indicator.Check(item.c).Size(size, size).FontSize(size) })
-		}
-	}
-}
-
-func comboFocusWithin(element ui.Element) bool { return element.Valid() && element.FocusWithin() }

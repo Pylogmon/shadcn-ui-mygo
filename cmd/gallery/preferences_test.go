@@ -32,11 +32,11 @@ func TestGalleryPreferencesRestoreEditsAndHistoryActions(t *testing.T) {
 		if restarted.Config != want || restarted.Theme.Mode != want.Appearance || restarted.CanUndo() || restarted.CanRedo() {
 			t.Fatalf("restarted Gallery did not open at the saved design: %+v", restarted.Config)
 		}
-		if restarted.Name == "Uncommitted demo draft" {
+		if restarted.Name != nil && restarted.Name.Peek() == "Uncommitted demo draft" {
 			t.Fatal("persisted a demo's transient state")
 		}
 	}
-	state.Name = "Uncommitted demo draft"
+	state.Name = ui.NewSignal("Uncommitted demo draft")
 	checkRestart(settings)
 	if !state.Undo() {
 		t.Fatal("import did not create an undo step")

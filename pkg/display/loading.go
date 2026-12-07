@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -19,27 +20,27 @@ type SpinnerProps struct {
 	// Static keeps the loading cue without rotation. Reduced motion and instant
 	// frames always render this same stable cue, including unrelated rebuilds.
 	Static, Decorative bool
+	StaticSource       func() bool
 }
 
-func Spinner(c *ui.Context, props ...SpinnerProps) ui.Element {
+func Spinner(props ...SpinnerProps) ui.Element {
 	p := SpinnerProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	return indicator.Spinner(c, indicator.Props{Size: p.Size, Label: p.Label, Description: p.Description, Icon: p.Icon, Static: p.Static, Decorative: p.Decorative})
+	return indicator.Spinner(indicator.Props{Size: p.Size, Label: p.Label, Description: p.Description, Icon: p.Icon, Static: p.Static, StaticSource: p.StaticSource, Decorative: p.Decorative})
 }
 
 type SkeletonProps struct {
 	Width, Height  float32
 	Circle, Static bool
+	StaticSource   func() bool
 }
-
-type skeletonLoopKey struct{}
 
 var skeletonPulseCurve = ui.Bounce(ui.CubicBezier(.4, 0, .6, 1))
 
-func Skeleton(c *ui.Context, p SkeletonProps) ui.Element {
-	t := theme.TokensOf(c)
+func Skeleton(p SkeletonProps) ui.Element {
+	tokens := theme.TokensReader()
 	h, w := p.Height, p.Width
 	invalid := false
 	if h == 0 {
@@ -50,26 +51,39 @@ func Skeleton(c *ui.Context, p SkeletonProps) ui.Element {
 	if w < 0 || math.IsNaN(float64(w)) || math.IsInf(float64(w), 0) {
 		w, invalid = 0, true
 	}
-	radius := t.RadiusMD()
-	switch t.Style.Normalized() {
-	case theme.StyleLyra, theme.StyleSera:
-		radius = 0
-	case theme.StyleMaia:
-		radius = t.RadiusXL()
-	case theme.StyleLuma, theme.StyleRhea:
-		radius = t.Radius * 1.8
-	}
-	e := ui.Box(c).Height(h).Radius(radius).Background(t.Muted).Invalid(invalid)
+	e := ui.Box().Style(s.Height(h), s.Background(func() s.Color { return tokens().Muted })).Invalid(invalid)
 	if w > 0 {
-		e.Width(w)
+		e.Style(s.Width(w))
 	} else {
-		e.FillWidth()
+		e.Style(s.Width(s.Fill))
 	}
 	if p.Circle {
-		e.Width(h).Radius(h / 2).Shrink(0)
+		e.Style(s.Width(h), s.Radius(h/2), s.NoShrink(true))
+	} else {
+		e.Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			switch t.Style.Normalized() {
+			case theme.StyleLyra, theme.StyleSera:
+				return s.Radius(0)
+			case theme.StyleMaia:
+				return s.Radius(t.RadiusXL())
+			case theme.StyleLuma, theme.StyleRhea:
+				return s.Radius(t.Radius * 1.8)
+			default:
+				return s.Radius(t.RadiusMD())
+			}
+		}))
 	}
-	if !p.Static && !motion.Reduced(c) {
-		e.Opacity(1 - .5*e.Loop(skeletonLoopKey{}, 2*time.Second, skeletonPulseCurve))
+	if !p.Static || p.StaticSource != nil {
+		reduced := motion.ReducedSource()
+		phase := indicator.Phase(2*time.Second, skeletonPulseCurve, func() bool {
+			still := p.Static
+			if p.StaticSource != nil {
+				still = p.StaticSource()
+			}
+			return still || reduced()
+		})
+		e.Style(s.Opacity(func() float32 { return 1 - .5*phase.Get() }))
 	}
 	return e
 }

@@ -12,7 +12,7 @@ import (
 
 func commandSelected(r *ui.Tester) (ui.AccessInfo, bool) {
 	for _, info := range r.AccessAll() {
-		if info.Role == ui.RoleOption && info.Selected {
+		if info.Role == ui.RoleListItem && info.Selected {
 			return info, true
 		}
 	}
@@ -27,7 +27,7 @@ func requireCommandHighlight(t *testing.T, r *ui.Tester, name string) ui.AccessI
 	}
 	count := 0
 	for _, info := range r.AccessAll() {
-		if info.Role == ui.RoleOption && info.Selected {
+		if info.Role == ui.RoleListItem && info.Selected {
 			count++
 		}
 	}
@@ -38,23 +38,24 @@ func requireCommandHighlight(t *testing.T, r *ui.Tester, name string) ui.AccessI
 }
 
 func TestCommandDefaultActiveKeyWaitsForResultsAndRevealsOnce(t *testing.T) {
-	query, initial, loading := "", "target", true
-	var items []CommandItem
+	query, initial, loading := ui.NewSignal(""), "target", ui.NewSignal(true)
+	items := ui.NewSignalFunc([]CommandItem(nil), nil)
 	var picks []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, Loading: loading, DefaultActiveKey: initial, AutoFocus: true, MaxHeight: 80,
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{ItemsSource: items.Get, LoadingState: loading, DefaultActiveKey: initial, AutoFocus: true, MaxHeight: 80,
 			OnSelect: func(item CommandItem) { picks = append(picks, item.Value) }})
 	}), 480, 340)
-	initial, loading = "replacement", false
+	initial = "replacement"
+	loading.Set(false)
 	r.Frame()
 	if _, ok := commandSelected(r); ok {
 		t.Fatal("empty results acquired a highlight")
 	}
-	items = []CommandItem{{Label: "First"}, {Key: "replacement", Label: "Second"}}
+	results := []CommandItem{{Label: "First"}, {Key: "replacement", Label: "Second"}}
 	for i := range 16 {
-		items = append(items, CommandItem{Label: fmt.Sprintf("Item %d", i)})
+		results = append(results, CommandItem{Label: fmt.Sprintf("Item %d", i)})
 	}
-	items = append(items, CommandItem{Key: "target", Value: "chosen", Label: "Last"})
+	items.Set(append(results, CommandItem{Key: "target", Value: "chosen", Label: "Last"}))
 	r.Frame()
 	if last := requireCommandHighlight(t, r, "Last"); last.Offscreen || !last.Focused || len(picks) != 0 {
 		t.Fatalf("initial native highlight=%+v choices=%v", last, picks)
@@ -65,7 +66,7 @@ func TestCommandDefaultActiveKeyWaitsForResultsAndRevealsOnce(t *testing.T) {
 	}
 	r.Type("Fir")
 	requireCommandHighlight(t, r, "First")
-	query = ""
+	query.Set("")
 	r.Frame()
 	requireCommandHighlight(t, r, "First")
 }
@@ -74,23 +75,23 @@ func TestCommandDefaultActiveKeyDefersToControlledSearchAndDisabledOptions(t *te
 	items := []CommandItem{{Label: "First"}, {Key: "disabled", Label: "Disabled", Disabled: true}, {Label: "Target"}}
 	for _, tc := range []struct {
 		name, initial, want string
-		active              *string
+		active              *ui.Signal[string]
 		editWhileLoading    bool
 	}{
 		{name: "disabled", initial: "disabled", want: "First"},
 		{name: "missing", initial: "missing", want: "First"},
-		{name: "controlled", initial: "Target", active: new("First"), want: "First"},
+		{name: "controlled", initial: "Target", active: ui.NewSignal("First"), want: "First"},
 		{name: "changed query", initial: "Target", editWhileLoading: true, want: "First"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			query, loading := "", tc.editWhileLoading
-			r := ui.NewTester(view(func(c *ui.Context) {
-				Command(c, &query, CommandProps{Items: items, DefaultActiveKey: tc.initial, ActiveKey: tc.active,
-					Loading: loading, AutoFocus: true, NoFilter: true})
+			query, loading := ui.NewSignal(""), ui.NewSignal(tc.editWhileLoading)
+			r := ui.NewTester(view(func() {
+				Command(query, CommandProps{Items: items, DefaultActiveKey: tc.initial, ActiveKey: tc.active,
+					LoadingState: loading, AutoFocus: true, NoFilter: true})
 			}), 320, 220)
-			if loading {
+			if loading.Peek() {
 				r.Type("new query")
-				loading = false
+				loading.Set(false)
 				r.Frame()
 			}
 			requireCommandHighlight(t, r, tc.want)
@@ -99,13 +100,14 @@ func TestCommandDefaultActiveKeyDefersToControlledSearchAndDisabledOptions(t *te
 }
 
 func TestCommandSuperArrowsRevealEdgesAndPreserveBindingsAndComposition(t *testing.T) {
-	query, selected := "draft", ""
+	query, selected := ui.NewSignal("draft"), ""
 	items := []CommandItem{
 		{Label: "Disabled first", Disabled: true}, {Label: "Open", Group: "File"}, {Label: "Close", Group: "File"},
 		{Label: "Copy", Group: "Edit"}, {Label: "Paste", Group: "Edit"}, {Label: "Disabled last", Disabled: true},
 	}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, NoFilter: true, AutoFocus: true, MaxHeight: 84, DefaultActiveKey: "Close",
+	source := ui.NewSignalFunc(items, nil)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{ItemsSource: source.Get, NoFilter: true, AutoFocus: true, MaxHeight: 84, DefaultActiveKey: "Close",
 			OnSelect: func(item CommandItem) { selected = item.Value }})
 	}), 480, 340)
 	requireCommandHighlight(t, r, "Close")
@@ -117,35 +119,36 @@ func TestCommandSuperArrowsRevealEdgesAndPreserveBindingsAndComposition(t *testi
 	requireCommandHighlight(t, r, "Open")
 	r.Key(ui.Super|ui.Shift, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open")
-	if query != "draft" {
-		t.Fatalf("edge navigation changed editor text: %q", query)
+	if query.Get() != "draft" {
+		t.Fatalf("edge navigation changed editor text: %q", query.Get())
 	}
 	r.Compose("中文", 2)
 	r.Key(ui.Super, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open")
 	r.Compose("", 0)
-	queryAfterComposition := query
+	queryAfterComposition := query.Get()
 	items[2].Binding = &CommandBinding{Modifiers: ui.Super, Key: ui.KeyDown}
+	source.Set(items)
 	r.Frame()
 	r.Key(ui.Super, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open")
-	if selected != "Close" || query != queryAfterComposition || !r.Focused("Search commands") {
-		t.Fatalf("edge navigation affected a binding or the editor: selection=%q query=%q", selected, query)
+	if selected != "Close" || query.Get() != queryAfterComposition || !r.Focused("Search commands") {
+		t.Fatalf("edge navigation affected a binding or the editor: selection=%q query=%q", selected, query.Get())
 	}
 }
 
 func TestCommandQueryChangeReportsNativeEditsBeforeFiltering(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	var edits, seen []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{AutoFocus: true, Items: []CommandItem{{Label: "Open"}, {Label: "日本"}},
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{AutoFocus: true, Items: []CommandItem{{Label: "Open"}, {Label: "日本"}},
 			OnQueryChange: func(value string) {
-				if query != value {
-					t.Fatalf("callback saw native value %q before binding %q", value, query)
+				if query.Get() != value {
+					t.Fatalf("callback saw native value %q before binding %q", value, query.Get())
 				}
 				edits = append(edits, value)
 				if value == "o" {
-					query = "open"
+					query.Set("open")
 				}
 			},
 			Filter: func(item CommandItem, value string) float64 {
@@ -154,36 +157,39 @@ func TestCommandQueryChangeReportsNativeEditsBeforeFiltering(t *testing.T) {
 			}})
 	}), 480, 340)
 	r.Type("o")
-	if query != "open" || !slices.Equal(edits, []string{"o"}) || len(seen) == 0 || slices.Contains(seen, "o") {
-		t.Fatalf("filter did not use the accepted callback state: query=%q edits=%v filters=%v", query, edits, seen)
+	if query.Get() != "open" || !slices.Equal(edits, []string{"o"}) || len(seen) == 0 || slices.Contains(seen, "o") {
+		t.Fatalf("filter did not use the accepted callback state: query=%q edits=%v filters=%v", query.Get(), edits, seen)
 	}
 	requireCommandHighlight(t, r, "Open")
-	query = ""
+	query.Set("")
 	r.Frame()
 	r.Compose("にほん", 3)
 	if len(edits) != 1 {
 		t.Fatalf("programmatic update or IME preedit notified: %v", edits)
 	}
 	r.Type("日本")
-	if query != "日本" || !slices.Equal(edits, []string{"o", "日本"}) {
-		t.Fatalf("IME commit: query=%q edits=%v", query, edits)
+	if query.Get() != "日本" || !slices.Equal(edits, []string{"o", "日本"}) {
+		t.Fatalf("IME commit: query=%q edits=%v", query.Get(), edits)
 	}
 	requireCommandHighlight(t, r, "日本")
 }
 
 func TestCommandDynamicDisabledResultCannotStayHighlighted(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := []CommandItem{{Value: "first", Label: "First"}, {Value: "second", Label: "Second"}}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{AutoFocus: true, Items: items})
+	source := ui.NewSignalFunc(items, nil)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{AutoFocus: true, ItemsSource: source.Get})
 	}), 480, 400)
 	items[0].Disabled = true
+	source.Set(items)
 	r.Frame()
 	selected, ok := commandSelected(r)
 	if !ok || selected.Name != "Second" || selected.Disabled {
 		t.Fatalf("highlight did not move off the disabled result: %+v", selected)
 	}
 	items[1].Disabled = true
+	source.Set(items)
 	r.Frame()
 	r.Key(0, ui.KeyDown)
 	if selected, ok := commandSelected(r); ok {
@@ -192,11 +198,11 @@ func TestCommandDynamicDisabledResultCannotStayHighlighted(t *testing.T) {
 }
 
 func TestCommandFiltersAfterReadingNativeEditor(t *testing.T) {
-	query := "b"
+	query := ui.NewSignal("b")
 	var filtered []string
 	var selections []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
 			AutoFocus: true, Items: []CommandItem{{Label: "Beta"}, {Label: "Book"}},
 			Filter: func(item CommandItem, text string) float64 {
 				filtered = append(filtered, text)
@@ -207,8 +213,8 @@ func TestCommandFiltersAfterReadingNativeEditor(t *testing.T) {
 	}), 480, 400)
 	filtered = nil
 	r.Type("e")
-	if query != "be" || len(filtered) == 0 {
-		t.Fatalf("native edit was not filtered: query=%q queries=%v", query, filtered)
+	if query.Get() != "be" || len(filtered) == 0 {
+		t.Fatalf("native edit was not filtered: query=%q queries=%v", query.Get(), filtered)
 	}
 	for _, got := range filtered {
 		if got != "be" {
@@ -222,70 +228,64 @@ func TestCommandFiltersAfterReadingNativeEditor(t *testing.T) {
 	}
 }
 
-func TestCommandReplaysEditorKeysInOrderAgainstTheAcceptedQuery(t *testing.T) {
+func TestCommandNativeKeysUseTheCurrentQuery(t *testing.T) {
 	items := []CommandItem{{Label: "Alpha"}, {Label: "Beta First"}, {Label: "Beta Disabled", Disabled: true},
 		{Label: "Beta Second"}, {Label: "Beta Third"}}
-	for _, tc := range []struct {
-		name, want string
-		queries    []string
-		keys       []ui.Key
-	}{
-		{name: "new query and Enter", want: "Beta First", queries: []string{"beta"}, keys: []ui.Key{ui.KeyEnter}},
-		{name: "two arrows then Enter", want: "Beta Third", queries: []string{"beta", "beta", "beta"}, keys: []ui.Key{ui.KeyDown, ui.KeyDown, ui.KeyEnter}},
-		{name: "stale arrow and Enter", want: "Beta First", queries: []string{"be", "beta"}, keys: []ui.Key{ui.KeyDown, ui.KeyEnter}},
-		{name: "commit supersedes Enter", queries: []string{"be"}, keys: []ui.Key{ui.KeyEnter}},
-		{name: "two Enter keys", want: "Beta First", queries: []string{"beta", "beta"}, keys: []ui.Key{ui.KeyEnter, ui.KeyEnter}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := CommandProps{Items: items}
-			s := commandState{enabled: true, position: -1}
-			s.items, _ = commandEntries(p, "")
-			s.ensureActive("")
-			for i, key := range tc.keys {
-				s.queueEditorAction(key, false, tc.queries[i])
-			}
-			query := "beta"
-			s.items, _ = commandEntries(p, query)
-			s.ensureActive(query)
-			got := ""
-			if i := s.takeSelection(&query, func() {}); i >= 0 {
-				got = s.items[i].item.Label
-			}
-			if got != tc.want || len(s.actions) != 0 {
-				t.Fatalf("got %q want %q, leftover actions=%v", got, tc.want, s.actions)
-			}
-		})
+	for _, moves := range []int{0, 2} {
+		query := ui.NewSignal("")
+		chosen := ""
+		r := ui.NewTester(view(func() {
+			Command(query, CommandProps{Items: items, AutoFocus: true, OnSelect: func(item CommandItem) { chosen = item.Label }})
+		}), 440, 250)
+		r.Compose("beta", 4)
+		r.Key(0, ui.KeyEnter)
+		if chosen != "" {
+			t.Fatal("candidate Enter selected a command")
+		}
+		r.Type("beta")
+		for range moves {
+			r.Key(0, ui.KeyDown)
+		}
+		r.Key(0, ui.KeyEnter)
+		want := "Beta First"
+		if moves == 2 {
+			want = "Beta Third"
+		}
+		if chosen != want {
+			t.Fatalf("moves=%d selected=%q want=%q", moves, chosen, want)
+		}
 	}
 }
 
-func TestCommandEnterDoesNotRunAReplacementForADisabledHighlight(t *testing.T) {
-	query := "beta"
-	p := CommandProps{Items: []CommandItem{{Label: "Beta First"}, {Label: "Beta Next"}}}
-	s := commandState{enabled: true, position: -1}
-	s.items, _ = commandEntries(p, query)
-	s.ensureActive(query)
-	s.queueEditorAction(ui.KeyEnter, false, query)
-	p.Items[0].Disabled = true
-	s.items, _ = commandEntries(p, query)
-	s.ensureActive(query)
-	if s.items[s.position].item.Label != "Beta Next" {
-		t.Fatal("expected the list to recover its highlight")
+func TestCommandDisabledHighlightNeverActivatesItsRow(t *testing.T) {
+	query, active := ui.NewSignal("beta"), ui.NewSignal("first")
+	value := ""
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{ActiveKey: active, AutoFocus: true, Items: []CommandItem{
+			{Key: "first", Label: "Beta First", Disabled: true}, {Key: "next", Label: "Beta Next"},
+		}, OnSelect: func(item CommandItem) { value = item.Key }})
+	}), 440, 250)
+	disabled, ok := r.AccessByRole(ui.RoleListItem, "Beta First")
+	if !ok || !disabled.Disabled {
+		t.Fatal("disabled option is missing")
 	}
-	if i := s.takeSelection(&query, func() {}); i >= 0 {
-		t.Fatalf("a stale Enter activated a different item: %q", s.items[i].item.Label)
+	r.ClickAt(disabled.Bounds.Center())
+	if value != "" {
+		t.Fatal("disabled option was activated")
 	}
 }
 
 func TestCommandEndScrollsHighlightedResultIntoView(t *testing.T) {
-	query, selected := "", ""
+	query, selected := ui.NewSignal(""), ""
 	items := make([]CommandItem, 300)
 	for i := range items {
 		items[i] = CommandItem{Value: fmt.Sprint(i), Label: fmt.Sprintf("Command %03d", i)}
 	}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if value := Command(c, &query, CommandProps{AutoFocus: true, Width: 360, Items: items}); value != "" {
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			value := item.Value
 			selected = value
-		}
+		}, AutoFocus: true, Width: 360, Items: items})
 	}), 480, 400)
 	r.Key(0, ui.KeyEnd)
 	last, ok := commandSelected(r)
@@ -299,23 +299,26 @@ func TestCommandEndScrollsHighlightedResultIntoView(t *testing.T) {
 }
 
 func TestCommandTenThousandRowsAreVirtualAndFocusTracksVisibleOption(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := make([]CommandItem, 10000)
 	for i := range items {
 		items[i] = CommandItem{Value: fmt.Sprint(i), Label: fmt.Sprintf("Command %05d", i)}
 	}
 	items[len(items)-1].Keywords = []string{"unique last"}
 	built := 0
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, Width: 360, AutoFocus: true, ItemContent: func(row *ui.Context, item CommandItem, active bool) {
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{Items: items, Width: 360, AutoFocus: true, ItemContent: func(item CommandItem, active bool) {
 			built++
-			ui.Text(row, item.Label)
+			ui.Text(item.Label)
 		}})
 	}), 480, 400)
-	built = 0
-	r.Frame()
 	if built <= 0 || built > 50 {
-		t.Fatalf("one frame built %d of 10000 options; list is not virtual", built)
+		t.Fatalf("initial mount built %d of 10000 options; list is not virtual", built)
+	}
+	initial := built
+	r.Frame()
+	if built != initial {
+		t.Fatalf("idle frame rebuilt %d option rows", built-initial)
 	}
 	if !r.Focused("Search commands") {
 		t.Fatal("native input does not hold keyboard focus")
@@ -332,7 +335,7 @@ func TestCommandTenThousandRowsAreVirtualAndFocusTracksVisibleOption(t *testing.
 	if built > 100 {
 		t.Fatalf("End built %d rows instead of jumping virtually", built)
 	}
-	if _, exists := r.AccessByRole(ui.RoleOption, "Command 00000"); exists {
+	if _, exists := r.AccessByRole(ui.RoleListItem, "Command 00000"); exists {
 		t.Fatal("initial option still mounted after virtual jump to End")
 	}
 	input, _ := r.AccessByRole(ui.RoleComboBox, "Search commands")
@@ -342,9 +345,9 @@ func TestCommandTenThousandRowsAreVirtualAndFocusTracksVisibleOption(t *testing.
 	r.Key(0, ui.KeyHome)
 	requireCommandHighlight(t, r, "Command 00000")
 	// Actual native scrolling builds a later slice while preserving keyboard focus.
-	list, _ := r.AccessByRole(ui.RoleListBox, "Commands")
-	r.Scroll(list.Bounds.X+20, list.Bounds.Y+20, 0, 600)
-	if _, exists := r.AccessByRole(ui.RoleOption, "Command 00000"); exists {
+	list, _ := r.AccessByRole(ui.RoleList, "Commands")
+	r.Scroll(ui.Point{X: list.Bounds.X + 20, Y: list.Bounds.Y + 20}, 0, 600)
+	if _, exists := r.AccessByRole(ui.RoleListItem, "Command 00000"); exists {
 		t.Fatal("wheel did not move the virtual viewport")
 	}
 	if !r.Focused("Search commands") {
@@ -356,7 +359,7 @@ func TestCommandTenThousandRowsAreVirtualAndFocusTracksVisibleOption(t *testing.
 	}
 	// A unique alias isolates viewport reset from the default fuzzy matcher's
 	// intentional repeated-key tolerance (09999 can also match 00999).
-	query = "uniquelast"
+	query.Set("uniquelast")
 	r.Frame()
 	result := requireCommandHighlight(t, r, "Command 09999")
 	if result.PosInSet != 1 || result.SetSize != 1 || !result.Focused || result.Offscreen {
@@ -365,37 +368,41 @@ func TestCommandTenThousandRowsAreVirtualAndFocusTracksVisibleOption(t *testing.
 }
 
 func TestCommandStableKeysDuplicateValuesAndAsyncChanges(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := []CommandItem{{Key: "one", Value: "same", Label: "First"}, {Key: "two", Value: "same", Label: "Second"}, {Key: "three", Label: "Third"}}
 	var picked []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, AutoFocus: true, OnSelect: func(item CommandItem) { picked = append(picked, item.Key) }})
+	source := ui.NewSignalFunc(items, nil)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{ItemsSource: source.Get, AutoFocus: true, OnSelect: func(item CommandItem) { picked = append(picked, item.Key) }})
 	}), 480, 400)
 	r.Key(0, ui.KeyDown)
 	requireCommandHighlight(t, r, "Second")
 	items = []CommandItem{items[1], items[2], items[0]}
+	source.Set(items)
 	r.Frame()
 	requireCommandHighlight(t, r, "Second")
-	r.Key(0, ui.KeyEnter)
+	r.KeyPress(0, ui.KeyEnter)
 	r.Frame()
-	r.KeyRepeat(0, ui.KeyEnter)
+	r.KeyPress(0, ui.KeyEnter)
+	r.KeyRelease(0, ui.KeyEnter)
 	if len(picked) != 1 || picked[0] != "two" {
 		t.Fatalf("duplicate value/stable key selection = %v", picked)
 	}
 	items = items[1:]
+	source.Set(items)
 	r.Frame()
 	requireCommandHighlight(t, r, "Third")
-	query = "First"
+	query.Set("First")
 	r.Frame()
 	requireCommandHighlight(t, r, "First")
 	// Server-side filtering keeps even nonmatching labels with NoFilter.
-	query = "server query"
-	r = ui.NewTester(view(func(c *ui.Context) { Command(c, &query, CommandProps{Items: items, AutoFocus: true, NoFilter: true}) }), 480, 400)
+	query.Set("server query")
+	r = ui.NewTester(view(func() { Command(query, CommandProps{ItemsSource: source.Get, AutoFocus: true, NoFilter: true}) }), 480, 400)
 	requireCommandHighlight(t, r, "Third")
 }
 
 func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
-	query, active := "", "last"
+	query, active := ui.NewSignal(""), ui.NewSignal("last")
 	items := []CommandItem{
 		{Key: "first", Value: "duplicate", Label: "First"},
 		{Key: "second", Value: "duplicate", Label: "Second"},
@@ -406,15 +413,16 @@ func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
 		items = append(items, CommandItem{Label: fmt.Sprintf("Option %02d", i)})
 	}
 	items = append(items, CommandItem{Key: "last", Label: "Last"})
-	accept, disableHover := false, true
+	accept, disableHover := false, ui.NewSignal(true)
 	var requests, picks []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
-			AutoFocus: true, MaxHeight: 160, ActiveKey: &active, Items: items, DisablePointerSelection: disableHover,
+	source := ui.NewSignalFunc(items, nil)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
+			AutoFocus: true, MaxHeight: 160, ActiveKey: active, ItemsSource: source.Get, DisablePointerSelectionSource: disableHover.Get,
 			OnActiveChange: func(key string) {
 				requests = append(requests, key)
 				if accept {
-					active = key
+					active.Set(key)
 				}
 			},
 			OnSelect: func(item CommandItem) { picks = append(picks, item.Label) },
@@ -423,7 +431,7 @@ func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
 	if last := requireCommandHighlight(t, r, "Last"); !last.Focused || last.Offscreen {
 		t.Fatalf("initial external highlight was not revealed to accessibility: %+v", last)
 	}
-	active = "second"
+	active.Set("second")
 	r.Frame()
 	requireCommandHighlight(t, r, "Second")
 	r.Key(0, ui.KeyDown)
@@ -432,6 +440,8 @@ func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
 	if !slices.Equal(requests, []string{"Run project"}) || !slices.Equal(picks, []string{"Second"}) {
 		t.Fatalf("rejected arrow request changed Enter target: requests=%v picks=%v", requests, picks)
 	}
+	list, _ := r.AccessByRole(ui.RoleList, "Commands")
+	r.Scroll(list.Bounds.Center(), 0, -48)
 	if err := r.Click("First"); err != nil {
 		t.Fatal(err)
 	}
@@ -439,35 +449,38 @@ func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
 	if !slices.Equal(requests, []string{"Run project", "first"}) || !slices.Equal(picks, []string{"Second", "First"}) {
 		t.Fatalf("click did not independently activate the requested option: requests=%v picks=%v", requests, picks)
 	}
-	accept, disableHover = true, false
+	accept = true
+	disableHover.Set(false)
 	r.Frame()
-	run, ok := r.AccessByRole(ui.RoleOption, "Run project")
+	run, ok := r.AccessByRole(ui.RoleListItem, "Run project")
 	if !ok || run.Offscreen {
 		t.Fatalf("missing visible pointer target: %+v", run)
 	}
-	r.Move(run.Bounds.X+12, run.Bounds.Y+12)
+	r.MoveTo(ui.Point{X: run.Bounds.X + 12, Y: run.Bounds.Y + 12})
 	requireCommandHighlight(t, r, "Run project")
-	query = "first"
+	query.Set("first")
 	r.Frame()
 	requireCommandHighlight(t, r, "First")
-	query = "no such command"
+	query.Set("no such command")
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
-	if active != "" || len(picks) != 2 {
-		t.Fatalf("empty query result left an executable highlight: active=%q picks=%v", active, picks)
+	if active.Get() != "" || len(picks) != 2 {
+		t.Fatalf("empty query result left an executable highlight: active=%q picks=%v", active.Get(), picks)
 	}
-	query = ""
+	query.Set("")
 	r.Frame()
 	requireCommandHighlight(t, r, "First")
-	active = "last"
+	active.Set("last")
 	last := items[len(items)-1]
 	items = items[:len(items)-1]
+	source.Set(items)
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
-	if _, ok := commandSelected(r); ok || len(picks) != 2 || active != "last" {
-		t.Fatalf("missing external key selected a fallback: active=%q picks=%v", active, picks)
+	if _, ok := commandSelected(r); ok || len(picks) != 2 || active.Get() != "last" {
+		t.Fatalf("missing external key selected a fallback: active=%q picks=%v", active.Get(), picks)
 	}
 	items = append(items, last)
+	source.Set(items)
 	r.Frame()
 	requireCommandHighlight(t, r, "Last")
 	if !slices.Equal(requests, []string{"Run project", "first", "Run project", "first", "", "first"}) || !r.Focused("Search commands") {
@@ -476,51 +489,52 @@ func TestCommandControlledHighlightKeepsActivationSeparate(t *testing.T) {
 }
 
 func TestCommandDialogControlledHighlightWaitsForLoading(t *testing.T) {
-	open, loading := true, true
-	query, active, chosen := "", "", ""
+	open, loading := ui.NewSignal(true), ui.NewSignal(true)
+	query, active, chosen := ui.NewSignal(""), ui.NewSignal(""), ""
 	var requests []string
-	r := ui.NewTesterWith(view(func(c *ui.Context) {
-		CommandDialog(c, &open, &query, CommandProps{
-			Items: []CommandItem{{Label: "Alpha"}, {Label: "Beta"}}, Loading: loading,
-			ActiveKey: &active,
+	r := ui.NewTesterWith(view(func() {
+		CommandDialog(open, query, CommandProps{
+			Items: []CommandItem{{Label: "Alpha"}, {Label: "Beta"}}, LoadingState: loading,
+			ActiveKey: active,
 			OnActiveChange: func(key string) {
 				requests = append(requests, key)
-				active = key
+				active.Set(key)
 			},
 			OnSelect: func(item CommandItem) { chosen = item.Value },
 		})
-	}), 480, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 480, 400, ui.TesterOptions{ReduceMotion: true})
 	r.Type("beta")
 	r.Key(0, ui.KeyEnter)
-	if query != "beta" || chosen != "" || len(requests) != 0 || !open {
-		t.Fatalf("loading handled highlight or activation: query=%q requests=%v chosen=%q open=%v", query, requests, chosen, open)
+	if query.Get() != "beta" || chosen != "" || len(requests) != 0 || !open.Get() {
+		t.Fatalf("loading handled highlight or activation: query=%q requests=%v chosen=%q open=%v", query.Get(), requests, chosen, open.Get())
 	}
-	loading = false
+	loading.Set(false)
 	r.Frame()
 	requireCommandHighlight(t, r, "Beta")
-	loading, query = true, "alpha"
+	loading.Set(true)
+	query.Set("alpha")
 	r.Frame()
-	if active != "Beta" || len(requests) != 1 {
-		t.Fatalf("loading changed the caller's key: active=%q requests=%v", active, requests)
+	if active.Get() != "Beta" || len(requests) != 1 {
+		t.Fatalf("loading changed the caller's key: active=%q requests=%v", active.Get(), requests)
 	}
-	loading = false
+	loading.Set(false)
 	r.Frame()
 	requireCommandHighlight(t, r, "Alpha")
 	r.Key(0, ui.KeyEnter)
-	if !slices.Equal(requests, []string{"Beta", "Alpha"}) || chosen != "Alpha" || open {
-		t.Fatalf("post-loading Enter did not finish the dialog: requests=%v chosen=%q open=%v", requests, chosen, open)
+	if !slices.Equal(requests, []string{"Beta", "Alpha"}) || chosen != "Alpha" || open.Get() {
+		t.Fatalf("post-loading Enter did not finish the dialog: requests=%v chosen=%q open=%v", requests, chosen, open.Get())
 	}
 }
 
 func TestCommandKeyboardLoopBoundsPagesAndNativeEditing(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := make([]CommandItem, 20)
 	for i := range items {
 		items[i] = CommandItem{Label: fmt.Sprintf("Option %02d", i), Disabled: i == 1 || i == 19}
 	}
-	noLoop := false
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 160, NoLoop: noLoop, NoFilter: true})
+	noLoop := ui.NewSignal(false)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 160, NoLoopSource: noLoop.Get, NoFilter: true})
 	}), 480, 400)
 	r.Key(0, ui.KeyUp)
 	requireCommandHighlight(t, r, "Option 18")
@@ -532,7 +546,7 @@ func TestCommandKeyboardLoopBoundsPagesAndNativeEditing(t *testing.T) {
 	requireCommandHighlight(t, r, "Option 06")
 	r.Key(0, ui.KeyPageUp)
 	requireCommandHighlight(t, r, "Option 02")
-	noLoop = true
+	noLoop.Set(true)
 	r.Frame()
 	r.Key(0, ui.KeyEnd)
 	r.Key(0, ui.KeyDown)
@@ -543,20 +557,20 @@ func TestCommandKeyboardLoopBoundsPagesAndNativeEditing(t *testing.T) {
 	r.Type("alpha beta")
 	r.Key(0, ui.KeyLeft)
 	r.Type("X")
-	if query != "alpha betXa" {
-		t.Fatalf("native caret/text keys were intercepted: %q", query)
+	if query.Get() != "alpha betXa" {
+		t.Fatalf("native caret/text keys were intercepted: %q", query.Get())
 	}
 	r.Key(ui.Super, ui.KeyA)
 	r.Type("new query")
-	if query != "new query" {
-		t.Fatalf("native select-all was intercepted: %q", query)
+	if query.Get() != "new query" {
+		t.Fatalf("native select-all was intercepted: %q", query.Get())
 	}
 }
 
 func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	chosen := ""
-	noLoop := false
+	noLoop := ui.NewSignal(false)
 	items := []CommandItem{
 		{Label: "Quick action"},
 		{Label: "Open", Group: "File"},
@@ -566,10 +580,12 @@ func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
 		{Label: "Copy", Group: "Edit"},
 		{Label: "Paste", Group: "Edit"},
 	}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if value := Command(c, &query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 112, NoFilter: true, NoLoop: noLoop}); value != "" {
+	source := ui.NewSignalFunc(items, nil)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			value := item.Value
 			chosen = value
-		}
+		}, ItemsSource: source.Get, AutoFocus: true, MaxHeight: 112, NoFilter: true, NoLoopSource: noLoop.Get})
 	}), 480, 340)
 	for _, step := range []struct {
 		key  ui.Key
@@ -587,7 +603,7 @@ func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
 			t.Fatalf("Alt arrow did not reveal %q", step.want)
 		}
 	}
-	noLoop = true
+	noLoop.Set(true)
 	r.Frame()
 	r.Key(ui.Alt, ui.KeyUp)
 	requireCommandHighlight(t, r, "Quick action")
@@ -599,6 +615,7 @@ func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
 	r.Key(ui.Alt|ui.Shift, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open")
 	items[0].Binding = &CommandBinding{Modifiers: ui.Alt, Key: ui.KeyDown}
+	source.Set(items)
 	r.Frame()
 	r.Key(ui.Alt, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open")
@@ -608,8 +625,8 @@ func TestCommandAltArrowsMoveBetweenEligibleGroups(t *testing.T) {
 }
 
 func TestCommandOptInVimBindingsPreserveInputAndCustomBindings(t *testing.T) {
-	query := "draft"
-	vim := false
+	query := ui.NewSignal("draft")
+	vim := ui.NewSignal(false)
 	items := []CommandItem{
 		{Label: "Open", Group: "File"},
 		{Label: "Close", Group: "File"},
@@ -617,15 +634,16 @@ func TestCommandOptInVimBindingsPreserveInputAndCustomBindings(t *testing.T) {
 		{Label: "Paste", Group: "Edit"},
 	}
 	var picked []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
-			Items: items, AutoFocus: true, NoFilter: true, VimBindings: vim,
+	source := ui.NewSignalFunc(items, nil)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
+			ItemsSource: source.Get, AutoFocus: true, NoFilter: true, VimBindingsSource: vim.Get,
 			OnSelect: func(item CommandItem) { picked = append(picked, item.Value) },
 		})
 	}), 480, 340)
 	r.Key(ui.Ctrl, ui.KeyN)
 	requireCommandHighlight(t, r, "Open")
-	vim = true
+	vim.Set(true)
 	r.Frame()
 	for _, step := range []struct {
 		mods ui.Modifiers
@@ -644,11 +662,12 @@ func TestCommandOptInVimBindingsPreserveInputAndCustomBindings(t *testing.T) {
 		requireCommandHighlight(t, r, step.want)
 	}
 	items[3].Binding = &CommandBinding{Modifiers: ui.Ctrl, Key: ui.KeyJ}
+	source.Set(items)
 	r.Frame()
 	r.Key(ui.Ctrl, ui.KeyJ)
 	requireCommandHighlight(t, r, "Open")
-	if len(picked) != 1 || picked[0] != "Paste" || query != "draft" || !r.Focused("Search commands") {
-		t.Fatalf("Vim navigation displaced an explicit binding or edited the query: picked=%v query=%q", picked, query)
+	if len(picked) != 1 || picked[0] != "Paste" || query.Get() != "draft" || !r.Focused("Search commands") {
+		t.Fatalf("Vim navigation displaced an explicit binding or edited the query: picked=%v query=%q", picked, query.Get())
 	}
 	r.Compose("中文", 2)
 	r.Key(ui.Ctrl, ui.KeyN)
@@ -656,24 +675,26 @@ func TestCommandOptInVimBindingsPreserveInputAndCustomBindings(t *testing.T) {
 }
 
 func TestCommandBindingsCompositionDisabledAndOnce(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := []CommandItem{{Value: "first", Label: "First"}, {Value: "run", Label: "Run", Shortcut: "⌘K", Binding: &CommandBinding{Modifiers: ui.Super, Key: ui.KeyK}}, {Label: "Disabled", Disabled: true, Binding: &CommandBinding{Modifiers: ui.Super, Key: ui.KeyD}}}
 	var picks []string
-	disabled := false
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if selected := Command(c, &query, CommandProps{Items: items, AutoFocus: true, Disabled: disabled, NoFilter: true}); selected != "" {
+	disabled := ui.NewSignal(false)
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			selected := item.Value
 			picks = append(picks, selected)
-		}
+		}, Items: items, AutoFocus: true, DisabledSource: disabled.Get, NoFilter: true})
 	}), 480, 400)
-	r.Key(ui.Super, ui.KeyK)
+	r.KeyPress(ui.Super, ui.KeyK)
 	r.Frame()
-	r.KeyRepeat(ui.Super, ui.KeyK)
+	r.KeyPress(ui.Super, ui.KeyK)
+	r.KeyRelease(ui.Super, ui.KeyK)
 	r.Key(ui.Super|ui.Shift, ui.KeyK)
 	r.Key(ui.Super, ui.KeyD)
 	if len(picks) != 1 || picks[0] != "run" {
 		t.Fatalf("shortcut did not activate exactly once with exact modifiers: %v", picks)
 	}
-	if option, _ := r.AccessByRole(ui.RoleOption, "Run"); option.KeyShortcuts == "" {
+	if option, _ := r.AccessByRole(ui.RoleListItem, "Run"); option.KeyShortcuts == "" {
 		t.Fatal("real shortcut was not exposed to AX")
 	}
 	r.Compose("中文", 2)
@@ -691,14 +712,14 @@ func TestCommandBindingsCompositionDisabledAndOnce(t *testing.T) {
 	if len(picks) != 2 || picks[1] != "run" {
 		t.Fatalf("post-composition submit = %v", picks)
 	}
-	queryBeforeDisable := query
-	disabled = true
+	queryBeforeDisable := query.Get()
+	disabled.Set(true)
 	r.Frame()
 	r.Key(ui.Super, ui.KeyK)
 	r.Key(0, ui.KeyEnter)
 	r.Type("ignored")
-	if len(picks) != 2 || query != queryBeforeDisable {
-		t.Fatalf("disabled command accepted input: picks=%v query=%q", picks, query)
+	if len(picks) != 2 || query.Get() != queryBeforeDisable {
+		t.Fatalf("disabled command accepted input: picks=%v query=%q", picks, query.Get())
 	}
 	if _, ok := commandSelected(r); ok {
 		t.Fatal("disabled command retained active option")
@@ -706,15 +727,15 @@ func TestCommandBindingsCompositionDisabledAndOnce(t *testing.T) {
 }
 
 func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
-	query := ""
-	loading := false
+	query := ui.NewSignal("")
+	loading := ui.NewSignal(false)
 	items := []CommandItem{{Label: "Print", Group: "Documents", Keywords: []string{"paper"}}, {Separator: true}, {Label: "Settings", Description: "Preferences", Group: "Tools", Checked: true}}
 	picks := 0
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, AutoFocus: true, Loading: loading, LoadingLabel: "Fetching results",
-			ItemContent:    func(row *ui.Context, item CommandItem, active bool) { ui.Text(row, "Custom "+item.Label) },
-			EmptyContent:   func(c *ui.Context) { ui.Text(c, "Nothing matches").Role(ui.RoleStatus) },
-			LoadingContent: func(c *ui.Context) { ui.Text(c, "Fetching results").Role(ui.RoleStatus) },
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{Items: items, AutoFocus: true, LoadingState: loading, LoadingLabel: "Fetching results",
+			ItemContent:    func(item CommandItem, active bool) { ui.Text("Custom " + item.Label) },
+			EmptyContent:   func() { ui.Text("Nothing matches").Role(ui.RoleStatus) },
+			LoadingContent: func() { ui.Text("Fetching results").Role(ui.RoleStatus) },
 			OnSelect:       func(CommandItem) { picks++ },
 		})
 	}), 480, 400)
@@ -727,10 +748,10 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleSeparator, ""); !ok {
 		t.Fatal("missing separator")
 	}
-	if _, ok := r.Access("Custom Settings"); !ok {
+	if _, ok := r.AccessNamed("Custom Settings"); !ok {
 		t.Fatal("custom row builder not used")
 	}
-	query = "paper"
+	query.Set("paper")
 	r.Frame()
 	requireCommandHighlight(t, r, "Print")
 	if _, ok := r.AccessByRole(ui.RoleHeading, "Tools"); ok {
@@ -739,13 +760,17 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleSeparator, ""); ok {
 		t.Fatal("search rendered an orphan separator")
 	}
-	query = "unmatched"
+	query.Set("unmatched")
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
 	if _, ok := r.AccessByRole(ui.RoleStatus, "Nothing matches"); !ok || picks != 0 {
 		t.Fatal("empty custom status or inertness failed")
 	}
-	query, loading = "", true
+	{
+		next0 := ""
+		query.Set(next0)
+		loading.Set(true)
+	}
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
 	if _, ok := r.AccessByRole(ui.RoleProgress, "Fetching results"); !ok || picks != 0 {
@@ -757,12 +782,12 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 	if selected, ok := commandSelected(r); ok {
 		t.Fatalf("loading selected a result: %+v", selected)
 	}
-	loading = false
+	loading.Set(false)
 	r.Frame()
 	requireCommandHighlight(t, r, "Print")
-	query = "match"
-	r = ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, AutoFocus: true, Filter: func(item CommandItem, query string) float64 {
+	query.Set("match")
+	r = ui.NewTester(view(func() {
+		Command(query, CommandProps{Items: items, AutoFocus: true, Filter: func(item CommandItem, query string) float64 {
 			if item.Label == "Settings" {
 				return 2
 			}
@@ -773,13 +798,13 @@ func TestCommandGroupsCustomContentFilteringEmptyAndLoading(t *testing.T) {
 }
 
 func TestCommandLoadingReportsNativeProgress(t *testing.T) {
-	query := ""
-	loading := true
-	var percentage *float64
+	query := ui.NewSignal("")
+	loading := ui.NewSignal(true)
+	percentage := ui.NewSignal(-1.0)
 	picks := 0
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
-			Items: []CommandItem{{Label: "Edit"}}, AutoFocus: true, Loading: loading, LoadingProgress: percentage,
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
+			Items: []CommandItem{{Label: "Edit"}}, AutoFocus: true, LoadingState: loading, ProgressSource: percentage.Get,
 			OnSelect: func(CommandItem) { picks++ },
 		})
 	}), 420, 260)
@@ -793,17 +818,17 @@ func TestCommandLoadingReportsNativeProgress(t *testing.T) {
 	checkProgress(-1)
 	r.Type("Ed")
 	r.Key(0, ui.KeyEnter)
-	if picks != 0 || query != "Ed" || !r.Focused("Search commands") {
-		t.Fatalf("loading submitted a command or blocked the editor: picks=%v query=%q", picks, query)
+	if picks != 0 || query.Get() != "Ed" || !r.Focused("Search commands") {
+		t.Fatalf("loading submitted a command or blocked the editor: picks=%v query=%q", picks, query.Get())
 	}
 	for _, step := range []struct{ value, want float64 }{
 		{0, 0}, {35, 35}, {100, 100}, {140, 100}, {-1, -1}, {math.NaN(), -1}, {math.Inf(1), -1},
 	} {
-		percentage = &step.value
+		percentage.Set(step.value)
 		r.Frame()
 		checkProgress(step.want)
 	}
-	loading = false
+	loading.Set(false)
 	r.Frame()
 	if _, ok := r.AccessByRole(ui.RoleProgress, "Loading commands…"); ok {
 		t.Fatal("finished loading left a native progress node")
@@ -816,7 +841,7 @@ func TestCommandLoadingReportsNativeProgress(t *testing.T) {
 }
 
 func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := []CommandItem{
 		{Label: "Open help", Group: "Help", ForceMount: true},
 		{Label: "Locked help", Group: "Help", ForceMount: true, Disabled: true},
@@ -825,8 +850,8 @@ func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
 	}
 	var picked []string
 	const maxHeight = 112
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
 			Items: items, AutoFocus: true, MaxHeight: maxHeight,
 			Filter: func(item CommandItem, query string) float64 {
 				if item.ForceMount {
@@ -841,11 +866,11 @@ func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
 		})
 	}), 320, 250)
 	requireCommandHighlight(t, r, "Open help")
-	query = "unmatched"
+	query.Set("unmatched")
 	r.Frame()
 	help := requireCommandHighlight(t, r, "Open help")
 	status, hasStatus := r.AccessByRole(ui.RoleStatus, "No results found.")
-	list, hasList := r.AccessByRole(ui.RoleListBox, "Commands")
+	list, hasList := r.AccessByRole(ui.RoleList, "Commands")
 	if !hasStatus || !hasList || help.Offscreen || help.SetSize != 2 ||
 		list.Bounds.H+status.Bounds.H > maxHeight {
 		t.Fatalf("retained actions and empty state did not fit together: action=%+v status=%+v list=%+v", help, status, list)
@@ -856,10 +881,10 @@ func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
 	r.Key(0, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open help")
 	r.Key(0, ui.KeyEnter)
-	if len(picked) != 1 || picked[0] != "Open help" || query != "unmatched" {
-		t.Fatalf("the fallback action did not use native selection: picked=%v query=%q", picked, query)
+	if len(picked) != 1 || picked[0] != "Open help" || query.Get() != "unmatched" {
+		t.Fatalf("the fallback action did not use native selection: picked=%v query=%q", picked, query.Get())
 	}
-	query = "project"
+	query.Set("project")
 	r.Frame()
 	if match := requireCommandHighlight(t, r, "Open project"); match.SetSize != 3 {
 		t.Fatalf("positive matches or retained items disappeared: %+v", match)
@@ -872,7 +897,7 @@ func TestCommandForceMountKeepsActionsAlongsideEmptyResults(t *testing.T) {
 }
 
 func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T) {
-	query, heading := "", "Workspace"
+	query, heading := ui.NewSignal(""), ui.NewSignal("Workspace")
 	items := []CommandItem{
 		{Label: "Open project", GroupKey: "projects"},
 		{Label: "Close project", GroupKey: "projects"},
@@ -886,13 +911,15 @@ func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T)
 		{Label: "Clear selection", GroupKey: "finish", Group: "Finish"},
 	}
 	var chosen string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
 			Items: items, AutoFocus: true, MaxHeight: 480, NoLoop: true,
-			Groups: map[string]CommandGroup{
-				"projects": {Label: heading},
-				"files":    {Label: heading},
-				"help":     {Label: "Help", ForceMount: true},
+			GroupsSource: func() map[string]CommandGroup {
+				return map[string]CommandGroup{
+					"projects": {Label: heading.Get()},
+					"files":    {Label: heading.Get()},
+					"help":     {Label: "Help", ForceMount: true},
+				}
 			},
 			Filter: func(item CommandItem, query string) float64 {
 				if item.GroupKey == "help" && !item.FilterInForcedGroup {
@@ -909,12 +936,12 @@ func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T)
 	requireCommandHighlight(t, r, "Open project")
 	r.Key(ui.Alt, ui.KeyDown)
 	requireCommandHighlight(t, r, "Open folder")
-	heading = "Translated workspace"
+	heading.Set("Translated workspace")
 	r.Frame()
 	requireCommandHighlight(t, r, "Open folder")
 	headings := 0
 	for _, info := range r.AccessAll() {
-		if info.Role == ui.RoleHeading && info.Name == heading {
+		if info.Role == ui.RoleHeading && info.Name == heading.Peek() {
 			headings++
 		}
 	}
@@ -932,7 +959,7 @@ func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T)
 	r.Key(ui.Alt, ui.KeyUp)
 	requireCommandHighlight(t, r, "Open help")
 
-	query = "unmatched"
+	query.Set("unmatched")
 	r.Frame()
 	if help := requireCommandHighlight(t, r, "Open help"); help.SetSize != 2 {
 		t.Fatalf("only the two retained group commands should remain: %+v", help)
@@ -945,7 +972,7 @@ func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T)
 	if chosen != "Open help" || !r.Focused("Search commands") {
 		t.Fatalf("expected native keyboard access to the retained enabled command, got %q", chosen)
 	}
-	query = "support"
+	query.Set("support")
 	r.Frame()
 	if match := requireCommandHighlight(t, r, "Contact support"); match.SetSize != 3 || match.PosInSet != 1 {
 		t.Fatalf("item-specific filtering did not rank the matching support item first: %+v", match)
@@ -956,7 +983,7 @@ func TestCommandRetainedGroupsUseStableKeysAndRespectItemFiltering(t *testing.T)
 }
 
 func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
-	query, chosen := "", ""
+	query, chosen := ui.NewSignal(""), ""
 	always := CommandItem{Separator: true, AlwaysRender: true}
 	items := []CommandItem{
 		always,
@@ -966,8 +993,8 @@ func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
 		{Label: "Beta high", Group: "Second group"},
 		always,
 	}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
 			AutoFocus: true, Items: items,
 			Filter: func(item CommandItem, query string) float64 {
 				if query != "match" {
@@ -993,7 +1020,7 @@ func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
 			switch info.Role {
 			case ui.RoleSeparator:
 				separators++
-			case ui.RoleOption:
+			case ui.RoleListItem:
 				names = append(names, info.Name)
 				if info.PosInSet != len(names) || info.SetSize != len(wantOptions) {
 					t.Fatalf("separator changed option position: %+v", info)
@@ -1001,11 +1028,11 @@ func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
 			}
 		}
 		if separators != wantSeparators || !slices.Equal(names, wantOptions) {
-			t.Fatalf("query %q has %d separators and options %v, want %d and %v", query, separators, names, wantSeparators, wantOptions)
+			t.Fatalf("query %q has %d separators and options %v, want %d and %v", query.Get(), separators, names, wantSeparators, wantOptions)
 		}
 	}
 	check(4, []string{"Alpha", "Beta low", "Beta high"})
-	query = "match"
+	query.Set("match")
 	r.Frame()
 	check(3, []string{"Beta high", "Beta low", "Alpha"})
 	r.Key(0, ui.KeyEnd)
@@ -1014,7 +1041,11 @@ func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
 	if chosen != "Alpha" {
 		t.Fatalf("trailing separators intercepted choice: %q", chosen)
 	}
-	query, chosen = "empty", ""
+	{
+		next0 := "empty"
+		query.Set(next0)
+		chosen = ""
+	}
 	r.Frame()
 	check(3, nil)
 	r.Key(0, ui.KeyDown)
@@ -1025,19 +1056,20 @@ func TestCommandAlwaysRenderSeparatorsKeepVirtualOptionPositions(t *testing.T) {
 }
 
 func TestCommandPointerSelectionKeepsNativeInputAndDoesNotOverrideKeyboard(t *testing.T) {
-	query, chosen := "", ""
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if v := Command(c, &query, CommandProps{AutoFocus: true, Items: []CommandItem{{Label: "First"}, {Label: "Second"}, {Label: "Third"}}}); v != "" {
+	query, chosen := ui.NewSignal(""), ""
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			v := item.Value
 			chosen = v
-		}
+		}, AutoFocus: true, Items: []CommandItem{{Label: "First"}, {Label: "Second"}, {Label: "Third"}}})
 	}), 480, 400)
-	second, _ := r.AccessByRole(ui.RoleOption, "Second")
-	r.Move(second.Bounds.X+10, second.Bounds.Y+10)
+	second, _ := r.AccessByRole(ui.RoleListItem, "Second")
+	r.MoveTo(ui.Point{X: second.Bounds.X + 10, Y: second.Bounds.Y + 10})
 	requireCommandHighlight(t, r, "Second")
 	r.Key(0, ui.KeyDown)
 	r.Frame()
 	requireCommandHighlight(t, r, "Third")
-	r.ClickAt(second.Bounds.X+10, second.Bounds.Y+10)
+	r.ClickAt(ui.Point{X: second.Bounds.X + 10, Y: second.Bounds.Y + 10})
 	if chosen != "Second" || !r.Focused("Search commands") {
 		t.Fatalf("click: chosen=%q input focus=%v", chosen, r.Focused("Search commands"))
 	}
@@ -1045,23 +1077,23 @@ func TestCommandPointerSelectionKeepsNativeInputAndDoesNotOverrideKeyboard(t *te
 }
 
 func TestCommandDisablePointerSelectionRetainsClickAndKeyboard(t *testing.T) {
-	query := ""
-	disableHover := true
+	query := ui.NewSignal("")
+	disableHover := ui.NewSignal(true)
 	var picked []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{
-			AutoFocus: true, DisablePointerSelection: disableHover,
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{
+			AutoFocus: true, DisablePointerSelectionSource: disableHover.Get,
 			Items:    []CommandItem{{Label: "First"}, {Label: "Second"}, {Label: "Third"}, {Label: "Locked", Disabled: true}},
 			OnSelect: func(item CommandItem) { picked = append(picked, item.Value) },
 		})
 	}), 480, 400)
 	move := func(label string, offset float32) {
 		t.Helper()
-		row, ok := r.AccessByRole(ui.RoleOption, label)
+		row, ok := r.AccessByRole(ui.RoleListItem, label)
 		if !ok {
 			t.Fatalf("missing option %q", label)
 		}
-		r.Move(row.Bounds.X+offset, row.Bounds.Y+12)
+		r.MoveTo(ui.Point{X: row.Bounds.X + offset, Y: row.Bounds.Y + 12})
 	}
 	move("Second", 12)
 	requireCommandHighlight(t, r, "First")
@@ -1079,7 +1111,7 @@ func TestCommandDisablePointerSelectionRetainsClickAndKeyboard(t *testing.T) {
 	if len(picked) != 2 || picked[0] != "Third" || picked[1] != "Third" || !r.Focused("Search commands") {
 		t.Fatalf("click and Enter did not each invoke the same item with input focused: %v", picked)
 	}
-	disableHover = false
+	disableHover.Set(false)
 	r.Frame()
 	move("Second", 14)
 	requireCommandHighlight(t, r, "Second")
@@ -1088,15 +1120,17 @@ func TestCommandDisablePointerSelectionRetainsClickAndKeyboard(t *testing.T) {
 }
 
 func TestCommandDialogHiddenHeaderMetadataAndSelectionClosesOnce(t *testing.T) {
-	query, open := "", false
+	query, open := ui.NewSignal(""), ui.NewSignal(false)
 	var picks []string
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if ui.Button(c, "Open commands").Clicked() {
-			open = true
-		}
-		if selected := CommandDialog(c, &open, &query, CommandProps{Items: []CommandItem{{Label: "Run task"}}, DialogTitle: "Actions", DialogDescription: "Choose a task"}); selected != "" {
+	r := ui.NewTester(view(func() {
+		// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Open commands").OnClick(func() {
+			open.Set(true)
+		})
+		CommandDialog(open, query, CommandProps{OnSelect: func(item CommandItem) {
+			selected := item.Value
 			picks = append(picks, selected)
-		}
+		}, Items: []CommandItem{{Label: "Run task"}}, DialogTitle: "Actions", DialogDescription: "Choose a task"})
 	}), 640, 480)
 	if err := r.Click("Open commands"); err != nil {
 		t.Fatal(err)
@@ -1115,48 +1149,48 @@ func TestCommandDialogHiddenHeaderMetadataAndSelectionClosesOnce(t *testing.T) {
 	if !r.Focused("Search commands") {
 		t.Fatal("CommandDialog did not focus native input")
 	}
-	r.Key(0, ui.KeyEnter)
-	r.KeyRepeat(0, ui.KeyEnter)
+	r.KeyPress(0, ui.KeyEnter)
+	r.KeyRelease(0, ui.KeyEnter)
 	r.Advance(time.Second)
-	if open || len(picks) != 1 || picks[0] != "Run task" || !r.Focused("Open commands") {
-		t.Fatalf("dialog open=%v picks=%v return focus=%v", open, picks, r.Focused("Open commands"))
+	if open.Get() || len(picks) != 1 || picks[0] != "Run task" || !r.Focused("Open commands") {
+		t.Fatalf("dialog open=%v picks=%v return focus=%v", open.Get(), picks, r.Focused("Open commands"))
 	}
 }
 
 func TestCommandDialogDropsSelectionWhenItsOwnerClosesDuringTheSameBuild(t *testing.T) {
-	query, open, active := "", true, "first"
+	query, open, active := ui.NewSignal(""), ui.NewSignal(true), "first"
 	var picked []string
-	r := ui.NewTester(view(func(c *ui.Context) {
+	r := ui.NewTester(view(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		if choice := CommandDialog(c, &open, &query, CommandProps{
+		CommandDialog(open, query, CommandProps{
 			Items:                   []CommandItem{{Label: "First", Key: "first"}, {Label: "Second", Key: "second"}},
-			ActiveKey:               &active,
+			ActiveKey:               ui.NewSignal[string](active),
 			DisablePointerSelection: true,
-			OnActiveChange:          func(string) { open = false },
+			OnActiveChange:          func(string) { open.Set(false) },
 			OnSelect:                func(item CommandItem) { picked = append(picked, item.Key) },
-		}); choice != "" {
-			picked = append(picked, choice)
-		}
+		})
 	}), 640, 480)
 	requireCommandHighlight(t, r, "First")
-	option, ok := r.AccessByRole(ui.RoleOption, "Second")
+	option, ok := r.AccessByRole(ui.RoleListItem, "Second")
 	if !ok {
 		t.Fatal("missing second command")
 	}
-	r.ClickAt(option.Bounds.X+16, option.Bounds.Y+12)
-	if open || len(picked) != 0 {
-		t.Fatalf("closing the palette should cancel the queued selection: open=%t picked=%v", open, picked)
+	r.ClickAt(ui.Point{X: option.Bounds.X + 16, Y: option.Bounds.Y + 12})
+	if open.Get() || len(picked) != 0 {
+		t.Fatalf("closing the palette should cancel the queued selection: open=%t picked=%v", open.Get(), picked)
 	}
 }
 
 func TestCommandOptionsAreNotTabStopsAndBlurClearsComposition(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	picked := ""
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if value := Command(c, &query, CommandProps{AutoFocus: true, NoFilter: true, Items: []CommandItem{{Label: "First"}, {Label: "Second"}}}); value != "" {
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			value := item.Value
 			picked = value
-		}
-		ui.Button(c, "Next field")
+		}, AutoFocus: true, NoFilter: true, Items: []CommandItem{{Label: "First"}, {Label: "Second"}}})
+		ui.Button("Next field")
 	}), 480, 400)
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Next field") {
@@ -1187,11 +1221,11 @@ func TestCommandOptionsAreNotTabStopsAndBlurClearsComposition(t *testing.T) {
 }
 
 func TestCommandAncestorDisabledNeverAutoFocusesOrSubmits(t *testing.T) {
-	query, picked := "", ""
-	r := ui.NewTester(view(func(c *ui.Context) {
-		ui.Button(c, "Enabled outside").AutoFocus()
-		ui.Column(c).Disabled(true).Children(func() {
-			picked = Command(c, &query, CommandProps{AutoFocus: true, Items: []CommandItem{{Label: "Unavailable"}}})
+	query, picked := ui.NewSignal(""), ""
+	r := ui.NewTester(view(func() {
+		ui.Button("Enabled outside").AutoFocus()
+		ui.Column().Disabled(true).Children(func() {
+			Command(query, CommandProps{AutoFocus: true, Items: []CommandItem{{Label: "Unavailable"}}, OnSelect: func(item CommandItem) { picked = item.Value }})
 		})
 	}), 480, 400)
 	if !r.Focused("Enabled outside") {
@@ -1199,8 +1233,8 @@ func TestCommandAncestorDisabledNeverAutoFocusesOrSubmits(t *testing.T) {
 	}
 	r.Key(0, ui.KeyEnter)
 	r.Type("should not type")
-	if query != "" || picked != "" {
-		t.Fatalf("disabled ancestor accepted query=%q pick=%q", query, picked)
+	if query.Get() != "" || picked != "" {
+		t.Fatalf("disabled ancestor accepted query=%q pick=%q", query.Get(), picked)
 	}
 	if _, ok := commandSelected(r); ok {
 		t.Fatal("disabled ancestor kept a selected option")
@@ -1208,17 +1242,19 @@ func TestCommandAncestorDisabledNeverAutoFocusesOrSubmits(t *testing.T) {
 }
 
 func TestCommandCharacterBindingNeverTakesTextInput(t *testing.T) {
-	query, picked := "", ""
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if value := Command(c, &query, CommandProps{AutoFocus: true, NoFilter: true, Items: []CommandItem{{Label: "Should not run", Binding: &CommandBinding{Key: ui.KeyK}}}}); value != "" {
+	query, picked := ui.NewSignal(""), ""
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			value := item.Value
 			picked = value
-		}
+		}, AutoFocus: true, NoFilter: true, Items: []CommandItem{{Label: "Should not run", Binding: &CommandBinding{Key: ui.KeyK}}}})
 	}), 480, 400)
-	r.TypeKey(0, ui.KeyK, "k")
-	if picked != "" || query != "k" {
-		t.Fatalf("plain character binding intercepted editing: pick=%q query=%q", picked, query)
+	r.Key(0, ui.KeyK)
+	r.Type("k")
+	if picked != "" || query.Get() != "k" {
+		t.Fatalf("plain character binding intercepted editing: pick=%q query=%q", picked, query.Get())
 	}
-	if option, _ := r.AccessByRole(ui.RoleOption, "Should not run"); option.KeyShortcuts != "" {
+	if option, _ := r.AccessByRole(ui.RoleListItem, "Should not run"); option.KeyShortcuts != "" {
 		t.Fatal("AX advertised a character binding that cannot run")
 	}
 }
@@ -1226,12 +1262,12 @@ func TestCommandCharacterBindingNeverTakesTextInput(t *testing.T) {
 func TestCommandDialogUsesTopThirdAndConstrainedVirtualViewport(t *testing.T) {
 	for _, size := range [][2]int{{640, 480}, {400, 240}, {240, 100}, {180, 64}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			query, open := "", true
+			query, open := ui.NewSignal(""), ui.NewSignal(true)
 			items := make([]CommandItem, 100)
 			for i := range items {
 				items[i] = CommandItem{Label: fmt.Sprintf("Action %03d", i)}
 			}
-			r := ui.NewTester(view(func(c *ui.Context) { CommandDialog(c, &open, &query, CommandProps{Items: items, ShowClose: true}) }), size[0], size[1])
+			r := ui.NewTester(view(func() { CommandDialog(open, query, CommandProps{Items: items, ShowClose: true}) }), float32(size[0]), float32(size[1]))
 			r.Advance(time.Second)
 			panel, ok := r.AccessByRole(ui.RoleDialog, "Command palette")
 			if !ok || panel.Bounds.X < 0 || panel.Bounds.Y < 0 || panel.Bounds.X+panel.Bounds.W > float32(size[0])+1 || panel.Bounds.Y+panel.Bounds.H > float32(size[1])-15 {
@@ -1248,7 +1284,7 @@ func TestCommandDialogUsesTopThirdAndConstrainedVirtualViewport(t *testing.T) {
 			}
 			r.Key(0, ui.KeyEnd)
 			last := requireCommandHighlight(t, r, "Action 099")
-			list, _ := r.AccessByRole(ui.RoleListBox, "Commands")
+			list, _ := r.AccessByRole(ui.RoleList, "Commands")
 			if list.Bounds.Y+list.Bounds.H > panel.Bounds.Y+panel.Bounds.H+1 {
 				t.Fatalf("list escaped palette: list=%+v panel=%+v", list, panel)
 			}
@@ -1266,7 +1302,7 @@ func TestCommandDialogUsesTopThirdAndConstrainedVirtualViewport(t *testing.T) {
 			if err := r.Click("Close dialog"); err != nil {
 				t.Fatal(err)
 			}
-			if open {
+			if open.Get() {
 				t.Fatal("opt-in close button did not close the palette")
 			}
 		})
@@ -1276,13 +1312,14 @@ func TestCommandDialogUsesTopThirdAndConstrainedVirtualViewport(t *testing.T) {
 func TestCommandDialogKeepsOpenAndFitsLogicalCloseWithExplicitWidth(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(direction.String(), func(t *testing.T) {
-			var opener ui.Handle
-			query, open, selections := "", false, 0
-			r := ui.NewTester(view(func(c *ui.Context) {
-				if ui.Button(c, "Open example").Bind(&opener).Clicked() {
-					open = true
-				}
-				CommandDialog(c, &open, &query, CommandProps{
+			var opener ui.Element
+			query, open, selections := ui.NewSignal(""), ui.NewSignal(false), 0
+			r := ui.NewTester(view(func() {
+				// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Open example").Ref(&opener).OnClick(func() {
+					open.Set(true)
+				})
+				CommandDialog(open, query, CommandProps{
 					Items: []CommandItem{{Label: "Run task"}}, Width: 560, ShowClose: true,
 					KeepOpenOnSelect: true, ReturnFocus: &opener,
 					OnSelect: func(CommandItem) { selections++ },
@@ -1293,7 +1330,7 @@ func TestCommandDialogKeepsOpenAndFitsLogicalCloseWithExplicitWidth(t *testing.T
 			if err := r.Click("Open example"); err != nil {
 				t.Fatal(err)
 			}
-			find := func(role ui.Role, name string) ui.Rect {
+			find := func(role ui.AccessRole, name string) ui.Rect {
 				t.Helper()
 				access, ok := r.AccessByRole(role, name)
 				if !ok {
@@ -1304,7 +1341,7 @@ func TestCommandDialogKeepsOpenAndFitsLogicalCloseWithExplicitWidth(t *testing.T
 			panel := find(ui.RoleDialog, "Command palette")
 			search := find(ui.RoleComboBox, "Search commands")
 			close := find(ui.RoleButton, "Close dialog")
-			list := find(ui.RoleListBox, "Commands")
+			list := find(ui.RoleList, "Commands")
 			if list.X < panel.X || list.X+list.W > panel.X+panel.W || search.X < panel.X || search.X+search.W > panel.X+panel.W {
 				t.Fatalf("explicit width widened the contents beyond the constrained dialog: panel=%v input=%v list=%v", panel, search, list)
 			}
@@ -1313,13 +1350,13 @@ func TestCommandDialogKeepsOpenAndFitsLogicalCloseWithExplicitWidth(t *testing.T
 			}
 			r.Type("run")
 			r.Key(0, ui.KeyEnter)
-			if !open || selections != 1 || query != "run" || !r.Focused("Search commands") {
-				t.Fatalf("keep-open selection changed focus, query or callbacks: open=%t query=%q selections=%d", open, query, selections)
+			if !open.Get() || selections != 1 || query.Get() != "run" || !r.Focused("Search commands") {
+				t.Fatalf("keep-open selection changed focus, query or callbacks: open=%t query=%q selections=%d", open.Get(), query.Get(), selections)
 			}
 			if err := r.Click("Close dialog"); err != nil {
 				t.Fatal(err)
 			}
-			if open || !r.Focused("Open example") {
+			if open.Get() || !r.Focused("Open example") {
 				t.Fatal("the close button did not return focus to the intended opener")
 			}
 		})
@@ -1327,12 +1364,12 @@ func TestCommandDialogKeepsOpenAndFitsLogicalCloseWithExplicitWidth(t *testing.T
 }
 
 func TestCommandPageKeysAccountForDescriptionsAndSectionHeaders(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := make([]CommandItem, 1000)
 	for i := range items {
 		items[i] = CommandItem{Label: fmt.Sprintf("Command %03d", i), Description: "A second line", Group: fmt.Sprintf("Section %03d", i)}
 	}
-	r := ui.NewTester(view(func(c *ui.Context) { Command(c, &query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 160}) }), 480, 400)
+	r := ui.NewTester(view(func() { Command(query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 160}) }), 480, 400)
 	r.Key(0, ui.KeyEnd)
 	requireCommandHighlight(t, r, "Command 999")
 	r.Key(0, ui.KeyPageUp)
@@ -1345,10 +1382,10 @@ func TestCommandPageKeysAccountForDescriptionsAndSectionHeaders(t *testing.T) {
 }
 
 func TestCommandScoresKeepSectionsContiguousAndDoNotMoveSeparatorToTop(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := []CommandItem{{Label: "A low", Group: "A"}, {Label: "A high", Group: "A"}, {Separator: true}, {Label: "B middle", Group: "B"}}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Command(c, &query, CommandProps{Items: items, AutoFocus: true, Filter: func(item CommandItem, query string) float64 {
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{Items: items, AutoFocus: true, Filter: func(item CommandItem, query string) float64 {
 			switch item.Label {
 			case "A high":
 				return 3
@@ -1362,20 +1399,20 @@ func TestCommandScoresKeepSectionsContiguousAndDoNotMoveSeparatorToTop(t *testin
 	// An empty upstream search keeps registration order and its separators.
 	var emptyNames []string
 	for _, info := range r.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			emptyNames = append(emptyNames, info.Name)
 		}
 	}
 	if fmt.Sprint(emptyNames) != "[A low A high B middle]" {
 		t.Fatalf("empty search lost registration order: %v", emptyNames)
 	}
-	query = "rank"
+	query.Set("rank")
 	r.Frame()
 	var names []string
 	groupA := 0
 	firstOptionY, separatorY := float32(0), float32(0)
 	for _, info := range r.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			names = append(names, info.Name)
 			if firstOptionY == 0 {
 				firstOptionY = info.Bounds.Y
@@ -1394,16 +1431,16 @@ func TestCommandScoresKeepSectionsContiguousAndDoNotMoveSeparatorToTop(t *testin
 }
 
 func TestCommandOffscreenOverscanNeverBecomesActiveDescendant(t *testing.T) {
-	query := ""
+	query := ui.NewSignal("")
 	items := make([]CommandItem, 100)
 	for i := range items {
 		items[i] = CommandItem{Label: fmt.Sprintf("Result %03d", i)}
 	}
-	r := ui.NewTester(view(func(c *ui.Context) { Command(c, &query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 160}) }), 480, 400)
-	list, _ := r.AccessByRole(ui.RoleListBox, "Commands")
+	r := ui.NewTester(view(func() { Command(query, CommandProps{Items: items, AutoFocus: true, MaxHeight: 160}) }), 480, 400)
+	list, _ := r.AccessByRole(ui.RoleList, "Commands")
 	// Stay in the list's right padding, so scrolling does not hover an option.
-	r.Scroll(list.Bounds.X+list.Bounds.W-2, list.Bounds.Y+20, 0, 40)
-	first, exists := r.AccessByRole(ui.RoleOption, "Result 000")
+	r.Scroll(ui.Point{X: list.Bounds.X + list.Bounds.W - 2, Y: list.Bounds.Y + 20}, 0, 40)
+	first, exists := r.AccessByRole(ui.RoleListItem, "Result 000")
 	if !exists || !first.Selected || !first.Offscreen || first.Focused {
 		t.Fatalf("overscan option captured AX focus after scroll: %+v", first)
 	}

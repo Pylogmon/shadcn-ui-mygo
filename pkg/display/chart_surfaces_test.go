@@ -7,6 +7,7 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -14,21 +15,19 @@ import (
 
 // The reference is the native equivalent of the fixed base chart.tsx default
 // dot composition and Vega tooltip classes, including its two shadow layers.
-func chartTooltipSourceReference(c *ui.Context, t *theme.Tokens) ui.Element {
-	root := ui.Column(c).MinWidth(128).Gap(6).Padding(6, 10).Radius(t.RadiusLG()).FontSize(12).LineHeight(4.0/3).
-		Background(t.Background).Border(1, ui.RGBA(t.Border.R, t.Border.G, t.Border.B, float32(t.Border.A)/255*.5)).
-		Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, .1))
-	return chartTooltipReferenceContent(c, t, root)
+func chartTooltipSourceReference(t *theme.Tokens) ui.Element {
+	root := ui.Column().Style(s.MinWidth(128), s.Gap(6), s.Padding(6, 10), s.Radius(t.RadiusLG()), s.FontSize(12), s.LineHeight(4.0/3), s.Background(t.Background), s.BorderWidth(1), s.BorderColor(s.RGBA(t.Border.R, t.Border.G, t.Border.B, float32(t.Border.A)/255*.5)), s.Shadow(s.BoxShadow{X: 0, Y: 20, Blur: 25, Spread: -5, Color: s.RGBA(0, 0, 0, .1)}, s.BoxShadow{X: 0, Y: 8, Blur: 10, Spread: -6, Color: s.RGBA(0, 0, 0, .1)}))
+	return chartTooltipReferenceContent(t, root)
 }
 
-func chartTooltipReferenceContent(c *ui.Context, t *theme.Tokens, root ui.Element) ui.Element {
+func chartTooltipReferenceContent(t *theme.Tokens, root ui.Element) ui.Element {
 	return root.Children(func() {
-		ui.Text(c, "January").FontWeight(500)
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(10, 10).Shrink(0).Radius(2).Background(ui.RGB(180, 40, 80)).AccessHidden(true)
-			ui.Row(c).Grow(1).MinWidth(0).Justify(ui.SpaceBetween).AlignItems(ui.Center).LineHeight(1).Children(func() {
-				ui.Text(c, "A").TextColor(t.MutedForeground)
-				ui.Text(c, "1,111").Font("monospace").FontWeight(500).FontFeatures("tnum").TextColor(t.Foreground)
+		ui.Text("January").Style(s.FontWeight(500))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(10), s.Height(10), s.NoShrink(true), s.Radius(2), s.Background(s.RGB(180, 40, 80))).AccessHidden(true)
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Align(s.Center), s.LineHeight(1)).Children(func() {
+				ui.Text("A").Style(s.TextColor(t.MutedForeground))
+				ui.Text("1,111").Style(s.Font("monospace"), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(t.Foreground))
 			})
 		})
 	})
@@ -40,23 +39,23 @@ func TestChartTooltipVegaActualSurfaceGlyphsAndInheritedFont(t *testing.T) {
 			for _, family := range []string{"serif", "monospace"} {
 				t.Run(fmt.Sprint(dark, direction, family), func(t *testing.T) {
 					render := func(reference bool) *ui.Tester {
-						return ui.NewTester(func(c *ui.Context) {
+						return ui.NewTester(func() {
 							tokens := theme.Light()
 							if dark {
 								tokens = theme.Dark()
 							}
 							tokens.Radius = 13
-							tokens.Border = ui.RGBA(200, 50, 110, .24)
-							tokens.Popover = ui.RGB(140, 20, 170)
-							tokens.PopoverForeground = ui.RGB(250, 240, 10)
+							tokens.Border = s.RGBA(200, 50, 110, .24)
+							tokens.Popover = s.RGB(140, 20, 170)
+							tokens.PopoverForeground = s.RGB(250, 240, 10)
 							native := tokens.Theme()
 							native.Font = family
-							ui.Themed(c, native).Fill().Background(tokens.Background).Padding(40).TextColor(ui.RGB(20, 100, 80)).FontWeight(700).Children(func() {
+							ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(40), s.TextColor(s.RGB(20, 100, 80)), s.FontWeight(700)).Children(func() {
 								if reference {
-									chartTooltipSourceReference(c, tokens)
+									chartTooltipSourceReference(tokens)
 									return
 								}
-								ChartTooltip(c, ChartTooltipData{Label: "January", Items: []ChartTooltipItem{{Label: "A", Value: 1111, Color: ui.RGB(180, 40, 80)}}})
+								ChartTooltip(ChartTooltipData{Label: "January", Items: []ChartTooltipItem{{Label: "A", Value: 1111, Color: s.RGB(180, 40, 80)}}})
 							})
 						}, 360, 180)
 					}
@@ -81,17 +80,17 @@ func TestChartLegendVegaSwatchTopInsetAndInheritedForegroundPixels(t *testing.T)
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
 			render := func(reference bool) *ui.Tester {
-				return ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Fill().Padding(20).Font("serif").FontWeight(700).TextColor(ui.RGB(170, 30, 80)).Children(func() {
+				return ui.NewTester(func() {
+					theme.Apply()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Font("serif"), s.FontWeight(700), s.TextColor(s.RGB(170, 30, 80))).Children(func() {
 						if !reference {
-							ChartLegend(c, []ChartLegendItem{{Label: "Desktop", Color: ui.RGB(30, 150, 90)}})
+							ChartLegend([]ChartLegendItem{{Label: "Desktop", Color: s.RGB(30, 150, 90)}})
 							return
 						}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(16).Padding(12, 0, 0, 0).FontSize(12).LineHeight(4.0 / 3).Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(ui.RGB(30, 150, 90)).AccessHidden(true)
-								ui.Text(c, "Desktop")
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16), s.Padding(12, 0, 0, 0), s.FontSize(12), s.LineHeight(4.0/3)).Children(func() {
+							ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+								ui.Box().Style(s.Width(8), s.Height(8), s.NoShrink(true), s.Radius(2), s.Background(s.RGB(30, 150, 90))).AccessHidden(true)
+								ui.Text("Desktop")
 							})
 						})
 					})
@@ -109,12 +108,12 @@ func TestChartLegendVegaSwatchTopInsetAndInheritedForegroundPixels(t *testing.T)
 
 func TestChartSurfacesEmptyPayloadAndAbsentTooltipLabelReserveNoExtraLine(t *testing.T) {
 	var emptyTip, emptyLegend, tip ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().AlignItems(ui.Start).Children(func() {
-			ChartTooltip(c, ChartTooltipData{}).Draw(func(_ *ui.Painter, r ui.Rect) { emptyTip = r })
-			ChartLegend(c, nil).Draw(func(_ *ui.Painter, r ui.Rect) { emptyLegend = r })
-			ChartTooltip(c, ChartTooltipData{Items: []ChartTooltipItem{{Label: "A", Value: 1}}}).Draw(func(_ *ui.Painter, r ui.Rect) { tip = r })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start)).Children(func() {
+			ChartTooltip(ChartTooltipData{}).Draw(func(_ *ui.Painter, r ui.Rect) { emptyTip = r })
+			ChartLegend(nil).Draw(func(_ *ui.Painter, r ui.Rect) { emptyLegend = r })
+			ChartTooltip(ChartTooltipData{Items: []ChartTooltipItem{{Label: "A", Value: 1}}}).Draw(func(_ *ui.Painter, r ui.Rect) { tip = r })
 		})
 	}, 360, 140)
 	label, _ := r.Find("A")
@@ -133,9 +132,9 @@ func TestChartSurfacesEmptyPayloadAndAbsentTooltipLabelReserveNoExtraLine(t *tes
 }
 
 func TestChartLegendCompositionKeepsOneTwelveDIPPlotGap(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Chart(c, ChartProps{Labels: []string{"Jan", "Feb"}, Series: []ChartSeries{{Name: "Desktop", Values: []float64{1, 2}}}, Legend: true, Height: 100}).Role(ui.RoleGroup).Label("Whole chart")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Chart(ChartProps{Labels: []string{"Jan", "Feb"}, Series: []ChartSeries{{Name: "Desktop", Values: []float64{1, 2}}}, Legend: true, Height: 100}).Role(ui.RoleGroup).Label("Whole chart")
 	}, 400, 220)
 	whole, ok := r.AccessByRole(ui.RoleGroup, "Whole chart")
 	if !ok {
@@ -153,10 +152,10 @@ func TestChartLegendCompositionKeepsOneTwelveDIPPlotGap(t *testing.T) {
 func TestChartTooltipSourceDoesNotCapWideFormattedNativeValue(t *testing.T) {
 	value := "888888888888888888888888888888888888888888888"
 	var bounds ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().AlignItems(ui.Start).Children(func() {
-			ChartTooltip(c, ChartTooltipData{Items: []ChartTooltipItem{{Label: "Desktop", Value: 1}}, FormatValue: func(float64) string { return value }}).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start)).Children(func() {
+			ChartTooltip(ChartTooltipData{Items: []ChartTooltipItem{{Label: "Desktop", Value: 1}}, FormatValue: func(float64) string { return value }}).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
 		})
 	}, 650, 160)
 	text, ok := r.Find(value)
@@ -167,9 +166,9 @@ func TestChartTooltipSourceDoesNotCapWideFormattedNativeValue(t *testing.T) {
 
 func TestChartLegendMissingOptionalLabelDoesNotReserveNativeTextLine(t *testing.T) {
 	var bounds ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ChartLegend(c, []ChartLegendItem{{Color: ui.RGB(30, 100, 180)}}).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ChartLegend([]ChartLegendItem{{Color: s.RGB(30, 100, 180)}}).Draw(func(_ *ui.Painter, r ui.Rect) { bounds = r })
 	}, 300, 100)
 	if bounds.H != 20 || r.HasText("Series 1") {
 		t.Fatalf("missing source config label added a blank line: height=%v", bounds.H)
@@ -181,18 +180,18 @@ func TestChartLegendFiveBarCategoriesStayReadableAtNarrowWidths(t *testing.T) {
 		for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 			t.Run(fmt.Sprint(width, direction), func(t *testing.T) {
 				names := []string{"Chrome", "Safari", "Firefox", "Edge", "Other"}
-				r := ui.NewTester(func(c *ui.Context) {
+				r := ui.NewTester(func() {
 					tokens := theme.Light()
 					native := tokens.Theme()
 					native.Font = "monospace"
-					ui.Themed(c, native).Fill().Background(tokens.Background).Padding(20).TextColor(tokens.Foreground).Children(func() {
-						Chart(c, ChartProps{Kind: BarChart, Orientation: ChartHorizontal, Labels: names,
+					ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(20), s.TextColor(tokens.Foreground)).Children(func() {
+						Chart(ChartProps{Kind: BarChart, Orientation: ChartHorizontal, Labels: names,
 							Series:         []ChartSeries{{Name: "Visitors", Values: []float64{275, 200, 187, 173, 90}}},
-							CategoryColors: []ui.Color{ui.RGB(200, 30, 70), ui.RGB(30, 130, 70), ui.RGB(20, 100, 200), ui.RGB(180, 110, 20), ui.RGB(120, 30, 180)},
+							CategoryColors: []s.Color{s.RGB(200, 30, 70), s.RGB(30, 130, 70), s.RGB(20, 100, 200), s.RGB(180, 110, 20), s.RGB(120, 30, 180)},
 							Legend:         true, Height: 180, Cartesian: ChartCartesianProps{HideValueAxis: true, HideGrid: true, HideCursor: true},
 						})
 					})
-				}, width+40, 350)
+				}, float32(width+40), 350)
 				r.SetDirection(direction)
 				legend, ok := r.AccessByRole(ui.RoleGroup, "Chart legend")
 				if !ok {
@@ -235,17 +234,17 @@ func TestChartCartesianGridSourceHalfAlphaPreservesTokenTransparency(t *testing.
 					t.Fatal("probe requires a visible interior tick")
 				}
 				render := func(reference bool) *ui.Tester {
-					return ui.NewTester(func(c *ui.Context) {
+					return ui.NewTester(func() {
 						tokens := theme.Light()
 						if dark {
 							tokens = theme.Dark()
 						}
-						tokens.Border = ui.RGBA(200, 40, 120, .24)
-						theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Children(func() {
+						tokens.Border = s.RGBA(200, 40, 120, .24)
+						theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(20)).Children(func() {
 							if reference {
 								// Construct border/50 independently: locked MyGo Alpha already multiplies A.
-								color := ui.RGBA(tokens.Border.R, tokens.Border.G, tokens.Border.B, float32(tokens.Border.A)/255*.5)
-								ui.Box(c).FillWidth().Height(160).Draw(func(p *ui.Painter, r ui.Rect) {
+								color := s.RGBA(tokens.Border.R, tokens.Border.G, tokens.Border.B, float32(tokens.Border.A)/255*.5)
+								ui.Box().Style(s.Width(s.Fill), s.Height(160)).Draw(func(p *ui.Painter, r ui.Rect) {
 									if horizontal {
 										p.Line(r.X+at*r.W, r.Y, r.X+at*r.W, r.Y+r.H, 1, color)
 									} else {
@@ -254,7 +253,7 @@ func TestChartCartesianGridSourceHalfAlphaPreservesTokenTransparency(t *testing.
 								})
 								return
 							}
-							Chart(c, ChartProps{Kind: BarChart, Orientation: orientation, Labels: []string{"A", "B"}, Series: []ChartSeries{{Name: "Baseline", Values: []float64{0, 0}}}, Height: 160, Label: "Grid opacity", Cartesian: ChartCartesianProps{HideValueAxis: true, HideCategoryAxis: true, HideCursor: true}})
+							Chart(ChartProps{Kind: BarChart, Orientation: orientation, Labels: []string{"A", "B"}, Series: []ChartSeries{{Name: "Baseline", Values: []float64{0, 0}}}, Height: 160, Label: "Grid opacity", Cartesian: ChartCartesianProps{HideValueAxis: true, HideCategoryAxis: true, HideCursor: true}})
 						})
 					}, 400, 220)
 				}
@@ -270,12 +269,13 @@ func TestChartCartesianGridSourceHalfAlphaPreservesTokenTransparency(t *testing.
 					x1, y1 = x0+3, y0+30
 				}
 				painted := false
-				background := actual.Image().RGBAAt(int(area.Bounds.X+area.Bounds.W-4), int(area.Bounds.Y+area.Bounds.H-4))
+				actualImage, referenceImage := actual.Image(), reference.Image()
+				background := actualImage.RGBAAt(int(area.Bounds.X+area.Bounds.W-4), int(area.Bounds.Y+area.Bounds.H-4))
 				for y := y0; y < y1; y++ {
 					for x := x0; x < x1; x++ {
-						want := reference.Image().RGBAAt(x, y)
+						want := referenceImage.RGBAAt(x, y)
 						painted = painted || want != background
-						if got := actual.Image().RGBAAt(x, y); got != want {
+						if got := actualImage.RGBAAt(x, y); got != want {
 							t.Fatalf("source grid border/50 pixel=%v want%v", got, want)
 						}
 					}

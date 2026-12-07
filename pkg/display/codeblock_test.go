@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -19,18 +20,18 @@ func TestCodeBlockSkipTabPreservesPointerAndExplicitFocus(t *testing.T) {
 	for _, compound := range []bool{false, true} {
 		t.Run(map[bool]string{false: "block", true: "content"}[compound], func(t *testing.T) {
 			const source = "select me\nsecond line"
-			var handle ui.Handle
-			skip := false
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Gap(8).Children(func() {
-					ui.Button(c, "Before")
+			var handle ui.Element
+			skip := ui.NewSignal(false)
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+					ui.Button("Before")
 					if compound {
-						CodeBlockContent(c, source, CodeBlockContentProps{Label: "Source", Height: 84, Handle: &handle, SkipTab: skip})
+						CodeBlockContent(source, CodeBlockContentProps{Label: "Source", Height: 84, Handle: &handle, SkipTabSource: skip.Get})
 					} else {
-						CodeBlock(c, CodeBlockProps{Label: "Source", Code: source, HideCopy: true, Height: 84, Handle: &handle, SkipTab: skip})
+						CodeBlock(CodeBlockProps{Label: "Source", Code: source, HideCopy: true, Height: 84, Handle: &handle, SkipTabSource: skip.Get})
 					}
-					ui.Button(c, "After")
+					ui.Button("After")
 				})
 			}, 390, 210)
 			if err := r.Click("Before"); err != nil {
@@ -40,7 +41,7 @@ func TestCodeBlockSkipTabPreservesPointerAndExplicitFocus(t *testing.T) {
 			if !r.Focused("Source") {
 				t.Fatal("default code editor lost its Tab stop")
 			}
-			skip = true
+			skip.Set(true)
 			r.Frame()
 			if !r.Focused("Source") {
 				t.Fatal("changing Tab order discarded existing editor focus")
@@ -58,7 +59,7 @@ func TestCodeBlockSkipTabPreservesPointerAndExplicitFocus(t *testing.T) {
 				t.Fatal("forward Tab stopped at skipped code")
 			}
 			field := codeBlockField(t, r, "Source")
-			r.ClickAt(field.Bounds.X+24, field.Bounds.Y+10)
+			r.ClickAt(ui.Point{X: field.Bounds.X + 24, Y: field.Bounds.Y + 10})
 			r.Key(ui.Cmd, ui.KeyA)
 			r.Key(ui.Cmd, ui.KeyC)
 			if !r.Focused("Source") || r.Clipboard() != source {
@@ -75,23 +76,23 @@ func TestCodeBlockSkipTabPreservesPointerAndExplicitFocus(t *testing.T) {
 }
 
 func TestCodeBlockCopiesCurrentSourceWithoutLineNumbers(t *testing.T) {
-	source := "package main\n\nfunc main() {}\n"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Title: "main.go", Code: source, Language: "go", LineNumbers: true})
+	source := ui.NewSignal("package main\n\nfunc main() {}\n")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Title: "main.go", Source: source, Language: "go", LineNumbers: true})
 	}, 500, 300)
 	if err := r.Click("Copy code"); err != nil {
 		t.Fatal(err)
 	}
-	if r.Clipboard() != source {
+	if r.Clipboard() != source.Peek() {
 		t.Fatalf("clipboard = %q", r.Clipboard())
 	}
-	source = "// 新的源代码\n"
+	source.Set("// 新的源代码\n")
 	r.Frame()
 	if err := r.Click("Copied"); err != nil {
 		t.Fatal(err)
 	}
-	if r.Clipboard() != source {
+	if r.Clipboard() != source.Peek() {
 		t.Fatalf("stale clipboard = %q", r.Clipboard())
 	}
 }
@@ -107,12 +108,12 @@ func codeBlockField(t *testing.T, r *ui.Tester, label string) ui.AccessInfo {
 
 func TestCodeBlockConfirmedCopyFailureRepeatAndAnnouncement(t *testing.T) {
 	copies, failures := 0, 0
-	source := "first"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Title: "Output", Code: source, Height: 60, OnCopy: func(value string) {
+	source := ui.NewSignal("first")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Title: "Output", Source: source, Height: 60, OnCopy: func(value string) {
 			copies++
-			if value != source {
+			if value != source.Peek() {
 				t.Error("stale copied value")
 			}
 		}, OnCopyError: func(error) { failures++ }})
@@ -135,7 +136,7 @@ func TestCodeBlockConfirmedCopyFailureRepeatAndAnnouncement(t *testing.T) {
 		t.Fatal("successful copy did not confirm once")
 	}
 	r.Advance(time.Second)
-	source = "second"
+	source.Set("second")
 	r.Frame()
 	if err := r.Click("Copied"); err != nil {
 		t.Fatal(err)
@@ -148,38 +149,32 @@ func TestCodeBlockConfirmedCopyFailureRepeatAndAnnouncement(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleButton, "Copy code"); !ok {
 		t.Fatal("repeat copy incorrectly extended the upstream timeout")
 	}
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("expired copy feedback kept an idle frame")
 	}
 }
 
 func TestCodeBlockNativeEditorSurvivesWrapThemeSizeAndStreamAppend(t *testing.T) {
 	state := CodeBlockState{}
-	source := "first\nsecond"
-	wrap, small, dark := false, false, false
-	preset := theme.StyleVega
-	r := ui.NewTester(func(c *ui.Context) {
-		tokens := theme.Light()
-		if dark {
-			tokens = theme.Dark()
-		}
-		tokens.Style = preset
-		theme.Scope(c, tokens).Children(func() {
-			p := CodeBlockProps{Code: source, Title: "Stream", State: &state, Wrap: wrap, Height: 80}
-			if small {
-				p.Size = CodeBlockSmall
-			}
-			CodeBlock(c, p)
+	source := ui.NewSignal("first\nsecond")
+	wrap, size := ui.NewSignal(false), ui.NewSignal(CodeBlockDefaultSize)
+	tokens := ui.NewSignal(theme.Light())
+	r := ui.NewTester(func() {
+		theme.ScopeFrom(tokens.Get).Children(func() {
+			CodeBlock(CodeBlockProps{Source: source, Title: "Stream", State: &state, WrapSource: wrap.Get, SizeSource: size.Get, Height: 80})
 		})
 	}, 400, 200)
 	buffer := state.Editor.Buffer
 	field := codeBlockField(t, r, "Stream")
-	r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
 	state.Editor.Select(0, 5)
 	r.Frame()
-	wrap, small, dark = true, true, true
-	preset = theme.StyleRhea
-	source += "\nthird"
+	wrap.Set(true)
+	size.Set(CodeBlockSmall)
+	dark := theme.Dark()
+	dark.Style = theme.StyleRhea
+	tokens.Set(dark)
+	source.Update(func(text string) string { return text + "\nthird" })
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyC)
 	if state.Editor.Buffer != buffer || r.Clipboard() != "first" || !r.Focused("Stream") {
@@ -188,23 +183,23 @@ func TestCodeBlockNativeEditorSurvivesWrapThemeSizeAndStreamAppend(t *testing.T)
 	r.Type("mutate")
 	r.Key(0, ui.KeyBackspace)
 	r.Key(ui.Cmd, ui.KeyZ)
-	if state.Editor.Buffer.String() != source {
+	if state.Editor.Buffer.String() != source.Peek() || !state.Editor.SoftWrap || state.Editor.Font.Size != 12 {
 		t.Fatal("read-only native code changed")
 	}
 }
 
 func TestCodeBlockNativeWrapAndBoundedAutoHeight(t *testing.T) {
 	state := CodeBlockState{}
-	wrap := false
+	wrap := ui.NewSignal(false)
 	source := strings.Repeat("a long native wrapped line ", 20)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(280).Children(func() {
-			CodeBlockWith(c, CodeBlockProps{Code: source, Label: "Wrapped", State: &state, Wrap: wrap, MaxHeight: 100, HideCopy: true}, CodeBlockSlots{})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(280)).Children(func() {
+			CodeBlockWith(CodeBlockProps{Code: source, Label: "Wrapped", State: &state, WrapSource: wrap.Get, MaxHeight: 100, HideCopy: true}, CodeBlockSlots{})
 		})
 	}, 400, 240)
 	plain := codeBlockField(t, r, "Wrapped").Bounds.H
-	wrap = true
+	wrap.Set(true)
 	r.Frame()
 	r.Frame()
 	r.Frame()
@@ -212,7 +207,7 @@ func TestCodeBlockNativeWrapAndBoundedAutoHeight(t *testing.T) {
 	if plain >= field.Bounds.H || field.Bounds.H != 100 {
 		t.Fatalf("native wrapped auto height: plain=%g wrapped=%g", plain, field.Bounds.H)
 	}
-	r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
 	r.Key(ui.Cmd, ui.KeyEnd)
 	if state.Editor.ScrollY() <= 0 {
 		t.Fatal("bounded wrap did not scroll native caret into view")
@@ -228,25 +223,27 @@ func TestCodeBlockNativeWrapAndBoundedAutoHeight(t *testing.T) {
 func TestCodeBlockWrappedAutoHeightTracksWindowWidth(t *testing.T) {
 	var state CodeBlockState
 	source := strings.Repeat("one native wrapped line ", 12)
-	r := ui.NewTester(func(c *ui.Context) {
-		CodeBlockWith(c, CodeBlockProps{Code: source, Label: "Resizable code", State: &state, Wrap: true,
+	r := ui.NewTester(func() {
+		CodeBlockWith(CodeBlockProps{Code: source, Label: "Resizable code", State: &state, Wrap: true,
 			HideHeader: true, HideCopy: true}, CodeBlockSlots{})
 	}, 220, 600)
 	check := func() float32 {
 		t.Helper()
+		r.Advance(80 * time.Millisecond)
+		pending := r.FrameRequested()
 		height := codeBlockField(t, r, "Resizable code").Bounds.H
 		content := float32(state.Editor.LineTop(state.Editor.Buffer.LineCount()))
-		if math.Abs(float64(height-content)) > .25 || r.FramePending() {
-			t.Fatalf("native editor viewport=%g, wrapped content=%g, frame pending=%t", height, content, r.FramePending())
+		if math.Abs(float64(height-content)) > .25 || pending {
+			t.Fatalf("native editor viewport=%g, wrapped content=%g, frame pending=%t", height, content, pending)
 		}
 		return height
 	}
 	narrow := check()
-	r.SetSize(500, 600)
+	r.Resize(500, 600)
 	if wide := check(); wide >= narrow {
 		t.Fatalf("the wider viewport did not reduce wrapped height: narrow=%g wide=%g", narrow, wide)
 	}
-	r.SetSize(220, 600)
+	r.Resize(220, 600)
 	if again := check(); again != narrow {
 		t.Fatalf("wrapped height was not restored after shrinking: %g vs %g", again, narrow)
 	}
@@ -254,30 +251,32 @@ func TestCodeBlockWrappedAutoHeightTracksWindowWidth(t *testing.T) {
 
 func TestCodeBlockWrappedFadeDetectsOverflowWhenWindowNarrows(t *testing.T) {
 	var state CodeBlockState
-	fade := CodeBlockScrollFadeAuto
+	fade := ui.NewSignal(CodeBlockScrollFadeAuto)
 	source := strings.Repeat("one native wrapped line ", 12)
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
 		tokens := theme.Light()
-		tokens.Muted = ui.RGB(35, 80, 165)
-		theme.Scope(c, tokens).Fill().Children(func() {
-			CodeBlockWith(c, CodeBlockProps{Code: source, Label: "Wrapped", State: &state, Wrap: true, Height: 160,
-				HideHeader: true, HideCopy: true, ScrollFade: fade,
+		tokens.Muted = s.RGB(35, 80, 165)
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			CodeBlockWith(CodeBlockProps{Code: source, Label: "Wrapped", State: &state, Wrap: true, Height: 160,
+				HideHeader: true, HideCopy: true, ScrollFadeSource: fade.Get,
 				Lines: []CodeBlockLine{{Index: 0, Variant: CodeLineHighlighted}}}, CodeBlockSlots{})
 		})
 	}, 550, 260)
 	if content := state.Editor.LineTop(1); content >= 160 {
 		t.Fatalf("the wide fixture must fit all the code, content=%g", content)
 	}
-	r.SetSize(220, 260)
+	r.Resize(220, 260)
+	r.Advance(80 * time.Millisecond)
+	pending := r.FrameRequested()
 	view := codeBlockField(t, r, "Wrapped").Bounds
-	if content := state.Editor.LineTop(1); content <= float64(view.H) || state.Editor.ScrollY() != 0 || r.FramePending() {
+	if content := state.Editor.LineTop(1); content <= float64(view.H) || state.Editor.ScrollY() != 0 || pending {
 		t.Fatalf("the narrow fixture did not settle at the top with overflow: content=%g view=%v", content, view)
 	}
 	sample := func() color.RGBA {
 		return r.Image().RGBAAt(int(view.X-8), int(view.Y+view.H-3))
 	}
 	masked := sample()
-	fade = CodeBlockScrollFadeNone
+	fade.Set(CodeBlockScrollFadeNone)
 	r.Frame()
 	if plain := sample(); plain == masked {
 		t.Fatalf("the bottom fade did not appear after narrowing: pixel=%v", plain)
@@ -288,22 +287,22 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
 			var state CodeBlockState
-			var fade CodeBlockScrollFade
-			var wrap bool
+			fade := ui.NewSignal(CodeBlockScrollFadeAuto)
+			wrap := ui.NewSignal(false)
 			tokens := theme.Light()
 			if dark {
 				tokens = theme.Dark()
 			}
-			tokens.Muted = ui.RGB(35, 80, 165)
+			tokens.Muted = s.RGB(35, 80, 165)
 			source := strings.Repeat("row\n", 49) + "row"
 			lines := make([]CodeBlockLine, 50)
 			for i := range lines {
 				lines[i] = CodeBlockLine{Index: i, Variant: CodeLineHighlighted}
 			}
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					CodeBlockWith(c, CodeBlockProps{Title: "Logs", Code: source, Height: 200, State: &state, Wrap: wrap,
-						LineNumbers: true, Lines: lines, HideCopy: true, ScrollFade: fade}, CodeBlockSlots{})
+			r := ui.NewTester(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					CodeBlockWith(CodeBlockProps{Title: "Logs", Code: source, Height: 200, State: &state, WrapSource: wrap.Get,
+						LineNumbers: true, Lines: lines, HideCopy: true, ScrollFadeSource: fade.Get}, CodeBlockSlots{})
 				})
 			}, 400, 300)
 			view := codeBlockField(t, r, "Logs").Bounds
@@ -312,13 +311,13 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 				return [3]color.RGBA{image.RGBAAt(x, y+2), image.RGBAAt(x, y+100), image.RGBAAt(x, y+197)}
 			}
 			plain := sample()
-			fade = CodeBlockScrollFadeVertical
+			fade.Set(CodeBlockScrollFadeVertical)
 			r.Frame()
 			r.Frame()
 			if pixels := sample(); pixels[0] != plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
 				t.Fatalf("top offset should leave the top and center intact and fade the bottom: plain=%v faded=%v", plain, pixels)
 			}
-			r.Scroll(view.X+90, view.Y+90, 0, 250)
+			r.Scroll(ui.Point{X: view.X + 90, Y: view.Y + 90}, 0, 250)
 			r.Frame()
 			if pixels := sample(); state.Editor.ScrollY() < 96 || pixels[0] == plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
 				t.Fatalf("native scrolling should fade both edges and leave the center intact: offset=%g plain=%v faded=%v", state.Editor.ScrollY(), plain, pixels)
@@ -327,23 +326,26 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 			r.Frame()
 			r.Frame()
 			if pixels := sample(); pixels[0] == plain[0] || pixels[1] != plain[1] || pixels[2] != plain[2] {
-				t.Fatalf("bottom offset should fully reveal the bottom: plain=%v faded=%v", plain, pixels)
+				t.Fatalf("bottom offset should fully reveal the bottom: scroll=%g height=%g viewport=%g plain=%v faded=%v",
+					state.Editor.ScrollY(), state.Editor.LineTop(state.Editor.Buffer.LineCount()), state.Editor.ViewportHeight(), plain, pixels)
 			}
-			fade = CodeBlockScrollFadeBottom
+			fade.Set(CodeBlockScrollFadeBottom)
 			r.Frame()
 			if pixels := sample(); pixels[0] != plain[0] || pixels[1] != plain[1] || pixels[2] == plain[2] {
 				t.Fatalf("fixed excerpt should fade only at the bottom: plain=%v faded=%v", plain, pixels)
 			}
 			state.Editor.SetScrollY(0)
-			wrap, fade = true, CodeBlockScrollFadeNone
+			wrap.Set(true)
+			fade.Set(CodeBlockScrollFadeNone)
+			r.Frame()
 			r.Frame()
 			wrappedPlain := sample()
-			fade = CodeBlockScrollFadeAuto
+			fade.Set(CodeBlockScrollFadeAuto)
 			r.Frame()
 			if pixels := sample(); pixels[0] != wrappedPlain[0] || pixels[1] != wrappedPlain[1] || pixels[2] == wrappedPlain[2] {
 				t.Fatalf("wrapping should enable bottom fade by default: none=%v auto=%v", wrappedPlain, pixels)
 			}
-			wrap = false
+			wrap.Set(false)
 			r.Frame()
 			if pixels := sample(); pixels != plain {
 				t.Fatalf("unwrapping should remove automatic vertical fade: plain=%v auto=%v", plain, pixels)
@@ -352,7 +354,7 @@ func TestCodeBlockVerticalScrollFadeFollowsNativeViewport(t *testing.T) {
 				t.Fatal("the painter mask changed the native editor's geometry or accessible value")
 			}
 			r.Advance(2 * time.Second)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("a settled scroll fade requested an idle frame")
 			}
 		})
@@ -367,14 +369,14 @@ func TestCodeBlockVariantSizePixelsAndEmptyContentGeometry(t *testing.T) {
 				if dark {
 					tokens = theme.Dark()
 				}
-				parent := ui.RGB(50, 90, 150)
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Scope(c, tokens).Fill().Background(parent).Children(func() {
+				parent := s.RGB(50, 90, 150)
+				r := ui.NewTester(func() {
+					theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(parent)).Children(func() {
 						p := CodeBlockProps{Code: "", Label: "Empty code", HideCopy: true}
 						if small {
 							p.Size = CodeBlockSmall
 						}
-						ui.Column(c).Width(300).Padding(20).Children(func() { CodeBlockWith(c, p, CodeBlockSlots{}) })
+						ui.Column().Style(s.Width(300), s.Padding(20)).Children(func() { CodeBlockWith(p, CodeBlockSlots{}) })
 					})
 				}, 400, 200)
 				field := codeBlockField(t, r, "Empty code")
@@ -405,15 +407,15 @@ func TestCodeBlockVariantSizePixelsAndEmptyContentGeometry(t *testing.T) {
 func TestCodeBlockLanguageChangePreservesNativeSelection(t *testing.T) {
 	language := "text"
 	source := "alpha\nbeta\n"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Title: "sample.txt", Code: source, Language: language})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Title: "sample.txt", Code: source, Language: language})
 	}, 500, 300)
 	field, ok := r.AccessByRole(ui.RoleTextField, "sample.txt")
 	if !ok {
 		t.Fatal("native editor missing")
 	}
-	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+20)
+	r.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + 20})
 	r.Key(ui.Cmd, ui.KeyA)
 	if !r.Focused("sample.txt") {
 		t.Fatal("native editor did not focus before language change")
@@ -427,9 +429,9 @@ func TestCodeBlockLanguageChangePreservesNativeSelection(t *testing.T) {
 }
 
 func TestCodeBlockCopyFeedbackExpiresWithoutRepeatingClipboardAction(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Code: "copy me", Height: 80})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Code: "copy me", Height: 80})
 	}, 500, 200)
 	if err := r.Click("Copy code"); err != nil {
 		t.Fatal(err)
@@ -446,9 +448,9 @@ func TestCodeBlockCopyFeedbackExpiresWithoutRepeatingClipboardAction(t *testing.
 
 func TestCodeBlockRejectsNonFiniteHeight(t *testing.T) {
 	for _, height := range []float32{float32(math.Inf(1)), float32(math.NaN())} {
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			CodeBlock(c, CodeBlockProps{Title: "Finite code", Code: "ok", Height: height})
+		r := ui.NewTester(func() {
+			theme.Apply()
+			CodeBlock(CodeBlockProps{Title: "Finite code", Code: "ok", Height: height})
 		}, 500, 300)
 		field, ok := r.AccessByRole(ui.RoleTextField, "Finite code")
 		if !ok || math.IsInf(float64(field.Bounds.H), 0) || math.IsNaN(float64(field.Bounds.H)) || field.Bounds.H <= 0 {
@@ -461,11 +463,11 @@ func TestCodeBlockDiffLinesAreFullWidthAndNeverEnterNativeCopy(t *testing.T) {
 	state := CodeBlockState{}
 	source := "same\nremoved\nadded\nhighlighted"
 	var tokens *theme.Tokens
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		tokens = theme.TokensOf(c)
-		ui.Column(c).Padding(20).Width(380).Children(func() {
-			CodeBlockWith(c, CodeBlockProps{Code: source, Label: "Diff", HideCopy: true, LineNumbers: true, StartLine: 995, State: &state,
+	r := ui.NewTester(func() {
+		theme.Apply()
+		tokens = theme.TokensOf()
+		ui.Column().Style(s.Padding(20), s.Width(380)).Children(func() {
+			CodeBlockWith(CodeBlockProps{Code: source, Label: "Diff", HideCopy: true, LineNumbers: true, StartLine: 995, State: &state,
 				Lines: []CodeBlockLine{{Index: 1, Variant: CodeLineRemoved}, {Index: 2, Variant: CodeLineAdded}, {Index: 3, Variant: CodeLineHighlighted}}}, CodeBlockSlots{})
 		})
 	}, 500, 260)
@@ -481,7 +483,7 @@ func TestCodeBlockDiffLinesAreFullWidthAndNeverEnterNativeCopy(t *testing.T) {
 	if got != want {
 		t.Fatalf("added row did not cover the full code surface: pixel=%v want=%v", got, want)
 	}
-	r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Key(ui.Cmd, ui.KeyC)
 	if r.Clipboard() != source {
@@ -496,10 +498,10 @@ func TestCodeBlockDiffLinesAreFullWidthAndNeverEnterNativeCopy(t *testing.T) {
 
 func TestCodeBlockLanguageAliasesAndUnknownFallbackPaintActualTokens(t *testing.T) {
 	state := CodeBlockState{}
-	language := "text"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Title: "Language", Code: "func main() { println(42) }", Language: language, State: &state, HideCopy: true, Height: 60})
+	language := ui.NewSignal("text")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Title: "Language", Code: "func main() { println(42) }", LanguageSource: language, State: &state, HideCopy: true, Height: 60})
 	}, 440, 150)
 	field := codeBlockField(t, r, "Language")
 	colored := func() int {
@@ -517,12 +519,12 @@ func TestCodeBlockLanguageAliasesAndUnknownFallbackPaintActualTokens(t *testing.
 	}
 	plain := colored()
 	buffer := state.Editor.Buffer
-	language = "golang"
+	language.Set("golang")
 	r.Frame()
 	if colored() <= plain+10 || state.Editor.Buffer != buffer {
 		t.Fatal("language alias did not color the original native buffer")
 	}
-	language = "not-a-supported-language"
+	language.Set("not-a-supported-language")
 	r.Frame()
 	if colored() != plain || state.Editor.Buffer.Language() != nil {
 		t.Fatal("unknown language did not return to plain native text")
@@ -532,10 +534,10 @@ func TestCodeBlockLanguageAliasesAndUnknownFallbackPaintActualTokens(t *testing.
 func TestCodeBlockLargeFileNativeScrollAndHorizontalReveal(t *testing.T) {
 	state := CodeBlockState{}
 	source := strings.Repeat("native line\n", 100_000) + strings.Repeat("a", 300) + "_THE_END"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(300).Children(func() {
-			CodeBlock(c, CodeBlockProps{Code: source, Title: "Large file", State: &state, Height: 90, HideCopy: true, LineNumbers: true})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(300)).Children(func() {
+			CodeBlock(CodeBlockProps{Code: source, Title: "Large file", State: &state, Height: 90, HideCopy: true, LineNumbers: true})
 		})
 	}, 400, 220)
 	buffer := state.Editor.Buffer
@@ -545,7 +547,7 @@ func TestCodeBlockLargeFileNativeScrollAndHorizontalReveal(t *testing.T) {
 		t.Fatal("large native file did not preserve buffer and reveal distant lines")
 	}
 	field := codeBlockField(t, r, "Large file")
-	r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
 	state.Editor.GoTo(editor.Pos{Line: 100_000})
 	r.Frame()
 	before := append([]byte(nil), r.Image().Pix...)
@@ -572,14 +574,14 @@ func TestCodeBlockEmptyCompoundSlotsPreserveEditorAndFollowingInput(t *testing.T
 	for _, slot := range []string{"header", "actions", "footer"} {
 		t.Run(slot, func(t *testing.T) {
 			show := false
-			value := "draft"
+			value := ui.NewSignal("draft")
 			state := CodeBlockState{}
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Children(func() {
-					content := func(child *ui.Context) {
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					content := func() {
 						if show {
-							ui.Text(child, "Appeared")
+							ui.Text("Appeared")
 						}
 					}
 					slots := CodeBlockSlots{}
@@ -591,8 +593,8 @@ func TestCodeBlockEmptyCompoundSlotsPreserveEditorAndFollowingInput(t *testing.T
 					case "footer":
 						slots.Footer = content
 					}
-					CodeBlockWith(c, CodeBlockProps{Code: "sample", Label: "Stable code", HideCopy: true, State: &state}, slots)
-					ui.TextInput(c, &value).Label("Following")
+					CodeBlockWith(CodeBlockProps{Code: "sample", Label: "Stable code", HideCopy: true, State: &state}, slots)
+					ui.TextInput(value).Label("Following")
 				})
 			}, 500, 260)
 			if err := r.Click("Following"); err != nil {
@@ -609,26 +611,24 @@ func TestCodeBlockEmptyCompoundSlotsPreserveEditorAndFollowingInput(t *testing.T
 }
 
 func TestCodeBlockRTLHeaderMirrorsButNativeCodeRemainsLTR(t *testing.T) {
-	rtl := false
 	state := CodeBlockState{}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		root := ui.Column(c).Width(360).Padding(20)
-		if rtl {
-			root.Direction(ui.RightToLeft)
-		}
+	var block ui.Element
+	r := ui.NewTester(func() {
+		theme.Apply()
+		root := ui.Column().Style(s.Width(360), s.Padding(20))
 		root.Children(func() {
-			CodeBlock(c, CodeBlockProps{Title: "file.go", Code: "package main", LineNumbers: true, State: &state, Height: 60})
+			CodeBlock(CodeBlockProps{Title: "file.go", Code: "package main", LineNumbers: true, State: &state, Height: 60}).Ref(&block)
 		})
 	}, 420, 180)
 	left := codeBlockField(t, r, "file.go").Bounds
+	left.X -= block.Bounds().X
 	copyLTR, ok := r.AccessByRole(ui.RoleButton, "Copy code")
 	if !ok {
 		t.Fatal("copy button missing")
 	}
-	rtl = true
-	r.Frame()
+	r.SetDirection(ui.RightToLeft)
 	right := codeBlockField(t, r, "file.go").Bounds
+	right.X -= block.Bounds().X
 	copyRTL, _ := r.AccessByRole(ui.RoleButton, "Copy code")
 	if left.X != right.X || copyRTL.Bounds.X >= copyLTR.Bounds.X {
 		t.Fatalf("RTL code/header geometry: editor=%+v/%+v copy=%+v/%+v", left, right, copyLTR.Bounds, copyRTL.Bounds)
@@ -639,25 +639,25 @@ func TestCodeBlockRTLHeaderMirrorsButNativeCodeRemainsLTR(t *testing.T) {
 }
 
 func TestCodeBlockCopyUnmountCancelsFeedbackAndRemountDoesNotReplay(t *testing.T) {
-	show := true
+	show := ui.NewSignal(true)
 	calls := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if show {
-			CodeBlock(c.Key("code"), CodeBlockProps{Title: "Unmount", Code: "original", Height: 60, OnCopy: func(string) { calls++ }})
-		}
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Show(show, func() {
+			CodeBlock(CodeBlockProps{Title: "Unmount", Code: "original", Height: 60, OnCopy: func(string) { calls++ }})
+		})
 	}, 400, 180)
 	if err := r.Click("Copy code"); err != nil {
 		t.Fatal(err)
 	}
-	show = false
+	show.Set(false)
 	r.Frame()
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("unmounted copy left its expiry timer alive")
 	}
 	r.SetClipboard("external")
 	r.Advance(3 * time.Second)
-	show = true
+	show.Set(true)
 	r.Frame()
 	if calls != 1 || r.Clipboard() != "external" {
 		t.Fatal("remounted copy replayed an old external action")
@@ -669,10 +669,10 @@ func TestCodeBlockCopyUnmountCancelsFeedbackAndRemountDoesNotReplay(t *testing.T
 
 func TestCodeBlockNumberOverflowAndNativeDisabledAncestry(t *testing.T) {
 	value := "first\nsecond"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Disabled(true).Children(func() {
-			CodeBlock(c, CodeBlockProps{Code: value, Title: "Guarded", LineNumbers: true, StartLine: math.MaxInt, Height: 60})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Disabled(true).Children(func() {
+			CodeBlock(CodeBlockProps{Code: value, Title: "Guarded", LineNumbers: true, StartLine: math.MaxInt, Height: 60})
 		})
 	}, 500, 200)
 	field := codeBlockField(t, r, "Guarded")
@@ -695,16 +695,16 @@ func TestCodeBlockFloatingCopySurfaceAndDestructiveFooterPixels(t *testing.T) {
 				tokens = theme.Dark()
 			}
 			glyph := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path fill="currentColor" d="M0 0h10v10H0z"/></svg>`))
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(ui.RGB(50, 90, 150)).Children(func() {
-					ui.Column(c).Padding(20).Gap(16).Children(func() {
-						CodeBlockWith(c, CodeBlockProps{Code: "floating", Label: "Floating", Height: 60}, CodeBlockSlots{})
-						CodeBlockWith(c, CodeBlockProps{Code: "", Variant: CodeBlockDestructive, HideCopy: true}, CodeBlockSlots{Footer: func(child *ui.Context) { ui.Icon(child, glyph).Size(12, 12).Label("Footer glyph") }})
+			r := ui.NewTesterWith(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(50, 90, 150))).Children(func() {
+					ui.Column().Style(s.Padding(20), s.Gap(16)).Children(func() {
+						CodeBlockWith(CodeBlockProps{Code: "floating", Label: "Floating", Height: 60}, CodeBlockSlots{})
+						CodeBlockWith(CodeBlockProps{Code: "", Variant: CodeBlockDestructive, HideCopy: true}, CodeBlockSlots{Footer: func() { ui.Icon(glyph).Style(s.Width(12), s.Height(12)).Label("Footer glyph") }})
 					})
 				})
-			}, 450, 260, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 450, 260, ui.TesterOptions{ReduceMotion: true})
 			block, _ := r.Find("Floating")
-			r.Move(block.X+20, block.Y+block.H-20)
+			r.MoveTo(ui.Point{X: block.X + 20, Y: block.Y + block.H - 20})
 			button, ok := r.AccessByRole(ui.RoleButton, "Copy code")
 			if !ok {
 				t.Fatal("floating copy missing")
@@ -725,9 +725,9 @@ func TestCodeBlockFloatingCopySurfaceAndDestructiveFooterPixels(t *testing.T) {
 func TestCodeBlockFloatingCopyVisibleWithCoarsePointer(t *testing.T) {
 	prefs := ui.Preferences{Pointer: ui.PointerFine, ReduceMotion: true}
 	tokens := theme.Light()
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(24).Background(ui.RGB(50, 90, 150)).Children(func() {
-			CodeBlockWith(c, CodeBlockProps{Code: "example", Height: 64}, CodeBlockSlots{})
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(s.RGB(50, 90, 150))).Children(func() {
+			CodeBlockWith(CodeBlockProps{Code: "example", Height: 64}, CodeBlockSlots{})
 		})
 	}, 400, 200, ui.TesterOptions{Preferences: prefs})
 	prefs.Pointer = ui.PointerCoarse
@@ -755,15 +755,16 @@ func TestCodeBlockFloatingCopyVisibleWithCoarsePointer(t *testing.T) {
 
 func TestCodeBlockTitleResetsInheritedMonospaceToNativeBodyFont(t *testing.T) {
 	text := "MMMMiiii"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Font("monospace").Children(func() {
-			CodeBlock(c, CodeBlockProps{Title: text, Label: "Code region", Code: "x", HideCopy: true, Height: 50})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Font("monospace")).Children(func() {
+			CodeBlock(CodeBlockProps{Title: text, Label: "Code region", Code: "x", HideCopy: true, Height: 50})
 		})
 	}, 400, 180)
-	reference := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Text(c, text).Font(c.Theme().Font).FontSize(14).FontWeight(500).AlignSelf(ui.Start)
+	reference := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply()
+		ui.Text(text).Style(s.Font(c.Theme().Font), s.FontSize(14), s.FontWeight(500), s.AlignSelf(s.Start))
 	}, 400, 80)
 	actual, ok := r.Find(text)
 	want, exists := reference.Find(text)
@@ -774,12 +775,12 @@ func TestCodeBlockTitleResetsInheritedMonospaceToNativeBodyFont(t *testing.T) {
 
 func TestCodeBlockReentrantConfirmedCopyUpdatesControlledCodeImmediately(t *testing.T) {
 	state := CodeBlockState{}
-	source := "original"
+	source := ui.NewSignal("original")
 	calls := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Title: "Reentrant", Code: source, State: &state, Height: 60, OnCopy: func(string) { calls++; source = "replacement" }})
-	}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Title: "Reentrant", Source: source, State: &state, Height: 60, OnCopy: func(string) { calls++; source.Set("replacement") }})
+	}, 400, 180, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Copy code"); err != nil {
 		t.Fatal(err)
 	}
@@ -790,23 +791,23 @@ func TestCodeBlockReentrantConfirmedCopyUpdatesControlledCodeImmediately(t *test
 
 func TestCodeBlockUTF8PrefixEditsPreserveNativeSelectedWord(t *testing.T) {
 	state := CodeBlockState{}
-	source := "界 alpha\nbeta target\nlast"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Code: source, Title: "UTF8", State: &state, Height: 70, HideCopy: true})
+	source := ui.NewSignal("界 alpha\nbeta target\nlast")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Source: source, Title: "UTF8", State: &state, Height: 70, HideCopy: true})
 	}, 420, 190)
 	field := codeBlockField(t, r, "UTF8")
-	r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
-	start := strings.Index(source, "beta")
+	r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
+	start := strings.Index(source.Peek(), "beta")
 	state.Editor.Select(start, start+4)
 	r.Frame()
-	source = "新的前缀\n" + source
+	source.Set("新的前缀\n" + source.Peek())
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyC)
 	if r.Clipboard() != "beta" {
 		t.Fatalf("prefix insertion shifted native selection: %q", r.Clipboard())
 	}
-	source = "新" + strings.TrimPrefix(source, "新的")
+	source.Set("新" + strings.TrimPrefix(source.Peek(), "新的"))
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyC)
 	if r.Clipboard() != "beta" {
@@ -820,14 +821,14 @@ func TestCodeBlockNativeAppearanceShortcutsDoNotOverrideControlledWrapAndNumbers
 			continue
 		}
 		t.Run(fmt.Sprint(binding.Command), func(t *testing.T) {
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Width(260).Children(func() {
-					CodeBlock(c, CodeBlockProps{Title: "Controlled", Code: strings.Repeat("long code ", 20), LineNumbers: true, Height: 75, HideCopy: true})
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(260)).Children(func() {
+					CodeBlock(CodeBlockProps{Title: "Controlled", Code: strings.Repeat("long code ", 20), LineNumbers: true, Height: 75, HideCopy: true})
 				})
 			}, 320, 170)
 			field := codeBlockField(t, r, "Controlled")
-			r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
+			r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
 			before := append([]byte(nil), r.Image().Pix...)
 			r.Key(binding.Mods, binding.Key)
 			if binding.ThenKey != 0 {
@@ -841,29 +842,29 @@ func TestCodeBlockNativeAppearanceShortcutsDoNotOverrideControlledWrapAndNumbers
 }
 
 func TestCodeBlockFailedCopyReentrantStatusRendersBeforeOwnerContent(t *testing.T) {
-	message := "Ready"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Children(func() {
-			ui.Text(c, message)
-			CodeBlock(c, CodeBlockProps{Title: "Copy error", Code: "source", Height: 60, OnCopyError: func(error) { message = "Clipboard failed" }})
+	message := ui.NewSignal("Ready")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Children(func() {
+			ui.Text(message)
+			CodeBlock(CodeBlockProps{Title: "Copy error", Code: "source", Height: 60, OnCopyError: func(error) { message.Set("Clipboard failed") }})
 		})
-	}, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: true})
 	r.FailClipboard(errors.New("busy"))
 	if err := r.Click("Copy code"); err != nil {
 		t.Fatal(err)
 	}
 	if !r.HasText("Clipboard failed") {
-		t.Fatalf("failed copy callback only updated data, stale rendered status=%q", message)
+		t.Fatalf("failed copy callback only updated data, stale rendered status=%q", message.Peek())
 	}
 }
 
 func TestCodeBlockViewerBindingsPreserveCustomNativeCommandsWithoutGrowth(t *testing.T) {
 	state := CodeBlockState{}
 	state.Editor.Bindings = []editor.Binding{{Mods: ui.Cmd | ui.Shift, Key: ui.Key8, Command: editor.SelectAll}}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		CodeBlock(c, CodeBlockProps{Title: "Bindings", Code: "select native text", State: &state, Height: 60, HideCopy: true})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Title: "Bindings", Code: "select native text", State: &state, Height: 60, HideCopy: true})
 	}, 400, 180)
 	count := len(state.Editor.Bindings)
 	for range 30 {
@@ -873,7 +874,7 @@ func TestCodeBlockViewerBindingsPreserveCustomNativeCommandsWithoutGrowth(t *tes
 		t.Fatal("controlled-view bindings accumulated each frame")
 	}
 	field := codeBlockField(t, r, "Bindings")
-	r.ClickAt(field.Bounds.X+20, field.Bounds.Y+10)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10})
 	r.Key(ui.Cmd|ui.Shift, ui.Key8)
 	r.Key(ui.Cmd, ui.KeyC)
 	if r.Clipboard() != "select native text" {

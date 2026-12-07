@@ -165,11 +165,12 @@ func TestNativeGalleryPopover(t *testing.T) {
 	for {
 		windows := d.windows(t)
 		closed := !slices.ContainsFunc(windows, func(w nativeGalleryWindow) bool { return w.ID == child })
-		if closed && d.tree(t).Focus == trigger.ID {
+		focus := d.tree(t).Focus
+		if closed && focus == trigger.ID {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("Escape did not close the popover window and restore focus to its opener")
+			t.Fatalf("Escape did not close the popover and restore focus: window closed=%t focus=%q opener=%q", closed, focus, trigger.ID)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

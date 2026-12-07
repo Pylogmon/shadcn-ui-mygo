@@ -2,10 +2,12 @@ package gallery
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -18,19 +20,20 @@ import (
 // Application drafts, open values and public handles only. Every child view
 // receives its own current Context and builds its own native relationships.
 type popupCompositionPreviewState struct {
-	ready, native                            bool
-	popoverRecipe, hoverRecipe, language     string
-	alignmentDirection                       string
-	alignmentOffset                          float64
-	inWindowPlacement, lastInWindowPlacement bool
-	lastPopover, lastHover, lastLanguage     string
-	dimensions                               [4]string
-	form, focusDimensions, appliedDimensions [2]string
-	opens                                    map[string]*bool
-	popoverDialog, hoverDialog               bool
-	popoverReturn, hoverReturn               ui.Handle
-	initialHeight, resetDimensions           ui.Handle
-	popupError                               string
+	ready                                bool
+	popoverRecipe, hoverRecipe, language *ui.Signal[string]
+	alignmentDirection                   *ui.Signal[string]
+	alignmentOffset                      *ui.Signal[float64]
+	inWindowPlacement                    *ui.Signal[bool]
+	viewMount, popoverMount, hoverMount  uint64
+	dimensions                           [4]*ui.Signal[string]
+	form, focusDimensions                [2]*ui.Signal[string]
+	appliedDimensions                    *ui.Signal[[2]string]
+	opens                                map[string]*ui.Signal[bool]
+	popoverDialog, hoverDialog           *ui.Signal[bool]
+	popoverReturn, hoverReturn           ui.Element
+	initialHeight, resetDimensions       ui.Element
+	popupError                           *ui.Signal[string]
 }
 
 var popupPopoverRecipes = []control.Option{
@@ -55,97 +58,108 @@ var popupHoverRecipes = []control.Option{
 
 var popupSides = []string{"inline-start", "left", "top", "bottom", "right", "inline-end"}
 
-func (p *popupCompositionPreviewState) initialize(native bool) {
+func (p *popupCompositionPreviewState) initialize() {
 	if p.ready {
 		return
 	}
-	p.ready, p.native = true, native
-	p.popoverRecipe, p.hoverRecipe, p.language = "dimensions", "profile", "ar"
-	p.alignmentDirection = "ltr"
-	p.lastPopover, p.lastHover, p.lastLanguage = p.popoverRecipe, p.hoverRecipe, p.language
-	p.dimensions = [4]string{"100%", "300px", "25px", "none"}
-	p.form = [2]string{"100%", "25px"}
-	p.focusDimensions = p.form
-	p.appliedDimensions = p.focusDimensions
-	p.opens = map[string]*bool{}
+	p.ready = true
+	{
+		next0, next1, next2 := "dimensions", "profile", "ar"
+		signalField(&p.popoverRecipe).Set(next0)
+		signalField(&p.hoverRecipe).Set(next1)
+		signalField(&p.language).Set(next2)
+	}
+	signalField(&p.alignmentDirection).Set("ltr")
+	p.dimensions = [4]*ui.Signal[string]{ui.NewSignal("100%"), ui.NewSignal("300px"), ui.NewSignal("25px"), ui.NewSignal("none")}
+	p.form = [2]*ui.Signal[string]{ui.NewSignal("100%"), ui.NewSignal("25px")}
+	p.focusDimensions = [2]*ui.Signal[string]{ui.NewSignal("100%"), ui.NewSignal("25px")}
+	signalField(&p.appliedDimensions).Set([2]string{p.focusDimensions[0].Peek(), p.focusDimensions[1].Peek()})
+	p.opens = map[string]*ui.Signal[bool]{}
 }
 
-func (p *popupCompositionPreviewState) open(key string) *bool {
+func (p *popupCompositionPreviewState) open(key string) *ui.Signal[bool] {
 	if v := p.opens[key]; v != nil {
 		return v
 	}
 	v := false
-	p.opens[key] = &v
-	return &v
+	signal := ui.NewSignal(v)
+	p.opens[key] = signal
+	return signal
 }
 
-func (p *popupCompositionPreviewState) close(h *desktop.Host, prefix string) {
-	for key, value := range p.opens {
-		if strings.HasPrefix(key, prefix) {
-			*value = false
-		}
+func (p *popupCompositionPreviewState) nativeKey(key string) string {
+	mount := p.popoverMount
+	if strings.HasPrefix(key, "source-hover:") {
+		mount = p.hoverMount
 	}
-	if h != nil {
-		for _, suffix := range []string{"dimensions", "basic", "form", "focus", "dialog", "profile", "left", "top", "bottom", "right", "inline-start", "inline-end", "start", "center", "end", "controlled"} {
-			h.Close(prefix + suffix)
-		}
-	}
+	return key + "-" + strconv.FormatUint(mount, 10)
 }
 
-func (p *popupCompositionPreviewState) sync(h *desktop.Host, native bool) {
-	popoverChanged := p.lastPopover != p.popoverRecipe || p.lastInWindowPlacement != p.inWindowPlacement
-	if p.native != native || popoverChanged || p.lastHover != p.hoverRecipe || p.lastLanguage != p.language {
-		p.popupError = ""
-	}
-	if p.native != native || popoverChanged || p.lastLanguage != p.language {
-		p.close(h, "source-popover:")
-		p.popoverDialog = false
-	}
-	if p.native != native || p.lastHover != p.hoverRecipe || p.lastLanguage != p.language {
-		p.close(h, "source-hover:")
-		p.hoverDialog = false
-	}
-	if p.native != native && h != nil {
-		h.Close("source-popover-config")
-		h.Close("source-hover-config")
-		h.Close("source-popup-language")
-		h.Close("source-popover-alignment-direction")
-	}
-	p.native, p.lastPopover, p.lastHover, p.lastLanguage = native, p.popoverRecipe, p.hoverRecipe, p.language
-	p.lastInWindowPlacement = p.inWindowPlacement
-}
-
-func (p *popupCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
+func (p *popupCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) {
 	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+		control.NativeSelect(value, props)
+	} else if _, err := previewSelect(h, key, value, props); err != nil {
+		signalField(&p.popupError).Set(err.Error())
 	}
 }
 
-func (p *popupCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) (ui.Element, ui.Element) {
-	p.initialize(native)
-	p.sync(h, native)
-	popover := display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Popover compositions")}, display.CardSlots{
-		Title: tr(c, "Popover compositions"), Description: tr(c, "Independent editable windows, alignment and nested dialogs."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-popover-config", &p.popoverRecipe, control.SelectProps{Label: tr(child, "Popover configuration"), Options: localizedOptions(child, popupPopoverRecipes)})
-			if p.popoverRecipe == "rtl" || p.hoverRecipe == "rtl" {
-				p.choose(child, h, native, "source-popup-language", &p.language, control.SelectProps{Label: tr(child, "Popup language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			p.sync(h, native)
-			p.popoverExamples(child, h, native)
+func (p *popupCompositionPreviewState) view(h *desktop.Host, native bool) (ui.Element, ui.Element) {
+	p.initialize()
+	p.viewMount++
+	suffix := "-" + strconv.FormatUint(p.viewMount, 10)
+	window := ui.Current()
+	type recipeState struct {
+		recipe, language, locale string
+		inWindow                 bool
+	}
+	readRecipe := func(recipe *ui.Signal[string]) recipeState {
+		state := recipeState{recipe: recipe.Get(), locale: window.Locale()}
+		if state.recipe == "rtl" {
+			state.language = p.language.Get()
+		}
+		return state
+	}
+	popover := display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Popover compositions")}, display.CardSlots{
+		Title: tr("Popover compositions"), Description: tr("Independent editable windows, alignment and nested dialogs."),
+		Content: func() {
+			p.choose(h, native, "source-popover-config"+suffix, p.popoverRecipe, control.SelectProps{Label: tr("Popover configuration"), Options: localizedOptions(popupPopoverRecipes)})
+			ui.Show(func() bool { return p.popoverRecipe.Get() == "rtl" || p.hoverRecipe.Get() == "rtl" }, func() {
+				p.choose(h, native, "source-popup-language"+suffix, p.language, control.SelectProps{Label: tr("Popup language"), Options: localizedOptions(statusLanguages())})
+			})
+			ui.Show(func() bool {
+				switch p.popoverRecipe.Get() {
+				case "alignments", "sides", "rtl":
+					return true
+				}
+				return false
+			}, func() {
+				control.Switch(signalField(&p.inWindowPlacement), control.SwitchProps{Label: tr("In-window popovers")})
+			})
+			ui.DynamicOn(func() recipeState {
+				state := readRecipe(p.popoverRecipe)
+				if state.recipe == "alignments" || state.recipe == "sides" || state.recipe == "rtl" {
+					state.inWindow = signalField(&p.inWindowPlacement).Get()
+				}
+				return state
+			}, func(recipeState) {
+				p.popoverMount++
+				signalField(&p.popoverDialog).Set(false)
+				p.popoverExamples(h, native)
+			})
 		},
 	})
-	hover := display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Hover card compositions")}, display.CardSlots{
-		Title: tr(c, "Hover card compositions"), Description: tr(c, "Source profiles, delayed previews and directional placement."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-hover-config", &p.hoverRecipe, control.SelectProps{Label: tr(child, "Hover card configuration"), Options: localizedOptions(child, popupHoverRecipes)})
-			p.sync(h, native)
-			p.hoverExamples(child, h, native)
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-			}
+	hover := display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Hover card compositions")}, display.CardSlots{
+		Title: tr("Hover card compositions"), Description: tr("Source profiles, delayed previews and directional placement."),
+		Content: func() {
+			p.choose(h, native, "source-hover-config"+suffix, p.hoverRecipe, control.SelectProps{Label: tr("Hover card configuration"), Options: localizedOptions(popupHoverRecipes)})
+			ui.DynamicOn(func() recipeState { return readRecipe(p.hoverRecipe) }, func(recipeState) {
+				p.hoverMount++
+				signalField(&p.hoverDialog).Set(false)
+				p.hoverExamples(h, native)
+			})
+			ui.Show(func() bool { return signalField(&p.popupError).Get() != "" }, func() {
+				ui.Text(p.popupError).Style(mygostyle.FontSize(13), mygostyle.TextColor(theme.TokensOf().Destructive)).Role(ui.RoleAlert)
+			})
 		},
 	})
 	return popover, hover
@@ -222,21 +236,22 @@ func popupWords(language string) (string, string) {
 	}
 }
 
-func popupHeader(c *ui.Context, native bool, title, description string, role ui.Role, dimensions bool, content func(*ui.Context)) {
-	tokens := theme.TokensOf(c)
+func popupHeader(native bool, title, description string, role ui.AccessRole, dimensions bool, content func()) {
+	c := ui.Current()
+	tokens := theme.TokensOf()
 	gap := float32(16)
 	if !native {
 		gap = popupstyle.Of(tokens, popupstyle.Popover).Gap
 	}
-	group := ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Role(role)
+	group := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(gap)).Role(role)
 	group.Children(func() {
 		var header ui.Element
 		if native {
-			header = ui.Column(c).FillWidth().MinWidth(0).Gap(c.Theme().Space(1))
+			header = ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(c.Theme().Space(1)))
 		} else {
-			header = desktop.PopoverHeader(c)
+			header = desktop.PopoverHeader()
 			if dimensions {
-				header.Gap(8)
+				header.Style(mygostyle.Gap(8))
 			}
 		}
 		header.Children(func() {
@@ -244,26 +259,26 @@ func popupHeader(c *ui.Context, native bool, title, description string, role ui.
 			if dimensions {
 				level = 4
 			}
-			title, description := tr(c, title), tr(c, description)
+			title, description := tr(title), tr(description)
 			var heading, detail ui.Element
 			if native {
-				heading = ui.Text(c, title).FontSize(c.Theme().FontSize).FontWeight(500).Role(ui.RoleHeading)
-				detail = ui.Text(c, description).FontSize(c.Theme().FontSize).TextColor(c.Theme().TextMuted)
+				heading = ui.Text(title).Style(mygostyle.FontSize(c.Theme().FontSize), mygostyle.FontWeight(500)).Role(ui.RoleHeading)
+				detail = ui.Text(description).Style(mygostyle.FontSize(c.Theme().FontSize), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 			} else {
-				heading, detail = desktop.PopoverTitle(c, title), desktop.PopoverDescription(c, description)
+				heading, detail = desktop.PopoverTitle(title), desktop.PopoverDescription(description)
 				if dimensions {
-					heading.LineHeight(1)
+					heading.Style(mygostyle.LineHeight(1))
 				}
 			}
 			group.LabelledBy(heading.Level(level)).DescribedBy(detail)
 		})
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, native bool, key, label, kind, side, language string) {
+func (p *popupCompositionPreviewState) popover(h *desktop.Host, native bool, key, label, kind, side, language string) {
 	visible, size := label, control.DefaultSize
 	if kind == "alignment" {
 		size = control.Small
@@ -274,7 +289,7 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	if kind == "dimensions" {
 		visible = "Open popover"
 	}
-	anchor := control.Button(c, visible, control.ButtonProps{Label: tr(c, label), Variant: control.Outline, Size: size})
+	anchor := control.Button(visible, control.ButtonProps{Label: tr(label), Variant: control.Outline, Size: size})
 	width, height := 288, 160
 	if kind == "dimensions" {
 		width, height = 320, 300
@@ -288,36 +303,36 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 	popupSide, align := popupSideAlignment(side)
 	props := desktop.PopoverProps{Label: label + " popup", Side: popupSide, Align: align, Width: width, Height: height, FitContent: true, MaxHeight: 480, Gap: 4, ContentRole: ui.RoleNone}
 	if kind == "alignment" {
-		props.AlignOffset = float32(p.alignmentOffset)
+		props.AlignOffset = float32(signalField(&p.alignmentOffset).Get())
 	}
 	if kind == "focus" {
 		props.InitialFocus, props.ReturnFocus = &p.initialHeight, &p.resetDimensions
 		props.OnOpenChangeComplete = func(open bool) {
-			if !open && p.popoverRecipe == "focus" {
-				p.appliedDimensions = p.focusDimensions
+			if !open && signalField(&p.popoverRecipe).Get() == "focus" {
+				signalField(&p.appliedDimensions).Set([2]string{p.focusDimensions[0].Peek(), p.focusDimensions[1].Peek()})
 			}
 		}
 	}
-	drawContent := func(child *ui.Context, native bool) {
+	drawContent := func(native bool) {
 		if kind == "side" || kind == "alignment" {
 			text := "Popover on " + strings.ReplaceAll(side, "-", " ")
 			if kind == "alignment" {
 				text = "Aligned to " + side
 			}
-			ui.Text(child, tr(child, text)).FontSize(popupFont(child, native)).Role(ui.RoleDialog).Label(tr(child, text))
+			ui.Text(tr(text)).Style(mygostyle.FontSize(popupFont(native))).Role(ui.RoleDialog).Label(tr(text))
 			return
 		}
 		title, description := popupWords(language)
 		if kind == "dialog" {
 			title, description = "Popover in Dialog", "This popover appears inside a dialog. Click the button to open it."
 		}
-		popupHeader(child, native, title, description, ui.RoleDialog, kind == "dimensions", func(current *ui.Context) {
+		popupHeader(native, title, description, ui.RoleDialog, kind == "dimensions", func() {
 			if kind == "dimensions" || kind == "form" || kind == "focus" {
-				p.fields(current, native, kind)
+				p.fields(native, kind)
 			}
 		})
 	}
-	if p.inWindowPlacement && (kind == "alignment" || kind == "side" || kind == "translated") {
+	if signalField(&p.inWindowPlacement).Get() && (kind == "alignment" || kind == "side" || kind == "translated") {
 		placements := map[desktop.PopupSide]overlay.Placement{
 			desktop.PopupTop: overlay.Top, desktop.PopupBottom: overlay.Bottom,
 			desktop.PopupLeft: overlay.Left, desktop.PopupRight: overlay.Right,
@@ -327,179 +342,189 @@ func (p *popupCompositionPreviewState) popover(c *ui.Context, h *desktop.Host, n
 			desktop.PopupAlignStart: overlay.PopoverAlignStart, desktop.PopupAlignCenter: overlay.PopoverAlignCenter,
 			desktop.PopupAlignEnd: overlay.PopoverAlignEnd,
 		}
-		overlay.InWindowPopover(c, anchor, p.open(key), overlay.PopoverProps{
+		overlay.InWindowPopover(anchor, p.open(key), overlay.PopoverProps{
 			Placement: placements[popupSide], Align: alignments[align], Width: float32(width), AlignOffset: props.AlignOffset,
-		}, func() { drawContent(c, false) }).Label(tr(c, "Placement preview"))
+			ConfigurePanel: func(panel ui.Element) { panel.Label(tr("Placement preview")) },
+		}, func() { drawContent(false) })
 		return
 	}
 	if h == nil {
-		if anchor.Clicked() || *p.open(key) {
-			p.popupError = "Opening this popover requires a parent-bound Host."
-		}
-		*p.open(key) = false
+		anchor.OnClick(func() { signalField(&p.popupError).Set("Opening this popover requires a parent-bound Host.") })
+		p.open(key).Set(false)
 		return
 	}
 	draw := desktop.Popover
 	if native {
 		draw = desktop.NativePopover
 	}
-	err := draw(c, h, key, anchor, p.open(key), props, func(child *ui.Context) { drawContent(child, native) })
+	err := draw(h, p.nativeKey(key), anchor, p.open(key), props, func() { drawContent(native) })
 	if err != nil {
-		p.popupError = err.Error()
+		signalField(&p.popupError).Set(err.Error())
 	}
 }
 
-func popupFont(c *ui.Context, native bool) float32 {
+func popupFont(native bool) float32 {
+	c := ui.Current()
 	if native {
 		return c.Theme().FontSize
 	}
-	style := popupstyle.Of(theme.TokensOf(c), popupstyle.Popover)
-	return theme.ControlFontSize(c, style.Font, 0)
+	style := popupstyle.Of(theme.TokensOf(), popupstyle.Popover)
+	return theme.ControlFontSize(style.Font, 0)
 }
 
-func (p *popupCompositionPreviewState) fields(c *ui.Context, native bool, kind string) {
+func (p *popupCompositionPreviewState) fields(native bool, kind string) {
 	labels := []string{"Width", "Max. width", "Height", "Max. height"}
-	values := []*string{&p.dimensions[0], &p.dimensions[1], &p.dimensions[2], &p.dimensions[3]}
+	values := p.dimensions[:]
 	if kind != "dimensions" {
 		dimensions := &p.form
 		if kind == "focus" {
 			dimensions = &p.focusDimensions
 		}
-		labels, values = []string{"Width", "Height"}, []*string{&dimensions[0], &dimensions[1]}
+		labels, values = []string{"Width", "Height"}, dimensions[:]
 	}
 	gap := float32(8)
 	if kind != "dimensions" {
 		gap = 16
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(gap)).Children(func() {
 		for i, name := range labels {
-			row := ui.Row(c.Key(name)).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center)
+			row := ui.Row().Key(name).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center))
 			if kind == "dimensions" {
-				row.Grid().Columns(3).Gap(16)
+				row.Style(mygostyle.Columns(mygostyle.Repeat(3, mygostyle.Fr(1))), mygostyle.Gap(16))
 			}
 			row.Children(func() {
-				caption := ui.Text(c, name).FontSize(popupFont(c, native)).FontWeight(500).MinWidth(0)
+				caption := ui.Text(name).Style(mygostyle.FontSize(popupFont(native)), mygostyle.FontWeight(500), mygostyle.MinWidth(0))
 				if kind == "form" {
-					caption.WidthPercent(50).Shrink(0)
+					caption.Style(mygostyle.Width(mygostyle.Percent(50)), mygostyle.NoShrink(true))
 				}
 				var input ui.Element
 				if native {
-					input = ui.TextInput(c, values[i]).Label(name)
+					input = ui.TextInput(values[i]).Element.Label(name)
 				} else {
-					input = control.Input(c, values[i], control.InputProps{Label: tr(c, name)})
+					input = control.Input(values[i], control.InputProps{Label: tr(name)})
 				}
-				input.LabelledBy(caption).MinWidth(0)
+				input.LabelledBy(caption).Style(mygostyle.MinWidth(0))
 				if kind == "focus" && i == 1 {
-					input.Bind(&p.initialHeight)
+					input.Ref(&p.initialHeight)
 				}
 				if kind == "dimensions" {
-					input.ColumnSpan(2).FillWidth()
+					input.Style(mygostyle.ColumnSpan(2), mygostyle.Width(mygostyle.Fill))
 					if !native {
-						input.Height(32)
+						input.Style(mygostyle.Height(32))
 					}
 				} else {
-					input.Basis(0).Grow(1)
+					input.Style(mygostyle.Basis(0), mygostyle.Grow(1))
 				}
 			})
 		}
 	})
 }
 
-func (p *popupCompositionPreviewState) popoverExamples(c *ui.Context, h *desktop.Host, native bool) {
-	switch p.popoverRecipe {
-	case "alignments", "sides", "rtl":
-		control.Switch(c, &p.inWindowPlacement, control.SwitchProps{Label: tr(c, "In-window popovers")})
-	}
-	switch p.popoverRecipe {
+func (p *popupCompositionPreviewState) popoverExamples(h *desktop.Host, native bool) {
+	switch signalField(&p.popoverRecipe).Get() {
 	case "dimensions", "basic", "form":
 		label := "Open dimensions popover"
-		if p.popoverRecipe == "basic" {
+		if signalField(&p.popoverRecipe).Get() == "basic" {
 			label = "Open basic popover"
 		}
-		if p.popoverRecipe == "form" {
+		if signalField(&p.popoverRecipe).Get() == "form" {
 			label = "Open dimensions form"
 		}
 		align := "start"
-		if p.popoverRecipe == "dimensions" {
+		if signalField(&p.popoverRecipe).Get() == "dimensions" {
 			align = "center"
 		}
-		p.popover(c, h, native, "source-popover:"+p.popoverRecipe, label, p.popoverRecipe, align, "en")
+		p.popover(h, native, "source-popover:"+signalField(&p.popoverRecipe).Get(), label, signalField(&p.popoverRecipe).Get(), align, "en")
 	case "focus":
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			p.popover(c, h, native, "source-popover:focus", tr(c, "Edit preview dimensions"), "focus", "start", "en")
-			if control.Button(c, tr(c, "Reset preview dimensions"), control.ButtonProps{Variant: control.Outline}).Bind(&p.resetDimensions).Clicked() {
-				p.focusDimensions = [2]string{"100%", "25px"}
-				p.appliedDimensions = p.focusDimensions
-			}
+		window := ui.Current()
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(8)).Children(func() {
+			p.popover(h, native, "source-popover:focus", tr("Edit preview dimensions"), "focus", "start", "en")
+			control.Button(tr("Reset preview dimensions"), control.ButtonProps{Variant: control.Outline}).Ref(&p.resetDimensions).OnClick(func() {
+				p.focusDimensions[0].Set("100%")
+				p.focusDimensions[1].Set("25px")
+				signalField(&p.appliedDimensions).Set([2]string{p.focusDimensions[0].Peek(), p.focusDimensions[1].Peek()})
+			})
 		})
-		ui.Text(c, fmt.Sprintf(tr(c, "Applied dimensions %s × %s"), p.appliedDimensions[0], p.appliedDimensions[1])).
-			Role(ui.RoleStatus).TextColor(theme.TokensOf(c).MutedForeground)
+		ui.Text(func() string {
+			value := p.appliedDimensions.Get()
+			return fmt.Sprintf(messages.Format(window.Locale(), "Applied dimensions %s × %s", nil), value[0], value[1])
+		}).
+			Role(ui.RoleStatus).Style(mygostyle.TextColor(theme.TokensOf().MutedForeground))
 	case "alignments":
-		p.choose(c, h, native, "source-popover-alignment-direction", &p.alignmentDirection, control.SelectProps{
-			Label: tr(c, "Popover alignment direction"), Options: localizedOptions(c, []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}),
+		p.choose(h, native, p.nativeKey("source-popover-alignment-direction"), signalField(&p.alignmentDirection), control.SelectProps{
+			Label: tr("Popover alignment direction"), Options: localizedOptions([]control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}),
 		})
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			label := tr(c, "Alignment offset")
-			ui.Text(c, label).FontSize(14).AccessHidden(true)
-			control.Slider(c, &p.alignmentOffset, control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).Shrink(1).MinWidth(48).MaxWidth(180)
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+			label := tr("Alignment offset")
+			ui.Text(label).Style(mygostyle.FontSize(14)).AccessHidden(true)
+			control.Slider(signalField(&p.alignmentOffset), control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).Style(mygostyle.Shrink(1), mygostyle.MinWidth(48), mygostyle.MaxWidth(180))
 		})
-		direction := ui.LeftToRight
-		if p.alignmentDirection == "rtl" {
-			direction = ui.RightToLeft
+		type alignmentState struct {
+			direction string
+			offset    float64
 		}
-		ui.Row(c).Direction(direction).FillWidth().MinWidth(0).Wrap().Gap(24).Children(func() {
-			for _, align := range []string{"start", "center", "end"} {
-				p.popover(c, h, native, "source-popover:"+align, strings.ToUpper(align[:1])+align[1:], "alignment", align, "en")
+		ui.DynamicOn(func() alignmentState {
+			return alignmentState{p.alignmentDirection.Get(), p.alignmentOffset.Get()}
+		}, func(state alignmentState) {
+			p.popoverMount++
+			direction := ui.LeftToRight
+			if state.direction == "rtl" {
+				direction = ui.RightToLeft
 			}
+			ui.Row().Direction(direction).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(24)).Children(func() {
+				for _, align := range []string{"start", "center", "end"} {
+					p.popover(h, native, "source-popover:"+align, strings.ToUpper(align[:1])+align[1:], "alignment", align, "en")
+				}
+			})
 		})
 	case "sides", "rtl":
 		build := func() {
 			groups := [][]string{popupSides[:3], popupSides[3:]}
 			gap := float32(8)
-			if p.popoverRecipe == "rtl" {
+			if signalField(&p.popoverRecipe).Get() == "rtl" {
 				groups = [][]string{{"left", "top", "bottom", "right"}, {"inline-start", "inline-end"}}
 				gap = 16
 			}
-			ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(gap)).Children(func() {
 				for _, sides := range groups {
-					row := ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(8)
-					if p.popoverRecipe == "rtl" {
-						row.Justify(ui.Center)
+					row := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(8))
+					if signalField(&p.popoverRecipe).Get() == "rtl" {
+						row.Style(mygostyle.Justify(mygostyle.Center))
 					}
 					row.Children(func() {
 						for _, side := range sides {
 							kind, language := "side", "en"
-							if p.popoverRecipe == "rtl" {
-								kind, language = "translated", p.language
+							if signalField(&p.popoverRecipe).Get() == "rtl" {
+								kind, language = "translated", signalField(&p.language).Get()
 							}
-							p.popover(c, h, native, "source-popover:"+side, popupSideLabel(side, language), kind, side, language)
+							p.popover(h, native, "source-popover:"+side, popupSideLabel(side, language), kind, side, language)
 						}
 					})
 				}
 			})
 		}
-		if p.popoverRecipe == "rtl" {
-			ui.Column(c).FillWidth().Direction(childDirection(p.language)).Children(build)
+		if signalField(&p.popoverRecipe).Get() == "rtl" {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Direction(childDirection(signalField(&p.language).Get())).Children(build)
 		} else {
 			build()
 		}
 	case "dialog":
-		anchor := control.Button(c, tr(c, "Open Dialog"), control.ButtonProps{Label: tr(c, "Open popover dialog"), Variant: control.Outline}).Bind(&p.popoverReturn)
-		if anchor.Clicked() {
-			p.popoverDialog = true
-		}
-		overlay.Dialog(c, &p.popoverDialog, overlay.DialogProps{Title: tr(c, "Popover Example"), Description: tr(c, "Click the button below to see the popover."), ReturnFocus: &p.popoverReturn}, func() {
-			p.popover(c, h, native, "source-popover:dialog", "Open popover in dialog", "dialog", "start", "en")
+		anchor := control.Button(tr("Open Dialog"), control.ButtonProps{Label: tr("Open popover dialog"), Variant: control.Outline}).Ref(&p.popoverReturn)
+		anchor.OnClick(func() {
+			signalField(&p.popoverDialog).Set(true)
+		})
+		overlay.Dialog(signalField(&p.popoverDialog), overlay.DialogProps{Title: tr("Popover Example"), Description: tr("Click the button below to see the popover."), ReturnFocus: &p.popoverReturn}, func() {
+			p.popover(h, native, "source-popover:dialog", "Open popover in dialog", "dialog", "start", "en")
 		})
 	}
 }
 
-func (p *popupCompositionPreviewState) hover(c *ui.Context, h *desktop.Host, native bool, key, label, kind, side, language string) {
+func (p *popupCompositionPreviewState) hover(h *desktop.Host, native bool, key, label, kind, side, language string) {
 	variant := control.Outline
 	if kind == "profile" {
 		variant = control.Link
 	}
-	anchor := control.Button(c, tr(c, label), control.ButtonProps{Variant: variant})
+	anchor := control.Button(tr(label), control.ButtonProps{Variant: variant})
 	delay := 100 * time.Millisecond
 	if kind == "profile" || kind == "product" {
 		delay = 10 * time.Millisecond
@@ -518,7 +543,7 @@ func (p *popupCompositionPreviewState) hover(c *ui.Context, h *desktop.Host, nat
 		description = "Open this preview from the application or by hovering."
 	}
 	popupSide, align := popupSideAlignment(side)
-	props := desktop.HoverCardProps{Label: tr(c, "Source hover card"), Description: tr(c, description), Side: popupSide, Align: align, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
+	props := desktop.HoverCardProps{Label: tr("Source hover card"), Description: tr(description), Side: popupSide, Align: align, Height: 180, MaxHeight: 480, Gap: 4, OpenDelay: delay, CloseDelay: 100 * time.Millisecond}
 	if native {
 		props.Width = 256
 	}
@@ -529,36 +554,36 @@ func (p *popupCompositionPreviewState) hover(c *ui.Context, h *desktop.Host, nat
 	if native {
 		draw = desktop.NativeHoverCard
 	}
-	err := draw(c, h, key, anchor, props, func(child *ui.Context) {
-		font := popupFont(child, native)
-		muted := theme.TokensOf(child).MutedForeground
+	err := draw(h, p.nativeKey(key), anchor, props, func() {
+		font := popupFont(native)
+		muted := theme.TokensOf().MutedForeground
 		if native {
-			muted = child.Theme().TextMuted
+			muted = mygostyle.Palette.TextMuted
 		}
 		if kind == "profile" {
-			ui.Column(child).FillWidth().MinWidth(0).Gap(2).Role(ui.RoleGroup).Label(tr(child, "Next.js profile")).Children(func() {
-				ui.Text(child, "@nextjs").FontSize(font).FontWeight(600)
-				ui.Text(child, tr(child, "The React Framework – created and maintained by @vercel.")).FontSize(font)
-				ui.Text(child, tr(child, "Joined December 2021")).FontSize(12).TextColor(muted).Margin(4, 0, 0, 0)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(2)).Role(ui.RoleGroup).Label(tr("Next.js profile")).Children(func() {
+				ui.Text("@nextjs").Style(mygostyle.FontSize(font), mygostyle.FontWeight(600))
+				ui.Text(tr("The React Framework – created and maintained by @vercel.")).Style(mygostyle.FontSize(font))
+				ui.Text(tr("Joined December 2021")).Style(mygostyle.FontSize(12), mygostyle.TextColor(muted), mygostyle.Margin(4, 0, 0, 0))
 			})
 		} else if kind == "product" {
-			ui.Column(child).FillWidth().MinWidth(0).Gap(4).Role(ui.RoleGroup).Label(tr(child, description)).Children(func() {
-				ui.Text(child, popupProductName(language)).FontSize(font).FontWeight(600)
-				ui.Text(child, popupProductPrice(language)).FontSize(font).TextColor(muted)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(4)).Role(ui.RoleGroup).Label(tr(description)).Children(func() {
+				ui.Text(popupProductName(language)).Style(mygostyle.FontSize(font), mygostyle.FontWeight(600))
+				ui.Text(popupProductPrice(language)).Style(mygostyle.FontSize(font), mygostyle.TextColor(muted))
 			})
 		} else {
 			gap := float32(8)
 			if kind == "docs-side" {
 				gap = 4
 			}
-			ui.Column(child).FillWidth().MinWidth(0).Gap(gap).Role(ui.RoleGroup).Label(tr(child, "Hover Card")).Children(func() {
-				ui.Text(child, tr(child, "Hover Card")).FontSize(font).FontWeight(500)
-				ui.Text(child, tr(child, description)).FontSize(font)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(gap)).Role(ui.RoleGroup).Label(tr("Hover Card")).Children(func() {
+				ui.Text(tr("Hover Card")).Style(mygostyle.FontSize(font), mygostyle.FontWeight(500))
+				ui.Text(tr(description)).Style(mygostyle.FontSize(font))
 			})
 		}
 	})
 	if err != nil {
-		p.popupError = err.Error()
+		signalField(&p.popupError).Set(err.Error())
 	}
 }
 
@@ -583,61 +608,67 @@ func popupProductPrice(language string) string {
 	}
 }
 
-func (p *popupCompositionPreviewState) hoverExamples(c *ui.Context, h *desktop.Host, native bool) {
-	switch p.hoverRecipe {
+func (p *popupCompositionPreviewState) hoverExamples(h *desktop.Host, native bool) {
+	switch signalField(&p.hoverRecipe).Get() {
 	case "profile":
-		p.hover(c, h, native, "source-hover:profile", "Hover Here", "profile", "bottom", "en")
+		p.hover(h, native, "source-hover:profile", "Hover Here", "profile", "bottom", "en")
 	case "controlled":
 		key := "source-hover:controlled"
 		open := p.open(key)
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			label := "Show preview"
-			if *open {
-				label = "Hide preview"
+		window := ui.Current()
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(8)).Children(func() {
+			button := ui.ButtonBase()
+			control.StyleButtonSurface(button, button, control.ButtonProps{Variant: control.Outline})
+			label := func() string {
+				key := "Show preview"
+				if open.Get() {
+					key = "Hide preview"
+				}
+				return messages.Format(window.Locale(), key, nil)
 			}
-			if control.Button(c, tr(c, label), control.ButtonProps{Variant: control.Outline}).Clicked() {
-				*open = !*open
-			}
-			p.hover(c, h, native, key, "Preview target", "controlled", "bottom", "en")
+			button.Children(func() { ui.Text(label) }).Label(label).OnClick(func() {
+				open.Update(func(value bool) bool { return !value })
+			})
+			p.hover(h, native, key, "Preview target", "controlled", "bottom", "en")
 		})
 	case "sides", "logical", "rtl":
 		build := func() {
 			groups := [][]string{popupSides}
-			if p.hoverRecipe == "sides" {
+			if signalField(&p.hoverRecipe).Get() == "sides" {
 				groups = [][]string{{"left", "top", "bottom", "right"}}
 			}
-			if p.hoverRecipe == "rtl" {
+			if signalField(&p.hoverRecipe).Get() == "rtl" {
 				groups = [][]string{{"left", "top", "bottom", "right"}, {"inline-start", "inline-end"}}
 			}
-			ui.Column(c).FillWidth().MinWidth(0).Gap(16).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(16)).Children(func() {
 				for _, sides := range groups {
-					ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(8).Justify(ui.Center).Children(func() {
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(8), mygostyle.Justify(mygostyle.Center)).Children(func() {
 						for _, side := range sides {
 							kind, language := "side", "en"
-							if p.hoverRecipe == "sides" {
+							if signalField(&p.hoverRecipe).Get() == "sides" {
 								kind = "docs-side"
 							}
-							if p.hoverRecipe == "rtl" {
-								kind, language = "product", p.language
+							if signalField(&p.hoverRecipe).Get() == "rtl" {
+								kind, language = "product", signalField(&p.language).Get()
 							}
-							p.hover(c, h, native, "source-hover:"+side, popupSideLabel(side, language), kind, side, language)
+							p.hover(h, native, "source-hover:"+side, popupSideLabel(side, language), kind, side, language)
 						}
 					})
 				}
 			})
 		}
-		if p.hoverRecipe == "rtl" {
-			ui.Column(c).FillWidth().Direction(childDirection(p.language)).Children(build)
+		if signalField(&p.hoverRecipe).Get() == "rtl" {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Direction(childDirection(signalField(&p.language).Get())).Children(build)
 		} else {
 			build()
 		}
 	case "dialog":
-		anchor := control.Button(c, tr(c, "Open Dialog"), control.ButtonProps{Label: tr(c, "Open hover card dialog"), Variant: control.Outline}).Bind(&p.hoverReturn)
-		if anchor.Clicked() {
-			p.hoverDialog = true
-		}
-		overlay.Dialog(c, &p.hoverDialog, overlay.DialogProps{Title: tr(c, "Hover Card Example"), Description: tr(c, "Hover over the button below to see the hover card."), ReturnFocus: &p.hoverReturn}, func() {
-			p.hover(c, h, native, "source-hover:dialog", "Hover me", "dialog", "bottom", "en")
+		anchor := control.Button(tr("Open Dialog"), control.ButtonProps{Label: tr("Open hover card dialog"), Variant: control.Outline}).Ref(&p.hoverReturn)
+		anchor.OnClick(func() {
+			signalField(&p.hoverDialog).Set(true)
+		})
+		overlay.Dialog(signalField(&p.hoverDialog), overlay.DialogProps{Title: tr("Hover Card Example"), Description: tr("Hover over the button below to see the hover card."), ReturnFocus: &p.hoverReturn}, func() {
+			p.hover(h, native, "source-hover:dialog", "Hover me", "dialog", "bottom", "en")
 		})
 	}
 }

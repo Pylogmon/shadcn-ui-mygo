@@ -16,7 +16,7 @@ type carouselPluginBinding struct {
 	initialized      bool
 	listener         *CarouselListener
 	autoplay         *carouselAutoplaySession
-	root             ui.Handle
+	root             ui.Element
 	deadline         time.Time
 	hovered, focused bool
 }
@@ -79,7 +79,14 @@ func (binding *carouselPluginBinding) event(event CarouselEventType) {
 			s.core.FocusStart(emit)
 		}
 		s.publish()
-		binding.api.services.Invalidate()
+		if frame == nil {
+			binding.api.mu.Lock()
+			wake := binding.api.wake
+			binding.api.mu.Unlock()
+			if wake != nil {
+				wake()
+			}
+		}
 	} else if binding.definition.hooks.Event != nil {
 		if frame != nil {
 			frame.pluginFrame(binding, func(f CarouselPluginFrame) { binding.definition.hooks.Event(f, event) })
@@ -135,7 +142,7 @@ func (a *CarouselController) destroyPlugins(frame *carouselControllerBuild) {
 		b.destroy(frame)
 	}
 }
-func (frame *carouselControllerBuild) validatePlugins(c *ui.Context, plugins []CarouselPlugin, count int, engineActive bool) error {
+func (frame *carouselControllerBuild) validatePlugins(plugins []CarouselPlugin, count int, engineActive bool) error {
 	if err := carouselValidatePlugins(plugins); err != nil {
 		return err
 	}
@@ -154,19 +161,19 @@ func (frame *carouselControllerBuild) validatePlugins(c *ui.Context, plugins []C
 			o := carouselResolveAutoplayOptions(d.autoplay.options, frame.contextEnvironment)
 			if count > 1 && *o.Active {
 				root := frame.engine.root
-				if o.Root != nil && *o.Root != (ui.Handle{}) {
+				if o.Root != nil && *o.Root != (ui.Element{}) {
 					root = *o.Root
 				}
 				if o.RootResolver != nil {
-					if resolved := o.RootResolver.resolve(frame.engine.root); resolved != (ui.Handle{}) {
+					if resolved := o.RootResolver.resolve(frame.engine.root); resolved != (ui.Element{}) {
 						root = resolved
 					}
 				}
-				if !c.Resolve(root).Valid() {
+				if !(root).Valid() {
 					return &CarouselOptionError{Field: "Autoplay.Root", Code: CarouselUnresolvedNode}
 				}
 				if frame.pluginRoots == nil {
-					frame.pluginRoots = map[*carouselPluginDefinition]ui.Handle{}
+					frame.pluginRoots = map[*carouselPluginDefinition]ui.Element{}
 				}
 				frame.pluginRoots[d] = root
 			}
@@ -174,7 +181,7 @@ func (frame *carouselControllerBuild) validatePlugins(c *ui.Context, plugins []C
 	}
 	return nil
 }
-func (frame *carouselControllerBuild) initPlugins(c *ui.Context) {
+func (frame *carouselControllerBuild) initPlugins() {
 	e := frame.engine
 	api := frame.api
 	e.pluginBindings = nil
@@ -218,12 +225,12 @@ func (frame *carouselControllerBuild) initPlugins(c *ui.Context) {
 				binding.autoplay.core.RestoreCarry(carry)
 				// New listeners establish a baseline; remounting alone does not
 				// synthesize a source mouseenter/focusout delivery.
-				if root := c.Resolve(binding.root); root.Valid() {
-					binding.autoplay.hovered = root.Hovered()
+				if root := (binding.root); root.Valid() {
+					binding.autoplay.hovered = frame.hovered(root)
 				}
 				binding.autoplay.focused = frame.track.Valid() && frame.track.FocusWithin()
 				for _, item := range e.selectedItems {
-					if item.canonical.FocusWithin(c) {
+					if item.canonical.FocusWithin() {
 						binding.autoplay.focusSlide = item.canonical
 						break
 					}
@@ -299,7 +306,7 @@ func (frame *carouselControllerBuild) initPlugins(c *ui.Context) {
 	api.pluginMap = pluginMap
 	api.mu.Unlock()
 }
-func (frame *carouselControllerBuild) updatePlugins(c *ui.Context, b *carouselCompositionBuild, beforeFocus bool) {
+func (frame *carouselControllerBuild) updatePlugins(b *carouselCompositionBuild, beforeFocus bool) {
 	if frame.engine.pluginMediaPending {
 		return
 	}
@@ -309,8 +316,8 @@ func (frame *carouselControllerBuild) updatePlugins(c *ui.Context, b *carouselCo
 			continue
 		}
 		seen[binding] = true
-		root := c.Resolve(binding.root)
-		binding.hovered = root.Valid() && root.Hovered()
+		root := (binding.root)
+		binding.hovered = frame.hovered(root)
 		binding.focused = frame.track.Valid() && frame.track.FocusWithin()
 		if s := binding.autoplay; s != nil {
 			s.syncSelected()
@@ -329,9 +336,9 @@ func (frame *carouselControllerBuild) updatePlugins(c *ui.Context, b *carouselCo
 					}
 					s.hovered = binding.hovered
 				}
-				var focus ui.Handle
+				var focus ui.Element
 				for _, item := range frame.engine.selectedItems {
-					if item.canonical.FocusWithin(c) {
+					if item.canonical.FocusWithin() {
 						focus = item.canonical
 						break
 					}
@@ -356,7 +363,7 @@ func (frame *carouselControllerBuild) updatePlugins(c *ui.Context, b *carouselCo
 				deadline = s.deadline
 			}
 			if !deadline.IsZero() {
-				c.After(max(0, deadline.Sub(frame.now)))
+				frame.schedule(deadline)
 			}
 		}
 	}

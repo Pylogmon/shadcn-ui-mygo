@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -40,25 +41,25 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	p := &inputCompositionPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label("Input workspace").Children(func() {
-				ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-					if visible {
-						p.view(c, nil, h, native)
-					} else {
-						ui.Text(c, "Another application page")
-					}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Role(ui.RoleRegion).Label("Input workspace").Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+					ui.Show(visible, func() {
+						p.view(nil, h, native.Peek())
+					}, func() {
+						ui.Text("Another application page")
+					})
 				})
 			})
 		})
-	}, 620, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 900, ui.TesterOptions{ReduceMotion: true})
 	r.SetRegion(i18n.Region{Locale: "en-GB", HourCycle: 24, FirstWeekday: time.Monday})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		for range 8 {
 			a, ok := r.AccessByRole(role, name)
@@ -72,15 +73,15 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 				}
 				return a
 			}
-			r.Scroll(v.Bounds.X+v.Bounds.W-12, v.Bounds.Y+v.Bounds.H/2, 0, a.Bounds.Y+a.Bounds.H/2-v.Bounds.Y-v.Bounds.H/2)
+			r.Scroll(ui.Point{X: v.Bounds.X + v.Bounds.W - 12, Y: v.Bounds.Y + v.Bounds.H/2}, 0, a.Bounds.Y+a.Bounds.H/2-v.Bounds.Y-v.Bounds.H/2)
 		}
 		t.Fatalf("cannot reveal %s", name)
 		return ui.AccessInfo{}
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		a := access(role, name)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	replace := func(name, text string) {
@@ -93,11 +94,11 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	choose := func(key string) {
 		t.Helper()
 		role := ui.RoleMenuButton
-		if !native {
+		if !native.Peek() {
 			role = ui.RoleComboBox
 		}
 		click(role, "Input configuration")
-		if native {
+		if native.Peek() {
 			for _, o := range inputCompositionRecipes {
 				if o.Value == key {
 					if err := r.ChooseMenuItem(o.Label); err != nil {
@@ -116,20 +117,21 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 				s.tester.Key(0, ui.KeyDown)
 			}
 			s.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !s.didClose {
 				t.Fatal("styled selector did not close after choice")
 			}
 		}
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || p.popupError != "" {
 			t.Fatalf("configuration %q got %q error %q", key, p.recipe, p.popupError)
 		}
 	}
-	if p.recipe != "demo" || len(inputCompositionRecipes) != 25 || !access(ui.RoleTextField, "API Key").Password {
+	if signalField(&p.recipe).Peek() != "demo" || len(inputCompositionRecipes) != 25 || !access(ui.RoleTextField, "API Key").Password {
 		t.Fatal("source API-key default or complete configurations lost")
 	}
 	replace("API Key", "sk-native-secret")
-	if *p.drafts["demo"].texts["api"] != "sk-native-secret" || p.action != "Local input edit: API Key" {
+	if p.drafts["demo"].texts["api"].Peek() != "sk-native-secret" || signalField(&p.action).Peek() != "Local input edit: API Key" {
 		t.Fatal("actual protected native editor did not update its model")
 	}
 	for _, o := range inputCompositionRecipes {
@@ -140,35 +142,35 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	if !a.Disabled {
 		t.Fatal("disabled field did not reach actual native editor")
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Type("blocked")
-	if *p.draft().text("email") != "" {
+	if p.draft().text("email").Peek() != "" {
 		t.Fatal("disabled source accepted input")
 	}
 	choose("invalid")
 	replace("Invalid Input", "editable invalid draft")
-	if !access(ui.RoleTextField, "Invalid Input").Invalid || *p.draft().text("invalid") != "editable invalid draft" {
+	if !access(ui.RoleTextField, "Invalid Input").Invalid || p.draft().text("invalid").Peek() != "editable invalid draft" {
 		t.Fatal("invalid source was incorrectly disabled")
 	}
 	choose("fieldgroup")
 	replace("Name", "Jordan")
 	replace("Email", "bad-email")
 	click(ui.RoleButton, "Submit")
-	if p.draft().error == "" || p.draft().saved != nil {
+	if signalField(&p.draft().error).Peek() == "" || signalField(&p.draft().saved).Peek() != nil {
 		t.Fatal("source email form accepted malformed value")
 	}
 	replace("Email", "jordan@example.com")
 	click(ui.RoleButton, "Submit")
-	if p.draft().saved["name"] != "Jordan" || p.draft().saved["email"] != "jordan@example.com" {
+	if signalField(&p.draft().saved).Peek()["name"] != "Jordan" || signalField(&p.draft().saved).Peek()["email"] != "jordan@example.com" {
 		t.Fatal("real source form did not save local values")
 	}
 	click(ui.RoleButton, "Reset")
-	if *p.draft().text("name") != "" || *p.draft().text("email") != "" || p.draft().saved != nil {
+	if p.draft().text("name").Peek() != "" || p.draft().text("email").Peek() != "" || signalField(&p.draft().saved).Peek() != nil {
 		t.Fatal("source reset did not restore empty defaults")
 	}
 	choose("form")
 	click(ui.RoleButton, "Submit")
-	if p.draft().error != "Name is required." || !r.Focused("Name") {
+	if signalField(&p.draft().error).Peek() != "Name is required." || !r.Focused("Name") {
 		t.Fatal("docs required Name was not enforced")
 	}
 	replace("Name", "Evil Rabbit")
@@ -181,13 +183,13 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	}
 	r.Frame()
 	click(ui.RoleButton, "Submit")
-	if p.draft().saved["country"] != "ca" || p.draft().saved["name"] != "Evil Rabbit" {
+	if signalField(&p.draft().saved).Peek()["country"] != "ca" || signalField(&p.draft().saved).Peek()["name"] != "Evil Rabbit" {
 		t.Fatal("source form select and text values did not share the model")
 	}
 	inputSourceSnapshot(t, r, "input-contact-form-light")
 	choose("create-form")
 	click(ui.RoleButton, "Submit")
-	if p.draft().error != "" || p.draft().submitted != 1 {
+	if signalField(&p.draft().error).Peek() != "" || p.draft().submitted != 1 {
 		t.Fatal("Create form inherited the docs-only required Name rule")
 	}
 	choose("button-group")
@@ -197,19 +199,19 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("the plain source Button Group editor invented an Enter search action")
 	}
 	click(ui.RoleButton, "Search")
-	if p.draft().saved["query"] != "native grouped query" {
+	if signalField(&p.draft().saved).Peek()["query"] != "native grouped query" {
 		t.Fatal("joined group action did not use its real editor")
 	}
 	choose("input-group")
 	replace("Website URL", "native.example")
-	if *p.draft().text("website") != "native.example" {
+	if p.draft().text("website").Peek() != "native.example" {
 		t.Fatal("addon group did not bind its editor")
 	}
 	if err := r.Click("https://"); err != nil {
 		t.Fatal(err)
 	}
 	r.Type(".org")
-	if *p.draft().text("website") != "native.example.org" {
+	if p.draft().text("website").Peek() != "native.example.org" {
 		t.Fatal("prefix addon did not focus the actual editor")
 	}
 	choose("create-select")
@@ -219,7 +221,7 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.draft().choice != "eur" || *p.draft().text("amount") != "125" {
+	if signalField(&p.draft().choice).Peek() != "eur" || p.draft().text("amount").Peek() != "125" {
 		t.Fatal("currency/source amount drafts lost")
 	}
 	choose("create-native-select")
@@ -228,60 +230,60 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.draft().choice != "+44" {
+	if signalField(&p.draft().choice).Peek() != "+44" {
 		t.Fatal("source native select did not use its real route")
 	}
 	choose("create-types")
-	if a := access(ui.RoleTextField, "Number"); a.Value != "" || a.Placeholder != "123" || !p.draft().numberEmpty {
+	if a := access(ui.RoleTextField, "Number"); a.Value != "" || a.Placeholder != "123" || !signalField(&p.draft().numberEmpty).Peek() {
 		t.Fatal("source numeric placeholder was replaced by a forced zero")
 	}
 	replace("Number", "42.5")
 	r.Key(0, ui.KeyUp)
-	if p.draft().number != 43.5 || p.draft().numberEmpty {
+	if signalField(&p.draft().number).Peek() != 43.5 || signalField(&p.draft().numberEmpty).Peek() {
 		t.Fatal("numeric native input failed edit/step")
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Key(0, ui.KeyBackspace)
 	r.Frame()
-	if !p.draft().numberEmpty || p.draft().number != 43.5 || access(ui.RoleTextField, "Number").Value != "" {
+	if !signalField(&p.draft().numberEmpty).Peek() || signalField(&p.draft().number).Peek() != 43.5 || access(ui.RoleTextField, "Number").Value != "" {
 		t.Fatal("numeric clear lost empty presence or the last valid number")
 	}
 	beforeNumberChanges := p.draft().changes
 	replace("Number", "0")
-	if p.draft().numberEmpty || p.draft().number != 0 || p.draft().changes != beforeNumberChanges+1 {
+	if signalField(&p.draft().numberEmpty).Peek() || signalField(&p.draft().number).Peek() != 0 || p.draft().changes != beforeNumberChanges+1 {
 		t.Fatal("present zero was confused with empty or counted twice")
 	}
 
-	beforeDate := p.draft().date
-	if !p.draft().dateEmpty || !p.draft().timeEmpty || access(ui.RolePopUpButton, "Date").Value != "" || access(ui.RolePopUpButton, "Time").Value != "" {
+	beforeDate := p.draft().date.Peek()
+	if !signalField(&p.draft().dateEmpty).Peek() || !signalField(&p.draft().timeEmpty).Peek() || access(ui.RolePopUpButton, "Date").Value != "" || access(ui.RolePopUpButton, "Time").Value != "" {
 		t.Fatal("source inputs exposed dates or times before choosing a value")
 	}
 	click(ui.RolePopUpButton, "Date")
 	r.Key(0, ui.KeyRight)
-	if !p.draft().dateEmpty || p.draft().date != beforeDate {
+	if !signalField(&p.draft().dateEmpty).Peek() || signalField(&p.draft().date).Peek() != beforeDate {
 		t.Fatal("browsing the date picker committed an unconfirmed day")
 	}
 	click(ui.RoleButton, "Apply")
-	if p.draft().dateEmpty || p.draft().date.Format(time.DateOnly) != beforeDate.AddDate(0, 0, 1).Format(time.DateOnly) {
+	if signalField(&p.draft().dateEmpty).Peek() || signalField(&p.draft().date).Peek().Format(time.DateOnly) != beforeDate.AddDate(0, 0, 1).Format(time.DateOnly) {
 		t.Fatal("native date popup did not apply the next day")
 	}
 	click(ui.RolePopUpButton, "Time")
 	click(ui.RoleStepper, "Time hours")
 	r.Key(0, ui.KeyUp)
 	click(ui.RoleButton, "Apply")
-	if p.draft().timeEmpty || p.draft().clock.Hour() != 1 {
+	if signalField(&p.draft().timeEmpty).Peek() || signalField(&p.draft().clock).Peek().Hour() != 1 {
 		t.Fatal("native typed time segment did not change")
 	}
 	r.Key(0, ui.KeyBackspace)
-	if !p.draft().timeEmpty || p.draft().clock.Hour() != 1 || access(ui.RolePopUpButton, "Time").Value != "" {
+	if !signalField(&p.draft().timeEmpty).Peek() || signalField(&p.draft().clock).Peek().Hour() != 1 || access(ui.RolePopUpButton, "Time").Value != "" {
 		t.Fatal("clearing time did not preserve its previous draft seed")
 	}
-	dark = true
-	r.SetSize(620, 1200)
+	dark.Set(true)
+	r.Resize(620, 1200)
 	r.Frame()
 	access(ui.RoleTextField, "Password")
 	inputSourceSnapshot(t, r, "input-typed-controls-dark")
-	r.SetSize(620, 900)
+	r.Resize(620, 900)
 	picked := make(chan mygo.OpenDialogOptions, 1)
 	p.picker = func(opts mygo.OpenDialogOptions) ([]string, error) {
 		picked <- opts
@@ -290,11 +292,11 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	choose("file")
 	click(ui.RoleButton, "Picture")
 	deadline := time.Now().Add(time.Second)
-	for len(p.draft().files) == 0 && time.Now().Before(deadline) {
+	for len(signalField(&p.draft().files).Peek()) == 0 && time.Now().Before(deadline) {
 		r.Frame()
 		time.Sleep(time.Millisecond)
 	}
-	if len(p.draft().files) != 1 || p.draft().files[0] != "/tmp/source-picture.png" {
+	if len(signalField(&p.draft().files).Peek()) != 1 || signalField(&p.draft().files).Peek()[0] != "/tmp/source-picture.png" {
 		t.Fatal("injected native picker result did not reach source model")
 	}
 	select {
@@ -303,14 +305,14 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("file input fabricated a text selection without calling picker")
 	}
 	choose("grid")
-	r.SetSize(360, 900)
+	r.Resize(360, 900)
 	replace("First Name", "Jordan")
 	replace("Last Name", "Lee")
-	if *p.draft().text("first") != "Jordan" || *p.draft().text("last") != "Lee" {
+	if p.draft().text("first").Peek() != "Jordan" || p.draft().text("last").Peek() != "Lee" {
 		t.Fatal("narrow two-column native editing failed")
 	}
 	inputSourceSnapshot(t, r, "input-grid-narrow-dark")
-	r.SetSize(620, 900)
+	r.Resize(620, 900)
 	choose("rtl")
 	click(ui.RoleMenuButton, "Input language")
 	if err := r.ChooseMenuItem("עברית"); err != nil {
@@ -320,21 +322,21 @@ func TestInputCompositionsSourceWorkflow(t *testing.T) {
 	replace("מפתח API", "sk-hebrew")
 	inputSourceSnapshot(t, r, "input-hebrew-dark")
 	choose("demo")
-	if *p.draft().text("api") != "sk-native-secret" {
+	if p.draft().text("api").Peek() != "sk-native-secret" {
 		t.Fatal("source configuration transition mixed secret drafts")
 	}
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	visible = true
+	visible.Set(true)
 	r.Frame()
-	if *p.draft().text("api") != "sk-native-secret" || !access(ui.RoleTextField, "API Key").Password {
+	if p.draft().text("api").Peek() != "sk-native-secret" || !access(ui.RoleTextField, "API Key").Password {
 		t.Fatal("hide/return lost protected model")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	choose("create-basic")
 	replace("Email", "flyout@example.com")
-	if *p.draft().text("email") != "flyout@example.com" {
+	if p.draft().text("email").Peek() != "flyout@example.com" {
 		t.Fatal("styled source route failed real input")
 	}
 }

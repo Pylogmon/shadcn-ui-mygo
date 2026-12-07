@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -28,21 +29,28 @@ type compositionMessage struct {
 	id, sender, text string
 	user             bool
 }
+
 type conversationCompositionState struct {
-	ready, follow, streaming, sendRequested bool
-	draft, notice, streamID                 string
-	messages                                []compositionMessage
-	sequence, history, chunk                int
-	nextTick                                time.Time
-	scroll                                  conversation.MessageScrollerState
-	editor, send, stop                      ui.Handle
+	follow                          *ui.Signal[bool]
+	ready, streaming, sendRequested bool
+	draft                           *ui.Signal[string]
+	notice, streamID                string
+	messages                        []compositionMessage
+	sequence, history, chunk        int
+	nextTick                        time.Time
+	scroll                          conversation.MessageScrollerState
+	editor, send, stop              ui.Element
 }
 
 func (p *conversationCompositionState) initialize() {
 	if p.ready {
 		return
 	}
-	p.ready, p.follow = true, true
+	{
+		next0, next1 := true, true
+		p.ready = next0
+		signalField(&p.follow).Set(next1)
+	}
 	p.messages = []compositionMessage{
 		{id: "opening-question", sender: "You", user: true, text: "How can we make a long conversation comfortable to read?"},
 		{id: "opening-answer", sender: "Assistant", text: "Give every turn a clear shape. Keep the author and their message together, and leave room between topics."},
@@ -53,14 +61,19 @@ func (p *conversationCompositionState) initialize() {
 	}
 }
 func (p *conversationCompositionState) sendMessage(now time.Time) {
-	text := strings.TrimSpace(p.draft)
+	text := strings.TrimSpace(signalField(&p.draft).Get())
 	if p.streaming || text == "" {
 		return
 	}
 	p.sequence++
 	id := fmt.Sprintf("composed-%d", p.sequence)
 	p.messages = append(p.messages, compositionMessage{id: id + "-you", sender: "You", text: text, user: true}, compositionMessage{id: id + "-reply", sender: "Assistant"})
-	p.draft, p.notice, p.streamID = "", "", id+"-reply"
+	{
+		next0, next1, next2 := "", "", id+"-reply"
+		signalField(&p.draft).Set(next0)
+		p.notice = next1
+		p.streamID = next2
+	}
 	p.streaming, p.chunk = true, 0
 	p.nextTick = now.Add(600 * time.Millisecond)
 }
@@ -103,148 +116,167 @@ func (p *conversationCompositionState) prependHistory() {
 	p.notice = "Earlier messages loaded."
 }
 
-func (s *State) conversationComposition(c *ui.Context) {
+func (s *State) conversationComposition() {
 	s.ConversationComposition.initialize()
-	ui.Column(c).FillWidth().MinWidth(0).Gap(20).Children(func() {
-		columns(c, func() { s.messageComposition(c) }, func() { s.markerComposition(c) })
-		s.conversationChatComposition(c)
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(20)).Children(func() {
+		columns(func() { s.messageComposition() }, func() { s.markerComposition() })
+		s.conversationChatComposition()
 	})
 }
-func (s *State) messageComposition(c *ui.Context) {
+func (s *State) messageComposition() {
+
 	p := &s.ConversationComposition
 	p.initialize()
-	display.Card(c, func() {
-		s.cardHeader(c, "A shared update", "A profile, a little context and an action worth keeping together.")
-		conversation.MessageWith(c, conversation.MessageProps{Key: "team-update", Label: tr(c, "Team update")}, conversation.MessageSlots{
-			Avatar: func(c *ui.Context) { display.Avatar(c, display.AvatarProps{Fallback: "MC", Size: 32}) },
-			Header: func(c *ui.Context) { conversation.MessageMetadataText(c, tr(c, "Mira Chen · Just now")) },
-			Content: func(c *ui.Context) {
-				conversation.BubbleWith(c, conversation.BubbleProps{Variant: conversation.Outline, Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleLink, Label: tr(c, "Open the message guide"), URL: compositionGuideURL}}, conversation.BubbleSlots{Content: func(c *ui.Context, face conversation.BubbleContentProps) {
-					conversation.BubbleContent(c, face, func() {
-						ui.Row(c).MinWidth(0).Gap(10).AlignItems(ui.Start).Children(func() {
-							ui.Box(c).Size(24, 24).Shrink(0).Center().Radius(6).Background(theme.TokensOf(c).Muted).AccessHidden(true).Children(func() { ui.Text(c, "↗") })
-							ui.Column(c).MinWidth(0).Gap(4).Children(func() {
-								ui.Text(c, tr(c, "Message guide")).FontWeight(500)
-								ui.Text(c, compositionUpdate)
+	display.Card(func() {
+		s.cardHeader("A shared update", "A profile, a little context and an action worth keeping together.")
+		conversation.MessageWith(conversation.MessageProps{Key: "team-update", Label: tr("Team update")}, conversation.MessageSlots{
+			Avatar: func() { display.Avatar(display.AvatarProps{Fallback: "MC", Size: 32}) },
+			Header: func() { conversation.MessageMetadataText(tr("Mira Chen · Just now")) },
+			Content: func() {
+				conversation.BubbleWith(conversation.BubbleProps{Variant: conversation.Outline, Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleLink, Label: tr("Open the message guide"), URL: compositionGuideURL}}, conversation.BubbleSlots{Content: func(face conversation.BubbleContentProps) {
+					conversation.BubbleContent(face, func() {
+						ui.Row().Style(style.MinWidth(0), style.Gap(10), style.Align(style.Start)).Children(func() {
+							ui.Box().Style(style.Width(24), style.Height(24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(theme.TokensOf().Muted)).AccessHidden(true).Children(func() { ui.Text("↗") })
+							ui.Column().Style(style.MinWidth(0), style.Gap(4)).Children(func() {
+								ui.Text(tr("Message guide")).Style(style.FontWeight(500))
+								ui.Text(compositionUpdate)
 							})
 						})
 					})
 				}})
 			},
-			Footer: func(c *ui.Context) {
-				conversation.MessageMetadataText(c, tr(c, "Shared with the team"))
-				if control.Button(c, tr(c, "Copy team update"), control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall}).Clicked() {
+			Footer: func() {
+				c := ui.Current()
+				conversation.MessageMetadataText(tr("Shared with the team"))
+				control.Button(tr("Copy team update"), control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall}).OnClick(func() {
 					c.WriteClipboard(compositionUpdate)
 					p.notice = "Team update copied."
-				}
+				})
 			},
 		})
 	})
 }
-func (s *State) markerComposition(c *ui.Context) {
-	display.Card(c, func() {
-		s.cardHeader(c, "A little context", "Small updates can separate a day or mark a moment.")
-		conversation.Marker(c, "Project room created", conversation.MarkerProps{})
-		conversation.Marker(c, "Design notes added", conversation.MarkerProps{Variant: conversation.MarkerBorder})
-		conversation.Marker(c, "Today", conversation.MarkerProps{Variant: conversation.MarkerSeparator})
+func (s *State) markerComposition() {
+	display.Card(func() {
+		s.cardHeader("A little context", "Small updates can separate a day or mark a moment.")
+		conversation.Marker("Project room created", conversation.MarkerProps{})
+		conversation.Marker("Design notes added", conversation.MarkerProps{Variant: conversation.MarkerBorder})
+		conversation.Marker("Today", conversation.MarkerProps{Variant: conversation.MarkerSeparator})
 	})
 }
 
-type compositionChatOwnerKey struct{}
-type compositionChatOwner struct{ state *conversationCompositionState }
-
-func (o *compositionChatOwner) Close() error {
-	if o.state != nil {
-		o.state.nextTick = time.Time{}
-	}
-	o.state = nil
-	return nil
-}
-
-func (s *State) conversationChatComposition(c *ui.Context) {
+func (s *State) conversationChatComposition() {
+	c := ui.Current()
 	p := &s.ConversationComposition
 	p.initialize()
-	if p.sendRequested {
-		p.sendRequested = false
-		p.sendMessage(c.Now())
+	revision := ui.NewSignal(uint64(0))
+	changed := func() { revision.Update(func(n uint64) uint64 { return n + 1 }) }
+	streaming := func() bool { revision.Get(); return p.streaming }
+	var cancel func()
+	stopTimer := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
 	}
-	p.advance(c.Now())
-	root := display.Card(c, func() {
-		s.cardHeader(c, "Keep your place", "Write a message, browse earlier turns and catch up whenever you're ready.")
-		ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-			if control.Button(c, tr(c, "Load earlier messages"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-				p.prependHistory()
-			}
-			control.Switch(c, &p.follow, control.SwitchProps{Label: tr(c, "Follow new replies"), Size: control.Small})
+	ui.OnCleanup(stopTimer)
+	var schedule func()
+	schedule = func() {
+		stopTimer()
+		if !p.streaming {
+			return
+		}
+		if p.nextTick.IsZero() {
+			p.advance(c.Now())
+		}
+		cancel = c.After(max(time.Millisecond, p.nextTick.Sub(c.Now())), func() {
+			cancel = nil
+			p.advance(c.Now())
+			changed()
+			schedule()
 		})
-		conversation.MessageScrollerWith(c, &p.scroll, conversation.MessageScrollerProviderProps{AutoScroll: p.follow}, func(c *ui.Context) {
-			conversation.MessageScrollerViewport(c, conversation.MessageScrollerViewportProps{Label: tr(c, "Team conversation")}, func(c *ui.Context) {
-				conversation.MessageScrollerContent(c, conversation.MessageScrollerContentProps{PaddingStart: 16, PaddingEnd: 16, Label: tr(c, "Conversation messages")}, func(c *ui.Context) {
-					for _, message := range p.messages {
-						conversation.MessageScrollerItem(c, conversation.MessageScrollerItemProps{ID: message.id, ScrollAnchor: message.user}, func(c *ui.Context) {
-							s.compositionChatMessage(c, message)
+	}
+	schedule()
+	send := func() {
+		p.sendMessage(c.Now())
+		p.editor.Focus()
+		changed()
+		schedule()
+	}
+	t := theme.TokensOf()
+	display.Card(func() {
+		s.cardHeader("Keep your place", "Write a message, browse earlier turns and catch up whenever you're ready.")
+		ui.Row().Style(style.Gap(12), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			control.Button(tr("Load earlier messages"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
+				p.prependHistory()
+				changed()
+			})
+			control.Switch(signalField(&p.follow), control.SwitchProps{Label: tr("Follow new replies"), Size: control.Small})
+		})
+		conversation.MessageScrollerWith(&p.scroll, conversation.MessageScrollerProviderProps{AutoScrollSource: signalField(&p.follow).Get}, func() {
+			conversation.MessageScrollerViewport(&p.scroll, conversation.MessageScrollerViewportProps{Label: tr("Team conversation")}, func() {
+				conversation.MessageScrollerContent(&p.scroll, conversation.MessageScrollerContentProps{PaddingStart: 16, PaddingEnd: 16, Label: tr("Conversation messages")}, func() {
+					ui.ForStore(func() []compositionMessage {
+						revision.Get()
+						return p.messages
+					}, func(message compositionMessage) string { return message.id }, func(row *ui.Store[compositionMessage]) {
+						message := row.Peek()
+						text := row.Select(func(message *compositionMessage) string { return message.text })
+						conversation.MessageScrollerItem(&p.scroll, conversation.MessageScrollerItemProps{ID: message.id, ScrollAnchor: message.user}, func() {
+							s.compositionChatMessage(message, text.Get)
 						})
-					}
-					if p.streaming {
-						conversation.MessageScrollerItem(c, conversation.MessageScrollerItemProps{ID: "writing-reply"}, func(c *ui.Context) {
-							conversation.MarkerWith(c, conversation.MarkerProps{Status: true, Busy: true}, func(c *ui.Context) {
-								conversation.MarkerIcon(c, nil, conversation.MarkerIconProps{Content: func(c *ui.Context) { display.Spinner(c, display.SpinnerProps{Decorative: true}) }})
-								conversation.MarkerContent(c, func(c *ui.Context) {
-									conversation.MarkerText(c, "Writing a reply…", conversation.MarkerTextProps{Shimmer: true})
+					})
+					ui.Show(streaming, func() {
+						conversation.MessageScrollerItem(&p.scroll, conversation.MessageScrollerItemProps{ID: "writing-reply"}, func() {
+							conversation.MarkerWith(conversation.MarkerProps{Status: true, Busy: true}, func() {
+								conversation.MarkerIcon(nil, conversation.MarkerIconProps{Content: func() { display.Spinner(display.SpinnerProps{Decorative: true}) }})
+								conversation.MarkerContent(func() {
+									conversation.MarkerText("Writing a reply…", conversation.MarkerTextProps{Shimmer: true})
 								})
 							})
 						})
-					}
+					})
 				})
 			})
-			conversation.MessageScrollerButton(c.Key("beginning"), conversation.MessageScrollerButtonProps{Direction: conversation.MessageScrollerStart, Label: tr(c, "Back to beginning")})
-			conversation.MessageScrollerButton(c.Key("latest"), conversation.MessageScrollerButtonProps{Label: tr(c, "Jump to latest")})
-		}).Height(340).Shrink(0).Border(1, theme.TokensOf(c).Border).Radius(8)
-		ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			control.Input(c, &p.draft, control.InputProps{Label: tr(c, "Chat message"), Placeholder: tr(c, "Write a message…"), Handle: &p.editor, OnSubmit: func(string) { p.sendRequested = true }}).Basis(0).Grow(1).MinWidth(180)
-			if control.Button(c, tr(c, "Send message"), control.ButtonProps{Size: control.Small, Disabled: p.streaming || strings.TrimSpace(p.draft) == ""}).Bind(&p.send).Clicked() {
-				p.sendRequested = true
-				p.editor.Focus(c)
-				c.Invalidate()
-			}
-			if control.Button(c, tr(c, "Stop reply"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Disabled: !p.streaming}).Bind(&p.stop).Clicked() {
+			conversation.MessageScrollerButton(&p.scroll, conversation.MessageScrollerButtonProps{Direction: conversation.MessageScrollerStart, Label: tr("Back to beginning")}).Key("beginning")
+			conversation.MessageScrollerButton(&p.scroll, conversation.MessageScrollerButtonProps{Label: tr("Jump to latest")}).Key("latest")
+		}).Style(style.Height(340), style.NoShrink(true), style.BorderWidth(1), style.BorderColor(t.Border), style.Radius(8))
+		ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			draft := signalField(&p.draft)
+			control.Input(draft, control.InputProps{Label: tr("Chat message"), Placeholder: tr("Write a message…"), Handle: &p.editor, OnSubmit: func(string) { send() }}).
+				Style(style.Basis(0), style.Grow(1), style.MinWidth(180))
+			control.Button(tr("Send message"), control.ButtonProps{Size: control.Small}).
+				Disabled(func() bool { return streaming() || strings.TrimSpace(draft.Get()) == "" }).Ref(&p.send).OnClick(send)
+			control.Button(tr("Stop reply"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).
+				Disabled(func() bool { return !streaming() }).Ref(&p.stop).OnClick(func() {
 				p.streaming = false
 				p.nextTick = time.Time{}
 				p.notice = "Reply stopped."
-				p.editor.Focus(c)
-				c.Invalidate()
-			}
+				stopTimer()
+				changed()
+				p.editor.Focus()
+			})
 		})
-		if (!p.streaming && p.stop.Focused(c)) || (p.streaming && p.send.Focused(c)) {
-			p.editor.Focus(c)
-		}
-		if p.notice != "" {
-			ui.Text(c, p.notice).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground).Role(ui.RoleStatus)
-		}
+		ui.Show(func() bool { revision.Get(); return p.notice != "" }, func() {
+			ui.Text(func() string { revision.Get(); return p.notice }).Style(style.FontSize(12), style.TextColor(t.MutedForeground)).Role(ui.RoleStatus)
+		})
 	})
-	owner := ui.Local(root, compositionChatOwnerKey{}, func() compositionChatOwner { return compositionChatOwner{} })
-	if owner.state != p {
-		owner.Close()
-		owner.state = p
-	}
-	if p.streaming {
-		c.After(max(time.Millisecond, p.nextTick.Sub(c.Now())))
-	}
 }
 
-func (s *State) compositionChatMessage(c *ui.Context, message compositionMessage) {
+func (s *State) compositionChatMessage(message compositionMessage, text func() string) {
+	locale := ui.Current().Locale()
 	align, variant, avatar := conversation.Start, conversation.Ghost, "AI"
 	if message.user {
 		align, variant, avatar = conversation.End, conversation.Muted, "Y"
 	}
-	conversation.MessageWith(c, conversation.MessageProps{Align: align, Ghost: !message.user, Label: message.sender + " message"}, conversation.MessageSlots{
-		Avatar: func(c *ui.Context) { display.Avatar(c, display.AvatarProps{Fallback: avatar, Size: 32}) },
-		Header: func(c *ui.Context) { conversation.MessageMetadataText(c, message.sender) },
-		Content: func(c *ui.Context) {
-			conversation.Bubble(c, conversation.BubbleProps{Variant: variant}, func() {
-				if message.text != "" {
-					ui.Text(c, tr(c, message.text)).Selectable()
-				}
+	conversation.MessageWith(conversation.MessageProps{Align: align, Ghost: !message.user, Label: message.sender + " message"}, conversation.MessageSlots{
+		Avatar: func() { display.Avatar(display.AvatarProps{Fallback: avatar, Size: 32}) },
+		Header: func() { conversation.MessageMetadataText(message.sender) },
+		Content: func() {
+			conversation.Bubble(conversation.BubbleProps{Variant: variant}, func() {
+				ui.Show(func() bool { return text() != "" }, func() {
+					ui.Text(func() string { return messages.Format(locale, text(), nil) }).Selectable()
+				})
 			})
 		},
 	})

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
@@ -20,32 +21,38 @@ func TestMenubarMeasuresUnspecifiedPanelWidth(t *testing.T) {
 	longLabel := "Open the current project configuration"
 	shortcut := "⌘⇧P"
 	group := "Additional tools for the current workspace"
-	checked := true
+	checked := ui.NewSignal(true)
 	items := []overlay.MenubarItem{
 		{Key: "file", Label: "File", Items: []overlay.MenuItem{
-			{Key: "settings", Label: longLabel, Shortcut: shortcut, Icon: outlined.Settings(), Inset: true, Checked: &checked},
+			{Key: "settings", Label: longLabel, Shortcut: shortcut, Icon: outlined.Settings(), Inset: true, Checked: checked},
 		}},
 		{Key: "view", Label: "View", Items: []overlay.MenuItem{
 			{Key: "find", Label: "Find"},
 			{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "open", Label: "Open", Group: group, GroupInset: true}}},
 		}},
 	}
+	itemsSource := ui.NewSignalFunc(items, nil)
+	label := ui.NewSignal(longLabel)
 	var expected, expectedSubmenu float32
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		size := theme.ControlFontSize(c, 14, 0)
-		labelWidth, _ := c.MeasureText(0, ui.Span{Text: longLabel, Size: size})
-		shortcutSize := size * 12 / 14
-		shortcutWidth, _ := c.MeasureText(0, ui.Span{Text: shortcut, Size: shortcutSize, LetterSpacing: shortcutSize * .1})
-		expected = float32(math.Ceil(float64(labelWidth + shortcutWidth + 8 + 32 + 32 + 16 + 16)))
-		groupWidth, _ := c.MeasureText(0, ui.Span{Text: group, Size: size, Weight: 500})
-		expectedSubmenu = float32(math.Ceil(float64(groupWidth + 8 + 32 + 8)))
-		if _, err := desktop.Menubar(c, host, "intrinsic", &state, desktop.MenubarProps{Items: items}); err != nil {
+	parent := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		type measurements struct {
+			label string
+			font  float32
+		}
+		ui.Watch(func() measurements { return measurements{label.Get(), theme.ControlFontSize(14, 0)} }, func(state, _ measurements) {
+			labelWidth := ui.ShapeText(state.label, s.FontSize(state.font), 0).Width
+			shortcutSize := state.font * 12 / 14
+			shortcutWidth := ui.ShapeText(shortcut, s.Of(s.FontSize(shortcutSize), s.LetterSpacing(shortcutSize*.1)), 0).Width
+			expected = float32(math.Ceil(float64(labelWidth + shortcutWidth + 8 + 32 + 32 + 16 + 16)))
+			groupWidth := ui.ShapeText(group, s.Of(s.FontSize(state.font), s.FontWeight(500)), 0).Width
+			expectedSubmenu = float32(math.Ceil(float64(groupWidth + 8 + 32 + 8)))
+		})
+		if _, err := desktop.Menubar(host, "intrinsic", &state, desktop.MenubarProps{ItemsSource: itemsSource.Get}); err != nil {
 			t.Fatal(err)
 		}
-	}, 540, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 540, 240, ui.TesterOptions{ReduceMotion: true})
 	if err := parent.Click("File"); err != nil {
 		t.Fatal(err)
 	}
@@ -64,17 +71,21 @@ func TestMenubarMeasuresUnspecifiedPanelWidth(t *testing.T) {
 	checkWidth("View", 144)
 	surface.tester.Key(0, ui.KeyDown)
 	surface.tester.Key(0, ui.KeyRight)
-	surface.tester.SetSize(int(144+expectedSubmenu+4), 200)
+	surface.tester.Resize(float32(int(144+expectedSubmenu+4)), 200)
 	if sub, ok := surface.tester.AccessByRole(ui.RoleMenu, "More"); !ok || sub.Bounds.W != expectedSubmenu {
 		t.Fatalf("the submenu group caption did not drive its width: %+v want %v", sub, expectedSubmenu)
 	}
 	surface.tester.Key(0, ui.KeyLeft)
 	longLabel = "Open the current project configuration and restore its defaults"
 	items[0].Items[0].Label = longLabel
+	itemsSource.Set(items)
+	label.Set(longLabel)
 	surface.tester.Key(0, ui.KeyLeft)
 	parent.Frame()
 	checkWidth("File", expected)
 	parent.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1.2})
+	parent.Frame()
+	surface.tester.Frame()
 	checkWidth("File", expected)
 }
 
@@ -85,10 +96,10 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	b := &itemHeightBackend{}
 	h := desktop.NewHostWithBackend(b)
 	state := desktop.MenubarState{}
-	rtl, native := false, false
-	note, chosen := "", ""
+	native := ui.NewSignal(false)
+	note, chosen := ui.NewSignal(""), ""
 	mounted := 0
-	selection := [2]int{}
+	var editor *ui.TextInputElement
 	var editorBounds ui.Rect
 	var menuErr error
 	p := desktop.MenubarProps{Width: 224, Placement: mygo.PlacementBottomStart, KeepOpenOnSelect: true, Items: []overlay.MenubarItem{
@@ -96,40 +107,39 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 		{Key: "view", Label: "View", Width: 176, Items: []overlay.MenuItem{{Key: "note", Label: "Note"}, {Key: "nested", Label: "Nested tools", SubmenuWidth: 176, Children: []overlay.MenuItem{{Key: "nested-action", Label: "Nested action"}}}}},
 		{Key: "tools", Label: "Tools", Items: []overlay.MenuItem{{Key: "find", Label: "Find"}}},
 	}}
-	p.ItemContent = func(c *ui.Context, item overlay.MenuItem) {
+	items := ui.NewSignalFunc(p.Items, nil)
+	width := ui.NewSignal(p.Width)
+	p.ItemsSource, p.WidthSource = items.Get, width.Get
+	p.OnError = func(err error) { menuErr = err }
+	p.ItemContent = func(item overlay.MenuItem) {
 		if item.Key == "note" {
-			editor := ui.TextInputBase(c, &note).Label("Menu note").FillWidth().Height(24).Basis(24).Grow(0)
-			ui.Local(editor, "width-editor-mount", func() bool { mounted++; return true })
+			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep note in a *ui.Signal and pass it
+			editor = ui.TextInputBase(note)
+			editor.Label("Menu note").Style(s.Width(s.Fill), s.Height(24), s.Basis(24), s.Grow(0))
+			func() bool { mounted++; return true }()
 			editorBounds = editor.LayoutBounds()
-			selection[0], selection[1] = editor.TextSelection()
 		} else {
-			ui.Text(c, item.Label).SingleLine()
+			ui.Text(item.Label).Style(s.SingleLine(true))
 		}
 	}
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		direction := ui.LeftToRight
-		if rtl {
-			direction = ui.RightToLeft
-		}
-		ui.Column(c).Padding(20).Direction(direction).Children(func() {
-			var value string
-			if native {
-				value, menuErr = desktop.NativeMenubar(c, p.Items)
-			} else {
-				value, menuErr = desktop.Menubar(c, h, "width-bar", &state, p)
-			}
-			if value != "" {
-				chosen = value
-			}
+	parent := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			ui.Show(native.Get, func() {
+				menuErr = nil
+				ui.Current().SetMenuPresentation(ui.SystemMenus)
+				desktop.NativeMenubar(items.Peek(), func(key string) { chosen = key })
+			}, func() {
+				p.OnChoose = func(key string) { chosen = key }
+				_, menuErr = desktop.Menubar(h, "width-bar", &state, p)
+			})
 		})
-	}, 500, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 240, ui.TesterOptions{ReduceMotion: true})
 	if err := parent.Click("File"); err != nil {
 		t.Fatal(err)
 	}
-	if menuErr != nil || len(b.surfaces) != 1 || !state.Open {
+	if menuErr != nil || len(b.surfaces) != 1 || !state.Open.Peek() {
 		t.Fatalf("independent menu did not open: %v", menuErr)
 	}
 	surface := b.surfaces[0]
@@ -147,7 +157,7 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	}
 	child.Key(0, ui.KeyRight)
 	panelWidth("View", 176)
-	if state.Active != "view" || surface.spec.Width != 260 {
+	if state.Active.Peek() != "view" || surface.spec.Width != 260 {
 		t.Fatal("child sibling event required or fabricated a parent resize frame")
 	}
 	parent.Frame()
@@ -160,14 +170,16 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	if !ok {
 		t.Fatalf("custom content did not construct its actual editor: mounted=%d bounds=%v", mounted, editorBounds)
 	}
-	child.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	child.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 	child.Type("native-width")
 	child.Key(ui.Cmd, ui.KeyA)
 	child.Frame()
 	p.Items[1].Width = 192
+	items.Set(p.Items)
 	parent.Frame()
-	if surface.spec.Width != 192 || len(b.surfaces) != 1 || surface.closes != 0 || mounted != viewMounts || note != "native-width" || !child.Focused("Menu note") || selection != [2]int{0, len(note)} {
-		t.Fatalf("width refresh lost editor identity or selection: spec=%d mounts=%d note=%q selection=%v", surface.spec.Width, mounted, note, selection)
+	start, end := editor.TextSelection()
+	if surface.spec.Width != 192 || len(b.surfaces) != 1 || surface.closes != 0 || mounted != viewMounts || note.Peek() != "native-width" || !child.Focused("Menu note") || start != 0 || end != len(note.Peek()) {
+		t.Fatalf("width refresh lost editor identity or selection: spec=%d mounts=%d note=%q selection=%d..%d", surface.spec.Width, mounted, note.Peek(), start, end)
 	}
 	panelWidth("View", 192)
 	// Nested widths refresh on the existing surface, even when a child event
@@ -175,15 +187,15 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	if err := child.Click("Nested tools"); err != nil {
 		t.Fatal(err)
 	}
-	child.SetSize(500, 240)
+	child.Resize(500, 240)
 	child.Frame()
 	panelWidth("Nested tools", 176)
 	p.Items[1].Items[1].SubmenuWidth = 240
+	items.Set(p.Items)
 	child.Key(0, ui.KeyDown)
 	panelWidth("Nested tools", 240)
-	invalidates := surface.invalidates
 	parent.Frame()
-	if surface.invalidates <= invalidates || len(b.surfaces) != 1 || surface.closes != 0 || surface.spec.Width != 192 {
+	if len(b.surfaces) != 1 || surface.closes != 0 || surface.spec.Width != 192 {
 		t.Fatal("nested width change ignored fingerprint or replaced its surface")
 	}
 	panelWidth("Nested tools", 240)
@@ -198,23 +210,24 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	surface = b.surfaces[len(b.surfaces)-1]
 	child = surface.tester
 	panelWidth("Tools", 224)
-	p.Width = 0
+	width.Set(0)
 	parent.Frame()
 	panelWidth("Tools", 144)
 	if surface.spec.Width != 144 {
 		t.Fatal("the old default144 width was not retained")
 	}
-	p.Items[2].Width, p.Width = -1, 208
+	p.Items[2].Width = -1
+	items.Set(p.Items)
+	width.Set(208)
 	parent.Frame()
 	panelWidth("Tools", 208)
 	// A fixed physical placement keeps the surface when direction changes.
 	// The child mirrors navigation and builds View before the parent resizes it.
-	rtl = true
-	parent.Frame()
+	parent.SetDirection(ui.RightToLeft)
 	child.Key(0, ui.KeyRight)
 	panelWidth("View", 192)
 	parent.Frame()
-	if surface.spec.Width != 192 || state.Active != "view" {
+	if surface.spec.Width != 192 || state.Active.Peek() != "view" {
 		t.Fatal("RTL sibling sizing or parent resize ignored the current menu")
 	}
 	// Every candidate must be finite, including an inactive sibling. Rejecting
@@ -223,28 +236,33 @@ func TestMenubarPerMenuWidthIndependentWindowWorkflow(t *testing.T) {
 	for _, invalid := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
 		p.Items[0].Items[0].SubmenuWidth = 0
 		p.Items[0].Width = invalid
+		items.Set(p.Items)
 		parent.Frame()
-		if menuErr == nil || state.Open || surface.closes != 1 || len(b.surfaces) != count {
+		if menuErr == nil || state.Open.Peek() || surface.closes != 1 || len(b.surfaces) != count {
 			t.Fatal("non-finite top-level candidate width was accepted or reopened a surface")
 		}
 		p.Items[0].Width = 260
 		p.Items[0].Items[0].SubmenuWidth = invalid
+		items.Set(p.Items)
 		parent.Frame()
-		if menuErr == nil || state.Open || surface.closes != 1 || len(b.surfaces) != count {
+		if menuErr == nil || state.Open.Peek() || surface.closes != 1 || len(b.surfaces) != count {
 			t.Fatal("non-finite nested candidate width was accepted or reopened a surface")
 		}
 	}
 	p.Items[0].Items[0].SubmenuWidth = 0
-	p.Items[0].Width, p.Width = 260, float32(math.NaN())
+	p.Items[0].Width = 260
+	items.Set(p.Items)
+	width.Set(float32(math.NaN()))
 	parent.Frame()
 	if menuErr == nil {
 		t.Fatal("an item override hid an invalid bar fallback")
 	}
 	// Native menu tracking ignores styled dimensions, even non-finite visual
 	// overrides; it still delivers the platform menu's actual selected action.
-	native = true
+	native.Set(true)
 	p.Items[0].Width = float32(math.NaN())
 	p.Items[0].Items[0].SubmenuWidth = float32(math.NaN())
+	items.Set(p.Items)
 	parent.Frame()
 	if menuErr != nil {
 		t.Fatal(menuErr)

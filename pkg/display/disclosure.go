@@ -3,8 +3,8 @@ package display
 import (
 	"slices"
 	"strconv"
-	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -13,10 +13,10 @@ import (
 
 type AccordionItem struct {
 	Key, Title, Description string
-	Open                    *bool
+	Open                    *ui.Signal[bool]
 	// Trigger builds the visible, non-interactive title of the native
 	// disclosure. Title names the button and its expanded content.
-	Trigger func(*ui.Context)
+	Trigger func()
 	// KeepMounted retains the panel after its first opening. Initially closed
 	// content is built lazily, so a hidden editor's AutoFocus cannot run.
 	Disabled, KeepMounted bool
@@ -26,12 +26,15 @@ type AccordionItem struct {
 }
 
 type AccordionProps struct {
-	Items    []AccordionItem
-	Single   bool
-	Disabled bool
+	Items       []AccordionItem
+	ItemsSource func() []AccordionItem
+	Single      bool
+	Disabled    bool
+	// DisabledSource binds a live disabled state for the accordion.
+	DisabledSource func() bool
 	// OpenKeys binds the set of open items to the caller. It takes precedence
 	// over DefaultOpenKeys and item Open pointers. Accepted input updates it.
-	OpenKeys *[]string
+	OpenKeys *ui.Signal[[]string]
 	// DefaultOpenKeys enables component-owned state when non-nil on mount.
 	// An empty slice starts with all items closed. It supplies initial values
 	// for all items and takes precedence over their Open pointers.
@@ -40,7 +43,8 @@ type AccordionProps struct {
 	Bordered bool
 	// MountClosed builds and retains panels from the first frame, even when
 	// closed. Gate explicit Focus and AutoFocus in retained content on open.
-	MountClosed bool
+	MountClosed       bool
+	MountClosedSource func() bool
 	// HeadingLevel defaults to 3. Loop optionally wraps Up/Down at the ends.
 	HeadingLevel int
 	Loop         bool
@@ -51,46 +55,15 @@ type AccordionProps struct {
 	// any trigger change is applied. External updates do not call it.
 	OnBeforeChange func(nextOpenKeys []string) bool
 	OnChange       func(openKeys []string)
-	// StyleItem receives only this build's actual parts. Content is the inner
-	// panel, invalid while it has not mounted. Do not retain these Elements.
-	StyleItem func(*ui.Context, AccordionItemParts)
+	// StyleItem styles the retained elements for each mounted item. Content is
+	// the inner panel. Use Open as a binding for styles that follow expansion.
+	StyleItem func(AccordionItemParts)
 }
 
 type AccordionItemParts struct {
 	Key                    string
-	Open                   bool
+	Open                   func() bool
 	Root, Trigger, Content ui.Element
-}
-
-type accordionBuiltItem struct {
-	item    AccordionItem
-	key     string
-	root    ui.Element
-	trigger ui.Element
-}
-
-type accordionPanelProgressKey struct{}
-
-// CSS ease-out, used by the pinned animate-accordion-down/up utilities.
-var accordionPanelEase = ui.CubicBezier(0, 0, .58, 1)
-
-func accordionPanelProgress(c *ui.Context, trigger ui.Element, open bool) float32 {
-	target := float32(0)
-	if open {
-		target = 1
-	}
-	if motion.Reduced(c) {
-		return trigger.Jump(accordionPanelProgressKey{}, target)
-	}
-	return trigger.AnimateWith(accordionPanelProgressKey{}, target, 200*time.Millisecond, accordionPanelEase)
-}
-
-type accordionOpenState struct {
-	Seen          bool
-	Open          map[string]bool
-	Triggers      map[string]*ui.Handle
-	useDefaults   bool
-	localOpenKeys []string
 }
 
 func accordionItemKey(it AccordionItem, i int) string {
@@ -98,224 +71,6 @@ func accordionItemKey(it AccordionItem, i int) string {
 		return it.Key
 	}
 	return "item:" + strconv.Itoa(i)
-}
-
-// Accordion uses native disclosure inputs with stable item identities.
-// Tab follows document order. By default, Up/Down/Home/End move between enabled
-// headers. TabOnly uses document order alone and keeps unavailable headers in it.
-func Accordion(c *ui.Context, p AccordionProps) ui.Element {
-	t := theme.TokensOf(c)
-	style := accordionStyleOf(t.Style)
-	font := theme.ControlFontSize(c, style.font, 0)
-	triggerX, panelX := style.x, style.panelX
-	root := ui.Column(c).FillWidth().Gap(0)
-	if p.Bordered {
-		triggerX, panelX = max(16, triggerX), max(16, panelX)
-		root.Gap(8)
-	} else if style.rootRadius > 0 {
-		root.Border(1, t.Border).Radius(t.Radius * style.rootRadius).Clip()
-	}
-	s := ui.Local(root, "shadcn.accordion", func() accordionOpenState {
-		return accordionOpenState{
-			Open: make(map[string]bool), Triggers: make(map[string]*ui.Handle),
-			useDefaults: p.DefaultOpenKeys != nil, localOpenKeys: slices.Clone(p.DefaultOpenKeys),
-		}
-	})
-	managedKeys := p.OpenKeys
-	if managedKeys == nil && s.useDefaults {
-		managedKeys = &s.localOpenKeys
-	}
-	var selectedKeys []string
-	if managedKeys != nil {
-		selectedKeys = *managedKeys
-		if p.Single && len(selectedKeys) > 1 {
-			selectedKeys = selectedKeys[:1]
-		}
-		p.Items = accordionItemsWithOpenKeys(p.Items, selectedKeys)
-	} else if p.Single {
-		chosen := -1
-		for i, it := range p.Items {
-			if it.Open != nil && *it.Open && (chosen < 0 || s.Seen && !s.Open[accordionItemKey(it, i)]) {
-				chosen = i
-				if s.Seen && !s.Open[accordionItemKey(it, i)] {
-					break
-				}
-			}
-		}
-		for i, it := range p.Items {
-			if it.Open != nil && i != chosen {
-				*it.Open = false
-			}
-		}
-	}
-	clear(s.Open)
-	var enabled []string
-	last := -1
-	for i, it := range p.Items {
-		if it.Open == nil {
-			continue
-		}
-		key := accordionItemKey(it, i)
-		s.Open[key] = *it.Open
-		if s.Triggers[key] == nil {
-			s.Triggers[key] = &ui.Handle{}
-		}
-		if !p.TabOnly && !p.Disabled && !it.Disabled {
-			enabled = append(enabled, key)
-		}
-		last = i
-	}
-	for key := range s.Triggers {
-		if _, exists := s.Open[key]; !exists {
-			delete(s.Triggers, key)
-		}
-	}
-	s.Seen = true
-	level := p.HeadingLevel
-	if level < 1 || level > 6 {
-		level = 3
-	}
-	changed := false
-	root.Children(func() {
-		built := make([]accordionBuiltItem, 0, len(p.Items))
-		for i, it := range p.Items {
-			if it.Open == nil {
-				continue
-			}
-			key := accordionItemKey(it, i)
-			item := ui.Column(c.Key(key)).FillWidth().Shrink(0)
-			if p.Bordered {
-				radius := style.rootRadius
-				if radius == 0 && style.triggerRadius > 0 {
-					radius = 1
-				}
-				item.Border(1, t.Border).Radius(t.Radius * radius).Clip()
-			} else if i != last {
-				item.InsetShadow(0, -1, 0, 0, t.Border)
-			}
-			item.Children(func() {
-				var trigger ui.Element
-				ui.Row(c).Role(ui.RoleHeading).Level(level).FillWidth().Children(func() {
-					disabled := p.Disabled || it.Disabled
-					tabDisabled := disabled && p.TabOnly
-					proposed := disclosureProposal(it.Open, disabled || managedKeys != nil || p.OnBeforeChange != nil)
-					trigger = ui.CollapsibleBase(c, proposed).Trigger
-					tr := motion.ApplyTransition(c, trigger.FillWidth().Padding(style.y, triggerX).Gap(style.gap).AlignItems(ui.Start).
-						Label(it.Title).Description(it.Description).TextColor(t.Foreground).FontSize(font).LineHeight(style.line).
-						FontWeight(style.weight).Radius(t.Radius*style.triggerRadius).Border(1, ui.Transparent).FocusRing(false))
-					inheritedDisabled := tr.IsDisabled()
-					tr.Disabled(disabled && !tabDisabled)
-					tr.Bind(s.Triggers[key])
-					if tabDisabled {
-						disableFocusableDisclosure(tr)
-					}
-					if disabled {
-						tr.DimDisabled(false)
-						if !inheritedDisabled {
-							tr.Opacity(.5)
-						}
-					} else if !p.TabOnly {
-						accordionKeys(tr, key, enabled, s.Triggers, p.Loop)
-					}
-					if tr.FocusVisible() && !tr.IsDisabled() {
-						tr.Border(1, t.Ring)
-						if style.ring > 0 {
-							tr.Shadow(0, 0, 0, style.ring, t.Ring.Alpha(style.ringAlpha))
-						}
-					}
-					if !disabled && tr.Changed() {
-						var nextKeys []string
-						if managedKeys != nil {
-							nextKeys = accordionToggleKey(selectedKeys, key, *proposed, p.Single)
-						} else if p.OnBeforeChange != nil {
-							nextKeys = accordionOpenKeys(p, it.Open, *proposed)
-						}
-						if p.OnBeforeChange == nil || p.OnBeforeChange(slices.Clone(nextKeys)) {
-							if managedKeys != nil {
-								selectedKeys = nextKeys
-								*managedKeys = nextKeys
-							}
-							*it.Open = *proposed
-							// Native input is delivered as the trigger constructor
-							// returns. Normalize again before reporting the user edit.
-							if p.Single && *it.Open {
-								for _, other := range p.Items {
-									if other.Open != nil && other.Open != it.Open {
-										*other.Open = false
-									}
-								}
-							}
-							changed = true
-						}
-					}
-				})
-				built = append(built, accordionBuiltItem{item: it, key: key, root: item, trigger: trigger})
-			})
-		}
-		// A later trigger can close an earlier item in single mode. Build
-		// every header and panel once the input has resolved the full set.
-		for _, section := range built {
-			it := section.item
-			disabled := p.Disabled || it.Disabled
-			itemFill := ui.Transparent
-			if *it.Open && style.rootRadius > 0 {
-				itemFill = t.Muted.Alpha(.5)
-				section.root.Background(itemFill)
-			}
-			tr := section.trigger.Expanded(*it.Open)
-			progress := accordionPanelProgress(c, tr, *it.Open)
-			tr.Children(func() {
-				if it.Trigger != nil {
-					ui.Box(c).Grow(1).MinWidth(0).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).
-						Children(func() { theme.WithSurface(c, itemFill, func() { it.Trigger(c) }) })
-				} else {
-					text := ui.Text(c, it.Title).Grow(1).MinWidth(0).IgnoreInput(disabled && p.TabOnly)
-					if !disabled && tr.Hovered() {
-						text.Underline().UnderlineOffset(4)
-					}
-				}
-				chevron := indicator.ChevronDown(c).Size(style.icon, style.icon).FontSize(style.icon).
-					TextColor(t.MutedForeground).Shrink(0).IgnoreInput(true).AccessHidden(true)
-				if *it.Open {
-					chevron.Rotate(180)
-				}
-			})
-			section.root.Children(func() {
-				mountClosed := p.MountClosed
-				if it.MountClosed != nil {
-					mountClosed = *it.MountClosed
-				}
-				content := func() { theme.WithSurface(c, itemFill, it.Content) }
-				panel := disclosurePanel(c, tr, progress, it.Open, it.KeepMounted, mountClosed, it.Title, content, func(inner ui.Element) {
-					inner.Padding(0, panelX, style.panelBottom).FontSize(font).LineHeight(style.line)
-				})
-				if p.StyleItem != nil {
-					p.StyleItem(c, AccordionItemParts{Key: section.key, Open: *it.Open, Root: section.root, Trigger: tr, Content: panel})
-				}
-			})
-		}
-	})
-	if changed {
-		root.SetChanged()
-		if p.OnChange != nil {
-			if managedKeys != nil {
-				p.OnChange(slices.Clone(selectedKeys))
-			} else {
-				p.OnChange(accordionOpenKeys(p, nil, false))
-			}
-		}
-	}
-	return root
-}
-
-func accordionItemsWithOpenKeys(items []AccordionItem, keys []string) []AccordionItem {
-	cloned := slices.Clone(items)
-	values := make([]bool, len(cloned))
-	for i, item := range cloned {
-		values[i] = slices.Contains(keys, accordionItemKey(item, i))
-		cloned[i].Open = &values[i]
-	}
-	return cloned
 }
 
 func accordionToggleKey(keys []string, key string, open, single bool) []string {
@@ -332,57 +87,6 @@ func accordionToggleKey(keys []string, key string, open, single bool) []string {
 	return slices.DeleteFunc(next, func(current string) bool { return current == key })
 }
 
-func accordionOpenKeys(p AccordionProps, changing *bool, next bool) []string {
-	keys := make([]string, 0)
-	for i, it := range p.Items {
-		if it.Open == nil {
-			continue
-		}
-		open := *it.Open
-		if it.Open == changing {
-			open = next
-		} else if p.Single && changing != nil && next {
-			open = false
-		}
-		if open {
-			keys = append(keys, accordionItemKey(it, i))
-		}
-	}
-	return keys
-}
-
-func accordionKeys(trigger ui.Element, key string, enabled []string, handles map[string]*ui.Handle, loop bool) {
-	at := -1
-	for i, id := range enabled {
-		if id == key {
-			at = i
-			break
-		}
-	}
-	if at < 0 {
-		return
-	}
-	to := -1
-	switch {
-	case trigger.Shortcut(0, ui.KeyDown):
-		to = at + 1
-	case trigger.Shortcut(0, ui.KeyUp):
-		to = at - 1
-	case trigger.Shortcut(0, ui.KeyHome):
-		to = 0
-	case trigger.Shortcut(0, ui.KeyEnd):
-		to = len(enabled) - 1
-	default:
-		return
-	}
-	if loop {
-		to = (to + len(enabled)) % len(enabled)
-	} else {
-		to = max(0, min(to, len(enabled)-1))
-	}
-	handles[enabled[to]].Focus()
-}
-
 type CollapsibleProps struct {
 	Label string
 	// DefaultOpen seeds local state when CollapsibleWith receives a nil open pointer.
@@ -392,6 +96,7 @@ type CollapsibleProps struct {
 	// Focus currently bypasses disabled ancestors.
 	// Disabled keeps the trigger in keyboard order and blocks activation.
 	Disabled, KeepMounted bool
+	DisabledSource        func() bool
 	// MountClosed builds and retains the panel from the first frame. Gate
 	// explicit Focus and AutoFocus in retained content on open.
 	MountClosed bool
@@ -405,117 +110,307 @@ type CollapsibleProps struct {
 	OnOpenChange func(bool)
 }
 
-func Collapsible(c *ui.Context, label string, open *bool, content func()) ui.Element {
-	return CollapsibleWith(c, open, CollapsibleProps{Label: label, Content: content})
-}
-
-// CollapsibleWith preserves local content with KeepMounted or MountClosed.
-// Closed/closing content is immediately removed from input and accessibility,
-// while its pixels complete the reversible native disclosure animation.
-func CollapsibleWith(c *ui.Context, open *bool, p CollapsibleProps) ui.Element {
-	t := theme.TokensOf(c)
-	root := ui.Column(c).FillWidth().Shrink(0)
-	open = disclosureOpenState(root, open, p.DefaultOpen)
-	root.Children(func() {
-		proposed := *open
-		part := ui.CollapsibleBase(c, &proposed)
-		tr := part.Trigger.Label(p.Label)
-		if p.Trigger != nil {
-			p.Trigger(tr)
-		} else {
-			tr.Padding(8).Radius(t.RadiusMD()).FillWidth().Children(func() {
-				ui.Text(c, p.Label).Grow(1).IgnoreInput(p.Disabled)
-				indicator.ChevronDown(c).Rotate(180 * part.Progress())
-			})
+// Accordion builds independently keyed disclosures and an optional shared
+// selection model for the set of expanded keys.
+func Accordion(p AccordionProps) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	scale := theme.ControlFontSize(1, 0)
+	look := func() accordionStyle { return accordionStyleOf(tokens().Style) }
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill))
+	if p.Bordered {
+		root.Style(mygostyle.Gap(8))
+	} else {
+		root.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			t, shape := tokens(), look()
+			if shape.rootRadius == 0 {
+				return mygostyle.Of()
+			}
+			return mygostyle.Of(mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Radius(t.Radius*shape.rootRadius), mygostyle.Overflow(mygostyle.Clip))
+		}))
+	}
+	managed := p.OpenKeys
+	if managed == nil && p.DefaultOpenKeys != nil {
+		managed = ui.NewSignalFunc(slices.Clone(p.DefaultOpenKeys), slices.Equal)
+	}
+	type itemRow struct {
+		key  string
+		item AccordionItem
+	}
+	rows := ui.NewMemoFunc(func() []itemRow {
+		items := p.Items
+		if p.ItemsSource != nil {
+			items = p.ItemsSource()
 		}
-		if p.Disabled {
-			disableFocusableDisclosure(tr)
-			tr.Opacity(.5)
+		rows := make([]itemRow, 0, len(items))
+		seen := make(map[string]bool, len(items))
+		for i, item := range items {
+			if managed == nil && item.Open == nil {
+				continue
+			}
+			key := accordionItemKey(item, i)
+			if seen[key] {
+				panic("display.Accordion: duplicate key " + key)
+			}
+			seen[key] = true
+			rows = append(rows, itemRow{key, item})
 		}
-		changed := !p.Disabled && acceptDisclosureChange(tr, open, &proposed, p.OnBeforeOpenChange)
-		tr.Expanded(*open)
-		disclosurePanel(c, tr, part.Progress(), open, p.KeepMounted, p.MountClosed, p.Label, p.Content, nil)
-		if changed {
-			root.SetChanged()
-			if p.OnOpenChange != nil {
-				p.OnOpenChange(*open)
+		return rows
+	}, nil)
+	if p.Single && managed == nil {
+		initial := true
+		var pending string
+		normalize := func(chosen string) {
+			current := rows.Peek()
+			for _, row := range current {
+				if row.key == chosen && row.item.Open.Peek() {
+					for _, other := range current {
+						if other.key != chosen {
+							other.item.Open.Set(false)
+						}
+					}
+					return
+				}
 			}
 		}
+		ui.WatchFunc(func() []string {
+			var open []string
+			for _, row := range rows.Get() {
+				if row.item.Open.Get() {
+					open = append(open, row.key)
+				}
+			}
+			return open
+		}, func(open, previous []string) {
+			first := initial
+			initial = false
+			if len(open) < 2 {
+				return
+			}
+			chosen := open[0]
+			for _, key := range open {
+				if !slices.Contains(previous, key) {
+					chosen = key
+					break
+				}
+			}
+			if first {
+				normalize(chosen)
+			} else if pending == "" {
+				pending = chosen
+				c.Post(func() {
+					if root.Valid() {
+						normalize(pending)
+					}
+					pending = ""
+				})
+			}
+		}, slices.Equal)
+	}
+	states := make(map[string]*ui.Signal[bool])
+	current := func() []string {
+		if managed != nil {
+			keys := managed.Peek()
+			if p.Single && len(keys) > 1 {
+				keys = keys[:1]
+			}
+			return keys
+		}
+		var keys []string
+		for _, item := range rows.Peek() {
+			if state := states[item.key]; state != nil && state.Peek() {
+				keys = append(keys, item.key)
+			}
+		}
+		return keys
+	}
+	level := p.HeadingLevel
+	if level < 1 || level > 6 {
+		level = 3
+	}
+	handles := make(map[string]ui.Element)
+	groupDisabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	root.Children(func() {
+		ui.ForStore(rows, func(item itemRow) string { return item.key }, func(row *ui.Store[itemRow]) {
+			key, item := row.Peek().key, row.Peek().item
+			state := item.Open
+			if managed != nil || state == nil {
+				state = ui.NewSignal(false)
+			}
+			states[key] = state
+			if managed != nil {
+				ui.Watch(func() bool {
+					keys := managed.Get()
+					if p.Single && len(keys) > 1 {
+						keys = keys[:1]
+					}
+					return slices.Contains(keys, key)
+				}, func(open, _ bool) { state.Set(open) })
+			}
+			disabled := func() bool { return groupDisabled() || row.Get().item.Disabled }
+			title := func() string { return row.Get().item.Title }
+			var proposed []string
+			section := CollapsibleRoot(state, CollapsibleRootProps{
+				Label: item.Title, DisabledSource: disabled, KeepMounted: item.KeepMounted,
+				OnBeforeOpenChange: func(next bool) bool {
+					proposed = accordionToggleKey(current(), key, next, p.Single)
+					return p.OnBeforeChange == nil || p.OnBeforeChange(slices.Clone(proposed))
+				},
+				OnOpenChange: func(bool) {
+					if managed != nil {
+						managed.Set(slices.Clone(proposed))
+					}
+					if p.Single {
+						for other, state := range states {
+							if other != key {
+								state.Set(false)
+							}
+						}
+					}
+					keys := slices.Clone(proposed)
+					c.Post(func() {
+						if root.Valid() {
+							root.SetChanged()
+							if p.OnChange != nil {
+								p.OnChange(keys)
+							}
+						}
+					})
+				},
+			}, func(scope *CollapsibleScope) {
+				var trigger ui.Element
+				ui.Row().Role(ui.RoleHeading).Level(level).Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
+					trigger = scope.Trigger(CollapsibleTriggerProps{Label: item.Title, Style: func(e ui.Element) {
+						e.Label(title).Description(func() string { return row.Get().item.Description }).FocusRing(false).Style(mygostyle.Width(mygostyle.Fill),
+							mygostyle.Align(mygostyle.Start), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Transparent),
+							mygostyle.Dynamic(func() mygostyle.Attr {
+								t, shape := tokens(), look()
+								padding := shape.x
+								if p.Bordered {
+									padding = max(16, padding)
+								}
+								return mygostyle.Of(mygostyle.Padding(shape.y, padding), mygostyle.Gap(shape.gap),
+									mygostyle.TextColor(t.Foreground), mygostyle.FontSize(shape.font*scale), mygostyle.LineHeight(shape.line),
+									mygostyle.FontWeight(mygostyle.Weight(shape.weight)), mygostyle.Radius(t.Radius*shape.triggerRadius),
+									mygostyle.When(e.FocusVisible, mygostyle.BorderColor(t.Ring), mygostyle.Shadow(mygostyle.BoxShadow{Spread: shape.ring, Color: t.Ring.Alpha(shape.ringAlpha)})))
+							}))
+						if !p.TabOnly {
+							e.Disabled(disabled).DimDisabled(false)
+						}
+						motion.ApplyTransition(e)
+					}}, func() {
+						ui.DynamicOn(func() *itemRow { return new(row.Get()) }, func(current *itemRow) {
+							if content := current.item.Trigger; content != nil {
+								ui.Box().Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).IgnoreInput(true).AccessHidden(true).Children(content)
+							} else {
+								ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+							}
+						})
+						indicator.ChevronDown().Style(mygostyle.Dynamic(func() mygostyle.Attr {
+							icon := look().icon
+							return mygostyle.Of(mygostyle.Width(icon), mygostyle.Height(icon), mygostyle.FontSize(icon), mygostyle.TextColor(tokens().MutedForeground))
+						}), mygostyle.NoShrink(true),
+							mygostyle.When(scope.Open, mygostyle.Rotate(180))).IgnoreInput(true).AccessHidden(true)
+					})
+				})
+				handles[key] = trigger
+				ui.OnCleanup(func() {
+					if handles[key] == trigger {
+						delete(handles, key)
+						delete(states, key)
+					}
+				})
+				if !p.TabOnly {
+					trigger.OnKey(func(e ui.KeyEvent) bool {
+						if e.Mods != 0 || disabled() {
+							return false
+						}
+						var enabled []string
+						for _, item := range rows.Peek() {
+							if !item.item.Disabled {
+								enabled = append(enabled, item.key)
+							}
+						}
+						at := slices.Index(enabled, key)
+						next := at
+						switch e.Key {
+						case ui.KeyDown:
+							next++
+						case ui.KeyUp:
+							next--
+						case ui.KeyHome:
+							next = 0
+						case ui.KeyEnd:
+							next = len(enabled) - 1
+						default:
+							return false
+						}
+						if p.Loop {
+							next = (next + len(enabled)) % len(enabled)
+						} else {
+							next = max(0, min(next, len(enabled)-1))
+						}
+						handles[enabled[next]].Focus()
+						return true
+					})
+				}
+				mount := func() bool {
+					if local := row.Get().item.MountClosed; local != nil {
+						return *local
+					}
+					return p.MountClosed || p.MountClosedSource != nil && p.MountClosedSource()
+				}
+				content := scope.Content(CollapsibleContentProps{Label: item.Title, MountClosedSource: mount}, func() {
+					ui.DynamicOn(func() *itemRow { return new(row.Get()) }, func(current *itemRow) {
+						if render := current.item.Content; render != nil {
+							render()
+						}
+					})
+				})
+				content.Root.Label(title)
+				content.Content.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+					shape := look()
+					x := shape.panelX
+					if p.Bordered {
+						x = max(16, x)
+					}
+					return mygostyle.Of(mygostyle.Padding(0, x, shape.panelBottom, x), mygostyle.FontSize(shape.font*scale), mygostyle.LineHeight(shape.line))
+				}))
+				if p.StyleItem != nil {
+					p.StyleItem(AccordionItemParts{Key: key, Open: state.Get, Root: scope.root, Trigger: trigger, Content: content.Content})
+				}
+			}).Key(key)
+			section.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+				t, shape := tokens(), look()
+				var attrs []mygostyle.Attr
+				if p.Bordered {
+					radius := shape.rootRadius
+					if radius == 0 && shape.triggerRadius > 0 {
+						radius = 1
+					}
+					attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Radius(t.Radius*radius), mygostyle.Overflow(mygostyle.Clip))
+				} else if items := rows.Get(); len(items) > 0 && items[len(items)-1].key != key {
+					attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: -1, Color: t.Border, Inset: true}))
+				}
+				if shape.rootRadius > 0 && state.Get() {
+					attrs = append(attrs, mygostyle.Background(t.Muted.Alpha(.5)))
+				}
+				return mygostyle.Of(attrs...)
+			}))
+		})
 	})
 	return root
 }
 
-func disclosureOpenState(root ui.Element, open *bool, defaultOpen bool) *bool {
-	if open != nil {
-		return open
-	}
-	return ui.Local(root, "shadcn.disclosure.open", func() bool { return defaultOpen })
+func Collapsible(label string, open *ui.Signal[bool], content func()) ui.Element {
+	return CollapsibleWith(open, CollapsibleProps{Label: label, Content: content})
 }
 
-// The native constructor samples progress before delivering its pending input.
-// A guarded trigger receives input through a separate value so rejection keeps
-// the committed state and animation target intact.
-func disclosureProposal(open *bool, guarded bool) *bool {
-	if !guarded {
-		return open
-	}
-	proposed := *open
-	return &proposed
-}
-
-func acceptDisclosureChange(trigger ui.Element, open, proposed *bool, before func(bool) bool) bool {
-	if trigger.IsDisabled() || !trigger.Changed() || before != nil && !before(*proposed) {
-		return false
-	}
-	*open = *proposed
-	return true
-}
-
-func disableFocusableDisclosure(trigger ui.Element) {
-	// Keep the unavailable trigger in Tab order and block its activation.
-	trigger.AccessDisabled(true).PassThrough().HandleInput(func(event ui.InputEvent) bool {
-		return event.Kind == ui.InputKeyDown && event.Mods == 0 && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace)
-	})
-}
-
-func disclosurePanel(c *ui.Context, trigger ui.Element, progress float32, open *bool, keep, mountClosed bool, label string, content func(), style func(ui.Element)) ui.Element {
-	mounted := ui.Local(trigger, "has-opened", func() bool { return false })
-	if *open {
-		*mounted = true
-	}
-	panel := ui.Local(trigger, "controlled-panel", func() ui.Handle { return ui.Handle{} })
-	if !*open && panel.FocusWithin(c) {
-		trigger.Focus()
-	}
-	fullyClosed := !*open && progress <= 0
-	if !mountClosed && (!*mounted || fullyClosed && !keep) {
-		return ui.Element{}
-	}
-	clip := ui.Column(c).FillWidth().Shrink(0).ClipY().Role(ui.RoleRegion).Label(label).
-		Hidden(fullyClosed).AccessHidden(!*open).IgnoreInput(!*open).Disabled(!*open).DimDisabled(false)
-	clip.Bind(panel)
-	height := ui.Local(clip, "natural-height", func() float32 { return 0 })
-	var inner ui.Element
-	clip.Children(func() {
-		inner = ui.Column(c).FillWidth().Shrink(0).Padding(0, 0, 16, 0).FontSize(14)
-		if style != nil {
-			style(inner)
-		}
-		inner.Children(content)
-		inner.Draw(func(_ *ui.Painter, r ui.Rect) {
-			if *height != r.H {
-				*height = r.H
-				c.Invalidate()
-			}
+func CollapsibleWith(open *ui.Signal[bool], p CollapsibleProps) ui.Element {
+	return CollapsibleRoot(open, CollapsibleRootProps{Label: p.Label, DefaultOpen: p.DefaultOpen,
+		Disabled: p.Disabled, DisabledSource: p.DisabledSource, KeepMounted: p.KeepMounted, OnBeforeOpenChange: p.OnBeforeOpenChange, OnOpenChange: p.OnOpenChange},
+		func(scope *CollapsibleScope) {
+			scope.Trigger(CollapsibleTriggerProps{Style: p.Trigger}, nil)
+			scope.Content(CollapsibleContentProps{MountClosed: p.MountClosed}, p.Content)
 		})
-	})
-	trigger.Controls(clip)
-	// An initial zero-height clip may cull Draw; layout still measures inner.
-	if previous := inner.LayoutBounds().H; previous > 0 {
-		*height = previous
-	}
-	if progress < 1 {
-		clip.Height(max(0, progress) * *height)
-	}
-	return inner
 }

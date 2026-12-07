@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -10,7 +11,7 @@ import (
 
 type toggleCompositionPreviewState struct {
 	sourceRecipePicker
-	values map[string]*bool
+	values map[string]*ui.Signal[bool]
 }
 
 var toggleCompositionRecipes = []control.Option{
@@ -31,44 +32,45 @@ var toggleCompositionRecipes = []control.Option{
 	{Value: "create-icon", Label: "Create: With Icon"},
 }
 
-func (p *toggleCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.sourceRecipePicker.view(c, h, native, "source-toggle", "Toggle compositions", "Toggle configuration", "Toggle language", toggleCompositionRecipes, p.draw)
+func (p *toggleCompositionPreviewState) view(h *desktop.Host, native bool) {
+	p.sourceRecipePicker.view(h, native, "source-toggle", "Toggle compositions", "Toggle configuration", "Toggle language", toggleCompositionRecipes, p.draw)
 }
 
-func (p *toggleCompositionPreviewState) value(name string, initial bool) *bool {
+func (p *toggleCompositionPreviewState) value(name string, initial bool) *ui.Signal[bool] {
 	if p.values == nil {
-		p.values = make(map[string]*bool)
+		p.values = make(map[string]*ui.Signal[bool])
 	}
-	key := p.recipe + ":" + name
+	key := signalField(&p.recipe).Get() + ":" + name
 	if p.values[key] == nil {
-		p.values[key] = new(bool)
-		*p.values[key] = initial
+		p.values[key] = ui.NewSignal(initial)
 	}
 	return p.values[key]
 }
 
-func (p *toggleCompositionPreviewState) toggle(c *ui.Context, name, text string, initial bool, props control.ToggleProps) {
+func (p *toggleCompositionPreviewState) toggle(name, text string, initial bool, props control.ToggleProps) {
+
 	props.Label = name
-	control.Toggle(c.Key(name), p.value(name, initial), text, props)
+	control.Toggle(p.value(name, initial), text, props).Key(name)
 }
 
-func (p *toggleCompositionPreviewState) bookmark(c *ui.Context, name, text string, size control.Size, outline, initial bool) {
+func (p *toggleCompositionPreviewState) bookmark(name, text string, size control.Size, outline, initial bool) {
+
 	value := p.value(name, initial)
-	button := control.Toggle(c.Key(name), value, text, control.ToggleProps{
+	button := control.Toggle(value, text, control.ToggleProps{
 		Label: name, Size: size, Outline: outline,
-		Content: func(child *ui.Context) {
-			ui.Icon(child, outlined.Bookmark(toggleIconFill(*value))).Size(16, 16)
+		Content: func() {
+			ui.Icon(func() *ui.SVG { return outlined.Bookmark(toggleIconFill(value.Get())) }).Style(s.Width(16), s.Height(16))
 			if text != "" {
-				ui.Text(child, text).SingleLine()
+				ui.Text(text).Style(s.SingleLine(true))
 			}
 		},
-	})
+	}).Key(name)
 	if text != "" {
 		padding := float32(8)
 		if size == control.Small {
 			padding = 6
 		}
-		button.PaddingStart(padding)
+		button.Style(s.PaddingStart(padding))
 	}
 }
 
@@ -79,60 +81,60 @@ func toggleIconFill(pressed bool) material.Fill {
 	return material.Unfilled
 }
 
-func (p *toggleCompositionPreviewState) draw(c *ui.Context) {
+func (p *toggleCompositionPreviewState) draw() {
 	icons := []*ui.SVG{outlined.FormatBold(), outlined.FormatItalic(), outlined.FormatUnderlined()}
 	sizes := []control.Size{control.Small, control.DefaultSize, control.Large}
-	if p.recipe == "create-button-text" || p.recipe == "create-button-icon" || p.recipe == "create-button-icon-text" {
-		p.buttonPairs(c, sizes, icons)
+	if signalField(&p.recipe).Get() == "create-button-text" || signalField(&p.recipe).Get() == "create-button-icon" || signalField(&p.recipe).Get() == "create-button-icon-text" {
+		p.buttonPairs(sizes, icons)
 		return
 	}
-	ui.Row(c).Gap(8).AlignSelf(ui.Center).AlignItems(ui.Center).Wrap().Children(func() {
-		switch p.recipe {
+	ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		switch signalField(&p.recipe).Get() {
 		case "demo", "rtl":
 			text := "Bookmark"
-			if p.recipe == "rtl" {
-				switch p.language {
+			if signalField(&p.recipe).Get() == "rtl" {
+				switch signalField(&p.language).Get() {
 				case "ar":
 					text = "إشارة مرجعية"
 				case "he":
 					text = "סימנייה"
 				}
 			}
-			p.bookmark(c, "Toggle bookmark", text, control.Small, true, false)
+			p.bookmark("Toggle bookmark", text, control.Small, true, false)
 		case "usage":
-			p.toggle(c, "Toggle", "Toggle", false, control.ToggleProps{})
+			p.toggle("Toggle", "Toggle", false, control.ToggleProps{})
 		case "outline", "create-outline":
-			p.toggle(c, "Toggle italic", "Italic", false, control.ToggleProps{Icon: icons[1], Outline: true})
-			p.toggle(c, "Toggle bold", "Bold", false, control.ToggleProps{Icon: icons[0], Outline: true})
+			p.toggle("Toggle italic", "Italic", false, control.ToggleProps{Icon: icons[1], Outline: true})
+			p.toggle("Toggle bold", "Bold", false, control.ToggleProps{Icon: icons[0], Outline: true})
 		case "text":
-			p.toggle(c, "Toggle italic", "Italic", false, control.ToggleProps{Icon: icons[1]})
+			p.toggle("Toggle italic", "Italic", false, control.ToggleProps{Icon: icons[1]})
 		case "sizes", "create-sizes":
 			for i, label := range []string{"Small", "Default", "Large"} {
-				p.toggle(c, []string{"Toggle small", "Toggle default", "Toggle large"}[i], label, false, control.ToggleProps{Size: sizes[i], Outline: true})
+				p.toggle([]string{"Toggle small", "Toggle default", "Toggle large"}[i], label, false, control.ToggleProps{Size: sizes[i], Outline: true})
 			}
 		case "disabled", "create-disabled":
-			p.toggle(c, "Toggle disabled", "Disabled", false, control.ToggleProps{Disabled: true})
-			p.toggle(c, "Toggle disabled outline", "Disabled", false, control.ToggleProps{Disabled: true, Outline: true})
+			p.toggle("Toggle disabled", "Disabled", false, control.ToggleProps{Disabled: true})
+			p.toggle("Toggle disabled outline", "Disabled", false, control.ToggleProps{Disabled: true, Outline: true})
 		case "create-basic":
 			for i, name := range []string{"Toggle bold", "Toggle italic", "Toggle underline"} {
-				p.toggle(c, name, "", i == 0, control.ToggleProps{Icon: icons[i]})
+				p.toggle(name, "", i == 0, control.ToggleProps{Icon: icons[i]})
 			}
 		case "create-icon":
-			p.bookmark(c, "Toggle bookmark", "", control.DefaultSize, false, true)
-			p.bookmark(c, "Toggle bookmark outline", "Bookmark", control.DefaultSize, true, false)
+			p.bookmark("Toggle bookmark", "", control.DefaultSize, false, true)
+			p.bookmark("Toggle bookmark outline", "Bookmark", control.DefaultSize, true, false)
 		}
 	})
 }
 
-func (p *toggleCompositionPreviewState) buttonPairs(c *ui.Context, sizes []control.Size, icons []*ui.SVG) {
-	ui.Column(c).Gap(16).AlignSelf(ui.Center).Children(func() {
-		iconOnly := p.recipe == "create-button-icon"
+func (p *toggleCompositionPreviewState) buttonPairs(sizes []control.Size, icons []*ui.SVG) {
+	ui.Column().Style(s.Gap(16), s.AlignSelf(s.Center)).Children(func() {
+		iconOnly := signalField(&p.recipe).Get() == "create-button-icon"
 		for i, size := range sizes {
 			name := []string{"Toggle sm", "Toggle default", "Toggle lg"}[i]
 			buttonText, toggleText := "Button", "Toggle"
 			button := control.ButtonProps{Size: size, Variant: control.Outline}
 			toggle := control.ToggleProps{Size: size, Outline: true}
-			if p.recipe != "create-button-text" {
+			if signalField(&p.recipe).Get() != "create-button-text" {
 				name += " icon"
 				button.Icon, toggle.Icon = icons[i], icons[i]
 				if iconOnly {
@@ -143,9 +145,9 @@ func (p *toggleCompositionPreviewState) buttonPairs(c *ui.Context, sizes []contr
 					name += " text"
 				}
 			}
-			ui.Row(c.Key(size)).Gap(8).AlignItems(ui.Center).Children(func() {
-				control.Button(c, buttonText, button)
-				p.toggle(c, name, toggleText, false, toggle)
+			ui.Row().Key(size).Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				control.Button(buttonText, button)
+				p.toggle(name, toggleText, false, toggle)
 			})
 		}
 	})

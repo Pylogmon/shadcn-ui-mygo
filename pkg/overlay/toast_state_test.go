@@ -12,15 +12,15 @@ import (
 
 func TestToasterAnnouncementPriority(t *testing.T) {
 	var s ToasterState
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
+	r := ui.NewTester(func() {
+		theme.Apply()
 		limit := 1
-		ToasterWith(c, ToasterProps{State: &s, VisibleToasts: &limit})
+		ToasterWith(ToasterProps{State: &s, VisibleToasts: &limit})
 	}, 640, 300)
 	r.UseScreenReader()
 	s.Show(ui.Toast{Title: "Sync failed", Description: "Reconnect to continue", Action: "Retry", Timeout: -1}, ToastOptions{
 		Layout: ToastLayoutBase, Priority: ToastPriorityHigh,
-		Content: func(c *ui.Context) { ui.Text(c, "Custom error content") },
+		Content: func() { ui.Text("Custom error content") },
 	})
 	s.Show(ui.Toast{Description: "The connection has expired", Timeout: -1}, ToastOptions{Priority: ToastPriorityHigh})
 	s.Show(ui.Toast{Title: "Draft saved", Description: "No action needed", Timeout: -1})
@@ -39,16 +39,17 @@ func TestToasterAnnouncementPriority(t *testing.T) {
 
 func TestToasterUrgentUpdatesAndRepeatedText(t *testing.T) {
 	var s ToasterState
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
+	r := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply()
 		c.DisableAnimations()
-		ToasterWith(c, ToasterProps{State: &s})
+		ToasterWith(ToasterProps{State: &s})
 	}, 640, 300)
 	r.UseScreenReader()
 	opts := ToastOptions{Layout: ToastLayoutBase, Priority: ToastPriorityHigh}
 	check := func(message string, want ...string) {
 		t.Helper()
-		r.Frame()
+		r.Advance(125 * time.Millisecond)
 		if got := r.Alerts(); !slices.Equal(got, want) {
 			t.Fatalf("%s: alerts = %q, want %q", message, got, want)
 		}
@@ -81,12 +82,13 @@ func TestToasterUrgentDefersWhileWindowHiddenOrViewportFocused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var s ToasterState
 			mounted := true
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
+			r := ui.NewTester(func() {
+				c := ui.Current()
+				theme.Apply()
 				c.DisableAnimations()
-				ui.Button(c, "Return to editor")
+				ui.Button("Return to editor")
 				if mounted {
-					ToasterWith(c, ToasterProps{State: &s})
+					ToasterWith(ToasterProps{State: &s})
 				}
 			}, 640, 300)
 			r.UseScreenReader()
@@ -97,7 +99,7 @@ func TestToasterUrgentDefersWhileWindowHiddenOrViewportFocused(t *testing.T) {
 				r.SetWindowHidden(true)
 			} else {
 				r.Key(ui.Alt, ui.KeyT)
-				if !s.focusInside {
+				if !s.viewport.Peek().focused.Peek() {
 					t.Fatal("keyboard shortcut did not focus the toast viewport")
 				}
 			}
@@ -149,7 +151,7 @@ func TestToasterBaseAndSonnerDefaultTimeouts(t *testing.T) {
 	s.Show(ui.Toast{ID: "sonner", Title: "Sonner", OnClose: func() { closed = append(closed, "sonner") }})
 	s.Show(ui.Toast{ID: "base", Title: "Base", OnClose: func() { closed = append(closed, "base") }}, ToastOptions{Layout: ToastLayoutBase})
 	p := ToasterProps{}
-	r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{ReduceMotion: true})
 	r.Advance(4200 * time.Millisecond)
 	if !slices.Equal(closed, []string{"sonner"}) || len(s.Toasts()) != 1 || s.Toasts()[0].ID != "base" {
 		t.Fatalf("mixed queue did not preserve separate four- and five-second lifetimes: closed %v, queue %v", closed, s.Toasts())
@@ -165,14 +167,15 @@ func TestToasterBaseTimeoutOverridesAndDefaultChanges(t *testing.T) {
 	var zero time.Duration
 	override := zero
 	initial, changed := time.Second, 2*time.Second
-	p := ToasterProps{BaseTimeout: &initial}
+	lifetime := ui.NewSignal(initial)
+	p := ToasterProps{BaseTimeoutSource: lifetime.Get}
 	opts := ToastOptions{Layout: ToastLayoutBase}
 	s.Show(ui.Toast{ID: "old", Title: "Old default"}, opts)
 	s.Show(ui.Toast{ID: "persistent", Title: "Explicit zero", Timeout: time.Millisecond}, ToastOptions{Layout: ToastLayoutBase, Timeout: &override})
 	override = time.Millisecond
-	r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{ReduceMotion: true})
 	r.Advance(750 * time.Millisecond)
-	p.BaseTimeout = &changed
+	lifetime.Set(changed)
 	s.Show(ui.Toast{ID: "new", Title: "New default"}, opts)
 	r.Frame()
 	r.Advance(400 * time.Millisecond)
@@ -190,7 +193,7 @@ func TestToasterBaseTimeoutOverridesAndDefaultChanges(t *testing.T) {
 	if got := ids(); !slices.Equal(got, []string{"persistent"}) {
 		t.Fatalf("new toast did not use the changed default: %v", got)
 	}
-	p.BaseTimeout = &zero
+	lifetime.Set(zero)
 	s.Show(ui.Toast{ID: "untimed", Title: "Provider zero"}, opts)
 	s.Show(ui.Toast{ID: "timed", Title: "Explicit model", Timeout: 300 * time.Millisecond}, opts)
 	r.Frame()
@@ -212,7 +215,7 @@ func TestToasterBaseUpdateKeepsDeadlineAndShowRestartsIt(t *testing.T) {
 				model.Type = "loading"
 			}
 			s.Show(model, opts)
-			r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{ReduceMotion: true})
 			r.Advance(750 * time.Millisecond)
 			identity := s.entries[0]
 			model.Title = "After"
@@ -251,7 +254,7 @@ func TestToasterBaseDoesNotReviveOnLateUpdate(t *testing.T) {
 		opts := ToastOptions{Layout: ToastLayoutBase}
 		p := ToasterProps{}
 		s.Show(ui.Toast{ID: "task", Title: "Loading", Type: "loading", OnClose: func() { closed++ }}, opts)
-		r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		r := ui.NewTesterWith(toastTestView(&s, &p), 700, 400, ui.TesterOptions{ReduceMotion: true})
 		s.Dismiss("task")
 		if afterClose {
 			r.Frame()
@@ -277,7 +280,7 @@ func TestToasterStateReopensSameIDBeforeAndDuringRemoval(t *testing.T) {
 			var s ToasterState
 			closed := 0
 			s.Show(ui.Toast{ID: "same", Title: "Old", Timeout: -1, OnClose: func() { closed++ }})
-			r := ui.NewTester(func(c *ui.Context) { s.advance(c, ToasterProps{}, false, false, true) }, 300, 100)
+			r := ui.NewTester(toastTestView(&s, &ToasterProps{}), 300, 100)
 			identity := s.entries[0]
 			key := identity.key
 			s.Dismiss("same")
@@ -308,7 +311,7 @@ func TestToasterStateReopensSameIDBeforeAndDuringRemoval(t *testing.T) {
 func TestToasterStateUpdateAnnouncesChangedText(t *testing.T) {
 	var s ToasterState
 	s.Show(ui.Toast{ID: "upload", Title: "Uploading", Type: "loading"})
-	r := ui.NewTester(func(c *ui.Context) { s.advance(c, ToasterProps{}, false, false, true) }, 300, 100)
+	r := ui.NewTester(toastTestView(&s, &ToasterProps{}), 300, 100)
 	r.Announcements()
 	if !s.Update("upload", ui.Toast{Title: "Upload complete", Description: "3 files saved", Type: "success"}) {
 		t.Fatal("existing notification was not updated")
@@ -323,7 +326,7 @@ func TestToasterStateUpdateAnnouncesChangedText(t *testing.T) {
 func TestToasterStateRemovalReleasesEntryReferences(t *testing.T) {
 	var s ToasterState
 	s.Show(ui.Toast{ID: "old", Title: "Old", Timeout: -1, OnClose: func() {}})
-	r := ui.NewTester(func(c *ui.Context) { s.advance(c, ToasterProps{}, false, false, true) }, 300, 100)
+	r := ui.NewTester(toastTestView(&s, &ToasterProps{}), 300, 100)
 	backing := s.entries[:cap(s.entries)]
 	s.Dismiss("old")
 	r.Frame()
@@ -343,7 +346,7 @@ func TestToasterStateCloseCallbackCanReopenSameID(t *testing.T) {
 		closed++
 		s.Show(ui.Toast{ID: "same", Title: "New", Timeout: -1})
 	}})
-	r := ui.NewTester(func(c *ui.Context) { s.advance(c, ToasterProps{}, false, false, true) }, 300, 100)
+	r := ui.NewTester(toastTestView(&s, &ToasterProps{}), 300, 100)
 	r.Advance(time.Second)
 	r.Advance(250 * time.Millisecond)
 	r.Advance(time.Second)
@@ -355,19 +358,19 @@ func TestToasterStateCloseCallbackCanReopenSameID(t *testing.T) {
 
 func TestToasterStatePauseKeepsRemainingDuration(t *testing.T) {
 	var s ToasterState
-	pause := false
 	s.Show(ui.Toast{ID: "saved", Title: "Saved", Timeout: time.Second})
-	r := ui.NewTester(func(c *ui.Context) { s.advance(c, ToasterProps{}, pause, pause, true) }, 300, 100)
+	r := ui.NewTester(toastTestView(&s, &ToasterProps{Position: ToastBottomCenter, Width: 200}), 300, 100)
 	r.Advance(500 * time.Millisecond)
-	pause = true
-	r.Frame()
+	if err := r.Hover("Saved"); err != nil {
+		t.Fatal(err)
+	}
 	r.Advance(10 * time.Second)
 	if len(s.Toasts()) != 1 {
 		t.Fatal("paused notification expired")
 	}
-	pause = false
-	r.Frame()
-	r.Advance(450 * time.Millisecond)
+	remaining := s.entries[0].remaining
+	r.MoveTo(ui.Point{})
+	r.Advance(remaining - 40*time.Millisecond)
 	if len(s.Toasts()) != 1 {
 		t.Fatal("remaining duration was discarded")
 	}
@@ -379,19 +382,19 @@ func TestToasterStatePauseKeepsRemainingDuration(t *testing.T) {
 
 func TestToasterStateViewportRemountStartsFreshLifetime(t *testing.T) {
 	var s ToasterState
-	mounted := true
+	mounted := ui.NewSignal(true)
 	s.Show(ui.Toast{ID: "saved", Title: "Saved", Timeout: time.Second})
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		if mounted {
-			ToasterWith(c, ToasterProps{State: &s})
-		}
-	}, 640, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Show(mounted, func() {
+			ToasterWith(ToasterProps{State: &s})
+		})
+	}, 640, 300, ui.TesterOptions{ReduceMotion: true})
 	r.Advance(750 * time.Millisecond)
-	mounted = false
+	mounted.Set(false)
 	r.Frame()
 	r.Advance(5 * time.Second)
-	mounted = true
+	mounted.Set(true)
 	r.Frame()
 	if len(s.Toasts()) != 1 {
 		t.Fatal("unmounted wall-clock time expired the caller-owned notification on remount")
@@ -408,33 +411,36 @@ func TestToasterStateViewportRemountStartsFreshLifetime(t *testing.T) {
 
 func TestBaseToastViewportRemountKeepsDeadlineAndAnnouncement(t *testing.T) {
 	var state ToasterState
-	show := true
+	show := ui.NewSignal(true)
 	closed := 0
+	var clock func() time.Time
 	state.Show(ui.Toast{ID: "base", Title: "Base toast", Timeout: time.Second}, ToastOptions{
 		Layout: ToastLayoutBase, OnAutoClose: func(ui.Toast) { closed++ },
 	})
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		if show {
-			ToasterWith(c, ToasterProps{State: &state})
-		}
-	}, 640, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		clock = ui.Current().Now
+		ui.Show(show, func() {
+			ToasterWith(ToasterProps{State: &state})
+		})
+	}, 640, 300, ui.TesterOptions{ReduceMotion: true})
 	if len(r.Announcements()) != 1 {
 		t.Fatal("initial Base toast was not announced")
 	}
+	deadline := state.entries[0].last.Add(time.Second)
 	r.Advance(600 * time.Millisecond)
-	show = false
+	show.Set(false)
 	r.Frame()
 	r.Advance(250 * time.Millisecond)
-	show = true
+	show.Set(true)
 	r.Frame()
 	if closed != 0 || len(state.Toasts()) != 1 || len(r.Announcements()) != 0 {
 		t.Fatalf("remount should preserve the deadline and avoid replay: closed=%d active=%v", closed, state.Toasts())
 	}
-	r.Advance(100 * time.Millisecond)
+	r.Advance(deadline.Sub(clock()) - 25*time.Millisecond)
 	if closed != 0 {
 		t.Fatal("remounted Base toast expired before the original deadline")
 	}
-	r.Advance(65 * time.Millisecond)
+	r.Advance(105 * time.Millisecond)
 	if closed != 1 || len(state.Toasts()) != 0 {
 		t.Fatalf("remount restarted the Base timer: closed=%d active=%v", closed, state.Toasts())
 	}
@@ -442,26 +448,26 @@ func TestBaseToastViewportRemountKeepsDeadlineAndAnnouncement(t *testing.T) {
 
 func TestToasterStatePendingDismissSurvivesViewportRemount(t *testing.T) {
 	var s ToasterState
-	mounted := true
+	mounted := ui.NewSignal(true)
 	closed, dismissed := 0, 0
 	s.Show(ui.Toast{ID: "old", Title: "Old", Timeout: -1, OnClose: func() { closed++ }}, ToastOptions{
 		OnDismiss: func(ui.Toast) { dismissed++ },
 	})
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		if mounted {
-			ToasterWith(c, ToasterProps{State: &s})
-		}
-	}, 640, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Show(mounted, func() {
+			ToasterWith(ToasterProps{State: &s})
+		})
+	}, 640, 300, ui.TesterOptions{ReduceMotion: true})
 	r.Announcements()
-	mounted = false
+	mounted.Set(false)
 	r.Frame()
 	s.Dismiss("old")
 	r.Advance(time.Second)
 	if closed != 0 || dismissed != 0 {
 		t.Fatal("unmounted viewport executed callbacks without a live build")
 	}
-	mounted = true
+	mounted.Set(true)
 	r.Frame()
 	r.Advance(time.Second)
 	if closed != 1 || dismissed != 1 || len(s.Toasts()) != 0 {
@@ -475,10 +481,10 @@ func TestToasterStatePendingDismissSurvivesViewportRemount(t *testing.T) {
 func TestToasterStateNativeLoadingUpdateAnnouncesCompletionOnce(t *testing.T) {
 	var s ToasterState
 	s.Show(ui.Toast{ID: "upload", Title: "Uploading", Type: "loading"})
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ToasterWith(c, ToasterProps{State: &s})
-	}, 640, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ToasterWith(ToasterProps{State: &s})
+	}, 640, 300, ui.TesterOptions{ReduceMotion: true})
 	r.Announcements()
 	s.Update("upload", ui.Toast{Title: "Upload complete", Description: "3 files saved", Type: "success"})
 	r.Frame()
@@ -534,7 +540,7 @@ func TestToasterStateDismissAllReentrantShowPreservesFreshNotification(t *testin
 	s.Show(ui.Toast{ID: "second", Title: "Second", Timeout: -1, OnClose: func() { closed++ }}, ToastOptions{
 		OnDismiss: func(ui.Toast) { dismissed++ }, OnAutoClose: func(ui.Toast) { automatic++ },
 	})
-	r := ui.NewTester(func(c *ui.Context) { s.advance(c, ToasterProps{}, false, false, true) }, 300, 100)
+	r := ui.NewTester(toastTestView(&s, &ToasterProps{}), 300, 100)
 	s.Dismiss("")
 	r.Frame()
 	r.Advance(time.Second)
@@ -549,10 +555,10 @@ func TestToasterStateSameIDUpdateKeepsNativeActionFocus(t *testing.T) {
 	s.Show(ui.Toast{ID: "saved", Title: "Saved", Timeout: -1, Action: "Undo"}, ToastOptions{
 		Action: func(event *ToastActionEvent) { event.PreventDefault() },
 	})
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ToasterWith(c, ToasterProps{State: &s})
-	}, 640, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ToasterWith(ToasterProps{State: &s})
+	}, 640, 300, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Undo"); err != nil {
 		t.Fatal(err)
 	}

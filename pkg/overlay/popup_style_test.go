@@ -3,6 +3,7 @@ package overlay
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -14,22 +15,22 @@ func TestInWindowPopoverAndHoverCardUseSharedStyles(t *testing.T) {
 			name, firstWidth, secondWidth = "Hover", 256, 288
 		}
 		t.Run(name, func(t *testing.T) {
-			tokens := theme.Light()
-			tokens.Style = theme.StyleLyra
-			open := true
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Children(func() {
-					trigger := ui.Button(c, "Trigger").Absolute().Left(20).Top(20)
-					draw := func() { ui.Box(c).Size(30, 20).Role(ui.RoleImage).Label("Content") }
-					var panel ui.Element
+			initial := *theme.Light()
+			initial.Style = theme.StyleLyra
+			tokens := ui.NewSignal(initial)
+			open := ui.NewSignal(true)
+			r := ui.NewTesterWith(func() {
+				theme.ScopeFrom(func() *theme.Tokens { value := tokens.Get(); return &value }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					trigger := ui.Button("Trigger").Style(s.Position(s.Absolute), s.Left(20), s.Top(20))
+					draw := func() { ui.Box().Style(s.Width(30), s.Height(20)).Role(ui.RoleImage).Label("Content") }
+					configure := func(panel ui.Element) { panel.Role(ui.RoleGroup).Label("Panel") }
 					if hover {
-						panel = InWindowHoverCard(c, trigger, HoverCardProps{}, draw)
+						InWindowHoverCard(trigger, HoverCardProps{ConfigurePanel: configure}, draw)
 					} else {
-						panel = InWindowPopover(c, trigger, &open, PopoverProps{}, draw)
+						InWindowPopover(trigger, open, PopoverProps{ConfigurePanel: configure}, draw)
 					}
-					panel.Role(ui.RoleGroup).Label("Panel")
 				})
-			}, 620, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 620, 400, ui.TesterOptions{ReduceMotion: true})
 			if hover {
 				r.Key(0, ui.KeyTab)
 			}
@@ -42,7 +43,7 @@ func TestInWindowPopoverAndHoverCardUseSharedStyles(t *testing.T) {
 				}
 			}
 			check(firstWidth, 10)
-			tokens.Style = theme.StyleRhea
+			tokens.Update(func(value theme.Tokens) theme.Tokens { value.Style = theme.StyleRhea; return value })
 			r.Frame()
 			check(secondWidth, 16)
 		})

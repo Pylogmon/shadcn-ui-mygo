@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -25,7 +26,7 @@ func TestBaseToastExtendedCloseTargetKeepsActionAndDismissPolicy(t *testing.T) {
 			})
 		}
 		show()
-		r := ui.NewTesterWith(toastTestView(&state, &ToasterProps{}), 750, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		r := ui.NewTesterWith(toastTestView(&state, &ToasterProps{}), 750, 300, ui.TesterOptions{ReduceMotion: true})
 		r.SetDirection(dir)
 		clickOutsideClose := func() {
 			b := toastStyleButton(t, r, "Close toast").Bounds
@@ -33,7 +34,7 @@ func TestBaseToastExtendedCloseTargetKeepsActionAndDismissPolicy(t *testing.T) {
 			if dir == ui.RightToLeft {
 				x = b.X - 5
 			}
-			r.ClickAt(x, b.Y+b.H/2)
+			r.ClickAt(ui.Point{X: x, Y: b.Y + b.H/2})
 		}
 		clickOutsideClose()
 		if dismissals != 0 || len(state.Toasts()) != 1 {
@@ -57,9 +58,9 @@ func TestToasterThemeChangeKeepsTheExistingDeadline(t *testing.T) {
 	state.Show(ui.Toast{Title: "Live Base", Timeout: 4 * time.Second}, ToastOptions{Layout: ToastLayoutBase})
 	state.Show(ui.Toast{Title: "Live Sonner", Timeout: 4 * time.Second}, ToastOptions{Position: ToastTopLeft})
 	tokens := theme.Light()
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() { ToasterWith(c, ToasterProps{State: &state}) })
-	}, 760, 340, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ToasterWith(ToasterProps{State: &state}) })
+	}, 760, 340, ui.TesterOptions{ReduceMotion: true})
 	r.Advance(2 * time.Second)
 	tokens.Style = theme.StyleSera
 	r.Frame()
@@ -82,4 +83,4 @@ func toastStyleButton(t *testing.T, r *ui.Tester, label string) ui.AccessInfo {
 	return b
 }
 
-func toastPixelColor(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }
+func toastPixelColor(c s.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A} }

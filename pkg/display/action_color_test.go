@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -21,41 +22,43 @@ func TestActionVariantCustomColors(t *testing.T) {
 		if dark {
 			quietTint, activeTint, focusTint = .2, .3, .4
 		}
-		for _, chosen := range []ui.Color{
-			ui.RGB(22, 163, 74), ui.RGB(0, 0, 0), ui.RGB(255, 255, 255),
-			ui.Transparent, ui.RGBA(120, 40, 220, .5),
+		for _, chosen := range []s.Color{
+			s.RGB(22, 163, 74), s.RGB(0, 0, 0), s.RGB(255, 255, 255),
+			s.Transparent, s.RGBA(120, 40, 220, .5),
 		} {
 			for _, variant := range []struct {
 				name   string
 				button control.Variant
 				badge  display.BadgeVariant
-				quiet  ui.Color
-				active ui.Color
+				quiet  s.Color
+				active s.Color
 			}{
 				{"primary", control.Default, display.BadgeDefault, chosen, chosen.Alpha(.8)},
-				{"outline", control.Outline, display.BadgeOutline, ui.Transparent, chosen.Alpha(quietTint)},
+				{"outline", control.Outline, display.BadgeOutline, s.Transparent, chosen.Alpha(quietTint)},
 				{"soft", control.Soft, display.BadgeSoft, chosen.Alpha(quietTint), chosen.Alpha(activeTint)},
-				{"ghost", control.Ghost, display.BadgeGhost, ui.Transparent, chosen.Alpha(quietTint)},
-				{"link", control.Link, display.BadgeLink, ui.Transparent, ui.Transparent},
+				{"ghost", control.Ghost, display.BadgeGhost, s.Transparent, chosen.Alpha(quietTint)},
+				{"link", control.Link, display.BadgeLink, s.Transparent, s.Transparent},
 			} {
 				for _, mode := range []string{"button", "static-badge", "button-badge", "url-badge"} {
 					t.Run(fmt.Sprintf("dark=%v/%v/%s/%s", dark, chosen, variant.name, mode), func(t *testing.T) {
-						selected := chosen
-						invalid, disabled, busy, calls := false, false, false, 0
-						r := ui.NewTesterWith(func(c *ui.Context) {
-							theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
+						selected := ui.NewSignal(chosen)
+						invalid, disabled, busy := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+						calls := 0
+						colorSource := func() *s.Color { return new(selected.Get()) }
+						r := ui.NewTesterWith(func() {
+							theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
 								if mode == "button" {
-									if control.Button(c, "", control.ButtonProps{
-										Variant: variant.button, Color: &selected, Size: control.Icon, Icon: icon,
-										Label: "Colored action", Invalid: invalid, Disabled: disabled, Loading: busy,
-									}).Clicked() {
+									control.Button("", control.ButtonProps{
+										Variant: variant.button, ColorSource: colorSource, Size: control.Icon, Icon: icon,
+										Label: "Colored action", InvalidSource: invalid.Get, DisabledSource: disabled.Get, LoadingSource: busy.Get,
+									}).OnClick(func() {
 										calls++
-									}
+									})
 									return
 								}
 								p := display.BadgeProps{
-									Variant: variant.badge, Color: &selected, Icon: icon, Label: "Colored action",
-									Button: mode == "button-badge", Invalid: invalid, Disabled: disabled, Busy: busy,
+									Variant: variant.badge, ColorSource: colorSource, Icon: icon, Label: "Colored action",
+									Button: mode == "button-badge", InvalidSource: invalid.Get, DisabledSource: disabled.Get, BusySource: busy.Get,
 								}
 								if mode != "static-badge" {
 									p.OnActivate = func() { calls++ }
@@ -63,9 +66,9 @@ func TestActionVariantCustomColors(t *testing.T) {
 								if mode == "url-badge" {
 									p.URL = "https://example.com/color"
 								}
-								display.BadgeWith(c, "", p)
+								display.BadgeWith("", p)
 							})
-						}, 180, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+						}, 180, 100, ui.TesterOptions{ReduceMotion: true})
 						box, ok := r.Find("Colored action")
 						if !ok {
 							t.Fatal("missing action")
@@ -88,7 +91,7 @@ func TestActionVariantCustomColors(t *testing.T) {
 							t.Helper()
 							if variant.button != control.Default {
 								actual := r.Image().RGBAAt(int(x), int(y))
-								if ratio := theme.Contrast(ui.RGB(actual.R, actual.G, actual.B), ui.RGB(fill.R, fill.G, fill.B)); ratio < 4.5 {
+								if ratio := theme.Contrast(s.RGB(actual.R, actual.G, actual.B), s.RGB(fill.R, fill.G, fill.B)); ratio < 4.5 {
 									t.Fatalf("unreadable colored icon: %v on %v = %.5f", actual, fill, ratio)
 								}
 								return
@@ -96,9 +99,9 @@ func TestActionVariantCustomColors(t *testing.T) {
 							// Filled actions must keep readable text for light, dark,
 							// transparent and translucent custom fills in both states.
 							got := r.Image().RGBAAt(int(x), int(y))
-							foreground := ui.RGB(got.R, got.G, got.B)
+							foreground := s.RGB(got.R, got.G, got.B)
 							if got.R != got.G || got.G != got.B || got.R != 0 && got.R != 255 ||
-								theme.Contrast(foreground, ui.RGB(fill.R, fill.G, fill.B)) < 4.5 {
+								theme.Contrast(foreground, s.RGB(fill.R, fill.G, fill.B)) < 4.5 {
 								t.Fatalf("unreadable filled icon=%v against %v", got, fill)
 							}
 						}
@@ -117,16 +120,16 @@ func TestActionVariantCustomColors(t *testing.T) {
 						if mode == "static-badge" && variant.button != control.Ghost {
 							activeFill = quietFill
 						}
-						r.Move(x, y)
+						r.MoveTo(ui.Point{X: x, Y: y})
 						pixel("hover fill", fillY, activeFill)
 						checkForeground(activeFill)
 						if mode == "static-badge" {
 							return
 						}
-						r.Press(x, y)
+						r.Press(ui.Point{X: x, Y: y}, 0)
 						pixel("pressed fill", fillY, activeFill)
-						r.Release(x, y)
-						r.Move(170, 90)
+						r.Release(ui.Point{X: x, Y: y})
+						r.MoveTo(ui.Point{X: 170, Y: 90})
 						r.Key(0, ui.KeyTab)
 						if !r.Focused("Colored action") {
 							t.Fatal("colored action lost keyboard focus")
@@ -136,7 +139,7 @@ func TestActionVariantCustomColors(t *testing.T) {
 						if calls != 2 {
 							t.Fatalf("pointer and keyboard activations=%d want 2", calls)
 						}
-						invalid = true
+						invalid.Set(true)
 						r.Frame()
 						invalidBase := base
 						if mode == "button" {
@@ -144,23 +147,25 @@ func TestActionVariantCustomColors(t *testing.T) {
 							invalidBase = colorOver(base, tokens.Destructive.Alpha(focusTint))
 						}
 						pixel("invalid focus ring", box.Y-2, colorOver(invalidBase, tokens.Destructive.Alpha(focusTint)))
-						invalid, selected = false, ui.RGB(40, 180, 210)
+						invalid.Set(false)
+						selected.Set(s.RGB(40, 180, 210))
 						r.Frame()
-						pixel("updated focus ring", box.Y-2, colorOver(base, selected.Alpha(focusTint)))
+						pixel("updated focus ring", box.Y-2, colorOver(base, selected.Peek().Alpha(focusTint)))
 						updatedFill := quietFill
 						if variant.button == control.Default {
-							updatedFill = colorOver(base, selected)
+							updatedFill = colorOver(base, selected.Peek())
 						} else if variant.button == control.Soft {
-							updatedFill = colorOver(base, selected.Alpha(quietTint))
+							updatedFill = colorOver(base, selected.Peek().Alpha(quietTint))
 						}
 						pixel("updated fill", fillY, updatedFill)
 						checkForeground(updatedFill)
 						for _, loading := range []bool{false, true} {
-							disabled, busy = !loading, loading
+							disabled.Set(!loading)
+							busy.Set(loading)
 							r.Frame()
 							before := r.Image().RGBAAt(int(x), int(fillY))
-							r.Press(x, y)
-							r.Release(x, y)
+							r.Press(ui.Point{X: x, Y: y}, 0)
+							r.Release(ui.Point{X: x, Y: y})
 							r.Key(0, ui.KeyEnter)
 							pixel("disabled/busy fill", fillY, before)
 							if calls != 2 {
@@ -174,7 +179,7 @@ func TestActionVariantCustomColors(t *testing.T) {
 	}
 }
 
-func colorOver(bg color.RGBA, fg ui.Color) color.RGBA {
+func colorOver(bg color.RGBA, fg s.Color) color.RGBA {
 	a := float32(fg.A) / 255
 	channel := func(b, f uint8) uint8 { return uint8(float32(b)*(1-a) + float32(f)*a + .5) }
 	return color.RGBA{R: channel(bg.R, fg.R), G: channel(bg.G, fg.G), B: channel(bg.B, fg.B), A: 255}

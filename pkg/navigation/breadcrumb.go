@@ -2,13 +2,14 @@ package navigation
 
 import (
 	"errors"
-	"fmt"
-	"hash/fnv"
 	"net/url"
+	"slices"
 	"strconv"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/linkevent"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -23,7 +24,7 @@ type BreadcrumbItem struct {
 	Icon                         *ui.SVG
 	Disabled                     bool
 	// Content replaces this crumb's non-interactive visual content.
-	Content func(*ui.Context)
+	Content func()
 }
 
 type BreadcrumbProps struct {
@@ -31,8 +32,12 @@ type BreadcrumbProps struct {
 	// MaxItems collapses middle ancestors, retaining the first and current
 	// crumb. Values below three are raised to three when collapsing is needed.
 	MaxItems                 int
-	Separator                func(*ui.Context)
+	MaxItemsSource           func() int
+	ItemsSource              func() []BreadcrumbItem
+	Separator                func()
 	OnSelect                 func(BreadcrumbItem)
+	OnError                  func(error)
+	Router                   *ui.Router
 	MenuWidth, MenuMaxHeight float32
 }
 
@@ -40,50 +45,35 @@ type breadcrumbKey struct {
 	kind uint8
 	id   string
 }
-type breadcrumbState struct {
-	open            bool
-	menu            desktop.MenuState
-	stamp, revision uint64
+
+// Breadcrumb builds a navigation trail of native links.
+func Breadcrumb(items []BreadcrumbItem) ui.Element {
+	root, _ := breadcrumb(nil, "", items, BreadcrumbProps{}, false)
+	return root
 }
 
-// Breadcrumb retains the simple event-returning API. URL ancestors use actual
-// native Links; the current crumb is an inert current-page link.
-func Breadcrumb(c *ui.Context, items []BreadcrumbItem) string {
-	chosen, _ := breadcrumb(c, nil, "", items, BreadcrumbProps{}, false)
-	return chosen
-}
-
-// BreadcrumbWith uses an explicit independent shadcn Flyout for overflow.
-// A result/callback is delivered once in the current parent frame, after
-// checking it against the current items, so stale routes cannot navigate.
-func BreadcrumbWith(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbItem, p BreadcrumbProps) (string, error) {
+func BreadcrumbWith(h *desktop.Host, key string, items []BreadcrumbItem, p BreadcrumbProps) (ui.Element, error) {
 	if key == "" {
-		return "", errors.New("navigation: BreadcrumbWith needs a stable key")
+		return ui.Element{}, errors.New("navigation: BreadcrumbWith needs a stable key")
 	}
-	return breadcrumb(c, h, key, items, p, false)
+	return breadcrumb(h, key, items, p, false)
 }
 
-// NativeBreadcrumbWith uses the OS menu adapter for overflow; crumb styling
-// remains the same. It does not require a Host or paint a parent menu fallback.
-func NativeBreadcrumbWith(c *ui.Context, key string, items []BreadcrumbItem, p BreadcrumbProps) (string, error) {
+func NativeBreadcrumbWith(key string, items []BreadcrumbItem, p BreadcrumbProps) (ui.Element, error) {
 	if key == "" {
-		return "", errors.New("navigation: NativeBreadcrumbWith needs a stable key")
+		return ui.Element{}, errors.New("navigation: NativeBreadcrumbWith needs a stable key")
 	}
-	return breadcrumb(c, nil, key, items, p, true)
+	return breadcrumb(nil, key, items, p, true)
 }
 
-func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbItem, p BreadcrumbProps, native bool) (string, error) {
-	if c == nil || !c.Valid() {
-		return "", errors.New("navigation: Breadcrumb needs a live context")
-	}
-	t := theme.TokensOf(c)
-	style := routeStyleOf(t.Style)
-	root := breadcrumbNav(c, p.Label)
-	if key != "" {
-		root.Key(breadcrumbKey{0, key})
-	}
-	s := ui.Local(root, "breadcrumb", func() breadcrumbState { return breadcrumbState{} })
-	ids := make([]string, len(items))
+type breadcrumbModel struct {
+	items                  []BreadcrumbItem
+	ids                    []string
+	hiddenStart, hiddenEnd int
+}
+
+func breadcrumbItems(items []BreadcrumbItem, limit int) breadcrumbModel {
+	model := breadcrumbModel{items: slices.Clone(items), ids: make([]string, len(items)), hiddenStart: -1, hiddenEnd: -1}
 	occurrences := map[string]int{}
 	for i, item := range items {
 		id := "index:" + strconv.Itoa(i)
@@ -92,158 +82,205 @@ func breadcrumb(c *ui.Context, h *desktop.Host, key string, items []BreadcrumbIt
 			occurrences[item.Key]++
 			id = "key:" + strconv.Quote(item.Key) + ":" + strconv.Itoa(ordinal)
 		}
-		ids[i] = id
+		model.ids[i] = id
 	}
-	hash := fnv.New64a()
-	fmt.Fprint(hash, p.MaxItems, root.IsDisabled())
-	for i, item := range items {
-		fmt.Fprintf(hash, "%q/%q/%q/%q/%t/%p;", ids[i], item.Label, item.Description, item.URL, item.Disabled, item.Icon)
+	if limit > 0 && len(items) > max(3, limit) {
+		model.hiddenStart = 1
+		model.hiddenEnd = len(items) - (max(3, limit) - 2)
 	}
-	if stamp := hash.Sum64(); stamp != s.stamp {
-		s.stamp = stamp
-		s.revision++
-	}
-	hiddenStart, hiddenEnd := -1, -1
-	if p.MaxItems > 0 && len(items) > max(3, p.MaxItems) {
-		hiddenStart = 1
-		hiddenEnd = len(items) - (max(3, p.MaxItems) - 2)
-	}
-	if hiddenStart < 0 {
-		s.open = false
-	}
-	if root.IsDisabled() {
-		s.open = false
-	}
-	var resultErr error
-	chosen := ""
-	activate := func(id string, route bool) {
-		for i, item := range items {
-			if ids[i] != id || i == len(items)-1 || item.Disabled || root.IsDisabled() {
-				continue
-			}
-			chosen = item.Key
-			if route && item.URL != "" {
-				breadcrumbNavigate(c, item.URL)
-			}
-			if p.OnSelect != nil {
-				p.OnSelect(item)
-			}
-			root.SetChanged()
-			c.Invalidate()
-			break
-		}
-	}
-	root.Children(func() {
-		BreadcrumbList(c, func(c *ui.Context) {
-			first := true
-			separator := func() {
-				if first {
-					first = false
-					return
-				}
-				BreadcrumbSeparator(c, p.Separator)
-			}
-			for i, item := range items {
-				if i == hiddenStart {
-					separator()
-					ellipsisLabel := p.EllipsisLabel
-					if ellipsisLabel == "" {
-						ellipsisLabel = "Show breadcrumb ancestors"
-					}
-					menuItems := make([]overlay.MenuItem, 0, hiddenEnd-hiddenStart)
-					for n := hiddenStart; n < hiddenEnd; n++ {
-						it := items[n]
-						menuItems = append(menuItems, overlay.MenuItem{Key: ids[n], Label: it.Label, Disabled: it.Disabled, Icon: it.Icon})
-					}
-					var menuChoice string
-					ui.Box(c).Key(breadcrumbKey{1, "overflow"}).Role(ui.RoleListItem).Children(func() {
-						renderTrigger := func(trigger ui.Element) {
-							motion.ApplyTransition(c, trigger.Label(ellipsisLabel).Size(style.crumbEllipsis, style.crumbEllipsis).Radius(t.RadiusSM()).TextColor(t.MutedForeground))
-							if trigger.Hovered() {
-								trigger.TextColor(t.Foreground)
-							}
-							trigger.Center().Children(func() { BreadcrumbEllipsis(c) })
-						}
-						if native {
-							menuChoice, resultErr = desktop.NativeMenu(c, overlay.MenuProps{Items: menuItems}, renderTrigger)
-						} else {
-							trigger := ui.ButtonBase(c)
-							renderTrigger(trigger)
-							menuChoice, resultErr = desktop.Menu(c, h, "breadcrumb-overflow:"+key, trigger, &s.open, &s.menu, desktop.MenuProps{Items: menuItems, Label: ellipsisLabel, Width: p.MenuWidth, MaxHeight: p.MenuMaxHeight, Revision: s.revision})
-						}
-					})
-					if menuChoice != "" {
-						activate(menuChoice, true)
-					}
-				}
-				if hiddenStart >= 0 && i >= hiddenStart && i < hiddenEnd {
-					continue
-				}
-				separator()
-				current := i == len(items)-1
-				BreadcrumbListItem(c.Key(breadcrumbKey{2, ids[i]}), func(c *ui.Context) {
-					if current {
-						ui.Row(c).Gap(style.crumbItemGap).MinWidth(0).Role(ui.RoleLink).Label(item.Label).Description(item.Description).
-							Current(ui.CurrentPage).Disabled(true).DimDisabled(false).TextColor(t.Foreground).FontWeight(400).Children(func() {
-							ui.Row(c).Gap(style.crumbItemGap).MinWidth(0).AccessHidden(true).Children(func() { breadcrumbVisual(c, item) })
-						})
-						return
-					}
-					region := motion.ApplyTransition(c, ui.Row(c).MinWidth(0).AlignItems(ui.Center))
-					var target ui.Element
-					region.Children(func() {
-						if item.URL != "" {
-							target = ui.Link(c, "", item.URL)
-						} else {
-							target = ui.ButtonBase(c)
-						}
-						target.Absolute().Fill().Label(item.Label).Description(item.Description).Disabled(item.Disabled).Background(ui.Transparent).FocusRing(false).Cursor(ui.CursorPointer)
-						ui.Row(c).Gap(style.crumbItemGap).MinWidth(0).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() { breadcrumbVisual(c, item) })
-					})
-					if !target.IsDisabled() && target.Hovered() {
-						region.TextColor(t.Foreground)
-					}
-					if target.FocusVisible() {
-						region.Shadow(0, 0, 0, 2, t.Ring.Alpha(.5)).Radius(t.RadiusSM())
-					}
-					if item.Disabled {
-						region.Opacity(.5)
-					}
-					if target.Clicked() && !target.IsDisabled() {
-						activate(ids[i], false)
-					}
-				})
-			}
-		})
-	})
-	return chosen, resultErr
+	return model
 }
 
-func breadcrumbVisual(c *ui.Context, item BreadcrumbItem) {
+func breadcrumb(h *desktop.Host, key string, items []BreadcrumbItem, p BreadcrumbProps, native bool) (ui.Element, error) {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	style := func() routeStyle { return routeStyleOf(tokens().Style) }
+	root := breadcrumbNav(p.Label)
+	if key != "" {
+		root.Key(breadcrumbKey{0, key})
+	}
+	model := ui.NewMemoFunc(func() breadcrumbModel {
+		current, limit := items, p.MaxItems
+		if p.ItemsSource != nil {
+			current = p.ItemsSource()
+		}
+		if p.MaxItemsSource != nil {
+			limit = p.MaxItemsSource()
+		}
+		return breadcrumbItems(current, limit)
+	}, nil)
+	activate := func(id string, route bool) {
+		if !root.Valid() {
+			return
+		}
+		current := model.Get()
+		i := slices.Index(current.ids, id)
+		if i < 0 || i == len(current.items)-1 || current.items[i].Disabled {
+			return
+		}
+		item := current.items[i]
+		if route && item.URL != "" {
+			navigateURL(p.Router, c, item.URL)
+		}
+		if p.OnSelect != nil {
+			p.OnSelect(item)
+		}
+		root.SetChanged()
+	}
+	menuItems := func() []overlay.MenuItem {
+		current := model.Get()
+		if current.hiddenStart < 0 {
+			return nil
+		}
+		menu := make([]overlay.MenuItem, 0, current.hiddenEnd-current.hiddenStart)
+		for n := current.hiddenStart; n < current.hiddenEnd; n++ {
+			item := current.items[n]
+			menu = append(menu, overlay.MenuItem{Key: current.ids[n], Label: item.Label, Disabled: item.Disabled, Icon: item.Icon})
+		}
+		return menu
+	}
+	const overflow = "overflow"
+	visible := func() []string {
+		current := model.Get()
+		if current.hiddenStart < 0 {
+			return current.ids
+		}
+		ids := make([]string, 0, 2+len(current.ids)-current.hiddenEnd)
+		ids = append(ids, current.ids[:current.hiddenStart]...)
+		ids = append(ids, overflow)
+		return append(ids, current.ids[current.hiddenEnd:]...)
+	}
+	var resultErr error
+	root.Children(func() {
+		BreadcrumbList(func() {
+			ui.For(visible, func(id string) string { return id }, func(id string) {
+				ui.Show(func() bool { return len(model.Get().ids) > 0 && model.Get().ids[0] != id }, func() {
+					BreadcrumbSeparator(p.Separator)
+				})
+				if id == overflow {
+					label := p.EllipsisLabel
+					if label == "" {
+						label = "Show breadcrumb ancestors"
+					}
+					BreadcrumbListItem(func() {
+						render := func(trigger ui.Element) {
+							motion.ApplyTransition(trigger.Label(label).Style(mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center),
+								mygostyle.Dynamic(func() mygostyle.Attr {
+									size, t := style().crumbEllipsis, tokens()
+									return mygostyle.Of(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(t.RadiusSM()),
+										mygostyle.TextColor(t.MutedForeground), mygostyle.Hover(mygostyle.TextColor(t.Foreground)))
+								}))).Children(func() { BreadcrumbEllipsis() })
+						}
+						if native {
+							desktop.NativeMenu(overlay.MenuProps{ItemsSource: menuItems, OnChoose: func(id string) { activate(id, true) }}, render)
+							return
+						}
+						trigger := ui.ButtonBase()
+						render(trigger)
+						choose := func(id string) { c.Post(func() { activate(id, true) }) }
+						err := desktop.Menu(h, "breadcrumb-overflow:"+key, trigger, ui.NewSignal(false), &desktop.MenuState{},
+							desktop.MenuProps{ItemsSource: menuItems, Label: label, Width: p.MenuWidth, MaxHeight: p.MenuMaxHeight,
+								OnChoose: choose, OnError: p.OnError})
+						if err != nil {
+							resultErr = err
+						}
+					})
+					return
+				}
+				read := func() BreadcrumbItem {
+					current := model.Get()
+					if index := slices.Index(current.ids, id); index >= 0 {
+						return current.items[index]
+					}
+					return BreadcrumbItem{Disabled: true}
+				}
+				last := func() bool {
+					current := model.Get()
+					return len(current.ids) > 0 && current.ids[len(current.ids)-1] == id
+				}
+				BreadcrumbListItem(func() { breadcrumbItemControl(read, last, func() { activate(id, false) }) })
+			})
+		})
+	})
+	return root, resultErr
+}
+
+func breadcrumbItemControl(read func() BreadcrumbItem, current func() bool, activate func()) {
+	tokens := theme.TokensReader()
+	gap := func() float32 { return routeStyleOf(tokens().Style).crumbItemGap }
+	label := func() string { return read().Label }
+	description := func() string { return read().Description }
+	disabled := func() bool { return current() || read().Disabled }
+	region := motion.ApplyTransition(ui.Row().Role(ui.RoleNone).Style(mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center)))
+	var target ui.Element
+	region.Children(func() {
+		type destination struct {
+			url     string
+			current bool
+		}
+		ui.DynamicOn(func() destination { return destination{read().URL, current()} }, func(next destination) {
+			restore := target.Focused()
+			switch {
+			case next.current:
+				target = ui.Box().Role(ui.RoleLink).Current(ui.CurrentPage)
+			case next.url != "":
+				target = ui.Link("", next.url)
+				linkevent.Observe(target, activate)
+			default:
+				target = ui.ButtonBase().OnClick(activate)
+			}
+			target.Label(label).Description(description).Disabled(disabled).DimDisabled(false).FocusRing(false).
+				Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(mygostyle.Transparent))
+			if !next.current {
+				target.Style(mygostyle.Cursor(mygostyle.CursorPointer))
+			}
+			target.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+				t := tokens()
+				return mygostyle.FocusVisible(mygostyle.Radius(t.RadiusSM()), mygostyle.Shadow(mygostyle.BoxShadow{Spread: 2, Color: t.Ring.Alpha(.5)}))
+			}))
+			if restore && !disabled() {
+				target.Focus()
+			}
+		})
+		ui.Row().Style(mygostyle.Gap(gap), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center)).
+			IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
+			ui.Dynamic(func() { breadcrumbVisual(read()) })
+		})
+	})
+	region.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		if current() {
+			return mygostyle.Of(mygostyle.TextColor(t.Foreground), mygostyle.FontWeight(400))
+		}
+		if disabled() {
+			return mygostyle.Opacity(.5)
+		}
+		return mygostyle.Hover(mygostyle.TextColor(t.Foreground))
+	}))
+}
+
+func breadcrumbVisual(item BreadcrumbItem) {
 	if item.Content != nil {
-		item.Content(c)
+		item.Content()
 		return
 	}
 	if item.Icon != nil {
-		ui.Icon(c, item.Icon).Size(14, 14).AccessHidden(true)
+		ui.Icon(item.Icon).Style(mygostyle.Width(14), mygostyle.Height(14)).AccessHidden(true)
 	}
-	breadcrumbText(c, item.Label)
+	breadcrumbText(item.Label)
 }
 
-func breadcrumbText(c *ui.Context, label string) ui.Element {
-	style := routeStyleOf(theme.TokensOf(c).Style)
+func breadcrumbText(label string) ui.Element {
+	c := ui.Current()
+	style := routeStyleOf(theme.TokensOf().Style)
 	visible := label
 	if style.crumbUppercase {
 		visible = cases.Upper(language.Make(c.Locale())).String(label)
 	}
-	return style.crumbTypography(c, ui.Text(c, visible).Label(label).MinWidth(0))
+	return style.crumbTypography(ui.Text(visible).Label(label).Style(mygostyle.MinWidth(0)))
 }
 
-func breadcrumbNavigate(c *ui.Context, target string) {
-	navigateURL(c.Router(), c.Services(), target)
-}
-
-func navigateURL(router *ui.Router, services ui.Services, target string) {
+func navigateURL(router *ui.Router, context *ui.Context, target string) {
 	if target == "" {
 		return
 	}
@@ -252,50 +289,53 @@ func navigateURL(router *ui.Router, services ui.Services, target string) {
 		router.Push(target)
 		return
 	}
-	services.OpenURL(target)
+	context.OpenURL(target)
 }
 
 // BreadcrumbNav and the compound helpers support custom native compositions.
 // Content callbacks build in their actual container; empty content never leaves
 // a pending Context.Key for a following sibling.
-func BreadcrumbNav(c *ui.Context, label string, content func(*ui.Context)) ui.Element {
-	return breadcrumbNav(c, label).Children(func() {
+func BreadcrumbNav(label string, content func()) ui.Element {
+	return breadcrumbNav(label).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func breadcrumbNav(c *ui.Context, label string) ui.Element {
+func breadcrumbNav(label string) ui.Element {
 	if label == "" {
 		label = "Breadcrumb"
 	}
-	return ui.Row(c).MinWidth(0).MaxWidthPercent(100).Role(ui.RoleNavigation).Label(label)
+	return ui.Row().Style(mygostyle.MinWidth(0), mygostyle.MaxWidth(mygostyle.Percent(100))).Role(ui.RoleNavigation).Label(label)
 }
 
-func BreadcrumbList(c *ui.Context, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(c)
+func BreadcrumbList(content func()) ui.Element {
+	c := ui.Current()
+	t := theme.TokensOf()
 	style := routeStyleOf(t.Style)
-	gap := style.crumbWideGap
-	width, _ := c.Size()
-	if width < 640 {
-		gap = style.crumbGap
+	size := c.Size()
+	gap := func() float32 {
+		if size.Get().Width < 640 {
+			return style.crumbGap
+		}
+		return style.crumbWideGap
 	}
-	return style.crumbTypography(c, ui.Row(c).MinWidth(0).MaxWidthPercent(100).Wrap().Gap(gap).AlignItems(ui.Center)).
-		TextColor(t.MutedForeground).Role(ui.RoleList).Children(func() {
+	return style.crumbTypography(ui.Row().Style(mygostyle.MinWidth(0), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Wrap(true), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center))).
+		Style(mygostyle.TextColor(t.MutedForeground)).Role(ui.RoleList).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
 // BreadcrumbListItem wraps a link, a current page or a custom native control
 // in the breadcrumb's list semantics.
-func BreadcrumbListItem(c *ui.Context, content func(*ui.Context)) ui.Element {
-	style := routeStyleOf(theme.TokensOf(c).Style)
-	item := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Gap(style.crumbItemGap).AlignItems(ui.Center).Role(ui.RoleListItem)
+func BreadcrumbListItem(content func()) ui.Element {
+	style := routeStyleOf(theme.TokensOf().Style)
+	item := ui.Row().Style(mygostyle.MinWidth(0), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Gap(style.crumbItemGap), mygostyle.Align(mygostyle.Center)).Role(ui.RoleListItem)
 	if content != nil {
-		item.Children(func() { content(c) })
+		item.Children(func() { content() })
 	}
 	return item
 }
@@ -303,51 +343,47 @@ func BreadcrumbListItem(c *ui.Context, content func(*ui.Context)) ui.Element {
 // BreadcrumbLink returns the visual container; an optional Handle binds its
 // actual native Link. MyGo's text Link always underlines on hover, so keeping
 // its empty target separate preserves shadcn's color-only hover appearance.
-func BreadcrumbLink(c *ui.Context, label, url string, handle ...*ui.Handle) ui.Element {
-	t := theme.TokensOf(c)
-	root := motion.ApplyTransition(c, ui.Row(c).MinWidth(0).TextColor(t.MutedForeground).Role(ui.RoleNone))
+func BreadcrumbLink(label, url string, handle ...*ui.Element) ui.Element {
+	t := theme.TokensOf()
+	root := motion.ApplyTransition(ui.Row().Style(mygostyle.MinWidth(0), mygostyle.TextColor(t.MutedForeground)).Role(ui.RoleNone))
 	var target ui.Element
 	root.Children(func() {
-		target = ui.Link(c, "", url).Label(label).Absolute().Fill().FocusRing(false)
+		target = ui.Link("", url).Label(label).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).FocusRing(false)
 		if len(handle) > 0 && handle[0] != nil {
-			target.Bind(handle[0])
+			target.Ref(handle[0])
 		}
-		breadcrumbText(c, label).IgnoreInput(true).AccessHidden(true)
+		breadcrumbText(label).IgnoreInput(true).AccessHidden(true)
 	})
-	if target.Hovered() {
-		root.TextColor(t.Foreground)
-	}
-	if target.FocusVisible() {
-		root.Radius(t.RadiusSM()).Shadow(0, 0, 0, 2, t.Ring.Alpha(.5))
-	}
-	if target.Clicked() {
-		root.SetChanged()
-	}
+	root.Style(mygostyle.Hover(mygostyle.TextColor(t.Foreground)),
+		mygostyle.When(target.FocusVisible, mygostyle.Radius(t.RadiusSM()), mygostyle.Shadow(mygostyle.BoxShadow{Spread: 2, Color: t.Ring.Alpha(.5)})))
+	linkevent.Observe(target, func() { root.SetChanged() })
 	return root
 }
 
-func BreadcrumbPage(c *ui.Context, label string) ui.Element {
-	return breadcrumbText(c, label).FontWeight(400).TextColor(theme.TokensOf(c).Foreground).
+func BreadcrumbPage(label string) ui.Element {
+	return breadcrumbText(label).Style(mygostyle.FontWeight(400), mygostyle.TextColor(theme.TokensOf().Foreground)).
 		Role(ui.RoleLink).Current(ui.CurrentPage).Disabled(true).DimDisabled(false)
 }
 
-func BreadcrumbSeparator(c *ui.Context, content ...func(*ui.Context)) ui.Element {
-	return ui.Box(c).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
+func BreadcrumbSeparator(content ...func()) ui.Element {
+	c := ui.Current()
+	return ui.Box().Style(mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
 		if len(content) > 0 && content[0] != nil {
-			content[0](c)
+			content[0]()
 			return
 		}
-		angle := float32(-90)
-		if c.Direction() == ui.RightToLeft {
-			angle = -angle
-		}
-		indicator.ChevronDown(c).Size(14, 14).FontSize(14).Rotate(angle)
+		indicator.ChevronDown().Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.FontSize(14), mygostyle.Rotate(func() float32 {
+			if c.Direction() == ui.RightToLeft {
+				return 90
+			}
+			return -90
+		}))
 	})
 }
 
-func BreadcrumbEllipsis(c *ui.Context) ui.Element {
-	style := routeStyleOf(theme.TokensOf(c).Style)
-	return ui.Box(c).Size(style.crumbEllipsis, style.crumbEllipsis).Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
-		ui.Icon(c, outlined.MoreHoriz()).Size(style.crumbDots, style.crumbDots)
+func BreadcrumbEllipsis() ui.Element {
+	style := routeStyleOf(theme.TokensOf().Style)
+	return ui.Box().Style(mygostyle.Width(style.crumbEllipsis), mygostyle.Height(style.crumbEllipsis), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
+		ui.Icon(outlined.MoreHoriz()).Style(mygostyle.Width(style.crumbDots), mygostyle.Height(style.crumbDots))
 	})
 }

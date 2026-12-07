@@ -7,17 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestMessageSourceContentKeepsFullAvailableWidth(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			Message(c, MessageProps{}, func() {
-				Bubble(c, BubbleProps{}, func() { ui.Text(c, strings.Repeat("Native message ", 30)) }).Role(ui.RoleGroup).Label("Face")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			Message(MessageProps{}, func() {
+				Bubble(BubbleProps{}, func() { ui.Text(strings.Repeat("Native message ", 30)) }).Role(ui.RoleGroup).Label("Face")
 			})
 		})
 	}, 400, 500)
@@ -30,17 +31,17 @@ func TestMessageSourceContentKeepsFullAvailableWidth(t *testing.T) {
 func TestMessageReversePreservesSourceVisualAndKeyboardOrderInRTL(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			draft := ""
+			draft := ui.NewSignal("")
 			calls := 0
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Padding(20).Children(func() {
-					MessageWith(c, MessageProps{Align: End, Label: "End message"}, MessageSlots{Avatar: func(child *ui.Context) { control.Button(child, "Avatar action", control.ButtonProps{}).Size(32, 32) }, Content: func(child *ui.Context) {
-						control.Input(child, &draft, control.InputProps{Label: "Message draft"}).Width(180)
-					}, Footer: func(child *ui.Context) {
-						if control.Button(child, "Copy", control.ButtonProps{Size: control.ExtraSmall}).Clicked() {
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+					MessageWith(MessageProps{Align: End, Label: "End message"}, MessageSlots{Avatar: func() { control.Button("Avatar action", control.ButtonProps{}).Style(s.Width(32), s.Height(32)) }, Content: func() {
+						control.Input(draft, control.InputProps{Label: "Message draft"}).Style(s.Width(180))
+					}, Footer: func() {
+						control.Button("Copy", control.ButtonProps{Size: control.ExtraSmall}).OnClick(func() {
 							calls++
-						}
+						})
 					}})
 				})
 			}, 400, 220)
@@ -63,7 +64,7 @@ func TestMessageReversePreservesSourceVisualAndKeyboardOrderInRTL(t *testing.T) 
 				t.Fatal("native Tab did not reach footer after content")
 			}
 			r.Key(0, ui.KeySpace)
-			if draft != "typed" || calls != 1 {
+			if draft.Get() != "typed" || calls != 1 {
 				t.Fatal("message composition lost actual native input/actions")
 			}
 		})
@@ -71,15 +72,15 @@ func TestMessageReversePreservesSourceVisualAndKeyboardOrderInRTL(t *testing.T) 
 }
 
 func TestMessageContentAlignsOnlyDeclaredSlotsAndRestoresBubbleScope(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			MessageWith(c, MessageProps{Align: End}, MessageSlots{Content: func(child *ui.Context) {
-				ui.Box(child).Size(40, 20).Role(ui.RoleImage).Label("Raw child")
-				MessageSlot(child, ui.Box(child).Size(40, 20).Role(ui.RoleImage).Label("Slot child"))
-				Bubble(child, BubbleProps{}, func() { ui.Text(child, "Scoped") }).Role(ui.RoleGroup).Label("Scoped bubble")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			MessageWith(MessageProps{Align: End}, MessageSlots{Content: func() {
+				ui.Box().Style(s.Width(40), s.Height(20)).Role(ui.RoleImage).Label("Raw child")
+				MessageSlot(ui.Box().Style(s.Width(40), s.Height(20)).Role(ui.RoleImage).Label("Slot child"))
+				Bubble(BubbleProps{}, func() { ui.Text("Scoped") }).Role(ui.RoleGroup).Label("Scoped bubble")
 			}})
-			Bubble(c, BubbleProps{}, func() { ui.Text(c, "Outside") }).Role(ui.RoleGroup).Label("Outside bubble")
+			Bubble(BubbleProps{}, func() { ui.Text("Outside") }).Role(ui.RoleGroup).Label("Outside bubble")
 		})
 	}, 400, 240)
 	raw := bubbleNode(t, r, ui.RoleImage, "Raw child").Bounds
@@ -94,9 +95,9 @@ func TestMessageContentAlignsOnlyDeclaredSlotsAndRestoresBubbleScope(t *testing.
 func TestMessageHeaderFooterSourcePaddingAndGhostDeclaration(t *testing.T) {
 	for _, ghost := range []bool{false, true} {
 		t.Run(fmt.Sprint(ghost), func(t *testing.T) {
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				MessageWith(c, MessageProps{Ghost: ghost}, MessageSlots{Header: func(child *ui.Context) { ui.Text(child, "Header") }, Content: func(child *ui.Context) { ui.Box(child).Height(40) }, Footer: func(child *ui.Context) { ui.Text(child, "Footer") }})
+			r := ui.NewTester(func() {
+				theme.Apply()
+				MessageWith(MessageProps{Ghost: ghost}, MessageSlots{Header: func() { ui.Text("Header") }, Content: func() { ui.Box().Style(s.Height(40)) }, Footer: func() { ui.Text("Footer") }})
 			}, 400, 240)
 			header := bubbleNode(t, r, ui.RoleText, "Header").Bounds
 			footer := bubbleNode(t, r, ui.RoleText, "Footer").Bounds
@@ -115,16 +116,16 @@ func TestMessageHeaderFooterSourcePaddingAndGhostDeclaration(t *testing.T) {
 }
 
 func TestMessageEmptyAvatarReservesSourceWidthAndGroupGap(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		MessageGroup(c, func(group *ui.Context) {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		MessageGroup(func() {
 			for i := 0; i < 2; i++ {
-				MessageWith(group.Key(i), MessageProps{Label: fmt.Sprintf("Row %d", i)}, MessageSlots{Avatar: func(child *ui.Context) {
+				MessageWith(MessageProps{Label: fmt.Sprintf("Row %d", i)}, MessageSlots{Avatar: func() {
 					if i == 1 {
-						ui.Box(child).Size(32, 32)
+						ui.Box().Style(s.Width(32), s.Height(32))
 					}
-				}, Content: func(child *ui.Context) {
-					Bubble(child, BubbleProps{}, func() { ui.Text(child, "Text") }).Role(ui.RoleGroup).Label(fmt.Sprintf("Face %d", i))
+				}, Content: func() {
+					Bubble(BubbleProps{}, func() { ui.Text("Text") }).Role(ui.RoleGroup).Label(fmt.Sprintf("Face %d", i))
 				}})
 			}
 		})
@@ -140,20 +141,20 @@ func TestMessageEmptyAvatarReservesSourceWidthAndGroupGap(t *testing.T) {
 
 func TestMessageKeyedPrependAndEmptyHeaderKeepNativeIMEAndSelection(t *testing.T) {
 	prepend, header := false, false
-	draft := "draft"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		MessageGroup(c, func(group *ui.Context) {
+	draft := ui.NewSignal("draft")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		MessageGroup(func() {
 			if prepend {
-				Message(group, MessageProps{Key: "earlier"}, func() { ui.Text(group, "Earlier") })
+				Message(MessageProps{Key: "earlier"}, func() { ui.Text("Earlier") })
 			}
-			slots := MessageSlots{Content: func(child *ui.Context) {
-				control.Input(child, &draft, control.InputProps{Label: "Stable draft"}).Width(180)
+			slots := MessageSlots{Content: func() {
+				control.Input(draft, control.InputProps{Label: "Stable draft"}).Style(s.Width(180))
 			}}
 			if header {
-				slots.Header = func(*ui.Context) {}
+				slots.Header = func() {}
 			}
-			MessageWith(group, MessageProps{Key: "live"}, slots)
+			MessageWith(MessageProps{Key: "live"}, slots)
 		})
 	}, 400, 240)
 	if err := r.Click("Stable draft"); err != nil {
@@ -163,30 +164,30 @@ func TestMessageKeyedPrependAndEmptyHeaderKeepNativeIMEAndSelection(t *testing.T
 	prepend, header = true, true
 	r.Frame()
 	r.Type("replacement")
-	if draft != "replacement" || !r.Focused("Stable draft") {
+	if draft.Get() != "replacement" || !r.Focused("Stable draft") {
 		t.Fatal("keyed prepend/header changed native editor identity or selection")
 	}
 	r.Compose("文", 1)
 	header = false
 	r.Frame()
 	r.Type("文")
-	if draft != "replacement文" {
-		t.Fatalf("empty slot toggle lost native IME composition: %q", draft)
+	if draft.Get() != "replacement文" {
+		t.Fatalf("empty slot toggle lost native IME composition: %q", draft.Get())
 	}
 }
 
 func TestMessageCompoundPreservesNativeFontAndSemanticMetadata(t *testing.T) {
 	render := func(message bool) *ui.Tester {
-		return ui.NewTester(func(c *ui.Context) {
+		return ui.NewTester(func() {
 			tokens := theme.Light()
-			tokens.MutedForeground = ui.RGB(20, 80, 150)
+			tokens.MutedForeground = s.RGB(20, 80, 150)
 			native := tokens.Theme()
 			native.Font = "monospace"
-			ui.Themed(c, native).Fill().FontWeight(700).Children(func() {
+			ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.FontWeight(700)).Children(func() {
 				if message {
-					MessageWith(c, MessageProps{}, MessageSlots{Header: func(child *ui.Context) { ui.Text(child, "Metadata") }})
+					MessageWith(MessageProps{}, MessageSlots{Header: func() { ui.Text("Metadata") }})
 				} else {
-					ui.Row(c).PaddingX(12).FontSize(12).LineHeight(4.0 / 3).FontWeight(500).TextColor(tokens.MutedForeground).Children(func() { ui.Text(c, "Metadata") })
+					ui.Row().Style(s.Padding(0, 12, 0, 12), s.FontSize(12), s.LineHeight(4.0/3), s.FontWeight(500), s.TextColor(tokens.MutedForeground)).Children(func() { ui.Text("Metadata") })
 				}
 			})
 		}, 400, 140)
@@ -199,12 +200,12 @@ func TestMessageCompoundPreservesNativeFontAndSemanticMetadata(t *testing.T) {
 
 func TestMessageNativeAttachmentSlotAndFooterURLRemainRealActions(t *testing.T) {
 	opened := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		MessageWith(c, MessageProps{Align: End, Label: "Files"}, MessageSlots{Content: func(child *ui.Context) {
-			MessageSlot(child, Attachment(child, AttachmentProps{Name: "report.pdf", SizeBytes: 1024, OnOpen: func() { opened++ }})).Role(ui.RoleGroup).Label("Attached file")
-		}, Footer: func(child *ui.Context) { ui.Link(child, "Open details", "https://example.com/message") }})
-	}, 500, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		MessageWith(MessageProps{Align: End, Label: "Files"}, MessageSlots{Content: func() {
+			MessageSlot(Attachment(AttachmentProps{Name: "report.pdf", SizeBytes: 1024, OnOpen: func() { opened++ }})).Role(ui.RoleGroup).Label("Attached file")
+		}, Footer: func() { ui.Link("Open details", "https://example.com/message") }})
+	}, 500, 220, ui.TesterOptions{ReduceMotion: true})
 	file := bubbleNode(t, r, ui.RoleGroup, "Attached file").Bounds
 	if math.Abs(float64(file.X+file.W-500)) > .1 {
 		t.Fatalf("declared attachment slot did not inherit source end alignment: %v", file)
@@ -224,10 +225,10 @@ func TestMessageNativeAttachmentSlotAndFooterURLRemainRealActions(t *testing.T) 
 }
 
 func TestMessageCustomRootChildrenAvoidAutomaticContentAssembly(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		MessageWith(c, MessageProps{Sender: "Semantic sender", Label: "Raw message"}, MessageSlots{Children: func(child *ui.Context) {
-			ui.Row(child).FillWidth().Height(20).Role(ui.RoleStatus).Label("Checking logs")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		MessageWith(MessageProps{Sender: "Semantic sender", Label: "Raw message"}, MessageSlots{Children: func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(20)).Role(ui.RoleStatus).Label("Checking logs")
 		}})
 	}, 400, 180)
 	message := bubbleNode(t, r, ui.RoleArticle, "Raw message").Bounds
@@ -238,9 +239,9 @@ func TestMessageCustomRootChildrenAvoidAutomaticContentAssembly(t *testing.T) {
 }
 
 func TestMessageContentUsesNativeSelectableText(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		MessageWith(c, MessageProps{}, MessageSlots{Content: func(child *ui.Context) { ui.Text(child, "Selectable native transcript").Selectable() }})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		MessageWith(MessageProps{}, MessageSlots{Content: func() { ui.Text("Selectable native transcript").Selectable() }})
 	}, 400, 180)
 	if err := r.Click("Selectable native transcript"); err != nil {
 		t.Fatal(err)
@@ -253,10 +254,10 @@ func TestMessageContentUsesNativeSelectableText(t *testing.T) {
 }
 
 func TestMessageSourceFooterMovesAvatarUp32DIP(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			Message(c, MessageProps{Sender: "Sofia", Avatar: func() { ui.Box(c).Size(32, 32).Role(ui.RoleImage).Label("Avatar") }, Footer: func() { ui.Text(c, "Delivered") }}, func() { ui.Box(c).Size(150, 70) }).Label("Message")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			Message(MessageProps{Sender: "Sofia", Avatar: func() { ui.Box().Style(s.Width(32), s.Height(32)).Role(ui.RoleImage).Label("Avatar") }, Footer: func() { ui.Text("Delivered") }}, func() { ui.Box().Style(s.Width(150), s.Height(70)) }).Label("Message")
 		})
 	}, 400, 240)
 	message := bubbleNode(t, r, ui.RoleArticle, "Message")

@@ -3,6 +3,7 @@ package display
 import (
 	"math"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -10,12 +11,54 @@ import (
 
 type chartPolarLabelKey struct{ Series, Index, Label int }
 
-func chartPolarAnchor(c *ui.Context, bounds ui.Rect, x, y float32, h, v ui.Align, build func()) ui.Element {
-	return chart.Anchor(c, x/max(1, bounds.W), 1-y/max(1, bounds.H), h, v, build)
+func chartPolarAnchor(bounds ui.Rect, x, y float32, h, v mygostyle.Alignment, build func()) ui.Element {
+	return chart.Anchor(x/max(1, bounds.W), 1-y/max(1, bounds.H), h, v, build)
 }
-func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame, selected, selectedSeries int, bounds ui.Rect) {
-	t := theme.TokensOf(c)
-	locale := chartNumberLocale(c)
+func chartPolarRadarDots(p ChartProps, frame func() chartPolarFrame, bounds func() ui.Rect, selected *ui.Signal[int]) {
+	for j, series := range p.Series {
+		color := chartColor(p, j)
+		look := series.Style
+		for i, value := range series.Values[:min(len(series.Values), len(p.Labels))] {
+			if !finite(value) || value < 0 {
+				continue
+			}
+			point := func(active bool) ui.Point {
+				field := bounds()
+				box := chartSourcePolarBox(p, field)
+				geometry := frame()
+				series := geometry.radar
+				if active {
+					series = geometry.radarTargets
+				}
+				if j >= len(series) || i >= len(series[j]) {
+					return ui.Point{X: .5, Y: .5}
+				}
+				x, y := series[j][i].v[0], series[j][i].v[1]
+				return ui.Point{X: (box.cx + float32(x)) / max(1, field.W), Y: 1 - (box.cy+float32(y))/max(1, field.H)}
+			}
+			// The content callback gets a raw datum; its mounted dot moves
+			// with the animated polygon on every frame.
+			current := ui.Untrack(func() ui.Point { return point(false) })
+			datum := chartGeometryDatum{valid: true, v: [4]float64{float64(current.X), float64(current.Y)}}
+			if look.Dots != nil {
+				chartBuildDot(p, j, i, datum, color, selected.Peek(), false, look.Dots, func() ui.Point { return point(false) })
+			}
+			ui.Show(func() bool { return selected.Get() == i }, func() {
+				spec := look.ActiveDot
+				if spec == nil {
+					background := theme.TokensOf().Background
+					width := float32(2)
+					spec = &ChartDotProps{Radius: 4, Stroke: &background, StrokeWidth: &width}
+				}
+				chartBuildDot(p, j, i, datum, color, i, true, spec, func() ui.Point { return point(true) })
+			})
+		}
+	}
+}
+
+func chartPolarNativeContent(p ChartProps, frame chartPolarFrame, selected, selectedSeries int, bounds ui.Rect) {
+	t := theme.TokensOf()
+	locale := chartNumberLocale()
 	box := chartSourcePolarBox(p, ui.Rect{W: bounds.W, H: bounds.H})
 	start, end := chartPolarAngles(p)
 	inner, outer := chartPolarRadii(p, 0)
@@ -28,12 +71,12 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 		for i, label := range p.Labels {
 			angle := start + (end-start)*float64(i)/float64(max(1, len(p.Labels)))
 			x, y := chartPolarPoint(box.cx, box.cy, radius, angle)
-			h := ui.Center
+			h := mygostyle.Center
 			cos := math.Cos(angle * math.Pi / 180)
 			if cos > 1e-5 {
-				h = ui.Start
+				h = mygostyle.Start
 			} else if cos < -1e-5 {
-				h = ui.End
+				h = mygostyle.End
 			}
 			values := make([]float64, len(p.Series))
 			for j, s := range p.Series {
@@ -41,12 +84,12 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 					values[j] = s.Values[i]
 				}
 			}
-			chartPolarAnchor(c.Key(chartPolarLabelKey{-1, i, 0}), bounds, x, y, h, ui.Center, func() {
-				ui.Box(c).FontSize(12).TextColor(color).Children(func() {
+			chartPolarAnchor(bounds, x, y, h, mygostyle.Center, func() {
+				ui.Box().Style(mygostyle.FontSize(12), mygostyle.TextColor(color)).Children(func() {
 					if axis.Content != nil {
-						axis.Content(c, ChartPolarTick{Index: i, Label: label, Values: values, Angle: angle, TextAlign: h})
+						axis.Content(ChartPolarTick{Index: i, Label: label, Values: values, Angle: angle, TextAlign: h})
 					} else {
-						ui.Text(c, label).NoWrap()
+						ui.Text(label).Style(mygostyle.NoWrap(true))
 					}
 				})
 			}).IgnoreInput(true)
@@ -64,7 +107,7 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 		if !axis.HideLine {
 			x0, y0 := chartPolarPoint(box.cx, box.cy, inner.resolve(box.maximum), axisAngle)
 			x1, y1 := chartPolarPoint(box.cx, box.cy, outer.resolve(box.maximum), axisAngle)
-			ui.Box(c).Absolute().Fill().IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) { p.Line(r.X+x0, r.Y+y0, r.X+x1, r.Y+y1, 1, color) })
+			ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) { p.Line(r.X+x0, r.Y+y0, r.X+x1, r.Y+y1, 1, color) })
 		}
 		if !axis.HideLabels {
 			for i := 0; i < 5; i++ {
@@ -77,56 +120,33 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 				} else {
 					text = chartNumberLabel(locale, chartFormat(value))
 				}
-				chartPolarAnchor(c.Key(chartPolarLabelKey{-2, i, 0}), bounds, x, y, axis.TextAlign, ui.Center, func() { ui.Text(c, text).NoWrap().FontSize(12).TextColor(color) }).IgnoreInput(true)
+				chartPolarAnchor(bounds, x, y, axis.TextAlign, mygostyle.Center, func() {
+					ui.Text(text).Style(mygostyle.NoWrap(true), mygostyle.FontSize(12), mygostyle.TextColor(color))
+				}).IgnoreInput(true)
 			}
 		}
 	}
-	if p.Kind == RadarChart {
-		for j, points := range frame.radar {
-			color := chartColor(c, p, j)
-			style := p.Series[j].Style
-			for i, point := range points {
-				if !point.valid {
-					continue
-				}
-				normalized := chartGeometryDatum{valid: true, v: [4]float64{float64((box.cx + float32(point.v[0])) / max(1, bounds.W)), float64(1 - (box.cy+float32(point.v[1]))/max(1, bounds.H))}}
-				if style.Dots != nil {
-					chartBuildDot(c, p, j, i, normalized, color, selected, false, style.Dots)
-				}
-				if i == selected {
-					target := frame.radarTargets[j][i]
-					normalized.v[0], normalized.v[1] = float64((box.cx+float32(target.v[0]))/max(1, bounds.W)), float64(1-(box.cy+float32(target.v[1]))/max(1, bounds.H))
-					spec := style.ActiveDot
-					if spec == nil {
-						background := t.Background
-						w := float32(2)
-						spec = &ChartDotProps{Radius: 4, Stroke: &background, StrokeWidth: &w}
-					}
-					chartBuildDot(c, p, j, i, normalized, color, selected, true, spec)
-				}
-			}
-		}
-	}
+
 	if frame.finished {
 		for _, sector := range frame.sectors {
 			style := p.Series[sector.Datum.Series].Style.Polar
 			if style == nil {
 				continue
 			}
-			for k, label := range style.Labels {
+			for _, label := range style.Labels {
 				d := sector.Datum
 				d.Active = d.Index == selected
 				angle := (sector.StartAngle + sector.EndAngle) / 2
 				radius := (sector.InnerRadius.resolve(box.maximum) + sector.OuterRadius.resolve(box.maximum)) / 2
 				offset := float32(0)
-				h := ui.Center
+				h := mygostyle.Center
 				if label.Position == ChartPolarLabelOutside {
 					offset = chartNonnegative(label.Offset, 20)
 					radius = sector.OuterRadius.resolve(box.maximum) + offset
 					if math.Cos(angle*math.Pi/180) >= 0 {
-						h = ui.Start
+						h = mygostyle.Start
 					} else {
-						h = ui.End
+						h = mygostyle.End
 					}
 				}
 				color := t.Foreground
@@ -148,17 +168,17 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 					if p.Polar.Margin != nil {
 						margin = *p.Polar.Margin
 					}
-					chartPolarCurvedLabel(c.Key(chartPolarLabelKey{d.Series, d.Index, k}), margin, sector, text, font, color, chartNonnegative(label.Offset, 5))
+					chartPolarCurvedLabel(margin, sector, text, font, color, chartNonnegative(label.Offset, 5))
 					continue
 				}
 				x, y := chartPolarPoint(box.cx, box.cy, radius, angle)
 				d.X, d.Y = x/max(1, bounds.W), 1-y/max(1, bounds.H)
-				chartPolarAnchor(c.Key(chartPolarLabelKey{d.Series, d.Index, k}), bounds, x, y, h, ui.Center, func() {
-					ui.Box(c).FontSize(font).TextColor(color).Children(func() {
+				chartPolarAnchor(bounds, x, y, h, mygostyle.Center, func() {
+					ui.Box().Style(mygostyle.FontSize(font), mygostyle.TextColor(color)).Children(func() {
 						if label.Content != nil {
-							label.Content(c, d)
+							label.Content(d)
 						} else {
-							ui.Text(c, text).NoWrap()
+							ui.Text(text).Style(mygostyle.NoWrap(true))
 						}
 					})
 				}).IgnoreInput(true).AccessHidden(true)
@@ -187,21 +207,22 @@ func chartPolarNativeContent(c *ui.Context, p ChartProps, frame chartPolarFrame,
 				}
 			}
 		}
-		chartPolarAnchor(c.Key("polar-center"), bounds, box.cx, box.cy, ui.Center, ui.Center, func() { p.Polar.Center(c, data) })
+		chartPolarAnchor(bounds, box.cx, box.cy, mygostyle.Center, mygostyle.Center, func() { p.Polar.Center(data) })
 	}
 }
 
 // Shape once using the public native text engine, then place complete glyphs
 // along the source insideStart arc. No rune splitting, private font fields or
 // application callback is used by Draw; kerning/ligature clusters are retained.
-func chartPolarCurvedLabel(c *ui.Context, margin ChartInsets, sector ChartPolarSector, text string, fontSize float32, color ui.Color, offset float32) {
+func chartPolarCurvedLabel(margin ChartInsets, sector ChartPolarSector, text string, fontSize float32, color mygostyle.Color, offset float32) {
+	c := ui.Current()
 	font := ui.Font{Family: c.Theme().Font, Size: fontSize}
 	glyphs := ui.Shape(text, font)
 	metrics := font.Metrics()
 	baseline := (metrics.Ascent - metrics.Descent) / 2
 	// Center and radii are expressed as ratios plus DIP offsets; resize therefore
 	// updates the curve even before the following build observes the new size.
-	ui.Box(c).Absolute().Fill().IgnoreInput(true).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).IgnoreInput(true).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 		box := chartPolarPaintBox(margin, r)
 		cx, cy := box.cx, box.cy
 		radius := (sector.InnerRadius.resolve(box.maximum) + sector.OuterRadius.resolve(box.maximum)) / 2
@@ -215,7 +236,7 @@ func chartPolarCurvedLabel(c *ui.Context, margin ChartInsets, sector ChartPolarS
 			x, y := chartPolarPoint(cx, cy, radius, angle)
 			rotation := -angle - sign*90
 			glyph.X = -glyph.Advance / 2
-			p.Transform(ui.Rotation(float32(rotation)), x, y, func() { p.Glyphs([]ui.Glyph{glyph}, x, y+baseline, color) })
+			p.Transform(ui.Rotation(float32(rotation)).Around(x, y), func() { p.Glyphs([]ui.Glyph{glyph}, x, y+baseline, color) })
 		}
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material"
@@ -34,9 +35,9 @@ func TestSymbolUsesNativeVectorColorAndFixedLayout(t *testing.T) {
 		t.Run(fmtSize(size), func(t *testing.T) {
 			var images []*image.RGBA
 			for _, font := range []float32{8, 38} {
-				r := ui.NewTester(func(c *ui.Context) {
-					ui.Column(c).Fill().Padding(10).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(255, 0, 0)).FontSize(font).LineHeight(2).Children(func() {
-						material.Icon(c, outlined.Home(), material.Props{Size: size, Label: "Home symbol"})
+				r := ui.NewTester(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Background(s.RGB(255, 255, 255)), s.TextColor(s.RGB(255, 0, 0)), s.FontSize(font), s.LineHeight(2)).Children(func() {
+						material.Icon(outlined.Home(), material.Props{Size: size, Label: "Home symbol"})
 					})
 				}, 100, 100)
 				n, ok := r.AccessByRole(ui.RoleImage, "Home symbol")
@@ -84,21 +85,20 @@ func TestSymbolStylesAndFillUseDifferentNativeShapes(t *testing.T) {
 
 func TestSymbolComposesInRealNativeButton(t *testing.T) {
 	clicks := 0
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		theme.Apply(c)
-		ui.Column(c).Padding(10).Children(func() {
-			if control.Button(c, "Save", control.ButtonProps{Icon: outlined.Save()}).Clicked() {
-				clicks++
-			}
-			material.Icon(c, rounded.Favorite(material.Filled))
+		theme.Apply()
+		ui.Column().Style(s.Padding(10)).Children(func() {
+			control.Button("Save", control.ButtonProps{Icon: outlined.Save()}).OnClick(func() { clicks++ })
+			material.Icon(rounded.Favorite(material.Filled))
 		})
 	}, 240, 140)
 	b, ok := r.AccessByRole(ui.RoleButton, "Save")
 	if !ok {
 		t.Fatal("symbol replaced the native button semantics")
 	}
-	r.ClickAt(b.Bounds.X+14, b.Bounds.Y+b.Bounds.H/2)
+	r.ClickAt(ui.Point{X: b.Bounds.X + 14, Y: b.Bounds.Y + b.Bounds.H/2})
 	if clicks != 1 {
 		t.Fatalf("icon area did not activate its real button: %d", clicks)
 	}
@@ -111,8 +111,8 @@ func TestSymbolComposesInRealNativeButton(t *testing.T) {
 
 func TestSymbolRejectsNonfiniteLayout(t *testing.T) {
 	for _, size := range []float32{-1, float32(math.NaN()), float32(math.Inf(1))} {
-		r := ui.NewTester(func(c *ui.Context) {
-			material.Icon(c, outlined.Check(), material.Props{Size: size, Label: "Check"})
+		r := ui.NewTester(func() {
+			material.Icon(outlined.Check(), material.Props{Size: size, Label: "Check"})
 		}, 80, 80)
 		n, ok := r.AccessByRole(ui.RoleImage, "Check")
 		if !ok || n.Bounds.W != 24 || n.Bounds.H != 24 {

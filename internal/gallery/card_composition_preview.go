@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -23,21 +24,44 @@ import (
 // Only application data, decoded images and public scroll/focus handles survive
 // frames. Every slot is constructed with its current Card child Context.
 type cardCompositionPreviewState struct {
-	ready, native                   bool
-	recipe, language, action, error string
-	spacing                         []string
-	login                           [4]cardLoginDraft
-	terms                           ui.ScrollState
-	termsDecision                   string
-	transcribed                     bool
-	landscapes                      int
-	coverColor                      ui.Color
-	cover                           *ui.Bitmap
+	sourceRecipePicker
+	action        *ui.Signal[string]
+	spacing       *ui.Signal[[]string]
+	login         [4]cardLoginDraft
+	focusedLogin  *cardLoginFocus
+	terms         *ui.ScrollState
+	termsDecision string
+	transcribed   bool
+	landscapes    int
+	coverColor    s.Color
+	cover         *ui.Bitmap
 }
 
 type cardLoginDraft struct {
-	email, password, error string
-	submitted              bool
+	email, password *ui.Signal[string]
+	error           *ui.Signal[string]
+	submitted       bool
+	editors         [2]*ui.TextInputElement
+}
+
+type cardLoginFocus struct {
+	draft      *cardLoginDraft
+	field      int
+	start, end int
+}
+
+func (p *cardCompositionPreviewState) rememberLoginFocus() {
+	p.focusedLogin = nil
+	for i := range p.login {
+		draft := &p.login[i]
+		for field, editor := range draft.editors {
+			if editor != nil && editor.Focused() {
+				start, end := editor.TextSelection()
+				p.focusedLogin = &cardLoginFocus{draft, field, start, end}
+				return
+			}
+		}
+	}
 }
 
 var cardCompositionRecipes = []control.Option{
@@ -60,86 +84,66 @@ var cardCompositionRecipes = []control.Option{
 	{Value: "rtl", Label: "Translated RTL login"},
 }
 
-func (p *cardCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
+func (p *cardCompositionPreviewState) initialize() {
+	if p.action == nil {
+		p.recipe = ui.NewSignal("default")
+		p.spacing = newSignalValue([]string{"16"})
+		p.action = ui.NewSignal("")
 	}
-	p.ready, p.native, p.recipe, p.language, p.spacing = true, native, "default", "ar", []string{"16"}
 }
 
-func (p *cardCompositionPreviewState) choose(c *ui.Context, host *desktop.Host, native bool, key string, value *string, props control.SelectProps) ui.Element {
-	if native {
-		return desktop.NativeSelect(c, value, props)
-	}
-	e, err := desktop.Select(c, host, key, value, props)
-	if err != nil {
-		p.error = err.Error()
-	}
-	return e
-}
-
-func (p *cardCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		p.native, p.error = native, ""
-		if host != nil {
-			host.Close("card-composition-recipe")
-			host.Close("card-composition-language")
-		}
-	}
-	display.CardWith(c, display.CardProps{Label: tr(c, "Card compositions"), Size: display.CardSmall}, display.CardSlots{
-		Title: tr(c, "Card compositions"), Description: tr(c, "Source layouts, real editors and independent actions."),
-		Content: func(child *ui.Context) {
-			p.choose(child, host, native, "card-composition-recipe", &p.recipe, control.SelectProps{Label: tr(child, "Card configuration"), Options: localizedOptions(child, cardCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, host, native, "card-composition-language", &p.language, control.SelectProps{Label: tr(child, "Card language"), Options: localizedOptions(child, []control.Option{{Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}, {Value: "en", Label: "English"}})})
-			}
-			if p.recipe == "spacing" || p.recipe == "docs-spacing" {
-				p.spacingControl(child)
-			}
-			ui.Column(child).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() { p.card(child.Key("source-card:" + p.recipe)) })
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-			}
-			if p.error != "" {
-				ui.Text(child, tr(child, p.error)).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-			}
+func (p *cardCompositionPreviewState) view(host *desktop.Host, native bool) {
+	p.initialize()
+	display.CardWith(display.CardProps{Label: tr("Card compositions"), Size: display.CardSmall}, display.CardSlots{
+		Title: tr("Card compositions"), Description: tr("Source layouts, real editors and independent actions."),
+		Content: func() {
+			p.sourceRecipePicker.content(host, native, "card-composition", "Card configuration", "Card language", cardCompositionRecipes, func() {
+				if recipe := p.recipe.Peek(); recipe == "spacing" || recipe == "docs-spacing" {
+					p.spacingControl()
+				}
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(p.card)
+			})
+			p.status()
 		},
 	})
 }
 
-func (p *cardCompositionPreviewState) spacingControl(c *ui.Context) {
-	previous := append([]string(nil), p.spacing...)
-	control.ToggleGroup(c, &p.spacing, control.ToggleGroupProps{Label: tr(c, "Card spacing"), Outline: true, Size: control.Small,
-		Items: localizedOptions(c, []control.Option{{Value: "16", Label: "16px"}, {Value: "20", Label: "20px"}, {Value: "24", Label: "24px"}, {Value: "32", Label: "32px"}}),
-		OnValueChange: func(v []string) {
-			if len(v) == 0 {
-				p.spacing = previous
-			}
-		},
-	}).AlignSelf(ui.Center)
+func (p *cardCompositionPreviewState) status() {
+	window := ui.Current()
+	ui.Show(func() bool { return p.action.Get() != "" }, func() {
+		label := func() string { return messages.Format(window.Locale(), p.action.Get(), nil) }
+		ui.Text(label).Style(s.FontSize(13)).Role(ui.RoleStatus).Label(label)
+	})
 }
 
-func (p *cardCompositionPreviewState) card(c *ui.Context) {
-	small := p.recipe == "small" || strings.HasSuffix(p.recipe, "-small") || p.recipe == "reports"
+func (p *cardCompositionPreviewState) spacingControl() {
+	control.ToggleGroup(p.spacing, control.ToggleGroupProps{Label: tr("Card spacing"), Outline: true, Size: control.Small,
+		Items:               localizedOptions([]control.Option{{Value: "16", Label: "16px"}, {Value: "20", Label: "20px"}, {Value: "24", Label: "24px"}, {Value: "32", Label: "32px"}}),
+		OnBeforeValueChange: func(v []string) bool { return len(v) > 0 },
+	}).Style(s.AlignSelf(s.Center))
+}
+
+func (p *cardCompositionPreviewState) card() {
+	recipe := p.recipe.Peek()
+	small := recipe == "small" || strings.HasSuffix(recipe, "-small") || recipe == "reports"
 	size, buttonSize := display.CardDefault, control.Size(0)
 	if small {
 		size, buttonSize = display.CardSmall, control.Small
 	}
-	props := display.CardProps{Label: tr(c, "Source card"), Size: size}
+	props := display.CardProps{Label: tr("Source card"), Size: size}
 	slots := display.CardSlots{}
 	maxWidth := float32(384)
-	paragraph := func(text string) func(*ui.Context) {
-		return func(child *ui.Context) { ui.Text(child, tr(child, text)).FontSize(14).LineHeight(1.5) }
+	paragraph := func(text string) func() {
+		return func() { ui.Text(tr(text)).Style(s.FontSize(14), s.LineHeight(1.5)) }
 	}
-	action := func(text, label, result string, variant control.Variant) func(*ui.Context) {
-		return func(child *ui.Context) {
-			if control.Button(child, tr(child, text), control.ButtonProps{Label: tr(child, label), Size: buttonSize, Variant: variant}).FillWidth().Clicked() {
-				p.action = result
-			}
+	action := func(text, label, result string, variant control.Variant) func() {
+		return func() {
+			control.Button(tr(text), control.ButtonProps{Label: tr(label), Size: buttonSize, Variant: variant}).Style(s.Width(s.Fill)).OnClick(func() {
+				p.action.Set(result)
+			})
 		}
 	}
-	switch p.recipe {
+	switch recipe {
 	case "default", "small":
 		name, description, body := "Default Card", "This card uses the default size variant.", `The card component supports a size prop that defaults to "default" for standard spacing and sizing.`
 		if small {
@@ -160,96 +164,98 @@ func (p *cardCompositionPreviewState) card(c *ui.Context) {
 	case "edge":
 		props.ContentBleed = true
 		slots.Title, slots.Description = "Terms of Service", "Review the terms before accepting the agreement."
-		slots.Content = func(child *ui.Context) {
-			ui.Column(child).FillWidth().Gap(0).Children(func() {
-				p.termsContent(child)
-				p.termsActions(child)
+		slots.Content = func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
+				p.termsContent()
+				p.termsActions()
 			})
 		}
 	case "spacing":
-		props.Spacing = p.spacingValue()
+		props.SpacingSource = p.spacingValue
 		slots.Title, slots.Description = "Release Health", "Track readiness across launch signals."
-		slots.Content = func(child *ui.Context) {
-			t := theme.TokensOf(child)
-			ui.Column(child).FillWidth().Gap(8).Padding(12).Radius(t.RadiusLG()).Background(t.Muted.Alpha(.5)).Children(func() {
+		slots.Content = func() {
+			t := theme.TokensOf()
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Radius(t.RadiusLG()), s.Background(t.Muted.Alpha(.5))).Children(func() {
 				for _, row := range [][2]string{{"Checks passed", "24 / 26"}, {"Open blockers", "2"}} {
-					ui.Row(child).FillWidth().Justify(ui.SpaceBetween).Gap(8).Children(func() { ui.Text(child, row[0]).TextColor(t.MutedForeground); ui.Text(child, row[1]).FontWeight(500) })
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+						ui.Text(row[0]).Style(s.TextColor(t.MutedForeground))
+						ui.Text(row[1]).Style(s.FontWeight(500))
+					})
 				}
 			})
 		}
 	case "image", "image-small":
 		slots.Title, slots.Description = "Beautiful Landscape", "A stunning view that captures the essence of natural beauty."
-		slots.Media = func(child *ui.Context) { p.landscape(child) }
-		slots.Footer = func(child *ui.Context) {
-			if control.Button(child, tr(child, "Button"), control.ButtonProps{Label: tr(child, "Add landscape"), Size: buttonSize, Icon: outlined.Add()}).FillWidth().Clicked() {
+		slots.Media = func() { p.landscape() }
+		slots.Footer = func() {
+			control.Button(tr("Button"), control.ButtonProps{Label: tr("Add landscape"), Size: buttonSize, Icon: outlined.Add()}).Style(s.Width(s.Fill)).OnClick(func() {
 				p.landscapes++
-				p.action = fmt.Sprintf("Local landscape actions: %d", p.landscapes)
-			}
+				p.action.Set(fmt.Sprintf("Local landscape actions: %d", p.landscapes))
+			})
 		}
 	case "notes":
 		slots.Title, slots.Description = "Meeting Notes", "Transcript from the meeting with the client."
-		slots.Action = func(child *ui.Context) {
-			if control.Button(child, tr(child, "Transcribe"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Icon: outlined.ClosedCaption()}).Clicked() {
+		slots.Action = func() {
+			control.Button(tr("Transcribe"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Icon: outlined.ClosedCaption()}).OnClick(func() {
 				p.transcribed = true
-				p.action = "Local transcript preview shown"
-			}
+				p.action.Set("Local transcript preview shown")
+			})
 		}
-		slots.Content = func(child *ui.Context) {
-			ui.Text(child, tr(child, "Client requested dashboard redesign with focus on mobile responsiveness.")).FontSize(14).LineHeight(1.5)
-			ui.Column(child).FillWidth().Gap(8).Padding(4, 0, 0).PaddingStart(24).Role(ui.RoleList).Label(tr(child, "Meeting agenda")).Children(func() {
+		slots.Content = func() {
+			ui.Text(tr("Client requested dashboard redesign with focus on mobile responsiveness.")).Style(s.FontSize(14), s.LineHeight(1.5))
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingStart(24)).Style(s.Padding(4, 0, 0)).Role(ui.RoleList).Label(tr("Meeting agenda")).Children(func() {
 				for i, text := range []string{"New analytics widgets for daily/weekly metrics", "Simplified navigation menu", "Dark mode support", "Timeline: 6 weeks", "Follow-up meeting scheduled for next Tuesday"} {
-					ui.Text(child, fmt.Sprintf("%d. %s", i+1, text)).FontSize(14).LineHeight(1.5).Role(ui.RoleListItem).Label(tr(child, text)).PositionInSet(i+1, 5)
+					ui.Textf("%d. %s", i+1, text).Style(s.FontSize(14), s.LineHeight(1.5)).Role(ui.RoleListItem).Label(tr(text)).PositionInSet(i+1, 5)
 				}
 			})
 		}
-		slots.Footer = func(child *ui.Context) {
-			display.AvatarGroup(child, display.AvatarGroupProps{Label: tr(child, "Meeting participants"), Max: 3, Total: 11, Items: cardMeetingParticipants()})
+		slots.Footer = func() {
+			display.AvatarGroup(display.AvatarGroupProps{Label: tr("Meeting participants"), Max: 3, Total: 11, Items: cardMeetingParticipants()})
 		}
 	case "login", "docs-login", "docs-spacing", "rtl":
-		index := map[string]int{"login": 0, "docs-login": 1, "docs-spacing": 2, "rtl": 3}[p.recipe]
-		if p.recipe == "docs-spacing" {
-			props.Spacing = p.spacingValue()
+		index := map[string]int{"login": 0, "docs-login": 1, "docs-spacing": 2, "rtl": 3}[recipe]
+		if recipe == "docs-spacing" {
+			props.SpacingSource = p.spacingValue
 		}
-		slots = p.loginSlots(&p.login[index], p.recipe != "login")
+		slots = p.loginSlots(&p.login[index], recipe != "login")
 	case "reports":
 		maxWidth = 320
 		slots.Title, slots.Description = "Scheduled reports", "Weekly snapshots. No more manual exports."
-		slots.Content = func(child *ui.Context) {
-			ui.Column(child).FillWidth().Gap(8).PaddingY(8).Role(ui.RoleList).Label(tr(child, "Scheduled report features")).Children(func() {
+		slots.Content = func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0, 8, 0)).Role(ui.RoleList).Label(tr("Scheduled report features")).Children(func() {
 				for i, text := range []string{"Choose a schedule (daily, or weekly).", "Send to channels or specific teammates.", "Include charts, tables, and key metrics."} {
-					ui.Row(child).FillWidth().Gap(8).AlignItems(ui.Start).Role(ui.RoleListItem).Label(tr(child, text)).PositionInSet(i+1, 3).Children(func() {
-						ui.Column(child).Shrink(0).Padding(2, 0, 0).AccessHidden(true).Children(func() {
-							material.Icon(child, outlined.ChevronRight(), material.Props{Size: 16}).TextColor(theme.TokensOf(child).MutedForeground)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Role(ui.RoleListItem).Label(tr(text)).PositionInSet(i+1, 3).Children(func() {
+						ui.Column().Style(s.NoShrink(true)).Style(s.Padding(2, 0, 0)).AccessHidden(true).Children(func() {
+							material.Icon(outlined.ChevronRight(), material.Props{Size: 16}).Style(s.TextColor(theme.TokensOf().MutedForeground))
 						})
-						ui.Text(child, tr(child, text)).MinWidth(0).Grow(1).FontSize(14).LineHeight(1.5).AccessHidden(true)
+						ui.Text(tr(text)).Style(s.MinWidth(0), s.Grow(1), s.FontSize(14), s.LineHeight(1.5)).AccessHidden(true)
 					})
 				}
 			})
 		}
-		slots.Footer = func(child *ui.Context) {
-			ui.Column(child).FillWidth().Gap(8).Children(func() {
-				action("Set up scheduled reports", "Set up scheduled reports", "Local scheduled-report setup", control.Default)(child)
-				action("See what's new", "See what's new", "Local report release notes", control.Outline)(child)
+		slots.Footer = func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				action("Set up scheduled reports", "Set up scheduled reports", "Local scheduled-report setup", control.Default)()
+				action("See what's new", "See what's new", "Local report release notes", control.Outline)()
 			})
 		}
 	case "event":
 		slots.Title, slots.Description = "Design systems meetup", "A practical talk on component APIs, accessibility, and shipping faster."
-		slots.Action = func(child *ui.Context) { display.Badge(child, tr(child, "Featured"), display.BadgeSecondary) }
-		slots.Media = func(child *ui.Context) {
-			cover := cardEventLight
-			if theme.TokensOf(child).Dark {
-				cover = cardEventDark
-			}
-			ui.Image(child, cover).FillWidth().AspectRatio(16.0 / 9).Fit(ui.Cover).Role(ui.RoleImage).Label(tr(child, "Event cover"))
+		slots.Action = func() { display.Badge(tr("Featured"), display.BadgeSecondary) }
+		slots.Media = func() {
+			tokens := theme.TokensReader()
+			display.AspectRatio(16.0/9, func() {
+				ui.Image(func() ui.ImageSource {
+					if tokens().Dark {
+						return cardEventDark
+					}
+					return cardEventLight
+				}).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill)).Role(ui.RoleImage).Label(tr("Event cover"))
+			})
 		}
 		slots.Footer = action("View Event", "View Event", "Local event preview: Design systems meetup", control.Default)
 	}
-	build := func(current *ui.Context) { display.CardWith(current, props, slots).MaxWidth(maxWidth) }
-	if p.recipe == "rtl" {
-		display.Direction(c, childDirection(p.language), func() { build(c) }).FillWidth().MinWidth(0).AlignItems(ui.Center)
-	} else {
-		build(c)
-	}
+	display.CardWith(props, slots).Style(s.MaxWidth(maxWidth))
 }
 
 func childDirection(language string) ui.Direction {
@@ -259,8 +265,8 @@ func childDirection(language string) ui.Direction {
 	return ui.LeftToRight
 }
 func (p *cardCompositionPreviewState) spacingValue() float32 {
-	if len(p.spacing) > 0 {
-		v, _ := strconv.Atoi(p.spacing[0])
+	if selected := p.spacing.Get(); len(selected) > 0 {
+		v, _ := strconv.Atoi(selected[0])
 		if v == 16 || v == 20 || v == 24 || v == 32 {
 			return float32(v)
 		}
@@ -275,26 +281,26 @@ var cardTerms = []string{
 	"By continuing, you agree to keep your account credentials secure and to follow your organization's acceptable use policies.",
 }
 
-func (p *cardCompositionPreviewState) termsActions(child *ui.Context) {
-	ui.Row(child).FillWidth().PaddingX(24).Justify(ui.End).Gap(8).Children(func() {
+func (p *cardCompositionPreviewState) termsActions() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 24, 0, 24), s.Justify(s.End), s.Gap(8)).Children(func() {
 		for _, x := range []struct {
 			text    string
 			variant control.Variant
 		}{{"Decline", control.Outline}, {"Accept", control.Default}} {
-			if control.Button(child, tr(child, x.text), control.ButtonProps{Variant: x.variant}).Clicked() {
+			control.Button(tr(x.text), control.ButtonProps{Variant: x.variant}).OnClick(func() {
 				p.termsDecision = x.text
-				p.action = "Local agreement decision: " + x.text
-			}
+				p.action.Set("Local agreement decision: " + x.text)
+			})
 		}
 	})
 }
 
-func (p *cardCompositionPreviewState) termsContent(c *ui.Context) {
-	t := theme.TokensOf(c)
-	ui.Scroll(c).FillWidth().MaxHeight(192).TrackScroll(&p.terms).Scrollbars(true).Background(t.Muted.Alpha(.5)).Border(1, t.Border).BorderWidth(1, 0, 0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 24).Gap(16).Children(func() {
+func (p *cardCompositionPreviewState) termsContent() {
+	t := theme.TokensOf()
+	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(192), s.Background(t.Muted.Alpha(.5)), s.BorderWidth(1), s.BorderColor(t.Border)).TrackScroll(scrollState(&p.terms)).Scrollbars(true).Style(s.BorderWidth(1, 0, 0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24), s.Gap(16)).Children(func() {
 			for _, text := range cardTerms {
-				ui.Text(c, tr(c, text)).FontSize(14).LineHeight(1.625)
+				ui.Text(tr(text)).Style(s.FontSize(14), s.LineHeight(1.625))
 			}
 		})
 	})
@@ -303,8 +309,8 @@ func (p *cardCompositionPreviewState) termsContent(c *ui.Context) {
 type cardLoginWords struct{ title, description, signup, email, password, forgot, login, google string }
 
 func (p *cardCompositionPreviewState) loginWords() cardLoginWords {
-	if p.recipe == "rtl" {
-		switch p.language {
+	if signalField(&p.recipe).Get() == "rtl" {
+		switch signalField(&p.language).Get() {
 		case "ar":
 			return cardLoginWords{"تسجيل الدخول إلى حسابك", "أدخل بريدك الإلكتروني أدناه لتسجيل الدخول إلى حسابك", "إنشاء حساب", "البريد الإلكتروني", "كلمة المرور", "نسيت كلمة المرور؟", "تسجيل الدخول", "تسجيل الدخول باستخدام Google"}
 		case "he":
@@ -315,51 +321,66 @@ func (p *cardCompositionPreviewState) loginWords() cardLoginWords {
 }
 func (p *cardCompositionPreviewState) loginSlots(d *cardLoginDraft, headerAction bool) display.CardSlots {
 	w := p.loginWords()
+	window := ui.Current()
+	validation := signalField(&d.error)
+	invalid := func() bool { return validation.Get() != "" }
+	message := func() string { return messages.Format(window.Locale(), validation.Get(), nil) }
 	slots := display.CardSlots{Title: w.title, Description: w.description}
 	if headerAction {
-		slots.Action = func(c *ui.Context) {
-			if control.Button(c, w.signup, control.ButtonProps{Variant: control.Link}).Clicked() {
-				p.action = "Local sign-up preview"
-			}
+		slots.Action = func() {
+			control.Button(w.signup, control.ButtonProps{Variant: control.Link}).OnClick(func() {
+				p.action.Set("Local sign-up preview")
+			})
 		}
 	}
-	slots.Content = func(c *ui.Context) {
-		ui.Column(c.Key("login-fields")).FillWidth().Gap(24).Children(func() {
-			control.Field(c, control.FieldProps{Label: tr(c, w.email), Required: true, Error: tr(c, d.error)}, func() ui.Element {
-				return control.Input(c, &d.email, control.InputProps{Placeholder: "m@example.com", OnSubmit: func(string) { p.submitLogin(d) }})
+	slots.Content = func() {
+		ui.Column().Key("login-fields").Style(s.Width(s.Fill), s.Gap(24)).Children(func() {
+			control.Field(control.FieldProps{Label: tr(w.email), Required: true, ErrorSource: message}, func() ui.Element {
+				return control.Input(signalField(&d.email), control.InputProps{Placeholder: "m@example.com", Editor: &d.editors[0], InvalidSource: invalid, OnSubmit: func(string) { p.submitLogin(d) }})
 			})
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				var password, label ui.Element
-				row := ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Gap(8).AlignItems(ui.Center)
+				row := ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(8), s.Align(s.Center))
 				row.Children(func() {
-					label = control.Label(c, w.password)
-					link := ui.Link(c, w.forgot, "").FontSize(14).UnderlineOffset(4).TextColor(theme.TokensOf(c).Foreground)
-					if link.Hovered() || link.FocusVisible() {
-						link.Underline()
-					}
-					if link.Clicked() {
-						p.action = "Local password-recovery preview"
-					}
+					label = control.Label(w.password)
+					link := ui.Link(w.forgot, "").Style(s.FontSize(14), s.UnderlineOffset(4), s.TextColor(theme.TokensOf().Foreground))
+					link.Style(s.Hover(s.Underline(true)), s.FocusVisible(s.Underline(true)))
+					link.OnClick(func() {
+						p.action.Set("Local password-recovery preview")
+					})
 				})
-				password = control.Input(c, &d.password, control.InputProps{Label: tr(c, w.password), Password: true, OnSubmit: func(string) { p.submitLogin(d) }})
+				password = control.Input(signalField(&d.password), control.InputProps{Label: tr(w.password), Password: true, Editor: &d.editors[1], OnSubmit: func(string) { p.submitLogin(d) }})
 				password.LabelledBy(label)
+			})
+			if focused := p.focusedLogin; focused != nil && focused.draft == d {
+				editor := d.editors[focused.field]
+				editor.SetTextSelection(focused.start, focused.end).Focus()
+				p.focusedLogin = nil
+			}
+			editors := d.editors
+			ui.OnCleanup(func() {
+				for i, editor := range editors {
+					if d.editors[i] == editor {
+						d.editors[i] = nil
+					}
+				}
 			})
 		})
 	}
-	slots.Footer = func(c *ui.Context) {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			if control.Button(c, w.login, control.ButtonProps{}).FillWidth().Clicked() {
+	slots.Footer = func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			control.Button(w.login, control.ButtonProps{}).Style(s.Width(s.Fill)).OnClick(func() {
 				p.submitLogin(d)
-			}
-			if control.Button(c, w.google, control.ButtonProps{Variant: control.Outline}).FillWidth().Clicked() {
-				p.action = "Local Google sign-in preview"
-			}
+			})
+			control.Button(w.google, control.ButtonProps{Variant: control.Outline}).Style(s.Width(s.Fill)).OnClick(func() {
+				p.action.Set("Local Google sign-in preview")
+			})
 			if !headerAction {
-				ui.Row(c).FillWidth().Justify(ui.Center).Gap(4).Padding(16, 0, 0).Wrap().Children(func() {
-					ui.Text(c, tr(c, "Don't have an account?")).FontSize(14)
-					if control.Button(c, tr(c, "Sign up"), control.ButtonProps{Variant: control.Link, Size: control.Small}).Height(20).Padding(0).Clicked() {
-						p.action = "Local sign-up preview"
-					}
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Gap(4), s.Wrap(true)).Style(s.Padding(16, 0, 0)).Children(func() {
+					ui.Text(tr("Don't have an account?")).Style(s.FontSize(14))
+					control.Button(tr("Sign up"), control.ButtonProps{Variant: control.Link, Size: control.Small}).Style(s.Height(20), s.Padding(0)).OnClick(func() {
+						p.action.Set("Local sign-up preview")
+					})
 				})
 			}
 		})
@@ -367,15 +388,15 @@ func (p *cardCompositionPreviewState) loginSlots(d *cardLoginDraft, headerAction
 	return slots
 }
 func (p *cardCompositionPreviewState) submitLogin(d *cardLoginDraft) {
-	address, err := mail.ParseAddress(strings.TrimSpace(d.email))
-	if err != nil || address.Address != strings.TrimSpace(d.email) || d.password == "" {
-		d.error = "Enter an email address and password to preview login."
+	address, err := mail.ParseAddress(strings.TrimSpace(signalField(&d.email).Get()))
+	if err != nil || address.Address != strings.TrimSpace(signalField(&d.email).Get()) || signalField(&d.password).Get() == "" {
+		d.error.Set("Enter an email address and password to preview login.")
 		d.submitted = false
 		return
 	}
-	d.error = ""
+	d.error.Set("")
 	d.submitted = true
-	p.action = "Local login preview: " + address.Address
+	p.action.Set("Local login preview: " + address.Address)
 }
 
 // Original bytes are downloaded from the exact URLs in the fixed examples.
@@ -416,20 +437,25 @@ func cardMeetingParticipants() []display.AvatarProps {
 	return []display.AvatarProps{{Key: "shadcn", Label: "@shadcn", Fallback: "CN", Image: cardMeetingImages[0]}, {Key: "maxleiter", Label: "@maxleiter", Fallback: "LR", Image: cardMeetingImages[1]}, {Key: "evilrabbit", Label: "@evilrabbit", Fallback: "ER", Image: cardMeetingImages[2]}}
 }
 
-func (p *cardCompositionPreviewState) landscape(c *ui.Context) {
-	primary := theme.TokensOf(c).Primary
-	if p.cover == nil || p.coverColor != primary {
-		p.coverColor = primary
-		p.cover = cardFilteredImage(cardLandscapeImage, .6, &primary)
-	}
-	ui.Image(c, p.cover).FillWidth().AspectRatio(16.0 / 9).Fit(ui.Cover).Role(ui.RoleImage).Label("Photo by mymind on Unsplash")
+func (p *cardCompositionPreviewState) landscape() {
+	tokens := theme.TokensReader()
+	display.AspectRatio(16.0/9, func() {
+		ui.Image(func() ui.ImageSource {
+			primary := tokens().Primary
+			if p.cover == nil || p.coverColor != primary {
+				p.cover = cardFilteredImage(cardLandscapeImage, .6, &primary)
+				p.coverColor = primary
+			}
+			return p.cover
+		}).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill)).Role(ui.RoleImage).Label("Photo by mymind on Unsplash")
+	})
 }
 
 // CSS grayscale + brightness are applied to the actual image pixels. The
 // optional overlay implements 50% mix-blend-color using SetLum/ClipColor,
 // preserving backdrop luminosity before opacity compositing. A parent's GPU
 // filter would not reliably affect its image child on all native renderers.
-func cardFilteredImage(source image.Image, brightness float64, overlay *ui.Color) *ui.Bitmap {
+func cardFilteredImage(source image.Image, brightness float64, overlay *s.Color) *ui.Bitmap {
 	out := image.NewNRGBA(source.Bounds())
 	for y := out.Rect.Min.Y; y < out.Rect.Max.Y; y++ {
 		for x := out.Rect.Min.X; x < out.Rect.Max.X; x++ {

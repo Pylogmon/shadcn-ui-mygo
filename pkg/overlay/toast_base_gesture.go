@@ -1,101 +1,19 @@
 package overlay
 
 import (
+	"github.com/egoist/mygo/ui"
 	"math"
 	"slices"
-	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 const baseToastSwipeThreshold = 40
 
-type baseToastSwipeKey struct{}
-
 type baseToastSwipeState struct {
-	entry   *toastEntry
-	version uint64
-	blocked bool
-
 	start, previous, reversal, initialDrag ui.Point
 	axis                                   int
 	real, reversed                         bool
 	intended                               ToastSwipeDirection
 	intendedDistance                       float32
-
-	returnFrom ui.Point
-	returnAt   time.Time
-}
-
-func (s *baseToastSwipeState) Close() error {
-	if e := s.entry; e != nil && e.options.Layout == ToastLayoutBase && e.version == s.version {
-		e.resetGesture()
-	}
-	return nil
-}
-
-func baseToastSwipe(c *ui.Context, root ui.Element, e *toastEntry, directions []ToastSwipeDirection) {
-	s := ui.Local(root, baseToastSwipeKey{}, func() baseToastSwipeState {
-		return baseToastSwipeState{entry: e, version: e.version}
-	})
-	dx, dy, held := root.Dragged()
-	if s.entry != e || s.version != e.version {
-		e.resetGesture()
-		*s = baseToastSwipeState{entry: e, version: e.version, blocked: held}
-	}
-	if e.swipeExit {
-		return // Retain the released offset until the Base transform finishes.
-	}
-	if len(directions) == 0 || e.model.Type == "loading" || !toastBool(e.options.Dismissible, true) ||
-		e.pending != toastNone || !e.closing.IsZero() || root.IsDisabled() {
-		e.resetGesture()
-		*s = baseToastSwipeState{entry: e, version: e.version, blocked: held}
-		return
-	}
-	canceled := root.PressCanceled()
-	if held && !canceled {
-		if s.blocked {
-			return
-		}
-		// Native capture reports local axes. Convert back to window DIPs so a
-		// scaled or animating card still tracks the actual pointer distance.
-		x, y, _ := root.PointerPosition()
-		wx, wy := root.LocalToWindow(x, y)
-		at := ui.Point{X: wx, Y: wy}
-		if !e.swiping {
-			sx, sy := root.LocalToWindow(x-dx, y-dy)
-			s.begin(ui.Point{X: sx, Y: sy}, e.drag)
-			e.swiping = true
-		}
-		e.drag = s.move(at, directions)
-		return
-	}
-	s.blocked = false
-	if e.swiping {
-		e.swiping = false
-		// A system-canceled touch can lose its press without setting
-		// PressCanceled. Only a completed native drag may dismiss.
-		_, _, released := root.DragEnded()
-		if released && !s.reversed {
-			delta := ui.Point{X: e.drag.X - s.initialDrag.X, Y: e.drag.Y - s.initialDrag.Y}
-			for _, direction := range directions {
-				if baseToastDisplacement(direction, delta) > baseToastSwipeThreshold {
-					e.pending, e.swipeExit, e.swipeDirection = toastDismiss, true, direction
-					c.Invalidate()
-					return
-				}
-			}
-		}
-		s.returnFrom, s.returnAt = e.drag, c.Now()
-	}
-	if !s.returnAt.IsZero() {
-		progress := toastSwipeProgress(c, s.returnAt, baseToastTravel)
-		amount := 1 - baseToastEase(progress)
-		e.drag = ui.Point{X: s.returnFrom.X * amount, Y: s.returnFrom.Y * amount}
-		if progress == 1 || s.returnFrom == (ui.Point{}) {
-			s.returnAt = time.Time{}
-		}
-	}
 }
 
 func (s *baseToastSwipeState) begin(at, drag ui.Point) {
@@ -103,7 +21,6 @@ func (s *baseToastSwipeState) begin(at, drag ui.Point) {
 	s.initialDrag = drag
 	s.axis, s.intended, s.intendedDistance = 0, "", 0
 	s.real, s.reversed = false, false
-	s.returnAt = time.Time{}
 }
 
 func (s *baseToastSwipeState) move(at ui.Point, directions []ToastSwipeDirection) ui.Point {

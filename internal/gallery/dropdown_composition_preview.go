@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -28,30 +29,36 @@ type dropdownSourceRecipe struct {
 	Radios              map[string]string
 }
 type dropdownSourceModel struct {
-	checks map[string]*bool
+	checks map[string]*ui.Signal[bool]
 	radios map[string]string
 }
 type dropdownSourceMenu struct {
-	open  bool
+	open  *ui.Signal[bool]
 	state desktop.MenuState
 }
 
 // Only application data, public menu state and a stable focus handle persist.
 // Child content is always built with the Context supplied by the active window.
 type dropdownCompositionPreviewState struct {
-	ready, native, dialog                          bool
-	recipe, previous, language, action, popupError string
-	models                                         map[string]*dropdownSourceModel
-	menus                                          map[string]*dropdownSourceMenu
-	nativeIcons                                    map[*ui.SVG]ui.MenuIcon
-	dialogReturn                                   ui.Handle
+	dialog             *ui.Signal[bool]
+	ready, native      bool
+	recipe, language   *ui.Signal[string]
+	action, popupError string
+	actionVersion      *ui.Signal[uint64]
+	menuMount          menuPreviewMount
+	models             map[string]*dropdownSourceModel
+	menus              map[string]*dropdownSourceMenu
+	nativeIcons        map[*ui.SVG]ui.MenuIcon
+	dialogReturn       ui.Element
 }
 
 func (p *dropdownCompositionPreviewState) initialize(native bool) {
 	if p.ready {
 		return
 	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
+	p.ready, p.native = true, native
+	p.recipe, p.language = ui.NewSignal("demo"), ui.NewSignal("ar")
+	p.actionVersion = ui.NewSignal(uint64(0))
 	p.models = map[string]*dropdownSourceModel{}
 	p.menus = map[string]*dropdownSourceMenu{}
 	p.nativeIcons = map[*ui.SVG]ui.MenuIcon{}
@@ -68,10 +75,10 @@ func (p *dropdownCompositionPreviewState) model(r dropdownSourceRecipe) *dropdow
 	if m := p.models[r.Key]; m != nil {
 		return m
 	}
-	m := &dropdownSourceModel{checks: map[string]*bool{}, radios: map[string]string{}}
+	m := &dropdownSourceModel{checks: map[string]*ui.Signal[bool]{}, radios: map[string]string{}}
 	for k, v := range r.Checks {
 		value := v
-		m.checks[k] = &value
+		m.checks[k] = ui.NewSignal(value)
 	}
 	for k, v := range r.Radios {
 		m.radios[k] = v
@@ -79,66 +86,56 @@ func (p *dropdownCompositionPreviewState) model(r dropdownSourceRecipe) *dropdow
 	p.models[r.Key] = m
 	return m
 }
-func (p *dropdownCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
+func (p *dropdownCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) {
 	if native {
-		control.NativeSelect(c, value, props)
+		control.NativeSelect(value, props)
 		return
 	}
-	if _, err := desktop.Select(c, h, key, value, props); err != nil {
+	if _, err := previewSelect(h, key, value, props); err != nil {
 		p.popupError = err.Error()
 	}
 }
 func (p *dropdownCompositionPreviewState) closeMenus(h *desktop.Host) {
 	for key, m := range p.menus {
 		if h != nil {
-			h.Close(key)
+			h.Close(p.menuMount.current(key))
 		}
-		m.open = false
+		signalField(&m.open).Set(false)
 		m.state.Reset()
 	}
 }
-func (p *dropdownCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
+func (p *dropdownCompositionPreviewState) view(h *desktop.Host, native bool) {
 	p.initialize(native)
-	if native != p.native {
-		p.closeMenus(h)
-		p.native = native
-		p.popupError = ""
-		if h != nil {
-			h.Close("dropdown-recipe")
-			h.Close("dropdown-language")
-		}
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Dropdown Menu compositions")}, display.CardSlots{
-		Title: tr(c, "Dropdown Menu compositions"), Description: tr(c, "Docs and Create menus with local actions and independent source state."),
-		Content: func(child *ui.Context) {
+	p.native = native
+	locale := ui.Current().Locale
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Dropdown Menu compositions")}, display.CardSlots{
+		Title: tr("Dropdown Menu compositions"), Description: tr("Docs and Create menus with local actions and independent source state."),
+		Content: func() {
 			options := make([]control.Option, 0, len(dropdownSourceRecipes))
 			for _, r := range dropdownSourceRecipes {
-				options = append(options, control.Option{Value: r.Key, Label: tr(child, r.Title)})
+				options = append(options, control.Option{Value: r.Key, Label: r.Title})
 			}
-			p.choose(child, h, native, "dropdown-recipe", &p.recipe, control.SelectProps{Label: tr(child, "Dropdown Menu configuration"), Options: localizedOptions(child, options)})
-			if p.previous != p.recipe {
-				p.closeMenus(h)
-				p.dialog = false
-				p.previous = p.recipe
-			}
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "dropdown-language", &p.language, control.SelectProps{Label: tr(child, "Dropdown Menu language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			ui.Column(child.Key("dropdown-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() {
-				if p.recipe == "rtl" {
-					ui.Column(child).Direction(childDirection(p.language)).Children(func() { p.draw(child, h, native) })
-				} else {
-					p.draw(child, h, native)
-				}
+			ui.DynamicOn(locale, func(string) {
+				p.choose(h, native, p.menuMount.next("dropdown-recipe"), p.recipe, control.SelectProps{Label: tr("Dropdown Menu configuration"), Options: localizedOptions(options)})
+				ui.Show(func() bool { return p.recipe.Get() == "rtl" }, func() {
+					p.choose(h, native, p.menuMount.next("dropdown-language"), p.language, control.SelectProps{Label: tr("Dropdown Menu language"), Options: localizedOptions(statusLanguages())})
+				})
 			})
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-			}
+			ui.DynamicOn(func() menuPreviewSelection { return menuPreviewSelected(p.recipe, p.language, locale) }, func(selection menuPreviewSelection) {
+				ui.OnCleanup(func() { signalField(&p.dialog).Set(false) })
+				body := ui.Column().Key("dropdown-source:"+selection.recipe).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center))
+				if selection.language != "" {
+					body.Direction(childDirection(selection.language))
+				}
+				body.Children(func() { p.draw(h, native) })
+			})
+			menuPreviewStatus(p.actionVersion, func() string { return tr(p.action) }, "")
 			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
+				ui.Text(p.popupError).Style(style.FontSize(13), style.TextColor(theme.TokensOf().Destructive)).Role(ui.RoleAlert)
 			}
 		}})
 }
+
 func dropdownItemKey(path string, index int) string { return fmt.Sprintf("%s/%d", path, index) }
 func (p *dropdownCompositionPreviewState) items(r dropdownSourceRecipe) []overlay.MenuItem {
 	model := p.model(r)
@@ -150,8 +147,8 @@ func (p *dropdownCompositionPreviewState) items(r dropdownSourceRecipe) []overla
 			key := dropdownItemKey(path, i)
 			label, group := s.Label, s.Group
 			if r.Key == "rtl" {
-				label = dropdownTranslation(p.language, label)
-				group = dropdownTranslation(p.language, group)
+				label = dropdownTranslation(signalField(&p.language).Get(), label)
+				group = dropdownTranslation(signalField(&p.language).Get(), group)
 			}
 			// Group is also the SDK radio mutual-exclusion identity. Carry the
 			// source caption onto every sibling radio; the renderer suppresses
@@ -214,9 +211,10 @@ func (p *dropdownCompositionPreviewState) selected(r dropdownSourceRecipe, key s
 				}
 				label := item.Label
 				if r.Key == "rtl" {
-					label = dropdownTranslation(p.language, label)
+					label = dropdownTranslation(signalField(&p.language).Get(), label)
 				}
 				p.action = "Local dropdown action: " + label
+				p.actionVersion.Update(func(n uint64) uint64 { return n + 1 })
 				return true
 			}
 			if find(item.Children, itemKey) {
@@ -227,49 +225,55 @@ func (p *dropdownCompositionPreviewState) selected(r dropdownSourceRecipe, key s
 	}
 	find(r.Items, r.Key)
 }
-func (p *dropdownCompositionPreviewState) trigger(c *ui.Context, b ui.Element, label, avatar string) ui.Element {
+func (p *dropdownCompositionPreviewState) trigger(b ui.Element, label, avatar string) ui.Element {
 	if avatar == "" {
-		return control.StyleButton(c, b, tr(c, label), control.ButtonProps{Label: tr(c, label), Variant: control.Outline})
+		return control.StyleButton(b, tr(label), control.ButtonProps{Label: tr(label), Variant: control.Outline})
 	}
-	b = control.StyleButton(c, b, "", control.ButtonProps{Label: tr(c, label), Variant: control.Ghost, Size: control.Icon}).Radius(999)
+	b = control.StyleButton(b, "", control.ButtonProps{Label: tr(label), Variant: control.Ghost, Size: control.Icon}).Style(style.Radius(999))
 	if avatar == "account" {
-		b = control.StyleButton(c, b, "", control.ButtonProps{Label: tr(c, label), Variant: control.Outline}).Height(48).Width(200).PaddingX(8).Justify(ui.Start)
+		b = control.StyleButton(b, "", control.ButtonProps{Label: tr(label), Variant: control.Outline}).Style(style.Height(48), style.Width(200), style.Padding(0, 8, 0, 8), style.Justify(style.Start))
 	}
 	return b.Children(func() {
 		fallback := "CN"
 		if avatar != "account" {
 			fallback = "LR"
 		}
-		display.Avatar(c, display.AvatarProps{Image: cardMeetingImages[0], Fallback: fallback, Label: "shadcn", Size: 32})
+		display.Avatar(display.AvatarProps{Image: cardMeetingImages[0], Fallback: fallback, Label: "shadcn", Size: 32})
 		if avatar == "account" {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(0).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, "shadcn").FontSize(14).FontWeight(600)
-				ui.Text(c, "shadcn@example.com").FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0), style.Align(style.Start)).Children(func() {
+				ui.Text("shadcn").Style(style.FontSize(14), style.FontWeight(600))
+				ui.Text("shadcn@example.com").Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 			})
-			ui.Icon(c, outlined.UnfoldMore()).Size(16, 16).AccessHidden(true)
+			ui.Icon(outlined.UnfoldMore()).Style(style.Width(16), style.Height(16)).AccessHidden(true)
 		}
 	})
 }
-func (p *dropdownCompositionPreviewState) menu(c *ui.Context, h *desktop.Host, native bool, r dropdownSourceRecipe, id, label, side, avatar string) {
+func (p *dropdownCompositionPreviewState) menu(h *desktop.Host, native bool, r dropdownSourceRecipe, id, label, side, avatar string) {
+	c := ui.Current()
 	key := "dropdown-source:" + r.Key + ":" + id
 	m := p.menus[key]
 	if m == nil {
 		m = &dropdownSourceMenu{}
 		p.menus[key] = m
 	}
-	items := localizedMenuItems(c, p.items(r))
+	itemsSource := func() []overlay.MenuItem { return localizedMenuItems(p.items(r)) }
+	items := itemsSource()
 	if native {
 		p.withNativeIcons(items)
-		value, err := desktop.NativeDropdownMenu(c.Key(id), overlay.MenuProps{Items: items, Width: r.Width}, func(b ui.Element) { p.trigger(c, b, label, avatar) })
-		if err != nil {
-			p.popupError = err.Error()
-		}
-		if value != "" {
-			p.selected(r, value)
-		}
+		desktop.NativeDropdownMenu(overlay.MenuProps{Items: items, ItemsSource: func() []overlay.MenuItem {
+			items := itemsSource()
+			p.withNativeIcons(items)
+			return items
+		}, Width: r.Width, OnChoose: func(value string) { p.selected(r, value) }},
+			func(b ui.Element) { p.trigger(b, label, avatar) }).Key(id)
 		return
 	}
-	anchor := p.trigger(c, ui.ButtonBase(c.Key(id)), label, avatar)
+	if h == nil && desktop.HostOf() == nil {
+		overlay.InWindowDropdownMenu(signalField(&m.open), overlay.MenuProps{Items: items, Width: r.Width, OnChoose: func(value string) { p.selected(r, value) }},
+			func(b ui.Element) { p.trigger(b, label, avatar) }).Key(id)
+		return
+	}
+	anchor := p.trigger(ui.ButtonBase().Key(id), label, avatar)
 	minWidth := r.MinWidth
 	if avatar == "account" {
 		minWidth = 224
@@ -281,39 +285,39 @@ func (p *dropdownCompositionPreviewState) menu(c *ui.Context, h *desktop.Host, n
 	case side != "start":
 		placement = popupPlacement(side, c.Direction())
 	}
-	_, err := desktop.DropdownMenu(c, h, key, anchor, &m.open, &m.state, desktop.MenuProps{Label: r.Title + " menu", Items: items, Width: r.Width, MinWidth: minWidth, MaxHeight: 600, Placement: placement, Gap: 4, OnChoose: func(key string) { p.selected(r, key) }})
+	err := desktop.DropdownMenu(h, p.menuMount.next(key), anchor, signalField(&m.open), &m.state, desktop.MenuProps{Label: r.Title + " menu", Items: items, Width: r.Width, MinWidth: minWidth, MaxHeight: 600, Placement: placement, Gap: 4, OnChoose: func(key string) { p.selected(r, key) }})
 	if err != nil {
 		p.popupError = err.Error()
 	}
 }
-func (p *dropdownCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
-	r := dropdownRecipe(p.recipe)
-	switch p.recipe {
+func (p *dropdownCompositionPreviewState) draw(h *desktop.Host, native bool) {
+	r := dropdownRecipe(signalField(&p.recipe).Get())
+	switch signalField(&p.recipe).Get() {
 	case "create-sides":
-		ui.Row(c).Wrap().Gap(8).Justify(ui.Center).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Justify(style.Center)).Children(func() {
 			for _, side := range []string{"inline-start", "left", "top", "bottom", "right", "inline-end"} {
-				p.menu(c, h, native, r, side, strings.ReplaceAll(side, "-", " "), side, "")
+				p.menu(h, native, r, side, strings.ReplaceAll(side, "-", " "), side, "")
 			}
 		})
 	case "create-with-avatar":
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			p.menu(c, h, native, r, "account", "Open shadcn account menu", "start", "account")
-			p.menu(c, h, native, r, "top", "Open shadcn avatar menu above", "top", "top")
+		ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+			p.menu(h, native, r, "account", "Open shadcn account menu", "start", "account")
+			p.menu(h, native, r, "top", "Open shadcn avatar menu above", "top", "top")
 		})
 	case "avatar":
-		p.menu(c, h, native, r, "avatar", "Open shadcn avatar menu", "end", "avatar")
+		p.menu(h, native, r, "avatar", "Open shadcn avatar menu", "end", "avatar")
 	case "create-in-dialog":
-		b := control.Button(c, tr(c, "Open Dialog"), control.ButtonProps{Label: tr(c, "Open dropdown dialog"), Variant: control.Outline}).Bind(&p.dialogReturn)
-		if b.Clicked() {
-			p.dialog = true
-		}
-		overlay.Dialog(c, &p.dialog, overlay.DialogProps{Title: tr(c, "Dropdown Menu Example"), Description: tr(c, "Click the button below to see the dropdown menu."), ReturnFocus: &p.dialogReturn}, func() { p.menu(c, h, native, r, "dialog", "Open Menu", "start", "") })
+		b := control.Button(tr("Open Dialog"), control.ButtonProps{Label: tr("Open dropdown dialog"), Variant: control.Outline}).Ref(&p.dialogReturn)
+		b.OnClick(func() {
+			signalField(&p.dialog).Set(true)
+		})
+		overlay.Dialog(signalField(&p.dialog), overlay.DialogProps{Title: tr("Dropdown Menu Example"), Description: tr("Click the button below to see the dropdown menu."), ReturnFocus: &p.dialogReturn}, func() { p.menu(h, native, r, "dialog", "Open Menu", "start", "") })
 	default:
 		label := r.Trigger
-		if p.recipe == "rtl" {
-			label = dropdownTranslation(p.language, "{t.open}")
+		if signalField(&p.recipe).Get() == "rtl" {
+			label = dropdownTranslation(signalField(&p.language).Get(), "{t.open}")
 		}
-		p.menu(c, h, native, r, "main", label, "start", "")
+		p.menu(h, native, r, "main", label, "start", "")
 	}
 }
 

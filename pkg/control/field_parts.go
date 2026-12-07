@@ -1,6 +1,9 @@
 package control
 
 import (
+	"sync"
+
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -9,20 +12,21 @@ import (
 // visible parts in any order and register the actual editor or choice with
 // Control. Relationships are applied after every part has been built.
 type FieldScope struct {
-	c                *ui.Context
 	root             ui.Element
 	p                FieldProps
 	error            fieldErrorContent
-	errorNode        ui.Element
+	errorNodes       []ui.Element
+	errors           func() fieldErrorContent
+	invalid          func() bool
 	label            ui.Element
 	target           ui.Element
 	described        []ui.Element
 	labelText        string
-	labelTheme       *theme.Tokens
+	labelTokens      func() *theme.Tokens
 	choiceLabel      bool
-	choiceFocused    bool
+	choiceFocused    func() bool
 	alive            bool
-	horizontal       bool
+	horizontal       func() bool
 	hasContent       bool
 	errorBuilt       bool
 	descriptionBuilt bool
@@ -33,31 +37,33 @@ type FieldScope struct {
 // and description together, alongside its Control. Props.Label supplies a
 // fallback accessible name when the composition deliberately omits a label.
 // No Context, Element, scope or builder is retained between builds.
-func FieldWith(c *ui.Context, p FieldProps, build func(*FieldScope)) ui.Element {
-	messages := p.Errors
-	if p.Error != "" {
-		messages = append([]string{p.Error}, messages...)
+func FieldWith(p FieldProps, build func(*FieldScope)) ui.Element {
+	errors, liveErrors := fieldErrorsOf(p)
+	f := &FieldScope{p: p, error: errors, errors: liveErrors, alive: true}
+	f.invalid = func() bool {
+		return p.invalid() || f.error.present() || f.errors != nil && f.errors().present() || p.ErrorSource != nil && p.ErrorSource() != ""
 	}
-	f := &FieldScope{c: c, p: p, error: resolveFieldError(FieldErrorProps{Errors: messages, Label: p.ErrorLabel, Content: p.ErrorContent}), alive: true}
-	f.horizontal = fieldIsHorizontal(c, p)
-	f.root = ui.Column(c).FillWidth().MinWidth(0).Gap(fieldStyleOf(theme.TokensOf(c).Style).gap).Role(ui.RoleGroup).Disabled(p.Disabled).DimDisabled(false)
-	if f.horizontal {
-		f.root.Row().AlignItems(ui.Center)
-	}
-	if p.Invalid || f.error.present() {
-		f.root.TextColor(theme.TokensOf(c).Destructive)
-	}
+	tokens := theme.TokensReader()
+	f.horizontal = fieldIsHorizontal(p)
+	f.root = ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(func() float32 { return fieldStyleOf(tokens().Style).gap })).Role(ui.RoleGroup).Disabled(p.disabled).DimDisabled(false)
+	f.root.Style(mygostyle.When(f.horizontal, mygostyle.Direction(mygostyle.Horizontal), mygostyle.Align(mygostyle.Center)))
+	f.root.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		if f.invalid() {
+			return mygostyle.TextColor(tokens().Destructive)
+		}
+		return mygostyle.Of()
+	}))
 	defer func() { f.alive = false }()
 	f.root.Children(func() {
-		fieldEditor(c, p.Invalid || f.error.present(), func() ui.Element {
+		fieldEditorFrom(f.invalid, func() ui.Element {
 			if build != nil {
 				build(f)
 			}
 			if !f.descriptionBuilt && p.Description != "" {
-				f.Description(c, p.Description)
+				f.Description(p.Description)
 			}
 			if !f.errorBuilt {
-				f.Error(c)
+				f.Error()
 			}
 			return f.root
 		})
@@ -66,19 +72,23 @@ func FieldWith(c *ui.Context, p FieldProps, build func(*FieldScope)) ui.Element 
 	return f.root
 }
 
-func fieldIsHorizontal(c *ui.Context, p FieldProps) bool {
+func fieldIsHorizontal(p FieldProps) func() bool {
 	if p.Orientation != FieldResponsive {
-		return p.Orientation == FieldHorizontal
+		return func() bool { return p.Orientation == FieldHorizontal }
 	}
-	width := p.ResponsiveWidth
-	s := ui.Local(c.Root(), "shadcn.control.field-group", func() fieldGroupLayout { return fieldGroupLayout{} })
-	if width <= 0 && s.active {
-		width = s.width
+	if p.ResponsiveWidthSource != nil {
+		return func() bool { return p.ResponsiveWidthSource() >= 448 }
 	}
-	if width <= 0 {
-		width, _ = c.Size()
+	if p.ResponsiveWidth > 0 {
+		return func() bool { return p.ResponsiveWidth >= 448 }
 	}
-	return width >= 448
+	c := ui.Current()
+	window := c.Size()
+	if group, nested := fieldWidths.Load(c); nested {
+		size := group.(ui.Reader[ui.Size])
+		return func() bool { return size.Get().Width >= 448 }
+	}
+	return func() bool { return window.Get().Width >= 448 }
 }
 
 func (f *FieldScope) check() {
@@ -88,16 +98,16 @@ func (f *FieldScope) check() {
 }
 
 // Content groups a label and its helper text in one flexible column.
-func (f *FieldScope) Content(c *ui.Context, build func()) ui.Element {
+func (f *FieldScope) Content(build func()) ui.Element {
 	f.check()
 	f.hasContent = true
-	return FieldContent(c, build)
+	return FieldContent(build)
 }
 
 // Control registers the composition's single native target. InputGroup and
 // TextareaWith roots resolve to their actual editor using the same target
 // contract as Field. Button-only layout fields may omit Control entirely.
-func (f *FieldScope) Control(c *ui.Context, build func() ui.Element) ui.Element {
+func (f *FieldScope) Control(build func() ui.Element) ui.Element {
 	f.check()
 	if f.target.Valid() {
 		panic("control.FieldScope: a field has one Control; compose multiple fields in FieldGroup")
@@ -105,14 +115,14 @@ func (f *FieldScope) Control(c *ui.Context, build func() ui.Element) ui.Element 
 	if build == nil {
 		return ui.Element{}
 	}
-	root := fieldEditor(c, f.p.Invalid || f.error.present(), build)
-	f.target = fieldTarget(c, root)
+	root := fieldEditorFrom(f.invalid, build)
+	f.target = fieldTarget(root)
 	return root
 }
 
 // Label may appear before or after Control, or wrap a whole choice card.
 // Rich children require Label (or Text) to name the actual native target.
-func (f *FieldScope) Label(c *ui.Context, p FieldLabelProps, build func()) ui.Element {
+func (f *FieldScope) Label(p FieldLabelProps, build func()) ui.Element {
 	f.check()
 	if p.Target.Valid() {
 		panic("control.FieldScope: register the target with Control; Target is for standalone FieldLabel")
@@ -120,49 +130,64 @@ func (f *FieldScope) Label(c *ui.Context, p FieldLabelProps, build func()) ui.El
 	if f.label.Valid() {
 		panic("control.FieldScope: a field has one Label")
 	}
-	p.Disabled = p.Disabled || f.p.Disabled
+	labelDisabled := p.disabled
+	p.DisabledSource = func() bool { return labelDisabled() || f.p.disabled() }
 	if p.Text == "" && p.Label == "" && build == nil {
 		p.Text = f.p.Label
 	}
 	if f.p.Required && build == nil && p.Text != "" {
 		p.Text += " *"
 	}
-	t := theme.TokensOf(c)
-	style := fieldStyleOf(t.Style)
-	label := newFieldLabel(c, p, style, build != nil)
-	f.label, f.labelTheme, f.choiceLabel = label, t, p.Choice
+	tokens := theme.TokensReader()
+	label := newFieldLabel(p, tokens, build != nil)
+	f.label, f.labelTokens, f.choiceLabel = label, tokens, p.Choice
 	if build != nil {
-		f.choiceFocused = fieldLabelChildren(c, label, p.Choice, build)
+		f.choiceFocused = fieldLabelChildren(label, p.Choice, build)
 	} else {
 		// Control may be declared before or after Label. Defer its text
 		// until the native target is known so either order gets peer styling.
 		f.labelText = p.Text
 	}
-	if f.horizontal && !p.Choice {
-		label.Grow(1)
-	}
-	if f.p.Invalid || f.error.present() {
-		label.TextColor(t.Destructive)
+	if !p.Choice {
+		label.Style(mygostyle.When(f.horizontal, mygostyle.Grow(1)))
 	}
 	return label
 }
 
-func (f *FieldScope) Description(c *ui.Context, text string) ui.Element {
+func (f *FieldScope) Description(text string) ui.Element {
 	f.check()
 	f.descriptionBuilt = true
-	e := FieldDescription(c, text)
+	e := FieldDescription(text)
 	if e.Valid() {
 		f.described = append(f.described, e)
 	}
 	return e
 }
 
-// DescriptionWith supports real native links or other rich helper content.
-// Label is the complete accessible description; children are the visible UI.
-func (f *FieldScope) DescriptionWith(c *ui.Context, label string, build func()) ui.Element {
+// DescriptionFrom binds helper text to a native field without replacing it.
+func (f *FieldScope) DescriptionFrom(text func() string) ui.Element {
 	f.check()
 	f.descriptionBuilt = true
-	e := FieldDescriptionWith(c, label, build)
+	e := fieldDescriptionFrom(text)
+	f.described = append(f.described, e)
+	return e
+}
+
+func fieldDescriptionFrom(text func() string) ui.Element {
+	tokens := theme.TokensReader()
+	return ui.Text(text).Hidden(func() bool { return text() == "" }).Style(mygostyle.MinWidth(0),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			return mygostyle.Of(fieldStyleOf(t.Style).description.attrs(), mygostyle.TextColor(t.MutedForeground))
+		}))
+}
+
+// DescriptionWith supports real native links or other rich helper content.
+// Label is the complete accessible description; children are the visible UI.
+func (f *FieldScope) DescriptionWith(label string, build func()) ui.Element {
+	f.check()
+	f.descriptionBuilt = true
+	e := FieldDescriptionWith(label, build)
 	if e.Valid() {
 		f.described = append(f.described, e)
 	}
@@ -171,32 +196,45 @@ func (f *FieldScope) DescriptionWith(c *ui.Context, label string, build func()) 
 
 // Error places the FieldProps error at the caller's chosen position. When
 // omitted it is appended after the composition. Empty errors create no node.
-func (f *FieldScope) Error(c *ui.Context) ui.Element {
+func (f *FieldScope) Error() ui.Element {
 	f.check()
 	if f.errorBuilt {
 		panic("control.FieldScope: Error may be declared once")
 	}
 	f.errorBuilt = true
-	e := renderFieldError(c, f.error)
-	f.errorNode = e
+	e := renderFieldError(f.error)
+	var nodes []ui.Element
 	if e.Valid() {
-		f.described = append(f.described, e)
+		nodes = append(nodes, e)
 	}
-	return e
+	if f.errors != nil {
+		nodes = append(nodes, renderFieldErrorsFrom(f.errors))
+	}
+	if source := f.p.ErrorSource; source != nil {
+		nodes = append(nodes, fieldErrorFrom(source))
+	}
+	f.errorNodes = nodes
+	f.described = append(f.described, nodes...)
+	if len(nodes) > 0 {
+		return nodes[0]
+	}
+	return ui.Element{}
 }
 
 func (f *FieldScope) finish() {
-	if f.horizontal && f.hasContent {
-		f.root.AlignItems(ui.Start)
+	if f.hasContent {
+		f.root.Style(mygostyle.When(f.horizontal, mygostyle.Align(mygostyle.Start)))
 	}
 	if f.labelText != "" {
-		typography := fieldStyleOf(f.labelTheme.Style).composedLabel(!f.choiceLabel && isFieldChoiceTarget(f.target))
+		choice := !f.choiceLabel && isFieldChoiceTarget(f.target)
 		f.label.Children(func() {
-			typography.text(f.c, f.labelText).Unselectable()
+			fieldText(f.labelText, func() fieldType { return fieldStyleOf(f.labelTokens().Style).composedLabel(choice) }).Unselectable()
 		})
 	}
-	if f.choiceLabel && (f.choiceFocused || f.target.Valid() && f.target.FocusVisible()) {
-		fieldStyleOf(f.labelTheme.Style).focusCard(f.labelTheme, f.label)
+	if f.choiceLabel {
+		styleFieldCardFocus(f.label, f.labelTokens, func() bool {
+			return f.target.FocusVisible() || f.choiceFocused != nil && f.choiceFocused()
+		})
 	}
 	if !f.target.Valid() {
 		return
@@ -212,11 +250,11 @@ func (f *FieldScope) finish() {
 	for _, d := range f.described {
 		f.target.DescribedBy(d)
 	}
-	if f.p.Invalid {
-		f.target.Invalid(true)
-	}
-	if f.error.present() {
-		f.target.Invalid(true).ErrorMessage(f.errorNode)
+	if f.p.Invalid || f.p.InvalidSource != nil || len(f.errorNodes) > 0 {
+		f.target.Invalid(f.invalid)
+		for _, node := range f.errorNodes {
+			f.target.ErrorMessage(node)
+		}
 	}
 }
 
@@ -226,40 +264,48 @@ func (f *FieldScope) finish() {
 type FieldLabelProps struct {
 	Text, Label                string
 	Choice, Selected, Disabled bool
+	SelectedSource             func() bool
+	DisabledSource             func() bool
 	// Target is optional for standalone labels and must belong to this build.
 	// Within FieldWith use Control for order-independent association instead.
 	Target ui.Element
 }
 
-func FieldContent(c *ui.Context, build func()) ui.Element {
-	style := fieldStyleOf(theme.TokensOf(c).Style)
-	return ui.Column(c).Grow(1).MinWidth(0).Gap(style.contentGap).LineHeight(1.375).Children(build)
+func (p FieldLabelProps) disabled() bool {
+	return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
 }
 
-func FieldLabel(c *ui.Context, p FieldLabelProps, build func()) ui.Element {
-	t := theme.TokensOf(c)
-	style := fieldStyleOf(t.Style)
-	e := newFieldLabel(c, p, style, build != nil)
+func FieldContent(build func()) ui.Element {
+	tokens := theme.TokensReader()
+	return ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(func() float32 { return fieldStyleOf(tokens().Style).contentGap }), mygostyle.LineHeight(1.375)).Children(build)
+}
+
+func FieldLabel(p FieldLabelProps, build func()) ui.Element {
+	tokens := theme.TokensReader()
+	e := newFieldLabel(p, tokens, build != nil)
 	target := p.Target
 	if target.Valid() {
-		target = fieldTarget(c, target)
+		target = fieldTarget(target)
 	}
 	if build == nil && p.Text != "" {
-		typography := style.composedLabel(!p.Choice && isFieldChoiceTarget(target))
-		build = func() { typography.text(c, p.Text).Unselectable() }
+		choice := !p.Choice && isFieldChoiceTarget(target)
+		build = func() {
+			fieldText(p.Text, func() fieldType { return fieldStyleOf(tokens().Style).composedLabel(choice) }).Unselectable()
+		}
 	}
-	focused := fieldLabelChildren(c, e, p.Choice, build)
+	focused := fieldLabelChildren(e, p.Choice, build)
 	if target.Valid() {
 		target.LabelledBy(e)
-		focused = focused || p.Choice && target.FocusVisible()
 	}
-	if focused {
-		style.focusCard(t, e)
+	if p.Choice {
+		styleFieldCardFocus(e, tokens, func() bool {
+			return target.FocusVisible() || focused()
+		})
 	}
 	return e
 }
 
-func newFieldLabel(c *ui.Context, p FieldLabelProps, style fieldStyle, rich bool) ui.Element {
+func newFieldLabel(p FieldLabelProps, tokens func() *theme.Tokens, rich bool) ui.Element {
 	name := p.Label
 	if name == "" {
 		name = p.Text
@@ -267,54 +313,70 @@ func newFieldLabel(c *ui.Context, p FieldLabelProps, style fieldStyle, rich bool
 	if name == "" && rich {
 		panic("control.FieldLabel: rich content needs Label or Text")
 	}
-	e := style.composedLabel(false).apply(ui.Row(c)).MinWidth(0).Gap(8).AlignItems(ui.Center).Label(name).Disabled(p.Disabled).DimDisabled(false)
+	e := ui.Row().Style(mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center),
+		mygostyle.Dynamic(func() mygostyle.Attr { return fieldStyleOf(tokens().Style).composedLabel(false).attrs() }),
+		mygostyle.When(p.disabled, mygostyle.Opacity(.5)),
+	).Label(name).Disabled(p.disabled).DimDisabled(false)
 	if p.Choice {
-		style.card(c, e, p)
-	}
-	if p.Disabled {
-		e.Opacity(.5)
+		styleFieldCard(e, p, tokens)
 	}
 	return e
 }
 
-func fieldLabelChildren(c *ui.Context, e ui.Element, card bool, build func()) bool {
-	if build == nil {
-		return false
+func fieldLabelChildren(e ui.Element, card bool, build func()) func() bool {
+	if !card || build == nil {
+		if build != nil {
+			e.Children(build)
+		}
+		return func() bool { return false }
 	}
-	if !card {
-		e.Children(build)
-		return false
-	}
-	focused := false
-	scope := ui.Local(c.Root(), fieldChoiceCardKey{}, func() *bool { return nil })
-	previous := *scope
-	*scope = &focused
-	defer func() { *scope = previous }()
+	c := ui.Current()
+	var controls []ui.Element
+	previous, nested := fieldCards.Swap(c, &controls)
+	defer func() {
+		if nested {
+			fieldCards.Store(c, previous)
+		} else {
+			fieldCards.Delete(c)
+		}
+	}()
 	e.Children(build)
-	return focused
+	return func() bool {
+		for _, control := range controls {
+			if control.FocusVisible() {
+				return true
+			}
+		}
+		return false
+	}
 }
 
-func FieldTitle(c *ui.Context, text string) ui.Element {
-	return fieldStyleOf(theme.TokensOf(c).Style).title.text(c, text).MinWidth(0)
+func FieldTitle(text string) ui.Element {
+	tokens := theme.TokensReader()
+	return fieldText(text, func() fieldType { return fieldStyleOf(tokens().Style).title }).Style(mygostyle.MinWidth(0))
 }
 
-func FieldDescription(c *ui.Context, text string) ui.Element {
+func FieldDescription(text string) ui.Element {
 	if text == "" {
 		return ui.Element{}
 	}
-	t := theme.TokensOf(c)
-	return fieldStyleOf(t.Style).description.text(c, text).MinWidth(0).TextColor(t.MutedForeground)
+	return fieldDescriptionFrom(func() string { return text })
 }
 
-func FieldDescriptionWith(c *ui.Context, label string, build func()) ui.Element {
+func FieldDescriptionWith(label string, build func()) ui.Element {
 	if build == nil {
-		return FieldDescription(c, label)
+		return FieldDescription(label)
 	}
 	if label == "" {
 		panic("control.FieldDescriptionWith: rich content needs an accessible label")
 	}
-	t := theme.TokensOf(c)
-	return fieldStyleOf(t.Style).description.apply(ui.Column(c)).MinWidth(0).Gap(4).TextColor(t.MutedForeground).Label(label).Children(build)
+	tokens := theme.TokensReader()
+	return ui.Column().Style(mygostyle.MinWidth(0), mygostyle.Gap(4),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			return mygostyle.Of(fieldStyleOf(t.Style).description.attrs(), mygostyle.TextColor(t.MutedForeground))
+		}),
+	).Label(label).Children(build)
 }
 
 type FieldLegendVariant uint8
@@ -324,78 +386,104 @@ const (
 	FieldLegendLabel
 )
 
-func FieldLegend(c *ui.Context, text string, variant ...FieldLegendVariant) ui.Element {
-	style := fieldStyleOf(theme.TokensOf(c).Style)
+func FieldLegend(text string, variant ...FieldLegendVariant) ui.Element {
+	tokens := theme.TokensReader()
+	look := func() fieldStyle { return fieldStyleOf(tokens().Style) }
 	isLabel := len(variant) > 0 && variant[0] == FieldLegendLabel
-	typography := style.legend
-	if isLabel {
-		typography = style.legendLabel
-	}
-	legend := typography.text(c, text).Margin(0, 0, style.legendMargin, 0)
-	*ui.Local(legend, fieldLegendLabelKey{}, func() bool { return false }) = isLabel
+	legend := fieldText(text, func() fieldType {
+		if isLabel {
+			return look().legendLabel
+		}
+		return look().legend
+	}).Style(mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(0, 0, look().legendMargin, 0) }))
+	fieldLegends.Store(legend, fieldLegendInfo{text, isLabel})
+	ui.OnCleanup(func() { fieldLegends.Delete(legend) })
 	return legend
 }
 
-type fieldLegendLabelKey struct{}
+type fieldLegendInfo struct {
+	text  string
+	label bool
+}
+
+var fieldLegends sync.Map // map[ui.Element]fieldLegendInfo
 
 type FieldSetSlots struct {
-	Legend, Description func(*ui.Context) ui.Element
-	Content             func(*ui.Context)
+	Legend, Description func() ui.Element
+	Content             func()
 }
 
 // FieldSetWith allows native rich legend/description content while keeping
 // the group named and described. Callbacks are consumed in this build only.
-func FieldSetWith(c *ui.Context, p FieldSetProps, slots FieldSetSlots) ui.Element {
-	setGap := fieldStyleOf(theme.TokensOf(c).Style).setGap
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(setGap).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.Disabled).DimDisabled(false)
+func FieldSetWith(p FieldSetProps, slots FieldSetSlots) ui.Element {
+	tokens := theme.TokensReader()
+	setGap := func() float32 { return fieldStyleOf(tokens().Style).setGap }
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(setGap)).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.disabled).DimDisabled(false)
 	root.Children(func() {
-		if slots.Legend != nil || slots.Description != nil || p.Legend != "" || p.Description != "" {
+		if slots.Legend != nil || slots.Description != nil || p.Legend != "" || p.Description != "" || p.DescriptionSource != nil {
 			// HTML's legend is outside the fieldset's flex formatting context.
 			// A native header group preserves its 12px margin and the following
 			// description's -6px adjustment without adding the content gap.
-			ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 				var legend, description ui.Element
+				var legendInfo fieldLegendInfo
 				if slots.Legend != nil {
-					legend = slots.Legend(c)
+					legend = slots.Legend()
 				} else if p.Legend != "" {
-					legend = FieldLegend(c, p.Legend)
+					legend = FieldLegend(p.Legend)
 				}
 				if legend.Valid() {
+					if info, ok := fieldLegends.Load(legend); ok {
+						legendInfo = info.(fieldLegendInfo)
+						if p.Legend == "" {
+							root.Label(legendInfo.text)
+						}
+					}
 					root.LabelledBy(legend)
 				}
 				if slots.Description != nil {
-					description = slots.Description(c)
+					description = slots.Description()
+				} else if p.DescriptionSource != nil {
+					description = fieldDescriptionFrom(p.DescriptionSource)
+					root.Style(mygostyle.Gap(func() float32 {
+						if p.DescriptionSource() == "" {
+							return 0
+						}
+						return setGap()
+					}))
 				} else if p.Description != "" {
-					description = FieldDescription(c, p.Description)
+					description = FieldDescription(p.Description)
 				}
 				if description.Valid() {
-					if legend.Valid() && !*ui.Local(legend, fieldLegendLabelKey{}, func() bool { return false }) {
-						description.Margin(-6, 0, 0, 0)
+					if legend.Valid() && !legendInfo.label {
+						description.Style(mygostyle.Margin(-6, 0, 0, 0))
 					}
 					root.DescribedBy(description)
 				} else {
 					// A lone HTML legend's margin is the only spacing before
 					// the fieldset body; it is not also a flex-gap participant.
-					root.Gap(0)
+					root.Style(mygostyle.Gap(0))
 				}
 			})
 		}
 		if slots.Content != nil {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(setGap).Children(func() { slots.Content(c) })
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(setGap)).Children(func() { slots.Content() })
 		}
 	})
 	return root
 }
 
 // FieldSeparator draws a decorative rule, optionally interrupted by real text.
-func FieldSeparator(c *ui.Context, text string) ui.Element {
-	t := theme.TokensOf(c)
+func FieldSeparator(text string) ui.Element {
+	t := theme.TokensOf()
 	typography := fieldStyleOf(t.Style).message
-	line := func() { ui.Box(c).Height(1).Grow(1).Background(t.Border).AccessHidden(true).IgnoreInput(true) }
-	return ui.Row(c).FillWidth().MinWidth(0).Height(20).MarginY(-8).AlignItems(ui.Center).Children(func() {
+	line := func() {
+		ui.Box().Style(mygostyle.Height(1), mygostyle.Grow(1), mygostyle.Background(t.Border)).AccessHidden(true).IgnoreInput(true)
+	}
+	return ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Height(20), mygostyle.Margin(-8, 0, -8, 0), mygostyle.Align(mygostyle.Center)).Children(func() {
 		line()
 		if text != "" {
-			typography.text(c, text).PaddingX(8).TextColor(t.MutedForeground).Background(t.Background).Shrink(0)
+			typography.text(text).Style(mygostyle.Padding(0, 8, 0, 8), mygostyle.TextColor(t.MutedForeground), mygostyle.Background(t.Background), mygostyle.NoShrink(true))
 			line()
 		}
 	})

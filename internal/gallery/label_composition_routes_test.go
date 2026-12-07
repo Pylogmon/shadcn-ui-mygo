@@ -19,7 +19,7 @@ func TestCreatorLabelCompositionSearchToggleAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("search %q reached %q", query, s.Page)
 		}
 	}
@@ -27,19 +27,19 @@ func TestCreatorLabelCompositionSearchToggleAndPageReturn(t *testing.T) {
 		t.Helper()
 		return revealCompositionControl(t, r, "Forms & controls", "Label compositions", ui.RoleText, "Accept terms and conditions")
 	}
-	oldChecked := s.Checked
+	oldChecked := signalField(&s.Checked).Peek()
 	navigate("Label", "controls")
 	a := caption()
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 	checked := s.labelCompositions.checks["demo:terms"]
-	if checked == nil || !*checked || s.labelCompositions.changes["demo"] != 1 {
+	if checked == nil || !checked.Peek() || s.labelCompositions.changes["demo"] != 1 {
 		t.Fatal("clicking the standalone source label failed to toggle its real checkbox once")
 	}
 	navigate("Item", "content")
 	navigate("Label", "controls")
 	caption()
-	if s.labelCompositions.recipe != "demo" || s.labelCompositions.checks["demo:terms"] != checked || !*checked || s.labelCompositions.changes["demo"] != 1 || s.Checked != oldChecked {
+	if signalField(&s.labelCompositions.recipe).Peek() != "demo" || s.labelCompositions.checks["demo:terms"].Peek() != checked.Peek() || !checked.Peek() || s.labelCompositions.changes["demo"] != 1 || signalField(&s.Checked).Peek() != oldChecked {
 		t.Fatal("Label page return lost independent source state or changed the original Terms control")
 	}
 }

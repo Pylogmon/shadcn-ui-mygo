@@ -44,7 +44,7 @@ type CarouselPluginFrame struct {
 	Now                  time.Time
 	Environment          CarouselEnvironment
 	Snapshot             CarouselControllerSnapshot
-	Root                 ui.Handle
+	Root                 ui.Element
 	Hovered, FocusWithin bool
 	Actions              CarouselPluginActions
 }
@@ -229,9 +229,11 @@ func (a *CarouselController) ReInitWithPlugins(options CarouselOptions, plugins 
 	if a.bound {
 		a.commands = append(a.commands, carouselCommand{kind: carouselCommandPlugins, patch: carouselCloneOptions(options), plugins: slices.Clone(plugins)})
 	}
-	services := a.services
+	wake := a.wake
 	a.mu.Unlock()
-	services.Invalidate()
+	if wake != nil {
+		wake()
+	}
 	return nil
 }
 func (a *CarouselController) Plugins() map[string]CarouselPlugin {

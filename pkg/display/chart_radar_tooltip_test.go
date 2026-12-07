@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -13,24 +14,24 @@ func TestRadarTooltipIndicatorsKeepSeriesColorsAcrossCategories(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, explicit := range []bool{false, true} {
 			t.Run(fmt.Sprint("dark=", dark, "/explicit=", explicit), func(t *testing.T) {
-				selected := 0
-				seriesColors := []ui.Color{ui.RGB(210, 45, 95), ui.RGB(20, 130, 220)}
-				var expectedColors []ui.Color
+				selected := ui.NewSignal(0)
+				seriesColors := []s.Color{s.RGB(210, 45, 95), s.RGB(20, 130, 220)}
+				var expectedColors []s.Color
 				var observed ChartTooltipData
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
+				r := ui.NewTester(func() {
+					theme.Apply()
 					tokens := theme.Preset("blue", dark)
 					palette := tokens.Charts()
 					expectedColors = palette[:2]
-					configured := []ui.Color{{}, {}}
+					configured := []s.Color{{}, {}}
 					if explicit {
 						configured = seriesColors
 						expectedColors = seriesColors
 					}
-					theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Children(func() {
-						ui.Column(c).Fill().Gap(12).Children(func() {
-							Chart(c, ChartProps{
-								Kind: RadarChart, Height: 240, Label: "Radar series", Legend: true, Selected: &selected,
+					theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(20)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
+							Chart(ChartProps{
+								Kind: RadarChart, Height: 240, Label: "Radar series", Legend: true, Selected: selected,
 								Labels: []string{"January", "February", "March", "April"},
 								Series: []ChartSeries{
 									{Name: "Desktop", Values: []float64{4, 3, 2, 4}, Color: configured[0]},
@@ -38,12 +39,12 @@ func TestRadarTooltipIndicatorsKeepSeriesColorsAcrossCategories(t *testing.T) {
 								},
 								// Radar marks are series-colored; these categorical overrides
 								// belong to pie/donut/unstacked radial plots and single bars.
-								CategoryColors: []ui.Color{ui.RGB(10, 190, 50), ui.RGB(240, 175, 10)},
+								CategoryColors: []s.Color{s.RGB(10, 190, 50), s.RGB(240, 175, 10)},
 								TooltipContent: func(data ChartTooltipData) {
 									observed = data
 								},
 							})
-							ChartTooltip(c, observed).Role(ui.RoleGroup).Label("Radar value tooltip")
+							ChartTooltip(observed).Role(ui.RoleGroup).Label("Radar value tooltip")
 						})
 					})
 				}, 460, 440)

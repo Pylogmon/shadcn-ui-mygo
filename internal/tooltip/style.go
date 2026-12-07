@@ -1,6 +1,9 @@
 package tooltip
 
 import (
+	"sync"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -32,38 +35,44 @@ func ProfileOf(t *theme.Tokens) Profile {
 	}
 }
 
-type keycapsKey struct{}
+var keycaps sync.Map // map[*ui.Context]*keycapsFrame
 type keycapsFrame struct{ found bool }
 
 // RegisterKeycap applies the styled Tooltip's descendant keycap rules and
 // reports whether the current build is inside its bubble.
-func RegisterKeycap(c *ui.Context) bool {
-	frame := *ui.Local(c.Root(), keycapsKey{}, func() *keycapsFrame { return nil })
-	if frame == nil {
+func RegisterKeycap() bool {
+	frame, ok := keycaps.Load(ui.Current())
+	if !ok {
 		return false
 	}
-	frame.found = true
+	frame.(*keycapsFrame).found = true
 	return true
 }
 
 // Bubble draws the inverse surface and establishes keycap styling only for
 // the supplied content. The scope holds no elements beyond the current build.
-func Bubble(c *ui.Context, panel ui.Element, content func()) {
-	t := theme.TokensOf(c)
-	profile := ProfileOf(t)
-	panel.Padding(bubblePaddingY, BubblePaddingX).Gap(bubbleGap).Radius(t.Radius * profile.BubbleRadius).
-		Background(t.Foreground).TextColor(t.Background).
-		FontSize(theme.ControlFontSize(c, bubbleFont, 0)).LineHeight(4.0 / 3.0)
+func Bubble(panel ui.Element, content func()) {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	panel.Style(s.Padding(bubblePaddingY, BubblePaddingX), s.Gap(bubbleGap), s.LineHeight(4.0/3.0), s.Dynamic(func() s.Attr {
+		t := tokens()
+		profile := ProfileOf(t)
+		return s.Of(s.Radius(t.Radius*profile.BubbleRadius), s.Background(t.Foreground), s.TextColor(t.Background), s.FontSize(theme.ControlFontSizeIn(c, bubbleFont, 0)))
+	}))
 	panel.Children(func() {
-		scope := ui.Local(c.Root(), keycapsKey{}, func() *keycapsFrame { return nil })
-		previous := *scope
 		frame := keycapsFrame{}
-		*scope = &frame
-		defer func() { *scope = previous }()
+		previous, nested := keycaps.Swap(c, &frame)
+		defer func() {
+			if nested {
+				keycaps.Store(c, previous)
+			} else {
+				keycaps.Delete(c)
+			}
+		}()
 		content()
 		if frame.found {
 			// The fixed CSS uses physical right padding even in RTL.
-			panel.Padding(bubblePaddingY, 6, bubblePaddingY, BubblePaddingX)
+			panel.Style(s.Padding(bubblePaddingY, 6, bubblePaddingY, BubblePaddingX))
 		}
 	})
 }

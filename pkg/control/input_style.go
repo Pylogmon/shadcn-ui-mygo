@@ -3,6 +3,7 @@ package control
 import (
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -45,10 +46,9 @@ var inputStyles = map[theme.Style]inputStyle{
 
 type inputStyleMetrics struct{ height, paddingY, font, line, radius float32 }
 
-func (s inputStyle) metrics(c *ui.Context, style theme.Style, p InputProps, multiline bool) inputStyleMetrics {
-	font, line := inputReferenceFont(c, p.Size), inputLineHeight(p.Size)
+func (s inputStyle) metrics(style theme.Style, p InputProps, multiline bool, width float32, fontSize func(float32) float32) inputStyleMetrics {
+	font, line := inputReferenceFont(p.Size, width), inputLineHeight(p.Size)
 	if p.Size == DefaultSize {
-		width, _ := c.Size()
 		switch {
 		case style == theme.StyleLyra:
 			font, line = 12, 4.0/3
@@ -74,14 +74,21 @@ func (s inputStyle) metrics(c *ui.Context, style theme.Style, p InputProps, mult
 	// Keep the reference height on compact profiles by leaving the native
 	// line room before adding vertical padding. Scaled text can grow the field.
 	paddingY = min(paddingY, max(0, (height-font*line-edge)/2))
-	font = theme.ControlFontSize(c, font, p.FontSize)
+	font = fontSize(font)
 	if multiline {
 		return inputStyleMetrics{height: max(64, font*line+2*s.textareaPaddingY+edge), paddingY: s.textareaPaddingY, font: font, line: line, radius: s.textareaRadius}
 	}
 	return inputStyleMetrics{height: max(height, font*line+2*paddingY+edge), paddingY: paddingY, font: font, line: line, radius: s.radius}
 }
 
-func (s inputStyle) paint(c *ui.Context, e ui.Element, t *theme.Tokens, focused, invalid, disabled bool) {
+func (s inputStyle) paint(e ui.Element, t *theme.Tokens, focused, invalid func() bool, disabled bool) {
+	e.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		return s.paintAttrs(t, focused != nil && focused(), invalid(), disabled)
+	})).FocusRing(false)
+	s.transition(e)
+}
+
+func (s inputStyle) paintAttrs(t *theme.Tokens, focused, invalid, disabled bool) mygostyle.Attr {
 	bg := s.background
 	if t.Dark {
 		bg = s.darkBackground
@@ -92,34 +99,42 @@ func (s inputStyle) paint(c *ui.Context, e ui.Element, t *theme.Tokens, focused,
 			bg = .8
 		}
 	}
-	border, ring := t.Input, ui.Transparent
+	borderWidth := mygostyle.BorderWidth(1)
+	if s.underline {
+		borderWidth = mygostyle.BorderWidth(0, 0, 1, 0)
+	}
+	border := t.Input
 	if s.transparentBorder {
-		border = ui.Transparent
+		border = mygostyle.Transparent
+	}
+	shadow := mygostyle.BoxShadow{}
+	if s.shadow {
+		shadow = mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGB(0, 0, 0).Alpha(.05)}
 	}
 	if invalid {
-		border, ring = t.Destructive, t.Destructive.Alpha(.2)
+		border = t.Destructive
+		ring := t.Destructive.Alpha(.2)
 		if t.Dark {
 			border, ring = border.Alpha(.5), t.Destructive.Alpha(.4)
 		}
-	} else if focused {
-		border, ring = t.Ring, t.Ring.Alpha(s.ringAlpha)
-	}
-	e.Background(t.Input.Alpha(bg)).Border(1, border).FocusRing(false).NoShadow()
-	if s.underline {
-		e.BorderWidth(0, 0, 1, 0)
-	}
-	if s.ringWidth > 0 && (focused || invalid) {
-		e.Shadow(0, 0, 0, s.ringWidth, ring)
-	} else if s.shadow {
-		e.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
-	}
-	if !motion.Reduced(c) {
-		transition := motion.Transition(c)
-		if s.duration > 0 {
-			transition.Duration = s.duration
+		if s.ringWidth > 0 {
+			shadow = mygostyle.BoxShadow{Spread: s.ringWidth, Color: ring}
 		}
-		e.Transition(transition)
+	} else if focused {
+		border = t.Ring
+		if s.ringWidth > 0 {
+			shadow = mygostyle.BoxShadow{Spread: s.ringWidth, Color: t.Ring.Alpha(s.ringAlpha)}
+		}
 	}
+	return mygostyle.Of(mygostyle.Background(t.Input.Alpha(bg)), borderWidth, mygostyle.BorderColor(border), mygostyle.Shadow(shadow))
+}
+
+func (s inputStyle) transition(e ui.Element) {
+	transition := motion.Transition()
+	if s.duration > 0 {
+		transition.Animation.Duration = s.duration
+	}
+	e.Style(motion.Feedback(transition))
 }
 
 func inputGroupButtonMetrics(t *theme.Tokens, size Size, m buttonStyleSize, radius float32) (buttonStyleSize, float32) {

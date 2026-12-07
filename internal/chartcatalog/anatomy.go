@@ -1,6 +1,7 @@
 package chartcatalog
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -62,10 +63,10 @@ var anatomyArrows = []*ui.SVG{ui.MustParseSVG([]byte(`<svg
           </defs>
         </svg>`))}
 
-func Anatomy(c *ui.Context) {
-	palette := theme.TokensOf(c).Charts()
-	display.ChartContainer(c, display.ChartContainerProps{Config: display.ChartConfig{}}, func(c *ui.Context) {
-		ui.Row(c).Wrap().Gap(24).Children(func() {
+func Anatomy() {
+	palette := theme.TokensOf().Charts()
+	display.ChartContainer(display.ChartContainerProps{Config: display.ChartConfig{}}, func() {
+		ui.Row().Style(s.Wrap(true), s.Gap(24)).Children(func() {
 			cases := []struct {
 				heading, label string
 				hide           bool
@@ -80,9 +81,9 @@ func Anatomy(c *ui.Context) {
 				{"Indicator", "Browser", true, display.ChartIndicatorDot, []string{"Chrome"}, []float64{1286}, 0},
 			}
 			for i, x := range cases {
-				ui.Column(c).Width(224).Gap(12).Padding(16).Children(func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Text(c, x.heading).FontSize(14).FontWeight(500)
+				ui.Column().Style(s.Width(224), s.Gap(12), s.Padding(16)).Children(func() {
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Text(x.heading).Style(s.FontSize(14), s.FontWeight(500))
 						arrow := i
 						if i == 2 {
 							arrow = -1
@@ -90,7 +91,7 @@ func Anatomy(c *ui.Context) {
 							arrow = 2
 						}
 						if arrow >= 0 && arrow < len(anatomyArrows) {
-							ui.Icon(c, anatomyArrows[arrow]).Size(35, 24).AccessHidden(true)
+							ui.Icon(anatomyArrows[arrow]).Style(s.Width(35), s.Height(24)).AccessHidden(true)
 						}
 					})
 					payload := []display.ChartPayloadItem{}
@@ -98,9 +99,9 @@ func Anatomy(c *ui.Context) {
 						color := palette[(x.color+j)%len(palette)]
 						payload = append(payload, display.ChartPayloadItem{Name: name, Value: x.values[j], Color: &color})
 					}
-					display.ChartTooltipContent(c, display.ChartTooltipContentProps{Active: true, Payload: payload, Label: &display.ChartContentLabel{Text: x.label}, HideLabel: x.hide, Indicator: x.indicator}).Width(144)
+					display.ChartTooltipContent(display.ChartTooltipContentProps{Active: true, Payload: payload, Label: &display.ChartContentLabel{Text: x.label}, HideLabel: x.hide, Indicator: x.indicator}).Style(s.Width(144))
 				})
 			}
 		})
-	}).AspectRatio(0)
+	}).Style(s.AspectRatio(0))
 }

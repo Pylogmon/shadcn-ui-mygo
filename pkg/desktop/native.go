@@ -39,11 +39,12 @@ func (b *nativeBackend) SelectPointerOrigin() (ui.Point, bool) {
 }
 
 type nativeSurface struct {
-	window      *mygo.Window
-	dismiss     func() bool
-	anchor      mygo.Rectangle
-	geometry    nativeSurfaceGeometry
-	geometryOff []func()
+	window           *mygo.Window
+	dismiss          func() bool
+	anchor           mygo.Rectangle
+	geometry         nativeSurfaceGeometry
+	geometryOff      []func()
+	onGeometryChange func()
 }
 
 type nativeSurfaceGeometry struct {
@@ -51,7 +52,7 @@ type nativeSurfaceGeometry struct {
 	known           bool
 }
 
-func (b *nativeBackend) Open(s Spec, view func(*ui.Context), onClosed func()) (surface Surface, err error) {
+func (b *nativeBackend) Open(s Spec, view func(), onClosed func()) (surface Surface, err error) {
 	if b.parent == nil {
 		return nil, errors.New("native flyout needs an explicit parent window")
 	}
@@ -92,7 +93,7 @@ func (b *nativeBackend) Open(s Spec, view func(*ui.Context), onClosed func()) (s
 	return native, nil
 }
 
-func nativeFlyoutOptions(parent *mygo.Window, s Spec, view func(*ui.Context)) mygo.FlyoutOptions {
+func nativeFlyoutOptions(parent *mygo.Window, s Spec, view func()) mygo.FlyoutOptions {
 	return mygo.FlyoutOptions{
 		Parent: parent, Anchor: nativeRect(s.Anchor), Placement: s.Placement,
 		Width: s.Width, Height: s.Height, Gap: s.Gap, FitContent: s.FitContent,
@@ -103,6 +104,8 @@ func nativeFlyoutOptions(parent *mygo.Window, s Spec, view func(*ui.Context)) my
 }
 
 func (s *nativeSurface) SetDismissHandler(handler func() bool) { s.dismiss = handler }
+
+func (s *nativeSurface) setGeometryObserver(observer func()) { s.onGeometryChange = observer }
 func (b *nativeBackend) InvalidateParent() {
 	if b.parent != nil && !b.parent.IsDestroyed() {
 		b.parent.Invalidate()
@@ -229,6 +232,9 @@ func (s *nativeSurface) geometryChanged() {
 	next := nativeSurfaceGeometry{anchor: anchor, content: content, known: known}
 	if next != s.geometry {
 		s.geometry = next
+		if s.onGeometryChange != nil {
+			s.onGeometryChange()
+		}
 		if s.window.IsVisible() {
 			s.window.Invalidate()
 		}
@@ -236,6 +242,7 @@ func (s *nativeSurface) geometryChanged() {
 }
 
 func (s *nativeSurface) releaseGeometryObservers() {
+	s.onGeometryChange = nil
 	off := s.geometryOff
 	s.geometryOff = nil
 	for _, remove := range off {

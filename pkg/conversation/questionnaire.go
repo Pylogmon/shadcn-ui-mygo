@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/ui"
 	"slices"
 	"strings"
 
@@ -19,11 +20,17 @@ type Question struct {
 	Required, Multiple, Freeform bool
 	InputLabel, Placeholder      string
 	Disabled, Invalid            bool
+	DisabledSource               func() bool
 	Error                        string
 	DefaultAnswer                Answer
 	Validate                     func(Answer) string
 	OnStatusChange               func(QuestionnaireItemStatus)
 }
+
+func (q Question) disabled() bool {
+	return q.Disabled || q.DisabledSource != nil && q.DisabledSource()
+}
+
 type Answer struct {
 	Values []string
 	Text   string
@@ -63,7 +70,7 @@ type QuestionnaireState struct {
 	defaultItem             string
 	lastIndex               int
 	resetVersion            uint64
-	owner                   *questionnaireOwner
+	revision                *ui.Signal[uint64]
 	fallbackRequested       string
 }
 
@@ -71,21 +78,52 @@ type QuestionnaireState struct {
 // DefaultItem/Item, callbacks other than OnSubmit, and Validators apply to
 // QuestionnaireWith. The legacy Questionnaire keeps its original contract.
 type QuestionnaireProps struct {
-	Questions   []Question
-	Disabled    bool
-	OnSubmit    func(map[string]Answer)
-	DefaultItem string
+	Questions         []Question
+	QuestionsSource   func() []Question
+	Disabled          bool
+	DisabledSource    func() bool
+	OnSubmit          func(map[string]Answer)
+	DefaultItem       string
+	DefaultItemSource func() string
 	// Item is a source-style controlled active name. Requests call OnItemChange;
 	// the caller decides whether to update this value. Nil uses State.Index.
-	Item           *string
-	OnItemChange   func(string)
-	Shortcuts      QuestionnaireShortcutMode
-	OnStatusChange func(string, QuestionnaireItemStatus)
-	OnAnswerChange func(string, Answer)
-	OnReset        func(*QuestionnaireResetEvent)
+	Item            *ui.Signal[string]
+	OnItemChange    func(string)
+	Shortcuts       QuestionnaireShortcutMode
+	ShortcutsSource func() QuestionnaireShortcutMode
+	OnStatusChange  func(string, QuestionnaireItemStatus)
+	OnAnswerChange  func(string, Answer)
+	OnReset         func(*QuestionnaireResetEvent)
 	// ValidateAll runs after per-item validation on an explicit submission.
 	// Its errors survive until an answer changes; transport remains app owned.
 	ValidateAll func(map[string]Answer) map[string]string
+}
+
+func (p QuestionnaireProps) snapshot() QuestionnaireProps {
+	if p.QuestionsSource != nil {
+		p.Questions = p.QuestionsSource()
+	}
+	p.Questions = slices.Clone(p.Questions)
+	for i, q := range p.Questions {
+		q.Disabled = q.disabled()
+		q.DisabledSource = nil
+		q.Choices = slices.Clone(q.Choices)
+		p.Questions[i] = q
+	}
+	if p.DisabledSource != nil {
+		p.Disabled = p.Disabled || p.DisabledSource()
+	}
+	if p.DefaultItemSource != nil {
+		p.DefaultItem = p.DefaultItemSource()
+	}
+	return p
+}
+
+func (p QuestionnaireProps) shortcuts() QuestionnaireShortcutMode {
+	if p.ShortcutsSource != nil {
+		return p.ShortcutsSource()
+	}
+	return p.Shortcuts
 }
 
 func questionID(q Question, index int) string {
@@ -95,11 +133,25 @@ func questionID(q Question, index int) string {
 	return fmt.Sprintf("question-%d", index)
 }
 func (s *QuestionnaireState) init() {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(uint64(0)).OwnedWrite()
+	}
+
 	if s.Answers == nil {
 		s.Answers = make(map[string]Answer)
 	}
 	if s.Errors == nil {
 		s.Errors = make(map[string]string)
+	}
+}
+
+func (s *QuestionnaireState) notify() {
+	s.init()
+	s.revision.Update(func(v uint64) uint64 { return v + 1 })
+}
+func (s *QuestionnaireState) track() {
+	if s.revision != nil {
+		_ = s.revision.Get()
 	}
 }
 
@@ -128,6 +180,7 @@ func answerError(q Question, a Answer) string {
 // Select is the legacy choice coordinator. It toggles a valid choice, preserving a multi-selection's order.
 // It ignores disabled/unknown values and invalidates a prior submission.
 func (s *QuestionnaireState) Select(q Question, index int, value string) {
+	defer s.notify()
 	allowed := false
 	for _, o := range q.Choices {
 		if o.Value == value && !o.Disabled {
@@ -159,6 +212,7 @@ func (s *QuestionnaireState) Select(q Question, index int, value string) {
 // Next is the legacy required-only coordinator. It validates the active question. On the last question it validates all
 // questions, and only then marks the complete response submitted.
 func (s *QuestionnaireState) Next(questions []Question) bool {
+	defer s.notify()
 	s.init()
 	if len(questions) == 0 {
 		return false
@@ -180,11 +234,13 @@ func (s *QuestionnaireState) Next(questions []Question) bool {
 
 // Previous is the legacy positional coordinator.
 func (s *QuestionnaireState) Previous() {
+	defer s.notify()
 	s.Index = max(0, s.Index-1)
 }
 
 // Skip is the legacy coordinator; it clears the skipped draft.
 func (s *QuestionnaireState) Skip(questions []Question) bool {
+	defer s.notify()
 	if len(questions) == 0 {
 		return false
 	}
@@ -206,6 +262,7 @@ func (s *QuestionnaireState) Skip(questions []Question) bool {
 
 // Submit is the legacy required-only validator.
 func (s *QuestionnaireState) Submit(questions []Question) bool {
+	defer s.notify()
 	s.init()
 	if len(questions) == 0 {
 		return false
@@ -236,9 +293,10 @@ func (s *QuestionnaireState) Submit(questions []Question) bool {
 // disabled and duplicate choices are excluded; freeform text is only returned
 // by freeform questions. The caller can safely retain or mutate the result.
 func (s *QuestionnaireState) Result(questions []Question) map[string]Answer {
+	s.track()
 	result := make(map[string]Answer, len(questions))
 	for i, q := range questions {
-		if q.Disabled {
+		if q.disabled() {
 			continue
 		}
 		id := questionID(q, i)

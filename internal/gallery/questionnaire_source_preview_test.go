@@ -6,21 +6,21 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func questionnaireSourceTester(state *questionnaireCompositionPreviewState, host *desktop.Host, native *bool, queue *overlay.ToasterState, width int, reduced, dark bool) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
+func questionnaireSourceTester(state *questionnaireCompositionPreviewState, host *desktop.Host, native *ui.Signal[bool], queue *overlay.ToasterState, width int, reduced, dark bool) *ui.Tester {
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { state.view(c, host, *native, queue) })
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(native.Get, func(system bool) { state.view(host, system, queue) }) })
 		})
-	}, width, 785, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: reduced}})
+	}, float32(width), 785, ui.TesterOptions{Dark: dark, ReduceMotion: reduced})
 }
 
 func chooseQuestionnaireSource(t *testing.T, r *ui.Tester, label string) {
@@ -40,9 +40,9 @@ func questionnaireSourceToast(t *testing.T, queue *overlay.ToasterState, title, 
 
 func TestCreatorQuestionnaireSourceCatalogueAndProgress(t *testing.T) {
 	var state questionnaireCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(backend), &native, nil, 373, true, false)
+	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(backend), native, nil, 373, true, false)
 	prompts := []string{
 		"What should the agent build next?", "What should we prototype next?", "What context should the agent inspect?",
 		"How should the agent approach this refactor?", "What kind of change is this?", "What should the agent do next?",
@@ -56,7 +56,7 @@ func TestCreatorQuestionnaireSourceCatalogueAndProgress(t *testing.T) {
 	}
 	for i, option := range questionnaireSourceOptions {
 		chooseQuestionnaireSource(t, r, option.Label)
-		if state.recipe != option.Value || state.popupError != "" || !r.HasText(prompts[i]) {
+		if signalField(&state.recipe).Peek() != option.Value || state.popupError != "" || !r.HasText(prompts[i]) {
 			t.Fatalf("could not render %q with %q: %q / %q", option.Label, prompts[i], state.recipe, state.popupError)
 		}
 	}
@@ -80,10 +80,10 @@ func TestCreatorQuestionnaireSourceCatalogueAndProgress(t *testing.T) {
 
 	r.SetLocale(LocaleChinese)
 	chooseRouteComposition(t, r, "问卷示例配置", "问卷卡片（Create）")
-	if state.recipe != "create-card" {
+	if signalField(&state.recipe).Peek() != "create-card" {
 		t.Fatal("the Chinese option did not select the original Card example")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "问卷示例配置")
 	if len(backend.surfaces) == 0 || backend.surfaces[len(backend.surfaces)-1].spec.SystemPopover {
@@ -93,7 +93,7 @@ func TestCreatorQuestionnaireSourceCatalogueAndProgress(t *testing.T) {
 	popup.tester.Key(0, ui.KeyHome)
 	popup.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if state.recipe != "demo" || !popup.didClose {
+	if signalField(&state.recipe).Peek() != "demo" || !popup.didClose {
 		t.Fatal("the styled picker did not return to the first example")
 	}
 }
@@ -101,8 +101,8 @@ func TestCreatorQuestionnaireSourceCatalogueAndProgress(t *testing.T) {
 func TestCreatorQuestionnaireSourceAnswersSkipAndShortcuts(t *testing.T) {
 	var state questionnaireCompositionPreviewState
 	var queue overlay.ToasterState
-	native := true
-	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), &native, &queue, 391, true, false)
+	native := ui.NewSignal(true)
+	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), native, &queue, 391, true, false)
 	chooseQuestionnaireSource(t, r, "Questionnaire Multiple Selection (docs)")
 	clickRouteComposition(t, r, ui.RoleCheckBox, "Architecture documentation")
 	clickRouteComposition(t, r, ui.RoleCheckBox, "Relevant source files")
@@ -164,13 +164,13 @@ func TestCreatorQuestionnaireSourceAnswersSkipAndShortcuts(t *testing.T) {
 func TestCreatorQuestionnaireSourceControlledConditionalAndReset(t *testing.T) {
 	var state questionnaireCompositionPreviewState
 	var queue overlay.ToasterState
-	native := true
-	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), &native, &queue, 335, true, true)
+	native := ui.NewSignal(true)
+	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), native, &queue, 335, true, true)
 	chooseQuestionnaireSource(t, r, "Questionnaire Controlled (docs)")
 	clickRouteComposition(t, r, ui.RoleRadio, "Only the target component")
 	clickRouteComposition(t, r, ui.RoleButton, "Next")
 	routeCompositionAccess(t, r, ui.RoleStatus, "Current checkpoint: Verification")
-	if state.drafts["controlled"].item != "checks" {
+	if signalField(&state.drafts["controlled"].item).Peek() != "checks" {
 		t.Fatal("navigation did not update the parent's controlled item")
 	}
 
@@ -224,8 +224,8 @@ func TestCreatorQuestionnaireSourceControlledConditionalAndReset(t *testing.T) {
 func TestCreatorQuestionnaireSourceValidationDialogAndMotion(t *testing.T) {
 	var state questionnaireCompositionPreviewState
 	var queue overlay.ToasterState
-	native := true
-	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), &native, &queue, 360, false, false)
+	native := ui.NewSignal(true)
+	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), native, &queue, 360, false, false)
 	chooseQuestionnaireSource(t, r, "Questionnaire Custom Validation (docs)")
 	clickRouteComposition(t, r, ui.RoleRadio, "Concise summary")
 	clickRouteComposition(t, r, ui.RoleButton, "Next")
@@ -244,7 +244,7 @@ func TestCreatorQuestionnaireSourceValidationDialogAndMotion(t *testing.T) {
 	questionnaireSourceToast(t, &queue, "Agent response configured", "Detail: complete · Audience: public")
 
 	chooseQuestionnaireSource(t, r, "Questionnaire Dialog (docs)")
-	r.SetSize(309, 685)
+	r.Resize(309, 685)
 	r.SetDirection(ui.RightToLeft)
 	clickRouteComposition(t, r, ui.RoleButton, "Open clarification")
 	r.Advance(200 * time.Millisecond)
@@ -263,12 +263,12 @@ func TestCreatorQuestionnaireSourceValidationDialogAndMotion(t *testing.T) {
 	popupCompositionSnapshot(t, r, "questionnaire-docs-dialog")
 	clickRouteComposition(t, r, ui.RoleButton, "Send answer")
 	r.Advance(250 * time.Millisecond)
-	if state.drafts["dialog"].open || !r.Focused("Open clarification") {
+	if signalField(&state.drafts["dialog"].open).Peek() || !r.Focused("Open clarification") {
 		t.Fatal("the successful Dialog submit did not close and restore focus")
 	}
 	questionnaireSourceToast(t, &queue, "Clarification sent", "Scope: component · Verification: targeted")
 
-	r.SetSize(360, 785)
+	r.Resize(360, 785)
 	r.SetDirection(ui.LeftToRight)
 	chooseQuestionnaireSource(t, r, "Questionnaire Dialog (Create)")
 	clickRouteComposition(t, r, ui.RoleButton, "Open questionnaire")
@@ -279,7 +279,7 @@ func TestCreatorQuestionnaireSourceValidationDialogAndMotion(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleButton, "Skip")
 	clickRouteComposition(t, r, ui.RoleRadio, "Next cycle")
 	clickRouteComposition(t, r, ui.RoleButton, "Save answers")
-	if !state.drafts["create-dialog"].open {
+	if !signalField(&state.drafts["create-dialog"].open).Peek() {
 		t.Fatal("the Create Dialog closed after its non-closing submit")
 	}
 	questionnaireSourceToast(t, &queue, "Questionnaire submitted", "Direction: both · Progress signals: None · Timing: cycle")
@@ -306,8 +306,8 @@ func TestCreatorQuestionnaireSourceValidationDialogAndMotion(t *testing.T) {
 
 func TestCreatorQuestionnaireSourceReducedMotionKeepsActivePromptAtRest(t *testing.T) {
 	var state questionnaireCompositionPreviewState
-	native := true
-	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), &native, nil, 365, true, false)
+	native := ui.NewSignal(true)
+	r := questionnaireSourceTester(&state, desktop.NewHostWithBackend(&sourcePopupBackend{}), native, nil, 365, true, false)
 	chooseQuestionnaireSource(t, r, "Questionnaire Animated Items (docs)")
 	clickRouteComposition(t, r, ui.RoleRadio, "Review the implementation")
 	clickRouteComposition(t, r, ui.RoleButton, "Next")

@@ -1,7 +1,7 @@
 package control
 
 import (
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -57,20 +57,20 @@ func comboStyleOf(style theme.Style) comboStyle {
 	return s
 }
 
-func (s comboStyle) editorFont(c *ui.Context, size Size) float32 {
-	return theme.ControlFontSize(c, selectReferenceFont(s.list, size), 0)
+func (s comboStyle) editorFont(size Size) float32 {
+	return theme.ControlFontSize(selectReferenceFont(s.list, size), 0)
 }
 
-func (s comboStyle) editorHeight(c *ui.Context, size Size) float32 {
+func (s comboStyle) editorHeight(size Size) float32 {
 	height := s.field.height
 	if size != DefaultSize {
 		height, _ = metrics(size)
 	}
-	return max(height, s.editorFont(c, size)*s.list.Line+2)
+	return max(height, s.editorFont(size)*s.list.Line+2)
 }
 
-func (s comboStyle) popupEditorHeight(c *ui.Context) float32 {
-	return max(s.popupHeight, s.editorFont(c, DefaultSize)*s.list.Line+s.popupHeight-s.list.Font*s.list.Line)
+func (s comboStyle) popupEditorHeight() float32 {
+	return max(s.popupHeight, s.editorFont(DefaultSize)*s.list.Line+s.popupHeight-s.list.Font*s.list.Line)
 }
 
 func (s comboStyle) borderSpace() float32 {
@@ -80,7 +80,7 @@ func (s comboStyle) borderSpace() float32 {
 	return 2
 }
 
-func (s comboStyle) chipFill(t *theme.Tokens) ui.Color {
+func (s comboStyle) chipFill(t *theme.Tokens) mygostyle.Color {
 	if s.chipUsesInput {
 		if t.Dark {
 			return t.Input.Alpha(.6)

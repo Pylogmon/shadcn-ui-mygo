@@ -3,6 +3,7 @@ package display
 import (
 	"runtime"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -10,12 +11,12 @@ import (
 
 type KbdProps struct {
 	// AlignSelf positions the keycap across its parent's axis; zero is Start.
-	AlignSelf          ui.Align
+	AlignSelf          s.Alignment
 	Label, Description string
 	Icon, EndIcon      *ui.SVG
 	// Content replaces the key's non-interactive visuals. Give Label for
 	// custom content whose meaning cannot be read from key.
-	Content func(*ui.Context)
+	Content func()
 	// InTooltip also applies the inverse keycap style in custom tooltip
 	// surfaces. desktop.TooltipWith applies it to descendants automatically.
 	InTooltip bool
@@ -23,7 +24,7 @@ type KbdProps struct {
 
 type KbdGroupProps struct {
 	// AlignSelf positions the whole group across its parent's axis; zero is Start.
-	AlignSelf ui.Align
+	AlignSelf s.Alignment
 }
 
 type kbdPart uint8
@@ -35,98 +36,107 @@ const (
 	kbdTrailing
 )
 
-func Kbd(c *ui.Context, key string) ui.Element { return KbdWith(c, key, KbdProps{}) }
+func Kbd(key string) ui.Element { return KbdWith(key, KbdProps{}) }
 
 // KbdWith is an inert, content-sized keycap. It does not install a shortcut;
 // the application's native shortcut and its accessible name remain separate.
-func KbdWith(c *ui.Context, key string, p KbdProps) ui.Element {
-	t := theme.TokensOf(c)
-	background, foreground := t.Muted, t.MutedForeground
-	var height, padding, size, line float32 = 20, 4, 12, 4.0 / 3
-	radius := t.RadiusSM()
-	switch t.Style.Normalized() {
-	case theme.StyleLyra:
-		radius = 0
-	case theme.StyleSera:
-		height, padding, radius = 22, 6, 0
-	case theme.StyleLuma:
-		height, padding, radius = 22, 6, t.RadiusLG()
-	case theme.StyleRhea:
-		radius = t.RadiusLG()
-	case theme.StyleMira:
-		radius, size, line = 2, 10, 1.5
-	}
-	inTooltip := tooltip.RegisterKeycap(c)
-	if p.InTooltip || inTooltip {
-		radius = t.Radius * tooltip.ProfileOf(t).KeyRadius
-		alpha := float32(.2)
-		if t.Dark {
-			alpha = .1
-		}
-		background, foreground = t.Background.Alpha(alpha), t.Background
-	}
+func KbdWith(key string, p KbdProps) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	fonts := theme.FontRolesReader()
+	insideTooltip := tooltip.RegisterKeycap()
 	label := p.Label
 	if label == "" {
 		label = key
 	}
-	family := c.Theme().Font
-	if family == "" {
-		family = "system-ui"
-	}
-	root := ui.Row(c).AlignSelf(p.AlignSelf).Shrink(0).Height(height).MinWidth(height).PaddingX(padding).Gap(4).
-		AlignItems(ui.Center).Justify(ui.Center).Radius(radius).Background(background).TextColor(foreground).
-		Font(family).FontSize(theme.ControlFontSize(c, size, 0)).FontWeight(500).LineHeight(line).Role(ui.RoleText).Label(label).Description(p.Description).
-		IgnoreInput(true).FocusRing(false)
+	root := ui.Row().Style(s.AlignSelf(max(s.Start, p.AlignSelf)), s.NoShrink(true),
+		s.Gap(4), s.Align(s.Center), s.Justify(s.Center), s.FontWeight(500),
+		s.Font(func() string {
+			family := fonts().Body
+			if family == "" {
+				return "system-ui"
+			}
+			return family
+		}),
+		s.Dynamic(func() s.Attr {
+			t := tokens()
+			background, foreground := t.Muted, t.MutedForeground
+			var height, padding, size, line float32 = 20, 4, 12, 4.0 / 3
+			radius := t.RadiusSM()
+			switch t.Style.Normalized() {
+			case theme.StyleLyra:
+				radius = 0
+			case theme.StyleSera:
+				height, padding, radius = 22, 6, 0
+			case theme.StyleLuma:
+				height, padding, radius = 22, 6, t.RadiusLG()
+			case theme.StyleRhea:
+				radius = t.RadiusLG()
+			case theme.StyleMira:
+				radius, size, line = 2, 10, 1.5
+			}
+			if p.InTooltip || insideTooltip {
+				radius = t.Radius * tooltip.ProfileOf(t).KeyRadius
+				alpha := float32(.2)
+				if t.Dark {
+					alpha = .1
+				}
+				background, foreground = t.Background.Alpha(alpha), t.Background
+			}
+			return s.Of(s.Height(height), s.MinWidth(height), s.Padding(0, padding, 0, padding), s.Radius(radius),
+				s.Background(background), s.TextColor(foreground), s.FontSize(theme.ControlFontSizeIn(c, size, 0)), s.LineHeight(line))
+		}),
+	).Role(ui.RoleText).Label(label).Description(p.Description).IgnoreInput(true).FocusRing(false)
 	if label == "" {
 		root.Role(ui.RoleNone)
 	}
 	root.Children(func() {
-		ui.Row(c.Key(kbdVisual)).Gap(4).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
+		ui.Row().Key(kbdVisual).Style(s.Gap(4), s.Align(s.Center)).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
 			if p.Content != nil {
-				p.Content(c)
+				p.Content()
 				return
 			}
 			if p.Icon != nil {
-				ui.Icon(c.Key(kbdLeading), p.Icon).Size(12, 12)
+				ui.Icon(p.Icon).Key(kbdLeading).Style(s.Width(12), s.Height(12))
 			}
 			if key != "" {
-				ui.Text(c.Key(kbdText), key).SingleLine()
+				ui.Text(key).Key(kbdText).Style(s.SingleLine(true))
 			}
 			if p.EndIcon != nil {
-				ui.Icon(c.Key(kbdTrailing), p.EndIcon).Size(12, 12)
+				ui.Icon(p.EndIcon).Key(kbdTrailing).Style(s.Width(12), s.Height(12))
 			}
 		})
 	})
 	return root
 }
 
-func KbdGroup(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return KbdGroupWith(c, KbdGroupProps{}, content)
+func KbdGroup(content func()) ui.Element {
+	return KbdGroupWith(KbdGroupProps{}, content)
 }
 
 // KbdGroupWith configures the outer row independently of its inert keycaps.
-func KbdGroupWith(c *ui.Context, p KbdGroupProps, content func(*ui.Context)) ui.Element {
-	return ui.Row(c).AlignSelf(p.AlignSelf).Gap(4).AlignItems(ui.Center).Role(ui.RoleNone).Children(func() {
+func KbdGroupWith(p KbdGroupProps, content func()) ui.Element {
+	return ui.Row().Style(s.AlignSelf(max(s.Start, p.AlignSelf)), s.Gap(4), s.Align(s.Center)).Role(ui.RoleNone).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
 // KbdShortcut formats physical modifiers for this native desktop. ui.Cmd is
 // already Command on macOS and Control elsewhere; key is the visible key name.
-func KbdShortcut(c *ui.Context, modifiers ui.Modifiers, key string) ui.Element {
-	return KbdShortcutWith(c, modifiers, key, KbdGroupProps{})
+func KbdShortcut(modifiers ui.Modifiers, key string) ui.Element {
+	return KbdShortcutWith(modifiers, key, KbdGroupProps{})
 }
 
 // KbdShortcutWith adds outer alignment to the platform-formatted shortcut.
-func KbdShortcutWith(c *ui.Context, modifiers ui.Modifiers, key string, p KbdGroupProps) ui.Element {
-	return KbdGroupWith(c, p, func(child *ui.Context) {
+func KbdShortcutWith(modifiers ui.Modifiers, key string, p KbdGroupProps) ui.Element {
+	return KbdGroupWith(p, func() {
 		for _, modifier := range kbdModifiers(modifiers, runtime.GOOS) {
-			Kbd(child, modifier)
+			Kbd(modifier)
 		}
 		if key != "" {
-			Kbd(child, key)
+			Kbd(key)
 		}
 	})
 }

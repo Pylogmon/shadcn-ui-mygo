@@ -3,6 +3,7 @@ package overlay
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -10,20 +11,21 @@ import (
 func TestInWindowMenuThemeWrappersPreserveTranslucentBackdrop(t *testing.T) {
 	for _, family := range []string{"dropdown", "context", "submenu"} {
 		t.Run(family, func(t *testing.T) {
-			open := false
+			open := ui.NewSignal(false)
 			items := []MenuItem{{Key: "leaf", Label: "Leaf"}}
 			if family == "submenu" {
 				items = []MenuItem{{Key: "more", Label: "More", Children: items}}
 			}
-			r := ui.NewTester(func(c *ui.Context) {
-				c.Root().Background(ui.RGB(0, 70, 220))
+			r := ui.NewTester(func() {
+				c := ui.Current()
+				c.Root().Style(s.Background(s.RGB(0, 70, 220)))
 				c.SetMenuPresentation(ui.PopoverMenus)
-				theme.MenuScope(c, theme.Preset("neutral", true), theme.MenuOptions{Color: theme.MenuDefaultTranslucent}).Background(ui.Transparent).Fill().Padding(20).Children(func() {
+				theme.MenuScope(theme.Preset("neutral", true), theme.MenuOptions{Color: theme.MenuDefaultTranslucent}).Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
 					if family == "context" {
-						target := ui.Box(c).Size(120, 32).Focusable().Label("Document")
-						InWindowContextMenu(c, target, MenuProps{Items: items})
+						target := ui.Box().Style(s.Width(120), s.Height(32)).Focusable().Label("Document")
+						InWindowContextMenu(target, MenuProps{Items: items})
 					} else {
-						InWindowDropdownMenu(c, &open, MenuProps{Items: items}, func(b ui.Element) { button(c, b, "Actions", false) })
+						InWindowDropdownMenu(open, MenuProps{Items: items}, func(b ui.Element) { button(b, "Actions", false) })
 					}
 				})
 			}, 600, 300)

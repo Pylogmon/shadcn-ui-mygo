@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -14,9 +15,9 @@ import (
 // The existing plan, volume, avatar modes and loading preview remain separate.
 type recipeCompositionState struct {
 	ready      bool
-	progress   float64
-	plan, size string
-	grayscale  bool
+	progress   *ui.Signal[float64]
+	plan, size *ui.Signal[string]
+	grayscale  *ui.Signal[bool]
 }
 
 func (p *recipeCompositionState) initialize() {
@@ -24,54 +25,52 @@ func (p *recipeCompositionState) initialize() {
 		return
 	}
 	p.ready = true
-	p.progress = 50
-	p.plan = "plus"
-	p.size = "medium"
-	p.grayscale = true
+	p.progress = ui.NewSignal(50.0)
+	p.plan = ui.NewSignal("plus")
+	p.size = ui.NewSignal("medium")
+	p.grayscale = ui.NewSignal(true)
 }
 
-func (s *State) recipeChoicesPreview(c *ui.Context) {
+func (s *State) recipeChoicesPreview() {
+
 	p := &s.recipes
 	p.initialize()
-	columns(c, func() {
-		display.Card(c, func() {
-			s.cardHeader(c, "Choose a workspace plan", "Select the whole card or use the arrow keys.")
-			ui.RadioGroup(c, func() {
-				for _, option := range []control.Option{{Value: "plus", Label: tr(c, "Plus"), Description: tr(c, "For individuals and small teams.")}, {Value: "pro", Label: tr(c, "Pro"), Description: tr(c, "For growing businesses.")}, {Value: "enterprise", Label: tr(c, "Enterprise"), Description: tr(c, "For large teams and enterprises.")}} {
-					e := control.RadioWith(c.Key(option.Value), &p.plan, option.Value, tr(c, option.Label), control.RadioProps{Description: tr(c, option.Description), Content: func(child *ui.Context) {
-						ui.Column(child).Gap(4).Children(func() {
-							ui.Text(child, tr(child, option.Label)).FontWeight(500)
-							ui.Text(child, tr(child, option.Description)).FontSize(12).TextColor(theme.TokensOf(child).MutedForeground)
+	columns(func() {
+		display.Card(func() {
+			s.cardHeader("Choose a workspace plan", "Select the whole card or use the arrow keys.")
+			ui.RadioGroup(func() {
+				for _, option := range []control.Option{{Value: "plus", Label: tr("Plus"), Description: tr("For individuals and small teams.")}, {Value: "pro", Label: tr("Pro"), Description: tr("For growing businesses.")}, {Value: "enterprise", Label: tr("Enterprise"), Description: tr("For large teams and enterprises.")}} {
+					e := control.RadioWith(signalField(&p.plan), option.Value, tr(option.Label), control.RadioProps{Description: tr(option.Description), Content: func() {
+						ui.Column().Style(style.Gap(4)).Children(func() {
+							ui.Text(tr(option.Label)).Style(style.FontWeight(500))
+							ui.Text(tr(option.Description)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 						})
-					}})
-					recipeRadioCard(c, e, p.plan == option.Value).Reverse().Justify(ui.SpaceBetween)
+					}}).Key(option.Value)
+					recipeRadioCard(e, func() bool { return p.plan.Get() == option.Value }).Style(style.Reverse(true), style.Justify(style.SpaceBetween))
 				}
-			}).FillWidth().MaxWidth(384).Gap(8).Role(ui.RoleRadioGroup).Label(tr(c, "Workspace plan cards")).FocusGroup(ui.Horizontal | ui.Vertical)
-			ui.Text(c, tr(c, "Selected plan: ")+recipePlanLabel(p.plan)).FontSize(12).Role(ui.RoleStatus)
+			}).Style(style.Width(style.Fill), style.MaxWidth(384), style.Gap(8)).Role(ui.RoleRadioGroup).Label(tr("Workspace plan cards")).FocusGroup(ui.Horizontal | ui.Vertical)
+			label := tr("Selected plan: ")
+			ui.Text(func() string { return label + recipePlanLabel(p.plan.Get()) }).Style(style.FontSize(12)).Role(ui.RoleStatus)
 		})
 	}, func() {
-		display.Card(c, func() {
-			s.cardHeader(c, "Choose a size", "One radio group, arranged in two columns.")
-			ui.RadioGroup(c, func() {
-				for _, option := range []control.Option{{Value: "small", Label: tr(c, "Small")}, {Value: "medium", Label: tr(c, "Medium")}, {Value: "large", Label: tr(c, "Large")}, {Value: "xlarge", Label: tr(c, "X-Large")}} {
-					e := control.RadioWith(c.Key(option.Value), &p.size, option.Value, tr(c, option.Label), control.RadioProps{})
-					recipeRadioCard(c, e, p.size == option.Value).Padding(14, 12)
+		display.Card(func() {
+			s.cardHeader("Choose a size", "One radio group, arranged in two columns.")
+			ui.RadioGroup(func() {
+				for _, option := range []control.Option{{Value: "small", Label: tr("Small")}, {Value: "medium", Label: tr("Medium")}, {Value: "large", Label: tr("Large")}, {Value: "xlarge", Label: tr("X-Large")}} {
+					e := control.RadioWith(signalField(&p.size), option.Value, tr(option.Label), control.RadioProps{}).Key(option.Value)
+					recipeRadioCard(e, func() bool { return p.size.Get() == option.Value }).Style(style.Padding(14, 12))
 				}
-			}).Grid().Columns(2).FillWidth().MaxWidth(384).Gap(8).Role(ui.RoleRadioGroup).Label(tr(c, "Preview size grid")).FocusGroup(ui.Horizontal | ui.Vertical)
-			ui.Text(c, tr(c, "Selected size: ")+recipeSizeLabel(p.size)).FontSize(12).Role(ui.RoleStatus)
+			}).Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Width(style.Fill), style.MaxWidth(384), style.Gap(8)).Role(ui.RoleRadioGroup).Label(tr("Preview size grid")).FocusGroup(ui.Horizontal | ui.Vertical)
+			label := tr("Selected size: ")
+			ui.Text(func() string { return label + recipeSizeLabel(p.size.Get()) }).Style(style.FontSize(12)).Role(ui.RoleStatus)
 		})
 	})
 }
-func recipeRadioCard(c *ui.Context, e ui.Element, selected bool) ui.Element {
-	tokens := theme.TokensOf(c)
-	e.FillWidth().AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(16).Radius(tokens.RadiusLG()).Border(1, tokens.Border)
-	if selected {
-		e.BorderColor(tokens.Primary).Background(tokens.Accent.Alpha(.35))
-	}
-	if e.FocusVisible() {
-		e.BorderColor(tokens.Ring)
-	}
-	return e
+func recipeRadioCard(e ui.Element, selected func() bool) ui.Element {
+	tokens := theme.TokensOf()
+	e.Style(style.Width(style.Fill), style.AlignSelf(style.Stretch), style.Align(style.Center), style.Padding(16), style.Radius(tokens.RadiusLG()), style.BorderWidth(1), style.BorderColor(tokens.Border))
+	return e.Style(style.When(selected, style.BorderColor(tokens.Primary), style.Background(tokens.Accent.Alpha(.35))),
+		style.FocusVisible(style.BorderColor(tokens.Ring)))
 }
 func recipePlanLabel(value string) string {
 	switch value {
@@ -96,21 +95,21 @@ func recipeSizeLabel(value string) string {
 	}
 }
 
-func (s *State) recipeProgressPreview(c *ui.Context) {
+func (s *State) recipeProgressPreview() {
 	p := &s.recipes
 	p.initialize()
-	display.Card(c, func() {
-		s.cardHeader(c, "Progress, with context", "A label and value remain visible beside the progress bar.")
-		recipeLabeledProgress(c, "Upload progress", 56)
-		display.Separator(c, false)
-		recipeLabeledProgress(c, "Transfer progress", p.progress)
-		control.Slider(c, &p.progress, control.SliderProps{Min: 0, Max: 100, Step: 1, Label: tr(c, "Adjust transfer progress")}).MaxWidth(384)
+	display.Card(func() {
+		s.cardHeader("Progress, with context", "A label and value remain visible beside the progress bar.")
+		recipeLabeledProgress("Upload progress", func() float64 { return .56 })
+		display.Separator(false)
+		recipeLabeledProgress("Transfer progress", func() float64 { return p.progress.Get() / 100 })
+		control.Slider(signalField(&p.progress), control.SliderProps{Min: 0, Max: 100, Step: 1, Label: tr("Adjust transfer progress")}).Style(style.MaxWidth(384))
 	})
 }
-func recipeLabeledProgress(c *ui.Context, label string, value float64) {
-	display.ProgressWith(c, value/100, display.ProgressProps{Label: tr(c, label)}, display.ProgressSlots{
+func recipeLabeledProgress(label string, value func() float64) {
+	display.ProgressWith(value, display.ProgressProps{Label: tr(label)}, display.ProgressSlots{
 		Label: display.ProgressLabel, Value: display.ProgressValue,
-	}).Root.MaxWidth(384)
+	}).Root.Style(style.MaxWidth(384))
 }
 
 // Avatar's image is intentionally private to that component, and Grayscale on
@@ -131,37 +130,39 @@ func recipeGrayImage(source *ui.SVG) *ui.Bitmap {
 	}
 	return ui.NewBitmap(gray)
 }
-func (s *State) recipeAvatarPreview(c *ui.Context) {
+func (s *State) recipeAvatarPreview() {
 	p := &s.recipes
 	p.initialize()
-	display.Card(c, func() {
-		s.cardHeader(c, "Portrait color", "The same local portrait, in color or grayscale.")
-		control.Switch(c, &p.grayscale, control.SwitchProps{Label: tr(c, "Grayscale portrait"), Size: control.Small})
-		var portrait ui.ImageSource = avatarPortrait
-		caption := "Color portrait"
-		if p.grayscale {
-			portrait = recipeGrayPortrait
-			caption = "Grayscale portrait"
-		}
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			display.Avatar(c, display.AvatarProps{Key: "recipe-portrait", Image: portrait, Fallback: "SD", Label: tr(c, "Sofia Davis portrait"), Scale: display.AvatarLarge})
-			ui.Text(c, tr(c, caption)).FontSize(14)
+	display.Card(func() {
+		s.cardHeader("Portrait color", "The same local portrait, in color or grayscale.")
+		control.Switch(signalField(&p.grayscale), control.SwitchProps{Label: tr("Grayscale portrait"), Size: control.Small})
+		ui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+			ui.DynamicOn(p.grayscale.Get, func(gray bool) {
+				var portrait ui.ImageSource = avatarPortrait
+				caption := "Color portrait"
+				if gray {
+					portrait = recipeGrayPortrait
+					caption = "Grayscale portrait"
+				}
+				display.Avatar(display.AvatarProps{Image: portrait, Fallback: "SD", Label: tr("Sofia Davis portrait"), Scale: display.AvatarLarge})
+				ui.Text(tr(caption)).Style(style.FontSize(14))
+			})
 		})
 	})
 }
 
-func (s *State) recipeSkeletonPreview(c *ui.Context) {
-	display.Card(c, func() {
-		s.cardHeader(c, "Loading forms and tables", "Placeholders keep a familiar shape while content loads.")
-		control.Switch(c, &s.loadingStatic, control.SwitchProps{Label: tr(c, "Pause skeleton animations"), Size: control.Small})
-		ui.Row(c).FillWidth().Wrap().Gap(32).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Width(320).MaxWidthPercent(100).Gap(16).Children(func() {
-				ui.Text(c, tr(c, "Form")).FontSize(14).FontWeight(500)
-				skeletonForm(c, tr(c, "Form loading preview"), s.loadingStatic, 32, 32)
+func (s *State) recipeSkeletonPreview() {
+	display.Card(func() {
+		s.cardHeader("Loading forms and tables", "Placeholders keep a familiar shape while content loads.")
+		control.Switch(signalField(&s.loadingStatic), control.SwitchProps{Label: tr("Pause skeleton animations"), Size: control.Small})
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(32), style.Align(style.Start)).Children(func() {
+			ui.Column().Style(style.Width(320), style.MaxWidth(style.Percent(100)), style.Gap(16)).Children(func() {
+				ui.Text(tr("Form")).Style(style.FontSize(14), style.FontWeight(500))
+				skeletonForm(tr("Form loading preview"), s.loadingStatic.Get, 32, 32)
 			})
-			ui.Column(c).Width(384).MaxWidthPercent(100).Gap(16).Children(func() {
-				ui.Text(c, tr(c, "Table")).FontSize(14).FontWeight(500)
-				skeletonTable(c, tr(c, "Table loading preview"), s.loadingStatic, 5)
+			ui.Column().Style(style.Width(384), style.MaxWidth(style.Percent(100)), style.Gap(16)).Children(func() {
+				ui.Text(tr("Table")).Style(style.FontSize(14), style.FontWeight(500))
+				skeletonTable(tr("Table loading preview"), s.loadingStatic.Get, 5)
 			})
 		})
 	})

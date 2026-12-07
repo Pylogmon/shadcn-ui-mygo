@@ -1,105 +1,40 @@
 package control
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
-
-// HostedTrigger builds the parent half of a window-owned Select. A native
-// dismissal is processed here with the current OnOpenChange handler.
-// The second result tells the child to start from the end on an Up opening.
-func (b *SelectScope) HostedTrigger(c *ui.Context, p SelectTriggerProps, placeholder string, render func(*ui.Context, SelectValueView), dismiss bool) (ui.Element, bool) {
-	f := b.f
-	f.check()
-	if dismiss {
-		f.intents = append(f.intents, selectIntent{kind: "open", reason: "outside-press"})
-	}
-	var content func(SelectValueView)
-	if render != nil {
-		content = func(v SelectValueView) { render(c, v) }
-	}
-	s, state := f.s, f.state
-	trigger := b.Trigger(c, p, func() {
-		b.Value(c, SelectValueProps{Placeholder: placeholder}, content)
-	}).HandleInput(func(ev ui.InputEvent) bool {
-		// Without a coordinate bridge, wait for the completed click before
-		// opening a separate window that can take focus from the trigger.
-		return s.triggerInput(ev, state.Open, false)
-	})
-	if trigger.IsDisabled() || f.p.ReadOnly {
-		f.state.Open, f.s.open = false, false
-	}
-	return trigger, f.s.openDirection < 0
-}
-
-// HostedOpenedByTouch reports the opening gesture for the current flyout.
-// Call after HostedTrigger to choose placement and interaction in the child.
-func (b *SelectScope) HostedOpenedByTouch() bool {
-	b.f.check()
-	return b.f.s.open && b.f.s.touch
-}
-
-// ObserveHostedValue reports the measured trigger and value boxes in the
-// parent's content coordinates. The callback runs during the current paint.
-func (b *SelectScope) ObserveHostedValue(observe func(trigger, value ui.Rect)) {
-	f := b.f
-	f.check()
-	trigger, value := f.trigger, f.value
-	value.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-		observe(trigger.Bounds(), value.Bounds())
-	})
-}
 
 // SelectHostedPointer carries a captured trigger gesture between window
 // builds. Point uses the receiving window's layout coordinates.
 type SelectHostedPointer struct {
-	Point                    ui.Point
-	Moved, Dragged, Released bool
-	Canceled, Held           bool
-}
-
-// CaptureHostedPointer enables mouse-down opening on a parent that can show
-// the list without activating it. Call after HostedTrigger during the build.
-func (b *SelectScope) CaptureHostedPointer() (SelectHostedPointer, bool) {
-	f := b.f
-	f.check()
-	s, state := f.s, f.state
-	// The child can close the shared model before the parent rebuilds.
-	f.trigger.HandleInput(func(ev ui.InputEvent) bool { return s.triggerInput(ev, state.Open, true) })
-	press := f.s.mousePress
-	if !press.opening || f.trigger.IsDisabled() || !f.s.enabled {
-		return SelectHostedPointer{}, false
-	}
-	x, y := f.trigger.LocalToWindow(press.x, press.y)
-	return SelectHostedPointer{
-		Point: ui.Point{X: x, Y: y}, Moved: press.moved, Dragged: press.dragged,
-		Released: press.released, Canceled: press.canceled, Held: press.held,
-	}, true
-}
-
-// CancelHostedOpen cancels a captured opening gesture from the parent build.
-func (b *SelectScope) CancelHostedOpen() {
-	b.f.check()
-	b.f.setOpen(false, "cancel-open")
+	Point                     ui.Point
+	Moved, Dragged, Released  bool
+	Canceled, Held, LongPress bool
 }
 
 // SelectHostedListProps configures a list rendered in a separate window. The
 // window owns popup placement and visibility. MaxHeight must be positive.
 type SelectHostedListProps struct {
-	Label       string
-	Trigger     SelectTriggerProps
-	FontSize    float32
-	MaxHeight   float32
-	OpenFromEnd bool
+	Label    string
+	Trigger  SelectTriggerProps
+	FontSize float32
+	// ResolvedFont gives the parent window’s preference-adjusted list font.
+	ResolvedFont func() float32
+	MaxHeight    float32
+	OpenFromEnd  bool
 	// OpenedByTouch keeps pointer hover scroll controls out of a tap-opened list.
 	OpenedByTouch bool
 	OnTab         func(backward bool)
-	ItemContent   func(*ui.Context, Option)
+	ItemContent   func(Option)
 	// Pointer carries a parent-captured gesture into the current child build.
-	Pointer *SelectHostedPointer
+	Pointer *ui.Signal[SelectHostedPointer]
 	// Position consumes the measured local boxes and returns the desired Y
 	// scroll offset. Returning ScrollY preserves manual scroll.
-	Position func(SelectListGeometry) float32
+	Position         func(SelectListGeometry) float32
+	GeometryRevision func() uint64
 }
 
 // SelectListGeometry uses the child content's layout coordinates.
@@ -111,41 +46,126 @@ type SelectListGeometry struct {
 	OpeningValue ui.Rect
 }
 
-// HostedList builds the standard Select groups, options and scroll controls
-// without an in-window overlay. Build it in a Root in the child Context.
-func (b *SelectScope) HostedList(c *ui.Context, p SelectHostedListProps) ui.Element {
-	f := b.f
-	f.check()
-	s := f.s
-	s.hosted = true
-	s.enabled = s.enabled && !p.Trigger.Disabled
-	f.resolveInput()
-	s.touch = p.OpenedByTouch && s.open
-	if p.Pointer != nil && !p.Pointer.Canceled && (p.Pointer.Moved || p.Pointer.Released) {
-		f.hostedPointer = p.Pointer
-	}
-	f.onTab = p.OnTab
-	if s.opening {
-		s.openDirection = 1
-		if p.OpenFromEnd {
-			s.openDirection = -1
+// HostedTrigger binds the parent trigger to the model shared with a child window.
+func (b *SelectScope) HostedTrigger(p SelectTriggerProps, placeholder string, render func(SelectValueView)) ui.Element {
+	b.hosted = true
+	return b.Trigger(p, func() {
+		b.Value(SelectValueProps{Placeholder: placeholder}, render)
+	})
+}
+
+func (b *SelectScope) HostedOpenedByTouch() bool { return b.openedByTouch.Get() }
+
+// HostedUnavailable reports whether the live parent trigger can act.
+func (b *SelectScope) HostedUnavailable() bool { return b.disposed || b.disabled() }
+
+func (b *SelectScope) HostedOpenFromEnd() bool { return b.openDirection < 0 }
+
+func (b *SelectScope) ObserveHostedValue(observe func(trigger, value ui.Rect)) {
+	trigger, value := b.trigger, b.value
+	var lastTrigger, lastValue ui.Rect
+	value.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		tb, vb := trigger.LayoutBounds(), value.LayoutBounds()
+		if tb == lastTrigger && vb == lastValue {
+			return
 		}
+		lastTrigger, lastValue = tb, vb
+		b.ctx.Post(func() {
+			if value.Valid() {
+				observe(tb, vb)
+			}
+		})
+	})
+}
+
+// CaptureHostedPointer enables mouse-down opening and reports the gesture in
+// the parent window's layout coordinates.
+func (b *SelectScope) CaptureHostedPointer() *ui.Signal[SelectHostedPointer] {
+	b.capture = true
+	return b.pointer
+}
+
+func (b *SelectScope) CancelHostedOpen() { b.setOpen(false, "cancel-open") }
+
+func (b *SelectScope) DismissHosted() bool { return b.setOpen(false, "outside-press") }
+
+// HostedSelectFont captures the parent's typography for native list content.
+func HostedSelectFont(p SelectTriggerProps, listSize float32) func() float32 {
+	tokens := theme.TokensReader()
+	fontSize := theme.ControlFontSizeReader()
+	return func() float32 {
+		override := listSize
+		if override <= 0 || !finiteNumber(float64(override)) {
+			override = selectFontOverride(p.FontSize, p.FontSizeSource)
+		}
+		return fontSize(selectReferenceFont(selectstyle.Of(tokens().Style), p.Size), override)
 	}
-	menu := theme.MenuOf(c)
-	font := p.FontSize
-	if font <= 0 || !finiteNumber(float64(font)) {
-		font = p.Trigger.FontSize
+}
+
+func (b *SelectScope) HostedList(p SelectHostedListProps) ui.Element {
+	b.hosted = true
+	b.onTab = p.OnTab
+	b.triggerDisabled = func() bool {
+		return p.Trigger.Disabled || p.Trigger.DisabledSource != nil && p.Trigger.DisabledSource()
 	}
-	f.contentFontSize = theme.ControlFontSize(c, selectReferenceFont(f.style, p.Trigger.Size), font)
-	f.content.MaxHeight = max(1, p.MaxHeight-2)
-	panel := ui.Themed(c, menu.Theme()).FillWidth().MinWidth(0).MaxHeight(p.MaxHeight).Clip().FontSize(f.contentFontSize).Role(ui.RoleGroup).
-		Focusable().TabStop(false).IgnoreInput(!s.open).AccessHidden(!s.open)
-	f.style.Panel(c, panel, menu, false)
-	panel.HandleInput(s.input)
-	f.panel = panel
-	f.inContent = true
-	panel.Children(func() { b.optionList(c, p.Label, p.ItemContent) })
-	f.inContent = false
-	f.measurePanel = func() { f.observeGeometry(c, ui.Element{}, c.Direction(), p.Position) }
+	b.openedByTouch.Set(p.OpenedByTouch)
+	b.openDirection = 1
+	if p.OpenFromEnd {
+		b.openDirection = -1
+	}
+	b.contentFont = p.ResolvedFont
+	if b.contentFont == nil {
+		b.contentFont = HostedSelectFont(p.Trigger, p.FontSize)
+	}
+	b.maxHeight = func() float32 { return max(1, p.MaxHeight-2) }
+	panel := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(p.MaxHeight)).
+		IgnoreInput(func() bool { return !b.model.Get().Open }).AccessHidden(func() bool { return !b.model.Get().Open })
+	b.buildPanel(panel, false, func() { b.optionList(p.Label, p.ItemContent) })
+	b.focusOpening()
+	initial := b.active.Peek()
+	if p.Pointer != nil {
+		ui.Watch(p.Pointer.Get, func(pointer, _ SelectHostedPointer) {
+			b.applyPointer(pointer)
+		})
+	}
+	if p.Position != nil {
+		type positioning struct {
+			layout   SelectListGeometry
+			revision uint64
+		}
+		var previous positioning
+		if p.GeometryRevision != nil {
+			ui.Watch(p.GeometryRevision, func(_, _ uint64) { panel.Repaint() })
+		}
+		panel.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+			row := b.rows[b.active.Peek().Value]
+			box := SelectListGeometry{
+				Value: row.text.LayoutBounds(), Row: row.element.LayoutBounds(), Viewport: b.list.LayoutBounds(),
+				ScrollY: b.scroll.Y(), MaxScrollY: b.scroll.MaxY(), OpeningValue: b.rows[initial.Value].text.LayoutBounds(),
+			}
+			next := positioning{layout: box}
+			if p.GeometryRevision != nil {
+				next.revision = p.GeometryRevision()
+			}
+			if next == previous {
+				return
+			}
+			previous = next
+			b.ctx.Post(func() {
+				if panel.Valid() {
+					// Opening focus may reveal a row after this paint. Position the
+					// window using the geometry from the resulting scroll offset.
+					if b.scroll.Y() != box.ScrollY || b.scroll.MaxY() != box.MaxScrollY || b.reveal.Valid {
+						previous = positioning{}
+						panel.Repaint()
+						return
+					}
+					if target := p.Position(box); target != box.ScrollY {
+						b.scroll.ScrollTo(b.scroll.X(), target)
+					}
+				}
+			})
+		})
+	}
 	return panel
 }

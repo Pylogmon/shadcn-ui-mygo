@@ -51,22 +51,36 @@ const (
 	ToastPriorityHigh
 )
 
+// ToastPresentation controls the viewport and its default card appearance.
+type ToastPresentation struct {
+	Position                        ToastPosition
+	Expand, CloseButton, RichColors bool
+}
+
 type ToasterProps struct {
-	State                                   *ToasterState
-	Position                                ToastPosition
-	Width                                   float32
-	Offset, MobileOffset                    *ToastInsets
-	Gap                                     *float32
-	VisibleToasts                           *int
-	Duration                                time.Duration
+	State    *ToasterState
+	Position ToastPosition
+	// Presentation binds live defaults for position, expansion and card styling.
+	Presentation         func() ToastPresentation
+	Width                float32
+	Offset, MobileOffset *ToastInsets
+	Gap                  *float32
+	VisibleToasts        *int
+	Duration             time.Duration
+	// DurationSource follows the default lifetime for Sonner notifications.
+	DurationSource                          func() time.Duration
 	Expand, CloseButton, RichColors, Invert bool
 	Label, CloseLabel                       string
 	SwipeDirections                         []ToastSwipeDirection
 	Hotkey                                  *ToastHotkey
-	ReturnFocus                             *ui.Handle
-	Icons                                   ToastIcons
+	ReturnFocus                             *ui.Element
+	// ReturnFocusTarget resolves the current focus destination on dismissal.
+	ReturnFocusTarget func() ui.Element
+	Icons             ToastIcons
 	// BaseTimeout overrides the Base layout's default lifetime. Zero persists.
 	BaseTimeout *time.Duration
+	// BaseTimeoutSource supplies the defaults for newly shown Base notifications.
+	BaseTimeoutSource func() time.Duration
 }
 
 // ToastOptions supplements the compatible native Toast model. A nil boolean
@@ -87,7 +101,7 @@ type ToastOptions struct {
 	Icon                                 *ui.SVG
 	HideIcon                             bool
 	Unstyled                             bool
-	Content                              func(*ui.Context)
+	Content                              func()
 	// Timeout overrides the model and viewport lifetime, including explicit zero.
 	Timeout *time.Duration
 }
@@ -110,80 +124,50 @@ const (
 )
 
 type toastEntry struct {
-	model                     ui.Toast
-	options                   ToastOptions
-	key                       uint64
-	remaining                 time.Duration
-	duration                  time.Duration
-	last                      time.Time
-	reset, paused, announced  bool
-	closing                   time.Time
-	pending                   toastReason
-	height                    float32
-	baseMeasured, baseLimited bool
-	drag                      ui.Point
-	// Gesture state contains numeric event data only; never frame elements.
-	swipeStart     ui.Point
-	swipeAt        time.Time
-	swipeAxis      int
-	swiping        bool
-	swipeExit      bool
-	swipeDirection ToastSwipeDirection
-	handle         ui.Handle
-	version        uint64
+	model                             ui.Toast
+	options                           ToastOptions
+	key                               uint64
+	remaining, duration               time.Duration
+	last                              time.Time
+	reset, paused, announced, closing bool
+	pending                           toastReason
+	exitAt                            time.Time
+	exiting                           *ui.Signal[bool]
+	height                            *ui.Signal[float32]
+	revision                          *ui.Signal[uint64]
+	handle                            ui.Element
 }
 
-// ToasterState owns an application notification queue. Keep it in application state,
-// and mutate it on the UI thread (or from Window.Update). A zero value is ready
-// to use. Unlike MyGo's legacy queue its visible limit is configurable.
+// ToasterState is a caller-owned notification queue. Its zero value is ready
+// to use. Make changes on the window's UI thread.
 type ToasterState struct {
-	entries     []*toastEntry
-	next        uint64
-	services    ui.Services
-	expanded    bool
-	list        ui.Handle
-	focusInside bool
-	mount       *toastMount
-	alerts      []string // alert text in the last rendered frame
+	entries  []*toastEntry
+	next     uint64
+	alertID  uint64
+	changed  *ui.Signal[uint64]
+	rendered *ui.Signal[[]*toastEntry]
+	viewport *ui.Signal[*toastViewport]
+	provider *toastProviderFrame
 }
 
-// A nonzero-sized marker distinguishes viewport lifetimes without retaining
-// an Element or Context. The renderer owns it through ui.Local.
-type toastMount struct{ identity byte }
-
-// attach resets presentation state when a viewport is replaced. Base keeps its
-// timer and announcement state. Sonner starts a fresh viewport lifetime.
-func (s *ToasterState) attach(marker *toastMount) {
-	if s.mount == marker {
-		return
+func (s *ToasterState) init() {
+	if s.changed == nil {
+		s.changed = ui.NewSignal(uint64(0))
+		s.rendered = ui.NewSignalFunc[[]*toastEntry](nil, slices.Equal).OwnedWrite()
+		s.viewport = ui.NewSignal[*toastViewport](nil).OwnedWrite()
 	}
-	s.mount = marker
-	s.expanded, s.focusInside = false, false
-	s.list = ui.Handle{}
-	live := s.entries[:0]
-	for _, e := range s.entries {
-		if !e.closing.IsZero() {
-			continue
-		}
-		if e.options.Layout != ToastLayoutBase {
-			e.reset, e.paused, e.last = true, false, time.Time{}
-			if e.options.Priority != ToastPriorityHigh {
-				e.announced = false
-			}
-		}
-		e.handle = ui.Handle{}
-		e.resetGesture()
-		live = append(live, e)
-	}
-	clear(s.entries[len(live):])
-	s.entries = live
 }
 
-func (e *toastEntry) resetGesture() {
-	e.drag, e.swipeStart = ui.Point{}, ui.Point{}
-	e.swipeAt = time.Time{}
-	e.swipeAxis, e.swiping = 0, false
-	e.swipeExit, e.swipeDirection = false, ""
+func (s *ToasterState) notify() {
+	s.init()
+	s.changed.Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (s *ToasterState) close(e *toastEntry, reason toastReason) {
+	if !e.closing && e.pending == toastNone {
+		e.pending = reason
+		s.notify()
+	}
 }
 
 func toastEntryOptions(opts ToastOptions) ToastOptions {
@@ -217,12 +201,12 @@ func (s *ToasterState) Show(model ui.Toast, options ...ToastOptions) string {
 			s.next++
 		}
 	}
-	e := &toastEntry{model: model, key: s.next, reset: true, height: 54, version: 1}
+	e := &toastEntry{model: model, key: s.next, reset: true, exiting: ui.NewSignal(false), height: ui.NewSignal(float32(54)), revision: ui.NewSignal(uint64(1))}
 	if len(options) > 0 {
 		e.options = toastEntryOptions(options[0])
 	}
 	s.entries = append(s.entries, e)
-	s.services.Invalidate()
+	s.notify()
 	return model.ID
 }
 
@@ -239,10 +223,10 @@ func (s *ToasterState) update(id string, model ui.Toast, restart bool, options [
 		if e.model.ID == id {
 			previous := e.model
 			layout := e.options.Layout
-			if !restart && layout == ToastLayoutBase && (e.pending != toastNone || !e.closing.IsZero()) {
+			if !restart && layout == ToastLayoutBase && (e.pending != toastNone || e.closing) {
 				return false
 			}
-			wasAnnounced := e.announced && e.options.Priority == ToastPriorityHigh && e.pending == toastNone && e.closing.IsZero() &&
+			wasAnnounced := e.announced && e.options.Priority == ToastPriorityHigh && e.pending == toastNone && !e.closing &&
 				toastAnnouncementText(previous) == toastAnnouncementText(model)
 			oldTimeout, hadOverride := toastTimeoutOverride(previous, e.options)
 			explicitTimeout := false
@@ -258,11 +242,12 @@ func (s *ToasterState) update(id string, model ui.Toast, restart bool, options [
 			model.ID = id
 			e.model = model
 			e.announced = wasAnnounced && e.options.Priority == ToastPriorityHigh
-			e.version++
 			e.pending = toastNone
-			e.closing = time.Time{}
-			e.resetGesture()
-			s.services.Invalidate()
+			e.closing = false
+			e.exitAt = time.Time{}
+			e.exiting.Set(false)
+			e.revision.Update(func(v uint64) uint64 { return v + 1 })
+			s.notify()
 			return true
 		}
 	}
@@ -273,17 +258,20 @@ func (s *ToasterState) update(id string, model ui.Toast, restart bool, options [
 // Dismissible only controls user dismissal, not this API.
 func (s *ToasterState) Dismiss(id string) {
 	for _, e := range s.entries {
-		if (id == "" || e.model.ID == id) && e.closing.IsZero() && e.pending == toastNone {
+		if (id == "" || e.model.ID == id) && !e.closing && e.pending == toastNone {
 			e.pending = toastDismiss
 		}
 	}
-	s.services.Invalidate()
+	s.notify()
 }
 
 func (s *ToasterState) Toasts() []ui.Toast {
+	s.init()
+	_ = s.changed.Get()
+	_ = s.rendered.Get()
 	result := make([]ui.Toast, 0, len(s.entries))
 	for _, e := range s.entries {
-		if e.closing.IsZero() && e.pending == toastNone {
+		if !e.closing && e.pending == toastNone {
 			result = append(result, e.model)
 		}
 	}
@@ -302,11 +290,20 @@ func (e *toastEntry) timeout(props ToasterProps) time.Duration {
 		return duration
 	}
 	base := e.options.Layout == ToastLayoutBase
-	if base && props.BaseTimeout != nil {
-		return *props.BaseTimeout
+	if base {
+		if props.BaseTimeoutSource != nil {
+			return props.BaseTimeoutSource()
+		}
+		if props.BaseTimeout != nil {
+			return *props.BaseTimeout
+		}
 	}
-	if props.Duration != 0 {
-		return props.Duration
+	duration := props.Duration
+	if props.DurationSource != nil {
+		duration = props.DurationSource()
+	}
+	if duration != 0 {
+		return duration
 	}
 	if base {
 		return baseToastDefaultTimeout
@@ -314,146 +311,8 @@ func (e *toastEntry) timeout(props ToasterProps) time.Duration {
 	return 4 * time.Second
 }
 
-func (s *ToasterState) advance(c *ui.Context, props ToasterProps, pause, basePause, viewport bool) {
-	s.services = c.Services()
-	now := c.Now()
-	// Copy the traversal because application callbacks may Show/Update/Dismiss.
-	for _, e := range append([]*toastEntry(nil), s.entries...) {
-		if !e.closing.IsZero() {
-			continue
-		}
-		base := e.options.Layout == ToastLayoutBase
-		if !viewport && !base {
-			continue
-		}
-		paused := pause
-		if base {
-			paused = basePause || !c.WindowActive()
-		}
-		duration := e.timeout(props)
-		// Base captures the provider timeout when the timer starts. Sonner's
-		// existing live duration override still refreshes its current timers.
-		if e.reset || (!base && e.duration != duration) {
-			e.duration, e.remaining = duration, duration
-			e.last = now
-			e.reset = false
-		}
-		if e.pending == toastNone && e.model.Type != "loading" && e.remaining > 0 {
-			if !e.paused {
-				e.remaining -= now.Sub(e.last)
-			}
-			if e.remaining <= 0 {
-				e.pending = toastAutoClose
-			} else if !paused {
-				c.After(e.remaining)
-			}
-		}
-		if viewport && !e.announced && e.pending == toastNone && e.options.Priority != ToastPriorityHigh {
-			c.Announce(e.model.Title + " " + e.model.Description)
-			e.announced = true
-		}
-		e.paused = paused
-		e.last = now
-		if reason := e.pending; reason != toastNone {
-			e.pending = toastNone
-			e.closing = now
-			if base && viewport {
-				c.Invalidate()
-			}
-			model, opts := e.model, e.options
-			if model.OnClose != nil {
-				model.OnClose()
-			}
-			if reason == toastAutoClose && opts.OnAutoClose != nil {
-				opts.OnAutoClose(model)
-			}
-			if reason == toastDismiss && opts.OnDismiss != nil {
-				opts.OnDismiss(model)
-			}
-		}
-	}
-	live := s.entries[:0]
-	for _, e := range s.entries {
-		if viewport && !e.closing.IsZero() {
-			duration := 200 * time.Millisecond
-			if e.options.Layout == ToastLayoutBase {
-				duration = baseToastTravel
-				if motion.Reduced(c) {
-					duration = 0
-				}
-			}
-			left := duration - now.Sub(e.closing)
-			if left <= 0 {
-				continue
-			}
-			c.After(left)
-		} else if !e.closing.IsZero() && e.options.Layout == ToastLayoutBase {
-			continue
-		}
-		live = append(live, e)
-	}
-	clear(s.entries[len(live):])
-	s.entries = live
-}
-
 func toastAnnouncementText(model ui.Toast) string {
 	return strings.TrimSpace(strings.TrimSpace(model.Title) + " " + strings.TrimSpace(model.Description))
-}
-
-type toastAlertsKey struct{}
-
-func (s *ToasterState) announceAlerts(c *ui.Context) {
-	type alert struct {
-		entry   *toastEntry
-		text    string
-		version uint64
-	}
-	var alerts []alert
-	retry := false
-	if !c.WindowHidden() && !s.focusInside {
-		for _, e := range s.entries {
-			if e.options.Priority != ToastPriorityHigh || e.announced || e.pending != toastNone || !e.closing.IsZero() {
-				continue
-			}
-			text := toastAnnouncementText(e.model)
-			if text == "" {
-				e.announced = true
-				continue
-			}
-			// MyGo coalesces identical native alert text in adjacent trees.
-			// Give distinct notifications with the same text a blank frame.
-			if slices.Contains(s.alerts, text) || slices.ContainsFunc(alerts, func(a alert) bool { return a.text == text }) {
-				retry = true
-				continue
-			}
-			alerts = append(alerts, alert{entry: e, text: text, version: e.version})
-		}
-	}
-	if len(alerts) == 0 && len(s.alerts) == 0 {
-		return
-	}
-	// Keep the card and its interactive descendants in the normal list. The
-	// separate, non-interactive alert carries only the message to native AT.
-	region := ui.Box(c.Key(toastAlertsKey{})).Absolute().Top(0).Left(0).Size(1, 1).IgnoreInput(true)
-	region.Children(func() {
-		for _, a := range alerts {
-			ui.Box(c.Key(a.entry.key)).Absolute().Size(1, 1).Role(ui.RoleAlert).Label(a.text).IgnoreInput(true)
-		}
-	})
-	region.Draw(func(_ *ui.Painter, _ ui.Rect) {
-		// A discarded build pass must not consume an announcement.
-		clear(s.alerts)
-		s.alerts = s.alerts[:0]
-		for _, a := range alerts {
-			s.alerts = append(s.alerts, a.text)
-			if a.entry.version == a.version {
-				a.entry.announced = true
-			}
-		}
-	})
-	if len(alerts) != 0 || retry {
-		c.Invalidate()
-	}
 }
 
 func toastBool(value *bool, fallback bool) bool {
@@ -468,4 +327,186 @@ func toastValidPosition(position ToastPosition) ToastPosition {
 		return position
 	}
 	return ToastBottomRight
+}
+
+func (s *ToasterState) advance(c *ui.Context, props ToasterProps, mounted, paused, inactive bool) time.Duration {
+	now, next := c.Now(), time.Duration(0)
+	nextAfter := func(delay time.Duration) {
+		if delay > 0 && (next == 0 || delay < next) {
+			next = delay
+		}
+	}
+	for _, entry := range slices.Clone(s.entries) {
+		base := entry.options.Layout == ToastLayoutBase
+		if entry.closing {
+			nextAfter(entry.exitAt.Sub(now))
+			continue
+		}
+		if !mounted && !base {
+			continue
+		}
+		pause := paused || base && inactive
+		duration := entry.timeout(props)
+		if entry.reset || !base && entry.duration != duration {
+			entry.duration, entry.remaining, entry.last = duration, duration, now
+			entry.reset = false
+		}
+		if entry.pending == toastNone && entry.model.Type != "loading" && entry.remaining > 0 {
+			if !entry.paused {
+				entry.remaining -= now.Sub(entry.last)
+			}
+			if entry.remaining <= 0 {
+				entry.pending = toastAutoClose
+			} else if !pause {
+				nextAfter(entry.remaining)
+			}
+		}
+		entry.paused, entry.last = pause, now
+		if reason := entry.pending; reason != toastNone {
+			if view := s.viewport.Peek(); view != nil && view.beforeRemove != nil {
+				view.beforeRemove(entry)
+			}
+			entry.closing = true
+			entry.pending = toastNone
+			entry.exitAt = now
+			if mounted && entry.handle.Valid() && !motion.ReducedIn(c) {
+				entry.exitAt = now.Add(toastExitTime(entry.options.Layout))
+				nextAfter(toastExitTime(entry.options.Layout))
+			}
+			entry.exiting.Set(true)
+			model, opts := entry.model, entry.options
+			if model.OnClose != nil {
+				model.OnClose()
+			}
+			if reason == toastAutoClose && opts.OnAutoClose != nil {
+				opts.OnAutoClose(model)
+			}
+			if reason == toastDismiss && opts.OnDismiss != nil {
+				opts.OnDismiss(model)
+			}
+		}
+	}
+	s.entries = slices.DeleteFunc(s.entries, func(entry *toastEntry) bool {
+		return entry.closing && !entry.exitAt.After(now)
+	})
+	s.rendered.Set(slices.Clone(s.entries))
+	return next
+}
+
+// MyGo coalesces simultaneous assertive messages with identical text.
+// Pass duplicates through distinct accessibility frames and remove each
+// published batch before posting another.
+func (v *toastViewport) announce(c *ui.Context, alerts []toastAlert) {
+	v.pendingAlerts = append(v.pendingAlerts, alerts...)
+	if v.alertTimer != nil || len(v.pendingAlerts) == 0 {
+		return
+	}
+	var deliver func()
+	deliver = func() {
+		v.alertTimer = nil
+		if len(v.alerts.Peek()) != 0 {
+			v.alerts.Set(nil)
+			if len(v.pendingAlerts) != 0 {
+				v.alertTimer = c.After(32*time.Millisecond, deliver)
+			}
+			return
+		}
+		if c.WindowHidden().Peek() || v.focused.Peek() || len(v.pendingAlerts) == 0 {
+			return
+		}
+		seen := make(map[string]bool)
+		var batch, pending []toastAlert
+		for _, alert := range v.pendingAlerts {
+			if !seen[alert.text] {
+				seen[alert.text] = true
+				batch = append(batch, alert)
+			} else {
+				pending = append(pending, alert)
+			}
+		}
+		v.pendingAlerts = pending
+		v.alerts.Set(batch)
+		v.alertTimer = c.After(32*time.Millisecond, deliver)
+	}
+	deliver()
+}
+
+func (s *ToasterState) schedule(props ToasterProps) {
+	c := ui.Current()
+	s.init()
+	var cancel func()
+	type update struct {
+		view                     *toastViewport
+		tick                     uint64
+		paused, inactive, hidden bool
+		baseTimeout, duration    time.Duration
+	}
+	var current update
+	alive, queued := true, false
+	read := func() update {
+		view := s.viewport.Get()
+		state := update{view: view, tick: s.changed.Get(), inactive: !c.WindowActive().Get(), hidden: c.WindowHidden().Get()}
+		state.paused = state.hidden || view != nil && (view.hover.Get() || view.focused.Get() && !view.pointerFocus.Get() || view.dragging.Get())
+		settings := props
+		if view != nil {
+			settings = view.props
+		}
+		if settings.DurationSource != nil {
+			state.duration = settings.DurationSource()
+		}
+		if settings.BaseTimeoutSource != nil {
+			state.baseTimeout = settings.BaseTimeoutSource()
+		}
+		return state
+	}
+	var advance func()
+	advance = func() {
+		if !alive {
+			return
+		}
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		state := current
+		style := props
+		if state.view != nil {
+			style = state.view.props
+		}
+		delay := s.advance(c, style, state.view != nil, state.paused, state.inactive || state.hidden)
+		if state.view != nil && !state.hidden && !state.view.focused.Peek() {
+			var alerts []toastAlert
+			for _, e := range s.entries {
+				if e.announced || e.pending != toastNone || e.closing {
+					continue
+				}
+				e.announced = true
+				message := toastAnnouncementText(e.model)
+				if e.options.Priority == ToastPriorityHigh {
+					s.alertID++
+					alerts = append(alerts, toastAlert{key: s.alertID, text: message})
+				} else {
+					c.Announce(message)
+				}
+			}
+			state.view.announce(c, alerts)
+		}
+		if delay > 0 {
+			cancel = c.After(delay, func() { cancel = nil; advance() })
+		}
+	}
+	ui.Watch(read, func(next, _ update) {
+		current = next
+		if queued {
+			return
+		}
+		queued = true
+		c.Post(func() { queued = false; advance() })
+	})
+	ui.OnCleanup(func() {
+		alive = false
+		if cancel != nil {
+			cancel()
+		}
+	})
 }

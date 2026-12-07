@@ -3,6 +3,7 @@ package gallery
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -13,39 +14,39 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func (p *scrollerCompositionPreviewState) draw(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft, queue *overlay.ToasterState) {
-	switch p.recipe {
+func (p *scrollerCompositionPreviewState) draw(host *desktop.Host, d *scrollerRecipeDraft, queue *overlay.ToasterState) {
+	switch signalField(&p.recipe).Get() {
 	case "commands":
 		scrollerCard{
 			title: "Commands", description: "Drive the transcript from outside.",
 			caption: "Use the controls to jump to any message in the conversation.",
-			action:  func(child *ui.Context) { p.command(child, host, d) },
-			content: func(child *ui.Context) { d.transcript(child, scrollerReadingTranscript(scrollerCommandRows)) },
-		}.view(c)
+			action:  func() { p.command(host, d) },
+			content: func() { d.transcript(scrollerReadingTranscript(scrollerCommandRows)) },
+		}.view()
 	case "visibility":
-		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
 			scrollerCard{
 				title: "Transcript Outline", description: "Track the current anchored turn.",
-				content: func(child *ui.Context) {
+				content: func() {
 					t := scrollerReadingTranscript(scrollerOutlineRows)
 					margin := float32(12)
 					t.provider.ScrollMargin = &margin
-					d.transcript(child, t)
+					d.transcript(t)
 				},
-			}.view(c).Basis(0).Grow(1).MaxWidth(384)
-			p.outline(c, host, d)
+			}.view().Style(s.Basis(0), s.Grow(1), s.MaxWidth(384))
+			p.outline(host, d)
 		})
-		scrollerSmallText(c, "Open the outline to jump between anchored turns as you read.")
+		scrollerSmallText("Open the outline to jump between anchored turns as you read.")
 	case "opening-position":
-		d.openingCard(c)
+		d.openingCard()
 	case "load-history":
-		p.historyCard(c, host, d, queue)
+		p.historyCard(host, d, queue)
 	case "group-chat":
-		p.groupCard(c, host, d)
+		p.groupCard(host, d)
 	case "scrollable", "state":
-		d.scrollStatusCard(c, p.recipe == "state")
+		d.scrollStatusCard(signalField(&p.recipe).Get() == "state")
 	default:
-		p.playbackCard(c, host, d)
+		p.playbackCard(host, d)
 	}
 }
 
@@ -55,7 +56,7 @@ func scrollerReadingTranscript(rows []scrollerSourceRow) scrollerTranscript {
 
 func (d *scrollerRecipeDraft) restoreOpening() {
 	d.resetScroll()
-	if d.opening == "last-anchor" {
+	if signalField(&d.opening).Get() == "last-anchor" {
 		margin := float32(64)
 		d.scroll.ScrollToMessage("open-3", conversation.MessageScrollerScrollOptions{
 			Align: conversation.MessageScrollerAlignStart, ScrollMargin: &margin,
@@ -63,69 +64,79 @@ func (d *scrollerRecipeDraft) restoreOpening() {
 	}
 }
 
-func (d *scrollerRecipeDraft) openingCard(c *ui.Context) {
+func (d *scrollerRecipeDraft) openingCard() {
 	scrollerCard{
 		title: "Opening Position", description: "Choose where a saved transcript opens.",
 		caption: "Toggle the defaultScrollPosition to see where the transcript starts when you open the thread",
-		content: func(child *ui.Context) {
+		content: func() {
 			t := scrollerReadingTranscript(scrollerOpeningRows)
-			t.provider.DefaultScrollPosition = conversation.MessageScrollerPosition(d.opening)
+			t.opening = func() conversation.MessageScrollerPosition {
+				return conversation.MessageScrollerPosition(d.opening.Get())
+			}
 			margin := float32(64)
 			t.provider.ScrollMargin = &margin
-			d.transcript(child, t)
+			d.transcript(t)
 		},
-		footer: func(child *ui.Context) {
-			navigation.TabsRoot(child, &d.opening, navigation.TabsRootProps{
+		footer: func() {
+			navigation.TabsRoot(signalField(&d.opening), navigation.TabsRootProps{
 				Label: "Opening Position", OnValueChange: func(string) { d.restoreOpening() },
-			}, func(current *ui.Context) {
-				navigation.TabsList(current, navigation.TabsListProps{}, func(tabs *ui.Context) {
+			}, func() {
+				navigation.TabsList(navigation.TabsListProps{}, func() {
 					for _, position := range []string{"start", "end", "last-anchor"} {
-						tab := navigation.TabsTrigger(tabs, position, navigation.TabsTriggerProps{Label: position}).PaddingX(6).Grow(1)
+						tab := navigation.TabsTrigger(position, navigation.TabsTriggerProps{Label: position}).Style(s.Padding(0, 6, 0, 6), s.Grow(1))
 						if position == "last-anchor" {
-							tab.MinWidth(104)
+							tab.Style(s.MinWidth(104))
 						}
 					}
-				}).FillWidth()
-			}).FillWidth()
+				}).Style(s.Width(s.Fill))
+			}).Style(s.Width(s.Fill))
 		},
-	}.view(c)
+	}.view()
 }
 
-func (p *scrollerCompositionPreviewState) historyCard(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft, queue *overlay.ToasterState) {
-	start := 0
-	if !d.history {
-		start = len(scrollerHistoryRows) - 5
+func (p *scrollerCompositionPreviewState) historyCard(host *desktop.Host, d *scrollerRecipeDraft, queue *overlay.ToasterState) {
+	history := signalField(&d.history)
+	rows := func() []scrollerSourceRow {
+		start := 0
+		if !history.Get() {
+			start = len(scrollerHistoryRows) - 5
+		}
+		rows := append([]scrollerSourceRow(nil), scrollerHistoryRows[start:]...)
+		for i := range rows {
+			rows[i].anchor = false
+		}
+		return append(rows, scrollerSourceRow{id: "history-end", text: "End of Conversation", marker: true})
 	}
-	rows := append([]scrollerSourceRow(nil), scrollerHistoryRows[start:]...)
-	for i := range rows {
-		rows[i].anchor = false
-	}
-	rows = append(rows, scrollerSourceRow{id: "history-end", text: "End of Conversation", marker: true})
 	scrollerCard{
 		title: "Load History", description: "Prepended messages keep your place.",
 		caption: "Click Load History to load the entire conversation",
-		action: func(child *ui.Context) {
-			p.resetButton(child, host, "Reset loaded messages", !d.history, func() {
-				d.history = false
+		action: func() {
+			p.resetButton(host, "Reset loaded messages", func() bool { return !history.Get() }, func() {
+				history.Set(false)
 				d.resetScroll()
 			})
 		},
-		content: func(child *ui.Context) { d.transcript(child, scrollerReadingTranscript(rows)) },
-		footer: func(child *ui.Context) {
-			label := "Load History"
-			if d.history {
-				label = "History Loaded"
-			}
-			if control.Button(child, label, control.ButtonProps{Variant: control.Secondary, Disabled: d.history}).FillWidth().Clicked() {
-				d.history = true
-				if queue != nil {
-					queue.Show(ui.Toast{Title: "History loaded", Description: "Scroll up to see earlier messages."}, toastSourceOptions(false))
-				}
-				child.Invalidate()
-			}
-			scrollerSmallText(child, "Restore earlier messages while keeping your place.")
+		content: func() {
+			transcript := scrollerReadingTranscript(nil)
+			transcript.rowsSource = rows
+			d.transcript(transcript)
 		},
-	}.view(c)
+		footer: func() {
+			ui.DynamicOn(history.Get, func(loaded bool) {
+				label := "Load History"
+				if loaded {
+					label = "History Loaded"
+				}
+				control.Button(label, control.ButtonProps{Variant: control.Secondary, Disabled: loaded}).Style(s.Width(s.Fill)).OnClick(func() {
+					history.Set(true)
+					if queue != nil {
+						queue.Show(ui.Toast{Title: "History loaded", Description: "Scroll up to see earlier messages."}, toastSourceOptions(false))
+					}
+				})
+			})
+			scrollerSmallText("Restore earlier messages while keeping your place.")
+		},
+	}.view()
 }
 
 var scrollerGroupRows = []scrollerSourceRow{
@@ -136,39 +147,42 @@ var scrollerGroupRows = []scrollerSourceRow{
 	{id: "group-5", sender: "Rocky", text: "Amaze. Astrophage eats light, makes heat, goes to carbon dioxide. Rocky has fuel model. Grace is smart."},
 }
 
-func (p *scrollerCompositionPreviewState) groupCard(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft) {
+func (p *scrollerCompositionPreviewState) groupCard(host *desktop.Host, d *scrollerRecipeDraft) {
+	stage := signalField(&d.groupStage)
 	scrollerCard{
 		title: "Group Chat", description: "A group chat with several participants and an assistant. The Marker is marked as a turn.",
 		caption: "When a user joins, a marker is created. scrollAnchor on the marker marks it as the next turn",
-		action: func(child *ui.Context) {
-			p.resetButton(child, host, "Reset conversation", d.groupStage == 0, func() { d.groupStage = 0; d.resetScroll() })
+		action: func() {
+			p.resetButton(host, "Reset conversation", func() bool { return stage.Get() == 0 }, func() { stage.Set(0); d.resetScroll() })
 		},
-		content: func(child *ui.Context) {
-			t := scrollerReadingTranscript(scrollerGroupRows[:3+d.groupStage])
-			t.rowBody = func(item *ui.Context, row scrollerSourceRow) {
+		content: func() {
+			t := scrollerReadingTranscript(nil)
+			t.rowsSource = func() []scrollerSourceRow { return scrollerGroupRows[:3+stage.Get()] }
+			t.rowBody = func(row scrollerSourceRow) {
 				face := conversation.Ghost
 				if row.id == "group-5" {
 					face = conversation.Tinted
 				}
-				scrollerMessage(item, row, conversation.Muted, face)
+				scrollerMessage(row, conversation.Muted, face)
 			}
-			d.transcript(child, t)
+			d.transcript(t)
 		},
-		footer: func(child *ui.Context) {
-			button, hint := "Add Rocky", "This will create a marker and make it the anchor"
-			if d.groupStage != 0 {
-				button, hint = "Send Message as Rocky", "Now send Rocky's reply into the conversation"
-			}
-			if control.Button(child, button, control.ButtonProps{Variant: control.Secondary, Disabled: d.groupStage == 2}).FillWidth().Clicked() {
-				d.groupStage++
-				child.Invalidate()
-			}
-			scrollerSmallText(child, hint)
+		footer: func() {
+			ui.DynamicOn(stage.Get, func(step int) {
+				button, hint := "Add Rocky", "This will create a marker and make it the anchor"
+				if step != 0 {
+					button, hint = "Send Message as Rocky", "Now send Rocky's reply into the conversation"
+				}
+				control.Button(button, control.ButtonProps{Variant: control.Secondary, Disabled: step == 2}).Style(s.Width(s.Fill)).OnClick(func() {
+					stage.Set(min(2, step+1))
+				})
+				scrollerSmallText(hint)
+			})
 		},
-	}.view(c)
+	}.view()
 }
 
-func (d *scrollerRecipeDraft) scrollStatusCard(c *ui.Context, compact bool) {
+func (d *scrollerRecipeDraft) scrollStatusCard(compact bool) {
 	title, description := "Scroll Status", "Where the reader can go scroll to based on current scroll position."
 	caption, height := "Scroll the transcript to see the footer update.", float32(560)
 	rows := make([]scrollerSourceRow, 12)
@@ -190,8 +204,9 @@ func (d *scrollerRecipeDraft) scrollStatusCard(c *ui.Context, compact bool) {
 		}
 		rows[i] = scrollerSourceRow{id: id, text: text, user: user, anchor: user}
 	}
-	footer := func(child *ui.Context) {
-		scrollerSmallText(child, scrollerScrollStatus(d.scroll.Scrollable())).FontSize(14).Role(ui.RoleStatus)
+	footer := func() {
+		status := func() string { return scrollerScrollStatus(d.scroll.Scrollable()) }
+		scrollerSmallText(status).Style(s.FontSize(14)).Role(ui.RoleStatus).Label(status)
 	}
 	transcript := scrollerReadingTranscript(rows)
 	gap := float32(16)
@@ -203,11 +218,11 @@ func (d *scrollerRecipeDraft) scrollStatusCard(c *ui.Context, compact bool) {
 		transcript.top = 48
 		transcript.padding = 16
 		transcript.userFace, transcript.assistantFace = conversation.Primary, conversation.Muted
-		transcript.over = func(child *ui.Context) { scrollerStatusBar(child, d.scroll.Scrollable()) }
+		transcript.over = func() { ui.DynamicOn(d.scroll.Scrollable, scrollerStatusBar) }
 	}
 	scrollerCard{title: title, description: description, caption: caption, height: height, footer: footer,
-		content: func(child *ui.Context) { d.transcript(child, transcript) },
-	}.view(c)
+		content: func() { d.transcript(transcript) },
+	}.view()
 }
 
 func scrollerScrollStatus(state conversation.MessageScrollerScrollable) string {
@@ -223,8 +238,9 @@ func scrollerScrollStatus(state conversation.MessageScrollerScrollable) string {
 	}
 }
 
-func scrollerStatusBar(c *ui.Context, state conversation.MessageScrollerScrollable) {
-	ui.Row(c).Absolute().Start(12).End(12).Top(12).ZIndex(5).Gap(6).Wrap().IgnoreInput(true).Role(ui.RoleStatus).
+func scrollerStatusBar(state conversation.MessageScrollerScrollable) {
+
+	ui.Row().Style(s.Position(s.Absolute), s.InsetStart(12), s.InsetEnd(12), s.Top(12), s.ZIndex(5), s.Gap(6), s.Wrap(true)).IgnoreInput(true).Role(ui.RoleStatus).
 		Label(scrollerScrollStatus(state)).Children(func() {
 		for _, pill := range []struct {
 			text string
@@ -236,9 +252,9 @@ func scrollerStatusBar(c *ui.Context, state conversation.MessageScrollerScrollab
 			if pill.on {
 				variant = display.BadgeDefault
 			}
-			badge := display.Badge(c.Key(pill.text), pill.text, variant).AccessHidden(true).IgnoreInput(true)
+			badge := display.Badge(pill.text, variant).Key(pill.text).AccessHidden(true).IgnoreInput(true)
 			if !pill.on {
-				badge.Background(theme.TokensOf(c).Background)
+				badge.Style(s.Background(theme.TokensOf().Background))
 			}
 		}
 	})

@@ -5,9 +5,9 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 )
 
-func modalSourceField(c *ui.Context, label string, value *string) {
-	control.FieldWith(c, control.FieldProps{}, func(field *control.FieldScope) {
-		field.Label(c, control.FieldLabelProps{Text: label}, nil)
-		field.Control(c, func() ui.Element { return control.Input(c, value, control.InputProps{}) })
+func modalSourceField(label string, value *ui.Signal[string]) {
+	control.FieldWith(control.FieldProps{}, func(field *control.FieldScope) {
+		field.Label(control.FieldLabelProps{Text: label}, nil)
+		field.Control(func() ui.Element { return control.Input(value, control.InputProps{}) })
 	})
 }

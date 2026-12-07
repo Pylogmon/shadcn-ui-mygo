@@ -5,20 +5,22 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func dataTableSourceTester(p *dataTableCompositionPreviewState, demo *paymentsPreviewState, host *desktop.Host, native *bool, width int, dark bool) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
+func dataTableSourceTester(p *dataTableCompositionPreviewState, demo *paymentsPreviewState, host *desktop.Host, native *ui.Signal[bool], width int, dark bool) *ui.Tester {
+	return ui.NewTesterWith(func() {
 		t := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, t).Fill().Background(t.Background).TextColor(t.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native, demo) })
+
+		theme.Scope(t).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(t.Background), s.TextColor(t.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.DynamicOn(native.Get, func(system bool) { p.view(host, system, demo) })
+			})
 		})
-	}, width, 875, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}, Dark: dark})
+	}, float32(width), 875, ui.TesterOptions{ReduceMotion: true, Dark: dark})
 }
 
 func chooseDataTable(t *testing.T, r *ui.Tester, label string) {
@@ -29,8 +31,8 @@ func chooseDataTable(t *testing.T, r *ui.Tester, label string) {
 func TestCreatorDataTableSourceTutorial(t *testing.T) {
 	var p dataTableCompositionPreviewState
 	var demo paymentsPreviewState
-	native := true
-	r := dataTableSourceTester(&p, &demo, desktop.NewHostWithBackend(&sourcePopupBackend{}), &native, 740, false)
+	native := ui.NewSignal(true)
+	r := dataTableSourceTester(&p, &demo, desktop.NewHostWithBackend(&sourcePopupBackend{}), native, 740, false)
 	if len(dataTableSourceOptions) != 11 {
 		t.Fatal("expected two guide previews, eight tutorial steps and reusable controls")
 	}
@@ -40,7 +42,7 @@ func TestCreatorDataTableSourceTutorial(t *testing.T) {
 		if option.Value == "rtl" {
 			table = "المدفوعات الأخيرة"
 		}
-		if p.recipe != option.Value || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != option.Value || p.popupError != "" {
 			t.Fatalf("failed to mount %q: %q / %q", option.Label, p.recipe, p.popupError)
 		}
 		routeCompositionAccess(t, r, ui.RoleTable, table)
@@ -50,7 +52,7 @@ func TestCreatorDataTableSourceTutorial(t *testing.T) {
 	if r.HasText("$100.00") {
 		t.Fatal("the basic table no longer shows the unformatted guide amount")
 	}
-	if _, hasSort := r.Access("Sort payment emails"); hasSort {
+	if _, hasSort := r.AccessNamed("Sort payment emails"); hasSort {
 		t.Fatal("the basic table displayed controls before their tutorial stage")
 	}
 	chooseDataTable(t, r, "Data Table Cell Formatting (docs)")
@@ -96,10 +98,10 @@ func TestCreatorDataTableSourceTutorial(t *testing.T) {
 	popupCompositionSnapshot(t, r, "data-table-filtered-selection")
 
 	chooseDataTable(t, r, "Data Table Filtering (docs)")
-	if query := p.drafts["filtering"].table.Query; query != "sample18" || !r.HasText("sample18@example.com") {
+	if query := p.drafts["filtering"].table.Query; query.Peek() != "sample18" || !r.HasText("sample18@example.com") {
 		t.Fatal("returning to its configuration lost the tutorial filter")
 	}
-	if demo.table.Query != "" || demo.table.Selection.Len() != 0 {
+	if signalField(&demo.table.Query).Peek() != "" || demo.table.Selection.Len() != 0 {
 		t.Fatal("the progressive tutorial changed the existing Payments draft")
 	}
 }
@@ -107,9 +109,9 @@ func TestCreatorDataTableSourceTutorial(t *testing.T) {
 func TestCreatorDataTableSourceReusableControls(t *testing.T) {
 	var p dataTableCompositionPreviewState
 	var demo paymentsPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := dataTableSourceTester(&p, &demo, desktop.NewHostWithBackend(backend), &native, 1050, false)
+	r := dataTableSourceTester(&p, &demo, desktop.NewHostWithBackend(backend), native, 1050, false)
 	chooseDataTable(t, r, "Data Table Reusable Components (docs)")
 	draft := p.drafts["reusable"]
 	chooseRouteComposition(t, r, "Email", "Desc")
@@ -143,11 +145,12 @@ func TestCreatorDataTableSourceReusableControls(t *testing.T) {
 	}
 
 	r.SetLocale(LocaleChinese)
+
 	chooseRouteComposition(t, r, "数据表示例配置", "数据表排序（文档）")
-	if p.recipe != "sorting" {
+	if signalField(&p.recipe).Peek() != "sorting" {
 		t.Fatal("the Chinese picker did not select the sorting step")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "数据表示例配置")
 	picker := backend.surfaces[len(backend.surfaces)-1]
@@ -157,7 +160,7 @@ func TestCreatorDataTableSourceReusableControls(t *testing.T) {
 	picker.tester.Key(0, ui.KeyEnd)
 	picker.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.recipe != "rtl" || !picker.didClose {
+	if signalField(&p.recipe).Peek() != "rtl" || !picker.didClose {
 		t.Fatal("the translated configuration was not reachable in the styled picker")
 	}
 }
@@ -165,9 +168,9 @@ func TestCreatorDataTableSourceReusableControls(t *testing.T) {
 func TestCreatorDataTableSourceTranslationsAndRTL(t *testing.T) {
 	var p dataTableCompositionPreviewState
 	var demo paymentsPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := dataTableSourceTester(&p, &demo, desktop.NewHostWithBackend(backend), &native, 720, true)
+	r := dataTableSourceTester(&p, &demo, desktop.NewHostWithBackend(backend), native, 720, true)
 	chooseDataTable(t, r, "Translated Data Table")
 	const arabicAmount = "\u200f٣١٦٫٠٠\u00a0US$"
 	routeCompositionAccess(t, r, ui.RoleCell, arabicAmount)
@@ -203,8 +206,8 @@ func TestCreatorDataTableSourceTranslationsAndRTL(t *testing.T) {
 	}
 	// Return to the RTL proof at a narrow width and open a real styled menu.
 	chooseRouteComposition(t, r, "Data Table language", "עברית")
-	r.SetSize(360, 850)
-	native = false
+	r.Resize(360, 850)
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleButton, "עמודות")
 	if len(backend.surfaces) == 0 {
@@ -223,11 +226,11 @@ func TestCreatorDataTableSourceTranslationsAndRTL(t *testing.T) {
 	popupCompositionSnapshot(t, r, "data-table-hebrew-narrow")
 
 	table := routeCompositionAccess(t, r, ui.RoleTable, "תשלומים אחרונים").Bounds
-	r.Scroll(174, table.Y+52, -500, 0)
+	r.Scroll(ui.Point{X: 174, Y: table.Y + 52}, -500, 0)
 	r.Frame()
 	scroll := p.drafts["rtl"].scroll
-	if scroll.X <= 0 || scroll.X != scroll.MaxX {
-		t.Fatalf("horizontal scroll did not reveal the logical end of the narrow RTL table: %+v", scroll)
+	if scroll.X() <= 0 || scroll.X() != scroll.MaxX() {
+		t.Fatalf("horizontal scroll did not reveal the logical end of the narrow RTL table: X=%g MaxX=%g", scroll.X(), scroll.MaxX())
 	}
 	action := routeCompositionAccess(t, r, ui.RoleButton, "פתח תפריט")
 	if action.Offscreen {

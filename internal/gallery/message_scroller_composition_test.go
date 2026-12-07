@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -12,16 +13,15 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func scrollerSourceTester(state *scrollerCompositionPreviewState, native *bool, backend *sourcePopupBackend, queue *overlay.ToasterState, width int, reduced, dark bool) *ui.Tester {
+func scrollerSourceTester(state *scrollerCompositionPreviewState, native *ui.Signal[bool], backend *sourcePopupBackend, queue *overlay.ToasterState, width int, reduced, dark bool) *ui.Tester {
 	host := desktop.NewHostWithBackend(backend)
-	return ui.NewTesterWith(func(c *ui.Context) {
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { state.view(c, host, *native, queue) })
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(native.Get, func(system bool) { state.view(host, system, queue) }) })
 		})
-	}, width, 850, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: reduced}})
+	}, float32(width), 850, ui.TesterOptions{Dark: dark, ReduceMotion: reduced})
 }
 
 func chooseScrollerSource(t *testing.T, r *ui.Tester, configuration string) {
@@ -32,9 +32,9 @@ func chooseScrollerSource(t *testing.T, r *ui.Tester, configuration string) {
 
 func TestCreatorMessageScrollerCatalogueAndOpeningPosition(t *testing.T) {
 	var state scrollerCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := scrollerSourceTester(&state, &native, backend, nil, 338, true, false)
+	r := scrollerSourceTester(&state, native, backend, nil, 338, true, false)
 	titles := []string{
 		"New Chat", "Anchoring Turns", "Group Chat", "Keeping Context Visible", "Streaming Messages", "Opening Position",
 		"Load History", "Animation", "Commands", "Transcript Outline", "Scroll Status", "Scroll State", "How can I help you today?",
@@ -44,39 +44,39 @@ func TestCreatorMessageScrollerCatalogueAndOpeningPosition(t *testing.T) {
 	}
 	for i, option := range scrollerRecipes {
 		chooseScrollerSource(t, r, option.Label)
-		if state.recipe != option.Value || state.popupError != "" || !r.HasText(titles[i]) {
+		if signalField(&state.recipe).Peek() != option.Value || state.popupError != "" || !r.HasText(titles[i]) {
 			t.Fatalf("could not show %q with its source title %q: recipe=%q error=%q", option.Label, titles[i], state.recipe, state.popupError)
 		}
 	}
 	chooseScrollerSource(t, r, "Opening Saved Threads (docs)")
 	draft := state.drafts["opening-position"]
-	initial := draft.scroll.Scroll.Y
-	if draft.scroll.Pending() || initial <= 0 || initial >= draft.scroll.Scroll.MaxY {
-		t.Fatalf("the saved anchor did not settle inside the document: offset=%g max=%g pending=%t", initial, draft.scroll.Scroll.MaxY, draft.scroll.Pending())
+	initial := draft.scroll.Scroll.Y()
+	if draft.scroll.Pending() || initial <= 0 || initial >= draft.scroll.Scroll.MaxY() {
+		t.Fatalf("the saved anchor did not settle inside the document: offset=%g max=%g pending=%t", initial, draft.scroll.Scroll.MaxY(), draft.scroll.Pending())
 	}
 	popupCompositionSnapshot(t, r, "message-scroller-opening")
 	clickRouteComposition(t, r, ui.RoleTab, "start")
 	r.Advance(160 * time.Millisecond)
-	if draft.opening != "start" || draft.scroll.Pending() || draft.scroll.Scroll.Y > 1 {
-		t.Fatalf("start tab did not restore the start: %s %g", draft.opening, draft.scroll.Scroll.Y)
+	if signalField(&draft.opening).Peek() != "start" || draft.scroll.Pending() || draft.scroll.Scroll.Y() > 1 {
+		t.Fatalf("start tab did not restore the start: %s %g", draft.opening, draft.scroll.Scroll.Y())
 	}
 	clickRouteComposition(t, r, ui.RoleTab, "end")
 	r.Advance(160 * time.Millisecond)
-	if draft.opening != "end" || draft.scroll.Pending() || draft.scroll.Scroll.Y < draft.scroll.Scroll.MaxY-1 {
-		t.Fatalf("end tab did not restore the live edge: %s %g / %g", draft.opening, draft.scroll.Scroll.Y, draft.scroll.Scroll.MaxY)
+	if signalField(&draft.opening).Peek() != "end" || draft.scroll.Pending() || draft.scroll.Scroll.Y() < draft.scroll.Scroll.MaxY()-1 {
+		t.Fatalf("end tab did not restore the live edge: %s %g / %g", draft.opening, draft.scroll.Scroll.Y(), draft.scroll.Scroll.MaxY())
 	}
 	r.Key(0, ui.KeyRight)
 	r.Advance(160 * time.Millisecond)
-	if draft.opening != "last-anchor" || math.Abs(float64(draft.scroll.Scroll.Y-initial)) > 1 {
-		t.Fatalf("keyboard selection did not restore the same anchor: %s %g / %g", draft.opening, draft.scroll.Scroll.Y, initial)
+	if signalField(&draft.opening).Peek() != "last-anchor" || math.Abs(float64(draft.scroll.Scroll.Y()-initial)) > 1 {
+		t.Fatalf("keyboard selection did not restore the same anchor: %s %g / %g", draft.opening, draft.scroll.Scroll.Y(), initial)
 	}
 
 	r.SetLocale(LocaleChinese)
 	chooseRouteComposition(t, r, "消息滚动配置", "查看滚动状态（文档）")
-	if state.recipe != "scrollable" {
+	if signalField(&state.recipe).Peek() != "scrollable" {
 		t.Fatal("the Chinese picker did not select the scroll status")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "消息滚动配置")
 	if len(backend.surfaces) == 0 || backend.surfaces[len(backend.surfaces)-1].spec.SystemPopover {
@@ -86,7 +86,7 @@ func TestCreatorMessageScrollerCatalogueAndOpeningPosition(t *testing.T) {
 	picker.tester.Key(0, ui.KeyEnd)
 	picker.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if state.recipe != "create-chat" || !picker.didClose {
+	if signalField(&state.recipe).Peek() != "create-chat" || !picker.didClose {
 		t.Fatal("the Create configuration could not be selected in the styled picker")
 	}
 }
@@ -94,8 +94,8 @@ func TestCreatorMessageScrollerCatalogueAndOpeningPosition(t *testing.T) {
 func TestCreatorMessageScrollerHistoryAndScrollStatus(t *testing.T) {
 	var state scrollerCompositionPreviewState
 	var queue overlay.ToasterState
-	native := true
-	r := scrollerSourceTester(&state, &native, &sourcePopupBackend{}, &queue, 360, true, false)
+	native := ui.NewSignal(true)
+	r := scrollerSourceTester(&state, native, &sourcePopupBackend{}, &queue, 360, true, false)
 	chooseScrollerSource(t, r, "Loading Earlier Messages (docs)")
 	draft := state.drafts["load-history"]
 	scroll := draft.scroll
@@ -105,15 +105,15 @@ func TestCreatorMessageScrollerHistoryAndScrollStatus(t *testing.T) {
 	r.Advance(160 * time.Millisecond)
 	text := scrollerHistoryRows[6].text
 	before, found := r.Find(text)
-	start := scroll.Scroll.Y
+	start := scroll.Scroll.Y()
 	if !found {
 		t.Fatal("could not read the message before prepending")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Load History")
 	r.Advance(160 * time.Millisecond)
 	after, found := r.Find(text)
-	if !draft.history || !found || math.Abs(float64(after.Y-before.Y)) > 1 || scroll.Scroll.Y <= start {
-		t.Fatalf("prepending changed the reader's position: %v to %v, offset %g to %g", before, after, start, scroll.Scroll.Y)
+	if !draft.history.Peek() || !found || math.Abs(float64(after.Y-before.Y)) > 1 || scroll.Scroll.Y() <= start {
+		t.Fatalf("prepending changed the reader's position: %v to %v, offset %g to %g", before, after, start, scroll.Scroll.Y())
 	}
 	if len(queue.Toasts()) != 1 || queue.Toasts()[0].Title != "History loaded" {
 		t.Fatal("the history control did not issue the source notification")
@@ -125,14 +125,14 @@ func TestCreatorMessageScrollerHistoryAndScrollStatus(t *testing.T) {
 	popupCompositionSnapshot(t, r, "message-scroller-history")
 	clickRouteComposition(t, r, ui.RoleButton, "Reset loaded messages")
 	r.Advance(160 * time.Millisecond)
-	if draft.history || draft.scroll == scroll || r.HasText(scrollerHistoryRows[0].text) {
+	if draft.history.Peek() || draft.scroll == scroll || r.HasText(scrollerHistoryRows[0].text) {
 		t.Fatal("resetting did not restore the five-message transcript")
 	}
 
 	chooseScrollerSource(t, r, "Reading Scroll State (docs)")
 	viewport := routeCompositionAccess(t, r, ui.RoleRegion, "Messages").Bounds
 	routeCompositionAccess(t, r, ui.RoleStatus, "You are at the top. You can only scroll down.")
-	r.Scroll(viewport.X+30, viewport.Y+viewport.H/2, 0, 220)
+	r.Scroll(ui.Point{X: viewport.X + 30, Y: viewport.Y + viewport.H/2}, 0, 220)
 	r.Advance(200 * time.Millisecond)
 	routeCompositionAccess(t, r, ui.RoleStatus, "You can scroll both ways.")
 	popupCompositionSnapshot(t, r, "message-scroller-scroll-state")
@@ -146,21 +146,21 @@ func TestCreatorMessageScrollerHistoryAndScrollStatus(t *testing.T) {
 
 func TestCreatorMessageScrollerCommandsOutlineAndGroup(t *testing.T) {
 	var state scrollerCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := scrollerSourceTester(&state, &native, backend, nil, 440, true, true)
+	r := scrollerSourceTester(&state, native, backend, nil, 440, true, true)
 	chooseScrollerSource(t, r, "Jumping to Messages (docs)")
 	scroll := state.drafts["commands"].scroll
 	chooseRouteComposition(t, r, "Jump to...", scrollerQuestionLabel(scrollerCommandRows[0].text))
 	r.Advance(350 * time.Millisecond)
-	if scroll.Visibility().CurrentAnchorID != "command-activation" || scroll.Scroll.Y > 26 {
-		t.Fatalf("native menu did not jump to the requested turn: %v @ %g", scroll.Visibility(), scroll.Scroll.Y)
+	if scroll.Visibility().CurrentAnchorID != "command-activation" || scroll.Scroll.Y() > 26 {
+		t.Fatalf("native menu did not jump to the requested turn: %v @ %g", scroll.Visibility(), scroll.Scroll.Y())
 	}
 
 	chooseScrollerSource(t, r, "Tracking the Reader's Position (docs)")
 	outline := routeCompositionAccess(t, r, ui.RoleButton, "Open transcript outline")
 	popupCompositionSnapshot(t, r, "message-scroller-outline")
-	r.Move(outline.Bounds.X+outline.Bounds.W/2, outline.Bounds.Y+outline.Bounds.H/2)
+	r.MoveTo(ui.Point{X: outline.Bounds.X + outline.Bounds.W/2, Y: outline.Bounds.Y + outline.Bounds.H/2})
 	r.Frame()
 	r.Advance(900 * time.Millisecond)
 	if len(backend.surfaces) == 0 {
@@ -192,7 +192,7 @@ func TestCreatorMessageScrollerCommandsOutlineAndGroup(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleButton, "Send Message as Rocky")
 	r.Advance(200 * time.Millisecond)
 	updated, found := r.Find(markerLabel)
-	if draft.groupStage != 2 || !found || math.Abs(float64(updated.Y-marker.Y)) > 1 || !r.HasText(scrollerGroupRows[4].text) {
+	if draft.groupStage.Peek() != 2 || !found || math.Abs(float64(updated.Y-marker.Y)) > 1 || !r.HasText(scrollerGroupRows[4].text) {
 		t.Fatal("the participant's reply broke the marker anchor")
 	}
 	popupCompositionSnapshot(t, r, "message-scroller-group-chat")
@@ -217,8 +217,8 @@ func TestCreatorMessageScrollerCommandsOutlineAndGroup(t *testing.T) {
 
 func TestCreatorMessageScrollerStreamingPeekAnimationAndStop(t *testing.T) {
 	var state scrollerCompositionPreviewState
-	native := true
-	r := scrollerSourceTester(&state, &native, &sourcePopupBackend{}, nil, 365, false, false)
+	native := ui.NewSignal(true)
+	r := scrollerSourceTester(&state, native, &sourcePopupBackend{}, nil, 365, false, false)
 	chooseScrollerSource(t, r, "Following the Live Edge (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Send")
 	r.Advance(1300 * time.Millisecond)
@@ -230,12 +230,12 @@ func TestCreatorMessageScrollerStreamingPeekAnimationAndStop(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleButton, "Send")
 	r.Advance(1250 * time.Millisecond)
 	view := routeCompositionAccess(t, r, ui.RoleRegion, "Messages").Bounds
-	r.Scroll(view.X+20, view.Y+view.H/2, 0, -300)
+	r.Scroll(ui.Point{X: view.X + 20, Y: view.Y + view.H/2}, 0, -300)
 	r.Advance(60 * time.Millisecond)
-	readingOffset := draft.scroll.Scroll.Y
+	readingOffset := draft.scroll.Scroll.Y()
 	r.Advance(1500 * time.Millisecond)
-	if draft.scroll.Mode() != conversation.MessageScrollerFree || math.Abs(float64(draft.scroll.Scroll.Y-readingOffset)) > 1 {
-		t.Fatalf("the incoming reply moved a reader who scrolled back: mode=%s %g / %g", draft.scroll.Mode(), draft.scroll.Scroll.Y, readingOffset)
+	if draft.scroll.Mode() != conversation.MessageScrollerFree || math.Abs(float64(draft.scroll.Scroll.Y()-readingOffset)) > 1 {
+		t.Fatalf("the incoming reply moved a reader who scrolled back: mode=%s %g / %g", draft.scroll.Mode(), draft.scroll.Scroll.Y(), readingOffset)
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Jump to latest")
 	r.Advance(time.Second)
@@ -246,16 +246,16 @@ func TestCreatorMessageScrollerStreamingPeekAnimationAndStop(t *testing.T) {
 
 	chooseScrollerSource(t, r, "Keeping Context Visible (docs)")
 	slider := routeCompositionAccess(t, r, ui.RoleSlider, "Previous context peek").Bounds
-	r.ClickAt(slider.X+slider.W/2, slider.Y+slider.H/2)
+	r.ClickAt(ui.Point{X: slider.X + slider.W/2, Y: slider.Y + slider.H/2})
 	r.Key(0, ui.KeyEnd)
 	peek := state.drafts["previous-context"]
-	if peek.playback.peek != 128 {
+	if signalField(&peek.playback.peek).Peek() != 128 {
 		t.Fatalf("the native slider did not reach the source maximum: %g", peek.playback.peek)
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Send")
 	r.Advance(450 * time.Millisecond)
-	if peek.scroll.Mode() != conversation.MessageScrollerAnchored || peek.scroll.Scroll.Y <= 0 {
-		t.Fatalf("the context example did not anchor the newly sent turn: %s / %g", peek.scroll.Mode(), peek.scroll.Scroll.Y)
+	if peek.scroll.Mode() != conversation.MessageScrollerAnchored || peek.scroll.Scroll.Y() <= 0 {
+		t.Fatalf("the context example did not anchor the newly sent turn: %s / %g", peek.scroll.Mode(), peek.scroll.Scroll.Y())
 	}
 	r.Advance(900 * time.Millisecond)
 	viewport := routeCompositionAccess(t, r, ui.RoleRegion, "Messages").Bounds
@@ -275,7 +275,7 @@ func TestCreatorMessageScrollerStreamingPeekAnimationAndStop(t *testing.T) {
 	}
 	r.Advance(70 * time.Millisecond)
 	start := r.Image()
-	offset := animation.scroll.Scroll.Y
+	offset := animation.scroll.Scroll.Y()
 	r.Advance(250 * time.Millisecond)
 	end := r.Image()
 	bounds := routeCompositionAccess(t, r, ui.RoleRegion, "Messages").Bounds
@@ -291,7 +291,7 @@ func TestCreatorMessageScrollerStreamingPeekAnimationAndStop(t *testing.T) {
 		t.Fatalf("the selected entrance did not change the transcript's pixels: %d", different)
 	}
 	popupCompositionSnapshot(t, r, "message-scroller-animation")
-	if math.Abs(float64(animation.scroll.Scroll.Y-offset)) > 1 {
+	if math.Abs(float64(animation.scroll.Scroll.Y()-offset)) > 1 {
 		t.Fatal("the entrance changed measured scroll geometry")
 	}
 
@@ -300,7 +300,12 @@ func TestCreatorMessageScrollerStreamingPeekAnimationAndStop(t *testing.T) {
 	r.Advance(250 * time.Millisecond)
 	routeCompositionAccess(t, r, ui.RoleStatus, "Thinking...")
 	create := state.drafts["create-chat"]
-	r.Advance(1780 * time.Millisecond)
+	for frames := 0; create.playback.partial == "" && frames < 150; frames++ {
+		r.Frame()
+	}
+	if create.playback.partial == "" {
+		t.Fatal("the scripted reply did not begin streaming")
+	}
 	clickRouteComposition(t, r, ui.RoleButton, "Stop")
 	r.Advance(time.Second)
 	if create.playback.shown != 2 || create.playback.cut[1] == "" || r.HasText(scrollerCreateRows[1].text) || !r.HasText("Status: ready") {

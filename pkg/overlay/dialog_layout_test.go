@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func dialogBounds(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.Rect {
+func dialogBounds(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.Rect {
 	t.Helper()
 	info, ok := r.AccessByRole(role, name)
 	if !ok {
@@ -42,30 +43,28 @@ func TestDialogNoScrollFillsFixedHeightAndPinsFooter(t *testing.T) {
 		{"fluent-height", false, true, 360, 0, 24, 24, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			r := ui.NewTesterWith(view(func(c *ui.Context) {
+			open := ui.NewSignal(true)
+			r := ui.NewTesterWith(view(func() {
 				p := DialogProps{Title: "Layout", Width: 400, Height: tc.height, MaxHeight: tc.maxHeight, HideHeader: tc.hideHeader,
 					HideClose: true, NoScroll: true, ContentPadding: &tc.padding, ContentGap: &tc.gap}
 				if tc.fluent {
 					p.Height = 0
+					p.ConfigurePanel = func(panel ui.Element) { panel.Style(s.Height(tc.height)) }
 				}
 				if tc.footer {
-					p.Footer = func() { ui.Button(c, "Footer").Height(28) }
+					p.Footer = func() { ui.Button("Footer").Style(s.Height(28)) }
 				}
-				panel := Dialog(c, &open, p, func() {
-					ui.Scroll(c).Fill().MinHeight(0).Label("Managed list").Children(func() {
-						ui.Column(c).FillWidth().Shrink(0).Children(func() {
+				Dialog(open, p, func() {
+					ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Label("Managed list").Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 							for i := 0; i < 30; i++ {
-								ui.Text(c, fmt.Sprintf("Managed row %d", i)).Height(24)
+								ui.Textf("Managed row %d", i).Style(s.Height(24))
 							}
-							ui.Button(c, "Last managed action")
+							ui.Button("Last managed action")
 						})
 					})
 				})
-				if tc.fluent {
-					panel.Height(tc.height)
-				}
-			}), 800, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}), 800, 500, ui.TesterOptions{ReduceMotion: true})
 			panel := dialogBounds(t, r, ui.RoleDialog, "Layout")
 			body := dialogBounds(t, r, ui.RoleScroll, "Managed list")
 			wantHeight := tc.height
@@ -90,7 +89,7 @@ func TestDialogNoScrollFillsFixedHeightAndPinsFooter(t *testing.T) {
 			if body.H < 40 {
 				t.Fatalf("managed list did not receive the remaining height: %+v", body)
 			}
-			r.Scroll(body.X+body.W/2, body.Y+body.H/2, 0, 2000)
+			r.Scroll(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2}, 0, 2000)
 			r.Advance(300 * time.Millisecond)
 			last := dialogBounds(t, r, ui.RoleButton, "Last managed action")
 			if last.Y < body.Y-1 || last.Y+last.H > body.Y+body.H+1 {
@@ -108,20 +107,20 @@ func TestDialogScrollViewportReachesEdgesAndPreservesContentPadding(t *testing.T
 	for _, header := range []bool{false, true} {
 		for _, padding := range []float32{0, 12, 24} {
 			t.Run(fmt.Sprintf("header-footer=%v/padding=%g", header, padding), func(t *testing.T) {
-				open := true
-				r := ui.NewTesterWith(view(func(c *ui.Context) {
+				open := ui.NewSignal(true)
+				r := ui.NewTesterWith(view(func() {
 					p := DialogProps{Title: "Edge viewport", Width: 400, Height: 320, HideHeader: !header, HideClose: true, ContentPadding: &padding}
 					if header {
-						p.Footer = func() { ui.Button(c, "Footer").Height(28) }
+						p.Footer = func() { ui.Button("Footer").Style(s.Height(28)) }
 					}
-					Dialog(c, &open, p, func() {
-						ui.Box(c).FillWidth().Height(24).Role(ui.RoleRegion).Label("First row")
+					Dialog(open, p, func() {
+						ui.Box().Style(s.Width(s.Fill), s.Height(24)).Role(ui.RoleRegion).Label("First row")
 						for i := 0; i < 30; i++ {
-							ui.Text(c, fmt.Sprintf("Row %d", i)).Height(24)
+							ui.Textf("Row %d", i).Style(s.Height(24))
 						}
-						ui.Button(c, "Last action").Height(28)
+						ui.Button("Last action").Style(s.Height(28))
 					})
-				}), 800, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				}), 800, 500, ui.TesterOptions{ReduceMotion: true})
 				panel := dialogBounds(t, r, ui.RoleDialog, "Edge viewport")
 				viewport := dialogBounds(t, r, ui.RoleScroll, "Dialog content")
 				first := dialogBounds(t, r, ui.RoleRegion, "First row")
@@ -135,7 +134,7 @@ func TestDialogScrollViewportReachesEdgesAndPreservesContentPadding(t *testing.T
 					dialogNear(t, "content top padding", first.Y, viewport.Y+padding)
 				}
 				// The old outer padding kept this edge outside the scroll hit area.
-				r.Scroll(panel.X+panel.W-4, viewport.Y+viewport.H/2, 0, 2000)
+				r.Scroll(ui.Point{X: panel.X + panel.W - 4, Y: viewport.Y + viewport.H/2}, 0, 2000)
 				r.Advance(300 * time.Millisecond)
 				last := dialogBounds(t, r, ui.RoleButton, "Last action")
 				if last.Y < viewport.Y-1 || last.Y+last.H > viewport.Y+viewport.H+1 {
@@ -158,23 +157,23 @@ func TestDialogNaturalHeightPreservesSectionSpacing(t *testing.T) {
 			{true, true, true}, {false, true, false}, {true, false, false}, {false, false, true}, {false, false, false},
 		} {
 			t.Run(fmt.Sprintf("noScroll=%v/%v", noScroll, sections), func(t *testing.T) {
-				open := true
-				r := ui.NewTesterWith(view(func(c *ui.Context) {
+				open := ui.NewSignal(true)
+				r := ui.NewTesterWith(view(func() {
 					var content func()
 					p := DialogProps{Title: "Natural height", HideHeader: !sections.header, HideClose: true, NoScroll: noScroll}
 					if sections.footer {
-						p.Footer = func() { ui.Button(c, "Footer").Height(28) }
+						p.Footer = func() { ui.Button("Footer").Style(s.Height(28)) }
 					}
 					if sections.body {
-						content = func() { ui.Box(c).FillWidth().Height(40).Role(ui.RoleRegion).Label("Body") }
+						content = func() { ui.Box().Style(s.Width(s.Fill), s.Height(40)).Role(ui.RoleRegion).Label("Body") }
 					}
-					Dialog(c, &open, p, content)
-				}), 800, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					Dialog(open, p, content)
+				}), 800, 500, ui.TesterOptions{ReduceMotion: true})
 				panel := dialogBounds(t, r, ui.RoleDialog, "Natural height")
 				want, count := float32(50), 0 // two 24-DIP insets and the border
 				for _, part := range []struct {
 					shown bool
-					role  ui.Role
+					role  ui.AccessRole
 					name  string
 				}{{sections.header, ui.RoleHeading, "Natural height"}, {sections.body, ui.RoleRegion, "Body"}, {sections.footer, ui.RoleButton, "Footer"}} {
 					if part.shown {

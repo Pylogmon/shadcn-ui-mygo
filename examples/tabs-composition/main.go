@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -43,22 +44,21 @@ var recipes = []recipe{
 
 type appState struct {
 	appearance                theme.Controller
-	recipe                    string
-	values                    map[string]*string
-	notes                     map[string]*string
-	second, query, status     string
-	manual, noLoop, rtl, menu bool
-	lastRecipe                string
+	recipe                    *ui.Signal[string]
+	values                    map[string]*ui.Signal[string]
+	notes                     map[string]*ui.Signal[string]
+	second, query, status     *ui.Signal[string]
+	manual, noLoop, rtl, menu *ui.Signal[bool]
 }
 
 func newState(dark bool, id string) *appState {
-	s := &appState{appearance: theme.Controller{Preset: "neutral", Mode: theme.LightMode}, recipe: id, values: map[string]*string{}, notes: map[string]*string{}, second: "overview"}
+	s := &appState{appearance: theme.Controller{Preset: "neutral", Mode: theme.LightMode}, recipe: ui.NewSignal(id), values: map[string]*ui.Signal[string]{}, notes: map[string]*ui.Signal[string]{}, second: ui.NewSignal("overview"), query: ui.NewSignal(""), status: ui.NewSignal(""),
+		manual: ui.NewSignal(false), noLoop: ui.NewSignal(false), rtl: ui.NewSignal(false), menu: ui.NewSignal(false)}
 	if dark {
 		s.appearance.Mode = theme.DarkMode
 	}
 	for _, r := range recipes {
-		v := r.Values[0]
-		s.values[r.ID] = &v
+		s.values[r.ID] = ui.NewSignal(r.Values[0])
 	}
 	return s
 }
@@ -82,69 +82,69 @@ func tabIcon(value string) *ui.SVG {
 		return outlined.Window()
 	}
 }
-func (s *appState) view(c *ui.Context) {
-	s.appearance.Apply(c)
-	t := theme.TokensOf(c)
-	ui.Column(c).Fill().Padding(24).Gap(16).Background(t.Background).TextColor(t.Foreground).Children(func() {
-		display.Typography(c, "Tabs composition", display.H2)
-		ui.Text(c, "Choose an example, edit a note, or use the controls beside the tab list.").TextColor(t.MutedForeground)
-		ui.Row(c).Wrap().Gap(16).AlignItems(ui.Center).Children(func() {
+func (s *appState) view() {
+	s.appearance.Apply()
+	t := theme.TokensOf()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(16), style.Background(t.Background), style.TextColor(t.Foreground)).Children(func() {
+		display.Typography("Tabs composition", display.H2)
+		ui.Text("Choose an example, edit a note, or use the controls beside the tab list.").Style(style.TextColor(t.MutedForeground))
+		ui.Row().Style(style.Wrap(true), style.Gap(16), style.Align(style.Center)).Children(func() {
 			options := make([]control.Option, 0, len(recipes))
 			for _, r := range recipes {
 				options = append(options, control.Option{Value: r.ID, Label: r.Title})
 			}
-			control.NativeSelect(c, &s.recipe, control.SelectProps{Label: "Tabs example", Options: options}).Width(230)
-			control.Switch(c, &s.manual, control.SwitchProps{Label: "Manual activation", Size: control.Small})
-			control.Switch(c, &s.noLoop, control.SwitchProps{Label: "Stop at ends", Size: control.Small})
-			control.Switch(c, &s.rtl, control.SwitchProps{Label: "Right to left", Size: control.Small})
+			control.NativeSelect(s.recipe, control.SelectProps{Label: "Tabs example", Options: options}).Style(style.Width(230))
+			control.Switch(s.manual, control.SwitchProps{Label: "Manual activation", Size: control.Small})
+			control.Switch(s.noLoop, control.SwitchProps{Label: "Stop at ends", Size: control.Small})
+			control.Switch(s.rtl, control.SwitchProps{Label: "Right to left", Size: control.Small})
 		})
-		selected := recipes[0]
-		for _, r := range recipes {
-			if r.ID == s.recipe {
-				selected = r
-				break
-			}
+		type settings struct {
+			id                  string
+			manual, noLoop, rtl bool
 		}
-		if s.lastRecipe != s.recipe {
-			s.menu = false
-			s.lastRecipe = s.recipe
-		}
-		display.Card(c, func() {
-			display.Typography(c, selected.Title, display.H3)
-			wrapper := ui.Box(c).FillWidth().MinWidth(0)
-			if s.rtl {
-				wrapper.Direction(ui.RightToLeft)
-			}
-			wrapper.Children(func() {
-				if selected.Compare {
-					ui.Row(c).Wrap().Gap(24).Children(func() {
-						s.group(c, selected, s.values[selected.ID], nav.TabsDefault, "default")
-						s.group(c, selected, &s.second, nav.TabsLine, "line")
-					})
-				} else {
-					variant := nav.TabsDefault
-					if selected.Line {
-						variant = nav.TabsLine
-					}
-					s.group(c, selected, s.values[selected.ID], variant, selected.ID)
+		ui.DynamicOn(func() settings { return settings{s.recipe.Get(), s.manual.Get(), s.noLoop.Get(), s.rtl.Get()} }, func(config settings) {
+			selected := recipes[0]
+			for _, r := range recipes {
+				if r.ID == config.id {
+					selected = r
+					break
 				}
-			})
-		}).FillWidth()
-		if s.status != "" {
-			ui.Text(c, s.status).Role(ui.RoleStatus)
-		}
+			}
+			display.Card(func() {
+				display.Typography(selected.Title, display.H3)
+				wrapper := ui.Box().Style(style.Width(style.Fill), style.MinWidth(0))
+				if config.rtl {
+					wrapper.Direction(ui.RightToLeft)
+				}
+				wrapper.Children(func() {
+					if selected.Compare {
+						ui.Row().Style(style.Wrap(true), style.Gap(24)).Children(func() {
+							s.group(selected, s.values[selected.ID], nav.TabsDefault, "default")
+							s.group(selected, s.second, nav.TabsLine, "line")
+						})
+					} else {
+						variant := nav.TabsDefault
+						if selected.Line {
+							variant = nav.TabsLine
+						}
+						s.group(selected, s.values[selected.ID], variant, selected.ID)
+					}
+				})
+			}).Style(style.Width(style.Fill))
+		})
+		ui.Show(func() bool { return s.status.Get() != "" }, func() { ui.Text(s.status).Role(ui.RoleStatus) })
 	})
 }
-func (s *appState) group(c *ui.Context, r recipe, value *string, variant nav.TabsVariant, key string) {
-	root := nav.TabsRoot(c, value, nav.TabsRootProps{Key: key, Label: r.Title + " " + key, Vertical: r.Vertical, Manual: s.manual, NoLoop: s.noLoop, OnValueChange: func(v string) { s.status = "Selected " + label(v) }}, func(c *ui.Context) {
-		header := ui.Row(c).Gap(16).AlignItems(ui.Center)
+func (s *appState) group(r recipe, value *ui.Signal[string], variant nav.TabsVariant, key string) {
+	root := nav.TabsRoot(value, nav.TabsRootProps{Key: key, Label: r.Title + " " + key, Vertical: r.Vertical, Manual: s.manual.Peek(), NoLoop: s.noLoop.Peek(), OnValueChange: func(v string) { s.status.Set("Selected " + label(v)) }}, func() {
+		header := ui.Row().Style(style.Gap(16), style.Align(style.Center))
 		if r.Vertical {
-			header.Shrink(0).AlignSelf(ui.Start)
+			header.Style(style.NoShrink(true), style.AlignSelf(style.Start))
 		} else if !r.Compare {
-			header.FillWidth().Wrap()
+			header.Style(style.Width(style.Fill), style.Wrap(true))
 		}
 		header.Children(func() {
-			nav.TabsList(c, nav.TabsListProps{Variant: variant}, func(c *ui.Context) {
+			nav.TabsList(nav.TabsListProps{Variant: variant}, func() {
 				for i, v := range r.Values {
 					p := nav.TabsTriggerProps{Label: label(v), Disabled: i == r.Disabled, HideLabel: r.IconOnly}
 					if r.ID == "disabled" && i == r.Disabled {
@@ -153,33 +153,28 @@ func (s *appState) group(c *ui.Context, r recipe, value *string, variant nav.Tab
 					if r.Icons {
 						p.Icon = tabIcon(v)
 					}
-					nav.TabsTrigger(c, v, p)
+					nav.TabsTrigger(v, p)
 				}
 			})
 			if r.Input || r.Dropdown {
-				ui.Box(c).Grow(1).MinWidth(0)
+				ui.Box().Style(style.Grow(1), style.MinWidth(0))
 			}
 			if r.Input {
-				control.Input(c, &s.query, control.InputProps{Label: "Search tabs", Placeholder: "Search..."}).Width(176)
-				if control.Button(c, "Action", control.ButtonProps{}).Clicked() {
-					s.status = "Action for " + *value + ": " + s.query
-				}
+				control.Input(s.query, control.InputProps{Label: "Search tabs", Placeholder: "Search..."}).Style(style.Width(176))
+				control.Button("Action", control.ButtonProps{}).OnClick(func() { s.status.Set("Action for " + value.Peek() + ": " + s.query.Peek()) })
 			}
 			if r.Dropdown {
-				chosen := overlay.InWindowDropdownMenu(c, &s.menu, overlay.MenuProps{Items: []overlay.MenuItem{{Key: "settings", Label: "Settings"}, {Key: "export", Label: "Export"}, {Separator: true}, {Key: "archive", Label: "Archive"}}}, func(e ui.Element) {
-					control.StyleButton(c, e, "", control.ButtonProps{Label: "More options", Icon: outlined.MoreHoriz(), Variant: control.Ghost, Size: control.IconSmall})
+				overlay.InWindowDropdownMenu(s.menu, overlay.MenuProps{OnChoose: func(chosen string) { s.status.Set("Menu " + chosen + " for " + value.Peek()) }, Items: []overlay.MenuItem{{Key: "settings", Label: "Settings"}, {Key: "export", Label: "Export"}, {Separator: true}, {Key: "archive", Label: "Archive"}}}, func(e ui.Element) {
+					control.StyleButton(e, "", control.ButtonProps{Label: "More options", Icon: outlined.MoreHoriz(), Variant: control.Ghost, Size: control.IconSmall})
 				})
-				if chosen != "" {
-					s.status = "Menu " + chosen + " for " + *value
-				}
 			}
 		})
 		if r.Content {
-			panel := ui.Column(c).MinWidth(0).Padding(16).Radius(theme.TokensOf(c).RadiusMD()).Border(1, theme.TokensOf(c).Border)
+			panel := ui.Column().Style(style.MinWidth(0), style.Padding(16), style.Radius(theme.TokensOf().RadiusMD()), style.BorderWidth(1), style.BorderColor(theme.TokensOf().Border))
 			if r.Vertical {
-				panel.Basis(0).Grow(1)
+				panel.Style(style.Basis(0), style.Grow(1))
 			} else {
-				panel.FillWidth()
+				panel.Style(style.Width(style.Fill))
 			}
 			panel.Children(func() {
 				values := r.Values
@@ -187,21 +182,21 @@ func (s *appState) group(c *ui.Context, r recipe, value *string, variant nav.Tab
 					values = append(append([]string(nil), values...), "reports")
 				}
 				for _, v := range values {
-					nav.TabsContent(c, v, nav.TabsContentProps{}, func(c *ui.Context) {
+					nav.TabsContent(v, nav.TabsContentProps{}, func() {
 						description := map[string]string{"account": "Manage your account preferences and profile information.", "password": "Update your password to keep your account secure.", "notifications": "Configure how you receive notifications and alerts.", "overview": "View your dashboard metrics and key performance indicators.", "analytics": "Detailed analytics and insights about your data.", "reports": "Generate and view custom reports."}[v]
-						ui.Text(c, description)
+						ui.Text(description)
 						noteKey := r.ID + "/" + v
 						if s.notes[noteKey] == nil {
-							s.notes[noteKey] = new(string)
+							s.notes[noteKey] = ui.NewSignal("")
 						}
-						control.Input(c, s.notes[noteKey], control.InputProps{Label: "Note for " + label(v), Placeholder: "Keep a note for this panel"}).FillWidth()
+						control.Input(s.notes[noteKey], control.InputProps{Label: "Note for " + label(v), Placeholder: "Keep a note for this panel"}).Style(style.Width(style.Fill))
 					})
 				}
 			})
 		}
 	})
 	if !r.Compare {
-		root.FillWidth()
+		root.Style(style.Width(style.Fill))
 	}
 }
 func main() {

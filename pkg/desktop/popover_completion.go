@@ -1,8 +1,9 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
-
-type popupEntranceKey struct{}
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type popupCloseCompletion struct {
 	generation uint64
@@ -12,35 +13,36 @@ type popupCloseCompletion struct {
 }
 
 func (e *entry) isOpening(generation uint64) bool {
-	return e.generation == generation && e.open != nil && *e.open && !e.closing && !e.openReported
+	return e.generation == generation && e.open != nil && e.open.Peek() && !e.closing && !e.openReported
 }
 
-func (h *Host) observeEntrance(c *ui.Context, e *entry, generation uint64) {
-	callback := e.props.OnOpenChangeComplete
-	if callback == nil {
+func (h *Host) observeEntrance(e *entry, generation uint64, entered func() bool) {
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	if e.props.OnOpenChangeComplete == nil {
 		e.openReported = true
 		return
 	}
-	if c.WindowHidden() {
-		return
-	}
-	if e.openPainted && e.surface != nil {
-		e.openReported = true
-		callback(true)
-		h.backend.InvalidateParent()
-		return
-	}
-	// Fit-content windows can build before they show. Wait for the actual
-	// visible child draw, then deliver the callback in a normal build.
-	services := c.Services()
-	c.Root().Children(func() {
-		ui.Box(c.Key(popupEntranceKey{})).Absolute().Left(0).Top(0).Size(1, 1).IgnoreInput(true).AccessHidden(true).
-			Draw(func(_ *ui.Painter, _ ui.Rect) {
-				if e.isOpening(generation) && !e.openPainted {
-					e.openPainted = true
-					services.Invalidate()
+	ready := ui.NewMemo(func() bool { return e.open.Get() && !hidden.Get() && entered() })
+	var probe ui.Element
+	ui.Overlay(func() {
+		probe = ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(1), s.Height(1)).
+			IgnoreInput(true).AccessHidden(true).Draw(func(_ *ui.Painter, _ ui.Rect) {
+			if !ready.Get() || !e.isOpening(generation) {
+				return
+			}
+			c.Post(func() {
+				if e.surface != nil && e.isOpening(generation) && ready.Get() {
+					e.openReported = true
+					e.props.OnOpenChangeComplete(true)
 				}
 			})
+		})
+	})
+	ui.Watch(ready.Get, func(on, _ bool) {
+		if on {
+			probe.Repaint()
+		}
 	})
 }
 
@@ -79,7 +81,7 @@ func (h *Host) finishCloseCompletion(e *entry) {
 		return
 	}
 	e.closeCompletion = nil
-	if pending.remove && (e.open == nil || !*e.open) {
+	if pending.remove && (e.open == nil || !e.open.Peek()) {
 		h.deleteEntry(e)
 	}
 	e.reportClose()
@@ -87,7 +89,7 @@ func (h *Host) finishCloseCompletion(e *entry) {
 }
 
 func (e *entry) reportClose() {
-	if callback := e.props.OnOpenChangeComplete; callback != nil && (e.open == nil || !*e.open) {
+	if callback := e.props.OnOpenChangeComplete; callback != nil && (e.open == nil || !e.open.Peek()) {
 		callback(false)
 	}
 }

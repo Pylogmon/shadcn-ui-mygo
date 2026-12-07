@@ -3,14 +3,15 @@ package display
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestItemPrimaryStaysInsideVeryNarrowSurface(t *testing.T) {
 	for _, width := range []float32{60, 80, 100} {
-		r := displayTester(func(c *ui.Context) {
-			ui.Column(c).Width(width).Children(func() {
-				Item(c, ItemProps{Label: "Narrow surface", Title: "Long title", Primary: &ItemPrimary{Label: "Open narrow item"}})
+		r := displayTester(func() {
+			ui.Column().Style(s.Width(width)).Children(func() {
+				Item(ItemProps{Label: "Narrow surface", Title: "Long title", Primary: &ItemPrimary{Label: "Open narrow item"}})
 			})
 		})
 		outer, _ := r.AccessByRole(ui.RoleGroup, "Narrow surface")
@@ -22,9 +23,9 @@ func TestItemPrimaryStaysInsideVeryNarrowSurface(t *testing.T) {
 }
 
 func TestItemCustomMediaKeepsNativeControlAccessibility(t *testing.T) {
-	r := displayTester(func(c *ui.Context) {
-		Item(c, ItemProps{Title: "Project", Media: &ItemMediaProps{Content: func(child *ui.Context) {
-			ui.Button(child, "Select project")
+	r := displayTester(func() {
+		Item(ItemProps{Title: "Project", Media: &ItemMediaProps{Content: func() {
+			ui.Button("Select project")
 		}}})
 	})
 	r.Key(0, ui.KeyTab)

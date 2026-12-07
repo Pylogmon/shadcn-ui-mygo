@@ -28,47 +28,47 @@ func TestFlyoutFamiliesCompositeOnlyTheirVisibleSurface(t *testing.T) {
 		t.Run(family, func(t *testing.T) {
 			backend := &presenceBackend{}
 			host := NewHostWithBackend(backend)
-			open := true
+			open := ui.NewSignal(true)
 			menu := MenuState{}
-			bar := MenubarState{Open: true, Active: "file"}
-			combo := control.ComboboxState[string]{Open: true}
-			value := "one"
-			date := desktopCivil(2026, 11, 9)
-			dates := display.DateRange{}
+			bar := MenubarState{Open: ui.NewSignal[bool](true), Active: ui.NewSignal[string]("file")}
+			combo := testSignalValue(control.ComboboxState[string]{Open: true})
+			value := ui.NewSignal("one")
+			date := ui.NewSignal(desktopCivil(2026, 11, 9))
+			dates := ui.NewSignal(display.DateRange{})
 			items := []overlay.MenuItem{{Key: "one", Label: "One"}, {Key: "two", Label: "Two"}}
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(theme.Preset("neutral", true).Theme())
-				host.BeginFrame()
-				defer host.EndFrame()
+
 				var err error
 				switch family {
 				case "select":
-					_, err = Select(c, host, "surface", &value, control.SelectProps{Label: "Open", Options: []control.Option{{Value: "one", Label: "One"}, {Value: "two", Label: "Two"}}})
+					_, err = Select(host, "surface", value, control.SelectProps{Label: "Open", Options: []control.Option{{Value: "one", Label: "One"}, {Value: "two", Label: "Two"}}})
 				case "combobox":
-					_, err = Combobox(c, host, "surface", &combo, ComboboxProps{Label: "Open"}, func(*ui.Context) control.ComboboxRootProps[string] {
+					_, err = Combobox(host, "surface", combo, ComboboxProps{Label: "Open"}, func() control.ComboboxRootProps[string] {
 						return control.ComboboxRootProps[string]{Items: []string{"One", "Two"}, Adapter: control.ComboboxAdapter[string]{Key: func(v string) string { return v }}}
 					})
 				case "date":
-					_, err = DatePicker(c, host, "surface", &date, DatePickerProps{Label: "Open"})
+					_, err = DatePicker(host, "surface", date, DatePickerProps{Label: "Open"})
 				case "date-range":
-					_, err = DateRangePicker(c, host, "surface", &dates, DatePickerProps{Label: "Open"})
+					_, err = DateRangePicker(host, "surface", dates, DatePickerProps{Label: "Open"})
 				case "menubar":
-					_, err = Menubar(c, host, "surface", &bar, MenubarProps{Items: []overlay.MenubarItem{{Key: "file", Label: "File", Items: items}}})
+					_, err = Menubar(host, "surface", &bar, MenubarProps{Items: []overlay.MenubarItem{{Key: "file", Label: "File", Items: items}}})
 				default:
-					anchor := control.Button(c, "Open", control.ButtonProps{})
+					anchor := control.Button("Open", control.ButtonProps{})
 					switch family {
 					case "popover":
-						err = Popover(c, host, "surface", anchor, &open, PopoverProps{}, func(child *ui.Context) { ui.Text(child, "Content") })
+						err = Popover(host, "surface", anchor, open, PopoverProps{}, func() { ui.Text("Content") })
 					case "menu":
-						_, err = Menu(c, host, "surface", anchor, &open, &menu, MenuProps{Items: items})
+						err = Menu(host, "surface", anchor, open, &menu, MenuProps{Items: items})
 					case "dropdown":
-						_, err = DropdownMenu(c, host, "surface", anchor, &open, &menu, MenuProps{Items: items})
+						err = DropdownMenu(host, "surface", anchor, open, &menu, MenuProps{Items: items})
 					case "context":
-						_, err = ContextMenu(c, host, "surface", anchor, &open, &menu, MenuProps{Items: items})
+						err = ContextMenu(host, "surface", anchor, open, &menu, MenuProps{Items: items})
 					case "tooltip":
-						err = Tooltip(c, host, "surface", anchor, "Content", TooltipProps{})
+						err = Tooltip(host, "surface", anchor, "Content", TooltipProps{})
 					case "hover-card":
-						err = HoverCard(c, host, "surface", anchor, HoverCardProps{}, func(child *ui.Context) { ui.Text(child, "Content") })
+						err = HoverCard(host, "surface", anchor, HoverCardProps{}, func() { ui.Text("Content") })
 					}
 				}
 				if err != nil {
@@ -99,8 +99,8 @@ func TestFlyoutFamiliesCompositeOnlyTheirVisibleSurface(t *testing.T) {
 			enter := paintedAlpha(child.Image())
 			child.Advance(250 * time.Millisecond)
 			shown := paintedAlpha(child.Image())
-			if enter == 0 || enter >= shown || child.FramePending() {
-				t.Errorf("entry did not progress and settle: entering=%d shown=%d pending=%v", enter, shown, child.FramePending())
+			if enter == 0 || enter >= shown || child.FrameRequested() {
+				t.Errorf("entry did not progress and settle: entering=%d shown=%d pending=%v", enter, shown, child.FrameRequested())
 			}
 			host.Close("surface")
 			child.Frame()
@@ -116,8 +116,8 @@ func TestFlyoutFamiliesCompositeOnlyTheirVisibleSurface(t *testing.T) {
 			// Native destruction is deferred until after painting. A queued render
 			// from an obsolete generation must remain clear during that interval.
 			child.Frame()
-			if alpha := paintedAlpha(child.Image()); alpha != 0 || child.FramePending() {
-				t.Errorf("obsolete child flashed or kept rendering: alpha=%d pending=%v", alpha, child.FramePending())
+			if alpha := paintedAlpha(child.Image()); alpha != 0 || child.FrameRequested() {
+				t.Errorf("obsolete child flashed or kept rendering: alpha=%d pending=%v", alpha, child.FrameRequested())
 			}
 		})
 	}
@@ -127,11 +127,11 @@ func TestNativePopoverMaterialHasNoPaintedBacking(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		backend := &fakeBackend{}
 		host := NewHostWithBackend(backend)
-		open := true
-		ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			anchor := control.Button(c, "Open", control.ButtonProps{})
-			if err := NativePopover(c, host, "native", anchor, &open, PopoverProps{}, nil); err != nil {
+		open := ui.NewSignal(true)
+		ui.NewTester(func() {
+			theme.Apply()
+			anchor := control.Button("Open", control.ButtonProps{})
+			if err := NativePopover(host, "native", anchor, open, PopoverProps{}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}, 400, 200)
@@ -149,15 +149,15 @@ func TestNativePopoverMaterialHasNoPaintedBacking(t *testing.T) {
 func TestFlyoutEntryKeepsItsFirstContentTree(t *testing.T) {
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)
-	open := true
+	open := ui.NewSignal(true)
 	mounts := 0
-	draft := "Draft"
-	ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := control.Button(c, "Open", control.ButtonProps{})
-		_ = Popover(c, host, "editor", anchor, &open, PopoverProps{FitContent: true}, func(child *ui.Context) {
-			editor := ui.TextInput(child, &draft).Label("Draft")
-			ui.Local(editor, "editor-lifetime", func() bool { mounts++; return true })
+	draft := ui.NewSignal("Draft")
+	ui.NewTester(func() {
+		theme.Apply()
+		anchor := control.Button("Open", control.ButtonProps{})
+		_ = Popover(host, "editor", anchor, open, PopoverProps{FitContent: true}, func() {
+			ui.TextInput(draft).Label("Draft")
+			func() bool { mounts++; return true }()
 		})
 	}, 400, 200)
 	child := ui.NewTester(backend.surfaces[0].view, 288, 200)
@@ -173,29 +173,28 @@ func TestNativeFlyoutFamiliesKeepThemeWrappersClear(t *testing.T) {
 			t.Run(family+map[bool]string{false: "/light", true: "/dark"}[dark], func(t *testing.T) {
 				backend := &presenceBackend{}
 				host := NewHostWithBackend(backend)
-				date := desktopCivil(2026, 11, 9)
-				dates := display.DateRange{}
-				combo := control.ComboboxState[string]{Open: true}
-				parent := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					host.BeginFrame()
-					defer host.EndFrame()
+				date := ui.NewSignal(desktopCivil(2026, 11, 9))
+				dates := ui.NewSignal(display.DateRange{})
+				combo := testSignalValue(control.ComboboxState[string]{Open: true})
+				parent := ui.NewTester(func() {
+					theme.Apply()
+
 					var err error
 					switch family {
 					case "date":
-						_, err = NativeDatePicker(c, host, "native", &date, DatePickerProps{Label: "Open"})
+						_, err = NativeDatePicker(host, "native", date, DatePickerProps{Label: "Open"})
 					case "date-range":
-						_, err = NativeDateRangePicker(c, host, "native", &dates, DatePickerProps{Label: "Open"})
+						_, err = NativeDateRangePicker(host, "native", dates, DatePickerProps{Label: "Open"})
 					case "combobox":
-						_, err = NativeCombobox(c, host, "native", &combo, ComboboxProps{Label: "Open"}, func(*ui.Context) control.ComboboxRootProps[string] {
+						_, err = NativeCombobox(host, "native", combo, ComboboxProps{Label: "Open"}, func() control.ComboboxRootProps[string] {
 							return control.ComboboxRootProps[string]{Items: []string{"One", "Two"}, Adapter: control.ComboboxAdapter[string]{Key: func(v string) string { return v }}}
 						})
 					default:
-						anchor := control.Button(c, "Open", control.ButtonProps{})
+						anchor := control.Button("Open", control.ButtonProps{})
 						if family == "tooltip" {
-							err = NativeTooltip(c, host, "native", anchor, "Content", TooltipProps{})
+							err = NativeTooltip(host, "native", anchor, "Content", TooltipProps{})
 						} else {
-							err = NativeHoverCard(c, host, "native", anchor, HoverCardProps{}, func(child *ui.Context) { ui.Text(child, "Content") })
+							err = NativeHoverCard(host, "native", anchor, HoverCardProps{}, func() { ui.Text("Content") })
 						}
 					}
 					if err != nil {
@@ -239,7 +238,7 @@ func TestNativeFlyoutFamiliesKeepThemeWrappersClear(t *testing.T) {
 				}
 				host.CloseAll()
 				child.Frame()
-				if paintedAlpha(child.Image()) != 0 || child.FramePending() || surface.closes != 1 {
+				if paintedAlpha(child.Image()) != 0 || child.FrameRequested() || surface.closes != 1 {
 					t.Error("native child flashed or kept rendering after teardown")
 				}
 			})

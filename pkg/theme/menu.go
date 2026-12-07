@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"weak"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,18 +99,28 @@ func (t *Tokens) ThemeWithMenus(m MenuSnapshot) *ui.Theme {
 	metadata.Store(weak.Make(native), themeMetadata{tokens: *t, menu: m, fonts: m.Fonts})
 	return native
 }
-func MenuOf(c *ui.Context) MenuSnapshot {
+func MenuOf() MenuSnapshot {
+	c := ui.Current()
 	if native := c.Theme(); native != nil {
 		if value, ok := metadata.Load(weak.Make(native)); ok {
 			m := value.(themeMetadata).menu
-			m.Fonts = FontsOf(c)
+			m.Fonts = FontsOf()
 			return m
 		}
 	}
-	return MenuSnapshot{Color: MenuDefault, Accent: MenuSubtle, Tokens: *TokensOf(c), Fonts: FontsOf(c), textScale: TextScale(c)}
+	return MenuSnapshot{Color: MenuDefault, Accent: MenuSubtle, Tokens: *TokensOf(), Fonts: FontsOf(), textScale: TextScale()}
 }
-func menuTheme(c *ui.Context, t *Tokens, options []MenuOptions) *ui.Theme {
-	return menuThemeFrom(t, MenuOf(c), options)
+
+// MenuSource captures a live menu snapshot from the current theme scope.
+func MenuSource() func() MenuSnapshot {
+	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
+		return value.(themeMetadata).readMenus
+	}
+	return nil
+}
+
+func menuTheme(t *Tokens, options []MenuOptions) *ui.Theme {
+	return menuThemeFrom(t, MenuOf(), options)
 }
 
 // MenuTheme makes a complete scoped theme with an explicit copied menu profile.
@@ -118,7 +129,13 @@ func (t *Tokens) MenuTheme(options MenuOptions) *ui.Theme {
 }
 
 func menuThemeFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) *ui.Theme {
+	root, snapshot := menuSnapshotFrom(t, m, options)
+	return root.ThemeWithMenus(snapshot)
+}
+
+func menuSnapshotFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) (Tokens, MenuSnapshot) {
 	root := *t
+	root.ReduceMotion = root.ReduceMotion || m.scopeTokens.ReduceMotion
 	// Explicit tokens describe a fresh logical size. Controller records its
 	// applied preference after building the theme; copied menu snapshots keep it.
 	if root.FontSize != m.scopeTokens.FontSize {
@@ -183,11 +200,13 @@ func menuThemeFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) *ui.Theme {
 			m.Tokens.Accent, m.Tokens.AccentForeground = m.Tokens.Primary, m.Tokens.PrimaryForeground
 		}
 	}
-	return root.ThemeWithMenus(m)
+	m.Fonts = m.Fonts.Normalized()
+	m.scopeTokens = root
+	return root, m
 }
 
 // Highlight and Separator implement the source's shared menu descendant rules.
-func (m MenuSnapshot) Highlight(destructive bool) (ui.Color, ui.Color) {
+func (m MenuSnapshot) Highlight(destructive bool) (s.Color, s.Color) {
 	t := m.Tokens
 	if m.Translucent() {
 		return t.Foreground.Alpha(.1), t.AccentForeground
@@ -201,7 +220,7 @@ func (m MenuSnapshot) Highlight(destructive bool) (ui.Color, ui.Color) {
 	}
 	return t.Accent, t.AccentForeground
 }
-func (m MenuSnapshot) Separator() ui.Color {
+func (m MenuSnapshot) Separator() s.Color {
 	if m.Translucent() {
 		return m.Tokens.Foreground.Alpha(.05)
 	}
@@ -215,11 +234,11 @@ func (m MenuSnapshot) HasInvertedPalette() bool { return m.hasInverted }
 
 type menuPaletteColors struct {
 	dark   bool
-	colors [20]ui.Color
+	colors [20]s.Color
 }
 
 func menuPalette(t Tokens) menuPaletteColors {
-	return menuPaletteColors{t.Dark, [20]ui.Color{t.Background, t.Foreground, t.Card, t.CardForeground, t.Popover, t.PopoverForeground, t.Primary, t.PrimaryForeground, t.Secondary, t.SecondaryForeground, t.Muted, t.MutedForeground, t.Accent, t.AccentForeground, t.Destructive, t.DestructiveForeground, t.Border, t.Input, t.Ring, t.Sidebar}}
+	return menuPaletteColors{t.Dark, [20]s.Color{t.Background, t.Foreground, t.Card, t.CardForeground, t.Popover, t.PopoverForeground, t.Primary, t.PrimaryForeground, t.Secondary, t.SecondaryForeground, t.Muted, t.MutedForeground, t.Accent, t.AccentForeground, t.Destructive, t.DestructiveForeground, t.Border, t.Input, t.Ring, t.Sidebar}}
 }
 func matchingMenuPreset(t Tokens, accent MenuAccent) (Tokens, bool) {
 	for _, name := range Presets() {

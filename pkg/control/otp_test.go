@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestOTPUsesVegaSlotSize(t *testing.T) {
-	value := ""
-	r := tester(func(c *ui.Context) { InputOTP(c, &value, InputOTPProps{}) })
+	value := ui.NewSignal("")
+	r := tester(func() { InputOTP(value, InputOTPProps{}) })
 	field, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
 	if !ok || field.Bounds.H != 36 {
 		t.Fatalf("Vega slot height should be 36 DIPs: %+v", field)
@@ -26,27 +27,30 @@ func TestOTPUsesVegaSlotSize(t *testing.T) {
 
 func TestOTPSeraKeepsRTLSelectionAndPaintsBottomBorders(t *testing.T) {
 	tokens := theme.Light()
-	tokens.Background = ui.RGB(255, 255, 255)
-	tokens.Ring, tokens.Destructive = ui.RGB(20, 80, 150), ui.RGB(170, 40, 50)
-	value, invalid := "123456", false
-	var selection [2]int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(12).Background(tokens.Background).Children(func() {
-			input := InputOTP(c, &value, InputOTPProps{Groups: []int{3, 3}, Invalid: invalid, HideSeparators: true,
-				SlotContent: func(c *ui.Context, slot InputOTPSlotProps) {
-					InputOTPSlot(c, slot).Label(fmt.Sprintf("RTL slot %d", slot.Index))
+	tokens.Background = s.RGB(255, 255, 255)
+	tokens.Ring, tokens.Destructive = s.RGB(20, 80, 150), s.RGB(170, 40, 50)
+	value, invalid, visualStyle := ui.NewSignal("123456"), ui.NewSignal(false), ui.NewSignal(theme.StyleVega)
+	var input *ui.TextInputElement
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			next := *tokens
+			next.Style = visualStyle.Get()
+			return &next
+		}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Background(tokens.Background)).Children(func() {
+			input = InputOTP(value, InputOTPProps{Groups: []int{3, 3}, InvalidSource: invalid.Get, HideSeparators: true,
+				SlotContent: func(slot InputOTPSlotProps) {
+					InputOTPSlot(slot).Label(fmt.Sprintf("RTL slot %d", slot.Index))
 				},
 			})
-			selection[0], selection[1] = input.TextSelection()
 		})
-	}, 350, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 350, 100, ui.TesterOptions{ReduceMotion: true})
 	r.SetDirection(ui.RightToLeft)
 	third, _ := r.Find("RTL slot 2")
-	r.ClickAt(third.X+18, third.Y+18)
-	tokens.Style = theme.StyleSera
+	r.ClickAt(ui.Point{X: third.X + 18, Y: third.Y + 18})
+	visualStyle.Set(theme.StyleSera)
 	r.Frame()
-	if !r.Focused("One-time code") || selection != [2]int{2, 3} {
-		t.Fatalf("restyling changed native focus or selection: %v", selection)
+	if a, z := input.TextSelection(); !r.Focused("One-time code") || a != 2 || z != 3 {
+		t.Fatalf("restyling changed native focus or selection: %d..%d", a, z)
 	}
 	third, _ = r.Find("RTL slot 2")
 	fourth, _ := r.Find("RTL slot 3")
@@ -61,47 +65,44 @@ func TestOTPSeraKeepsRTLSelectionAndPaintsBottomBorders(t *testing.T) {
 	if got := img.RGBAAt(x, bottom); got != (color.RGBA{20, 80, 150, 255}) {
 		t.Fatalf("Sera did not paint the focused bottom edge: %v", got)
 	}
-	invalid = true
+	invalid.Set(true)
 	r.Frame()
 	if got := r.Image().RGBAAt(x, bottom); got != (color.RGBA{170, 40, 50, 255}) {
 		t.Fatalf("Sera did not paint the invalid bottom edge: %v", got)
 	}
 	r.Type("A")
-	if value != "12A456" {
-		t.Fatalf("typing did not use the retained selection: %q", value)
+	if value.Get() != "12A456" {
+		t.Fatalf("typing did not use the retained selection: %q", value.Get())
 	}
-	r.ClickAt(fourth.X+20, fourth.Y+20)
-	if selection != [2]int{3, 4} {
-		t.Fatalf("clicking a Sera slot selected the wrong RTL range: %v", selection)
+	r.ClickAt(ui.Point{X: fourth.X + 20, Y: fourth.Y + 20})
+	if a, z := input.TextSelection(); a != 3 || z != 4 {
+		t.Fatalf("clicking a Sera slot selected the wrong RTL range: %d..%d", a, z)
 	}
 }
 
 func TestOTPOuterAlignmentPreservesNativeEditor(t *testing.T) {
-	value, align, column := "1234", ui.Center, false
-	var handle ui.Handle
+	value, align, column := ui.NewSignal("1234"), ui.NewSignal(s.Center), ui.NewSignal(false)
+	var handle ui.Element
 	var editorID, handleID uint64
-	var anchor, caret int
+	var input *ui.TextInputElement
 	var submitted string
 	changed, changes, completed := false, 0, 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		parent := ui.Row(c).Size(500, 200).Gap(12).AlignItems(ui.Center).Label("OTP parent")
-		if column {
-			parent.Column()
-		}
+	r := ui.NewTester(func() {
+		theme.Apply()
+		parent := ui.Row().Style(s.Width(500), s.Height(200), s.Gap(12), s.Align(s.Center), s.When(column, s.Direction(s.Vertical))).Label("OTP parent")
 		parent.Children(func() {
-			ui.Text(c, "Verification\ncode instructions\nwith several lines").Width(180)
-			input := InputOTP(c, &value, InputOTPProps{
-				AlignSelf: align, Groups: []int{3, 3}, Handle: &handle, Label: "Aligned code",
+			ui.Text("Verification\ncode instructions\nwith several lines").Style(s.Width(180))
+			input = InputOTP(value, InputOTPProps{
+				AlignSelfSource: align.Get, Groups: []int{3, 3}, Handle: &handle, Label: "Aligned code",
 				OnChange: func(string) { changes++ }, OnComplete: func(string) { completed++ },
-				SlotContent: func(c *ui.Context, p InputOTPSlotProps) {
-					InputOTPSlot(c, p).Label(fmt.Sprintf("Aligned slot %d", p.Index))
+				SlotContent: func(p InputOTPSlotProps) {
+					InputOTPSlot(p).Label(fmt.Sprintf("Aligned slot %d", p.Index))
 				},
 			})
-			editorID, handleID = input.ID(), c.Resolve(handle).ID()
-			anchor, caret = input.TextAnchorCaret()
-			changed = changed || input.Changed()
-			input.OnSubmit(func() { submitted = value })
+			editorID, handleID = input.ID(), (handle).ID()
+
+			input.Element.OnChange(func() { changed = true })
+			input.OnSubmit(func() { submitted = value.Get() })
 		})
 	}, 600, 300)
 	checkLayout := func() {
@@ -114,13 +115,13 @@ func TestOTPOuterAlignmentPreservesNativeEditor(t *testing.T) {
 			t.Fatal("aligned OTP lost its editor or slot layout")
 		}
 		position, origin, available, size := field.Bounds.Y, parent.Y, parent.H, field.Bounds.H
-		if column {
+		if column.Get() {
 			position, origin, available, size = field.Bounds.X, parent.X, parent.W, field.Bounds.W
 		}
 		offset := float32(0)
-		if align == ui.Center {
+		if align.Get() == s.Center {
 			offset = (available - size) / 2
-		} else if align == ui.End {
+		} else if align.Get() == s.End {
 			offset = available - size
 		}
 		if math.Abs(float64(position-origin-offset)) > .1 || first.X != field.Bounds.X || first.Y != field.Bounds.Y || last.X+last.W != field.Bounds.X+field.Bounds.W {
@@ -135,37 +136,39 @@ func TestOTPOuterAlignmentPreservesNativeEditor(t *testing.T) {
 	handle.Focus()
 	r.Frame()
 	second, _ := r.Find("Aligned slot 1")
-	r.ClickAt(second.X+second.W/2, second.Y+second.H/2)
+	r.ClickAt(ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2})
 	for _, next := range []struct {
 		column bool
-		align  ui.Align
-	}{{false, ui.End}, {false, ui.Start}, {true, ui.Center}, {true, ui.End}} {
-		column, align = next.column, next.align
+		align  s.Alignment
+	}{{false, s.End}, {false, s.Start}, {true, s.Center}, {true, s.End}} {
+		column.Set(next.column)
+		align.Set(next.align)
 		r.Frame()
 		checkLayout()
+		anchor, caret := input.TextSelection()
 		if !r.Focused("Aligned code") || editorID != initialID || anchor != 1 || caret != 2 {
 			t.Fatalf("alignment remounted the editor or lost focus/selection: id=%d focus=%v selection=%d..%d", editorID, r.Focused("Aligned code"), anchor, caret)
 		}
 	}
 	r.Type("X")
-	if value != "1X34" || !changed || changes != 1 || completed != 0 {
-		t.Fatalf("aligned editor lost native overwrite/change: value=%q changed=%v changes=%d complete=%d", value, changed, changes, completed)
+	if value.Get() != "1X34" || !changed || changes != 1 || completed != 0 {
+		t.Fatalf("aligned editor lost native overwrite/change: value=%q changed=%v changes=%d complete=%d", value.Get(), changed, changes, completed)
 	}
 	r.Key(0, ui.KeyEnd)
 	r.Type("56")
 	r.Key(0, ui.KeyEnter)
-	if value != "1X3456" || changes != 2 || completed != 1 || submitted != value {
-		t.Fatalf("aligned editor lost completion or returned-element submit: value=%q changes=%d complete=%d submit=%q", value, changes, completed, submitted)
+	if value.Get() != "1X3456" || changes != 2 || completed != 1 || submitted != value.Get() {
+		t.Fatalf("aligned editor lost completion or returned-element submit: value=%q changes=%d complete=%d submit=%q", value.Get(), changes, completed, submitted)
 	}
 }
 
 func TestOTPDefaultAcceptsAlphanumericWithoutAnExplicitPattern(t *testing.T) {
-	value := ""
-	r := tester(func(c *ui.Context) { InputOTP(c, &value, InputOTPProps{Length: 4}) })
+	value := ui.NewSignal("")
+	r := tester(func() { InputOTP(value, InputOTPProps{Length: 4}) })
 	click(t, r, "One-time code")
 	r.Type("a1B2")
-	if value != "a1B2" {
-		t.Fatalf("unrestricted source default discarded the code: %q", value)
+	if value.Get() != "a1B2" {
+		t.Fatalf("unrestricted source default discarded the code: %q", value.Get())
 	}
 }
 
@@ -180,28 +183,28 @@ func TestOTPExplicitFiltersAndLegacyUnicodeLetters(t *testing.T) {
 		{"custom overrides preset", InputOTPProps{DigitsOnly: true, AllowRune: func(ch rune) bool { return ch == '界' || ch >= '0' && ch <= '9' }}, "1界2"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			value := ""
-			r := tester(func(c *ui.Context) { InputOTP(c, &value, test.props) })
+			value := ui.NewSignal("")
+			r := tester(func() { InputOTP(value, test.props) })
 			r.Key(0, ui.KeyTab)
 			r.Type("a1界-b2")
-			if value != test.want {
-				t.Fatalf("filter=%q want=%q", value, test.want)
+			if value.Get() != test.want {
+				t.Fatalf("filter=%q want=%q", value.Get(), test.want)
 			}
 		})
 	}
 }
 
 func TestOTPCompletionOnlyTransitionsFromIncompleteToFull(t *testing.T) {
-	value, calls := "12", 0
-	r := tester(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{Length: 4, OnComplete: func(string) { calls++ }})
+	value, calls := ui.NewSignal("12"), 0
+	r := tester(func() {
+		InputOTP(value, InputOTPProps{Length: 4, OnComplete: func(string) { calls++ }})
 	})
-	value = "1234"
+	value.Set("1234")
 	r.Frame()
 	if calls != 1 {
 		t.Fatalf("incomplete to full notified %d times", calls)
 	}
-	value = "5678"
+	value.Set("5678")
 	r.Frame()
 	if calls != 1 {
 		t.Fatalf("replacing a full code fired completion again: %d", calls)
@@ -209,16 +212,15 @@ func TestOTPCompletionOnlyTransitionsFromIncompleteToFull(t *testing.T) {
 }
 
 func TestOTPGroupGeometrySelectionAndNativeOverwrite(t *testing.T) {
-	value := "123456"
-	var slots []InputOTPSlotProps
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		slots = nil
-		input := InputOTP(c, &value, InputOTPProps{Groups: []int{3, 3}, SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
-			slots = append(slots, p)
-			InputOTPSlot(child, p).Label(fmt.Sprintf("Slot %d", p.Index))
+	value := ui.NewSignal("123456")
+	slots := map[int]InputOTPSlotProps{}
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Groups: []int{3, 3}, SlotContent: func(p InputOTPSlotProps) {
+			slots[p.Index] = p
+			InputOTPSlot(p).Label(fmt.Sprintf("Slot %d", p.Index))
 		}})
-		a, z = input.TextSelection()
+
 	})
 	field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
 	if field.Bounds.W != 248 {
@@ -229,23 +231,27 @@ func TestOTPGroupGeometrySelectionAndNativeOverwrite(t *testing.T) {
 	if fourth.X-third.X != 68 {
 		t.Fatalf("group separator spacing: third=%+v fourth=%+v", third, fourth)
 	}
-	r.ClickAt(third.X+18, third.Y+18)
+	r.ClickAt(ui.Point{X: third.X + 18, Y: third.Y + 18})
+	a, z := input.TextSelection()
 	if a != 2 || z != 3 || !slots[2].Active || slots[5].Active {
 		t.Fatalf("actual selection=%d..%d slots=%+v", a, z, slots)
 	}
 	r.Type("9")
-	if value != "129456" {
-		t.Fatalf("slot click did not overwrite native selection: %q", value)
+	if value.Get() != "129456" {
+		t.Fatalf("slot click did not overwrite native selection: %q", value.Get())
 	}
+	a, z = input.TextSelection()
 	if a != 3 || z != 4 {
 		t.Fatalf("typing did not advance the native range: %d..%d", a, z)
 	}
 	r.Key(0, ui.KeyLeft)
+	a, z = input.TextSelection()
 	if a != 2 || z != 3 {
 		t.Fatalf("Left skipped a native slot: %d..%d", a, z)
 	}
 	r.Key(0, ui.KeyHome)
 	r.Key(ui.Shift, ui.KeyRight)
+	a, z = input.TextSelection()
 	if a != 0 || z != 2 || !slots[0].Active || !slots[1].Active || slots[2].Active {
 		t.Fatalf("native range=%d..%d slots=%+v", a, z, slots)
 	}
@@ -254,83 +260,84 @@ func TestOTPGroupGeometrySelectionAndNativeOverwrite(t *testing.T) {
 		t.Fatalf("native copy=%q", r.Clipboard())
 	}
 	r.Type("AB")
-	if value != "AB9456" {
-		t.Fatalf("native range replacement=%q", value)
+	if value.Get() != "AB9456" {
+		t.Fatalf("native range replacement=%q", value.Get())
 	}
 }
 
 func TestOTPPasteTransformFilteringUndoAndRedo(t *testing.T) {
-	value := "12"
+	value := ui.NewSignal("12")
 	var changes []string
 	completed := 0
-	r := tester(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{Length: 6, DigitsOnly: true, PasteTransform: func(text string) string { return strings.NewReplacer("-", "", " ", "").Replace(text) }, OnChange: func(v string) { changes = append(changes, v) }, OnComplete: func(string) { completed++ }})
+	r := tester(func() {
+		InputOTP(value, InputOTPProps{Length: 6, DigitsOnly: true, PasteTransform: func(text string) string { return strings.NewReplacer("-", "", " ", "").Replace(text) }, OnChange: func(v string) { changes = append(changes, v) }, OnComplete: func(string) { completed++ }})
 	})
 	click(t, r, "One-time code")
 	r.SetClipboard("3-4 56")
 	r.Command("paste")
-	if value != "123456" || completed != 1 || !slices.Equal(changes, []string{"123456"}) {
-		t.Fatalf("paste normalization=%q complete=%d changes=%v", value, completed, changes)
+	if value.Get() != "123456" || completed != 1 || !slices.Equal(changes, []string{"123456"}) {
+		t.Fatalf("paste normalization=%q complete=%d changes=%v", value.Get(), completed, changes)
 	}
 	r.Command("undo")
-	if value != "12" {
-		t.Fatalf("normalization destroyed native paste undo: %q", value)
+	if value.Get() != "12" {
+		t.Fatalf("normalization destroyed native paste undo: %q", value.Get())
 	}
 	r.Command("redo")
-	if value != "123456" || completed != 2 {
-		t.Fatalf("native redo=%q complete=%d", value, completed)
+	if value.Get() != "123456" || completed != 2 {
+		t.Fatalf("native redo=%q complete=%d", value.Get(), completed)
 	}
 }
 
 func TestOTPCustomPatternRejectsWholeCandidateAndPreservesSelection(t *testing.T) {
-	value := "AB"
+	value := ui.NewSignal("AB")
 	changes := 0
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Length: 4, Pattern: regexp.MustCompile(`^[A-Z0-9]*$`), OnChange: func(string) { changes++ }})
-		a, z = input.TextSelection()
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Length: 4, Pattern: regexp.MustCompile(`^[A-Z0-9]*$`), OnChange: func(string) { changes++ }})
+
 	})
 	r.Key(0, ui.KeyTab)
 	r.Type("!")
-	if value != "AB" || changes != 0 || a != 2 || z != 2 {
-		t.Fatalf("pattern rejection changed code/selection: %q count=%d selection=%d..%d", value, changes, a, z)
+	a, z := input.TextSelection()
+	if value.Get() != "AB" || changes != 0 || a != 2 || z != 2 {
+		t.Fatalf("pattern rejection changed code/selection: %q count=%d selection=%d..%d", value.Get(), changes, a, z)
 	}
 	r.Type("12")
-	if value != "AB12" || changes != 1 {
-		t.Fatalf("valid pattern change=%q count=%d", value, changes)
+	if value.Get() != "AB12" || changes != 1 {
+		t.Fatalf("valid pattern change=%q count=%d", value.Get(), changes)
 	}
 }
 
 func TestOTPCompositionStaysNativeAndOnlyCompletesOnCommit(t *testing.T) {
-	value := "AB"
+	value := ui.NewSignal("AB")
 	changes, completed := 0, 0
-	var composing bool
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Length: 4, OnChange: func(string) { changes++ }, OnComplete: func(string) { completed++ }})
-		composing = input.Composing()
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Length: 4, OnChange: func(string) { changes++ }, OnComplete: func(string) { completed++ }})
 	})
 	r.Key(0, ui.KeyTab)
 	r.Compose("你好", 2)
-	if value != "AB" || !composing || changes != 0 || completed != 0 {
-		t.Fatalf("composition was published as committed code: %q compose=%v", value, composing)
+	if value.Get() != "AB" || !input.Composing() || changes != 0 || completed != 0 {
+		t.Fatalf("composition was published as committed code: %q compose=%v", value.Get(), input.Composing())
 	}
 	if caret, ok := r.TextCaret(); !ok || caret.W <= 0 {
 		t.Fatalf("hidden native editor lost input-method geometry: %+v, %v", caret, ok)
 	}
 	r.Type("你好")
-	if value != "AB你好" || composing || changes != 1 || completed != 1 {
-		t.Fatalf("composition commit=%q compose=%v change=%d complete=%d", value, composing, changes, completed)
+	if value.Get() != "AB你好" || input.Composing() || changes != 1 || completed != 1 {
+		t.Fatalf("composition commit=%q compose=%v change=%d complete=%d", value.Get(), input.Composing(), changes, completed)
 	}
 }
 
 func TestOTPReadonlyDisabledAndSingleAccessibleEditor(t *testing.T) {
-	value := "1234"
-	p := InputOTPProps{Length: 4, ReadOnly: true}
-	r := tester(func(c *ui.Context) { InputOTP(c, &value, p); ui.Button(c, "Next action") })
+	value := ui.NewSignal("1234")
+	readOnly, disabled := ui.NewSignal(true), ui.NewSignal(false)
+	p := InputOTPProps{Length: 4, ReadOnlySource: readOnly.Get, DisabledSource: disabled.Get}
+	r := tester(func() { InputOTP(value, p); ui.Button("Next action") })
 	click(t, r, "One-time code")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("5678")
-	if value != "1234" {
+	if value.Get() != "1234" {
 		t.Fatal("readonly code changed")
 	}
 	field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
@@ -346,8 +353,8 @@ func TestOTPReadonlyDisabledAndSingleAccessibleEditor(t *testing.T) {
 	if editors != 1 {
 		t.Fatalf("OTP exposed %d native editors", editors)
 	}
-	p.ReadOnly = false
-	p.Disabled = true
+	readOnly.Set(false)
+	disabled.Set(true)
 	r.Frame()
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Next action") {
@@ -360,58 +367,55 @@ func TestOTPReadonlyDisabledAndSingleAccessibleEditor(t *testing.T) {
 }
 
 func TestOTPGroupChangeKeepsEditorFocusAndNativeSelection(t *testing.T) {
-	value := "123456"
-	groups := []int{3, 3}
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Groups: groups})
-		a, z = input.TextSelection()
+	value := ui.NewSignal("123456")
+	groups := ui.NewSignalFunc([]int{3, 3}, slices.Equal[[]int])
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{GroupsSource: groups.Get})
+
 	})
 	click(t, r, "One-time code")
 	r.Key(0, ui.KeyHome)
-	groups = []int{2, 2, 2}
+	groups.Set([]int{2, 2, 2})
 	r.Frame()
+	a, z := input.TextSelection()
 	if !r.Focused("One-time code") || a != 0 || z != 1 {
 		t.Fatalf("group change remounted native editor: focused=%v selection=%d..%d", r.Focused("One-time code"), a, z)
 	}
 	r.Type("A")
-	if value != "A23456" {
-		t.Fatalf("group change lost native code: %q", value)
+	if value.Get() != "A23456" {
+		t.Fatalf("group change lost native code: %q", value.Get())
 	}
 }
 
 func TestOTPReducedCaretAndInvalidGroupsDoNotIdle(t *testing.T) {
-	value := ""
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{Length: 4, Groups: []int{2, 0, 2}, AutoFocus: true})
-	}, 400, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	value := ui.NewSignal("")
+	r := ui.NewTesterWith(func() {
+		InputOTP(value, InputOTPProps{Length: 4, Groups: []int{2, 0, 2}, AutoFocus: true})
+	}, 400, 120, ui.TesterOptions{ReduceMotion: true})
 	field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
 	if !field.Invalid || field.Bounds.W != 144 || !r.Focused("One-time code") {
 		t.Fatalf("invalid groups did not expose usable fallback: %+v", field)
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("reduced-motion OTP kept requesting blink frames")
 	}
 }
 
 func TestOTPEmptyVisualCallbacksDoNotLeakIdentity(t *testing.T) {
-	value, text := "", "draft"
-	show := false
-	r := tester(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{Groups: []int{2, 2}, Separator: func(child *ui.Context, _ int) {
-			if show {
-				ui.Text(child, "–")
-			}
-		}, SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
-			if show {
-				ui.Text(child, p.Char)
-			}
+	value, text := ui.NewSignal(""), ui.NewSignal("draft")
+	show := ui.NewSignal(false)
+	r := tester(func() {
+		InputOTP(value, InputOTPProps{Groups: []int{2, 2}, Separator: func(_ int) {
+			ui.Show(show.Get, func() { ui.Text("–") })
+		}, SlotContent: func(p InputOTPSlotProps) {
+			ui.Show(show.Get, func() { ui.Text(p.Char) })
 		}})
-		Input(c, &text, InputProps{Label: "Following editor"})
+		Input(text, InputProps{Label: "Following editor"})
 	})
 	click(t, r, "Following editor")
-	show = true
+	show.Set(true)
 	r.Frame()
 	if !r.Focused("Following editor") {
 		t.Fatal("empty OTP callback leaked identity into following editor")
@@ -420,53 +424,53 @@ func TestOTPEmptyVisualCallbacksDoNotLeakIdentity(t *testing.T) {
 
 func TestOTPCallbacksCanFormatRejectAndResetCallerState(t *testing.T) {
 	t.Run("format", func(t *testing.T) {
-		value, completed := "", ""
-		r := tester(func(c *ui.Context) {
-			InputOTP(c, &value, InputOTPProps{Length: 4, OnChange: func(code string) { value = strings.ToUpper(code) }, OnComplete: func(code string) { completed = code }})
+		value, completed := ui.NewSignal(""), ""
+		r := tester(func() {
+			InputOTP(value, InputOTPProps{Length: 4, OnChange: func(code string) { value.Set(strings.ToUpper(code)) }, OnComplete: func(code string) { completed = code }})
 		})
 		r.Key(0, ui.KeyTab)
 		r.Type("abcd")
 		field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
-		if value != "ABCD" || completed != "ABCD" || field.Value != "ABCD" {
-			t.Fatalf("caller formatting was overwritten: value=%q complete=%q field=%+v", value, completed, field)
+		if value.Get() != "ABCD" || completed != "ABCD" || field.Value != "ABCD" {
+			t.Fatalf("caller formatting was overwritten: value=%q complete=%q field=%+v", value.Get(), completed, field)
 		}
 	})
 	t.Run("reject", func(t *testing.T) {
-		value, completed := "", 0
-		r := tester(func(c *ui.Context) {
-			InputOTP(c, &value, InputOTPProps{Length: 4, OnChange: func(string) { value = "" }, OnComplete: func(string) { completed++ }})
+		value, completed := ui.NewSignal(""), 0
+		r := tester(func() {
+			InputOTP(value, InputOTPProps{Length: 4, OnChange: func(string) { value.Set("") }, OnComplete: func(string) { completed++ }})
 		})
 		r.Key(0, ui.KeyTab)
 		r.Type("abcd")
-		if value != "" || completed != 0 {
-			t.Fatalf("caller rejection was overwritten: value=%q complete=%d", value, completed)
+		if value.Get() != "" || completed != 0 {
+			t.Fatalf("caller rejection was overwritten: value=%q complete=%d", value.Get(), completed)
 		}
 	})
 	t.Run("reset after completion", func(t *testing.T) {
-		value := ""
+		value := ui.NewSignal("")
 		var completed []string
-		r := tester(func(c *ui.Context) {
-			InputOTP(c, &value, InputOTPProps{Length: 4, OnComplete: func(code string) { completed = append(completed, code); value = "" }})
+		r := tester(func() {
+			InputOTP(value, InputOTPProps{Length: 4, OnComplete: func(code string) { completed = append(completed, code); value.Set("") }})
 		})
 		r.Key(0, ui.KeyTab)
 		r.Type("1234")
 		r.Type("5678")
 		field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
-		if value != "" || field.Value != "" || !slices.Equal(completed, []string{"1234", "5678"}) {
-			t.Fatalf("completion reset resurrected a code: value=%q field=%q codes=%v", value, field.Value, completed)
+		if value.Get() != "" || field.Value != "" || !slices.Equal(completed, []string{"1234", "5678"}) {
+			t.Fatalf("completion reset resurrected a code: value=%q field=%q codes=%v", value.Get(), field.Value, completed)
 		}
 	})
 }
 
 func TestOTPWindowBlurHidesActiveCaretAndStopsBlink(t *testing.T) {
-	value := ""
+	value := ui.NewSignal("")
 	active := false
-	r := tester(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{Length: 4, SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
+	r := tester(func() {
+		InputOTP(value, InputOTPProps{Length: 4, SlotContent: func(p InputOTPSlotProps) {
 			if p.Index == 0 {
 				active = p.Active
 			}
-			InputOTPSlot(child, p)
+			InputOTPSlot(p)
 		}})
 	})
 	r.Key(0, ui.KeyTab)
@@ -475,19 +479,19 @@ func TestOTPWindowBlurHidesActiveCaretAndStopsBlink(t *testing.T) {
 	}
 	r.SetFocused(false)
 	r.Advance(time.Second)
-	if active || r.FramePending() {
+	if active || r.FrameRequested() {
 		t.Fatal("blurred OTP kept a fake caret or timer alive")
 	}
 }
 
 func TestOTPRTLPhysicalArrowsAndCapturedRangeAcrossGroups(t *testing.T) {
-	value := "123456"
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Groups: []int{3, 3}, SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
-			InputOTPSlot(child, p).Label(fmt.Sprintf("RTL slot %d", p.Index))
+	value := ui.NewSignal("123456")
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Groups: []int{3, 3}, SlotContent: func(p InputOTPSlotProps) {
+			InputOTPSlot(p).Label(fmt.Sprintf("RTL slot %d", p.Index))
 		}})
-		a, z = input.TextSelection()
+
 	})
 	r.SetDirection(ui.RightToLeft)
 	first, _ := r.Find("RTL slot 0")
@@ -495,39 +499,42 @@ func TestOTPRTLPhysicalArrowsAndCapturedRangeAcrossGroups(t *testing.T) {
 	if first.X <= last.X {
 		t.Fatalf("RTL did not mirror visual slots: first=%+v last=%+v", first, last)
 	}
-	r.ClickAt(first.X+18, first.Y+18)
+	r.ClickAt(ui.Point{X: first.X + 18, Y: first.Y + 18})
 	r.Key(0, ui.KeyLeft)
+	a, z := input.TextSelection()
 	if a != 1 || z != 2 {
 		t.Fatalf("RTL Left did not move to physical left slot: %d..%d", a, z)
 	}
 	r.Key(0, ui.KeyRight)
+	a, z = input.TextSelection()
 	if a != 0 || z != 1 {
 		t.Fatalf("RTL Right did not return to first logical slot: %d..%d", a, z)
 	}
 	second, _ := r.Find("RTL slot 1")
 	fifth, _ := r.Find("RTL slot 4")
-	r.Press(second.X+18, second.Y+18)
-	r.Move(fifth.X+18, fifth.Y+18)
-	r.Release(fifth.X+18, fifth.Y+18)
+	r.Press(ui.Point{X: second.X + 18, Y: second.Y + 18}, 0)
+	r.MoveTo(ui.Point{X: fifth.X + 18, Y: fifth.Y + 18})
+	r.Release(ui.Point{X: fifth.X + 18, Y: fifth.Y + 18})
+	a, z = input.TextSelection()
 	if a != 1 || z != 5 {
 		t.Fatalf("captured group drag did not select logical range: %d..%d", a, z)
 	}
 	r.Type("AB")
-	if value != "1AB6" {
-		t.Fatalf("RTL captured range did not use native replacement: %q", value)
+	if value.Get() != "1AB6" {
+		t.Fatalf("RTL captured range did not use native replacement: %q", value.Get())
 	}
 }
 
 func TestOTPCustomSlotGeometryKeepsNativeHitTestingAndFocus(t *testing.T) {
-	value := "1234"
-	size, gap := float32(48), float32(12)
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Groups: []int{2, 2}, SlotWidth: size, SlotHeight: size, Gap: &gap,
-			SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
-				InputOTPSlot(child, p).Label(fmt.Sprintf("Large slot %d", p.Index))
+	value := ui.NewSignal("1234")
+	size, gap := ui.NewSignal(float32(48)), float32(12)
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Groups: []int{2, 2}, SlotWidthSource: size.Get, SlotHeightSource: size.Get, Gap: &gap,
+			SlotContent: func(p InputOTPSlotProps) {
+				InputOTPSlot(p).Label(fmt.Sprintf("Large slot %d", p.Index))
 			}})
-		a, z = input.TextSelection()
+
 	})
 	field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
 	second, _ := r.Find("Large slot 1")
@@ -535,48 +542,53 @@ func TestOTPCustomSlotGeometryKeepsNativeHitTestingAndFocus(t *testing.T) {
 	if field.Bounds.W != 232 || field.Bounds.H != 48 || second.W != 48 || third.X-second.X != 88 {
 		t.Fatalf("custom geometry field=%+v second=%+v third=%+v", field.Bounds, second, third)
 	}
-	r.ClickAt(second.X+24, second.Y+24)
+	r.ClickAt(ui.Point{X: second.X + 24, Y: second.Y + 24})
+	a, z := input.TextSelection()
 	if a != 1 || z != 2 {
 		t.Fatalf("custom-width native hit testing selected %d..%d", a, z)
 	}
-	size = 32
+	size.Set(32)
 	r.Frame()
+	a, z = input.TextSelection()
 	if !r.Focused("One-time code") || a != 1 || z != 2 {
 		t.Fatalf("resizing remounted editor or lost selection: %d..%d", a, z)
 	}
 	r.Type("A")
-	if value != "1A34" {
-		t.Fatalf("custom-width overwrite=%q", value)
+	if value.Get() != "1A34" {
+		t.Fatalf("custom-width overwrite=%q", value.Get())
 	}
 }
 
 func TestOTPSelectedCompositionBackspaceAndTransformedPaste(t *testing.T) {
-	value, changes := "1234", 0
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Length: 4, PasteTransform: strings.ToUpper, OnChange: func(string) { changes++ }})
-		a, z = input.TextSelection()
+	value, changes := ui.NewSignal("1234"), 0
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Length: 4, PasteTransform: strings.ToUpper, OnChange: func(string) { changes++ }})
+
 	})
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyHome)
 	r.Compose("你", 1)
-	if value != "1234" || changes != 0 {
-		t.Fatalf("preedit removed caller's selected digit: value=%q changes=%d", value, changes)
+	if value.Get() != "1234" || changes != 0 {
+		t.Fatalf("preedit removed caller's selected digit: value=%q changes=%d", value.Get(), changes)
 	}
 	r.Type("你")
-	if value != "你234" || changes != 1 || a != 1 || z != 2 {
-		t.Fatalf("native selected composition commit=%q changes=%d range=%d..%d", value, changes, a, z)
+	a, z := input.TextSelection()
+	if value.Get() != "你234" || changes != 1 || a != 1 || z != 2 {
+		t.Fatalf("native selected composition commit=%q changes=%d range=%d..%d", value.Get(), changes, a, z)
 	}
 	r.Key(0, ui.KeyBackspace)
-	if value != "你34" || a != 0 || z != 1 {
-		t.Fatalf("native Backspace removal/previous range=%q %d..%d", value, a, z)
+	a, z = input.TextSelection()
+	if value.Get() != "你34" || a != 0 || z != 1 {
+		t.Fatalf("native Backspace removal/previous range=%q %d..%d", value.Get(), a, z)
 	}
 	r.Key(0, ui.KeyHome)
 	r.Key(ui.Shift, ui.KeyRight)
 	r.SetClipboard("ab")
 	r.Command("paste")
-	if value != "AB4" || a != 3 || z != 3 {
-		t.Fatalf("transformed paste did not replace native range: value=%q range=%d..%d", value, a, z)
+	a, z = input.TextSelection()
+	if value.Get() != "AB4" || a != 3 || z != 3 {
+		t.Fatalf("transformed paste did not replace native range: value=%q range=%d..%d", value.Get(), a, z)
 	}
 }
 
@@ -587,12 +599,12 @@ func TestOTPVisibleCaretFocusAndInvalidPixels(t *testing.T) {
 			if dark {
 				tokens = theme.Dark()
 			}
-			value, invalid := "", false
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					ui.Column(c).Padding(20).Children(func() { InputOTP(c, &value, InputOTPProps{Length: 4, Invalid: invalid}) })
+			value, invalid := ui.NewSignal(""), ui.NewSignal(false)
+			r := ui.NewTesterWith(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					ui.Column().Style(s.Padding(20)).Children(func() { InputOTP(value, InputOTPProps{Length: 4, InvalidSource: invalid.Get}) })
 				})
-			}, 220, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 220, 100, ui.TesterOptions{ReduceMotion: true})
 			field, _ := r.AccessByRole(ui.RoleTextField, "One-time code")
 			before := r.Image().RGBAAt(int(field.Bounds.X+18), int(field.Bounds.Y+18))
 			r.Key(0, ui.KeyTab)
@@ -601,7 +613,7 @@ func TestOTPVisibleCaretFocusAndInvalidPixels(t *testing.T) {
 				t.Fatalf("focused empty slot lacks visible native-selection caret: before=%v caret=%v foreground=%v", before, caret, tokens.Foreground)
 			}
 			focusRing := r.Image().RGBAAt(int(field.Bounds.X-2), int(field.Bounds.Y+18))
-			invalid = true
+			invalid.Set(true)
 			r.Frame()
 			invalidRing := r.Image().RGBAAt(int(field.Bounds.X-2), int(field.Bounds.Y+18))
 			border := r.Image().RGBAAt(int(field.Bounds.X), int(field.Bounds.Y+18))
@@ -617,44 +629,43 @@ func TestOTPVisibleCaretFocusAndInvalidPixels(t *testing.T) {
 }
 
 func TestOTPUnmountDropsNativeCompositionAndCallbacks(t *testing.T) {
-	value, visible := "AB", true
+	value, visible := ui.NewSignal("AB"), ui.NewSignal(true)
 	changes, completed := 0, 0
-	composing := false
-	r := tester(func(c *ui.Context) {
-		if visible {
-			input := InputOTP(c, &value, InputOTPProps{Length: 4, AutoFocus: true, OnChange: func(string) { changes++ }, OnComplete: func(string) { completed++ }})
-			composing = input.Composing()
-		}
+	var input *ui.TextInputElement
+	r := tester(func() {
+		ui.Show(visible.Get, func() {
+			input = InputOTP(value, InputOTPProps{Length: 4, AutoFocus: true, OnChange: func(string) { changes++ }, OnComplete: func(string) { completed++ }})
+		})
 	})
 	r.Compose("你好", 2)
-	if !composing || value != "AB" {
-		t.Fatalf("preedit=%q composing=%v", value, composing)
+	if !input.Composing() || value.Get() != "AB" {
+		t.Fatalf("preedit=%q composing=%v", value.Get(), input.Composing())
 	}
-	visible = false
+	visible.Set(false)
 	r.Frame()
 	r.Type("界")
 	if active, _ := r.TextInputActive(); active {
 		t.Fatal("unmounted native editor retained text services")
 	}
-	if value != "AB" || changes != 0 || completed != 0 {
-		t.Fatalf("unmounted composition dispatched: %q changes=%d complete=%d", value, changes, completed)
+	if value.Get() != "AB" || changes != 0 || completed != 0 {
+		t.Fatalf("unmounted composition dispatched: %q changes=%d complete=%d", value.Get(), changes, completed)
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("unmounted editor retained caret timers")
 	}
-	visible = true
+	visible.Set(true)
 	r.Frame()
-	if composing {
+	if input.Composing() {
 		t.Fatal("remounted editor inherited old marked text")
 	}
 	r.Type("12")
-	if value != "AB12" || changes != 1 || completed != 1 {
-		t.Fatalf("remount=%q changes=%d complete=%d", value, changes, completed)
+	if value.Get() != "AB12" || changes != 1 || completed != 1 {
+		t.Fatalf("remount=%q changes=%d complete=%d", value.Get(), changes, completed)
 	}
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	visible = true
+	visible.Set(true)
 	r.Frame()
 	if changes != 1 || completed != 1 {
 		t.Fatal("initial full code fired on remount")
@@ -662,23 +673,23 @@ func TestOTPUnmountDropsNativeCompositionAndCallbacks(t *testing.T) {
 }
 
 func TestOTPUnrestrictedInputAndCallbackOrder(t *testing.T) {
-	value := ""
+	value := ui.NewSignal("")
 	var events []string
-	r := tester(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{Length: 4, OnChange: func(code string) {
-			events = append(events, fmt.Sprintf("change:%s:%s", code, value))
-			value = strings.ToUpper(code)
-		}, OnComplete: func(code string) { events = append(events, fmt.Sprintf("complete:%s:%s", code, value)) }})
+	r := tester(func() {
+		InputOTP(value, InputOTPProps{Length: 4, OnChange: func(code string) {
+			events = append(events, fmt.Sprintf("change:%s:%s", code, value.Get()))
+			value.Set(strings.ToUpper(code))
+		}, OnComplete: func(code string) { events = append(events, fmt.Sprintf("complete:%s:%s", code, value.Get())) }})
 	})
 	r.Key(0, ui.KeyTab)
 	r.Type("a!界?")
-	if value != "A!界?" || !slices.Equal(events, []string{"change:a!界?:a!界?", "complete:A!界?:A!界?"}) {
-		t.Fatalf("value=%q callbacks=%v", value, events)
+	if value.Get() != "A!界?" || !slices.Equal(events, []string{"change:a!界?:a!界?", "complete:A!界?:A!界?"}) {
+		t.Fatalf("value=%q callbacks=%v", value.Get(), events)
 	}
 	events = nil
-	value = "AB"
+	value.Set("AB")
 	r.Frame()
-	value = "C#你！"
+	value.Set("C#你！")
 	r.Frame()
 	if !slices.Equal(events, []string{"complete:C#你！:C#你！"}) {
 		t.Fatalf("external update callbacks=%v", events)
@@ -686,52 +697,54 @@ func TestOTPUnrestrictedInputAndCallbackOrder(t *testing.T) {
 }
 
 func TestOTPCompositionCancelRestoresSelectedText(t *testing.T) {
-	value, changes := "1234", 0
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Length: 4, OnChange: func(string) { changes++ }})
-		a, z = input.TextSelection()
+	value, changes := ui.NewSignal("1234"), 0
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Length: 4, OnChange: func(string) { changes++ }})
+
 	})
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyHome)
 	r.Compose("你", 1)
 	r.Compose("", 0)
-	if value != "1234" || changes != 0 || a != 0 || z != 1 {
-		t.Fatalf("cancel=%q change=%d selection=%d..%d", value, changes, a, z)
+	a, z := input.TextSelection()
+	if value.Get() != "1234" || changes != 0 || a != 0 || z != 1 {
+		t.Fatalf("cancel=%q change=%d selection=%d..%d", value.Get(), changes, a, z)
 	}
 	r.Type("A")
-	if value != "A234" || changes != 1 {
-		t.Fatalf("cancel left invalid native selection: %q changes=%d", value, changes)
+	if value.Get() != "A234" || changes != 1 {
+		t.Fatalf("cancel left invalid native selection: %q changes=%d", value.Get(), changes)
 	}
 }
 
 func TestOTPClearedPreeditKeepsRangeForFollowingCommitAndUndo(t *testing.T) {
 	for _, index := range []int{0, 3} {
 		t.Run(fmt.Sprint(index), func(t *testing.T) {
-			value, changes := "1234", 0
-			var a, z int
-			r := tester(func(c *ui.Context) {
-				input := InputOTP(c, &value, InputOTPProps{Length: 4, OnChange: func(string) { changes++ }, SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
-					InputOTPSlot(child, p).Label(fmt.Sprintf("Composition slot %d", p.Index))
+			value, changes := ui.NewSignal("1234"), 0
+			var input *ui.TextInputElement
+			r := tester(func() {
+				input = InputOTP(value, InputOTPProps{Length: 4, OnChange: func(string) { changes++ }, SlotContent: func(p InputOTPSlotProps) {
+					InputOTPSlot(p).Label(fmt.Sprintf("Composition slot %d", p.Index))
 				}})
-				a, z = input.TextSelection()
+
 			})
 			bounds, _ := r.Find(fmt.Sprintf("Composition slot %d", index))
-			r.ClickAt(bounds.X+18, bounds.Y+18)
+			r.ClickAt(ui.Point{X: bounds.X + 18, Y: bounds.Y + 18})
 			r.Compose("你", 1)
 			r.Compose("", 0)
-			if value != "1234" || changes != 0 || a != index || z != index+1 {
-				t.Fatalf("cleared mark published deletion/lost range: %q changes=%d range=%d..%d", value, changes, a, z)
+			a, z := input.TextSelection()
+			if value.Get() != "1234" || changes != 0 || a != index || z != index+1 {
+				t.Fatalf("cleared mark published deletion/lost range: %q changes=%d range=%d..%d", value.Get(), changes, a, z)
 			}
 			r.Type("你")
 			want := []rune("1234")
 			want[index] = '你'
-			if value != string(want) || changes != 1 {
-				t.Fatalf("commit=%q want=%q changes=%d", value, string(want), changes)
+			if value.Get() != string(want) || changes != 1 {
+				t.Fatalf("commit=%q want=%q changes=%d", value.Get(), string(want), changes)
 			}
 			r.Command("undo")
-			if value != "1234" {
-				t.Fatalf("native composition undo=%q", value)
+			if value.Get() != "1234" {
+				t.Fatalf("native composition undo=%q", value.Get())
 			}
 		})
 	}
@@ -756,8 +769,8 @@ func TestOTPDerivedGeometryStaysFiniteAndInvalid(t *testing.T) {
 		{Groups: []int{3, 3}, Gap: &maxGap},
 		{Length: 4, SlotWidth: math.MaxFloat32},
 	} {
-		value := ""
-		r := tester(func(c *ui.Context) { InputOTP(c, &value, props) })
+		value := ui.NewSignal("")
+		r := tester(func() { InputOTP(value, props) })
 		field, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
 		if !ok || !field.Invalid || math.IsInf(float64(field.Bounds.W), 0) || math.IsNaN(float64(field.Bounds.W)) || field.Bounds.W > 4096*36+4095*32 {
 			t.Fatalf("unsafe derived native bounds: %+v", field)
@@ -768,15 +781,15 @@ func TestOTPDerivedGeometryStaysFiniteAndInvalid(t *testing.T) {
 func TestOTPPasteTransformNotifiesWhenNativeTextWasUnchanged(t *testing.T) {
 	for _, raw := range []string{"a", ""} {
 		t.Run(fmt.Sprintf("raw=%q", raw), func(t *testing.T) {
-			value, changes, changed := "abcd", 0, false
-			r := tester(func(c *ui.Context) {
-				input := InputOTP(c, &value, InputOTPProps{Length: 4, PasteTransform: func(text string) string {
+			value, changes, changed := ui.NewSignal("abcd"), 0, false
+			r := tester(func() {
+				input := InputOTP(value, InputOTPProps{Length: 4, PasteTransform: func(text string) string {
 					if text == "" {
 						return "X"
 					}
 					return strings.ToUpper(text)
 				}, OnChange: func(string) { changes++ }})
-				changed = changed || input.Changed()
+				input.Element.OnChange(func() { changed = true })
 			})
 			r.Key(0, ui.KeyTab)
 			r.Key(0, ui.KeyHome)
@@ -786,23 +799,23 @@ func TestOTPPasteTransformNotifiesWhenNativeTextWasUnchanged(t *testing.T) {
 			if raw == "" {
 				want = "Xbcd"
 			}
-			if value != want || changes != 1 || !changed {
-				t.Fatalf("transform=%q want=%q changes=%d changed=%v", value, want, changes, changed)
+			if value.Get() != want || changes != 1 || !changed {
+				t.Fatalf("transform=%q want=%q changes=%d changed=%v", value.Get(), want, changes, changed)
 			}
 			field, ok := r.AccessByRole(ui.RoleTextField, "One-time code")
 			if !ok || field.Value != want {
 				t.Fatalf("transform did not reach native editor: %+v", field)
 			}
 			r.Command("undo")
-			if value != "abcd" || changes != 2 {
-				t.Fatalf("native undo=%q changes=%d", value, changes)
+			if value.Get() != "abcd" || changes != 2 {
+				t.Fatalf("native undo=%q changes=%d", value.Get(), changes)
 			}
 			r.Command("redo")
-			if value != want || changes != 3 {
-				t.Fatalf("native redo=%q want=%q changes=%d", value, want, changes)
+			if value.Get() != want || changes != 3 {
+				t.Fatalf("native redo=%q want=%q changes=%d", value.Get(), want, changes)
 			}
 			r.Advance(time.Second)
-			if r.FramePending() || changes != 3 {
+			if r.FrameRequested() || changes != 3 {
 				t.Fatal("transformed paste retained frames or repeated its callback")
 			}
 		})
@@ -810,35 +823,36 @@ func TestOTPPasteTransformNotifiesWhenNativeTextWasUnchanged(t *testing.T) {
 }
 
 func TestOTPTransformedMiddlePasteSelectsEndAsUpstream142(t *testing.T) {
-	value, changes := "ABCD", 0
-	var a, z int
-	r := tester(func(c *ui.Context) {
-		input := InputOTP(c, &value, InputOTPProps{Length: 4, PasteTransform: strings.ToUpper, OnChange: func(string) { changes++ }, SlotContent: func(child *ui.Context, p InputOTPSlotProps) {
-			InputOTPSlot(child, p).Label(fmt.Sprintf("Paste slot %d", p.Index))
+	value, changes := ui.NewSignal("ABCD"), 0
+	var input *ui.TextInputElement
+	r := tester(func() {
+		input = InputOTP(value, InputOTPProps{Length: 4, PasteTransform: strings.ToUpper, OnChange: func(string) { changes++ }, SlotContent: func(p InputOTPSlotProps) {
+			InputOTPSlot(p).Label(fmt.Sprintf("Paste slot %d", p.Index))
 		}})
-		a, z = input.TextSelection()
+
 	})
 	second, _ := r.Find("Paste slot 1")
-	r.ClickAt(second.X+18, second.Y+18)
+	r.ClickAt(ui.Point{X: second.X + 18, Y: second.Y + 18})
 	r.SetClipboard("x")
 	r.Command("paste")
 	// The pinned source input.tsx:341–346 selects min(length,maxLength-1)
 	// through length after transformed paste, regardless of replaced slot.
-	if value != "AXCD" || changes != 1 || a != 3 || z != 4 {
-		t.Fatalf("upstream transformed paste contract=%q changes=%d range=%d..%d", value, changes, a, z)
+	a, z := input.TextSelection()
+	if value.Get() != "AXCD" || changes != 1 || a != 3 || z != 4 {
+		t.Fatalf("upstream transformed paste contract=%q changes=%d range=%d..%d", value.Get(), changes, a, z)
 	}
 	r.Command("undo")
-	if value != "ABCD" {
-		t.Fatalf("native transformed-paste undo=%q", value)
+	if value.Get() != "ABCD" {
+		t.Fatalf("native transformed-paste undo=%q", value.Get())
 	}
 }
 
 func TestOTPEmptyClipboardTransformValidatesBeforeRecordingUndo(t *testing.T) {
-	value, replacement, completed := "", "X", 0
+	value, replacement, completed := ui.NewSignal(""), "X", 0
 	pattern := regexp.MustCompile(`^[0-9]+$`)
 	var changes []string
-	r := tester(func(c *ui.Context) {
-		InputOTP(c, &value, InputOTPProps{
+	r := tester(func() {
+		InputOTP(value, InputOTPProps{
 			Length: 3, Pattern: pattern, PasteTransform: func(string) string { return replacement },
 			OnChange: func(v string) { changes = append(changes, v) }, OnComplete: func(string) { completed++ },
 		})
@@ -847,31 +861,31 @@ func TestOTPEmptyClipboardTransformValidatesBeforeRecordingUndo(t *testing.T) {
 	r.Type("12")
 	r.SetClipboard("")
 	r.Command("paste")
-	if value != "12" || !slices.Equal(changes, []string{"12"}) || completed != 0 {
-		t.Fatalf("invalid empty-clipboard transform changed the code: value=%q edits=%v completed=%d", value, changes, completed)
+	if value.Get() != "12" || !slices.Equal(changes, []string{"12"}) || completed != 0 {
+		t.Fatalf("invalid empty-clipboard transform changed the code: value=%q edits=%v completed=%d", value.Get(), changes, completed)
 	}
 	replacement = "3"
 	r.Command("paste")
-	if value != "123" || completed != 1 {
-		t.Fatalf("valid transform did not complete the code: value=%q completed=%d", value, completed)
+	if value.Get() != "123" || completed != 1 {
+		t.Fatalf("valid transform did not complete the code: value=%q completed=%d", value.Get(), completed)
 	}
 	r.Command("undo")
-	if value != "12" {
-		t.Fatalf("first undo=%q, want the text before the accepted paste", value)
+	if value.Get() != "12" {
+		t.Fatalf("first undo=%q, want the text before the accepted paste", value.Get())
 	}
 	r.Command("undo")
-	if value != "" || !slices.Equal(changes, []string{"12", "123", "12", ""}) {
-		t.Fatalf("rejected paste entered native history: value=%q edits=%v", value, changes)
+	if value.Get() != "" || !slices.Equal(changes, []string{"12", "123", "12", ""}) {
+		t.Fatalf("rejected paste entered native history: value=%q edits=%v", value.Get(), changes)
 	}
 }
 
 func TestOTPFieldInvalidStylesSlotsWithoutLeakingToFollowingEditor(t *testing.T) {
-	value, outside := "", ""
-	r := tester(func(c *ui.Context) {
-		Field(c, FieldProps{Label: "Required code", Error: "Enter the code"}, func() ui.Element {
-			return InputOTP(c, &value, InputOTPProps{Length: 4})
+	value, outside := ui.NewSignal(""), ui.NewSignal("")
+	r := tester(func() {
+		Field(FieldProps{Label: "Required code", Error: "Enter the code"}, func() ui.Element {
+			return InputOTP(value, InputOTPProps{Length: 4}).Element
 		})
-		InputOTP(c, &outside, InputOTPProps{Length: 4, Label: "Outside code"})
+		InputOTP(outside, InputOTPProps{Length: 4, Label: "Outside code"})
 	})
 	field, ok := r.AccessByRole(ui.RoleTextField, "Required code")
 	clean, otherOK := r.AccessByRole(ui.RoleTextField, "Outside code")

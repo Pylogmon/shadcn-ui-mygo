@@ -2,7 +2,9 @@ package gallery
 
 import (
 	"errors"
+
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -12,73 +14,66 @@ import (
 var errNoDesktopWindow = errors.New("this preview has no desktop window")
 
 type creatorMenu struct {
-	Open bool
+	Open *ui.Signal[bool]
 	Menu desktop.MenuState
 }
 
-func (s *State) previewMenu(c *ui.Context, key, label string, p overlay.MenuProps) {
-	label = tr(c, label)
-	p.Items = localizedMenuItems(c, p.Items)
+func (s *State) previewMenu(key, label string, p overlay.MenuProps) {
+	label = tr(label)
+	p.Items = localizedMenuItems(p.Items)
+	onChoose := p.OnChoose
+	p.OnChoose = func(key string) {
+		if onChoose != nil {
+			onChoose(key)
+		}
+		s.showMenuAction(key)
+	}
 	trigger := func(b ui.Element) {
-		control.StyleButton(c, b, tr(c, label), control.ButtonProps{Variant: control.Outline, Size: control.Small})
+		control.StyleButton(b, label, control.ButtonProps{Variant: control.Outline, Size: control.Small})
 	}
-	if s.Config.NativeMenus {
-		chosen, err := desktop.NativeMenu(c, p, trigger)
+	ui.DynamicOn(s.nativeMenus, func(native bool) {
+		if native {
+			desktop.NativeMenu(p, trigger)
+			return
+		}
+		if s.Popovers == nil {
+			overlay.InWindowDropdownMenu(ui.NewSignal(false), p, trigger)
+			return
+		}
+		anchor := ui.ButtonBase()
+		trigger(anchor)
+		state := &creatorMenu{Open: ui.NewSignal(false)}
+		err := desktop.Menu(s.Popovers, key, anchor, state.Open, &state.Menu, desktop.MenuProps{Items: p.Items, Width: p.Width, Label: label, OnChoose: p.OnChoose})
 		if err != nil {
-			s.popupError(c, err)
+			s.popupError(err)
 		}
-		if chosen != "" {
-			s.pendingMenuAction = chosen
-		}
-		return
-	}
-	anchor := control.Button(c, tr(c, label), control.ButtonProps{Variant: control.Outline, Size: control.Small})
-	if s.Popovers == nil {
-		if anchor.Clicked() {
-			s.popupError(c, errNoDesktopWindow)
-		}
-		return
-	}
-	if s.menuStates == nil {
-		s.menuStates = make(map[string]*creatorMenu)
-	}
-	state := s.menuStates[key]
-	if state == nil {
-		state = &creatorMenu{}
-		s.menuStates[key] = state
-	}
-	_, err := desktop.Menu(c, s.Popovers, key, anchor, &state.Open, &state.Menu, desktop.MenuProps{Items: p.Items, Width: p.Width, Label: tr(c, label), OnChoose: func(chosen string) { s.pendingMenuAction = chosen }})
-	if err != nil {
-		s.popupError(c, err)
-	}
+	})
 }
 
-func (s *State) previewPopover(c *ui.Context, anchor ui.Element) {
+func (s *State) previewPopover(anchor ui.Element) {
 	if s.Popovers == nil {
-		if anchor.Clicked() {
-			s.popupError(c, errNoDesktopWindow)
-		}
+		anchor.OnClick(func() {
+			s.popupError(errNoDesktopWindow)
+		})
 		return
 	}
-	p := desktop.PopoverProps{Label: tr(c, "Dimensions"), Placement: mygo.PlacementBottomStart, Width: 320, Height: 220, FitContent: true, Revision: popupRevision(anchor, s.Name)}
-	var err error
-	if s.Config.NativeMenus {
-		err = desktop.NativePopover(c, s.Popovers, "preview-popover", anchor, &s.Popover, p, func(child *ui.Context) {
-			ui.Column(child).Gap(10).Children(func() {
-				ui.Text(child, tr(child, "Dimensions")).FontSize(16).FontWeight(600)
-				ui.Text(child, tr(child, "Set the dimensions for the layer."))
-				ui.TextInput(child, &s.Name).Label(tr(child, "Layer name"))
+	native := s.nativeMenus
+	p := desktop.PopoverProps{Label: tr("Dimensions"), Placement: mygo.PlacementBottomStart, Width: 320, Height: 220, FitContent: true, SystemStyleSource: native}
+	err := desktop.Popover(s.Popovers, "preview-popover", anchor, signalField(&s.Popover), p, func() {
+		if native() {
+			ui.Column().Style(style.Gap(10)).Children(func() {
+				ui.Text(tr("Dimensions")).Style(style.FontSize(16), style.FontWeight(600))
+				ui.Text(tr("Set the dimensions for the layer."))
+				ui.TextInput(signalField(&s.Name)).Label(tr("Layer name"))
 			})
-		})
-	} else {
-		err = desktop.Popover(c, s.Popovers, "preview-popover", anchor, &s.Popover, p, func(child *ui.Context) {
-			ui.Column(child).Gap(12).Children(func() {
-				s.cardHeader(child, "Dimensions", "Set the dimensions for the layer.")
-				control.Input(child, &s.Name, control.InputProps{Label: tr(child, "Layer name")})
+		} else {
+			ui.Column().Style(style.Gap(12)).Children(func() {
+				s.cardHeader("Dimensions", "Set the dimensions for the layer.")
+				control.Input(signalField(&s.Name), control.InputProps{Label: tr("Layer name")})
 			})
-		})
-	}
+		}
+	})
 	if err != nil {
-		s.popupError(c, err)
+		s.popupError(err)
 	}
 }

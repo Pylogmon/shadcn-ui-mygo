@@ -3,6 +3,7 @@ package desktop
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -16,25 +17,26 @@ func TestPopoverAndHoverCardRestyleWithoutReplacingChild(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			tokens := theme.Light()
+			styleTokens := ui.NewSignal(*tokens)
 			backend := &fakeBackend{}
 			host := NewHostWithBackend(backend)
-			open, draft := true, "original draft"
-			options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}
-			parent := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Children(func() {
-					anchor := ui.Button(c, "Open details")
-					draw := func(child *ui.Context) {
-						PopoverHeader(child).Children(func() {
-							PopoverTitle(child, "ilerleme")
-							PopoverDescription(child, "Editable preview")
+			open, draft := ui.NewSignal(true), ui.NewSignal("original draft")
+			options := ui.TesterOptions{ReduceMotion: true}
+			parent := ui.NewTesterWith(func() {
+				theme.ScopeFrom(func() *theme.Tokens { value := styleTokens.Get(); return &value }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					anchor := ui.Button("Open details")
+					draw := func() {
+						PopoverHeader().Children(func() {
+							PopoverTitle("ilerleme")
+							PopoverDescription("Editable preview")
 						})
-						ui.TextInput(child, &draft).Label("Draft").FillWidth()
+						ui.TextInput(draft).Label("Draft").Style(s.Width(s.Fill))
 					}
 					var err error
 					if hover {
-						err = HoverCard(c, host, "details", anchor, HoverCardProps{Open: &open}, draw)
+						err = HoverCard(host, "details", anchor, HoverCardProps{Open: open}, draw)
 					} else {
-						err = Popover(c, host, "details", anchor, &open, PopoverProps{}, draw)
+						err = Popover(host, "details", anchor, open, PopoverProps{}, draw)
 					}
 					if err != nil {
 						t.Fatal(err)
@@ -53,9 +55,10 @@ func TestPopoverAndHoverCardRestyleWithoutReplacingChild(t *testing.T) {
 			}
 			child.Command("selectAll")
 			tokens.Style = theme.StyleSera
+			styleTokens.Set(*tokens)
 			parent.Frame()
 			child.Frame()
-			if len(backend.surfaces) != 1 || window.closes != 0 || window.invalidates == 0 || !open || !child.Focused("Draft") {
+			if len(backend.surfaces) != 1 || window.closes != 0 || window.invalidates == 0 || !open.Get() || !child.Focused("Draft") {
 				t.Fatal("changing style did not refresh the same focused native child")
 			}
 			popupStyleBounds(t, child, ui.RoleHeading, "ilerleme")
@@ -69,8 +72,8 @@ func TestPopoverAndHoverCardRestyleWithoutReplacingChild(t *testing.T) {
 				t.Fatalf("fitted HoverCard width did not grow from 256 to 288: before=%+v after=%+v", initial, after)
 			}
 			child.Type("replacement")
-			if draft != "replacement" {
-				t.Fatalf("restyle lost native editor selection: %q", draft)
+			if draft.Get() != "replacement" {
+				t.Fatalf("restyle lost native editor selection: %q", draft.Get())
 			}
 		})
 	}
@@ -78,19 +81,21 @@ func TestPopoverAndHoverCardRestyleWithoutReplacingChild(t *testing.T) {
 
 func TestNativeHoverCardUsesItsOwnSurfaceAndKeepsEditorAcrossParentRestyle(t *testing.T) {
 	tokens := theme.Light()
+	styleTokens := ui.NewSignal(*tokens)
 	tokens.Radius = 24
-	tokens.Popover = ui.RGB(12, 22, 42)
+	tokens.Popover = s.RGB(12, 22, 42)
+	styleTokens.Set(*tokens)
 	backend := &fakeBackend{}
 	host := NewHostWithBackend(backend)
-	open, draft := true, "original draft"
-	var renderedSurface, platformSurface ui.Color
-	options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() {
-			anchor := ui.Button(c, "Open details")
-			err := NativeHoverCard(c, host, "details", anchor, HoverCardProps{Open: &open}, func(child *ui.Context) {
-				renderedSurface, platformSurface = theme.SurfaceOf(child), child.Theme().Surface
-				ui.TextInput(child, &draft).Label("Draft").FillWidth()
+	open, draft := ui.NewSignal(true), ui.NewSignal("original draft")
+	var renderedSurface, platformSurface s.Color
+	options := ui.TesterOptions{ReduceMotion: true}
+	parent := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens { value := styleTokens.Get(); return &value }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			anchor := ui.Button("Open details")
+			err := NativeHoverCard(host, "details", anchor, HoverCardProps{Open: open}, func() {
+				renderedSurface, platformSurface = theme.SurfaceOf(), ui.Current().Theme().Surface
+				ui.TextInput(draft).Label("Draft").Style(s.Width(s.Fill))
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -107,26 +112,27 @@ func TestNativeHoverCardUsesItsOwnSurfaceAndKeepsEditorAcrossParentRestyle(t *te
 	}
 	child.Command("selectAll")
 	tokens.Radius = 3
-	tokens.Popover = ui.RGB(230, 120, 100)
+	tokens.Popover = s.RGB(230, 120, 100)
+	styleTokens.Set(*tokens)
 	parent.Frame()
 	child.Frame()
-	if len(backend.surfaces) != 1 || window.closes != 0 || !open || !child.Focused("Draft") {
-		t.Fatalf("parent restyle replaced the native card: windows=%d closes=%d open=%t", len(backend.surfaces), window.closes, open)
+	if len(backend.surfaces) != 1 || window.closes != 0 || !open.Get() || !child.Focused("Draft") {
+		t.Fatalf("parent restyle replaced the native card: windows=%d closes=%d open=%t", len(backend.surfaces), window.closes, open.Get())
 	}
 	if window.spec.CornerRadius != 0 || renderedSurface != platformSurface {
 		t.Fatalf("native card used parent style: native clip=%d surface=%v platform=%v", window.spec.CornerRadius, renderedSurface, platformSurface)
 	}
 	child.Type("replacement")
-	if draft != "replacement" {
-		t.Fatalf("restyle lost native editor selection: %q", draft)
+	if draft.Get() != "replacement" {
+		t.Fatalf("restyle lost native editor selection: %q", draft.Get())
 	}
 }
 
-func popupStyleBounds(t *testing.T, tester *ui.Tester, role ui.Role, label string) ui.Rect {
+func popupStyleBounds(t *testing.T, tester *ui.Tester, role ui.AccessRole, label string) ui.Rect {
 	t.Helper()
 	node, found := tester.AccessByRole(role, label)
 	if !found {
-		t.Fatalf("missing %v %q", role, label)
+		t.Fatalf("missing %v %q; texts=%v", role, label, tester.Texts())
 	}
 	return node.Bounds
 }

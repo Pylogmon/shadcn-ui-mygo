@@ -1,6 +1,7 @@
 package display
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -18,7 +19,9 @@ type CardProps struct {
 	Label string
 	Size  CardSize
 	// Spacing overrides the active style's size-specific padding and slot gap.
-	Spacing float32
+	// SpacingSource takes precedence when the layout changes while mounted.
+	Spacing       float32
+	SpacingSource func() float32
 	// HeaderBorder and FooterBorder insert full-width dividers, with the
 	// corresponding inner spacing supplied by CardWith.
 	HeaderBorder, FooterBorder bool
@@ -32,104 +35,121 @@ type CardSlots struct {
 	Title, Description string
 	// Header replaces the title/description stack, while Action remains at
 	// the logical end. All callbacks receive the card's own child context.
-	Header, Action func(*ui.Context)
-	Media, Content func(*ui.Context)
-	Footer         func(*ui.Context)
+	Header, Action func()
+	Media, Content func()
+	Footer         func()
 }
 
 // CardWith lays out padded compound slots, actions and edge-to-edge media.
-// Card(c, content) remains the compatible, uniformly padded container.
-func CardWith(c *ui.Context, p CardProps, slots CardSlots) ui.Element {
-	t := theme.TokensOf(c)
-	style := cardStyleOf(t.Style)
-	spacing := p.Spacing
-	if spacing <= 0 || !finite(float64(spacing)) {
-		spacing = style.spacing
+// Card supplies uniform padding for a single content slot.
+func CardWith(p CardProps, slots CardSlots) ui.Element {
+	tokens := theme.TokensReader()
+	look := func() cardStyle { return cardStyleOf(tokens().Style) }
+	gap := func() float32 { return look().headerGap }
+	spacing := func() float32 {
+		gap := p.Spacing
+		if p.SpacingSource != nil {
+			gap = p.SpacingSource()
+		}
+		if gap > 0 && finite(float64(gap)) {
+			return gap
+		}
 		if p.Size == CardSmall {
-			spacing = style.smallSpacing
+			return look().smallSpacing
 		}
+		return look().spacing
 	}
-	top, bottom := spacing, spacing
-	if slots.Media != nil {
-		if p.MediaBottom {
-			bottom = 0
-		} else {
-			top = 0
-		}
+	padding := func(edges func() (top, sides, bottom bool)) mygostyle.Attr {
+		return mygostyle.Dynamic(func() mygostyle.Attr {
+			top, sides, bottom := edges()
+			gap := spacing()
+			var y1, x, y2 float32
+			if top {
+				y1 = gap
+			}
+			if sides {
+				x = gap
+			}
+			if bottom {
+				y2 = gap
+			}
+			return mygostyle.Padding(y1, x, y2, x)
+		})
 	}
-	if slots.Footer != nil && style.fittedFooter {
-		bottom = 0
-	}
-	root := style.surface(c, t).Gap(spacing).Padding(top, 0, bottom).Clip()
+	root := cardSurface(tokens).Style(mygostyle.Gap(spacing), mygostyle.Overflow(mygostyle.Clip), padding(func() (bool, bool, bool) {
+		return slots.Media == nil || p.MediaBottom, false, (slots.Media == nil || !p.MediaBottom) && (slots.Footer == nil || !look().fittedFooter)
+	}))
 	if p.Label != "" {
 		root.Role(ui.RoleGroup).Label(p.Label)
 	}
 	root.Children(func() {
-		theme.WithSurface(c, t.Card, func() {
+		theme.WithSurface(tokens().Card, func() {
 			media := func() {
-				ui.Box(c.Key("media")).FillWidth().MinWidth(0).Clip().Children(func() { slots.Media(c) })
+				ui.Box().Key("media").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.Clip)).Children(func() { slots.Media() })
 			}
 			if slots.Media != nil && !p.MediaBottom {
 				media()
 			}
 			if slots.Header != nil || slots.Title != "" || slots.Description != "" || slots.Action != nil {
-				ui.Column(c.Key("header")).FillWidth().MinWidth(0).Children(func() {
-					header := ui.Row(c).FillWidth().MinWidth(0).PaddingX(spacing).Gap(style.headerGap).AlignItems(ui.Start)
-					if p.HeaderBorder {
-						header.Padding(0, spacing, spacing)
-					}
+				ui.Column().Key("header").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
+					header := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0),
+						padding(func() (bool, bool, bool) { return false, true, p.HeaderBorder }), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Start))
 					header.Children(func() {
 						if slots.Header != nil || slots.Title != "" || slots.Description != "" {
-							ui.Column(c.Key("heading")).Basis(0).Grow(1).MinWidth(0).Gap(style.headerGap).Children(func() {
+							ui.Column().Key("heading").Style(mygostyle.Basis(0), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(gap)).Children(func() {
 								if slots.Header != nil {
-									slots.Header(c)
+									slots.Header()
 								} else {
 									if slots.Title != "" {
-										CardTitle(c, slots.Title, p.Size)
+										CardTitle(slots.Title, p.Size)
 									}
 									if slots.Description != "" {
-										CardDescription(c, slots.Description)
+										CardDescription(slots.Description)
 									}
 								}
 							})
 						} else {
-							ui.Box(c.Key("heading")).Grow(1)
+							ui.Box().Key("heading").Style(mygostyle.Grow(1))
 						}
 						if slots.Action != nil {
-							CardAction(c.Key("action"), func(child *ui.Context) { slots.Action(child) })
+							CardAction(func() { slots.Action() })
 						}
 					})
 					if p.HeaderBorder {
-						Separator(c, false)
+						Separator(false)
 					}
 				})
 			}
 			if slots.Content != nil {
-				body := ui.Column(c.Key("content")).FillWidth().MinWidth(0).Gap(12)
+				body := ui.Column().Key("content").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(12))
 				if !p.ContentBleed {
-					body.PaddingX(spacing)
+					body.Style(padding(func() (bool, bool, bool) { return false, true, false }))
 				}
-				body.Children(func() { slots.Content(c) })
+				body.Children(func() { slots.Content() })
 			}
 			if slots.Footer != nil {
-				footerShell := ui.Column(c.Key("footer")).FillWidth().MinWidth(0)
-				footerFill := ui.Transparent
-				if style.mutedFooter {
-					footerFill = t.Muted.Alpha(.5)
-					radius := style.corner(t)
-					footerShell.Background(footerFill).Radius(0, 0, radius, radius)
+				footerShell := ui.Column().Key("footer").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
+				footerFill := func() mygostyle.Color {
+					if look().mutedFooter {
+						return tokens().Muted.Alpha(.5)
+					}
+					return mygostyle.Transparent
 				}
+				footerShell.Style(mygostyle.Background(footerFill), mygostyle.Dynamic(func() mygostyle.Attr {
+					shape := look()
+					if !shape.mutedFooter {
+						return mygostyle.Of()
+					}
+					radius := shape.corner(tokens())
+					return mygostyle.Radius(0, 0, radius, radius)
+				}))
 				footerShell.Children(func() {
-					if p.FooterBorder || style.fittedFooter {
-						Separator(c, false)
-					}
-					footer := ui.Row(c).FillWidth().MinWidth(0).PaddingX(spacing).Gap(8).AlignItems(ui.Center)
-					if style.fittedFooter {
-						footer.Padding(spacing)
-					} else if p.FooterBorder {
-						footer.Padding(spacing, spacing, 0)
-					}
-					footer.Children(func() { theme.WithSurface(c, footerFill, func() { slots.Footer(c) }) })
+					ui.Show(func() bool { return p.FooterBorder || look().fittedFooter }, func() { Separator(false) })
+					footer := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), padding(func() (bool, bool, bool) {
+						fitted := look().fittedFooter
+						return fitted || p.FooterBorder, true, fitted
+					}), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center))
+					footer.Children(func() { theme.WithSurface(footerFill(), slots.Footer) })
 				})
 			}
 			if slots.Media != nil && p.MediaBottom {
@@ -140,34 +160,45 @@ func CardWith(c *ui.Context, p CardProps, slots CardSlots) ui.Element {
 	return root
 }
 
-func CardTitle(c *ui.Context, title string, size ...CardSize) ui.Element {
-	s := cardStyleOf(theme.TokensOf(c).Style)
-	font := s.titleFont
-	if len(size) > 0 && size[0] == CardSmall {
-		font = s.smallTitleFont
-	}
-	font = theme.ControlFontSize(c, font, 0)
-	caption := title
-	if s.uppercase {
-		caption = cases.Upper(language.Make(c.Locale())).String(title)
-	}
-	e := ui.Text(c, caption).Label(title).FontSize(font).LineHeight(s.titleLine).FontWeight(s.titleWeight)
-	if s.uppercase {
-		e.LetterSpacing(font * .05)
-	}
-	return theme.StyleHeading(c, e)
+func CardTitle(title string, size ...CardSize) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	scale := theme.ControlFontSize(1, 0)
+	look := func() cardStyle { return cardStyleOf(tokens().Style) }
+	e := ui.Text(func() string {
+		if look().uppercase {
+			return cases.Upper(language.Make(c.Locale())).String(title)
+		}
+		return title
+	}).Label(title).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		shape := look()
+		font := shape.titleFont * scale
+		if len(size) > 0 && size[0] == CardSmall {
+			font = shape.smallTitleFont * scale
+		}
+		attrs := []mygostyle.Attr{mygostyle.FontSize(font), mygostyle.LineHeight(shape.titleLine), mygostyle.FontWeight(mygostyle.Weight(shape.titleWeight))}
+		if shape.uppercase {
+			attrs = append(attrs, mygostyle.LetterSpacing(font*.05))
+		}
+		return mygostyle.Of(attrs...)
+	}))
+	return theme.StyleHeading(e)
 }
 
-func CardDescription(c *ui.Context, description string) ui.Element {
-	t := theme.TokensOf(c)
-	s := cardStyleOf(t.Style)
-	return ui.Text(c, description).FontSize(theme.ControlFontSize(c, s.bodyFont, 0)).LineHeight(s.descriptionLine).TextColor(t.MutedForeground)
+func CardDescription(description string) ui.Element {
+	tokens := theme.TokensReader()
+	scale := theme.ControlFontSize(1, 0)
+	return ui.Text(description).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		shape := cardStyleOf(t.Style)
+		return mygostyle.Of(mygostyle.FontSize(shape.bodyFont*scale), mygostyle.LineHeight(shape.descriptionLine), mygostyle.TextColor(t.MutedForeground))
+	}))
 }
 
-func CardAction(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Row(c).Shrink(0).Gap(8).AlignSelf(ui.Start).Children(func() {
+func CardAction(content func()) ui.Element {
+	return ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.AlignSelf(mygostyle.Start)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }

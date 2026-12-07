@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -20,44 +21,43 @@ var icon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="currentColor">
 
 type state struct {
 	tokens   *theme.Tokens
-	selected string
+	selected *ui.Signal[string]
 }
 
-func (s *state) view(c *ui.Context) {
+func (s *state) view() {
+	c := ui.Current()
 	t := s.tokens
 	c.SetTheme(t.Theme())
-	ui.Column(c).Fill().Padding(24).Gap(20).Background(t.Sidebar).TextColor(t.SidebarForeground).Role(ui.RoleNavigation).Label("MangGo settings").Children(func() {
-		theme.WithSurface(c, t.Sidebar, func() {
-			ui.Text(c, "MangGo · Amber").FontSize(20).FontWeight(600)
-			ui.Text(c, "Navigation / 14 DIP").TextColor(t.MutedForeground)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(20), style.Background(t.Sidebar), style.TextColor(t.SidebarForeground)).Role(ui.RoleNavigation).Label("MangGo settings").Children(func() {
+		theme.WithSurface(t.Sidebar, func() {
+			ui.Text("MangGo · Amber").Style(style.FontSize(20), style.FontWeight(600))
+			ui.Text("Navigation / 14 DIP").Style(style.TextColor(t.MutedForeground))
 			for _, label := range []string{"General", "Translation", "Advanced"} {
-				p := navigation.SidebarMenuButtonProps{Label: label, Active: s.selected == label, FontSize: 14}
-				if p.Active {
-					p.Color = &t.Primary
-				}
-				navigation.SidebarMenuButton(c.Key(label), p, func(c *ui.Context) {
+				active := func() bool { return s.selected.Get() == label }
+				p := navigation.SidebarMenuButtonProps{Label: label, IsActive: active, FontSize: 14}
+				navigation.SidebarMenuButton(p, func() {
 					// MangGo-specific fixed icon column and centered remaining label region.
-					ui.Box(c).Width(28).Shrink(0).Center().Children(func() { ui.Icon(c, icon).Size(16, 16).AccessHidden(true) })
-					ui.Text(c, label).Grow(1).Basis(0).MinWidth(0).TextAlign(ui.Center).SingleLine()
-				}).Role(ui.RoleLink).FillWidth().Height(36).Padding(0, 10).Border(1, ui.Transparent).Gap(0).FontWeight(400).OnClick(func() { s.selected = label })
+					ui.Box().Style(style.Width(28), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Icon(icon).Style(style.Width(16), style.Height(16)).AccessHidden(true) })
+					ui.Text(label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.SingleLine(true))
+				}).Key(label).Role(ui.RoleLink).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 10), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Gap(0), style.FontWeight(400), style.When(active, style.TextColor(t.Primary))).OnClick(func() { s.selected.Set(label) })
 			}
-			display.Separator(c, false)
+			display.Separator(false)
 			// Pro remains colored at rest and in interactive states. All visual
 			// children inherit one state foreground, including the inert badge.
-			navigation.SidebarMenuButton(c.Key("pro"), navigation.SidebarMenuButtonProps{Label: "Pro footer", Color: &t.Primary}, func(c *ui.Context) {
-				display.BadgeWith(c, "Pro", display.BadgeProps{Variant: display.BadgeOutline, InheritForeground: true})
-				ui.Text(c, "Professional Version").SingleLine()
-			}).FillWidth().Height(36).Padding(0, 10).Border(1, ui.Transparent).Gap(6).FontWeight(500).Justify(ui.Center)
+			navigation.SidebarMenuButton(navigation.SidebarMenuButtonProps{Label: "Pro footer", Color: &t.Primary}, func() {
+				display.BadgeWith("Pro", display.BadgeProps{Variant: display.BadgeOutline, InheritForeground: true})
+				ui.Text("Professional Version").Style(style.SingleLine(true))
+			}).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 10), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Gap(6), style.FontWeight(500), style.Justify(style.Center))
 			// Free follows neutral status semantics: muted at rest, Foreground when
 			// hovered, pressed or focused. The badge shares exactly the same color.
-			navigation.SidebarMenuButton(c.Key("free"), navigation.SidebarMenuButtonProps{Label: "Free footer", Muted: true}, func(c *ui.Context) {
-				display.BadgeWith(c, "Free", display.BadgeProps{Variant: display.BadgeOutline, InheritForeground: true})
-				ui.Text(c, "Free Version").SingleLine()
-			}).FillWidth().Height(36).Padding(0, 10).Border(1, ui.Transparent).Gap(6).FontWeight(500).Justify(ui.Center)
-			ui.Text(c, "Soft / Ghost / Outline / Link").FontSize(12).TextColor(t.MutedForeground)
-			ui.Row(c).Gap(8).Children(func() {
+			navigation.SidebarMenuButton(navigation.SidebarMenuButtonProps{Label: "Free footer", Muted: true}, func() {
+				display.BadgeWith("Free", display.BadgeProps{Variant: display.BadgeOutline, InheritForeground: true})
+				ui.Text("Free Version").Style(style.SingleLine(true))
+			}).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 10), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Gap(6), style.FontWeight(500), style.Justify(style.Center))
+			ui.Text("Soft / Ghost / Outline / Link").Style(style.FontSize(12), style.TextColor(t.MutedForeground))
+			ui.Row().Style(style.Gap(8)).Children(func() {
 				for _, variant := range []control.Variant{control.Soft, control.Ghost, control.Outline, control.Link} {
-					control.Button(c, "Aa", control.ButtonProps{Variant: variant, Color: &t.Primary, Size: control.ExtraSmall})
+					control.Button("Aa", control.ButtonProps{Variant: variant, Color: &t.Primary, Size: control.ExtraSmall})
 				}
 			})
 		})
@@ -69,7 +69,7 @@ func main() {
 	dark := flag.Bool("dark", false, "use the dark preset")
 	interaction := flag.String("state", "idle", "idle, hover, pressed, focus, pro-hover, free-hover or free-focus")
 	flag.Parse()
-	s := &state{tokens: theme.Preset("amber", *dark), selected: "Translation"}
+	s := &state{tokens: theme.Preset("amber", *dark), selected: ui.NewSignal("Translation")}
 	if *snapshot != "" {
 		r := ui.NewTesterWith(s.view, 400, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		name := "Translation"
@@ -87,9 +87,9 @@ func main() {
 		switch *interaction {
 		case "idle":
 		case "hover", "pro-hover", "free-hover":
-			r.Move(x, y)
+			r.MoveTo(ui.Point{X: x, Y: y})
 		case "pressed":
-			r.Press(x, y)
+			r.Press(ui.Point{X: x, Y: y}, 0)
 		case "focus", "free-focus":
 			for i := 0; i < 6 && !r.Focused(name); i++ {
 				r.Key(0, ui.KeyTab)

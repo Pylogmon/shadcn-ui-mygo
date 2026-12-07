@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,8 +14,8 @@ type comboGridCell struct {
 	row, column int
 }
 
-func (s *comboRuntime) gridMove(key ui.Key) bool {
-	if !s.grid || !s.open {
+func (b *ComboboxScope[T]) gridMove(key ui.Key) bool {
+	if !b.props.Grid || !b.model.Peek().Open {
 		return false
 	}
 	vertical := key == ui.KeyUp || key == ui.KeyDown
@@ -22,28 +23,28 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 		return false
 	}
 	step := 1
-	if key == ui.KeyUp || key == ui.KeyLeft && s.direction != ui.RightToLeft || key == ui.KeyRight && s.direction == ui.RightToLeft {
+	if key == ui.KeyUp || key == ui.KeyLeft && b.ctx.Direction() != ui.RightToLeft || key == ui.KeyRight && b.ctx.Direction() == ui.RightToLeft {
 		step = -1
 	}
 
 	// Mounted item slots provide the real row and column order. Offscreen
 	// items in a uniform virtual grid still have positions in the collection.
 	type position struct{ item, row, column int }
-	registered := make(map[string]comboGridCell, len(s.gridCells))
-	for _, cell := range s.gridCells {
-		registered[cell.key] = cell
-	}
-	cols := comboGridColumns(s.gridColumns)
-	positions := make([]position, 0, len(s.items))
-	for i, entry := range s.items {
+	items := b.items.Peek()
+	active := b.active.Peek()
+	cols := comboGridColumns(b.props.GridColumns)
+	positions := make([]position, 0, len(items))
+	set := func(i int) { b.highlight(SelectSelection{items[i].option.Value, true}, "keyboard", true) }
+	b.pointerHighlight = false
+	for i, entry := range items {
 		if entry.option.Separator {
 			continue
 		}
 		ordinal := len(positions)
 		cell := position{item: i, row: ordinal / cols, column: ordinal % cols}
-		if actual, ok := registered[entry.option.Value]; ok {
+		if actual, ok := b.gridCells[entry.option.Value]; ok {
 			cell.row, cell.column = actual.row, actual.column
-		} else if !s.gridVirtualized {
+		} else if !b.props.Virtualized {
 			continue
 		}
 		positions = append(positions, cell)
@@ -55,8 +56,8 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 		return cmp.Compare(a.column, b.column)
 	})
 	current := -1
-	if s.hasActive {
-		current = slices.IndexFunc(positions, func(p position) bool { return s.items[p.item].option.Value == s.active })
+	if active.Valid {
+		current = slices.IndexFunc(positions, func(p position) bool { return items[p.item].option.Value == active.Value })
 	}
 	if current < 0 {
 		if vertical {
@@ -64,8 +65,8 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 				slices.Reverse(positions)
 			}
 			for _, cell := range positions {
-				if s.eligible(cell.item) {
-					s.setActive(cell.item)
+				if b.available(items[cell.item]) {
+					set(cell.item)
 					break
 				}
 			}
@@ -91,7 +92,7 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 		column := positions[current].column
 		for next, tries := currentRow+step, 0; tries < len(rows); tries, next = tries+1, next+step {
 			if next < 0 || next >= len(rows) {
-				if s.noLoop {
+				if b.props.NoLoop {
 					break
 				}
 				next = (next + len(rows)) % len(rows)
@@ -99,8 +100,8 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 			cells := rows[next]
 			// Ragged rows fall back toward their start, as in the source.
 			for i := len(cells) - 1; i >= 0; i-- {
-				if cell := cells[i]; cell.column <= column && s.eligible(cell.item) {
-					s.setActive(cell.item)
+				if cell := cells[i]; cell.column <= column && b.available(items[cell.item]) {
+					set(cell.item)
 					return true
 				}
 			}
@@ -110,13 +111,13 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 	cells := rows[currentRow]
 	for next, tries := currentCell+step, 0; tries < len(cells); tries, next = tries+1, next+step {
 		if next < 0 || next >= len(cells) {
-			if s.noLoop {
+			if b.props.NoLoop {
 				break
 			}
 			next = (next + len(cells)) % len(cells)
 		}
-		if s.eligible(cells[next].item) {
-			s.setActive(cells[next].item)
+		if b.available(items[cells[next].item]) {
+			set(cells[next].item)
 			return true
 		}
 	}
@@ -125,13 +126,11 @@ func (s *comboRuntime) gridMove(key ui.Key) bool {
 
 // Row supplies real native row/cell accessibility and row-aware vertical grid
 // navigation, including uneven rows. Index is zero based in the filtered grid.
-func (b *ComboboxScope[T]) Row(c *ui.Context, index int, children func()) ui.Element {
-	f := b.f
-	f.check()
-	previousRow, previousColumn, previousInside := f.row, f.itemIndex, f.inRow
-	f.row, f.itemIndex, f.inRow = index, 0, true
-	defer func() { f.row, f.itemIndex, f.inRow = previousRow, previousColumn, previousInside }()
-	return ui.Row(c.Key(struct{ ComboRow int }{index})).FillWidth().Role(ui.RoleRow).RowIndex(index + 1).Children(children)
+func (b *ComboboxScope[T]) Row(index int, children func()) ui.Element {
+	previousRow, previousColumn, previousInside := b.row, b.column, b.inRow
+	b.row, b.column, b.inRow = index, 0, true
+	defer func() { b.row, b.column, b.inRow = previousRow, previousColumn, previousInside }()
+	return ui.Row().Key(struct{ ComboRow int }{index}).Style(style.Width(style.Fill)).Role(ui.RoleRow).RowIndex(index + 1).Children(children)
 }
 
 func comboGridColumns(columns int) int {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -23,13 +24,13 @@ func sliderAccess(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
 }
 
 func TestSliderThumbRingTransitionsThroughHoverAndFocus(t *testing.T) {
-	value := 50.0
-	r := ui.NewTester(func(c *ui.Context) {
+	value := ui.NewSignal(50.0)
+	r := ui.NewTester(func() {
 		tokens := theme.Preset("blue", false)
-		tokens.Background, tokens.Ring = ui.RGB(0, 0, 0), ui.RGB(255, 0, 255)
-		theme.Scope(c, tokens).Fill().Padding(24).Background(tokens.Background).Children(func() {
-			Slider(c, &value, SliderProps{Label: "Level", Step: 1}).Width(200)
-			Button(c, "After", ButtonProps{}).Absolute().Right(0).Bottom(0)
+		tokens.Background, tokens.Ring = s.RGB(0, 0, 0), s.RGB(255, 0, 255)
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(tokens.Background)).Children(func() {
+			Slider(value, SliderProps{Label: "Level", Step: 1}).Style(s.Width(200))
+			Button("After", ButtonProps{}).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0))
 		})
 	}, 260, 80)
 	bounds := sliderAccess(t, r, "Level").Bounds
@@ -41,51 +42,51 @@ func TestSliderThumbRingTransitionsThroughHoverAndFocus(t *testing.T) {
 	if initial := ring(1); initial != 0 {
 		t.Fatalf("ring before hover = %d", initial)
 	}
-	r.Move(x, y)
+	r.MoveTo(ui.Point{X: x, Y: y})
 	if start := ring(1); start != 0 {
 		t.Fatalf("ring jumped on hover to %d", start)
 	}
-	r.Advance(66 * time.Millisecond)
+	r.Advance(36 * time.Millisecond)
 	partial := ring(1)
 	if partial < 30 || partial > 95 || ring(4) != 0 {
 		t.Fatalf("mid-enter ring did not interpolate opacity and width: inner=%d outer=%d", partial, ring(4))
 	}
-	r.Move(1, 1)
-	if reversed := ring(1); reversed < partial || reversed >= 125 {
+	r.MoveTo(ui.Point{X: 1, Y: 1})
+	if reversed := ring(1); math.Abs(float64(reversed)-float64(partial)) > 15 {
 		t.Fatalf("hover reversal did not continue from the displayed ring: before=%d after=%d", partial, reversed)
 	}
 	r.Advance(120 * time.Millisecond)
-	if ring(1) != 0 || r.FramePending() {
+	if ring(1) != 0 || r.FrameRequested() {
 		t.Fatal("shortened reversal did not finish and stop requesting frames")
 	}
 	r.Key(0, ui.KeyTab)
 	r.Advance(175 * time.Millisecond)
 	full := ring(1)
-	if !r.Focused("Level") || full < 125 || ring(4) < 120 || r.FramePending() {
+	if !r.Focused("Level") || full < 125 || ring(4) < 120 || r.FrameRequested() {
 		t.Fatalf("keyboard focus ring did not settle at full size: inner=%d outer=%d", full, ring(4))
 	}
-	r.Move(x, y)
+	r.MoveTo(ui.Point{X: x, Y: y})
 	r.Key(0, ui.KeyTab) // Hover keeps the ring visible through loss of focus.
 	if ring(1) != full || r.Focused("Level") {
 		t.Fatal("hover did not hold the ring after moving keyboard focus")
 	}
-	r.Move(1, 1)
-	r.Advance(66 * time.Millisecond)
+	r.MoveTo(ui.Point{X: 1, Y: 1})
+	r.Advance(36 * time.Millisecond)
 	if exiting := ring(1); exiting == 0 || exiting >= full {
 		t.Fatalf("ring did not fade after hover left: %d", exiting)
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
-	if ring(1) != 0 || r.FramePending() {
+	if ring(1) != 0 || r.FrameRequested() {
 		t.Fatal("reduced motion left an active exit")
 	}
-	r.Move(x, y)
-	if ring(1) != full || r.FramePending() || value != 50 {
+	r.MoveTo(ui.Point{X: x, Y: y})
+	if ring(1) != full || r.FrameRequested() || value.Get() != 50 {
 		t.Fatal("reduced-motion hover did not settle immediately or changed the value")
 	}
 }
 
 func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
-	low, high := 20.0, 80.0
+	low, high := ui.NewSignal(20.0), ui.NewSignal(80.0)
 	type event struct {
 		values    []float64
 		thumb     int
@@ -97,11 +98,11 @@ func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
 		events = append(events, event{slices.Clone(change.Values), change.ThumbIndex, change.Reason, committed})
 		change.Values[0] = -1234
 	}
-	r := tester(func(c *ui.Context) {
-		RangeSlider(c, &low, &high, SliderProps{Label: "Prices", Step: 10,
+	r := tester(func() {
+		RangeSlider(low, high, SliderProps{Label: "Prices", Step: 10,
 			OnValueChange:    func(change SliderChange) { record(change, false) },
 			OnValueCommitted: func(change SliderChange) { record(change, true) },
-		}).Width(240)
+		}).Style(s.Width(240))
 	})
 	group := choiceAccess(t, r, ui.RoleGroup, "Prices").Bounds
 	x := func(percent float32) float32 { return group.X + 8 + (group.W-16)*percent/100 }
@@ -117,47 +118,51 @@ func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
 	edit := func(value float64, reason SliderChangeReason, committed bool) event {
 		return event{[]float64{20, value}, 1, reason, committed}
 	}
-	r.Press(x(70), y)
-	r.Move(x(90), y)
+	r.Press(ui.Point{X: x(70), Y: y}, 0)
+	r.MoveTo(ui.Point{X: x(90), Y: y})
 	assertSequence(edit(70, SliderChangeTrackPress, false), edit(90, SliderChangeDrag, false))
-	if low != 20 || high != 90 {
-		t.Fatalf("callback mutated slider binding: %v/%v", low, high)
+	if low.Get() != 20 || high.Get() != 90 {
+		t.Fatalf("callback mutated slider binding: %v/%v", low.Get(), high.Get())
 	}
-	r.Release(x(100), y)
+	r.Release(ui.Point{X: x(100), Y: y})
 	assertSequence(edit(70, SliderChangeTrackPress, false), edit(90, SliderChangeDrag, false),
 		edit(100, SliderChangeDrag, false), edit(100, SliderChangeDrag, true))
 	events = nil
-	r.ClickAt(x(100), y)
+	r.ClickAt(ui.Point{X: x(100), Y: y})
 	assertSequence()
-	r.Press(x(80), y)
-	r.Move(x(60), y)
+	r.Press(ui.Point{X: x(80), Y: y}, 0)
+	r.MoveTo(ui.Point{X: x(60), Y: y})
 	r.CancelPress()
 	assertSequence(edit(80, SliderChangeTrackPress, false), edit(60, SliderChangeDrag, false), edit(100, SliderChangeCancel, false))
-	if low != 20 || high != 100 {
-		t.Fatalf("the canceled drag did not restore the binding: %v/%v", low, high)
+	if low.Get() != 20 || high.Get() != 100 {
+		t.Fatalf("the canceled drag did not restore the binding: %v/%v", low.Get(), high.Get())
 	}
 	events = nil
 	r.Key(0, ui.KeyLeft)
 	assertSequence(edit(90, SliderChangeKeyboard, false), edit(90, SliderChangeKeyboard, true))
 	r.Frame()
-	low, high = 120, -10
+	{
+		next0, next1 := 120.0, -10.0
+		low.Set(next0)
+		high.Set(next1)
+	}
 	r.Frame()
 	assertSequence(edit(90, SliderChangeKeyboard, false), edit(90, SliderChangeKeyboard, true))
-	if low != 0 || high != 100 {
-		t.Fatalf("external normalization was lost: %v/%v", low, high)
+	if low.Get() != 0 || high.Get() != 100 {
+		t.Fatalf("external normalization was lost: %v/%v", low.Get(), high.Get())
 	}
 }
 
 func TestSliderCanRejectPointerAndKeyboardChanges(t *testing.T) {
-	value := 50.0
+	value := ui.NewSignal(50.0)
 	var proposed, applied, committed []float64
 	changed := 0
-	r := tester(func(c *ui.Context) {
-		root := Slider(c, &value, SliderProps{Label: "Level", Step: 10,
+	r := tester(func() {
+		root := Slider(value, SliderProps{Label: "Level", Step: 10,
 			OnBeforeValueChange: func(change SliderChange) bool {
 				next := change.Values[0]
-				if value == next || change.ThumbIndex != 0 {
-					t.Fatalf("guard observed an already applied or wrong-thumb edit: value=%v proposal=%+v", value, change)
+				if value.Get() == next || change.ThumbIndex != 0 {
+					t.Fatalf("guard observed an already applied or wrong-thumb edit: value=%v proposal=%+v", value.Get(), change)
 				}
 				proposed = append(proposed, next)
 				change.Values[0] = -100
@@ -165,38 +170,38 @@ func TestSliderCanRejectPointerAndKeyboardChanges(t *testing.T) {
 			},
 			OnValueChange:    func(change SliderChange) { applied = append(applied, change.Values[0]) },
 			OnValueCommitted: func(change SliderChange) { committed = append(committed, change.Values[0]) },
-		}).Width(240)
-		if root.Changed() {
+		}).Style(s.Width(240))
+		root.OnChange(func() {
 			changed++
-		}
+		})
 	})
 	group := choiceAccess(t, r, ui.RoleGroup, "Level").Bounds
 	x := func(percent float32) float32 { return group.X + 8 + (group.W-16)*percent/100 }
 	y := group.Y + group.H/2
-	r.Press(x(60), y)
-	r.Move(x(90), y)
-	r.Release(x(100), y)
-	if value != 60 || !slices.Equal(proposed, []float64{60, 90, 100}) ||
+	r.Press(ui.Point{X: x(60), Y: y}, 0)
+	r.MoveTo(ui.Point{X: x(90), Y: y})
+	r.Release(ui.Point{X: x(100), Y: y})
+	if value.Get() != 60 || !slices.Equal(proposed, []float64{60, 90, 100}) ||
 		!slices.Equal(applied, []float64{60}) || !slices.Equal(committed, []float64{60}) || changed != 1 {
-		t.Fatalf("guard did not retain only the last accepted drag value: value=%v proposed=%v applied=%v committed=%v changes=%d", value, proposed, applied, committed, changed)
+		t.Fatalf("guard did not retain only the last accepted drag value: value=%v proposed=%v applied=%v committed=%v changes=%d", value.Get(), proposed, applied, committed, changed)
 	}
-	value = 50
+	value.Set(50)
 	r.Frame()
-	r.Press(x(60), y)
-	r.Move(x(80), y)
+	r.Press(ui.Point{X: x(60), Y: y}, 0)
+	r.MoveTo(ui.Point{X: x(80), Y: y})
 	r.CancelPress()
-	if value != 50 || !slices.Equal(proposed, []float64{60, 90, 100, 60, 80}) ||
+	if value.Get() != 50 || !slices.Equal(proposed, []float64{60, 90, 100, 60, 80}) ||
 		!slices.Equal(applied, []float64{60, 60, 50}) || !slices.Equal(committed, []float64{60}) || changed != 3 {
-		t.Fatalf("canceled drag did not restore its origin independently of the guard: value=%v proposed=%v applied=%v committed=%v changes=%d", value, proposed, applied, committed, changed)
+		t.Fatalf("canceled drag did not restore its origin independently of the guard: value=%v proposed=%v applied=%v committed=%v changes=%d", value.Get(), proposed, applied, committed, changed)
 	}
-	value = 70
+	value.Set(70)
 	r.Frame()
 	r.Key(0, ui.KeyRight)
 	r.Key(0, ui.KeyLeft)
 	r.Frame()
-	if value != 60 || !slices.Equal(proposed, []float64{60, 90, 100, 60, 80, 80, 60}) ||
+	if value.Get() != 60 || !slices.Equal(proposed, []float64{60, 90, 100, 60, 80, 80, 60}) ||
 		!slices.Equal(applied, []float64{60, 60, 50, 60}) || !slices.Equal(committed, []float64{60, 60}) || changed != 4 {
-		t.Fatalf("guard or normalization changed the keyboard notification contract: value=%v proposed=%v applied=%v committed=%v changes=%d", value, proposed, applied, committed, changed)
+		t.Fatalf("guard or normalization changed the keyboard notification contract: value=%v proposed=%v applied=%v committed=%v changes=%d", value.Get(), proposed, applied, committed, changed)
 	}
 }
 
@@ -207,17 +212,17 @@ func TestSliderGrabPreservesThumbOffset(t *testing.T) {
 		rtl      bool
 	}{{name: "horizontal LTR"}, {name: "horizontal RTL", rtl: true}, {name: "vertical", vertical: true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			value := 43.0
+			value := ui.NewSignal(43.0)
 			var edits, commits []SliderChange
-			r := tester(func(c *ui.Context) {
-				root := Slider(c, &value, SliderProps{Label: "Gain", Vertical: tc.vertical, Step: 1,
+			r := tester(func() {
+				root := Slider(value, SliderProps{Label: "Gain", Vertical: tc.vertical, Step: 1,
 					OnValueChange:    func(change SliderChange) { edits = append(edits, change) },
 					OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
 				})
 				if tc.vertical {
-					root.Height(240)
+					root.Style(s.Height(240))
 				} else {
-					root.Width(240)
+					root.Style(s.Width(240))
 				}
 			})
 			if tc.rtl {
@@ -238,20 +243,20 @@ func TestSliderGrabPreservesThumbOffset(t *testing.T) {
 					dx = -dx
 				}
 			}
-			r.ClickAt(x, y)
-			if value != 43 || len(edits) != 0 || len(commits) != 0 || !r.Focused("Gain") {
-				t.Fatalf("clicking the outer thumb changed the value: %v, edits=%v commits=%v", value, edits, commits)
+			r.ClickAt(ui.Point{X: x, Y: y})
+			if value.Get() != 43 || len(edits) != 0 || len(commits) != 0 || !r.Focused("Gain") {
+				t.Fatalf("clicking the outer thumb changed the value: %v, edits=%v commits=%v", value.Get(), edits, commits)
 			}
-			r.Press(x, y)
-			r.Move(x+crossX, y+crossY)
-			if value != 43 || len(edits) != 0 {
+			r.Press(ui.Point{X: x, Y: y}, 0)
+			r.MoveTo(ui.Point{X: x + crossX, Y: y + crossY})
+			if value.Get() != 43 || len(edits) != 0 {
 				t.Fatal("movement perpendicular to the track changed the value")
 			}
-			r.Move(x+dx, y+dy)
-			if value != 63 || len(edits) != 1 || edits[0].Reason != SliderChangeDrag || len(commits) != 0 {
-				t.Fatalf("thumb did not follow the original offset: %v, edits=%v commits=%v", value, edits, commits)
+			r.MoveTo(ui.Point{X: x + dx, Y: y + dy})
+			if value.Get() != 63 || len(edits) != 1 || edits[0].Reason != SliderChangeDrag || len(commits) != 0 {
+				t.Fatalf("thumb did not follow the original offset: %v, edits=%v commits=%v", value.Get(), edits, commits)
 			}
-			r.Release(x+dx, y+dy)
+			r.Release(ui.Point{X: x + dx, Y: y + dy})
 			if len(edits) != 1 || len(commits) != 1 || commits[0].Reason != SliderChangeDrag || !slices.Equal(commits[0].Values, []float64{63}) {
 				t.Fatalf("offset drag did not commit once: edits=%v commits=%v", edits, commits)
 			}
@@ -265,16 +270,16 @@ func TestSliderCenteredThumbEndpointsAndPointerCapture(t *testing.T) {
 		vertical, rtl bool
 	}{{name: "horizontal"}, {name: "RTL", rtl: true}, {name: "vertical", vertical: true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			value, alignment := 0.0, SliderThumbCenter
+			value, alignment := ui.NewSignal(0.0), ui.NewSignal(SliderThumbCenter)
 			var commits []SliderChange
-			r := tester(func(c *ui.Context) {
-				root := Slider(c, &value, SliderProps{Label: "Level", Step: 1, Vertical: tc.vertical, ThumbAlignment: alignment,
+			r := tester(func() {
+				root := Slider(value, SliderProps{Label: "Level", Step: 1, Vertical: tc.vertical, ThumbAlignmentSource: alignment.Get,
 					OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
 				})
 				if tc.vertical {
-					root.Height(240)
+					root.Style(s.Height(240))
 				} else {
-					root.Width(240)
+					root.Style(s.Width(240))
 				}
 			})
 			if tc.rtl {
@@ -290,28 +295,29 @@ func TestSliderCenteredThumbEndpointsAndPointerCapture(t *testing.T) {
 				start += length
 				direction = -1
 			}
-			point := func(axis float32) (float32, float32) {
+			point := func(axis float32) ui.Point {
 				if tc.vertical {
-					return cross, axis
+					return ui.Point{X: cross, Y: axis}
 				}
-				return axis, cross
+				return ui.Point{X: axis, Y: cross}
 			}
 			check := func(want float64, axis float32) {
 				t.Helper()
 				thumb := sliderAccess(t, r, "Level")
-				x, y := point(axis)
-				if value != want || thumb.Now != want || math.Abs(float64(thumb.Bounds.X+thumb.Bounds.W/2-x)) > .03 ||
+				position := point(axis)
+				x, y := position.X, position.Y
+				if value.Get() != want || thumb.Now != want || math.Abs(float64(thumb.Bounds.X+thumb.Bounds.W/2-x)) > .03 ||
 					math.Abs(float64(thumb.Bounds.Y+thumb.Bounds.H/2-y)) > .03 {
-					t.Fatalf("value=%v thumb=%+v, expected %v centered on (%v, %v)", value, thumb, want, x, y)
+					t.Fatalf("value=%v thumb=%+v, expected %v centered on (%v, %v)", value.Get(), thumb, want, x, y)
 				}
 			}
 			check(0, start)
 			// Grab the part of the thumb extending past the track. The original
 			// grab point should stay under the pointer through the whole drag.
 			grab := start - 5*direction
-			r.Press(point(grab))
+			r.Press(point(grab), 0)
 			check(0, start)
-			r.Move(point(grab + direction*length/4))
+			r.MoveTo(point(grab + direction*length/4))
 			check(25, start+direction*length/4)
 			r.Release(point(grab + direction*length/4))
 			if len(commits) != 1 || commits[0].Reason != SliderChangeDrag || !r.Focused("Level") {
@@ -321,7 +327,7 @@ func TestSliderCenteredThumbEndpointsAndPointerCapture(t *testing.T) {
 			check(75, start+direction*length*.75)
 			r.Key(0, ui.KeyEnd)
 			check(100, start+direction*length)
-			alignment = SliderThumbInset
+			alignment.Set(SliderThumbInset)
 			r.Frame()
 			check(100, start+direction*(length-8))
 			if !r.Focused("Level") || len(commits) != 3 {
@@ -332,11 +338,11 @@ func TestSliderCenteredThumbEndpointsAndPointerCapture(t *testing.T) {
 }
 
 func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
-	low, high, changes := 20.0, 80.0, 0
-	tt := tester(func(c *ui.Context) {
-		if RangeSlider(c, &low, &high, SliderProps{Label: "Price", Step: 10, MinGap: 20}).Width(240).Changed() {
+	low, high, changes := ui.NewSignal(20.0), ui.NewSignal(80.0), 0
+	tt := tester(func() {
+		RangeSlider(low, high, SliderProps{Label: "Price", Step: 10, MinGap: 20}).Style(s.Width(240)).OnChange(func() {
 			changes++
-		}
+		})
 	})
 	lo := sliderAccess(t, tt, "Price minimum")
 	hi := sliderAccess(t, tt, "Price maximum")
@@ -346,18 +352,18 @@ func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
 	// Start on the track near the upper endpoint; capture keeps this thumb
 	// active even after the pointer leaves both the track and the window.
 	group, _ := tt.AccessByRole(ui.RoleGroup, "Price")
-	tt.Press(group.Bounds.X+200, group.Bounds.Y+10)
-	tt.Move(group.Bounds.X+400, group.Bounds.Y+80)
-	if low != 20 || high != 100 {
-		t.Fatalf("nearest-thumb captured drag = [%v %v]", low, high)
+	tt.Press(ui.Point{X: group.Bounds.X + 200, Y: group.Bounds.Y + 10}, 0)
+	tt.MoveTo(ui.Point{X: group.Bounds.X + 400, Y: group.Bounds.Y + 80})
+	if low.Get() != 20 || high.Get() != 100 {
+		t.Fatalf("nearest-thumb captured drag = [%v %v]", low.Get(), high.Get())
 	}
-	tt.Move(group.Bounds.X-100, group.Bounds.Y+80)
-	if low != 20 || high != 40 {
-		t.Fatalf("drag crossed requested gap: [%v %v]", low, high)
+	tt.MoveTo(ui.Point{X: group.Bounds.X - 100, Y: group.Bounds.Y + 80})
+	if low.Get() != 20 || high.Get() != 40 {
+		t.Fatalf("drag crossed requested gap: [%v %v]", low.Get(), high.Get())
 	}
 	tt.CancelPress()
-	if low != 20 || high != 80 {
-		t.Fatalf("cancel did not restore controlled endpoints: [%v %v]", low, high)
+	if low.Get() != 20 || high.Get() != 80 {
+		t.Fatalf("cancel did not restore controlled endpoints: [%v %v]", low.Get(), high.Get())
 	}
 	prior := changes
 	tt.Frame()
@@ -368,19 +374,26 @@ func TestRangeSliderPointerCaptureGapAndCancel(t *testing.T) {
 	// Clicking the lower thumb after the upper thumb had focus must move
 	// keyboard focus to the lower slot, rather than keeping the old one.
 	lo = sliderAccess(t, tt, "Price minimum")
-	tt.ClickAt(lo.Bounds.X+8, lo.Bounds.Y+8)
+	tt.ClickAt(ui.Point{X: lo.Bounds.X + 8, Y: lo.Bounds.Y + 8})
 	tt.Key(0, ui.KeyEnd)
-	if low != 60 || high != 80 {
-		t.Fatalf("pointer focus followed by End = [%v %v]", low, high)
+	if low.Get() != 60 || high.Get() != 80 {
+		t.Fatalf("pointer focus followed by End = [%v %v]", low.Get(), high.Get())
 	}
 }
 
 func TestSliderValuesKeyboardFocusFormattingAndIdentity(t *testing.T) {
-	values := []float64{10, 50, 90}
+	values := testSignalValue([]float64{10, 50, 90})
+	middleLabel := ui.NewSignal("Mid")
 	p := SliderProps{Label: "Bands", Step: 5, MinStepsBetweenValues: 2,
 		ThumbIDs: []string{"bass", "mid", "treble"}, ThumbLabels: []string{"Bass", "Mid", "Treble"},
+		ThumbLabel: func(i int) string {
+			if i == 1 {
+				return middleLabel.Get()
+			}
+			return ""
+		},
 		FormatValue: func(i int, v float64) string { return fmt.Sprintf("Band %d: %.0f dB", i+1, v) }}
-	tt := tester(func(c *ui.Context) { SliderValues(c, &values, p).Width(240) })
+	tt := tester(func() { SliderValues(values, p).Style(s.Width(240)) })
 	mid := sliderAccess(t, tt, "Mid")
 	if mid.Value != "Band 2: 50 dB" || mid.Now != 50 || mid.Min != 20 || mid.Max != 80 || mid.Step != 5 {
 		t.Fatalf("middle thumb accessibility = %+v", mid)
@@ -391,29 +404,29 @@ func TestSliderValuesKeyboardFocusFormattingAndIdentity(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyEnd)
-	if !slices.Equal(values, []float64{10, 80, 90}) || !sliderAccess(t, tt, "Mid").Focused {
-		t.Fatalf("middle End or native focus = %v", values)
+	if !slices.Equal(values.Get(), []float64{10, 80, 90}) || !sliderAccess(t, tt, "Mid").Focused {
+		t.Fatalf("middle End or native focus = %v", values.Get())
 	}
 	tt.Key(0, ui.KeyHome)
 	tt.Key(0, ui.KeyRight)
-	if values[1] != 25 {
-		t.Fatalf("middle Home then Right = %v", values)
+	if values.Get()[1] != 25 {
+		t.Fatalf("middle Home then Right = %v", values.Get())
 	}
 	tt.Key(0, ui.KeyPageUp)
-	if values[1] != 35 {
-		t.Fatalf("PageUp = %v", values)
+	if values.Get()[1] != 35 {
+		t.Fatalf("PageUp = %v", values.Get())
 	}
 	// Replacing the controlled slice and labels keeps the same keyed thumb's
 	// native focus. Keys then operate on the new caller-owned storage.
-	values = []float64{5, 45, 95}
-	p.ThumbLabels[1] = "Middle"
+	values.Set([]float64{5, 45, 95})
+	middleLabel.Set("Middle")
 	tt.Frame()
 	if !sliderAccess(t, tt, "Middle").Focused {
 		t.Fatal("controlled replacement lost stable thumb focus")
 	}
 	tt.Key(0, ui.KeyRight)
-	if values[1] != 50 {
-		t.Fatalf("new slice binding was not used: %v", values)
+	if values.Get()[1] != 50 {
+		t.Fatalf("new slice binding was not used: %v", values.Get())
 	}
 	tt.Key(ui.Shift, ui.KeyTab)
 	if !sliderAccess(t, tt, "Bass").Focused {
@@ -422,11 +435,11 @@ func TestSliderValuesKeyboardFocusFormattingAndIdentity(t *testing.T) {
 }
 
 func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
-	values := []float64{20, 50, 90}
-	largeStep := 15.0
+	values := testSignalValue([]float64{20, 50, 90})
+	largeStep := ui.NewSignal(15.0)
 	var commits []float64
-	r := tester(func(c *ui.Context) {
-		SliderValues(c, &values, SliderProps{Label: "Bands", Step: 5, LargeStep: largeStep, MinGap: 10, ThumbCollision: SliderThumbPush,
+	r := tester(func() {
+		SliderValues(values, SliderProps{Label: "Bands", Step: 5, LargeStepSource: largeStep.Get, MinGap: 10, ThumbCollision: SliderThumbPush,
 			ThumbLabels: []string{"Low", "Middle", "High"},
 			OnValueCommitted: func(change SliderChange) {
 				if change.ThumbIndex != 1 || change.Reason != SliderChangeKeyboard {
@@ -438,8 +451,8 @@ func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
 	})
 	check := func(want float64) {
 		t.Helper()
-		if actual := sliderAccess(t, r, "Middle"); !slices.Equal(values, []float64{20, want, 90}) || !actual.Focused || actual.Now != want || actual.Step != 5 {
-			t.Fatalf("middle step or constraints: values=%v AX=%+v expected %v", values, actual, want)
+		if actual := sliderAccess(t, r, "Middle"); !slices.Equal(values.Get(), []float64{20, want, 90}) || !actual.Focused || actual.Now != want || actual.Step != 5 {
+			t.Fatalf("middle step or constraints: values=%v AX=%+v expected %v", values.Get(), actual, want)
 		}
 	}
 	r.Key(0, ui.KeyTab)
@@ -457,7 +470,7 @@ func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
 	check(60)
 	r.Key(0, ui.KeyPageDown)
 	check(45)
-	largeStep = math.Inf(1)
+	largeStep.Set(math.Inf(1))
 	r.Frame()
 	r.Key(0, ui.KeyPageUp)
 	check(55)
@@ -467,23 +480,23 @@ func TestSliderLargeStepUsesPageKeysAndShiftArrows(t *testing.T) {
 }
 
 func TestSliderFingerDragInScrollKeepsCrossAxisPanningAndCancels(t *testing.T) {
-	value := 30.
-	var scroll ui.ScrollState
+	value := ui.NewSignal(30.)
+	var scroll ui.ScrollState = *ui.NewScrollState()
 	var changes, commits []SliderChange
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
-			ui.Box(c).Height(65).Shrink(0)
-			Slider(c, &value, SliderProps{Label: "Volume", Step: 1,
+	r := ui.NewTesterWith(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll).Children(func() {
+			ui.Box().Style(s.Height(65), s.NoShrink(true))
+			Slider(value, SliderProps{Label: "Volume", Step: 1,
 				OnValueChange:    func(change SliderChange) { changes = append(changes, change) },
 				OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
-			}).Width(270)
-			ui.Box(c).Height(450).Shrink(0)
+			}).Style(s.Width(270))
+			ui.Box().Style(s.Height(450), s.NoShrink(true))
 		})
-	}, 320, 200, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse, ReduceMotion: true}})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
 	thumb := func() ui.Rect {
 		t.Helper()
 		info, ok := r.AccessByRole(ui.RoleSlider, "Volume")
-		if !ok || scroll.MaxY <= 0 {
+		if !ok || scroll.MaxY() <= 0 {
 			t.Fatal("fixture needs a slider inside a native scroll view")
 		}
 		return info.Bounds
@@ -491,27 +504,27 @@ func TestSliderFingerDragInScrollKeepsCrossAxisPanningAndCancels(t *testing.T) {
 	pressThumb := func() (float32, float32) {
 		b := thumb()
 		x, y := b.X+b.W/2, b.Y+b.H/2
-		r.FingerDown(x, y)
+		r.FingerDown(ui.Point{X: x, Y: y})
 		return x, y
 	}
 	assert := func(want float64, notifications, committed int) {
 		t.Helper()
-		if value != want || len(changes) != notifications || len(commits) != committed {
-			t.Fatalf("value=%v changes=%v commits=%v, want %v, %d changes and %d commits", value, changes, commits, want, notifications, committed)
+		if value.Get() != want || len(changes) != notifications || len(commits) != committed {
+			t.Fatalf("value=%v changes=%v commits=%v, want %v, %d changes and %d commits", value.Get(), changes, commits, want, notifications, committed)
 		}
 	}
 	x, y := pressThumb()
-	r.FingerMove(x+50, y+2)
-	if value <= 45 || scroll.Y != 0 || len(commits) != 0 {
-		t.Fatalf("horizontal touch did not drag slider independently: value=%v outer scroll=%v commits=%v", value, scroll.Y, commits)
+	r.FingerMove(ui.Point{X: x + 50, Y: y + 2})
+	if value.Get() <= 45 || scroll.Y() != 0 || len(commits) != 0 {
+		t.Fatalf("horizontal touch did not drag slider independently: value=%v outer scroll=%v commits=%v", value.Get(), scroll.Y(), commits)
 	}
-	accepted := value
-	r.FingerUp(x+50, y+2)
+	accepted := value.Get()
+	r.FingerUp(ui.Point{X: x + 50, Y: y + 2})
 	assert(accepted, 1, 1)
 
 	x, y = pressThumb()
-	r.FingerMove(x+50, y+1)
-	if value <= accepted {
+	r.FingerMove(ui.Point{X: x + 50, Y: y + 1})
+	if value.Get() <= accepted {
 		t.Fatal("second horizontal gesture did not reach the thumb")
 	}
 	r.FingerCancel()
@@ -522,88 +535,90 @@ func TestSliderFingerDragInScrollKeepsCrossAxisPanningAndCancels(t *testing.T) {
 
 	// Start away from the current thumb to expose unintended track presses.
 	y = thumb().Y + thumb().H/2
-	r.FingerDown(235, y)
-	r.FingerMove(237, y-3)
-	r.FingerMove(237, y-23)
-	r.FingerMove(237, y-55)
-	r.FingerUp(237, y-55)
+	r.FingerDown(ui.Point{X: 235, Y: y})
+	r.FingerMove(ui.Point{X: 237, Y: y - 3})
+	r.FingerMove(ui.Point{X: 237, Y: y - 23})
+	r.FingerMove(ui.Point{X: 237, Y: y - 55})
+	r.FingerUp(ui.Point{X: 237, Y: y - 55})
 	assert(accepted, 3, 1)
-	if scroll.Y <= 0 {
+	if scroll.Y() <= 0 {
 		t.Fatal("perpendicular touch did not scroll the parent")
 	}
 
-	scroll.Y = 0
+	scroll.ScrollTo(scroll.X(), 0)
 	r.Frame()
 	y = thumb().Y + thumb().H/2
-	r.FingerDown(235, y)
+	r.FingerDown(ui.Point{X: 235, Y: y})
 	r.FingerCancel()
 	assert(accepted, 3, 1)
 
-	r.FingerDown(235, y)
+	r.FingerDown(ui.Point{X: 235, Y: y})
 	assert(accepted, 3, 1)
-	r.FingerUp(235, y)
-	assert(value, 4, 2)
-	if value <= accepted || changes[3].Reason != SliderChangeTrackPress || commits[1].Values[0] != value {
-		t.Fatalf("touch tap failed to commit a track press: value=%v change=%v commit=%v", value, changes[3], commits[1])
+	r.FingerUp(ui.Point{X: 235, Y: y})
+	assert(value.Get(), 4, 2)
+	if value.Get() <= accepted || changes[3].Reason != SliderChangeTrackPress || commits[1].Values[0] != value.Get() {
+		t.Fatalf("touch tap failed to commit a track press: value=%v change=%v commit=%v", value.Get(), changes[3], commits[1])
 	}
 
 	x, y = pressThumb()
-	r.FingerMove(x-300, y)
-	r.FingerUp(x-300, y)
+	r.FingerMove(ui.Point{X: x - 300, Y: y})
+	r.FingerUp(ui.Point{X: x - 300, Y: y})
 	assert(0, 5, 3)
 }
 
 func TestSliderVerticalFingerDragInHorizontalScroll(t *testing.T) {
-	value := 40.
-	var scroll ui.ScrollState
+	value := ui.NewSignal(40.)
+	var scroll ui.ScrollState = *ui.NewScrollState()
 	var commits int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		ui.ScrollHorizontal(c).Fill().TrackScroll(&scroll).Children(func() {
-			ui.Row(c).Width(750).Shrink(0).Children(func() {
-				ui.Box(c).Width(110).Shrink(0)
-				Slider(c, &value, SliderProps{Label: "Level", Vertical: true, Step: 1,
+	r := ui.NewTesterWith(func() {
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll).Children(func() {
+			ui.Row().Style(s.Width(750), s.NoShrink(true)).Children(func() {
+				ui.Box().Style(s.Width(110), s.NoShrink(true))
+				Slider(value, SliderProps{Label: "Level", Vertical: true, Step: 1,
 					OnValueCommitted: func(SliderChange) { commits++ },
 				})
 			})
 		})
-	}, 330, 210, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse, ReduceMotion: true}})
+	}, 330, 210, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
 	node, ok := r.AccessByRole(ui.RoleSlider, "Level")
-	if !ok || scroll.MaxX == 0 {
+	if !ok || scroll.MaxX() == 0 {
 		t.Fatal("fixture needs a vertical slider inside a horizontal scroll view")
 	}
 	x, y := node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2
-	r.FingerDown(x, y)
-	r.FingerMove(x, y-40)
-	r.FingerUp(x, y-40)
-	if value < 60 || scroll.X != 0 || commits != 1 {
-		t.Fatalf("touch did not follow the vertical track: value=%v outer scroll=%v commits=%d", value, scroll.X, commits)
+	r.FingerDown(ui.Point{X: x, Y: y})
+	r.FingerMove(ui.Point{X: x, Y: y - 40})
+	r.FingerUp(ui.Point{X: x, Y: y - 40})
+	if value.Get() < 60 || scroll.X() != 0 || commits != 1 {
+		t.Fatalf("touch did not follow the vertical track: value=%v outer scroll=%v commits=%d", value.Get(), scroll.X(), commits)
 	}
-	accepted := value
-	r.FingerDown(x, 140)
-	r.FingerMove(x-24, 140)
-	r.FingerMove(x-54, 140)
-	r.FingerUp(x-54, 140)
-	if value != accepted || scroll.X == 0 || commits != 1 {
-		t.Fatalf("touch did not pan across the track: value=%v outer scroll=%v commits=%d", value, scroll.X, commits)
+	accepted := value.Get()
+	r.FingerDown(ui.Point{X: x, Y: 140})
+	r.FingerMove(ui.Point{X: x - 24, Y: 140})
+	r.FingerMove(ui.Point{X: x - 54, Y: 140})
+	r.FingerUp(ui.Point{X: x - 54, Y: 140})
+	if value.Get() != accepted || scroll.X() == 0 || commits != 1 {
+		t.Fatalf("touch did not pan across the track: value=%v outer scroll=%v commits=%d", value.Get(), scroll.X(), commits)
 	}
 }
 
 func TestSliderLocalizedValueTextKeepsTheNativeRange(t *testing.T) {
-	low, high := 1234.5, 1290.25
+	low, high := ui.NewSignal(1234.5), ui.NewSignal(1290.25)
+	format := SliderValueFormat{Options: &i18n.NumberOptions{MinFractionDigits: 2, MaxFractionDigits: 2}}
+	current := ui.NewSignalFunc(format, nil)
 	p := SliderProps{Label: "Bandwidth", Max: 2000, Step: .25,
-		Format: &i18n.NumberOptions{MinFractionDigits: 2, MaxFractionDigits: 2},
+		FormatSource: current.Get,
 	}
 	var committed []float64
 	p.OnValueCommitted = func(change SliderChange) { committed = change.Values }
-	r := tester(func(c *ui.Context) {
-		RangeSlider(c, &low, &high, p)
+	r := tester(func() {
+		RangeSlider(low, high, p)
 	})
 	check := func(lower, upper string) {
 		t.Helper()
 		first := sliderAccess(t, r, "Bandwidth minimum")
 		last := sliderAccess(t, r, "Bandwidth maximum")
-		if first.Value != lower || last.Value != upper || first.Now != low || last.Now != high ||
-			first.Min != 0 || first.Max != high || last.Min != low || last.Max != 2000 || first.Step != .25 || last.Step != .25 {
+		if first.Value != lower || last.Value != upper || first.Now != low.Get() || last.Now != high.Get() ||
+			first.Min != 0 || first.Max != high.Get() || last.Min != low.Get() || last.Max != 2000 || first.Step != .25 || last.Step != .25 {
 			t.Fatalf("localized native thumbs: lower=%+v upper=%+v, expected %q and %q", first, last, lower, upper)
 		}
 	}
@@ -618,17 +633,18 @@ func TestSliderLocalizedValueTextKeepsTheNativeRange(t *testing.T) {
 	}
 	r.SetRegion(i18n.Region{Locale: "fa-IR"})
 	check("۱٬۲۳۴٫۷۵", "۱٬۲۹۰٫۲۵")
-	p.Locale = "en-US"
+	format.Locale = "en-US"
+	current.Set(format)
 	r.Frame()
 	check("1,234.75", "1,290.25")
-	p.FormatValue = func(index int, _ float64) string { return []string{"Lower rate", "Upper rate"}[index] }
+	format.Text = func(index int, _ float64) string { return []string{"Lower rate", "Upper rate"}[index] }
+	current.Set(format)
 	r.Frame()
 	check("Lower rate", "Upper rate")
-	p.FormatValue, p.Format = nil, nil
-	p.Locale = "de-DE"
+	current.Set(SliderValueFormat{Locale: "de-DE"})
 	r.Frame()
 	check("1.234,75", "1.290,25")
-	p.Locale = ""
+	current.Set(SliderValueFormat{})
 	r.Frame()
 	check("1234.75", "1290.25")
 }
@@ -645,10 +661,10 @@ func TestSliderReportsReachableEndpointsForOffStepBounds(t *testing.T) {
 		{name: "continuous", max: 95, gap: 10, low: 40, limit: 85, nextUpperMinimum: 95},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
-			low, high := fixture.low, fixture.max
+			low, high := ui.NewSignal(fixture.low), ui.NewSignal(fixture.max)
 			var committed []SliderChange
-			r := tester(func(c *ui.Context) {
-				RangeSlider(c, &low, &high, SliderProps{
+			r := tester(func() {
+				RangeSlider(low, high, SliderProps{
 					Label: "Budget", Min: fixture.min, Max: fixture.max, Step: fixture.step, MinGap: fixture.gap,
 					OnValueCommitted: func(change SliderChange) { committed = append(committed, change) },
 				})
@@ -656,20 +672,20 @@ func TestSliderReportsReachableEndpointsForOffStepBounds(t *testing.T) {
 			initial := sliderAccess(t, r, "Budget minimum")
 			r.Key(0, ui.KeyTab)
 			r.Key(0, ui.KeyEnd)
-			if low != initial.Max || math.Abs(low-fixture.limit) > 1e-12 {
-				t.Fatalf("End placed the lower thumb at %v, native range advertised %v, want %v", low, initial.Max, fixture.limit)
+			if low.Get() != initial.Max || math.Abs(low.Get()-fixture.limit) > 1e-12 {
+				t.Fatalf("End placed the lower thumb at %v, native range advertised %v, want %v", low.Get(), initial.Max, fixture.limit)
 			}
 			updated := sliderAccess(t, r, "Budget maximum")
 			r.Key(0, ui.KeyTab)
 			r.Key(0, ui.KeyHome)
-			if high != updated.Min || math.Abs(high-fixture.nextUpperMinimum) > 1e-12 {
-				t.Fatalf("Home placed the upper thumb at %v, native range advertised %v, want %v", high, updated.Min, fixture.nextUpperMinimum)
+			if high.Get() != updated.Min || math.Abs(high.Get()-fixture.nextUpperMinimum) > 1e-12 {
+				t.Fatalf("Home placed the upper thumb at %v, native range advertised %v, want %v", high.Get(), updated.Min, fixture.nextUpperMinimum)
 			}
 			r.Key(0, ui.KeyEnd)
-			if high != fixture.max || sliderAccess(t, r, "Budget maximum").Max != high {
-				t.Fatalf("the last thumb lost the configured terminal endpoint: %v", high)
+			if high.Get() != fixture.max || sliderAccess(t, r, "Budget maximum").Max != high.Get() {
+				t.Fatalf("the last thumb lost the configured terminal endpoint: %v", high.Get())
 			}
-			if len(committed) == 0 || committed[0].ThumbIndex != 0 || committed[0].Values[0] != low || committed[0].Reason != SliderChangeKeyboard {
+			if len(committed) == 0 || committed[0].ThumbIndex != 0 || committed[0].Values[0] != low.Get() || committed[0].Reason != SliderChangeKeyboard {
 				t.Fatalf("commits did not preserve the accepted native value: %+v", committed)
 			}
 		})
@@ -677,10 +693,10 @@ func TestSliderReportsReachableEndpointsForOffStepBounds(t *testing.T) {
 }
 
 func TestSliderReachableRangesFollowNeighborEdits(t *testing.T) {
-	values := []float64{.1, .5, .95}
+	values := testSignalValue([]float64{.1, .5, .95})
 	var commits []SliderChange
-	r := tester(func(c *ui.Context) {
-		SliderValues(c, &values, SliderProps{
+	r := tester(func() {
+		SliderValues(values, SliderProps{
 			Min: .1, Max: .95, Step: .2, MinGap: .2,
 			ThumbLabels:      []string{"Low", "Middle", "High"},
 			OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
@@ -695,8 +711,8 @@ func TestSliderReachableRangesFollowNeighborEdits(t *testing.T) {
 		r.Key(0, ui.KeyTab)
 	}
 	r.Key(0, ui.KeyHome)
-	if middle := sliderAccess(t, r, "Middle"); !near(middle.Max, .5) || !near(values[2], .7) || !r.Focused("High") {
-		t.Fatalf("moving the high thumb did not update the middle limit: layout=%v, middle=%+v", values, middle)
+	if middle := sliderAccess(t, r, "Middle"); !near(middle.Max, .5) || !near(values.Get()[2], .7) || !r.Focused("High") {
+		t.Fatalf("moving the high thumb did not update the middle limit: layout=%v, middle=%+v", values.Get(), middle)
 	}
 	r.Key(0, ui.KeyEnd)
 	if maxAfter := sliderAccess(t, r, "Middle").Max; maxAfter != restored {
@@ -704,12 +720,12 @@ func TestSliderReachableRangesFollowNeighborEdits(t *testing.T) {
 	}
 	r.Key(ui.Shift, ui.KeyTab)
 	r.Key(0, ui.KeyEnd)
-	if values[1] != restored || !near(sliderAccess(t, r, "Low").Max, .5) || !near(sliderAccess(t, r, "High").Min, .9) {
-		t.Fatalf("editing the middle thumb did not refresh both adjacent ranges: %v", values)
+	if values.Get()[1] != restored || !near(sliderAccess(t, r, "Low").Max, .5) || !near(sliderAccess(t, r, "High").Min, .9) {
+		t.Fatalf("editing the middle thumb did not refresh both adjacent ranges: %v", values.Get())
 	}
 	r.Advance(200 * time.Millisecond) // Let the focus ring finish before checking idle behavior.
 	r.Key(0, ui.KeyRight)
-	if len(commits) != 3 || !slices.Equal(commits[2].Values, values) || r.FramePending() {
+	if len(commits) != 3 || !slices.Equal(commits[2].Values, values.Get()) || r.FrameRequested() {
 		t.Fatalf("a blocked edit committed again or requested a frame: %+v", commits)
 	}
 }
@@ -717,73 +733,74 @@ func TestSliderReachableRangesFollowNeighborEdits(t *testing.T) {
 func TestSliderOrientationAndRTL(t *testing.T) {
 	for _, vertical := range []bool{false, true} {
 		t.Run(fmt.Sprintf("vertical=%v", vertical), func(t *testing.T) {
-			value := 20.0
-			tt := tester(func(c *ui.Context) {
-				ui.Box(c).Direction(ui.RightToLeft).Children(func() {
-					Slider(c, &value, SliderProps{Label: "Level", Step: 10, Vertical: vertical}).Width(160).Height(160)
+			value := ui.NewSignal(20.0)
+			tt := tester(func() {
+				ui.Box().Direction(ui.RightToLeft).Children(func() {
+					Slider(value, SliderProps{Label: "Level", Step: 10, Vertical: vertical}).Style(s.Width(160), s.Height(160))
 				})
 			})
 			info := sliderAccess(t, tt, "Level")
 			if info.Vertical != vertical || info.Horizontal == vertical {
 				t.Fatalf("orientation metadata = %+v", info)
 			}
-			tt.ClickAt(info.Bounds.X+8, info.Bounds.Y+8)
+			tt.ClickAt(ui.Point{X: info.Bounds.X + 8, Y: info.Bounds.Y + 8})
 			tt.Key(0, ui.KeyRight)
 			want := 10.0
 			if vertical {
 				want = 30
 			}
-			if value != want {
-				t.Fatalf("RTL Right = %v, want %v", value, want)
+			if value.Get() != want {
+				t.Fatalf("RTL Right = %v, want %v", value.Get(), want)
 			}
 			tt.Key(0, ui.KeyUp)
-			if value != want+10 {
-				t.Fatalf("Up did not increase: %v", value)
+			if value.Get() != want+10 {
+				t.Fatalf("Up did not increase: %v", value.Get())
 			}
 			group, _ := tt.AccessByRole(ui.RoleGroup, "Level")
 			if vertical {
-				tt.ClickAt(group.Bounds.X+group.Bounds.W/2, group.Bounds.Y)
+				tt.ClickAt(ui.Point{X: group.Bounds.X + group.Bounds.W/2, Y: group.Bounds.Y})
 			} else {
-				tt.ClickAt(group.Bounds.X, group.Bounds.Y+group.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: group.Bounds.X, Y: group.Bounds.Y + group.Bounds.H/2})
 			}
-			if value != 100 {
-				t.Fatalf("high endpoint pointer = %v", value)
+			if value.Get() != 100 {
+				t.Fatalf("high endpoint pointer = %v", value.Get())
 			}
 		})
 	}
 }
 
 func TestSliderConstraintsNormalizationAndDisabled(t *testing.T) {
-	values, changes := []float64{95, -10, math.NaN()}, 0
-	disabled := false
-	p := SliderProps{Label: "Values", Min: 100, Max: 0, Step: 10, MinGap: 15}
-	tt := tester(func(c *ui.Context) {
-		p.Disabled = disabled
-		if SliderValues(c, &values, p).Width(240).Changed() {
+	values, changes := testSignalValue([]float64{95, -10, math.NaN()}), 0
+	disabled := ui.NewSignal(false)
+	limits := ui.NewSignal(SliderLimits{Min: 100, Max: 0, Step: 10, MinGap: 15})
+	p := SliderProps{Label: "Values", LimitsSource: limits.Get, DisabledSource: disabled.Get}
+	tt := tester(func() {
+		SliderValues(values, p).Style(s.Width(240)).OnChange(func() {
 			changes++
-		}
+		})
 	})
-	if !slices.Equal(values, []float64{0, 20, 100}) || changes != 0 {
-		t.Fatalf("external normalization = %v, changes=%d", values, changes)
+	if !slices.Equal(values.Get(), []float64{0, 20, 100}) || changes != 0 {
+		t.Fatalf("external normalization = %v, changes=%d", values.Get(), changes)
 	}
 	first := sliderAccess(t, tt, "Values Thumb 1")
-	tt.ClickAt(first.Bounds.X+8, first.Bounds.Y+8)
+	tt.ClickAt(ui.Point{X: first.Bounds.X + 8, Y: first.Bounds.Y + 8})
 	tt.Key(0, ui.KeyEnd)
-	if values[0] != 0 || changes != 0 {
-		t.Fatalf("blocked thumb generated a change: %v, %d", values, changes)
+	if values.Get()[0] != 0 || changes != 0 {
+		t.Fatalf("blocked thumb generated a change: %v, %d", values.Get(), changes)
 	}
-	disabled = true
+	disabled.Set(true)
 	tt.Frame()
 	last := sliderAccess(t, tt, "Values Thumb 3")
 	if !last.Disabled {
 		t.Fatal("disabled state missing from native thumb")
 	}
-	tt.ClickAt(last.Bounds.X+8, last.Bounds.Y+8)
+	tt.ClickAt(ui.Point{X: last.Bounds.X + 8, Y: last.Bounds.Y + 8})
 	tt.Key(0, ui.KeyHome)
-	if !slices.Equal(values, []float64{0, 20, 100}) {
-		t.Fatalf("disabled slider changed %v", values)
+	if !slices.Equal(values.Get(), []float64{0, 20, 100}) {
+		t.Fatalf("disabled slider changed %v", values.Get())
 	}
-	disabled, p.MinGap = false, 60
+	disabled.Set(false)
+	limits.Update(func(current SliderLimits) SliderLimits { current.MinGap = 60; return current })
 	tt.Frame()
 	if group, _ := tt.AccessByRole(ui.RoleGroup, "Values"); !group.Invalid || !group.Disabled {
 		t.Fatalf("impossible minimum gap not reported: %+v", group)
@@ -791,13 +808,13 @@ func TestSliderConstraintsNormalizationAndDisabled(t *testing.T) {
 
 	// The source disabled treatment is one half-opacity layer for both track
 	// and thumb. Native Disabled still blocks input, including inheritance.
-	level, explicit, inherited := 50., false, false
-	imageTester := ui.NewTester(func(c *ui.Context) {
+	level, explicit, inherited := ui.NewSignal(50.), ui.NewSignal(false), ui.NewSignal(false)
+	imageTester := ui.NewTester(func() {
 		tokens := theme.Preset("blue", false)
-		tokens.Background, tokens.Primary, tokens.Muted = ui.RGB(0, 0, 0), ui.RGB(255, 255, 255), ui.RGB(0, 0, 0)
-		theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
-			ui.Column(c).Disabled(inherited).Children(func() {
-				Slider(c, &level, SliderProps{Label: "Disabled pixels", Step: 1, Disabled: explicit}).Width(240)
+		tokens.Background, tokens.Primary, tokens.Muted = s.RGB(0, 0, 0), s.RGB(255, 255, 255), s.RGB(0, 0, 0)
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+			ui.Column().Disabled(inherited).Children(func() {
+				Slider(level, SliderProps{Label: "Disabled pixels", Step: 1, DisabledSource: explicit.Get}).Style(s.Width(240))
 			})
 		})
 	}, 280, 80)
@@ -811,24 +828,25 @@ func TestSliderConstraintsNormalizationAndDisabled(t *testing.T) {
 		for name, x := range map[string]float32{"track": group.Bounds.X + 40, "thumb": group.Bounds.X + 120} {
 			p := color.NRGBAModel.Convert(image.At(int(x), int(group.Bounds.Y+group.Bounds.H/2))).(color.NRGBA)
 			if p.R != want || p.G != want || p.B != want || p.A != 255 {
-				t.Fatalf("%s explicit=%v inherited=%v pixel=%v want=%d", name, explicit, inherited, p, want)
+				t.Fatalf("%s explicit=%v inherited=%v pixel=%v want=%d", name, explicit.Get(), inherited.Get(), p, want)
 			}
 		}
 	}
 	pixels(255)
-	explicit = true
+	explicit.Set(true)
 	imageTester.Frame()
 	pixels(128)
-	explicit, inherited = false, true
+	explicit.Set(false)
+	inherited.Set(true)
 	imageTester.Frame()
 	pixels(128)
 	thumb := sliderAccess(t, imageTester, "Disabled pixels")
 	if !thumb.Disabled {
 		t.Fatal("the ancestor disabled state did not reach the native thumb")
 	}
-	imageTester.ClickAt(thumb.Bounds.X+8, thumb.Bounds.Y+8)
+	imageTester.ClickAt(ui.Point{X: thumb.Bounds.X + 8, Y: thumb.Bounds.Y + 8})
 	imageTester.Key(0, ui.KeyRight)
-	if level != 50 {
+	if level.Get() != 50 {
 		t.Fatal("an ancestor disabled slider accepted pointer or keyboard input")
 	}
 }
@@ -839,9 +857,9 @@ func TestSliderFiniteMetadataEmptyAndConstant(t *testing.T) {
 		{Min: 3, Max: 3}, {Min: -math.MaxFloat64, Max: math.MaxFloat64},
 		{Step: math.Inf(1)},
 	} {
-		value := math.Inf(1)
+		value := ui.NewSignal(math.Inf(1))
 		p.Label = "Finite"
-		tt := tester(func(c *ui.Context) { Slider(c, &value, p).Width(240) })
+		tt := tester(func() { Slider(value, p).Style(s.Width(240)) })
 		info := sliderAccess(t, tt, "Finite")
 		for _, v := range []float64{info.Min, info.Max, info.Now, info.Step} {
 			if !finite(v) {
@@ -849,10 +867,10 @@ func TestSliderFiniteMetadataEmptyAndConstant(t *testing.T) {
 			}
 		}
 	}
-	values := []float64{}
-	tt := tester(func(c *ui.Context) {
-		SliderValues(c, &values, SliderProps{Label: "Empty"}).Width(240)
-		Slider(c, nil, SliderProps{Label: "Nil"}).Width(240)
+	values := testSignalValue([]float64{})
+	tt := tester(func() {
+		SliderValues(values, SliderProps{Label: "Empty"}).Style(s.Width(240))
+		Slider(nil, SliderProps{Label: "Nil"}).Style(s.Width(240))
 	})
 	for _, label := range []string{"Empty", "Nil"} {
 		if info, ok := tt.AccessByRole(ui.RoleGroup, label); !ok || !info.Disabled {
@@ -862,20 +880,20 @@ func TestSliderFiniteMetadataEmptyAndConstant(t *testing.T) {
 }
 
 func TestSliderDecimalStepsAndHugeRange(t *testing.T) {
-	values := []float64{0, .3, .6}
-	tt := tester(func(c *ui.Context) {
-		SliderValues(c, &values, SliderProps{Label: "Decimal", Max: 1, Step: .1, MinStepsBetweenValues: 3}).Width(240)
+	values := testSignalValue([]float64{0, .3, .6})
+	tt := tester(func() {
+		SliderValues(values, SliderProps{Label: "Decimal", Max: 1, Step: .1, MinStepsBetweenValues: 3}).Style(s.Width(240))
 	})
 	info := sliderAccess(t, tt, "Decimal Thumb 2")
-	if math.Abs(values[1]-.3) > 1e-15 || math.Abs(info.Min-.3) > 1e-15 {
-		t.Fatalf("three decimal steps became a larger gap: %v, %+v", values, info)
+	if math.Abs(values.Get()[1]-.3) > 1e-15 || math.Abs(info.Min-.3) > 1e-15 {
+		t.Fatalf("three decimal steps became a larger gap: %v, %+v", values.Get(), info)
 	}
-	values = []float64{-math.MaxFloat64, 0, math.MaxFloat64}
-	tt = tester(func(c *ui.Context) {
-		SliderValues(c, &values, SliderProps{Label: "Huge", Min: -math.MaxFloat64, Max: math.MaxFloat64, MinGap: math.MaxFloat64}).Width(240)
+	values = testSignalValue([]float64{-math.MaxFloat64, 0, math.MaxFloat64})
+	tt = tester(func() {
+		SliderValues(values, SliderProps{Label: "Huge", Min: -math.MaxFloat64, Max: math.MaxFloat64, MinGap: math.MaxFloat64}).Style(s.Width(240))
 	})
-	if !slices.Equal(values, []float64{-math.MaxFloat64, 0, math.MaxFloat64}) {
-		t.Fatalf("finite extreme endpoints overflowed normalization: %v", values)
+	if !slices.Equal(values.Get(), []float64{-math.MaxFloat64, 0, math.MaxFloat64}) {
+		t.Fatalf("finite extreme endpoints overflowed normalization: %v", values.Get())
 	}
 	for _, label := range []string{"Huge Thumb 1", "Huge Thumb 2", "Huge Thumb 3"} {
 		info := sliderAccess(t, tt, label)

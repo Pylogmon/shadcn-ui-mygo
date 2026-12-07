@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -16,22 +17,27 @@ import (
 
 type comboFlowSurface struct {
 	spec                Spec
-	view                func(*ui.Context)
+	view                func()
 	closed              func()
 	dismiss             func() bool
 	tester              *ui.Tester
 	invalidates, closes int
 }
 
-func (s *comboFlowSurface) SetAnchor(r ui.Rect)              { s.spec.Anchor = r }
-func (s *comboFlowSurface) Invalidate()                      { s.invalidates++ }
-func (s *comboFlowSurface) Close()                           { s.closes++ }
+func (s *comboFlowSurface) SetAnchor(r ui.Rect) { s.spec.Anchor = r }
+func (s *comboFlowSurface) Invalidate()         { s.invalidates++ }
+func (s *comboFlowSurface) Close() {
+	if s.closes == 0 {
+		s.closes++
+		s.closed()
+	}
+}
 func (s *comboFlowSurface) SetDismissHandler(fn func() bool) { s.dismiss = fn }
 func (s *comboFlowSurface) outside() bool {
 	if s.dismiss != nil && s.dismiss() {
 		return false
 	}
-	s.closed()
+	s.Close()
 	return true
 }
 
@@ -40,14 +46,14 @@ type comboFlowBackend struct {
 	invalidates int
 }
 
-func (b *comboFlowBackend) Open(spec Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *comboFlowBackend) Open(spec Spec, view func(), closed func()) (Surface, error) {
 	s := &comboFlowSurface{spec: spec, view: view, closed: closed}
 	b.surfaces = append(b.surfaces, s)
 	return s, nil
 }
 func (b *comboFlowBackend) InvalidateParent() { b.invalidates++ }
 
-func comboFlowAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func comboFlowAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, name)
 	if !ok {
@@ -59,7 +65,7 @@ func comboFlowAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.A
 func TestHostedComboboxReadOnlyTriggerKeepsFocusAndExposesSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		draw func(*ui.Context, *Host, string, *control.ComboboxState[string], ComboboxProps, ComboboxView[string]) (ui.Element, error)
+		draw func(*Host, string, *ui.Signal[control.ComboboxState[string]], ComboboxProps, ComboboxView[string]) (ui.Element, error)
 	}{
 		{"styled", Combobox[string]},
 		{"platform", NativeCombobox[string]},
@@ -67,19 +73,18 @@ func TestHostedComboboxReadOnlyTriggerKeepsFocusAndExposesSelection(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			backend := &comboFlowBackend{}
 			host := NewHostWithBackend(backend)
-			state := control.ComboboxState[string]{Value: control.ComboboxSelection[string]{Value: "Go", Valid: true}}
-			readOnly := true
-			r := ui.NewTester(func(c *ui.Context) {
-				host.BeginFrame()
-				defer host.EndFrame()
-				ui.Button(c, "Before")
-				_, err := tc.draw(c, host, "language", &state, ComboboxProps{Label: "Language"}, func(*ui.Context) control.ComboboxRootProps[string] {
-					return control.ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: control.ComboboxStringAdapter(), ReadOnly: readOnly}
+			state := testSignalValue(control.ComboboxState[string]{Value: control.ComboboxSelection[string]{Value: "Go", Valid: true}})
+			readOnly := ui.NewSignal(true)
+			r := ui.NewTester(func() {
+
+				ui.Button("Before")
+				_, err := tc.draw(host, "language", state, ComboboxProps{Label: "Language"}, func() control.ComboboxRootProps[string] {
+					return control.ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: control.ComboboxStringAdapter(), ReadOnly: readOnly.Get()}
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
-				ui.Button(c, "After")
+				ui.Button("After")
 			}, 330, 220)
 			r.Key(0, ui.KeyTab)
 			r.Key(0, ui.KeyTab)
@@ -87,24 +92,28 @@ func TestHostedComboboxReadOnlyTriggerKeepsFocusAndExposesSelection(t *testing.T
 			if !trigger.Focused || trigger.Disabled || !trigger.ReadOnly || trigger.Value != "Go" {
 				t.Errorf("read-only trigger AX state: %+v", trigger)
 			}
-			r.TypeKey(0, ui.KeyR, "r")
+			r.Key(0, ui.KeyR)
+			r.Type("r")
 			r.Key(0, ui.KeyDown)
 			r.Key(0, ui.KeyEnter)
 			if err := r.Click("Language"); err != nil {
 				t.Fatal(err)
 			}
-			if state.Open || len(backend.surfaces) != 0 || state.Value.Value != "Go" {
+			if state.Get().Open || len(backend.surfaces) != 0 || state.Get().Value.Value != "Go" {
 				t.Fatal("read-only trigger opened or changed its selection")
 			}
-			readOnly = false
-			state.Value.Value = "Rust"
+			readOnly.Set(false)
+			state.Update(func(value control.ComboboxState[string]) control.ComboboxState[string] {
+				value.Value.Value = "Rust"
+				return value
+			})
 			r.Frame()
 			trigger = comboFlowAccess(t, r, ui.RoleComboBox, "Language")
 			if trigger.Value != "Rust" || trigger.ReadOnly || !trigger.Focused {
 				t.Errorf("programmatic update lost focus or left stale AX state: %+v", trigger)
 			}
 			r.Key(0, ui.KeyDown)
-			if !state.Open || len(backend.surfaces) != 1 {
+			if !state.Get().Open || len(backend.surfaces) != 1 {
 				t.Fatal("editing was not restored when read-only turned off")
 			}
 		})
@@ -124,29 +133,29 @@ func TestHostedComboboxCanceledTabKeepsTheFocusedChild(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			backend := &comboFlowBackend{}
 			host := NewHostWithBackend(backend)
-			state := control.ComboboxState[string]{}
-			var before, after ui.Handle
+			state := testSignalValue(control.ComboboxState[string]{})
+			var before, after ui.Element
 			var transfers []bool
 			closes, cancel := 0, true
 			var selection [2]int
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				host.BeginFrame()
-				defer host.EndFrame()
-				ui.Column(c).Children(func() {
-					ui.Button(c, "Before").Bind(&before)
+
+				ui.Column().Children(func() {
+					ui.Button("Before").Ref(&before)
 					draw := ComboboxWith[string]
 					if tc.native {
 						draw = NativeComboboxWith[string]
 					}
-					_, err := draw(c, host, "language", &state, ComboboxProps{Label: "Language", OnTab: func(backward bool) {
+					_, err := draw(host, "language", state, ComboboxProps{Label: "Language", OnTab: func(backward bool) {
 						transfers = append(transfers, backward)
 						if backward {
-							before.Focus(c)
+							before.Focus()
 						} else {
-							after.Focus(c)
+							after.Focus()
 						}
-					}}, func(*ui.Context) control.ComboboxRootProps[string] {
+					}}, func() control.ComboboxRootProps[string] {
 						return control.ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: control.ComboboxStringAdapter(),
 							OnOpenChange: func(open bool, e *control.ComboboxChange) {
 								if !open {
@@ -157,16 +166,16 @@ func TestHostedComboboxCanceledTabKeepsTheFocusedChild(t *testing.T) {
 								}
 							},
 						}
-					}, ComboboxSlots[string]{Popup: func(c *ui.Context, b *control.ComboboxScope[string], search control.ComboboxInputProps) control.ComboboxInputParts {
-						input := b.Input(c, search)
-						selection[0], selection[1] = input.Editor.TextSelection()
-						ui.Button(c, "Popup action")
+					}, ComboboxSlots[string]{Popup: func(b *control.ComboboxScope[string], search control.ComboboxInputProps) control.ComboboxInputParts {
+						input := b.Input(search)
+						selection[0], selection[1] = input.TextInput.TextSelection()
+						ui.Button("Popup action")
 						return input
 					}})
 					if err != nil {
 						t.Fatal(err)
 					}
-					ui.Button(c, "After").Bind(&after)
+					ui.Button("After").Ref(&after)
 				})
 			}, 280, 180)
 			if err := parent.Click("Language"); err != nil || len(backend.surfaces) != 1 {
@@ -182,13 +191,13 @@ func TestHostedComboboxCanceledTabKeepsTheFocusedChild(t *testing.T) {
 				}
 			}
 			wantSelection := selection
-			if !child.Focused(tc.focusedChild) || state.Query != "Rust" {
-				t.Fatalf("invalid starting focus or query: query=%q tree=%v", state.Query, child.AccessAll())
+			if !child.Focused(tc.focusedChild) || state.Get().Query != "Rust" {
+				t.Fatalf("invalid starting focus or query: query=%q tree=%v", state.Get().Query, child.AccessAll())
 			}
 			child.Key(tc.modifiers, ui.KeyTab)
 			parent.Frame()
-			if !state.Open || closes != 1 || len(transfers) != 0 || surface.closes != 0 || !child.Focused(tc.focusedChild) || state.Query != "Rust" || selection != wantSelection {
-				t.Errorf("canceled Tab lost child input state: open=%t closes=%d transfers=%v focused=%t query=%q selection=%v", state.Open, closes, transfers, child.Focused(tc.focusedChild), state.Query, selection)
+			if !state.Get().Open || closes != 1 || len(transfers) != 0 || surface.closes != 0 || !child.Focused(tc.focusedChild) || state.Get().Query != "Rust" || selection != wantSelection {
+				t.Errorf("canceled Tab lost child input state: open=%t closes=%d transfers=%v focused=%t query=%q selection=%v", state.Get().Open, closes, transfers, child.Focused(tc.focusedChild), state.Get().Query, selection)
 			}
 			cancel = false
 			child.Key(tc.modifiers, ui.KeyTab)
@@ -198,8 +207,8 @@ func TestHostedComboboxCanceledTabKeepsTheFocusedChild(t *testing.T) {
 			if backward {
 				focus = "Before"
 			}
-			if state.Open || closes != 2 || !slices.Equal(transfers, []bool{backward}) || !parent.Focused(focus) || state.Query != "" || surface.closes != 1 {
-				t.Errorf("accepted Tab did not transfer once: state=%+v closes=%d transfers=%v parent focus=%t", state, closes, transfers, parent.Focused(focus))
+			if state.Get().Open || closes != 2 || !slices.Equal(transfers, []bool{backward}) || !parent.Focused(focus) || state.Get().Query != "" || surface.closes != 1 {
+				t.Errorf("accepted Tab did not transfer once: state=%+v closes=%d transfers=%v parent focus=%t", state.Get(), closes, transfers, parent.Focused(focus))
 			}
 		})
 	}
@@ -212,32 +221,35 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 		Code, Label string
 		Disabled    bool
 	}
-	items := []country{{"go", "Go", false}, {"gio", "Gio", false}, {"kr", "South Korea", false}, {"blocked", "Unavailable", true}, {"tr", "Istanbul", false}}
-	state := control.ComboboxState[country]{}
+	initialItems := []country{{"go", "Go", false}, {"gio", "Gio", false}, {"kr", "South Korea", false}, {"blocked", "Unavailable", true}, {"tr", "Istanbul", false}}
+	state := testSignalValue(control.ComboboxState[country]{})
 	b := &comboFlowBackend{}
 	h := NewHostWithBackend(b)
-	native, multiple, rejectValue, rejectQuery, rejectClose := false, false, false, false, false
+	native, multiple := ui.NewSignal(false), ui.NewSignal(false)
+	rejectValue, rejectQuery, rejectClose := false, false, false
 	reduced := true
-	locale, customFilter := "en", true
-	version, seenVersion, changes, changedReturns, opens, closes := 1, 0, 0, 0, 0, 0
+	locale, customFilter := ui.NewSignal("en"), ui.NewSignal(true)
+	version := ui.NewSignal(1)
+	seenVersion, changes, changedReturns, opens, closes := 0, 0, 0, 0, 0
 	var queryEvents []string
 	var completions []bool
-	var search, afterHandle ui.Handle
+	var search, afterHandle ui.Element
+	var searchEditor *ui.TextInputElement
 	var anchor ui.Element
 	var selection [2]int
 	var providerFont string
 	var popupErr error
 	var parentHasChildEditor bool
-	view := func(current *ui.Context) control.ComboboxRootProps[country] {
-		stamp := version
-		providerFont = current.Theme().Font
+	items := ui.NewSignalFunc(initialItems, slices.Equal)
+	view := func() control.ComboboxRootProps[country] {
+		stamp := version.Get()
 		var filter func(country, string) bool
-		if customFilter {
+		if customFilter.Get() {
 			filter = func(v country, q string) bool { return strings.Contains(v.Code, strings.ToLower(q)) }
 		}
-		return control.ComboboxRootProps[country]{Items: items, Multiple: multiple, QueryControlled: true, AutoHighlight: control.ComboboxHighlightOnInput,
+		return control.ComboboxRootProps[country]{Items: items.Get(), Multiple: multiple.Get(), QueryControlled: true, AutoHighlight: control.ComboboxHighlightOnInput,
 			Adapter: control.ComboboxAdapter[country]{Key: func(v country) string { return v.Code }, Label: func(v country) string { return v.Label }, Disabled: func(v country) bool { return v.Disabled }},
-			Filter:  filter, Locale: locale,
+			Filter:  filter, Locale: locale.Get(),
 			OnQueryChange: func(q string, event *control.ComboboxChange) {
 				queryEvents = append(queryEvents, q)
 				if rejectQuery {
@@ -271,26 +283,26 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 			OnOpenChangeComplete: func(open bool) { completions = append(completions, open) },
 		}
 	}
-	after := ""
-	parent := ui.NewTester(func(c *ui.Context) {
+	after := ui.NewSignal("")
+	parent := ui.NewTester(func() {
+		c := ui.Current()
 		if reduced {
 			c.DisableAnimations()
 		}
 		fonts := theme.FontRoles{Body: "monospace", Heading: "Georgia"}
-		theme.FontScope(c, fonts).Fill().Padding(16).Gap(8).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			p := ComboboxProps{Label: "Country", Placeholder: "Choose country", SearchHandle: &search, ShowClear: true, OnTab: func(bool) { afterHandle.Focus(c) }}
-			if native {
-				anchor, popupErr = NativeCombobox(c, h, "country", &state, p, view)
-			} else {
-				anchor, popupErr = Combobox(c, h, "country", &state, p, view)
-			}
-			if anchor.Changed() {
-				changedReturns++
-			}
-			control.Input(c, &after, control.InputProps{Label: "After", Handle: &afterHandle})
-			parentHasChildEditor = c.Resolve(search).Valid()
+		theme.FontScope(fonts).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8)).Children(func() {
+
+			ui.DynamicOn(native.Get, func(platform bool) {
+				p := ComboboxProps{Label: "Country", Placeholder: "Choose country", SearchHandle: &search, ShowClear: true, OnTab: func(bool) { afterHandle.Focus() }}
+				if platform {
+					anchor, popupErr = NativeCombobox(h, "country-native", state, p, view)
+				} else {
+					anchor, popupErr = Combobox(h, "country", state, p, view)
+				}
+				anchor.OnChange(func() { changedReturns++ })
+			})
+			control.Input(after, control.InputProps{Label: "After", Handle: &afterHandle})
+			parentHasChildEditor = (search).Valid()
 		})
 	}, 260, 160)
 	snapshot := func(name string, current *ui.Tester) {
@@ -318,21 +330,23 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 			t.Fatal(err)
 		}
 		parent.Frame()
-		if popupErr != nil || !state.Open || len(b.surfaces) == 0 {
-			t.Fatalf("open=%v err=%v surfaces=%d", state.Open, popupErr, len(b.surfaces))
+		if popupErr != nil || !state.Get().Open || len(b.surfaces) == 0 {
+			t.Fatalf("open=%v err=%v surfaces=%d", state.Get().Open, popupErr, len(b.surfaces))
 		}
 		s := b.surfaces[len(b.surfaces)-1]
 		platform := *ui.LightTheme()
 		platform.Font = "Georgia"
 		platform.FontSize = 19
 		platform.Spacing = 5
-		s.tester = ui.NewTester(func(c *ui.Context) {
+		s.tester = ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(&platform)
-			s.view(c)
-			if editor := c.Resolve(search); editor.Valid() {
+			s.view()
+			providerFont = ui.Current().Theme().Font
+			if editor := searchEditor; editor != nil && editor.Valid() {
 				selection[0], selection[1] = editor.TextSelection()
 			}
-		}, s.spec.Width, s.spec.MaxHeight)
+		}, float32(s.spec.Width), float32(s.spec.MaxHeight))
 		return s
 	}
 	s := open()
@@ -347,32 +361,32 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	}
 	// IME preedit never executes the custom filter or chooses an option.
 	child.Compose("kr", 2)
-	if state.Value.Valid || len(queryEvents) != 0 || !child.HasText("Go") {
+	if state.Get().Value.Valid || len(queryEvents) != 0 || !child.HasText("Go") {
 		t.Fatal("preedit was published as a query or selection")
 	}
 	child.Key(0, ui.KeyEnter)
-	if state.Value.Valid || state.Query != "" {
+	if state.Get().Value.Valid || state.Get().Query != "" {
 		t.Fatal("candidate-confirming Enter published a query or selected an option")
 	}
 	// The platform commits the marked text separately from the Enter key.
 	child.Type("kr")
-	if state.Query != "kr" || !child.HasText("South Korea") || child.HasText("Gio") {
-		t.Fatalf("committed query did not use the child filter: query=%q visible=%v", state.Query, child.Texts())
+	if state.Get().Query != "kr" || !child.HasText("South Korea") || child.HasText("Gio") {
+		t.Fatalf("committed query did not use the child filter: query=%q visible=%v", state.Get().Query, child.Texts())
 	}
 	rejectQuery = true
 	child.Key(ui.Cmd, ui.KeyA)
 	child.Type("deny")
-	if state.Query != "kr" || comboFlowAccess(t, child, ui.RoleComboBox, "Country search").Value != "kr" {
+	if state.Get().Query != "kr" || comboFlowAccess(t, child, ui.RoleComboBox, "Country search").Value != "kr" {
 		t.Fatal("query cancellation lost the current editor/controlled value")
 	}
 	rejectQuery = false
-	version = 2
+	version.Set(2)
 	child.Frame()
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
 	parent.Frame()
-	if !state.Value.Valid || state.Value.Value.Code != "kr" || state.Open || seenVersion != 2 || changes != 1 || changedReturns != 1 || !parent.Focused("Country") || state.Query != "" {
-		t.Fatalf("typed commit/current callback/focus: state%+v version%d changes%d returns%d focused%v", state, seenVersion, changes, changedReturns, parent.AccessAll())
+	if !state.Get().Value.Valid || state.Get().Value.Value.Code != "kr" || state.Get().Open || seenVersion != 2 || changes != 1 || changedReturns != 1 || !parent.Focused("Country") || state.Get().Query != "" {
+		t.Fatalf("typed commit/current callback/focus: state%+v version%d changes%d returns%d focused%v", state.Get(), seenVersion, changes, changedReturns, parent.AccessAll())
 	}
 	// Metadata changes refresh the same native child. Outside cancellation must
 	// keep its actual editor instance and selection, not close and rebuild it.
@@ -387,13 +401,15 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	}
 	parent.Frame()
 	child.Frame()
-	if !state.Open || s.closes != 0 || b.surfaces[len(b.surfaces)-1] != s || selection != before {
+	if !state.Get().Open || s.closes != 0 || b.surfaces[len(b.surfaces)-1] != s || selection != before {
 		t.Fatal("canceled outside dismissal destroyed the child or its native selection")
 	}
-	items = append(items, country{"gr", "Greece", false})
+	items.Update(func(current []country) []country {
+		return append(slices.Clone(current), country{"gr", "Greece", false})
+	})
 	parent.Frame()
-	if s.invalidates == 0 {
-		t.Fatal("external collection change did not invalidate the existing child")
+	if !child.FrameRequested() {
+		t.Fatal("external collection change did not wake the existing child")
 	}
 	child.Frame()
 	if !child.HasText("Greece") {
@@ -402,20 +418,22 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	rejectClose = false
 	s.outside()
 	parent.Frame()
-	if state.Open || s.closes != 1 || !parent.Focused("Country") {
+	if state.Get().Open || s.closes != 1 || !parent.Focused("Country") {
 		t.Fatal("accepted outside dismissal did not use the host close/focus lifecycle")
 	}
 	// Native is a plain platform-themed Flyout, not a static OS menu. Multiple
 	// selection reuses the same typed state and current cancellation handlers.
-	native, multiple = true, true
-	locale, customFilter = "tr", false
+	multiple.Set(true)
+	native.Set(true)
+	locale.Set("tr")
+	customFilter.Set(false)
 	parent.Frame()
 	s = open()
 	child = s.tester
 	if providerFont != "Georgia" || s.spec.SystemPopover || !s.spec.Focusable {
 		t.Fatal("Native did not retain the child's own platform theme in a plain editable Flyout")
 	}
-	nativeList := comboFlowAccess(t, child, ui.RoleListBox, "Country options")
+	nativeList := comboFlowAccess(t, child, ui.RoleList, "Country options")
 	if !nativeList.Multiselectable {
 		t.Fatal("native child lost multiple-list semantics")
 	}
@@ -427,34 +445,34 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	if !child.HasText("Istanbul") {
 		t.Fatal("native search lost the provider's Turkish locale")
 	}
-	locale = "en"
+	locale.Set("en")
 	parent.Frame()
 	child.Frame()
 	if child.HasText("Istanbul") || !child.HasText("No items found.") {
 		t.Fatal("external locale change did not refresh the same native child")
 	}
-	locale, customFilter = "tr", true
+	locale.Set("tr")
+	customFilter.Set(true)
 	parent.Frame()
 	child.Frame()
 	child.Key(ui.Cmd, ui.KeyA)
 	child.Type("gio")
 	rejectValue = true
 	child.Key(0, ui.KeyEnter)
-	if len(state.Values) != 0 {
-		t.Fatal("canceled typed multiple change mutated application values")
+	if len(state.Get().Values) != 0 || !state.Get().Open || state.Get().Query != "gio" {
+		t.Fatal("canceled typed multiple change mutated the selection or discarded the editable query")
 	}
 	rejectValue = false
-	child.Type("gio")
 	child.Key(0, ui.KeyEnter)
-	if !slices.ContainsFunc(state.Values, func(v country) bool { return v.Code == "gio" }) || !state.Open {
-		t.Fatalf("native multi selection was not a real editable typed collection: %+v", state)
+	if !slices.ContainsFunc(state.Get().Values, func(v country) bool { return v.Code == "gio" }) || !state.Get().Open {
+		t.Fatalf("native multi selection was not a real editable typed collection: %+v", state.Get())
 	}
 	parent.Frame()
 	child.Key(0, ui.KeyTab)
 	parent.Frame()
 	parent.Frame()
-	if state.Open || !parent.Focused("After") {
-		t.Fatalf("cross-window Tab did not use the explicit adjacent Handle: open%v AX%v", state.Open, parent.AccessAll())
+	if state.Get().Open || !parent.Focused("After") {
+		t.Fatalf("cross-window Tab did not use the explicit adjacent Handle: open%v AX%v", state.Get().Open, parent.AccessAll())
 	}
 	parent.Frame()
 	if popupErr != nil || changedReturns != 2 || closes < 3 {
@@ -463,7 +481,9 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	// The same workflow also accepts an outside close with motion enabled.
 	// Repeated gestures during its exit cannot replace Host completion or emit
 	// another close transaction when the retained surface is finally released.
-	native, multiple, reduced = false, false, false
+	native.Set(false)
+	multiple.Set(false)
+	reduced = false
 	parent.Frame()
 	s = open()
 	child = s.tester
@@ -476,7 +496,7 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 		t.Fatal("outside close escaped the current-handler transaction")
 	}
 	parent.Frame()
-	if state.Open || !h.IsPresent("country") || !h.entries["country"].closing || s.closes != 0 {
+	if state.Get().Open || !h.IsPresent("country") || !h.entries["country"].closing || s.closes != 0 {
 		t.Fatal("accepted close skipped the Host's retained exit")
 	}
 	child.Frame()
@@ -493,7 +513,7 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	if s.closes != 1 || h.IsPresent("country") || !parent.Focused("Country") || closes != closeBefore+1 || len(completions) != completeBefore+1 || completions[len(completions)-1] {
 		t.Fatalf("exit completion was replaced/duplicated: closes%d/%d completion%v surface%d present%v", closes, closeBefore, completions, s.closes, h.IsPresent("country"))
 	}
-	if state.Query != "g" || len(queryEvents) != queryBefore+1 || queryEvents[len(queryEvents)-1] != "" {
+	if state.Get().Query != "g" || len(queryEvents) != queryBefore+1 || queryEvents[len(queryEvents)-1] != "" {
 		t.Fatal("host close cleanup lost cancellation or published the same query cleanup twice")
 	}
 }

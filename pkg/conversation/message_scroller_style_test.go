@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -18,34 +19,34 @@ func TestMessageScrollerCompoundNativeFontInheritancePixelsAndVegaGap(t *testing
 			t.Run(fmt.Sprintf("%v/%s", dark, family), func(t *testing.T) {
 				render := func(reference bool) *ui.Tester {
 					var s MessageScrollerState
-					return ui.NewTesterWith(func(c *ui.Context) {
+					return ui.NewTesterWith(func() {
 						tokens := theme.Light()
 						if dark {
 							tokens = theme.Dark()
 						}
-						theme.Scope(c, tokens).Fill().Background(tokens.Background).Font(family).FontSize(22).FontWeight(700).LineHeight(1.6).TextColor(ui.RGB(30, 110, 150)).Children(func() {
-							items := func(c *ui.Context) {
+						theme.Scope(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tokens.Background), style.Font(family), style.FontSize(22), style.FontWeight(700), style.LineHeight(1.6), style.TextColor(style.RGB(30, 110, 150))).Children(func() {
+							items := func() {
 								for _, text := range []string{"MMMM inherited native text", "Second message"} {
 									if reference {
-										ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Children(func() { ui.Text(c, text) })
+										ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true)).Children(func() { ui.Text(text) })
 									} else {
-										MessageScrollerItem(c, MessageScrollerItemProps{ID: text}, func(c *ui.Context) { ui.Text(c, text) })
+										MessageScrollerItem(&s, MessageScrollerItemProps{ID: text}, func() { ui.Text(text) })
 									}
 								}
 							}
 							if reference {
-								ui.Column(c).Fill().MinWidth(0).MinHeight(0).Clip().Children(func() {
-									ui.Scroll(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
-										ui.Column(c).FillWidth().MinWidth(0).MinHeightPercent(100).Shrink(0).Gap(32).Children(func() { items(c) })
+								ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
+									ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+										ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(style.Percent(100)), style.NoShrink(true), style.Gap(32)).Children(func() { items() })
 									})
 								})
 							} else {
-								MessageScrollerWith(c, &s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
-									MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) { MessageScrollerContent(c, MessageScrollerContentProps{}, items) })
+								MessageScrollerWith(&s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func() {
+									MessageScrollerViewport(&s, MessageScrollerViewportProps{}, func() { MessageScrollerContent(&s, MessageScrollerContentProps{}, items) })
 								})
 							}
 						})
-					}, 460, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					}, 460, 220, ui.TesterOptions{ReduceMotion: true})
 				}
 				actual, reference := render(false), render(true)
 				if !bytes.Equal(actual.Image().Pix, reference.Image().Pix) {
@@ -66,27 +67,27 @@ func TestMessageScrollerCompoundUsesMyGoScrollbarThemeAndVisibility(t *testing.T
 	var s MessageScrollerState
 	zero := float32(0)
 	tokens := theme.Light()
-	tokens.Border = ui.RGB(20, 190, 130)
+	tokens.Border = style.RGB(20, 190, 130)
 	native := tokens.Theme()
-	native.Scrollbar = ui.RGB(190, 20, 130)
-	tokens.Background = ui.RGB(250, 245, 240)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Themed(c, native).Fill().Background(tokens.Background).Children(func() {
-			MessageScrollerWith(c, &s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
-				MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
-					MessageScrollerContent(c, MessageScrollerContentProps{Gap: &zero}, func(c *ui.Context) {
+	native.Scrollbar = style.RGB(190, 20, 130)
+	tokens.Background = style.RGB(250, 245, 240)
+	r := ui.NewTesterWith(func() {
+		ui.Themed(native).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tokens.Background)).Children(func() {
+			MessageScrollerWith(&s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func() {
+				MessageScrollerViewport(&s, MessageScrollerViewportProps{}, func() {
+					MessageScrollerContent(&s, MessageScrollerContentProps{Gap: &zero}, func() {
 						for i := 0; i < 8; i++ {
-							MessageScrollerItem(c, MessageScrollerItemProps{ID: fmt.Sprint(i)}, func(c *ui.Context) { ui.Text(c, fmt.Sprint(i)).Height(80) })
+							MessageScrollerItem(&s, MessageScrollerItemProps{ID: fmt.Sprint(i)}, func() { ui.Text(fmt.Sprint(i)).Style(style.Height(80)) })
 						}
 					})
 				})
 			})
 		})
-	}, 320, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true})
 	if got := r.Image().RGBAAt(315, 20); got != (color.RGBA{250, 245, 240, 255}) {
 		t.Fatalf("native auto scrollbar showed before hover: %v", got)
 	}
-	r.Move(100, 50)
+	r.MoveTo(ui.Point{X: 100, Y: 50})
 	if got := r.Image().RGBAAt(315, 20); got != (color.RGBA{190, 20, 130, 255}) {
 		t.Fatalf("native theme scrollbar=%v", got)
 	}
@@ -109,17 +110,17 @@ func TestMessageScrollerCompoundUsesMyGoScrollbarThemeAndVisibility(t *testing.T
 func TestMessageScrollerCompoundFluentRTLUsesNativeOverlayWithoutGutter(t *testing.T) {
 	var s MessageScrollerState
 	zero := float32(0)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		MessageScrollerWith(c, &s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
-			MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
-				MessageScrollerContent(c, MessageScrollerContentProps{Gap: &zero}, func(c *ui.Context) {
+	r := ui.NewTesterWith(func() {
+		MessageScrollerWith(&s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func() {
+			MessageScrollerViewport(&s, MessageScrollerViewportProps{}, func() {
+				MessageScrollerContent(&s, MessageScrollerContentProps{Gap: &zero}, func() {
 					for i := 0; i < 8; i++ {
-						MessageScrollerItem(c, MessageScrollerItemProps{ID: fmt.Sprint(i)}, func(c *ui.Context) { ui.Text(c, fmt.Sprint(i)).Height(80) })
+						MessageScrollerItem(&s, MessageScrollerItemProps{ID: fmt.Sprint(i)}, func() { ui.Text(fmt.Sprint(i)).Style(style.Height(80)) })
 					}
 				})
 			})
 		}).Direction(ui.RightToLeft)
-	}, 320, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true})
 	first, _ := r.Find("0")
 	if first.X != 0 || first.W != 320 {
 		t.Fatalf("native overlay reserved a custom RTL gutter=%v", first)

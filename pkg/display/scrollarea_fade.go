@@ -1,9 +1,12 @@
 package display
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// ScrollAreaFadeEdges selects which viewport edges fade while more content
+	// can be scrolled into view. Inline edges follow the reading direction.
+)
 
-// ScrollAreaFadeEdges selects which viewport edges fade while more content
-// can be scrolled into view. Inline edges follow the reading direction.
 type ScrollAreaFadeEdges uint8
 
 const (
@@ -90,9 +93,7 @@ func (f ScrollAreaFade) apply(viewport ui.Element, axis ui.Orientation, directio
 		}
 		masks = appendScrollFade(masks, 180, top, bottom)
 	}
-	if len(masks) > 0 {
-		viewport.Masks(masks...)
-	}
+	viewport.Mask(masks...)
 }
 
 func appendScrollFade(masks []ui.Mask, angle, start, end float32) []ui.Mask {
@@ -103,14 +104,14 @@ func appendScrollFade(masks []ui.Mask, angle, start, end float32) []ui.Mask {
 		start /= sum
 		end = 1 - start
 	}
-	opaque := ui.RGB(0, 0, 0)
+	opaque := s.RGB(0, 0, 0)
 	stops := make([]ui.GradientStop, 0, 4)
 	if start > 0 {
-		stops = append(stops, ui.GradientStop{Color: ui.Transparent})
+		stops = append(stops, ui.GradientStop{Color: s.Transparent})
 	}
 	stops = append(stops, ui.GradientStop{Color: opaque, At: start}, ui.GradientStop{Color: opaque, At: 1 - end})
 	if end > 0 {
-		stops = append(stops, ui.GradientStop{Color: ui.Transparent, At: 1})
+		stops = append(stops, ui.GradientStop{Color: s.Transparent, At: 1})
 	}
 	return append(masks, ui.Mask{Image: ui.LinearGradient{Angle: angle, Stops: stops}, Composite: ui.MaskIntersect})
 }

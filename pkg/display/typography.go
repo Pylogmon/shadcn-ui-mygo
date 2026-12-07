@@ -4,7 +4,9 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -27,42 +29,48 @@ const (
 
 type TypographyProps struct {
 	// AlignSelf positions the text block across its parent's axis; zero is Start.
-	AlignSelf ui.Align
+	AlignSelf mygostyle.Alignment
 }
 
-type typographyFlowKey struct{}
 type typographyFlow struct {
 	count     int
 	bottom    float32
 	suspended bool
 }
-type typographyFlows struct{ active []*typographyFlow }
 
-func typographyFlowOf(c *ui.Context) *typographyFlow {
-	s := ui.Local(c.Root(), typographyFlowKey{}, func() typographyFlows { return typographyFlows{} })
-	if len(s.active) == 0 {
-		return nil
+var typographyFlows sync.Map // map[*ui.Context]*typographyFlow
+
+func typographyFlowOf() *typographyFlow {
+	if flow, ok := typographyFlows.Load(ui.Current()); ok {
+		return flow.(*typographyFlow)
 	}
-	return s.active[len(s.active)-1]
+	return nil
 }
 
-// TypographyProse supplies the document's spacing without installing global
-// styles. Nested text, links and lists keep their actual native semantics.
-func TypographyProse(c *ui.Context, content func(*ui.Context)) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(0).Role(ui.RoleArticle).FontSize(16).LineHeight(1.5).TextColor(theme.TokensOf(c).Foreground)
-	s := ui.Local(c.Root(), typographyFlowKey{}, func() typographyFlows { return typographyFlows{} })
-	before := len(s.active)
-	s.active = append(s.active, &typographyFlow{})
-	defer func() { s.active = s.active[:before] }()
+// TypographyProse supplies spacing for the document's native text, links and lists.
+func TypographyProse(content func()) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(0),
+		mygostyle.FontSize(16), mygostyle.LineHeight(1.5), mygostyle.TextColor(func() mygostyle.Color { return tokens().Foreground })).
+		Role(ui.RoleArticle)
+	previous, nested := typographyFlows.Swap(c, &typographyFlow{})
+	defer func() {
+		if nested {
+			typographyFlows.Store(c, previous)
+		} else {
+			typographyFlows.Delete(c)
+		}
+	}()
 	return root.Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func typographyFlowBlock(c *ui.Context, e ui.Element, style TextStyle) ui.Element {
-	s := typographyFlowOf(c)
+func typographyFlowBlock(e ui.Element, style TextStyle) ui.Element {
+	s := typographyFlowOf()
 	if s == nil || s.suspended {
 		return e
 	}
@@ -83,18 +91,18 @@ func typographyFlowBlock(c *ui.Context, e ui.Element, style TextStyle) ui.Elemen
 	case Blockquote:
 		top = 24
 	}
-	e.Margin(max(0, top-s.bottom), 0, bottom)
+	e.Style(mygostyle.Margin(max(0, top-s.bottom), 0, bottom, 0))
 	s.count++
 	s.bottom = bottom
 	return e
 }
 
-func typographyFlowContainer(c *ui.Context, e ui.Element, content func()) ui.Element {
-	s := typographyFlowOf(c)
+func typographyFlowContainer(e ui.Element, content func()) ui.Element {
+	s := typographyFlowOf()
 	if s == nil || s.suspended {
 		return e.Children(content)
 	}
-	e.Margin(max(0, float32(24)-s.bottom), 0, 24)
+	e.Style(mygostyle.Margin(max(0, float32(24)-s.bottom), 0, 24, 0))
 	s.count++
 	s.bottom = 24
 	s.suspended = true
@@ -102,98 +110,108 @@ func typographyFlowContainer(c *ui.Context, e ui.Element, content func()) ui.Ele
 	return e.Children(content)
 }
 
-func typographyAppearance(c *ui.Context, e ui.Element, style TextStyle) ui.Element {
-	t := theme.TokensOf(c)
-	e.MinWidth(0).TextColor(t.Foreground).FontSize(16).FontWeight(400).LetterSpacing(0).TextAlign(ui.Start).LineHeight(1.5)
+func typographyAppearance(e ui.Element, style TextStyle) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	e.Style(mygostyle.MinWidth(0), mygostyle.TextColor(func() mygostyle.Color { return tokens().Foreground }), mygostyle.FontSize(16), mygostyle.FontWeight(400), mygostyle.LetterSpacing(0), mygostyle.TextAlign(mygostyle.Start), mygostyle.LineHeight(1.5))
 	switch style {
 	case H1:
-		e.FontSize(36).FontWeight(800).LineHeight(40.0 / 36.0).LetterSpacing(-.9).Balance().Role(ui.RoleHeading).Level(1)
+		e.Style(mygostyle.FontSize(36), mygostyle.FontWeight(800), mygostyle.LineHeight(40.0/36.0), mygostyle.LetterSpacing(-.9), mygostyle.Balance(true)).Role(ui.RoleHeading).Level(1)
 	case H2:
-		e.FontSize(30).FontWeight(600).LineHeight(1.2).LetterSpacing(-.75).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Role(ui.RoleHeading).Level(2)
+		e.Style(mygostyle.FontSize(30), mygostyle.FontWeight(600), mygostyle.LineHeight(1.2), mygostyle.LetterSpacing(-.75), mygostyle.Padding(0, 0, 8, 0), mygostyle.BorderColor(func() mygostyle.Color { return tokens().Border }), mygostyle.BorderWidth(0, 0, 1, 0)).Role(ui.RoleHeading).Level(2)
 	case H3:
-		e.FontSize(24).FontWeight(600).LineHeight(4.0 / 3.0).LetterSpacing(-.6).Role(ui.RoleHeading).Level(3)
+		e.Style(mygostyle.FontSize(24), mygostyle.FontWeight(600), mygostyle.LineHeight(4.0/3.0), mygostyle.LetterSpacing(-.6)).Role(ui.RoleHeading).Level(3)
 	case H4:
-		e.FontSize(20).FontWeight(600).LineHeight(1.4).LetterSpacing(-.5).Role(ui.RoleHeading).Level(4)
+		e.Style(mygostyle.FontSize(20), mygostyle.FontWeight(600), mygostyle.LineHeight(1.4), mygostyle.LetterSpacing(-.5)).Role(ui.RoleHeading).Level(4)
 	case Paragraph:
-		e.LineHeight(1.75)
+		e.Style(mygostyle.LineHeight(1.75))
 	case Lead:
-		e.FontSize(20).LineHeight(1.4).TextColor(t.MutedForeground)
+		e.Style(mygostyle.FontSize(20), mygostyle.LineHeight(1.4), mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
 	case Large:
-		e.FontSize(18).FontWeight(600).LineHeight(28.0 / 18.0)
+		e.Style(mygostyle.FontSize(18), mygostyle.FontWeight(600), mygostyle.LineHeight(28.0/18.0))
 	case Small:
-		e.FontSize(14).FontWeight(500).LineHeight(1)
+		e.Style(mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.LineHeight(1))
 	case Muted:
-		e.FontSize(14).LineHeight(20.0 / 14.0).TextColor(t.MutedForeground)
+		e.Style(mygostyle.FontSize(14), mygostyle.LineHeight(20.0/14.0), mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
 	case Blockquote:
-		e.Italic().PaddingStart(24).BorderColor(t.Border)
-		if c.Direction() == ui.RightToLeft {
-			e.BorderWidth(0, 2, 0, 0)
-		} else {
-			e.BorderWidth(0, 0, 0, 2)
-		}
+		e.Style(mygostyle.Italic(true), mygostyle.PaddingStart(24), mygostyle.BorderColor(func() mygostyle.Color { return tokens().Border }))
+		e.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			if c.Direction() == ui.RightToLeft {
+				return mygostyle.BorderWidth(0, 2, 0, 0)
+			}
+			return mygostyle.BorderWidth(0, 0, 0, 2)
+		}))
 	case InlineCode:
-		e.FontSize(14).FontWeight(600).Font("monospace").LineHeight(1.5)
+		e.Style(mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.Font("monospace"), mygostyle.LineHeight(1.5))
 	}
-	return typographyFlowBlock(c, e, style)
+	return typographyFlowBlock(e, style)
 }
 
-func Typography(c *ui.Context, text string, style TextStyle) ui.Element {
+func Typography(text string, style TextStyle) ui.Element {
 	if style == InlineCode {
-		return TypographyWith(c, text, style, TypographyProps{})
+		return TypographyWith(text, style, TypographyProps{})
 	}
-	return typographyAppearance(c, ui.Text(c, text), style)
+	return typographyAppearance(ui.Text(text), style)
 }
 
 // TypographyWith adds explicit outer alignment, including content-sized
 // InlineCode. Typography keeps its existing default layout for every style.
-func TypographyWith(c *ui.Context, text string, style TextStyle, p TypographyProps) ui.Element {
+func TypographyWith(text string, style TextStyle, p TypographyProps) ui.Element {
 	if style == InlineCode {
-		return typographyAppearance(c, ui.RichText(c, TypographyCodeSpan(c, text)), style).AlignSelf(p.AlignSelf)
+		return typographyAppearance(ui.Spans([]ui.Span{TypographyCodeSpan(text)}), style).Style(mygostyle.AlignSelf(max(mygostyle.Start, p.AlignSelf)))
 	}
-	return typographyAppearance(c, ui.Text(c, text), style).AlignSelf(p.AlignSelf)
+	return typographyAppearance(ui.Text(text), style).Style(mygostyle.AlignSelf(max(mygostyle.Start, p.AlignSelf)))
 }
 
 // TypographyRich wraps native inline Text/Link/RichText children as one
 // paragraph. Arbitrary layout controls belong outside this text-only callback.
-func TypographyRich(c *ui.Context, style TextStyle, content func(*ui.Context)) ui.Element {
-	root := typographyAppearance(c, ui.RichText(c), style)
-	s := typographyFlowOf(c)
+func TypographyRich(style TextStyle, content func()) ui.Element {
+	root := typographyAppearance(ui.RichText(func() {}), style)
+	s := typographyFlowOf()
 	if s != nil {
 		previous := s.suspended
 		s.suspended = true
 		defer func() { s.suspended = previous }()
 	}
-	return root.Children(func() {
+	root.Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
+	bound := false
+	ui.Watch(root.Size().Get, func(size, _ ui.Size) {
+		if !bound && size.Width > 0 {
+			bound = true
+			// MyGo installs its native inline link navigation during layout.
+			root.OnKey(func(event ui.KeyEvent) bool { return event.Key == ui.KeySpace && event.Mods == 0 })
+		}
+	})
+	return root
 }
 
 // TypographyCodeSpan has real native inline padding and rounded background;
 // ordinary element padding is not preserved by MyGo inline text merging.
-func TypographyCodeSpan(c *ui.Context, text string) ui.Span {
-	return ui.Span{Text: text, Font: "monospace", Size: 14, Weight: 600, Color: theme.TokensOf(c).Foreground,
-		Background: theme.TokensOf(c).Muted, Radius: 4, PaddingX: 4.8, PaddingY: 3.2, NoLetterSpacing: true}
+func TypographyCodeSpan(text string) ui.Span {
+	return ui.Span{Text: text, Style: mygostyle.Of(mygostyle.LetterSpacing(0), mygostyle.Font("monospace"), mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.TextColor(theme.TokensOf().Foreground), mygostyle.Background(theme.TokensOf().Muted), mygostyle.Radius(4), mygostyle.Padding(3.2, 4.8))}
 }
 
-func TypographyCode(c *ui.Context, text string) ui.Element {
-	return TypographyCodeWith(c, text, TypographyProps{})
+func TypographyCode(text string) ui.Element {
+	return TypographyCodeWith(text, TypographyProps{})
 }
 
-func TypographyCodeWith(c *ui.Context, text string, p TypographyProps) ui.Element {
-	return ui.RichText(c, TypographyCodeSpan(c, text)).AlignSelf(p.AlignSelf).MinWidth(0).FontSize(14).LineHeight(1.5)
+func TypographyCodeWith(text string, p TypographyProps) ui.Element {
+	return ui.Spans([]ui.Span{TypographyCodeSpan(text)}).Style(mygostyle.AlignSelf(max(mygostyle.Start, p.AlignSelf)), mygostyle.MinWidth(0), mygostyle.FontSize(14), mygostyle.LineHeight(1.5))
 }
 
-func TypographyLink(c *ui.Context, text, url string) ui.Element {
-	t := theme.TokensOf(c)
-	color := theme.ReadableForeground(c, t.Primary)
-	return ui.Link(c, text, url).FontWeight(500).TextColor(color).Underline().UnderlineOffset(4).FocusRingColor(t.Ring)
+func TypographyLink(text, url string) ui.Element {
+	t := theme.TokensOf()
+	color := theme.ReadableForeground(t.Primary)
+	return ui.Link(text, url).Style(mygostyle.FontWeight(500), mygostyle.TextColor(color), mygostyle.Underline(true), mygostyle.UnderlineOffset(4)).FocusRingColor(t.Ring)
 }
 
 type TypographyListItem struct {
 	Key, Text string
-	Content   func(*ui.Context)
+	Content   func()
 }
 type TypographyListProps struct {
 	Label   string
@@ -206,13 +224,14 @@ type typographyItemKey struct {
 	ordinal int
 }
 
-func TypographyList(c *ui.Context, items []TypographyListItem, options ...TypographyListProps) ui.Element {
+func TypographyList(items []TypographyListItem, options ...TypographyListProps) ui.Element {
+	c := ui.Current()
 	p := TypographyListProps{}
 	if len(options) > 0 {
 		p = options[0]
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(8).Padding(8, 0, 0, 0).PaddingStart(24).Role(ui.RoleList).Label(p.Label).
-		FontSize(16).LineHeight(1.5).TextColor(theme.TokensOf(c).Foreground)
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Padding(8, 0, 0, 0), mygostyle.PaddingStart(24), mygostyle.FontSize(16), mygostyle.LineHeight(1.5), mygostyle.TextColor(theme.TokensOf().Foreground)).Role(ui.RoleList).Label(p.Label)
+
 	start := p.Start
 	if start == 0 {
 		start = 1
@@ -224,13 +243,13 @@ func TypographyList(c *ui.Context, items []TypographyListItem, options ...Typogr
 	markerWidth, indent := float32(16), float32(24)
 	if p.Ordered {
 		for i := range items {
-			width, _ := c.MeasureText(0, ui.Span{Text: strconv.Itoa(start+i) + ".", Size: 16, Weight: 400, NoLetterSpacing: true})
+			width := ui.ShapeText(strconv.Itoa(start+i)+".", mygostyle.Of(mygostyle.Font(c.Theme().Font), mygostyle.FontSize(16), mygostyle.FontWeight(400)), 0).Width
 			markerWidth = max(markerWidth, width)
 		}
 		indent = max(indent, markerWidth+8)
-		root.PaddingStart(indent)
+		root.Style(mygostyle.PaddingStart(indent))
 	}
-	return typographyFlowContainer(c, root, func() {
+	return typographyFlowContainer(root, func() {
 		occurrences := map[string]int{}
 		for i, item := range items {
 			key := item.Key
@@ -241,22 +260,22 @@ func TypographyList(c *ui.Context, items []TypographyListItem, options ...Typogr
 			}
 			ordinal := occurrences[key]
 			occurrences[key]++
-			ui.Column(c.Key(typographyItemKey{0, key, ordinal})).FillWidth().MinWidth(0).Role(ui.RoleListItem).PositionInSet(i+1, len(items)).Children(func() {
+			ui.Column().Key(typographyItemKey{0, key, ordinal}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Role(ui.RoleListItem).PositionInSet(i+1, len(items)).Children(func() {
 				marker := "•"
 				if p.Ordered {
 					marker = strconv.Itoa(start+i) + "."
 				}
-				mark := ui.Text(c.Key(typographyItemKey{1, "marker", 0}), marker).Absolute().Top(0).Width(markerWidth).IgnoreInput(true).AccessHidden(true).TextAlign(ui.End)
+				mark := ui.Text(marker).Key(typographyItemKey{1, "marker", 0}).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Width(markerWidth), mygostyle.TextAlign(mygostyle.End)).IgnoreInput(true).AccessHidden(true)
 				if c.Direction() == ui.RightToLeft {
-					mark.Right(-indent)
+					mark.Style(mygostyle.Right(mygostyle.Offset(-indent)))
 				} else {
-					mark.Left(-indent)
+					mark.Style(mygostyle.Left(mygostyle.Offset(-indent)))
 				}
-				ui.Column(c.Key(typographyItemKey{2, "content", 0})).FillWidth().MinWidth(0).Children(func() {
+				ui.Column().Key(typographyItemKey{2, "content", 0}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 					if item.Content != nil {
-						item.Content(c)
+						item.Content()
 					} else {
-						ui.Text(c, item.Text)
+						ui.Text(item.Text)
 					}
 				})
 			})
@@ -266,162 +285,195 @@ func TypographyList(c *ui.Context, items []TypographyListItem, options ...Typogr
 
 type TypographyTableColumn struct {
 	Key, Title string
-	Align      ui.Align
+	Align      mygostyle.Alignment
 }
 type TypographyTableRow struct {
 	Key   string
 	Cells []string
 }
 type TypographyTableProps struct {
-	Label   string
-	Columns []TypographyTableColumn
-	Rows    []TypographyTableRow
+	Label         string
+	Columns       []TypographyTableColumn
+	Rows          []TypographyTableRow
+	ColumnsSource func() []TypographyTableColumn
+	RowsSource    func() []TypographyTableRow
 	// MinWidth permits a readable horizontally scrolling table in a narrow
 	// native viewport. Zero lets equal columns wrap inside the available width.
 	MinWidth float32
 	// SizeColumnsToText distributes width using the measured text in headers
 	// and plain cells. It keeps the longest word readable in a narrow viewport.
 	SizeColumnsToText bool
-	CellContent       func(*ui.Context, int, int)
+	// CellContent builds the controls at the cell’s initial coordinates.
+	CellContent func(int, int)
 }
 
-type typographyTableViewportKey struct{}
+type typographyTableColumn struct {
+	TypographyTableColumn
+	key   tableIdentity
+	index int
+}
 
-func TypographyTable(c *ui.Context, p TypographyTableProps) ui.Element {
-	t := theme.TokensOf(c)
-	viewport := ui.ScrollHorizontal(c).FillWidth().MinWidth(0)
-	minimum := p.MinWidth
-	if minimum < 0 || math.IsNaN(float64(minimum)) || math.IsInf(float64(minimum), 0) {
-		minimum = 0
-		viewport.Invalid(true)
-	}
-	var tracks []ui.Track
-	if p.SizeColumnsToText {
-		var textMinimum float32
-		tracks, textMinimum = typographyTextTracks(c, p)
-		width := ui.Local(viewport, typographyTableViewportKey{}, func() float32 { return 0 })
-		if current := viewport.LayoutBounds().W; tableFinite(current) && current > 0 {
-			*width = current
+type typographyTableRow struct {
+	TypographyTableRow
+	key   tableIdentity
+	index int
+}
+
+func TypographyTable(p TypographyTableProps) ui.Element {
+	c := ui.Current()
+	t := theme.TokensReader()
+	viewport := ui.ScrollView().Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX), mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
+	invalid := false
+	minimum := tableNonnegative(p.MinWidth, &invalid)
+	viewport.Invalid(invalid)
+	columns := ui.NewMemoFunc(func() []typographyTableColumn {
+		source := p.Columns
+		if p.ColumnsSource != nil {
+			source = p.ColumnsSource()
 		}
-		services := c.Services()
-		viewport.Draw(func(_ *ui.Painter, bounds ui.Rect) {
-			if tableFinite(bounds.W) && math.Abs(float64(*width-bounds.W)) > .1 {
-				*width = bounds.W
-				services.Invalidate()
-			}
+		seen := make(map[string]int)
+		result := make([]typographyTableColumn, len(source))
+		for i, column := range source {
+			result[i] = typographyTableColumn{column, tableIdentityFor(1, column.Key, i, seen), i}
+		}
+		return result
+	}, nil)
+	rows := ui.NewMemoFunc(func() []typographyTableRow {
+		if len(columns.Get()) == 0 {
+			return nil
+		}
+		source := p.Rows
+		if p.RowsSource != nil {
+			source = p.RowsSource()
+		}
+		seen := make(map[string]int)
+		result := make([]typographyTableRow, 1, len(source)+1)
+		for i, row := range source {
+			result = append(result, typographyTableRow{row, tableIdentityFor(1, row.Key, i, seen), i + 1})
+		}
+		return result
+	}, nil)
+	type sizing struct {
+		columns mygostyle.TrackList
+		width   float32
+	}
+	width := viewport.Size()
+	font := c.Theme().Font
+	size := ui.NewMemoFunc(func() sizing {
+		columnData := columns.Get()
+		if !p.SizeColumnsToText {
+			return sizing{mygostyle.Repeat(len(columnData), mygostyle.Fr(1)), minimum}
+		}
+		tracks, textMinimum := typographyTextTracks(c, font, columnData, rows.Get(), p.CellContent != nil)
+		return sizing{mygostyle.Tracks(tracks...), max(minimum, textMinimum, width.Get().Width)}
+	}, nil)
+	return typographyFlowContainer(viewport, func() {
+		table := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(func() float32 { return size.Get().width }),
+			mygostyle.Gap(0), mygostyle.BorderWidth(func() float32 {
+				if len(columns.Get()) == 0 {
+					return 0
+				}
+				return 1
+			}), mygostyle.BorderColor(func() mygostyle.Color { return t().Border }),
+			mygostyle.FontSize(16), mygostyle.LineHeight(1.5), mygostyle.TextColor(func() mygostyle.Color { return t().Foreground })).
+			Role(ui.RoleTable).Label(p.Label)
+		ui.Watch(func() [2]int { return [2]int{len(rows.Get()), len(columns.Get())} }, func(count, _ [2]int) {
+			table.RowCount(count[0]).ColumnCount(count[1])
 		})
-		minimum = max(minimum, textMinimum, *width)
-	}
-	return typographyFlowContainer(c, viewport, func() {
-		table := ui.Column(c).FillWidth().MinWidth(minimum).Gap(0).Border(1, t.Border).Role(ui.RoleTable).Label(p.Label).RowCount(len(p.Rows) + 1).ColumnCount(len(p.Columns)).FontSize(16).LineHeight(1.5).TextColor(t.Foreground)
-		if len(p.Columns) == 0 {
-			table.Border(0, ui.Transparent).RowCount(0)
-			return
-		}
 		table.Children(func() {
-			columnKeys := make([]typographyItemKey, len(p.Columns))
-			columnOccurrences := map[string]int{}
-			for i, column := range p.Columns {
-				key := column.Key
-				if key == "" {
-					key = "index:" + strconv.Itoa(i)
-				} else {
-					key = "key:" + key
-				}
-				ordinal := columnOccurrences[key]
-				columnOccurrences[key]++
-				columnKeys[i] = typographyItemKey{4, key, ordinal}
-			}
-			buildRow := func(row int, key string, cells []string, header bool, ordinal int) {
-				r := ui.Grid(c.Key(typographyItemKey{3, key, ordinal})).FillWidth().Gap(0).Role(ui.RoleRow).RowIndex(row + 1)
-				if tracks == nil {
-					r.Columns(len(p.Columns))
-				} else {
-					r.ColumnTracks(tracks...)
-				}
-				if row < len(p.Rows) {
-					r.BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
-				}
-				if !header && row%2 == 0 {
-					r.Background(t.Muted)
-				}
-				r.Children(func() {
-					for col, column := range p.Columns {
-						cell := ui.Column(c.Key(columnKeys[col])).MinWidth(0).Padding(8, 16).Role(ui.RoleCell).ColumnIndex(col + 1).TextAlign(column.Align)
-						if column.Align == 0 {
-							cell.TextAlign(ui.Start)
+			ui.ForStore(rows, func(row typographyTableRow) tableIdentity { return row.key }, func(row *ui.Store[typographyTableRow]) {
+				header := row.Peek().index == 0
+				r := ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(0),
+					mygostyle.Columns(func() mygostyle.TrackList { return size.Get().columns }),
+					mygostyle.BorderColor(func() mygostyle.Color { return t().Border }),
+					mygostyle.Dynamic(func() mygostyle.Attr {
+						if row.Get().index < len(rows.Get())-1 {
+							return mygostyle.BorderWidth(0, 0, 1, 0)
 						}
-						if col < len(p.Columns)-1 {
-							if c.Direction() == ui.RightToLeft {
-								cell.BorderWidth(0, 0, 0, 1)
-							} else {
-								cell.BorderWidth(0, 1, 0, 0)
+						return mygostyle.BorderWidth(0)
+					}),
+					mygostyle.Background(func() mygostyle.Color {
+						if !header && row.Get().index%2 == 0 {
+							return t().Muted
+						}
+						return mygostyle.Transparent
+					})).Role(ui.RoleRow)
+				ui.Watch(func() int { return row.Get().index + 1 }, func(index, _ int) { r.RowIndex(index) })
+				r.Children(func() {
+					ui.ForStore(columns, func(column typographyTableColumn) tableIdentity { return column.key }, func(column *ui.Store[typographyTableColumn]) {
+						direction := ui.Untrack(c.Direction)
+						cell := ui.Column().Style(mygostyle.MinWidth(0), mygostyle.Padding(8, 16),
+							mygostyle.TextAlign(func() mygostyle.Alignment {
+								align := column.Get().Align
+								if align == 0 {
+									return mygostyle.Start
+								}
+								return align
+							}),
+							mygostyle.BorderColor(func() mygostyle.Color { return t().Border }),
+							mygostyle.Dynamic(func() mygostyle.Attr {
+								if column.Get().index >= len(columns.Get())-1 {
+									return mygostyle.BorderWidth(0)
+								}
+								if direction == ui.RightToLeft {
+									return mygostyle.BorderWidth(0, 0, 0, 1)
+								}
+								return mygostyle.BorderWidth(0, 1, 0, 0)
+							})).Role(ui.RoleCell)
+						ui.Watch(func() int { return column.Get().index + 1 }, func(index, _ int) { cell.ColumnIndex(index) })
+						text := func() string {
+							if header {
+								return column.Get().Title
 							}
-							cell.BorderColor(t.Border)
+							cells, i := row.Get().Cells, column.Get().index
+							if i < len(cells) {
+								return cells[i]
+							}
+							return ""
 						}
 						if header {
-							cell.Role(ui.RoleColumnHeader).FontWeight(700)
-						} else if p.CellContent == nil && col < len(cells) {
-							cell.Label(cells[col])
+							cell.Role(ui.RoleColumnHeader).Style(mygostyle.FontWeight(700))
 						}
-						cell.Children(func() {
-							if header {
-								ui.Text(c, column.Title)
-							} else if p.CellContent != nil {
-								p.CellContent(c, row-1, col)
-							} else if col < len(cells) {
-								ui.Text(c, cells[col])
-							}
-						})
-					}
+						if header || p.CellContent == nil {
+							cell.Label(text).Children(func() { ui.Text(text).AccessHidden(true) })
+						} else {
+							cell.Children(func() { p.CellContent(row.Peek().index-1, column.Peek().index) })
+						}
+					})
 				})
-			}
-			buildRow(0, "header", nil, true, 0)
-			occurrences := map[string]int{}
-			for i, row := range p.Rows {
-				key := row.Key
-				if key == "" {
-					key = "index:" + strconv.Itoa(i)
-				} else {
-					key = "key:" + key
-				}
-				ordinal := occurrences[key]
-				occurrences[key]++
-				buildRow(i+1, key, row.Cells, false, ordinal)
-			}
+			})
 		})
 	})
 }
 
-func typographyTextTracks(c *ui.Context, p TypographyTableProps) ([]ui.Track, float32) {
-	tracks := make([]ui.Track, len(p.Columns))
+func typographyTextTracks(c *ui.Context, font string, columns []typographyTableColumn, rows []typographyTableRow, customContent bool) ([]mygostyle.Track, float32) {
+	tracks := make([]mygostyle.Track, len(columns))
 	minimum := float32(2) // Table's outer border.
-	for i, column := range p.Columns {
+	for i, column := range columns {
 		var preferred, longestWord float32
 		measure := func(text string, weight int) {
-			span := ui.Span{Text: text, Size: 16, Weight: weight}
-			width, _ := c.MeasureText(0, span)
+			attrs := mygostyle.Of(mygostyle.Font(font), mygostyle.FontSize(16), mygostyle.FontWeight(mygostyle.Weight(weight)))
+			width := c.ShapeText(text, attrs, 0).Width
 			preferred = max(preferred, width)
 			for _, word := range strings.Fields(text) {
-				span.Text = word
-				width, _ = c.MeasureText(0, span)
+				width = c.ShapeText(word, attrs, 0).Width
 				longestWord = max(longestWord, width)
 			}
 		}
 		measure(column.Title, 700)
-		if p.CellContent == nil {
-			for _, row := range p.Rows {
+		if !customContent {
+			for _, row := range rows {
 				if i < len(row.Cells) {
 					measure(row.Cells[i], 400)
 				}
 			}
 		}
 		padding := float32(32)
-		if i < len(p.Columns)-1 {
+		if i < len(columns)-1 {
 			padding++
 		}
 		columnMin := float32(math.Ceil(float64(longestWord))) + padding
-		tracks[i] = ui.Fr(preferred + padding).Min(columnMin)
+		tracks[i] = mygostyle.Fr(preferred + padding).Min(columnMin)
 		minimum += columnMin
 	}
 	return tracks, minimum

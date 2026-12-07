@@ -2,10 +2,10 @@ package display
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
@@ -15,6 +15,7 @@ import (
 const dataTableDefaultPageSize = 10
 
 func (s *DataTableState) pageSize() int {
+	s.track()
 	if s.PageSize > 0 {
 		return s.PageSize
 	}
@@ -31,8 +32,7 @@ func (s *DataTableState) PageCount(filteredCount int) int {
 }
 
 func (s *DataTableState) pageStart(filteredCount int) int {
-	s.Page = max(0, min(s.Page, s.PageCount(filteredCount)-1))
-	return s.Page * s.pageSize()
+	return max(0, min(s.Page, s.PageCount(filteredCount)-1)) * s.pageSize()
 }
 
 // SetPageSize changes the page size, retaining the previous page's first row
@@ -44,99 +44,71 @@ func (s *DataTableState) SetPageSize(size, filteredCount int) {
 	}
 	start := s.pageStart(filteredCount)
 	s.PageSize, s.Page = size, start/size
-}
-
-type dataTablePageViewKey struct{}
-
-type dataTablePageView struct {
-	state      *DataTableState
-	page, size int
-	query      string
-	filters    map[string][]string
-	sort       []ui.SortOrder
-}
-
-func (v *dataTablePageView) sync(state *DataTableState) {
-	query, size := dataTableQuery(state.Query), state.pageSize()
-	order := []ui.SortOrder{state.Sort}
-	if state.List.SortBy != nil {
-		order = *state.List.SortBy
-	}
-	if v.state == state {
-		if v.page == state.Page && v.size == size && v.query == query &&
-			maps.EqualFunc(v.filters, state.Filters, slices.Equal) && slices.Equal(v.sort, order) {
-			return
-		}
-		// Filtering or reordering can replace the page while its index and
-		// offset are unchanged. Keep the first new row at the top, too.
-		state.List.ScrollTo(0, ui.Start)
-	}
-	v.state, v.page, v.size, v.query = state, state.Page, size, query
-	v.filters = maps.Clone(state.Filters)
-	for key, values := range v.filters {
-		v.filters[key] = slices.Clone(values)
-	}
-	v.sort = slices.Clone(order)
+	s.notify()
 }
 
 var dataTablePageSizes = []int{10, 20, 25, 30, 40, 50}
 
-type dataTablePagerFocus struct{ first, last ui.Handle }
-
-func dataTablePager(c *ui.Context, state *DataTableState, filteredCount int) {
-	t := theme.TokensOf(c)
-	pager := ui.Row(c).FillWidth().MinWidth(0).Wrap().AlignItems(ui.Center).Gap(12).
-		Role(ui.RoleNavigation).Label("Table pagination")
-	focus := ui.Local(pager, "shadcn.display.data-table.pager", func() dataTablePagerFocus { return dataTablePagerFocus{} })
+func dataTablePager(state *DataTableState, total func() int) {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	page := func() int { return state.pageStart(total()) / state.pageSize() }
+	pages := func() int { return state.PageCount(total()) }
+	pager := ui.Row().Role(ui.RoleNavigation).Label("Table pagination").
+		Style(style.Width(style.Fill), style.MinWidth(0), style.Wrap(true), style.Align(style.Center), style.Gap(12))
 	pager.Children(func() {
-		ui.Text(c, fmt.Sprintf("%d results", filteredCount)).MinWidth(0).Grow(1).FontSize(13).TextColor(t.MutedForeground)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Rows per page").FontSize(13).FontWeight(500).AccessHidden(true)
-			dataTablePageSizePicker(c, state, filteredCount)
+		ui.Text(func() string { return strconv.Itoa(total()) + " results" }).Style(style.MinWidth(0), style.Grow(1), style.FontSize(13),
+			style.TextColor(func() style.Color { return tokens().MutedForeground }))
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text("Rows per page").Style(style.FontSize(13), style.FontWeight(500)).AccessHidden(true)
+			dataTablePageSizePicker(state, total)
 		})
-		pages := state.PageCount(filteredCount)
-		current := ui.Text(c, fmt.Sprintf("Page %d of %d", min(state.Page+1, pages), pages)).FontSize(13).FontWeight(500).
-			Focusable().TabStop(false).FocusRingColor(t.Ring)
-		width, _ := c.Size()
-		showEnds := width >= 1024
-		if !showEnds && (focus.first.Focused(c) || focus.last.Focused(c)) {
-			current.Focus()
-		}
+		current := ui.Text(func() string { return fmt.Sprintf("Page %d of %d", min(page()+1, pages()), pages()) }).Style(style.FontSize(13), style.FontWeight(500)).
+			Focusable().TabStop(false)
+		ui.Watch(func() style.Color { return tokens().Ring }, func(color, _ style.Color) { current.FocusRingColor(color) })
 		first, previous := outlined.KeyboardDoubleArrowLeft(), outlined.KeyboardArrowLeft()
 		next, last := outlined.KeyboardArrowRight(), outlined.KeyboardDoubleArrowRight()
 		if c.Direction() == ui.RightToLeft {
 			first, previous, next, last = last, next, previous, first
 		}
-		page := state.Page
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			button := func(label string, icon *ui.SVG, target int, disabled bool, handle *ui.Handle) {
-				e := control.Button(c.Key(label), "", control.ButtonProps{
-					Label: label, Icon: icon, Variant: control.Outline, Size: control.IconSmall, Disabled: disabled,
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			button := func(label string, icon *ui.SVG, target func() int, disabled func() bool) ui.Element {
+				e := control.Button("", control.ButtonProps{Label: label, Icon: icon, Variant: control.Outline, Size: control.IconSmall}).
+					Disabled(disabled).OnClick(func() {
+					state.SetPage(target())
+					if disabled() {
+						current.Focus()
+					}
 				})
-				if handle != nil {
-					e.Bind(handle)
-				}
-				if disabled && e.Focused() {
-					current.Focus()
-				}
-				if e.Clicked() {
-					state.Page = target
-					c.Invalidate()
-				}
+				ui.Watch(disabled, func(on, _ bool) {
+					if on && e.Focused() {
+						current.Focus()
+					}
+				})
+				return e
 			}
-			if showEnds {
-				button("Go to first page", first, 0, page == 0, &focus.first)
+			showEndpoint := func(visible func() bool, build func() ui.Element) {
+				ui.Show(visible, func() {
+					endpoint := build()
+					ui.OnCleanup(func() {
+						if endpoint.Focused() {
+							current.Focus()
+						}
+					})
+				})
 			}
-			button("Previous", previous, page-1, page == 0, nil)
-			button("Next", next, page+1, page >= pages-1, nil)
-			if showEnds {
-				button("Go to last page", last, pages-1, page >= pages-1, &focus.last)
-			}
+			ends := func() bool { return c.Size().Get().Width >= 1024 }
+			noPrev := func() bool { return page() == 0 }
+			noNext := func() bool { return page() >= pages()-1 }
+			showEndpoint(ends, func() ui.Element { return button("Go to first page", first, func() int { return 0 }, noPrev) })
+			button("Previous", previous, func() int { return page() - 1 }, noPrev)
+			button("Next", next, func() int { return page() + 1 }, noNext)
+			showEndpoint(ends, func() ui.Element { return button("Go to last page", last, func() int { return pages() - 1 }, noNext) })
 		})
 	})
 }
 
-func dataTablePageSizePicker(c *ui.Context, state *DataTableState, filteredCount int) {
+func dataTablePageSizePicker(state *DataTableState, total func() int) {
 	size := state.pageSize()
 	sizes := dataTablePageSizes
 	if !slices.Contains(sizes, size) {
@@ -144,19 +116,20 @@ func dataTablePageSizePicker(c *ui.Context, state *DataTableState, filteredCount
 		slices.Sort(sizes)
 	}
 	options := make([]control.Option, 0, len(sizes))
-	for _, size := range sizes {
-		value := strconv.Itoa(size)
-		options = append(options, control.Option{Value: value, Label: value})
+	for _, n := range sizes {
+		v := strconv.Itoa(n)
+		options = append(options, control.Option{Value: v, Label: v})
 	}
-	selected := strconv.Itoa(size)
+	value := ui.NewSignal(strconv.Itoa(size))
+	ui.Watch(state.pageSize, func(n, _ int) { value.Set(strconv.Itoa(n)) })
 	alignItem := false
-	trigger := control.Select(c, &selected, control.SelectProps{
+	control.Select(value, control.SelectProps{
 		Label: "Rows per page", Size: control.Small, Options: options,
 		Content: control.SelectContentProps{Side: control.SelectSideTop, AlignItemWithTrigger: &alignItem},
-	}).MinWidth(70)
-	if trigger.Changed() {
-		next, _ := strconv.Atoi(selected)
-		state.SetPageSize(next, filteredCount)
-		c.Invalidate()
-	}
+		OnChange: func(text string) {
+			if n, err := strconv.Atoi(text); err == nil {
+				state.SetPageSize(n, total())
+			}
+		},
+	}).Style(style.MinWidth(70))
 }

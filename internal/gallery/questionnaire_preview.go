@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -14,10 +15,10 @@ import (
 
 type questionnairePreviewState struct {
 	ready     bool
-	item      string
-	reviewing bool
-	result    map[string]conversation.Answer
-	focus     string
+	item      *ui.Signal[string]
+	reviewing *ui.Signal[bool]
+	result    *ui.Signal[map[string]conversation.Answer]
+	focus     *ui.Signal[string]
 }
 
 func workspaceQuestionnaireQuestions() []conversation.Question {
@@ -28,89 +29,106 @@ func workspaceQuestionnaireQuestions() []conversation.Question {
 	}
 }
 
-func (s *State) workspaceQuestionnaire(c *ui.Context) {
+func (s *State) workspaceQuestionnaire() {
 	p := &s.QuestionnairePreview
-	questions := localizedQuestions(c, workspaceQuestionnaireQuestions())
+	questions := localizedQuestions(workspaceQuestionnaireQuestions())
 	if !p.ready {
 		p.ready = true
 		index := max(0, min(s.Questionnaire.Index, len(questions)-1))
-		p.item = questions[index].ID
+		signalField(&p.item).Set(questions[index].ID)
 	}
-	card := display.Card(c, func() {
-		if p.reviewing {
-			s.questionnaireResult(c, questions)
-			return
-		}
-		description := "Choose a few preferences to make this workspace your own."
-		if p.result != nil {
-			description = "Update a choice, then save your preferences."
-		}
-		s.cardHeader(c, "Set up your workspace", description)
-		conversation.QuestionnaireWith(c, &s.Questionnaire, conversation.QuestionnaireProps{
-			Questions: questions, DefaultItem: "role", Item: &p.item, Shortcuts: conversation.QuestionnaireLetters,
-			OnItemChange: func(id string) { p.item = id },
-			OnReset:      func(*conversation.QuestionnaireResetEvent) { p.result = nil; p.focus = "role" },
-			OnSubmit:     func(result map[string]conversation.Answer) { p.result = result; p.reviewing = true; p.focus = "result" },
-		}, func(parts *conversation.QuestionnaireParts) {
-			localizedQuestionnaireProgress(c, parts, "Questionnaire progress")
-			for _, question := range questions {
-				parts.Item(question.ID, func(item *conversation.QuestionnaireItemParts) {
-					item.Header(func(*ui.Context) { item.Title(tr(c, question.Title)); item.Description(tr(c, question.Description)) })
-					item.Choices(func(c *ui.Context) {
-						for _, choice := range question.Choices {
-							item.Choice(choice.Value)
-						}
-						if question.Freeform {
-							item.Input(conversation.QuestionnaireInputProps{
-								Label: tr(c, question.InputLabel), Placeholder: tr(c, question.Placeholder),
-								Validate: func(value string) string {
-									if utf8.RuneCountInString(value) > 280 {
-										return "Keep your note to 280 characters."
-									}
-									return ""
-								},
-								Editor: func(c *ui.Context, value *string) ui.Element {
-									return control.Textarea(c, value, control.TextareaProps{Label: tr(c, question.InputLabel), Placeholder: tr(c, question.Placeholder), Rows: 3, Invalid: item.Invalid})
-								},
-							}).MinHeight(104)
-						}
-					})
-					item.Error()
-					if item.Active && p.focus == question.ID {
-						item.Root.Focus()
-						p.focus = ""
-					}
-				})
+	reviewing, result, focus := signalField(&p.reviewing), signalField(&p.result), signalField(&p.focus)
+	_ = display.Card(func() {
+		ui.DynamicOn(reviewing.Get, func(isReview bool) {
+			if isReview {
+				s.questionnaireResult(questions)
+				return
 			}
-			parts.Actions(func(*ui.Context) {
-				parts.Previous(conversation.QuestionnaireActionProps{Label: tr(c, "Back")})
-				parts.Skip(conversation.QuestionnaireActionProps{Label: tr(c, "Skip")})
-				parts.Next(conversation.QuestionnaireActionProps{Label: tr(c, "Next")})
-				label := "Save preferences"
-				if p.result != nil {
-					label = "Save changes"
+			display.CardTitle(tr("Set up your workspace"))
+			ui.DynamicOn(func() bool { return result.Get() != nil }, func(saved bool) {
+				description := "Choose a few preferences to make this workspace your own."
+				if saved {
+					description = "Update a choice, then save your preferences."
 				}
-				parts.Submit(conversation.QuestionnaireActionProps{Label: tr(c, label)})
+				display.CardDescription(tr(description))
 			})
-			ghost := control.Ghost
-			parts.Reset(conversation.QuestionnaireActionProps{Label: tr(c, "Reset preferences"), Size: control.Small, Variant: &ghost}).AlignSelf(ui.Start)
+			conversation.QuestionnaireWith(&s.Questionnaire, conversation.QuestionnaireProps{
+				Questions: questions, DefaultItem: "role", Item: signalField(&p.item), Shortcuts: conversation.QuestionnaireLetters,
+				OnItemChange: func(id string) { signalField(&p.item).Set(id) },
+				OnReset: func(*conversation.QuestionnaireResetEvent) {
+					result.Set(nil)
+					focus.Set("role")
+				},
+				OnSubmit: func(answers map[string]conversation.Answer) {
+					result.Set(answers)
+					focus.Set("result")
+					reviewing.Set(true)
+				},
+			}, func(parts *conversation.QuestionnaireParts) {
+				localizedQuestionnaireProgress(parts, "Questionnaire progress")
+				for _, question := range questions {
+					parts.Item(question.ID, func(item *conversation.QuestionnaireItemParts) {
+						item.Header(func() { item.Title(tr(question.Title)); item.Description(tr(question.Description)) })
+						item.Choices(func() {
+							for _, choice := range question.Choices {
+								item.Choice(choice.Value)
+							}
+							if question.Freeform {
+								item.Input(conversation.QuestionnaireInputProps{
+									Label: tr(question.InputLabel), Placeholder: tr(question.Placeholder),
+									Validate: func(value string) string {
+										if utf8.RuneCountInString(value) > 280 {
+											return "Keep your note to 280 characters."
+										}
+										return ""
+									},
+									Editor: func(value *ui.Signal[string]) ui.Element {
+										return control.Textarea(value, control.TextareaProps{Label: tr(question.InputLabel), Placeholder: tr(question.Placeholder), Rows: 3, InvalidSource: item.Invalid})
+									},
+								}).Style(style.MinHeight(104))
+							}
+						})
+						item.Error()
+						ui.Watch(func() bool { return item.Active() && focus.Get() == question.ID }, func(requested, _ bool) {
+							if requested {
+								item.Root.Focus()
+								focus.Set("")
+							}
+						})
+					})
+				}
+				parts.Actions(func() {
+					parts.Previous(conversation.QuestionnaireActionProps{Label: tr("Back")})
+					parts.Skip(conversation.QuestionnaireActionProps{Label: tr("Skip")})
+					parts.Next(conversation.QuestionnaireActionProps{Label: tr("Next")})
+					parts.Submit(conversation.QuestionnaireActionProps{LabelSource: func() string {
+						if result.Get() != nil {
+							return tr("Save changes")
+						}
+						return tr("Save preferences")
+					}})
+				})
+				ghost := control.Ghost
+				parts.Reset(conversation.QuestionnaireActionProps{Label: tr("Reset preferences"), Size: control.Small, Variant: &ghost}).Style(style.AlignSelf(style.Start))
+			})
 		})
 	})
-	ui.Local(card, questionnairePreviewOwnerKey{}, func() questionnairePreviewOwner { return questionnairePreviewOwner{p} })
+	ui.OnCleanup(func() { focus.Set("") })
 }
 
-func (s *State) questionnaireResult(c *ui.Context, questions []conversation.Question) {
+func (s *State) questionnaireResult(questions []conversation.Question) {
+
 	p := &s.QuestionnairePreview
-	title := display.CardTitle(c, tr(c, "Your workspace preferences")).Role(ui.RoleHeading).Level(3).Focusable().TabStop(false)
-	if p.focus == "result" {
+	title := display.CardTitle(tr("Your workspace preferences")).Role(ui.RoleHeading).Level(3).Focusable().TabStop(false)
+	if p.focus.Peek() == "result" {
 		title.Focus()
-		p.focus = ""
+		p.focus.Set("")
 	}
-	display.CardDescription(c, tr(c, "Your choices are ready. Change an answer or start again."))
+	display.CardDescription(tr("Your choices are ready. Change an answer or start again."))
 	for _, question := range questions {
-		ui.Column(c.Key(question.ID)).FillWidth().MinWidth(0).Gap(6).Children(func() {
-			ui.Text(c, tr(c, question.Title)).FontSize(14).FontWeight(600)
-			answer := p.result[question.ID]
+		ui.Column().Key(question.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(6)).Children(func() {
+			ui.Text(tr(question.Title)).Style(style.FontSize(14), style.FontWeight(600))
+			answer := p.result.Peek()[question.ID]
 			text := "Skipped"
 			if !answer.Skipped {
 				labels := []string{}
@@ -124,29 +142,24 @@ func (s *State) questionnaireResult(c *ui.Context, questions []conversation.Ques
 				}
 				text = strings.Join(labels, ", ")
 			}
-			ui.Text(c, tr(c, text)).FontSize(14).LineHeight(1.5).TextColor(theme.TokensOf(c).MutedForeground)
-			if control.Button(c, tr(c, workspaceQuestionnaireEditLabel(question.ID)), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-				p.reviewing = false
-				p.item = question.ID
-				p.focus = question.ID
-				c.Invalidate()
-			}
+			ui.Text(tr(text)).Style(style.FontSize(14), style.LineHeight(1.5), style.TextColor(theme.TokensOf().MutedForeground))
+			control.Button(tr(workspaceQuestionnaireEditLabel(question.ID)), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
+				p.item.Set(question.ID)
+				p.focus.Set(question.ID)
+				p.reviewing.Set(false)
+
+			})
 		})
 	}
-	if control.Button(c, tr(c, "Reset preferences"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Clicked() {
+	control.Button(tr("Reset preferences"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).OnClick(func() {
 		s.Questionnaire.Reset(questions)
-		p.item = "role"
-		p.result = nil
-		p.reviewing = false
-		p.focus = "role"
-		c.Invalidate()
-	}
+		signalField(&p.item).Set("role")
+		p.result.Set(nil)
+		p.focus.Set("role")
+		p.reviewing.Set(false)
+
+	})
 }
-
-type questionnairePreviewOwnerKey struct{}
-type questionnairePreviewOwner struct{ state *questionnairePreviewState }
-
-func (o *questionnairePreviewOwner) Close() error { o.state.focus = ""; return nil }
 
 func workspaceQuestionnaireEditLabel(id string) string {
 	switch id {

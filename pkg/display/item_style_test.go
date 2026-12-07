@@ -5,30 +5,31 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestItemRestylePreservesNarrowRTLLinkAndIndependentEditor(t *testing.T) {
 	tokens := theme.Light()
-	draft := "original note"
+	draft := ui.NewSignal("original note")
 	linkActivations, pins := 0, 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(8).Children(func() {
-			Item(c, ItemProps{
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(8)).Children(func() {
+			Item(ItemProps{
 				Key: "report", Label: "Report", Title: "Quarterly report", Description: "Updated today", Size: ItemExtraSmall,
 				Primary: &ItemPrimary{Kind: ItemPrimaryLink, Label: "Read report", OnActivate: func() { linkActivations++ }},
-				Actions: func(child *ui.Context) {
-					ui.Row(child).Gap(4).Children(func() {
-						ui.TextInput(child, &draft).Width(88).Label("Item draft")
-						if ui.Button(child, "Pin").Width(42).Clicked() {
+				Actions: func() {
+					ui.Row().Style(s.Gap(4)).Children(func() {
+						ui.TextInput(draft).Style(s.Width(88)).Label("Item draft")
+						ui.Button("Pin").Style(s.Width(42)).OnClick(func() {
 							pins++
-						}
+						})
 					})
 				},
 			})
 		})
-	}, 220, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 220, 220, ui.TesterOptions{ReduceMotion: true})
 	r.SetDirection(ui.RightToLeft)
 	displayClick(t, r, "Item draft")
 	r.Command("selectAll")
@@ -43,8 +44,8 @@ func TestItemRestylePreservesNarrowRTLLinkAndIndependentEditor(t *testing.T) {
 	}
 	r.Type("replacement")
 	displayClick(t, r, "Pin")
-	if draft != "replacement" || pins != 1 || linkActivations != 0 {
-		t.Fatalf("restyle lost selection or action independence: draft=%q pins=%d link=%d", draft, pins, linkActivations)
+	if draft.Get() != "replacement" || pins != 1 || linkActivations != 0 {
+		t.Fatalf("restyle lost selection or action independence: draft=%q pins=%d link=%d", draft.Get(), pins, linkActivations)
 	}
 	displayClick(t, r, "Read report")
 	if linkActivations != 1 {
@@ -54,13 +55,13 @@ func TestItemRestylePreservesNarrowRTLLinkAndIndependentEditor(t *testing.T) {
 
 func TestItemDisabledPrimaryDoesNotDimAnAlreadyDisabledItemTwice(t *testing.T) {
 	primaryDisabled := false
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		Item(c, ItemProps{
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		Item(ItemProps{
 			Title: "Disabled report", Disabled: true,
 			Primary: &ItemPrimary{Disabled: primaryDisabled},
 		})
-	}, 320, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 320, 120, ui.TesterOptions{ReduceMotion: true})
 	before := r.Image()
 	primaryDisabled = true
 	r.Frame()

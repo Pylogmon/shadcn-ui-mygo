@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,12 +22,11 @@ func TestTooltipGroupActiveOnlyHandoffDoesNotDependOnBuildOrder(t *testing.T) {
 			if reverse {
 				slices.Reverse(names)
 			}
-			parent := ui.NewTester(func(c *ui.Context) {
-				host.BeginFrame()
-				defer host.EndFrame()
-				ui.Row(c).Padding(20).Gap(30).Children(func() {
+			parent := ui.NewTester(func() {
+
+				ui.Row().Style(s.Padding(20), s.Gap(30)).Children(func() {
 					for _, name := range names {
-						anchor := ui.Button(c.Key(name), name)
+						anchor := ui.Button(name).Key(name)
 						p := TooltipProps{Group: &group, OpenDelay: 180 * time.Millisecond, OnOpenChange: func(open bool) {
 							sign := "-"
 							if open {
@@ -34,7 +34,7 @@ func TestTooltipGroupActiveOnlyHandoffDoesNotDependOnBuildOrder(t *testing.T) {
 							}
 							events = append(events, sign+name)
 						}}
-						if err := Tooltip(c, host, name, anchor, name+" details", p); err != nil {
+						if err := Tooltip(host, name, anchor, name+" details", p); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -55,9 +55,9 @@ func TestTooltipGroupActiveOnlyHandoffDoesNotDependOnBuildOrder(t *testing.T) {
 			if want := []string{"+First", "-First", "+Second"}; !slices.Equal(events, want) {
 				t.Fatalf("handoff callback order was %v, want %v", events, want)
 			}
-			parent.Move(375, 130)
+			parent.MoveTo(ui.Point{X: 375, Y: 130})
 			moveOver(t, parent, "First")
-			parent.Advance(179 * time.Millisecond)
+			parent.Advance(147 * time.Millisecond)
 			if host.IsOpen("First") {
 				t.Fatal("the group stayed warm after an idle frame")
 			}
@@ -75,33 +75,32 @@ func TestTooltipGroupProgrammaticHandoffSynchronizesBoundMembers(t *testing.T) {
 			backend := &presenceBackend{}
 			host := NewHostWithBackend(backend)
 			group := TooltipGroup{Timeout: -1}
-			first, second, visible := false, false, true
+			first, second, visible := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(true)
 			names := []string{"First bound", "Second bound"}
 			if reverse {
 				slices.Reverse(names)
 			}
 			var closed []string
-			parent := ui.NewTester(func(c *ui.Context) {
-				host.BeginFrame()
-				defer host.EndFrame()
-				ui.Row(c).Padding(20).Gap(28).Children(func() {
+			parent := ui.NewTester(func() {
+
+				ui.Row().Style(s.Padding(20), s.Gap(28)).Children(func() {
 					for _, name := range names {
-						if !visible && name == "Second bound" {
-							continue
+						build := func(bound *ui.Signal[bool]) {
+							p := TooltipProps{Group: &group, Open: bound, DefaultOpen: true, TrackCursorAxis: TooltipCursorBoth,
+								OpenDelay: 200 * time.Millisecond, OnOpenChange: func(open bool) {
+									if open || bound.Peek() {
+										t.Fatal("application opening or a stale binding reached the dismissal callback")
+									}
+									closed = append(closed, name)
+								}}
+							if err := Tooltip(host, name, ui.Button(name).Key(name), name+" details", p); err != nil {
+								t.Fatal(err)
+							}
 						}
-						bound := &first
 						if name == "Second bound" {
-							bound = &second
-						}
-						p := TooltipProps{Group: &group, Open: bound, DefaultOpen: true, TrackCursorAxis: TooltipCursorBoth,
-							OpenDelay: 200 * time.Millisecond, OnOpenChange: func(open bool) {
-								if open || *bound {
-									t.Fatal("application opening or a stale binding reached the dismissal callback")
-								}
-								closed = append(closed, name)
-							}}
-						if err := Tooltip(c, host, name, ui.Button(c.Key(name), name), name+" details", p); err != nil {
-							t.Fatal(err)
+							ui.Show(visible, func() { build(second) })
+						} else {
+							build(first)
 						}
 					}
 				})
@@ -109,7 +108,7 @@ func TestTooltipGroupProgrammaticHandoffSynchronizesBoundMembers(t *testing.T) {
 			if len(backend.surfaces) != 0 {
 				t.Fatal("default opening superseded a bound closed value")
 			}
-			first = true
+			first.Set(true)
 			parent.Frame()
 			parent.Advance(time.Second)
 			bound, _ := parent.AccessByRole(ui.RoleButton, "First bound")
@@ -117,27 +116,27 @@ func TestTooltipGroupProgrammaticHandoffSynchronizesBoundMembers(t *testing.T) {
 				t.Fatal("application opening did not remain attached to its real trigger")
 			}
 			removed := backend.surfaces[0]
-			second = true
+			second.Set(true)
 			parent.Frame()
-			if first || !second || host.IsPresent("First bound") || !host.IsOpen("Second bound") || removed.closes != 1 || !slices.Equal(closed, []string{"First bound"}) {
+			if first.Peek() || !second.Peek() || host.IsPresent("First bound") || !host.IsOpen("Second bound") || removed.closes != 1 || !slices.Equal(closed, []string{"First bound"}) {
 				t.Fatalf("group handoff lost state or notification: first=%t second=%t closed=%v", first, second, closed)
 			}
-			first = true
+			first.Set(true)
 			parent.Frame()
 			removed.onClosed()
 			parent.Frame()
-			if !first || second || !host.IsOpen("First bound") || host.IsPresent("Second bound") || !slices.Equal(closed, []string{"First bound", "Second bound"}) {
+			if !first.Peek() || second.Peek() || !host.IsOpen("First bound") || host.IsPresent("Second bound") || !slices.Equal(closed, []string{"First bound", "Second bound"}) {
 				t.Fatal("old native state reversed a new opening or emitted a duplicate close")
 			}
 			parent.Key(0, ui.KeyEscape)
-			if first || !slices.Equal(closed, []string{"First bound", "Second bound", "First bound"}) {
+			if first.Peek() || !slices.Equal(closed, []string{"First bound", "Second bound", "First bound"}) {
 				t.Fatalf("Escape did not synchronize the newly active binding: %v", closed)
 			}
-			second = true
+			second.Set(true)
 			parent.Frame()
-			visible = false
+			visible.Set(false)
 			parent.Frame()
-			if second || host.IsPresent("Second bound") || group.active != nil || len(closed) != 3 {
+			if second.Peek() || host.IsPresent("Second bound") || group.active != nil || len(closed) != 3 {
 				t.Fatal("removing the active anchor left a binding or a group member alive")
 			}
 		})
@@ -148,13 +147,12 @@ func TestTooltipGroupReplacesRetainedExitPixelsWithAnInstantSibling(t *testing.T
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)
 	var group TooltipGroup
-	parent := ui.NewTester(func(c *ui.Context) {
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Row(c).Padding(20).Gap(30).Children(func() {
+	parent := ui.NewTester(func() {
+
+		ui.Row().Style(s.Padding(20), s.Gap(30)).Children(func() {
 			for _, name := range []string{"First", "Second"} {
-				anchor := ui.Button(c.Key(name), name)
-				if err := Tooltip(c, host, name, anchor, name+" details", TooltipProps{Group: &group}); err != nil {
+				anchor := ui.Button(name).Key(name)
+				if err := Tooltip(host, name, anchor, name+" details", TooltipProps{Group: &group}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -164,7 +162,7 @@ func TestTooltipGroupReplacesRetainedExitPixelsWithAnInstantSibling(t *testing.T
 	first := backend.surfaces[0]
 	child := ui.NewTester(first.view, 250, 90)
 	child.Advance(200 * time.Millisecond)
-	parent.Move(375, 130)
+	parent.MoveTo(ui.Point{X: 375, Y: 130})
 	if !host.IsPresent("First") || host.IsOpen("First") {
 		t.Fatal("fixture did not retain the first tooltip's ordinary exit")
 	}
@@ -185,12 +183,11 @@ func TestTooltipGroupHandoffSkipsDelayAndDoesNotRestoreOldFocusHint(t *testing.T
 	host := NewHostWithBackend(backend)
 	var group TooltipGroup
 	var events []string
-	parent := ui.NewTester(func(c *ui.Context) {
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Row(c).Padding(20).Gap(30).Children(func() {
+	parent := ui.NewTester(func() {
+
+		ui.Row().Style(s.Padding(20), s.Gap(30)).Children(func() {
 			for _, name := range []string{"First", "Second"} {
-				anchor := ui.Button(c.Key(name), name)
+				anchor := ui.Button(name).Key(name)
 				p := TooltipProps{Group: &group, OpenDelay: 180 * time.Millisecond, OnOpenChange: func(open bool) {
 					if open {
 						events = append(events, "+"+name)
@@ -198,7 +195,7 @@ func TestTooltipGroupHandoffSkipsDelayAndDoesNotRestoreOldFocusHint(t *testing.T
 						events = append(events, "-"+name)
 					}
 				}}
-				if err := Tooltip(c, host, name, anchor, name+" details", p); err != nil {
+				if err := Tooltip(host, name, anchor, name+" details", p); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -212,7 +209,7 @@ func TestTooltipGroupHandoffSkipsDelayAndDoesNotRestoreOldFocusHint(t *testing.T
 	if !host.IsOpen("Second") || host.IsPresent("First") || !parent.Focused("First") || len(backend.surfaces) != 2 {
 		t.Fatal("hover did not replace the focused sibling immediately")
 	}
-	parent.Move(375, 130)
+	parent.MoveTo(ui.Point{X: 375, Y: 130})
 	parent.Advance(time.Second)
 	if host.IsPresent("Second") || host.IsPresent("First") || !parent.Focused("First") {
 		t.Fatal("a displaced tooltip reopened under resting keyboard focus")
@@ -226,25 +223,27 @@ func TestTooltipGroupWarmWindowExpiresAndUnmountClearsOwner(t *testing.T) {
 	backend := &fakeBackend{}
 	host := NewHostWithBackend(backend)
 	var group TooltipGroup
-	showFirst := true
-	parent := ui.NewTester(func(c *ui.Context) {
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Row(c).Padding(20).Gap(30).Children(func() {
+	showFirst := ui.NewSignal(true)
+	parent := ui.NewTester(func() {
+
+		ui.Row().Style(s.Padding(20), s.Gap(30)).Children(func() {
 			for _, name := range []string{"First", "Second"} {
-				if name == "First" && !showFirst {
-					ui.Box(c.Key(name)).Width(80)
-					continue
+				build := func() {
+					anchor := ui.Button(name).Key(name)
+					if err := NativeTooltip(host, name, anchor, name+" details", TooltipProps{Group: &group, OpenDelay: 180 * time.Millisecond}); err != nil {
+						t.Fatal(err)
+					}
 				}
-				anchor := ui.Button(c.Key(name), name)
-				if err := NativeTooltip(c, host, name, anchor, name+" details", TooltipProps{Group: &group, OpenDelay: 180 * time.Millisecond}); err != nil {
-					t.Fatal(err)
+				if name == "First" {
+					ui.Show(showFirst, build, func() { ui.Box().Key(name).Style(s.Width(80)) })
+				} else {
+					build()
 				}
 			}
 		})
 	}, 380, 140)
 	moveOver(t, parent, "First")
-	parent.Advance(179 * time.Millisecond)
+	parent.Advance(147 * time.Millisecond)
 	if host.IsOpen("First") {
 		t.Fatal("the first pointer tooltip ignored its cold delay")
 	}
@@ -252,20 +251,20 @@ func TestTooltipGroupWarmWindowExpiresAndUnmountClearsOwner(t *testing.T) {
 	if !host.IsOpen("First") {
 		t.Fatal("the first tooltip did not open at its delay")
 	}
-	parent.Move(375, 130)
-	parent.Advance(399 * time.Millisecond)
+	parent.MoveTo(ui.Point{X: 375, Y: 130})
+	parent.Advance(367 * time.Millisecond)
 	moveOver(t, parent, "Second")
 	if !host.IsOpen("Second") {
 		t.Fatal("a sibling entering during the 400 ms idle window was delayed")
 	}
-	parent.Move(375, 130)
-	parent.Advance(400 * time.Millisecond)
+	parent.MoveTo(ui.Point{X: 375, Y: 130})
+	parent.Advance(368 * time.Millisecond)
 	moveOver(t, parent, "First")
 	if host.IsOpen("First") {
 		t.Fatal("the group stayed warm at the timeout boundary")
 	}
 	parent.Advance(180 * time.Millisecond)
-	showFirst = false
+	showFirst.Set(false)
 	parent.Frame()
 	if host.IsPresent("First") || group.active != nil {
 		t.Fatal("group retained a removed active trigger")

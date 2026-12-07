@@ -4,13 +4,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 )
 
 type ansiColor struct {
 	index uint16 // One-based. Zero uses the current text or surface color.
-	rgb   ui.Color
+	rgb   style.Color
 }
 
 type ansiPaint struct {
@@ -113,7 +113,7 @@ func parseCodeANSI(source string, styled bool) *codeANSIDocument {
 	document.text = text.String()
 	if styled {
 		lines = append(lines, tokens)
-		document.language = editor.Language{Name: "ANSI", Highlighter: snapshotCodeHighlighter(document.text, lines)}
+		document.language = editor.Language{Name: "ANSI", Tokenizer: editor.HighlighterFunc(snapshotCodeHighlighter(document.text, lines))}
 	}
 	return document
 }
@@ -234,7 +234,7 @@ func ansiExtendedColor(fields []string) (ansiColor, int) {
 	if n == 2 {
 		return ansiColor{index: uint16(rgb[0]) + 1}, n
 	}
-	return ansiColor{rgb: ui.RGB(rgb[0], rgb[1], rgb[2])}, n
+	return ansiColor{rgb: style.RGB(rgb[0], rgb[1], rgb[2])}, n
 }
 
 // The basic and bright colors come from the pinned Shiki GitHub palettes.
@@ -247,7 +247,7 @@ var ansiPaletteDark = [...]uint32{
 	0x959da5, 0xf97583, 0x85e89d, 0xffea7f, 0x79b8ff, 0xb392f0, 0x56d4dd, 0xfafbfc,
 }
 
-func (c ansiColor) resolve(fallback ui.Color, dark bool) ui.Color {
+func (c ansiColor) resolve(fallback style.Color, dark bool) style.Color {
 	if c.rgb.A != 0 {
 		return c.rgb
 	}
@@ -260,18 +260,18 @@ func (c ansiColor) resolve(fallback ui.Color, dark bool) ui.Color {
 		if dark {
 			packed = ansiPaletteDark[n]
 		}
-		return ui.RGB(uint8(packed>>16), uint8(packed>>8), uint8(packed))
+		return style.RGB(uint8(packed>>16), uint8(packed>>8), uint8(packed))
 	}
 	if n >= 232 {
 		value := uint8(8 + 10*(n-232))
-		return ui.RGB(value, value, value)
+		return style.RGB(value, value, value)
 	}
 	x := n - 16
 	levels := [...]uint8{0, 95, 135, 175, 215, 255}
-	return ui.RGB(levels[x/36], levels[x/6%6], levels[x%6])
+	return style.RGB(levels[x/36], levels[x/6%6], levels[x%6])
 }
 
-func (a ansiPaint) colors(text, surface ui.Color, dark bool) (fg, bg ui.Color) {
+func (a ansiPaint) colors(text, surface style.Color, dark bool) (fg, bg style.Color) {
 	fg, bg = a.foreground.resolve(text, dark), a.background.resolve(surface, dark)
 	if a.inverted {
 		fg, bg = bg, fg
@@ -282,7 +282,7 @@ func (a ansiPaint) colors(text, surface ui.Color, dark bool) (fg, bg ui.Color) {
 	return fg, bg
 }
 
-func (s *CodeBlockState) applyANSI(document *codeANSIDocument, ct *editor.Theme, surface ui.Color, dark bool) {
+func (s *CodeBlockState) applyANSI(document *codeANSIDocument, ct *editor.Theme, surface style.Color, dark bool) {
 	for i, paint := range document.paints {
 		fg, _ := paint.colors(ct.Text, surface, dark)
 		ct.Tokens[i] = editor.TokenStyle{Color: fg, Bold: paint.bold, Italic: paint.italic}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material"
@@ -31,16 +32,16 @@ func AdditionalRecipes() []AdditionalRecipe {
 	return r
 }
 func short(s string) string { r := []rune(s); return string(r[:min(3, len(r))]) }
-func tooltipContent(c *ui.Context, d display.ChartTooltipData, p display.ChartTooltipContentProps) ui.Element {
+func tooltipContent(d display.ChartTooltipData, p display.ChartTooltipContentProps) ui.Element {
 	p.Active = true
 	p.Payload = d.Payload
 	if p.Label == nil {
 		p.Label = &display.ChartContentLabel{Text: d.Label}
 	}
-	return display.ChartTooltipContent(c, p)
+	return display.ChartTooltipContent(p)
 }
-func TooltipProps(c *ui.Context, r AdditionalRecipe, o Options) display.ChartProps {
-	colors := theme.TokensOf(c).Charts()
+func TooltipProps(r AdditionalRecipe, o Options) display.ChartProps {
+	colors := theme.TokensOf().Charts()
 	p := display.ChartProps{TooltipFollowInspection: true, Kind: display.BarChart, Label: r.Title, Height: 280, Data: r.Data, Selected: o.Selected, Stacked: true, Animation: display.ChartAnimationProps{Disabled: !o.Animate}, Cartesian: display.ChartCartesianProps{HideGrid: true, HideValueAxis: true, HideCursor: true, CategoryTickMargin: ptr(float32(10)), BandPadding: &display.ChartBandPadding{Inner: .2, Outer: .1}}}
 	for _, row := range r.Data {
 		p.Labels = append(p.Labels, row["date"].(string))
@@ -72,76 +73,76 @@ func TooltipProps(c *ui.Context, r AdditionalRecipe, o Options) display.ChartPro
 			cp.LabelKey = "activities"
 			cp.Indicator = display.ChartIndicatorLine
 		case "chart-tooltip-label-formatter":
-			cp.LabelFormatter = func(c *ui.Context, label display.ChartContentLabel, _ []display.ChartPayloadItem) {
+			cp.LabelFormatter = func(label display.ChartContentLabel, _ []display.ChartPayloadItem) {
 				date, _ := time.Parse("2006-01-02", label.Text)
-				ui.Text(c, date.Format("January 2, 2006"))
+				ui.Text(date.Format("January 2, 2006"))
 			}
 		case "chart-tooltip-icons":
 			cp.HideLabel = true
 		case "chart-tooltip-formatter", "chart-tooltip-advanced":
 			cp.HideLabel = true
-			cp.Formatter = func(c *ui.Context, f display.ChartTooltipFormatData) {
+			cp.Formatter = func(f display.ChartTooltipFormatData) {
 				advanced := r.ID == "chart-tooltip-advanced"
-				tokens := theme.TokensOf(c)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				tokens := theme.TokensOf()
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						if advanced && f.Item.Color != nil {
-							ui.Box(c).Size(10, 10).Shrink(0).Radius(2).Background(*f.Item.Color)
+							ui.Box().Style(style.Width(10), style.Height(10), style.NoShrink(true), style.Radius(2), style.Background(*f.Item.Color))
 						}
-						item, ok := display.ChartPayloadConfig(c, f.Item, fmt.Sprint(f.Name))
+						item, ok := display.ChartPayloadConfig(f.Item, fmt.Sprint(f.Name))
 						label := fmt.Sprint(f.Name)
 						if ok {
 							label = item.Label
 						}
-						ui.Text(c, label).Grow(1).TextColor(tokens.MutedForeground)
-						ui.Row(c).AlignItems(ui.Baseline).Gap(2).Children(func() {
-							ui.Text(c, fmt.Sprint(f.Value)).Font("monospace").FontFeatures("tnum").FontWeight(500)
-							ui.Text(c, "kcal").TextColor(tokens.MutedForeground)
+						ui.Text(label).Style(style.Grow(1), style.TextColor(tokens.MutedForeground))
+						ui.Row().Style(style.Align(style.Baseline), style.Gap(2)).Children(func() {
+							ui.Text(fmt.Sprint(f.Value)).Style(style.Font("monospace"), style.FontFeatures("tnum"), style.FontWeight(500))
+							ui.Text("kcal").Style(style.TextColor(tokens.MutedForeground))
 						})
 					})
 					if advanced && f.Index == 1 {
 						a, _ := f.Payload["running"].(float64)
 						b, _ := f.Payload["swimming"].(float64)
-						ui.Row(c).FillWidth().Padding(6, 0, 0, 0).DrawOver(func(p *ui.Painter, r ui.Rect) { p.Line(r.X, r.Y, r.X+r.W, r.Y, 1, tokens.Border) }).Children(func() {
-							ui.Text(c, "Total").Grow(1).FontWeight(500)
-							ui.Text(c, fmt.Sprintf("%g kcal", a+b)).Font("monospace").FontFeatures("tnum")
+						ui.Row().Style(style.Width(style.Fill), style.Padding(6, 0, 0, 0)).DrawOver(func(p *ui.Painter, r ui.Rect) { p.Line(r.X, r.Y, r.X+r.W, r.Y, 1, tokens.Border) }).Children(func() {
+							ui.Text("Total").Style(style.Grow(1), style.FontWeight(500))
+							ui.Textf("%g kcal", a+b).Style(style.Font("monospace"), style.FontFeatures("tnum"))
 						})
 					}
 				})
 			}
 		}
-		e := tooltipContent(c, d, cp)
+		e := tooltipContent(d, cp)
 		if r.ID == "chart-tooltip-formatter" {
-			e.MinWidth(130)
+			e.Style(style.MinWidth(130))
 		}
 		if r.ID == "chart-tooltip-advanced" {
-			e.Width(180)
+			e.Style(style.Width(180))
 		}
 	}
 	return p
 }
-func tooltipConfig(c *ui.Context, r AdditionalRecipe) display.ChartConfig {
-	palette := theme.TokensOf(c).Charts()
+func tooltipConfig(r AdditionalRecipe) display.ChartConfig {
+	palette := theme.TokensOf().Charts()
 	config := display.ChartConfig{"running": {Label: "Running", Color: &palette[0]}, "swimming": {Label: "Swimming", Color: &palette[1]}, "activities": {Label: "Activities"}}
 	if r.ID == "chart-tooltip-icons" {
 		a, b := config["running"], config["swimming"]
-		a.Icon = func(c *ui.Context) ui.Element { return material.Icon(c, outlined.Footprint()) }
-		b.Icon = func(c *ui.Context) ui.Element { return material.Icon(c, outlined.Waves()) }
+		a.Icon = func() ui.Element { return material.Icon(outlined.Footprint()) }
+		b.Icon = func() ui.Element { return material.Icon(outlined.Waves()) }
 		config["running"], config["swimming"] = a, b
 	}
 	return config
 }
 
-func DocsProps(c *ui.Context, r AdditionalRecipe, o Options, language string) (display.ChartProps, display.ChartConfig) {
-	palette := []ui.Color{ui.RGB(37, 99, 235), ui.RGB(96, 165, 250)}
+func DocsProps(r AdditionalRecipe, o Options, language string) (display.ChartProps, display.ChartConfig) {
+	palette := []style.Color{style.RGB(37, 99, 235), style.RGB(96, 165, 250)}
 	labels := map[string]string{"desktop": "Desktop", "mobile": "Mobile"}
 	p := display.ChartProps{TooltipFollowInspection: true, Kind: display.BarChart, Label: r.Title, Height: 250, Data: r.Data, Selected: o.Selected, Animation: display.ChartAnimationProps{Disabled: !o.Animate}, HideTooltip: r.ID == "docs-chart-example" || r.ID == "docs-chart-example-grid" || r.ID == "docs-chart-example-axis", Cartesian: display.ChartCartesianProps{HideGrid: r.ID == "docs-chart-example", HideValueAxis: true, HideCategoryAxis: r.ID == "docs-chart-example" || r.ID == "docs-chart-example-grid", CategoryTickMargin: ptr(float32(10)), BarRadius: ptr(float32(4)), BandPadding: &display.ChartBandPadding{Inner: .2, Outer: .1}, GroupGap: ptr(float32(4)), Cursor: &display.ChartCursorProps{Band: true}}}
 	keys := []string{"desktop", "mobile"}
 	category := "month"
 	translate := func(s string) string { return s }
 	if r.ID == "docs-chart-rtl" {
-		colors := theme.TokensOf(c).Charts()
-		palette = []ui.Color{colors[1], colors[0]}
+		colors := theme.TokensOf().Charts()
+		palette = []style.Color{colors[1], colors[0]}
 		p.Cartesian.ReversedCategory = language != "en"
 		months := map[string][]string{"en": {"January", "February", "March", "April", "May", "June"}, "ar": {"يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو"}, "he": {"ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני"}}
 		if language == "ar" {
@@ -162,8 +163,8 @@ func DocsProps(c *ui.Context, r AdditionalRecipe, o Options, language string) (d
 		}
 	}
 	if r.ID == "docs-chart-demo" {
-		colors := theme.TokensOf(c).Charts()
-		palette = []ui.Color{colors[1], colors[0]}
+		colors := theme.TokensOf().Charts()
+		palette = []style.Color{colors[1], colors[0]}
 		keys = []string{o.Series}
 		category = "date"
 		p.Cartesian.BarRadius = ptr(float32(0))
@@ -199,21 +200,21 @@ func DocsProps(c *ui.Context, r AdditionalRecipe, o Options, language string) (d
 		cp := display.ChartTooltipContentProps{Label: &display.ChartContentLabel{Text: translate(d.Label)}}
 		if r.ID == "docs-chart-demo" {
 			cp.NameKey = "views"
-			cp.LabelFormatter = func(c *ui.Context, l display.ChartContentLabel, _ []display.ChartPayloadItem) {
+			cp.LabelFormatter = func(l display.ChartContentLabel, _ []display.ChartPayloadItem) {
 				date, _ := time.Parse("2006-01-02", l.Text)
-				ui.Text(c, date.Format("Jan 2, 2006"))
+				ui.Text(date.Format("Jan 2, 2006"))
 			}
 		}
-		e := tooltipContent(c, d, cp)
+		e := tooltipContent(d, cp)
 		if r.ID == "docs-chart-demo" {
-			e.Width(150)
+			e.Style(style.Width(150))
 		}
 	}
 	return p, config
 }
 
-func CreateProps(c *ui.Context, r AdditionalRecipe, o Options) (display.ChartProps, display.ChartConfig) {
-	palette := theme.TokensOf(c).Charts()
+func CreateProps(r AdditionalRecipe, o Options) (display.ChartProps, display.ChartConfig) {
+	palette := theme.TokensOf().Charts()
 	p := display.ChartProps{TooltipFollowInspection: true, Kind: display.BarChart, Label: r.Title, Height: 250, Data: r.Data, Selected: o.Selected, Animation: display.ChartAnimationProps{Disabled: !o.Animate}, Cartesian: display.ChartCartesianProps{HideValueAxis: true, HideCursor: true, CategoryTickMargin: ptr(float32(8)), FormatCategory: short, BarRadius: ptr(float32(4)), BandPadding: &display.ChartBandPadding{Inner: .2, Outer: .1}, GroupGap: ptr(float32(4))}}
 	keys := []string{"desktop", "mobile"}
 	category := "month"
@@ -278,7 +279,7 @@ func CreateProps(c *ui.Context, r AdditionalRecipe, o Options) (display.ChartPro
 		p.Kind = display.DonutChart
 		p.Polar.InnerRadius = ptr(display.ChartRadiusDIP(60))
 		p.Polar.StrokeWidth = ptr(float32(5))
-		p.Polar.Center = func(c *ui.Context, d display.ChartPolarCenter) { center(c, d.Total, "Visitors", 30) }
+		p.Polar.Center = func(d display.ChartPolarCenter) { center(d.Total, "Visitors", 30) }
 	}
 	if r.Family == "radial" {
 		p.Kind = display.RadialChart
@@ -288,9 +289,9 @@ func CreateProps(c *ui.Context, r AdditionalRecipe, o Options) (display.ChartPro
 		p.Polar.InnerRadius = ptr(display.ChartRadiusDIP(64))
 		p.Polar.OuterRadius = ptr(display.ChartRadiusDIP(94))
 		p.Polar.Background = true
-		transparent := ui.Transparent
-		p.Polar.Grid = &display.ChartPolarGridProps{Kind: display.ChartPolarCircle, RadialLines: ptr(false), Stroke: &transparent, Radii: []display.ChartRadius{display.ChartRadiusDIP(86), display.ChartRadiusDIP(74)}, Fills: []ui.Color{theme.TokensOf(c).Muted, theme.TokensOf(c).Background}}
-		p.Polar.Center = func(c *ui.Context, d display.ChartPolarCenter) { center(c, d.Total, "Visitors", 36) }
+		transparent := style.Transparent
+		p.Polar.Grid = &display.ChartPolarGridProps{Kind: display.ChartPolarCircle, RadialLines: ptr(false), Stroke: &transparent, Radii: []display.ChartRadius{display.ChartRadiusDIP(86), display.ChartRadiusDIP(74)}, Fills: []style.Color{theme.TokensOf().Muted, theme.TokensOf().Background}}
+		p.Polar.Center = func(d display.ChartPolarCenter) { center(d.Total, "Visitors", 36) }
 	}
 	p.TooltipContent = func(d display.ChartTooltipData) {
 		cp := display.ChartTooltipContentProps{HideLabel: r.Family == "pie"}
@@ -305,7 +306,7 @@ func CreateProps(c *ui.Context, r AdditionalRecipe, o Options) (display.ChartPro
 				d.Payload[i].Name = d.Label
 			}
 		}
-		tooltipContent(c, d, cp)
+		tooltipContent(d, cp)
 	}
 	return p, config
 }

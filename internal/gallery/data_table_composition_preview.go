@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -36,29 +37,29 @@ type paymentView struct {
 
 func (v paymentView) has(feature paymentFeature) bool { return v.features&feature != 0 }
 
-func (v paymentView) word(c *ui.Context, key string) string {
+func (v paymentView) word(key string) string {
 	if v.language != "" {
 		if word, ok := paymentTranslations[v.language][key]; ok {
 			return word
 		}
 		return key
 	}
-	return tr(c, key)
+	return tr(key)
 }
 
-func (v paymentView) status(c *ui.Context, row paymentPreviewRow) string {
+func (v paymentView) status(row paymentPreviewRow) string {
 	if !v.legacy && v.language == "" {
 		return row.Status
 	}
 	switch row.Status {
 	case "success":
-		return v.word(c, "Success")
+		return v.word("Success")
 	case "processing":
-		return v.word(c, "Processing")
+		return v.word("Processing")
 	case "failed":
-		return v.word(c, "Failed")
+		return v.word("Failed")
 	case "pending":
-		return v.word(c, "Pending")
+		return v.word("Pending")
 	default:
 		return row.Status
 	}
@@ -161,34 +162,35 @@ type dataTableCompositionPreviewState struct {
 	drafts map[string]*paymentsPreviewState
 }
 
-func (p *dataTableCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool, demo *paymentsPreviewState) {
-	p.sourceRecipePicker.view(c, host, native, paymentsSourceKey, "Data Table compositions", "Data Table configuration", "Data Table language", dataTableSourceOptions, func(child *ui.Context) {
-		if p.recipe == "demo" {
-			ui.Column(child).FillWidth().MinWidth(0).Gap(16).Role(ui.RoleGroup).Label(tr(child, "Payments example")).Children(func() {
-				paymentsHeading(child)
-				demo.draw(child, host, native, legacyPaymentView)
+func (p *dataTableCompositionPreviewState) view(host *desktop.Host, native bool, demo *paymentsPreviewState) {
+	p.sourceRecipePicker.view(host, native, paymentsSourceKey, "Data Table compositions", "Data Table configuration", "Data Table language", dataTableSourceOptions, func() {
+		recipe := signalField(&p.recipe).Get()
+		if recipe == "demo" {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Role(ui.RoleGroup).Label(tr("Payments example")).Children(func() {
+				paymentsHeading()
+				demo.draw(host, native, legacyPaymentView)
 			})
 			return
 		}
 		if p.drafts == nil {
 			p.drafts = make(map[string]*paymentsPreviewState)
 		}
-		draft := p.drafts[p.recipe]
+		draft := p.drafts[recipe]
 		if draft == nil {
 			draft = &paymentsPreviewState{}
-			p.drafts[p.recipe] = draft
+			p.drafts[recipe] = draft
 		}
-		spec := paymentView{key: paymentMenuPrefix + p.recipe + "-", features: paymentTutorialFeatures[p.recipe], rows: paymentUsageRows, reusable: p.recipe == "reusable"}
+		spec := paymentView{key: paymentMenuPrefix + recipe + "-", features: paymentTutorialFeatures[recipe], rows: paymentUsageRows, reusable: recipe == "reusable"}
 		if spec.has(paymentPagination) {
 			spec.rows = paymentTutorialRows
 		}
-		if p.recipe == "rtl" {
-			spec.features, spec.rows, spec.language = paymentFull, paymentPreviewRows, p.language
+		if recipe == "rtl" {
+			spec.features, spec.rows, spec.language = paymentFull, paymentPreviewRows, signalField(&p.language).Get()
 		}
-		ui.Column(child).FillWidth().MinWidth(0).Gap(16).Children(func() { draft.draw(child, host, native, spec) })
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Children(func() { draft.draw(host, native, spec) })
 	})
 }
 
-func paymentsHeading(c *ui.Context) {
-	display.Typography(c, tr(c, "Payments"), display.H3)
+func paymentsHeading() {
+	display.Typography(tr("Payments"), display.H3)
 }

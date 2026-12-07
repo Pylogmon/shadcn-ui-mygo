@@ -3,8 +3,10 @@ package navigation
 import (
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/linkevent"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -13,44 +15,51 @@ import (
 )
 
 // PaginationNav builds the native navigation landmark for explicit page lists.
-func PaginationNav(c *ui.Context, label string, content func(*ui.Context)) ui.Element {
+func PaginationNav(label string, content func()) ui.Element {
 	if label == "" {
 		label = "Pagination"
 	}
-	root := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Justify(ui.Center).Role(ui.RoleNavigation).Label(label)
+	root := ui.Row().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Justify(s.Center)).Role(ui.RoleNavigation).Label(label)
 	if content != nil {
-		root.Children(func() { content(c) })
+		root.Children(func() { content() })
 	}
 	return root
 }
 
-func PaginationContent(c *ui.Context, content func(*ui.Context)) ui.Element {
-	style := routeStyleOf(theme.TokensOf(c).Style)
-	list := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Wrap().Gap(style.pageGap).AlignItems(ui.Center).Role(ui.RoleList)
+func PaginationContent(content func()) ui.Element {
+	tokens := theme.TokensReader()
+	list := ui.Row().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Wrap(true),
+		s.Gap(func() float32 { return routeStyleOf(tokens().Style).pageGap }), s.Align(s.Center)).Role(ui.RoleList)
 	if content != nil {
-		list.Children(func() { content(c) })
+		list.Children(func() { content() })
 	}
 	return list
 }
 
-func PaginationItem(c *ui.Context, content func(*ui.Context)) ui.Element {
-	item := ui.Box(c).Shrink(0).MinWidth(0).MaxWidthPercent(100).Role(ui.RoleListItem)
+func PaginationItem(content func()) ui.Element {
+	item := ui.Box().Style(s.NoShrink(true), s.MinWidth(0), s.MaxWidth(s.Percent(100))).Role(ui.RoleListItem)
 	if content != nil {
-		item.Children(func() { content(c) })
+		item.Children(func() { content() })
 	}
 	return item
 }
 
-func PaginationEllipsis(c *ui.Context) ui.Element {
-	style := routeStyleOf(theme.TokensOf(c).Style)
-	return ui.Box(c).Size(style.pageEllipsis, style.pageEllipsis).Shrink(0).Center().IgnoreInput(true).AccessHidden(true).Children(func() {
-		ui.Icon(c, outlined.MoreHoriz()).Size(style.pageDots, style.pageDots)
+func PaginationEllipsis() ui.Element {
+	tokens := theme.TokensReader()
+	box := func() float32 { return routeStyleOf(tokens().Style).pageEllipsis }
+	return ui.Box().Style(s.Width(box), s.Height(box), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).IgnoreInput(true).AccessHidden(true).Children(func() {
+		dots := func() float32 { return routeStyleOf(tokens().Style).pageDots }
+		ui.Icon(outlined.MoreHoriz()).Style(s.Width(dots), s.Height(dots))
 	})
 }
 
 type PaginationLinkProps struct {
-	URL, Label       string
-	Active, Disabled bool
+	URL, Label string
+	// URLSource supplies the current destination for a retained pagination slot.
+	URLSource                    func() string
+	Active, Disabled             bool
+	ActiveSource, DisabledSource func() bool
+	OnActivate                   func()
 	// Size overrides the default button size for a compound item. Nil uses
 	// square controls for short page numbers and compact previous/next.
 	Size *control.Size
@@ -59,7 +68,7 @@ type PaginationLinkProps struct {
 	Compact, AlwaysShowText bool
 	// Content replaces the non-interactive visual. The native link or button
 	// still owns focus and reports activation through the returned Changed().
-	Content func(*ui.Context)
+	Content func()
 }
 
 type paginationControlKind uint8
@@ -72,22 +81,64 @@ const (
 
 // PaginationLink uses a native Link when URL is provided, and a native Button
 // for application-owned actions. Each activation sets Changed on the result.
-func PaginationLink(c *ui.Context, text string, p PaginationLinkProps) ui.Element {
-	outer, _ := paginationControl(c, paginationNumber, text, p)
-	return outer
+func PaginationLink(text string, p PaginationLinkProps) ui.Element {
+	return mountPaginationControl(paginationNumber, text, p, nil)
 }
 
-func PaginationPrevious(c *ui.Context, text string, p PaginationLinkProps) ui.Element {
-	outer, _ := paginationControl(c, paginationPrevious, text, p)
-	return outer
+func PaginationPrevious(text string, p PaginationLinkProps) ui.Element {
+	return mountPaginationControl(paginationPrevious, text, p, nil)
 }
 
-func PaginationNext(c *ui.Context, text string, p PaginationLinkProps) ui.Element {
-	outer, _ := paginationControl(c, paginationNext, text, p)
-	return outer
+func PaginationNext(text string, p PaginationLinkProps) ui.Element {
+	return mountPaginationControl(paginationNext, text, p, nil)
 }
 
-func paginationControl(c *ui.Context, kind paginationControlKind, text string, p PaginationLinkProps) (outer, target ui.Element) {
+func (p PaginationLinkProps) active() bool {
+	return p.Active || p.ActiveSource != nil && p.ActiveSource()
+}
+
+func (p PaginationLinkProps) disabled() bool {
+	return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+}
+
+// MyGo's native Link takes a fixed URL. Replace only that control when
+// its destination changes and forward focus to the current target.
+func mountPaginationControl(kind paginationControlKind, text string, p PaginationLinkProps, ref *ui.Element) ui.Element {
+	if p.URLSource == nil {
+		outer, target := paginationControl(kind, text, p)
+		if ref != nil {
+			*ref = target
+		}
+		return outer
+	}
+	holder := ui.Box().Role(ui.RoleNone)
+	activate := p.OnActivate
+	p.OnActivate = func() {
+		holder.SetChanged()
+		if activate != nil {
+			activate()
+		}
+	}
+	var target ui.Element
+	holder.Children(func() {
+		ui.DynamicOn(p.URLSource, func(url string) {
+			restore := target.Focused()
+			current := p
+			current.URL = url
+			_, target = paginationControl(kind, text, current)
+			if ref != nil {
+				*ref = target
+			}
+			if restore && !current.disabled() {
+				target.Focus()
+			}
+		})
+	})
+	return holder
+}
+
+func paginationControl(kind paginationControlKind, text string, p PaginationLinkProps) (outer, target ui.Element) {
+	c := ui.Current()
 	label := p.Label
 	arrow := float32(0)
 	switch kind {
@@ -112,70 +163,95 @@ func paginationControl(c *ui.Context, kind paginationControlKind, text string, p
 			label = text
 		}
 	}
-	if c.Direction() == ui.RightToLeft {
-		arrow = -arrow
+	rotation := func() float32 {
+		if c.Direction() == ui.RightToLeft {
+			return -arrow
+		}
+		return arrow
 	}
-	width, _ := c.Size()
-	compact := p.Compact || !p.AlwaysShowText && width < 640
-	t := theme.TokensOf(c)
-	style := routeStyleOf(t.Style)
+	window := c.Size()
+	compact := func() bool { return p.Compact || !p.AlwaysShowText && window.Get().Width < 640 }
+	tokens := theme.TokensReader()
 	size := control.DefaultSize
-	if kind == paginationNumber && utf8.RuneCountInString(text) <= 3 || kind != paginationNumber && compact {
+	if kind == paginationNumber && utf8.RuneCountInString(text) <= 3 || kind != paginationNumber && p.Compact {
 		size = control.Icon
 	}
 	if p.Size != nil {
 		size = *p.Size
 	}
 	iconOnly := size == control.Icon || size == control.IconExtraSmall || size == control.IconSmall || size == control.IconLarge
-	variant := control.Ghost
-	if p.Active {
-		variant = control.Outline
+	variant := func() control.Variant {
+		if p.active() {
+			return control.Outline
+		}
+		return control.Ghost
 	}
-	caption := text
-	if t.EffectiveButtonStyle() == theme.ButtonSera {
-		caption = cases.Upper(language.Make(c.Locale())).String(text)
+	caption := func() string {
+		if tokens().EffectiveButtonStyle() == theme.ButtonSera {
+			return cases.Upper(language.Make(c.Locale())).String(text)
+		}
+		return text
 	}
 	if p.URL == "" {
-		outer = ui.ButtonBase(c)
+		outer = ui.ButtonBase()
 		target = outer
 	} else {
-		outer = ui.Row(c).Role(ui.RoleNone)
+		outer = ui.Row().Role(ui.RoleNone)
 	}
 	outer.Children(func() {
 		if p.URL != "" {
-			target = ui.Link(c, "", p.URL).Absolute().Left(-1).Top(-1).Right(-1).Bottom(-1).Background(ui.Transparent).TextColor(ui.Transparent)
+			target = ui.Link("", p.URL).Style(s.Position(s.Absolute), s.Left(-1), s.Top(-1), s.Right(-1), s.Bottom(-1), s.Background(s.Transparent), s.TextColor(s.Transparent))
 		}
-		target.Label(label).Disabled(p.Disabled).DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer)
-		height, icon, gap := control.StyleButtonSurface(c, outer, target, control.ButtonProps{Size: size, Variant: variant, Disabled: target.IsDisabled()})
-		outer.MinWidth(height).MaxWidthPercent(100)
+		target.Label(label).Disabled(p.disabled).DimDisabled(false).FocusRing(false).Style(s.Cursor(s.CursorPointer))
+		height, icon, gap := control.StyleButtonSurface(outer, target, control.ButtonProps{Size: size, VariantSource: variant, DisabledSource: p.disabled})
+		outer.Style(s.MinWidth(height), s.MaxWidth(s.Percent(100)))
 		if !iconOnly {
 			if kind == paginationPrevious {
-				outer.PaddingStart(style.pageArrowPadding)
+				outer.Style(s.PaddingStart(func() float32 { return routeStyleOf(tokens().Style).pageArrowPadding }))
 			} else if kind == paginationNext {
-				outer.PaddingEnd(style.pageArrowPadding)
+				outer.Style(s.PaddingEnd(func() float32 { return routeStyleOf(tokens().Style).pageArrowPadding }))
 			}
 		}
-		ui.Row(c).MinWidth(0).Gap(gap).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
+		ui.Row().Style(s.MinWidth(0), s.Gap(gap), s.Align(s.Center)).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() {
 			if p.Content != nil {
-				p.Content(c)
+				p.Content()
 				return
 			}
 			if kind == paginationPrevious {
-				indicator.ChevronDown(c).Size(icon, icon).FontSize(icon).Rotate(arrow)
+				indicator.ChevronDown().Style(s.Width(icon), s.Height(icon), s.FontSize(icon), s.Rotate(rotation))
 			}
-			if kind == paginationNumber || !compact && !iconOnly {
-				ui.Text(c, caption).MinWidth(0).SingleLine().ClipX()
-			}
+			ui.Show(func() bool { return kind == paginationNumber || !compact() && !iconOnly }, func() {
+				ui.Text(caption).Style(s.MinWidth(0), s.SingleLine(true), s.Overflow(s.ClipX))
+			})
 			if kind == paginationNext {
-				indicator.ChevronDown(c).Size(icon, icon).FontSize(icon).Rotate(arrow)
+				indicator.ChevronDown().Style(s.Width(icon), s.Height(icon), s.FontSize(icon), s.Rotate(rotation))
 			}
 		})
 	})
-	if p.Active {
-		target.Current(ui.CurrentPage)
-	}
-	if target.Clicked() && !target.IsDisabled() {
+	ui.Watch(p.active, func(on, _ bool) {
+		if on {
+			target.Current(ui.CurrentPage)
+		} else {
+			target.Current(ui.CurrentNone)
+		}
+	})
+	activate := func() {
+		if !target.Valid() || p.disabled() {
+			return
+		}
 		outer.SetChanged()
+		if p.OnActivate != nil {
+			p.OnActivate()
+		}
 	}
+	if p.URL == "" || p.URL == "#" {
+		target.OnClick(activate)
+	} else {
+		linkevent.Observe(target, func() { c.Post(activate) })
+	}
+	if p.URL != "" {
+		target.OnKey(func(ev ui.KeyEvent) bool { return ev.Key == ui.KeySpace })
+	}
+
 	return outer, target
 }

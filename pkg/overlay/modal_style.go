@@ -3,6 +3,7 @@ package overlay
 import (
 	"sync"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -16,23 +17,22 @@ type modalHeadingStyle struct {
 	uppercase                                             bool
 }
 
-func (s modalHeadingStyle) title(c *ui.Context, title string) ui.Element {
+func (s modalHeadingStyle) title(title string) ui.Element {
+	c := ui.Current()
 	visible := title
 	if s.uppercase {
 		visible = cases.Upper(language.Make(c.Locale())).String(title)
 	}
-	font := theme.ControlFontSize(c, s.titleFont, 0)
-	e := theme.StyleHeading(c, ui.Text(c, visible).Label(title).FontSize(font).FontWeight(s.weight).
-		LineHeight(s.titleLine).Role(ui.RoleHeading).Level(2))
+	font := theme.ControlFontSize(s.titleFont, 0)
+	e := theme.StyleHeading(ui.Text(visible).Label(title).Style(mygostyle.FontSize(font), mygostyle.FontWeight(mygostyle.Weight(s.weight)), mygostyle.LineHeight(s.titleLine)).Role(ui.RoleHeading).Level(2))
 	if s.uppercase {
-		e.LetterSpacing(font * .05)
+		e.Style(mygostyle.LetterSpacing(font * .05))
 	}
 	return e
 }
 
-func (s modalHeadingStyle) description(c *ui.Context, e ui.Element, color ui.Color) ui.Element {
-	return e.FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.line).
-		Margin(s.descriptionTop, 0, 0, 0).TextColor(color)
+func (s modalHeadingStyle) description(e ui.Element, color mygostyle.Color) ui.Element {
+	return e.Style(mygostyle.FontSize(theme.ControlFontSize(s.font, 0)), mygostyle.LineHeight(s.line), mygostyle.Margin(s.descriptionTop, 0, 0, 0), mygostyle.TextColor(color))
 }
 
 type modalCloseStyle struct {
@@ -135,17 +135,28 @@ func (s modalStyle) corner(t *theme.Tokens) float32 {
 	return radius
 }
 
-func (s modalStyle) surface(c *ui.Context, panel ui.Element, t *theme.Tokens, heading modalHeadingStyle) ui.Element {
-	return panel.Background(t.Popover).TextColor(t.PopoverForeground).
-		FontSize(theme.ControlFontSize(c, heading.font, 0)).LineHeight(heading.line)
+func (s modalStyle) surface(panel ui.Element, heading modalHeadingStyle) ui.Element {
+	tokens := theme.TokensReader()
+	c := ui.Current()
+	return panel.Style(
+		mygostyle.Background(func() mygostyle.Color { return tokens().Popover }),
+		mygostyle.TextColor(func() mygostyle.Color { return tokens().PopoverForeground }),
+		mygostyle.FontSize(func() float32 { return theme.ControlFontSizeIn(c, heading.font, 0) }),
+		mygostyle.LineHeight(heading.line),
+	)
 }
 
-func (s modalStyle) dialogSurface(c *ui.Context, panel ui.Element, t *theme.Tokens, heading modalHeadingStyle) ui.Element {
-	alpha := s.ring
-	if t.Dark {
-		alpha = s.darkRing
-	}
-	s.surface(c, panel, t, heading).Radius(s.corner(t)).Border(1, t.Foreground.Alpha(alpha))
+func (s modalStyle) dialogSurface(panel ui.Element, heading modalHeadingStyle) ui.Element {
+	tokens := theme.TokensReader()
+	s.surface(panel, heading).Style(mygostyle.BorderWidth(1), mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		appearance := modalStyleOf(t)
+		alpha := appearance.ring
+		if t.Dark {
+			alpha = appearance.darkRing
+		}
+		return mygostyle.Of(mygostyle.Radius(appearance.corner(t)), mygostyle.BorderColor(t.Foreground.Alpha(alpha)))
+	}))
 	s.shadowPanel(panel, false)
 	return panel
 }
@@ -153,12 +164,12 @@ func (s modalStyle) dialogSurface(c *ui.Context, panel ui.Element, t *theme.Toke
 func (s modalStyle) shadowPanel(panel ui.Element, sheet bool) {
 	switch s.shadow {
 	case 2:
-		panel.Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, .1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, .1))
+		panel.Style(mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 20, Blur: 25, Spread: -5, Color: mygostyle.RGBA(0, 0, 0, .1)}, mygostyle.BoxShadow{X: 0, Y: 8, Blur: 10, Spread: -6, Color: mygostyle.RGBA(0, 0, 0, .1)}))
 	case 1:
-		panel.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .1))
+		panel.Style(mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -1, Color: mygostyle.RGBA(0, 0, 0, .1)}, mygostyle.BoxShadow{X: 0, Y: 2, Blur: 4, Spread: -2, Color: mygostyle.RGBA(0, 0, 0, .1)}))
 	default:
 		if sheet {
-			panel.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, .1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, .1))
+			panel.Style(mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: mygostyle.RGBA(0, 0, 0, .1)}, mygostyle.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: mygostyle.RGBA(0, 0, 0, .1)}))
 		}
 	}
 }
@@ -170,11 +181,18 @@ func Fragment(dst vec4, pos vec2) vec4 {
 }`)
 })
 
-func (s modalStyle) backdrop(c *ui.Context, back ui.Element, progress float32) {
-	back.Background(ui.RGBA(0, 0, 0, s.shade*progress))
-	if progress > 0 && !c.Preferences().ReduceTransparency {
+func (s modalStyle) backdrop(back ui.Element, progress float32) {
+	c := ui.Current()
+	back.Style(mygostyle.Background(mygostyle.RGBA(0, 0, 0, s.shade*progress)))
+	if progress > 0 {
+		ui.Effect(func() {
+			c.Preferences()
+			back.Repaint()
+		})
 		back.Draw(func(p *ui.Painter, box ui.Rect) {
-			modalBlur().Draw(p, box, shader.Options{BackdropBlur: s.blur * progress})
+			if !p.Preferences().ReduceTransparency {
+				modalBlur().Draw(p, box, shader.Options{BackdropBlur: s.blur * progress})
+			}
 		})
 	}
 }

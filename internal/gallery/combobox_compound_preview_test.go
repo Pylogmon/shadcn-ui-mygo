@@ -4,14 +4,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func compoundPreviewTester(s *State) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		theme.Scope(c, s.Config.Tokens(false)).Fill().Padding(20).Gap(20).Children(func() { s.comboboxCompoundPreview(c) })
+	return ui.NewTester(func() {
+		theme.Apply()
+		theme.ScopeFrom(func() *theme.Tokens {
+			signalField(&s.appearanceChanged).Get()
+			return s.Config.Tokens(false)
+		}).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(20)).Children(func() { s.comboboxCompoundPreview() })
 	}, 1200, 1600)
 }
 func compoundOpen(t *testing.T, r *ui.Tester, label string) {
@@ -29,7 +33,7 @@ func TestCreatorCompoundContentExplorerAndNativeChoice(t *testing.T) {
 		}
 	}
 	p := &s.comboboxCompound
-	if !p.rtl || !p.extraGap || !p.iconAddon {
+	if !signalField(&p.rtl).Peek() || !signalField(&p.extraGap).Peek() || !signalField(&p.iconAddon).Peek() {
 		t.Fatal("placement configuration switches did not update")
 	}
 	compoundOpen(t, r, "Placement framework")
@@ -37,7 +41,7 @@ func TestCreatorCompoundContentExplorerAndNativeChoice(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if !p.layout.Value.Valid || p.layout.Value.Value != "Remix" || p.layout.Open {
+	if !signalField(&p.layout).Peek().Value.Valid || signalField(&p.layout).Peek().Value.Value != "Remix" || signalField(&p.layout).Peek().Open {
 		t.Fatalf("configured native Content choice=%+v", p.layout)
 	}
 }
@@ -50,14 +54,14 @@ func TestCreatorCompoundObjectChipsPopupFormAndPermissions(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if len(p.destination.Values) != 2 || p.destination.Values[1].Code != "de" {
-		t.Fatalf("typed chips selected %+v", p.destination.Values)
+	if len(signalField(&p.destination).Peek().Values) != 2 || signalField(&p.destination).Peek().Values[1].Code != "de" {
+		t.Fatalf("typed chips selected %+v", signalField(&p.destination).Peek().Values)
 	}
 	if err := r.Click("Submit trip"); err != nil {
 		t.Fatal(err)
 	}
-	if p.submitted != "Trip saved: Japan, Germany" {
-		t.Fatalf("real form result=%q", p.submitted)
+	if signalField(&p.submitted).Peek() != "Trip saved: Japan, Germany" {
+		t.Fatalf("real form result=%q", signalField(&p.submitted).Peek())
 	}
 	if err := r.Click("Hide chip remove buttons"); err != nil {
 		t.Fatal(err)
@@ -103,8 +107,8 @@ func TestCreatorCompoundObjectChipsPopupFormAndPermissions(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if len(p.destination.Values) != 2 {
-		t.Fatalf("disabled destination chosen: %+v", p.destination.Values)
+	if len(signalField(&p.destination).Peek().Values) != 2 {
+		t.Fatalf("disabled destination chosen: %+v", signalField(&p.destination).Peek().Values)
 	}
 }
 func TestCreatorCompoundGridVirtualCollectionAndDialog(t *testing.T) {
@@ -118,21 +122,25 @@ func TestCreatorCompoundGridVirtualCollectionAndDialog(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if !p.grid.Value.Valid || p.grid.Value.Value != "Remix" {
+	if !signalField(&p.grid).Peek().Value.Valid || signalField(&p.grid).Peek().Value.Value != "Remix" {
 		t.Fatalf("grid navigation=%+v", p.grid)
 	}
-	s.Config.Style = theme.StyleSera
+	preset := s.Config
+	preset.Style = theme.StyleSera
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	compoundOpen(t, r, "Large collection search")
 	r.Type("099")
-	if row := comboboxAccess(t, r, ui.RoleOption, "Item 099"); row.Bounds.H != 36 {
+	if row := comboboxAccess(t, r, ui.RoleListItem, "Item 099"); row.Bounds.H != 36 {
 		t.Fatalf("virtual collection row did not adopt Sera: %+v", row.Bounds)
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if !p.virtual.Value.Valid || p.virtual.Value.Value != "Item 099" {
+	if !signalField(&p.virtual).Peek().Value.Valid || signalField(&p.virtual).Peek().Value.Value != "Item 099" {
 		t.Fatalf("virtual native choice=%+v", p.virtual)
 	}
 	if err := r.Click("Choose framework in dialog"); err != nil {
@@ -146,7 +154,7 @@ func TestCreatorCompoundGridVirtualCollectionAndDialog(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if !p.dialog || !p.modal.Value.Valid || p.modal.Value.Value != "Astro" {
+	if !signalField(&p.dialog).Peek() || !signalField(&p.modal).Peek().Value.Valid || signalField(&p.modal).Peek().Value.Value != "Astro" {
 		t.Fatalf("nested dialog choice=%+v dialog=%v", p.modal, p.dialog)
 	}
 	if err := r.Click("Confirm framework"); err != nil {
@@ -154,7 +162,7 @@ func TestCreatorCompoundGridVirtualCollectionAndDialog(t *testing.T) {
 	}
 	r.Advance(150 * time.Millisecond)
 	r.Frame()
-	if p.dialog {
+	if signalField(&p.dialog).Peek() {
 		t.Fatal("dialog confirm did not close")
 	}
 }

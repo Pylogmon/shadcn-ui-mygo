@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -42,19 +44,14 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	p := &menubarCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(16).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(16),
+			style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+			ui.Show(visible, func() { ui.DynamicOn(native.Get, func(native bool) { p.view(h, native) }) }, func() { ui.Text("Another application page") })
 		})
-	}, 640, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 640, 850, ui.TesterOptions{ReduceMotion: true})
 	click := func(label string) { t.Helper(); compoundClick(t, r, label) }
 	latest := func() *sourcePopupSurface {
 		t.Helper()
@@ -69,7 +66,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 			if probeHeight <= 0 {
 				probeHeight = 1024
 			}
-			s.tester.SetSize(s.spec.Width, probeHeight)
+			s.tester.Resize(float32(s.spec.Width), float32(probeHeight))
 			for _, a := range s.tester.AccessAll() {
 				if a.Role == ui.RoleMenu {
 					height := int(math.Ceil(float64(a.Bounds.Y+a.Bounds.H))) + 2
@@ -86,12 +83,28 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	choose := func(selector, label string) {
 		t.Helper()
 		click(selector)
-		if native {
+		if native.Get() {
 			if err := r.ChooseMenuItem(label); err != nil {
 				t.Fatal(err)
 			}
 		} else {
-			compoundClick(t, latest().tester, label)
+			child := latest().tester
+			options := menubarCompositionRecipes
+			if selector == "Menubar language" {
+				options = statusLanguages()
+			}
+			if selector == "Menubar direction" {
+				options = []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}}
+			}
+			index := slices.IndexFunc(options, func(option control.Option) bool { return option.Label == label })
+			if index < 0 {
+				t.Fatalf("missing option %q in %q", label, selector)
+			}
+			child.Key(0, ui.KeyHome)
+			for range index {
+				child.Key(0, ui.KeyDown)
+			}
+			child.Key(0, ui.KeyEnter)
 		}
 		r.Frame()
 	}
@@ -109,7 +122,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 		r.Frame()
 		r.Advance(time.Second)
 	}
-	if p.recipe != "demo" || p.menuError != "" {
+	if signalField(&p.recipe).Peek() != "demo" || p.menuError != "" {
 		t.Fatalf("initial state: %+v", p)
 	}
 	click("File")
@@ -129,7 +142,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	command("File", "Share", "Messages")
 	command("View", "Full URLs")
 	command("Profiles", "Andy")
-	if *p.checks["demo:urls"] || p.selections["demo:profile"] != "andy" {
+	if p.checks["demo:urls"].Peek() || p.selections["demo:profile"] != "andy" {
 		t.Fatal("native source checkbox/radio state lost")
 	}
 	menubarCompositionSnapshot(t, r, "menubar-native-parent-light")
@@ -139,7 +152,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	command("Edit", "Find", "Find Previous")
 	choose("Menubar configuration", "With Checkboxes")
 	command("Format", "Code")
-	if !*p.checks["checkbox:code"] || !*p.checks["checkbox:strikethrough"] || !*p.checks["checkbox:urls"] {
+	if !p.checks["checkbox:code"].Peek() || !p.checks["checkbox:strikethrough"].Peek() || !p.checks["checkbox:urls"].Peek() {
 		t.Fatal("source checkbox defaults/changes missing")
 	}
 	choose("Menubar configuration", "With Radio")
@@ -159,7 +172,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	choose("Menubar configuration", "Format")
 	command("Format", "Bold")
 	command("View", "Show Grid")
-	if *p.checks["format:grid"] {
+	if p.checks["format:grid"].Peek() {
 		t.Fatal("format source grid did not toggle")
 	}
 	choose("Menubar configuration", "Insert")
@@ -173,18 +186,18 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	choose("Menubar configuration", "In Dialog")
 	click("Open Dialog")
 	command("File", "More Options", "Developer Tools")
-	if !p.dialog || p.lastAction != "Developer Tools" {
+	if !signalField(&p.dialog).Peek() || p.lastAction != "Developer Tools" {
 		t.Fatal("native nested menu lost its actual Dialog")
 	}
 	r.Key(0, ui.KeyEscape)
 	r.Frame()
-	if p.dialog {
+	if signalField(&p.dialog).Peek() {
 		t.Fatal("source dialog did not dismiss")
 	}
 	choose("Menubar configuration", "With Inset")
 	command("View", "Full URLs")
 	command("View", "Dark")
-	if !*p.checks["inset:bookmarks"] || !*p.checks["inset:urls"] || p.selections["inset:theme"] != "dark" {
+	if !p.checks["inset:bookmarks"].Peek() || !p.checks["inset:urls"].Peek() || p.selections["inset:theme"] != "dark" {
 		t.Fatal("inset source state missing")
 	}
 	choose("Menubar configuration", "Translated File, Edit, View and Profiles")
@@ -196,7 +209,8 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	choose("Menubar configuration", "File, Edit, View and Profiles")
 
 	// The same application model keeps its checked/radio drafts across routes.
-	native, dark = false, true
+	native.Set(false)
+	dark.Set(true)
 	r.Frame()
 	click("File")
 	s := latest()
@@ -207,14 +221,14 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	s.tester.Key(0, ui.KeyRight)
 	r.Frame()
 	s.tester.Frame()
-	if len(b.surfaces) != before || p.bars["demo"].Active != "Edit" || !s.tester.HasText("Undo") {
+	if len(b.surfaces) != before || signalField(&p.bars["demo"].Active).Peek() != "Edit" || !s.tester.HasText("Undo") {
 		t.Fatal("Flyout sibling navigation replaced its window or retained old content")
 	}
 	count := p.commandCount
 	compoundClick(t, s.tester, "Undo")
 	r.Frame()
 	r.Advance(time.Second)
-	if p.lastAction != "Undo" || p.commandCount != count+1 || h.IsOpen("source-menubar:demo") || !r.Focused("Edit") {
+	if p.lastAction != "Undo" || p.commandCount != count+1 || h.IsOpen(p.menuMount.current("source-menubar:demo")) || !r.Focused("Edit") {
 		t.Fatal("Flyout action/focus/close missing")
 	}
 	r.Frame()
@@ -235,7 +249,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	}
 	compoundClick(t, s.tester, "Bookmarks Bar")
 	r.Frame()
-	if !h.IsOpen("source-menubar:demo") || !compoundAccess(t, s.tester, ui.RoleMenuItemCheckBox, "Bookmarks Bar").Checked {
+	if !h.IsOpen(p.menuMount.current("source-menubar:demo")) || !compoundAccess(t, s.tester, ui.RoleMenuItemCheckBox, "Bookmarks Bar").Checked {
 		t.Fatal("source checkbox failed to keep its menu open and refresh checked state")
 	}
 	closeChild()
@@ -246,7 +260,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	}
 	compoundClick(t, s.tester, "Luis")
 	r.Frame()
-	if !h.IsOpen("source-menubar:demo") || !compoundAccess(t, s.tester, ui.RoleMenuItemRadio, "Luis").Checked {
+	if !h.IsOpen(p.menuMount.current("source-menubar:demo")) || !compoundAccess(t, s.tester, ui.RoleMenuItemRadio, "Luis").Checked {
 		t.Fatal("source radio failed to keep its menu open and refresh selection")
 	}
 	closeChild()
@@ -303,7 +317,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	}
 	compoundClick(t, s.tester, "Light")
 	uniqueTheme("Light")
-	if !h.IsOpen("source-menubar:inset") || p.selections["inset:theme"] != "light" {
+	if !h.IsOpen(p.menuMount.current("source-menubar:inset")) || p.selections["inset:theme"] != "light" {
 		t.Fatal("same-frame radio edit did not update application value and keep menu open")
 	}
 	compoundClick(t, s.tester, "Dark")
@@ -311,7 +325,7 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	r.Frame()
 	compoundClick(t, s.tester, "Full URLs")
 	r.Frame()
-	if *p.checks["inset:urls"] || !h.IsOpen("source-menubar:inset") {
+	if p.checks["inset:urls"].Peek() || !h.IsOpen(p.menuMount.current("source-menubar:inset")) {
 		t.Fatal("Flyout inset checkbox did not change application state")
 	}
 	closeChild()
@@ -350,26 +364,26 @@ func TestMenubarCompositionsSourceWorkflow(t *testing.T) {
 	compoundClick(t, s.tester, "Copy")
 	r.Frame()
 	r.Advance(time.Second)
-	if !p.dialog || !r.Focused("File") || p.lastAction != "Copy" {
+	if !signalField(&p.dialog).Peek() || !r.Focused("File") || p.lastAction != "Copy" {
 		t.Fatal("nested Flyout action failed to preserve dialog and restore trigger")
 	}
 	menubarCompositionSnapshot(t, r, "menubar-dialog-parent-dark")
 	r.Key(0, ui.KeyEscape)
 	r.Frame()
 	r.Advance(time.Second)
-	if p.dialog || !r.Focused("Open Dialog") {
+	if signalField(&p.dialog).Peek() || !r.Focused("Open Dialog") {
 		t.Fatal("parent Dialog focus did not return after child dismissed")
 	}
 	choose("Menubar configuration", "With Inset")
 	click("View")
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	if h.IsPresent("source-menubar:inset") || p.bars["inset"].Open {
+	if h.IsPresent(p.menuMount.current("source-menubar:inset")) || signalField(&p.bars["inset"].Open).Peek() {
 		t.Fatal("leaving source page retained independent menu")
 	}
-	visible = true
+	visible.Set(true)
 	r.Frame()
-	if p.menuError != "" || p.selections["demo:profile"] != "Luis" || !*p.checks["demo:bookmarks"] {
+	if p.menuError != "" || p.selections["demo:profile"] != "Luis" || !p.checks["demo:bookmarks"].Peek() {
 		t.Fatalf("source workflow did not retain caller-owned state: %+v", p)
 	}
 }
@@ -392,7 +406,7 @@ func TestMenubarCompositionsMaterialSourceDifferences(t *testing.T) {
 		t.Fatal("docs complete bar/find groups missing")
 	}
 	checkbox := p.items("checkbox")
-	if !find(checkbox[0].Items, "Force Reload").Disabled || !find(checkbox[0].Items, "Reload").Inset || !*find(checkbox[1].Items, "Strikethrough").Checked {
+	if !find(checkbox[0].Items, "Force Reload").Disabled || !find(checkbox[0].Items, "Reload").Inset || !find(checkbox[1].Items, "Strikethrough").Checked.Peek() {
 		t.Fatal("checkbox source disabled/inset/default differences missing")
 	}
 	docs, create := p.items("icons"), p.items("create-icons")
@@ -403,7 +417,7 @@ func TestMenubarCompositionsMaterialSourceDifferences(t *testing.T) {
 	if item := find(inset, "Copy"); item.Group != "Actions" || item.GroupInset || item.Inset || item.Icon == nil {
 		t.Fatal("normal caption/icon row lost")
 	}
-	if item := find(inset, "Bookmarks"); item.Group != "Appearance" || !item.GroupInset || !item.Inset || !*item.Checked {
+	if item := find(inset, "Bookmarks"); item.Group != "Appearance" || !item.GroupInset || !item.Inset || !signalField(&item.Checked).Peek() {
 		t.Fatal("independent inset caption/check row lost")
 	}
 	if item := find(inset, "Light"); item.Group != "Theme" || !item.GroupInset || !item.Inset || !item.Radio {

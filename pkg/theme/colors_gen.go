@@ -2,9 +2,9 @@
 // Sources and SHA-256 checksums: sources/manifest.json.
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
-var paletteScales = map[string][11]ui.Color{
+var paletteScales = map[string][11]s.Color{
 	"amber": {
 		OKLCH(0.987, 0.022, 95.277),               // 50
 		OKLCH(0.9620000000000001, 0.059, 95.617),  // 100

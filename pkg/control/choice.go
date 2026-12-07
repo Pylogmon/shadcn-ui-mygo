@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -18,15 +19,10 @@ type choiceSlot uint8
 
 const (
 	choiceIndicator choiceSlot = iota
-	choiceCaption
+	choiceCaptionSlot
 	choiceToggleContent
 	choiceToggleIcon
 	choiceToggleEndIcon
-	choiceTogglePressed
-	choiceToggleValues
-	choiceSwitchChecked
-	choiceCheckboxState
-	choiceRadioValue
 )
 
 type choiceOptionKey struct {
@@ -34,164 +30,168 @@ type choiceOptionKey struct {
 	occurrence int
 }
 
-type switchGeometryKey struct{}
-
-type switchThumbGeometry struct {
-	direction                                       ui.Direction
-	size                                            switchSizeMetrics
-	borderWidth, uncheckedOffset, checkedAdjustment float32
-}
-
 type CheckboxProps struct {
 	// AlignSelf positions the control across its parent's axis; zero is Start.
-	AlignSelf                        ui.Align
+	AlignSelf                        s.Alignment
 	Disabled, Indeterminate, Invalid bool
+	DisabledSource                   func() bool
 	Description                      string
 	// Content replaces the visual label/description. It is non-interactive;
 	// label and Description still name the actual native checkbox.
-	Content func(*ui.Context)
+	Content func()
 	// DefaultChecked seeds component-owned state when the binding is nil.
 	DefaultChecked bool
 	// ReadOnly keeps the checkbox focusable and exposes its current value.
-	ReadOnly        bool
-	OnCheckedChange func(bool)
-	OnStateChange   func(ui.CheckState)
+	ReadOnly bool
+	// ReadOnlySource and IndeterminateSource bind live values when supplied.
+	ReadOnlySource      func() bool
+	IndeterminateSource func() bool
+	OnCheckedChange     func(bool)
+	OnStateChange       func(ui.CheckState)
 }
 
-// Checkbox preserves the boolean API. Indeterminate is a caller-controlled
-// display flag; OnStateChange can clear it after activation. CheckboxState
-// supplies a single native three-state value.
-func Checkbox(c *ui.Context, checked *bool, label string, p CheckboxProps) ui.Element {
+// Checkbox binds a boolean signal and supports an initially mixed state.
+func Checkbox(checked *ui.Signal[bool], label string, p CheckboxProps) ui.Element {
 	if checked == nil {
-		return checkboxState(c, nil, label, p, p.Indeterminate)
+		checked = ui.NewSignal(p.DefaultChecked)
 	}
-	state := ui.CheckOff
-	if *checked {
-		state = ui.CheckOn
-	}
-	if p.Indeterminate {
-		state = ui.CheckMixed
-	}
-	q := p
-	q.OnCheckedChange, q.OnStateChange = nil, nil
-	root := CheckboxState(c, &state, label, q)
-	if root.Changed() {
-		*checked = state == ui.CheckOn
-		if p.OnCheckedChange != nil {
-			p.OnCheckedChange(*checked)
+	fromBool := func(on bool) ui.CheckState {
+		if on {
+			return ui.CheckOn
 		}
-		if p.OnStateChange != nil {
-			p.OnStateChange(state)
+		return ui.CheckOff
+	}
+	read := func() ui.CheckState {
+		on := checked.Get()
+		if p.IndeterminateSource != nil && p.IndeterminateSource() {
+			return ui.CheckMixed
 		}
+		return fromBool(on)
 	}
-	return root
-}
-
-// CheckboxState is a real native mixed checkbox. Mixed activation chooses On;
-// another activation chooses Off. Props.Indeterminate only applies to Checkbox.
-func CheckboxState(c *ui.Context, state *ui.CheckState, label string, p CheckboxProps) ui.Element {
-	return checkboxState(c, state, label, p, false)
-}
-
-func checkboxState(c *ui.Context, state *ui.CheckState, label string, p CheckboxProps, mixed bool) ui.Element {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	var root ui.Element
-	var activation ui.CheckState
-	switch {
-	case p.ReadOnly:
-		root = readOnlyChoice(c, ui.RoleCheckBox)
-	case state == nil:
-		root = ui.CheckboxStateBase(c, &activation)
-	default:
-		root = ui.CheckboxStateBase(c, state)
+	initial := ui.Untrack(read)
+	if p.IndeterminateSource == nil && p.Indeterminate {
+		initial = ui.CheckMixed
 	}
-	if state == nil {
-		state = ui.Local(root, choiceCheckboxState, func() ui.CheckState {
-			if p.DefaultChecked {
-				return ui.CheckOn
-			}
-			return ui.CheckOff
-		})
-		if root.Changed() {
-			if *state == ui.CheckOn && !mixed {
-				*state = ui.CheckOff
-			} else {
-				*state = ui.CheckOn
-			}
-			mixed = false
+	state := ui.NewSignal(initial)
+	first := true
+	ui.Watch(read, func(value, _ ui.CheckState) {
+		if first {
+			first = false
+			return
 		}
-	}
-	current := *state
-	if mixed {
-		current = ui.CheckMixed
-	}
-	if current == ui.CheckMixed {
-		root.Mixed()
-	} else {
-		root.Checked(current == ui.CheckOn)
-	}
-	rich := choiceControl(root, p.AlignSelf, label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
-	t := theme.TokensOf(c)
-	style := choiceStyleOf(t.Style)
-	root.Children(func() {
-		size := style.checkbox.size
-		visual := ui.Box(c.Key(choiceIndicator)).Size(size, size).Shrink(0).Radius(style.checkboxRadius).
-			Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-		if rich {
-			visual.Margin(2, 0, 0, 0)
-		}
-		style.checkbox.paint(c, root, visual, current != ui.CheckOff, p.Invalid, t.Primary, t.Primary)
-		visual.TextColor(t.PrimaryForeground).Children(func() {
-			if current == ui.CheckOn {
-				ui.Icon(c, check).Size(14, 14)
-			} else if current == ui.CheckMixed {
-				ui.Icon(c, minus).Size(14, 14)
-			}
-		})
-		choiceCaptionContent(c, label, p.Description, p.Content)
+		state.Set(value)
 	})
-	if root.Changed() {
-		if p.OnCheckedChange != nil {
-			p.OnCheckedChange(*state == ui.CheckOn)
-		}
-		if p.OnStateChange != nil {
-			p.OnStateChange(*state)
+	onChange := p.OnCheckedChange
+	p.OnCheckedChange = func(on bool) {
+		checked.Set(on)
+		if onChange != nil {
+			onChange(on)
 		}
 	}
-	return root
+	return CheckboxState(state, label, p)
+}
+
+// CheckboxState binds a native check box that may also be mixed.
+func CheckboxState(state *ui.Signal[ui.CheckState], label string, p CheckboxProps) ui.Element {
+	if state == nil {
+		initial := ui.CheckOff
+		if p.DefaultChecked {
+			initial = ui.CheckOn
+		}
+		state = ui.NewSignal(initial)
+	}
+	p.Invalid = fieldInputInvalid(p.Invalid)
+	current := state.Get
+	var root ui.Element
+	if p.ReadOnly || p.ReadOnlySource != nil {
+		root = readOnlyChoice(ui.RoleCheckBox).
+			Checked(func() bool { return current() == ui.CheckOn }).
+			AccessMixed(func() bool { return current() == ui.CheckMixed })
+		if p.ReadOnlySource != nil {
+			root.ReadOnly(func() bool { return p.ReadOnly || p.ReadOnlySource() }).OnClick(func() {
+				if p.ReadOnly || p.ReadOnlySource() {
+					return
+				}
+				if state.Peek() == ui.CheckOn {
+					state.Set(ui.CheckOff)
+				} else {
+					state.Set(ui.CheckOn)
+				}
+				root.SetChanged()
+			})
+		}
+	} else {
+		root = ui.CheckboxStateBase(state)
+	}
+	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	rich := choiceControl(root, p.AlignSelf, label, p.Description, disabled, p.Invalid, p.Content != nil)
+	tokens := theme.TokensReader()
+	focus := fieldChoiceFocus(root)
+	root.Children(func() {
+		visual := ui.Box().Key(choiceIndicator).Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := tokens()
+				look := choiceStyleOf(t.Style)
+				return s.Of(s.Width(look.checkbox.size), s.Height(look.checkbox.size), s.Radius(look.checkboxRadius),
+					look.checkbox.attrs(t, current() != ui.CheckOff, focus(), p.Invalid, t.Primary, t.Primary),
+					s.TextColor(t.PrimaryForeground))
+			})).IgnoreInput(true).AccessHidden(true)
+		if rich {
+			visual.Style(s.Margin(2, 0, 0, 0))
+		}
+		motion.ApplyTransition(visual).Children(func() {
+			ui.Show(func() bool { return current() != ui.CheckOff }, func() {
+				ui.Icon(func() *ui.SVG {
+					if current() == ui.CheckMixed {
+						return minus
+					}
+					return check
+				}).Style(s.Width(14), s.Height(14))
+			})
+		})
+		choiceCaptionContent(label, p.Description, p.Content)
+	})
+	return root.OnChange(func() {
+		if p.OnCheckedChange != nil {
+			p.OnCheckedChange(state.Peek() == ui.CheckOn)
+		}
+		if p.OnStateChange != nil {
+			p.OnStateChange(state.Peek())
+		}
+	})
 }
 
 // choiceControl keeps the native control as the only keyboard/AX target. The
 // visual children can be rich labels without creating nested native controls.
-func choiceControl(root ui.Element, alignSelf ui.Align, label, description string, disabled, invalid, custom bool) bool {
-	*ui.Local(root, fieldChoiceTargetKey{}, func() bool { return false }) = true
-	root.AlignSelf(alignSelf).MinWidth(0).MaxWidthPercent(100).Gap(8).AlignItems(ui.Center).
-		Label(label).Description(description).Disabled(disabled).DimDisabled(false).Invalid(invalid).
-		FocusRing(false).Cursor(ui.CursorPointer).FontSize(14).LineHeight(1.375)
+func choiceControl(root ui.Element, alignSelf s.Alignment, label, description string, disabled func() bool, invalid, custom bool) bool {
+	choiceTargets.Store(root, disabled)
+	ui.OnCleanup(func() { choiceTargets.Delete(root) })
+	root.Style(s.AlignSelf(max(s.Start, alignSelf)), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.FontSize(14), s.LineHeight(1.375)).Label(label).Description(description).Disabled(disabled).DimDisabled(false).Invalid(invalid).
+		FocusRing(false)
 	rich := description != "" || custom
 	if rich {
-		root.AlignItems(ui.Start)
+		root.Style(s.Align(s.Start))
 	}
-	if root.IsDisabled() {
-		root.Opacity(.5).Cursor(ui.CursorNotAllowed)
-	}
+	root.Style(s.Disabled(s.Opacity(.5), s.Cursor(s.CursorNotAllowed)))
 	return rich
 }
-func choiceCaptionContent(c *ui.Context, label, description string, content func(*ui.Context)) {
-	if label == "" && description == "" && content == nil {
-		return
-	}
-	ui.Column(c.Key(choiceCaption)).MinWidth(0).Gap(4).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
-		if content != nil {
-			content(c)
-			return
-		}
-		if label != "" {
-			ui.Text(c, label)
-		}
-		if description != "" {
-			ui.Text(c, description).FontSize(12).LineHeight(1.5).TextColor(theme.TokensOf(c).MutedForeground)
-		}
+func choiceCaptionContent(label, description string, content func()) {
+	choiceCaption(func() string { return label }, func() string { return description }, content)
+}
+
+func choiceCaption(label, description func() string, content func()) {
+	tokens := theme.TokensReader()
+	ui.Show(func() bool { return label() != "" || description() != "" || content != nil }, func() {
+		ui.Column().Key(choiceCaptionSlot).Style(s.MinWidth(0), s.Gap(4)).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
+			if content != nil {
+				content()
+				return
+			}
+			ui.Show(func() bool { return label() != "" }, func() { ui.Text(label) })
+			ui.Show(func() bool { return description() != "" }, func() {
+				ui.Text(description).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(func() s.Color { return tokens().MutedForeground }))
+			})
+		})
 	})
 }
 
@@ -199,104 +199,128 @@ type SwitchProps struct {
 	Label, Description string
 	Disabled, Invalid  bool
 	// AlignSelf positions the control across its parent's axis; zero is Start.
-	AlignSelf ui.Align
+	AlignSelf s.Alignment
 	// Small uses the active style's compact track. Other sizes use its default.
 	Size    Size
-	Content func(*ui.Context)
+	Content func()
 	// DefaultChecked seeds component-owned state when the binding is nil.
 	DefaultChecked bool
 	// ReadOnly keeps the switch focusable and exposes its current value.
-	ReadOnly        bool
+	ReadOnly bool
+	// ReadOnlySource binds the live read-only state when supplied.
+	ReadOnlySource  func() bool
 	OnCheckedChange func(bool)
 }
 
-func Switch(c *ui.Context, on *bool, p SwitchProps) ui.Element {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	t := theme.TokensOf(c)
-	var root ui.Element
-	var activation bool
-	switch {
-	case p.ReadOnly:
-		root = readOnlyChoice(c, ui.RoleSwitch)
-	case on == nil:
-		root = ui.SwitchBase(c, &activation)
-	default:
-		root = ui.SwitchBase(c, on)
-	}
+func Switch(on *ui.Signal[bool], p SwitchProps) ui.Element {
 	if on == nil {
-		// Keep the native input and label activation. Its Changed event flips
-		// the value stored on the mounted element, independent of the default.
-		on = ui.Local(root, choiceSwitchChecked, func() bool { return p.DefaultChecked })
-		if root.Changed() {
-			*on = !*on
+		on = ui.NewSignal(p.DefaultChecked)
+	}
+	c := ui.Current()
+	p.Invalid = fieldInputInvalid(p.Invalid)
+	tokens := theme.TokensReader()
+	var root ui.Element
+	if p.ReadOnly || p.ReadOnlySource != nil {
+		root = readOnlyChoice(ui.RoleSwitch).Checked(on)
+		if p.ReadOnlySource != nil {
+			root.ReadOnly(func() bool { return p.ReadOnly || p.ReadOnlySource() }).OnClick(func() {
+				if !p.ReadOnly && !p.ReadOnlySource() {
+					on.Set(!on.Peek())
+					root.SetChanged()
+				}
+			})
 		}
+	} else {
+		root = ui.SwitchBase(on)
 	}
-	root.Checked(*on)
-	rich := choiceControl(root, p.AlignSelf, p.Label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
-	style := choiceStyleOf(t.Style).switchTrack
-	size := style.regular
-	if p.Size == Small {
-		size = style.small
+	rich := choiceControl(root, p.AlignSelf, p.Label, p.Description, func() bool { return p.Disabled }, p.Invalid, p.Content != nil)
+	type switchLayout struct {
+		look switchStyle
+		size switchSizeMetrics
 	}
-	background, knob := t.Input.Alpha(style.background), t.Background
-	border := t.Input.Alpha(style.uncheckedBorderAlpha)
-	if t.Dark {
-		background, knob = t.Input.Alpha(style.darkBackground), t.Foreground
-	}
-	x := style.uncheckedOffset
-	if *on {
-		background = t.Primary
-		if style.checkedBorder {
-			border = t.Primary
+	geometry := ui.NewMemo(func() switchLayout {
+		look := choiceStyleOf(tokens().Style).switchTrack
+		if p.Size == Small {
+			return switchLayout{look, look.small}
 		}
-		if t.Dark {
-			knob = t.PrimaryForeground
-		}
-		x = size.thumbWidth + style.checkedAdjustment
-	}
-	direction := c.Direction()
-	if direction == ui.RightToLeft {
-		x = -x
-	}
-	radius := style.corner.radius(t)
-	root.Children(func() {
-		track := ui.Row(c.Key(choiceIndicator)).Size(size.width, size.height).Shrink(0).Radius(radius).AlignItems(ui.Center).
-			Background(background).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-		if rich {
-			track.Margin(2, 0, 0, 0)
-		}
-		style.ring.paint(c, track, style.borderWidth, border, choiceInvalidBorder(t), fieldChoiceFocus(c, root), p.Invalid, style.trackShadow)
-		track.Children(func() {
-			thumb := ui.Box(c).Size(size.thumbWidth, size.thumbHeight).Shrink(0).Radius(radius).Background(knob)
-			if style.thumbShadow {
-				shadow := ui.RGB(0, 0, 0).Alpha(.1)
-				thumb.Shadow(0, 1, 3, 0, shadow).Shadow(0, 1, 2, -1, shadow)
-			}
-			geometry := switchThumbGeometry{direction, size, style.borderWidth, style.uncheckedOffset, style.checkedAdjustment}
-			previous := ui.Local(thumb, switchGeometryKey{}, func() switchThumbGeometry { return geometry })
-			var position float32
-			if *previous != geometry || motion.Reduced(c) {
-				// A new track or direction places the thumb in its new
-				// coordinate system immediately, including during an animation.
-				position = thumb.Jump("thumb", x)
-			} else {
-				position = thumb.AnimateTo("thumb", x, motion.Thumb(c))
-			}
-			*previous = geometry
-			thumb.Translate(position, 0)
-		})
-		choiceCaptionContent(c, p.Label, p.Description, p.Content)
+		return switchLayout{look, look.regular}
 	})
-	if root.Changed() && p.OnCheckedChange != nil {
-		p.OnCheckedChange(*on)
+	focus := fieldChoiceFocus(root)
+	root.Children(func() {
+		track := ui.Row().Key(choiceIndicator).Style(s.NoShrink(true), s.Align(s.Center), s.Dynamic(func() s.Attr {
+			t := tokens()
+			layout := geometry.Get()
+			look, size := layout.look, layout.size
+			fill, border := t.Input.Alpha(look.background), t.Input.Alpha(look.uncheckedBorderAlpha)
+			if t.Dark {
+				fill = t.Input.Alpha(look.darkBackground)
+			}
+			if on.Get() {
+				fill = t.Primary
+				if look.checkedBorder {
+					border = t.Primary
+				}
+			}
+			return s.Of(s.Width(size.width), s.Height(size.height), s.Radius(look.corner.radius(t)), s.Background(fill),
+				look.ring.attrs(t, look.borderWidth, border, choiceInvalidBorder(t), focus(), p.Invalid, look.trackShadow))
+		})).IgnoreInput(true).AccessHidden(true)
+		if rich {
+			track.Style(s.Margin(2, 0, 0, 0))
+		}
+		motion.ApplyTransition(track).Children(func() {
+			offset := func(layout switchLayout, checked bool) float32 {
+				look, size := layout.look, layout.size
+				position := look.uncheckedOffset
+				if checked {
+					position = size.thumbWidth + look.checkedAdjustment
+				}
+				return max(0, min(position, size.width-size.thumbWidth-2*look.borderWidth))
+			}
+			position := ui.NewAnimated(offset(geometry.Peek(), on.Peek()), ui.Animation{Duration: motion.Normal, Ease: motion.EaseOut})
+			type thumbState struct {
+				layout           switchLayout
+				checked, reduced bool
+			}
+			ui.Watch(func() thumbState { return thumbState{geometry.Get(), on.Get(), motion.ReducedIn(c)} }, func(value, previous thumbState) {
+				next := offset(value.layout, value.checked)
+				if value.reduced || value.layout != previous.layout {
+					position.Jump(next)
+				} else {
+					position.Set(next)
+				}
+			})
+			motion.ApplyTransition(ui.Box().Style(s.NoShrink(true), s.MarginStart(position.Get), s.Dynamic(func() s.Attr {
+				t := tokens()
+				layout := geometry.Get()
+				look, size := layout.look, layout.size
+				color := t.Background
+				if t.Dark {
+					color = t.Foreground
+					if on.Get() {
+						color = t.PrimaryForeground
+					}
+				}
+				attrs := []s.Attr{s.Width(size.thumbWidth), s.Height(size.thumbHeight), s.Radius(look.corner.radius(t)), s.Background(color)}
+				if look.thumbShadow {
+					shadow := s.RGBA(0, 0, 0, .1)
+					attrs = append(attrs, s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: shadow}, s.BoxShadow{Y: 1, Blur: 2, Spread: -1, Color: shadow}))
+				}
+				return s.Of(attrs...)
+			})))
+		})
+		choiceCaptionContent(p.Label, p.Description, p.Content)
+	})
+
+	if p.OnCheckedChange != nil {
+		root.OnChange(func() { p.OnCheckedChange(on.Peek()) })
 	}
 	return root
 }
 
 // A read-only choice keeps its focus, label and native role. It takes no
 // activation, so the same label can focus it without changing its value.
-func readOnlyChoice(c *ui.Context, role ui.Role) ui.Element {
-	return ui.Row(c).Role(role).Focusable().Shrink(0).ReadOnly(true)
+func readOnlyChoice(role ui.AccessRole) ui.Element {
+	return ui.Row().Role(role).Focusable().Style(s.NoShrink(true)).ReadOnly(true)
 }
 
 // Option is a stable value/label pair used by choice controls.
@@ -316,8 +340,10 @@ func optionLabel(o Option) string {
 }
 
 type RadioGroupProps struct {
-	Label, Description   string
-	Options              []Option
+	Label, Description string
+	Options            []Option
+	// OptionsSource binds the live inventory. Unchanged option keys keep focus.
+	OptionsSource        func() []Option
 	Horizontal, Disabled bool
 	Invalid, NoLoop      bool
 	// Zero preserves native radio's four-arrow navigation. An explicit axis
@@ -327,8 +353,11 @@ type RadioGroupProps struct {
 	// starts with no selection, and a pointer to an empty string selects it.
 	DefaultValue *string
 	// ReadOnly keeps keyboard navigation and the current selection.
-	ReadOnly    bool
-	ItemContent func(*ui.Context, Option, bool)
+	ReadOnly bool
+	// ReadOnlySource allows the group to change modes while preserving focus.
+	ReadOnlySource func() bool
+	// ItemContent receives a live selection reader for bindings in the option.
+	ItemContent func(Option, func() bool)
 	// OnBeforeValueChange can reject a proposed selection from user input.
 	OnBeforeValueChange func(next string) bool
 	OnValueChange       func(string)
@@ -339,174 +368,264 @@ type radioGroupValue struct {
 	present bool
 }
 
-func RadioGroup(c *ui.Context, selected *string, p RadioGroupProps) ui.Element {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	style := choiceStyleOf(theme.TokensOf(c).Style)
-	direction := c.Direction()
+func RadioGroup(selected *ui.Signal[string], p RadioGroupProps) ui.Element {
+	direction := ui.Current().Direction()
+	p.Invalid = fieldInputInvalid(p.Invalid)
+	tokens := theme.TokensReader()
 	axis := p.Orientation
 	if axis == 0 {
 		axis = ui.Horizontal | ui.Vertical
 	}
-	var g ui.Element
-	if p.ReadOnly {
-		// MyGo's auto-selecting RadioGroup owns its accessibility state.
-		// Use its focus navigation with an explicit read-only group role.
-		g = ui.Column(c).Role(ui.RoleRadioGroup).ReadOnly(true)
-	} else {
-		g = ui.RadioGroup(c, func() {})
+	initial := radioGroupValue{}
+	if selected != nil {
+		initial = radioGroupValue{selected.Peek(), true}
+	} else if p.DefaultValue != nil {
+		initial = radioGroupValue{*p.DefaultValue, true}
 	}
-	var local *radioGroupValue
-	if selected == nil {
-		local = ui.Local(g, choiceRadioValue, func() radioGroupValue {
-			if p.DefaultValue != nil {
-				return radioGroupValue{value: *p.DefaultValue, present: true}
+	current := ui.NewSignal(initial)
+	if selected != nil {
+		ui.Watch(selected.Get, func(value, _ string) { current.Set(radioGroupValue{value, true}) })
+	}
+	var group ui.Element
+	readOnly := func() bool { return p.ReadOnly || p.ReadOnlySource != nil && p.ReadOnlySource() }
+	change := func(next radioGroupValue) {
+		if readOnly() || current.Peek() == next || p.OnBeforeValueChange != nil && !p.OnBeforeValueChange(next.value) {
+			return
+		}
+		current.Set(next)
+		if selected != nil {
+			selected.Set(next.value)
+		}
+		group.SetChanged()
+		if p.OnValueChange != nil {
+			p.OnValueChange(next.value)
+		}
+	}
+	type choice struct {
+		option Option
+		key    choiceOptionKey
+		index  int
+	}
+	readOptions := p.OptionsSource
+	if readOptions == nil {
+		readOptions = func() []Option { return p.Options }
+	}
+	choices := ui.NewMemoFunc(func() []choice {
+		options := readOptions()
+		result := make([]choice, 0, len(options))
+		occurrences := make(map[string]int)
+		for index, option := range options {
+			if !option.Separator {
+				n := occurrences[option.Value]
+				occurrences[option.Value] = n + 1
+				result = append(result, choice{option, choiceOptionKey{option.Value, n}, index})
 			}
-			return radioGroupValue{}
+		}
+		return result
+	}, slices.Equal)
+	handles := make(map[choiceOptionKey]ui.Element)
+	render := func(row *ui.Store[choice]) {
+		item := row.Peek()
+		option := item.option
+		read := func() Option { return row.Get().option }
+		value := radioGroupValue{option.Value, true}
+		props := RadioProps{Disabled: p.Disabled, Invalid: p.Invalid, ReadOnly: p.ReadOnly}
+		if p.ItemContent != nil {
+			props.Content = func() {
+				p.ItemContent(option, func() bool { return current.Get() == value })
+			}
+		}
+		radio := radioWith(current, value, optionLabel(option), props, func() { change(value) }, read).Key(item.key)
+		handles[item.key] = radio
+		ui.OnCleanup(func() {
+			if handles[item.key] == radio {
+				delete(handles, item.key)
+			}
 		})
-	}
-	current := func() radioGroupValue {
-		if local != nil {
-			return *local
+		if p.ReadOnlySource != nil {
+			radio.ReadOnly(readOnly)
 		}
-		return radioGroupValue{value: *selected, present: true}
-	}
-	before := current()
-	accepted := false
-	var resolveSelection func(radioGroupValue) radioGroupValue
-	if p.OnBeforeValueChange != nil && !p.ReadOnly {
-		resolveSelection = func(next radioGroupValue) radioGroupValue {
-			if p.OnBeforeValueChange(next.value) {
-				if local != nil {
-					*local = next
-				} else {
-					*selected = next.value
+		if p.Orientation != 0 || p.NoLoop {
+			radio.OnKey(func(event ui.KeyEvent) bool {
+				if event.Mods != 0 {
+					return false
 				}
-				accepted = true
-			}
-			return current()
+				switch event.Key {
+				case ui.KeyLeft, ui.KeyRight:
+					if axis&ui.Horizontal == 0 {
+						return true
+					}
+				case ui.KeyUp, ui.KeyDown:
+					if axis&ui.Vertical == 0 {
+						return true
+					}
+				}
+				if !p.NoLoop {
+					return false
+				}
+				return choiceStopsLoop(event, row.Peek().index, readOptions(), axis, direction)
+			})
 		}
 	}
-	occurrences := map[string]int{}
-	g.Children(func() {
-		for i, option := range p.Options {
-			if option.Separator {
-				continue
-			}
-			key := choiceOptionKey{option.Value, occurrences[option.Value]}
-			occurrences[option.Value]++
-			choice := radioGroupValue{value: option.Value, present: true}
-			props := RadioProps{Disabled: option.Disabled || p.Disabled, Invalid: p.Invalid, Description: option.Description, ReadOnly: p.ReadOnly}
-			if p.ItemContent != nil {
-				props.Content = func(child *ui.Context) { p.ItemContent(child, option, current() == choice) }
-			}
-			var radio ui.Element
-			switch {
-			case resolveSelection != nil:
-				// Native input writes its proposal before the constructor returns.
-				// Keep the actual group value bound until the proposal is accepted.
-				proposal := current()
-				radio = radioWith(c.Key(key), &proposal, choice, optionLabel(option), props, resolveSelection)
-			case local != nil:
-				radio = radioWith(c.Key(key), local, choice, optionLabel(option), props, nil)
-			default:
-				radio = RadioWith(c.Key(key), selected, option.Value, optionLabel(option), props)
-			}
-			if p.NoLoop {
-				radio.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Options, axis, direction) })
-			}
+	build := func() { ui.ForStore(choices, func(item choice) choiceOptionKey { return item.key }, render) }
+	if p.ReadOnly || p.ReadOnlySource != nil {
+		group = ui.Column().Role(ui.RoleRadioGroup).ReadOnly(readOnly).Children(build)
+		if p.ReadOnlySource != nil {
+			group.OnKey(func(event ui.KeyEvent) bool {
+				if event.Mods != 0 || readOnly() {
+					return false
+				}
+				delta, edge := 0, 0
+				switch event.Key {
+				case ui.KeyHome:
+					edge = -1
+				case ui.KeyEnd:
+					edge = 1
+				case ui.KeyLeft, ui.KeyRight:
+					delta = 1
+					if (event.Key == ui.KeyLeft) != (direction == ui.RightToLeft) {
+						delta = -1
+					}
+				case ui.KeyUp:
+					delta = -1
+				case ui.KeyDown:
+					delta = 1
+				default:
+					return false
+				}
+				options := make([]choice, 0, len(handles))
+				for _, option := range choices.Peek() {
+					if handle := handles[option.key]; handle.Valid() && !option.option.Disabled {
+						options = append(options, option)
+					}
+				}
+				if len(options) == 0 {
+					return false
+				}
+				index := slices.IndexFunc(options, func(option choice) bool { return handles[option.key].Focused() })
+				next := index + delta
+				if edge < 0 {
+					next = 0
+				} else if edge > 0 {
+					next = len(options) - 1
+				}
+				next = (next + len(options)) % len(options)
+				handles[options[next].key].Focus()
+				change(radioGroupValue{options[next].option.Value, true})
+				return true
+			})
 		}
-	}).Label(p.Label).Description(p.Description).Gap(style.radioGap).Disabled(p.Disabled).Invalid(p.Invalid).FocusGroup(axis)
+	} else {
+		group = ui.RadioGroup(build)
+	}
+	group.FocusGroup(axis).Label(p.Label).Description(p.Description).Style(s.Gap(func() float32 { return choiceStyleOf(tokens().Style).radioGap })).Disabled(p.Disabled).Invalid(p.Invalid)
 	if p.Horizontal || p.Orientation == ui.Horizontal {
-		g.Row().Gap(16)
+		group.Style(s.Direction(s.Horizontal), s.Gap(16))
 	}
 	if p.Orientation == ui.Horizontal || p.Orientation == ui.Vertical {
-		g.Orientation(p.Orientation)
+		group.Orientation(p.Orientation)
 	}
-	if value := current(); before != value && (resolveSelection == nil || accepted) {
-		g.SetChanged()
-		if p.OnValueChange != nil {
-			p.OnValueChange(value.value)
-		}
-	}
-	return g
+	return group
 }
 
 type RadioProps struct {
 	// AlignSelf positions the control across its parent's axis; zero is Start.
-	AlignSelf         ui.Align
+	AlignSelf         s.Alignment
 	Description       string
 	Disabled, Invalid bool
 	// ReadOnly preserves focus and blocks user selection of this radio.
 	ReadOnly bool
-	Content  func(*ui.Context)
+	Content  func()
 }
 
-func Radio(c *ui.Context, selected *string, value, label string, disabled bool) ui.Element {
-	return RadioWith(c, selected, value, label, RadioProps{Disabled: disabled})
+func Radio(selected *ui.Signal[string], value, label string, disabled bool) ui.Element {
+	return RadioWith(selected, value, label, RadioProps{Disabled: disabled})
 }
-func RadioWith(c *ui.Context, selected *string, value, label string, p RadioProps) ui.Element {
-	return radioWith(c, selected, value, label, p, nil)
+func RadioWith(selected *ui.Signal[string], value, label string, p RadioProps) ui.Element {
+	if selected == nil {
+		selected = ui.NewSignal("")
+	}
+	return radioWith(selected, value, label, p, nil)
 }
 
-func radioWith[T comparable](c *ui.Context, selected *T, value T, label string, p RadioProps, resolveSelection func(T) T) ui.Element {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	t := theme.TokensOf(c)
-	style := choiceStyleOf(t.Style)
-	before := *selected
+func radioWith[T comparable](selected *ui.Signal[T], value T, label string, p RadioProps, activate func(), options ...func() Option) ui.Element {
+	p.Invalid = fieldInputInvalid(p.Invalid)
+	tokens := theme.TokensReader()
+	checked := func() bool { return selected.Get() == value }
 	var root ui.Element
 	if p.ReadOnly {
-		root = readOnlyChoice(c, ui.RoleRadio).Checked(*selected == value)
+		root = readOnlyChoice(ui.RoleRadio).Checked(checked)
 	} else {
-		root = ui.RadioBase(c, selected, value)
-	}
-	rich := choiceControl(root, p.AlignSelf, label, p.Description, p.Disabled, p.Invalid, p.Content != nil)
-	if resolveSelection != nil && root.Changed() {
-		if root.IsDisabled() {
-			*selected = before
-		} else {
-			*selected = resolveSelection(*selected)
+		root = ui.RadioBase(selected, value)
+		if activate != nil {
+			root.OnClick(activate)
 		}
-		root.Checked(*selected == value)
 	}
+	disabled := func() bool { return p.Disabled || len(options) > 0 && options[0]().Disabled }
+	choiceControl(root, p.AlignSelf, label, p.Description, disabled, p.Invalid, p.Content != nil)
+	readLabel := func() string { return label }
+	readDescription := func() string { return p.Description }
+	if len(options) > 0 {
+		option := options[0]
+		readLabel = func() string { return optionLabel(option()) }
+		readDescription = func() string { return option().Description }
+		root.Label(readLabel).Description(readDescription)
+	}
+	rich := func() bool { return readDescription() != "" || p.Content != nil }
+	root.Style(s.Align(func() s.Alignment {
+		if rich() {
+			return s.Start
+		}
+		return s.Center
+	}))
+	focus := fieldChoiceFocus(root)
 	root.Children(func() {
-		size := style.radio.size
-		radius := style.radioCorner.radius(t)
-		visual := ui.Box(c.Key(choiceIndicator)).Size(size, size).Shrink(0).Radius(radius).
-			Center().IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-		if rich {
-			visual.Margin(2, 0, 0, 0)
-		}
-		fill, border, dot := t.Primary, t.Primary, t.PrimaryForeground
-		if style.radio.transparentBorder {
-			border = ui.Transparent
-		}
-		if style.radioForeground {
-			fill, border, dot = ui.Transparent, t.Foreground, t.Foreground
-		}
-		dotSize := style.radioDot
-		if t.Dark {
-			dotSize = style.darkRadioDot
-		}
-		checked := *selected == value
-		style.radio.paint(c, root, visual, checked, p.Invalid, fill, border)
-		visual.Children(func() {
-			if checked {
-				ui.Box(c).Size(dotSize, dotSize).Radius(dotSize / 2).Background(dot)
-			}
+		visual := ui.Box().Key(choiceIndicator).Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := tokens()
+				style := choiceStyleOf(t.Style)
+				fill, border := t.Primary, t.Primary
+				if style.radio.transparentBorder {
+					border = s.Transparent
+				}
+				if style.radioForeground {
+					fill, border = s.Transparent, t.Foreground
+				}
+				return s.Of(s.Width(style.radio.size), s.Height(style.radio.size), s.Radius(style.radioCorner.radius(t)),
+					style.radio.attrs(t, checked(), focus(), p.Invalid, fill, border))
+			})).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
+		visual.Style(s.When(rich, s.Margin(2, 0, 0, 0)))
+		motion.ApplyTransition(visual).Children(func() {
+			ui.Show(checked, func() {
+				ui.Box().Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					style := choiceStyleOf(t.Style)
+					dot, color := style.radioDot, t.PrimaryForeground
+					if t.Dark {
+						dot = style.darkRadioDot
+					}
+					if style.radioForeground {
+						color = t.Foreground
+					}
+					return s.Of(s.Width(dot), s.Height(dot), s.Radius(dot/2), s.Background(color))
+				}))
+			})
 		})
-		choiceCaptionContent(c, label, p.Description, p.Content)
+
+		choiceCaption(readLabel, readDescription, p.Content)
 	})
 	return root
 }
 
 type ToggleProps struct {
 	// AlignSelf positions the control across its parent's axis; zero is Start.
-	AlignSelf                  ui.Align
-	Size                       Size
-	Outline, Disabled, Invalid bool
-	Label, Description         string
-	Icon, EndIcon              *ui.SVG
-	Content                    func(*ui.Context)
+	AlignSelf                     s.Alignment
+	Size                          Size
+	Outline, Disabled, Invalid    bool
+	DisabledSource, InvalidSource func() bool
+	Label, Description            string
+	Icon, EndIcon                 *ui.SVG
+	Content                       func()
 	// DefaultPressed seeds component-owned state when the on binding is nil.
 	DefaultPressed bool
 	// OnBeforePressedChange can reject an activation before committing it.
@@ -514,134 +633,148 @@ type ToggleProps struct {
 	OnPressedChange       func(bool)
 }
 
-func Toggle(c *ui.Context, on *bool, label string, p ToggleProps) ui.Element {
-	t := theme.TokensOf(c)
-	style := toggleStyleOf(t.Style, p.Size)
-	root, pressed := toggleButton(c, on, label, p, t, style, style.outlineShadow)
-	styleTogglePressed(root, t.Muted, pressed)
-	buildToggleContent(c, root, label, p, style)
-	if root.Changed() && p.OnPressedChange != nil {
-		p.OnPressedChange(pressed)
+func Toggle(on *ui.Signal[bool], label string, p ToggleProps) ui.Element {
+	if on == nil {
+		on = ui.NewSignal(p.DefaultPressed)
 	}
-	return ButtonGroupItem(c, root)
+	tokens := theme.TokensReader()
+	look := func() toggleStyle { return toggleStyleOf(tokens().Style, p.Size) }
+	text := func() string { return label }
+	root := toggleButton(on.Get, text, p, tokens, look, func() bool { return look().outlineShadow }, func() bool {
+		next := !on.Peek()
+		if p.OnBeforePressedChange != nil && !p.OnBeforePressedChange(next) {
+			return false
+		}
+		on.Set(next)
+		if p.OnPressedChange != nil {
+			p.OnPressedChange(next)
+		}
+		return true
+	})
+	buildToggleContent(root, text, p, look)
+	return ButtonGroupItem(root)
 }
 
-func toggleButton(c *ui.Context, on *bool, label string, p ToggleProps, t *theme.Tokens, style toggleStyle, outlineShadow bool) (ui.Element, bool) {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	var root ui.Element
-	manual := on == nil || p.OnBeforePressedChange != nil
-	if manual {
-		// The native ToggleBase commits and marks Changed before returning.
-		// Handle the native button press here when it needs approval first.
-		root = ui.ButtonBase(c).Role(ui.RoleToggleButton)
-		if on == nil {
-			on = ui.Local(root, choiceTogglePressed, func() bool { return p.DefaultPressed })
-		}
-	} else {
-		root = ui.ToggleBase(c, on)
-	}
-	m := style.size
-	font := theme.ControlFontSize(c, m.font, 0)
-	linePadding := min(8, max(0, m.height-m.font*m.lineHeight))
-	height := max(m.height, font*m.lineHeight+linePadding)
-	name := label
-	if p.Label != "" {
-		name = p.Label
-	}
-	root.AlignSelf(p.AlignSelf).MinWidth(height).Height(height).PaddingX(m.padding).Gap(m.gap).Radius(style.radius(t)).AlignItems(ui.Center).Justify(ui.Center).
-		FontSize(font).LineHeight(m.lineHeight).FontWeight(500).Label(name).Description(p.Description).TextColor(t.Foreground).Background(ui.Transparent).Border(0, ui.Transparent).
-		Disabled(p.Disabled).DimDisabled(false).Invalid(p.Invalid).FocusRing(false).Cursor(ui.CursorPointer)
-	if style.uppercase {
-		root.FontWeight(600).LetterSpacing(font * .1)
-	}
-	if manual {
-		next := !*on
-		if !root.IsDisabled() && root.Clicked() && (p.OnBeforePressedChange == nil || p.OnBeforePressedChange(next)) {
-			*on = next
+func toggleButton(pressed func() bool, label func() string, p ToggleProps, tokens func() *theme.Tokens, look func() toggleStyle, outlineShadow func() bool, activate func() bool) ui.Element {
+	c := ui.Current()
+	p.Invalid = fieldInputInvalid(p.Invalid)
+	fontScale := theme.ControlFontSize(1, 0)
+	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	invalid := func() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() }
+	root := ui.ButtonBase().Role(ui.RoleToggleButton).Checked(pressed)
+	root.OnClick(func() {
+		if !disabled() && activate() {
 			root.SetChanged()
 		}
-	}
-	if p.Outline {
-		root.Border(1, t.Input)
-		if outlineShadow {
-			toggleOutlineShadow(root)
+	})
+	name := func() string {
+		if p.Label != "" {
+			return p.Label
 		}
+		return label()
 	}
-	if p.Icon != nil && label != "" {
-		root.PaddingStart(m.leading)
-	}
-	if p.EndIcon != nil && label != "" {
-		root.PaddingEnd(m.leading)
-	}
-	if p.Invalid {
-		border := t.Destructive
-		alpha := float32(.2)
-		if t.Dark {
-			border = border.Alpha(.5)
-			alpha = .4
-		}
-		root.BorderColor(border).Shadow(0, 0, 0, 3, t.Destructive.Alpha(alpha))
-	} else if root.FocusVisible() {
-		root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(style.ringAlpha))
-	}
-	if !motion.Reduced(c) {
-		root.Transition(style.transition)
-	}
-	if root.IsDisabled() {
-		root.Opacity(.5).Cursor(ui.CursorNotAllowed)
-	}
-	return root, *on
+	root.Style(s.AlignSelf(max(s.Start, p.AlignSelf)), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.Disabled(s.Opacity(.5), s.Cursor(s.CursorNotAllowed)),
+		s.Dynamic(func() s.Attr {
+			t, style := tokens(), look()
+			m := style.size
+			font := m.font * fontScale
+			linePadding := min(8, max(0, m.height-m.font*m.lineHeight))
+			height := max(m.height, font*m.lineHeight+linePadding)
+			fill := s.Transparent
+			if pressed() {
+				fill = t.Muted
+			}
+			attrs := []s.Attr{s.MinWidth(height), s.Height(height), s.Padding(0, m.padding, 0, m.padding), s.Gap(m.gap),
+				s.Radius(style.radius(t)), s.FontSize(font), s.LineHeight(m.lineHeight), s.FontWeight(500), s.TextColor(t.Foreground),
+				s.Background(fill), s.Hover(s.Background(t.Muted)), s.BorderWidth(0), s.BorderColor(s.Transparent)}
+			if style.uppercase {
+				attrs = append(attrs, s.FontWeight(600), s.LetterSpacing(font*.1))
+			}
+			if p.Outline {
+				attrs = append(attrs, s.BorderWidth(1), s.BorderColor(t.Input))
+				if outlineShadow() {
+					attrs = append(attrs, toggleOutlineShadow())
+				}
+			}
+			if p.Icon != nil && label() != "" {
+				attrs = append(attrs, s.PaddingStart(m.leading))
+			}
+			if p.EndIcon != nil && label() != "" {
+				attrs = append(attrs, s.PaddingEnd(m.leading))
+			}
+			if invalid() {
+				border := t.Destructive
+				alpha := float32(.2)
+				if t.Dark {
+					border, alpha = border.Alpha(.5), .4
+				}
+				attrs = append(attrs, s.BorderColor(border), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Destructive.Alpha(alpha)}))
+			} else {
+				attrs = append(attrs, s.FocusVisible(s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Ring.Alpha(style.ringAlpha)})))
+			}
+			if motion.ReducedIn(c) {
+				attrs = append(attrs, ui.Animate(nil))
+			} else {
+				attrs = append(attrs, ui.Animate(&style.transition))
+			}
+			return s.Of(attrs...)
+		})).Label(name).Description(p.Description).Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false)
+	return root
 }
 
-func styleTogglePressed(button ui.Element, muted ui.Color, pressed bool) {
-	button.Checked(pressed)
-	if pressed || button.Hovered() && !button.IsDisabled() {
-		button.Background(muted)
-	}
-}
-
-func buildToggleContent(c *ui.Context, root ui.Element, label string, p ToggleProps, style toggleStyle) {
+func buildToggleContent(root ui.Element, label func() string, p ToggleProps, look func() toggleStyle) {
+	c := ui.Current()
+	iconSize := func() float32 { return look().size.icon }
 	root.Children(func() {
-		ui.Row(c.Key(choiceToggleContent)).Gap(style.size.gap).AlignItems(ui.Center).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
+		ui.Row().Key(choiceToggleContent).Style(s.Gap(func() float32 { return look().size.gap }), s.Align(s.Center)).
+			IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
 			if p.Content != nil {
-				p.Content(c)
+				p.Content()
 				return
 			}
 			if p.Icon != nil {
-				ui.Icon(c.Key(choiceToggleIcon), p.Icon).Size(style.size.icon, style.size.icon).Shrink(0)
+				ui.Icon(p.Icon).Key(choiceToggleIcon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true))
 			}
-			if label != "" {
-				caption := label
-				if style.uppercase {
-					caption = cases.Upper(language.Make(c.Locale())).String(label)
-				}
-				ui.Text(c, caption).SingleLine()
-			}
+			ui.Show(func() bool { return label() != "" }, func() {
+				ui.Text(func() string {
+					caption := label()
+					if look().uppercase {
+						caption = cases.Upper(language.Make(c.Locale())).String(caption)
+					}
+					return caption
+				}).Style(s.SingleLine(true))
+			})
 			if p.EndIcon != nil {
-				ui.Icon(c.Key(choiceToggleEndIcon), p.EndIcon).Size(style.size.icon, style.size.icon).Shrink(0)
+				ui.Icon(p.EndIcon).Key(choiceToggleEndIcon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true))
 			}
 		})
 	})
 }
 
-func toggleOutlineShadow(element ui.Element) {
-	element.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+func toggleOutlineShadow() s.Attr {
+	return s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGB(0, 0, 0).Alpha(.05)})
 }
 
 type ToggleGroupProps struct {
 	// AlignSelf positions the group across its parent's axis; zero is Start.
-	AlignSelf                   ui.Align
-	Label                       string
-	Items                       []Option
+	AlignSelf s.Alignment
+	Label     string
+	Items     []Option
+	// ItemsSource supplies a live ordered inventory.
+	ItemsSource                 func() []Option
 	Multiple, Outline, Disabled bool
 	Size                        Size
 	Vertical, NoLoop, Invalid   bool
 	// Spacing is in DIPs. Nil uses the source's 2×4-DIP gap; zero joins items.
-	Spacing     *float32
-	ItemContent func(*ui.Context, Option, bool)
+	Spacing       *float32
+	SpacingSource func() float32
+	InvalidSource func() bool
+	// ItemContent receives a live pressed-state reader for bindings in the button.
+	ItemContent func(Option, func() bool)
 	// ItemStyle can style the current native button after group spacing and
 	// selection are applied. The button is valid for this build only.
-	ItemStyle func(ui.Element, Option, bool)
+	ItemStyle func(ui.Element, Option, func() bool)
 	// DefaultValues seeds component-owned selection when selected is nil.
 	DefaultValues []string
 	// OnBeforeValueChange can reject the complete proposed selection.
@@ -649,122 +782,125 @@ type ToggleGroupProps struct {
 	OnValueChange       func([]string)
 }
 
-type toggleGroupStyleKey struct{}
-
-type toggleGroupLayout struct {
-	style theme.Style
-	size  Size
-}
-
-func ToggleGroup(c *ui.Context, selected *[]string, p ToggleGroupProps) ui.Element {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
+func ToggleGroup(selected *ui.Signal[[]string], p ToggleGroupProps) ui.Element {
+	c := ui.Current()
+	p.Invalid = fieldInputInvalid(p.Invalid)
 	axis := ui.Horizontal
 	if p.Vertical {
 		axis = ui.Vertical
 	}
-	gap := float32(8)
-	if p.Spacing != nil && *p.Spacing >= 0 && !math.IsNaN(float64(*p.Spacing)) && !math.IsInf(float64(*p.Spacing), 0) {
-		gap = *p.Spacing
-	}
-	root := ui.Row(c).Gap(gap).AlignSelf(p.AlignSelf).FocusGroup(axis).Orientation(axis).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Invalid(p.Invalid)
-	tokens := theme.TokensOf(c)
-	style := toggleStyleOf(tokens.Style, p.Size)
-	currentLayout := toggleGroupLayout{tokens.Style.Normalized(), p.Size}
-	previousLayout := ui.Local(root, toggleGroupStyleKey{}, func() toggleGroupLayout { return currentLayout })
-	restyled := *previousLayout != currentLayout
-	*previousLayout = currentLayout
-	if !style.joinedGroupOnly || gap == 0 && p.Outline {
-		radius := tokens.Radius * style.groupRadius
-		if style.groupRadiusMax > 0 {
-			radius = min(radius, style.groupRadiusMax)
+	gap := func() float32 {
+		value := float32(8)
+		if p.SpacingSource != nil {
+			value = p.SpacingSource()
+		} else if p.Spacing != nil {
+			value = *p.Spacing
 		}
-		root.Radius(radius)
-	}
-	if gap == 0 && p.Outline {
-		root.DimDisabled(false)
-		if style.outlineShadow {
-			toggleOutlineShadow(root)
+		if value < 0 || math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			return 8
 		}
+		return value
 	}
+	tokens := theme.TokensReader()
+	look := func() toggleStyle { return toggleStyleOf(tokens().Style, p.Size) }
+	invalid := func() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() }
+	root := ui.Row().Style(s.Gap(gap), s.AlignSelf(max(s.Start, p.AlignSelf)), s.Dynamic(func() s.Attr {
+		t, style := tokens(), look()
+		joined := gap() == 0 && p.Outline
+		var attrs []s.Attr
+		if !style.joinedGroupOnly || joined {
+			radius := t.Radius * style.groupRadius
+			if style.groupRadiusMax > 0 {
+				radius = min(radius, style.groupRadiusMax)
+			}
+			attrs = append(attrs, s.Radius(radius))
+		}
+		if joined && style.outlineShadow {
+			attrs = append(attrs, toggleOutlineShadow())
+		}
+		return s.Of(attrs...)
+	})).FocusGroup(axis).Orientation(axis).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).DimDisabled(false).Invalid(invalid)
 	if selected == nil {
-		selected = ui.Local(root, choiceToggleValues, func() []string { return slices.Clone(p.DefaultValues) })
+		selected = ui.NewSignalFunc(slices.Clone(p.DefaultValues), slices.Equal)
 	}
 	if p.Vertical {
-		root.Column().AlignItems(ui.Stretch)
+		root.Style(s.Direction(s.Vertical), s.Align(s.Stretch))
 	}
-	direction := c.Direction()
-	var controls []ui.Element
-	var items []Option
-	changed := false
-	occurrences := map[string]int{}
-	root.Children(func() {
-		for i, item := range p.Items {
-			if item.Separator {
-				continue
+	direction := ui.Untrack(c.Direction)
+	type item struct {
+		option          Option
+		key             choiceOptionKey
+		index, position int
+	}
+	options := p.ItemsSource
+	if options == nil {
+		options = func() []Option { return p.Items }
+	}
+	choices := ui.NewMemoFunc(func() []item {
+		list := options()
+		result := make([]item, 0, len(list))
+		occurrences := make(map[string]int)
+		for i, option := range list {
+			if !option.Separator {
+				key := choiceOptionKey{option.Value, occurrences[option.Value]}
+				occurrences[option.Value]++
+				result = append(result, item{option, key, i, len(result)})
 			}
-			on := slices.Contains(*selected, item.Value)
-			key := choiceOptionKey{item.Value, occurrences[item.Value]}
-			occurrences[item.Value]++
-			props := ToggleProps{Size: p.Size, Outline: p.Outline, Disabled: p.Disabled || item.Disabled, Invalid: p.Invalid, Description: item.Description}
-			var next []string
-			if p.OnBeforeValueChange != nil {
-				props.OnBeforePressedChange = func(pressed bool) bool {
-					next = toggleGroupSelection(*selected, item.Value, pressed, p.Multiple)
-					return p.OnBeforeValueChange(slices.Clone(next))
+		}
+		return result
+	}, slices.Equal)
+	return root.Children(func() {
+		ui.ForStore(choices, func(item item) choiceOptionKey { return item.key }, func(row *ui.Store[item]) {
+			key := row.Peek().key
+			pressed := func() bool { return slices.Contains(selected.Get(), key.value) }
+			label := func() string { return optionLabel(row.Get().option) }
+			props := ToggleProps{Size: p.Size, Outline: p.Outline, DisabledSource: func() bool { return row.Get().option.Disabled }, InvalidSource: invalid}
+			button := toggleButton(pressed, label, props, tokens, look, func() bool { return gap() != 0 && look().outlineShadow }, func() bool {
+				before := selected.Peek()
+				next := toggleGroupSelection(before, key.value, !slices.Contains(before, key.value), p.Multiple)
+				if p.OnBeforeValueChange != nil && !p.OnBeforeValueChange(slices.Clone(next)) {
+					return false
 				}
-			}
-			button, pressed := toggleButton(c.Key(key), &on, optionLabel(item), props, tokens, style, gap != 0 && style.outlineShadow)
-			button.Shrink(0)
-			if button.Focused() {
-				button.ZIndex(1)
-				if restyled {
-					button.ScrollIntoView()
+				selected.Set(next)
+				root.SetChanged()
+				if p.OnValueChange != nil {
+					value := slices.Clone(next)
+					c.Post(func() {
+						if root.Valid() {
+							p.OnValueChange(value)
+						}
+					})
 				}
-			}
+				return true
+			}).Style(s.NoShrink(true), s.Focused(s.ZIndex(1)), s.Dynamic(func() s.Attr {
+				if gap() != 0 {
+					return s.Attr{}
+				}
+				i := row.Get().position
+				style := look()
+				return joinedToggleStyle(i, len(choices.Get()), p.Vertical, p.Outline, direction,
+					tokens().Radius*style.joinedRadius, style.joinedPadding)
+			})).Description(func() string { return row.Get().option.Description })
 			if p.NoLoop {
-				button.HandleInput(func(event ui.InputEvent) bool { return choiceStopsLoop(event, i, p.Items, axis, direction) })
+				button.OnKey(func(event ui.KeyEvent) bool {
+					return choiceStopsLoop(event, row.Peek().index, options(), axis, direction)
+				})
 			}
 			if p.Vertical {
-				button.AlignSelf(ui.Stretch)
+				button.Style(s.AlignSelf(s.Stretch))
 			}
-			if button.Changed() {
-				if p.OnBeforeValueChange == nil {
-					next = toggleGroupSelection(*selected, item.Value, pressed, p.Multiple)
+			if p.ItemContent != nil {
+				props.Content = func() {
+					p.ItemContent(row.Peek().option, pressed)
 				}
-				*selected = next
-				changed = true
 			}
-			controls, items = append(controls, button), append(items, item)
-		}
+			buildToggleContent(button, label, props, look)
+			ButtonGroupItem(button)
+			if p.ItemStyle != nil {
+				p.ItemStyle(button, row.Peek().option, pressed)
+			}
+		})
 	})
-	if gap == 0 {
-		joinToggleButtons(controls, p.Vertical, p.Outline, direction, tokens.Radius*style.joinedRadius, style.joinedPadding)
-	}
-	// Use one accepted selection for every item, including items built
-	// before the native activation was handled.
-	selection := slices.Clone(*selected)
-	for i, button := range controls {
-		item := items[i]
-		pressed := slices.Contains(selection, item.Value)
-		styleTogglePressed(button, tokens.Muted, pressed)
-		var props ToggleProps
-		if p.ItemContent != nil {
-			props.Content = func(child *ui.Context) { p.ItemContent(child, item, pressed) }
-		}
-		buildToggleContent(c, button, optionLabel(item), props, style)
-		ButtonGroupItem(c, button)
-		if p.ItemStyle != nil {
-			p.ItemStyle(button, item, pressed)
-		}
-	}
-	if changed {
-		root.SetChanged()
-		c.Invalidate()
-		if p.OnValueChange != nil {
-			p.OnValueChange(selection)
-		}
-	}
-	return root
 }
 
 func toggleGroupSelection(selected []string, value string, pressed, multiple bool) []string {
@@ -783,8 +919,8 @@ func toggleGroupSelection(selected []string, value string, pressed, multiple boo
 
 // The real native FocusGroup handles ordinary navigation, disabled skipping,
 // Home/End and Tab. Intercept only an attempted endpoint wrap when requested.
-func choiceStopsLoop(event ui.InputEvent, index int, items []Option, axis ui.Orientation, direction ui.Direction) bool {
-	if event.Kind != ui.InputKeyDown || event.Mods != 0 {
+func choiceStopsLoop(event ui.KeyEvent, index int, items []Option, axis ui.Orientation, direction ui.Direction) bool {
+	if event.Mods != 0 {
 		return false
 	}
 	first, last := -1, -1
@@ -804,38 +940,37 @@ func choiceStopsLoop(event ui.InputEvent, index int, items []Option, axis ui.Ori
 	next := event.Key == forth && axis&ui.Horizontal != 0 || event.Key == ui.KeyDown && axis&ui.Vertical != 0
 	return previous && index == first || next && index == last
 }
-func joinToggleButtons(buttons []ui.Element, vertical, outline bool, direction ui.Direction, radius, padding float32) {
-	for i, button := range buttons {
-		first, last := i == 0, i == len(buttons)-1
-		corners := [4]float32{}
-		if vertical {
-			if first {
-				corners[0], corners[1] = radius, radius
-			}
-			if last {
-				corners[2], corners[3] = radius, radius
-			}
-			if outline && !first {
-				button.BorderWidth(0, 1, 1, 1)
-			}
-		} else {
+func joinedToggleStyle(index, count int, vertical, outline bool, direction ui.Direction, radius, padding float32) s.Attr {
+	first, last := index == 0, index == count-1
+	corners := [4]float32{}
+	var border s.Attr
+	if vertical {
+		if first {
+			corners[0], corners[1] = radius, radius
+		}
+		if last {
+			corners[2], corners[3] = radius, radius
+		}
+		if outline && !first {
+			border = s.BorderWidth(0, 1, 1, 1)
+		}
+	} else {
+		if direction == ui.RightToLeft {
+			first, last = last, first
+		}
+		if first {
+			corners[0], corners[3] = radius, radius
+		}
+		if last {
+			corners[1], corners[2] = radius, radius
+		}
+		if outline && index > 0 {
 			if direction == ui.RightToLeft {
-				first, last = last, first
-			}
-			if first {
-				corners[0], corners[3] = radius, radius
-			}
-			if last {
-				corners[1], corners[2] = radius, radius
-			}
-			if outline && i > 0 {
-				if direction == ui.RightToLeft {
-					button.BorderWidth(1, 0, 1, 1)
-				} else {
-					button.BorderWidth(1, 1, 1, 0)
-				}
+				border = s.BorderWidth(1, 0, 1, 1)
+			} else {
+				border = s.BorderWidth(1, 1, 1, 0)
 			}
 		}
-		button.Radius(corners[0], corners[1], corners[2], corners[3]).PaddingX(padding)
 	}
+	return s.Of(s.Padding(0, padding, 0, padding), s.Radius(corners[0], corners[1], corners[2], corners[3]), border)
 }

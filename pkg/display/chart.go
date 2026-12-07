@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -68,7 +68,7 @@ type ChartCartesianProps struct {
 	CategoryMinTickGap *float32
 	ValueTickCount     int
 	// TickContent runs during this build. It may build native text or icons.
-	TickContent func(*ui.Context, ChartAxisTick)
+	TickContent func(ChartAxisTick)
 	// Cursor nil preserves the inspection rule. Band fills the entire hovered
 	// Bar category behind its marks, as the source Tooltip rectangle does.
 	Cursor *ChartCursorProps
@@ -84,9 +84,9 @@ type ChartSeries struct {
 	TooltipName any
 	Name        string
 	Values      []float64
-	Color       ui.Color
-	// Style is evaluated during the current build; only copied paint values
-	// and geometry are retained by animation and drawing.
+	Color       style.Color
+	// Style supplies paint and native mark content. Animation uses a copy
+	// of its paint values.
 	Style ChartSeriesStyle
 }
 
@@ -116,7 +116,7 @@ type ChartProps struct {
 	Legend bool
 	// Selected is a caller-owned category index; -1 means no inspected item.
 	// Without it the chart keeps its own local selection, initially -1.
-	Selected *int
+	Selected *ui.Signal[int]
 	// TooltipFollowInspection positions content beside the inspected axis/mark
 	// (or pointer), using the source 10-DIP gap and viewport edge flip. False
 	// preserves the original fixed upper-left placement.
@@ -127,23 +127,24 @@ type ChartProps struct {
 	// also supplies Cartesian axis text when no axis formatter is configured.
 	FormatValue    func(float64) string
 	TooltipContent func(ChartTooltipData)
+	palette        *[5]style.Color
 	// InnerRadius is the donut hole fraction (default .6), clamped to 0.. .9.
 	InnerRadius float32
 	// MaxValue is the radial/radar domain maximum; zero derives it from data.
 	MaxValue float64
 	// CategoryColors overrides fills in pie/donut/unstacked radial plots and
 	// single-series bars. That bar mode also uses category legend/tooltip colors.
-	CategoryColors []ui.Color
+	CategoryColors []style.Color
 }
 
 type ChartLegendItem struct {
 	Label string
-	Color ui.Color
+	Color style.Color
 }
 type ChartTooltipItem struct {
 	Label string
 	Value float64
-	Color ui.Color
+	Color style.Color
 }
 type ChartTooltipData struct {
 	// Index is the logical category index, or -1 for an absent category.
@@ -158,100 +159,172 @@ type ChartTooltipData struct {
 
 // ChartLegend exposes the same human-readable labels used by the marks and
 // tooltip. It may also be composed separately from a plot.
-func ChartLegend(c *ui.Context, items []ChartLegendItem) ui.Element {
-	if len(items) == 0 {
-		return ui.Box(c).Size(0, 0).Hidden(true).IgnoreInput(true).AccessHidden(true)
+func ChartLegend(items []ChartLegendItem) ui.Element {
+	return chartLegendFrom(func() []ChartLegendItem { return items })
+}
+
+func chartLegendFrom(read func() []ChartLegendItem) ui.Element {
+	type row struct {
+		ChartLegendItem
+		key tableIdentity
 	}
+	items := ui.NewMemoFunc(func() []row {
+		source := read()
+		rows := make([]row, len(source))
+		seen := make(map[string]int)
+		for i, item := range source {
+			rows[i] = row{item, tableIdentityFor(1, item.Label, i, seen)}
+		}
+		return rows
+	}, nil)
+	empty := func() bool { return len(items.Get()) == 0 }
 	// Retain native wrapping so narrow charts keep complete legend items
 	// readable; the source's unconstrained single-line layout can overflow.
-	return ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.Center).Gap(16).Padding(12, 0, 0, 0).
-		FontSize(12).LineHeight(4.0 / 3).Role(ui.RoleGroup).Label("Chart legend").Children(func() {
-		for _, item := range items {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(item.Color).AccessHidden(true)
-				if item.Label != "" {
-					ui.Text(c, item.Label)
+	return ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Justify(style.Center),
+		style.Gap(16), style.Padding(12, 0, 0, 0), style.FontSize(12), style.LineHeight(4.0/3)).
+		Role(ui.RoleGroup).Label("Chart legend").Hidden(empty).AccessHidden(empty).Children(func() {
+		ui.ForStore(items, func(item row) tableIdentity { return item.key }, func(item *ui.Store[row]) {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(8), style.Height(8), style.NoShrink(true), style.Radius(2),
+					style.Background(func() style.Color { return item.Get().Color })).AccessHidden(true)
+				if label := item.Peek().Label; label != "" {
+					ui.Text(label)
 				}
 			})
-		}
+		})
 	})
 }
 
 // ChartTooltip provides the shadcn surface and series indicators. It can be
 // used by TooltipContent to compose custom values without replacing selection.
-func ChartTooltip(c *ui.Context, data ChartTooltipData) ui.Element {
+func ChartTooltip(data ChartTooltipData) ui.Element {
 	if len(data.Items) == 0 {
-		return ui.Box(c).Size(0, 0).Hidden(true).IgnoreInput(true).AccessHidden(true)
+		return ui.Box().Style(style.Width(0), style.Height(0)).Hidden(true).IgnoreInput(true).AccessHidden(true)
 	}
-	t := theme.TokensOf(c)
-	format := chartTooltipFormat(c, data.FormatValue)
-	return chartTooltipSurface(c, t).Children(func() {
+	t := theme.TokensOf()
+	format := chartTooltipFormat(data.FormatValue)
+	return chartTooltipSurface(t).Children(func() {
 		if data.Label != "" {
-			ui.Text(c, data.Label).FontWeight(500)
+			ui.Text(data.Label).Style(style.FontWeight(500))
 		}
 		for _, item := range data.Items {
-			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(10, 10).Shrink(0).Radius(2).Background(item.Color).AccessHidden(true)
-				ui.Row(c).Grow(1).MinWidth(0).Justify(ui.SpaceBetween).AlignItems(ui.Center).LineHeight(1).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(10), style.Height(10), style.NoShrink(true), style.Radius(2), style.Background(item.Color)).AccessHidden(true)
+				ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Justify(style.SpaceBetween), style.Align(style.Center), style.LineHeight(1)).Children(func() {
 					if item.Label != "" {
-						ui.Text(c, item.Label).TextColor(t.MutedForeground)
+						ui.Text(item.Label).Style(style.TextColor(t.MutedForeground))
 					}
-					ui.Text(c, format(item.Value)).Font("monospace").FontWeight(500).FontFeatures("tnum").TextColor(t.Foreground)
+					ui.Text(format(item.Value)).Style(style.Font("monospace"), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(t.Foreground))
 				})
 			})
 		}
 	})
 }
 
-type chartInspection struct {
-	hovering, pointer bool
-	x, y              float32
-	last              int
-}
-
 // Chart renders native GPU paths/marks, with one keyboard stop for inspection.
 // Arrows/Home/End move between valid categories and Escape clears selection.
 // Pie, donut and radial plots use non-negative finite values; missing Cartesian
 // observations break a line rather than inventing a measurement.
-func Chart(c *ui.Context, p ChartProps) ui.Element {
-	// These unstacked polar plots paint one series. Derive the same input for
-	// their domain, hit testing, tooltip and accessibility before building.
-	if !p.Stacked && len(p.Series) > 1 && (p.Kind == PieChart || p.Kind == DonutChart || p.Kind == RadialChart) {
-		p.Series = p.Series[:1]
-	}
-	root := ui.Column(c).FillWidth().Gap(0)
-	selected := p.Selected
-	if selected == nil {
-		selected = ui.Local(root, "chart-selection", func() int { return -1 })
-	}
-	if *selected < -1 || *selected >= len(p.Labels) {
-		*selected = -1
-	}
-	height := p.Height
-	if height <= 0 || !finite(float64(height)) {
-		height = 220
-	}
-	return root.Children(func() {
-		switch p.Kind {
-		case PieChart, DonutChart, RadialChart, RadarChart:
-			polarChart(c, p, selected, height)
-		default:
-			cartesianChart(c, p, selected, height)
+func Chart(p ChartProps) ui.Element {
+	return ChartFrom(func() ChartProps { return p })
+}
+
+// ChartFrom reads chart properties from signals. When the plot changes,
+// its geometry animates from the last painted values.
+func ChartFrom(read func() ChartProps) ui.Element {
+	selection := ui.NewSignal(-1)
+	config, scoped := chartCompositionScopes.Load(ui.Current())
+	tokens := theme.TokensReader()
+	properties := ui.NewMemoFunc(func() *ChartProps {
+		p := read()
+		if p.Selected == nil {
+			p.Selected = selection
 		}
-		if p.Legend {
-			ChartLegend(c, chartLegendItems(c, p))
+		if !p.Stacked && len(p.Series) > 1 && (p.Kind == PieChart || p.Kind == DonutChart || p.Kind == RadialChart) {
+			p.Series = p.Series[:1]
 		}
+		palette := tokens().Charts()
+		p.palette = &palette
+		if scoped && p.TooltipContent != nil {
+			build := p.TooltipContent
+			p.TooltipContent = func(data ChartTooltipData) {
+				withChartConfig(config.(ChartConfig), func() { build(data) })
+			}
+		}
+		return &p
+	}, nil)
+	var inspected ui.Element
+	remember := func(plot ui.Element) {
+		if inspected.Valid() && inspected != plot && inspected.Focused() {
+			plot.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		}
+		inspected = plot
+	}
+	type mountKey struct {
+		profile   int
+		selection *ui.Signal[int]
+	}
+	keyOf := func(p *ChartProps) mountKey {
+		key := mountKey{selection: p.Selected}
+		if p.Kind >= PieChart && p.Kind <= RadialChart {
+			key.profile = 1
+			if p.Polar != nil {
+				key.profile = 2
+			}
+		}
+		return key
+	}
+	return ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(0)).Children(func() {
+		ui.DynamicOn(func() mountKey { return keyOf(properties.Get()) }, func(key mountKey) {
+			current := ui.Untrack(properties.Get)
+			read := func() *ChartProps {
+				if p := properties.Get(); keyOf(p) == key {
+					current = p
+				}
+				return current
+			}
+			animation := &chartGeometryAnimation{}
+			switch key.profile {
+			case 0:
+				cartesianChartFrom(read, key.selection, tokens, animation, remember)
+			case 1:
+				polarChartFrom(read, key.selection, tokens, animation, remember)
+			case 2:
+				chartSourcePolarFrom(read, key.selection, tokens, animation, remember)
+			}
+			chartLegendFrom(func() []ChartLegendItem {
+				p := read()
+				if p.Legend {
+					return chartLegendItems(*p)
+				}
+				return nil
+			})
+		})
 	})
+}
+
+func chartHeight(height float32) float32 {
+	if height <= 0 || !finite(float64(height)) {
+		return 220
+	}
+	return height
 }
 
 func chartFormat(v float64) string { return fmt.Sprintf("%g", v) }
 func finite(v float64) bool        { return !math.IsNaN(v) && !math.IsInf(v, 0) }
-func chartColor(c *ui.Context, p ChartProps, series int) ui.Color {
-	if series >= 0 && series < len(p.Series) && p.Series[series].Color != (ui.Color{}) {
+func chartColor(p ChartProps, series int) style.Color {
+	if series >= 0 && series < len(p.Series) && p.Series[series].Color != (style.Color{}) {
 		return p.Series[series].Color
 	}
-	colors := theme.TokensOf(c).Charts()
-	return colors[max(0, series)%len(colors)]
+	return chartPaletteColor(p, series)
+}
+
+func chartPaletteColor(p ChartProps, index int) style.Color {
+	if p.palette != nil {
+		return p.palette[max(0, index)%len(p.palette)]
+	}
+	colors := theme.TokensOf().Charts()
+	return colors[max(0, index)%len(colors)]
 }
 func seriesName(p ChartProps, i int) string {
 	if p.Series[i].Name != "" {
@@ -259,26 +332,26 @@ func seriesName(p ChartProps, i int) string {
 	}
 	return fmt.Sprintf("Series %d", i+1)
 }
-func chartLegendItems(c *ui.Context, p ChartProps) []ChartLegendItem {
+func chartLegendItems(p ChartProps) []ChartLegendItem {
 	var items []ChartLegendItem
 	if p.Kind == PieChart || p.Kind == DonutChart || p.Kind == RadialChart && !p.Stacked || chartCategoryFills(p) {
 		for i, label := range p.Labels {
-			items = append(items, ChartLegendItem{label, categoryColor(c, p, i)})
+			items = append(items, ChartLegendItem{label, categoryColor(p, i)})
 		}
 	} else {
 		for i := range p.Series {
-			items = append(items, ChartLegendItem{seriesName(p, i), chartColor(c, p, i)})
+			items = append(items, ChartLegendItem{seriesName(p, i), chartColor(p, i)})
 		}
 	}
 	return items
 }
-func categoryColor(c *ui.Context, p ChartProps, index int) ui.Color {
-	if index >= 0 && index < len(p.CategoryColors) && p.CategoryColors[index] != (ui.Color{}) {
+func categoryColor(p ChartProps, index int) style.Color {
+	if index >= 0 && index < len(p.CategoryColors) && p.CategoryColors[index] != (style.Color{}) {
 		return p.CategoryColors[index]
 	}
-	return chartColor(c, ChartProps{}, index)
+	return chartPaletteColor(p, index)
 }
-func tooltipData(c *ui.Context, p ChartProps, index int) ChartTooltipData {
+func tooltipData(p ChartProps, index int) ChartTooltipData {
 	d := ChartTooltipData{Index: -1, FormatValue: p.FormatValue}
 	if index < 0 || index >= len(p.Labels) {
 		return d
@@ -288,16 +361,16 @@ func tooltipData(c *ui.Context, p ChartProps, index int) ChartTooltipData {
 		if index >= len(s.Values) || !finite(s.Values[index]) {
 			continue
 		}
-		color := chartColor(c, p, j)
+		color := chartColor(p, j)
 		if chartCategoryFills(p) {
-			color = categoryColor(c, p, index)
+			color = categoryColor(p, index)
 		}
 		if p.Kind == PieChart || p.Kind == DonutChart || p.Kind == RadialChart || p.Kind == RadarChart {
 			if s.Values[index] < 0 {
 				continue
 			}
 			if p.Kind == PieChart || p.Kind == DonutChart || p.Kind == RadialChart && !p.Stacked {
-				color = categoryColor(c, p, index)
+				color = categoryColor(p, index)
 			}
 		}
 		d.Items = append(d.Items, ChartTooltipItem{seriesName(p, j), s.Values[index], color})
@@ -323,31 +396,31 @@ func tooltipData(c *ui.Context, p ChartProps, index int) ChartTooltipData {
 	return d
 }
 func describeChart(c *ui.Context, p ChartProps, index int) string {
-	d := tooltipData(c, p, index)
-	format := chartTooltipFormat(c, d.FormatValue)
+	d := tooltipData(p, index)
+	format := chartTooltipFormatIn(c, d.FormatValue)
 	parts := []string{d.Label}
 	for _, v := range d.Items {
 		parts = append(parts, v.Label+": "+format(v.Value))
 	}
 	return strings.Join(parts, ", ")
 }
-func chartTooltipAt(c *ui.Context, p ChartProps, index int, anchors ...chartTooltipAnchor) {
+func chartTooltipAt(p ChartProps, index int, anchors ...func() chartTooltipAnchor) {
 	if p.HideTooltip || index < 0 {
 		return
 	}
-	d := tooltipData(c, p, index)
+	d := tooltipData(p, index)
 	if len(d.Items) == 0 {
 		return
 	}
-	tip := ui.Column(c).Absolute().Top(8).Left(8).ZIndex(10).IgnoreInput(true).AccessHidden(true)
+	tip := ui.Column().Style(style.Position(style.Absolute), style.Top(8), style.Left(8), style.ZIndex(10)).IgnoreInput(true).AccessHidden(true)
 	if p.TooltipFollowInspection && len(anchors) > 0 {
-		chartPositionTooltip(c, tip, anchors[0])
+		chartPositionTooltip(tip, anchors[0])
 	}
 	tip.Children(func() {
 		if p.TooltipContent != nil {
 			p.TooltipContent(d)
 		} else {
-			ChartTooltip(c, d)
+			ChartTooltip(d)
 		}
 	})
 }
@@ -385,198 +458,6 @@ func stackSegments(p ChartProps) [][]chart.Segment {
 		how = chart.StackNormalized
 	}
 	return chart.Stack(values, how)
-}
-
-func cartesianChart(c *ui.Context, p ChartProps, selected *int, height float32) ui.Element {
-	m := chartMargins(p)
-	root := ui.Box(c).Height(height).FillWidth().MinWidth(0)
-	metrics := ui.Local(root, "chart-axis-layout", func() chartAxisLayout { return chartAxisLayout{} })
-	if (p.Cartesian.CategoryMinTickGap != nil || p.Cartesian.GroupGap != nil) && !metrics.primed {
-		metrics.primed = true
-		c.Invalidate()
-	}
-	return root.Children(func() {
-		plot := cartesianChartPlot(c, root, p, selected, metrics)
-		plot.Absolute().Top(m.Top).Right(m.Right).Bottom(m.Bottom).Left(m.Left)
-	})
-}
-
-func cartesianChartPlot(c *ui.Context, outer ui.Element, p ChartProps, selected *int, metrics *chartAxisLayout) ui.Element {
-	t := theme.TokensOf(c)
-	plot, scale := scaledChartValues(p)
-	hi, lo := float64(0), float64(0)
-	var stacked [][]chart.Segment
-	if p.Stacked && p.Kind != LineChart {
-		stacked = stackSegments(plot)
-	}
-	for j, s := range plot.Series {
-		for i, v := range s.Values {
-			if i >= len(p.Labels) {
-				break
-			}
-			if finite(v) {
-				if len(stacked) > 0 {
-					lo = min(lo, stacked[j][i].Lo)
-					hi = max(hi, stacked[j][i].Hi)
-				} else {
-					hi = max(hi, v)
-					lo = min(lo, v)
-				}
-			}
-		}
-	}
-	x := chart.NewBand(p.Labels...).Padding(.3, .15)
-	if padding := p.Cartesian.BandPadding; padding != nil {
-		x = x.Padding(chartFinite32(padding.Inner, .3), chartFinite32(padding.Outer, .15))
-	}
-	if p.Kind != BarChart && p.Cartesian.PointScale {
-		x = x.Padding(1, 0)
-	}
-	y := cartesianValueScale(p, scale, lo, hi)
-	direction := c.Direction()
-	extent := metrics.bounds.W
-	if horizontalBars(p) {
-		extent = metrics.bounds.H
-	}
-	axes := cartesianAxes(c, p, x, y, direction, scale, extent)
-	horizontal := horizontalBars(p)
-	valid := validCategories(p, false)
-	result := chart.Plot(c, axes, func(area ui.Element) {
-		needsMetrics := p.Cartesian.CategoryMinTickGap != nil || p.Cartesian.GroupGap != nil
-		if needsMetrics {
-			bounds := area.LayoutBounds()
-			if math.Abs(float64(bounds.W-metrics.bounds.W)) > .25 || math.Abs(float64(bounds.H-metrics.bounds.H)) > .25 {
-				metrics.bounds = bounds
-				c.Invalidate()
-			}
-		}
-		label := p.Label
-		if label == "" {
-			label = "Chart"
-		}
-		description := "Use Left and Right arrows to inspect values; Home and End move to the first and last category; Escape clears inspection."
-		if horizontal {
-			description = "Use Up and Down arrows to inspect values; Home and End move to the first and last category; Escape clears inspection."
-		}
-		area.Label(label).Role(ui.RoleGroup).Description(description).Direction(direction)
-		inspectCartesian(c, area, p, selected, x, valid)
-		bandCursor := p.Kind == BarChart && p.Cartesian.Cursor != nil && p.Cartesian.Cursor.Band
-		if *selected >= 0 && !p.Cartesian.HideCursor && bandCursor {
-			step := float32(1)
-			if len(p.Labels) > 1 {
-				step = x.At(1) - x.At(0)
-			}
-			center := chartCategoryAt(p, x.At(*selected))
-			span := chart.Span{Lo: center - step/2, Hi: center + step/2}
-			color := t.Muted
-			if p.Cartesian.Cursor.Color != nil {
-				color = *p.Cartesian.Cursor.Color
-			}
-			if horizontal {
-				chart.Rect(c, chart.Span{Lo: 0, Hi: 1}, horizontalBarBand(span)).Background(color).IgnoreInput(true).AccessHidden(true)
-			} else {
-				chart.Rect(c, span, chart.Span{Lo: 0, Hi: 1}).Background(color).IgnoreInput(true).AccessHidden(true)
-			}
-		}
-		drawers := []func(*ui.Painter, ui.Rect){}
-		if !p.Cartesian.HideGrid {
-			gridScale := y
-			gridScale.Format = nil
-			gridTicks := gridScale.Ticks(chartTickCount(p))
-			drawers = append(drawers, func(painter *ui.Painter, r ui.Rect) {
-				for _, tick := range gridTicks {
-					if horizontal {
-						painter.Line(chart.X(r, tick.At), r.Y, chart.X(r, tick.At), r.Y+r.H, 1, t.Border.Alpha(.5))
-					} else {
-						painter.Line(r.X, chart.Y(r, tick.At), r.X+r.W, chart.Y(r, tick.At), 1, t.Border.Alpha(.5))
-					}
-				}
-			})
-		}
-
-		plans := cartesianAnimationPlans(p, plot, x, y, stacked)
-		if p.Kind == BarChart && !p.Stacked && p.Cartesian.GroupGap != nil && len(plans) > 1 {
-			extent := area.LayoutBounds().W
-			if horizontal {
-				extent = area.LayoutBounds().H
-			}
-			if extent > 0 {
-				chartGroupGap(plans, horizontal, chartNonnegative(p.Cartesian.GroupGap, 0)/extent)
-			}
-		}
-		frames := animateChartGeometry(c, area, p.Kind, p.Animation, plans)
-		for j, s := range plot.Series {
-			color := chartColor(c, p, j)
-			n := min(len(s.Values), len(p.Labels))
-			frame := frames[j]
-			if p.Kind == BarChart {
-				for i := range n {
-					if !finite(s.Values[i]) {
-						continue
-					}
-					point := frame.points[i]
-					// A source-filtered zero rectangle has no animated mark.
-					if !point.valid {
-						point = plans[j].points[i]
-					}
-					mark := motion.ApplyTransition(c, chart.Rect(c.Key(chartBarKey{j, i}), chart.Span{Lo: float32(point.v[0]), Hi: float32(point.v[1])}, chart.Span{Lo: float32(point.v[2]), Hi: float32(point.v[3])}).Background(barColor(c, p, j, i)).Radius(chartBarRadius(p)).Label(fmt.Sprintf("%s %s: %g", seriesName(p, j), p.Labels[i], p.Series[j].Values[i])))
-					if *selected == i {
-						mark.Opacity(.8)
-					}
-					chartStyleBar(c, p, j, chartDatum(p, j, i, point, barColor(c, p, j, i), *selected), mark)
-				}
-			} else {
-				isArea := p.Kind == AreaChart
-				paint := chartCartesianStyle(p, j, color)
-				drawers = append(drawers, func(painter *ui.Painter, r ui.Rect) { drawStyledCartesian(painter, r, frame, isArea, paint) })
-				if spec := s.Style.Dots; spec != nil && !frame.state.active {
-					for i, point := range plans[j].points {
-						if point.valid {
-							chartBuildDot(c, p, j, i, point, color, *selected, false, spec)
-						}
-					}
-				}
-				if *selected >= 0 && *selected < len(plans[j].points) && plans[j].points[*selected].valid {
-					// Source active dots use target points outside the animated
-					// curve; tooltip/AX already describe the same latest data.
-					point := plans[j].points[*selected]
-					chartBuildDot(c, p, j, *selected, point, color, *selected, true, s.Style.ActiveDot)
-				}
-			}
-			if !frame.state.active {
-				chartBuildLabels(c, p, j, plans[j], *selected, color)
-			}
-		}
-
-		services := c.Services()
-		area.Draw(func(painter *ui.Painter, r ui.Rect) {
-			// Size observation uses copied geometry plus weak window services,
-			// never Context. It also catches a hidden plot becoming visible.
-			if needsMetrics && (math.Abs(float64(r.W-metrics.bounds.W)) > .25 || math.Abs(float64(r.H-metrics.bounds.H)) > .25) {
-				metrics.bounds = ui.Rect{W: r.W, H: r.H}
-				services.Invalidate()
-			}
-			for _, draw := range drawers {
-				draw(painter, r)
-			}
-		})
-		if *selected >= 0 && !p.Cartesian.HideCursor && !bandCursor {
-			if horizontal {
-				chart.RuleY(c, 1-chartCategoryAt(p, x.At(*selected)), 1).Background(t.Border).IgnoreInput(true)
-			} else {
-				chart.RuleX(c, chartCategoryAt(p, x.At(*selected)), 1).Background(t.Border).IgnoreInput(true)
-			}
-		}
-		chartTooltipAt(c, p, *selected, chartCartesianTooltipAnchor(c, area, outer, p, x, *selected))
-	}).MinWidth(0).Gap(8).FontSize(12).Direction(ui.LeftToRight)
-	categoryGap := chartNonnegative(p.Cartesian.CategoryTickMargin, 8)
-	valueGap := chartNonnegative(p.Cartesian.ValueTickMargin, 8)
-	if horizontal {
-		result.GapX(categoryGap).GapY(valueGap)
-	} else {
-		result.GapX(valueGap).GapY(categoryGap)
-	}
-	return result
 }
 
 type plotSegment struct{ X, Y, Base []float32 }
@@ -708,8 +589,8 @@ type polarPaintSnapshot struct {
 	kind                         ChartKind
 	selected, count              int
 	inner                        float32
-	categoryColors, seriesColors []ui.Color
-	muted, foreground, border    ui.Color
+	categoryColors, seriesColors []style.Color
+	muted, foreground, border    style.Color
 	pies                         []polarPiePaint
 	radialValues                 []float64
 	radialStacks                 [][]chart.Segment
@@ -724,16 +605,15 @@ type polarPiePaint struct {
 	slices []chart.Slice
 }
 
-func preparePolarPaint(c *ui.Context, p ChartProps, selected int) polarPaintSnapshot {
-	t := theme.TokensOf(c)
+func preparePolarPaint(p ChartProps, selected int, t *theme.Tokens) polarPaintSnapshot {
 	paint := polarPaintSnapshot{kind: p.Kind, selected: selected, count: len(p.Labels), muted: t.Muted, foreground: t.Foreground, border: t.Border}
-	paint.categoryColors = make([]ui.Color, len(p.Labels))
+	paint.categoryColors = make([]style.Color, len(p.Labels))
 	for i := range paint.categoryColors {
-		paint.categoryColors[i] = categoryColor(c, p, i)
+		paint.categoryColors[i] = categoryColor(p, i)
 	}
-	paint.seriesColors = make([]ui.Color, len(p.Series))
+	paint.seriesColors = make([]style.Color, len(p.Series))
 	for j := range paint.seriesColors {
-		paint.seriesColors[j] = chartColor(c, p, j)
+		paint.seriesColors[j] = chartColor(p, j)
 	}
 	plot, _ := scaledChartValues(p)
 	switch p.Kind {
@@ -874,60 +754,90 @@ func (paint polarPaintSnapshot) draw(painter *ui.Painter, r ui.Rect) {
 	}
 }
 
-func polarChart(c *ui.Context, p ChartProps, selected *int, height float32) ui.Element {
-	if p.Polar != nil {
-		return chartSourcePolar(c, p, selected, height)
-	}
-	t := theme.TokensOf(c)
-	label := p.Label
-	if label == "" {
-		label = "Chart"
-	}
-	area := ui.Box(c).Width(height).MaxWidthPercent(100).AspectRatio(1).AlignSelf(ui.Center).Label(label).Role(ui.RoleGroup).Description("Use arrow keys to inspect categories; Home and End move to the first and last category; Escape clears inspection.")
-	valid := validCategories(p, true)
-	if p.Kind == RadarChart || p.Kind == RadialChart {
-		valid = nil
-		for i := range p.Labels {
-			for j, s := range p.Series {
-				if p.Kind == RadialChart && !p.Stacked && j > 0 {
-					break
-				}
-				if i < len(s.Values) && finite(s.Values[i]) && s.Values[i] >= 0 {
-					valid = append(valid, i)
-					break
-				}
-			}
+func polarChartFrom(read func() *ChartProps, selected *ui.Signal[int], tokens func() *theme.Tokens, animation *chartGeometryAnimation, mounted func(ui.Element)) ui.Element {
+	area := ui.Box().Style(style.Width(func() float32 { return chartHeight(read().Height) }), style.MaxWidth(style.Percent(100)),
+		style.AspectRatio(1), style.AlignSelf(style.Center)).Label(func() string { return chartAccessibleLabel(read()) }).
+		Role(ui.RoleGroup).Description("Use arrow keys to inspect categories; Home and End move to the first and last category; Escape clears inspection.")
+	valid := ui.NewMemoFunc(func() []int {
+		p := *read()
+		if p.Kind == RadarChart || p.Kind == RadialChart {
+			return chartSourcePolarValid(p)
 		}
-	}
-	pointerValid := valid
-	if p.Kind == PieChart || p.Kind == DonutChart {
-		pointerValid = nil
-		for i := range p.Labels {
-			for _, series := range p.Series {
-				if i < len(series.Values) && finite(series.Values[i]) && series.Values[i] >= 0 {
-					pointerValid = append(pointerValid, i)
-					break
+		return validCategories(p, true)
+	}, slices.Equal)
+	pointerValid := ui.NewMemoFunc(func() []int {
+		p := *read()
+		if p.Kind == PieChart || p.Kind == DonutChart {
+			var indices []int
+			for i := range p.Labels {
+				for _, series := range p.Series {
+					if i < len(series.Values) && finite(series.Values[i]) && series.Values[i] >= 0 {
+						indices = append(indices, i)
+						break
+					}
 				}
 			}
+			return indices
 		}
+		return valid.Get()
+	}, slices.Equal)
+	clock, run := chartLiveClock(area, read, animation)
+	paint := ui.NewMemoFunc(func() polarPaintSnapshot {
+		p := *read()
+		value := preparePolarPaint(p, selected.Get(), tokens())
+		animatePolarPaint(animation, clock(), p, &value)
+		return value
+	}, nil)
+	c := ui.Current()
+	inspectPolar(area, selected, clock, valid.Get, func(x, y float32, r ui.Rect) int {
+		hit := polarAnimatedHit(*read(), paint.Get(), x, y, r)
+		if !slices.Contains(pointerValid.Get(), hit) {
+			return -1
+		}
+		return hit
+	}, func(i int) string { return describeChart(c, *read(), i) }, nil)
+	if mounted != nil {
+		mounted(area)
 	}
-	paint := preparePolarPaint(c, p, *selected)
-	animatePolarPaint(c, area, p, &paint)
-	inspectPolar(c, area, selected, valid, pointerValid, func(x, y float32, r ui.Rect) int { return polarAnimatedHit(p, paint, x, y, r) }, func(i int) string { return describeChart(c, p, i) })
-	paint.selected = *selected
-	area.Draw(paint.draw)
-	return area.Children(func() {
-		if p.Kind == RadarChart && len(p.Labels) >= 3 {
-			for i, label := range p.Labels {
-				angle := 2 * math.Pi * float64(i) / float64(len(p.Labels))
-				ui.Text(c, label).Absolute().LeftPercent(50+44*float32(math.Sin(angle))).TopPercent(50-44*float32(math.Cos(angle))).TranslatePercent(-50, -50).MaxWidth(90).SingleLine().FontSize(11).TextColor(t.MutedForeground).IgnoreInput(true)
-			}
-		}
-		chartTooltipAt(c, p, *selected)
-		if len(valid) == 0 {
-			ui.Text(c, "No data").FontSize(13).TextColor(t.MutedForeground).Absolute().TopPercent(50).LeftPercent(50).TranslatePercent(-50, -50)
+	ui.Watch(func() bool { i := selected.Get(); return i < -1 || i >= len(read().Labels) }, func(reset, _ bool) {
+		if reset {
+			selected.Set(-1)
 		}
 	})
+	area.Draw(func(painter *ui.Painter, bounds ui.Rect) { paint.Get().draw(painter, bounds) })
+	ui.Effect(func() {
+		paint.Get()
+		area.Repaint()
+		if animation.active() {
+			run()
+		}
+	})
+	return area.Children(func() {
+		ui.Dynamic(func() {
+			p := read()
+			if p.Kind == RadarChart && len(p.Labels) >= 3 {
+				for i, label := range p.Labels {
+					angle := 2 * math.Pi * float64(i) / float64(len(p.Labels))
+					ui.Text(label).Style(style.Position(style.Absolute), style.Left(style.Percent(50+44*float32(math.Sin(angle)))),
+						style.Top(style.Percent(50-44*float32(math.Cos(angle)))), style.MaxWidth(90), style.SingleLine(true), style.FontSize(11),
+						style.TextColor(func() style.Color { return tokens().MutedForeground }), style.TranslatePercent(-50, -50)).IgnoreInput(true)
+				}
+			}
+			_ = chartNumberLocaleIn(c)
+			chartTooltipAt(*p, selected.Get())
+		})
+		ui.Show(func() bool { return len(valid.Get()) == 0 }, func() {
+			ui.Text("No data").Style(style.FontSize(13), style.TextColor(func() style.Color { return tokens().MutedForeground }),
+				style.Position(style.Absolute), style.Top(style.Percent(50)), style.Left(style.Percent(50)), style.TranslatePercent(-50, -50))
+		})
+	})
+}
+
+func chartAccessibleLabel(p *ChartProps) string {
+	if p.Label == "" {
+		return "Chart"
+	}
+	return p.Label
 }
 
 func radarPath(cx, cy, radius float32, count int, values []float64, maxValue float64) *ui.Path {
@@ -1033,60 +943,89 @@ func polarHit(p ChartProps, x, y float32, r ui.Rect) int {
 	return -1
 }
 
-func inspectPolar(c *ui.Context, area ui.Element, index *int, valid, pointerValid []int, hit func(float32, float32, ui.Rect) int, describe func(int) string) {
-	area.Focusable()
-	st := ui.Local(area, "polar-inspection", func() chartInspection { return chartInspection{last: -1} })
-	if !slices.Contains(valid, *index) && !(st.pointer && slices.Contains(pointerValid, *index)) {
-		*index = -1
-	}
-	cursor := slices.Index(valid, *index)
-	keyboard := false
-	move := func(at int) {
-		if len(valid) > 0 {
-			*index = valid[max(0, min(len(valid)-1, at))]
-			keyboard = true
+type chartPointer struct {
+	x, y float32
+	over bool
+}
+
+func inspectChart(area ui.Element, selected *ui.Signal[int], valid func() []int, navigate func(ui.Key) int, hit func(float32, float32, ui.Rect) int, describe func(int) string, extraKey func(ui.Key) bool) *ui.Signal[chartPointer] {
+	c := ui.Current()
+	pointer := ui.NewSignal(chartPointer{})
+	area.Focusable().Value(func() string {
+		if index := selected.Get(); index >= 0 {
+			return describe(index)
 		}
-	}
-	switch {
-	case area.Shortcut(0, ui.KeyRight) || area.Shortcut(0, ui.KeyDown):
-		move(cursor + 1)
-	case area.Shortcut(0, ui.KeyLeft) || area.Shortcut(0, ui.KeyUp):
-		if cursor < 0 {
-			move(len(valid) - 1)
-		} else {
-			move(cursor - 1)
+		return ""
+	}).OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 {
+			return false
 		}
-	case area.Shortcut(0, ui.KeyHome):
-		move(0)
-	case area.Shortcut(0, ui.KeyEnd):
-		move(len(valid) - 1)
-	case area.Shortcut(0, ui.KeyEscape):
-		*index = -1
-		keyboard = true
-	}
-	if keyboard {
-		st.pointer = false
-	}
-	if x, y, over := area.PointerPosition(); over {
-		if !keyboard && (st.pointer || !st.hovering || x != st.x || y != st.y) {
-			candidate := hit(x, y, area.LayoutBounds())
-			*index = -1
-			if slices.Contains(pointerValid, candidate) {
-				*index = candidate
+		choices := valid()
+		current := selected.Peek()
+		cursor := slices.Index(choices, current)
+		if extraKey != nil && extraKey(ev.Key) {
+			if index := selected.Peek(); index >= 0 {
+				c.Announce(describe(index))
 			}
-			st.pointer = true
+			return true
 		}
-		st.hovering, st.x, st.y = true, x, y
-	} else if st.hovering {
-		st.hovering, st.pointer = false, false
-		*index = -1
-	}
-	if *index >= 0 {
-		value := describe(*index)
-		area.Value(value)
-		if keyboard && st.last != *index {
-			c.Announce(value)
+		step := navigate(ev.Key)
+		switch {
+		case step > 0:
+			cursor++
+		case step < 0:
+			if cursor < 0 {
+				cursor = len(choices)
+			}
+			cursor--
+		case ev.Key == ui.KeyHome:
+			cursor = 0
+		case ev.Key == ui.KeyEnd:
+			cursor = len(choices) - 1
+		case ev.Key == ui.KeyEscape && current >= 0:
+			selected.Set(-1)
+			return true
+		default:
+			return false
 		}
-	}
-	st.last = *index
+		if len(choices) == 0 {
+			return false
+		}
+		pointer.Set(chartPointer{})
+		next := choices[min(len(choices)-1, max(0, cursor))]
+		selected.Set(next)
+		if current != next {
+			c.Announce(describe(next))
+		}
+		return true
+	}).OnPointerMove(func(x, y float32) {
+		if next := (chartPointer{x, y, true}); next != pointer.Peek() {
+			pointer.Set(next)
+			selected.Set(hit(x, y, area.LayoutBounds()))
+		}
+	}).OnHover(func(inside bool) {
+		if !inside && pointer.Peek().over {
+			pointer.Set(chartPointer{})
+			selected.Set(-1)
+		}
+	})
+	return pointer
+}
+
+func inspectPolar(area ui.Element, selected *ui.Signal[int], clock func() chartClock, valid func() []int, hit func(float32, float32, ui.Rect) int, describe func(int) string, extraKey func(ui.Key) bool) *ui.Signal[chartPointer] {
+	pointer := inspectChart(area, selected, valid, func(key ui.Key) int {
+		switch key {
+		case ui.KeyRight, ui.KeyDown:
+			return 1
+		case ui.KeyLeft, ui.KeyUp:
+			return -1
+		}
+		return 0
+	}, hit, describe, extraKey)
+	ui.Watch(clock, func(_, _ chartClock) {
+		if at := pointer.Peek(); at.over {
+			selected.Set(hit(at.x, at.y, area.LayoutBounds()))
+		}
+	})
+	return pointer
 }

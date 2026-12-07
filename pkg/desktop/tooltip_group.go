@@ -13,22 +13,13 @@ type TooltipGroup struct {
 	key     string
 	active  *hoverFlyoutState // the visible or most recently dismissed member
 	until   time.Time
-	// Keep the handoff available through the whole parent build. The old
-	// trigger can observe its pointer leave before its sibling is built.
-	warmFrame uint64
 }
 
 func (g *TooltipGroup) warm(h *Host, now time.Time) bool {
-	if g.active == nil {
+	if g.active == nil || h != g.host {
 		return false
 	}
 	if g.active.open {
-		if h != nil && g.host == h {
-			g.warmFrame = h.frame
-		}
-		return true
-	}
-	if h != nil && g.host == h && h.frame != 0 && g.warmFrame == h.frame {
 		return true
 	}
 	g.closed(g.active, now)
@@ -48,16 +39,13 @@ func (g *TooltipGroup) activate(h *Host, key string, state *hoverFlyoutState) {
 	}
 	oldHost, oldKey, old := g.host, g.key, g.active
 	g.host, g.key, g.active, g.until = h, key, state, time.Time{}
-	if oldHost != h {
-		g.warmFrame = 0
-	}
 	if old == nil {
 		return
 	}
 	if old.open {
 		old.dismiss()
 	}
-	if e := oldHost.entries[oldKey]; e != nil && e.open == &old.surfaceOpen && e.surface != nil {
+	if e := oldHost.entries[oldKey]; e != nil && e.open == old.surfaceOpen && e.surface != nil {
 		// A sibling handoff removes the old pixels immediately.
 		oldHost.closeEntry(e)
 		oldHost.backend.InvalidateParent()
@@ -78,6 +66,5 @@ func (g *TooltipGroup) closed(state *hoverFlyoutState, now time.Time) {
 func (g *TooltipGroup) detached(state *hoverFlyoutState) {
 	if g.active == state {
 		g.host, g.key, g.active, g.until = nil, "", nil, time.Time{}
-		g.warmFrame = 0
 	}
 }

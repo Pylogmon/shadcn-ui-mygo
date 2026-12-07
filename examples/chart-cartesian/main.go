@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/chartcatalog"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -38,113 +39,118 @@ func title(v string) string {
 
 type app struct {
 	controller            theme.Controller
-	id, rangeID, seriesID string
-	selected              int
-	dark, animate         bool
+	id, rangeID, seriesID *ui.Signal[string]
+	selected              *ui.Signal[int]
+	dark, animate         *ui.Signal[bool]
 	all                   []recipe
 }
 
 func newApp(id string) *app {
-	return &app{controller: theme.Controller{Preset: "blue"}, id: id, rangeID: "90d", seriesID: "desktop", selected: -1, animate: true, all: recipes()}
+	return &app{controller: theme.Controller{Preset: "blue"}, id: ui.NewSignal(id), rangeID: ui.NewSignal("90d"), seriesID: ui.NewSignal("desktop"), selected: ui.NewSignal(-1), animate: ui.NewSignal(true), all: recipes(), dark: ui.NewSignal(false)}
 }
 func (a *app) recipe() recipe {
 	for _, r := range a.all {
-		if r.ID == a.id {
+		if r.ID == a.id.Get() {
 			return r
 		}
 	}
 	return a.all[0]
 }
 
-func (a *app) props(c *ui.Context) display.ChartProps {
-	return chartcatalog.CartesianProps(c, chartcatalog.CartesianRecipe(a.recipe()), chartcatalog.Options{Selected: &a.selected, Animate: a.animate, Range: a.rangeID, Series: a.seriesID})
+func (a *app) props() display.ChartProps {
+	return chartcatalog.CartesianProps(chartcatalog.CartesianRecipe(a.recipe()), chartcatalog.Options{Selected: a.selected, Animate: a.animate.Get(), Range: a.rangeID.Get(), Series: a.seriesID.Get()})
 }
 
-func (a *app) view(c *ui.Context) {
+func (a *app) view() {
+	ui.DynamicOn(a.dark.Get, a.render)
+}
+func (a *app) render(dark bool) {
 	a.controller.Mode = theme.LightMode
-	if a.dark {
+	if dark {
 		a.controller.Mode = theme.DarkMode
 	}
-	a.controller.Apply(c)
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(28).Gap(16).Children(func() {
-			display.Typography(c, "Cartesian charts", display.H2)
+	a.controller.Apply()
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(28), s.Gap(16)).Children(func() {
+			display.Typography("Cartesian charts", display.H2)
 			options := make([]control.Option, len(a.all))
 			for i, r := range a.all {
 				options[i] = control.Option{Value: r.ID, Label: r.Title}
 			}
-			if control.Select(c, &a.id, control.SelectProps{Label: "Chart example", Options: options}).Changed() {
-				a.selected = -1
-				c.Invalidate()
-			}
-			ui.Row(c).Gap(18).Children(func() {
-				control.Switch(c, &a.dark, control.SwitchProps{Label: "Dark appearance"})
-				control.Switch(c, &a.animate, control.SwitchProps{Label: "Animate chart changes"})
+			control.Select(a.id, control.SelectProps{Label: "Chart example", Options: options}).OnChange(func() { a.selected.Set(-1) })
+			ui.Row().Style(s.Gap(18)).Children(func() {
+				control.Switch(a.dark, control.SwitchProps{Label: "Dark appearance"})
+				control.Switch(a.animate, control.SwitchProps{Label: "Animate chart changes"})
 			})
-			r := a.recipe()
-			display.Card(c, func() {
-				ui.Text(c, r.Title).FontSize(20).FontWeight(600)
-				ui.Text(c, "Source: "+r.ID).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
-				if r.ID == "chart-area-interactive" {
-					control.Select(c, &a.rangeID, control.SelectProps{Label: "Date range", Options: []control.Option{{Value: "90d", Label: "Last 3 months"}, {Value: "30d", Label: "Last 30 days"}, {Value: "7d", Label: "Last 7 days"}}})
-				}
-				if r.ID == "chart-bar-interactive" || r.ID == "chart-line-interactive" {
-					ui.Row(c).Gap(12).Children(func() {
-						for _, key := range []string{"desktop", "mobile"} {
-							total := float64(0)
-							for _, row := range r.Data {
-								total += row[key].(float64)
-							}
-							if control.Button(c, fmt.Sprintf("%s · %.0f", title(key), total), control.ButtonProps{Variant: control.Outline}).Clicked() {
-								a.seriesID = key
-								c.Invalidate()
-							}
-						}
-					})
-				}
-				config := display.ChartConfig{}
-				for key, label := range r.Labels {
-					colors := theme.TokensOf(c).Charts()
-					col := colors[r.Colors[key]%len(colors)]
-					entry := display.ChartConfigItem{Label: label}
-					if _, ok := r.Colors[key]; ok {
-						entry.Color = &col
+			ui.DynamicOn(a.id.Get, func(_ string) {
+				r := a.recipe()
+				display.Card(func() {
+					ui.Text(r.Title).Style(s.FontSize(20), s.FontWeight(600))
+					ui.Text("Source: "+r.ID).Style(s.FontSize(12), s.TextColor(theme.TokensOf().MutedForeground))
+					if r.ID == "chart-area-interactive" {
+						control.Select(a.rangeID, control.SelectProps{Label: "Date range", Options: []control.Option{{Value: "90d", Label: "Last 3 months"}, {Value: "30d", Label: "Last 30 days"}, {Value: "7d", Label: "Last 7 days"}}})
 					}
-					config[key] = entry
-					config[title(key)] = config[key]
-				}
-				display.ChartContainer(c, display.ChartContainerProps{Key: "source-cartesian", Config: config}, func(c *ui.Context) {
-					ui.Column(c).FillWidth().Children(func() {
-						props := a.props(c)
-						if r.ID == "chart-area-icons" {
-							props.Legend = false
-						}
-						display.Chart(c, props)
-						if r.ID == "chart-area-icons" {
-							colors := theme.TokensOf(c).Charts()
-							for _, key := range []string{"mobile", "desktop"} {
-								entry := config[key]
-								down := key == "desktop"
-								entry.Icon = func(c *ui.Context) ui.Element {
-									col := theme.TokensOf(c).MutedForeground
-									return ui.Box(c).Size(12, 12).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
-										y1, y2 := r.Y+r.H*.7, r.Y+r.H*.2
-										if down {
-											y1, y2 = y2, y1
-										}
-										p.StrokePath((&ui.Path{}).MoveTo(r.X, y1).LineTo(r.X+r.W*.35, r.Y+r.H*.45).LineTo(r.X+r.W*.6, r.Y+r.H*.65).LineTo(r.X+r.W, y2).MoveTo(r.X+r.W*.65, y2).LineTo(r.X+r.W, y2).LineTo(r.X+r.W, y2+r.H*.3), 1.5, col)
-									})
+					if r.ID == "chart-bar-interactive" || r.ID == "chart-line-interactive" {
+						ui.Row().Style(s.Gap(12)).Children(func() {
+							for _, key := range []string{"desktop", "mobile"} {
+								total := float64(0)
+								for _, row := range r.Data {
+									total += row[key].(float64)
 								}
-								config[key] = entry
+								control.Button(fmt.Sprintf("%s · %.0f", title(key), total), control.ButtonProps{Variant: control.Outline}).OnClick(func() { a.seriesID.Set(key) })
 							}
-							display.ChartContainer(c, display.ChartContainerProps{Config: config}, func(c *ui.Context) {
-								display.ChartLegendContent(c, display.ChartLegendContentProps{Payload: []display.ChartPayloadItem{{DataKey: "mobile", Color: &colors[1]}, {DataKey: "desktop", Color: &colors[0]}}})
-							}).AspectRatio(0)
+						})
+					}
+					config := display.ChartConfig{}
+					for key, label := range r.Labels {
+						colors := theme.TokensOf().Charts()
+						col := colors[r.Colors[key]%len(colors)]
+						entry := display.ChartConfigItem{Label: label}
+						if _, ok := r.Colors[key]; ok {
+							entry.Color = &col
 						}
+						config[key] = entry
+						config[title(key)] = config[key]
+					}
+					type plotSettings struct {
+						animate           bool
+						rangeID, seriesID string
+					}
+					ui.DynamicOn(func() plotSettings { return plotSettings{a.animate.Get(), a.rangeID.Get(), a.seriesID.Get()} }, func(_ plotSettings) {
+						display.ChartContainer(display.ChartContainerProps{Key: "source-cartesian", Config: config}, func() {
+							ui.Column().Style(s.Width(s.Fill)).Children(func() {
+								props := a.props()
+								if r.ID == "chart-area-icons" {
+									props.Legend = false
+								}
+								display.Chart(props)
+								if r.ID == "chart-area-icons" {
+									colors := theme.TokensOf().Charts()
+									for _, key := range []string{"mobile", "desktop"} {
+										entry := config[key]
+										down := key == "desktop"
+										entry.Icon = func() ui.Element {
+											col := theme.TokensOf().MutedForeground
+											return ui.Box().Style(s.Width(12), s.Height(12)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+												y1, y2 := r.Y+r.H*.7, r.Y+r.H*.2
+												if down {
+													y1, y2 = y2, y1
+												}
+												p.StrokePath((&ui.Path{}).MoveTo(r.X, y1).LineTo(r.X+r.W*.35, r.Y+r.H*.45).LineTo(r.X+r.W*.6, r.Y+r.H*.65).LineTo(r.X+r.W, y2).MoveTo(r.X+r.W*.65, y2).LineTo(r.X+r.W, y2).LineTo(r.X+r.W, y2+r.H*.3), 1.5, col)
+											})
+										}
+										config[key] = entry
+									}
+									display.ChartContainer(display.ChartContainerProps{Config: config}, func() {
+										display.ChartLegendContent(display.ChartLegendContentProps{Payload: []display.ChartPayloadItem{{DataKey: "mobile", Color: &colors[1]}, {DataKey: "desktop", Color: &colors[0]}}})
+									}).Style(s.AspectRatio(0))
+								}
+							})
+						}).Style(s.AspectRatio(0))
 					})
-				}).AspectRatio(0)
-				ui.Text(c, "Trending up by 5.2% this month ↗").FontSize(14)
-				ui.Text(c, "Inspect values with the pointer or focus the plot and use the arrow keys.").FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+					ui.Text("Trending up by 5.2% this month ↗").Style(s.FontSize(14))
+					ui.Text("Inspect values with the pointer or focus the plot and use the arrow keys.").Style(s.FontSize(12), s.TextColor(theme.TokensOf().MutedForeground))
+				})
 			})
 		})
 	})
@@ -156,12 +162,12 @@ func main() {
 	inspect := flag.Bool("inspect", false, "initially inspect the third point")
 	flag.Parse()
 	a := newApp(*id)
-	a.dark = *dark
+	a.dark.Set(*dark)
 	if *inspect {
-		a.selected = 2
+		a.selected.Set(2)
 	}
 	if *snapshot != "" {
-		a.animate = false
+		a.animate.Set(false)
 		f, err := os.Create(*snapshot)
 		if err != nil {
 			log.Fatal(err)

@@ -7,10 +7,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func chartNumberLocale(c *ui.Context) string {
+func chartNumberLocale() string {
+	return chartNumberLocaleIn(ui.Current())
+}
+
+func chartNumberLocaleIn(c *ui.Context) string {
 	// Number conventions can differ from the app's display language. Use the
 	// full format locale so explicit numbering systems also reach the formatter.
-	if locale := c.Region().Locale; locale != "" {
+	if locale := c.Region().Get().Locale; locale != "" {
 		return locale
 	}
 	if locale := c.Locale(); locale != "" {
@@ -19,11 +23,18 @@ func chartNumberLocale(c *ui.Context) string {
 	return "en"
 }
 
-func chartTooltipFormat(c *ui.Context, format func(float64) string) func(float64) string {
+func chartTooltipFormat(format func(float64) string) func(float64) string {
 	if format != nil {
 		return format
 	}
-	decimal := i18n.NewNumberFormatter(chartNumberLocale(c), i18n.NumberOptions{})
+	return chartTooltipFormatIn(ui.Current(), nil)
+}
+
+func chartTooltipFormatIn(c *ui.Context, format func(float64) string) func(float64) string {
+	if format != nil {
+		return format
+	}
+	decimal := i18n.NewNumberFormatter(chartNumberLocaleIn(c), i18n.NumberOptions{})
 	return func(value float64) string { return decimal.Format(value) }
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -17,12 +18,12 @@ import (
 
 func TestBubbleDestructiveUsesSourceTintedSurface(t *testing.T) {
 	tokens := theme.Light()
-	tokens.Destructive = ui.RGB(220, 30, 50)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			Bubble(c, BubbleProps{Variant: Destructive}, func() { ui.Text(c, "Failed") }).Role(ui.RoleGroup).Label("Bubble")
+	tokens.Destructive = s.RGB(220, 30, 50)
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			Bubble(BubbleProps{Variant: Destructive}, func() { ui.Text("Failed") }).Role(ui.RoleGroup).Label("Bubble")
 		})
-	}, 500, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 220, ui.TesterOptions{ReduceMotion: true})
 	n, _ := r.AccessByRole(ui.RoleGroup, "Bubble")
 	got := r.Image().RGBAAt(int(n.Bounds.X+8), int(n.Bounds.Y+n.Bounds.H/2))
 	want := color.RGBA{251, 232, 234, 255}
@@ -31,11 +32,11 @@ func TestBubbleDestructiveUsesSourceTintedSurface(t *testing.T) {
 	}
 }
 func TestBubbleReactionsOverlayWithoutChangingContentHeight(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Gap(60).Children(func() {
-			Bubble(c, BubbleProps{}, func() { ui.Text(c, "Same text") }).Role(ui.RoleGroup).Label("Bare")
-			Bubble(c, BubbleProps{Reactions: []Reaction{{Label: "Like", Count: 3, Selected: true}}}, func() { ui.Text(c, "Same text") }).Role(ui.RoleGroup).Label("Reacted")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(60)).Children(func() {
+			Bubble(BubbleProps{}, func() { ui.Text("Same text") }).Role(ui.RoleGroup).Label("Bare")
+			Bubble(BubbleProps{Reactions: []Reaction{{Label: "Like", Count: 3, Selected: true}}}, func() { ui.Text("Same text") }).Role(ui.RoleGroup).Label("Reacted")
 		})
 	}, 500, 300)
 	bare, _ := r.AccessByRole(ui.RoleGroup, "Bare")
@@ -49,13 +50,13 @@ func TestBubbleReactionsOverlayWithoutChangingContentHeight(t *testing.T) {
 	}
 }
 
-func bubbleTestView(content func(*ui.Context)) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(40).Gap(50).AlignItems(ui.Start).Children(func() { content(c) })
+func bubbleTestView(content func()) func() {
+	return func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40), s.Gap(50), s.Align(s.Start)).Children(func() { content() })
 	}
 }
-func bubbleNode(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func bubbleNode(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	n, ok := r.AccessByRole(role, name)
 	if !ok {
@@ -65,15 +66,15 @@ func bubbleNode(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.Access
 }
 func TestBubbleCompoundSeparatesFacesAndSupportsNativeButtonLink(t *testing.T) {
 	calls := 0
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		BubbleGroup(c, func() {
-			Bubble(c, BubbleProps{Trigger: &BubbleTrigger{Label: "Button bubble", OnActivate: func() { calls++ }}}, func() { ui.Text(c, "Button face") })
-			BubbleWith(c, BubbleProps{Variant: Secondary}, BubbleSlots{Content: func(c *ui.Context, p BubbleContentProps) {
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		BubbleGroup(func() {
+			Bubble(BubbleProps{Trigger: &BubbleTrigger{Label: "Button bubble", OnActivate: func() { calls++ }}}, func() { ui.Text("Button face") })
+			BubbleWith(BubbleProps{Variant: Secondary}, BubbleSlots{Content: func(p BubbleContentProps) {
 				p.Trigger = &BubbleTrigger{Kind: BubbleLink, Label: "Link bubble", URL: "https://example.com/bubble", OnActivate: func() { calls++ }}
-				BubbleContent(c, p, func() { ui.Text(c, "Link face") })
+				BubbleContent(p, func() { ui.Text("Link face") })
 			}})
 		})
-	}), 500, 320, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 500, 320, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Button bubble"); err != nil {
 		t.Fatal(err)
 	}
@@ -103,29 +104,29 @@ func TestBubbleVariantsAndInteractiveHoverPixels(t *testing.T) {
 					tokens = theme.Dark()
 				}
 				tokens.Primary = theme.OKLCH(.6, .1, 250)
-				tokens.Secondary = ui.RGB(255, 255, 255)
-				tokens.Muted = ui.RGB(255, 255, 255)
-				tokens.Foreground = ui.RGB(0, 0, 0)
-				tokens.Background = ui.RGB(255, 255, 255)
-				r := ui.NewTesterWith(func(c *ui.Context) {
-					theme.Scope(c, tokens).Fill().Background(ui.RGB(255, 255, 255)).Padding(40).Children(func() {
-						Bubble(c, BubbleProps{Variant: variant, Trigger: &BubbleTrigger{Label: "Face"}}, func() { ui.Box(c).Size(100, 30) })
+				tokens.Secondary = s.RGB(255, 255, 255)
+				tokens.Muted = s.RGB(255, 255, 255)
+				tokens.Foreground = s.RGB(0, 0, 0)
+				tokens.Background = s.RGB(255, 255, 255)
+				r := ui.NewTesterWith(func() {
+					theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255)), s.Padding(40)).Children(func() {
+						Bubble(BubbleProps{Variant: variant, Trigger: &BubbleTrigger{Label: "Face"}}, func() { ui.Box().Style(s.Width(100), s.Height(30)) })
 					})
-				}, 500, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				}, 500, 220, ui.TesterOptions{ReduceMotion: true})
 				b := bubbleNode(t, r, ui.RoleButton, "Face").Bounds
 				sample := func() color.RGBA { return r.Image().RGBAAt(int(b.X+8), int(b.Y+b.H/2)) }
-				expected := func(hover bool) ui.Color {
+				expected := func(hover bool) s.Color {
 					switch variant {
 					case Primary:
 						if hover {
-							return theme.Mix(ui.RGB(255, 255, 255), tokens.Primary, .8)
+							return theme.Mix(s.RGB(255, 255, 255), tokens.Primary, .8)
 						}
 						return tokens.Primary
 					case Secondary, Muted:
 						if hover {
 							return theme.OKLCH(.95, 0, 0)
 						}
-						return ui.RGB(255, 255, 255)
+						return s.RGB(255, 255, 255)
 					case Tinted:
 						l, c := .93, .04
 						if dark {
@@ -140,14 +141,14 @@ func TestBubbleVariantsAndInteractiveHoverPixels(t *testing.T) {
 						return theme.OKLCH(l, c, 250)
 					case Outline:
 						if hover && dark {
-							return theme.Mix(ui.RGB(255, 255, 255), tokens.Input, .3)
+							return theme.Mix(s.RGB(255, 255, 255), tokens.Input, .3)
 						}
-						return ui.RGB(255, 255, 255)
+						return s.RGB(255, 255, 255)
 					case Ghost:
 						if hover && dark {
-							return theme.Mix(ui.RGB(255, 255, 255), tokens.Muted, .5)
+							return theme.Mix(s.RGB(255, 255, 255), tokens.Muted, .5)
 						}
-						return ui.RGB(255, 255, 255)
+						return s.RGB(255, 255, 255)
 					default:
 						a := float32(.1)
 						if dark {
@@ -156,12 +157,12 @@ func TestBubbleVariantsAndInteractiveHoverPixels(t *testing.T) {
 						if hover {
 							a += .1
 						}
-						return theme.Mix(ui.RGB(255, 255, 255), tokens.Destructive, a)
+						return theme.Mix(s.RGB(255, 255, 255), tokens.Destructive, a)
 					}
 				}
 				for _, hover := range []bool{false, true} {
 					if hover {
-						r.Move(b.X+b.W/2, b.Y+b.H/2)
+						r.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 					}
 					got, want := sample(), expected(hover)
 					if abs8(got.R, want.R) > 1 || abs8(got.G, want.G) > 1 || abs8(got.B, want.B) > 1 {
@@ -184,12 +185,12 @@ func TestBubbleReactionsFourPlacementsRemainPhysicalInRTL(t *testing.T) {
 		for _, side := range []BubbleReactionSide{BubbleReactionBottom, BubbleReactionTop} {
 			for _, align := range []BubbleReactionAlign{BubbleReactionEnd, BubbleReactionStart} {
 				t.Run(fmt.Sprintf("%d/%d/%d", direction, side, align), func(t *testing.T) {
-					r := ui.NewTester(bubbleTestView(func(c *ui.Context) {
-						ui.Box(c).Direction(direction).Width(300).Children(func() {
-							BubbleWith(c, BubbleProps{}, BubbleSlots{Content: func(c *ui.Context, p BubbleContentProps) {
-								BubbleContent(c, p, func() { ui.Text(c, "Face") }).Size(180, 60)
-							}, Reactions: func(c *ui.Context) {
-								BubbleReactions(c, BubbleReactionsProps{Side: side, Align: align, Label: "Reaction pill"}, func() { ui.Text(c, "👍") })
+					r := ui.NewTester(bubbleTestView(func() {
+						ui.Box().Direction(direction).Style(s.Width(300)).Children(func() {
+							BubbleWith(BubbleProps{}, BubbleSlots{Content: func(p BubbleContentProps) {
+								BubbleContent(p, func() { ui.Text("Face") }).Style(s.Width(180), s.Height(60))
+							}, Reactions: func() {
+								BubbleReactions(BubbleReactionsProps{Side: side, Align: align, Label: "Reaction pill"}, func() { ui.Text("👍") })
 							}}).Role(ui.RoleGroup).Label("Outer")
 						})
 					}), 500, 260)
@@ -212,55 +213,59 @@ func TestBubbleReactionsFourPlacementsRemainPhysicalInRTL(t *testing.T) {
 	}
 }
 func TestBubbleKeyedReactionsKeepFocusAndNativePressedState(t *testing.T) {
-	tokens := theme.Light()
-	selected := false
-	reverse := false
-	count := 1
+	preset := ui.NewSignal(theme.StyleVega)
+	selected := ui.NewSignal(false)
+	reverse := ui.NewSignal(false)
+	count := ui.NewSignal(1)
 	calls := 0
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		theme.Scope(c, tokens).Direction(ui.RightToLeft).Children(func() {
-			reactions := []Reaction{{Key: "like", Label: "Like", Count: count, Selected: selected, OnSelectedChange: func(on bool) { selected = on; calls++ }}, {Key: "fire", Label: "Fire"}}
-			if reverse {
-				slices.Reverse(reactions)
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		theme.ScopeFrom(func() *theme.Tokens { tokens := theme.Light(); tokens.Style = preset.Get(); return tokens }).Direction(ui.RightToLeft).Children(func() {
+			reactions := func() []Reaction {
+				items := []Reaction{{Key: "like", Label: "Like", CountSource: count.Get, SelectedSource: selected.Get,
+					OnSelectedChange: func(on bool) { selected.Set(on); calls++ }}, {Key: "fire", Label: "Fire"}}
+				if reverse.Get() {
+					slices.Reverse(items)
+				}
+				return items
 			}
-			Bubble(c, BubbleProps{Key: "message", Reactions: reactions}, func() { ui.Text(c, "Text") })
+			Bubble(BubbleProps{Key: "message", ReactionsSource: reactions}, func() { ui.Text("Text") })
 		})
-	}), 500, 260, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 500, 260, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Like 1"); err != nil {
 		t.Fatal(err)
 	}
-	if !selected || calls != 1 || !bubbleNode(t, r, ui.RoleToggleButton, "Like 1").Checked {
+	if !selected.Get() || calls != 1 || !bubbleNode(t, r, ui.RoleToggleButton, "Like 1").Checked {
 		t.Fatal("controlled pressed state not published")
 	}
-	reverse = true
-	count = 7
-	tokens.Style = theme.StyleLyra
+	reverse.Set(true)
+	count.Set(7)
+	preset.Set(theme.StyleLyra)
 	r.Frame()
 	if !r.Focused("Like 7") || !bubbleNode(t, r, ui.RoleToggleButton, "Like 7").Checked {
 		t.Fatal("restyling and reordering reactions lost native focus or pressed state")
 	}
 	r.Key(0, ui.KeySpace)
-	if selected || calls != 2 || bubbleNode(t, r, ui.RoleToggleButton, "Like 7").Checked {
+	if selected.Get() || calls != 2 || bubbleNode(t, r, ui.RoleToggleButton, "Like 7").Checked {
 		t.Fatal("native keyboard toggle delivery failed")
 	}
 }
 func TestBubbleWrappingGhostWidthAndFiniteCap(t *testing.T) {
 	text := strings.Repeat("unbroken", 100)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Gap(20).Children(func() {
-			Bubble(c, BubbleProps{}, func() { ui.Text(c, text) }).Role(ui.RoleGroup).Label("Capped")
-			Bubble(c, BubbleProps{Variant: Ghost}, func() { ui.Text(c, text) }).Role(ui.RoleGroup).Label("Ghost")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(20)).Children(func() {
+			Bubble(BubbleProps{}, func() { ui.Text(text) }).Role(ui.RoleGroup).Label("Capped")
+			Bubble(BubbleProps{Variant: Ghost}, func() { ui.Text(text) }).Role(ui.RoleGroup).Label("Ghost")
 		})
-	}, 400, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 800, ui.TesterOptions{ReduceMotion: true})
 	capped, ghost := bubbleNode(t, r, ui.RoleGroup, "Capped").Bounds, bubbleNode(t, r, ui.RoleGroup, "Ghost").Bounds
 	if capped.W > 320.1 || capped.H < 80 || ghost.W < 399 || ghost.W > 400.1 || ghost.H < 50 {
 		t.Fatalf("source max-width/word wrapping missing: capped=%+v ghost=%+v", capped, ghost)
 	}
 	for _, limit := range []float32{150, -1, float32(math.NaN()), float32(math.Inf(1))} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
-			rr := ui.NewTester(bubbleTestView(func(c *ui.Context) {
-				Bubble(c, BubbleProps{MaxWidth: limit}, func() { ui.Text(c, text) }).Role(ui.RoleGroup).Label("Finite")
+			rr := ui.NewTester(bubbleTestView(func() {
+				Bubble(BubbleProps{MaxWidth: limit}, func() { ui.Text(text) }).Role(ui.RoleGroup).Label("Finite")
 			}), 400, 900)
 			n := bubbleNode(t, rr, ui.RoleGroup, "Finite")
 			if n.Bounds.W <= 0 || n.Bounds.W > 256.1 || !finiteBubbleRect(n.Bounds) {
@@ -285,92 +290,90 @@ func finiteBubbleRect(r ui.Rect) bool {
 }
 
 func TestBubbleStreamAppendAndKeyedPrependPreserveNativeEditorSelection(t *testing.T) {
-	tokens := theme.Light()
-	text := "Short message"
-	draft := "draft"
-	prepend := false
+	preset := ui.NewSignal(theme.StyleVega)
+	text := ui.NewSignal("Short message")
+	draft := ui.NewSignal("draft")
+	prepend := ui.NewSignal(false)
 	initializations := 0
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		theme.Scope(c, tokens).FillWidth().Children(func() {
-			BubbleGroup(c, func() {
-				if prepend {
-					Bubble(c, BubbleProps{Key: "history", Variant: Muted}, func() { ui.Text(c, "Older history") })
-				}
-				Bubble(c, BubbleProps{Key: "live", Variant: Secondary}, func() {
-					ui.Text(c, text)
-					input := control.Input(c, &draft, control.InputProps{Label: "Reply editor"})
-					ui.Local(input, "mount", func() int { initializations++; return 0 })
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		theme.ScopeFrom(func() *theme.Tokens { t := theme.Light(); t.Style = preset.Get(); return t }).Style(s.Width(s.Fill)).Children(func() {
+			BubbleGroup(func() {
+				ui.Show(prepend, func() { Bubble(BubbleProps{Key: "history", Variant: Muted}, func() { ui.Text("Older history") }) })
+				Bubble(BubbleProps{Key: "live", Variant: Secondary}, func() {
+					ui.Text(text)
+					control.Input(draft, control.InputProps{Label: "Reply editor"})
+					initializations++
 				})
 			})
 		})
-	}), 600, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 600, 700, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Reply editor"); err != nil {
 		t.Fatal(err)
 	}
 	r.Key(ui.Cmd, ui.KeyA)
-	text += strings.Repeat(" appended stream content", 20)
-	prepend = true
-	tokens.Style = theme.StyleMira
+	text.Set(text.Peek() + strings.Repeat(" appended stream content", 20))
+	prepend.Set(true)
+	preset.Set(theme.StyleMira)
 	r.Frame()
 	if !r.Focused("Reply editor") || initializations != 1 {
 		t.Fatalf("stream, prepend and restyle remounted native editor: focus=%v mounts=%d", r.Focused("Reply editor"), initializations)
 	}
 	r.Type("replacement")
-	if draft != "replacement" {
-		t.Fatalf("native selection lost during stream update: %q", draft)
+	if draft.Get() != "replacement" {
+		t.Fatalf("native selection lost during stream update: %q", draft.Get())
 	}
 }
 func TestBubbleDisabledNativeTriggersAndControlsDoNotActivate(t *testing.T) {
 	for _, kind := range []BubbleTriggerKind{BubbleButton, BubbleLink} {
 		t.Run(fmt.Sprint(kind), func(t *testing.T) {
-			disabled := false
+			disabled := ui.NewSignal(false)
 			calls := 0
-			r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-				Bubble(c, BubbleProps{Disabled: disabled, Trigger: &BubbleTrigger{Kind: kind, Label: "Target", URL: "https://example.com/disabled", OnActivate: func() { calls++ }}}, func() { ui.Text(c, "Target") })
-			}), 500, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r := ui.NewTesterWith(bubbleTestView(func() {
+				Bubble(BubbleProps{DisabledSource: disabled.Get, Trigger: &BubbleTrigger{Kind: kind, Label: "Target", URL: "https://example.com/disabled", OnActivate: func() { calls++ }}}, func() { ui.Text("Target") })
+			}), 500, 220, ui.TesterOptions{ReduceMotion: true})
 			if err := r.Click("Target"); err != nil {
 				t.Fatal(err)
 			}
 			calls = 0
-			disabled = true
+			disabled.Set(true)
 			r.Frame()
-			n := bubbleNode(t, r, map[BubbleTriggerKind]ui.Role{BubbleButton: ui.RoleButton, BubbleLink: ui.RoleLink}[kind], "Target")
+			n := bubbleNode(t, r, map[BubbleTriggerKind]ui.AccessRole{BubbleButton: ui.RoleButton, BubbleLink: ui.RoleLink}[kind], "Target")
 			if !n.Disabled {
 				t.Fatal("disabled ancestor not exposed")
 			}
 			before := len(r.OpenedURLs())
 			r.Key(0, ui.KeyEnter)
 			r.Key(0, ui.KeySpace)
-			r.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+			r.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 			if calls != 0 || len(r.OpenedURLs()) != before {
 				t.Fatal("disabled native trigger activated")
 			}
 		})
 	}
-	draft := ""
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		Bubble(c, BubbleProps{Disabled: true}, func() { control.Input(c, &draft, control.InputProps{Label: "Disabled reply"}) })
+	draft := ui.NewSignal("")
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		Bubble(BubbleProps{Disabled: true}, func() { control.Input(draft, control.InputProps{Label: "Disabled reply"}) })
 	}), 500, 220, ui.TesterOptions{})
 	node := bubbleNode(t, r, ui.RoleTextField, "Disabled reply")
 	if !node.Disabled {
 		t.Fatal("plain face lost inherited disabled state")
 	}
-	r.ClickAt(node.Bounds.X+8, node.Bounds.Y+8)
+	r.ClickAt(ui.Point{X: node.Bounds.X + 8, Y: node.Bounds.Y + 8})
 	r.Type("blocked")
-	if draft != "" {
+	if draft.Get() != "" {
 		t.Fatal("disabled child accepted native typing")
 	}
 }
 func TestBubbleStartEndAlignmentIsLogicalAndGroupsUseSourceGap(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Direction(direction).Children(func() {
-					BubbleGroup(c, func() {
-						Bubble(c, BubbleProps{}, func() { ui.Text(c, "Start") }).Role(ui.RoleGroup).Label("Start bubble")
-						Bubble(c, BubbleProps{Align: End}, func() { ui.Text(c, "End") }).Role(ui.RoleGroup).Label("End bubble")
-					}).FillWidth()
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Direction(direction).Children(func() {
+					BubbleGroup(func() {
+						Bubble(BubbleProps{}, func() { ui.Text("Start") }).Role(ui.RoleGroup).Label("Start bubble")
+						Bubble(BubbleProps{Align: End}, func() { ui.Text("End") }).Role(ui.RoleGroup).Label("End bubble")
+					}).Style(s.Width(s.Fill))
 				})
 			}, 400, 220)
 			start, end := bubbleNode(t, r, ui.RoleGroup, "Start bubble").Bounds, bubbleNode(t, r, ui.RoleGroup, "End bubble").Bounds
@@ -390,58 +393,58 @@ func TestBubbleStartEndAlignmentIsLogicalAndGroupsUseSourceGap(t *testing.T) {
 	}
 }
 func TestBubbleDisclosureIsControlledAndNativeKeyboardAccessible(t *testing.T) {
-	expanded := false
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		Bubble(c, BubbleProps{Expanded: &expanded, Summary: "Preview"}, func() { ui.Text(c, "Complete message") })
-	}), 500, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	expanded := ui.NewSignal(false)
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		Bubble(BubbleProps{Expanded: expanded, Summary: "Preview"}, func() { ui.Text("Complete message") })
+	}), 500, 300, ui.TesterOptions{ReduceMotion: true})
 	if !r.HasText("Preview") || r.HasText("Complete message") {
 		t.Fatal("initial controlled disclosure incorrect")
 	}
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeySpace)
-	if !expanded || !r.HasText("Complete message") || r.HasText("Preview") {
+	if !expanded.Get() || !r.HasText("Complete message") || r.HasText("Preview") {
 		t.Fatal("native disclosure activation failed")
 	}
 	if !bubbleNode(t, r, ui.RoleButton, "Show less").Expanded {
 		t.Fatal("disclosure AX state missing")
 	}
 	r.Key(0, ui.KeyEnter)
-	if expanded || !r.HasText("Preview") {
+	if expanded.Get() || !r.HasText("Preview") {
 		t.Fatal("native disclosure collapse failed")
 	}
 }
 func TestBubbleReducedMotionIsPixelStableAndIdle(t *testing.T) {
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		Bubble(c, BubbleProps{Variant: Tinted, Trigger: &BubbleTrigger{Label: "Reduced"}}, func() { ui.Text(c, "Tinted button") })
-	}), 500, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		Bubble(BubbleProps{Variant: Tinted, Trigger: &BubbleTrigger{Label: "Reduced"}}, func() { ui.Text("Tinted button") })
+	}), 500, 240, ui.TesterOptions{ReduceMotion: true})
 	b := bubbleNode(t, r, ui.RoleButton, "Reduced").Bounds
-	r.Move(b.X+b.W/2, b.Y+b.H/2)
+	r.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	before := append([]byte(nil), r.Image().Pix...)
 	r.Advance(time.Second)
-	if !bytes.Equal(before, r.Image().Pix) || r.FramePending() {
+	if !bytes.Equal(before, r.Image().Pix) || r.FrameRequested() {
 		t.Fatal("reduced bubble hover kept animating")
 	}
 	r.SetPreferences(ui.Preferences{})
-	r.Move(0, 0)
+	r.MoveTo(ui.Point{X: 0, Y: 0})
 	r.Advance(40 * time.Millisecond)
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
 	snap := append([]byte(nil), r.Image().Pix...)
 	r.Advance(time.Second)
-	if !bytes.Equal(snap, r.Image().Pix) || r.FramePending() {
+	if !bytes.Equal(snap, r.Image().Pix) || r.FrameRequested() {
 		t.Fatal("changing reduced preference did not settle transition")
 	}
 }
 func TestBubbleMessageAncestorEndAppliesWithoutLeakingToNextMessage(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			withBubbleMessageAlignment(c, End, func() {
-				Bubble(c, BubbleProps{}, func() { ui.Text(c, "From end") }).Role(ui.RoleGroup).Label("End scoped")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			withBubbleMessageAlignment(End, func() {
+				Bubble(BubbleProps{}, func() { ui.Text("From end") }).Role(ui.RoleGroup).Label("End scoped")
 			})
-			withBubbleMessageAlignment(c, Start, func() {
-				Bubble(c, BubbleProps{}, func() { ui.Text(c, "From start") }).Role(ui.RoleGroup).Label("Start scoped")
+			withBubbleMessageAlignment(Start, func() {
+				Bubble(BubbleProps{}, func() { ui.Text("From start") }).Role(ui.RoleGroup).Label("Start scoped")
 			})
-			Bubble(c, BubbleProps{}, func() { ui.Text(c, "Outside") }).Role(ui.RoleGroup).Label("Outside scoped")
+			Bubble(BubbleProps{}, func() { ui.Text("Outside") }).Role(ui.RoleGroup).Label("Outside scoped")
 		})
 	}, 400, 220)
 	a, b, d := bubbleNode(t, r, ui.RoleGroup, "End scoped").Bounds, bubbleNode(t, r, ui.RoleGroup, "Start scoped").Bounds, bubbleNode(t, r, ui.RoleGroup, "Outside scoped").Bounds
@@ -455,11 +458,13 @@ var bubbleSolidGlyph = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/200
 func TestBubbleQuietVariantsInheritParentTextColor(t *testing.T) {
 	for _, variant := range []BubbleVariant{Muted, Outline, Ghost} {
 		t.Run(fmt.Sprint(variant), func(t *testing.T) {
-			r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-				ui.Column(c).TextColor(ui.RGB(30, 100, 170)).Children(func() {
-					Bubble(c, BubbleProps{Variant: variant}, func() { ui.Icon(c, bubbleSolidGlyph).Size(10, 10).Role(ui.RoleImage).Label("Inherited color") })
+			r := ui.NewTesterWith(bubbleTestView(func() {
+				ui.Column().Style(s.TextColor(s.RGB(30, 100, 170))).Children(func() {
+					Bubble(BubbleProps{Variant: variant}, func() {
+						ui.Icon(bubbleSolidGlyph).Style(s.Width(10), s.Height(10)).Role(ui.RoleImage).Label("Inherited color")
+					})
 				})
-			}), 500, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}), 500, 220, ui.TesterOptions{ReduceMotion: true})
 			b := bubbleNode(t, r, ui.RoleImage, "Inherited color").Bounds
 			got := r.Image().RGBAAt(int(b.X+b.W/2), int(b.Y+b.H/2))
 			if got != (color.RGBA{30, 100, 170, 255}) {
@@ -471,15 +476,15 @@ func TestBubbleQuietVariantsInheritParentTextColor(t *testing.T) {
 
 func TestBubbleTailwindOpacityMultipliesExistingTokenAlpha(t *testing.T) {
 	tokens := theme.Dark()
-	tokens.Background = ui.RGB(20, 40, 60)
-	tokens.Input = ui.RGBA(220, 180, 100, .2)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-			Bubble(c, BubbleProps{Variant: Outline, Trigger: &BubbleTrigger{Label: "Alpha face"}}, func() { ui.Box(c).Size(100, 30) })
+	tokens.Background = s.RGB(20, 40, 60)
+	tokens.Input = s.RGBA(220, 180, 100, .2)
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+			Bubble(BubbleProps{Variant: Outline, Trigger: &BubbleTrigger{Label: "Alpha face"}}, func() { ui.Box().Style(s.Width(100), s.Height(30)) })
 		})
-	}, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: true})
 	b := bubbleNode(t, r, ui.RoleButton, "Alpha face").Bounds
-	r.Move(b.X+b.W/2, b.Y+b.H/2)
+	r.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	got := r.Image().RGBAAt(int(b.X+8), int(b.Y+b.H/2))
 	want := tokens.Input.Alpha(.3).Over(tokens.Background)
 	if abs8(got.R, want.R) > 1 || abs8(got.G, want.G) > 1 || abs8(got.B, want.B) > 1 {
@@ -488,12 +493,12 @@ func TestBubbleTailwindOpacityMultipliesExistingTokenAlpha(t *testing.T) {
 }
 
 func TestBubbleNativeLinkFluentColorOverrideAndNaturalAccessibleName(t *testing.T) {
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		BubbleWith(c, BubbleProps{Variant: Muted}, BubbleSlots{Content: func(c *ui.Context, p BubbleContentProps) {
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		BubbleWith(BubbleProps{Variant: Muted}, BubbleSlots{Content: func(p BubbleContentProps) {
 			p.Trigger = &BubbleTrigger{Kind: BubbleLink, URL: "https://example.com", TextOnly: true}
-			BubbleContent(c, p, func() { ui.Text(c, "Natural link name") }).TextColor(ui.RGB(30, 100, 170))
+			BubbleContent(p, func() { ui.Text("Natural link name") }).Style(s.TextColor(s.RGB(30, 100, 170)))
 		}})
-	}), 500, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 500, 240, ui.TesterOptions{ReduceMotion: true})
 	n := bubbleNode(t, r, ui.RoleLink, "Natural link name")
 	if n.Bounds.W <= 0 || !n.Focusable {
 		t.Fatal("native link lost natural name/focus")
@@ -515,15 +520,15 @@ func TestBubbleNativeLinkFluentColorOverrideAndNaturalAccessibleName(t *testing.
 
 func TestBubbleLinkUsesNativeRouter(t *testing.T) {
 	router := ui.NewRouter("/chat")
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		router.View(c, func(route *ui.Route) {
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		router.View(func(route *ui.Route) {
 			if route.Match("/chat") {
-				Bubble(c, BubbleProps{Trigger: &BubbleTrigger{Kind: BubbleLink, URL: "/settings", Label: "Open settings"}}, func() { ui.Text(c, "Open settings") })
+				Bubble(BubbleProps{Trigger: &BubbleTrigger{Kind: BubbleLink, URL: "/settings", Label: "Open settings"}}, func() { ui.Text("Open settings") })
 			} else {
-				ui.Text(c, "Settings route")
+				ui.Text("Settings route")
 			}
 		})
-	}), 500, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 500, 240, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Open settings"); err != nil {
 		t.Fatal(err)
 	}
@@ -533,18 +538,18 @@ func TestBubbleLinkUsesNativeRouter(t *testing.T) {
 }
 func TestBubbleReactionCardRingPaintsOutsideFaceAndDisabledKeepsPressedState(t *testing.T) {
 	tokens := theme.Light()
-	tokens.Card = ui.RGB(20, 90, 160)
-	tokens.Muted = ui.RGB(100, 160, 80)
+	tokens.Card = s.RGB(20, 90, 160)
+	tokens.Muted = s.RGB(100, 160, 80)
 	calls := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(40).Children(func() {
-			BubbleWith(c, BubbleProps{Disabled: true}, BubbleSlots{Content: func(c *ui.Context, p BubbleContentProps) {
-				BubbleContent(c, p, func() { ui.Text(c, "Text") }).Size(180, 60)
-			}, Reactions: func(c *ui.Context) {
-				BubbleReactions(c, BubbleReactionsProps{Label: "Reaction", Interactive: true}, func() { BubbleReaction(c, Reaction{Label: "Like", Selected: true, OnClick: func() { calls++ }}) })
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40)).Children(func() {
+			BubbleWith(BubbleProps{Disabled: true}, BubbleSlots{Content: func(p BubbleContentProps) {
+				BubbleContent(p, func() { ui.Text("Text") }).Style(s.Width(180), s.Height(60))
+			}, Reactions: func() {
+				BubbleReactions(BubbleReactionsProps{Label: "Reaction", Interactive: true}, func() { BubbleReaction(Reaction{Label: "Like", Selected: true, OnClick: func() { calls++ }}) })
 			}})
 		})
-	}, 500, 260, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 260, ui.TesterOptions{ReduceMotion: true})
 	n := bubbleNode(t, r, ui.RoleGroup, "Reaction")
 	p := r.Image().RGBAAt(int(n.Bounds.X-2), int(n.Bounds.Y+n.Bounds.H/2))
 	if p != (color.RGBA{20, 90, 160, 255}) {
@@ -554,7 +559,7 @@ func TestBubbleReactionCardRingPaintsOutsideFaceAndDisabledKeepsPressedState(t *
 	if !b.Disabled || !b.Checked {
 		t.Fatal("disabled reaction lost inherited disabled/pressed semantics")
 	}
-	r.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	r.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	r.Key(0, ui.KeySpace)
 	if calls != 0 {
 		t.Fatal("disabled reaction activated")
@@ -563,19 +568,19 @@ func TestBubbleReactionCardRingPaintsOutsideFaceAndDisabledKeepsPressedState(t *
 
 func TestBubbleStandaloneReactionHelperHonorsExplicitKey(t *testing.T) {
 	reverse := false
-	r := ui.NewTesterWith(bubbleTestView(func(c *ui.Context) {
-		BubbleWith(c, BubbleProps{}, BubbleSlots{Content: func(c *ui.Context, p BubbleContentProps) { BubbleContent(c, p, func() { ui.Text(c, "Text") }) }, Reactions: func(c *ui.Context) {
-			BubbleReactions(c, BubbleReactionsProps{Interactive: true}, func() {
+	r := ui.NewTesterWith(bubbleTestView(func() {
+		BubbleWith(BubbleProps{}, BubbleSlots{Content: func(p BubbleContentProps) { BubbleContent(p, func() { ui.Text("Text") }) }, Reactions: func() {
+			BubbleReactions(BubbleReactionsProps{Interactive: true}, func() {
 				items := []Reaction{{Key: "like", Label: "Like"}, {Key: "fire", Label: "Fire"}}
 				if reverse {
 					slices.Reverse(items)
 				}
 				for _, item := range items {
-					BubbleReaction(c, item)
+					BubbleReaction(item)
 				}
 			})
 		}})
-	}), 500, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 500, 240, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Like"); err != nil {
 		t.Fatal(err)
 	}
@@ -592,21 +597,21 @@ func TestBubbleFacesInheritNativeParentFontWeight(t *testing.T) {
 	for _, kind := range []int{-1, int(BubbleButton), int(BubbleLink)} {
 		t.Run(fmt.Sprint(kind), func(t *testing.T) {
 			render := func(reference bool) *ui.Tester {
-				return ui.NewTesterWith(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Fill().FontWeight(700).Children(func() {
+				return ui.NewTesterWith(func() {
+					theme.Apply()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.FontWeight(700)).Children(func() {
 						p := BubbleProps{Variant: Ghost}
 						if kind >= 0 {
 							p.Trigger = &BubbleTrigger{Kind: BubbleTriggerKind(kind), Label: "Face", URL: "https://example.com/font"}
 						}
-						BubbleWith(c, p, BubbleSlots{Content: func(child *ui.Context, faceProps BubbleContentProps) {
-							face := BubbleContent(child, faceProps, func() { ui.Text(child, "MMMM native text") })
+						BubbleWith(p, BubbleSlots{Content: func(faceProps BubbleContentProps) {
+							face := BubbleContent(faceProps, func() { ui.Text("MMMM native text") })
 							if reference {
-								face.FontWeight(700)
+								face.Style(s.FontWeight(700))
 							}
 						}})
 					})
-				}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				}, 400, 180, ui.TesterOptions{ReduceMotion: true})
 			}
 			actual, reference := render(false), render(true)
 			if !bytes.Equal(actual.Image().Pix, reference.Image().Pix) {
@@ -617,12 +622,12 @@ func TestBubbleFacesInheritNativeParentFontWeight(t *testing.T) {
 }
 
 func TestBubbleAdditionalDIPCapPreservesSourcePercentage(t *testing.T) {
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			Bubble(c, BubbleProps{MaxWidth: 600}, func() { ui.Text(c, strings.Repeat("long unbroken message ", 100)) }).Role(ui.RoleGroup).Label("Capped")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			Bubble(BubbleProps{MaxWidth: 600}, func() { ui.Text(strings.Repeat("long unbroken message ", 100)) }).Role(ui.RoleGroup).Label("Capped")
 		})
-	}, 400, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 1000, ui.TesterOptions{ReduceMotion: true})
 	if width := bubbleNode(t, r, ui.RoleGroup, "Capped").Bounds.W; width > 320.1 {
 		t.Fatalf("DIP cap removed source80percent maximum: %g", width)
 	}
@@ -631,29 +636,29 @@ func TestBubbleAdditionalDIPCapPreservesSourcePercentage(t *testing.T) {
 func TestBubblePendingNativePressCancellationDoesNotActivate(t *testing.T) {
 	for _, kind := range []BubbleTriggerKind{BubbleButton, BubbleLink} {
 		t.Run(fmt.Sprint(kind), func(t *testing.T) {
-			disabled := false
+			disabled := ui.NewSignal(false)
 			calls := 0
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				Bubble(c, BubbleProps{Disabled: disabled, Trigger: &BubbleTrigger{Kind: kind, Label: "Card", URL: "https://example.com/card", OnActivate: func() { calls++ }}}, func() { ui.Text(c, "Card") })
-			}, 400, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r := ui.NewTesterWith(func() {
+				theme.Apply()
+				Bubble(BubbleProps{DisabledSource: disabled.Get, Trigger: &BubbleTrigger{Kind: kind, Label: "Card", URL: "https://example.com/card", OnActivate: func() { calls++ }}}, func() { ui.Text("Card") })
+			}, 400, 240, ui.TesterOptions{ReduceMotion: true})
 			card, ok := r.Find("Card")
 			if !ok {
 				t.Fatal("missing card")
 			}
 			x, y := card.X+card.W/2, card.Y+card.H/2
-			r.Press(x, y)
-			disabled = true
+			r.Press(ui.Point{X: x, Y: y}, 0)
+			disabled.Set(true)
 			r.Frame()
-			r.Release(x, y)
+			r.Release(ui.Point{X: x, Y: y})
 			if calls != 0 || len(r.OpenedURLs()) != 0 {
 				t.Fatal("disabled pending press activated")
 			}
-			disabled = false
+			disabled.Set(false)
 			r.Frame()
-			r.Press(x, y)
+			r.Press(ui.Point{X: x, Y: y}, 0)
 			r.CancelPress()
-			r.Release(x, y)
+			r.Release(ui.Point{X: x, Y: y})
 			if calls != 0 || len(r.OpenedURLs()) != 0 {
 				t.Fatal("canceled native press activated")
 			}
@@ -663,12 +668,12 @@ func TestBubblePendingNativePressCancellationDoesNotActivate(t *testing.T) {
 
 func TestBubbleNarrowLongTextReactionKeepsNativeInputOutsideFace(t *testing.T) {
 	calls := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(30).Children(func() {
-			Bubble(c, BubbleProps{Variant: Secondary, MaxWidth: 170, Reactions: []Reaction{{Key: "reaction", Label: "Helpful", Count: 17, OnClick: func() { calls++ }}}}, func() { ui.Text(c, strings.Repeat("native content ", 25)) }).Role(ui.RoleGroup).Label("Face")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(30)).Children(func() {
+			Bubble(BubbleProps{Variant: Secondary, MaxWidth: 170, Reactions: []Reaction{{Key: "reaction", Label: "Helpful", Count: 17, OnClick: func() { calls++ }}}}, func() { ui.Text(strings.Repeat("native content ", 25)) }).Role(ui.RoleGroup).Label("Face")
 		})
-	}, 260, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 260, 900, ui.TesterOptions{ReduceMotion: true})
 	face := bubbleNode(t, r, ui.RoleGroup, "Face")
 	reaction := bubbleNode(t, r, ui.RoleToggleButton, "Helpful 17")
 	if face.Bounds.W > 170.1 || reaction.Bounds.Y+reaction.Bounds.H <= face.Bounds.Y+face.Bounds.H {

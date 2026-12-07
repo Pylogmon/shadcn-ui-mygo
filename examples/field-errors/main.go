@@ -5,11 +5,13 @@ import (
 	"image/png"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -17,8 +19,8 @@ import (
 )
 
 type appState struct {
-	code, result          string
-	checked, custom, dark bool
+	code, result          *ui.Signal[string]
+	checked, custom, dark *ui.Signal[bool]
 }
 
 func projectIssues(code string) []string {
@@ -32,48 +34,62 @@ func projectIssues(code string) []string {
 	return issues
 }
 
-func (a *appState) view(c *ui.Context) {
+func (a *appState) view() {
+	ui.DynamicOn(a.dark.Get, a.render)
+}
+
+func (a *appState) render(dark bool) {
 	mode := theme.LightMode
-	if a.dark {
+	if dark {
 		mode = theme.DarkMode
 	}
 	appearance := theme.Controller{Mode: mode, Preset: "blue"}
-	appearance.Apply(c)
-	t := theme.TokensOf(c)
-	ui.Column(c).Fill().Padding(28).Gap(18).Background(t.Background).TextColor(t.Foreground).Children(func() {
-		display.Typography(c, "Name your project", display.H2)
-		ui.Text(c, "Choose a code for this local project.").TextColor(t.MutedForeground)
-		control.Switch(c, &a.dark, control.SwitchProps{Label: "Dark appearance"})
-		control.Switch(c, &a.custom, control.SwitchProps{Label: "Custom error content"})
-		if control.Button(c, "Check project", control.ButtonProps{}).Clicked() {
-			a.checked = true
-			a.result = ""
-			if len(projectIssues(a.code)) == 0 {
-				a.result = "Project code ready: " + a.code
+	appearance.Apply()
+	t := theme.TokensOf()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(28), s.Gap(18), s.Background(t.Background), s.TextColor(t.Foreground)).Children(func() {
+		display.Typography("Name your project", display.H2)
+		ui.Text("Choose a code for this local project.").Style(s.TextColor(t.MutedForeground))
+		control.Switch(a.dark, control.SwitchProps{Label: "Dark appearance"})
+		control.Switch(a.custom, control.SwitchProps{Label: "Custom error content"})
+		control.Button("Check project", control.ButtonProps{}).OnClick(func() {
+			a.checked.Set(true)
+			code := a.code.Peek()
+			if len(projectIssues(code)) == 0 {
+				a.result.Set("Project code ready: " + code)
 			}
-		}
-		var issues []string
-		if a.checked {
-			issues = projectIssues(a.code)
-		}
-		props := control.FieldProps{Label: "Project code", Description: "A short identifier for your project.", Errors: issues}
-		if a.custom && len(issues) != 0 {
-			props.ErrorLabel = strings.Join(issues, "\n")
-			props.ErrorContent = func(child *ui.Context) {
-				ui.Text(child, "Project code requirements").FontWeight(500)
-				for _, issue := range issues {
-					ui.Text(child, issue)
+		})
+		issues := ui.NewMemoFunc(func() []string {
+			if !a.checked.Get() {
+				return nil
+			}
+			return projectIssues(a.code.Get())
+		}, slices.Equal)
+		invalid := func() bool { return len(issues.Get()) != 0 }
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Role(ui.RoleGroup).Children(func() {
+			label := control.Label("Project code").Style(s.When(invalid, s.TextColor(t.Destructive)))
+			var input ui.Element
+			control.InputGroup(control.InputGroupProps{Prefix: "project/"}, func() ui.Element {
+				input = control.Input(a.code, control.InputProps{OnChange: func(string) { a.result.Set("") }})
+				return input
+			})
+			input.LabelledBy(label).Invalid(invalid).DescribedBy(control.FieldDescription("A short identifier for your project."))
+			ui.Dynamic(func() {
+				messages := issues.Get()
+				props := control.FieldErrorProps{Errors: messages}
+				if len(messages) > 0 && a.custom.Get() {
+					props.Label = strings.Join(messages, "\n")
+					props.Content = func() {
+						ui.Text("Project code requirements").Style(s.FontWeight(500))
+						for _, issue := range messages {
+							ui.Text(issue)
+						}
+					}
 				}
-			}
-		}
-		control.Field(c, props, func() ui.Element {
-			return control.InputGroup(c, control.InputGroupProps{Prefix: "project/"}, func() ui.Element {
-				return control.Input(c, &a.code, control.InputProps{OnChange: func(string) { a.result = "" }})
+				input.ErrorMessage(control.FieldError(props))
 			})
 		})
-		if a.result != "" {
-			ui.Text(c, a.result).Role(ui.RoleStatus)
-		}
+		ui.Show(func() bool { return a.result.Get() != "" }, func() { ui.Text(a.result).Role(ui.RoleStatus) })
+
 	})
 }
 
@@ -82,13 +98,13 @@ func main() {
 	dark := flag.Bool("dark", false, "use dark appearance")
 	custom := flag.Bool("custom", false, "use custom error content")
 	flag.Parse()
-	a := &appState{code: "ab!", checked: true, dark: *dark, custom: *custom}
+	a := &appState{code: ui.NewSignal("ab!"), result: ui.NewSignal(""), checked: ui.NewSignal(true), dark: ui.NewSignal(*dark), custom: ui.NewSignal(*custom)}
 	if *snapshot != "" {
 		f, err := os.Create(*snapshot)
 		if err != nil {
 			log.Fatal(err)
 		}
-		err = png.Encode(f, ui.Render(func(c *ui.Context) { c.DisableAnimations(); a.view(c) }, 600, 520, 1))
+		err = png.Encode(f, ui.Render(func() { c := ui.Current(); c.DisableAnimations(); a.view() }, 600, 520, 1))
 		closeErr := f.Close()
 		if err != nil || closeErr != nil {
 			log.Fatal(err, closeErr)

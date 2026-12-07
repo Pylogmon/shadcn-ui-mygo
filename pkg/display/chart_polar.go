@@ -2,7 +2,9 @@ package display
 
 import (
 	"math"
+	"slices"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -16,20 +18,20 @@ type ChartPolarProps struct {
 	Margin                   *ChartInsets
 	StartAngle, EndAngle     *float64
 	InnerRadius, OuterRadius *ChartRadius
-	Stroke                   *ui.Color
+	Stroke                   *mygostyle.Color
 	StrokeWidth              *float32
 	CornerRadius             float32
 	Background               bool
 	// SelectedSeries is the inspected Pie/Donut ring. Nil keeps local state;
 	// pointer hits and PageUp/PageDown update it. Other families inspect all
 	// series of a category together and ignore this option.
-	SelectedSeries *int
+	SelectedSeries *ui.Signal[int]
 	Grid           *ChartPolarGridProps
 	AngleAxis      *ChartPolarAngleAxisProps
 	RadiusAxis     *ChartPolarRadiusAxisProps
 	// Center runs in the current build at the plot center. It receives raw
 	// data, independent of an intermediate animated sector or polygon.
-	Center func(*ui.Context, ChartPolarCenter)
+	Center func(ChartPolarCenter)
 }
 
 type ChartPolarGridKind uint8
@@ -47,22 +49,22 @@ type ChartPolarGridProps struct {
 	Angles []float64
 	// Fill colors each concentric shape; Fills can override individual rings
 	// in source order (for example outer muted and inner background).
-	Fill, Stroke *ui.Color
-	Fills        []ui.Color
+	Fill, Stroke *mygostyle.Color
+	Fills        []mygostyle.Color
 	StrokeWidth  *float32
 }
 type ChartPolarAngleAxisProps struct {
 	HideLabels, HideLine, HideTickLines bool
 	TickSize                            *float32
-	Color                               *ui.Color
+	Color                               *mygostyle.Color
 	// Content replaces one native label; metadata contains original values.
-	Content func(*ui.Context, ChartPolarTick)
+	Content func(ChartPolarTick)
 }
 type ChartPolarRadiusAxisProps struct {
 	Angle                float64
-	TextAlign            ui.Align
+	TextAlign            mygostyle.Alignment
 	HideLabels, HideLine bool
-	Color                *ui.Color
+	Color                *mygostyle.Color
 	Formatter            func(float64) string
 }
 type ChartPolarTick struct {
@@ -70,7 +72,7 @@ type ChartPolarTick struct {
 	Label     string
 	Values    []float64
 	Angle     float64
-	TextAlign ui.Align
+	TextAlign mygostyle.Alignment
 }
 type ChartPolarCenter struct {
 	Selected       int
@@ -87,7 +89,7 @@ type ChartPolarSector struct {
 	Datum                     ChartDatum
 	InnerRadius, OuterRadius  ChartRadius
 	StartAngle, EndAngle      float64
-	Color, Stroke             ui.Color
+	Color, Stroke             mygostyle.Color
 	StrokeWidth, CornerRadius float32
 }
 type ChartPolarSeriesProps struct {
@@ -108,10 +110,10 @@ type ChartPolarLabelProps struct {
 	Position  ChartPolarLabelPosition
 	Offset    *float32
 	HideLine  bool
-	Color     *ui.Color
+	Color     *mygostyle.Color
 	FontSize  float32
 	Formatter func(ChartDatum) string
-	Content   func(*ui.Context, ChartDatum)
+	Content   func(ChartDatum)
 }
 
 type chartPolarFrame struct {
@@ -122,11 +124,6 @@ type chartPolarFrame struct {
 	maximum      float64
 	finished     bool
 }
-type chartPolarLayout struct {
-	bounds ui.Rect
-	primed bool
-}
-type chartPolarAnimationKey struct{}
 type chartPolarBox struct{ cx, cy, maximum float32 }
 
 func chartSourcePolarBox(p ChartProps, r ui.Rect) chartPolarBox {
@@ -177,7 +174,7 @@ func chartPolarSeriesCorner(p ChartProps, j int) float32 {
 	return v
 }
 
-func chartPolarSourceFrame(c *ui.Context, area ui.Element, p ChartProps, bounds ui.Rect) chartPolarFrame {
+func chartPolarSourceFrame(state *chartGeometryAnimation, clock chartClock, p ChartProps, bounds ui.Rect, tokens *theme.Tokens) chartPolarFrame {
 	start, end := chartPolarAngles(p)
 	box := chartSourcePolarBox(p, bounds)
 	maximum := chartPolarRawMaximum(p)
@@ -257,7 +254,7 @@ func chartPolarSourceFrame(c *ui.Context, area ui.Element, p ChartProps, bounds 
 	}
 	// The legacy profile stores radians and normalized Radar points; this
 	// profile stores degrees and DIP points. Never reinterpret its old state.
-	frames := animateChartGeometryWithKey(c, area, p.Kind, p.Animation, plans, chartPolarAnimationKey{})
+	frames := state.step(p.Kind, p.Animation, plans, clock)
 	out := chartPolarFrame{maximum: maximum, finished: true}
 	for _, frame := range frames {
 		out.finished = out.finished && !frame.state.active
@@ -288,14 +285,14 @@ func chartPolarSourceFrame(c *ui.Context, area ui.Element, p ChartProps, bounds 
 			} else {
 				cursor = b
 			}
-			color := categoryColor(c, p, i)
+			color := categoryColor(p, i)
 			if p.Stacked && p.Kind == RadialChart {
-				color = chartColor(c, p, j)
+				color = chartColor(p, j)
 			}
 			color = color.Alpha(chartOpacity(p.Series[j].Style.FillOpacity, 1))
-			stroke, width := ui.Transparent, float32(0)
+			stroke, width := mygostyle.Transparent, float32(0)
 			if p.Kind == PieChart || p.Kind == DonutChart {
-				stroke, width = theme.TokensOf(c).Background, 1
+				stroke, width = tokens.Background, 1
 			}
 			if p.Polar.Stroke != nil {
 				stroke = *p.Polar.Stroke
@@ -312,7 +309,7 @@ func chartPolarSourceFrame(c *ui.Context, area ui.Element, p ChartProps, bounds 
 			if p.Kind == RadialChart && p.Polar.Background && j == 0 {
 				track := sector
 				track.StartAngle, track.EndAngle = start, end
-				track.Color = theme.TokensOf(c).Muted
+				track.Color = tokens.Muted
 				track.StrokeWidth = 0
 				out.tracks = append(out.tracks, track)
 			}
@@ -334,70 +331,114 @@ func chartPolarLayers(p ChartProps, frame chartPolarFrame, selected, selectedSer
 	return result
 }
 
-func chartSourcePolar(c *ui.Context, p ChartProps, selected *int, height float32) ui.Element {
-	area := ui.Box(c).FillWidth().Height(height).Role(ui.RoleGroup).Label(p.Label).Description("Use arrow keys to inspect categories; Home and End move to the first and last category; Escape clears inspection.")
-	if p.Label == "" {
-		area.Label("Chart")
+func chartSourcePolarFrom(read func() *ChartProps, selected *ui.Signal[int], tokens func() *theme.Tokens, animation *chartGeometryAnimation, mounted func(ui.Element)) ui.Element {
+	height := func() float32 { return chartHeight(read().Height) }
+	area := ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(height)).
+		Role(ui.RoleGroup).Label(func() string { return chartAccessibleLabel(read()) })
+	hasRings := func() bool {
+		p := read()
+		return (p.Kind == PieChart || p.Kind == DonutChart) && len(p.Series) > 1
 	}
-	series := p.Polar.SelectedSeries
-	if series == nil {
-		series = ui.Local(area, "source-polar-series", func() int { return 0 })
-	}
-	if *series < 0 || *series >= len(p.Series) {
-		*series = 0
-	}
-	if (p.Kind == PieChart || p.Kind == DonutChart) && len(p.Series) > 1 {
-		area.Description("Use Left and Right arrows to inspect categories; Page Up and Page Down change rings; Home, End and Escape select or clear a value.")
-		if area.Shortcut(0, ui.KeyPageDown) {
-			*series = min(len(p.Series)-1, *series+1)
-		} else if area.Shortcut(0, ui.KeyPageUp) {
-			*series = max(0, *series-1)
+	ui.Watch(hasRings, func(rings, _ bool) {
+		description := "Use arrow keys to inspect categories; Home and End move to the first and last category; Escape clears inspection."
+		if rings {
+			description = "Use Left and Right arrows to inspect categories; Page Up and Page Down change rings; Home, End and Escape select or clear a value."
 		}
-	}
-	layout := ui.Local(area, "source-polar-layout", func() chartPolarLayout { return chartPolarLayout{} })
-	if !layout.primed {
-		layout.primed = true
-		c.Invalidate()
-	}
-	bounds := area.LayoutBounds()
-	if bounds.W > 0 && bounds.H > 0 {
-		layout.bounds = bounds
-	}
-	bounds = layout.bounds
-	if bounds.W <= 0 || bounds.H <= 0 {
-		bounds = ui.Rect{W: height, H: height}
-	}
-	frame := chartPolarSourceFrame(c, area, p, bounds)
-	before := *selected
-	beforeSeries := *series
-	layers := chartPolarLayers(p, frame, before, beforeSeries)
-	valid := chartSourcePolarValid(chartPolarInspectionProps(p, *series))
-	pointerValid := chartSourcePolarValid(p)
-	inspectPolar(c, area, selected, valid, pointerValid, func(x, y float32, r ui.Rect) int {
-		hitSeries, index := chartSourcePolarHit(p, frame, layers, x, y, r)
-		if index >= 0 {
-			*series = hitSeries
+		area.Description(description)
+	})
+	localSeries := ui.NewSignal(0)
+	series := func() *ui.Signal[int] {
+		if controlled := read().Polar.SelectedSeries; controlled != nil {
+			return controlled
 		}
-		return index
-	}, func(i int) string { return describeChart(c, chartPolarInspectionProps(p, *series), i) })
-	if *selected != before || *series != beforeSeries {
-		layers = chartPolarLayers(p, frame, *selected, *series)
+		return localSeries
 	}
-	paint := chartPolarPaintOf(c, p, frame, layers)
-	services := c.Services()
-	area.Draw(func(painter *ui.Painter, r ui.Rect) {
-		if math.Abs(float64(r.W-layout.bounds.W)) > .25 || math.Abs(float64(r.H-layout.bounds.H)) > .25 {
-			layout.bounds = ui.Rect{W: r.W, H: r.H}
-			services.Invalidate()
+	readSeries := func() int { return min(max(0, len(read().Series)-1), max(0, series().Get())) }
+	valid := ui.NewMemoFunc(func() []int { return chartSourcePolarValid(chartPolarInspectionProps(*read(), readSeries())) }, slices.Equal)
+	pointerValid := ui.NewMemoFunc(func() []int { return chartSourcePolarValid(*read()) }, slices.Equal)
+	size := area.Size()
+	bounds := func() ui.Rect {
+		s := size.Get()
+		if s.Width <= 0 || s.Height <= 0 {
+			return ui.Rect{W: height(), H: height()}
 		}
-		paint.draw(painter, r)
+		return ui.Rect{W: s.Width, H: s.Height}
+	}
+	clock, run := chartLiveClock(area, read, animation)
+	frame := ui.NewMemoFunc(func() chartPolarFrame {
+		return chartPolarSourceFrame(animation, clock(), *read(), bounds(), tokens())
+	}, nil)
+	layers := ui.NewMemoFunc(func() []ChartPolarSector {
+		return chartPolarLayers(*read(), frame.Get(), selected.Get(), readSeries())
+	}, nil)
+	paint := ui.NewMemoFunc(func() chartSourcePolarPaint {
+		return chartPolarPaintOf(*read(), frame.Get(), layers.Get(), tokens())
+	}, nil)
+	c := ui.Current()
+	pointer := inspectPolar(area, selected, clock, valid.Get, func(x, y float32, r ui.Rect) int {
+		hitSeries, index := chartSourcePolarHit(*read(), frame.Get(), layers.Get(), x, y, r)
+		if slices.Contains(pointerValid.Get(), index) {
+			series().Set(hitSeries)
+			return index
+		}
+		return -1
+	}, func(i int) string { return describeChart(c, chartPolarInspectionProps(*read(), readSeries()), i) }, func(key ui.Key) bool {
+		if !hasRings() || key != ui.KeyPageUp && key != ui.KeyPageDown {
+			return false
+		}
+		move := 1
+		if key == ui.KeyPageUp {
+			move = -1
+		}
+		series().Set(min(len(read().Series)-1, max(0, readSeries()+move)))
+		if !slices.Contains(valid.Get(), selected.Peek()) {
+			selected.Set(-1)
+		}
+		return true
+	})
+	if mounted != nil {
+		mounted(area)
+	}
+	ui.Watch(func() bool { i := selected.Get(); return i < -1 || i >= len(read().Labels) }, func(reset, _ bool) {
+		if reset {
+			selected.Set(-1)
+		}
+	})
+	area.Draw(func(painter *ui.Painter, r ui.Rect) { paint.Get().draw(painter, r) })
+	ui.Effect(func() {
+		paint.Get()
+		area.Repaint()
+		if animation.active() {
+			run()
+		}
 	})
 	return area.Children(func() {
-		chartPolarNativeContent(c, p, frame, *selected, *series, bounds)
-		chartTooltipAt(c, chartPolarInspectionProps(p, *series), *selected, chartSourcePolarTooltipAnchor(c, area, p, frame, *selected, *series, bounds))
-		if len(valid) == 0 {
-			ui.Text(c, "No data").Absolute().LeftPercent(50).TopPercent(50).TranslatePercent(-50, -50).TextColor(theme.TokensOf(c).MutedForeground)
+		ui.DynamicOn(read, func(p *ChartProps) {
+			if p.Kind == RadarChart {
+				chartPolarRadarDots(*p, frame.Get, bounds, selected)
+			}
+		})
+		type contentKey struct {
+			props         *ChartProps
+			bounds        ui.Rect
+			index, series int
+			finished      bool
+			locale        string
 		}
+		ui.DynamicOn(func() contentKey {
+			return contentKey{read(), bounds(), selected.Get(), readSeries(), frame.Get().finished, chartNumberLocaleIn(c)}
+		}, func(key contentKey) {
+			p := *key.props
+			chartPolarNativeContent(p, frame.Get(), key.index, key.series, key.bounds)
+			chartTooltipAt(chartPolarInspectionProps(p, key.series), key.index, func() chartTooltipAnchor {
+				return chartSourcePolarTooltipAnchor(frame.Get(), key.index, key.series, bounds(), pointer.Get())
+			})
+		})
+		ui.Show(func() bool { return len(valid.Get()) == 0 }, func() {
+			ui.Text("No data").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(mygostyle.Percent(50)),
+				mygostyle.Top(mygostyle.Percent(50)), mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }),
+				mygostyle.TranslatePercent(-50, -50))
+		})
 	})
 }
 

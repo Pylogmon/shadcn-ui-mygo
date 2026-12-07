@@ -4,17 +4,16 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestNativeDropdownSubmenuCheckedAndDisabled(t *testing.T) {
-	checked := false
+	checked := ui.NewSignal(false)
 	chosen := ""
-	items := []MenuItem{{Key: "locked", Label: "Locked", Disabled: true}, {Key: "pin", Label: "Pinned", Checked: &checked}, {Key: "export", Label: "Export", Children: []MenuItem{{Key: "pdf", Label: "PDF"}}}, {Separator: true}, {Key: "remove", Label: "Remove", Destructive: true}}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if v := NativeDropdownMenu(c, MenuProps{Items: items}, func(b ui.Element) { button(c, b, "Native actions", false) }); v != "" {
-			chosen = v
-		}
+	items := []MenuItem{{Key: "locked", Label: "Locked", Disabled: true}, {Key: "pin", Label: "Pinned", Checked: checked}, {Key: "export", Label: "Export", Children: []MenuItem{{Key: "pdf", Label: "PDF"}}}, {Separator: true}, {Key: "remove", Label: "Remove", Destructive: true}}
+	r := ui.NewTester(view(func() {
+		NativeDropdownMenu(MenuProps{Items: items, OnChoose: func(v string) { chosen = v }}, func(b ui.Element) { button(b, "Native actions", false) })
 	}), 220, 120)
 	if err := r.Click("Native actions"); err != nil {
 		t.Fatal(err)
@@ -31,8 +30,8 @@ func TestNativeDropdownSubmenuCheckedAndDisabled(t *testing.T) {
 	if err := r.ChooseMenuItem("Pinned"); err != nil {
 		t.Fatal(err)
 	}
-	if !checked || chosen != "pin" {
-		t.Fatalf("checked=%v chosen=%q", checked, chosen)
+	if !checked.Get() || chosen != "pin" {
+		t.Fatalf("checked=%v chosen=%q", checked.Get(), chosen)
 	}
 	if err := r.Click("Native actions"); err != nil {
 		t.Fatal(err)
@@ -46,14 +45,12 @@ func TestNativeDropdownSubmenuCheckedAndDisabled(t *testing.T) {
 }
 func TestNativeContextAndMenubar(t *testing.T) {
 	chosen := ""
-	r := ui.NewTester(view(func(c *ui.Context) {
-		b := ui.Box(c).Size(120, 32).Focusable().Label("Document")
-		if v := NativeContextMenu(c, b, MenuProps{Items: []MenuItem{{Key: "rename", Label: "Rename"}}}); v != "" {
+	r := ui.NewTester(view(func() {
+		b := ui.Box().Style(s.Width(120), s.Height(32)).Focusable().Label("Document")
+		NativeContextMenu(b, MenuProps{OnChoose: func(v string) {
 			chosen = v
-		}
-		if v := NativeMenubar(c, []MenubarItem{{Label: "File", Items: []MenuItem{{Key: "new", Label: "New document"}}}}); v != "" {
-			chosen = v
-		}
+		}, Items: []MenuItem{{Key: "rename", Label: "Rename"}}})
+		NativeMenubar([]MenubarItem{{Label: "File", Items: []MenuItem{{Key: "new", Label: "New document"}}}}, func(v string) { chosen = v })
 	}), 360, 200)
 	if err := r.RightClick("Document"); err != nil {
 		t.Fatal(err)
@@ -76,12 +73,12 @@ func TestNativeContextAndMenubar(t *testing.T) {
 }
 
 func TestNativeMenuKeysAreScopedToTheirSubmenu(t *testing.T) {
-	first, second := false, false
-	r := ui.NewTester(view(func(c *ui.Context) {
-		NativeDropdownMenu(c, MenuProps{Items: []MenuItem{
-			{Key: "first", Label: "First group", Children: []MenuItem{{Key: "pin", Label: "Pinned", Checked: &first}}},
-			{Key: "second", Label: "Second group", Children: []MenuItem{{Key: "pin", Label: "Pinned", Checked: &second}}},
-		}}, func(b ui.Element) { button(c, b, "Actions", false) })
+	first, second := ui.NewSignal(false), ui.NewSignal(false)
+	r := ui.NewTester(view(func() {
+		NativeDropdownMenu(MenuProps{Items: []MenuItem{
+			{Key: "first", Label: "First group", Children: []MenuItem{{Key: "pin", Label: "Pinned", Checked: first}}},
+			{Key: "second", Label: "Second group", Children: []MenuItem{{Key: "pin", Label: "Pinned", Checked: second}}},
+		}}, func(b ui.Element) { button(b, "Actions", false) })
 	}), 300, 150)
 	if err := r.Click("Actions"); err != nil {
 		t.Fatal(err)
@@ -89,7 +86,7 @@ func TestNativeMenuKeysAreScopedToTheirSubmenu(t *testing.T) {
 	if err := r.ChooseMenuItem("Second group", "Pinned"); err != nil {
 		t.Fatal(err)
 	}
-	if first || !second {
-		t.Fatalf("submenu key collision mutated wrong state: first=%v second=%v", first, second)
+	if first.Get() || !second.Get() {
+		t.Fatalf("submenu key collision mutated wrong state: first=%v second=%v", first.Get(), second.Get())
 	}
 }

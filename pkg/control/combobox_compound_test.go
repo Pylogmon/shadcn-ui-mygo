@@ -8,28 +8,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func comboCompoundStrings(c *ui.Context, state *ComboboxState[string], popup bool, onSubmit func()) {
-	ComboboxRoot(c, state, ComboboxRootProps[string]{Items: []string{"Go", "Rust", "Swift"}, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
+func comboCompoundStrings(state *ui.Signal[ComboboxState[string]], popup bool, onSubmit func()) {
+	ComboboxRoot(state, ComboboxRootProps[string]{Items: []string{"Go", "Rust", "Swift"}, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
 		if popup {
-			b.Trigger(c, ComboboxTriggerProps{Label: "Compound"}, func() { b.Value(c, ComboboxValueProps{Placeholder: "Choose"}) })
+			b.Trigger(ComboboxTriggerProps{Label: "Compound"}, func() { b.Value(ComboboxValueProps{Placeholder: "Choose"}) })
 		} else {
-			parts := b.Input(c, ComboboxInputProps{Label: "Compound", Placeholder: "Search"})
-			parts.Root.Width(240)
+			parts := b.Input(ComboboxInputProps{Label: "Compound", Placeholder: "Search"})
+			parts.Root.Style(style.Width(240))
 			if onSubmit != nil {
-				parts.Editor.OnSubmit(onSubmit)
+				parts.TextInput.OnSubmit(onSubmit)
 			}
 		}
-		b.Content(c, ComboboxContentProps{}, func() {
+		b.Content(ComboboxContentProps{}, func() {
 			if popup {
-				b.Input(c, ComboboxInputProps{Label: "Compound", Placeholder: "Search", HideTrigger: true})
+				b.Input(ComboboxInputProps{Label: "Compound", Placeholder: "Search", HideTrigger: true})
 			}
-			b.Empty(c, "No results")
-			b.List(c, ComboboxListProps{}, func() {
-				b.Collection(c, func(c *ui.Context, item string, _ int) {
-					b.Item(c, item, ComboboxItemProps{}, func() { ui.Text(c, item) })
+			b.Empty("No results")
+			b.List(ComboboxListProps{}, func() {
+				b.Collection(func(item string, _ int) {
+					b.Item(item, ComboboxItemProps{}, func() { ui.Text(item) })
 				})
 			})
 		})
@@ -39,23 +40,23 @@ func comboCompoundStrings(c *ui.Context, state *ComboboxState[string], popup boo
 func TestComboboxCompoundIndependentSlotsUseNativeEditorAndSelection(t *testing.T) {
 	for _, popup := range []bool{false, true} {
 		t.Run(map[bool]string{false: "input", true: "trigger-dialog"}[popup], func(t *testing.T) {
-			state := ComboboxState[string]{}
+			state := NewComboboxState(ComboboxState[string]{})
 			submits := 0
-			r := tester(func(c *ui.Context) { comboCompoundStrings(c, &state, popup, func() { submits++ }) })
+			r := tester(func() { comboCompoundStrings(state, popup, func() { submits++ }) })
 			comboBehaviorOpen(t, r, "Compound")
 			r.Type("Ru")
 			r.Key(0, ui.KeyDown)
 			r.Key(0, ui.KeyEnter)
 			r.Advance(120 * time.Millisecond)
 			r.Frame()
-			if state.Value != (ComboboxSelection[string]{"Rust", true}) || state.Open {
+			if state.Peek().Value != (ComboboxSelection[string]{"Rust", true}) || state.Peek().Open {
 				t.Fatalf("compound native choice %+v", state)
 			}
-			if !popup && state.Query != "Rust" {
-				t.Fatalf("external editor label=%q", state.Query)
+			if !popup && state.Peek().Query != "Rust" {
+				t.Fatalf("external editor label=%q", state.Peek().Query)
 			}
-			if popup && state.Query != "" {
-				t.Fatalf("completed popup query=%q", state.Query)
+			if popup && state.Peek().Query != "" {
+				t.Fatalf("completed popup query=%q", state.Peek().Query)
 			}
 			if !popup {
 				comboBehaviorOpen(t, r, "Compound")
@@ -72,36 +73,34 @@ func TestComboboxCompoundIndependentSlotsUseNativeEditorAndSelection(t *testing.
 }
 
 func TestComboboxCompoundMountUnloadsAndUsesFreshCallbacks(t *testing.T) {
-	state := ComboboxState[string]{}
-	visible := true
+	state := NewComboboxState(ComboboxState[string]{})
+	visible := ui.NewSignal(true)
 	version := 1
 	calls := []int{}
-	other := ""
-	var old, current *comboRuntime
-	var expired *ComboboxScope[string]
-	r := tester(func(c *ui.Context) {
-		if visible {
+	other := ui.NewSignal("")
+	var old, current *ComboboxScope[string]
+	r := tester(func() {
+		ui.Show(visible.Get, func() {
 			v := version
-			ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter(), OnQueryChange: func(string, *ComboboxChange) { calls = append(calls, v) }}, func(b *ComboboxScope[string]) {
-				current = b.f.s
-				expired = b
-				b.Input(c, ComboboxInputProps{Label: "Compound"})
-				b.Content(c, ComboboxContentProps{}, func() {
-					b.Empty(c, "Empty")
-					b.List(c, ComboboxListProps{}, func() {
-						b.Collection(c, func(c *ui.Context, v string, _ int) { b.Item(c, v, ComboboxItemProps{}, nil) })
+			ComboboxRoot(state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter(), OnQueryChange: func(string, *ComboboxChange) { calls = append(calls, v) }}, func(b *ComboboxScope[string]) {
+				current = b
+				b.Input(ComboboxInputProps{Label: "Compound"})
+				b.Content(ComboboxContentProps{}, func() {
+					b.Empty("Empty")
+					b.List(ComboboxListProps{}, func() {
+						b.Collection(func(v string, _ int) { b.Item(v, ComboboxItemProps{}, nil) })
 					})
 				})
 			})
-		}
-		Input(c, &other, InputProps{Label: "Other"})
+		})
+		Input(other, InputProps{Label: "Other"})
 	})
 	comboBehaviorOpen(t, r, "Compound")
 	r.Type("G")
 	old = current
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	if !old.closed {
+	if old.anchor.Valid() {
 		t.Fatal("headless mount retained its internal session after unmount")
 	}
 	if err := r.Click("Other"); err != nil {
@@ -111,11 +110,11 @@ func TestComboboxCompoundMountUnloadsAndUsesFreshCallbacks(t *testing.T) {
 	if !slices.Equal(calls, []int{1}) {
 		t.Fatalf("unmounted query callback survived: %v", calls)
 	}
-	visible = true
 	version = 2
-	state.Open = false
+	visible.Set(true)
+	state.Update(func(next ComboboxState[string]) ComboboxState[string] { next.Open = false; return next })
 	r.Frame()
-	if current == old || current.closed {
+	if current == old || !current.anchor.Valid() {
 		t.Fatal("remount reused the disposed session")
 	}
 	comboBehaviorOpen(t, r, "Compound")
@@ -130,7 +129,7 @@ func TestComboboxCompoundMountUnloadsAndUsesFreshCallbacks(t *testing.T) {
 				t.Fatalf("expired public scope was not rejected: %v", message)
 			}
 		}()
-		expired.FormValues()
+		old.FormValues()
 	}()
 }
 
@@ -139,37 +138,37 @@ func TestComboboxCompoundMountUnloadsAndUsesFreshCallbacks(t *testing.T) {
 func TestComboboxCompoundContentPlacementAndAnchorSizing(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		for _, side := range []ComboboxSide{ComboboxSideBottom, ComboboxSideTop, ComboboxSideLeft, ComboboxSideRight, ComboboxSideInlineStart, ComboboxSideInlineEnd} {
-			state := ComboboxState[string]{Open: true}
-			var anchor, panel ui.Rect
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Absolute().Left(300).Top(250).Width(180).Children(func() {
-					ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
-						parts := b.Input(c, ComboboxInputProps{Label: "Geometry"})
-						anchor = parts.Editor.LayoutBounds()
-						p := b.Content(c, ComboboxContentProps{Side: side}, func() {
-							b.Empty(c, "Empty")
-							b.List(c, ComboboxListProps{}, func() {
-								b.Collection(c, func(c *ui.Context, v string, _ int) { b.Item(c, v, ComboboxItemProps{}, nil) })
+			state := NewComboboxState(ComboboxState[string]{Open: true})
+			var anchorElement, panelElement ui.Element
+			r := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(style.Position(style.Absolute), style.Left(300), style.Top(250), style.Width(180)).Children(func() {
+					ComboboxRoot(state, ComboboxRootProps[string]{Items: []string{"Go", "Rust"}, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
+						parts := b.Input(ComboboxInputProps{Label: "Geometry"})
+						anchorElement = parts.Root
+						b.Content(ComboboxContentProps{Side: side, Style: func(el ui.Element) { panelElement = el }}, func() {
+							b.Empty("Empty")
+							b.List(ComboboxListProps{}, func() {
+								b.Collection(func(v string, _ int) { b.Item(v, ComboboxItemProps{}, nil) })
 							})
 						})
-						panel = p.LayoutBounds()
 					})
 				})
 			}, 800, 600)
 			r.SetDirection(direction)
 			r.Advance(120 * time.Millisecond)
 			r.Frame()
-			physical := comboPhysicalSide(side, direction)
+			physical := selectPlacement(SelectSide(side), SelectAlignStart, direction, 0).Side
+			anchor, panel := anchorElement.LayoutBounds(), panelElement.LayoutBounds()
 			gap := float32(0)
 			switch physical {
-			case ComboboxSideTop:
+			case ui.SideTop:
 				gap = anchor.Y - panel.Y - panel.H
-			case ComboboxSideBottom:
+			case ui.SideBottom:
 				gap = panel.Y - anchor.Y - anchor.H
-			case ComboboxSideLeft:
+			case ui.SideLeft:
 				gap = anchor.X - panel.X - panel.W
-			case ComboboxSideRight:
+			case ui.SideRight:
 				gap = panel.X - anchor.X - anchor.W
 			}
 			if comboCompoundAbs(gap-6) > 1 || comboCompoundAbs(panel.W-anchor.W-28) > 1 {
@@ -182,23 +181,23 @@ func TestComboboxCompoundContentPlacementAndAnchorSizing(t *testing.T) {
 	}
 	// Explicit anchors take the source data-chips branch (no added 28DIP),
 	// even if the anchor is an arbitrary caller-owned element.
-	state := ComboboxState[string]{Open: true}
-	var handle ui.Handle
-	var anchor, panel ui.Rect
+	state := NewComboboxState(ComboboxState[string]{Open: true})
+	var handle ui.Element
+	var anchorElement, panelElement ui.Element
 	zero := float32(0)
-	r := tester(func(c *ui.Context) {
-		ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
-			b.Input(c, ComboboxInputProps{Label: "Explicit"})
-			a := ui.Box(c).Size(120, 20).Bind(&handle)
-			anchor = a.LayoutBounds()
-			p := b.Content(c, ComboboxContentProps{Anchor: &handle, SideOffset: &zero}, func() { b.List(c, ComboboxListProps{}, func() { b.Item(c, "Go", ComboboxItemProps{}, nil) }) })
-			panel = p.LayoutBounds()
+	r := tester(func() {
+		ComboboxRoot(state, ComboboxRootProps[string]{Items: []string{"Go"}, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
+			b.Input(ComboboxInputProps{Label: "Explicit"})
+			a := ui.Box().Style(style.Width(120), style.Height(20)).Ref(&handle)
+			anchorElement = a
+			b.Content(ComboboxContentProps{Anchor: &handle, SideOffset: &zero, Style: func(el ui.Element) { panelElement = el }}, func() { b.List(ComboboxListProps{}, func() { b.Item("Go", ComboboxItemProps{}, nil) }) })
 		})
 	})
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if comboCompoundAbs(panel.W-anchor.W) > 1 || comboCompoundAbs(panel.Y-anchor.Y-anchor.H) > 1 {
-		t.Fatalf("explicit zero-offset anchor=%+v panel=%+v", anchor, panel)
+	a, b := anchorElement.LayoutBounds(), panelElement.LayoutBounds()
+	if comboCompoundAbs(b.W-a.W) > 1 || comboCompoundAbs(b.Y-a.Y-a.H) > 1 {
+		t.Fatalf("explicit zero-offset anchor=%+v panel=%+v", a, b)
 	}
 }
 
@@ -208,13 +207,13 @@ func TestComboboxCompoundTypedControlledChangesAndCallbacks(t *testing.T) {
 		Name        string
 	}
 	items := []choice{{1, 1, "Alpha"}, {2, 1, "Beta"}}
-	state := ComboboxState[choice]{Value: ComboboxSelection[choice]{choice{1, 1, "Old Alpha"}, true}}
+	state := NewComboboxState(ComboboxState[choice]{Value: ComboboxSelection[choice]{choice{1, 1, "Old Alpha"}, true}})
 	adapter := ComboboxAdapter[choice]{Key: func(v choice) string { return strconv.Itoa(v.ID) }, Label: func(v choice) string { return v.Name }, FormValue: func(v choice) string { return "id=" + strconv.Itoa(v.ID) }, Equal: func(a, b choice) bool { return a.ID == b.ID && a.Version == b.Version }}
 	rejectQuery, rejectValue, rejectOpen := false, false, false
 	highlights, complete := []string{}, []bool{}
 	var submitted []string
-	r := tester(func(c *ui.Context) {
-		ComboboxRoot(c, &state, ComboboxRootProps[choice]{Items: items, Adapter: adapter, QueryControlled: true, AutoHighlight: ComboboxHighlightAlways,
+	r := tester(func() {
+		ComboboxRoot(state, ComboboxRootProps[choice]{Items: items, Adapter: adapter, QueryControlled: true, AutoHighlight: ComboboxHighlightAlways,
 			OnQueryChange: func(q string, e *ComboboxChange) {
 				if rejectQuery {
 					e.Cancel()
@@ -234,28 +233,28 @@ func TestComboboxCompoundTypedControlledChangesAndCallbacks(t *testing.T) {
 				}
 			}, OnOpenChangeComplete: func(open bool) { complete = append(complete, open) },
 		}, func(b *ComboboxScope[choice]) {
-			p := b.Input(c, ComboboxInputProps{Label: "Typed"})
+			p := b.Input(ComboboxInputProps{Label: "Typed"})
 			formValues := b.FormValues()
-			p.Editor.OnSubmit(func() { submitted = formValues })
-			b.Content(c, ComboboxContentProps{}, func() {
-				b.Empty(c, "Empty")
-				b.List(c, ComboboxListProps{}, func() {
-					b.Collection(c, func(c *ui.Context, v choice, _ int) { b.Item(c, v, ComboboxItemProps{}, nil) })
+			p.TextInput.OnSubmit(func() { submitted = formValues })
+			b.Content(ComboboxContentProps{}, func() {
+				b.Empty("Empty")
+				b.List(ComboboxListProps{}, func() {
+					b.Collection(func(v choice, _ int) { b.Item(v, ComboboxItemProps{}, nil) })
 				})
 			})
 		})
 	})
-	if state.Query != "" {
-		t.Fatalf("controlled empty query overwritten: %q", state.Query)
+	if state.Peek().Query != "" {
+		t.Fatalf("controlled empty query overwritten: %q", state.Peek().Query)
 	}
 	rejectOpen = true
 	comboBehaviorOpen(t, r, "Typed")
-	if state.Open {
+	if state.Peek().Open {
 		t.Fatal("canceled open applied")
 	}
 	rejectOpen = false
 	comboBehaviorOpen(t, r, "Typed")
-	if !state.Open {
+	if !state.Peek().Open {
 		t.Fatal("open was not controlled")
 	}
 	if comboBehaviorActive(r) != "Alpha" {
@@ -264,34 +263,37 @@ func TestComboboxCompoundTypedControlledChangesAndCallbacks(t *testing.T) {
 	rejectQuery = true
 	r.Type("B")
 	r.Frame()
-	if state.Query != "" {
-		t.Fatalf("canceled query=%q", state.Query)
+	if state.Peek().Query != "" {
+		t.Fatalf("canceled query=%q", state.Peek().Query)
 	}
 	rejectQuery = false
 	r.Type("B")
 	r.Frame()
-	if state.Query != "B" || comboBehaviorActive(r) != "Beta" {
-		t.Fatalf("query/always active=%q/%q", state.Query, comboBehaviorActive(r))
+	if state.Peek().Query != "B" || comboBehaviorActive(r) != "Beta" {
+		t.Fatalf("query/always active=%q/%q", state.Peek().Query, comboBehaviorActive(r))
 	}
 	rejectValue = true
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if state.Value.Value.Name != "Old Alpha" {
-		t.Fatalf("canceled value=%+v", state.Value)
+	if state.Peek().Value.Value.Name != "Old Alpha" {
+		t.Fatalf("canceled value=%+v", state.Peek().Value)
 	}
 	// Programmatic changes use the newest object, while Equal independently
 	// determines item selection even when stable widget keys are reused.
-	state.Value = ComboboxSelection[choice]{choice{1, 2, "Replacement Alpha"}, true}
-	state.Query = ""
-	state.Open = true
+	state.Update(func(next ComboboxState[choice]) ComboboxState[choice] {
+		next.Value = ComboboxSelection[choice]{choice{1, 2, "Replacement Alpha"}, true}
+		return next
+	})
+	state.Update(func(next ComboboxState[choice]) ComboboxState[choice] { next.Query = ""; return next })
+	state.Update(func(next ComboboxState[choice]) ComboboxState[choice] { next.Open = true; return next })
 	r.Frame()
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if option, ok := r.AccessByRole(ui.RoleOption, "Alpha"); !ok || option.Selected {
+	if option, ok := r.AccessByRole(ui.RoleListItem, "Alpha"); !ok || option.Selected {
 		t.Fatalf("Key incorrectly overrode explicit Equal: %+v", option)
 	}
-	state.Query = "missing"
+	state.Update(func(next ComboboxState[choice]) ComboboxState[choice] { next.Query = "missing"; return next })
 	r.Frame()
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
@@ -304,13 +306,13 @@ func TestComboboxCompoundTypedControlledChangesAndCallbacks(t *testing.T) {
 	// Multiple widget keys can intentionally share selection equality. The
 	// first source item wins deterministically, independently of map iteration.
 	adapter.Equal = func(a, b choice) bool { return true }
-	stable := ComboboxState[choice]{Value: ComboboxSelection[choice]{choice{9, 1, "Equal choice"}, true}, Open: true}
-	first := tester(func(c *ui.Context) {
-		ComboboxRoot(c, &stable, ComboboxRootProps[choice]{Items: items, Adapter: adapter}, func(b *ComboboxScope[choice]) {
-			b.Input(c, ComboboxInputProps{Label: "Stable equality"})
-			b.Content(c, ComboboxContentProps{}, func() {
-				b.List(c, ComboboxListProps{}, func() {
-					b.Collection(c, func(c *ui.Context, v choice, _ int) { b.Item(c, v, ComboboxItemProps{}, nil) })
+	stable := NewComboboxState(ComboboxState[choice]{Value: ComboboxSelection[choice]{choice{9, 1, "Equal choice"}, true}, Open: true})
+	first := tester(func() {
+		ComboboxRoot(stable, ComboboxRootProps[choice]{Items: items, Adapter: adapter}, func(b *ComboboxScope[choice]) {
+			b.Input(ComboboxInputProps{Label: "Stable equality"})
+			b.Content(ComboboxContentProps{}, func() {
+				b.List(ComboboxListProps{}, func() {
+					b.Collection(func(v choice, _ int) { b.Item(v, ComboboxItemProps{}, nil) })
 				})
 			})
 		})
@@ -318,8 +320,8 @@ func TestComboboxCompoundTypedControlledChangesAndCallbacks(t *testing.T) {
 	first.Advance(120 * time.Millisecond)
 	for range 3 {
 		first.Frame()
-		alpha, _ := first.AccessByRole(ui.RoleOption, "Alpha")
-		beta, _ := first.AccessByRole(ui.RoleOption, "Beta")
+		alpha, _ := first.AccessByRole(ui.RoleListItem, "Alpha")
+		beta, _ := first.AccessByRole(ui.RoleListItem, "Beta")
 		if !alpha.Selected || beta.Selected {
 			t.Fatalf("Equal selection did not follow source order: alpha%v beta%v", alpha.Selected, beta.Selected)
 		}
@@ -328,18 +330,18 @@ func TestComboboxCompoundTypedControlledChangesAndCallbacks(t *testing.T) {
 
 func TestComboboxCompoundGridNavigationAndNativeAccessibility(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
-		state := ComboboxState[string]{}
+		state := NewComboboxState(ComboboxState[string]{})
 		items := []string{"A", "B", "C", "D", "E"}
-		r := tester(func(c *ui.Context) {
-			ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Grid: true}, func(b *ComboboxScope[string]) {
-				b.Input(c, ComboboxInputProps{Label: "Grid"})
-				b.Content(c, ComboboxContentProps{}, func() {
-					b.List(c, ComboboxListProps{}, func() {
-						b.Row(c, 0, func() { b.Item(c, "A", ComboboxItemProps{}, nil); b.Item(c, "B", ComboboxItemProps{}, nil) })
-						b.Row(c, 1, func() {
-							b.Item(c, "C", ComboboxItemProps{}, nil)
-							b.Item(c, "D", ComboboxItemProps{Disabled: true}, nil)
-							b.Item(c, "E", ComboboxItemProps{}, nil)
+		r := tester(func() {
+			ComboboxRoot(state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Grid: true}, func(b *ComboboxScope[string]) {
+				b.Input(ComboboxInputProps{Label: "Grid"})
+				b.Content(ComboboxContentProps{}, func() {
+					b.List(ComboboxListProps{}, func() {
+						b.Row(0, func() { b.Item("A", ComboboxItemProps{}, nil); b.Item("B", ComboboxItemProps{}, nil) })
+						b.Row(1, func() {
+							b.Item("C", ComboboxItemProps{}, nil)
+							b.Item("D", ComboboxItemProps{Disabled: true}, nil)
+							b.Item("E", ComboboxItemProps{}, nil)
 						})
 					})
 				})
@@ -363,8 +365,8 @@ func TestComboboxCompoundGridNavigationAndNativeAccessibility(t *testing.T) {
 		r.Key(0, ui.KeyEnter)
 		r.Advance(120 * time.Millisecond)
 		r.Frame()
-		if state.Value != (ComboboxSelection[string]{"C", true}) {
-			t.Fatalf("grid chose %+v", state.Value)
+		if state.Peek().Value != (ComboboxSelection[string]{"C", true}) {
+			t.Fatalf("grid chose %+v", state.Peek().Value)
 		}
 	}
 }
@@ -372,23 +374,23 @@ func TestComboboxCompoundGridNavigationAndNativeAccessibility(t *testing.T) {
 func TestMultiComboboxGridFollowsRenderedColumns(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(direction.String(), func(t *testing.T) {
-			state := ComboboxState[string]{}
+			state := NewComboboxState(ComboboxState[string]{})
 			items := []string{"Unrendered", "Alpha", "Beta", "Gamma", "Delta", "Zeta", "Eta"}
-			r := tester(func(c *ui.Context) {
-				ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Multiple: true, Grid: true, GridColumns: 3, NoLoop: true}, func(b *ComboboxScope[string]) {
-					b.Input(c, ComboboxInputProps{Label: "Grid"})
-					b.Content(c, ComboboxContentProps{}, func() {
-						b.List(c, ComboboxListProps{}, func() {
-							b.Row(c, 0, func() {
-								b.Item(c, "Gamma", ComboboxItemProps{}, nil).Width(80)
-								b.Item(c, "Alpha", ComboboxItemProps{Disabled: true}, nil).Width(80)
-								b.Item(c, "Beta", ComboboxItemProps{}, nil).Width(80)
+			r := tester(func() {
+				ComboboxRoot(state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Multiple: true, Grid: true, GridColumns: 3, NoLoop: true}, func(b *ComboboxScope[string]) {
+					b.Input(ComboboxInputProps{Label: "Grid"})
+					b.Content(ComboboxContentProps{}, func() {
+						b.List(ComboboxListProps{}, func() {
+							b.Row(0, func() {
+								b.Item("Gamma", ComboboxItemProps{}, nil).Style(style.Width(80))
+								b.Item("Alpha", ComboboxItemProps{Disabled: true}, nil).Style(style.Width(80))
+								b.Item("Beta", ComboboxItemProps{}, nil).Style(style.Width(80))
 							})
-							b.Row(c, 100_000, func() {
-								b.Item(c, "Zeta", ComboboxItemProps{}, nil).Width(80)
-								b.Item(c, "Delta", ComboboxItemProps{}, nil).Width(80)
+							b.Row(100_000, func() {
+								b.Item("Zeta", ComboboxItemProps{}, nil).Style(style.Width(80))
+								b.Item("Delta", ComboboxItemProps{}, nil).Style(style.Width(80))
 							})
-							b.Row(c, 1_000_000, func() { b.Item(c, "Eta", ComboboxItemProps{}, nil).Width(80) })
+							b.Row(1_000_000, func() { b.Item("Eta", ComboboxItemProps{}, nil).Style(style.Width(80)) })
 						})
 					})
 				})
@@ -427,7 +429,7 @@ func TestMultiComboboxGridFollowsRenderedColumns(t *testing.T) {
 			r.Key(0, ui.KeyDown)
 			checkActive("Eta", 1_000_001, 1)
 			r.Key(0, ui.KeyEnter)
-			if len(state.Values) != 1 || state.Values[0] != "Eta" || !state.Open {
+			if len(state.Peek().Values) != 1 || state.Peek().Values[0] != "Eta" || !state.Peek().Open {
 				t.Fatalf("did not select the highlighted cell and leave the multi-select open: %+v", state)
 			}
 		})
@@ -439,41 +441,40 @@ func TestComboboxCompoundVirtualWindowRevealsNativeScrollAndFullPositions(t *tes
 	for i := range items {
 		items[i] = fmt.Sprintf("Item %03d", i)
 	}
-	state := ComboboxState[string]{Value: ComboboxSelection[string]{items[80], true}}
-	scroll := ui.ScrollState{}
+	state := NewComboboxState(ComboboxState[string]{Value: ComboboxSelection[string]{items[80], true}})
+	scroll := *ui.NewScrollState()
 	rendered := 0
 	revealed := -1
-	r := tester(func(c *ui.Context) {
-		ComboboxRoot(c, &state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Virtualized: true, Reveal: func(index int) { revealed = index; scroll.Y = float32(index * 32) }}, func(b *ComboboxScope[string]) {
-			b.Input(c, ComboboxInputProps{Label: "Window"})
-			b.Content(c, ComboboxContentProps{}, func() {
-				b.Empty(c, "Empty")
-				b.List(c, ComboboxListProps{Scroll: &scroll}, func() {
-					filtered := b.FilteredItems()
-					first := min(max(0, int(scroll.Y/32)-1), max(0, len(filtered)-1))
-					last := min(len(filtered), first+12)
-					rendered = last - first
-					ui.Box(c).Height(float32(first * 32)).FillWidth()
-					for _, v := range filtered[first:last] {
-						b.Item(c, v, ComboboxItemProps{}, nil)
-					}
-					ui.Box(c).Height(float32((len(filtered) - last) * 32)).FillWidth()
+	r := tester(func() {
+		ComboboxRoot(state, ComboboxRootProps[string]{Items: items, Adapter: ComboboxStringAdapter(), Virtualized: true, Reveal: func(index int) { revealed = index; scroll.ScrollTo(scroll.X(), float32(index*32)) }}, func(b *ComboboxScope[string]) {
+			b.Input(ComboboxInputProps{Label: "Window"})
+			b.Content(ComboboxContentProps{}, func() {
+				b.Empty("Empty")
+				b.List(ComboboxListProps{Scroll: &scroll}, func() {
+					first := func() int { return min(max(0, int(scroll.Y()/32)-1), max(0, len(b.FilteredItems())-12)) }
+					last := func() int { return min(len(b.FilteredItems()), first()+12) }
+					ui.Box().Style(style.Height(func() float32 { return float32(first() * 32) }), style.Width(style.Fill))
+					ui.For(func() []string { return b.FilteredItems()[first():last()] }, func(value string) string { return value }, func(value string) {
+						b.Item(value, ComboboxItemProps{}, nil).Style(style.Height(32))
+					})
+					ui.Box().Style(style.Height(func() float32 { return float32((len(b.FilteredItems()) - last()) * 32) }), style.Width(style.Fill))
+					ui.Watch(func() int { return last() - first() }, func(count, _ int) { rendered = count })
 				})
 			})
 		})
 	})
 	comboBehaviorOpen(t, r, "Window")
 	r.Frame()
-	n, ok := r.AccessByRole(ui.RoleOption, items[80])
-	if !ok || !n.Focused || n.Offscreen || n.PosInSet != 81 || n.SetSize != 100 || rendered >= 100 || revealed != 80 || scroll.Y <= 0 {
-		t.Fatalf("native window reveal=%d built=%d scroll=%g item=%+v", revealed, rendered, scroll.Y, n)
+	n, ok := r.AccessByRole(ui.RoleListItem, items[80])
+	if !ok || !n.Focused || n.Offscreen || n.PosInSet != 81 || n.SetSize != 100 || rendered >= 100 || revealed != 80 || scroll.Y() <= 0 {
+		t.Fatalf("native window reveal=%d built=%d scroll=%g item=%+v", revealed, rendered, scroll.Y(), n)
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if state.Value.Value != items[81] {
-		t.Fatalf("offscreen indexed selection=%+v", state.Value)
+	if state.Peek().Value.Value != items[81] {
+		t.Fatalf("offscreen indexed selection=%+v", state.Peek().Value)
 	}
 }
 
@@ -485,18 +486,16 @@ func comboCompoundAbs(v float32) float32 {
 }
 
 func TestComboboxCompoundManualItemsGroupsAndEmptyListLayers(t *testing.T) {
-	state := ComboboxState[string]{Open: true}
-	showBeta := true
-	r := tester(func(c *ui.Context) {
-		ComboboxRoot(c, &state, ComboboxRootProps[string]{Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
-			b.Input(c, ComboboxInputProps{Label: "Manual"})
-			b.Content(c, ComboboxContentProps{}, func() {
-				b.Empty(c, "Nothing here")
-				b.List(c, ComboboxListProps{}, func() {
-					b.Item(c, "Alpha", ComboboxItemProps{}, nil)
-					if showBeta {
-						b.Item(c, "Beta", ComboboxItemProps{}, nil)
-					}
+	state := NewComboboxState(ComboboxState[string]{Open: true})
+	showBeta := ui.NewSignal(true)
+	r := tester(func() {
+		ComboboxRoot(state, ComboboxRootProps[string]{Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
+			b.Input(ComboboxInputProps{Label: "Manual"})
+			b.Content(ComboboxContentProps{}, func() {
+				b.Empty("Nothing here")
+				b.List(ComboboxListProps{}, func() {
+					b.Item("Alpha", ComboboxItemProps{}, nil)
+					ui.Show(showBeta, func() { b.Item("Beta", ComboboxItemProps{}, nil) })
 				})
 			})
 		})
@@ -507,7 +506,7 @@ func TestComboboxCompoundManualItemsGroupsAndEmptyListLayers(t *testing.T) {
 		t.Fatal("first AX submission exposed Empty beside real manual items")
 	}
 	for index, label := range []string{"Alpha", "Beta"} {
-		item, exists := r.AccessByRole(ui.RoleOption, label)
+		item, exists := r.AccessByRole(ui.RoleListItem, label)
 		if !exists || item.PosInSet != index+1 || item.SetSize != 2 {
 			t.Fatalf("first AX submission %s position=%d size=%d", label, item.PosInSet, item.SetSize)
 		}
@@ -515,7 +514,7 @@ func TestComboboxCompoundManualItemsGroupsAndEmptyListLayers(t *testing.T) {
 	r.Key(0, ui.KeyEscape)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	state.Open = false
+	state.Update(func(next ComboboxState[string]) ComboboxState[string] { next.Open = false; return next })
 	r.Frame()
 	comboBehaviorOpen(t, r, "Manual")
 	r.Key(0, ui.KeyDown)
@@ -526,10 +525,10 @@ func TestComboboxCompoundManualItemsGroupsAndEmptyListLayers(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	if state.Value != (ComboboxSelection[string]{"Beta", true}) {
-		t.Fatalf("manual Item selection=%+v", state.Value)
+	if state.Peek().Value != (ComboboxSelection[string]{"Beta", true}) {
+		t.Fatalf("manual Item selection=%+v", state.Peek().Value)
 	}
-	showBeta = false
+	showBeta.Set(false)
 	comboBehaviorOpen(t, r, "Manual")
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyA)
@@ -539,29 +538,29 @@ func TestComboboxCompoundManualItemsGroupsAndEmptyListLayers(t *testing.T) {
 	if !ok {
 		t.Fatal("Empty sibling status missing")
 	}
-	list, ok := r.AccessByRole(ui.RoleListBox, "Manual options")
+	list, ok := r.AccessByRole(ui.RoleList, "Manual options")
 	if !ok || list.Bounds.H > 1 || status.Bounds.H <= 0 {
 		t.Fatalf("Empty/List did not have separate visible/empty layers: empty=%+v list=%+v", status.Bounds, list.Bounds)
 	}
-	if _, ok := r.AccessByRole(ui.RoleOption, "Beta"); ok {
+	if _, ok := r.AccessByRole(ui.RoleListItem, "Beta"); ok {
 		t.Fatal("removed manual Item remained rendered")
 	}
 
-	groupState := ComboboxState[string]{}
+	groupState := NewComboboxState(ComboboxState[string]{})
 	groups := []ComboboxGroupData[string]{{Key: "", Label: "Letters", Items: []string{"Alpha", "Beta"}}, {Key: "numbers", Label: "Numbers", Items: []string{"One", "Two"}}}
-	g := tester(func(c *ui.Context) {
-		ComboboxRoot(c, &groupState, ComboboxRootProps[string]{Groups: groups, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
-			b.Input(c, ComboboxInputProps{Label: "Groups"})
-			b.Content(c, ComboboxContentProps{}, func() {
-				b.Empty(c, "No groups")
-				b.List(c, ComboboxListProps{}, func() {
-					b.Groups(c, func(c *ui.Context, data ComboboxGroupData[string], index int) {
+	g := tester(func() {
+		ComboboxRoot(groupState, ComboboxRootProps[string]{Groups: groups, Adapter: ComboboxStringAdapter()}, func(b *ComboboxScope[string]) {
+			b.Input(ComboboxInputProps{Label: "Groups"})
+			b.Content(ComboboxContentProps{}, func() {
+				b.Empty("No groups")
+				b.List(ComboboxListProps{}, func() {
+					b.Groups(func(data ComboboxGroupData[string], index int) {
 						if index > 0 {
-							b.Separator(c)
+							b.Separator()
 						}
-						b.Group(c, data, func() {
-							b.Label(c, data.Label)
-							b.Collection(c, func(c *ui.Context, value string, _ int) { b.Item(c, value, ComboboxItemProps{}, nil) })
+						b.Group(data, func() {
+							b.Label(data.Label)
+							b.Collection(func(value string, _ int) { b.Item(value, ComboboxItemProps{}, nil) })
 						})
 					})
 				})

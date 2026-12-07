@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func paymentsAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func paymentsAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, name)
 	if !ok || a.Offscreen {
@@ -25,17 +26,17 @@ func paymentsAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.Ac
 }
 func paymentsClick(t *testing.T, r *ui.Tester, name string) {
 	t.Helper()
-	a, ok := r.Access(name)
+	a, ok := r.AccessNamed(name)
 	if !ok || a.Offscreen {
 		t.Fatal("missing payment action", name)
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 func paymentsFilter(t *testing.T, r *ui.Tester, text string) {
 	t.Helper()
 	a := paymentsAccess(t, r, ui.RoleTextField, "Filter payment emails")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Key(ui.Cmd, ui.KeyA)
 	if text == "" {
 		r.Key(0, ui.KeyBackspace)
@@ -100,20 +101,24 @@ func TestPaymentsPreviewSourceWorkflow(t *testing.T) {
 	p := &paymentsPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, show := false, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Column().Fill().Padding(24).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			if show {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another Gallery page")
-			}
+	native, dark, show := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		type options struct {
+			native, dark, show bool
+		}
+		ui.DynamicOn(func() options { return options{native.Get(), dark.Get(), show.Get()} }, func(o options) {
+			tokens := theme.Preset("blue", o.dark)
+			theme.Scope(tokens).Style(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(tokens.Background), s.TextColor(tokens.Foreground)).Children(func() {
+				if o.show {
+					p.view(h, o.native)
+				} else {
+					ui.Text("Another Gallery page")
+				}
+			})
 		})
-	}, 1040, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 1040, 900, ui.TesterOptions{ReduceMotion: true})
 	if p.table.PageSize != 10 || len(paymentsEmails(r)) != 5 || !paymentsAccess(t, r, ui.RoleButton, "Next payments page").Disabled || p.popupError != "" {
 		t.Fatal("source five-row/default ten-row page was changed or reported an inactive error")
 	}
@@ -131,7 +136,7 @@ func TestPaymentsPreviewSourceWorkflow(t *testing.T) {
 		t.Fatal("source email descending order/AX sort missing")
 	}
 	paymentsClick(t, r, "Sort payment emails")
-	paymentsChoose(t, r, b, native, "Payments page size", "2 per page (demo)")
+	paymentsChoose(t, r, b, native.Peek(), "Payments page size", "2 per page (demo)")
 	if p.table.PageSize != 2 || len(paymentsEmails(r)) != 2 || paymentsAccess(t, r, ui.RoleButton, "Next payments page").Disabled {
 		t.Fatal("explicit small demo page size did not enable actual paging")
 	}
@@ -182,35 +187,35 @@ func TestPaymentsPreviewSourceWorkflow(t *testing.T) {
 	// and successful status must come from the real asynchronous clipboard result.
 	r.SetClipboard("previous clipboard")
 	r.FailClipboard(errors.New("test clipboard refusal"))
-	paymentsChoose(t, r, b, native, "Payment actions m5gr84i9", "Copy payment ID")
+	paymentsChoose(t, r, b, native.Peek(), "Payment actions m5gr84i9", "Copy payment ID")
 	if r.Clipboard() != "previous clipboard" || p.copiedID != "" || !r.HasText("Could not copy payment ID m5gr84i9. Try again.") {
 		t.Fatal("failed payment copy reported success")
 	}
 	r.FailClipboard(nil)
-	paymentsChoose(t, r, b, native, "Payment actions m5gr84i9", "Copy payment ID")
+	paymentsChoose(t, r, b, native.Peek(), "Payment actions m5gr84i9", "Copy payment ID")
 	if r.Clipboard() != "m5gr84i9" || p.copiedID != "m5gr84i9" || !r.HasText("Copied payment ID m5gr84i9.") {
 		t.Fatal("row clipboard action copied wrong payment or bypassed acknowledgment")
 	}
-	paymentsChoose(t, r, b, native, "Payment actions m5gr84i9", "View payment details")
+	paymentsChoose(t, r, b, native.Peek(), "Payment actions m5gr84i9", "View payment details")
 	if p.detailID != "m5gr84i9" || !r.HasText("Payment details · m5gr84i9") {
 		t.Fatal("local row-details action targeted wrong record")
 	}
 	paymentsSnapshot(t, r, "payments-light")
-	native = true
+	native.Set(true)
 	r.Frame()
-	paymentsChoose(t, r, b, native, "Payment columns", "Amount")
+	paymentsChoose(t, r, b, native.Peek(), "Payment columns", "Amount")
 	if p.table.Hidden["amount"] {
 		t.Fatal("OS column menu did not restore column")
 	}
-	paymentsChoose(t, r, b, native, "Payments page size", "5 per page")
+	paymentsChoose(t, r, b, native.Peek(), "Payments page size", "5 per page")
 	if p.table.Page != 0 || p.table.PageSize != 5 || len(paymentsEmails(r)) != 5 || p.table.Selection.Len() != 2 {
 		t.Fatal("page-size change reset selection or failed to clamp page")
 	}
-	dark = true
+	dark.Set(true)
 	r.SetDirection(ui.RightToLeft)
 	r.Frame()
 	paymentsSnapshot(t, r, "payments-dark-rtl")
-	action, ok := r.Access("Payment actions 3u1reuv4")
+	action, ok := r.AccessNamed("Payment actions 3u1reuv4")
 	if !ok {
 		t.Fatal("missing native payment row action")
 	}
@@ -227,11 +232,11 @@ func TestPaymentsPreviewSourceWorkflow(t *testing.T) {
 		t.Fatal("empty-state span/header/pager invalid")
 	}
 	paymentsFilter(t, r, "")
-	show = false
+	show.Set(false)
 	r.Frame()
-	show = true
+	show.Set(true)
 	r.Frame()
-	if p.table.PageSize != 5 || p.table.Sort.Column != "email" || p.table.Sort.Descending || p.table.Selection.Len() != 2 || p.copiedID != "m5gr84i9" || len(paymentsEmails(r)) != 5 {
+	if p.table.PageSize != 5 || signalField(&p.table.Sort).Peek().Column != "email" || signalField(&p.table.Sort).Peek().Descending || p.table.Selection.Len() != 2 || p.copiedID != "m5gr84i9" || len(paymentsEmails(r)) != 5 {
 		t.Fatal("page remount lost app-owned filter/sort/selection/copy state")
 	}
 	paymentsAccess(t, r, ui.RoleTable, "Recent payments")

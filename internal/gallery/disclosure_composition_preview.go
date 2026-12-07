@@ -3,6 +3,7 @@ package gallery
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -16,14 +17,15 @@ import (
 // Only application values survive configuration/page changes. All native
 // elements, disclosure scopes and builders belong to the current frame.
 type disclosureCompositionPreviewState struct {
-	ready, native                        bool
-	recipe, language, action, popupError string
-	accordionRecipe, collapsibleRecipe   string
-	opens                                map[string]*bool
-	accordionKeys                        map[string]*[]string
-	radius                               [4]string
-	radiusHandles                        [4]ui.Handle
-	treeTab, selectedFile                string
+	sourceRecipePicker
+	action                             *ui.Signal[string]
+	accordionRecipe, collapsibleRecipe string
+	opens                              map[string]*ui.Signal[bool]
+	accordionKeys                      map[string]*ui.Signal[[]string]
+	radius                             [4]*ui.Signal[string]
+	radiusEditors                      [4]*ui.TextInputElement
+	treeTab                            *ui.Signal[string]
+	selectedFile                       string
 }
 
 var disclosureCompositionRecipes = []control.Option{
@@ -46,195 +48,179 @@ var disclosureCompositionRecipes = []control.Option{
 	{Value: "create-disabled", Label: "Create: Disabled accordion"},
 }
 
-func (p *disclosureCompositionPreviewState) initialize(native bool) {
-	if p.ready {
+func (p *disclosureCompositionPreviewState) initialize() {
+	if p.opens != nil {
 		return
 	}
-	p.ready, p.native, p.recipe, p.language, p.treeTab = true, native, "settings", "ar", "explorer"
+	p.recipe, p.language, p.treeTab, p.action = ui.NewSignal("settings"), ui.NewSignal("ar"), ui.NewSignal("explorer"), ui.NewSignal("")
+	p.translated = func(recipe string) bool { return strings.HasSuffix(recipe, "-rtl") }
 	p.accordionRecipe, p.collapsibleRecipe = "accordion-demo", "settings"
-	p.opens = map[string]*bool{}
-	p.accordionKeys = map[string]*[]string{}
-	p.radius = [4]string{"0", "0", "0", "0"}
-}
-
-func (p *disclosureCompositionPreviewState) showFamily(accordion, native bool) {
-	p.initialize(native)
-	if accordion {
-		p.recipe = p.accordionRecipe
-	} else {
-		p.recipe = p.collapsibleRecipe
+	p.opens = map[string]*ui.Signal[bool]{}
+	p.accordionKeys = map[string]*ui.Signal[[]string]{}
+	for i := range p.radius {
+		p.radius[i] = ui.NewSignal("0")
 	}
 }
 
-func (p *disclosureCompositionPreviewState) open(key string, initial bool) *bool {
+func (p *disclosureCompositionPreviewState) showFamily(accordion bool) {
+	p.initialize()
+	if accordion {
+		p.recipe.Set(p.accordionRecipe)
+	} else {
+		p.recipe.Set(p.collapsibleRecipe)
+	}
+}
+
+func (p *disclosureCompositionPreviewState) open(key string, initial bool) *ui.Signal[bool] {
 	if v := p.opens[key]; v != nil {
 		return v
 	}
 	v := initial
-	p.opens[key] = &v
-	return &v
+	signal := ui.NewSignal(v)
+	p.opens[key] = signal
+	return signal
 }
 
-func (p *disclosureCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) ui.Element {
-	if native {
-		return desktop.NativeSelect(c, value, props)
-	}
-	e, err := desktop.Select(c, h, key, value, props)
-	if err != nil {
-		p.popupError = err.Error()
-	}
-	return e
-}
-
-func (p *disclosureCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		p.native, p.popupError = native, ""
-		if h != nil {
-			h.Close("disclosure-composition-recipe")
-			h.Close("disclosure-composition-language")
+func (p *disclosureCompositionPreviewState) view(h *desktop.Host, native bool) {
+	p.initialize()
+	ui.Watch(p.recipe.Get, func(recipe, _ string) {
+		if strings.HasPrefix(recipe, "accordion-") || strings.HasPrefix(recipe, "create-") {
+			p.accordionRecipe = recipe
+		} else {
+			p.collapsibleRecipe = recipe
 		}
-	}
-	display.CardWith(c, display.CardProps{Label: tr(c, "Disclosure compositions"), Size: display.CardSmall}, display.CardSlots{
-		Title: tr(c, "Disclosure compositions"), Description: tr(c, "Independent triggers, persistent drafts and source question groups."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "disclosure-composition-recipe", &p.recipe, control.SelectProps{Label: tr(child, "Disclosure configuration"), Options: localizedOptions(child, disclosureCompositionRecipes)})
-			if strings.HasPrefix(p.recipe, "accordion-") || strings.HasPrefix(p.recipe, "create-") {
-				p.accordionRecipe = p.recipe
-			} else {
-				p.collapsibleRecipe = p.recipe
-			}
-			if strings.HasSuffix(p.recipe, "-rtl") {
-				p.choose(child, h, native, "disclosure-composition-language", &p.language, control.SelectProps{Label: tr(child, "Disclosure language"), Options: localizedOptions(child, []control.Option{{Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}, {Value: "en", Label: "English"}})})
-			}
-			ui.Column(child).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() {
-				p.draw(child.Key("disclosure-source:" + p.recipe))
+	})
+	display.CardWith(display.CardProps{Label: tr("Disclosure compositions"), Size: display.CardSmall}, display.CardSlots{
+		Title: tr("Disclosure compositions"), Description: tr("Independent triggers, persistent drafts and source question groups."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "disclosure-composition", "Disclosure configuration", "Disclosure language", disclosureCompositionRecipes, func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center)).Children(p.draw)
 			})
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-			}
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-			}
+			label := func() string { return tr(p.action.Get()) }
+			ui.Show(func() bool { return p.action.Get() != "" }, func() {
+				ui.Text(label).Style(style.FontSize(13)).Role(ui.RoleStatus).Label(label)
+			})
 		},
 	})
 }
 
-func (p *disclosureCompositionPreviewState) draw(c *ui.Context) {
-	switch p.recipe {
+func (p *disclosureCompositionPreviewState) draw() {
+	switch signalField(&p.recipe).Get() {
 	case "settings":
-		p.settings(c)
+		p.settings()
 	case "tree":
-		p.fileTree(c)
+		p.fileTree()
 	case "order", "collapsible-rtl":
-		p.order(c)
+		p.order()
 	case "product":
-		p.product(c)
+		p.product()
 	default:
-		p.accordion(c)
+		p.accordion()
 	}
 }
 
-func disclosureIcon(c *ui.Context, icon *ui.SVG, size float32) ui.Element {
-	return material.Icon(c, icon, material.Props{Size: size}).Shrink(0).AccessHidden(true).IgnoreInput(true)
+func disclosureIcon(icon *ui.SVG, size float32) ui.Element {
+	return material.Icon(icon, material.Props{Size: size}).Style(style.NoShrink(true)).AccessHidden(true).IgnoreInput(true)
 }
 
-func (p *disclosureCompositionPreviewState) settings(c *ui.Context) {
+func (p *disclosureCompositionPreviewState) settings() {
 	open := p.open("settings", false)
-	display.CardWith(c, display.CardProps{Label: tr(c, "Radius settings card"), Size: display.CardSmall}, display.CardSlots{
-		Title: tr(c, "Radius"), Description: tr(c, "Set the corner radius of the element."),
-		Content: func(child *ui.Context) {
-			display.CollapsibleRoot(child, open, display.CollapsibleRootProps{Label: tr(child, "Radius settings")}, func(s *display.CollapsibleScope) {
-				ui.Column(child).Grid().Columns(2).Grow(1).MinWidth(0).Gap(8).Children(func() {
+	display.CardWith(display.CardProps{Label: tr("Radius settings card"), Size: display.CardSmall}, display.CardSlots{
+		Title: tr("Radius"), Description: tr("Set the corner radius of the element."),
+		Content: func() {
+
+			display.CollapsibleRoot(open, display.CollapsibleRootProps{Label: tr("Radius settings")}, func(s *display.CollapsibleScope) {
+				ui.Column().Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
 					for i, label := range []string{"Radius X", "Radius Y"} {
-						control.Input(child.Key(label), &p.radius[i], control.InputProps{Label: tr(child, label), Placeholder: "0", Handle: &p.radiusHandles[i]}).FillWidth().MinWidth(0)
+						control.Input(signalField(&p.radius[i]), control.InputProps{Label: tr(label), Placeholder: "0", Editor: &p.radiusEditors[i]}).Key(label).Style(style.Width(style.Fill), style.MinWidth(0))
 					}
 					// This panel is declared before the independent trigger. It shares
 					// the two-column input grid without turning an editor into a button.
-					parts := s.Content(child, display.CollapsibleContentProps{Label: tr(child, "Additional radius values"), MountClosed: true}, func(panel *ui.Context) {
+					parts := s.Content(display.CollapsibleContentProps{Label: tr("Additional radius values"), MountClosed: true}, func() {
+
 						for i, label := range []string{"Expanded Radius X", "Expanded Radius Y"} {
-							control.Input(panel.Key(label), &p.radius[i+2], control.InputProps{Label: tr(panel, label), Placeholder: "0", Handle: &p.radiusHandles[i+2]}).FillWidth().MinWidth(0)
+							control.Input(signalField(&p.radius[i+2]), control.InputProps{Label: tr(label), Placeholder: "0", Editor: &p.radiusEditors[i+2]}).Key(label).Style(style.Width(style.Fill), style.MinWidth(0))
 						}
 					})
-					parts.Root.ColumnSpan(2)
-					parts.Content.Grid().Columns(2).Gap(8)
+					parts.Root.Style(style.ColumnSpan(2))
+					parts.Content.Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(8))
 				})
-				s.Trigger(child, display.CollapsibleTriggerProps{Label: tr(child, "Expand radius settings"), Style: func(tr ui.Element) {
-					control.StyleButton(child, tr, "", control.ButtonProps{Variant: control.Outline, Size: control.Icon})
-				}}, func(current *ui.Context) {
-					icon := outlined.OpenInFull()
-					if s.Open() {
-						icon = outlined.CloseFullscreen()
-					}
-					disclosureIcon(current, icon, 16)
+				s.Trigger(display.CollapsibleTriggerProps{Label: tr("Expand radius settings"), Style: func(tr ui.Element) {
+					control.StyleButton(tr, "", control.ButtonProps{Variant: control.Outline, Size: control.Icon})
+				}}, func() {
+					ui.DynamicOn(s.Open, func(expanded bool) {
+						icon := outlined.OpenInFull()
+						if expanded {
+							icon = outlined.CloseFullscreen()
+						}
+						disclosureIcon(icon, 16)
+					})
 				})
-			}).Row().AlignItems(ui.Start).Gap(8)
+			}).Style(style.Direction(style.Horizontal), style.Align(style.Start), style.Gap(8))
 		},
-	}).MaxWidth(320)
+	}).Style(style.MaxWidth(320))
 }
 
-func (p *disclosureCompositionPreviewState) product(c *ui.Context) {
+func (p *disclosureCompositionPreviewState) product() {
 	open := p.open("product", false)
-	display.CardWith(c, display.CardProps{Label: tr(c, "Product details card")}, display.CardSlots{Content: func(child *ui.Context) {
-		t := theme.TokensOf(child)
-		root := display.CollapsibleRoot(child, open, display.CollapsibleRootProps{Label: tr(child, "Product details")}, func(s *display.CollapsibleScope) {
-			s.Trigger(child, display.CollapsibleTriggerProps{Label: tr(child, "Product details"), Style: func(tr ui.Element) {
-				control.StyleButton(child, tr, "", control.ButtonProps{Variant: control.Ghost}).FillWidth().Justify(ui.Start)
-			}}, func(current *ui.Context) {
-				ui.Text(current, tr(current, "Product details")).Grow(1)
-				disclosureIcon(current, outlined.KeyboardArrowDown(), 16).Rotate(180 * s.Progress())
+	display.CardWith(display.CardProps{Label: tr("Product details card")}, display.CardSlots{Content: func() {
+		t := theme.TokensOf()
+		root := display.CollapsibleRoot(open, display.CollapsibleRootProps{Label: tr("Product details")}, func(s *display.CollapsibleScope) {
+			s.Trigger(display.CollapsibleTriggerProps{Label: tr("Product details"), Style: func(tr ui.Element) {
+				control.StyleButton(tr, "", control.ButtonProps{Variant: control.Ghost}).Style(style.Width(style.Fill), style.Justify(style.Start))
+			}}, func() {
+				ui.Text(tr("Product details")).Style(style.Grow(1))
+				disclosureIcon(outlined.KeyboardArrowDown(), 16).Style(style.Rotate(func() float64 { return float64(180 * s.Progress()) }))
 			})
-			parts := s.Content(child, display.CollapsibleContentProps{}, func(panel *ui.Context) {
-				ui.Text(panel, tr(panel, "This panel can be expanded or collapsed to reveal additional content.")).FontSize(14).LineHeight(1.5)
-				if control.Button(panel, tr(panel, "Learn More"), control.ButtonProps{Size: control.ExtraSmall}).Clicked() {
-					p.action = "Local product details preview"
-				}
+			parts := s.Content(display.CollapsibleContentProps{}, func() {
+				ui.Text(tr("This panel can be expanded or collapsed to reveal additional content.")).Style(style.FontSize(14), style.LineHeight(1.5))
+				control.Button(tr("Learn More"), control.ButtonProps{Size: control.ExtraSmall}).OnClick(func() {
+					p.action.Set("Local product details preview")
+				})
 			})
-			parts.Content.Padding(0, 10, 10, 10).Gap(8).AlignItems(ui.Start)
+			parts.Content.Style(style.Padding(0, 10, 10, 10), style.Gap(8), style.Align(style.Start))
 		})
-		root.Radius(t.RadiusMD())
-		if *open {
-			root.Background(t.Muted)
-		}
-	}}).MaxWidth(384)
+		root.Style(style.Radius(t.RadiusMD()), style.When(open, style.Background(t.Muted)))
+	}}).Style(style.MaxWidth(384))
 }
 
 type disclosureOrderWords struct{ order, status, shipped, shipping, address, items, description string }
 
-func (p *disclosureCompositionPreviewState) order(c *ui.Context) {
+func (p *disclosureCompositionPreviewState) order() {
+	c := ui.Current()
 	w := disclosureOrderWords{"Order #4189", "Status", "Shipped", "Shipping address", "100 Market St, San Francisco", "Items", "2x Studio Headphones"}
 	direction := c.Direction()
-	if p.recipe == "collapsible-rtl" {
-		direction = childDirection(p.language)
-		if p.language == "ar" {
+	if signalField(&p.recipe).Get() == "collapsible-rtl" {
+		direction = childDirection(signalField(&p.language).Get())
+		if signalField(&p.language).Get() == "ar" {
 			w = disclosureOrderWords{"الطلب #4189", "الحالة", "تم الشحن", "عنوان الشحن", "100 Market St, San Francisco", "العناصر", "2x سماعات الاستوديو"}
-		} else if p.language == "he" {
+		} else if signalField(&p.language).Get() == "he" {
 			w = disclosureOrderWords{"הזמנה #4189", "סטטוס", "נשלח", "כתובת משלוח", "100 Market St, San Francisco", "פריטים", "2x אוזניות סטודיו"}
 		}
 	}
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(350).Direction(direction).Children(func() {
-		t := theme.TokensOf(c)
-		display.CollapsibleRoot(c, p.open(p.recipe, false), display.CollapsibleRootProps{Label: tr(c, w.order)}, func(s *display.CollapsibleScope) {
-			ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Gap(16).PaddingX(16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, w.order).FontSize(14).FontWeight(600)
-				s.Trigger(c, display.CollapsibleTriggerProps{Label: tr(c, "Toggle order details"), Style: func(tr ui.Element) {
-					control.StyleButton(c, tr, "", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall})
-				}}, func(current *ui.Context) { disclosureIcon(current, outlined.UnfoldMore(), 16) })
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(350)).Direction(direction).Children(func() {
+		t := theme.TokensOf()
+		display.CollapsibleRoot(p.open(signalField(&p.recipe).Get(), false), display.CollapsibleRootProps{Label: tr(w.order)}, func(s *display.CollapsibleScope) {
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(0, 16, 0, 16), style.Align(style.Center)).Children(func() {
+				ui.Text(w.order).Style(style.FontSize(14), style.FontWeight(600))
+				s.Trigger(display.CollapsibleTriggerProps{Label: tr("Toggle order details"), Style: func(tr ui.Element) {
+					control.StyleButton(tr, "", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall})
+				}}, func() { disclosureIcon(outlined.UnfoldMore(), 16) })
 			})
-			ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Gap(8).Radius(t.RadiusMD()).Border(1, t.Border).Padding(8, 16).Children(func() {
-				ui.Text(c, tr(c, w.status)).FontSize(14).TextColor(t.MutedForeground)
-				ui.Text(c, w.shipped).FontSize(14).FontWeight(500)
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween), style.Gap(8), style.Radius(t.RadiusMD()), style.BorderWidth(1), style.BorderColor(t.Border), style.Padding(8, 16)).Children(func() {
+				ui.Text(tr(w.status)).Style(style.FontSize(14), style.TextColor(t.MutedForeground))
+				ui.Text(w.shipped).Style(style.FontSize(14), style.FontWeight(500))
 			})
-			parts := s.Content(c, display.CollapsibleContentProps{Label: tr(c, "Order detail content")}, func(panel *ui.Context) {
+			parts := s.Content(display.CollapsibleContentProps{Label: tr("Order detail content")}, func() {
 				for _, row := range [][2]string{{w.shipping, w.address}, {w.items, w.description}} {
-					ui.Column(panel).FillWidth().Radius(t.RadiusMD()).Border(1, t.Border).Padding(8, 16).Children(func() {
-						ui.Text(panel, row[0]).FontSize(14).FontWeight(500)
-						ui.Text(panel, row[1]).FontSize(14).TextColor(t.MutedForeground)
+					ui.Column().Style(style.Width(style.Fill), style.Radius(t.RadiusMD()), style.BorderWidth(1), style.BorderColor(t.Border), style.Padding(8, 16)).Children(func() {
+						ui.Text(row[0]).Style(style.FontSize(14), style.FontWeight(500))
+						ui.Text(row[1]).Style(style.FontSize(14), style.TextColor(t.MutedForeground))
 					})
 				}
 			})
-			parts.Content.Gap(8)
-		}).Gap(8)
+			parts.Content.Style(style.Gap(8))
+		}).Style(style.Gap(8))
 	})
 }
 
@@ -252,49 +238,52 @@ var disclosureFiles = []disclosureTreeNode{
 	{name: "app.tsx"}, {name: "layout.tsx"}, {name: "globals.css"}, {name: "package.json"}, {name: "tsconfig.json"}, {name: "README.md"}, {name: ".gitignore"},
 }
 
-func (p *disclosureCompositionPreviewState) fileTree(c *ui.Context) {
-	display.CardWith(c, display.CardProps{Label: tr(c, "Source file explorer"), Size: display.CardSmall, Spacing: 16}, display.CardSlots{
-		Header: func(current *ui.Context) {
-			navigation.TabsRoot(current, &p.treeTab, navigation.TabsRootProps{Label: tr(current, "Explorer view")}, func(child *ui.Context) {
-				navigation.TabsList(child, navigation.TabsListProps{}, func(list *ui.Context) {
-					navigation.TabsTrigger(list, "explorer", navigation.TabsTriggerProps{Label: tr(list, "Explorer")}).Grow(1)
-					navigation.TabsTrigger(list, "settings", navigation.TabsTriggerProps{Label: tr(list, "Outline")}).Grow(1)
-				}).FillWidth()
-			}).FillWidth()
+func (p *disclosureCompositionPreviewState) fileTree() {
+	display.CardWith(display.CardProps{Label: tr("Source file explorer"), Size: display.CardSmall, Spacing: 16}, display.CardSlots{
+		Header: func() {
+			navigation.TabsRoot(signalField(&p.treeTab), navigation.TabsRootProps{Label: tr("Explorer view")}, func() {
+				navigation.TabsList(navigation.TabsListProps{}, func() {
+					navigation.TabsTrigger("explorer", navigation.TabsTriggerProps{Label: tr("Explorer")}).Style(style.Grow(1))
+					navigation.TabsTrigger("settings", navigation.TabsTriggerProps{Label: tr("Outline")}).Style(style.Grow(1))
+				}).Style(style.Width(style.Fill))
+			}).Style(style.Width(style.Fill))
 		},
-		Content: func(current *ui.Context) { p.tree(current, "", disclosureFiles) },
-	}).MaxWidth(256).Gap(8)
+		Content: func() { p.tree("", disclosureFiles) },
+	}).Style(style.MaxWidth(256), style.Gap(8))
 }
 
-func (p *disclosureCompositionPreviewState) tree(c *ui.Context, parent string, nodes []disclosureTreeNode) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
+func (p *disclosureCompositionPreviewState) tree(parent string, nodes []disclosureTreeNode) {
+
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(4)).Children(func() {
 		for _, node := range nodes {
 			path := node.name
 			if parent != "" {
 				path = parent + "/" + node.name
 			}
 			if node.children == nil {
-				control.Button(c.Key(path), node.name, control.ButtonProps{Label: tr(c, "Open ") + path, Variant: control.Link, Size: control.Small, Icon: outlined.Description()}).FillWidth().Justify(ui.Start).Gap(8).TextColor(theme.TokensOf(c).Foreground).OnClick(func() {
-					p.selectedFile, p.action = path, "Local file preview: "+path
+				control.Button(node.name, control.ButtonProps{Label: tr("Open ") + path, Variant: control.Link, Size: control.Small, Icon: outlined.Description()}).Key(path).Style(style.Width(style.Fill), style.Justify(style.Start), style.Gap(8), style.TextColor(theme.TokensOf().Foreground)).OnClick(func() {
+					p.selectedFile = path
+					p.action.Set("Local file preview: " + path)
 				})
 				continue
 			}
-			display.CollapsibleRoot(c.Key(path), p.open("tree:"+path, false), display.CollapsibleRootProps{Label: tr(c, "Folder ") + path}, func(s *display.CollapsibleScope) {
-				s.Trigger(c, display.CollapsibleTriggerProps{Label: tr(c, "Folder ") + path, Style: func(tr ui.Element) {
-					control.StyleButton(c, tr, "", control.ButtonProps{Variant: control.Ghost, Size: control.Small}).FillWidth().Justify(ui.Start).Gap(8)
-				}}, func(current *ui.Context) {
-					icon := disclosureIcon(current, outlined.ChevronRight(), 16)
+			display.CollapsibleRoot(p.open("tree:"+path, false), display.CollapsibleRootProps{Label: tr("Folder ") + path}, func(s *display.CollapsibleScope) {
+				s.Trigger(display.CollapsibleTriggerProps{Label: tr("Folder ") + path, Style: func(tr ui.Element) {
+					control.StyleButton(tr, "", control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Style(style.Width(style.Fill), style.Justify(style.Start), style.Gap(8))
+				}}, func() {
+					current := ui.Current()
+					icon := disclosureIcon(outlined.ChevronRight(), 16)
 					if current.Direction() == ui.RightToLeft {
-						icon.Rotate(180 - 90*s.Progress())
+						icon.Style(style.Rotate(func() float64 { return float64(180 - 90*s.Progress()) }))
 					} else {
-						icon.Rotate(90 * s.Progress())
+						icon.Style(style.Rotate(func() float64 { return float64(90 * s.Progress()) }))
 					}
-					disclosureIcon(current, outlined.Folder(), 16)
-					ui.Text(current, node.name).MinWidth(0)
+					disclosureIcon(outlined.Folder(), 16)
+					ui.Text(node.name).Style(style.MinWidth(0))
 				})
-				parts := s.Content(c, display.CollapsibleContentProps{}, func(current *ui.Context) { p.tree(current, path, node.children) })
-				parts.Root.Margin(4, 0, 0, 0).PaddingStart(20)
-			})
+				parts := s.Content(display.CollapsibleContentProps{}, func() { p.tree(path, node.children) })
+				parts.Root.Style(style.Margin(4, 0, 0, 0), style.PaddingStart(20))
+			}).Key(path)
 		}
 	})
 }
@@ -305,13 +294,14 @@ type disclosureQuestion struct {
 	disabled, annualLink, plansButton bool
 }
 
-func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
-	recipe := p.recipe
+func (p *disclosureCompositionPreviewState) accordion() {
+	c := ui.Current()
+	recipe := signalField(&p.recipe).Get()
 	questions := disclosureQuestions[recipe]
 	direction := c.Direction()
 	if recipe == "accordion-rtl" {
-		questions = disclosureTranslations[p.language]
-		direction = childDirection(p.language)
+		questions = disclosureTranslations[signalField(&p.language).Get()]
+		direction = childDirection(signalField(&p.language).Get())
 	}
 	openKeys := p.accordionKeys[recipe]
 	if openKeys == nil {
@@ -320,7 +310,7 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 		if initial != "" {
 			keys = []string{initial}
 		}
-		openKeys = &keys
+		openKeys = newSignalValue(keys)
 		p.accordionKeys[recipe] = openKeys
 	}
 	width := float32(512)
@@ -329,63 +319,62 @@ func (p *disclosureCompositionPreviewState) accordion(c *ui.Context) {
 	} else if recipe == "accordion-rtl" {
 		width = 448
 	}
-	build := func(current *ui.Context) {
-		t := theme.TokensOf(current)
+	build := func() {
+
+		t := theme.TokensOf()
 		props := display.AccordionProps{OpenKeys: openKeys, Single: recipe != "accordion-multiple" && recipe != "create-multiple" && recipe != "create-card", Bordered: recipe == "create-borders", TabOnly: true}
 		for _, question := range questions {
-			props.Items = append(props.Items, display.AccordionItem{Key: question.key, Title: tr(current, question.title), Disabled: question.disabled, Content: func() {
-				ui.Column(current).FillWidth().Gap(16).Children(func() {
+			props.Items = append(props.Items, display.AccordionItem{Key: question.key, Title: tr(question.title), Disabled: question.disabled, Content: func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
 					for index, paragraph := range question.paragraphs {
 						if question.annualLink && index == 1 {
-							ui.RichText(current).FillWidth().Children(func() {
-								ui.Link(current, tr(current, "Annual billing is available"), "").
-									TextColor(t.Foreground).Underline().UnderlineOffset(3).
-									OnClick(func() { p.action = "Local annual-billing information" })
-								ui.Text(current, strings.TrimPrefix(paragraph, "Annual billing is available"))
-							})
+							ui.RichText(func() {
+								ui.Link(tr("Annual billing is available"), "").
+									Style(style.TextColor(t.Foreground), style.Underline(true), style.UnderlineOffset(3)).
+									OnClick(func() { p.action.Set("Local annual-billing information") })
+								ui.Text(strings.TrimPrefix(paragraph, "Annual billing is available"))
+							}).Style(style.Width(style.Fill))
 						} else {
-							ui.Text(current, paragraph)
+							ui.Text(paragraph)
 						}
 					}
 					if question.plansButton {
-						if control.Button(current, tr(current, "View plans"), control.ButtonProps{Size: control.Small, Icon: outlined.NorthEast()}).AlignSelf(ui.Start).Clicked() {
-							p.action = "Local subscription-plan preview"
-						}
+						control.Button(tr("View plans"), control.ButtonProps{Size: control.Small, Icon: outlined.NorthEast()}).Style(style.AlignSelf(style.Start)).OnClick(func() {
+							p.action.Set("Local subscription-plan preview")
+						})
 					}
 				})
 			}})
 		}
 		if recipe == "accordion-borders" || recipe == "create-disabled" {
-			props.StyleItem = func(_ *ui.Context, parts display.AccordionItemParts) {
-				parts.Trigger.PaddingX(16)
+			props.StyleItem = func(parts display.AccordionItemParts) {
+				parts.Trigger.Style(style.Padding(0, 16, 0, 16))
 				if parts.Content.Valid() {
-					parts.Content.PaddingX(16)
+					parts.Content.Style(style.Padding(0, 16, 0, 16))
 				}
 				if recipe == "create-disabled" {
-					parts.Root.Padding(4)
-					if parts.Open {
-						parts.Root.Background(t.Muted.Alpha(.5))
-					}
+					parts.Root.Style(style.Padding(4))
+					parts.Root.Style(style.When(parts.Open, style.Background(t.Muted.Alpha(.5))))
 				}
 			}
 		}
-		root := display.Accordion(current.Key(recipe), props).FillWidth().MinWidth(0)
+		root := display.Accordion(props).Key(recipe).Style(style.Width(style.Fill), style.MinWidth(0))
 		if recipe == "accordion-borders" || recipe == "create-disabled" {
-			root.Border(1, t.Border).Radius(t.RadiusLG()).Clip()
+			root.Style(style.BorderWidth(1), style.BorderColor(t.Border), style.Radius(t.RadiusLG()), style.Overflow(style.Clip))
 		}
 	}
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(width).Direction(direction).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(width)).Direction(direction).Children(func() {
 		if recipe == "accordion-card" || recipe == "create-card" {
 			description := "Common questions about your account, plans, payments and cancellations."
 			if recipe == "create-card" {
 				description = "Common questions about your account, plans, and payments"
 			}
-			card := display.CardWith(c, display.CardProps{Label: tr(c, "Subscription & Billing")}, display.CardSlots{Title: tr(c, "Subscription & Billing"), Description: tr(c, description), Content: build})
+			card := display.CardWith(display.CardProps{Label: tr("Subscription & Billing")}, display.CardSlots{Title: tr("Subscription & Billing"), Description: tr(description), Content: build})
 			if recipe == "create-card" {
-				card.Gap(16)
+				card.Style(style.Gap(16))
 			}
 		} else {
-			build(c)
+			build()
 		}
 	})
 }

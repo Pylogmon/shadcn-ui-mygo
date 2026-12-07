@@ -81,8 +81,8 @@ type CarouselSlideGroup struct {
 // Configure clones Handle values. Props may refer to Handles bound during the
 // same build; those are resolved after Children and never retained as pointers.
 type CarouselNodes struct {
-	Container *ui.Handle
-	Slides    *[]ui.Handle
+	Container *ui.Element
+	Slides    *[]ui.Element
 }
 
 type CarouselEnvironment struct {
@@ -336,15 +336,15 @@ type CarouselResolvedOptions struct {
 	Active, Loop                                    bool
 	WatchDrag, WatchResize, WatchSlides, WatchFocus bool
 	InViewThreshold                                 []float64
-	Container                                       ui.Handle
+	Container                                       ui.Element
 	HasContainer, HasSlides                         bool
-	Slides                                          []ui.Handle
+	Slides                                          []ui.Element
 	Duration, DragThreshold                         float64
 	DragFree, SkipSnaps                             bool
 }
 
 func carouselResolveOptions(o CarouselOptions, env CarouselEnvironment) CarouselResolvedOptions {
-	resolved := CarouselResolvedOptions{Active: true, WatchDrag: true, WatchResize: true, WatchSlides: true, WatchFocus: true, SlidesToScroll: CarouselSlideGroup{Count: 1}, InViewThreshold: []float64{0}, Duration: 25, DragThreshold: 10}
+	resolved := CarouselResolvedOptions{Direction: env.Direction, Active: true, WatchDrag: true, WatchResize: true, WatchSlides: true, WatchFocus: true, SlidesToScroll: CarouselSlideGroup{Count: 1}, InViewThreshold: []float64{0}, Duration: 25, DragThreshold: 10}
 	apply := func(p CarouselOptions) {
 		if p.Align != nil {
 			resolved.Align = *p.Align
@@ -430,10 +430,12 @@ type CarouselPointerEvent struct {
 	Pressure       float32
 }
 type CarouselResizeEvent struct{ Previous, Current []ui.Rect }
-type CarouselSlidesEvent struct{ Previous, Current []ui.Handle }
+
+type CarouselSlidesEvent struct{ Previous, Current []ui.Element }
+
 type CarouselFocusEvent struct {
 	Slide  int
-	Handle ui.Handle
+	Handle ui.Element
 	ViaTab bool
 	Time   time.Time
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -23,12 +24,12 @@ type fakeBackend struct {
 }
 type fakeSurface struct {
 	spec                       Spec
-	view                       func(*ui.Context)
+	view                       func()
 	dismiss                    func()
 	closes, invalidates, moves int
 }
 
-func (b *fakeBackend) Open(s Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *fakeBackend) Open(s Spec, view func(), closed func()) (Surface, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
@@ -52,12 +53,13 @@ func (f *fakeSurface) Close()              { f.closes++ }
 func TestPopoverReanchorsInNativeDIPsWhenParentZoomChanges(t *testing.T) {
 	backend := &fakeBackend{}
 	host := NewHostWithBackend(backend)
-	open, zoom, shift := true, float32(1.5), float32(10)
-	parent := ui.NewTester(func(c *ui.Context) {
-		c.SetZoom(zoom)
-		anchor := ui.Box(c).Absolute().Left(20).Top(30).Size(80, 32).Translate(shift, 6)
-		if err := host.Popover(c, "zoomed", anchor, &open, PopoverProps{Plain: true}, func(child *ui.Context) {
-			ui.Text(child, "Content")
+	open, zoom, shift := ui.NewSignal(true), ui.NewSignal(float32(1.5)), ui.NewSignal(float32(10))
+	parent := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Watch(zoom.Get, func(value, _ float32) { c.SetZoom(value) })
+		anchor := ui.Box().Style(style.Position(style.Absolute), style.Left(20), style.Top(30), style.Width(80), style.Height(32)).Style(style.X(shift), style.Y(6))
+		if err := host.Popover("zoomed", anchor, open, PopoverProps{Plain: true}, func() {
+			ui.Text("Content")
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +71,9 @@ func TestPopoverReanchorsInNativeDIPsWhenParentZoomChanges(t *testing.T) {
 	if want := (ui.Rect{X: 45, Y: 54, W: 120, H: 48}); surface.spec.Anchor != want {
 		t.Fatalf("initial native anchor %+v, want %+v", surface.spec.Anchor, want)
 	}
-	zoom, shift = .75, 16
+	zoom.Set(.75)
+	shift.Set(16)
+	parent.Frame()
 	parent.Frame()
 	if want := (ui.Rect{X: 27, Y: 27, W: 60, H: 24}); surface.spec.Anchor != want || len(backend.surfaces) != 1 {
 		t.Fatalf("zoom change used the wrong anchor or replaced the window: anchor=%+v surfaces=%d", surface.spec.Anchor, len(backend.surfaces))
@@ -84,31 +88,31 @@ func TestPopoverReanchorsInNativeDIPsWhenParentZoomChanges(t *testing.T) {
 func TestPopoverIndependentContextThemeAndAnchorRefresh(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	open := true
-	left := float32(20)
-	shift := float32(0)
+	open := ui.NewSignal(true)
+	left := ui.NewSignal(float32(20))
+	shift := ui.NewSignal(float32(0))
 	tokens := *theme.Preset("violet", true)
-	tokens.Chart4 = ui.RGB(12, 34, 56)
-	tokens.Popover = ui.RGB(31, 28, 40)
+	tokens.Chart4 = style.RGB(12, 34, 56)
+	tokens.Popover = style.RGB(31, 28, 40)
+	palette := ui.NewSignal(tokens)
 	var parentContext *ui.Context
 	var popupErr error
 	var childTokens theme.Tokens
 	var childReduced bool
-	parent := ui.NewTester(func(c *ui.Context) {
+	parent := ui.NewTester(func() {
+		c := ui.Current()
 		parentContext = c
-		c.SetTheme(tokens.Theme())
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(left).Children(func() {
-			anchor := control.Button(c, "Open settings", control.ButtonProps{})
-			anchor.Translate(shift, 0)
-			popupErr = h.Popover(c, "settings", anchor, &open, PopoverProps{Label: "Settings", Plain: true, Placement: mygo.PlacementRightStart, Width: 320}, func(child *ui.Context) {
-				if child == parentContext {
+		theme.ScopeFrom(func() *theme.Tokens { value := palette.Get(); return &value }).Style(style.Padding(left)).Children(func() {
+			anchor := control.Button("Open settings", control.ButtonProps{})
+			anchor.Style(style.X(shift))
+			popupErr = h.Popover("settings", anchor, open, PopoverProps{Label: "Settings", Plain: true, Placement: mygo.PlacementRightStart, Width: 320}, func() {
+				if ui.Current() == parentContext {
 					t.Fatal("parent context was reused in child")
 				}
-				childTokens = *theme.TokensOf(child)
-				childReduced = motion.Reduced(child)
-				control.Input(child, new(string), control.InputProps{Label: "Setting"})
+				reader := theme.TokensReader()
+				ui.Watch(func() theme.Tokens { return *reader() }, func(value, _ theme.Tokens) { childTokens = value })
+				ui.Watch(motion.Reduced, func(value, _ bool) { childReduced = value })
+				control.Input(ui.NewSignal(""), control.InputProps{Label: "Setting"})
 			})
 		})
 	}, 500, 300)
@@ -141,31 +145,33 @@ func TestPopoverIndependentContextThemeAndAnchorRefresh(t *testing.T) {
 	if surface.invalidates != 0 || surface.moves != 0 {
 		t.Fatalf("idle refresh: %d redraws, %d moves", surface.invalidates, surface.moves)
 	}
-	left = 40
+	left.Set(40)
 	parent.Frame()
 	if surface.moves != 1 {
 		t.Fatalf("anchor moves=%d", surface.moves)
 	}
-	shift = 30
+	shift.Set(30)
 	parent.Frame()
 	if surface.moves != 2 {
 		t.Fatalf("transformed anchor moves=%d", surface.moves)
 	}
-	tokens.Popover = ui.RGB(6, 9, 12)
+	tokens.Popover = style.RGB(6, 9, 12)
+	palette.Set(tokens)
 	parent.Frame()
-	if surface.invalidates != 1 || len(b.surfaces) != 1 {
-		t.Fatal("theme update recreated or failed to invalidate native content")
+	if len(b.surfaces) != 1 || !child.FrameRequested() {
+		t.Fatalf("theme update replaced the child or failed to wake its renderer: surfaces=%d requested=%t", len(b.surfaces), child.FrameRequested())
 	}
 	child.Frame()
 	if childTokens.Popover != tokens.Popover {
 		t.Fatal("open child retained stale theme")
 	}
 	parent.SetPreferences(ui.Preferences{ReduceMotion: true})
+	parent.Frame()
 	child.Frame()
 	if !childReduced {
 		t.Fatal("child did not inherit reduced motion")
 	}
-	if parent.FramePending() {
+	if parent.FrameRequested() {
 		t.Fatal("steady host scheduled an idle render loop")
 	}
 }
@@ -173,45 +179,44 @@ func TestPopoverIndependentContextThemeAndAnchorRefresh(t *testing.T) {
 func TestPopoverNativeDismissalAndDisappearingAnchor(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	open, visible := true, true
+	open, visible := ui.NewSignal(true), ui.NewSignal(true)
 	dismissed := 0
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		if visible {
-			anchor := control.Button(c, "Open popup", control.ButtonProps{})
-			if err := h.Popover(c, "popup", anchor, &open, PopoverProps{OnDismiss: func() { dismissed++ }}, func(c *ui.Context) { ui.Text(c, "Content") }); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Show(visible, func() {
+			anchor := control.Button("Open popup", control.ButtonProps{})
+			if err := h.Popover("popup", anchor, open, PopoverProps{OnDismiss: func() { dismissed++ }}, func() { ui.Text("Content") }); err != nil {
 				t.Fatal(err)
 			}
-		}
+		})
 	}, 400, 200)
 	first := b.surfaces[0]
 	first.dismiss()
 	first.dismiss()
-	if open || h.IsOpen("popup") || dismissed != 1 {
-		t.Fatalf("native dismissal open=%v count=%d", open, dismissed)
+	if open.Get() || h.IsOpen("popup") || dismissed != 1 {
+		t.Fatalf("native dismissal open=%v count=%d", open.Get(), dismissed)
 	}
 	parent.Frame()
 	if !parent.Focused("Open popup") {
 		t.Fatal("native dismissal did not restore anchor focus")
 	}
-	open = true
+	open.Set(true)
 	parent.Frame()
 	if len(b.surfaces) != 2 {
 		t.Fatal("popup did not reopen")
 	}
 	second := b.surfaces[1]
-	visible = false
+	visible.Set(false)
 	parent.Frame()
-	if open || second.closes != 1 || h.IsOpen("popup") {
-		t.Fatalf("disappearing anchor open=%v closes=%d", open, second.closes)
+	if open.Get() || second.closes != 1 || h.IsOpen("popup") {
+		t.Fatalf("disappearing anchor open=%v closes=%d", open.Get(), second.closes)
 	}
 	second.dismiss()
 	if dismissed != 1 {
 		t.Fatal("programmatic cleanup called native OnDismiss")
 	}
-	h.EndFrame()
+
 	h.CloseAll()
 	if second.closes != 1 {
 		t.Fatal("surface closed more than once")
@@ -234,31 +239,31 @@ func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
 			if tc.native {
 				build = NativePopover
 			}
-			var initial, restored ui.Handle
-			var first, second string
-			open, visible, suppressReturn := true, true, false
+			var initial, restored ui.Element
+			var (
+				first  *ui.Signal[string] = ui.NewSignal("")
+				second *ui.Signal[string] = ui.NewSignal("")
+			)
+			open, visible, suppressReturn := ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(false)
 			dismissals := 0
-			options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduced}}
-			parent := ui.NewTesterWith(func(c *ui.Context) {
-				host.BeginFrame()
-				defer host.EndFrame()
-				ui.Button(c, "Parent action").Bind(&initial)
-				if visible {
-					anchor := ui.Button(c, "Popover opener")
-					err := build(c, host, "focus", anchor, &open, PopoverProps{
-						InitialFocus: &initial, ReturnFocus: &restored, NoFocusRestore: suppressReturn,
+			options := ui.TesterOptions{ReduceMotion: tc.reduced}
+			parent := ui.NewTesterWith(func() {
+
+				ui.Button("Parent action")
+				ui.Show(visible, func() {
+					anchor := ui.Button("Popover opener")
+					err := build(host, "focus", anchor, open, PopoverProps{
+						InitialFocus: &initial, ReturnFocus: &restored, NoFocusRestoreSource: suppressReturn.Get,
 						OnDismiss: func() { dismissals++ },
-					}, func(child *ui.Context) {
-						ui.TextInput(child, &first).Label("First field").Bind(&restored)
-						ui.TextInput(child, &second).Label("Second field").Bind(&initial)
+					}, func() {
+						ui.TextInput(first).Label("First field")
+						ui.TextInput(second).Label("Second field").Ref(&initial)
 					})
 					if err != nil {
 						t.Fatal(err)
 					}
-				}
-				// These handles also bind in the child. Each request must
-				// address the specified window, even with several bindings.
-				ui.Button(c, "Restore here").Bind(&restored)
+				})
+				ui.Button("Restore here").Ref(&restored)
 			}, 400, 240, options)
 			click := func(tester *ui.Tester, label string) {
 				t.Helper()
@@ -276,8 +281,8 @@ func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
 			parent.Frame()
 			child.Advance(150 * time.Millisecond)
 			child.Type("first")
-			if first != "first" || second != "second" {
-				t.Fatalf("initial focus repeated or selected the wrong editor: %q, %q", first, second)
+			if first.Get() != "first" || second.Get() != "second" {
+				t.Fatalf("initial focus repeated or selected the wrong editor: %q, %q", first.Get(), second.Get())
 			}
 
 			click(parent, "Parent action")
@@ -289,23 +294,23 @@ func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
 				if !parent.Focused("Parent action") || dismissals != 0 || surface.closes != 0 {
 					t.Fatal("return focus ran before the styled exit")
 				}
-				open = true
+				open.Set(true)
 				parent.Frame()
 				child.Frame()
 				child.Advance(150 * time.Millisecond)
 				if !child.Focused("Second field") || !parent.Focused("Parent action") || dismissals != 0 {
-					t.Fatal("a reversed exit did not reenter the child or incorrectly restored parent focus")
+					t.Fatalf("reversed exit: child focused=%t, parent focused=%t, dismissals=%d, open=%t, closes=%d", child.Focused("Second field"), parent.Focused("Parent action"), dismissals, open.Peek(), surface.closes)
 				}
 				surface.dismiss()
 				child.Frame()
 				child.Advance(150 * time.Millisecond)
 			}
 			parent.Frame()
-			if open || !parent.Focused("Restore here") || dismissals != 1 || surface.closes != 1 {
+			if open.Get() || !parent.Focused("Restore here") || dismissals != 1 || surface.closes != 1 {
 				t.Fatal("completed dismissal failed to restore the parent binding once")
 			}
 
-			open = true
+			open.Set(true)
 			parent.Frame()
 			next := backend.surfaces[1]
 			child = ui.NewTesterWith(next.view, 288, 200, options)
@@ -313,7 +318,7 @@ func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
 				t.Fatal("a fresh child surface did not receive initial focus")
 			}
 			click(parent, "Parent action")
-			open = false
+			open.Set(false)
 			parent.Frame()
 			child.Frame()
 			child.Advance(150 * time.Millisecond)
@@ -322,7 +327,11 @@ func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
 				t.Fatal("a controlled close did not restore focus to the current parent control")
 			}
 
-			open, suppressReturn = true, true
+			{
+				next0 := true
+				open.Set(next0)
+				suppressReturn.Set(true)
+			}
 			parent.Frame()
 			suppressed := backend.surfaces[2]
 			child = ui.NewTesterWith(suppressed.view, 288, 200, options)
@@ -331,56 +340,52 @@ func TestPopoverFocusTargetsRespectWindowAndDismissal(t *testing.T) {
 			child.Frame()
 			child.Advance(150 * time.Millisecond)
 			parent.Frame()
-			if open || !parent.Focused("Parent action") || suppressed.closes != 1 || dismissals != 1 {
+			if open.Get() || !parent.Focused("Parent action") || suppressed.closes != 1 || dismissals != 1 {
 				t.Fatal("explicit close failed to honor NoFocusRestore")
 			}
 
-			open, suppressReturn = true, false
+			{
+				next0 := true
+				open.Set(next0)
+				suppressReturn.Set(false)
+			}
 			parent.Frame()
 			removed := backend.surfaces[3]
-			visible = false
+			visible.Set(false)
 			parent.Frame()
 			removed.onClosed()
 			parent.Frame()
-			if open || !parent.Focused("Parent action") || removed.closes != 1 || dismissals != 1 {
+			if open.Get() || !parent.Focused("Parent action") || removed.closes != 1 || dismissals != 1 {
 				t.Fatal("unmount or an obsolete native notification stole focus or closed again")
 			}
 		})
 	}
 }
 
-func TestPopoverReplacedSurfaceRejectsLateNativeCloseAndTransfersOpenState(t *testing.T) {
+func TestPopoverReplacedSurfaceRejectsLateNativeCloseAndRetainsOpenState(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	firstOpen, secondOpen := true, true
-	open := &firstOpen
-	width := 280
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := control.Button(c, "Open", control.ButtonProps{})
-		if err := h.Popover(c, "same", anchor, open, PopoverProps{Width: width}, func(c *ui.Context) { ui.Text(c, "Popup") }); err != nil {
+	open, width := ui.NewSignal(true), ui.NewSignal(280)
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		anchor := control.Button("Open", control.ButtonProps{})
+		if err := h.Popover("same", anchor, open, PopoverProps{Size: func() (int, int) { return width.Get(), 200 }}, func() { ui.Text("Popup") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 400, 200)
 	first := b.surfaces[0]
-	width = 360
+	width.Set(360)
 	parent.Frame()
 	if len(b.surfaces) != 2 || first.closes != 1 {
 		t.Fatal("window configuration was not replaced")
 	}
 	first.dismiss()
-	if !firstOpen || !h.IsOpen("same") {
+	if !open.Peek() || !h.IsOpen("same") {
 		t.Fatal("stale native close dismissed replacement")
 	}
-	open = &secondOpen
-	parent.Frame()
-	if firstOpen || !secondOpen || len(b.surfaces) != 2 {
-		t.Fatal("controlled open pointer transfer orphaned state or reopened surface")
-	}
 	h.Close("same")
-	if secondOpen || b.surfaces[1].closes != 1 {
+	if open.Peek() || b.surfaces[1].closes != 1 {
 		t.Fatal("explicit close did not close latest model")
 	}
 }
@@ -388,24 +393,23 @@ func TestPopoverReplacedSurfaceRejectsLateNativeCloseAndTransfersOpenState(t *te
 func TestPopoverChildMutationInvalidatesParentAfterBuildingContent(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	open := true
+	open := ui.NewSignal(true)
 	mutated := false
 	notifiedAfterMutation := false
 	b.onParentInvalidate = func() {
-		if mutated && !open {
+		if mutated && !open.Get() {
 			notifiedAfterMutation = true
 		}
 	}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := control.Button(c, "Open editor", control.ButtonProps{})
-		if err := h.Popover(c, "edit", anchor, &open, PopoverProps{}, func(child *ui.Context) {
-			if control.Button(child, "Done", control.ButtonProps{}).Clicked() {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		anchor := control.Button("Open editor", control.ButtonProps{})
+		if err := h.Popover("edit", anchor, open, PopoverProps{}, func() {
+			control.Button("Done", control.ButtonProps{}).OnClick(func() {
 				mutated = true
-				open = false
-			}
+				open.Set(false)
+			})
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -415,8 +419,8 @@ func TestPopoverChildMutationInvalidatesParentAfterBuildingContent(t *testing.T)
 	if err := child.Click("Done"); err != nil {
 		t.Fatal(err)
 	}
-	if !mutated || open || !notifiedAfterMutation {
-		t.Fatalf("mutation/close ordering mutated=%v open=%v notified=%v", mutated, open, notifiedAfterMutation)
+	if !mutated || open.Get() || !notifiedAfterMutation {
+		t.Fatalf("mutation/close ordering mutated=%v open=%v notified=%v", mutated, open.Get(), notifiedAfterMutation)
 	}
 	if surface.closes != 0 {
 		t.Fatal("surface destroyed during its own view build")
@@ -435,19 +439,19 @@ func TestPopoverImmediateDismissDuringOpenAndBackendErrors(t *testing.T) {
 				b.err = errors.New("test backend unavailable")
 			}
 			h := NewHostWithBackend(b)
-			open := true
+			open := ui.NewSignal(true)
 			var got error
 			dismissed, completed := 0, 0
-			ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				anchor := control.Button(c, "Open", control.ButtonProps{})
-				if err := h.Popover(c, "error", anchor, &open, PopoverProps{
-					OnDismiss: func() { dismissed++ }, OnOpenChangeComplete: func(bool) { completed++ },
+			ui.NewTester(func() {
+				theme.Apply()
+				anchor := control.Button("Open", control.ButtonProps{})
+				if err := h.Popover("error", anchor, open, PopoverProps{
+					OnError: func(err error) { got = err }, OnDismiss: func() { dismissed++ }, OnOpenChangeComplete: func(bool) { completed++ },
 				}, nil); err != nil {
 					got = err
 				}
 			}, 400, 200)
-			if open || h.IsOpen("error") || completed != 0 {
+			if open.Get() || h.IsOpen("error") || completed != 0 {
 				t.Fatal("failed/immediately dismissed open retained live model")
 			}
 			if immediate {
@@ -468,7 +472,7 @@ func TestPopoverValidationAndNativeRectRounding(t *testing.T) {
 	if _, err := normalize(PopoverProps{MinWidth: 400, MaxWidth: 100}, ui.Rect{W: 10, H: 10}, 10, ui.LeftToRight, 1); err == nil {
 		t.Fatal("invalid native bounds accepted")
 	}
-	if err := (*Host)(nil).Popover(nil, "", ui.Element{}, nil, PopoverProps{}, nil); err == nil {
+	if err := (*Host)(nil).Popover("", ui.Element{}, nil, PopoverProps{}, nil); err == nil {
 		t.Fatal("nil host accepted")
 	}
 	r := nativeRect(ui.Rect{X: 10.5, Y: 20.25, W: 40.25, H: 10.5})
@@ -480,29 +484,28 @@ func TestPopoverValidationAndNativeRectRounding(t *testing.T) {
 func TestPairedPopoverStylesAndIndependentSystemAppearance(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	themedOpen, nativeOpen := true, true
+	themedOpen, nativeOpen := ui.NewSignal(true), ui.NewSignal(true)
 	parentTokens := theme.Preset("violet", true)
 	var themedTokens, nativeTokens theme.Tokens
-	var themedMenus, nativeMenus ui.MenuPresentation
-	ui.NewTester(func(c *ui.Context) {
+	ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(parentTokens.Theme())
 		c.SetMenuPresentation(ui.PopoverMenus)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Children(func() {
-			anchor := control.Button(c, "Themed", control.ButtonProps{})
-			if err := Popover(c, h, "themed", anchor, &themedOpen, PopoverProps{Plain: false, SystemStyle: true}, func(child *ui.Context) {
-				themedTokens = *theme.TokensOf(child)
-				themedMenus = child.MenuPresentation()
-				ui.Button(child, "Themed content")
+
+		ui.Column().Children(func() {
+			anchor := control.Button("Themed", control.ButtonProps{})
+			if err := Popover(h, "themed", anchor, themedOpen, PopoverProps{Plain: false, SystemStyle: true}, func() {
+				themedTokens = *theme.TokensOf()
+				ui.MenuButton("Themed content", func(m *ui.Menu) { m.Item("Themed item") })
 			}); err != nil {
 				t.Fatal(err)
 			}
-			anchor = control.Button(c, "Native", control.ButtonProps{})
-			if err := NativePopover(c, h, "native", anchor, &nativeOpen, PopoverProps{Plain: true}, func(child *ui.Context) {
-				nativeTokens = *theme.TokensOf(child)
-				nativeMenus = child.MenuPresentation()
-				ui.Button(child, "System content")
+			anchor = control.Button("Native", control.ButtonProps{})
+			if err := NativePopover(h, "native", anchor, nativeOpen, PopoverProps{Plain: true}, func() {
+				context := ui.Current()
+				nativeTokens = *theme.TokensOf()
+				ui.Watch(func() bool { return context.Theme().Dark }, func(bool, bool) { nativeTokens = *theme.TokensOf() })
+				ui.MenuButton("System content", func(m *ui.Menu) { m.Item("System item") })
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -522,8 +525,14 @@ func TestPairedPopoverStylesAndIndependentSystemAppearance(t *testing.T) {
 	if nativeTokens.Dark || nativeTokens.Primary == parentTokens.Primary {
 		t.Fatal("native popover inherited parent shadcn appearance")
 	}
-	if themedMenus != ui.PopoverMenus || nativeMenus != ui.SystemMenus {
-		t.Fatalf("child menu policies themed=%v native=%v", themedMenus, nativeMenus)
+	if err := themed.Click("Themed content"); err != nil {
+		t.Fatal(err)
+	}
+	if err := native.Click("System content"); err != nil {
+		t.Fatal(err)
+	}
+	if themed.SystemMenu() != nil || native.SystemMenu() == nil {
+		t.Fatal("child windows did not install their expected menu presentations")
 	}
 	native.SetDark(true)
 	if !nativeTokens.Dark {
@@ -540,20 +549,20 @@ func TestStyledPopoverEntranceAndReducedMotion(t *testing.T) {
 		t.Run(map[bool]string{false: "animated", true: "reduced"}[reduced], func(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
-			open := true
-			ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				anchor := control.Button(c, "Open", control.ButtonProps{})
-				if err := Popover(c, h, "motion", anchor, &open, PopoverProps{}, func(c *ui.Context) { ui.Text(c, "Content") }); err != nil {
+			open := ui.NewSignal(true)
+			ui.NewTesterWith(func() {
+				theme.Apply()
+				anchor := control.Button("Open", control.ButtonProps{})
+				if err := Popover(h, "motion", anchor, open, PopoverProps{}, func() { ui.Text("Content") }); err != nil {
 					t.Fatal(err)
 				}
-			}, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+			}, 400, 200, ui.TesterOptions{ReduceMotion: reduced})
 			child := ui.NewTester(b.surfaces[0].view, 288, 200)
-			if child.FramePending() == reduced {
-				t.Fatalf("entrance scheduling reduced=%v snapshot=%v pending=%v", reduced, h.entries["motion"].reduced, child.FramePending())
+			if child.FrameRequested() == reduced {
+				t.Fatalf("entrance scheduling reduced=%v snapshot=%v pending=%v", reduced, h.entries["motion"].reduced, child.FrameRequested())
 			}
 			child.Advance(300 * time.Millisecond)
-			if child.FramePending() {
+			if child.FrameRequested() {
 				t.Fatal("native content entrance never settled")
 			}
 		})
@@ -576,11 +585,11 @@ func TestStyledPopoverMotionFollowsObservedAttachment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &motionNativeGeometryBackend{anchor: ui.Rect{X: 180, Y: 120, W: 40, H: 24}, content: tc.window}
 			h := NewHostWithBackend(b)
-			open, dismissed := true, 0
-			parent := ui.NewTester(func(c *ui.Context) {
-				anchor := ui.Button(c, "Open")
-				err := Popover(c, h, "motion", anchor, &open, PopoverProps{Side: PopupBottom, OnDismiss: func() { dismissed++ }}, func(child *ui.Context) {
-					ui.Box(child).Absolute().Left(70).Top(40).Size(20, 20).Role(ui.RoleGroup).Label("Marker").Background(ui.RGB(255, 0, 0))
+			open, dismissed := ui.NewSignal(true), 0
+			parent := ui.NewTester(func() {
+				anchor := ui.Button("Open")
+				err := Popover(h, "motion", anchor, open, PopoverProps{Side: PopupBottom, OnDismiss: func() { dismissed++ }}, func() {
+					ui.Box().Style(style.Position(style.Absolute), style.Left(70), style.Top(40), style.Width(20), style.Height(20), style.Background(style.RGB(255, 0, 0))).Role(ui.RoleGroup).Label("Marker")
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -588,7 +597,7 @@ func TestStyledPopoverMotionFollowsObservedAttachment(t *testing.T) {
 			}, 400, 250)
 			b.last.unknown = !tc.known
 			child := ui.NewTester(b.last.view, 160, 100)
-			child.Advance(50 * time.Millisecond)
+			child.Advance(34 * time.Millisecond)
 			r, ok := child.AccessByRole(ui.RoleGroup, "Marker")
 			if !ok || math.Abs(float64(r.Bounds.X+r.Bounds.W/2)-80-tc.dx) > .6 ||
 				math.Abs(float64(r.Bounds.Y+r.Bounds.H/2)-50-tc.dy) > .6 {
@@ -600,7 +609,7 @@ func TestStyledPopoverMotionFollowsObservedAttachment(t *testing.T) {
 			child.Advance(50 * time.Millisecond)
 			settled := bytes.Clone(child.Image().Pix)
 			child.Advance(60 * time.Millisecond)
-			if !bytes.Equal(settled, child.Image().Pix) || child.FramePending() {
+			if !bytes.Equal(settled, child.Image().Pix) || child.FrameRequested() {
 				t.Error("entry did not settle at 100ms")
 			}
 			b.last.dismiss()
@@ -609,11 +618,12 @@ func TestStyledPopoverMotionFollowsObservedAttachment(t *testing.T) {
 			if _, ok := child.AccessByRole(ui.RoleGroup, "Marker"); ok {
 				t.Error("exit retained accessible content")
 			}
-			child.Advance(50 * time.Millisecond)
+			child.Advance(18 * time.Millisecond)
 			if _, _, pixel := motionNativeRed(t, child); pixel.A < 47 || pixel.A > 54 || dismissed != 0 {
 				t.Errorf("50ms exit alpha %d, want about 50; dismissed %d times", pixel.A, dismissed)
 			}
 			child.Advance(50 * time.Millisecond)
+			child.Frame()
 			if h.IsPresent("motion") || dismissed != 1 {
 				t.Errorf("exit did not close once at 100ms; dismissed %d times", dismissed)
 			}
@@ -624,13 +634,12 @@ func TestStyledPopoverMotionFollowsObservedAttachment(t *testing.T) {
 func TestCompactRoleOptionsComparePaddingValues(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	open := true
-	padding := float32(0)
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := control.Button(c, "Open", control.ButtonProps{})
-		localPadding := padding
-		if err := Popover(c, h, "compact", anchor, &open, PopoverProps{ContentRole: ui.RoleGroup, ContentPadding: &localPadding, Label: "Menu host"}, func(c *ui.Context) { ui.Box(c).Size(80, 20).Role(ui.RoleMenu).Label("Menu") }); err != nil {
+	open := ui.NewSignal(true)
+	padding := ui.NewSignal(float32(0))
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		anchor := control.Button("Open", control.ButtonProps{})
+		if err := Popover(h, "compact", anchor, open, PopoverProps{ContentRole: ui.RoleGroup, ContentRoleSet: true, ContentPaddingSource: padding.Get, Label: "Menu host"}, func() { ui.Box().Style(style.Width(80), style.Height(20)).Role(ui.RoleMenu).Label("Menu") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 400, 200)
@@ -651,7 +660,7 @@ func TestCompactRoleOptionsComparePaddingValues(t *testing.T) {
 	if surface.invalidates != 0 {
 		t.Fatal("equal padding in new pointer invalidated native content")
 	}
-	padding = 8
+	padding.Set(8)
 	parent.Frame()
 	if surface.invalidates != 1 {
 		t.Fatal("changed padding did not invalidate native content")

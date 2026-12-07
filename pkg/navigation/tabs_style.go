@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -60,140 +61,178 @@ func tabsStyleOf(style theme.Style) tabsStyle {
 }
 
 type tabsAppearance struct {
-	tabsStyle
-	tokens   *theme.Tokens
-	vertical bool
-	variant  TabsVariant
+	tokens       func() *theme.Tokens
+	fontScale    float32
+	vertical     bool
+	variant      TabsVariant
+	listDisabled *ui.Signal[bool]
 }
 
-func tabsAppearanceOf(c *ui.Context, vertical bool, variant TabsVariant) tabsAppearance {
-	t := theme.TokensOf(c)
-	return tabsAppearance{tabsStyle: tabsStyleOf(t.Style), tokens: t, vertical: vertical, variant: variant}
+func tabsAppearanceOf(vertical bool, variant TabsVariant) tabsAppearance {
+	return tabsAppearance{tokens: theme.TokensReader(), fontScale: theme.ControlFontSize(1, 0), vertical: vertical,
+		variant: variant, listDisabled: ui.NewSignal(false)}
 }
 
-func (a tabsAppearance) corner(scale float32) float32 {
+func tabsCorner(radius, scale float32) float32 {
 	if scale < 0 {
 		return 999
 	}
-	return a.tokens.Radius * scale
+	return radius * scale
 }
 
-func (a tabsAppearance) list(c *ui.Context, label string, align ui.Align) ui.Element {
-	pad, radius, orientation := a.listPad, a.listRadius, ui.Horizontal
-	if a.vertical {
-		pad, radius, orientation = a.verticalListPad, a.verticalListRadius, ui.Vertical
-	}
-	list := ui.Row(c).Shrink(0).Padding(pad).Gap(0).Radius(a.corner(radius)).Background(a.tokens.Muted).TextColor(a.tokens.MutedForeground).
-		Role(ui.RoleTabList).Label(label).Orientation(orientation).FocusGroup(orientation).AlignSelf(align).AlignItems(ui.Center)
-	if a.vertical {
-		list.Column().AlignItems(ui.Stretch)
-	} else {
-		font := theme.ControlFontSize(c, a.font, 0)
-		list.Height(a.listHeight + max(0, (font-a.font)*a.line))
-	}
-	if a.variant == TabsLine {
-		list.Background(ui.Transparent).Gap(4).Radius(0)
-	}
-	return list
+func (a tabsAppearance) list(label string, align mygostyle.Alignment) ui.Element {
+	return a.styleList(ui.Row(), label, align)
 }
 
-func (a tabsAppearance) trigger(c *ui.Context, label string, selected, disabled, leadingIcon bool) ui.Element {
-	t := a.tokens
-	font := theme.ControlFontSize(c, a.font, 0)
-	x, y, radius := a.x, a.y, a.radius
+func (a tabsAppearance) styleList(list ui.Element, label string, align mygostyle.Alignment) ui.Element {
+	c := ui.Current()
+	lastDisabled := false
+	list.Draw(func(p *ui.Painter, _ ui.Rect) {
+		disabled := p.Disabled()
+		if disabled != lastDisabled {
+			lastDisabled = disabled
+			c.Post(func() {
+				if list.Valid() {
+					a.listDisabled.Set(disabled)
+				}
+			})
+		}
+	})
+	orientation := ui.Horizontal
 	if a.vertical {
-		x, y, radius = a.verticalX, a.verticalY, a.verticalRadius
-	}
-	fg := t.Foreground.Alpha(.6)
-	if t.Dark {
-		fg = t.MutedForeground
-	}
-	tab := motion.ApplyTransition(c, ui.ButtonBase(c).Role(ui.RoleTab).Label(label).Checked(selected).
-		Cursor(ui.CursorPointer).Padding(y, x).Gap(a.gap).Radius(a.corner(radius)).Border(1, ui.Transparent).FocusRing(false).
-		FontSize(font).LineHeight(a.line).FontWeight(a.weight).TextColor(fg))
-	inheritedDisabled := tab.IsDisabled()
-	tab.Disabled(disabled)
-	if a.vertical {
-		tab.Justify(ui.Start)
+		orientation = ui.Vertical
+		list.Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Align(mygostyle.Stretch))
 	} else {
-		tab.Height(a.listHeight - 2*a.listPad - 1 + max(0, (font-a.font)*a.line))
+		list.Style(mygostyle.Align(mygostyle.Center))
 	}
-	if leadingIcon && a.iconStart > 0 {
-		tab.PaddingStart(a.iconStart)
-	}
-	if a.uppercase {
-		tab.LetterSpacing(font * .05)
-	}
-	if disabled || inheritedDisabled {
-		tab.Cursor(ui.CursorNotAllowed)
-		if disabled {
-			tab.DimDisabled(false)
-			if !inheritedDisabled {
-				tab.Opacity(.5)
+	return list.Style(mygostyle.NoShrink(true), mygostyle.AlignSelf(max(mygostyle.Start, align)),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := a.tokens()
+			look := tabsStyleOf(t.Style)
+			pad, radius := look.listPad, tabsCorner(t.Radius, look.listRadius)
+			if a.vertical {
+				pad, radius = look.verticalListPad, tabsCorner(t.Radius, look.verticalListRadius)
 			}
-		}
-	} else {
-		if tab.Hovered() || tab.Pressed() {
-			tab.TextColor(t.Foreground)
-		}
-		if tab.FocusVisible() {
-			if !a.transparentBorder {
-				tab.Border(1, t.Ring)
+			bg, gap := t.Muted, float32(0)
+			if a.variant == TabsLine {
+				bg, gap, radius = mygostyle.Transparent, 4, 0
 			}
-			tab.Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		}
-	}
+			common := mygostyle.Of(mygostyle.Padding(pad), mygostyle.Radius(radius), mygostyle.Gap(gap),
+				mygostyle.Background(bg), mygostyle.TextColor(t.MutedForeground))
+			if a.vertical {
+				return common
+			}
+			return mygostyle.Of(common, mygostyle.Height(look.listHeight+a.textExtraHeight(look)))
+		})).Role(ui.RoleTabList).Label(label).Orientation(orientation).FocusGroup(orientation)
+}
+
+func (a tabsAppearance) textExtraHeight(look tabsStyle) float32 {
+	return max(0, (look.font*a.fontScale-look.font)*look.line)
+}
+
+func (a tabsAppearance) trigger(label string, selected, disabled func() bool, leadingIcon bool) ui.Element {
+	return a.styleTrigger(ui.ButtonBase(), label, selected, disabled, leadingIcon)
+}
+
+func (a tabsAppearance) styleTrigger(tab ui.Element, label string, selected, disabled func() bool, leadingIcon bool) ui.Element {
+	tab = motion.ApplyTransition(tab.Role(ui.RoleTab).Label(label).Checked(selected).AccessSelected(selected).
+		Disabled(disabled).DimDisabled(false).Style(mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Transparent),
+		mygostyle.When(disabled, mygostyle.Cursor(mygostyle.CursorNotAllowed)),
+		mygostyle.When(func() bool { return disabled() && !a.listDisabled.Get() }, mygostyle.Opacity(.5)),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := a.tokens()
+			look := tabsStyleOf(t.Style)
+			font, x, y, radius := look.font*a.fontScale, look.x, look.y, look.radius
+			if a.vertical {
+				x, y, radius = look.verticalX, look.verticalY, look.verticalRadius
+			}
+			fg := t.Foreground.Alpha(.6)
+			if selected() {
+				fg = t.Foreground
+			} else if t.Dark {
+				fg = t.MutedForeground
+			}
+			focus := mygostyle.Shadow(mygostyle.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)})
+			if !look.transparentBorder {
+				focus = mygostyle.Of(focus, mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Ring))
+			}
+			attrs := []mygostyle.Attr{mygostyle.Padding(y, x), mygostyle.Gap(look.gap), mygostyle.Radius(tabsCorner(t.Radius, radius)),
+				mygostyle.FontSize(font), mygostyle.LineHeight(look.line), mygostyle.FontWeight(mygostyle.Weight(look.weight)), mygostyle.TextColor(fg),
+				mygostyle.Hover(mygostyle.TextColor(t.Foreground)), mygostyle.Pressed(mygostyle.TextColor(t.Foreground)), mygostyle.FocusVisible(focus)}
+			if a.vertical {
+				attrs = append(attrs, mygostyle.Justify(mygostyle.Start))
+			} else {
+				attrs = append(attrs, mygostyle.Height(look.listHeight-2*look.listPad-1+a.textExtraHeight(look)))
+			}
+			if leadingIcon && look.iconStart > 0 {
+				attrs = append(attrs, mygostyle.PaddingStart(look.iconStart))
+			}
+			if look.uppercase {
+				attrs = append(attrs, mygostyle.LetterSpacing(font*.05))
+			}
+			return mygostyle.Of(attrs...)
+		})).FocusRing(false))
 	return tab
 }
 
-func (a tabsAppearance) indicator(c *ui.Context, tab ui.Element, match any) {
-	t := a.tokens
-	indicator := ui.Box(c).Absolute().ZIndex(-1).IgnoreInput(true).AccessHidden(true)
-	if !motion.Reduced(c) {
-		tr := motion.Transition(c)
-		tr.Match = match
-		indicator.Transition(tr)
-	}
-	tab.TextColor(t.Foreground)
+func (a tabsAppearance) indicator(match any) {
+	indicator := ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.ZIndex(-1)).IgnoreInput(true).AccessHidden(true)
+	tr := motion.Transition()
+	tr.Match = match
+	indicator.Style(motion.Feedback(tr))
 	if a.variant == TabsLine {
 		if a.vertical {
-			indicator.End(-4).Top(0).Bottom(0).Width(2)
+			indicator.Style(mygostyle.InsetEnd(mygostyle.Offset(-4)), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(2))
 		} else {
-			indicator.Left(0).Right(0).Bottom(-5).Height(2)
+			indicator.Style(mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(mygostyle.Offset(-5)), mygostyle.Height(2))
 		}
-		indicator.Background(t.Foreground)
+		indicator.Style(mygostyle.Background(func() mygostyle.Color { return a.tokens().Foreground }))
 		return
 	}
-	radius := a.radius
-	if a.vertical {
-		radius = a.verticalRadius
-	}
-	indicator.Top(0).Bottom(0).Left(0).Right(0).Radius(a.corner(radius)).Background(t.Background)
-	if a.shadow {
-		indicator.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .06))
-	}
-	if t.Dark {
-		indicator.Background(t.Input.Alpha(.3))
-		if !a.transparentBorder {
-			indicator.Border(1, t.Input)
-		}
-	}
+	indicator.Style(mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Left(0), mygostyle.Right(0),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := a.tokens()
+			look := tabsStyleOf(t.Style)
+			radius := look.radius
+			if a.vertical {
+				radius = look.verticalRadius
+			}
+			bg := t.Background
+			var attrs []mygostyle.Attr
+			if t.Dark {
+				bg = t.Input.Alpha(.3)
+				if !look.transparentBorder {
+					attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Input))
+				}
+			}
+			if look.shadow {
+				attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGBA(0, 0, 0, .06)}))
+			}
+			return mygostyle.Of(append(attrs, mygostyle.Radius(tabsCorner(t.Radius, radius)), mygostyle.Background(bg))...)
+		}))
 }
 
-func (a tabsAppearance) caption(c *ui.Context, label string, icon *ui.SVG, hide bool) {
+func (a tabsAppearance) caption(label string, icon *ui.SVG, hide bool) {
+	c := ui.Current()
 	if icon != nil {
-		ui.Icon(c, icon).Size(a.icon, a.icon).FontSize(a.icon).Shrink(0).AccessHidden(true)
+		size := func() float32 { return tabsStyleOf(a.tokens().Style).icon }
+		ui.Icon(icon).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.FontSize(size), mygostyle.NoShrink(true)).AccessHidden(true)
 	}
 	if !hide {
-		if a.uppercase {
-			label = cases.Upper(language.Make(c.Locale())).String(label)
-		}
-		ui.Text(c, label).SingleLine()
+		ui.Text(func() string {
+			if tabsStyleOf(a.tokens().Style).uppercase {
+				return cases.Upper(language.Make(c.Locale())).String(label)
+			}
+			return label
+		}).Style(mygostyle.SingleLine(true))
 	}
 }
 
-func tabsPanel(c *ui.Context, label string) ui.Element {
-	s := tabsStyleOf(theme.TokensOf(c).Style)
-	return ui.Column(c).Grow(1).MinWidth(0).Role(ui.RoleTabPanel).Label(label).Focusable().
-		FontSize(theme.ControlFontSize(c, s.panelFont, 0)).LineHeight(s.panelLine)
+func tabsPanel(label string) ui.Element {
+	tokens := theme.TokensReader()
+	scale := theme.ControlFontSize(1, 0)
+	return ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0),
+		mygostyle.FontSize(func() float32 { return tabsStyleOf(tokens().Style).panelFont * scale }),
+		mygostyle.LineHeight(func() float32 { return tabsStyleOf(tokens().Style).panelLine })).
+		Role(ui.RoleTabPanel).Label(label).Focusable()
 }

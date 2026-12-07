@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -8,57 +9,64 @@ import (
 
 const baseToastDefaultTimeout = 5 * time.Second
 
-// ToastProviderProps configures default Base notification timing. A nil
-// Timeout uses five seconds. Zero keeps notifications open until dismissed.
 type ToastProviderProps struct {
-	Timeout *time.Duration
+	Timeout       *time.Duration
+	TimeoutSource func() time.Duration
 }
-
-type toastProviderKey struct{}
-
-type toastProviderScope struct{ current *toastProviderFrame }
 
 type toastProviderFrame struct {
-	parent      *toastProviderFrame
-	state       *ToasterState
-	timeout     time.Duration
-	hasViewport bool
+	parent        *toastProviderFrame
+	state         *ToasterState
+	window        *ui.Context
+	timeout       *time.Duration
+	timeoutSource func() time.Duration
 }
 
-func toastProviderOf(c *ui.Context) *toastProviderScope {
-	return ui.Local(c.Root(), toastProviderKey{}, func() toastProviderScope { return toastProviderScope{} })
-}
+var toastProviders sync.Map // map[*ui.Context]*toastProviderFrame
 
-// ToastProvider runs the Base timers for state in the current window, including
-// builds where content omits ToasterWith. Build it outside conditional viewport
-// content to keep notifications running across navigation. ToasterWith inside
-// content can omit State to use this provider's queue and timeout.
-func ToastProvider(c *ui.Context, state *ToasterState, props ToastProviderProps, content func(*ui.Context)) {
+// ToastProvider keeps Base notification timers active while the viewport is
+// absent, and supplies the default queue and timeout to a nested Toaster.
+func ToastProvider(state *ToasterState, props ToastProviderProps, content func()) {
 	if state == nil {
 		panic("overlay: ToastProvider requires caller-owned state")
 	}
-	timeout := baseToastDefaultTimeout
-	if props.Timeout != nil {
-		timeout = *props.Timeout
+	c := ui.Current()
+	previous, _ := toastProviders.Load(c)
+	frame := &toastProviderFrame{state: state, window: c, timeout: props.Timeout, timeoutSource: props.TimeoutSource}
+	previousOwner := state.provider
+	state.provider = frame
+	ui.OnCleanup(func() {
+		if state.provider == frame {
+			state.provider = previousOwner
+		}
+	})
+	if previous != nil {
+		frame.parent = previous.(*toastProviderFrame)
 	}
-	frame := toastProviderFrame{state: state, timeout: timeout}
-	scope := toastProviderOf(c)
-	frame.parent, scope.current = scope.current, &frame
-	defer func() { scope.current = frame.parent }()
+	toastProviders.Store(c, frame)
+	defer func() {
+		if frame.parent == nil {
+			toastProviders.Delete(c)
+		} else {
+			toastProviders.Store(c, frame.parent)
+		}
+	}()
 	if content != nil {
-		content(c)
+		content()
 	}
-	if !frame.hasViewport {
-		state.expanded, state.focusInside = false, false
-		state.alerts = nil
-		state.advance(c, ToasterProps{BaseTimeout: &frame.timeout}, false, c.WindowHidden(), false)
-	}
+	state.schedule(ToasterProps{BaseTimeout: props.Timeout, BaseTimeoutSource: props.TimeoutSource})
 }
 
-func toastViewportProvider(c *ui.Context, state *ToasterState) *toastProviderFrame {
-	for provider := toastProviderOf(c).current; provider != nil; provider = provider.parent {
-		if state == nil || state == provider.state {
-			return provider
+func toastViewportProvider(state *ToasterState) *toastProviderFrame {
+	c := ui.Current()
+	if state != nil && state.provider != nil && state.provider.window == c {
+		return state.provider
+	}
+	if scope, ok := toastProviders.Load(c); ok {
+		for provider := scope.(*toastProviderFrame); provider != nil; provider = provider.parent {
+			if state == nil || state == provider.state {
+				return provider
+			}
 		}
 	}
 	return nil

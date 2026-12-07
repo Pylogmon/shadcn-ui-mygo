@@ -1,7 +1,7 @@
 package display
 
 import (
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -52,7 +52,7 @@ func (s codeBlockStyle) dimensions(size CodeBlockSize) codeBlockDimensions {
 	return s.regular
 }
 
-func (s codeBlockStyle) surface(t *theme.Tokens, variant CodeBlockVariant) (fill, edge ui.Color) {
+func (s codeBlockStyle) surface(t *theme.Tokens, variant CodeBlockVariant) (fill, edge style.Color) {
 	if s.mutedSurface {
 		alpha := codeBlockTintAlpha(t)
 		if variant == CodeBlockDestructive {
@@ -62,9 +62,9 @@ func (s codeBlockStyle) surface(t *theme.Tokens, variant CodeBlockVariant) (fill
 	}
 	if variant == CodeBlockDestructive {
 		if t.Dark {
-			return ui.Transparent, t.Destructive.Alpha(.4)
+			return style.Transparent, t.Destructive.Alpha(.4)
 		}
-		return ui.Transparent, t.Destructive.Alpha(.3)
+		return style.Transparent, t.Destructive.Alpha(.3)
 	}
 	if t.Dark {
 		fill = t.Input.Alpha(.3)

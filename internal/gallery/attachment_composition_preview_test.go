@@ -5,34 +5,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func attachmentSourceTester(p *attachmentCompositionPreviewState, host *desktop.Host, native *bool, width, height int, dark bool) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
+func attachmentSourceTester(p *attachmentCompositionPreviewState, host *desktop.Host, native *ui.Signal[bool], width, height int, dark bool) *ui.Tester {
+	p.nativeSource = native.Get
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native) })
+
+		theme.Scope(palette).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(palette.Background), style.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { p.view(host, native.Peek()) })
 		})
-	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), float32(height), ui.TesterOptions{Dark: dark, ReduceMotion: true})
 }
 
 func TestCreatorAttachmentSourceDocumentsAndImageLinks(t *testing.T) {
 	var p attachmentCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := attachmentSourceTester(&p, desktop.NewHostWithBackend(backend), &native, 500, 950, false)
+	r := attachmentSourceTester(&p, desktop.NewHostWithBackend(backend), native, 500, 950, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Attachment configuration", label) }
 	if len(attachmentGuideRecipes) != 7 || len(attachmentCreateRecipes) != 8 || len(attachmentRecipes) != 15 {
 		t.Fatal("expected six guide examples, inline usage and eight Create examples")
 	}
 	for _, recipe := range attachmentRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("could not mount %q: recipe=%q picker=%q", recipe.Label, p.recipe, p.popupError)
 		}
 	}
@@ -57,7 +58,7 @@ func TestCreatorAttachmentSourceDocumentsAndImageLinks(t *testing.T) {
 	if len(r.OpenedURLs()) > 0 || !r.Focused("Remove "+photo.name) {
 		t.Fatal("the image link intercepted the independent remove button")
 	}
-	r.ClickAt(image.Bounds.X+18, image.Bounds.Y+24)
+	r.ClickAt(ui.Point{X: image.Bounds.X + 18, Y: image.Bounds.Y + 24})
 	r.Frame()
 	if urls := r.OpenedURLs(); len(urls) != 1 || urls[0] != photo.url {
 		t.Fatalf("photo media did not open the exact source URL: %v", urls)
@@ -65,7 +66,7 @@ func TestCreatorAttachmentSourceDocumentsAndImageLinks(t *testing.T) {
 	popupCompositionSnapshot(t, r, "attachment-guide-image")
 	choose("Attachment Trigger (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Copy link")
-	if p.drafts["trigger"].preview {
+	if signalField(&p.drafts["trigger"].preview).Peek() {
 		t.Fatal("clicking the card's independent action also opened the dialog")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Preview research-summary.pdf")
@@ -76,10 +77,10 @@ func TestCreatorAttachmentSourceDocumentsAndImageLinks(t *testing.T) {
 	}
 	r.SetLocale(LocaleChinese)
 	chooseRouteComposition(t, r, "附件配置", "图片附件状态（Create）")
-	if p.recipe != "create-image-states" {
+	if signalField(&p.recipe).Peek() != "create-image-states" {
 		t.Fatal("the Chinese picker did not select the correct source configuration")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "附件配置")
 	if len(backend.surfaces) != 1 || backend.surfaces[0].spec.SystemPopover {
@@ -89,27 +90,27 @@ func TestCreatorAttachmentSourceDocumentsAndImageLinks(t *testing.T) {
 	picker.tester.Key(0, ui.KeyEnd)
 	picker.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.recipe != "create-triggers" || !picker.didClose {
+	if signalField(&p.recipe).Peek() != "create-triggers" || !picker.didClose {
 		t.Fatal("the final attachment configuration was not reachable in the styled picker")
 	}
 }
 
 func TestCreatorAttachmentCreateStripsAndSeparateTriggers(t *testing.T) {
 	var p attachmentCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	host := desktop.NewHostWithBackend(&sourcePopupBackend{})
-	r := attachmentSourceTester(&p, host, &native, 345, 1000, true)
+	r := attachmentSourceTester(&p, host, native, 345, 1000, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Attachment configuration", label) }
 	choose("Scrollable Attachment Group (Create)")
 	draft := p.drafts["create-group"]
 	for i, label := range []string{"Horizontal attachment group", "Vertical attachment group"} {
 		b := routeCompositionAccess(t, r, ui.RoleScroll, label).Bounds
-		r.Scroll(b.X+30, b.Y+b.H/2, 320, 0)
+		r.Scroll(ui.Point{X: b.X + 30, Y: b.Y + b.H/2}, 320, 0)
 		r.Advance(500 * time.Millisecond)
-		if s := draft.scrolls[i]; s.X <= 0 || s.MaxX <= 0 {
-			t.Fatalf("the source strip %q did not advance using native scroll: %g / %g", label, s.X, s.MaxX)
+		if s := draft.scrolls[i]; s.X() <= 0 || s.MaxX() <= 0 {
+			t.Fatalf("the source strip %q did not advance using native scroll: %g / %g", label, s.X(), s.MaxX())
 		}
-		if i == 0 && draft.scrolls[1].X != 0 {
+		if i == 0 && draft.scrolls[1].X() != 0 {
 			t.Fatal("scrolling the horizontal cards moved the vertical card strip")
 		}
 		if i == 0 {
@@ -140,7 +141,7 @@ func TestCreatorAttachmentCreateStripsAndSeparateTriggers(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleButton, "Restore attachment")
 	routeCompositionAccess(t, r, ui.RoleLink, "Open contract-review.pdf")
 	clickRouteComposition(t, r, ui.RoleButton, "Copy link")
-	if p.drafts["create-triggers"].preview {
+	if signalField(&p.drafts["create-triggers"].preview).Peek() {
 		t.Fatal("the independent action activated the preview")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Preview research-summary.pdf")

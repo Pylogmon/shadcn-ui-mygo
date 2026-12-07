@@ -3,6 +3,7 @@ package gallery
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,6 +24,7 @@ var componentSearchTargets = []struct {
 	{"controls", "radio", []string{"Radio", "RadioGroup"}},
 	{"controls", "textarea", []string{"Textarea"}},
 	{"controls", "input", []string{"Input"}},
+	{"controls", "booking", []string{"DatePickerInput", "DateInput", "TimeInput", "NumberInput", "FileInput", "Plan a booking"}},
 	{"controls", "input-otp", []string{"InputOTP"}},
 	{"controls", "slider", []string{"Slider"}},
 	{"controls", "color-picker", []string{"ColorPicker", "Color Picker", "颜色选择"}},
@@ -112,14 +114,27 @@ func componentSearchTarget(page, query string) string {
 }
 
 func (s *State) revealComponent(id string, element ui.Element) {
-	if s.pendingPreview == id {
-		element.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+	if s.previewSections == nil {
+		s.previewSections = make(map[string]ui.Element)
+	}
+	s.previewSections[id] = element
+	ui.OnCleanup(func() {
+		if s.previewSections[id] == element {
+			delete(s.previewSections, id)
+		}
+	})
+	s.scrollToPendingPreview(id, element)
+}
+
+func (s *State) scrollToPendingPreview(id string, element ui.Element) {
+	if s.pendingPreview == id && element.Valid() {
+		element.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Start})
 		s.pendingPreview = ""
 	}
 }
 
-func (s *State) componentPreview(c *ui.Context, id string, build func()) {
-	section := ui.Column(c.Key(componentPreviewKey(id))).FillWidth().MinWidth(0)
+func (s *State) componentPreview(id string, build func()) {
+	section := ui.Column().Key(componentPreviewKey(id)).Style(style.Width(style.Fill), style.MinWidth(0))
 	section.Children(build)
 	s.revealComponent(id, section)
 }

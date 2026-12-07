@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,15 +39,15 @@ func TestInWindowPopoverPlacementAndOffsets(t *testing.T) {
 			check: func(a, p ui.Rect) bool { return p.X == a.X && p.Y == a.Y+a.H+4 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			r := ui.NewTesterWith(view(func(c *ui.Context) {
-				anchor := ui.Button(c, "Trigger").Direction(tc.direction).Absolute().Left(200).Top(tc.anchorY).Size(80, 34)
-				InWindowPopover(c, anchor, &open, PopoverProps{
+			open := ui.NewSignal(true)
+			r := ui.NewTesterWith(view(func() {
+				anchor := ui.Button("Trigger").Direction(tc.direction).Style(s.Position(s.Absolute), s.Left(200), s.Top(tc.anchorY), s.Width(80), s.Height(34))
+				InWindowPopover(anchor, open, PopoverProps{ConfigurePanel: func(panel ui.Element) { panel.Role(ui.RoleGroup).Label("Panel") },
 					Placement: tc.side, Align: tc.align, Width: 140, SideOffset: tc.gap, AlignOffset: tc.offset,
 				}, func() {
-					ui.Box(c).Size(30, 24)
-				}).Role(ui.RoleGroup).Label("Panel")
-			}), 520, 380, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					ui.Box().Style(s.Width(30), s.Height(24))
+				})
+			}), 520, 380, ui.TesterOptions{ReduceMotion: true})
 			a := dialogBounds(t, r, ui.RoleButton, "Trigger")
 			p := dialogBounds(t, r, ui.RoleGroup, "Panel")
 			if !tc.check(a, p) {

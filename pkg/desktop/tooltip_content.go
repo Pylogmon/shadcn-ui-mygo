@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	tooltipstyle "github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -48,23 +49,25 @@ func (e *entry) tooltipAttachment() popupAttachment {
 	return e.observedAttachment(tooltipArrowInset + max(6, min(radius, 12)))
 }
 
-func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, styled bool, content func(*ui.Context)) {
-	outer := ui.Column(c).MinWidth(0).MaxWidth(float32(maxWidth + 2*tooltipArrowInset))
+func tooltipContent(h *Host, key string, maxWidth int, styled bool, content func()) {
+	outer := ui.Column().Style(s.MinWidth(0), s.MaxWidth(float32(maxWidth+2*tooltipArrowInset)))
 	if styled {
-		tokens := theme.TokensOf(c)
-		profile := tooltipstyle.ProfileOf(tokens)
-		arrowColor := tokens.Foreground
-		outer.Padding(tooltipArrowInset)
-		attachment := popupAttachment{}
-		if entry := h.entries[key]; entry != nil {
-			attachment = entry.tooltipAttachment()
+		tokens := theme.TokensReader()
+		outer.Style(s.Padding(tooltipArrowInset))
+		entry := h.entries[key]
+		if entry != nil {
+			ui.Watch(func() [2]uint64 { return [2]uint64{entry.geometryRevision.Get(), entry.appearanceRevision.Get()} }, func(_, _ [2]uint64) { outer.Repaint() })
 		}
-		// Only copied colors/geometry enter Draw. Unknown native geometry
-		// omits the arrow instead of pointing toward an unverified side.
 		outer.Draw(func(p *ui.Painter, r ui.Rect) {
+			if entry == nil {
+				return
+			}
+			attachment := entry.tooltipAttachment()
 			if !attachment.originKnown {
 				return
 			}
+			current := tokens()
+			profile := tooltipstyle.ProfileOf(current)
 			x, y := r.X+r.W*attachment.x, r.Y+r.H*attachment.y
 			switch attachment.side {
 			case popupSideTop:
@@ -76,26 +79,25 @@ func tooltipContent(c *ui.Context, h *Host, key string, maxWidth int, styled boo
 			case popupSideRight:
 				x = r.X + tooltipArrowInset + profile.ArrowInset
 			}
-			p.Transform(ui.Rotation(45), x, y, func() {
-				p.Fill(ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}, arrowColor, profile.ArrowRadius)
+			p.Transform(ui.Rotation(45).Around(x, y), func() {
+				p.Fill(ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}, current.Foreground, profile.ArrowRadius)
 			})
 		})
 	}
 	outer.Children(func() {
-		bubble := ui.Row(c).MinWidth(0).MaxWidth(float32(maxWidth)).Wrap().AlignItems(ui.Center)
+		bubble := ui.Row().Style(s.MinWidth(0), s.MaxWidth(float32(maxWidth)), s.Wrap(true), s.Align(s.Center))
 		if styled {
-			tooltipstyle.Bubble(c, bubble, func() { content(c) })
+			tooltipstyle.Bubble(bubble, func() { content() })
 		} else {
-			nativeTheme := c.Theme()
-			background, foreground := nativeTheme.Inverse, nativeTheme.InverseText
-			if background == ui.Transparent {
-				background = nativeTheme.Text
+			background, foreground := s.Palette.Inverse, s.Palette.InverseText
+			if background == s.Transparent {
+				background = s.Palette.Text
 			}
-			if foreground == ui.Transparent {
-				foreground = nativeTheme.Background
+			if foreground == s.Transparent {
+				foreground = s.Palette.Background
 			}
-			bubble.Gap(6).Padding(6, 12).Radius(6).Background(background).TextColor(foreground).FontSize(12).
-				Children(func() { content(c) })
+			bubble.Style(s.Gap(6), s.Padding(6, 12), s.Radius(6), s.Background(background), s.TextColor(foreground), s.FontSize(12)).
+				Children(func() { content() })
 		}
 	})
 }

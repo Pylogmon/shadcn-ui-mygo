@@ -5,35 +5,40 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestInputStyleSeraKeepsEditorAndPaintsBottomBorder(t *testing.T) {
-	value := "abcd"
+	value := ui.NewSignal("abcd")
 	tokens := theme.Light()
-	tokens.Background = ui.RGB(255, 255, 255)
-	tokens.Input, tokens.Ring = ui.RGB(155, 50, 45), ui.RGB(20, 80, 150)
-	var selection [2]int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
-			InputGroup(c, InputGroupProps{Prefix: "/"}, func() ui.Element {
-				editor := Input(c, &value, InputProps{Label: "Draft"})
-				selection[0], selection[1] = editor.TextSelection()
-				return editor
+	tokens.Background = s.RGB(255, 255, 255)
+	tokens.Input, tokens.Ring = s.RGB(155, 50, 45), s.RGB(20, 80, 150)
+	var editor *ui.TextInputElement
+	selection := func() [2]int { a, b := editor.TextSelection(); return [2]int{a, b} }
+	preset := ui.NewSignal(tokens.Style)
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			current := *tokens
+			current.Style = preset.Get()
+			return &current
+		}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+			InputGroup(InputGroupProps{Prefix: "/"}, func() ui.Element {
+				return Input(value, InputProps{Label: "Draft", Editor: &editor})
 			}).Label("Draft group")
 		})
-	}, 260, 140, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 260, 140, ui.TesterOptions{ReduceMotion: true})
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyEnd)
 	r.Key(ui.Shift, ui.KeyLeft)
-	if !r.Focused("Draft") || selection != [2]int{3, 4} {
-		t.Fatalf("could not select native text: %v", selection)
+	if !r.Focused("Draft") || selection() != [2]int{3, 4} {
+		t.Fatalf("could not select native text: %v", selection())
 	}
-	tokens.Style = theme.StyleSera
+	preset.Set(theme.StyleSera)
 	r.Frame()
-	if !r.Focused("Draft") || selection != [2]int{3, 4} {
-		t.Fatalf("style change lost editor or selection: %v", selection)
+	if !r.Focused("Draft") || selection() != [2]int{3, 4} {
+		t.Fatalf("style change lost editor or selection: %v", selection())
 	}
 	group, _ := r.AccessByRole(ui.RoleGroup, "Draft group")
 	x := int(group.Bounds.X + group.Bounds.W/2)
@@ -50,7 +55,7 @@ func TestInputStyleSeraKeepsEditorAndPaintsBottomBorder(t *testing.T) {
 		}
 	}
 	r.Type("z")
-	if value != "abcz" {
-		t.Fatalf("restyled editor did not replace its retained selection: %q", value)
+	if value.Get() != "abcz" {
+		t.Fatalf("restyled editor did not replace its retained selection: %q", value.Get())
 	}
 }

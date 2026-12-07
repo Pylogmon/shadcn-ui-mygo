@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func compoundAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func compoundAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, label)
 	if !ok || a.Offscreen || a.Bounds.W <= 0 || a.Bounds.H <= 0 {
@@ -25,11 +26,11 @@ func compoundAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.A
 
 func compoundClick(t *testing.T, r *ui.Tester, label string) {
 	t.Helper()
-	a, ok := r.Access(label)
+	a, ok := r.AccessNamed(label)
 	if !ok || a.Offscreen || a.Bounds.W <= 0 || a.Bounds.H <= 0 {
 		t.Fatalf("missing compound action %q", label)
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 
@@ -67,33 +68,39 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 	p := &controlCompoundsPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	page := "groups"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(24).Gap(18).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Show groups").Clicked() {
-					visible, page = true, "groups"
-				}
-				if ui.Button(c, "Show avatar").Clicked() {
-					visible, page = true, "avatar"
-				}
-				if ui.Button(c, "Leave compounds").Clicked() {
-					visible = false
+	native, dark := ui.NewSignal(true), ui.NewSignal(false)
+	page := ui.NewSignal("groups")
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(18), s.Background(func() s.Color { return tokens().Background }), s.TextColor(func() s.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Show groups").OnClick(func() {
+					page.Set("groups")
+				})
+				ui.Button("Show avatar").OnClick(func() {
+					page.Set("avatar")
+				})
+				ui.Button("Leave compounds").OnClick(func() {
+					page.Set("")
+				})
+			})
+			type owner struct {
+				page   string
+				native bool
+			}
+			ui.DynamicOn(func() owner { return owner{page.Get(), native.Get()} }, func(active owner) {
+				switch active.page {
+				case "groups":
+					p.buttonGroups(h, active.native)
+				case "avatar":
+					p.avatar(h, active.native)
+				default:
+					ui.Text("Another application page")
 				}
 			})
-			if !visible {
-				ui.Text(c, "Another application page")
-			} else if page == "avatar" {
-				p.avatar(c, h, native)
-			} else {
-				p.buttonGroups(c, h, native)
-			}
 		})
-	}, 1050, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 1050, 850, ui.TesterOptions{ReduceMotion: true})
 	configure := func(label string) {
 		t.Helper()
 		compoundClick(t, r, "Button group configuration")
@@ -102,7 +109,7 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		}
 		r.Frame()
 	}
-	if p.error != "" || p.label != "personal" || !r.HasText("Current label: personal") {
+	if p.error.Peek() != "" || p.label.Peek() != "personal" || !r.HasText("Current label: personal") {
 		t.Fatal("source mail defaults missing or inactive menu reported an error")
 	}
 	compoundClick(t, r, "Mail options")
@@ -110,14 +117,14 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.label != "work" || p.action != "Local mail action: work" {
+	if p.label.Peek() != "work" || p.action.Peek() != "Local mail action: work" {
 		t.Fatal("native nested radio choice did not update the source label model")
 	}
 
 	configure("Voice input group")
 	compoundType(t, r, "Grouped message", "Ship the native UI")
 	compoundClick(t, r, "Voice Mode")
-	if !p.voice || !compoundAccess(t, r, ui.RoleTextField, "Grouped message").Disabled || p.message != "Ship the native UI" {
+	if !signalField(&p.voice).Peek() || !compoundAccess(t, r, ui.RoleTextField, "Grouped message").Disabled || signalField(&p.message).Peek() != "Ship the native UI" {
 		t.Fatal("voice mode did not disable the real editor while retaining its draft")
 	}
 	compoundClick(t, r, "Voice Mode")
@@ -128,7 +135,7 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 	r.SetClipboard("unchanged")
 	r.FailClipboard(errors.New("clipboard refusal"))
 	compoundClick(t, r, "Copy grouped draft")
-	if r.Clipboard() != "unchanged" || p.copied != "" || !strings.Contains(p.action, "Could not copy") {
+	if r.Clipboard() != "unchanged" || p.copied != "" || !strings.Contains(p.action.Peek(), "Could not copy") {
 		t.Fatal("copy refusal was reported as success")
 	}
 	r.FailClipboard(nil)
@@ -151,25 +158,25 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 	r.Frame()
 	compoundType(t, r, "Grouped amount", "12.50")
 	compoundClick(t, r, "Preview grouped amount")
-	if p.currency != "€" || p.amount != "12.50" || p.action != "Local amount preview: €12.50" {
+	if signalField(&p.currency).Peek() != "€" || signalField(&p.amount).Peek() != "12.50" || p.action.Peek() != "Local amount preview: €12.50" {
 		t.Fatal("the joined currency/editor/action did not read one current model")
 	}
 	compoundSnapshot(t, r, "control-compounds-amount-light")
 	configure("Search input")
 	compoundType(t, r, "Grouped search", "native controls")
 	compoundClick(t, r, "Search grouped text")
-	if p.action != "Local search: native controls" {
+	if p.action.Peek() != "Local search: native controls" {
 		t.Fatal("joined search action did not read the native editor")
 	}
 	configure("Split button")
 	compoundClick(t, r, "Add grouped item")
-	if p.additions != 1 {
+	if p.additions.Peek() != 1 {
 		t.Fatal("source split plus action was not independently clickable")
 	}
 	configure("Vertical controls")
 	compoundClick(t, r, "Increase media level")
 	compoundClick(t, r, "Decrease media level")
-	if p.mediaLevel != 50 || !compoundAccess(t, r, ui.RoleGroup, "Media controls").Vertical {
+	if p.mediaLevel.Peek() != 50 || !compoundAccess(t, r, ui.RoleGroup, "Media controls").Vertical {
 		t.Fatal("vertical native group lost its actual actions or orientation")
 	}
 	configure("Small, default and large")
@@ -177,16 +184,17 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		compoundAccess(t, r, ui.RoleGroup, label)
 	}
 	configure("Text and label")
-	compoundType(t, r, "Grouped name", "Taylor")
+	r.ClickAt(compoundAccess(t, r, ui.RoleTextField, "Name").Bounds.Center())
+	r.Type("Taylor")
 	compoundClick(t, r, "Show groups")
-	compoundClick(t, r, "Name")
-	if !r.Focused("Grouped name") {
+	r.ClickAt(compoundAccess(t, r, ui.RoleText, "Name").Bounds.Center())
+	if !compoundAccess(t, r, ui.RoleTextField, "Name").Focused {
 		t.Fatal("the native grouped label did not focus its editor")
 	}
 
 	configure("Task popover")
 	compoundClick(t, r, "Open grouped task")
-	if !h.IsOpen("compound-task") || len(b.surfaces) == 0 {
+	if !h.IsOpen(p.taskKey) || len(b.surfaces) == 0 {
 		t.Fatal("source task did not open a real independent child surface")
 	}
 	child := b.surfaces[len(b.surfaces)-1]
@@ -194,14 +202,14 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		t.Fatal("native task container was not separate from the parent tree")
 	}
 	compoundType(t, child.tester, "Task Description", "Keep the task draft locally.")
-	if p.task != "Keep the task draft locally." {
+	if signalField(&p.task).Peek() != "Keep the task draft locally." {
 		t.Fatal("the native child editor did not update the application task")
 	}
 	// Native Escape/outside dismissal belongs to the window backend. Deliver
 	// that backend's actual closed callback; Tester has no NSPopover tracking.
 	child.Close()
 	r.Frame()
-	if h.IsOpen("compound-task") {
+	if h.IsOpen(p.taskKey) {
 		t.Fatal("the native closed callback left the grouped task window open")
 	}
 	configure("Follow with menu")
@@ -211,7 +219,7 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if !p.following || p.action != "Local conversation action: mute" {
+	if !p.following.Peek() || p.action.Peek() != "Local conversation action: mute" {
 		t.Fatal("source follow action and popup action were not independent")
 	}
 
@@ -224,16 +232,16 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if !r.HasText("ארכיון") || p.label != "work" {
+	if !r.HasText("ארכיון") || p.label.Peek() != "work" {
 		t.Fatal("language change lost the source radio state")
 	}
-	dark = true
-	r.SetSize(500, 850)
+	dark.Set(true)
+	r.Resize(500, 850)
 	r.SetDirection(ui.RightToLeft)
 	compoundSnapshot(t, r, "control-compounds-mail-dark-rtl")
 	compoundClick(t, r, "Leave compounds")
 	compoundClick(t, r, "Show groups")
-	if p.task != "Keep the task draft locally." || p.message != "Pasted native draft" || p.name != "Taylor" || p.currency != "€" || p.amount != "12.50" {
+	if signalField(&p.task).Peek() != "Keep the task draft locally." || signalField(&p.message).Peek() != "Pasted native draft" || signalField(&p.name).Peek() != "Taylor" || signalField(&p.currency).Peek() != "€" || signalField(&p.amount).Peek() != "12.50" {
 		t.Fatal("leaving the owner page reset a source configuration's application draft")
 	}
 
@@ -243,10 +251,10 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.avatarAction != "Local account preview: profile" {
+	if p.avatarAction.Peek() != "Local account preview: profile" {
 		t.Fatal("native avatar menu did not return its actual selection")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	before := len(b.surfaces)
 	compoundClick(t, r, "Open avatar menu")
@@ -260,8 +268,8 @@ func TestControlCompoundsSourceWorkflowAndPageDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.avatarAction != "Local account preview: settings" || p.error != "" {
-		t.Fatalf("styled avatar selection was stale: action=%q error=%q", p.avatarAction, p.error)
+	if p.avatarAction.Peek() != "Local account preview: settings" || p.error.Peek() != "" {
+		t.Fatalf("styled avatar selection was stale: action=%q error=%q", p.avatarAction.Peek(), p.error.Peek())
 	}
 	compoundSnapshot(t, r, "control-compounds-avatar-dark-rtl")
 }

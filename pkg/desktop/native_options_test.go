@@ -25,7 +25,7 @@ func TestNativeFlyoutDecorationsFollowSurfaceStyle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			options := nativeFlyoutOptions(nil, spec, func(*ui.Context) {})
+			options := nativeFlyoutOptions(nil, spec, func() {})
 			wantShadow := runtime.GOOS != "windows" || !tc.styled
 			if options.Shadow != wantShadow {
 				t.Fatalf("native shadow/outline = %v, want %v on %s", options.Shadow, wantShadow, runtime.GOOS)

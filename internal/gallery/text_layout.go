@@ -1,8 +1,7 @@
 package gallery
 
 import (
-	"fmt"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -11,149 +10,176 @@ import (
 
 const previewCode = "package main\n\nfunc main() {\n    println(\"Hello, native Go\")\n}\n"
 
-func (s *State) textLayout(c *ui.Context) {
-	s.heading(c, "Words, code and space.", "Readable documents, native code editing and considered loading states.")
-	columns(c, func() { s.typographyPreview(c) }, func() { s.codePreview(c) })
-	s.componentPreview(c, "code-block", func() { s.codeBlockCompositions.view(c, s.Popovers, s.Window, s.Config.NativeMenus) })
-	s.componentPreview(c, "typography", func() { s.typographyCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.loadingPreview(c)
-	s.componentPreview(c, "spinner", func() { s.spinnerCompositions.view(c, s.Popovers, s.Config.NativeMenus, &s.loadingStatic) })
-	s.componentPreview(c, "separator", func() { s.separatorCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.scrollPreview(c)
-	s.componentPreview(c, "scroll-area", func() { s.scrollAreaCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.componentPreview(c, "aspect-ratio", func() { s.aspectRatioCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.componentPreview(c, "direction", func() { s.directionCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
-	s.componentPreview(c, "kbd", func() { s.kbdCompositions.view(c, s.Popovers, s.Config.NativeMenus) })
+func (s *State) textLayout() {
+	s.heading("Words, code and space.", "Readable documents, native code editing and considered loading states.")
+	columns(func() { s.typographyPreview() }, func() { s.codePreview() })
+	s.componentPreview("code-block", func() {
+		s.codeBlockCompositions.nativeSource = func() bool {
+			signalField(&s.appearanceChanged).Get()
+			return s.Config.NativeMenus
+		}
+		s.codeBlockCompositions.view(s.Popovers, s.Window, s.Config.NativeMenus)
+	})
+	s.componentPreview("typography", func() {
+		s.typographyCompositions.nativeSource = s.nativeMenus
+		s.typographyCompositions.view(s.Popovers, s.Config.NativeMenus)
+	})
+	s.loadingPreview()
+	s.componentPreview("spinner", func() {
+		s.spinnerCompositions.nativeSource = s.nativeMenus
+		s.spinnerCompositions.view(s.Popovers, s.Config.NativeMenus, signalField(&s.loadingStatic))
+	})
+	s.componentPreview("separator", func() { s.separatorCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.scrollPreview()
+	s.componentPreview("scroll-area", func() { s.scrollAreaCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview("aspect-ratio", func() { s.aspectRatioCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview("direction", func() { s.directionCompositions.view(s.Popovers, s.Config.NativeMenus) })
+	s.componentPreview("kbd", func() {
+		s.kbdCompositions.nativeSource = s.nativeMenus
+		s.kbdCompositions.view(s.Popovers, s.Config.NativeMenus)
+	})
 }
 
-func (s *State) typographyPreview(c *ui.Context) {
-	display.Card(c, func() {
-		s.cardHeader(c, "A readable article", "Semantic text with inline links, code and lists.")
-		display.TypographyProse(c, func(child *ui.Context) {
-			display.Typography(child, tr(child, "Made for your desktop"), display.H2)
-			display.TypographyRich(child, display.Paragraph, func(inline *ui.Context) {
-				ui.Text(inline, tr(inline, "Compose with "))
-				ui.RichText(inline, display.TypographyCodeSpan(inline, "ui.Context"))
-				ui.Text(inline, tr(inline, " and explore the "))
-				display.TypographyLink(inline, tr(inline, "Typography guide"), "https://ui.shadcn.com/docs/components/typography")
-				ui.Text(inline, ".")
+func (s *State) typographyPreview() {
+	c := ui.Current()
+	details := signalField(&s.articleDetails)
+	display.Card(func() {
+		s.cardHeader("A readable article", "Semantic text with inline links, code and lists.")
+		display.TypographyProse(func() {
+			display.Typography(tr("Made for your desktop"), display.H2)
+			display.TypographyRich(display.Paragraph, func() {
+				ui.Text(tr("Compose with "))
+				ui.Spans([]ui.Span{display.TypographyCodeSpan("ui.Context")})
+				ui.Text(tr(" and explore the "))
+				display.TypographyLink(tr("Typography guide"), "https://ui.shadcn.com/docs/components/typography")
+				ui.Text(".")
 			})
-			display.Typography(child, tr(child, "Clear content leaves room for your next idea."), display.Blockquote)
-			display.TypographyList(child, []display.TypographyListItem{
-				{Key: "state", Text: tr(child, "Keep state in your application.")},
-				{Key: "theme", Text: tr(child, "Use semantic colors across your interface.")},
-			}, display.TypographyListProps{Label: tr(child, "Writing principles")})
-			if s.articleDetails {
-				display.Typography(child, tr(child, "A simple structure"), display.H3)
-				display.TypographyTable(child, display.TypographyTableProps{Label: tr(child, "Document structure"), Columns: []display.TypographyTableColumn{{Key: "block", Title: tr(child, "Block")}, {Key: "purpose", Title: tr(child, "Purpose")}}, Rows: []display.TypographyTableRow{{Key: "heading", Cells: []string{"Heading", "Introduce a section"}}, {Key: "body", Cells: []string{"Paragraph", "Explain an idea"}}}})
+			display.Typography(tr("Clear content leaves room for your next idea."), display.Blockquote)
+			display.TypographyList([]display.TypographyListItem{
+				{Key: "state", Text: tr("Keep state in your application.")},
+				{Key: "theme", Text: tr("Use semantic colors across your interface.")},
+			}, display.TypographyListProps{Label: tr("Writing principles")})
+			ui.Show(details.Get, func() {
+				display.Typography(tr("A simple structure"), display.H3)
+				display.TypographyTable(display.TypographyTableProps{Label: tr("Document structure"), Columns: []display.TypographyTableColumn{{Key: "block", Title: tr("Block")}, {Key: "purpose", Title: tr("Purpose")}}, Rows: []display.TypographyTableRow{{Key: "heading", Cells: []string{"Heading", "Introduce a section"}}, {Key: "body", Cells: []string{"Paragraph", "Explain an idea"}}}})
+			})
+		}).Label(tr("Preview article"))
+		label := func() string {
+			source := "Show article details"
+			if details.Get() {
+				source = "Hide article details"
 			}
-		}).Label(tr(c, "Preview article"))
-		label := "Show article details"
-		if s.articleDetails {
-			label = "Hide article details"
+			return messages.Format(c.Locale(), source, nil)
 		}
-		if control.Button(c, tr(c, label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-			s.articleDetails = !s.articleDetails
-		}
-		button := control.StyleButton(c, ui.ButtonBase(c), "", control.ButtonProps{Variant: control.Ghost, Size: control.Small, Label: tr(c, "Search with shortcut")})
+		control.StyleButton(ui.ButtonBase(), "", control.ButtonProps{Variant: control.Outline, Size: control.Small}).Label(label).Children(func() {
+			ui.Text(label).IgnoreInput(true)
+		}).OnClick(func() {
+			details.Update(func(open bool) bool { return !open })
+		})
+		button := control.StyleButton(ui.ButtonBase(), "", control.ButtonProps{Variant: control.Ghost, Size: control.Small, Label: tr("Search with shortcut")})
 		button.Children(func() {
-			ui.Text(c, tr(c, "Search components"))
-			display.KbdShortcut(c, ui.Cmd, "K").AlignSelf(ui.Center)
+			ui.Text(tr("Search components"))
+			display.KbdShortcut(ui.Cmd, "K").Style(style.AlignSelf(style.Center))
 		})
-		if button.Clicked() {
-			s.Command = true
-		}
+		button.OnClick(func() {
+			signalField(&s.Command).Set(true)
+		})
 	})
 }
 
-func (s *State) codePreview(c *ui.Context) {
-	display.Card(c, func() {
-		s.cardHeader(c, "A native code surface", "Select, copy and wrap the same read-only buffer.")
-		if s.codeLanguage == "" {
-			s.codeLanguage = "go"
-		}
-		control.RadioGroup(c, &s.codeLanguage, control.RadioGroupProps{Label: tr(c, "Code highlighting"), Orientation: ui.Horizontal, Horizontal: true, Options: localizedOptions(c, []control.Option{{Value: "go", Label: "Go syntax"}, {Value: "text", Label: "Plain text"}})})
-		ui.Row(c).Wrap().Gap(12).Children(func() {
-			control.Switch(c, &s.codeWrap, control.SwitchProps{Label: tr(c, "Wrap code"), Size: control.Small})
-			control.Switch(c, &s.codeCompact, control.SwitchProps{Label: tr(c, "Compact code"), Size: control.Small})
-			control.Checkbox(c, &s.codeDiff, tr(c, "Highlight changes"), control.CheckboxProps{})
+func (s *State) codePreview() {
+	language := signalField(&s.codeLanguage)
+	if language.Peek() == "" {
+		language.Set("go")
+	}
+	copyStatus := signalField(&s.codeCopied)
+	display.Card(func() {
+		s.cardHeader("A native code surface", "Select, copy and wrap the same read-only buffer.")
+		control.RadioGroup(language, control.RadioGroupProps{Label: tr("Code highlighting"), Orientation: ui.Horizontal, Horizontal: true, Options: localizedOptions([]control.Option{{Value: "go", Label: "Go syntax"}, {Value: "text", Label: "Plain text"}})})
+		ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
+			control.Switch(signalField(&s.codeWrap), control.SwitchProps{Label: tr("Wrap code"), Size: control.Small})
+			control.Switch(signalField(&s.codeCompact), control.SwitchProps{Label: tr("Compact code"), Size: control.Small})
+			control.Checkbox(signalField(&s.codeDiff), tr("Highlight changes"), control.CheckboxProps{})
 		})
-		size := display.CodeBlockDefaultSize
-		if s.codeCompact {
-			size = display.CodeBlockSmall
+		size := func() display.CodeBlockSize {
+			if s.codeCompact.Get() {
+				return display.CodeBlockSmall
+			}
+			return display.CodeBlockDefaultSize
 		}
-		var lines []display.CodeBlockLine
-		if s.codeDiff {
-			lines = []display.CodeBlockLine{{Index: 2, Variant: display.CodeLineHighlighted}, {Index: 3, Variant: display.CodeLineAdded}}
+		lines := func() []display.CodeBlockLine {
+			if s.codeDiff.Get() {
+				return []display.CodeBlockLine{{Index: 2, Variant: display.CodeLineHighlighted}, {Index: 3, Variant: display.CodeLineAdded}}
+			}
+			return nil
 		}
-		display.CodeBlockWith(c, display.CodeBlockProps{Title: "hello.go", Label: tr(c, "Source preview"), Language: s.codeLanguage, Code: previewCode, Wrap: s.codeWrap, LineNumbers: true, StartLine: 10, Height: 168, Size: size, Lines: lines, State: &s.codeExample}, display.CodeBlockSlots{
-			Actions: func(child *ui.Context) {
-				display.CodeBlockCopyButton(child, previewCode, display.CodeBlockCopyProps{Label: tr(child, "Copy example"), OnCopy: func(string) { s.codeCopied = "Example copied" }, OnError: func(error) { s.codeCopied = "Could not copy example" }})
+		display.CodeBlockWith(display.CodeBlockProps{Title: "hello.go", Label: tr("Source preview"), LanguageSource: language, Code: previewCode, WrapSource: s.codeWrap.Get, LineNumbers: true, StartLine: 10, Height: 168, SizeSource: size, LinesSource: lines, State: &s.codeExample}, display.CodeBlockSlots{
+			Actions: func() {
+				display.CodeBlockCopyButton(previewCode, display.CodeBlockCopyProps{Label: tr("Copy example"), OnCopy: func(string) { copyStatus.Set("Example copied") }, OnError: func(error) { copyStatus.Set("Could not copy example") }})
 			},
-			Footer: func(child *ui.Context) {
-				ui.Text(child, tr(child, "Read-only · numbers and change markers stay out of the clipboard.")).FontSize(12)
+			Footer: func() {
+				ui.Text(tr("Read-only · numbers and change markers stay out of the clipboard.")).Style(style.FontSize(12))
 			},
 		})
-		if s.codeCopied != "" {
-			ui.Text(c, s.codeCopied).Role(ui.RoleStatus).FontSize(14)
-		}
+		recipeStatus(copyStatus.Get, ui.RoleStatus, style.FontSize(14))
 	})
 }
 
-func (s *State) loadingPreview(c *ui.Context) {
-	display.Card(c, func() {
-		s.cardHeader(c, "Loading, with context", "A shared indicator follows the color of its surrounding content.")
-		control.Switch(c, &s.loadingStatic, control.SwitchProps{Label: tr(c, "Pause loading animations"), Size: control.Small})
-		ui.Row(c).Wrap().Gap(16).AlignItems(ui.Center).Children(func() {
-			display.Spinner(c, display.SpinnerProps{Static: s.loadingStatic, Label: tr(c, "Preview loading indicator"), Description: tr(c, "Refreshing your workspace")})
-			display.Spinner(c, display.SpinnerProps{Static: s.loadingStatic, Size: 24, Decorative: true})
-			display.BadgeWith(c, tr(c, "Syncing"), display.BadgeProps{Variant: display.BadgeSecondary, Leading: func(child *ui.Context) {
-				display.Spinner(child, display.SpinnerProps{Static: s.loadingStatic, Size: 12, Decorative: true})
+func (s *State) loadingPreview() {
+	static := signalField(&s.loadingStatic)
+	display.Card(func() {
+		s.cardHeader("Loading, with context", "A shared indicator follows the color of its surrounding content.")
+		control.Switch(static, control.SwitchProps{Label: tr("Pause loading animations"), Size: control.Small})
+		ui.Row().Style(style.Wrap(true), style.Gap(16), style.Align(style.Center)).Children(func() {
+			display.Spinner(display.SpinnerProps{StaticSource: static.Get, Label: tr("Preview loading indicator"), Description: tr("Refreshing your workspace")})
+			display.Spinner(display.SpinnerProps{StaticSource: static.Get, Size: 24, Decorative: true})
+			display.BadgeWith(tr("Syncing"), display.BadgeProps{Variant: display.BadgeSecondary, Leading: func() {
+				display.Spinner(display.SpinnerProps{StaticSource: static.Get, Size: 12, Decorative: true})
 			}})
-			control.Button(c, tr(c, "Sync workspace"), control.ButtonProps{Loading: !s.loadingStatic, Variant: control.Outline})
+			control.Button(tr("Sync workspace"), control.ButtonProps{LoadingSource: func() bool { return !static.Get() }, Variant: control.Outline})
 		})
-		control.Field(c, control.FieldProps{Label: tr(c, "Workspace lookup")}, func() ui.Element {
-			return control.InputGroup(c, control.InputGroupProps{InlineStart: func() { display.Spinner(c, display.SpinnerProps{Static: s.loadingStatic, Decorative: true}) }}, func() ui.Element {
-				return control.Input(c, &s.layoutDraft, control.InputProps{Placeholder: tr(c, "Search your workspace…")})
+		control.Field(control.FieldProps{Label: tr("Workspace lookup")}, func() ui.Element {
+			return control.InputGroup(control.InputGroupProps{InlineStart: func() {
+				display.Spinner(display.SpinnerProps{StaticSource: static.Get, Decorative: true})
+			}}, func() ui.Element {
+				return control.Input(signalField(&s.layoutDraft), control.InputProps{Placeholder: tr("Search your workspace…")})
 			})
 		})
-		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Children(func() {
-			display.Skeleton(c, display.SkeletonProps{Circle: true, Height: 40, Static: s.loadingStatic})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
-				display.Skeleton(c, display.SkeletonProps{Static: s.loadingStatic})
-				display.Skeleton(c, display.SkeletonProps{Static: s.loadingStatic}).WidthPercent(75)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Align(style.Center)).Children(func() {
+			display.Skeleton(display.SkeletonProps{Circle: true, Height: 40, StaticSource: static.Get})
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
+				display.Skeleton(display.SkeletonProps{StaticSource: static.Get})
+				display.Skeleton(display.SkeletonProps{StaticSource: static.Get}).Style(style.Width(style.Percent(75)))
 			})
 		})
 	})
 }
 
-func (s *State) scrollPreview(c *ui.Context) {
-	display.Card(c, func() {
-		s.cardHeader(c, "A window onto your content", "Native wheel and keyboard scrolling with MyGo scrollbars.")
-		ui.Row(c).Gap(8).Children(func() {
-			start := control.Button(c, tr(c, "Start"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr(c, "Scroll to start")}).Clicked()
-			end := control.Button(c, tr(c, "End"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr(c, "Scroll to end")}).Clicked()
-			if start {
-				s.articleScroll.X, s.articleScroll.Y = 0, 0
-			}
-			if end {
-				s.articleScroll.X, s.articleScroll.Y = s.articleScroll.MaxX, s.articleScroll.MaxY
-			}
+func (s *State) scrollPreview() {
+	display.Card(func() {
+		s.cardHeader("A window onto your content", "Native wheel and keyboard scrolling with MyGo scrollbars.")
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			control.Button(tr("Start"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr("Scroll to start")}).OnClick(func() {
+				s.articleScroll.ScrollTo(0, 0)
+			})
+			control.Button(tr("End"), control.ButtonProps{Variant: control.Outline, Size: control.Small, Label: tr("Scroll to end")}).OnClick(func() {
+				s.articleScroll.ScrollTo(s.articleScroll.MaxX(), s.articleScroll.MaxY())
+			})
 		})
-		columns(c, func() {
-			t := theme.TokensOf(c)
-			display.ScrollAreaWith(c, display.ScrollAreaProps{State: &s.articleScroll, Label: tr(c, "Preview notes")}, func(child *ui.Context) {
-				ui.Column(child).FillWidth().Padding(16).Gap(12).Children(func() {
+		columns(func() {
+			t := theme.TokensOf()
+			display.ScrollAreaWith(display.ScrollAreaProps{State: scrollState(&s.articleScroll), Label: tr("Preview notes")}, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
 					for i := 1; i <= 20; i++ {
-						ui.Text(child, fmt.Sprintf(tr(child, "Note %02d · Make room for your next idea."), i)).FontSize(14)
-						display.Separator(child, false)
+						ui.Textf(tr("Note %02d · Make room for your next idea."), i).Style(style.FontSize(14))
+						display.Separator(false)
 					}
 				})
-			}).Root.Height(180).Border(1, t.Border).Radius(t.RadiusMD())
+			}).Root.Style(style.Height(180), style.BorderWidth(1), style.BorderColor(t.Border), style.Radius(t.RadiusMD()))
 		}, func() {
-			display.AspectRatioWith(c, display.AspectRatioProps{Ratio: 16.0 / 9.0, Clip: true, Label: tr(c, "Artwork preview")}, func(child *ui.Context) {
-				ui.Image(child, avatarPortrait).Fill().Fit(ui.Cover).Label(tr(child, "Portrait illustration"))
-			}).Radius(theme.TokensOf(c).RadiusMD())
+			display.AspectRatioWith(display.AspectRatioProps{Ratio: 16.0 / 9.0, Clip: true, Label: tr("Artwork preview")}, func() {
+				ui.Image(avatarPortrait).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(tr("Portrait illustration"))
+			}).Style(style.Radius(theme.TokensOf().RadiusMD()))
 		})
 	})
 }

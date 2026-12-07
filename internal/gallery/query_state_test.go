@@ -7,10 +7,7 @@ import (
 )
 
 func queryStateTester(s *State) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		c.DisableAnimations()
-		s.View(c)
-	}, 1280, 2400)
+	return ui.NewTesterWith(s.View, 1280, 2400, ui.TesterOptions{ReduceMotion: true})
 }
 
 func websiteQueryField(t *testing.T, r *ui.Tester) ui.AccessInfo {
@@ -42,7 +39,7 @@ func commandPreviewField(t *testing.T, r *ui.Tester) ui.AccessInfo {
 }
 
 func queryFieldClick(r *ui.Tester, field ui.AccessInfo) {
-	r.ClickAt(field.Bounds.X+8, field.Bounds.Y+field.Bounds.H/2)
+	r.ClickAt(ui.Point{X: field.Bounds.X + 8, Y: field.Bounds.Y + field.Bounds.H/2})
 }
 
 func TestGalleryWebsiteDraftIsIndependentOfComponentSearch(t *testing.T) {
@@ -62,7 +59,7 @@ func TestGalleryWebsiteDraftIsIndependentOfComponentSearch(t *testing.T) {
 	}
 	r.Type("Combobox")
 	r.Key(0, ui.KeyEnter)
-	if s.Page != "controls" || s.Command {
+	if s.Page != "controls" || signalField(&s.Command).Peek() {
 		t.Fatal("component search did not return to the actual Forms page")
 	}
 	if got := websiteQueryField(t, r).Value; got != "native-project" {
@@ -72,12 +69,12 @@ func TestGalleryWebsiteDraftIsIndependentOfComponentSearch(t *testing.T) {
 	queryFieldClick(r, revealPreviewPart(t, r, "Forms & controls", ui.RoleTextField, "Website name"))
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("renamed-project")
-	if s.Query != "Combobox" || websiteQueryField(t, r).Value != "renamed-project" {
+	if signalField(&s.Query).Peek() != "Combobox" || websiteQueryField(t, r).Value != "renamed-project" {
 		t.Fatalf("website edit did not keep the editors independent: website=%q search=%q", websiteQueryField(t, r).Value, s.Query)
 	}
-	s.Page = "overview"
+	s.selectPreview("overview")
 	r.Frame()
-	s.Page = "controls"
+	s.selectPreview("controls")
 	r.Frame()
 	if got := websiteQueryField(t, r).Value; got != "renamed-project" {
 		t.Fatalf("leaving Forms lost the independent website draft: %q", got)
@@ -101,10 +98,15 @@ func TestGalleryInlineCommandHasAnIndependentSearchDraft(t *testing.T) {
 	}
 	r.Type("Combobox")
 	r.Key(0, ui.KeyEnter)
-	if s.Page != "controls" || s.Command {
+	if s.Page != "controls" || signalField(&s.Command).Peek() {
 		t.Fatal("global search did not navigate independently of the inline example")
 	}
-	s.Page = "overlays"
+	for i, page := range pages {
+		if page.Key == "overlays" {
+			s.previewIndex.Set(i)
+			break
+		}
+	}
 	r.Frame()
 	if got := commandPreviewField(t, r).Value; got != "settings" {
 		t.Fatalf("global search replaced the inline example query: %q", got)
@@ -112,7 +114,7 @@ func TestGalleryInlineCommandHasAnIndependentSearchDraft(t *testing.T) {
 	queryFieldClick(r, commandPreviewField(t, r))
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("calendar")
-	if s.Query != "Combobox" {
+	if signalField(&s.Query).Peek() != "Combobox" {
 		t.Fatalf("inline command rewrote global search: %q", s.Query)
 	}
 }

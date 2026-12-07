@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -18,7 +19,7 @@ import (
 func (s *creatorPopupSurface) SetSize(width, height int) {
 	s.spec.Width, s.spec.Height = width, height
 	if s.tester != nil {
-		s.tester.SetSize(width, height)
+		s.tester.Resize(float32(width), float32(height))
 	}
 }
 func (s *creatorPopupSurface) Focus() {
@@ -29,27 +30,29 @@ func (s *creatorPopupSurface) Focus() {
 
 func advancedPreviewTester(s *State, b *creatorPopupBackend) *ui.Tester {
 	s.Popovers = desktop.NewHostWithBackend(b)
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		s.Popovers.BeginFrame()
-		defer s.Popovers.EndFrame()
-		ui.Column(c).Fill().Padding(24).Gap(20).Children(func() {
-			switch s.Page {
-			case "navigation":
-				s.menubarPreview(c)
-				s.routePanelsPreview(c)
-			case "controls":
-				s.sliderRangesPreview(c)
-			case "display":
-				s.workspacePreview(c)
-			default:
-				ui.Text(c, "Other preview")
-			}
+	s.selectPreview(s.Page)
+	return ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(20)).Children(func() {
+			ui.DynamicOn(s.previewIndex.Get, func(page int) {
+				switch pages[page].Key {
+				case "navigation":
+					s.menubarPreview()
+					s.routePanelsPreview()
+				case "controls":
+					s.sliderRangesPreview()
+				case "display":
+					s.workspacePreview()
+				default:
+					ui.Text("Other preview")
+				}
+			})
 		})
 	}, 1000, 700)
 }
 
-func advancedAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func advancedAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, label)
 	if !ok {
@@ -94,7 +97,7 @@ func TestCreatorAdvancedMenubarPairsSwitchChooseAndCleanUp(t *testing.T) {
 				popup.tester.Key(0, ui.KeyRight)
 				parent.Frame()
 				popup.tester.Frame()
-				if len(b.surfaces) != 1 || s.Menubar.Active != "edit" || !popup.tester.HasText("Undo") {
+				if len(b.surfaces) != 1 || signalField(&s.Menubar.Active).Peek() != "edit" || !popup.tester.HasText("Undo") {
 					t.Fatalf("sibling switch replaced viewport or retained old menu: surfaces=%d state=%+v texts=%v", len(b.surfaces), s.Menubar, popup.tester.Texts())
 				}
 				advancedClick(t, popup.tester, "Undo")
@@ -111,9 +114,9 @@ func TestCreatorAdvancedMenubarPairsSwitchChooseAndCleanUp(t *testing.T) {
 				if !s.Popovers.IsOpen("preview-menubar") {
 					t.Fatal("menubar did not reopen")
 				}
-				s.Page = "overview"
+				s.selectPreview("overview")
 				parent.Frame()
-				if s.Popovers.IsPresent("preview-menubar") || s.Menubar.Open {
+				if s.Popovers.IsPresent("preview-menubar") || signalField(&s.Menubar.Open).Peek() {
 					t.Fatal("leaving navigation retained its native child")
 				}
 			}
@@ -136,14 +139,14 @@ func TestCreatorAdvancedNavigationPairsChooseRoutesAndCleanUp(t *testing.T) {
 				if err := parent.ChooseMenuItem("Themes"); err != nil {
 					t.Fatal(err)
 				}
-				if s.navRoute != "themes" || !parent.HasText("Selected: themes") {
+				if signalField(&s.navRoute).Peek() != "themes" || !parent.HasText("Selected: themes") {
 					t.Fatalf("native documentation route=%q", s.navRoute)
 				}
 				advancedClick(t, parent, "Components")
 				if err := parent.ChooseMenuItem("Buttons"); err != nil {
 					t.Fatal(err)
 				}
-				if s.navRoute != "buttons" || len(parent.Menu()) != 0 {
+				if signalField(&s.navRoute).Peek() != "buttons" || len(parent.Menu()) != 0 {
 					t.Fatalf("native component route=%q menu=%v", s.navRoute, parent.Menu())
 				}
 			} else {
@@ -167,7 +170,7 @@ func TestCreatorAdvancedNavigationPairsChooseRoutesAndCleanUp(t *testing.T) {
 				popup.tester.Advance(400 * time.Millisecond)
 				advancedClick(t, popup.tester, "Themes")
 				parent.Frame()
-				if s.navRoute != "themes" || !parent.HasText("Selected: themes") || s.Popovers.IsOpen("preview-route-panels") {
+				if signalField(&s.navRoute).Peek() != "themes" || !parent.HasText("Selected: themes") || s.Popovers.IsOpen("preview-route-panels") {
 					t.Fatalf("documentation route=%q open=%v", s.navRoute, s.Popovers.IsOpen("preview-route-panels"))
 				}
 				advancedClick(t, parent, "Components")
@@ -175,7 +178,7 @@ func TestCreatorAdvancedNavigationPairsChooseRoutesAndCleanUp(t *testing.T) {
 				popup.tester.Advance(time.Second)
 				advancedClick(t, popup.tester, "Browse components")
 				parent.Frame()
-				if s.navRoute != "buttons" || !parent.HasText("Selected: buttons") {
+				if signalField(&s.navRoute).Peek() != "buttons" || !parent.HasText("Selected: buttons") {
 					t.Fatalf("custom content choose did not reach Gallery: %q", s.navRoute)
 				}
 				advancedClick(t, parent, "Components")
@@ -183,7 +186,7 @@ func TestCreatorAdvancedNavigationPairsChooseRoutesAndCleanUp(t *testing.T) {
 				if !s.Popovers.IsOpen("preview-route-panels") {
 					t.Fatal("custom panel did not reopen")
 				}
-				s.Page = "overview"
+				s.selectPreview("overview")
 				parent.Frame()
 				if s.Popovers.IsPresent("preview-route-panels") {
 					t.Fatal("leaving navigation kept independent route panel alive")
@@ -199,74 +202,74 @@ func TestCreatorAdvancedWorkspaceAndSliderStateSurvivesPageChanges(t *testing.T)
 	b := &creatorPopupBackend{}
 	parent := advancedPreviewTester(s, b)
 	thumb := advancedAccess(t, parent, ui.RoleSlider, "Price minimum")
-	parent.ClickAt(thumb.Bounds.X+thumb.Bounds.W/2, thumb.Bounds.Y+thumb.Bounds.H/2)
+	parent.ClickAt(ui.Point{X: thumb.Bounds.X + thumb.Bounds.W/2, Y: thumb.Bounds.Y + thumb.Bounds.H/2})
 	parent.Key(0, ui.KeyRight)
-	if s.SliderRange != [2]float64{30, 75} {
+	if ([2]float64{signalField(&s.SliderRange[0]).Peek(), signalField(&s.SliderRange[1]).Peek()}) != [2]float64{30, 75} {
 		t.Fatalf("price thumb not bound to Gallery state: %v", s.SliderRange)
 	}
 	thumb = advancedAccess(t, parent, ui.RoleSlider, "Bass")
-	parent.ClickAt(thumb.Bounds.X+8, thumb.Bounds.Y+8)
+	parent.ClickAt(ui.Point{X: thumb.Bounds.X + 8, Y: thumb.Bounds.Y + 8})
 	parent.Key(0, ui.KeyUp)
-	if s.SliderBands[0] != 25 {
+	if signalField(&s.SliderBands).Peek()[0] != 25 {
 		t.Fatalf("equalizer thumb not bound to Gallery state: %v", s.SliderBands)
 	}
 	thumb = advancedAccess(t, parent, ui.RoleSlider, "Output level")
-	parent.ClickAt(thumb.Bounds.X+8, thumb.Bounds.Y+8)
+	parent.ClickAt(ui.Point{X: thumb.Bounds.X + 8, Y: thumb.Bounds.Y + 8})
 	parent.Key(0, ui.KeyDown)
-	if s.VerticalLevel != 55 {
+	if signalField(&s.VerticalLevel).Peek() != 55 {
 		t.Fatalf("vertical output not bound to Gallery state: %v", s.VerticalLevel)
 	}
-	s.Page = "display"
+	s.selectPreview("display")
 	parent.Frame()
 	divider := advancedAccess(t, parent, ui.RoleSplitter, "Resize Files")
 	x, y := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
-	files := s.WorkspaceLayout["files"]
-	source := s.EditorLayout["source"]
-	parent.Press(x, y)
-	parent.Move(x+60, y)
-	parent.Release(x+60, y)
+	files := signalField(&s.WorkspaceLayout).Peek()["files"]
+	source := signalField(&s.EditorLayout).Peek()["source"]
+	parent.Press(ui.Point{X: x, Y: y}, 0)
+	parent.MoveTo(ui.Point{X: x + 60, Y: y})
+	parent.Release(ui.Point{X: x + 60, Y: y})
 	parent.Frame()
-	if s.WorkspaceLayout["files"] <= files || math.Abs(s.EditorLayout["source"]-source) > 1e-6 {
+	if signalField(&s.WorkspaceLayout).Peek()["files"] <= files || math.Abs(signalField(&s.EditorLayout).Peek()["source"]-source) > 1e-6 {
 		t.Fatalf("outer/nested layout binding incorrect: workspace=%v editor=%v", s.WorkspaceLayout, s.EditorLayout)
 	}
 	outer := make(display.ResizableLayout)
-	for k, v := range s.WorkspaceLayout {
+	for k, v := range signalField(&s.WorkspaceLayout).Peek() {
 		outer[k] = v
 	}
 	divider = advancedAccess(t, parent, ui.RoleSplitter, "Resize Source")
 	x, y = divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
-	parent.Press(x, y)
-	parent.Move(x, y+35)
-	parent.Release(x, y+35)
+	parent.Press(ui.Point{X: x, Y: y}, 0)
+	parent.MoveTo(ui.Point{X: x, Y: y + 35})
+	parent.Release(ui.Point{X: x, Y: y + 35})
 	parent.Frame()
-	if s.EditorLayout["source"] <= source {
+	if signalField(&s.EditorLayout).Peek()["source"] <= source {
 		t.Fatalf("nested vertical splitter not bound: %v", s.EditorLayout)
 	}
 	for k, v := range outer {
-		if math.Abs(s.WorkspaceLayout[k]-v) > 1e-6 {
+		if math.Abs(signalField(&s.WorkspaceLayout).Peek()[k]-v) > 1e-6 {
 			t.Fatal("nested resize changed outer layout")
 		}
 	}
 	divider = advancedAccess(t, parent, ui.RoleSplitter, "Resize Files")
-	parent.ClickAt(divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+20)
+	parent.ClickAt(ui.Point{X: divider.Bounds.X + divider.Bounds.W/2, Y: divider.Bounds.Y + 20})
 	parent.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if s.WorkspaceLayout["files"] != 0 {
+	if signalField(&s.WorkspaceLayout).Peek()["files"] != 0 {
 		t.Fatalf("file-pane collapse not bound: %v", s.WorkspaceLayout)
 	}
-	inner := s.EditorLayout["source"]
-	s.Page = "controls"
+	inner := signalField(&s.EditorLayout).Peek()["source"]
+	s.selectPreview("controls")
 	parent.Frame()
-	if s.SliderRange != [2]float64{30, 75} || s.SliderBands[0] != 25 || s.VerticalLevel != 55 || advancedAccess(t, parent, ui.RoleSlider, "Price minimum").Now != 30 {
+	if ([2]float64{signalField(&s.SliderRange[0]).Peek(), signalField(&s.SliderRange[1]).Peek()}) != [2]float64{30, 75} || signalField(&s.SliderBands).Peek()[0] != 25 || signalField(&s.VerticalLevel).Peek() != 55 || advancedAccess(t, parent, ui.RoleSlider, "Price minimum").Now != 30 {
 		t.Fatal("page switch reset controlled sliders")
 	}
-	s.Page = "display"
+	s.selectPreview("display")
 	parent.Frame()
-	if s.WorkspaceLayout["files"] != 0 || math.Abs(s.EditorLayout["source"]-inner) > 1e-6 {
+	if signalField(&s.WorkspaceLayout).Peek()["files"] != 0 || math.Abs(signalField(&s.EditorLayout).Peek()["source"]-inner) > 1e-6 {
 		t.Fatal("page switch reset workspace layout")
 	}
 	parent.Advance(time.Second)
-	if parent.FramePending() {
+	if parent.FrameRequested() {
 		t.Fatal("settled workspace scheduled idle redraws")
 	}
 }

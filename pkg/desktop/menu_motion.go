@@ -1,14 +1,12 @@
 package desktop
 
 import (
-	"fmt"
 	"math"
-	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 )
 
 // Base Menubar composes DropdownMenuContent, including its closed utilities.
@@ -175,148 +173,31 @@ func popupPoseHidden(a popupAttachment, enter bool) popupPose {
 	return p
 }
 
-type popupTween struct {
-	initialized bool
-	entering    bool
-	from, to    popupPose
-	at          time.Time
-}
-
-type popupTweenKey struct{}
-
-func (s *popupTween) sample(now time.Time, duration time.Duration) popupPose {
-	if !s.initialized {
-		return popupPoseShown
-	}
-	f := float32(now.Sub(s.at)) / float32(duration)
-	if f >= 1 {
-		return s.to
-	}
-	if f <= 0 {
-		return s.from
-	}
-	f = popupMotionEase(f)
-	lerp := func(a, b float32) float32 { return a + (b-a)*f }
-	return popupPose{lerp(s.from.opacity, s.to.opacity), lerp(s.from.scale, s.to.scale), lerp(s.from.x, s.to.x), lerp(s.from.y, s.to.y)}
-}
-func (s *popupTween) update(c *ui.Context, shown bool, a popupAttachment, instant bool) popupPose {
-	return s.updateTimed(c, shown, a, popupMotionDuration, instant)
-}
-
-func (s *popupTween) updateTimed(c *ui.Context, shown bool, a popupAttachment, duration time.Duration, instant bool) popupPose {
-	target := popupPoseShown
-	if !shown {
-		target = popupPoseHidden(a, false)
-	}
-	if !s.initialized {
-		*s = popupTween{initialized: true, entering: shown, from: popupPoseHidden(a, true), to: target, at: c.Now()}
-	}
-	if target != s.to {
-		s.from = s.sample(c.Now(), duration)
-		s.to = target
-		s.at = c.Now()
-		s.entering = false
-	}
-	if s.entering {
-		// FitContent may reveal or flip the actual side after the first
-		// layout. CSS's data-side entry variables update without restarting
-		// the animation; an interrupted/reversed pose must not be reseeded.
-		seed := popupPoseHidden(a, true)
-		s.from.x, s.from.y = seed.x, seed.y
-	}
-	if motion.Reduced(c) || c.WindowHidden() || instant {
-		s.from, s.to = target, target
-		s.entering = false
-	}
-	p := s.sample(c.Now(), duration)
-	if p != s.to {
-		c.AnimationFrame()
-	} else {
-		s.entering = false
-	}
-	return p
-}
-func popupApplyPose(e ui.Element, p popupPose, a popupAttachment) ui.Element {
-	if a.originKnown {
-		e.TransformOrigin(a.x, a.y)
-	}
-	return e.Opacity(p.opacity).Scale(p.scale, p.scale).Translate(p.x, p.y)
-}
-
-type menuGeometry struct {
-	anchor, content ui.Rect
-	known           bool
-	context         bool
-}
-type menuFrameKey struct{}
 type menuFrame struct {
-	active, closing bool
-	pose            popupPose
-	attachment      popupAttachment
-	geometry        menuGeometry
+	active    bool
+	direction func() ui.Direction
 }
 
-func menuFrameOf(c *ui.Context) menuFrame {
-	return *ui.Local(c.Root(), menuFrameKey{}, func() menuFrame { return menuFrame{} })
+var menuFrames sync.Map // map[*ui.Context]menuFrame
+
+func menuFrameOf() menuFrame {
+	if value, ok := menuFrames.Load(ui.Current()); ok {
+		return value.(menuFrame)
+	}
+	return menuFrame{}
 }
-func withMenuFrame(c *ui.Context, value menuFrame, build func()) {
-	s := ui.Local(c.Root(), menuFrameKey{}, func() menuFrame { return menuFrame{} })
-	previous := *s
-	*s = value
-	defer func() { *s = previous }()
+
+func withMenuFrame(value menuFrame, build func()) {
+	c := ui.Current()
+	previous, nested := menuFrames.Swap(c, value)
+	defer func() {
+		if nested {
+			menuFrames.Store(c, previous)
+		} else {
+			menuFrames.Delete(c)
+		}
+	}()
 	build()
 }
 
-type menuRootMotionKey struct{}
-type menuRootMotion struct {
-	tween    popupTween
-	identity string
-}
-
 type menuPanelKey string
-type menuDepthKey int
-type menuPanelsKey struct{}
-type menuPanelPresence struct {
-	path      []string
-	tween     popupTween
-	live      bool
-	highlight string
-	pose      popupPose
-	bounds    ui.Rect
-}
-type menuPanels struct {
-	panels  []*menuPanelPresence
-	anchors map[string]ui.Rect
-}
-
-func (s *menuPanels) Close() error {
-	clear(s.panels)
-	s.panels = nil
-	clear(s.anchors)
-	s.anchors = nil
-	return nil
-}
-func menuPathKey(path []string) string { return fmt.Sprintf("%q", path) }
-func (s *menuPanels) sync(state *MenuState, levels int, closing bool) {
-	for _, p := range s.panels {
-		p.live = false
-	}
-	for depth := 1; depth < levels; depth++ {
-		path := state.Path[:depth]
-		var panel *menuPanelPresence
-		for _, p := range s.panels {
-			if slices.Equal(p.path, path) {
-				panel = p
-				break
-			}
-		}
-		if panel == nil {
-			panel = &menuPanelPresence{path: slices.Clone(path)}
-			s.panels = append(s.panels, panel)
-		}
-		panel.live = !closing
-		if depth < len(state.Highlighted) {
-			panel.highlight = state.Highlighted[depth]
-		}
-	}
-}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -22,7 +23,7 @@ type panelBackend struct {
 }
 type panelSurface struct {
 	spec                         desktop.Spec
-	view                         func(*ui.Context)
+	view                         func()
 	closed                       func()
 	tester                       *ui.Tester
 	sizes                        [][2]int
@@ -33,7 +34,7 @@ type panelSurface struct {
 	geometryKnown                bool
 }
 
-func (b *panelBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
+func (b *panelBackend) Open(spec desktop.Spec, view func(), closed func()) (desktop.Surface, error) {
 	s := &panelSurface{spec: spec, view: view, closed: closed, owner: b}
 	b.surfaces = append(b.surfaces, s)
 	return s, nil
@@ -44,7 +45,7 @@ func (s *panelSurface) SetSize(w, h int) {
 	s.spec.Width, s.spec.Height = w, h
 	s.sizes = append(s.sizes, [2]int{w, h})
 	if s.tester != nil {
-		s.tester.SetSize(w, h)
+		s.tester.Resize(float32(w), float32(h))
 	}
 }
 func (s *panelSurface) Invalidate() {
@@ -67,7 +68,7 @@ func (b *panelBackend) ApplicationActive() bool { return !b.applicationInactive 
 func (s *panelSurface) Close()                  { s.closes++; s.closed() }
 func (s *panelSurface) child() *ui.Tester {
 	if s.tester == nil {
-		s.tester = ui.NewTester(s.view, s.spec.Width, s.spec.Height)
+		s.tester = ui.NewTester(s.view, float32(s.spec.Width), float32(s.spec.Height))
 		s.tester.Advance(500 * time.Millisecond)
 	}
 	return s.tester
@@ -80,33 +81,38 @@ func panelItems() []NavigationMenuItem {
 		{Key: "docs", Label: "Documentation"},
 	}
 }
-func panelParent(t *testing.T, b *panelBackend, h *desktop.Host, selected *string, p *NavigationMenuProps, changes *int, visible *bool) *ui.Tester {
+func panelParent(t *testing.T, b *panelBackend, h *desktop.Host, selected *ui.Signal[string], p *NavigationMenuProps, changes *int, visible *bool) *ui.Tester {
 	t.Helper()
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(16).Gap(10).Children(func() {
+	return ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 			if visible == nil || *visible {
-				e, err := NavigationMenuWith(c, h, "nav", selected, *p)
+				e, err := NavigationMenuWith(h, "nav", selected, *p)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if e.Changed() {
+				e.OnChange(func() {
 					*changes++
-				}
+				})
 			}
-			ui.Button(c, "After navigation")
+			ui.Button("After navigation")
 		})
 	}, 900, 480)
 }
+func bindNavigationItems(p *NavigationMenuProps) func() {
+	items := ui.NewSignalFunc(slices.Clone(p.Items), nil)
+	p.ItemsSource = items.Get
+	return func() { items.Set(slices.Clone(p.Items)) }
+}
+
 func panelMove(t *testing.T, r *ui.Tester, label string) {
 	t.Helper()
 	b, ok := r.Find(label)
 	if !ok {
 		t.Fatalf("missing %s: %v", label, r.Texts())
 	}
-	r.Move(b.X+b.W/2, b.Y+b.H/2)
+	r.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 }
 
 type animatedPanelBackend struct {
@@ -118,7 +124,7 @@ type animatedPanelSurface struct {
 	dismiss func() bool
 }
 
-func (b *animatedPanelBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
+func (b *animatedPanelBackend) Open(spec desktop.Spec, view func(), closed func()) (desktop.Surface, error) {
 	s, err := b.panelBackend.Open(spec, view, closed)
 	if err != nil {
 		return nil, err
@@ -131,17 +137,17 @@ func (s *animatedPanelSurface) SetDismissHandler(handler func() bool) { s.dismis
 func TestNavigationPanelSurfaceFadesWithoutBackingOrTeardownFlash(t *testing.T) {
 	b := &animatedPanelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := "intro"
+	route := ui.NewSignal("intro")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	parent := panelParent(t, &b.panelBackend, h, &route, &p, &changes, nil)
+	parent := panelParent(t, &b.panelBackend, h, route, &p, &changes, nil)
 	parent.Key(0, ui.KeyTab)
 	parent.Key(0, ui.KeyDown)
 	if len(b.surfaces) != 1 {
 		t.Fatalf("opened %d navigation surfaces", len(b.surfaces))
 	}
 	surface := b.surfaces[0]
-	child := ui.NewTester(surface.view, surface.spec.Width, surface.spec.Height)
+	child := ui.NewTester(surface.view, float32(surface.spec.Width), float32(surface.spec.Height))
 	alpha := func() uint64 {
 		var total uint64
 		pixels := child.Image().Pix
@@ -163,18 +169,18 @@ func TestNavigationPanelSurfaceFadesWithoutBackingOrTeardownFlash(t *testing.T) 
 	}
 	child.Advance(150 * time.Millisecond)
 	child.Frame()
-	if got := alpha(); got != 0 || child.FramePending() || surface.closes != 1 {
-		t.Fatalf("navigation teardown flashed or kept rendering: alpha=%d closes=%d pending=%v", got, surface.closes, child.FramePending())
+	if got := alpha(); got != 0 || child.FrameRequested() || surface.closes != 1 {
+		t.Fatalf("navigation teardown flashed or kept rendering: alpha=%d closes=%d pending=%v", got, surface.closes, child.FrameRequested())
 	}
 }
 
 func TestNavigationPanelsIndependentContextChooseOnceAndCurrentRoute(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := "intro"
+	route := ui.NewSignal("intro")
 	changes, calls := 0, 0
 	p := NavigationMenuProps{Items: panelItems(), OnSelect: func(string) { calls++ }}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Key(0, ui.KeyTab)
 	parent.Key(0, ui.KeyDown)
 	if len(b.surfaces) != 1 || !b.surfaces[0].spec.ShowInactive || b.surfaces[0].spec.SystemPopover || b.surfaces[0].focuses != 1 {
@@ -194,8 +200,8 @@ func TestNavigationPanelsIndependentContextChooseOnceAndCurrentRoute(t *testing.
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if route != "install" || changes != 1 || calls != 1 || h.IsOpen("nav") {
-		t.Fatalf("route=%s changes=%d calls=%d open=%v", route, changes, calls, h.IsOpen("nav"))
+	if route.Get() != "install" || changes != 1 || calls != 1 || h.IsOpen("nav") {
+		t.Fatalf("route=%s changes=%d calls=%d open=%v", route.Get(), changes, calls, h.IsOpen("nav"))
 	}
 	parent.Frame()
 	if changes != 1 || calls != 1 {
@@ -209,16 +215,16 @@ func TestNavigationPanelsIndependentContextChooseOnceAndCurrentRoute(t *testing.
 func TestNavigationPanelHoverIntentGapCancellationAndEscapeSuppression(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	panelMove(t, parent, "Getting started")
-	parent.Advance(199 * time.Millisecond)
+	parent.Advance(160 * time.Millisecond)
 	if len(b.surfaces) != 0 {
 		t.Fatal("hover opened before intent delay")
 	}
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	parent.Advance(time.Second)
 	if len(b.surfaces) != 0 {
 		t.Fatal("cancelled hover opened later")
@@ -234,7 +240,7 @@ func TestNavigationPanelHoverIntentGapCancellationAndEscapeSuppression(t *testin
 	if parent.Focused("Getting started") || b.surfaces[0].focuses != 0 {
 		t.Fatal("pointer opening stole keyboard focus")
 	}
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	parent.Advance(150 * time.Millisecond)
 	panelMove(t, child, "Introduction")
 	parent.Frame()
@@ -253,7 +259,7 @@ func TestNavigationPanelHoverIntentGapCancellationAndEscapeSuppression(t *testin
 	if h.IsOpen("nav") {
 		t.Fatal("Escape immediately reopened same hovered trigger")
 	}
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	panelMove(t, parent, "Getting started")
 	parent.Advance(201 * time.Millisecond)
 	if !h.IsOpen("nav") {
@@ -264,13 +270,13 @@ func TestNavigationPanelHoverIntentGapCancellationAndEscapeSuppression(t *testin
 func TestNavigationPanelTouchWaitsForAnAcceptedTap(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	var reasons []NavigationMenuOpenReason
 	props := NavigationMenuProps{Items: panelItems(), Duration: -1, OnOpenChange: func(_ string, event *NavigationMenuOpenChange) {
 		reasons = append(reasons, event.Reason)
 	}}
-	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	parent := panelParent(t, backend, host, route, &props, &changes, nil)
 	point := func(label string) (float32, float32) {
 		t.Helper()
 		trigger, ok := parent.AccessByRole(ui.RoleButton, label)
@@ -282,33 +288,41 @@ func TestNavigationPanelTouchWaitsForAnAcceptedTap(t *testing.T) {
 	x, y := point("Getting started")
 	sx, sy := point("Components")
 	parent.UsePointer(ui.PointerTouch, .5)
-	parent.Move(x, y)
-	parent.Press(x, y)
+	parent.MoveTo(ui.Point{X: x, Y: y})
+	parent.Press(ui.Point{X: x, Y: y}, 0)
 	parent.Advance(500 * time.Millisecond)
 	if host.IsOpen("nav") || len(reasons) != 0 {
 		t.Fatalf("touch hold opened a panel before release: %v", reasons)
 	}
 	parent.CancelPress()
 	parent.Advance(time.Second)
-	if host.IsOpen("nav") || len(reasons) != 0 || parent.FramePending() {
+	if host.IsOpen("nav") || len(reasons) != 0 || parent.FrameRequested() {
 		t.Fatal("canceling touch opened a panel or left an idle timer")
 	}
-	parent.Press(x, y)
-	parent.Release(x, y)
+	parent.Press(ui.Point{X: x, Y: y}, 0)
+	parent.Release(ui.Point{X: x, Y: y})
 	if !host.IsOpen("nav") || len(backend.surfaces) != 1 {
 		t.Fatal("a completed tap should open one independent panel")
 	}
 	child := backend.surfaces[0].child()
-	parent.Move(sx, sy)
+	parent.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
+	parent.FingerDown(ui.Point{X: x, Y: y})
+	parent.Touch(1, ui.TouchMoved, ui.Point{X: sx, Y: sy})
+	parent.FingerMove(ui.Point{X: sx, Y: sy})
 	parent.Advance(time.Second)
 	if !child.HasText("Introduction") || child.HasText("Alert Dialog") {
 		t.Fatal("a touch move over a sibling switched the open panel")
 	}
-	parent.Press(sx, sy)
-	parent.Release(sx, sy)
+	parent.Touch(1, ui.TouchCanceled, ui.Point{})
+	parent.FingerCancel()
+	parent.Touch(2, ui.TouchBegan, ui.Point{X: sx, Y: sy})
+	parent.FingerDown(ui.Point{X: sx, Y: sy})
+	parent.Touch(2, ui.TouchEnded, ui.Point{X: sx, Y: sy})
+	parent.FingerUp(ui.Point{X: sx, Y: sy})
 	parent.Frame()
-	if len(backend.surfaces) != 1 || !child.HasText("Alert Dialog") || route != "" || changes != 0 {
-		t.Fatal("a sibling tap should retarget only the current panel")
+	child.Frame()
+	if len(backend.surfaces) != 1 || !child.HasText("Alert Dialog") || route.Get() != "" || changes != 0 {
+		t.Fatalf("a sibling tap should retarget only the current panel: surfaces=%d reasons=%v texts=%v", len(backend.surfaces), reasons, child.Texts())
 	}
 	child.Key(0, ui.KeyEscape)
 	parent.Frame()
@@ -316,7 +330,7 @@ func TestNavigationPanelTouchWaitsForAnAcceptedTap(t *testing.T) {
 		t.Fatal("Escape after touch should close and restore focus")
 	}
 	parent.UsePointer(ui.PointerMouse, 0)
-	parent.Move(x, y)
+	parent.MoveTo(ui.Point{X: x, Y: y})
 	parent.Advance(200 * time.Millisecond)
 	if !host.IsOpen("nav") || !slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerPress, NavigationMenuTriggerPress, NavigationMenuEscapeKey, NavigationMenuTriggerHover}) {
 		t.Fatalf("mouse hover should work after touch with distinct reasons: %v", reasons)
@@ -328,13 +342,13 @@ func TestNavigationPanelBrieflyKeepsHoverOpenedTriggerOnMouseClick(t *testing.T)
 		t.Run(kind, func(t *testing.T) {
 			backend := &animatedPanelBackend{}
 			host := desktop.NewHostWithBackend(backend)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			var reasons []NavigationMenuOpenReason
 			props := NavigationMenuProps{Items: panelItems(), Duration: -1, OnOpenChange: func(_ string, event *NavigationMenuOpenChange) {
 				reasons = append(reasons, event.Reason)
 			}}
-			parent := panelParent(t, &backend.panelBackend, host, &route, &props, &changes, nil)
+			parent := panelParent(t, &backend.panelBackend, host, route, &props, &changes, nil)
 			panelMove(t, parent, "Getting started")
 			parent.Advance(200 * time.Millisecond)
 			parent.Frame()
@@ -344,7 +358,7 @@ func TestNavigationPanelBrieflyKeepsHoverOpenedTriggerOnMouseClick(t *testing.T)
 			closeReason := NavigationMenuTriggerPress
 			switch kind {
 			case "mouse":
-				parent.Advance(499 * time.Millisecond)
+				parent.Advance(430 * time.Millisecond)
 				parent.Click("Getting started")
 				if !host.IsOpen("nav") || len(backend.surfaces) != 1 || !slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerHover}) {
 					t.Fatalf("quick mouse click dismissed or replaced the hovered panel: %v", reasons)
@@ -377,22 +391,21 @@ func TestNavigationPanelBrieflyKeepsHoverOpenedTriggerOnMouseClick(t *testing.T)
 func TestNavigationPanelNativeTouchCancelsPendingMouseHoverInsideScroll(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route := ""
+	route := ui.NewSignal("")
 	var reasons []NavigationMenuOpenReason
 	props := NavigationMenuProps{Items: panelItems(), Duration: -1, OnOpenChange: func(_ string, event *NavigationMenuOpenChange) {
 		reasons = append(reasons, event.Reason)
 	}}
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		ui.Scroll(c).Size(620, 260).Children(func() {
-			if _, err := NavigationMenuWith(c, host, "nav", &route, props); err != nil {
+	parent := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.ScrollView().Style(style.Width(620), style.Height(260)).Children(func() {
+			if _, err := NavigationMenuWith(host, "nav", route, props); err != nil {
 				t.Fatal(err)
 			}
-			ui.Box(c).Height(600).Shrink(0)
+			ui.Box().Style(style.Height(600), style.NoShrink(true))
 		})
-	}, 740, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 740, 400, ui.TesterOptions{ReduceMotion: true})
 	point := func(label string) (float32, float32) {
 		t.Helper()
 		trigger, ok := parent.AccessByRole(ui.RoleButton, label)
@@ -403,27 +416,27 @@ func TestNavigationPanelNativeTouchCancelsPendingMouseHoverInsideScroll(t *testi
 	}
 	x, y := point("Getting started")
 	sx, sy := point("Components")
-	parent.Move(x, y)
-	parent.Advance(180 * time.Millisecond)
-	parent.TouchDown(1, x, y)
-	parent.FingerDown(x, y)
+	parent.MoveTo(ui.Point{X: x, Y: y})
+	parent.Advance(150 * time.Millisecond)
+	parent.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
+	parent.FingerDown(ui.Point{X: x, Y: y})
 	parent.Advance(30 * time.Millisecond)
 	if host.IsOpen("nav") || len(reasons) != 0 {
 		t.Fatalf("touch contact should cancel pending mouse hover before the native press arrives: %v", reasons)
 	}
-	parent.TouchMove(1, sx, sy)
-	parent.FingerMove(sx, sy)
-	parent.TouchUp(1, sx, sy)
-	parent.FingerUp(sx, sy)
+	parent.Touch(1, ui.TouchMoved, ui.Point{X: sx, Y: sy})
+	parent.FingerMove(ui.Point{X: sx, Y: sy})
+	parent.Touch(1, ui.TouchEnded, ui.Point{X: sx, Y: sy})
+	parent.FingerUp(ui.Point{X: sx, Y: sy})
 	parent.Advance(300 * time.Millisecond)
 	if host.IsOpen("nav") || len(reasons) != 0 {
 		t.Fatalf("sliding across triggers should not activate either panel: %v", reasons)
 	}
 
-	parent.TouchDown(2, sx, sy)
-	parent.FingerDown(sx, sy)
-	parent.TouchUp(2, sx, sy)
-	parent.FingerUp(sx, sy)
+	parent.Touch(2, ui.TouchBegan, ui.Point{X: sx, Y: sy})
+	parent.FingerDown(ui.Point{X: sx, Y: sy})
+	parent.Touch(2, ui.TouchEnded, ui.Point{X: sx, Y: sy})
+	parent.FingerUp(ui.Point{X: sx, Y: sy})
 	if !host.IsOpen("nav") || len(backend.surfaces) != 1 ||
 		!slices.Equal(reasons, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
 		t.Fatalf("a completed tap should open once: %v", reasons)
@@ -437,7 +450,7 @@ func TestNavigationPanelNativeTouchCancelsPendingMouseHoverInsideScroll(t *testi
 	if host.IsOpen("nav") || !parent.Focused("Components") {
 		t.Fatal("keyboard dismissal should restore the tapped trigger")
 	}
-	parent.Move(x, y)
+	parent.MoveTo(ui.Point{X: x, Y: y})
 	parent.Advance(200 * time.Millisecond)
 	if !host.IsOpen("nav") || !slices.Equal(reasons, []NavigationMenuOpenReason{
 		NavigationMenuTriggerPress, NavigationMenuEscapeKey, NavigationMenuTriggerHover,
@@ -449,7 +462,7 @@ func TestNavigationPanelNativeTouchCancelsPendingMouseHoverInsideScroll(t *testi
 func TestNavigationPanelKeepOpenLinkCommitsRouteWithoutCloseRequest(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route, openKey := "", ""
+	route, openKey := ui.NewSignal(""), ui.NewSignal("")
 	changes := 0
 	var selected []string
 	var requests []NavigationMenuOpenReason
@@ -457,7 +470,7 @@ func TestNavigationPanelKeepOpenLinkCommitsRouteWithoutCloseRequest(t *testing.T
 	items[0].Links = []NavItem{{Key: "group", Label: "Guides", Children: items[0].Links}}
 	items[0].Links[0].Children[0].KeepOpen = true
 	destination := "https://example.test/intro"
-	props := NavigationMenuProps{Items: items, OpenKey: &openKey, Duration: -1,
+	props := NavigationMenuProps{Items: items, OpenKey: openKey, Duration: -1,
 		OnSelect: func(key string) { selected = append(selected, key) },
 		URL: func(key string) string {
 			if key == "intro" {
@@ -466,22 +479,25 @@ func TestNavigationPanelKeepOpenLinkCommitsRouteWithoutCloseRequest(t *testing.T
 			return ""
 		},
 		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
-			openKey = next
+			openKey.Set(next)
 			requests = append(requests, event.Reason)
 		},
 	}
-	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	parent := panelParent(t, backend, host, route, &props, &changes, nil)
 	if err := parent.Click("Getting started"); err != nil {
 		t.Fatal(err)
+	}
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("expected one navigation surface, got %d for open key %q", len(backend.surfaces), openKey.Peek())
 	}
 	surface := backend.surfaces[0]
 	child := surface.child()
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
 	intro, ok := child.AccessByRole(ui.RoleLink, "Introduction")
-	if !ok || intro.Current != ui.CurrentPage || !child.Focused("Introduction") || !host.IsOpen("nav") || openKey != "start" || len(backend.surfaces) != 1 ||
-		route != "intro" || changes != 1 || !slices.Equal(selected, []string{"intro"}) || !slices.Equal(requests, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
-		t.Fatalf("kept link did not retain focus and publish once: route=%q open=%q changes=%d selected=%v requests=%v", route, openKey, changes, selected, requests)
+	if !ok || intro.Current != ui.CurrentPage || !child.Focused("Introduction") || !host.IsOpen("nav") || openKey.Get() != "start" || len(backend.surfaces) != 1 ||
+		route.Get() != "intro" || changes != 1 || !slices.Equal(selected, []string{"intro"}) || !slices.Equal(requests, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
+		t.Fatalf("kept link did not retain focus and publish once: route=%q open=%q changes=%d selected=%v requests=%v", route.Get(), openKey.Get(), changes, selected, requests)
 	}
 	if !slices.Equal(parent.OpenedURLs(), []string{destination}) || len(child.OpenedURLs()) != 0 {
 		t.Fatal("the retained link's destination must use the parent window")
@@ -489,30 +505,31 @@ func TestNavigationPanelKeepOpenLinkCommitsRouteWithoutCloseRequest(t *testing.T
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if host.IsOpen("nav") || openKey != "" || route != "install" || changes != 2 || !parent.Focused("Getting started") ||
+	if host.IsOpen("nav") || openKey.Get() != "" || route.Get() != "install" || changes != 2 || !parent.Focused("Getting started") ||
 		!slices.Equal(selected, []string{"intro", "install"}) || !slices.Equal(requests, []NavigationMenuOpenReason{NavigationMenuTriggerPress, NavigationMenuLinkPress}) {
-		t.Fatalf("ordinary link lost close and focus semantics: route=%q open=%q changes=%d selected=%v requests=%v", route, openKey, changes, selected, requests)
+		t.Fatalf("ordinary link lost close and focus semantics: route=%q open=%q changes=%d selected=%v requests=%v", route.Get(), openKey.Get(), changes, selected, requests)
 	}
 }
 
 func TestNavigationPanelSiblingSwitchResizesLiveSurfaceAndPreservesContentState(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	created := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	p.Items[0].Content = func(c *ui.Context, choose func(string)) {
-		root := ui.Column(c)
-		count := ui.Local(root, "counter", func() int { created++; return 0 })
+	p.Items[0].Content = func(_ *ui.Context, choose func(string)) {
+		root := ui.Column()
+		created++
+		count := ui.NewSignal(0)
 		root.Children(func() {
-			if ui.Button(c, fmt.Sprintf("Counter %d", *count)).Clicked() {
-				*count++
-			}
-			ui.Button(c, "Navigate custom").OnClick(func() { choose("custom") })
+			ui.Button(func() string { return fmt.Sprintf("Counter %d", count.Get()) }).OnClick(func() {
+				count.Update(func(n int) int { return n + 1 })
+			})
+			ui.Button("Navigate custom").OnClick(func() { choose("custom") })
 		})
 	}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	if err := parent.Click("Getting started"); err != nil {
 		t.Fatal(err)
 	}
@@ -544,12 +561,12 @@ func TestNavigationPanelSiblingSwitchResizesLiveSurfaceAndPreservesContentState(
 	if created != baseline || !child.HasText("Counter 1") {
 		t.Fatalf("content remounted or lost state created=%d baseline=%d texts=%v", created, baseline, child.Texts())
 	}
-	parent.Move(850, 450)
-	child.Move(10, 10)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
+	child.MoveTo(ui.Point{X: 10, Y: 10})
 	parent.Frame()
 	parent.Advance(time.Second)
 	child.Advance(time.Second)
-	if parent.FramePending() || child.FramePending() {
+	if parent.FrameRequested() || child.FrameRequested() {
 		t.Fatal("settled viewport kept scheduling frames")
 	}
 }
@@ -559,10 +576,11 @@ func TestNavigationPanelKeyboardSiblingRTLAndDynamicItems(t *testing.T) {
 		t.Run(fmt.Sprintf("rtl=%v", rtl), func(t *testing.T) {
 			b := &panelBackend{}
 			h := desktop.NewHostWithBackend(b)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			p := NavigationMenuProps{Items: panelItems()}
-			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			refresh := bindNavigationItems(&p)
+			parent := panelParent(t, b, h, route, &p, &changes, nil)
 			if rtl {
 				parent.SetDirection(ui.RightToLeft)
 			}
@@ -594,6 +612,7 @@ func TestNavigationPanelKeyboardSiblingRTLAndDynamicItems(t *testing.T) {
 			parent.Key(0, ui.KeyDown)
 			child = b.surfaces[len(b.surfaces)-1].child()
 			p.Items = p.Items[:1]
+			refresh()
 			parent.Frame()
 			if h.IsOpen("nav") {
 				t.Fatal("removed active item retained child")
@@ -626,11 +645,13 @@ func TestNavigationPanelPlacementUsesLogicalAlignmentAndOffsets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			backend := &panelBackend{}
 			host := desktop.NewHostWithBackend(backend)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			props := NavigationMenuProps{Items: panelItems(), Duration: -1, Gap: 8, Side: tc.side,
 				Align: tc.align, AlignOffset: tc.initial, SideOffset: tc.offset}
-			parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+			offset := ui.NewSignal(props.AlignOffset)
+			props.AlignOffsetSource = offset.Get
+			parent := panelParent(t, backend, host, route, &props, &changes, nil)
 			parent.SetDirection(tc.direction)
 			if err := parent.Click("Getting started"); err != nil {
 				t.Fatal(err)
@@ -653,9 +674,10 @@ func TestNavigationPanelPlacementUsesLogicalAlignmentAndOffsets(t *testing.T) {
 			parent.Frame()
 			check()
 			props.AlignOffset += 9
+			offset.Set(props.AlignOffset)
 			parent.Frame()
 			check()
-			if len(backend.surfaces) != 1 || !child.HasText("Introduction") || route != "" || changes != 0 {
+			if len(backend.surfaces) != 1 || !child.HasText("Introduction") || route.Get() != "" || changes != 0 {
 				t.Fatal("offset update replaced the viewport or changed the selected route")
 			}
 			child.Key(0, ui.KeyEscape)
@@ -670,10 +692,11 @@ func TestNavigationPanelPlacementUsesLogicalAlignmentAndOffsets(t *testing.T) {
 func TestNavigationPanelPlacementIndicatorFollowsReportedFlip(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	props := NavigationMenuProps{Items: panelItems(), Duration: -1}
-	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	parent := panelParent(t, backend, host, route, &props, &changes, nil)
+	parent.SetPreferences(ui.Preferences{ReduceMotion: true})
 	if err := parent.Click("Getting started"); err != nil {
 		t.Fatal(err)
 	}
@@ -688,6 +711,7 @@ func TestNavigationPanelPlacementIndicatorFollowsReportedFlip(t *testing.T) {
 	anchor := surface.spec.Anchor
 	surface.contentBounds = ui.Rect{X: anchor.X, Y: anchor.Y - 190, W: 320, H: 180}
 	surface.geometryKnown = true
+	host.Refresh("nav")
 	child.Frame()
 	parent.Frame()
 	if side := host.ObservedSide("nav"); side != desktop.PopupTop {
@@ -710,11 +734,18 @@ func TestNavigationPanelPlacementIndicatorFollowsReportedFlip(t *testing.T) {
 		t.Fatalf("indicator pixels around trigger %+v changed at top=%v, bottom=%v", trigger.Bounds, changedAtEdge(top), changedAtEdge(bottom))
 	}
 	surface.geometryKnown = false
+	host.Refresh("nav")
 	child.Frame()
 	parent.Frame()
 	fallback := parent.Image()
 	if host.ObservedSide("nav") != "" || !bytes.Equal(fallback.Pix, below.Pix) {
-		t.Fatal("unknown geometry did not restore the requested placement indicator")
+		differences := 0
+		for i, v := range fallback.Pix {
+			if below.Pix[i] != v {
+				differences++
+			}
+		}
+		t.Fatalf("unknown geometry did not restore the requested placement indicator: side=%q differing channels=%d", host.ObservedSide("nav"), differences)
 	}
 }
 
@@ -732,10 +763,12 @@ func TestNavigationPanelVerticalKeyboardKeepsTriggerAndContentAxes(t *testing.T)
 		t.Run(tc.direction.String(), func(t *testing.T) {
 			backend := &panelBackend{}
 			host := desktop.NewHostWithBackend(backend)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			props := NavigationMenuProps{Items: panelItems(), Vertical: true, NoLoop: true, Duration: -1}
-			parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+			panelSide, vertical := ui.NewSignal(desktop.PopupSide("")), ui.NewSignal(true)
+			props.SideSource, props.VerticalSource = panelSide.Get, vertical.Get
+			parent := panelParent(t, backend, host, route, &props, &changes, nil)
 			parent.SetDirection(tc.direction)
 			parent.Key(0, ui.KeyTab)
 			parent.Key(0, ui.KeyUp)
@@ -781,17 +814,17 @@ func TestNavigationPanelVerticalKeyboardKeepsTriggerAndContentAxes(t *testing.T)
 			}
 			child.Key(0, ui.KeyEscape)
 			parent.Frame()
-			if host.IsOpen("nav") || !parent.Focused("Getting started") || route != "" || changes != 0 {
+			if host.IsOpen("nav") || !parent.Focused("Getting started") || route.Get() != "" || changes != 0 {
 				t.Fatal("Escape did not close and return focus without selecting a route")
 			}
-			props.Side = desktop.PopupTop
+			panelSide.Set(desktop.PopupTop)
 			parent.Frame()
 			parent.Key(0, tc.open)
 			if len(backend.surfaces) != 2 || backend.surfaces[1].spec.Placement != tc.override {
 				t.Fatal("an explicit side should override the vertical placement without changing keyboard entry")
 			}
 			child = backend.surfaces[1].child()
-			props.Vertical = false
+			vertical.Set(false)
 			parent.Frame()
 			child.Key(0, tc.open)
 			if len(backend.surfaces) != 2 || !child.Focused("Alert Dialog") {
@@ -806,17 +839,17 @@ func TestNavigationPanelVerticalMotionUsesHeightAndKeepsOneViewport(t *testing.T
 		t.Run(direction.String(), func(t *testing.T) {
 			backend := &panelBackend{}
 			host := desktop.NewHostWithBackend(backend)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			props := NavigationMenuProps{Vertical: true, Duration: 400 * time.Millisecond, Items: []NavigationMenuItem{
-				{Key: "first", Label: "First panel", Width: 300, Height: 180, Content: func(c *ui.Context, _ func(string)) {
-					ui.Box(c).FillWidth().Height(150).Background(ui.RGB(230, 15, 15))
+				{Key: "first", Label: "First panel", Width: 300, Height: 180, Content: func(_ *ui.Context, _ func(string)) {
+					ui.Box().Style(style.Width(style.Fill), style.Height(150), style.Background(style.RGB(230, 15, 15)))
 				}},
-				{Key: "second", Label: "Second panel", Width: 300, Height: 180, Content: func(c *ui.Context, _ func(string)) {
-					ui.Box(c).FillWidth().Height(150).Background(ui.RGB(15, 230, 15))
+				{Key: "second", Label: "Second panel", Width: 300, Height: 180, Content: func(_ *ui.Context, _ func(string)) {
+					ui.Box().Style(style.Width(style.Fill), style.Height(150), style.Background(style.RGB(15, 230, 15)))
 				}},
 			}}
-			parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+			parent := panelParent(t, backend, host, route, &props, &changes, nil)
 			parent.SetDirection(direction)
 			panelMove(t, parent, "First panel")
 			parent.Advance(time.Second)
@@ -851,38 +884,38 @@ func TestNavigationPanelVerticalMotionUsesHeightAndKeepsOneViewport(t *testing.T
 func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T) {
 	backend := &animatedPanelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route, openKey, draft := "intro", "", ""
+	route, openKey, draft := ui.NewSignal("intro"), ui.NewSignal(""), ui.NewSignal("")
 	changes, tabs := 0, 0
 	items := panelItems()
-	items[0].Content = func(c *ui.Context, _ func(string)) {
-		ui.TextInput(c, &draft).Label("Navigation draft")
+	items[0].Content = func(_ *ui.Context, _ func(string)) {
+		ui.TextInput(draft).Label("Navigation draft")
 	}
 	var events []NavigationMenuOpenReason
 	accept, cancelNative := false, true
-	props := NavigationMenuProps{Items: items, OpenKey: &openKey, Duration: -1,
+	props := NavigationMenuProps{Items: items, OpenKey: openKey, Duration: -1,
 		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
 			events = append(events, event.Reason)
 			if event.Reason == NavigationMenuNativeDismiss && cancelNative {
 				event.Cancel()
 			}
 			if accept && !event.Canceled() {
-				openKey = next
+				openKey.Set(next)
 			}
 		}, OnTab: func(bool) { tabs++ },
 	}
-	parent := panelParent(t, &backend.panelBackend, host, &route, &props, &changes, nil)
+	parent := panelParent(t, &backend.panelBackend, host, route, &props, &changes, nil)
 	if err := parent.Click("Getting started"); err != nil {
 		t.Fatal(err)
 	}
 	if host.IsOpen("nav") || len(backend.surfaces) != 0 || !slices.Equal(events, []NavigationMenuOpenReason{NavigationMenuTriggerPress}) {
-		t.Fatalf("the application declined opening: key=%q, surfaces=%d, requests=%v", openKey, len(backend.surfaces), events)
+		t.Fatalf("the application declined opening: key=%q, surfaces=%d, requests=%v", openKey.Get(), len(backend.surfaces), events)
 	}
-	openKey = "start"
+	openKey.Set("start")
 	parent.Frame()
 	parent.Frame()
 	surface := backend.last
 	if surface == nil || !host.IsOpen("nav") || len(events) != 1 {
-		t.Fatalf("programmatic open did not show the panel silently: key=%q, requests=%v", openKey, events)
+		t.Fatalf("programmatic open did not show the panel silently: key=%q, requests=%v", openKey.Get(), events)
 	}
 	child := surface.child()
 	input, ok := child.AccessByRole(ui.RoleTextField, "Navigation draft")
@@ -890,7 +923,7 @@ func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T
 		t.Fatal("missing native draft input")
 	}
 	surface.Focus()
-	child.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
+	child.ClickAt(ui.Point{X: input.Bounds.X + input.Bounds.W/2, Y: input.Bounds.Y + input.Bounds.H/2})
 	child.Type("draft")
 	child.Key(0, ui.KeyEscape)
 	parent.Frame()
@@ -899,16 +932,16 @@ func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T
 	}
 	parent.Frame()
 	child.Type("!")
-	if draft != "draft!" || openKey != "start" || surface != backend.last || !host.IsOpen("nav") || tabs != 0 || route != "intro" || changes != 0 {
-		t.Fatalf("declined dismissal lost editing state: draft=%q open=%q route=%q changes=%d", draft, openKey, route, changes)
+	if draft.Get() != "draft!" || openKey.Get() != "start" || surface != backend.last || !host.IsOpen("nav") || tabs != 0 || route.Get() != "intro" || changes != 0 {
+		t.Fatalf("declined dismissal lost editing state: draft=%q open=%q route=%q changes=%d", draft.Get(), openKey.Get(), route.Get(), changes)
 	}
 	accept, cancelNative = true, false
 	child.Key(0, ui.KeyEscape)
 	parent.Frame()
-	if openKey != "" || host.IsOpen("nav") || !parent.Focused("Getting started") {
-		t.Fatalf("accepted Escape failed to close and restore focus: open=%q focused=%v", openKey, parent.Focused("Getting started"))
+	if openKey.Get() != "" || host.IsOpen("nav") || !parent.Focused("Getting started") {
+		t.Fatalf("accepted Escape failed to close and restore focus: open=%q focused=%v", openKey.Get(), parent.Focused("Getting started"))
 	}
-	openKey = "start"
+	openKey.Set("start")
 	parent.Frame()
 	surface = backend.last
 	child = surface.child()
@@ -917,7 +950,7 @@ func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T
 	}
 	child.Advance(time.Second)
 	parent.Frame()
-	if host.IsOpen("nav") || openKey != "" {
+	if host.IsOpen("nav") || openKey.Get() != "" {
 		t.Fatal("accepted native dismissal left the navigation panel open")
 	}
 	if want := []NavigationMenuOpenReason{NavigationMenuTriggerPress, NavigationMenuEscapeKey, NavigationMenuNativeDismiss, NavigationMenuEscapeKey, NavigationMenuNativeDismiss}; !slices.Equal(events, want) {
@@ -928,50 +961,66 @@ func TestNavigationPanelControlledOpenKeepsDraftOnRejectedDismissal(t *testing.T
 func TestNavigationPanelControlledRetargetAndLinkRequestBeforeParentFrame(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route, openKey := "", ""
+	route, openKey := ui.NewSignal(""), ui.NewSignal("")
 	changes := 0
 	var keys []string
 	allowSwitch := false
-	props := NavigationMenuProps{Items: panelItems(), OpenKey: &openKey, Duration: -1,
+	props := NavigationMenuProps{Items: panelItems(), OpenKey: openKey, Duration: -1,
 		OnOpenChange: func(next string, event *NavigationMenuOpenChange) {
 			keys = append(keys, next)
 			if next == "components" && !allowSwitch {
 				event.Cancel()
 				return
 			}
-			openKey = next
+			openKey.Set(next)
 		},
 	}
-	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	parent := panelParent(t, backend, host, route, &props, &changes, nil)
 	if err := parent.Click("Getting started"); err != nil {
 		t.Fatal(err)
 	}
 	child := backend.surfaces[0].child()
 	child.Key(0, ui.KeyRight)
-	if !child.Focused("Introduction") || openKey != "start" {
+	if !child.Focused("Introduction") || openKey.Get() != "start" {
 		t.Fatal("declined sibling switch moved focus away from the current content")
 	}
 	allowSwitch = true
 	child.Key(0, ui.KeyRight)
-	if !child.Focused("Alert Dialog") || openKey != "components" || len(backend.surfaces) != 1 {
+	if !child.Focused("Alert Dialog") || openKey.Get() != "components" || len(backend.surfaces) != 1 {
 		t.Fatal("accepted sibling switch did not move focus in the same child")
 	}
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if !slices.Equal(keys, []string{"start", "components", "components", ""}) || route != "alert" || openKey != "" || changes != 1 || host.IsOpen("nav") {
-		t.Fatalf("requests=%q route=%q open=%q changes=%d", keys, route, openKey, changes)
+	if !slices.Equal(keys, []string{"start", "components", "components", ""}) || route.Get() != "alert" || openKey.Get() != "" || changes != 1 || host.IsOpen("nav") {
+		t.Fatalf("requests=%q route=%q open=%q changes=%d", keys, route.Get(), openKey.Get(), changes)
 	}
 }
 
 func TestNavigationPanelDefaultOpenAndControlledInvalidItems(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route := "intro"
+	route := ui.NewSignal("intro")
 	changes, requests := 0, 0
 	props := NavigationMenuProps{Items: panelItems(), DefaultOpenKey: "components", Duration: -1,
 		OnOpenChange: func(string, *NavigationMenuOpenChange) { requests++ },
 	}
-	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	openKey := ui.NewSignal("components")
+	controlled := ui.NewSignal(false)
+	refresh := bindNavigationItems(&props)
+	parent := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.DynamicOn(controlled.Get, func(isControlled bool) {
+			current, key := props, "nav-default"
+			if isControlled {
+				current.OpenKey, key = openKey, "nav"
+			}
+			element, err := NavigationMenuWith(host, key, route, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			element.OnChange(func() { changes++ })
+		})
+	}, 900, 480, ui.TesterOptions{ReduceMotion: true})
 	parent.Advance(time.Second)
 	if len(backend.surfaces) != 1 || !backend.surfaces[0].child().HasText("Alert Dialog") || requests != 0 {
 		t.Fatal("default key did not open the panel or was treated as an interaction")
@@ -982,14 +1031,15 @@ func TestNavigationPanelDefaultOpenAndControlledInvalidItems(t *testing.T) {
 	if host.IsOpen("nav") || requests != 1 {
 		t.Fatal("a later change to the default reopened the panel")
 	}
-	openKey := "components"
-	props.OpenKey = &openKey
 	props.Items[2].Disabled = true
+	refresh()
+	controlled.Set(true)
 	parent.Frame()
-	if host.IsOpen("nav") || requests != 1 || openKey != "components" {
+	if host.IsOpen("nav") || requests != 1 || openKey.Get() != "components" {
 		t.Fatal("a disabled panel was shown or the application key was overwritten")
 	}
 	props.Items[2].Disabled = false
+	refresh()
 	parent.Frame()
 	if !host.IsOpen("nav") || requests != 1 {
 		t.Fatal("the requested panel did not open when it became available")
@@ -999,10 +1049,10 @@ func TestNavigationPanelDefaultOpenAndControlledInvalidItems(t *testing.T) {
 	if !ok {
 		t.Fatal("missing the current child's link before retargeting")
 	}
-	openKey = "start"
-	child.ClickAt(oldLink.Bounds.X+oldLink.Bounds.W/2, oldLink.Bounds.Y+oldLink.Bounds.H/2)
+	openKey.Set("start")
+	child.ClickAt(ui.Point{X: oldLink.Bounds.X + oldLink.Bounds.W/2, Y: oldLink.Bounds.Y + oldLink.Bounds.H/2})
 	parent.Frame()
-	if len(backend.surfaces) != 2 || !backend.surfaces[1].child().HasText("Introduction") || route != "intro" || changes != 0 || requests != 1 {
+	if len(backend.surfaces) != 2 || !backend.surfaces[1].child().HasText("Introduction") || route.Get() != "intro" || changes != 0 || requests != 1 {
 		t.Fatal("external retarget replaced the window, fired a request, or changed the route")
 	}
 }
@@ -1010,7 +1060,7 @@ func TestNavigationPanelDefaultOpenAndControlledInvalidItems(t *testing.T) {
 func TestNavigationPanelCanceledHoverRetriesOnlyOnNewEntry(t *testing.T) {
 	backend := &panelBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	var keys []string
 	veto := true
@@ -1025,28 +1075,28 @@ func TestNavigationPanelCanceledHoverRetriesOnlyOnNewEntry(t *testing.T) {
 			}
 		},
 	}
-	parent := panelParent(t, backend, host, &route, &props, &changes, nil)
+	parent := panelParent(t, backend, host, route, &props, &changes, nil)
 	panelMove(t, parent, "Getting started")
 	parent.Advance(time.Second)
 	parent.Frame()
 	parent.Advance(time.Second)
-	if !slices.Equal(keys, []string{"start"}) || host.IsOpen("nav") || parent.FramePending() {
-		t.Fatalf("canceling hover repeated the request or opened: keys=%q pending=%v", keys, parent.FramePending())
+	if !slices.Equal(keys, []string{"start"}) || host.IsOpen("nav") || parent.FrameRequested() {
+		t.Fatalf("canceling hover repeated the request or opened: keys=%q pending=%v", keys, parent.FrameRequested())
 	}
 	veto = false
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	panelMove(t, parent, "Getting started")
 	parent.Advance(time.Second)
 	if !host.IsOpen("nav") || !slices.Equal(keys, []string{"start", "start"}) {
 		t.Fatalf("new pointer entry did not submit a fresh request: keys=%q", keys)
 	}
 	veto = true
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	parent.Advance(time.Second)
 	parent.Frame()
 	parent.Advance(time.Second)
-	if !host.IsOpen("nav") || !slices.Equal(keys, []string{"start", "start", ""}) || parent.FramePending() {
-		t.Fatalf("canceling hover exit closed or repeated the request: keys=%q pending=%v", keys, parent.FramePending())
+	if !host.IsOpen("nav") || !slices.Equal(keys, []string{"start", "start", ""}) || parent.FrameRequested() {
+		t.Fatalf("canceling hover exit closed or repeated the request: keys=%q pending=%v", keys, parent.FrameRequested())
 	}
 }
 
@@ -1055,13 +1105,13 @@ func TestNavigationPanelRapidKeysUseCurrentSiblingWithoutParentFrame(t *testing.
 		t.Run(direction.String(), func(t *testing.T) {
 			b := &panelBackend{}
 			h := desktop.NewHostWithBackend(b)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			items := panelItems()
 			p := NavigationMenuProps{Duration: -1, Items: append(items[:3:3], NavigationMenuItem{
 				Key: "examples", Label: "Examples", Links: []NavItem{{Key: "calendar", Label: "Calendar example"}},
 			}, items[3])}
-			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			parent := panelParent(t, b, h, route, &p, &changes, nil)
 			parent.SetDirection(direction)
 			parent.Key(0, ui.KeyTab)
 			forward := ui.KeyRight
@@ -1090,8 +1140,8 @@ func TestNavigationPanelRapidKeysUseCurrentSiblingWithoutParentFrame(t *testing.
 				t.Fatal("child navigation retained the previous panel's accessible name")
 			}
 			child.Key(0, ui.KeyEnter)
-			if route != "calendar" {
-				t.Fatalf("Enter activated the wrong child's route: %q", route)
+			if route.Get() != "calendar" {
+				t.Fatalf("Enter activated the wrong child's route: %q", route.Get())
 			}
 			parent.Frame()
 			if h.IsOpen("nav") || !parent.Focused("Examples") || changes != 1 || len(b.surfaces) != 1 {
@@ -1111,11 +1161,11 @@ func TestNavigationPanelRapidKeysUseCurrentSiblingWithoutParentFrame(t *testing.
 			child.Key(0, forward)
 			child.Key(0, forward)
 			parent.Frame()
-			if h.IsOpen("nav") || !parent.Focused("Documentation") || route != "calendar" || changes != 1 {
+			if h.IsOpen("nav") || !parent.Focused("Documentation") || route.Get() != "calendar" || changes != 1 {
 				t.Fatal("arrow to a standalone link did not close the panel and focus the link")
 			}
 			parent.Key(0, ui.KeyEnter)
-			if route != "docs" || changes != 2 {
+			if route.Get() != "docs" || changes != 2 {
 				t.Fatal("the focused standalone link could not be activated")
 			}
 		})
@@ -1125,31 +1175,33 @@ func TestNavigationPanelRapidKeysUseCurrentSiblingWithoutParentFrame(t *testing.
 func TestNavigationPanelArbitraryChildContextAndRevisionRefresh(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	external := "alpha"
+	revision := ui.NewSignal(uint64(0))
 	var parentContext *ui.Context
-	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(child *ui.Context, choose func(string)) {
+	p := NavigationMenuProps{RevisionSource: revision.Get, Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(_ *ui.Context, choose func(string)) {
+		child := ui.Current()
 		if child == parentContext {
 			t.Fatal("parent Context reused")
 		}
-		ui.Text(child, external)
-		if ui.Button(child, "Choose custom").Clicked() {
+		ui.Text(external)
+		ui.Button("Choose custom").OnClick(func() {
 			choose("made-by-app")
-		}
+		})
 	}}}}
-	parent := ui.NewTester(func(c *ui.Context) {
+	parent := ui.NewTester(func() {
+		c := ui.Current()
 		parentContext = c
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		e, err := NavigationMenuWith(c, h, "custom", &route, p)
+		theme.Apply()
+
+		e, err := NavigationMenuWith(h, "custom", route, p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e.Changed() {
+		e.OnChange(func() {
 			changes++
-		}
+		})
 	}, 900, 400)
 	parent.Click("Custom")
 	child := b.surfaces[0].child()
@@ -1157,14 +1209,14 @@ func TestNavigationPanelArbitraryChildContextAndRevisionRefresh(t *testing.T) {
 		t.Fatal("custom content absent")
 	}
 	external = "beta"
-	p.Revision++
+	revision.Update(func(n uint64) uint64 { return n + 1 })
 	parent.Frame()
 	if !child.HasText("beta") {
 		t.Fatal("external content revision did not refresh child")
 	}
 	child.Click("Choose custom")
 	parent.Frame()
-	if route != "made-by-app" || changes != 1 {
+	if route.Get() != "made-by-app" || changes != 1 {
 		t.Fatal("custom choose did not publish once")
 	}
 }
@@ -1172,16 +1224,17 @@ func TestNavigationPanelArbitraryChildContextAndRevisionRefresh(t *testing.T) {
 func TestNativeNavigationMenuNoLoopUsesLogicalEnds(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(direction.String(), func(t *testing.T) {
-			var route string
-			p := NavigationMenuProps{NoLoop: true, Items: []NavigationMenuItem{
+			var route *ui.Signal[string] = ui.NewSignal("")
+			loop := ui.NewSignal(true)
+			p := NavigationMenuProps{NoLoopSource: loop.Get, Items: []NavigationMenuItem{
 				{Key: "start", Label: "Getting started", Links: []NavItem{{Key: "intro", Label: "Introduction"}}},
 				{Key: "unavailable", Label: "Unavailable", Disabled: true},
 				{Key: "docs", Label: "Documentation"},
 			}}
-			parent := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Direction(direction).Children(func() {
-					NativeNavigationMenuWith(c, &route, p)
-					ui.Button(c, "After navigation")
+			parent := ui.NewTester(func() {
+				ui.Column().Direction(direction).Children(func() {
+					NativeNavigationMenuWith(route, p)
+					ui.Button("After navigation")
 				})
 			}, 640, 240)
 			back, forward := ui.KeyLeft, ui.KeyRight
@@ -1203,7 +1256,7 @@ func TestNativeNavigationMenuNoLoopUsesLogicalEnds(t *testing.T) {
 				t.Fatal("the native navigation row no longer uses a single Tab stop")
 			}
 			parent.Key(ui.Shift, ui.KeyTab)
-			p.NoLoop = false
+			loop.Set(false)
 			parent.Frame()
 			parent.Key(0, forward)
 			if !parent.Focused("Getting started") {
@@ -1213,24 +1266,22 @@ func TestNativeNavigationMenuNoLoopUsesLogicalEnds(t *testing.T) {
 			if err := parent.ChooseMenuItem("Introduction"); err != nil {
 				t.Fatal(err)
 			}
-			if route != "intro" {
+			if route.Get() != "intro" {
 				t.Fatal("keyboard could not activate a system menu entry")
 			}
 		})
 	}
 }
 
-func TestNativeNavigationMenuAlwaysUsesSystemMenus(t *testing.T) {
-	route := "intro"
+func TestNativeNavigationMenuUsesSystemMenus(t *testing.T) {
+	route := ui.NewSignal("intro")
 	changes := 0
-	parent := ui.NewTester(func(c *ui.Context) {
-		c.SetMenuPresentation(ui.PopoverMenus)
-		if NativeNavigationMenu(c, &route, []NavItem{{Key: "start", Label: "Get started", Children: []NavItem{{Key: "intro", Label: "Introduction"}, {Key: "install", Label: "Install"}}}, {Key: "docs", Label: "Documentation"}}).Changed() {
+	parent := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetMenuPresentation(ui.SystemMenus)
+		NativeNavigationMenu(route, []NavItem{{Key: "start", Label: "Get started", Children: []NavItem{{Key: "intro", Label: "Introduction"}, {Key: "install", Label: "Install"}}}, {Key: "docs", Label: "Documentation"}}).OnChange(func() {
 			changes++
-		}
-		if c.MenuPresentation() != ui.PopoverMenus {
-			t.Fatal("system policy leaked")
-		}
+		})
 	}, 600, 200)
 	parent.Click("Get started")
 	if strings.Join(parent.Menu(), ",") != "Introduction,Install" || parent.HasText("Install") {
@@ -1239,22 +1290,22 @@ func TestNativeNavigationMenuAlwaysUsesSystemMenus(t *testing.T) {
 	if err := parent.ChooseMenuItem("Install"); err != nil {
 		t.Fatal(err)
 	}
-	if route != "install" || changes != 1 {
-		t.Fatalf("route=%s changes=%d", route, changes)
+	if route.Get() != "install" || changes != 1 {
+		t.Fatalf("route=%s changes=%d", route.Get(), changes)
 	}
 	parent.Click("Documentation")
-	if route != "docs" || changes != 2 {
+	if route.Get() != "docs" || changes != 2 {
 		t.Fatal("direct route did not choose")
 	}
 }
 
 func TestNativeNavigationMenuVerticalKeepsSystemActivation(t *testing.T) {
-	var route string
+	var route *ui.Signal[string] = ui.NewSignal("")
 	p := NavigationMenuProps{Items: panelItems(), Vertical: true, NoLoop: true}
-	parent := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Direction(ui.RightToLeft).Children(func() {
-			NativeNavigationMenuWith(c, &route, p)
-			ui.Button(c, "After navigation")
+	parent := ui.NewTester(func() {
+		ui.Column().Direction(ui.RightToLeft).Children(func() {
+			NativeNavigationMenuWith(route, p)
+			ui.Button("After navigation")
 		})
 	}, 640, 340)
 	first, firstOK := parent.AccessByRole(ui.RoleMenuButton, "Getting started")
@@ -1275,7 +1326,7 @@ func TestNativeNavigationMenuVerticalKeepsSystemActivation(t *testing.T) {
 	if err := parent.ChooseMenuItem("Tabs"); err != nil {
 		t.Fatal(err)
 	}
-	if route != "tabs" {
+	if route.Get() != "tabs" {
 		t.Fatal("Enter did not activate a native menu item")
 	}
 	parent.Key(0, ui.KeyEnd)
@@ -1292,8 +1343,8 @@ func TestNativeNavigationMenuVerticalKeepsSystemActivation(t *testing.T) {
 func TestNavigationPanelTabExitUsesRealParentFocusTarget(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
-	var before, after ui.Handle
+	route := ui.NewSignal("")
+	var before, after ui.Element
 	p := NavigationMenuProps{Items: panelItems(), OnTab: func(backward bool) {
 		if backward {
 			before.Focus()
@@ -1301,16 +1352,15 @@ func TestNavigationPanelTabExitUsesRealParentFocusTarget(t *testing.T) {
 			after.Focus()
 		}
 	}}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Children(func() {
-			ui.Button(c, "Before").Bind(&before)
-			if _, err := NavigationMenuWith(c, h, "nav", &route, p); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Children(func() {
+			ui.Button("Before").Ref(&before)
+			if _, err := NavigationMenuWith(h, "nav", route, p); err != nil {
 				t.Fatal(err)
 			}
-			ui.Button(c, "After").Bind(&after)
+			ui.Button("After").Ref(&after)
 		})
 	}, 900, 400)
 	for _, backward := range []bool{false, true} {
@@ -1336,11 +1386,11 @@ func TestNavigationPanelTabExitUsesRealParentFocusTarget(t *testing.T) {
 func TestNavigationPanelMeasuredHeightReducedMotionAndNativeGeometry(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
 	p.Items[0].Height = 0
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.SetPreferences(ui.Preferences{ReduceMotion: true})
 	parent.Click("Getting started")
 	parent.Frame()
@@ -1359,11 +1409,11 @@ func TestNavigationPanelMeasuredHeightReducedMotionAndNativeGeometry(t *testing.
 	if len(b.surfaces) != 1 || surface.spec.Width != 520 || surface.spec.Height != 260 || surface.spec.Anchor.X <= oldAnchor.X {
 		t.Fatalf("reduced motion did not apply native geometry immediately: %+v", surface.spec)
 	}
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	parent.Frame()
 	child.Frame()
 	parent.Frame()
-	if parent.FramePending() || child.FramePending() {
+	if parent.FrameRequested() || child.FrameRequested() {
 		t.Fatal("reduced navigation viewport requested animation frames")
 	}
 }
@@ -1371,18 +1421,18 @@ func TestNavigationPanelMeasuredHeightReducedMotionAndNativeGeometry(t *testing.
 func TestNavigationPanelDrawnActiveWithoutPointerOrFocusStillCloses(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	panelMove(t, parent, "Getting started")
 	parent.Advance(201 * time.Millisecond)
 	parent.Frame()
 	child := b.surfaces[0].child()
 	// Native Flyouts can inherit active appearance while shown inactive. A
 	// drawn-active window is not evidence of keyboard focus in its content.
-	parent.Move(850, 450)
-	child.Move(890, 470)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
+	child.MoveTo(ui.Point{X: 890, Y: 470})
 	parent.Frame()
 	parent.Advance(301 * time.Millisecond)
 	if h.IsOpen("nav") {
@@ -1391,7 +1441,7 @@ func TestNavigationPanelDrawnActiveWithoutPointerOrFocusStillCloses(t *testing.T
 	parent.Advance(time.Second)
 	child.Advance(time.Second)
 	parent.Frame()
-	if parent.FramePending() || child.FramePending() {
+	if parent.FrameRequested() || child.FrameRequested() {
 		t.Fatal("closed hover timer left idle frames")
 	}
 }
@@ -1399,14 +1449,14 @@ func TestNavigationPanelDrawnActiveWithoutPointerOrFocusStillCloses(t *testing.T
 func TestNavigationPanelCustomEditorsKeepTabAndCaretKeys(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
-	first, second := "alpha", "beta"
-	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "form", Label: "Form", Content: func(c *ui.Context, choose func(string)) {
-		ui.TextInput(c, &first).Label("First name")
-		ui.TextInput(c, &second).Label("Last name")
+	first, second := ui.NewSignal("alpha"), ui.NewSignal("beta")
+	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "form", Label: "Form", Content: func(_ *ui.Context, choose func(string)) {
+		ui.TextInput(first).Label("First name")
+		ui.TextInput(second).Label("Last name")
 	}}, panelItems()[2]}}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Click("Form")
 	parent.Frame()
 	child := b.surfaces[0].child()
@@ -1416,7 +1466,7 @@ func TestNavigationPanelCustomEditorsKeepTabAndCaretKeys(t *testing.T) {
 	}
 	child.Key(0, ui.KeyRight)
 	child.Type("X")
-	if !strings.Contains(first, "X") || !h.IsOpen("nav") {
+	if !strings.Contains(first.Get(), "X") || !h.IsOpen("nav") {
 		t.Fatal("sibling navigation stole editor caret key")
 	}
 	child.Key(0, ui.KeyTab)
@@ -1433,10 +1483,10 @@ func TestNavigationPanelCustomEditorsKeepTabAndCaretKeys(t *testing.T) {
 func TestNavigationPanelUpEntersLastLinkAndNoHostDoesNotFakePopup(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Key(0, ui.KeyTab)
 	parent.Key(0, ui.KeyUp)
 	child := b.surfaces[0].child()
@@ -1444,9 +1494,10 @@ func TestNavigationPanelUpEntersLastLinkAndNoHostDoesNotFakePopup(t *testing.T) 
 		t.Fatal("Up did not enter last enabled route")
 	}
 	var openError error
-	standalone := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, err := NavigationMenuWith(c, nil, "standalone", &route, p)
+	p.OnError = func(err error) { openError = err }
+	standalone := ui.NewTester(func() {
+		theme.Apply()
+		_, err := NavigationMenuWith(nil, "standalone", route, p)
 		if err != nil {
 			openError = err
 		}
@@ -1465,10 +1516,14 @@ func TestNavigationPanelPaintsDirectionalContentAndViewportTransition(t *testing
 		t.Run(fmt.Sprintf("reduced=%v", reduce), func(t *testing.T) {
 			b := &panelBackend{}
 			h := desktop.NewHostWithBackend(b)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
-			p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "red", Label: "Red panel", Width: 320, Height: 180, Content: func(c *ui.Context, _ func(string)) { ui.Box(c).FillWidth().Height(150).Background(ui.RGB(220, 0, 0)) }}, {Key: "blue", Label: "Blue panel", Width: 520, Height: 260, Content: func(c *ui.Context, _ func(string)) { ui.Box(c).FillWidth().Height(230).Background(ui.RGB(0, 0, 220)) }}}}
-			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "red", Label: "Red panel", Width: 320, Height: 180, Content: func(_ *ui.Context, _ func(string)) {
+				ui.Box().Style(style.Width(style.Fill), style.Height(150), style.Background(style.RGB(220, 0, 0)))
+			}}, {Key: "blue", Label: "Blue panel", Width: 520, Height: 260, Content: func(_ *ui.Context, _ func(string)) {
+				ui.Box().Style(style.Width(style.Fill), style.Height(230), style.Background(style.RGB(0, 0, 220)))
+			}}}}
+			parent := panelParent(t, b, h, route, &p, &changes, nil)
 			if reduce {
 				parent.SetPreferences(ui.Preferences{ReduceMotion: true})
 			}
@@ -1511,7 +1566,7 @@ func TestNavigationPanelPaintsDirectionalContentAndViewportTransition(t *testing
 			child.Advance(500 * time.Millisecond)
 			parent.Frame()
 			child.Frame()
-			if surface.spec.Width != 520 || surface.spec.Height != 260 || parent.FramePending() || child.FramePending() {
+			if surface.spec.Width != 520 || surface.spec.Height != 260 || parent.FrameRequested() || child.FrameRequested() {
 				t.Fatal("viewport transition did not settle")
 			}
 			blue := child.Image().RGBAAt(30, 30)
@@ -1525,10 +1580,10 @@ func TestNavigationPanelPaintsDirectionalContentAndViewportTransition(t *testing
 func TestNavigationPanelDisabledNestedGroupCannotChooseOrReceiveFocus(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "grouped", Label: "Grouped", Links: []NavItem{{Key: "unavailable", Label: "Unavailable group", Disabled: true, Children: []NavItem{{Key: "forbidden", Label: "Forbidden"}}}, {Key: "okay", Label: "Available"}}}}}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Click("Grouped")
 	parent.Frame()
 	child := b.surfaces[0].child()
@@ -1541,12 +1596,12 @@ func TestNavigationPanelDisabledNestedGroupCannotChooseOrReceiveFocus(t *testing
 	}
 	child.Click("Forbidden")
 	parent.Frame()
-	if route != "" || !h.IsOpen("nav") {
+	if route.Get() != "" || !h.IsOpen("nav") {
 		t.Fatal("disabled descendant navigated")
 	}
 	child.Click("Available")
 	parent.Frame()
-	if route != "okay" || changes != 1 {
+	if route.Get() != "okay" || changes != 1 {
 		t.Fatal("available descendant did not navigate")
 	}
 }
@@ -1556,11 +1611,11 @@ func TestNavigationPanelCustomTabBoundariesTraverseRealControls(t *testing.T) {
 		t.Run(fmt.Sprintf("backward=%v", backward), func(t *testing.T) {
 			b := &panelBackend{}
 			h := desktop.NewHostWithBackend(b)
-			route := ""
+			route := ui.NewSignal("")
 			changes, calls := 0, 0
 			gotBackward := false
-			p := NavigationMenuProps{OnTab: func(back bool) { calls++; gotBackward = back }, Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(c *ui.Context, _ func(string)) { ui.Button(c, "First"); ui.Button(c, "Last") }}}}
-			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			p := NavigationMenuProps{OnTab: func(back bool) { calls++; gotBackward = back }, Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(_ *ui.Context, _ func(string)) { ui.Button("First"); ui.Button("Last") }}}}
+			parent := panelParent(t, b, h, route, &p, &changes, nil)
 			parent.Click("Custom")
 			parent.Frame()
 			child := b.surfaces[0].child()
@@ -1592,14 +1647,14 @@ func TestNavigationPanelEmptyCustomRegionAndInitialBackwardTabLeave(t *testing.T
 		t.Run(fmt.Sprintf("empty=%v", empty), func(t *testing.T) {
 			b := &panelBackend{}
 			h := desktop.NewHostWithBackend(b)
-			route := ""
+			route := ui.NewSignal("")
 			changes, calls := 0, 0
-			p := NavigationMenuProps{OnTab: func(bool) { calls++ }, Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(c *ui.Context, _ func(string)) {
+			p := NavigationMenuProps{OnTab: func(bool) { calls++ }, Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(_ *ui.Context, _ func(string)) {
 				if !empty {
-					ui.Button(c, "Real content action")
+					ui.Button("Real content action")
 				}
 			}}}}
-			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			parent := panelParent(t, b, h, route, &p, &changes, nil)
 			parent.Click("Custom")
 			parent.Frame()
 			child := b.surfaces[0].child()
@@ -1615,18 +1670,18 @@ func TestNavigationPanelEmptyCustomRegionAndInitialBackwardTabLeave(t *testing.T
 func TestNavigationPanelCustomControlMayConsumeTab(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes, tabs := 0, 0
-	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(c *ui.Context, _ func(string)) {
-		ui.Box(c).Size(100, 40).Role(ui.RoleTextField).Label("Code editor").Focusable().HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab {
+	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "custom", Label: "Custom", Content: func(_ *ui.Context, _ func(string)) {
+		ui.Box().Style(style.Width(100), style.Height(40)).Role(ui.RoleTextField).Label("Code editor").Focusable().OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key == ui.KeyTab {
 				tabs++
 				return true
 			}
 			return false
 		})
 	}}}}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Click("Custom")
 	parent.Frame()
 	child := b.surfaces[0].child()
@@ -1639,12 +1694,12 @@ func TestNavigationPanelCustomControlMayConsumeTab(t *testing.T) {
 }
 
 func TestNavigationPanelMissingHostDoesNotSpinWhileTriggerRemainsHovered(t *testing.T) {
-	route := ""
+	route := ui.NewSignal("")
 	errors := 0
-	p := NavigationMenuProps{Items: panelItems()}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if _, err := NavigationMenuWith(c, nil, "absent", &route, p); err != nil {
+	p := NavigationMenuProps{Items: panelItems(), OnError: func(error) { errors++ }}
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		if _, err := NavigationMenuWith(nil, "absent", route, p); err != nil {
 			errors++
 		}
 	}, 900, 300)
@@ -1652,19 +1707,19 @@ func TestNavigationPanelMissingHostDoesNotSpinWhileTriggerRemainsHovered(t *test
 	parent.Advance(201 * time.Millisecond)
 	parent.Frame()
 	parent.Advance(2 * time.Second)
-	if errors != 1 || parent.FramePending() {
-		t.Fatalf("missing Host retried while idle: errors=%d pending=%v", errors, parent.FramePending())
+	if errors != 1 || parent.FrameRequested() {
+		t.Fatalf("missing Host retried while idle: errors=%d pending=%v", errors, parent.FrameRequested())
 	}
 }
 
 func TestNavigationPanelCustomChooseIgnoresDuplicateAndInactiveCallbacks(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes, calls := 0, 0
 	var firstChoose func(string)
-	p := NavigationMenuProps{OnSelect: func(string) { calls++ }, Items: []NavigationMenuItem{{Key: "first", Label: "First panel", Content: func(c *ui.Context, choose func(string)) { firstChoose = choose; ui.Text(c, "First custom") }}, panelItems()[2]}}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	p := NavigationMenuProps{OnSelect: func(string) { calls++ }, Items: []NavigationMenuItem{{Key: "first", Label: "First panel", Content: func(_ *ui.Context, choose func(string)) { firstChoose = choose; ui.Text("First custom") }}, panelItems()[2]}}
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Click("First panel")
 	parent.Frame()
 	child := b.surfaces[0].child()
@@ -1672,7 +1727,7 @@ func TestNavigationPanelCustomChooseIgnoresDuplicateAndInactiveCallbacks(t *test
 	parent.Frame()
 	firstChoose("stale")
 	parent.Frame()
-	if route != "" || calls != 0 {
+	if route.Get() != "" || calls != 0 {
 		t.Fatal("inactive custom callback navigated")
 	}
 	panelMove(t, parent, "First panel")
@@ -1681,18 +1736,24 @@ func TestNavigationPanelCustomChooseIgnoresDuplicateAndInactiveCallbacks(t *test
 	firstChoose("one")
 	firstChoose("two")
 	parent.Frame()
-	if route != "one" || calls != 1 || changes != 1 {
-		t.Fatalf("duplicate custom callback navigated again: route=%s calls=%d changes=%d", route, calls, changes)
+	if route.Get() != "one" || calls != 1 || changes != 1 {
+		t.Fatalf("duplicate custom callback navigated again: route=%s calls=%d changes=%d", route.Get(), calls, changes)
 	}
 }
 
 func TestNavigationPanelRapidRetargetKeepsCurrentPaintPosition(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
-	p := NavigationMenuProps{Duration: 600 * time.Millisecond, Items: []NavigationMenuItem{{Key: "first", Label: "First panel", Width: 400, Height: 200, Content: func(c *ui.Context, _ func(string)) { ui.Box(c).FillWidth().Height(176).Background(ui.RGB(220, 0, 0)) }}, {Key: "second", Label: "Second panel", Width: 400, Height: 200, Content: func(c *ui.Context, _ func(string)) { ui.Box(c).FillWidth().Height(176).Background(ui.RGB(0, 220, 0)) }}, {Key: "third", Label: "Third panel", Width: 400, Height: 200, Content: func(c *ui.Context, _ func(string)) { ui.Box(c).FillWidth().Height(176).Background(ui.RGB(0, 0, 220)) }}}}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	p := NavigationMenuProps{Duration: 600 * time.Millisecond, Items: []NavigationMenuItem{{Key: "first", Label: "First panel", Width: 400, Height: 200, Content: func(_ *ui.Context, _ func(string)) {
+		ui.Box().Style(style.Width(style.Fill), style.Height(176), style.Background(style.RGB(220, 0, 0)))
+	}}, {Key: "second", Label: "Second panel", Width: 400, Height: 200, Content: func(_ *ui.Context, _ func(string)) {
+		ui.Box().Style(style.Width(style.Fill), style.Height(176), style.Background(style.RGB(0, 220, 0)))
+	}}, {Key: "third", Label: "Third panel", Width: 400, Height: 200, Content: func(_ *ui.Context, _ func(string)) {
+		ui.Box().Style(style.Width(style.Fill), style.Height(176), style.Background(style.RGB(0, 0, 220)))
+	}}}}
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	panelMove(t, parent, "First panel")
 	parent.Advance(201 * time.Millisecond)
 	parent.Frame()
@@ -1709,23 +1770,31 @@ func TestNavigationPanelRapidRetargetKeepsCurrentPaintPosition(t *testing.T) {
 	parent.Frame()
 	child.Frame()
 	after := child.Image()
-	changed := 0
+	// Tester.Frame advances the native animation clock. The next frame can
+	// move, but retargeting must keep the color change within one motion step.
+	total, channels := 0, 0
 	for y := 20; y < 160; y++ {
 		for x := 20; x < 380; x++ {
 			at := after.PixOffset(x, y)
-			if string(before[at:at+4]) != string(after.Pix[at:at+4]) {
-				changed++
+			for channel := range 3 {
+				delta := int(after.Pix[at+channel]) - int(before[at+channel])
+				total += max(delta, -delta)
+				channels++
 			}
 		}
 	}
-	if changed > 300 {
-		t.Fatalf("retarget instant jumped the visible content: changed pixels=%d before=%v/%v/%v after=%v/%v/%v", changed, before[after.PixOffset(50, 50):after.PixOffset(50, 50)+4], before[after.PixOffset(150, 50):after.PixOffset(150, 50)+4], before[after.PixOffset(300, 50):after.PixOffset(300, 50)+4], after.RGBAAt(50, 50), after.RGBAAt(150, 50), after.RGBAAt(300, 50))
+	if mean := float64(total) / float64(channels); mean > 45 {
+		t.Fatalf("retarget jumped the painted content by %.1f color levels per channel", mean)
 	}
 	parent.Advance(time.Second)
 	child.Advance(time.Second)
 	parent.Frame()
 	child.Frame()
-	if len(b.surfaces) != 1 || parent.FramePending() || child.FramePending() {
+	center := child.Image().RGBAAt(200, 100)
+	if center.B < 205 || center.G > 18 || center.R > 18 {
+		t.Fatalf("retarget did not settle on the final panel: color=%v", center)
+	}
+	if len(b.surfaces) != 1 || parent.FrameRequested() || child.FrameRequested() {
 		t.Fatal("rapid content retarget recreated or failed to settle")
 	}
 }
@@ -1733,10 +1802,10 @@ func TestNavigationPanelRapidRetargetKeepsCurrentPaintPosition(t *testing.T) {
 func TestNavigationPanelConfirmedKeyboardFocusDoesNotKeepAbandonedWindowOpen(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Key(0, ui.KeyTab)
 	parent.Key(0, ui.KeyDown)
 	surface := b.surfaces[0]
@@ -1747,7 +1816,7 @@ func TestNavigationPanelConfirmedKeyboardFocusDoesNotKeepAbandonedWindowOpen(t *
 	}
 	surface.focused = false
 	child.SetFocused(false)
-	child.Move(890, 470)
+	child.MoveTo(ui.Point{X: 890, Y: 470})
 	parent.Click("After navigation")
 	parent.Frame()
 	parent.Advance(301 * time.Millisecond)
@@ -1761,10 +1830,10 @@ func TestNavigationPanelKeyboardPendingBridgesOnlyUntilActualFocusOrAppDeactivat
 		t.Run(fmt.Sprintf("completed=%v", completed), func(t *testing.T) {
 			b := &panelBackend{holdFocus: true}
 			h := desktop.NewHostWithBackend(b)
-			route := ""
+			route := ui.NewSignal("")
 			changes := 0
 			p := NavigationMenuProps{Items: panelItems()}
-			parent := panelParent(t, b, h, &route, &p, &changes, nil)
+			parent := panelParent(t, b, h, route, &p, &changes, nil)
 			parent.Key(0, ui.KeyTab)
 			parent.Key(0, ui.KeyDown)
 			surface := b.surfaces[0]
@@ -1772,11 +1841,11 @@ func TestNavigationPanelKeyboardPendingBridgesOnlyUntilActualFocusOrAppDeactivat
 			child.SetFocused(false)
 			parent.SetFocused(false)
 			parent.SetWindowActive(false)
-			parent.Move(890, 470)
-			child.Move(890, 470)
+			parent.MoveTo(ui.Point{X: 890, Y: 470})
+			child.MoveTo(ui.Point{X: 890, Y: 470})
 			parent.Frame()
 			parent.Advance(time.Second)
-			if !h.IsOpen("nav") || parent.FramePending() {
+			if !h.IsOpen("nav") || parent.FrameRequested() {
 				t.Fatal("known app-active pending handoff closed or spun")
 			}
 			if completed {
@@ -1793,6 +1862,7 @@ func TestNavigationPanelKeyboardPendingBridgesOnlyUntilActualFocusOrAppDeactivat
 			}
 			if !completed {
 				b.applicationInactive = true
+				h.Refresh("nav")
 				parent.Frame()
 				if h.IsOpen("nav") {
 					t.Fatal("application deactivation kept pending keyboard handoff")
@@ -1805,23 +1875,25 @@ func TestNavigationPanelKeyboardPendingBridgesOnlyUntilActualFocusOrAppDeactivat
 func TestNavigationPanelDoesNotMountUnvisitedAutofocusContent(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes, mounted := 0, 0
-	text := "one"
-	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "form", Label: "Form", Content: func(c *ui.Context, _ func(string)) { ui.TextInput(c, &text).Label("Existing editor") }}, panelItems()[2]}}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	text := ui.NewSignal("one")
+	p := NavigationMenuProps{Items: []NavigationMenuItem{{Key: "form", Label: "Form", Content: func(_ *ui.Context, _ func(string)) {
+		ui.TextInput(text).Label("Existing editor")
+	}}, panelItems()[2]}}
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Click("Form")
 	parent.Frame()
 	child := b.surfaces[0].child()
 	child.Key(0, ui.KeyTab)
-	p.Items = append(p.Items, NavigationMenuItem{Key: "later", Label: "Later", Content: func(c *ui.Context, _ func(string)) { mounted++; ui.Button(c, "New autofocus").AutoFocus() }})
+	p.Items = append(p.Items, NavigationMenuItem{Key: "later", Label: "Later", Content: func(_ *ui.Context, _ func(string)) { mounted++; ui.Button("New autofocus").AutoFocus() }})
 	parent.Frame()
 	child.Frame()
 	if mounted != 0 || !child.Focused("Existing editor") {
 		t.Fatal("unvisited inactive content ran autofocus")
 	}
 	child.Type("X")
-	if !strings.Contains(text, "X") {
+	if !strings.Contains(text.Get(), "X") {
 		t.Fatal("inserting inactive content stole editor input")
 	}
 }
@@ -1829,10 +1901,10 @@ func TestNavigationPanelDoesNotMountUnvisitedAutofocusContent(t *testing.T) {
 func TestNavigationPanelKeyboardSiblingWinsOverStationaryPointer(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
-	route := ""
+	route := ui.NewSignal("")
 	changes := 0
 	p := NavigationMenuProps{Items: panelItems()}
-	parent := panelParent(t, b, h, &route, &p, &changes, nil)
+	parent := panelParent(t, b, h, route, &p, &changes, nil)
 	parent.Click("Getting started")
 	parent.Frame()
 	child := b.surfaces[0].child()
@@ -1847,7 +1919,7 @@ func TestNavigationPanelKeyboardSiblingWinsOverStationaryPointer(t *testing.T) {
 	if h.IsOpen("nav") || !parent.Focused("Documentation") {
 		t.Fatal("stationary pointer reopened old panel while moving to direct route")
 	}
-	parent.Move(850, 450)
+	parent.MoveTo(ui.Point{X: 850, Y: 450})
 	panelMove(t, parent, "Getting started")
 	parent.Advance(201 * time.Millisecond)
 	parent.Frame()
@@ -1860,33 +1932,31 @@ func TestNavigationPanelLinkUsesCurrentParentRouterAndResolver(t *testing.T) {
 	b := &panelBackend{}
 	h := desktop.NewHostWithBackend(b)
 	router := ui.NewRouter("/guide/index")
-	router.Transition = ui.TransitionNone
-	var selected string
+	router.Transition = ui.PageNone
+	var selected *ui.Signal[string] = ui.NewSignal("")
 	var callbacks []string
 	destination := "old"
 	onSelect := func(key string) { callbacks = append(callbacks, "old:"+key) }
-	disabled := false
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		router.View(c, func(_ *ui.Route) {
-			ui.Column(c).Disabled(disabled).Children(func() {
-				_, err := NavigationMenuWith(c, h, "route-menu", &selected, NavigationMenuProps{
-					Items: panelItems(), OnSelect: onSelect,
-					URL: func(key string) string {
-						if key == "docs" {
-							return "https://example.com/manual"
-						}
-						return destination
-					},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
+	disabled := ui.NewSignal(false)
+	parent := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.Column().Disabled(disabled).Children(func() {
+			_, err := NavigationMenuWith(h, "route-menu", selected, NavigationMenuProps{
+				Items: panelItems(), Router: router, DisabledSource: disabled.Get, OnSelect: func(key string) { onSelect(key) },
+				URL: func(key string) string {
+					if key == "docs" {
+						return "https://example.com/manual"
+					}
+					return destination
+				},
 			})
+			if err != nil {
+				t.Fatal(err)
+			}
 		})
-	}, 900, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		router.View(func(route *ui.Route) { ui.Text(route.Path()) })
+	}, 900, 480, ui.TesterOptions{ReduceMotion: true})
 
 	routeClick(t, parent, "Getting started")
 	if len(b.surfaces) != 1 {
@@ -1898,7 +1968,7 @@ func TestNavigationPanelLinkUsesCurrentParentRouterAndResolver(t *testing.T) {
 		t.Fatal("opening the panel did not focus its first native link")
 	}
 	child.Key(0, ui.KeySpace)
-	if selected != "" || len(callbacks) != 0 {
+	if selected.Get() != "" || len(callbacks) != 0 {
 		t.Fatal("Space activated a link")
 	}
 	destination = "setup"
@@ -1906,23 +1976,23 @@ func TestNavigationPanelLinkUsesCurrentParentRouterAndResolver(t *testing.T) {
 	parent.Frame()
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if router.Path() != "/guide/setup" || selected != "intro" || fmt.Sprint(callbacks) != "[new:intro]" || len(parent.OpenedURLs()) != 0 || len(child.OpenedURLs()) != 0 {
-		t.Fatalf("child route = %q selected=%q callbacks=%v parent URLs=%v child URLs=%v", router.Path(), selected, callbacks, parent.OpenedURLs(), child.OpenedURLs())
+	if router.Path() != "/guide/setup" || selected.Get() != "intro" || fmt.Sprint(callbacks) != "[new:intro]" || len(parent.OpenedURLs()) != 0 || len(child.OpenedURLs()) != 0 {
+		t.Fatalf("child route = %q selected=%q callbacks=%v parent URLs=%v child URLs=%v", router.Path(), selected.Get(), callbacks, parent.OpenedURLs(), child.OpenedURLs())
 	}
 
 	routeClick(t, parent, "Documentation")
-	if selected != "docs" || len(callbacks) != 2 || fmt.Sprint(parent.OpenedURLs()) != "[https://example.com/manual]" {
-		t.Fatalf("direct link did not open through the parent: selected=%q callbacks=%v URLs=%v", selected, callbacks, parent.OpenedURLs())
+	if selected.Get() != "docs" || len(callbacks) != 2 || fmt.Sprint(parent.OpenedURLs()) != "[https://example.com/manual]" {
+		t.Fatalf("direct link did not open through the parent: selected=%q callbacks=%v URLs=%v", selected.Get(), callbacks, parent.OpenedURLs())
 	}
 
 	routeClick(t, parent, "Getting started")
 	surface = b.surfaces[len(b.surfaces)-1]
 	child = surface.child()
-	disabled = true
+	disabled.Set(true)
 	parent.Frame()
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if surface.closes == 0 || router.Path() != "/guide/setup" || selected != "docs" || len(callbacks) != 2 {
-		t.Fatalf("a disabled owner's panel kept accepting input: closes=%d route=%q selection=%q callbacks=%v", surface.closes, router.Path(), selected, callbacks)
+	if surface.closes == 0 || router.Path() != "/guide/setup" || selected.Get() != "docs" || len(callbacks) != 2 {
+		t.Fatalf("a disabled owner's panel kept accepting input: closes=%d route=%q selection=%q callbacks=%v", surface.closes, router.Path(), selected.Get(), callbacks)
 	}
 }

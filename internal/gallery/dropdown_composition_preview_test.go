@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -40,18 +41,20 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	p := &dropdownCompositionPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark := true, false
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("neutral", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() { h.BeginFrame(); defer h.EndFrame(); p.view(c, h, native) })
-	}, 620, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	native, dark := ui.NewSignal(true), ui.NewSignal(false)
+	parent := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("neutral", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(func() s.Color { return tokens().Background }), s.TextColor(func() s.Color { return tokens().Foreground })).Children(func() {
+			ui.DynamicOn(native.Get, func(native bool) { p.view(h, native) })
+		})
+	}, 620, 900, ui.TesterOptions{ReduceMotion: true})
 	choose := func(key string) {
 		t.Helper()
 		r := dropdownRecipe(key)
 		if err := parent.Click("Dropdown Menu configuration"); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Get() {
 			if err := parent.ChooseMenuItem(r.Title); err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +70,7 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 			child.Key(0, ui.KeyEnter)
 		}
 		parent.Frame()
-		if p.recipe != key || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || p.popupError != "" {
 			t.Fatalf("recipe %s built %s err=%s", key, p.recipe, p.popupError)
 		}
 	}
@@ -75,7 +78,7 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 		t.Helper()
 		// Give submenus room before measuring their visible bounds. The fake
 		// backend omits the native FitContent fitter.
-		surface.tester.SetSize(1024, surface.spec.Height)
+		surface.tester.Resize(1024, float32(surface.spec.Height))
 		surface.tester.Advance(time.Second)
 		width := 4 * (len(labels) - 1)
 		for _, label := range labels {
@@ -85,11 +88,11 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 			}
 			width += int(panel.Bounds.W)
 		}
-		surface.tester.SetSize(width, surface.spec.Height)
+		surface.tester.Resize(float32(width), float32(surface.spec.Height))
 		surface.tester.Advance(time.Second)
 		return width
 	}
-	if p.recipe != "demo" || len(dropdownSourceRecipes) != 27 {
+	if signalField(&p.recipe).Peek() != "demo" || len(dropdownSourceRecipes) != 27 {
 		t.Fatal("source default or complete collection missing")
 	}
 	for _, r := range dropdownSourceRecipes {
@@ -117,12 +120,12 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if err := parent.ChooseMenuItem("Status Bar"); err != nil {
 		t.Fatal(err)
 	}
-	if *p.model(dropdownRecipe("checkboxes")).checks["showStatusBar"] {
+	if p.model(dropdownRecipe("checkboxes")).checks["showStatusBar"].Peek() {
 		t.Fatal("source checkbox did not toggle")
 	}
 	choose("complex")
 	model := p.model(dropdownRecipe("complex"))
-	if !*model.checks["notifications.email"] || model.radios["theme"] != "light" {
+	if !model.checks["notifications.email"].Peek() || model.radios["theme"] != "light" {
 		t.Fatal("docs complex defaults changed")
 	}
 	if err := parent.Click("Complex Menu"); err != nil {
@@ -131,13 +134,13 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if err := parent.ChooseMenuItem("Settings", "Notifications", "Email Notifications"); err != nil {
 		t.Fatal(err)
 	}
-	if *model.checks["notifications.email"] {
+	if model.checks["notifications.email"].Peek() {
 		t.Fatal("third-level source action did not share its real check model")
 	}
 	if len(b.surfaces) != 0 {
 		t.Fatal("system native menus opened themed popup windows")
 	}
-	native = false
+	native.Set(false)
 	parent.Frame()
 	choose("create-with-inset")
 	if err := parent.Click("Open"); err != nil {
@@ -152,9 +155,9 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if !ok || !bookmarks.Checked {
 		t.Fatal("inset source default lost")
 	}
-	inset.tester.ClickAt(bookmarks.Bounds.X+bookmarks.Bounds.W/2, bookmarks.Bounds.Y+bookmarks.Bounds.H/2)
+	inset.tester.ClickAt(ui.Point{X: bookmarks.Bounds.X + bookmarks.Bounds.W/2, Y: bookmarks.Bounds.Y + bookmarks.Bounds.H/2})
 	parent.Frame()
-	if *p.model(dropdownRecipe("create-with-inset")).checks["showBookmarks"] || !h.IsOpen("dropdown-source:create-with-inset:main") {
+	if p.model(dropdownRecipe("create-with-inset")).checks["showBookmarks"].Peek() || !h.IsOpen(p.menuMount.current("dropdown-source:create-with-inset:main")) {
 		t.Fatal("inset checkbox failed to update while remaining open")
 	}
 	inset.tester.Key(0, ui.KeyEnd)
@@ -172,7 +175,7 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	if p.action != "Local dropdown action: Save Page..." {
 		t.Fatal("source submenu action was inert")
 	}
-	dark = true
+	dark.Set(true)
 	parent.Frame()
 	choose("checkboxes-icons")
 	if err := parent.Click("Notifications"); err != nil {
@@ -324,7 +327,7 @@ func TestDropdownSourceCompositionWorkflow(t *testing.T) {
 	dialog.tester.Key(0, ui.KeyEnd)
 	dialog.tester.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if p.action != "Local dropdown action: Developer Tools" || !p.dialog {
+	if p.action != "Local dropdown action: Developer Tools" || !signalField(&p.dialog).Peek() {
 		t.Fatal("dialog menu action disturbed surrounding modal")
 	}
 	if len(parent.OpenedURLs()) != 0 || p.popupError != "" {

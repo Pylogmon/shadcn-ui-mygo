@@ -5,54 +5,55 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
 )
 
 func conversationPreviewTester(s *State, part string) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		if s.Config.ReduceMotion {
-			c.DisableAnimations()
-		}
-		ui.Column(c).Fill().Padding(24).Gap(20).Children(func() {
-			ui.Button(c, "Page focus anchor")
-			if s.Page != "conversation" {
-				ui.Text(c, "Another preview")
-				return
-			}
-			switch part {
-			case "discussion":
-				s.discussionPreview(c)
-			case "files":
-				s.conversationFilesPreview(c)
-			case "trace":
-				s.conversationTracePreview(c)
-			default:
-				s.conversation(c)
-			}
+	s.selectPreview(s.Page)
+	return ui.NewTesterWith(func() {
+		s.Theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(20)).Children(func() {
+			ui.Button("Page focus anchor")
+			ui.DynamicOn(signalField(&s.previewIndex).Get, func(index int) {
+				if pages[index].Key != "conversation" {
+					ui.Text("Another preview")
+					return
+				}
+				switch part {
+				case "discussion":
+					s.discussionPreview()
+				case "files":
+					s.conversationFilesPreview()
+				case "trace":
+					s.conversationTracePreview()
+				default:
+					s.conversation()
+					return
+				}
+				s.conversationPreviewDialogs()
+			})
 		})
-		if part != "" && s.Page == "conversation" {
-			s.conversationPreviewDialogs(c)
-		}
-	}, 1100, 850, ui.TesterOptions{})
+	}, 1100, 850, ui.TesterOptions{ReduceMotion: s.Config.ReduceMotion})
 }
+
 func TestCreatorConversationReactionReplyAndNotesPersistAcrossPages(t *testing.T) {
 	s := New()
 	s.Page = "conversation"
 	s.Config.ReduceMotion = true
 	r := conversationPreviewTester(s, "discussion")
 	advancedClick(t, r, "Helpful 3")
-	if !s.conversationPreview.helpful || !advancedAccess(t, r, ui.RoleToggleButton, "Helpful 4").Checked {
+	if !signalField(&s.conversationPreview.helpful).Peek() || !advancedAccess(t, r, ui.RoleToggleButton, "Helpful 4").Checked {
 		t.Fatal("actual native reaction did not update controlled pressed state")
 	}
 	advancedClick(t, r, "Conversation reply")
 	r.Type("I'll check the keyboard path.")
-	if s.conversationPreview.reply != "I'll check the keyboard path." || !r.HasText("I'll check the keyboard path.") {
+	if signalField(&s.conversationPreview.reply).Peek() != "I'll check the keyboard path." || !r.HasText("I'll check the keyboard path.") {
 		t.Fatal("native reply edit did not update the composed ghost bubble")
 	}
 	advancedClick(t, r, "Open review notes")
-	if !s.conversationPreview.notesOpen {
+	if !signalField(&s.conversationPreview.notesOpen).Peek() {
 		t.Fatal("native bubble content did not open its sheet")
 	}
 	advancedClick(t, r, "Review notes editor")
@@ -60,14 +61,14 @@ func TestCreatorConversationReactionReplyAndNotesPersistAcrossPages(t *testing.T
 	r.Type("Verify labels and focus in dark mode.")
 	advancedClick(t, r, "Save review notes")
 	r.Advance(300 * time.Millisecond)
-	if s.conversationPreview.notesOpen || s.conversationPreview.reviewNote != "Verify labels and focus in dark mode." {
+	if signalField(&s.conversationPreview.notesOpen).Peek() || signalField(&s.conversationPreview.reviewNote).Peek() != "Verify labels and focus in dark mode." {
 		t.Fatal("sheet native edit/save callback failed")
 	}
-	s.Page = "display"
+	s.selectPreview("display")
 	r.Frame()
-	s.Page = "conversation"
+	s.selectPreview("conversation")
 	r.Frame()
-	if !s.conversationPreview.helpful || !r.HasText("Helpful 4") || s.conversationPreview.reply == "" || s.conversationPreview.reviewNote == "" {
+	if !signalField(&s.conversationPreview.helpful).Peek() || !r.HasText("Helpful 4") || signalField(&s.conversationPreview.reply).Peek() == "" || signalField(&s.conversationPreview.reviewNote).Peek() == "" {
 		t.Fatal("conversation state was kept in a discarded frame/local")
 	}
 }
@@ -77,15 +78,15 @@ func TestCreatorAttachmentCancelRetryCompleteAreApplicationStateAndOpenRealDialo
 	s.Config.ReduceMotion = true
 	r := conversationPreviewTester(s, "files")
 	advancedClick(t, r, "Cancel audit-report.pdf")
-	if s.conversationPreview.fileState != conversation.AttachmentError || !r.HasText("Transfer canceled. You can retry the report.") {
+	if signalField(&s.conversationPreview.fileState).Peek() != conversation.AttachmentError || !r.HasText("Transfer canceled. You can retry the report.") {
 		t.Fatal("native cancel did not change the application model")
 	}
 	advancedClick(t, r, "Retry audit-report.pdf")
-	if s.conversationPreview.fileState != conversation.AttachmentUploading || s.conversationPreview.fileProgress != .25 {
+	if signalField(&s.conversationPreview.fileState).Peek() != conversation.AttachmentUploading || signalField(&s.conversationPreview.fileProgress).Peek() != .25 {
 		t.Fatal("retry did not restart the application progress model")
 	}
 	advancedClick(t, r, "Complete transfer")
-	if s.conversationPreview.fileState != conversation.AttachmentDone || s.conversationPreview.fileProgress != 1 || !r.HasText("Report transfer complete.") {
+	if signalField(&s.conversationPreview.fileState).Peek() != conversation.AttachmentDone || signalField(&s.conversationPreview.fileProgress).Peek() != 1 || !r.HasText("Report transfer complete.") {
 		t.Fatal("completion did not follow the current application state")
 	}
 	advancedClick(t, r, "Preview report")
@@ -95,14 +96,14 @@ func TestCreatorAttachmentCancelRetryCompleteAreApplicationStateAndOpenRealDialo
 	}
 	advancedClick(t, r, "Close report preview")
 	r.Advance(300 * time.Millisecond)
-	if s.conversationPreview.previewOpen {
+	if signalField(&s.conversationPreview.previewOpen).Peek() {
 		t.Fatal("dialog close did not update the controlled model")
 	}
-	s.Page = "themes"
+	s.selectPreview("themes")
 	r.Frame()
-	s.Page = "conversation"
+	s.selectPreview("conversation")
 	r.Frame()
-	if s.conversationPreview.fileState != conversation.AttachmentDone {
+	if signalField(&s.conversationPreview.fileState).Peek() != conversation.AttachmentDone {
 		t.Fatal("file transfer state disappeared across preview pages")
 	}
 }
@@ -113,7 +114,7 @@ func TestCreatorAttachmentFiveStatesSizingOrientationAndRemoveRestore(t *testing
 	r := conversationPreviewTester(s, "files")
 	for _, choice := range []struct{ label, state string }{{"Idle", conversation.AttachmentIdle}, {"Uploading", conversation.AttachmentUploading}, {"Processing", conversation.AttachmentProcessing}, {"Failed", conversation.AttachmentError}, {"Done", conversation.AttachmentDone}} {
 		advancedClick(t, r, choice.label)
-		if s.conversationPreview.fileState != choice.state {
+		if signalField(&s.conversationPreview.fileState).Peek() != choice.state {
 			t.Fatalf("state %q was only a display value", choice.label)
 		}
 	}
@@ -127,18 +128,18 @@ func TestCreatorAttachmentFiveStatesSizingOrientationAndRemoveRestore(t *testing
 		t.Fatalf("vertical strip did not resize actual viewport: %+v", group.Bounds)
 	}
 	advancedClick(t, r, "Remove audit-report.pdf")
-	if !s.conversationPreview.reportRemoved {
+	if !signalField(&s.conversationPreview.reportRemoved).Peek() {
 		t.Fatal("remove callback failed")
 	}
 	advancedClick(t, r, "Restore report")
-	if s.conversationPreview.reportRemoved || s.conversationPreview.fileState != conversation.AttachmentIdle {
+	if signalField(&s.conversationPreview.reportRemoved).Peek() || signalField(&s.conversationPreview.fileState).Peek() != conversation.AttachmentIdle {
 		t.Fatal("restore did not rebuild caller-owned attachment")
 	}
-	s.Page = "controls"
+	s.selectPreview("controls")
 	r.Frame()
-	s.Page = "conversation"
+	s.selectPreview("conversation")
 	r.Frame()
-	if s.conversationPreview.fileSize != "xs" || s.conversationPreview.fileOrientation != "vertical" {
+	if signalField(&s.conversationPreview.fileSize).Peek() != "xs" || signalField(&s.conversationPreview.fileOrientation).Peek() != "vertical" {
 		t.Fatal("attachment presentation settings did not persist")
 	}
 }
@@ -151,34 +152,34 @@ func TestCreatorTraceNativeEditingStatusesReferenceAndCrossPageState(t *testing.
 	advancedClick(t, r, "Review note")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Add a visible focus treatment.")
-	if s.conversationPreview.reviewNote != "Add a visible focus treatment." {
+	if signalField(&s.conversationPreview.reviewNote).Peek() != "Add a visible focus treatment." {
 		t.Fatal("Trace detail used a fake editor or lost its application value")
 	}
 	advancedClick(t, r, "Report a problem")
-	if s.conversationPreview.traceStatus != conversation.Error {
+	if signalField(&s.conversationPreview.traceStatus).Peek() != conversation.Error {
 		t.Fatal("error action did not update TraceStatus")
 	}
 	advancedClick(t, r, "Finish review")
-	if s.conversationPreview.traceStatus != conversation.Complete {
+	if signalField(&s.conversationPreview.traceStatus).Peek() != conversation.Complete {
 		t.Fatal("done action did not update TraceStatus")
 	}
 	advancedClick(t, r, "Resume review")
-	if s.conversationPreview.traceStatus != conversation.Running {
+	if signalField(&s.conversationPreview.traceStatus).Peek() != conversation.Running {
 		t.Fatal("resume action did not restore running status")
 	}
 	advancedClick(t, r, "Open shadcn reference")
 	if urls := r.OpenedURLs(); len(urls) != 1 || urls[0] != "https://ui.shadcn.com/create" {
 		t.Fatalf("Trace URL bypassed native Link: %v", urls)
 	}
-	s.Page = "text-layout"
+	s.selectPreview("text-layout")
 	r.Frame()
-	s.Page = "conversation"
+	s.selectPreview("conversation")
 	r.Frame()
-	if !s.conversationPreview.trace.Expanded["accessibility"] || advancedAccess(t, r, ui.RoleTextField, "Review note").Value != "Add a visible focus treatment." {
+	if !s.conversationPreview.trace.Expanded["accessibility"].Peek() || advancedAccess(t, r, ui.RoleTextField, "Review note").Value != "Add a visible focus treatment." {
 		t.Fatal("Trace disclosure/editor state did not survive preview navigation")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("reduced conversation preview left shader or disclosure animation running")
 	}
 }
@@ -193,18 +194,18 @@ func TestCreatorConversationUnmountClosesTransientModalsWithoutReplayingOldFocus
 			opener := "Open review notes"
 			if part == "files" {
 				opener = "Preview report"
-				s.conversationPreview.fileState = conversation.AttachmentDone
+				signalField(&s.conversationPreview.fileState).Set(conversation.AttachmentDone)
 				r.Frame()
 			}
 			advancedClick(t, r, opener)
-			s.Page = "display"
+			s.selectPreview("display")
 			r.Frame()
-			if s.conversationPreview.notesOpen || s.conversationPreview.previewOpen || s.conversationPreview.notesReturn != nil {
+			if signalField(&s.conversationPreview.notesOpen).Peek() || signalField(&s.conversationPreview.previewOpen).Peek() || s.conversationPreview.notesReturn.Valid() {
 				t.Fatal("page teardown retained a transient modal or its unmounted return target")
 			}
 			advancedClick(t, r, "Page focus anchor")
 			r.Advance(300 * time.Millisecond)
-			s.Page = "conversation"
+			s.selectPreview("conversation")
 			r.Frame()
 			r.Advance(300 * time.Millisecond)
 			if !r.Focused("Page focus anchor") {
@@ -231,7 +232,7 @@ func TestCreatorConversationIsReachableByComponentSearch(t *testing.T) {
 			r.Type(query)
 			r.Key(0, ui.KeyEnter)
 			r.Advance(200 * time.Millisecond)
-			if s.Page != "conversation" || s.Command || !r.HasText("Project discussion") {
+			if s.Page != "conversation" || signalField(&s.Command).Peek() || !r.HasText("Project discussion") {
 				t.Fatalf("%s search did not reach the real conversation Gallery", query)
 			}
 		})
@@ -287,14 +288,14 @@ func TestCreatorConversationTransientOwnerDuringExitDoesNotReopenOrStealFocus(t 
 			r.Advance(250 * time.Millisecond)
 			advancedClick(t, r, closer)
 			r.Advance(25 * time.Millisecond)
-			s.Page = "controls"
+			s.selectPreview("controls")
 			r.Frame()
 			advancedClick(t, r, "Page focus anchor")
 			r.Advance(400 * time.Millisecond)
-			s.Page = "conversation"
+			s.selectPreview("conversation")
 			r.Frame()
 			r.Advance(400 * time.Millisecond)
-			if !r.Focused("Page focus anchor") || s.conversationPreview.notesOpen || s.conversationPreview.previewOpen {
+			if !r.Focused("Page focus anchor") || signalField(&s.conversationPreview.notesOpen).Peek() || signalField(&s.conversationPreview.previewOpen).Peek() {
 				t.Fatal("leaving during real exit replayed a modal or pending opener focus")
 			}
 		})
@@ -312,11 +313,15 @@ func conversationReveal(t *testing.T, r *ui.Tester, label string) ui.Rect {
 		if !ok {
 			t.Fatal("missing actual Gallery scroll panel")
 		}
+		if target.H == 0 {
+			r.Frame()
+			continue
+		}
 		if target.Y >= panel.Bounds.Y && target.Y+target.H <= panel.Bounds.Y+panel.Bounds.H {
 			return target
 		}
 		delta := target.Y + target.H/2 - panel.Bounds.Y - panel.Bounds.H/2
-		r.Scroll(panel.Bounds.X+panel.Bounds.W-12, panel.Bounds.Y+panel.Bounds.H/2, 0, delta)
+		r.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W - 12, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, delta)
 	}
 	target, _ := r.Find(label)
 	t.Fatalf("native Gallery viewport could not reveal %q at%v", label, target)
@@ -328,7 +333,7 @@ func TestCreatorConversationWholePageNarrowCardsKeepActionsInside(t *testing.T) 
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
 			s.Page, s.Config.ReduceMotion = "conversation", true
-			r := ui.NewTester(s.View, width, 900)
+			r := ui.NewTester(s.View, float32(width), 900)
 			conversationReveal(t, r, "Vertical files")
 			advancedClick(t, r, "Vertical files")
 			conversationReveal(t, r, "Remove audit-report.pdf")
@@ -363,23 +368,26 @@ func TestCreatorConversationActualPageTraceIMEAndStateSurviveNavigation(t *testi
 	conversationReveal(t, r, "Review accessibility")
 	advancedClick(t, r, "Review accessibility")
 	conversationReveal(t, r, "Review note")
+	// The outer scrolling viewport admits the revealed field on its next layout.
+	r.Frame()
 	advancedClick(t, r, "Review note")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Compose("文", 1)
 	r.Compose("文档", 2)
 	r.Type("文档")
-	if s.conversationPreview.reviewNote != "文档" {
+	if signalField(&s.conversationPreview.reviewNote).Peek() != "文档" {
 		t.Fatalf("actual full-page native composition failed: %q", s.conversationPreview.reviewNote)
 	}
-	s.Page = "themes"
+	s.selectPreview("themes")
 	r.Frame()
-	s.Page = "conversation"
+	s.selectPreview("conversation")
 	r.Frame()
 	conversationReveal(t, r, "Review note")
-	if advancedAccess(t, r, ui.RoleTextField, "Review note").Value != "文档" || !s.conversationPreview.trace.Expanded["accessibility"] || s.conversationPreview.fileState != conversation.AttachmentUploading {
+	if advancedAccess(t, r, ui.RoleTextField, "Review note").Value != "文档" || !s.conversationPreview.trace.Expanded["accessibility"].Peek() || signalField(&s.conversationPreview.fileState).Peek() != conversation.AttachmentUploading {
 		t.Fatal("actual page navigation discarded source widget model state")
 	}
-	if r.FramePending() {
+	r.Advance(300 * time.Millisecond)
+	if r.FrameRequested() {
 		t.Fatal("reduced whole-page widgets did not become idle")
 	}
 }

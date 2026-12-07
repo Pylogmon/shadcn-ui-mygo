@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/chartcatalog"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -17,17 +18,20 @@ import (
 type app struct {
 	appearance theme.Controller
 	catalogue  *chartcatalog.State
-	dark       bool
+	dark       *ui.Signal[bool]
 }
 
-func (a *app) view(c *ui.Context) {
+func (a *app) view() {
+	ui.DynamicOn(a.dark.Get, a.render)
+}
+func (a *app) render(dark bool) {
 	a.appearance.Mode = theme.LightMode
-	if a.dark {
+	if dark {
 		a.appearance.Mode = theme.DarkMode
 	}
-	a.appearance.Apply(c)
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(28).Gap(16).Children(func() { control.Switch(c, &a.dark, control.SwitchProps{Label: "Dark appearance"}); a.catalogue.View(c) })
+	a.appearance.Apply()
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(28), s.Gap(16)).Children(func() { control.Switch(a.dark, control.SwitchProps{Label: "Dark appearance"}); a.catalogue.View() })
 	})
 }
 func main() {
@@ -37,12 +41,12 @@ func main() {
 	exportHeight := flag.Int("export-height", 1000, "native PNG height (use 4000 for all six Create cards)")
 	flag.Parse()
 	catalogue := chartcatalog.New()
-	catalogue.ID = *example
-	catalogue.Collection = *collection
-	a := &app{appearance: theme.Controller{Preset: "blue"}, catalogue: catalogue}
+	catalogue.ID.Set(*example)
+	catalogue.Collection.Set(*collection)
+	a := &app{appearance: theme.Controller{Preset: "blue"}, catalogue: catalogue, dark: ui.NewSignal(false)}
 	if *export != "" {
-		catalogue.Animate = false
-		r := ui.NewTesterWith(a.view, 1000, max(300, *exportHeight), ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		catalogue.Animate.Set(false)
+		r := ui.NewTesterWith(a.view, 1000, float32(max(300, *exportHeight)), ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		f, err := os.Create(*export)
 		if err != nil {
 			log.Fatal(err)

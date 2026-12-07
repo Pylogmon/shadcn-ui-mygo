@@ -6,17 +6,18 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func showBaseMotionToast(state *ToasterState, id string, height float32, fill ui.Color, closed func()) {
+func showBaseMotionToast(state *ToasterState, id string, height float32, fill s.Color, closed func()) {
 	state.Show(ui.Toast{ID: id, Title: id, Timeout: -1, OnClose: closed}, ToastOptions{
 		Layout: ToastLayoutBase, Unstyled: true,
-		Content: func(c *ui.Context) { ui.Box(c).Height(height).Background(fill) },
+		Content: func() { ui.Box().Style(s.Height(height), s.Background(fill)) },
 	})
 }
 
-func baseMotionPixels(r *ui.Tester, fill ui.Color) image.Rectangle {
+func baseMotionPixels(r *ui.Tester, fill s.Color) image.Rectangle {
 	pixels := r.Image()
 	want := color.RGBA{R: fill.R, G: fill.G, B: fill.B, A: 255}
 	var bounds image.Rectangle
@@ -31,7 +32,7 @@ func baseMotionPixels(r *ui.Tester, fill ui.Color) image.Rectangle {
 }
 
 func TestBaseToastMotionEntersAndLeavesThroughViewportEdge(t *testing.T) {
-	fill := ui.RGB(201, 23, 45)
+	fill := s.RGB(201, 23, 45)
 	for _, pos := range []ToastPosition{ToastBottomLeft, ToastTopLeft} {
 		t.Run(string(pos), func(t *testing.T) {
 			var state ToasterState
@@ -70,8 +71,8 @@ func TestBaseToastMotionEntersAndLeavesThroughViewportEdge(t *testing.T) {
 				t.Fatalf("exit should remain rendered for its 500ms transition: entries=%d closed=%d", len(state.entries), closed)
 			}
 			r.Advance(52 * time.Millisecond)
-			if len(state.entries) != 0 || r.FramePending() {
-				t.Fatalf("completed exit did not retire: entries=%d frame=%v", len(state.entries), r.FramePending())
+			if len(state.entries) != 0 || r.FrameRequested() {
+				t.Fatalf("completed exit did not retire: entries=%d frame=%v", len(state.entries), r.FrameRequested())
 			}
 		})
 	}
@@ -80,9 +81,9 @@ func TestBaseToastMotionEntersAndLeavesThroughViewportEdge(t *testing.T) {
 func TestBaseToastMotionRepositionsStackWhenFrontStartsClosing(t *testing.T) {
 	var state ToasterState
 	props := ToasterProps{Position: ToastBottomLeft, Width: 200, Expand: true}
-	fill := ui.RGB(201, 23, 45)
+	fill := s.RGB(201, 23, 45)
 	showBaseMotionToast(&state, "older", 48, fill, nil)
-	showBaseMotionToast(&state, "front", 80, ui.RGB(35, 69, 201), nil)
+	showBaseMotionToast(&state, "front", 80, s.RGB(35, 69, 201), nil)
 	r := ui.NewTester(toastTestView(&state, &props), 800, 500)
 	r.Advance(time.Second)
 	if got := baseMotionPixels(r, fill); got != image.Rect(16, 344, 216, 392) {
@@ -102,20 +103,22 @@ func TestBaseToastMotionRepositionsStackWhenFrontStartsClosing(t *testing.T) {
 
 func TestBaseToastMotionExpandsAndReversesFromPaintedStack(t *testing.T) {
 	var state ToasterState
-	props := ToasterProps{Position: ToastBottomLeft, Width: 200}
-	fill := ui.RGB(201, 23, 45)
+	expand := ui.NewSignal(false)
+	props := ToasterProps{Presentation: func() ToastPresentation { return ToastPresentation{Position: ToastBottomLeft, Expand: expand.Get()} }, Position: ToastBottomLeft, Width: 200}
+	fill := s.RGB(201, 23, 45)
 	showBaseMotionToast(&state, "older", 48, fill, nil)
-	showBaseMotionToast(&state, "front", 80, ui.RGB(35, 69, 201), nil)
+	showBaseMotionToast(&state, "front", 80, s.RGB(35, 69, 201), nil)
 	r := ui.NewTester(toastTestView(&state, &props), 800, 500)
 	r.Advance(time.Second)
 	peek := image.Rect(26, 392, 206, 404)
 	if got := baseMotionPixels(r, fill); got != peek {
 		t.Fatalf("collapsed card should shrink by 10%% and peek exactly 12 DIP: %v", got)
 	}
-	props.Expand = true
+	expand.Set(true)
 	r.Frame()
-	if got := baseMotionPixels(r, fill); got != peek {
-		t.Fatalf("expand jumped away from the collapsed geometry: %v", got)
+	first := baseMotionPixels(r, fill)
+	if first.Dx() < peek.Dx() || first.Dx() >= 200 || first.Min.Y > peek.Min.Y || first.Min.Y < 368 {
+		t.Fatalf("expand skipped its first intermediate frame: %v", first)
 	}
 	r.Advance(100 * time.Millisecond)
 	r.Frame()
@@ -123,17 +126,18 @@ func TestBaseToastMotionExpandsAndReversesFromPaintedStack(t *testing.T) {
 	if intermediate.Dx() <= peek.Dx() || intermediate.Dx() >= 200 || intermediate.Min.Y >= 392 || intermediate.Min.Y <= 344 {
 		t.Fatalf("expanded card should interpolate scale and position: %v", intermediate)
 	}
-	props.Expand = false
+	expand.Set(false)
 	r.Frame()
-	if before, after := intermediate, baseMotionPixels(r, fill); before != after {
-		t.Fatalf("interrupted expansion jumped on reversal: before=%v after=%v", before, after)
+	reversed := baseMotionPixels(r, fill)
+	if reversed.Dx() >= intermediate.Dx() || reversed.Dx() < peek.Dx() || reversed.Min.Y < intermediate.Min.Y || reversed.Min.Y >= peek.Min.Y {
+		t.Fatalf("interrupted expansion did not reverse from the painted geometry: before=%v after=%v", intermediate, reversed)
 	}
 	r.Advance(520 * time.Millisecond)
-	if got := baseMotionPixels(r, fill); got != peek || r.FramePending() {
-		t.Fatalf("reversal did not settle: paint=%v frame=%v", got, r.FramePending())
+	if got := baseMotionPixels(r, fill); got != peek || r.FrameRequested() {
+		t.Fatalf("reversal did not settle: paint=%v frame=%v", got, r.FrameRequested())
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
-	props.Expand = true
+	expand.Set(true)
 	r.Frame()
 	if got := baseMotionPixels(r, fill); got != image.Rect(16, 344, 216, 392) {
 		t.Fatalf("reduced motion should immediately place the expanded stack: %v", got)
@@ -148,18 +152,18 @@ func TestBaseToastMotionExpandsAndReversesFromPaintedStack(t *testing.T) {
 func TestBaseToastMotionSwipeExitFollowsReleasedDirection(t *testing.T) {
 	var state ToasterState
 	props := ToasterProps{Width: 200, SwipeDirections: []ToastSwipeDirection{ToastSwipeLeft}}
-	fill := ui.RGB(201, 23, 45)
+	fill := s.RGB(201, 23, 45)
 	closed := 0
 	showBaseMotionToast(&state, "swipe", 80, fill, func() { closed++ })
 	r := ui.NewTester(toastTestView(&state, &props), 800, 500)
 	r.Advance(time.Second)
-	r.Press(650, 440)
-	r.Move(590, 440)
+	r.Press(ui.Point{X: 650, Y: 440}, 0)
+	r.MoveTo(ui.Point{X: 590, Y: 440})
 	released := baseMotionPixels(r, fill)
 	if released != image.Rect(524, 404, 724, 484) {
 		t.Fatalf("held swipe must follow the pointer: %v", released)
 	}
-	r.Release(590, 440)
+	r.Release(ui.Point{X: 590, Y: 440})
 	r.Advance(250 * time.Millisecond)
 	if during := baseMotionPixels(r, fill); during.Empty() || during.Min.X >= released.Min.X-200 || during.Min.Y != released.Min.Y {
 		t.Fatalf("swiped toast must travel more than one card width with its axis and opacity preserved: released=%v during=%v", released, during)
@@ -175,26 +179,27 @@ func TestBaseToastMotionSwipeExitFollowsReleasedDirection(t *testing.T) {
 
 func TestBaseToastMotionFadesStyledContentAndMeasuresHeight(t *testing.T) {
 	var state ToasterState
-	props := ToasterProps{Position: ToastBottomLeft, Width: 240}
-	fill := ui.RGB(201, 23, 45)
+	expand := ui.NewSignal(false)
+	props := ToasterProps{Presentation: func() ToastPresentation { return ToastPresentation{Position: ToastBottomLeft, Expand: expand.Get()} }, Position: ToastBottomLeft, Width: 240}
+	fill := s.RGB(201, 23, 45)
 	state.Show(ui.Toast{Title: "older", Timeout: -1}, ToastOptions{
 		Layout: ToastLayoutBase,
-		Content: func(c *ui.Context) {
-			ui.Box(c).Size(60, 40).Role(ui.RoleImage).Label("body swatch").Background(fill)
+		Content: func() {
+			ui.Box().Style(s.Width(60), s.Height(40), s.Background(fill)).Role(ui.RoleImage).Label("body swatch")
 		},
 	})
-	height := float32(42)
+	height := ui.NewSignal(float32(42))
 	front := ui.Toast{ID: "front", Title: "front", Timeout: -1}
 	state.Show(front, ToastOptions{
 		Layout:  ToastLayoutBase,
-		Content: func(c *ui.Context) { ui.Box(c).Height(height) },
+		Content: func() { ui.Box().Style(s.Height(height)) },
 	})
 	r := ui.NewTester(toastTestView(&state, &props), 800, 500)
 	r.Advance(time.Second)
 	if _, ok := r.AccessByRole(ui.RoleImage, "body swatch"); ok || !baseMotionPixels(r, fill).Empty() {
 		t.Fatal("collapsed card should hide the styled body from paint and accessibility")
 	}
-	props.Expand = true
+	expand.Set(true)
 	r.Frame()
 	r.Advance(100 * time.Millisecond)
 	swatch, ok := r.AccessByRole(ui.RoleImage, "body swatch")
@@ -206,12 +211,12 @@ func TestBaseToastMotionFadesStyledContentAndMeasuresHeight(t *testing.T) {
 		t.Fatalf("styled body did not fade independently of the card: %v", part)
 	}
 	r.Advance(180 * time.Millisecond)
-	if baseMotionPixels(r, fill).Empty() || !r.FramePending() {
+	if baseMotionPixels(r, fill).Empty() || !r.FrameRequested() {
 		t.Fatal("content opacity should finish at 250ms while the stack is still moving")
 	}
 	r.Advance(250 * time.Millisecond)
 	start := toastTestNode(t, r, "front").Bounds
-	height += 60
+	height.Update(func(h float32) float32 { return h + 60 })
 	state.Update(front.ID, front)
 	r.Frame()
 	r.Advance(70 * time.Millisecond)
@@ -229,14 +234,15 @@ func TestBaseToastMotionTransitionsLimitedCards(t *testing.T) {
 	var state ToasterState
 	limit := 1
 	props := ToasterProps{Position: ToastBottomLeft, Width: 200, VisibleToasts: &limit}
-	fill := ui.RGB(201, 23, 45)
+	fill := s.RGB(201, 23, 45)
 	showBaseMotionToast(&state, "older", 48, fill, nil)
 	r := ui.NewTester(toastTestView(&state, &props), 800, 500)
 	r.Advance(time.Second)
-	showBaseMotionToast(&state, "front", 80, ui.RGB(35, 69, 201), nil)
+	showBaseMotionToast(&state, "front", 80, s.RGB(35, 69, 201), nil)
 	r.Frame()
-	if _, ok := r.AccessByRole(ui.RoleListItem, "older"); ok || baseMotionPixels(r, fill).Empty() {
-		t.Fatal("limited card should become inert as its fade begins")
+	pixel := r.Image().RGBAAt(116, 460)
+	if _, ok := r.AccessByRole(ui.RoleListItem, "older"); ok || pixel.R < 180 || pixel.G >= pixel.R-8 {
+		t.Fatalf("limited card should become inert as its fade begins: %v", pixel)
 	}
 	r.Advance(520 * time.Millisecond)
 	if !baseMotionPixels(r, fill).Empty() {

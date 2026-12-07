@@ -37,9 +37,18 @@ func messageStyleOf(preset theme.Style) messageStyle {
 
 // MessageMetadataText renders text in a header or footer. The Sera style
 // uppercases the display according to the locale and retains the original name.
-func MessageMetadataText(c *ui.Context, text string) ui.Element {
-	if messageStyleOf(theme.TokensOf(c).Style).uppercase {
-		return ui.Text(c, cases.Upper(language.Make(c.Locale())).String(text)).Label(text)
-	}
-	return ui.Text(c, text)
+func MessageMetadataText(text string) ui.Element {
+	c := ui.Current()
+	initial := theme.TokensOf().Style
+	tokens := theme.TokensSource()
+	return ui.Text(func() string {
+		style := initial
+		if tokens != nil {
+			style = tokens().Style
+		}
+		if messageStyleOf(style).uppercase {
+			return cases.Upper(language.Make(c.Locale())).String(text)
+		}
+		return text
+	}).Label(text)
 }

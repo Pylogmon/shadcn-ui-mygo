@@ -5,23 +5,24 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestMenuSnapshotsScopeInversionAccentAndNativeIsolation(t *testing.T) {
 	for _, colorMode := range []MenuColor{MenuDefault, MenuInverted, MenuDefaultTranslucent, MenuInvertedTranslucent} {
 		light, dark := Preset("blue", false), Preset("blue", true)
-		dark.Popover = ui.RGB(31, 36, 48)
+		dark.Popover = s.RGB(31, 36, 48)
 		var root Tokens
 		var menu, after, native MenuSnapshot
-		ui.NewTester(func(c *ui.Context) {
-			Apply(c)
-			MenuScope(c, light, MenuOptions{Color: colorMode, Accent: MenuBold, InvertedTokens: dark}).Children(func() {
-				root = *TokensOf(c)
-				menu = MenuOf(c)
-				NativeScope(c).Children(func() { native = MenuOf(c) })
+		ui.NewTester(func() {
+			Apply()
+			MenuScope(light, MenuOptions{Color: colorMode, Accent: MenuBold, InvertedTokens: dark}).Children(func() {
+				root = *TokensOf()
+				menu = MenuOf()
+				NativeScope().Children(func() { native = MenuOf() })
 			})
-			after = MenuOf(c)
+			after = MenuOf()
 		}, 100, 80)
 		inverted := colorMode == MenuInverted || colorMode == MenuInvertedTranslucent
 		trans := colorMode == MenuDefaultTranslucent || colorMode == MenuInvertedTranslucent
@@ -44,7 +45,7 @@ func TestMenuSnapshotsScopeInversionAccentAndNativeIsolation(t *testing.T) {
 		if after.Color != MenuDefault || native.Color != MenuDefault || native.Translucent() {
 			t.Fatal("profile escaped its scope or entered NativeScope")
 		}
-		dark.Popover = ui.RGB(255, 0, 255)
+		dark.Popover = s.RGB(255, 0, 255)
 		if inverted && menu.Tokens.Popover == dark.Popover {
 			t.Fatal("snapshot retained caller token pointer")
 		}
@@ -55,15 +56,15 @@ func TestMenuScopeChoosesItsOwnPresetPairAndKeepsCustomPaletteExplicit(t *testin
 	controller := Controller{Preset: "neutral", Mode: LightMode, MenuColor: MenuInverted, MenuAccent: MenuBold}
 	rose := Preset("rose", false)
 	custom := Light()
-	custom.Popover = ui.RGB(90, 110, 130)
+	custom.Popover = s.RGB(90, 110, 130)
 	customDark := Dark()
-	customDark.Popover = ui.RGB(20, 30, 40)
+	customDark.Popover = s.RGB(20, 30, 40)
 	var standard, unpaired, paired MenuSnapshot
-	ui.NewTester(func(c *ui.Context) {
-		controller.Apply(c)
-		Scope(c, rose).Children(func() { standard = MenuOf(c) })
-		Scope(c, custom).Children(func() { unpaired = MenuOf(c) })
-		MenuScope(c, custom, MenuOptions{Color: MenuInverted, Accent: MenuBold, InvertedTokens: customDark}).Children(func() { paired = MenuOf(c) })
+	ui.NewTester(func() {
+		controller.Apply()
+		Scope(rose).Children(func() { standard = MenuOf() })
+		Scope(custom).Children(func() { unpaired = MenuOf() })
+		MenuScope(custom, MenuOptions{Color: MenuInverted, Accent: MenuBold, InvertedTokens: customDark}).Children(func() { paired = MenuOf() })
 	}, 100, 80)
 	darkRose := Preset("rose", true)
 	if standard.Tokens.Primary != darkRose.Primary || standard.Tokens.Accent != darkRose.Primary || !standard.HasInvertedPalette() {
@@ -79,12 +80,12 @@ func TestMenuScopeChoosesItsOwnPresetPairAndKeepsCustomPaletteExplicit(t *testin
 
 func TestMenuBackdropUsesRealGaussianSaturationAndTint(t *testing.T) {
 	tokens := Light()
-	tokens.Popover = ui.RGB(255, 255, 255)
-	background := ui.RGB(102, 153, 128)
-	r := ui.NewTester(func(c *ui.Context) {
-		MenuScope(c, tokens, MenuOptions{Color: MenuDefaultTranslucent}).Fill().Background(background).Children(func() {
-			surface := ui.Box(c).Absolute().Left(80).Top(80).Size(160, 160)
-			MenuOf(c).Surface(c, surface)
+	tokens.Popover = s.RGB(255, 255, 255)
+	background := s.RGB(102, 153, 128)
+	r := ui.NewTester(func() {
+		MenuScope(tokens, MenuOptions{Color: MenuDefaultTranslucent}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(background)).Children(func() {
+			surface := ui.Box().Style(s.Position(s.Absolute), s.Left(80), s.Top(80), s.Width(160), s.Height(160))
+			MenuOf().Surface(surface)
 		})
 	}, 320, 320)
 	got := r.Image().RGBAAt(160, 160)
@@ -99,11 +100,11 @@ func TestMenuBackdropUsesRealGaussianSaturationAndTint(t *testing.T) {
 	}
 	// A tint-only implementation leaves a step at x=160. A real sigma40
 	// backdrop has a smooth gradient on both sides of that boundary.
-	blur := ui.NewTester(func(c *ui.Context) {
-		MenuScope(c, tokens, MenuOptions{Color: MenuDefaultTranslucent}).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
-			ui.Box(c).Absolute().Left(160).Top(0).Size(160, 320).Background(ui.RGB(255, 255, 255))
-			panel := ui.Box(c).Absolute().Left(32).Top(32).Size(256, 256)
-			MenuOf(c).Surface(c, panel)
+	blur := ui.NewTester(func() {
+		MenuScope(tokens, MenuOptions{Color: MenuDefaultTranslucent}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0))).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(160), s.Top(0), s.Width(160), s.Height(320), s.Background(s.RGB(255, 255, 255)))
+			panel := ui.Box().Style(s.Position(s.Absolute), s.Left(32), s.Top(32), s.Width(256), s.Height(256))
+			MenuOf().Surface(panel)
 		})
 	}, 320, 320)
 	a, b, c, d := blur.Image().RGBAAt(80, 160).R, blur.Image().RGBAAt(128, 160).R, blur.Image().RGBAAt(192, 160).R, blur.Image().RGBAAt(240, 160).R
@@ -122,17 +123,21 @@ func TestMenuBackdropUsesRealGaussianSaturationAndTint(t *testing.T) {
 
 func TestMenuBackdropReportsActualSceneSystemOrOpaqueCapability(t *testing.T) {
 	tokens := Light()
-	tokens.Popover = ui.RGB(220, 230, 240)
-	nativeWindow := false
+	tokens.Popover = s.RGB(220, 230, 240)
+	nativeWindow := ui.NewSignal(false)
 	var mode MenuBackdrop
-	r := ui.NewTester(func(c *ui.Context) {
-		MenuScope(c, tokens, MenuOptions{Color: MenuDefaultTranslucent}).Fill().Background(ui.RGB(10, 20, 30)).Children(func() {
-			profile := MenuOf(c)
-			if nativeWindow {
-				profile = profile.ForNativeWindow()
-			}
-			mode = profile.Backdrop(c)
-			profile.Surface(c, ui.Box(c).Fill())
+	r := ui.NewTester(func() {
+		MenuScope(tokens, MenuOptions{Color: MenuDefaultTranslucent}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(10, 20, 30))).Children(func() {
+			profile := MenuOf()
+			c := ui.Current()
+			ui.DynamicOn(nativeWindow.Get, func(native bool) {
+				menu := profile
+				if native {
+					menu = menu.ForNativeWindow()
+				}
+				ui.Watch(func() MenuBackdrop { return menu.backdrop(c) }, func(next, _ MenuBackdrop) { mode = next })
+				menu.Surface(ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)))
+			})
 		})
 	}, 64, 64)
 	if mode != MenuSceneBackdrop {
@@ -143,7 +148,7 @@ func TestMenuBackdropReportsActualSceneSystemOrOpaqueCapability(t *testing.T) {
 		t.Fatalf("reduce transparency fallback=%v/%v", mode, got)
 	}
 	r.SetPreferences(ui.Preferences{})
-	nativeWindow = true
+	nativeWindow.Set(true)
 	r.Frame()
 	if mode != MenuOpaque {
 		t.Fatal("claimed desktop sampling in a native window without actual material")

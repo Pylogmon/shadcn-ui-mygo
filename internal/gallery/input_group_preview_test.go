@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func inputGroupAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func inputGroupAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, name)
 	if !ok || a.Offscreen {
@@ -25,17 +26,17 @@ func inputGroupAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.
 }
 func inputGroupClick(t *testing.T, r *ui.Tester, name string) {
 	t.Helper()
-	a, ok := r.Access(name)
+	a, ok := r.AccessNamed(name)
 	if !ok || a.Offscreen {
 		t.Fatalf("missing action %q", name)
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 func inputGroupType(t *testing.T, r *ui.Tester, name, text string) {
 	t.Helper()
 	a := inputGroupAccess(t, r, ui.RoleTextField, name)
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type(text)
 	r.Frame()
@@ -81,39 +82,41 @@ func TestInputGroupPreviewNativeWorkflow(t *testing.T) {
 	p := &inputGroupPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	dark, native, show := false, false, true
-	var selection [2]int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Column().Fill().Padding(24).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			if show {
-				p.view(c, h, native)
-				if e := c.Resolve(p.draftHandle); e.Valid() {
-					selection[0], selection[1] = e.TextSelection()
-				}
-			} else {
-				ui.Text(c, "Another Gallery page")
-			}
+	dark, native, show := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.DynamicOn(dark.Get, func(isDark bool) {
+			tokens := theme.Preset("blue", isDark)
+			theme.Scope(tokens).Style(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(tokens.Background), s.TextColor(tokens.Foreground)).Children(func() {
+				ui.DynamicOn(show.Get, func(visible bool) {
+					if visible {
+						ui.DynamicOn(native.Get, func(useNative bool) { p.view(h, useNative) })
+					} else {
+						ui.Text("Another Gallery page")
+					}
+				})
+			})
 		})
-	}, 1040, 960, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 1040, 960, ui.TesterOptions{ReduceMotion: true})
+	selection := func() [2]int {
+		start, end := p.draftHandle.TextSelection()
+		return [2]int{start, end}
+	}
 	// The real asynchronous clipboard acknowledgment, including refusal, drives
 	// status. No completion callback is called directly by this test.
 	r.SetClipboard("kept clipboard")
 	r.FailClipboard(errors.New("clipboard temporarily locked"))
 	inputGroupClick(t, r, "Copy link")
-	if r.Clipboard() != "kept clipboard" || !strings.Contains(p.feedback, "Could not copy link") || p.copyKind != "" {
+	if r.Clipboard() != "kept clipboard" || !strings.Contains(p.feedback.Get(), "Could not copy link") || p.copyState.Get().kind != "" {
 		t.Fatal("failed clipboard write claimed success")
 	}
 	r.FailClipboard(nil)
 	inputGroupClick(t, r, "Copy link")
-	if r.Clipboard() != p.link || p.feedback != "Copied link." || p.copyKind != "link" {
+	if r.Clipboard() != signalField(&p.link).Peek() || p.feedback.Get() != "Copied link." || p.copyState.Get().kind != "link" {
 		t.Fatal("clipboard acknowledgment did not update copy state")
 	}
 	inputGroupClick(t, r, "Favorite site toggle")
-	if !p.favorite {
+	if !p.favorite.Get() {
 		t.Fatal("favorite button did not change app state")
 	}
 	inputGroupType(t, r, "Search query", "native")
@@ -128,40 +131,40 @@ func TestInputGroupPreviewNativeWorkflow(t *testing.T) {
 		t.Fatalf("search trigger repeated its visible caption %d times", captionCount)
 	}
 	inputGroupClick(t, r, "Search")
-	if p.target != "Blog Posts" || !slices.Equal(p.results, []string{"Building native forms"}) {
-		t.Fatalf("target/search action not meaningful: %q %v", p.target, p.results)
+	if p.target.Get() != "Blog Posts" || !slices.Equal(p.results.Get(), []string{"Building native forms"}) {
+		t.Fatalf("target/search action not meaningful: %q %v", p.target.Get(), p.results.Get())
 	}
 	inputGroupType(t, r, "Draft file name", "drafts/example.js")
 	inputGroupChoose(t, r, b, "Draft file actions", "Settings")
 	inputGroupClick(t, r, "Monospace preview")
-	if !p.settingsOpen || p.monospace {
+	if !p.settingsOpen.Get() || signalField(&p.monospace).Peek() {
 		t.Fatal("file settings did not control preview")
 	}
 	inputGroupChoose(t, r, b, "Draft file actions", "Copy file name")
-	if r.Clipboard() != "drafts/example.js" || p.feedback != "Copied file name." {
+	if r.Clipboard() != "drafts/example.js" || p.feedback.Get() != "Copied file name." {
 		t.Fatal("file action did not copy current filename")
 	}
 	inputGroupChoose(t, r, b, "Draft file actions", "Show file details")
-	if !p.detailsOpen {
+	if !p.detailsOpen.Get() {
 		t.Fatal("file detail action is inert")
 	}
 	inputGroupType(t, r, "Draft text", "alpha\nbeta 😀")
 	r.Key(ui.Shift, ui.KeyLeft)
-	before := selection
+	before := selection()
 	if before[0] == before[1] {
 		t.Fatal("native textarea selection guard was empty")
 	}
 	inputGroupClick(t, r, "Preview draft")
-	if !p.previewed || p.preview != p.draft || selection != before || !r.HasText("Draft preview") || !r.HasText("alpha\nbeta 😀") {
-		t.Fatalf("preview replaced editor or lost real selection: %v→%v", before, selection)
+	if !p.previewed.Get() || p.preview.Get() != signalField(&p.draft).Peek() || selection() != before || !r.HasText("Draft preview") || !r.HasText("alpha\nbeta 😀") {
+		t.Fatalf("preview replaced editor or lost real selection: %v→%v", before, selection())
 	}
 	inputGroupClick(t, r, "Copy draft")
-	if r.Clipboard() != p.draft || p.feedback != "Copied draft." || selection != before {
+	if r.Clipboard() != signalField(&p.draft).Peek() || p.feedback.Get() != "Copied draft." || selection() != before {
 		t.Fatal("block addon copy lost editor text/selection or clipboard feedback")
 	}
 	inputGroupSnapshot(t, r, "input-groups-light")
 	inputGroupClick(t, r, "Reset draft")
-	if p.draft != inputGroupInitialDraft || p.previewed || inputGroupAccess(t, r, ui.RoleTextField, "Draft text").Value != inputGroupInitialDraft {
+	if signalField(&p.draft).Peek() != inputGroupInitialDraft || p.previewed.Get() || inputGroupAccess(t, r, ui.RoleTextField, "Draft text").Value != inputGroupInitialDraft {
 		t.Fatal("reset did not update actual native textarea")
 	}
 	inputGroupClick(t, r, "Site information")
@@ -172,9 +175,9 @@ func TestInputGroupPreviewNativeWorkflow(t *testing.T) {
 	}
 	// A single switch to the OS route also verifies mode change closes the old
 	// child, without rerunning the complete workflow for each implementation.
-	native = true
+	native.Set(true)
 	r.Frame()
-	if !info.didClose || p.infoOpen {
+	if !info.didClose || signalField(&p.infoOpen).Peek() {
 		t.Fatal("native route switch leaked old Flyout")
 	}
 	count := len(b.surfaces)
@@ -186,29 +189,29 @@ func TestInputGroupPreviewNativeWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.target != "Changelog" {
+	if p.target.Get() != "Changelog" {
 		t.Fatal("OS menu choice did not reach model")
 	}
 	inputGroupClick(t, r, "Preview draft")
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	inputGroupSnapshot(t, r, "input-groups-dark")
-	show = false
+	show.Set(false)
 	r.Frame()
-	show = true
+	show.Set(true)
 	r.Frame()
-	if p.draft != inputGroupInitialDraft || p.fileName != "drafts/example.js" || !p.favorite || p.target != "Changelog" {
+	if signalField(&p.draft).Peek() != inputGroupInitialDraft || signalField(&p.fileName).Peek() != "drafts/example.js" || !p.favorite.Get() || p.target.Get() != "Changelog" {
 		t.Fatal("page change discarded app-owned values")
 	}
 }
 
 func TestInputGroupPreviewMissingHostReportsPopupError(t *testing.T) {
 	p := &inputGroupPreviewState{}
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(24).Children(func() { p.view(c, nil, false) })
-	}, 1040, 960, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	if p.popupError != "" || p.infoOpen {
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { p.view(nil, false) })
+	}, 1040, 960, ui.TesterOptions{ReduceMotion: true})
+	if p.popupError.Get() != "" || signalField(&p.infoOpen).Peek() {
 		t.Fatal("missing Host reported an initial popup error before activation")
 	}
 	for _, a := range r.AccessAll() {
@@ -217,14 +220,14 @@ func TestInputGroupPreviewMissingHostReportsPopupError(t *testing.T) {
 		}
 	}
 	inputGroupClick(t, r, "Site information")
-	if p.infoOpen || !strings.Contains(p.popupError, "site information") {
+	if signalField(&p.infoOpen).Peek() || !strings.Contains(p.popupError.Get(), "site information") {
 		t.Fatal("missing Host info activation was silent or left popup open")
 	}
 	inputGroupClick(t, r, "Search target")
-	if p.targetOpen || p.popupError == "" {
+	if signalField(&p.targetOpen).Peek() || p.popupError.Get() == "" {
 		t.Fatal("missing Host silently opened a parent-bounded fallback")
 	}
-	if a, ok := r.AccessByRole(ui.RoleAlert, p.popupError); !ok || a.Name == "" {
+	if a, ok := r.AccessByRole(ui.RoleAlert, p.popupError.Get()); !ok || a.Name == "" {
 		t.Fatal("missing Host error not exposed")
 	}
 }

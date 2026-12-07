@@ -4,20 +4,21 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestTextareaResizeInputGroupKeepsNativeFieldTargetAndActions(t *testing.T) {
-	value := "draft"
-	state := TextareaResizeState{Height: 100}
+	value := ui.NewSignal("draft")
+	state := ui.NewSignal(TextareaResizeState{Height: 100})
 	changes := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(360).Padding(20).Children(func() {
-			Field(c, FieldProps{Label: "Message", Error: "Review this message"}, func() ui.Element {
-				return InputGroup(c, InputGroupProps{Prefix: "Note"}, func() ui.Element {
-					return TextareaWith(c, &value, TextareaProps{OnChange: func(string) { changes++ }}, TextareaResizeProps{State: &state, MaxHeight: 220, Label: "Resize message"}).Root
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(360), s.Padding(20)).Children(func() {
+			Field(FieldProps{Label: "Message", Error: "Review this message"}, func() ui.Element {
+				return InputGroup(InputGroupProps{Prefix: "Note"}, func() ui.Element {
+					return TextareaWith(value, TextareaProps{OnChange: func(string) { changes++ }}, TextareaResizeProps{State: state, MaxHeight: 220, Label: "Resize message"}).Root
 				})
 			})
 		})
@@ -33,27 +34,27 @@ func TestTextareaResizeInputGroupKeepsNativeFieldTargetAndActions(t *testing.T) 
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("message")
-	if value != "message" || changes != 1 {
+	if value.Get() != "message" || changes != 1 {
 		t.Fatal("compound editor lost native value/callback")
 	}
 	click(t, r, "Resize message")
 	r.Key(0, ui.KeyDown)
-	if state.Height <= 100 || textareaResizeAccess(t, r, ui.RoleTextField, "Message").Bounds.H != state.Height {
+	if state.Get().Height <= 100 || textareaResizeAccess(t, r, ui.RoleTextField, "Message").Bounds.H != state.Get().Height {
 		t.Fatal("group wrapper broke sibling resize handle")
 	}
 	click(t, r, "Note")
 	r.Key(ui.Cmd, ui.KeyZ)
-	if value != "draft" {
+	if value.Get() != "draft" {
 		t.Fatal("compound resize lost native undo")
 	}
 }
 
 func TestInputGroupAddonDoesNotFocusDisabledNativeEditor(t *testing.T) {
-	outside, locked := "", "locked"
-	r := tester(func(c *ui.Context) {
-		Input(c, &outside, InputProps{Label: "Outside", AutoFocus: true})
-		InputGroup(c, InputGroupProps{Prefix: "Locked prefix"}, func() ui.Element {
-			return Input(c, &locked, InputProps{Label: "Locked editor", Disabled: true})
+	outside, locked := ui.NewSignal(""), ui.NewSignal("locked")
+	r := tester(func() {
+		Input(outside, InputProps{Label: "Outside", AutoFocus: true})
+		InputGroup(InputGroupProps{Prefix: "Locked prefix"}, func() ui.Element {
+			return Input(locked, InputProps{Label: "Locked editor", Disabled: true})
 		})
 	})
 	click(t, r, "Locked prefix")
@@ -63,14 +64,14 @@ func TestInputGroupAddonDoesNotFocusDisabledNativeEditor(t *testing.T) {
 }
 
 func TestTextareaResizeInputGroupRemovesInnerEditorBorder(t *testing.T) {
-	value := ""
-	var background ui.Color
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		background = theme.TokensOf(c).Background
-		ui.Column(c).Width(360).Padding(20).Background(background).Children(func() {
-			InputGroup(c, InputGroupProps{Prefix: "Note"}, func() ui.Element {
-				return TextareaWith(c, &value, TextareaProps{Label: "Notes"}).Root
+	value := ui.NewSignal("")
+	var background s.Color
+	r := ui.NewTester(func() {
+		theme.Apply()
+		background = theme.TokensOf().Background
+		ui.Column().Style(s.Width(360), s.Padding(20), s.Background(background)).Children(func() {
+			InputGroup(InputGroupProps{Prefix: "Note"}, func() ui.Element {
+				return TextareaWith(value, TextareaProps{Label: "Notes"}).Root
 			})
 		})
 	}, 500, 200)

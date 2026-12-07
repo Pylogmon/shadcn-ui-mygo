@@ -2,8 +2,10 @@ package gallery
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -14,16 +16,16 @@ import (
 // These are application drafts and saved local examples. Builders and native
 // elements belong only to the current frame.
 type fieldCompositionPreviewState struct {
-	ready, native                        bool
-	recipe, language, status, popupError string
-	variants                             map[string]string
-	texts                                map[string]*string
-	checks                               map[string]*bool
-	numbers                              map[string]*[]float64
-	selectKeys                           map[string]bool
-	profileError, profileSaved           string
-	profileName                          ui.Handle
-	paymentSaved                         map[string]fieldPaymentSnapshot
+	sourceRecipePicker
+	status       *ui.Signal[string]
+	variants     map[string]*ui.Signal[string]
+	texts        map[string]*ui.Signal[string]
+	checks       map[string]*ui.Signal[bool]
+	numbers      map[string]*ui.Signal[[]float64]
+	profileError *ui.Signal[string]
+	profileSaved string
+	profileName  ui.Element
+	paymentSaved map[string]fieldPaymentSnapshot
 }
 type fieldPaymentSnapshot struct {
 	Name, Number, Month, Year, CVV, Comments string
@@ -57,182 +59,197 @@ type fieldRecipe struct {
 	groups                                                    []int
 }
 
-func (p *fieldCompositionPreviewState) initialize(native bool) {
-	if p.ready {
+func (p *fieldCompositionPreviewState) initialize() {
+	if p.variants != nil {
 		return
 	}
-	p.ready, p.native, p.recipe, p.language = true, native, "responsive", "ar"
-	p.variants = map[string]string{}
-	p.texts = map[string]*string{}
-	p.checks = map[string]*bool{}
-	p.numbers = map[string]*[]float64{}
-	p.selectKeys = map[string]bool{}
+	if p.recipe == nil {
+		p.recipe = ui.NewSignal("responsive")
+	}
+	p.variants = map[string]*ui.Signal[string]{}
+	p.texts = map[string]*ui.Signal[string]{}
+	p.checks = map[string]*ui.Signal[bool]{}
+	p.numbers = map[string]*ui.Signal[[]float64]{}
 	p.paymentSaved = map[string]fieldPaymentSnapshot{}
 }
-func (p *fieldCompositionPreviewState) text(key, initial string) *string {
+func (p *fieldCompositionPreviewState) text(key, initial string) *ui.Signal[string] {
 	if v := p.texts[key]; v != nil {
 		return v
 	}
 	v := initial
-	p.texts[key] = &v
-	return &v
+	signal := ui.NewSignal(v)
+	p.texts[key] = signal
+	return signal
 }
-func (p *fieldCompositionPreviewState) checked(key string, initial bool) *bool {
+func (p *fieldCompositionPreviewState) checked(key string, initial bool) *ui.Signal[bool] {
 	if v := p.checks[key]; v != nil {
 		return v
 	}
 	v := initial
-	p.checks[key] = &v
-	return &v
+	signal := ui.NewSignal(v)
+	p.checks[key] = signal
+	return signal
 }
-func (p *fieldCompositionPreviewState) values(key string, initial ...float64) *[]float64 {
+func (p *fieldCompositionPreviewState) values(key string, initial ...float64) *ui.Signal[[]float64] {
 	if v := p.numbers[key]; v != nil {
 		return v
 	}
 	v := append([]float64(nil), initial...)
-	p.numbers[key] = &v
-	return &v
+	signal := newSignalValue(v)
+	p.numbers[key] = signal
+	return signal
 }
-func (p *fieldCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) ui.Element {
-	p.selectKeys[key] = true
+func (p *fieldCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) ui.Element {
 	if native {
-		return control.NativeSelect(c, value, props)
+		return control.NativeSelect(value, props)
 	}
-	e, err := desktop.Select(c, h, key, value, props)
+	p.pickerMount++
+	e, err := previewSelect(h, key+"-"+strconv.FormatUint(p.pickerMount, 10), value, props)
 	if err != nil {
 		p.popupError = err.Error()
 	}
 	return e
 }
-func (p *fieldCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			for key := range p.selectKeys {
-				h.Close(key)
-			}
-		}
-		p.native = native
-		p.popupError = ""
-	}
-	display.CardWith(c, display.CardProps{Label: tr(c, "Field compositions")}, display.CardSlots{Title: tr(c, "Field compositions"), Description: tr(c, "Independent labels, descriptions, controls and grouped form layouts."), Content: func(child *ui.Context) {
-		p.choose(child, h, native, "field-recipe", &p.recipe, control.SelectProps{Label: tr(child, "Field configuration"), Options: localizedOptions(child, fieldCompositionRecipes)})
-		if strings.HasPrefix(p.recipe, "create-") {
-			recipes := fieldCreateRecipes(p.recipe)
-			options := make([]control.Option, 0, len(recipes))
-			for _, d := range recipes {
-				options = append(options, control.Option{Value: d.id, Label: tr(child, d.label)})
-			}
-			selected := p.variants[p.recipe]
-			if selected == "" && len(recipes) > 0 {
-				selected = recipes[0].id
-			}
-			p.choose(child, h, native, "field-variant", &selected, control.SelectProps{Label: tr(child, "Field variant"), Options: localizedOptions(child, options)})
-			p.variants[p.recipe] = selected
-		}
-		if p.recipe == "rtl" {
-			p.choose(child, h, native, "field-language", &p.language, control.SelectProps{Label: tr(child, "Field language"), Options: localizedOptions(child, []control.Option{{Value: "en", Label: "English"}, {Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}})})
-		}
-		dir := child.Direction()
-		if p.recipe == "rtl" {
-			dir = ui.LeftToRight
-			if p.language != "en" {
-				dir = ui.RightToLeft
-			}
-		}
-		display.Direction(child, dir, func() {
-			ui.Column(child.Key("field-preview")).FillWidth().MaxWidth(p.previewWidth()).MinWidth(0).Gap(28).Children(func() { p.draw(child, h, native) })
-		})
-		if p.status != "" {
-			ui.Text(child, tr(child, p.status)).Role(ui.RoleStatus).FontSize(13).TextColor(theme.TokensOf(child).MutedForeground)
-		}
-		if p.popupError != "" {
-			ui.Text(child, p.popupError).Role(ui.RoleAlert).TextColor(theme.TokensOf(child).Destructive)
-		}
-	}})
+func (p *fieldCompositionPreviewState) view(h *desktop.Host, native bool) {
+	p.initialize()
+	display.CardWith(display.CardProps{Label: tr("Field compositions")}, display.CardSlots{
+		Title: tr("Field compositions"), Description: tr("Independent labels, descriptions, controls and grouped form layouts."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "field", "Field configuration", "Field language", fieldCompositionRecipes, func() {
+				show := func(mode bool) {
+					recipe := p.recipe.Peek()
+					ui.Column().Key("field-preview").Style(style.Width(style.Fill), style.MaxWidth(p.previewWidth()), style.MinWidth(0), style.Gap(28)).Children(func() {
+						if !strings.HasPrefix(recipe, "create-") {
+							p.draw(h, mode)
+							return
+						}
+						recipes := fieldCreateRecipes(recipe)
+						if len(recipes) == 0 {
+							return
+						}
+						choose := p.variants[recipe]
+						if choose == nil {
+							choose = ui.NewSignal(recipes[0].id)
+							p.variants[recipe] = choose
+						}
+						options := make([]control.Option, 0, len(recipes))
+						for _, item := range recipes {
+							options = append(options, control.Option{Value: item.id, Label: item.label})
+						}
+						p.choose(h, mode, "field-variant:"+recipe, choose, control.SelectProps{Label: tr("Field variant"), Options: localizedOptions(options)})
+						ui.DynamicOn(choose.Get, func(selected string) {
+							for _, item := range recipes {
+								if item.id == selected {
+									p.drawCreate(h, mode, item)
+									break
+								}
+							}
+						})
+					})
+				}
+				if p.nativeSource != nil {
+					ui.DynamicOn(p.nativeSource, show)
+				} else {
+					show(native)
+				}
+			})
+			recipeStatus(signalField(&p.status).Get, ui.RoleStatus, style.FontSize(13), style.TextColor(theme.TokensOf().MutedForeground))
+		},
+	})
 }
 
 func (p *fieldCompositionPreviewState) previewWidth() float32 {
-	if strings.HasPrefix(p.recipe, "create-") || p.recipe == "responsive" {
+	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") || signalField(&p.recipe).Get() == "responsive" {
 		return 512
 	}
-	if p.recipe == "payment" || p.recipe == "rtl" {
+	if signalField(&p.recipe).Get() == "payment" || signalField(&p.recipe).Get() == "rtl" {
 		return 448
 	}
-	if p.recipe == "fieldset" {
+	if signalField(&p.recipe).Get() == "fieldset" {
 		return 384
 	}
 	return 320
 }
 
-func fieldCompositionGroup(c *ui.Context, build func()) ui.Element {
-	return control.FieldGroup(c, build)
+func fieldCompositionGroup(build func()) ui.Element {
+	return control.FieldGroup(build)
 }
 
-func fieldSet(c *ui.Context, title, description string, label bool, content func(*ui.Context)) ui.Element {
+func fieldSet(title, description string, label bool, content func()) ui.Element {
 	variant := control.FieldLegendDefault
 	if label {
 		variant = control.FieldLegendLabel
 	}
-	return control.FieldSetWith(c, control.FieldSetProps{Legend: title, Description: tr(c, description)}, control.FieldSetSlots{
-		Legend: func(child *ui.Context) ui.Element { return control.FieldLegend(child, tr(child, title), variant) },
-		Description: func(child *ui.Context) ui.Element {
+	return control.FieldSetWith(control.FieldSetProps{Legend: title, Description: tr(description)}, control.FieldSetSlots{
+		Legend: func() ui.Element { return control.FieldLegend(tr(title), variant) },
+		Description: func() ui.Element {
 			if description == "" {
 				return ui.Element{}
 			}
-			return control.FieldDescription(child, tr(child, description))
+			return control.FieldDescription(tr(description))
 		}, Content: content,
 	})
 }
-func (p *fieldCompositionPreviewState) basic(c *ui.Context, h *desktop.Host, native bool, d fieldRecipe) ui.Element {
-	key := p.recipe + ":" + d.id
+func (p *fieldCompositionPreviewState) basic(h *desktop.Host, native bool, d fieldRecipe) ui.Element {
+
+	key := signalField(&p.recipe).Get() + ":" + d.id
 	fieldDisabled := d.disabled && d.id != "disabled-input"
 	props := control.FieldProps{Required: d.required, Disabled: fieldDisabled, Invalid: d.invalid}
-	if p.recipe == "create-horizontal" {
+	if signalField(&p.recipe).Get() == "create-horizontal" {
 		props.Orientation = control.FieldHorizontal
 	}
-	result := control.FieldWith(c.Key(d.id), props, func(f *control.FieldScope) {
+	result := control.FieldWith(props, func(f *control.FieldScope) {
 		label := func() {
-			f.Label(c, control.FieldLabelProps{Text: tr(c, d.label), Label: tr(c, d.label), Disabled: fieldDisabled}, func() {
-				control.FieldTitle(c, tr(c, d.label))
+			if d.kind == "slider" {
+				control.FieldTitle(tr(d.label))
+				return
+			}
+			f.Label(control.FieldLabelProps{Text: tr(d.label), Label: tr(d.label), Disabled: fieldDisabled}, func() {
+				control.FieldTitle(tr(d.label))
 				if d.required {
-					ui.Text(c, "*").TextColor(theme.TokensOf(c).Destructive)
+					ui.Text("*").Style(style.TextColor(theme.TokensOf().Destructive))
 				}
 				if d.badge {
-					ui.Box(c).Grow(1)
-					display.Badge(c, tr(c, "Recommended"), display.BadgeSecondary)
+					ui.Box().Style(style.Grow(1))
+					display.Badge(tr("Recommended"), display.BadgeSecondary)
 				}
 			})
 		}
 		desc := func() {
 			if d.description != "" {
-				description := f.Description(c, p.fieldDescription(key, d))
+				var description ui.Element
+				if d.kind == "slider" {
+					p.values(key, d.values...)
+					description = f.DescriptionFrom(func() string { return p.fieldDescription(key, d) })
+				} else {
+					description = f.Description(d.description)
+				}
 				if d.before && props.Orientation != control.FieldHorizontal {
-					description.Margin(-4, 0, 0, 0)
+					description.Style(style.Margin(-4, 0, 0, 0))
 				}
 			}
 		}
 		if props.Orientation == control.FieldHorizontal {
-			f.Content(c, func() { label(); desc() }).MinWidth(192)
+			f.Content(func() { label(); desc() }).Style(style.MinWidth(192))
 		} else {
 			label()
 			if d.before {
 				desc()
 			}
 		}
-		f.Control(c, func() ui.Element {
-			e := p.editor(c, h, native, key, d)
+		f.Control(func() ui.Element {
+			e := p.editor(h, native, key, d)
 			if props.Orientation == control.FieldHorizontal && d.kind != "switch" {
-				e.Basis(0).Grow(1).MinWidth(0)
+				e.Style(style.Basis(0), style.Grow(1), style.MinWidth(0))
 			}
 			return e
 		})
 		if props.Orientation != control.FieldHorizontal && !d.before {
 			desc()
 		}
-	})
+	}).Key(d.id)
 	if d.invalid {
-		result.TextColor(theme.TokensOf(c).Destructive)
+		result.Style(style.TextColor(theme.TokensOf().Destructive))
 	}
 	return result
 }
@@ -240,7 +257,7 @@ func (p *fieldCompositionPreviewState) fieldDescription(key string, d fieldRecip
 	if d.kind != "slider" {
 		return d.description
 	}
-	v := *p.values(key, d.values...)
+	v := p.values(key, d.values...).Get()
 	switch d.id {
 	case "brightness":
 		return fmt.Sprintf("Current brightness: %.0f%%", v[0])
@@ -253,57 +270,58 @@ func (p *fieldCompositionPreviewState) fieldDescription(key string, d fieldRecip
 	}
 	return d.description
 }
-func (p *fieldCompositionPreviewState) editor(c *ui.Context, h *desktop.Host, native bool, key string, d fieldRecipe) ui.Element {
+func (p *fieldCompositionPreviewState) editor(h *desktop.Host, native bool, key string, d fieldRecipe) ui.Element {
 	switch d.kind {
 	case "textarea":
-		e := control.Textarea(c, p.text(key, ""), control.TextareaProps{Label: tr(c, d.label), Placeholder: tr(c, d.placeholder), Disabled: d.disabled, Invalid: d.invalid, Rows: d.rows})
+		e := control.Textarea(p.text(key, ""), control.TextareaProps{Label: tr(d.label), Placeholder: tr(d.placeholder), Disabled: d.disabled, Invalid: d.invalid, Rows: d.rows})
 		if d.minHeight > 0 {
-			e.MinHeight(d.minHeight)
+			e.Style(style.MinHeight(d.minHeight))
 		}
 		return e
 	case "select", "native":
-		return p.choose(c, h, native || d.kind == "native", "field-option:"+key, p.text(key, ""), control.SelectProps{Label: tr(c, d.label), Placeholder: tr(c, d.placeholder), Options: localizedOptions(c, d.options), Disabled: d.disabled, Invalid: d.invalid})
+		return p.choose(h, native || d.kind == "native", "field-option:"+key, p.text(key, ""), control.SelectProps{Label: tr(d.label), Placeholder: tr(d.placeholder), Options: localizedOptions(d.options), Disabled: d.disabled, Invalid: d.invalid})
 	case "slider":
 		values := p.values(key, d.values...)
-		return control.SliderValues(c, values, control.SliderProps{Label: tr(c, d.label), Min: d.min, Max: d.max, Step: d.step, Disabled: d.disabled, Invalid: d.invalid})
+		return control.SliderValues(values, control.SliderProps{Label: tr(d.label), Min: d.min, Max: d.max, Step: d.step, Disabled: d.disabled, Invalid: d.invalid})
 	case "otp":
-		return control.InputOTP(c, p.text(key, ""), control.InputOTPProps{Label: tr(c, d.label), Length: d.length, Groups: d.groups, DigitsOnly: d.length == 4, Disabled: d.disabled, Invalid: d.invalid})
+		return control.InputOTP(p.text(key, ""), control.InputOTPProps{Label: tr(d.label), Length: d.length, Groups: d.groups, DigitsOnly: d.length == 4, Disabled: d.disabled, Invalid: d.invalid}).Element
 	case "switch":
-		return control.Switch(c, p.checked(key, d.id == "profile"), control.SwitchProps{Label: tr(c, d.label), Disabled: d.disabled, Invalid: d.invalid})
+		return control.Switch(p.checked(key, d.id == "profile"), control.SwitchProps{Label: tr(d.label), Disabled: d.disabled, Invalid: d.invalid})
 	default:
-		return control.Input(c, p.text(key, ""), control.InputProps{Label: tr(c, d.label), Placeholder: tr(c, d.placeholder), Password: d.kind == "password", Disabled: d.disabled, Invalid: d.invalid})
+		return control.Input(p.text(key, ""), control.InputProps{Label: tr(d.label), Placeholder: tr(d.placeholder), Password: d.kind == "password", Disabled: d.disabled, Invalid: d.invalid})
 	}
 }
-func (p *fieldCompositionPreviewState) choice(c *ui.Context, key, label, description, kind, value string, checked, disabled, invalid, right, card bool) {
-	stateKey := p.recipe + ":" + key
-	control.FieldWith(c.Key(key), control.FieldProps{Disabled: disabled, Invalid: invalid, Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
+func (p *fieldCompositionPreviewState) choice(key, label, description, kind, value string, checked, disabled, invalid, right, card bool) {
+
+	stateKey := signalField(&p.recipe).Get() + ":" + key
+	control.FieldWith(control.FieldProps{Disabled: disabled, Invalid: invalid, Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
 		controlBuild := func() {
-			f.Control(c, func() ui.Element {
+			f.Control(func() ui.Element {
 				switch kind {
 				case "radio":
-					return control.RadioWith(c, p.text(stateKey, ""), value, "", control.RadioProps{Disabled: disabled, Invalid: invalid})
+					return control.RadioWith(p.text(stateKey, ""), value, "", control.RadioProps{Disabled: disabled, Invalid: invalid})
 				case "switch":
-					return control.Switch(c, p.checked(stateKey, checked), control.SwitchProps{Disabled: disabled, Invalid: invalid})
+					return control.Switch(p.checked(stateKey, checked), control.SwitchProps{Disabled: disabled, Invalid: invalid})
 				default:
-					return control.Checkbox(c, p.checked(stateKey, checked), "", control.CheckboxProps{Disabled: disabled, Invalid: invalid})
+					return control.Checkbox(p.checked(stateKey, checked), "", control.CheckboxProps{Disabled: disabled, Invalid: invalid})
 				}
 			})
 		}
 		caption := func() {
-			f.Content(c, func() {
-				control.FieldTitle(c, tr(c, label))
+			f.Content(func() {
+				control.FieldTitle(tr(label))
 				if description != "" {
-					f.Description(c, tr(c, description))
+					f.Description(tr(description))
 				}
 			})
 		}
 		if card {
-			selected := *p.checked(stateKey, checked)
+			selected := p.checked(stateKey, checked).Get()
 			if kind == "radio" {
-				selected = *p.text(stateKey, "") == value
+				selected = p.text(stateKey, "").Get() == value
 			}
-			f.Label(c, control.FieldLabelProps{Label: tr(c, label), Choice: true, Selected: selected, Disabled: disabled}, func() {
-				ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Start).Children(func() {
+			f.Label(control.FieldLabelProps{Label: tr(label), Choice: true, Selected: selected, Disabled: disabled}, func() {
+				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Align(style.Start)).Children(func() {
 					if right {
 						caption()
 						controlBuild()
@@ -316,12 +334,12 @@ func (p *fieldCompositionPreviewState) choice(c *ui.Context, key, label, descrip
 		} else {
 			caption = func() {
 				if description != "" {
-					f.Content(c, func() {
-						f.Label(c, control.FieldLabelProps{Text: tr(c, label)}, nil)
-						f.Description(c, tr(c, description))
+					f.Content(func() {
+						f.Label(control.FieldLabelProps{Text: tr(label)}, nil)
+						f.Description(tr(description))
 					})
 				} else {
-					f.Label(c, control.FieldLabelProps{Text: tr(c, label)}, nil).Grow(1)
+					f.Label(control.FieldLabelProps{Text: tr(label)}, nil).Style(style.Grow(1))
 				}
 			}
 			if right {
@@ -332,160 +350,158 @@ func (p *fieldCompositionPreviewState) choice(c *ui.Context, key, label, descrip
 				caption()
 			}
 		}
-	})
+	}).Key(key)
 }
 
-func (p *fieldCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
-	switch p.recipe {
+func (p *fieldCompositionPreviewState) draw(h *desktop.Host, native bool) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
 	case "responsive":
-		p.profile(c)
+		p.profile()
 	case "payment", "rtl":
-		p.payment(c, h, native)
+		p.payment(h, native)
 	case "input":
-		fieldCompositionGroup(c, func() {
-			p.basic(c, h, native, fieldRecipe{id: "username", label: "Username", placeholder: "Max Leiter", description: "Choose a unique username for your account."})
-			p.basic(c, h, native, fieldRecipe{id: "password", label: "Password", kind: "password", placeholder: "••••••••", description: "Must be at least 8 characters long.", before: true})
+		fieldCompositionGroup(func() {
+			p.basic(h, native, fieldRecipe{id: "username", label: "Username", placeholder: "Max Leiter", description: "Choose a unique username for your account."})
+			p.basic(h, native, fieldRecipe{id: "password", label: "Password", kind: "password", placeholder: "••••••••", description: "Must be at least 8 characters long.", before: true})
 		})
 	case "textarea":
-		p.basic(c, h, native, fieldRecipe{id: "feedback", label: "Feedback", kind: "textarea", rows: 4, placeholder: "Your feedback helps us improve...", description: "Share your thoughts about our service."})
+		p.basic(h, native, fieldRecipe{id: "feedback", label: "Feedback", kind: "textarea", rows: 4, placeholder: "Your feedback helps us improve...", description: "Share your thoughts about our service."})
 	case "select":
-		p.basic(c, h, native, fieldRecipe{id: "department", label: "Department", kind: "select", placeholder: "Choose department", description: "Select your department or area of work.", options: fieldDepartments})
+		p.basic(h, native, fieldRecipe{id: "department", label: "Department", kind: "select", placeholder: "Choose department", description: "Select your department or area of work.", options: fieldDepartments})
 	case "slider":
 		key := "slider:budget"
 		values := p.values(key, 200, 800)
-		control.FieldWith(c, control.FieldProps{Label: tr(c, "Price Range")}, func(f *control.FieldScope) {
-			control.FieldTitle(c, tr(c, "Price Range"))
-			f.Description(c, fmt.Sprintf(tr(c, "Set your budget range ($%.0f - $%.0f)."), (*values)[0], (*values)[1]))
-			f.Control(c, func() ui.Element {
-				return control.SliderValues(c, values, control.SliderProps{Label: tr(c, "Price Range"), Max: 1000, Step: 10})
+		control.FieldWith(control.FieldProps{Label: tr("Price Range")}, func(f *control.FieldScope) {
+			control.FieldTitle(tr("Price Range"))
+			f.Description(fmt.Sprintf(tr("Set your budget range ($%.0f - $%.0f)."), (values.Get())[0], (values.Get())[1]))
+			f.Control(func() ui.Element {
+				return control.SliderValues(values, control.SliderProps{Label: tr("Price Range"), Max: 1000, Step: 10})
 			})
 		})
 	case "fieldset":
-		fieldSet(c, "Address Information", "We need your address to deliver your order.", false, func(child *ui.Context) {
-			fieldCompositionGroup(child, func() {
-				p.basic(child, h, native, fieldRecipe{id: "street", label: "Street Address", placeholder: "123 Main St"})
-				ui.Row(child).FillWidth().Gap(16).Children(func() {
-					ui.Column(child).Basis(0).Grow(1).MinWidth(0).Children(func() { p.basic(child, h, native, fieldRecipe{id: "city", label: "City", placeholder: "New York"}) })
-					ui.Column(child).Basis(0).Grow(1).MinWidth(0).Children(func() { p.basic(child, h, native, fieldRecipe{id: "zip", label: "Postal Code", placeholder: "90502"}) })
+		fieldSet("Address Information", "We need your address to deliver your order.", false, func() {
+			fieldCompositionGroup(func() {
+				p.basic(h, native, fieldRecipe{id: "street", label: "Street Address", placeholder: "123 Main St"})
+				ui.Row().Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
+					ui.Column().Style(style.Basis(0), style.Grow(1), style.MinWidth(0)).Children(func() { p.basic(h, native, fieldRecipe{id: "city", label: "City", placeholder: "New York"}) })
+					ui.Column().Style(style.Basis(0), style.Grow(1), style.MinWidth(0)).Children(func() { p.basic(h, native, fieldRecipe{id: "zip", label: "Postal Code", placeholder: "90502"}) })
 				})
 			})
 		})
 	case "checkbox":
-		p.desktopChoices(c)
+		p.desktopChoices()
 	case "radio":
-		p.radioGroup(c, "plan", "Subscription Plan", "Yearly and lifetime plans offer significant savings.", []control.Option{{Value: "monthly", Label: tr(c, "Monthly ($9.99/month)")}, {Value: "yearly", Label: tr(c, "Yearly ($99.99/year)")}, {Value: "lifetime", Label: tr(c, "Lifetime ($299.99)")}}, "monthly", false, false)
+		p.radioGroup("plan", "Subscription Plan", "Yearly and lifetime plans offer significant savings.", []control.Option{{Value: "monthly", Label: tr("Monthly ($9.99/month)")}, {Value: "yearly", Label: tr("Yearly ($99.99/year)")}, {Value: "lifetime", Label: tr("Lifetime ($299.99)")}}, "monthly", false, false)
 	case "switch":
-		p.choice(c, "mfa", "Multi-factor authentication", "", "switch", "", false, false, false, true, false)
+		p.choice("mfa", "Multi-factor authentication", "", "switch", "", false, false, false, true, false)
 	case "choice":
-		p.compute(c)
+		p.compute()
 	case "group":
-		p.notificationGroups(c)
-	default:
-		recipes := fieldCreateRecipes(p.recipe)
-		selected := p.variants[p.recipe]
-		for _, d := range recipes {
-			if d.id == selected {
-				p.drawCreate(c, h, native, d)
-				return
-			}
-		}
+		p.notificationGroups()
+
 	}
 }
-func (p *fieldCompositionPreviewState) profile(c *ui.Context) {
-	fieldSet(c, "Profile", "Fill in your profile information.", false, func(child *ui.Context) {
-		fieldCompositionGroup(child, func() {
-			control.FieldWith(child.Key("profile-name"), control.FieldProps{Orientation: control.FieldResponsive, Required: true, Error: tr(child, p.profileError)}, func(f *control.FieldScope) {
-				f.Content(child, func() {
-					f.Label(child, control.FieldLabelProps{Text: tr(child, "Name"), Label: tr(child, "Name *")}, nil)
-					f.Description(child, tr(child, "Provide your full name for identification"))
+func (p *fieldCompositionPreviewState) profile() {
+	window := ui.Current()
+	errorText := func() string { return messages.Format(window.Locale(), signalField(&p.profileError).Get(), nil) }
+	fieldSet("Profile", "Fill in your profile information.", false, func() {
+
+		fieldCompositionGroup(func() {
+			control.FieldWith(control.FieldProps{Orientation: control.FieldResponsive, Required: true, ErrorSource: errorText}, func(f *control.FieldScope) {
+				f.Content(func() {
+					f.Label(control.FieldLabelProps{Text: tr("Name"), Label: tr("Name *")}, nil)
+					f.Description(tr("Provide your full name for identification"))
 				})
-				f.Control(child, func() ui.Element {
-					return control.Input(child, p.text("profile:name", ""), control.InputProps{Placeholder: "Evil Rabbit", Handle: &p.profileName, OnSubmit: func(string) { p.saveProfile(child) }}).Grow(1).MinWidth(0)
+				f.Control(func() ui.Element {
+					return control.Input(p.text("profile:name", ""), control.InputProps{Placeholder: "Evil Rabbit", Handle: &p.profileName, OnSubmit: func(string) { p.saveProfile() }}).Style(style.Grow(1), style.MinWidth(0))
 				})
-			})
-			control.FieldWith(child, control.FieldProps{Orientation: control.FieldResponsive}, func(_ *control.FieldScope) {
-				if control.Button(child, tr(child, "Submit"), control.ButtonProps{Label: tr(child, "Submit profile")}).Clicked() {
-					p.saveProfile(child)
-				}
-				if control.Button(child, tr(child, "Cancel"), control.ButtonProps{Label: tr(child, "Cancel profile"), Variant: control.Outline}).Clicked() {
-					*p.text("profile:name", "") = p.profileSaved
-					p.profileError = ""
-					p.status = "Profile draft restored"
-				}
+			}).Key("profile-name")
+			control.FieldWith(control.FieldProps{Orientation: control.FieldResponsive}, func(_ *control.FieldScope) {
+				control.Button(tr("Submit"), control.ButtonProps{Label: tr("Submit profile")}).OnClick(func() {
+					p.saveProfile()
+				})
+				control.Button(tr("Cancel"), control.ButtonProps{Label: tr("Cancel profile"), Variant: control.Outline}).OnClick(func() {
+					p.text("profile:name", "").Set(p.profileSaved)
+					signalField(&p.profileError).Set("")
+					signalField(&p.status).Set("Profile draft restored")
+				})
 			})
 		})
 	})
 }
-func (p *fieldCompositionPreviewState) saveProfile(c *ui.Context) {
-	value := strings.TrimSpace(*p.text("profile:name", ""))
+func (p *fieldCompositionPreviewState) saveProfile() {
+	value := strings.TrimSpace(p.text("profile:name", "").Get())
 	if value == "" {
-		p.profileError = "Enter your name"
-		p.profileName.Focus(c)
+		signalField(&p.profileError).Set("Enter your name")
+		p.profileName.Focus()
 		return
 	}
-	p.profileError = ""
+	signalField(&p.profileError).Set("")
 	p.profileSaved = value
-	p.status = "Saved local profile: " + value
+	signalField(&p.status).Set("Saved local profile: " + value)
 }
-func (p *fieldCompositionPreviewState) compute(c *ui.Context) {
-	fieldSet(c, "Compute Environment", "Select the compute environment for your cluster.", true, func(child *ui.Context) {
+func (p *fieldCompositionPreviewState) compute() {
+	fieldSet("Compute Environment", "Select the compute environment for your cluster.", true, func() {
+
 		selected := p.text("compute:environment", "kubernetes")
-		ui.RadioGroup(child, func() {
+		ui.RadioGroup(func() {
 			for _, option := range []struct{ value, label, description string }{{"kubernetes", "Kubernetes", "Run GPU workloads on a K8s cluster."}, {"vm", "Virtual Machine", "Access a cluster to run GPU workloads."}} {
-				control.FieldWith(child.Key(option.value), control.FieldProps{Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
-					f.Label(child, control.FieldLabelProps{Label: tr(child, option.label), Choice: true, Selected: *selected == option.value}, func() {
-						ui.Row(child).FillWidth().MinWidth(0).Gap(12).Children(func() {
-							f.Content(child, func() {
-								control.FieldTitle(child, tr(child, option.label))
-								f.Description(child, tr(child, option.description))
+				control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
+					f.Label(control.FieldLabelProps{Label: tr(option.label), Choice: true, Selected: selected.Get() == option.value}, func() {
+						ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12)).Children(func() {
+							f.Content(func() {
+								control.FieldTitle(tr(option.label))
+								f.Description(tr(option.description))
 							})
-							f.Control(child, func() ui.Element { return control.Radio(child, selected, option.value, "", false) })
+							f.Control(func() ui.Element { return control.Radio(selected, option.value, "", false) })
 						})
 					})
-				})
+				}).Key(option.value)
 			}
 		})
 	})
 }
-func (p *fieldCompositionPreviewState) desktopChoices(c *ui.Context) {
-	fieldSet(c, "Show these items on the desktop", "Select the items you want to show on the desktop.", true, func(child *ui.Context) {
-		ui.Column(child).FillWidth().Gap(12).Children(func() {
+func (p *fieldCompositionPreviewState) desktopChoices() {
+	fieldSet("Show these items on the desktop", "Select the items you want to show on the desktop.", true, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			for _, label := range []string{"Hard disks", "External disks", "CDs, DVDs, and iPods", "Connected servers"} {
-				p.choice(child, label, label, "", "checkbox", "", false, false, false, false, false)
+				p.choice(label, label, "", "checkbox", "", false, false, false, false, false)
 			}
 		})
 	})
-	control.FieldSeparator(c, "")
-	p.choice(c, "sync", "Sync Desktop & Documents folders", "Your Desktop & Documents folders are being synced with iCloud Drive. You can access them from other devices.", "checkbox", "", true, false, false, false, false)
+	control.FieldSeparator("")
+	p.choice("sync", "Sync Desktop & Documents folders", "Your Desktop & Documents folders are being synced with iCloud Drive. You can access them from other devices.", "checkbox", "", true, false, false, false, false)
 }
-func (p *fieldCompositionPreviewState) notificationGroups(c *ui.Context) {
-	fieldSet(c, "Responses", "Get notified when ChatGPT responds to requests that take time, like research or image generation.", true, func(child *ui.Context) {
-		p.choice(child, "responses", "Push notifications", "", "checkbox", "", true, true, false, false, false)
+func (p *fieldCompositionPreviewState) notificationGroups() {
+	fieldSet("Responses", "Get notified when ChatGPT responds to requests that take time, like research or image generation.", true, func() {
+		p.choice("responses", "Push notifications", "", "checkbox", "", true, true, false, false, false)
 	})
-	control.FieldSeparator(c, "")
-	fieldSet(c, "Tasks", "Get notified when tasks you've created have updates.", true, func(child *ui.Context) {
-		if control.Button(child, tr(child, "Manage tasks"), control.ButtonProps{Variant: control.Link, Size: control.Small}).Clicked() {
-			p.status = "Opened local task preferences"
-		}
-		ui.Column(child).Gap(12).Children(func() {
-			p.choice(child, "task-push", "Push notifications", "", "checkbox", "", false, false, false, false, false)
-			p.choice(child, "task-email", "Email notifications", "", "checkbox", "", false, false, false, false, false)
+	control.FieldSeparator("")
+	fieldSet("Tasks", "Get notified when tasks you've created have updates.", true, func() {
+		control.Button(tr("Manage tasks"), control.ButtonProps{Variant: control.Link, Size: control.Small}).OnClick(func() {
+			signalField(&p.status).Set("Opened local task preferences")
+		})
+		ui.Column().Style(style.Gap(12)).Children(func() {
+			p.choice("task-push", "Push notifications", "", "checkbox", "", false, false, false, false, false)
+			p.choice("task-email", "Email notifications", "", "checkbox", "", false, false, false, false, false)
 		})
 	})
 }
-func (p *fieldCompositionPreviewState) radioGroup(c *ui.Context, key, title, description string, options []control.Option, initial string, disabled, invalid bool) {
-	selected := p.text(p.recipe+":"+key, initial)
-	fieldSet(c, title, description, true, func(child *ui.Context) {
-		ui.RadioGroup(child, func() {
+func (p *fieldCompositionPreviewState) radioGroup(key, title, description string, options []control.Option, initial string, disabled, invalid bool) {
+	selected := p.text(signalField(&p.recipe).Get()+":"+key, initial)
+	fieldSet(title, description, true, func() {
+
+		ui.RadioGroup(func() {
 			for _, option := range options {
-				control.FieldWith(child.Key(option.Value), control.FieldProps{Orientation: control.FieldHorizontal, Disabled: disabled, Invalid: invalid}, func(f *control.FieldScope) {
-					f.Control(child, func() ui.Element {
-						return control.RadioWith(child, selected, option.Value, "", control.RadioProps{Disabled: disabled, Invalid: invalid})
+				control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal, Disabled: disabled, Invalid: invalid}, func(f *control.FieldScope) {
+					f.Control(func() ui.Element {
+						return control.RadioWith(selected, option.Value, "", control.RadioProps{Disabled: disabled, Invalid: invalid})
 					})
-					f.Label(child, control.FieldLabelProps{Text: tr(child, option.Label), Disabled: disabled}, nil)
-				})
+					f.Label(control.FieldLabelProps{Text: tr(option.Label), Disabled: disabled}, nil)
+				}).Key(option.Value)
 			}
-		}).Gap(12)
+		}).Style(style.Gap(12))
 	})
 }
 
@@ -535,54 +551,55 @@ func fieldCreateRecipes(recipe string) []fieldRecipe {
 	}
 	return nil
 }
-func (p *fieldCompositionPreviewState) drawCreate(c *ui.Context, h *desktop.Host, native bool, d fieldRecipe) {
-	switch p.recipe {
+func (p *fieldCompositionPreviewState) drawCreate(h *desktop.Host, native bool, d fieldRecipe) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
 	case "create-checkbox":
 		if d.kind == "preferences" {
-			fieldSet(c, "Preferences", "Select all that apply to customize your experience.", true, func(child *ui.Context) {
-				control.FieldGroup(child, func() {
+			fieldSet("Preferences", "Select all that apply to customize your experience.", true, func() {
+				control.FieldGroup(func() {
 					for _, label := range []string{"Dark mode", "Compact view", "Enable notifications"} {
-						p.choice(child, label, label, "", "checkbox", "", false, false, false, false, false)
+						p.choice(label, label, "", "checkbox", "", false, false, false, false, false)
 					}
-				}).Gap(12)
+				}).Style(style.Gap(12))
 			})
 		} else {
-			p.choice(c, d.id, d.label, d.description, "checkbox", "", d.id == "basic", d.disabled, d.invalid, d.right, d.choice)
+			p.choice(d.id, d.label, d.description, "checkbox", "", d.id == "basic", d.disabled, d.invalid, d.right, d.choice)
 		}
 	case "create-radio":
 		switch d.id {
 		case "subscription":
-			p.radioGroup(c, d.id, d.label, "", []control.Option{{Value: "free", Label: tr(c, "Free Plan")}, {Value: "pro", Label: tr(c, "Pro Plan")}, {Value: "enterprise", Label: tr(c, "Enterprise")}}, "free", false, false)
+			p.radioGroup(d.id, d.label, "", []control.Option{{Value: "free", Label: tr("Free Plan")}, {Value: "pro", Label: tr("Pro Plan")}, {Value: "enterprise", Label: tr("Enterprise")}}, "free", false, false)
 		case "battery":
-			p.radioGroup(c, d.id, d.label, "Choose your preferred battery level.", []control.Option{{Value: "high", Label: tr(c, "High")}, {Value: "medium", Label: tr(c, "Medium")}, {Value: "low", Label: tr(c, "Low")}}, "", false, false)
+			p.radioGroup(d.id, d.label, "Choose your preferred battery level.", []control.Option{{Value: "high", Label: tr("High")}, {Value: "medium", Label: tr("Medium")}, {Value: "low", Label: tr("Low")}}, "", false, false)
 		case "invalid", "disabled":
-			p.radioGroup(c, d.id, d.label, "", []control.Option{{Value: "one", Label: strings.Fields(d.label)[0] + " Option 1"}, {Value: "two", Label: strings.Fields(d.label)[0] + " Option 2"}}, "", d.disabled, d.invalid)
+			p.radioGroup(d.id, d.label, "", []control.Option{{Value: "one", Label: strings.Fields(d.label)[0] + " Option 1"}, {Value: "two", Label: strings.Fields(d.label)[0] + " Option 2"}}, "", d.disabled, d.invalid)
 		default:
-			ui.RadioGroup(c, func() {
-				p.choice(c, d.id, "Enable Touch ID", d.description, "radio", "option1", false, false, false, false, d.choice)
+			ui.RadioGroup(func() {
+				p.choice(d.id, "Enable Touch ID", d.description, "radio", "option1", false, false, false, false, d.choice)
 			})
 		}
 	case "create-switch":
 		if d.kind == "privacy" {
-			control.FieldWith(c, control.FieldProps{}, func(f *control.FieldScope) {
-				f.Label(c, control.FieldLabelProps{Text: tr(c, d.label)}, nil)
-				f.Description(c, tr(c, "Manage your privacy preferences."))
-				p.choice(c, "profile", "Make profile visible to others", "", "switch", "", true, false, false, false, false)
-				p.choice(c, "email", "Show email on profile", "", "switch", "", false, false, false, false, false)
+			control.FieldWith(control.FieldProps{}, func(f *control.FieldScope) {
+				f.Label(control.FieldLabelProps{Text: tr(d.label)}, nil)
+				f.Description(tr("Manage your privacy preferences."))
+				p.choice("profile", "Make profile visible to others", "", "switch", "", true, false, false, false, false)
+				p.choice("email", "Show email on profile", "", "switch", "", false, false, false, false, false)
 			})
 		} else {
-			p.choice(c, d.id, d.label, d.description, "switch", "", false, d.disabled, d.invalid, d.right, false)
+			p.choice(d.id, d.label, d.description, "switch", "", false, d.disabled, d.invalid, d.right, false)
 		}
 	default:
-		p.basic(c, h, native, d)
+		p.basic(h, native, d)
 	}
 }
 
 type fieldPaymentLabels struct{ payment, secure, name, number, numberHelp, month, year, cvv, billing, billingHelp, shipping, comments, commentsPlaceholder, submit, cancel string }
 
 func (p *fieldCompositionPreviewState) paymentLabels() fieldPaymentLabels {
-	if p.recipe == "rtl" {
-		switch p.language {
+	if signalField(&p.recipe).Get() == "rtl" {
+		switch signalField(&p.language).Get() {
 		case "ar":
 			return fieldPaymentLabels{"طريقة الدفع", "جميع المعاملات آمنة ومشفرة", "الاسم على البطاقة", "رقم البطاقة", "أدخل رقم البطاقة المكون من 16 رقمًا", "الشهر", "السنة", "CVV", "عنوان الفوترة", "عنوان الفوترة المرتبط بطريقة الدفع الخاصة بك", "نفس عنوان الشحن", "تعليقات", "أضف أي تعليقات إضافية", "إرسال", "إلغاء"}
 		case "he":
@@ -591,63 +608,64 @@ func (p *fieldCompositionPreviewState) paymentLabels() fieldPaymentLabels {
 	}
 	return fieldPaymentLabels{"Payment Method", "All transactions are secure and encrypted", "Name on Card", "Card Number", "Enter your 16-digit card number", "Month", "Year", "CVV", "Billing Address", "The billing address associated with your payment method", "Same as shipping address", "Comments", "Add any additional comments", "Submit", "Cancel"}
 }
-func (p *fieldCompositionPreviewState) payment(c *ui.Context, h *desktop.Host, native bool) {
+func (p *fieldCompositionPreviewState) payment(h *desktop.Host, native bool) {
 	labels := p.paymentLabels()
-	fieldSet(c, labels.payment, labels.secure, false, func(child *ui.Context) {
-		fieldCompositionGroup(child, func() {
-			p.basic(child, h, native, fieldRecipe{id: "card-name", label: labels.name, placeholder: "Evil Rabbit", required: true})
-			p.basic(child, h, native, fieldRecipe{id: "card-number", label: labels.number, placeholder: "1234 5678 9012 3456", description: labels.numberHelp, required: true})
+	fieldSet(labels.payment, labels.secure, false, func() {
+		fieldCompositionGroup(func() {
+			p.basic(h, native, fieldRecipe{id: "card-name", label: labels.name, placeholder: "Evil Rabbit", required: true})
+			p.basic(h, native, fieldRecipe{id: "card-number", label: labels.number, placeholder: "1234 5678 9012 3456", description: labels.numberHelp, required: true})
 			months := make([]control.Option, 12)
 			years := make([]control.Option, 6)
 			for i := range months {
 				v := fmt.Sprintf("%02d", i+1)
 				label := v
-				if p.recipe == "rtl" && p.language == "ar" {
+				if signalField(&p.recipe).Get() == "rtl" && signalField(&p.language).Get() == "ar" {
 					label = strings.NewReplacer("0", "٠", "1", "١", "2", "٢", "3", "٣", "4", "٤", "5", "٥", "6", "٦", "7", "٧", "8", "٨", "9", "٩").Replace(v)
 				}
-				months[i] = control.Option{Value: v, Label: tr(child, label)}
+				months[i] = control.Option{Value: v, Label: tr(label)}
 			}
 			for i := range years {
 				v := fmt.Sprint(2024 + i)
-				years[i] = control.Option{Value: v, Label: tr(child, v)}
+				years[i] = control.Option{Value: v, Label: tr(v)}
 			}
-			ui.Row(child).FillWidth().MinWidth(0).Gap(16).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(16)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, d := range []fieldRecipe{{id: "month", label: labels.month, kind: "select", placeholder: "MM", options: months}, {id: "year", label: labels.year, kind: "select", placeholder: "YYYY", options: years}, {id: "cvv", label: labels.cvv, placeholder: "123", required: true}} {
-					ui.Column(child.Key(d.id)).Basis(0).Grow(1).MinWidth(0).Children(func() { p.basic(child, h, native, d) })
+					ui.Column().Key(d.id).Style(style.Basis(0), style.Grow(1), style.MinWidth(0)).Children(func() { p.basic(h, native, d) })
 				}
 			})
 		})
 	})
-	control.FieldSeparator(c, "")
-	fieldSet(c, labels.billing, labels.billingHelp, false, func(child *ui.Context) {
-		p.choice(child, "shipping", labels.shipping, "", "checkbox", "", true, false, false, false, false)
+	control.FieldSeparator("")
+	fieldSet(labels.billing, labels.billingHelp, false, func() {
+		p.choice("shipping", labels.shipping, "", "checkbox", "", true, false, false, false, false)
 	})
-	p.basic(c, h, native, fieldRecipe{id: "comments", label: labels.comments, kind: "textarea", placeholder: labels.commentsPlaceholder})
-	control.FieldWith(c, control.FieldProps{Orientation: control.FieldHorizontal}, func(_ *control.FieldScope) {
+	p.basic(h, native, fieldRecipe{id: "comments", label: labels.comments, kind: "textarea", placeholder: labels.commentsPlaceholder})
+	control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal}, func(_ *control.FieldScope) {
 		submitLabel, cancelLabel := labels.submit, labels.cancel
-		if p.recipe != "rtl" {
+		if signalField(&p.recipe).Get() != "rtl" {
 			submitLabel = "Submit payment fields"
 			cancelLabel = "Cancel payment fields"
 		}
-		if control.Button(c, labels.submit, control.ButtonProps{Label: tr(c, submitLabel)}).Clicked() {
-			read := func(key string) string { return *p.text(p.recipe+":"+key, "") }
+		control.Button(labels.submit, control.ButtonProps{Label: tr(submitLabel)}).OnClick(func() {
+			read := func(key string) string { return p.text(signalField(&p.recipe).Get()+":"+key, "").Get() }
 			if strings.TrimSpace(read("card-name")) == "" || strings.TrimSpace(read("card-number")) == "" || strings.TrimSpace(read("cvv")) == "" {
-				p.status = "Complete the required local payment fields"
+				signalField(&p.status).Set("Complete the required local payment fields")
 			} else {
-				p.paymentSaved[p.recipe] = fieldPaymentSnapshot{Name: read("card-name"), Number: read("card-number"), Month: read("month"), Year: read("year"), CVV: read("cvv"), Comments: read("comments"), Shipping: *p.checked(p.recipe+":shipping", true)}
-				p.status = "Saved local payment example; no transaction was sent"
+				p.paymentSaved[p.recipe.Get()] = fieldPaymentSnapshot{Name: read("card-name"), Number: read("card-number"), Month: read("month"), Year: read("year"), CVV: read("cvv"), Comments: read("comments"), Shipping: p.checked(signalField(&p.recipe).Get()+":shipping", true).Get()}
+				signalField(&p.status).Set("Saved local payment example; no transaction was sent")
 			}
-		}
-		if control.Button(c, labels.cancel, control.ButtonProps{Label: tr(c, cancelLabel), Variant: control.Outline}).Clicked() {
-			s, saved := p.paymentSaved[p.recipe]
+		})
+		control.Button(labels.cancel, control.ButtonProps{Label: tr(cancelLabel), Variant: control.Outline}).OnClick(func() {
+			s, saved := p.paymentSaved[signalField(&p.recipe).Get()]
 			if !saved {
 				s.Shipping = true
 			}
 			for key, value := range map[string]string{"card-name": s.Name, "card-number": s.Number, "month": s.Month, "year": s.Year, "cvv": s.CVV, "comments": s.Comments} {
-				*p.text(p.recipe+":"+key, "") = value
+				p.text(p.recipe.Get()+":"+key, "").Set(value)
 			}
-			*p.checked(p.recipe+":shipping", true) = s.Shipping
-			p.status = "Payment draft restored locally"
-		}
+			p.checked(p.recipe.Get()+":shipping", true).Set(s.Shipping)
+			signalField(&p.status).Set("Payment draft restored locally")
+		})
 	})
 }

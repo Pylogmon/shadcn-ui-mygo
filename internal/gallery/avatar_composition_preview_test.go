@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -13,7 +14,7 @@ import (
 
 func TestCreatorAvatarSourceConfigurations(t *testing.T) {
 	var p avatarCompositionPreviewState
-	r := ui.NewTester(func(c *ui.Context) { theme.Apply(c); p.view(c, nil, true) }, 520, 500)
+	r := ui.NewTester(func() { theme.Apply(); p.view(nil, true) }, 520, 500)
 	for _, recipe := range []struct {
 		label  string
 		images int
@@ -69,9 +70,12 @@ func TestCreatorAvatarSourceConfigurations(t *testing.T) {
 
 func TestCreatorAvatarSourcePortraitPixelsRTLAndColors(t *testing.T) {
 	var p avatarCompositionPreviewState
-	palette := theme.Preset("blue", false)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() { p.view(c, nil, true) })
+	dark := ui.NewSignal(false)
+	r := ui.NewTester(func() {
+		ui.DynamicOn(dark.Get, func(dark bool) {
+			palette := theme.Preset("blue", dark)
+			theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() { p.view(nil, true) })
+		})
 	}, 470, 460)
 	portrait := routeCompositionAccess(t, r, ui.RoleImage, "@shadcn").Bounds
 	gray := r.Image().RGBAAt(int(portrait.X+16), int(portrait.Y+16))
@@ -99,7 +103,7 @@ func TestCreatorAvatarSourcePortraitPixelsRTLAndColors(t *testing.T) {
 	assertBadge(600, false)
 	popupCompositionSnapshot(t, r, "avatar-docs-demo")
 
-	palette = theme.Preset("blue", true)
+	dark.Set(true)
 	r.Frame()
 	assertBadge(800, false)
 	chooseRouteComposition(t, r, "Avatar configuration", "Translated Avatar")
@@ -110,7 +114,7 @@ func TestCreatorAvatarSourcePortraitPixelsRTLAndColors(t *testing.T) {
 		t.Fatalf("Arabic direction or count: first=%v group=%v count=%v", first, group, count)
 	}
 	assertBadge(800, true)
-	r.SetSize(224, 460)
+	r.Resize(224, 460)
 	group = routeCompositionAccess(t, r, ui.RoleGroup, "مجموعة الصور الشخصية").Bounds
 	if group.X < 0 || group.X+group.W > 224 {
 		t.Fatalf("narrow RTL group exceeds the window: %v", group)
@@ -128,15 +132,12 @@ func TestCreatorAvatarSourceMenuRoutesAndTeamAction(t *testing.T) {
 	var p avatarCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native, visible := true, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		if visible {
-			p.view(c, host, native)
-		}
-	}, 420, 470, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	native, visible := ui.NewSignal(true), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.Show(visible.Get, func() { ui.DynamicOn(native.Get, func(system bool) { p.view(host, system) }) })
+	}, 420, 470, ui.TesterOptions{ReduceMotion: true})
 	chooseRouteComposition(t, r, "Avatar configuration", "Create: Avatar in Empty")
 	clickRouteComposition(t, r, ui.RoleButton, "Invite Members")
 	if !r.HasText("Invitation requested in preview") {
@@ -145,7 +146,7 @@ func TestCreatorAvatarSourceMenuRoutesAndTeamAction(t *testing.T) {
 	popupCompositionSnapshot(t, r, "avatar-create-empty")
 	chooseRouteComposition(t, r, "Avatar configuration", "Avatar Dropdown (docs)")
 	chooseRouteComposition(t, r, "Open profile actions", "Billing")
-	if p.accountAction != "billing" || !r.HasText("Selected account action: Billing") || len(backend.surfaces) != 0 {
+	if p.accountAction.Peek() != "billing" || !r.HasText("Selected account action: Billing") || len(backend.surfaces) != 0 {
 		t.Fatal("the system menu did not report its selection")
 	}
 	chooseRouteComposition(t, r, "Avatar configuration", "Create: Avatar in Empty")
@@ -153,7 +154,7 @@ func TestCreatorAvatarSourceMenuRoutesAndTeamAction(t *testing.T) {
 		t.Fatal("switching recipes reset the invitation preview")
 	}
 	chooseRouteComposition(t, r, "Avatar configuration", "Avatar Dropdown (docs)")
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleButton, "Open profile actions")
 	if len(backend.surfaces) != 1 {
@@ -170,16 +171,16 @@ func TestCreatorAvatarSourceMenuRoutesAndTeamAction(t *testing.T) {
 	flyout.tester.Key(0, ui.KeyEnd)
 	flyout.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if !flyout.didClose || p.accountAction != "logout" || !r.HasText("Selected account action: Log out") || !r.Focused("Open profile actions") {
+	if !flyout.didClose || p.accountAction.Peek() != "logout" || !r.HasText("Selected account action: Log out") || !r.Focused("Open profile actions") {
 		t.Fatal("choosing Log out did not close the flyout, report it locally and return focus")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Open profile actions")
 	if len(backend.surfaces) != 2 {
 		t.Fatal("avatar flyout could not reopen after a selection")
 	}
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	visible = true
+	visible.Set(true)
 	r.Frame()
 	if !backend.surfaces[1].didClose || len(backend.surfaces) != 2 || !r.HasText("Selected account action: Log out") {
 		t.Fatal("removing the preview did not clear its flyout while preserving its selection")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -22,13 +23,14 @@ type codeBlockCompositionPreviewState struct {
 }
 
 type codeBlockCompositionDraft struct {
-	wrap, expanded, skipTab bool
-	trace                   [2]bool
-	tab                     int
-	started                 time.Time
-	dialog                  bool
-	saving                  bool
-	status                  string
+	wrap, skipTab *ui.Signal[bool]
+	expanded      *ui.Signal[bool]
+	trace         [2]*ui.Signal[bool]
+	tab           *ui.Signal[int]
+	started       time.Time
+	dialog        *ui.Signal[bool]
+	saving        *ui.Signal[bool]
+	status        *ui.Signal[string]
 }
 
 var codeBlockGuideRecipes = []control.Option{
@@ -62,150 +64,154 @@ var codeBlockGuideRecipes = []control.Option{
 
 var codeBlockCompositionRecipes = append(codeBlockGuideRecipes, codeBlockCreateRecipes...)
 
-func (p *codeBlockCompositionPreviewState) view(c *ui.Context, host *desktop.Host, window *mygo.Window, native bool) {
-	p.sourceRecipePicker.view(c, host, native, "source-code-block", "Code Block compositions", "Code Block configuration", "Code Block language", codeBlockCompositionRecipes, func(child *ui.Context) {
+func (p *codeBlockCompositionPreviewState) view(host *desktop.Host, window *mygo.Window, native bool) {
+	p.sourceRecipePicker.view(host, native, "source-code-block", "Code Block compositions", "Code Block configuration", "Code Block language", codeBlockCompositionRecipes, func() {
 		if p.drafts == nil {
 			p.drafts = make(map[string]*codeBlockCompositionDraft)
 		}
-		draft := p.drafts[p.recipe]
+		draft := p.drafts[signalField(&p.recipe).Get()]
 		if draft == nil {
-			draft = &codeBlockCompositionDraft{wrap: p.recipe == "actions", trace: [2]bool{true, true}}
-			p.drafts[p.recipe] = draft
+			draft = &codeBlockCompositionDraft{wrap: ui.NewSignal(signalField(&p.recipe).Get() == "actions"), trace: [2]*ui.Signal[bool]{ui.NewSignal(bool(true)), ui.NewSignal(bool(true))}}
+			p.drafts[p.recipe.Get()] = draft
 		}
 		width := float32(448)
-		switch p.recipe {
+		switch signalField(&p.recipe).Get() {
 		case "demo":
 			width = 512
 		case "create-typeset":
 			width = 672
 		}
-		ui.Column(child).FillWidth().MinWidth(0).MaxWidth(width).AlignSelf(ui.Center).Gap(12).Children(func() {
-			p.draw(child, window, draft)
-			if draft.status != "" {
-				ui.Text(child, draft.status).Role(ui.RoleStatus).FontSize(13)
-			}
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(width), s.AlignSelf(s.Center), s.Gap(12)).Children(func() {
+			p.draw(window, draft)
+			status := signalField(&draft.status)
+			ui.Show(func() bool { return status.Get() != "" }, func() {
+				ui.Text(status).Role(ui.RoleStatus).Style(s.FontSize(13))
+			})
 		})
 	})
 }
 
-func (p *codeBlockCompositionPreviewState) draw(c *ui.Context, window *mygo.Window, draft *codeBlockCompositionDraft) {
-	switch p.recipe {
+func (p *codeBlockCompositionPreviewState) draw(window *mygo.Window, draft *codeBlockCompositionDraft) {
+
+	switch signalField(&p.recipe).Get() {
 	case "demo", "actions":
 		props := display.CodeBlockProps{Title: "Terminal", Code: codeSourceActions}
 		name, icon := "lint.log", outlined.Terminal()
-		if p.recipe == "demo" {
+		if signalField(&p.recipe).Get() == "demo" {
 			name, icon = "route.ts", outlined.Code()
 			props.Title, props.Language, props.Code = "app/api/chat/route.ts", "ts", codeSourceDemo
 			props.LineNumbers, props.Lines = true, codeHighlightedLines(5, 6, 7, 8, 9)
 		}
-		p.actions(c, window, draft, props, name, codeRecipeTitle(props.Title, icon))
+		p.actions(window, draft, props, name, codeRecipeTitle(props.Title, icon))
 	case "usage":
-		codeRecipeBlock(c, display.CodeBlockProps{Title: "Terminal", Code: codeSourceBasic})
+		codeRecipeBlock(display.CodeBlockProps{Title: "Terminal", Code: codeSourceBasic})
 	case "basic":
-		codeRecipeBlock(c, display.CodeBlockProps{Label: "Build output", Code: codeSourceBasic, HideCopy: true})
+		codeRecipeBlock(display.CodeBlockProps{Label: "Build output", Code: codeSourceBasic, HideCopy: true})
 	case "header":
-		display.CodeBlockWith(c, display.CodeBlockProps{Title: "Terminal", Code: codeSourceHeader}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal()), Actions: codeRecipeCopy("pnpm add ai @ai-sdk/react zod")})
+		display.CodeBlockWith(display.CodeBlockProps{Title: "Terminal", Code: codeSourceHeader}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal()), Actions: codeRecipeCopy("pnpm add ai @ai-sdk/react zod")})
 	case "floating":
-		codeRecipeBlock(c, display.CodeBlockProps{Label: "Installation output", Code: codeSourceFloating})
+		codeRecipeBlock(display.CodeBlockProps{Label: "Installation output", Code: codeSourceFloating})
 	case "numbers":
-		codeRecipeBlock(c, display.CodeBlockProps{Label: "Numbered source", Code: codeSourceLineNumbers, LineNumbers: true, HideCopy: true})
+		codeRecipeBlock(display.CodeBlockProps{Label: "Numbered source", Code: codeSourceLineNumbers, LineNumbers: true, HideCopy: true})
 	case "start":
-		codeRecipeBlock(c, display.CodeBlockProps{Title: "app/dashboard/page.tsx", Code: codeSourceStartLine, Language: "tsx", StartLine: 995, LineNumbers: true, HideCopy: true})
+		codeRecipeBlock(display.CodeBlockProps{Title: "app/dashboard/page.tsx", Code: codeSourceStartLine, Language: "tsx", StartLine: 995, LineNumbers: true, HideCopy: true})
 	case "wrap":
-		codeRecipeBlock(c.Key("unwrapped"), display.CodeBlockProps{Label: "Unwrapped error", Code: codeSourceWrap, HideCopy: true})
-		codeRecipeBlock(c.Key("wrapped"), display.CodeBlockProps{Label: "Wrapped error", Code: codeSourceWrap, Wrap: true, HideCopy: true})
+		codeRecipeBlock(display.CodeBlockProps{Label: "Unwrapped error", Code: codeSourceWrap, HideCopy: true})
+		codeRecipeBlock(display.CodeBlockProps{Label: "Wrapped error", Code: codeSourceWrap, Wrap: true, HideCopy: true})
 	case "highlighted":
-		codeRecipeBlock(c, display.CodeBlockProps{Label: "Highlighted lines", Code: codeSourceHighlightLines, LineNumbers: true, HideCopy: true, Lines: codeHighlightedLines(2, 3)})
+		codeRecipeBlock(display.CodeBlockProps{Label: "Highlighted lines", Code: codeSourceHighlightLines, LineNumbers: true, HideCopy: true, Lines: codeHighlightedLines(2, 3)})
 	case "diff":
 		code, lines := codeRecipeDiff(codeSourceDiff)
-		display.CodeBlockWith(c, display.CodeBlockProps{Title: "components/greeting.tsx", Code: code, Lines: lines}, display.CodeBlockSlots{Actions: codeRecipeCopy(codeSourceDiff)})
+		display.CodeBlockWith(display.CodeBlockProps{Title: "components/greeting.tsx", Code: code, Lines: lines}, display.CodeBlockSlots{Actions: codeRecipeCopy(codeSourceDiff)})
 	case "height":
-		codeRecipeBlock(c, display.CodeBlockProps{Title: "Logs", Code: codeSourceLogs, MaxHeight: 168, ScrollFade: display.CodeBlockScrollFadeVertical})
+		codeRecipeBlock(display.CodeBlockProps{Title: "Logs", Code: codeSourceLogs, MaxHeight: 168, ScrollFade: display.CodeBlockScrollFadeVertical})
 	case "more", "more-scroll":
 		var maximum float32
-		if p.recipe == "more-scroll" {
+		if signalField(&p.recipe).Get() == "more-scroll" {
 			maximum = 360
 		}
-		codeRecipeShowMore(c, draft, codeSourceShowMore, maximum)
+		codeRecipeShowMore(draft, codeSourceShowMore, maximum)
 	case "size":
 		for _, size := range []display.CodeBlockSize{display.CodeBlockDefaultSize, display.CodeBlockSmall} {
-			display.CodeBlockWith(c.Key(size), display.CodeBlockProps{Title: "Terminal", Code: codeSourceSize, Wrap: true, Size: size}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())})
+			display.CodeBlockWith(display.CodeBlockProps{Title: "Terminal", Code: codeSourceSize, Wrap: true, Size: size}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())}).Key(size)
 		}
 	case "destructive":
-		codeRecipeBlock(c, display.CodeBlockProps{Title: "Error", Code: codeSourceDestructive, Wrap: true, Variant: display.CodeBlockDestructive})
+		codeRecipeBlock(display.CodeBlockProps{Title: "Error", Code: codeSourceDestructive, Wrap: true, Variant: display.CodeBlockDestructive})
 	case "trace", "tabs", "chat", "typeset":
-		p.composition(c, draft)
+		p.composition(draft)
 	case "rtl":
-		p.rtl(c)
+		p.rtl()
 	case "syntax":
-		codeRecipeBlock(c, display.CodeBlockProps{Title: "getWeather output", Code: codeSourceHighlighting, Language: "json", HideCopy: true,
-			Highlights: codeRecipeHighlights(c, "json")})
+		codeRecipeBlock(display.CodeBlockProps{Title: "getWeather output", Code: codeSourceHighlighting, Language: "json", HideCopy: true,
+			Highlights: codeRecipeHighlights("json")})
 	case "languages":
 		for _, sample := range []struct{ name, language, code string }{
 			{"app/globals.css", "css", codeSourceCSS}, {"main.py", "python", codeSourcePython}, {"notes.txt", "text", "A language that is not in the list renders as plain text."},
 		} {
-			codeRecipeBlock(c.Key(sample.language), display.CodeBlockProps{Title: sample.name, Code: sample.code, Language: sample.language, HideCopy: true,
-				Highlights: codeRecipeHighlights(c, sample.language)})
+			codeRecipeBlock(display.CodeBlockProps{Title: sample.name, Code: sample.code, Language: sample.language, HideCopy: true,
+				Highlights: codeRecipeHighlights(sample.language)})
 		}
 	case "ansi":
-		control.Checkbox(c, &draft.skipTab, tr(c, "Skip terminal text when tabbing"), control.CheckboxProps{})
-		display.CodeBlockWith(c, display.CodeBlockProps{Title: "Terminal", Label: "Terminal output", Code: codeSourceANSI,
-			Language: "ansi", Wrap: true, SkipTab: draft.skipTab}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())})
+		control.Checkbox(signalField(&draft.skipTab), tr("Skip terminal text when tabbing"), control.CheckboxProps{})
+		display.CodeBlockWith(display.CodeBlockProps{Title: "Terminal", Label: "Terminal output", Code: codeSourceANSI,
+			Language: "ansi", Wrap: true, SkipTabSource: signalField(&draft.skipTab).Get}, display.CodeBlockSlots{Header: codeRecipeTitle("Terminal", outlined.Terminal())})
 	case "stream":
-		codeRecipeStream(c, draft, codeRecipeStreamBlocks)
+		codeRecipeStream(draft, codeRecipeStreamBlocks)
 	case "markdown":
-		p.markdown(c, draft)
+		p.markdown(draft)
 	default:
-		p.drawCreate(c, window, draft)
+		p.drawCreate(window, draft)
 	}
 }
 
-func codeRecipeBlock(c *ui.Context, props display.CodeBlockProps) ui.Element {
-	return display.CodeBlockWith(c, props, display.CodeBlockSlots{})
+func codeRecipeBlock(props display.CodeBlockProps) ui.Element {
+	return display.CodeBlockWith(props, display.CodeBlockSlots{})
 }
 
-func codeRecipeTitle(title string, icon *ui.SVG) func(*ui.Context) {
-	return func(c *ui.Context) {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(16, 16).Shrink(0).AccessHidden(true)
-			display.CodeBlockTitle(c, title)
+func codeRecipeTitle(title string, icon *ui.SVG) func() {
+	return func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.Width(16), s.Height(16), s.NoShrink(true)).AccessHidden(true)
+			display.CodeBlockTitle(title)
 		})
 	}
 }
 
-func codeRecipeCopy(source string) func(*ui.Context) {
-	return func(c *ui.Context) {
-		display.CodeBlockCopyButton(c, source, display.CodeBlockCopyProps{Label: tr(c, "Copy code"), CopiedLabel: tr(c, "Copied")})
+func codeRecipeCopy(source string) func() {
+	return func() {
+		display.CodeBlockCopyButton(source, display.CodeBlockCopyProps{Label: tr("Copy code"), CopiedLabel: tr("Copied")})
 	}
 }
 
-func (p *codeBlockCompositionPreviewState) actions(c *ui.Context, window *mygo.Window, draft *codeBlockCompositionDraft, props display.CodeBlockProps, name string, header func(*ui.Context)) {
-	props.Wrap = draft.wrap
-	display.CodeBlockWith(c, props, display.CodeBlockSlots{
+func (p *codeBlockCompositionPreviewState) actions(window *mygo.Window, draft *codeBlockCompositionDraft, props display.CodeBlockProps, name string, header func()) {
+	props.WrapSource = signalField(&draft.wrap).Get
+	display.CodeBlockWith(props, display.CodeBlockSlots{
 		Header: header,
-		Actions: func(child *ui.Context) {
-			wrap := control.Toggle(child, &draft.wrap, "", control.ToggleProps{Label: tr(child, "Wrap lines"), Icon: outlined.WrapText(), Size: control.IconExtraSmall})
-			if display.CodeBlockAction(child, wrap).Changed() {
-				child.Invalidate()
-			}
-			download := control.Button(child, "", control.ButtonProps{Label: tr(child, "Download"), Icon: outlined.Download(), Size: control.IconExtraSmall, Variant: control.Ghost, Disabled: draft.saving || p.save == nil && window == nil})
-			if display.CodeBlockAction(child, download).Clicked() {
-				p.download(child, window, draft, name, props.Code)
-			}
-			codeRecipeCopy(props.Code)(child)
+		Actions: func() {
+
+			wrap := control.Toggle(signalField(&draft.wrap), "", control.ToggleProps{Label: tr("Wrap lines"), Icon: outlined.WrapText(), Size: control.IconExtraSmall})
+			display.CodeBlockAction(wrap)
+			download := control.Button("", control.ButtonProps{Label: tr("Download"), Icon: outlined.Download(), Size: control.IconExtraSmall,
+				Variant: control.Ghost, Disabled: p.save == nil && window == nil, DisabledSource: signalField(&draft.saving).Get})
+			display.CodeBlockAction(download).OnClick(func() {
+				p.download(window, draft, name, props.Code)
+			})
+			codeRecipeCopy(props.Code)()
 		},
 	})
 }
 
-func (p *codeBlockCompositionPreviewState) download(c *ui.Context, window *mygo.Window, draft *codeBlockCompositionDraft, name, code string) {
-	draft.saving, draft.status = true, ""
-	title, failed, saved := tr(c, "Save code"), tr(c, "Could not save the code file."), tr(c, "Saved %s")
+func (p *codeBlockCompositionPreviewState) download(window *mygo.Window, draft *codeBlockCompositionDraft, name, code string) {
+	saving, status := signalField(&draft.saving), signalField(&draft.status)
+	saving.Set(true)
+	status.Set("")
+	title, failed, saved := tr("Save code"), tr("Could not save the code file."), tr("Saved %s")
 	finished := func(path string, err error) {
-		draft.saving = false
+		saving.Set(false)
 		if err != nil {
-			draft.status = failed
+			status.Set(failed)
 		} else if path != "" {
-			draft.status = fmt.Sprintf(saved, filepath.Base(path))
+			status.Set(fmt.Sprintf(saved, filepath.Base(path)))
 		}
 	}
 	if p.save != nil {

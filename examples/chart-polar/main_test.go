@@ -18,9 +18,9 @@ func TestThirtyOnePolarSourceRecipesUsePublicNativePlots(t *testing.T) {
 		}
 		seen[r.ID] = true
 		a := newApp(r.ID)
-		a.animate = false
-		a.selected = -1
-		native := ui.NewTesterWith(a.view, 900, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		a.animate.Set(false)
+		a.selected.Set(-1)
+		native := ui.NewTesterWith(a.view, 900, 720, ui.TesterOptions{ReduceMotion: true})
 		plot, ok := native.AccessByRole(ui.RoleGroup, r.Title)
 		if !ok || plot.Bounds.W < 300 || plot.Bounds.H < 200 {
 			t.Fatalf("missing source plot%s: %+v", r.ID, plot)
@@ -43,8 +43,8 @@ func TestThirtyOnePolarSourceRecipesUsePublicNativePlots(t *testing.T) {
 
 func TestPolarSourceActiveMonthChangesShapeAndCenter(t *testing.T) {
 	a := newApp("chart-pie-interactive")
-	a.animate = false
-	r := ui.NewTesterWith(a.view, 900, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	a.animate.Set(false)
+	r := ui.NewTesterWith(a.view, 900, 740, ui.TesterOptions{ReduceMotion: true})
 	if !r.HasText("186") {
 		t.Fatal("initial source month center missing")
 	}
@@ -53,13 +53,13 @@ func TestPolarSourceActiveMonthChangesShapeAndCenter(t *testing.T) {
 	}
 	r.Key(0, ui.KeyEnd)
 	r.Key(0, ui.KeyEnter)
-	if a.month != "may" || !r.HasText("209") {
-		t.Fatalf("actual native source picker did not change May center: %s %v", a.month, r.Texts())
+	if a.month.Peek() != "may" || !r.HasText("209") {
+		t.Fatalf("actual native source picker did not change May center: %s %v", a.month.Peek(), r.Texts())
 	}
 	plot, _ := r.AccessByRole(ui.RoleGroup, a.recipe().Title)
-	r.ClickAt(plot.Bounds.X+plot.Bounds.W/2, plot.Bounds.Y+30)
+	r.ClickAt(ui.Point{X: plot.Bounds.X + plot.Bounds.W/2, Y: plot.Bounds.Y + 30})
 	r.Key(0, ui.KeyHome)
-	if a.selected != 0 || !r.HasText("209") {
+	if a.selected.Peek() != 0 || !r.HasText("209") {
 		t.Fatal("inspection changed the independent selected-month center")
 	}
 }

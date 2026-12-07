@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -20,80 +21,80 @@ var bubbleCreateRecipes = []control.Option{
 	{Value: "create-reaction-buttons", Label: "Bubble Reaction Buttons (Create)"},
 }
 
-func (p *bubbleCompositionPreviewState) drawCreate(c *ui.Context, draft *bubbleRecipeDraft, queue *overlay.ToasterState) {
-	switch p.recipe {
+func (p *bubbleCompositionPreviewState) drawCreate(draft *bubbleRecipeDraft, queue *overlay.ToasterState) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
 	case "create-sizes":
-		bubbleRecipeText(c, "This is a one line bubble.", conversation.Primary, conversation.Start)
-		bubbleRecipeText(c, "This bubble has multiple lines. It should wrap to the next line and you should see a different radius on the corners.", conversation.Primary, conversation.Start)
-		conversation.Bubble(c, conversation.BubbleProps{}, func() {
-			ui.Text(c, "This bubble has multiple lines.")
-			ui.Text(c, "It should wrap to the next line and you should see a different radius on the corners.")
-			ui.Text(c, "Here is some more text to see how it wraps.")
+		bubbleRecipeText("This is a one line bubble.", conversation.Primary, conversation.Start)
+		bubbleRecipeText("This bubble has multiple lines. It should wrap to the next line and you should see a different radius on the corners.", conversation.Primary, conversation.Start)
+		conversation.Bubble(conversation.BubbleProps{}, func() {
+			ui.Text("This bubble has multiple lines.")
+			ui.Text("It should wrap to the next line and you should see a different radius on the corners.")
+			ui.Text("Here is some more text to see how it wraps.")
 		})
 	case "create-variants":
-		bubbleRecipeText(c, "Default bubbles use the primary color for the active user side of a chat.", conversation.Primary, conversation.Start)
-		bubbleRecipeText(c, "Secondary bubbles are the standard neutral surface for assistant and conversation content.", conversation.Secondary, conversation.Start)
-		bubbleRecipeText(c, "Muted bubbles lower the emphasis for quiet system notes or for displaying supporting content.", conversation.Muted, conversation.Start)
-		bubbleRecipeText(c, "Tinted bubbles use a softer primary tint when primary fill is too strong.", conversation.Tinted, conversation.End)
-		bubbleRecipeText(c, "Outline bubbles can be used to frame message content and give it a border.", conversation.Outline, conversation.Start)
-		bubbleRecipeText(c, "Destructive bubbles flag errors or failed actions in a conversation.", conversation.Destructive, conversation.Start)
-		bubbleRecipeText(c, bubbleCreateGhost, conversation.Ghost, conversation.Start)
+		bubbleRecipeText("Default bubbles use the primary color for the active user side of a chat.", conversation.Primary, conversation.Start)
+		bubbleRecipeText("Secondary bubbles are the standard neutral surface for assistant and conversation content.", conversation.Secondary, conversation.Start)
+		bubbleRecipeText("Muted bubbles lower the emphasis for quiet system notes or for displaying supporting content.", conversation.Muted, conversation.Start)
+		bubbleRecipeText("Tinted bubbles use a softer primary tint when primary fill is too strong.", conversation.Tinted, conversation.End)
+		bubbleRecipeText("Outline bubbles can be used to frame message content and give it a border.", conversation.Outline, conversation.Start)
+		bubbleRecipeText("Destructive bubbles flag errors or failed actions in a conversation.", conversation.Destructive, conversation.Start)
+		bubbleRecipeText(bubbleCreateGhost, conversation.Ghost, conversation.Start)
 	case "create-alignment":
-		bubbleRecipeText(c, "This bubble is aligned to the start.", conversation.Muted, conversation.Start)
-		bubbleRecipeText(c, "This bubble is aligned to the end.", conversation.Primary, conversation.End)
-		bubbleRecipeText(c, "This multiline bubble is aligned to the start. The corners should adjust when the text wraps to show the grouped side of the conversation.", conversation.Muted, conversation.Start)
-		bubbleRecipeText(c, "This multiline bubble is aligned to the end. It should sit on the opposite side with the matching corner radius for wrapped text.", conversation.Primary, conversation.End)
+		bubbleRecipeText("This bubble is aligned to the start.", conversation.Muted, conversation.Start)
+		bubbleRecipeText("This bubble is aligned to the end.", conversation.Primary, conversation.End)
+		bubbleRecipeText("This multiline bubble is aligned to the start. The corners should adjust when the text wraps to show the grouped side of the conversation.", conversation.Muted, conversation.Start)
+		bubbleRecipeText("This multiline bubble is aligned to the end. It should sit on the opposite side with the matching corner radius for wrapped text.", conversation.Primary, conversation.End)
 	case "create-group":
-		conversation.BubbleGroup(c, func() {
-			bubbleRecipeText(c, "I finished the audit pass.", conversation.Secondary, conversation.Start)
-			bubbleRecipeText(c, "The registry output looks clean, but I found one stale route.", conversation.Secondary, conversation.Start)
-			bubbleRecipeText(c, "Want me to remove it now?", conversation.Secondary, conversation.Start)
+		conversation.BubbleGroup(func() {
+			bubbleRecipeText("I finished the audit pass.", conversation.Secondary, conversation.Start)
+			bubbleRecipeText("The registry output looks clean, but I found one stale route.", conversation.Secondary, conversation.Start)
+			bubbleRecipeText("Want me to remove it now?", conversation.Secondary, conversation.Start)
 		})
-		conversation.BubbleGroup(c, func() {
-			bubbleRecipeText(c, "Yes, clean that up.", conversation.Tinted, conversation.End)
-			bubbleRecipeText(c, "Then rerun the registry build.", conversation.Tinted, conversation.End)
+		conversation.BubbleGroup(func() {
+			bubbleRecipeText("Yes, clean that up.", conversation.Tinted, conversation.End)
+			bubbleRecipeText("Then rerun the registry build.", conversation.Tinted, conversation.End)
 		})
 	case "create-collapsible":
-		bubbleRecipeDisclosure(c, draft)
-		bubbleRecipeText(c, bubbleCreateCollapseGhost, conversation.Ghost, conversation.Start)
+		bubbleRecipeDisclosure(draft)
+		bubbleRecipeText(bubbleCreateCollapseGhost, conversation.Ghost, conversation.Start)
 	case "create-buttons":
-		bubbleRecipeCreateButtons(c, queue)
+		bubbleRecipeCreateButtons(queue)
 	case "create-placement":
-		bubbleRecipeCreatePlacement(c)
+		bubbleRecipeCreatePlacement()
 	case "create-reaction-buttons":
-		bubbleRecipeCreateReactionButtons(c, queue)
+		bubbleRecipeCreateReactionButtons(queue)
 	}
 }
 
-func bubbleRecipeCreateButtons(c *ui.Context, queue *overlay.ToasterState) {
+func bubbleRecipeCreateButtons(queue *overlay.ToasterState) {
 	const linkText = "This bubble is a link."
-	conversation.Bubble(c, conversation.BubbleProps{Trigger: &conversation.BubbleTrigger{
+	conversation.Bubble(conversation.BubbleProps{Trigger: &conversation.BubbleTrigger{
 		Kind: conversation.BubbleLink, Label: linkText, URL: "#",
-	}}, func() { ui.Text(c, linkText) })
-	bubbleRecipeButton(c, "This one is a button you can click.", conversation.Secondary, conversation.Start, nil)
-	bubbleRecipeButton(c, "You can also do tinted buttons. Even ones that are multilines.", conversation.Muted, conversation.Start, nil)
-	conversation.Marker(c, "Chat Suggestions", conversation.MarkerProps{Variant: conversation.MarkerSeparator})
-	bubbleRecipeText(c, "How can I help you today?", conversation.Primary, conversation.Start)
-	conversation.BubbleGroup(c, func() {
+	}}, func() { ui.Text(linkText) })
+	bubbleRecipeButton("This one is a button you can click.", conversation.Secondary, conversation.Start, nil)
+	bubbleRecipeButton("You can also do tinted buttons. Even ones that are multilines.", conversation.Muted, conversation.Start, nil)
+	conversation.Marker("Chat Suggestions", conversation.MarkerProps{Variant: conversation.MarkerSeparator})
+	bubbleRecipeText("How can I help you today?", conversation.Primary, conversation.Start)
+	conversation.BubbleGroup(func() {
 		for _, reply := range []struct{ title, message string }{
 			{"I need help with my account.", "I need help with my account."},
 			{"I forgot my password.", "I forgot my password."},
 			{"I have another question. I'd like to talk to a human. Can you help me?", "I have another question."},
 		} {
-			ctx := c.Key(reply.title)
 			props := conversation.BubbleProps{Variant: conversation.Outline, Align: conversation.End,
 				Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleButton, Label: reply.title, OnActivate: bubbleRecipeToast(queue, reply.message, "")}}
-			conversation.BubbleWith(ctx, props, conversation.BubbleSlots{Content: func(child *ui.Context, face conversation.BubbleContentProps) {
-				element := conversation.BubbleContent(child, face, func() { ui.Text(child, reply.title) }).BorderStyle(ui.BorderDashed)
+			conversation.BubbleWith(props, conversation.BubbleSlots{Content: func(face conversation.BubbleContentProps) {
+				element := conversation.BubbleContent(face, func() { ui.Text(reply.title) }).Style(s.BorderStyle(s.Dashed))
 				if !element.FocusVisible() {
-					element.BorderColor(theme.TokensOf(child).Primary)
+					element.Style(s.BorderColor(theme.TokensOf().Primary))
 				}
-			}})
+			}}).Key(reply.title)
 		}
 	})
 }
 
-func bubbleRecipeCreatePlacement(c *ui.Context) {
+func bubbleRecipeCreatePlacement() {
 	const short = "This is a one line message."
 	const long = "A longer message that wraps across lines so the reaction offset is easier to inspect."
 	type placementExample struct {
@@ -126,30 +127,31 @@ func bubbleRecipeCreatePlacement(c *ui.Context) {
 			{"A longer message that wraps across lines so the reaction offset.", "Reactions: thumbs up, surprised, fire, eyes", conversation.Muted, conversation.Start, conversation.BubbleReactionTop, conversation.BubbleReactionEnd, []string{"👍", "😮", "🔥", "👀"}},
 		}},
 	} {
-		conversation.Marker(c, section.title, conversation.MarkerProps{Variant: conversation.MarkerSeparator})
+		conversation.Marker(section.title, conversation.MarkerProps{Variant: conversation.MarkerSeparator})
 		for _, row := range section.rows {
-			bubbleRecipePassive(c, row.text, row.variant, row.align, conversation.BubbleReactionsProps{Label: row.label, Side: row.side, Align: row.edge}, row.glyphs...)
+			bubbleRecipePassive(row.text, row.variant, row.align, conversation.BubbleReactionsProps{Label: row.label, Side: row.side, Align: row.edge}, row.glyphs...)
 		}
 	}
 }
 
-func bubbleRecipeCreateReactionButtons(c *ui.Context, queue *overlay.ToasterState) {
+func bubbleRecipeCreateReactionButtons(queue *overlay.ToasterState) {
 	const message = "This is a one line message."
-	bubbleRecipeReactionControls(c, message, conversation.Primary, conversation.Start, conversation.BubbleReactionsProps{}, func(child *ui.Context) {
-		if control.Button(child, "Button", control.ButtonProps{Size: control.ExtraSmall, Variant: control.Outline}).Clicked() {
+	bubbleRecipeReactionControls(message, conversation.Primary, conversation.Start, conversation.BubbleReactionsProps{}, func() {
+		control.Button("Button", control.ButtonProps{Size: control.ExtraSmall, Variant: control.Outline}).OnClick(func() {
 			bubbleRecipeToast(queue, "You clicked the button in the bubble reaction", "")()
-		}
-	})
-	bubbleRecipeReactionControls(c, message, conversation.Primary, conversation.End,
-		conversation.BubbleReactionsProps{Align: conversation.BubbleReactionStart}, func(child *ui.Context) {
-			button := control.Button(child, "", control.ButtonProps{Label: "Confetti", Variant: control.Ghost, Size: control.IconExtraSmall})
-			button.Children(func() { ui.Text(child, "🎉").AccessHidden(true) })
-			if button.Clicked() {
-				bubbleRecipeToast(queue, "Confetti!", "")()
-			}
 		})
-	bubbleRecipeReactionControls(c, "We are going to the movies first then dinner. Are you in?", conversation.Tinted, conversation.Start,
-		conversation.BubbleReactionsProps{}, func(child *ui.Context) {
+	})
+	bubbleRecipeReactionControls(message, conversation.Primary, conversation.End,
+		conversation.BubbleReactionsProps{Align: conversation.BubbleReactionStart}, func() {
+			button := control.Button("", control.ButtonProps{Label: "Confetti", Variant: control.Ghost, Size: control.IconExtraSmall})
+			button.Children(func() { ui.Text("🎉").AccessHidden(true) })
+			button.OnClick(func() {
+				bubbleRecipeToast(queue, "Confetti!", "")()
+			})
+		})
+	bubbleRecipeReactionControls("We are going to the movies first then dinner. Are you in?", conversation.Tinted, conversation.Start,
+		conversation.BubbleReactionsProps{}, func() {
+
 			for _, item := range []struct {
 				label, message string
 				icon           *ui.SVG
@@ -157,9 +159,9 @@ func bubbleRecipeCreateReactionButtons(c *ui.Context, queue *overlay.ToasterStat
 				{"Thumbs up", "You agree!", outlined.ThumbUp()},
 				{"Thumbs down", "You disagree!", outlined.ThumbDown()},
 			} {
-				if control.Button(child.Key(item.label), "", control.ButtonProps{Label: item.label, Icon: item.icon, Variant: control.Secondary, Size: control.IconExtraSmall}).Clicked() {
+				control.Button("", control.ButtonProps{Label: item.label, Icon: item.icon, Variant: control.Secondary, Size: control.IconExtraSmall}).Key(item.label).OnClick(func() {
 					bubbleRecipeToast(queue, item.message, "")()
-				}
+				})
 			}
-		}).Background(theme.TokensOf(c).Background)
+		}).Style(s.Background(theme.TokensOf().Background))
 }

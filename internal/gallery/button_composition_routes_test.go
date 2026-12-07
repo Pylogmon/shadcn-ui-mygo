@@ -19,7 +19,7 @@ func TestCreatorButtonCompositionSearchActionAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
@@ -31,7 +31,7 @@ func TestCreatorButtonCompositionSearchActionAndPageReturn(t *testing.T) {
 	found := false
 	for _, a := range r.AccessAll() {
 		if a.Role == ui.RoleButton && a.Name == "Button" && a.Bounds.Y >= card.Y && a.Bounds.Y+a.Bounds.H <= card.Y+card.H {
-			r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			found = true
 			break
 		}
@@ -40,12 +40,12 @@ func TestCreatorButtonCompositionSearchActionAndPageReturn(t *testing.T) {
 		t.Fatal("the source Button was not reachable inside its own card")
 	}
 	r.Frame()
-	if s.buttonCompositions.action != "Local button action: Button" || s.buttonCompositions.counts["demo"] != 1 {
+	if s.buttonCompositions.action() != "Local button action: Button" || s.buttonCompositions.counts["demo"] != 1 {
 		t.Fatal("the real source button failed to update its independent model exactly once")
 	}
 	navigate("Badge", "content")
 	navigate("Button", "controls")
-	if s.buttonCompositions.recipe != "demo" || s.buttonCompositions.action != "Local button action: Button" || s.buttonCompositions.counts["demo"] != 1 || s.Name != "Sofia Davis" {
+	if signalField(&s.buttonCompositions.recipe).Peek() != "demo" || s.buttonCompositions.action() != "Local button action: Button" || s.buttonCompositions.counts["demo"] != 1 || signalField(&s.Name).Peek() != "Sofia Davis" {
 		t.Fatal("Button page return lost source state or changed the existing Profile draft")
 	}
 	revealPreviewPart(t, r, "Forms & controls", ui.RoleGroup, "Button compositions")

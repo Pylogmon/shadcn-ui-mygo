@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -25,8 +27,8 @@ type scrollerPlayback struct {
 	started time.Time
 	offsets [][]int
 	partial string
-	preset  string
-	peek    float64
+	preset  *ui.Signal[string]
+	peek    *ui.Signal[float64]
 	role    string
 	files   controlCompoundMenu
 
@@ -78,22 +80,24 @@ func (p *scrollerPlayback) reset(shown int) {
 	p.started, p.entered, p.partial, p.enterID = time.Time{}, time.Time{}, "", ""
 }
 
-func (p *scrollerPlayback) next(c *ui.Context, rows []scrollerSourceRow, preset string, stream bool) {
+func (p *scrollerPlayback) next(rows []scrollerSourceRow, preset string, stream bool) {
+	c := ui.Current()
 	if p.shown >= len(rows) || !p.started.IsZero() {
 		return
 	}
 	row := rows[p.shown]
 	p.shown++
-	if row.user && preset != "" && !motion.Reduced(c) {
+	if row.user && preset != "" && !motion.Reduced() {
 		p.enterID, p.enterPreset, p.entered = row.id, preset, c.Now()
 	}
 	if stream {
 		p.started, p.partial = c.Now(), ""
 	}
-	c.Invalidate()
+
 }
 
-func (p *scrollerPlayback) advance(c *ui.Context, script scrollerScript) string {
+func (p *scrollerPlayback) advance(script scrollerScript, schedule func(time.Duration)) string {
+	c := ui.Current()
 	const ready = "ready"
 	if p.started.IsZero() {
 		return ready
@@ -104,7 +108,7 @@ func (p *scrollerPlayback) advance(c *ui.Context, script scrollerScript) string 
 	}
 	elapsed := c.Now().Sub(p.started) - pause
 	if elapsed < 0 {
-		c.After(-elapsed)
+		schedule(-elapsed)
 		return "submitted"
 	}
 	if p.offsets == nil {
@@ -126,7 +130,7 @@ func (p *scrollerPlayback) advance(c *ui.Context, script scrollerScript) string 
 	if count > 0 {
 		p.partial = script.rows[p.shown].text[:points[count-1]]
 	}
-	c.After(script.tick - elapsed%script.tick)
+	schedule(script.tick - elapsed%script.tick)
 	return "streaming"
 }
 
@@ -163,205 +167,250 @@ func (p *scrollerPlayback) visible(rows []scrollerSourceRow, thinking bool) []sc
 	return visible
 }
 
-func (p *scrollerCompositionPreviewState) playbackCard(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft) {
-	if p.recipe == "anchoring" {
-		p.anchoringCard(c, host, d)
+func (p *scrollerCompositionPreviewState) playbackCard(host *desktop.Host, d *scrollerRecipeDraft) {
+	recipe := p.recipe.Peek()
+	if recipe == "anchoring" {
+		p.anchoringCard(host, d)
 		return
 	}
-	script, ok := scrollerScripts[p.recipe]
+	script, ok := scrollerScripts[recipe]
 	if !ok {
 		return
 	}
-	play := &d.playback
+	play, c := &d.playback, ui.Current()
 	if !play.ready {
 		play.reset(script.initial)
-		play.peek, play.preset = 64, "fade"
+		signalField(&play.peek).Set(64)
+		signalField(&play.preset).Set("fade")
 	}
-	status := play.advance(c, script)
-	busy := status != "ready"
-	create, previous, animation := p.recipe == "create-chat", p.recipe == "previous-context", p.recipe == "animation"
+	create, previous, animation := recipe == "create-chat", recipe == "previous-context", recipe == "animation"
+	status := ui.NewSignal("ready")
+	shown := ui.NewSignal(play.shown)
+	rows := ui.NewSignalFunc([]scrollerSourceRow(nil), slices.Equal)
+	busy := func() bool { return status.Get() != "ready" }
+	var timer func()
+	var update func()
+	stopTimer := func() {
+		if timer != nil {
+			timer()
+			timer = nil
+		}
+	}
+	ui.OnCleanup(stopTimer)
+	update = func() {
+		stopTimer()
+		next := play.advance(script, func(delay time.Duration) {
+			timer = c.After(delay, update)
+		})
+		shown.Set(play.shown)
+		status.Set(next)
+		rows.Set(play.visible(script.rows, create && next == "submitted"))
+	}
+	update()
 	layout := script.scrollerCard
-	layout.action = func(child *ui.Context) {
-		disabled := busy || play.shown == 0 && p.recipe != "demo"
-		p.resetButton(child, host, script.resetLabel, disabled, func() {
+	layout.action = func() {
+		p.resetButton(host, script.resetLabel, func() bool { return busy() || shown.Get() == 0 && recipe != "demo" }, func() {
 			play.reset(script.initial)
 			if previous {
-				play.peek = 64
+				play.peek.Set(64)
 			}
 			d.resetScroll()
+			update()
 		})
 	}
 	if create {
-		layout.description, layout.action = "Status: "+status, nil
+		layout.descriptionSource, layout.action = func() string { return "Status: " + status.Get() }, nil
 	}
-	layout.content = func(child *ui.Context) {
-		if play.shown == 0 && script.emptyTitle != "" {
-			scrollerEmpty(child, script.emptyTitle, script.emptyDetail)
-			return
-		}
-		t := scrollerReadingTranscript(play.visible(script.rows, create && status == "submitted"))
-		t.busy = busy
-		t.provider.AutoScroll = p.recipe == "streaming"
-		if previous {
-			margin, peek := float32(24), float32(play.peek)
-			t.provider.ScrollMargin, t.provider.ScrollPreviousItemPeek = &margin, &peek
-		}
-		if create {
-			t.userFace, t.assistantFace = conversation.Primary, conversation.Muted
-		}
-		t.rowBody = func(item *ui.Context, row scrollerSourceRow) {
-			if row.id == "thinking" {
-				markerRecipeSpinner(item, row.text, conversation.MarkerProps{Busy: true})
+	layout.content = func() {
+		ui.DynamicOn(func() bool { return shown.Get() == 0 && script.emptyTitle != "" }, func(empty bool) {
+			if empty {
+				scrollerEmpty(script.emptyTitle, script.emptyDetail)
 				return
+			}
+			t := scrollerReadingTranscript(nil)
+			t.rowsSource, t.busy = rows.Get, busy
+			t.provider.AutoScroll = recipe == "streaming"
+			if previous {
+				margin := float32(24)
+				t.provider.ScrollMargin = &margin
+				t.provider.ScrollPreviousItemPeekSource = func() float32 { return float32(play.peek.Get()) }
 			}
 			if create {
-				align, face := conversation.Start, t.assistantFace
-				if row.user {
-					align, face = conversation.End, t.userFace
-				}
-				messageRecipeRow(item, row.text, align, face, nil, nil)
-				return
+				t.userFace, t.assistantFace = conversation.Primary, conversation.Muted
 			}
-			play.paintRow(item, row, t.userFace, t.assistantFace)
-		}
-		d.transcript(child, t)
+			t.rowBody = func(row scrollerSourceRow) {
+				if row.id == "thinking" {
+					markerRecipeSpinner(row.text, conversation.MarkerProps{Busy: true})
+					return
+				}
+				if create {
+					align, face := conversation.Start, t.assistantFace
+					if row.user {
+						align, face = conversation.End, t.userFace
+					}
+					messageRecipeRow(row.text, align, face, nil, nil)
+					return
+				}
+				play.paintRow(row, t.userFace, t.assistantFace)
+			}
+			d.transcript(t)
+		})
 	}
-	layout.footer = func(child *ui.Context) {
+	layout.footer = func() {
 		if animation {
-			ui.Row(child).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				p.choose(child, host, scrollerRecipeKey+"-preset", &play.preset, "Animation preset", scrollerAnimationChoices).Basis(0).Grow(1)
-				scrollerSend(child, "Send Message", busy || play.shown == len(script.rows), func() {
-					play.next(child, script.rows, play.preset, true)
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				p.choose(host, p.popupKey("preset"), play.preset, "Animation preset", scrollerAnimationChoices).Style(s.Basis(0), s.Grow(1))
+				scrollerSend("Send Message", func() bool { return busy() || shown.Get() >= len(script.rows) }, func() {
+					play.next(script.rows, play.preset.Peek(), true)
+					update()
 				})
 			})
 			return
 		}
-		p.composer(child, host, play, script, busy, create, previous)
+		p.composer(host, play, script, shown, busy, create, previous, update)
 	}
-	layout.view(c)
+	layout.view()
 }
 
-func scrollerEmpty(c *ui.Context, title, detail string) {
+func scrollerEmpty(title, detail string) {
 	padding := float32(16)
-	display.Empty(c, display.EmptyProps{Title: title, Description: detail, Icon: outlined.ChatBubble(), MediaVariant: display.EmptyMediaIcon, Padding: &padding}).
-		Fill().Justify(ui.Center)
+	display.Empty(display.EmptyProps{Title: title, Description: detail, Icon: outlined.ChatBubble(), MediaVariant: display.EmptyMediaIcon, Padding: &padding}).
+		Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center))
 }
 
-func scrollerSend(c *ui.Context, label string, disabled bool, send func()) {
-	if control.Button(c, "", control.ButtonProps{Label: label, Size: control.Icon, Icon: outlined.ArrowUpward(), Disabled: disabled}).Clicked() {
-		send()
-	}
+func scrollerSend(label string, disabled func() bool, send func()) {
+	control.Button("", control.ButtonProps{Label: label, Size: control.Icon, Icon: outlined.ArrowUpward()}).
+		Disabled(disabled).Style(s.When(disabled, s.Opacity(.5))).OnClick(send)
 }
 
-func (p *scrollerCompositionPreviewState) anchoringCard(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft) {
+func (p *scrollerCompositionPreviewState) anchoringCard(host *desktop.Host, d *scrollerRecipeDraft) {
 	play := &d.playback
 	if !play.ready {
 		play.reset(0)
 		play.role = "user"
 	}
+	shown := ui.NewSignal(play.shown)
+	reset := func() {
+		play.reset(0)
+		d.resetScroll()
+		shown.Set(0)
+	}
 	scrollerCard{
 		title: "Anchoring Turns", description: "Choose which role settles near the top edge.",
 		caption: "Toggle the anchor role, then send messages to compare where turns settle.",
-		action: func(child *ui.Context) {
-			p.resetButton(child, host, "Reset anchored turns", play.shown == 0, func() { play.reset(0); d.resetScroll() })
+		action: func() {
+			p.resetButton(host, "Reset anchored turns", func() bool { return shown.Get() == 0 }, reset)
 		},
-		content: func(child *ui.Context) {
-			if play.shown == 0 {
-				scrollerEmpty(child, "No anchored messages yet", "Send the first message to see the selected role anchor.")
-				return
-			}
-			rows := play.visible(scrollerAnchoringRows, false)
-			for i := range rows {
-				rows[i].anchor = rows[i].user == (play.role == "user")
-			}
-			t := scrollerReadingTranscript(rows)
-			t.rowBody = func(item *ui.Context, row scrollerSourceRow) { play.paintRow(item, row, t.userFace, t.assistantFace) }
-			d.transcript(child, t)
+		content: func() {
+			ui.DynamicOn(func() bool { return shown.Get() == 0 }, func(empty bool) {
+				if empty {
+					scrollerEmpty("No anchored messages yet", "Send the first message to see the selected role anchor.")
+					return
+				}
+				t := scrollerReadingTranscript(nil)
+				t.rowsSource = func() []scrollerSourceRow {
+					rows := slices.Clone(scrollerAnchoringRows[:shown.Get()])
+					for i := range rows {
+						rows[i].anchor = rows[i].user == (play.role == "user")
+					}
+					return rows
+				}
+				t.rowBody = func(row scrollerSourceRow) { play.paintRow(row, t.userFace, t.assistantFace) }
+				d.transcript(t)
+			})
 		},
-		footer: func(child *ui.Context) {
-			ui.Row(child).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				selected := []string{play.role}
-				control.ToggleGroup(child, &selected, control.ToggleGroupProps{
+		footer: func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				selected := newSignalValue([]string{play.role})
+				control.ToggleGroup(selected, control.ToggleGroupProps{
 					Label: "Select scroll anchor role", Size: control.Small,
 					Items: []control.Option{{Value: "user", Label: "User"}, {Value: "assistant", Label: "Assistant"}},
-					ItemStyle: func(button ui.Element, option control.Option, _ bool) {
+					ItemStyle: func(button ui.Element, option control.Option, _ func() bool) {
 						button.Label("Anchor " + option.Value + " messages")
 					},
 					OnValueChange: func(next []string) {
 						if len(next) > 0 && next[0] != play.role {
 							play.role = next[0]
-							play.reset(0)
-							d.resetScroll()
-							child.Invalidate()
+							reset()
 						}
 					},
 				})
-				ui.Box(child).Grow(1)
-				scrollerSend(child, "Send Message", play.shown == len(scrollerAnchoringRows), func() {
-					play.next(child, scrollerAnchoringRows, "slide-up", false)
+				ui.Box().Style(s.Grow(1))
+				scrollerSend("Send Message", func() bool { return shown.Get() >= len(scrollerAnchoringRows) }, func() {
+					play.next(scrollerAnchoringRows, "slide-up", false)
+					shown.Set(play.shown)
 				})
 			})
 		},
-	}.view(c)
+	}.view()
 }
 
-func (p *scrollerCompositionPreviewState) composer(c *ui.Context, host *desktop.Host, play *scrollerPlayback, script scrollerScript, busy, create, previous bool) {
-	next := play.shown
-	if busy {
-		next++
-	}
-	prompt := ""
-	if next < len(script.rows) {
-		prompt = script.rows[next].text
-	} else if !create {
-		prompt = "No messages queued. Reset the conversation."
-		if p.recipe == "streaming" {
-			prompt = "No messages queued. Reset the stream."
+func (p *scrollerCompositionPreviewState) composer(host *desktop.Host, play *scrollerPlayback, script scrollerScript, shown *ui.Signal[int], busy func() bool, create, previous bool, update func()) {
+	recipe := p.recipe.Peek()
+	prompt := ui.NewSignal("")
+	ui.Watch(func() string {
+		next := shown.Get()
+		if busy() {
+			if create {
+				return ""
+			}
+			next++
 		}
-	}
-	control.InputGroup(c, control.InputGroupProps{BlockEnd: func() {
+		if next < len(script.rows) {
+			return script.rows[next].text
+		}
+		if recipe == "streaming" {
+			return "No messages queued. Reset the stream."
+		}
 		if !create {
-			p.filesMenu(c, host, play)
+			return "No messages queued. Reset the conversation."
+		}
+		return ""
+	}, func(text, _ string) { prompt.Set(text) })
+	disabled := func() bool { return busy() || shown.Get() >= len(script.rows) }
+	control.InputGroup(control.InputGroupProps{BlockEnd: func() {
+		if !create {
+			p.filesMenu(host, play)
 			if previous {
-				ui.Row(c).Width(112).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("%.0fpx", play.peek)).FontSize(12).Shrink(0)
-					control.Slider(c, &play.peek, control.SliderProps{Min: 64, Max: 128, Step: 1, Label: "Previous context peek", Disabled: busy}).Basis(0).Grow(1)
+				ui.Row().Style(s.Width(112), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(func() string { return fmt.Sprintf("%.0fpx", play.peek.Get()) }).Style(s.FontSize(12), s.NoShrink(true))
+					control.Slider(play.peek, control.SliderProps{Min: 64, Max: 128, Step: 1, Label: "Previous context peek", DisabledSource: busy}).Style(s.Basis(0), s.Grow(1))
 				})
 			}
 		}
-		ui.Box(c).Grow(1)
-		if create && busy {
-			if control.InputGroupButton(c, "", control.ButtonProps{Label: "Stop", Size: control.IconSmall, Variant: control.Outline, Icon: outlined.StopCircle()}).Clicked() {
-				play.stop()
-				c.Invalidate()
+		ui.Box().Style(s.Grow(1))
+		ui.DynamicOn(func() bool { return create && busy() }, func(stoppable bool) {
+			if stoppable {
+				control.InputGroupButton("", control.ButtonProps{Label: "Stop", Size: control.IconSmall, Variant: control.Outline, Icon: outlined.StopCircle()}).OnClick(func() {
+					play.stop()
+					update()
+				})
+				return
 			}
-		} else if control.InputGroupButton(c, "", control.ButtonProps{Label: "Send", Size: control.IconSmall, Icon: outlined.ArrowUpward(), Disabled: busy || next >= len(script.rows)}).Clicked() {
-			preset := "slide-up"
-			if create {
-				preset = ""
-			}
-			play.next(c, script.rows, preset, true)
-		}
+			control.InputGroupButton("", control.ButtonProps{Label: "Send", Size: control.IconSmall, Icon: outlined.ArrowUpward()}).
+				Disabled(disabled).Style(s.When(disabled, s.Opacity(.5))).OnClick(func() {
+				preset := "slide-up"
+				if create {
+					preset = ""
+				}
+				play.next(script.rows, preset, true)
+				update()
+			})
+		})
 	}}, func() ui.Element {
 		if create {
-			if busy {
-				prompt = ""
-			}
-			return control.Textarea(c.Key(next), &prompt, control.TextareaProps{
+			return control.Textarea(prompt, control.TextareaProps{
 				Label: "Queued message", Placeholder: "Ask me anything...", ReadOnly: true, Rows: 1,
-			}).FontSize(14).Height(40).MinHeight(40).PaddingY(10)
+			}).Style(s.FontSize(14), s.Height(40), s.MinHeight(40), s.Padding(10, 0, 10, 0))
 		}
-		text := ui.Text(c, prompt).FillWidth().Height(56).Padding(10, 12).FontSize(14).LineHeight(1.4).MaxLines(2)
-		if busy || next >= len(script.rows) {
-			text.TextColor(theme.TokensOf(c).MutedForeground)
-		}
-		return text
+		return ui.Text(prompt.Get).Style(s.Width(s.Fill), s.Height(56), s.Padding(10, 12), s.FontSize(14), s.LineHeight(1.4), s.MaxLines(2),
+			s.When(disabled, s.TextColor(theme.TokensOf().MutedForeground)))
 	})
 }
 
-func (p *scrollerCompositionPreviewState) filesMenu(c *ui.Context, host *desktop.Host, play *scrollerPlayback) {
+func (p *scrollerCompositionPreviewState) filesMenu(host *desktop.Host, play *scrollerPlayback) {
 	label := "Add files"
-	_, err := play.files.popup(c, host, p.native, scrollerRecipeKey+"-files", desktop.MenuProps{
+	err := play.files.popup(host, p.native, p.popupKey("files"), desktop.MenuProps{
 		Label: label, Width: 176, Placement: mygo.PlacementTopStart, Items: []overlay.MenuItem{
 			{Key: "files", Label: "Add Photos & Files", Icon: outlined.AttachFile()}, {Separator: true},
 			{Key: "image", Label: "Create Image", Icon: outlined.Image()},
@@ -369,7 +418,7 @@ func (p *scrollerCompositionPreviewState) filesMenu(c *ui.Context, host *desktop
 			{Key: "web", Label: "Web Search", Icon: outlined.Language()},
 		},
 	}, func(button ui.Element) {
-		control.StyleButton(c, button, "", control.ButtonProps{Label: label, Variant: control.Outline, Size: control.IconSmall, Icon: outlined.Add()})
+		control.StyleButton(button, "", control.ButtonProps{Label: label, Variant: control.Outline, Size: control.IconSmall, Icon: outlined.Add()})
 	})
 	if err != nil {
 		p.popupError = err.Error()
@@ -402,35 +451,41 @@ var scrollerEntrances = map[string]scrollerEntrance{
 var scrollerSlideEase = ui.CubicBezier(.16, 1, .3, 1)
 var scrollerFadeEase = ui.CubicBezier(0, 0, .58, 1)
 
-func (p *scrollerPlayback) paintRow(c *ui.Context, row scrollerSourceRow, userFace, assistantFace conversation.BubbleVariant) {
+func (p *scrollerPlayback) paintRow(row scrollerSourceRow, userFace, assistantFace conversation.BubbleVariant) {
+	c := ui.Current()
 	enter := scrollerEntrances[p.enterPreset]
 	elapsed := c.Now().Sub(p.entered)
-	if p.enterID != row.id || elapsed >= enter.duration || motion.Reduced(c) {
-		scrollerMessage(c, row, userFace, assistantFace)
+	if p.enterID != row.id || elapsed >= enter.duration || motion.Reduced() {
+		scrollerMessage(row, userFace, assistantFace)
 		return
 	}
-	c.After(min(16*time.Millisecond, enter.duration-elapsed))
-	fraction := float32(elapsed) / float32(enter.duration)
-	progress := scrollerFadeEase(fraction)
-	if enter.x != 0 || p.enterPreset == "slide-up" {
-		progress = scrollerSlideEase(fraction)
+	fraction := ui.NewAnimated(float32(elapsed)/float32(enter.duration),
+		ui.Animation{Duration: enter.duration - elapsed, Ease: ui.Linear})
+	fraction.Set(1)
+	progress := func() float32 {
+		f := fraction.Get()
+		if f >= 1 {
+			return 1
+		}
+		if enter.stiffness != 0 {
+			const mass = .7
+			rate := enter.damping / (2 * mass)
+			omega := math.Sqrt(enter.stiffness/mass - rate*rate)
+			at := float64(f) * enter.duration.Seconds()
+			return float32(1 - math.Exp(-rate*at)*(math.Cos(omega*at)+rate/omega*math.Sin(omega*at)))
+		}
+		if enter.x != 0 || p.enterPreset == "slide-up" {
+			return scrollerSlideEase(f)
+		}
+		return scrollerFadeEase(f)
 	}
-	if enter.stiffness != 0 {
-		// Underdamped response using the source's mass, stiffness and damping.
-		const mass = .7
-		rate := enter.damping / (2 * mass)
-		omega := math.Sqrt(enter.stiffness/mass - rate*rate)
-		t := elapsed.Seconds()
-		progress = float32(1 - math.Exp(-rate*t)*(math.Cos(omega*t)+rate/omega*math.Sin(omega*t)))
-	}
-	remaining := 1 - progress
-	layer := ui.Column(c).FillWidth().MinWidth(0).Opacity(max(0, min(1, progress))).
-		Translate(enter.x*remaining, enter.y*remaining).Scale(1-enter.scale*remaining, 1-enter.scale*remaining)
+	layer := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0),
+		s.Opacity(func() float32 { return max(0, min(1, progress())) }),
+		s.X(func() float32 { return enter.x * (1 - progress()) }),
+		s.Y(func() float32 { return enter.y * (1 - progress()) }),
+		s.Scale(func() float32 { return 1 - enter.scale*(1-progress()) }))
 	if enter.trailing {
-		layer.TransformOrigin(1, 1)
+		layer.Style(s.Origin(1, 1))
 	}
-	if enter.blur > 0 {
-		layer.Blur(enter.blur * remaining)
-	}
-	layer.Children(func() { scrollerMessage(c, row, userFace, assistantFace) })
+	layer.Children(func() { scrollerMessage(row, userFace, assistantFace) })
 }

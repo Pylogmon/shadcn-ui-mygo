@@ -10,10 +10,10 @@ import (
 
 func TestCreatorAlertDialogSourceConfigurations(t *testing.T) {
 	var p alertDialogCompositionPreviewState
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		p.view(c, nil, true)
-	}, 760, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		p.view(nil, true)
+	}, 760, 520, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Alert Dialog configuration", label)
@@ -52,16 +52,16 @@ func TestCreatorAlertDialogSourceConfigurations(t *testing.T) {
 		}
 		if sample.action == "Delete" {
 			clickRouteComposition(t, r, ui.RoleLink, "Settings")
-			if p.action != "Settings" || len(r.OpenedURLs()) != 0 {
+			if p.action.Peek().name != "Settings" || len(r.OpenedURLs()) != 0 {
 				t.Fatal("the inline Settings link did not use its local action")
 			}
 			clickRouteComposition(t, r, ui.RoleButton, "Delete")
 			routeCompositionAccess(t, r, ui.RoleAlertDialog, sample.title)
-			if p.action != "Delete" {
+			if p.action.Peek().name != "Delete" {
 				t.Fatal("confirmation did not reach the app")
 			}
 		}
-		r.ClickAt(4, 4)
+		r.ClickAt(ui.Point{X: 4, Y: 4})
 		routeCompositionAccess(t, r, ui.RoleAlertDialog, sample.title)
 		clickRouteComposition(t, r, ui.RoleButton, sample.cancel)
 		if _, ok := r.AccessByRole(ui.RoleAlertDialog, sample.title); ok || !r.Focused(sample.trigger) {
@@ -79,7 +79,7 @@ func TestCreatorAlertDialogSourceConfigurations(t *testing.T) {
 	r.Key(0, ui.KeyEscape)
 	r.Frame()
 	routeCompositionAccess(t, r, ui.RoleDialog, "Alert Dialog Example")
-	if !r.Focused("Open Alert Dialog") || p.action != "Continue" {
+	if !r.Focused("Open Alert Dialog") || p.action.Peek().name != "Continue" {
 		t.Fatal("nested confirmation or return to its exact opener failed")
 	}
 	r.Key(0, ui.KeyEscape)
@@ -98,7 +98,7 @@ func TestCreatorAlertDialogSourceConfigurations(t *testing.T) {
 	}
 	r.Key(0, ui.KeyEscape)
 	chooseRouteComposition(t, r, "Alert Dialog language", "עברית")
-	r.SetSize(370, 520)
+	r.Resize(370, 520)
 	open("הצג דיאלוג (קטן)")
 	hebrew := routeCompositionAccess(t, r, ui.RoleAlertDialog, "לאפשר להתקן להתחבר?")
 	cancel = routeCompositionAccess(t, r, ui.RoleButton, "אל תאפשר").Bounds
@@ -118,10 +118,10 @@ func TestCreatorAlertDialogSourceConfigurations(t *testing.T) {
 
 func TestCreatorSheetSourceConfigurations(t *testing.T) {
 	var p sheetCompositionPreviewState
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		p.view(c, nil, true)
-	}, 760, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		p.view(nil, true)
+	}, 760, 520, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Sheet configuration", label)
@@ -149,7 +149,7 @@ func TestCreatorSheetSourceConfigurations(t *testing.T) {
 		}
 		typeText("Name", option)
 		button("Save changes")
-		if !p.drafts[p.recipe].saved || p.drafts[p.recipe].savedName != option {
+		if !p.drafts[signalField(&p.recipe).Peek()].saved || p.drafts[signalField(&p.recipe).Peek()].savedName != option {
 			t.Fatalf("%s: save did not capture the current inputs", option)
 		}
 		routeCompositionAccess(t, r, ui.RoleDialog, "Edit profile")
@@ -179,7 +179,7 @@ func TestCreatorSheetSourceConfigurations(t *testing.T) {
 		if _, ok := r.AccessByRole(ui.RoleButton, "Close sheet"); ok {
 			t.Fatalf("%s: the source's hidden icon is still visible", sample.option)
 		}
-		r.ClickAt(8, 280)
+		r.ClickAt(ui.Point{X: 8, Y: 280})
 		r.Frame()
 		if _, ok := r.AccessByRole(ui.RoleDialog, "No Close Button"); ok || !r.Focused(sample.trigger) {
 			t.Fatalf("%s: clicking outside did not dismiss the sheet", sample.option)
@@ -204,7 +204,7 @@ func TestCreatorSheetSourceConfigurations(t *testing.T) {
 			save := routeCompositionAccess(t, r, ui.RoleButton, "Save changes").Bounds
 			cancel := routeCompositionAccess(t, r, ui.RoleButton, "Cancel").Bounds
 			body, _ := r.Find(dialogSourceLorem)
-			r.Scroll(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 0, 70)
+			r.Scroll(ui.Point{X: scroll.X + scroll.W/2, Y: scroll.Y + scroll.H/2}, 0, 70)
 			moved, _ := r.Find(dialogSourceLorem)
 			current := routeCompositionAccess(t, r, ui.RoleButton, "Save changes").Bounds
 			if moved == body || save != current || cancel.Y <= save.Y || save.Y < scroll.Y+scroll.H {
@@ -218,7 +218,7 @@ func TestCreatorSheetSourceConfigurations(t *testing.T) {
 	}
 
 	choose("Translated Sheet")
-	r.SetSize(360, 520)
+	r.Resize(360, 520)
 	button("فتح")
 	panel := routeCompositionAccess(t, r, ui.RoleDialog, "تعديل الملف الشخصي").Bounds
 	if panel.X != 0 || !near(panel.W, 270) {

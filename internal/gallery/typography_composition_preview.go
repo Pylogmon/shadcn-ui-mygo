@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -9,7 +10,6 @@ import (
 
 type typographyCompositionPreviewState struct {
 	sourceRecipePicker
-	router *ui.Router
 }
 
 var typographyCompositionRecipes = []control.Option{
@@ -46,89 +46,83 @@ var typographyTextSamples = map[string]struct {
 	"muted": {display.Muted, "Enter your email address."},
 }
 
-func (p *typographyCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
-	p.sourceRecipePicker.view(c, host, native, "source-typography", "Typography compositions", "Typography configuration", "Typography language", typographyCompositionRecipes, func(child *ui.Context) {
-		article := p.recipe == "rtl" || p.recipe == "demo"
-		sample := ui.Column(child).FillWidth().MinWidth(0).MaxWidth(700).AlignSelf(ui.Center)
+func (p *typographyCompositionPreviewState) view(host *desktop.Host, native bool) {
+	p.sourceRecipePicker.view(host, native, "source-typography", "Typography compositions", "Typography configuration", "Typography language", typographyCompositionRecipes, func() {
+		article := signalField(&p.recipe).Get() == "rtl" || signalField(&p.recipe).Get() == "demo"
+		sample := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(700), s.AlignSelf(s.Center))
 		if !article {
-			sample.PaddingY(24).AlignItems(ui.Center)
+			sample.Style(s.Padding(24, 0, 24, 0), s.Align(s.Center))
 		}
 		sample.Children(func() {
 			words := typographyWordsByLanguage["en"]
-			if p.recipe == "rtl" {
-				words = typographyWordsByLanguage[p.language]
+			if signalField(&p.recipe).Get() == "rtl" {
+				words = typographyWordsByLanguage[signalField(&p.language).Get()]
 			} else {
 				words.levels[2] = "3rd level of one-liners : 20 gold coins"
 			}
-			switch p.recipe {
+			switch signalField(&p.recipe).Get() {
 			case "demo", "rtl":
-				p.article(child, words)
+				p.article(words)
 			case "quote":
-				display.Typography(child, words.quote, display.Blockquote)
+				display.Typography(words.quote, display.Blockquote)
 			case "table":
-				typographyExampleTable(child, words)
+				typographyExampleTable(words)
 			case "list":
-				typographyExampleList(child, words)
+				typographyExampleList(words)
 			default:
-				item := typographyTextSamples[p.recipe]
-				block := display.TypographyWith(child, item.text, item.style, display.TypographyProps{AlignSelf: ui.Center})
+				item := typographyTextSamples[signalField(&p.recipe).Get()]
+				block := display.TypographyWith(item.text, item.style, display.TypographyProps{AlignSelf: s.Center})
 				if item.style == display.H1 {
-					block.TextAlign(ui.Center)
+					block.Style(s.TextAlign(s.Center))
 				}
 			}
 		})
 	})
 }
 
-func (p *typographyCompositionPreviewState) article(c *ui.Context, words typographyArticleWords) {
-	if p.router == nil {
-		p.router = newRoutePreviewRouter("/typography-examples")
-	}
-	p.router.View(c, func(_ *ui.Route) {
-		reveal := false
-		prose := display.TypographyProse(c, func(child *ui.Context) {
-			display.Typography(child, words.title, display.H1)
-			display.Typography(child, words.lead, display.Lead)
-			display.Typography(child, words.plan, display.H2)
-			display.TypographyRich(child, display.Paragraph, func(inline *ui.Context) {
-				ui.Text(inline, words.beforeLink+" ")
-				reveal = display.TypographyLink(inline, words.link, "#").Clicked()
-				ui.Text(inline, words.afterLink)
+func (p *typographyCompositionPreviewState) article(words typographyArticleWords) {
+	var heading ui.Element
+	display.TypographyProse(func() {
+		display.Typography(words.title, display.H1).Ref(&heading)
+		display.Typography(words.lead, display.Lead)
+		display.Typography(words.plan, display.H2)
+		display.TypographyRich(display.Paragraph, func() {
+			ui.Text(words.beforeLink + " ")
+			display.TypographyLink(words.link, "#").OnClick(func() {
+				heading.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 			})
-			display.Typography(child, words.quote, display.Blockquote)
-			display.Typography(child, words.tax, display.H3)
-			display.Typography(child, words.subjects, display.Paragraph)
-			typographyExampleList(child, words)
-			display.Typography(child, words.silence, display.Paragraph)
-			display.Typography(child, words.revolt, display.H3)
-			display.Typography(child, words.sneaking, display.Paragraph)
-			display.Typography(child, words.discovery, display.Paragraph)
-			display.Typography(child, words.rebellion, display.H3)
-			display.Typography(child, words.uplift, display.Paragraph)
-			typographyExampleTable(child, words)
-			display.Typography(child, words.resolution, display.Paragraph)
-			display.Typography(child, words.moral, display.Paragraph)
-		}).Label(words.title)
-		if reveal {
-			prose.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-		}
-	}).Grow(0)
+			ui.Text(words.afterLink)
+		})
+		display.Typography(words.quote, display.Blockquote)
+		display.Typography(words.tax, display.H3)
+		display.Typography(words.subjects, display.Paragraph)
+		typographyExampleList(words)
+		display.Typography(words.silence, display.Paragraph)
+		display.Typography(words.revolt, display.H3)
+		display.Typography(words.sneaking, display.Paragraph)
+		display.Typography(words.discovery, display.Paragraph)
+		display.Typography(words.rebellion, display.H3)
+		display.Typography(words.uplift, display.Paragraph)
+		typographyExampleTable(words)
+		display.Typography(words.resolution, display.Paragraph)
+		display.Typography(words.moral, display.Paragraph)
+	}).Label(words.title)
 }
 
-func typographyExampleList(c *ui.Context, words typographyArticleWords) {
+func typographyExampleList(words typographyArticleWords) {
 	items := make([]display.TypographyListItem, len(words.levels))
 	for i, value := range words.levels {
 		items[i].Text = value
 	}
-	display.TypographyList(c, items, display.TypographyListProps{Label: words.tax})
+	display.TypographyList(items, display.TypographyListProps{Label: words.tax})
 }
 
-func typographyExampleTable(c *ui.Context, words typographyArticleWords) {
+func typographyExampleTable(words typographyArticleWords) {
 	rows := make([]display.TypographyTableRow, len(words.rows))
 	for i, row := range words.rows {
 		rows[i] = display.TypographyTableRow{Cells: row[:]}
 	}
-	display.TypographyTable(c, display.TypographyTableProps{
+	display.TypographyTable(display.TypographyTableProps{
 		Label: words.headers[0] + " / " + words.headers[1],
 		Columns: []display.TypographyTableColumn{
 			{Key: "treasury", Title: words.headers[0]},

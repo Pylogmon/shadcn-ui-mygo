@@ -6,26 +6,32 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func comboboxPreviewTester(s *State, width, height int) *ui.Tester {
-	var otherDraft string
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		theme.Scope(c, s.Config.Tokens(false)).Fill().Padding(20).Gap(20).Children(func() {
-			if s.Page == "controls" {
-				s.comboboxPreview(c)
-			} else {
-				control.Input(c, &otherDraft, control.InputProps{Label: "Another page draft"})
-			}
+	otherDraft := ui.NewSignal("")
+	s.selectPreview(s.Page)
+	tokens := func() *theme.Tokens {
+		signalField(&s.appearanceChanged).Get()
+		return s.Config.Tokens(false)
+	}
+	return ui.NewTester(func() {
+		theme.Apply()
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(20)).Children(func() {
+			ui.Show(func() bool { return s.previewIndex.Get() == previewPageIndex("controls") }, func() {
+				s.comboboxPreview()
+			}, func() {
+				control.Input(otherDraft, control.InputProps{Label: "Another page draft"})
+			})
 		})
-	}, width, height)
+	}, float32(width), float32(height))
 }
 
-func comboboxAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func comboboxAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	// An open popup has a combobox/dialog trigger and a list-autocomplete
 	// combobox editor. Keep input/focus assertions on the actual native editor.
@@ -43,10 +49,10 @@ func comboboxAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.A
 	return a
 }
 
-func comboboxClick(t *testing.T, r *ui.Tester, role ui.Role, label string) {
+func comboboxClick(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) {
 	t.Helper()
 	b := comboboxAccess(t, r, role, label).Bounds
-	r.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	r.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 }
 
 func comboboxFocused(r *ui.Tester) []string {
@@ -63,25 +69,29 @@ func TestCreatorComboboxQuerySelectionClearAndExplicitKeyboardChoice(t *testing.
 	s := New()
 	s.Page = "controls"
 	r := comboboxPreviewTester(s, 1200, 1000)
-	if !s.comboboxes.framework.Valid || s.comboboxes.framework.Value != "mygo" || comboboxAccess(t, r, ui.RoleComboBox, "Framework search").Value != "MyGo" {
+	if !signalField(&s.comboboxes.framework).Peek().Valid || signalField(&s.comboboxes.framework).Peek().Value != "mygo" || comboboxAccess(t, r, ui.RoleComboBox, "Framework search").Value != "MyGo" {
 		t.Fatal("the initial choice was not displayed as its label")
 	}
 	comboboxClick(t, r, ui.RoleComboBox, "Framework search")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Fy")
-	if s.comboboxes.framework.Value != "mygo" || s.comboboxes.frameworkQuery != "Fy" {
+	if signalField(&s.comboboxes.framework).Peek().Value != "mygo" || signalField(&s.comboboxes.frameworkQuery).Peek() != "Fy" {
 		t.Fatal("typing changed the selected option instead of its search query")
 	}
 	before := comboboxAccess(t, r, ui.RoleComboBox, "Framework search")
-	s.Config.Style = theme.StyleMira
+	preset := s.Config
+	preset.Style = theme.StyleMira
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	restyled := comboboxAccess(t, r, ui.RoleComboBox, "Framework search")
-	if !restyled.Focused || restyled.Value != "Fy" || restyled.Bounds.H >= before.Bounds.H || s.comboboxes.framework.Value != "mygo" {
+	if !restyled.Focused || restyled.Value != "Fy" || restyled.Bounds.H >= before.Bounds.H || signalField(&s.comboboxes.framework).Peek().Value != "mygo" {
 		t.Fatalf("changing styles did not keep the Gallery editor and selected framework: %+v", restyled)
 	}
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.framework.Value != "mygo" || s.comboboxes.frameworkQuery != "MyGo" || comboboxAccess(t, r, ui.RoleComboBox, "Framework search").Expanded {
+	if signalField(&s.comboboxes.framework).Peek().Value != "mygo" || signalField(&s.comboboxes.frameworkQuery).Peek() != "MyGo" || comboboxAccess(t, r, ui.RoleComboBox, "Framework search").Expanded {
 		t.Fatal("unhighlighted Enter did not close and restore the selected framework")
 	}
 	r.Key(ui.Cmd, ui.KeyA)
@@ -89,11 +99,11 @@ func TestCreatorComboboxQuerySelectionClearAndExplicitKeyboardChoice(t *testing.
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.framework.Value != "fyne" || s.comboboxes.frameworkQuery != "Fyne" || !r.HasText("Selected: Fyne") {
+	if signalField(&s.comboboxes.framework).Peek().Value != "fyne" || signalField(&s.comboboxes.frameworkQuery).Peek() != "Fyne" || !r.HasText("Selected: Fyne") {
 		t.Fatalf("keyboard choice did not update the actual model and readable result: %+v query=%q", s.comboboxes.framework, s.comboboxes.frameworkQuery)
 	}
 	advancedClick(t, r, "Clear Framework search")
-	if s.comboboxes.framework.Valid || s.comboboxes.frameworkQuery != "" || !r.Focused("Framework search") {
+	if signalField(&s.comboboxes.framework).Peek().Valid || signalField(&s.comboboxes.frameworkQuery).Peek() != "" || !r.Focused("Framework search") {
 		t.Fatal("the real clear action did not empty the selection and preserve editor focus")
 	}
 }
@@ -104,7 +114,7 @@ func TestCreatorComboboxGroupsFilterCustomMetadataAndSkipDisabled(t *testing.T) 
 	r := comboboxPreviewTester(s, 1200, 1000)
 	comboboxClick(t, r, ui.RoleComboBox, "Destination country")
 	r.Advance(200 * time.Millisecond)
-	if !comboboxAccess(t, r, ui.RoleOption, "Norway").Disabled || !r.HasText("Asia") || !r.HasText("Europe") {
+	if !comboboxAccess(t, r, ui.RoleListItem, "Norway").Disabled || !r.HasText("Asia") || !r.HasText("Europe") {
 		t.Fatal("the grouped list omitted its headings or unavailable destination")
 	}
 	r.Type("Berlin")
@@ -113,19 +123,19 @@ func TestCreatorComboboxGroupsFilterCustomMetadataAndSkipDisabled(t *testing.T) 
 	}
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.country.Value != "de" || s.comboboxes.countryQuery != "Germany" {
+	if signalField(&s.comboboxes.country).Peek().Value != "de" || signalField(&s.comboboxes.countryQuery).Peek() != "Germany" {
 		t.Fatal("custom option selection wrote a label in place of its stable value")
 	}
 	comboboxClick(t, r, ui.RoleComboBox, "Destination country")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("unavailable")
-	if !comboboxAccess(t, r, ui.RoleOption, "Norway").Disabled || s.comboboxes.country.Value != "de" {
+	if !comboboxAccess(t, r, ui.RoleListItem, "Norway").Disabled || signalField(&s.comboboxes.country).Peek().Value != "de" {
 		t.Fatal("the unavailable search result lost its disabled state or changed the chosen country")
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.country.Value != "de" || s.comboboxes.countryQuery != "Germany" || comboboxAccess(t, r, ui.RoleComboBox, "Destination country").Expanded {
+	if signalField(&s.comboboxes.country).Peek().Value != "de" || signalField(&s.comboboxes.countryQuery).Peek() != "Germany" || comboboxAccess(t, r, ui.RoleComboBox, "Destination country").Expanded {
 		t.Fatal("unhighlighted Enter selected an unavailable country or failed to close and restore its label")
 	}
 }
@@ -145,7 +155,7 @@ func TestCreatorComboboxPopupSearchReturnsFocusAndResetsOnlyQuery(t *testing.T) 
 	r.Type("new")
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.city.Value != "new-york" || s.comboboxes.cityQuery != "" || !r.Focused("Office city") {
+	if signalField(&s.comboboxes.city).Peek().Value != "new-york" || signalField(&s.comboboxes.cityQuery).Peek() != "" || !r.Focused("Office city") {
 		t.Fatal("the popup choice did not reach the trigger and return its focus")
 	}
 	comboboxClick(t, r, ui.RoleComboBox, "Office city")
@@ -153,7 +163,7 @@ func TestCreatorComboboxPopupSearchReturnsFocusAndResetsOnlyQuery(t *testing.T) 
 	r.Type("tokyo")
 	r.Key(0, ui.KeyEscape)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.city.Value != "new-york" || s.comboboxes.cityQuery != "" || !r.Focused("Office city") {
+	if signalField(&s.comboboxes.city).Peek().Value != "new-york" || signalField(&s.comboboxes.cityQuery).Peek() != "" || !r.Focused("Office city") {
 		t.Fatalf("Escape changed office/query/focus: selected=%+v query=%q focused=%v", s.comboboxes.city, s.comboboxes.cityQuery, comboboxFocused(r))
 	}
 }
@@ -169,25 +179,25 @@ func TestCreatorComboboxMultipleTogglesChoicesAndUsesLogicalChipKeys(t *testing.
 			}
 			comboboxClick(t, r, ui.RoleComboBox, "Project technologies")
 			r.Advance(200 * time.Millisecond)
-			if !comboboxAccess(t, r, ui.RoleOption, "Go").Selected {
+			if !comboboxAccess(t, r, ui.RoleListItem, "Go").Selected {
 				t.Fatal("selected technologies disappeared from the suggestion list")
 			}
-			comboboxClick(t, r, ui.RoleOption, "Rust")
-			if !slices.Contains(s.comboboxes.technologies, "rust") || !comboboxAccess(t, r, ui.RoleComboBox, "Project technologies").Expanded {
+			comboboxClick(t, r, ui.RoleListItem, "Rust")
+			if !slices.Contains(signalField(&s.comboboxes.technologies).Peek(), "rust") || !comboboxAccess(t, r, ui.RoleComboBox, "Project technologies").Expanded {
 				t.Fatal("an unfiltered choice did not keep the multi-select list open")
 			}
-			comboboxClick(t, r, ui.RoleOption, "Rust")
-			if slices.Contains(s.comboboxes.technologies, "rust") {
+			comboboxClick(t, r, ui.RoleListItem, "Rust")
+			if slices.Contains(signalField(&s.comboboxes.technologies).Peek(), "rust") {
 				t.Fatalf("toggle retained selected=%v query=%q expanded=%v focused=%v", s.comboboxes.technologies, s.comboboxes.technologyQuery, comboboxAccess(t, r, ui.RoleComboBox, "Project technologies").Expanded, comboboxFocused(r))
 			}
 			r.Type("swi")
 			r.Key(0, ui.KeyEnter)
 			r.Advance(250 * time.Millisecond)
-			if !slices.Equal(s.comboboxes.technologies, []string{"go", "typescript", "swift"}) || s.comboboxes.technologyQuery != "" {
+			if !slices.Equal(signalField(&s.comboboxes.technologies).Peek(), []string{"go", "typescript", "swift"}) || signalField(&s.comboboxes.technologyQuery).Peek() != "" {
 				t.Fatalf("filtered selection did not update chips and reset the query: %v %q", s.comboboxes.technologies, s.comboboxes.technologyQuery)
 			}
 			r.Key(0, ui.KeyBackspace)
-			if !slices.Equal(s.comboboxes.technologies, []string{"go", "typescript"}) {
+			if !slices.Equal(signalField(&s.comboboxes.technologies).Peek(), []string{"go", "typescript"}) {
 				t.Fatal("empty-input Backspace did not remove the last real chip")
 			}
 			previous := ui.KeyLeft
@@ -196,11 +206,11 @@ func TestCreatorComboboxMultipleTogglesChoicesAndUsesLogicalChipKeys(t *testing.
 			}
 			r.Key(0, previous)
 			r.Key(0, ui.KeyBackspace)
-			if !slices.Equal(s.comboboxes.technologies, []string{"go"}) {
+			if !slices.Equal(signalField(&s.comboboxes.technologies).Peek(), []string{"go"}) {
 				t.Fatal("logical previous/deletion did not operate on the selected chip")
 			}
 			advancedClick(t, r, "Remove Go")
-			if len(s.comboboxes.technologies) != 0 || !r.Focused("Project technologies") {
+			if len(signalField(&s.comboboxes.technologies).Peek()) != 0 || !r.Focused("Project technologies") {
 				t.Fatal("chip remove did not update the model and return editor focus")
 			}
 		})
@@ -215,21 +225,25 @@ func TestCreatorComboboxNativeCompositionAndCollectionReorderKeepEditorIdentity(
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Compose("原", 1)
 	r.Key(0, ui.KeyEnter)
-	if s.comboboxes.framework.Value != "mygo" {
+	if signalField(&s.comboboxes.framework).Peek().Value != "mygo" {
 		t.Fatal("the native IME confirmation selected a suggestion")
 	}
 	r.Type("原生")
 	r.Key(ui.Cmd, ui.KeyA)
-	slices.Reverse(s.comboboxes.frameworks)
+	s.comboboxes.frameworks.Update(func(options []control.Option) []control.Option {
+		options = slices.Clone(options)
+		slices.Reverse(options)
+		return options
+	})
 	r.Frame()
 	r.Type("Gio")
-	if s.comboboxes.frameworkQuery != "Gio" || !r.Focused("Framework search") || s.comboboxes.framework.Value != "mygo" {
+	if signalField(&s.comboboxes.frameworkQuery).Peek() != "Gio" || !r.Focused("Framework search") || signalField(&s.comboboxes.framework).Peek().Value != "mygo" {
 		t.Fatal("reordering options lost the real native editor, selection or chosen value")
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.framework.Value != "gio" {
+	if signalField(&s.comboboxes.framework).Peek().Value != "gio" {
 		t.Fatal("the latest reordered collection did not supply the chosen value")
 	}
 }
@@ -244,7 +258,7 @@ func TestCreatorComboboxStatesEnforceEditingAndClearRequiredErrorAfterChoice(t *
 	comboboxClick(t, r, ui.RoleComboBox, "Billing plan")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Free")
-	if s.comboboxes.plan.Value != "pro" || s.comboboxes.planQuery != "Pro" {
+	if signalField(&s.comboboxes.plan).Peek().Value != "pro" || signalField(&s.comboboxes.planQuery).Peek() != "Pro" {
 		t.Fatal("the read-only value was edited")
 	}
 	comboboxClick(t, r, ui.RoleComboBox, "Required destination *")
@@ -252,7 +266,7 @@ func TestCreatorComboboxStatesEnforceEditingAndClearRequiredErrorAfterChoice(t *
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
-	if s.comboboxes.requiredCountry.Value != "jp" || comboboxAccess(t, r, ui.RoleComboBox, "Required destination *").Invalid || r.HasText("Choose a destination.") {
+	if signalField(&s.comboboxes.requiredCountry).Peek().Value != "jp" || comboboxAccess(t, r, ui.RoleComboBox, "Required destination *").Invalid || r.HasText("Choose a destination.") {
 		t.Fatal("a valid required choice did not clear the real field error")
 	}
 }
@@ -264,10 +278,10 @@ func TestCreatorComboboxLeavingPageClosesSearchWithoutStealingNewFocus(t *testin
 	comboboxClick(t, r, ui.RoleComboBox, "Office city")
 	r.Advance(200 * time.Millisecond)
 	r.Type("San")
-	if s.comboboxes.cityQuery != "San" || !r.Focused("Office city") {
+	if signalField(&s.comboboxes.cityQuery).Peek() != "San" || !r.Focused("Office city") {
 		t.Fatalf("popup before navigation: query=%q focused=%v", s.comboboxes.cityQuery, comboboxFocused(r))
 	}
-	s.Page = "overview"
+	s.selectPreview("overview")
 	r.Frame()
 	advancedClick(t, r, "Another page draft")
 	r.Type("Keep this focus")
@@ -275,10 +289,10 @@ func TestCreatorComboboxLeavingPageClosesSearchWithoutStealingNewFocus(t *testin
 	if !r.Focused("Another page draft") || r.HasText("San Francisco") {
 		t.Fatal("the removed popup retained content or stole the new page's focus")
 	}
-	s.Page = "controls"
+	s.selectPreview("controls")
 	r.Frame()
 	trigger := comboboxAccess(t, r, ui.RoleComboBox, "Office city")
-	if trigger.HasPopup != ui.PopupDialog || trigger.Expanded || s.comboboxes.framework.Value != "mygo" || !slices.Equal(s.comboboxes.technologies, []string{"go", "typescript"}) {
+	if trigger.HasPopup != ui.PopupDialog || trigger.Expanded || signalField(&s.comboboxes.framework).Peek().Value != "mygo" || !slices.Equal(signalField(&s.comboboxes.technologies).Peek(), []string{"go", "typescript"}) {
 		t.Fatal("returning to Forms reopened a stale popup or lost selected application state")
 	}
 	if _, ok := r.AccessByRole(ui.RoleDialog, "Office city popup"); ok {
@@ -296,7 +310,7 @@ func TestCreatorComboboxWholePageNarrowRTLUsesNaturalCardsAndReachableControls(t
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
 			s.Page, s.Config.ReduceMotion = "controls", true
-			r := ui.NewTester(s.View, width, 900)
+			r := ui.NewTester(s.View, float32(width), 900)
 			r.SetDirection(ui.RightToLeft)
 			for _, label := range []string{"Framework search", "Destination country", "Office city", "Project technologies", "Required destination *"} {
 				bounds := comboboxReveal(t, r, label)
@@ -318,7 +332,7 @@ func TestCreatorComboboxWholePageNarrowRTLUsesNaturalCardsAndReachableControls(t
 			comboboxClick(t, r, ui.RoleComboBox, "Project technologies")
 			r.Type("rust")
 			r.Key(0, ui.KeyEnter)
-			if !slices.Contains(s.comboboxes.technologies, "rust") {
+			if !slices.Contains(signalField(&s.comboboxes.technologies).Peek(), "rust") {
 				t.Fatal("the whole-page narrow editor could not choose a technology")
 			}
 		})
@@ -335,7 +349,7 @@ func TestCreatorComboboxIsReachableByComponentSearch(t *testing.T) {
 			r.Type(query)
 			r.Key(0, ui.KeyEnter)
 			r.Advance(250 * time.Millisecond)
-			if s.Page != "controls" || s.Command || !r.HasText("Grouped suggestions") || !r.HasText("Multiple selection") {
+			if s.Page != "controls" || signalField(&s.Command).Peek() || !r.HasText("Grouped suggestions") || !r.HasText("Multiple selection") {
 				t.Fatal("the component search did not reach its actual Forms examples")
 			}
 		})

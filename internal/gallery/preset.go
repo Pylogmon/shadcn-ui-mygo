@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/fonts"
 	fontcatalog "github.com/pylogmon/shadcn-ui-mygo/pkg/fonts/all"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -129,6 +129,7 @@ func (p Preset) Tokens(systemDark bool) *theme.Tokens {
 	t.Chart1, t.Chart2, t.Chart3, t.Chart4, t.Chart5 = chart.Chart1, chart.Chart2, chart.Chart3, chart.Chart4, chart.Chart5
 	t.Radius = p.Radius
 	t.Style = p.effectiveStyle()
+	t.ReduceMotion = p.ReduceMotion
 	if (theme.MenuOptions{Color: p.MenuColor, Accent: p.MenuAccent}).Normalized().Accent == theme.MenuBold {
 		t.Accent, t.AccentForeground = t.Primary, t.PrimaryForeground
 	}
@@ -187,6 +188,10 @@ func (s *State) ApplyPreset(p Preset) error {
 	return nil
 }
 func (s *State) setPreset(p Preset) {
+	s.cardCompositions.rememberLoginFocus()
+	s.controlCompounds.rememberEditorFocus()
+	s.tabsCompositions.rememberFocus()
+	s.inputGroups.rememberDraftSelection()
 	s.designRevision++
 	s.Config = p
 	s.Theme.Mode = p.Appearance
@@ -196,9 +201,13 @@ func (s *State) setPreset(p Preset) {
 	s.Theme.MenuColor, s.Theme.MenuAccent = p.MenuColor, p.MenuAccent
 	s.Theme.Style, s.Theme.ButtonStyle = p.Style, ""
 	s.lastThemeMode = p.Appearance
+	if !(theme.MenuOptions{Color: p.MenuColor}).Normalized().ColorIsTranslucent() {
+		s.lastSolidMenuAccent = p.MenuAccent
+	}
 	if s.OnPresetChange != nil {
 		s.OnPresetChange(p)
 	}
+	signalField(&s.appearanceChanged).Set(s.designRevision)
 }
 func (s *State) ImportPreset(source string) error {
 	p, err := ParsePreset(source)
@@ -235,10 +244,12 @@ func (s *State) Reset() {
 	if s.Config == defaults && s.PresetWarning != "" && s.OnPresetChange != nil {
 		// Reset also retries storage after a failed load or save.
 		s.OnPresetChange(defaults)
+		s.designRevision++
+		signalField(&s.appearanceChanged).Set(s.designRevision)
 		return
 	}
 	if err := s.ApplyPreset(defaults); err != nil {
-		s.status = err.Error()
+		signalField(&s.status).Set(err.Error())
 	}
 }
 func (s *State) Randomize(seed uint64) {
@@ -260,20 +271,20 @@ func (s *State) Randomize(seed uint64) {
 	styles := theme.Styles()
 	next.Style = styles[r.IntN(len(styles))]
 	if err := s.ApplyPreset(next); err != nil {
-		s.status = err.Error()
+		signalField(&s.status).Set(err.Error())
 	}
 }
 
 func chromeTokens() *theme.Tokens {
 	t := theme.Dark()
-	t.Background = ui.Hex("#0d0d0f")
-	t.Card = ui.Hex("#18181b")
-	t.Muted = ui.Hex("#242427")
+	t.Background = style.Hex("#0d0d0f")
+	t.Card = style.Hex("#18181b")
+	t.Muted = style.Hex("#242427")
 	t.Secondary = t.Muted
 	t.Accent = t.Muted
-	t.Border = ui.Hex("#303035")
+	t.Border = style.Hex("#303035")
 	t.Input = t.Border
-	t.MutedForeground = ui.Hex("#9a9aa3")
+	t.MutedForeground = style.Hex("#9a9aa3")
 	t.Radius = 12
 	return t
 }
@@ -366,7 +377,7 @@ func (s *State) setFont(heading bool, id string) {
 		p.BodyFont = id
 	}
 	if err := s.ApplyPreset(p); err != nil {
-		s.status = err.Error()
+		signalField(&s.status).Set(err.Error())
 	}
 }
 func (p Preset) MenuOptions() theme.MenuOptions {

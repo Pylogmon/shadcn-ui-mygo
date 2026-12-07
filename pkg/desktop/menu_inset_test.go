@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
@@ -17,35 +18,31 @@ import (
 func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	b := &itemHeightBackend{}
 	h := desktop.NewHostWithBackend(b)
-	open, checked, rtl := false, true, false
-	keepOpen := false
+	open, checked := ui.NewSignal(false), ui.NewSignal(true)
+	keepOpen := ui.NewSignal(false)
 	state := desktop.MenuState{}
 	calls := 0
 	chosen := ""
 	items := []overlay.MenuItem{
 		{Key: "normal", Label: "Normal", Group: "Actions"},
 		{Key: "inset", Label: "Inset", Inset: true},
-		{Key: "check", Label: "Email", Checked: &checked, Icon: outlined.Mail(), Inset: true, Group: "Appearance", GroupInset: true},
+		{Key: "check", Label: "Email", Checked: checked, Icon: outlined.Mail(), Inset: true, Group: "Appearance", GroupInset: true},
 		{Key: "radio", Label: "Card", Radio: true, Selected: true, Icon: outlined.CreditCard()},
 		{Key: "more", Label: "More", Inset: true, Children: []overlay.MenuItem{{Key: "child", Label: "Child"}}},
 		{Key: "done", Label: "Done"},
 	}
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		direction := ui.LeftToRight
-		if rtl {
-			direction = ui.RightToLeft
-		}
-		ui.Column(c).Direction(direction).Children(func() {
-			anchor := ui.Button(c, "Actions")
-			_, err := desktop.Menu(c, h, "inset", anchor, &open, &state, desktop.MenuProps{Label: "Inset menu", Width: 260, Items: items, KeepOpenOnSelect: keepOpen, ItemContent: func(child *ui.Context, item overlay.MenuItem) { ui.Text(child, item.Label+" body").SingleLine() }, OnChoose: func(k string) { calls++; chosen = k }})
+	itemsSource := ui.NewSignalFunc(items, nil)
+	parent := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.Column().Children(func() {
+			anchor := ui.Button("Actions")
+			err := desktop.Menu(h, "inset", anchor, open, &state, desktop.MenuProps{Label: "Inset menu", Width: 260, ItemsSource: itemsSource.Get, KeepOpenOnSelectSource: keepOpen.Get, ItemContent: func(item overlay.MenuItem) { ui.Text(item.Label + " body").Style(s.SingleLine(true)) }, OnChoose: func(k string) { calls++; chosen = k }})
 			if err != nil {
 				t.Fatal(err)
 			}
 		})
-	}, 340, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 340, 180, ui.TesterOptions{ReduceMotion: true})
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +106,7 @@ func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	}
 	before := captionInkStart()
 	items[2].GroupInset = false
+	itemsSource.Set(items)
 	parent.Frame()
 	child.Frame()
 	after := captionInkStart()
@@ -122,26 +120,25 @@ func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if checked || !open || calls != 1 || chosen != "check" {
-		t.Fatalf("mixed checkbox calls=%d chosen=%s checked=%v open=%v", calls, chosen, checked, open)
+	if checked.Peek() || !open.Peek() || calls != 1 || chosen != "check" {
+		t.Fatalf("mixed checkbox calls=%d chosen=%s checked=%v open=%v", calls, chosen, checked, open.Peek())
 	}
 	// A radio selection also stays open.
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if !open || calls != 2 || chosen != "radio" {
+	if !open.Peek() || calls != 2 || chosen != "radio" {
 		t.Fatal("radio did not dispatch once while remaining open")
 	}
 	// A normal action closes by default.
 	child.Key(0, ui.KeyEnd)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if open || calls != 3 || chosen != "done" {
-		t.Fatalf("action did not close once calls=%d chosen=%s open=%v", calls, chosen, open)
+	if open.Peek() || calls != 3 || chosen != "done" {
+		t.Fatalf("action did not close once calls=%d chosen=%s open=%v", calls, chosen, open.Peek())
 	}
 	// Direction is read by the child and logical inset moves to the right.
-	rtl = true
-	parent.Frame()
+	parent.SetDirection(ui.RightToLeft)
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
@@ -153,6 +150,7 @@ func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	// Explicit per-item close overrides the checkbox default.
 	yes := true
 	items[2].CloseOnSelect = &yes
+	itemsSource.Set(items)
 	parent.Frame()
 	child.Frame()
 	child.Key(0, ui.KeyHome)
@@ -160,11 +158,12 @@ func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if open || calls != 4 {
+	if open.Peek() || calls != 4 {
 		t.Fatal("per-item CloseOnSelect was ignored")
 	}
 	no := false
 	items[5].CloseOnSelect = &no
+	itemsSource.Set(items)
 	parent.Frame()
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
@@ -173,10 +172,10 @@ func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	child.Key(0, ui.KeyEnd)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if !open || calls != 5 {
+	if !open.Peek() || calls != 5 {
 		t.Fatal("explicit false did not retain an action")
 	}
-	keepOpen = true
+	keepOpen.Set(true)
 	parent.Frame()
 	child.Frame()
 	child.Key(0, ui.KeyHome)
@@ -184,7 +183,7 @@ func TestMenuInsetSelectionIndependentWindowWorkflow(t *testing.T) {
 	child.Key(0, ui.KeyDown)
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
-	if !open || calls != 6 {
+	if !open.Peek() || calls != 6 {
 		t.Fatal("global keep-open did not override explicit row close")
 	}
 	child.Key(0, ui.KeyEscape)

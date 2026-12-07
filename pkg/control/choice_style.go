@@ -1,8 +1,7 @@
 package control
 
 import (
-	"github.com/egoist/mygo/ui"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -109,41 +108,39 @@ func choiceStyleOf(profile theme.Style) choiceStyle {
 	return style
 }
 
-func choiceInvalidBorder(t *theme.Tokens) ui.Color {
+func choiceInvalidBorder(t *theme.Tokens) mygostyle.Color {
 	if t.Dark {
 		return t.Destructive.Alpha(.5)
 	}
 	return t.Destructive
 }
 
-func (r choiceRing) paint(c *ui.Context, visual ui.Element, edge float32, border, invalidBorder ui.Color, focused, invalid, shadow bool) {
-	t := theme.TokensOf(c)
-	if shadow {
-		visual.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
-	}
-	if invalid {
+func (r choiceRing) attrs(t *theme.Tokens, width float32, border, invalidBorder mygostyle.Color, focused, invalid, shadow bool) mygostyle.Attr {
+	attrs := []mygostyle.Attr{mygostyle.BorderWidth(width)}
+	switch {
+	case invalid:
 		border = invalidBorder
 		alpha := float32(.2)
 		if t.Dark {
 			alpha = .4
 		}
-		visual.Shadow(0, 0, 0, r.width, t.Destructive.Alpha(alpha))
-	} else if focused {
+		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Spread: r.width, Color: t.Destructive.Alpha(alpha)}))
+	case focused:
 		border = t.Ring
-		visual.Shadow(0, 0, 0, r.width, t.Ring.Alpha(r.alpha))
+		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Spread: r.width, Color: t.Ring.Alpha(r.alpha)}))
+	case shadow:
+		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGBA(0, 0, 0, .05)}))
 	}
-	visual.Border(edge, border)
-	motion.ApplyTransition(c, visual)
+	return mygostyle.Of(append(attrs, mygostyle.BorderColor(border))...)
 }
 
-func (s choiceMarkStyle) paint(c *ui.Context, control, visual ui.Element, checked, invalid bool, checkedFill, checkedBorder ui.Color) {
-	t := theme.TokensOf(c)
+func (s choiceMarkStyle) attrs(t *theme.Tokens, checked, focused, invalid bool, checkedFill, checkedBorder mygostyle.Color) mygostyle.Attr {
 	fill, border := t.Input.Alpha(s.background), t.Input
 	if t.Dark {
 		fill = t.Input.Alpha(s.darkBackground)
 	}
 	if s.transparentBorder {
-		border = ui.Transparent
+		border = mygostyle.Transparent
 	}
 	invalidBorder := choiceInvalidBorder(t)
 	if checked {
@@ -152,6 +149,5 @@ func (s choiceMarkStyle) paint(c *ui.Context, control, visual ui.Element, checke
 			invalidBorder = checkedBorder
 		}
 	}
-	visual.Background(fill)
-	s.ring.paint(c, visual, 1, border, invalidBorder, fieldChoiceFocus(c, control), invalid, s.shadow)
+	return mygostyle.Of(mygostyle.Background(fill), s.ring.attrs(t, 1, border, invalidBorder, focused, invalid, s.shadow))
 }

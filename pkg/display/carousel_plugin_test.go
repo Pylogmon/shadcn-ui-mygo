@@ -2,32 +2,36 @@ package display
 
 import (
 	"fmt"
-
 	"slices"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func carouselPluginTester(api *CarouselController, plugins []CarouselPlugin, count *int, extra func(*ui.Context)) *ui.Tester {
-	selected := 0
-	return ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(40).Children(func() {
-			CarouselContainer(c, &selected, CarouselContainerProps{Count: *count, Height: 120, Align: CarouselAlignStart, Controller: api, Plugins: plugins}, func(c *ui.Context) {
-				CarouselContent(c, CarouselContentProps{Spacing: CarouselValue(float32(0))}, func(c *ui.Context) {
-					for i := range *count {
-						CarouselItem(c, i, CarouselItemProps{Key: i}, func(c *ui.Context) { ui.Textf(c, "Card%d", i) })
+func carouselPluginTester(api *CarouselController, plugins []CarouselPlugin, count *ui.Signal[int], extra func()) *ui.Tester {
+	selected := ui.NewSignal(0)
+	return ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40)).Children(func() {
+			CarouselContainer(selected, CarouselContainerProps{Height: 120, Align: CarouselAlignStart, Controller: api, Plugins: plugins}, func() {
+				CarouselContentFor(CarouselContentProps{Spacing: CarouselValue(float32(0))}, func() []int {
+					keys := make([]int, count.Get())
+					for i := range keys {
+						keys[i] = i
 					}
+					return keys
+				}, func(int) CarouselItemProps { return CarouselItemProps{} }, func(i int) {
+					ui.Textf("Card%d", i)
 				})
 			})
 			if extra != nil {
-				extra(c)
+				extra()
 			}
 		})
-	}, 680, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 680, 300, ui.TesterOptions{ReduceMotion: true})
 }
 
 func TestCarouselAutoplayNativeTimerCommandsAndSelectedDelay(t *testing.T) {
@@ -40,16 +44,25 @@ func TestCarouselAutoplayNativeTimerCommandsAndSelectedDelay(t *testing.T) {
 	auto, _ := NewCarouselAutoplay(CarouselAutoplayOptions{DelayResolver: resolver, Jump: CarouselValue(true)})
 	api, _ := NewCarouselController(CarouselOptions{})
 	api.SetPlugins([]CarouselPlugin{auto})
-	count := 3
-	r := carouselPluginTester(api, nil, &count, nil)
+	count := ui.NewSignal(3)
+	var context *ui.Context
+	r := carouselPluginTester(api, nil, count, func() { context = ui.Current() })
 	if !auto.IsPlaying() {
 		t.Fatal("playOnInit not connected")
 	}
-	r.Advance(50 * time.Millisecond)
+	now := context.Now()
+	remaining, ok := auto.TimeUntilNext(now)
+	if !ok || remaining <= 50*time.Millisecond || remaining > 100*time.Millisecond {
+		t.Fatalf("initial native deadline %v %v", remaining, ok)
+	}
+	deadline := now.Add(remaining)
+	started := deadline.Add(-100 * time.Millisecond)
+	r.Advance(18 * time.Millisecond)
 	api.ScrollTo(2, true)
 	r.Frame()
-	if d, ok := auto.TimeUntilNext(r.Now()); !ok || d != 650*time.Millisecond {
-		t.Fatalf("current selected delay query %v %v", d, ok)
+	want := 700*time.Millisecond - context.Now().Sub(started)
+	if d, ok := auto.TimeUntilNext(context.Now()); !ok || d != want {
+		t.Fatalf("current selected delay query %v %v, want %v", d, ok, want)
 	}
 	var events []string
 	for _, event := range []CarouselEventType{CarouselSelect, CarouselAutoplaySelect, CarouselAutoplayTimerSet} {
@@ -57,11 +70,11 @@ func TestCarouselAutoplayNativeTimerCommandsAndSelectedDelay(t *testing.T) {
 			events = append(events, fmt.Sprintf("%s:%d", e, api.SelectedScrollSnap()))
 		}))
 	}
-	r.Advance(49 * time.Millisecond)
+	r.Advance(deadline.Sub(context.Now()) - 17*time.Millisecond)
 	if api.SelectedScrollSnap() != 2 {
 		t.Fatal("source deadline fired early")
 	}
-	r.Advance(time.Millisecond)
+	r.Advance(deadline.Sub(context.Now()))
 	if api.SelectedScrollSnap() != 0 || !slices.Equal(events, []string{"select:0", "autoplay:select:0", "autoplay:timerset:0"}) {
 		t.Fatalf("timer action was deferred past source plugin event: %v selected%d", events, api.SelectedScrollSnap())
 	}
@@ -77,17 +90,23 @@ func TestCarouselAutoplayNativeTimerCommandsAndSelectedDelay(t *testing.T) {
 	auto.Play(false)
 	r.Frame()
 	r.Advance(50 * time.Millisecond)
+	beforeReset := context.Now()
 	auto.Reset()
 	r.Frame()
-	r.Advance(99 * time.Millisecond)
+	remaining, ok = auto.TimeUntilNext(context.Now())
+	if !ok || context.Now().Add(remaining).Before(beforeReset.Add(100*time.Millisecond)) {
+		t.Fatalf("reset did not start a new timer: %v %v", remaining, ok)
+	}
+	deadline = context.Now().Add(remaining)
+	r.Advance(deadline.Sub(context.Now()) - 17*time.Millisecond)
 	if api.SelectedScrollSnap() != 0 {
 		t.Fatal("reset retained old deadline")
 	}
-	r.Advance(time.Millisecond)
+	r.Advance(deadline.Sub(context.Now()))
 	if api.SelectedScrollSnap() != 1 || api.EngineSnapshot().Options.Duration != 25 {
 		t.Fatal("play/reset did not run controller action")
 	}
-	count = 1
+	count.Set(1)
 	r.Frame()
 	if auto.IsPlaying() {
 		t.Fatal("reInit one snap retained old timer")
@@ -97,7 +116,7 @@ func TestCarouselAutoplayNativeTimerCommandsAndSelectedDelay(t *testing.T) {
 	if auto.IsPlaying() {
 		t.Fatal("one snap manually revived invalid timer")
 	}
-	count = 3
+	count.Set(3)
 	r.Frame()
 	if !auto.IsPlaying() {
 		t.Fatal("new lifecycle did not initialize default playback")
@@ -123,8 +142,8 @@ func TestCarouselAutoplayZeroDelayRemainsAsynchronous(t *testing.T) {
 		fired++
 		auto.Stop()
 	}))
-	count := 3
-	r := carouselPluginTester(api, nil, &count, nil)
+	count := ui.NewSignal(3)
+	r := carouselPluginTester(api, nil, count, nil)
 	if fired != 0 || api.SelectedScrollSnap() != 0 || !auto.IsPlaying() {
 		t.Fatal("zero delay ran synchronously during the initial build")
 	}
@@ -149,8 +168,8 @@ func TestCarouselCustomPluginFrameActionsExpireAndMedia(t *testing.T) {
 	}
 	api, _ := NewCarouselController(CarouselOptions{})
 	api.SetPlugins([]CarouselPlugin{plugin})
-	count := 3
-	r := carouselPluginTester(api, nil, &count, nil)
+	count := ui.NewSignal(3)
+	r := carouselPluginTester(api, nil, count, nil)
 	if inits != 1 || api.SelectedScrollSnap() != 1 || saved.ScrollNext(true) || saved.Emit("expired") {
 		t.Fatal("frame facade escaped or initialization action was queued")
 	}
@@ -159,13 +178,15 @@ func TestCarouselCustomPluginFrameActionsExpireAndMedia(t *testing.T) {
 	if frames <= before {
 		t.Fatal("plugin requested deadline was not scheduled")
 	}
-	r.SetSize(580, 300)
+	r.Resize(580, 300)
+	r.Frame()
 	if destroys != 1 || len(api.Plugins()) != 1 {
 		t.Fatal("inactive media plugin map/lifecycle lost")
 	}
-	r.SetSize(680, 300)
+	r.Resize(680, 300)
+	r.Frame()
 	if inits != 2 {
-		t.Fatal("matching media did not reinitialize plugin")
+		t.Fatalf("matching media did not reinitialize plugin: inits=%d destroys=%d error=%v", inits, destroys, api.Snapshot().Error)
 	}
 	api.ReInitWithPlugins(CarouselOptions{StartIndex: CarouselValue(0)}, []CarouselPlugin{})
 	r.Frame()
@@ -175,26 +196,30 @@ func TestCarouselCustomPluginFrameActionsExpireAndMedia(t *testing.T) {
 }
 
 func TestCarouselAutoplayNativeInteractionRootCarryAndVisibility(t *testing.T) {
-	var root ui.Handle
-	auto, _ := NewCarouselAutoplay(CarouselAutoplayOptions{Delay: CarouselValue(100 * time.Millisecond), Jump: CarouselValue(true), StopOnInteraction: CarouselValue(false), StopOnMouseEnter: CarouselValue(true), RootResolver: NewCarouselAutoplayRootResolver(func(ui.Handle) ui.Handle { return root })})
+	var root ui.Element
+	var context *ui.Context
+	auto, _ := NewCarouselAutoplay(CarouselAutoplayOptions{Delay: CarouselValue(100 * time.Millisecond), Jump: CarouselValue(true), StopOnInteraction: CarouselValue(false), StopOnMouseEnter: CarouselValue(true), RootResolver: NewCarouselAutoplayRootResolver(func(ui.Element) ui.Element { return root })})
 	api, _ := NewCarouselController(CarouselOptions{})
 	api.SetPlugins([]CarouselPlugin{auto})
-	selected := 0
-	values := []string{"zero", "one", "two"}
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(40).Bind(&root).Children(func() {
-			CarouselContainer(c, &selected, CarouselContainerProps{Count: 3, Height: 120, Controller: api, Align: CarouselAlignStart}, func(c *ui.Context) {
-				CarouselContent(c, CarouselContentProps{Spacing: CarouselValue(float32(0))}, func(c *ui.Context) {
+	selected := ui.NewSignal(0)
+	values := []*ui.Signal[string]{ui.NewSignal("zero"), ui.NewSignal("one"), ui.NewSignal("two")}
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		context = ui.Current()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40)).Ref(&root).Children(func() {
+			CarouselContainer(selected, CarouselContainerProps{Count: 3, Height: 120, Controller: api, Align: CarouselAlignStart}, func() {
+				CarouselContent(CarouselContentProps{Spacing: CarouselValue(float32(0))}, func() {
 					for i := range 3 {
-						CarouselItem(c, i, CarouselItemProps{Key: i}, func(c *ui.Context) { ui.TextInput(c, &values[i]).Label(fmt.Sprintf("Autoplay field%d", i)) })
+						CarouselItem(i, CarouselItemProps{Key: i}, func() {
+							ui.TextInput(values[i]).Label(fmt.Sprintf("Autoplay field%d", i))
+						})
 					}
 				})
 			})
-			ui.ButtonBase(c).Label("Outside autoplay").Size(180, 40).Children(func() { ui.Text(c, "Outside") })
+			ui.ButtonBase().Label("Outside autoplay").Style(s.Width(180), s.Height(40)).Children(func() { ui.Text("Outside") })
 		})
-	}, 680, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	r.Move(500, 220)
+	}, 680, 300, ui.TesterOptions{ReduceMotion: true})
+	r.MoveTo(ui.Point{X: 500, Y: 220})
 	if auto.IsPlaying() {
 		t.Fatal("explicit root hover did not stop")
 	}
@@ -211,20 +236,26 @@ func TestCarouselAutoplayNativeInteractionRootCarryAndVisibility(t *testing.T) {
 	if !auto.IsPlaying() {
 		t.Fatal("source hover carry was cleared")
 	}
-	r.Move(-10, 220)
+	r.MoveTo(ui.Point{X: -10, Y: 220})
 	r.SetWindowHidden(true)
-	before := selected
+	before := selected.Get()
 	r.Advance(time.Second)
-	if auto.IsPlaying() || selected != before {
+	if auto.IsPlaying() || selected.Get() != before {
 		t.Fatal("hidden autoplay kept running")
 	}
+	beforeShow := context.Now()
 	r.SetWindowHidden(false)
-	r.Advance(99 * time.Millisecond)
-	if selected != before {
+	remaining, ok := auto.TimeUntilNext(context.Now())
+	if !ok || context.Now().Add(remaining).Before(beforeShow.Add(100*time.Millisecond)) {
+		t.Fatalf("visibility did not start a full-delay timer: %v %v", remaining, ok)
+	}
+	deadline := context.Now().Add(remaining)
+	r.Advance(deadline.Sub(context.Now()) - 17*time.Millisecond)
+	if selected.Get() != before {
 		t.Fatal("visibility resume retained an expired deadline")
 	}
-	r.Advance(time.Millisecond)
-	if selected == before {
+	r.Advance(deadline.Sub(context.Now()))
+	if selected.Get() == before {
 		t.Fatal("visible full-delay timer did not resume")
 	}
 	// Recent native Tab focus uses the controller's source slideFocusStart event.
@@ -233,8 +264,8 @@ func TestCarouselAutoplayNativeInteractionRootCarryAndVisibility(t *testing.T) {
 	r.Click("Outside autoplay")
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyTab)
-	if !r.Focused(fmt.Sprintf("Autoplay field%d", selected)) || auto.IsPlaying() {
-		t.Fatalf("native Tab did not stop playback, selected%d playing%v", selected, auto.IsPlaying())
+	if !r.Focused(fmt.Sprintf("Autoplay field%d", selected.Get())) || auto.IsPlaying() {
+		t.Fatalf("native Tab did not stop playback, selected%d playing%v", selected.Get(), auto.IsPlaying())
 	}
 	r.Key(0, ui.KeyTab)
 	if !auto.IsPlaying() {
@@ -251,17 +282,17 @@ func TestCarouselAutoplayOwnerGenerationAndRepeatedIdentity(t *testing.T) {
 	auto, _ := NewCarouselAutoplay(CarouselAutoplayOptions{Delay: CarouselValue(time.Second)})
 	api, _ := NewCarouselController(CarouselOptions{})
 	api.SetPlugins([]CarouselPlugin{auto, auto})
-	count := 3
+	count := ui.NewSignal(3)
 	var events []CarouselEventType
 	listener := NewCarouselListener(func(_ *CarouselController, e CarouselEventType) { events = append(events, e) })
 	api.On(CarouselAutoplayPlay, listener).On(CarouselAutoplayTimerSet, listener)
-	r := carouselPluginTester(api, nil, &count, nil)
+	r := carouselPluginTester(api, nil, count, nil)
 	if !slices.Equal(events, []CarouselEventType{CarouselAutoplayPlay, CarouselAutoplayTimerSet, CarouselAutoplayTimerSet}) {
 		t.Fatalf("same identity init did not share source state: %v", events)
 	}
 	other, _ := NewCarouselController(CarouselOptions{})
 	other.SetPlugins([]CarouselPlugin{auto})
-	second := carouselPluginTester(other, nil, &count, nil)
+	second := carouselPluginTester(other, nil, count, nil)
 	if other.Snapshot().Error == nil || !auto.IsPlaying() {
 		t.Fatal("cross-owner plugin replaced its accepted owner")
 	}
@@ -292,36 +323,35 @@ func TestCarouselAutoplayOwnerGenerationAndRepeatedIdentity(t *testing.T) {
 	}
 	moving, _ := NewCarouselController(CarouselOptions{})
 	moving.SetPlugins([]CarouselPlugin{auto})
-	showA, showB := true, false
-	selected := 0
+	owner := ui.NewSignal("a")
+	selected := ui.NewSignal(0)
 	destroyed := 0
 	moving.On(CarouselDestroy, NewCarouselListener(func(*CarouselController, CarouselEventType) { destroyed++ }))
-	move := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
+	move := ui.NewTesterWith(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			build := func(key string) {
-				CarouselContainer(c, &selected, CarouselContainerProps{Key: key, Count: 3, Height: 80, Controller: moving}, func(c *ui.Context) {
-					CarouselContent(c, CarouselContentProps{}, func(c *ui.Context) {
+				CarouselContainer(selected, CarouselContainerProps{Key: key, Count: 3, Height: 80, Controller: moving}, func() {
+					CarouselContent(CarouselContentProps{}, func() {
 						for i := range 3 {
-							CarouselItem(c, i, CarouselItemProps{Key: i}, func(c *ui.Context) { ui.Textf(c, "item%d", i) })
+							CarouselItem(i, CarouselItemProps{Key: i}, func() { ui.Textf("item%d", i) })
 						}
 					})
 				})
 			}
-			if showA {
-				build("a")
-			}
-			if showB {
-				build("b")
-			}
+			ui.DynamicOn(owner.Get, func(key string) {
+				if key != "" {
+					build(key)
+				}
+			})
 		})
-	}, 600, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 600, 200, ui.TesterOptions{ReduceMotion: true})
 	generation := moving.Snapshot().Generation
-	showA, showB = false, true
+	owner.Set("b")
 	move.Frame()
 	if destroyed != 0 || moving.Snapshot().Generation <= generation || !auto.IsPlaying() {
 		t.Fatal("old generation destroyed moved plugin binding")
 	}
-	showB = false
+	owner.Set("")
 	move.Frame()
 	if destroyed != 1 || auto.IsPlaying() {
 		t.Fatal("final owner removal did not destroy plugin once")

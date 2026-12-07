@@ -8,6 +8,7 @@ package material
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,7 +48,7 @@ type Props struct {
 // The fixed layout and glyph dimensions do not inherit a surrounding font's
 // size or line height. Use the SVG directly in ButtonProps.Icon when the
 // receiving component should control its own icon dimensions.
-func Icon(c *ui.Context, svg *ui.SVG, props ...Props) ui.Element {
+func Icon(svg *ui.SVG, props ...Props) ui.Element {
 	p := Props{}
 	if len(props) > 0 {
 		p = props[0]
@@ -56,7 +57,7 @@ func Icon(c *ui.Context, svg *ui.SVG, props ...Props) ui.Element {
 	if size <= 0 || math.IsNaN(float64(size)) || math.IsInf(float64(size), 0) {
 		size = 24
 	}
-	e := ui.Icon(c, svg).Size(size, size).FontSize(size).Shrink(0).AlignSelf(ui.Center).IgnoreInput(true)
+	e := ui.Icon(svg).Style(s.Width(size), s.Height(size), s.FontSize(size), s.NoShrink(true), s.AlignSelf(s.Center)).IgnoreInput(true)
 	if p.Label != "" {
 		e.Label(p.Label).Role(ui.RoleImage).AccessHidden(false)
 	} else {

@@ -4,33 +4,33 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func view(fn func(*ui.Context)) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() { fn(c) })
+func view(fn func()) func() {
+	return func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(12), s.Align(s.Start)).Children(func() { fn() })
 	}
 }
 
 func TestDropdownKeyboardSkipsDisabledAndRestoresFocus(t *testing.T) {
-	open, checked := false, false
+	open, checked := ui.NewSignal(false), ui.NewSignal(false)
 	chosen := ""
-	tt := ui.NewTester(view(func(c *ui.Context) {
-		value := DropdownMenu(c, &open, MenuProps{Items: []MenuItem{{Key: "disabled", Label: "Unavailable", Disabled: true}, {Key: "pin", Label: "Pinned", Checked: &checked}, {Key: "sort", Label: "Sort", Children: []MenuItem{{Key: "name", Label: "Name"}, {Key: "date", Label: "Date"}}}}}, func(b ui.Element) { button(c, b, "Actions", false) })
-		if value != "" {
+	tt := ui.NewTester(view(func() {
+		DropdownMenu(open, MenuProps{OnChoose: func(value string) {
 			chosen = value
-		}
+		}, Items: []MenuItem{{Key: "disabled", Label: "Unavailable", Disabled: true}, {Key: "pin", Label: "Pinned", Checked: checked}, {Key: "sort", Label: "Sort", Children: []MenuItem{{Key: "name", Label: "Name"}, {Key: "date", Label: "Date"}}}}}, func(b ui.Element) { button(b, "Actions", false) })
 	}), 480, 400)
 	if err := tt.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if !checked || chosen != "pin" || open {
-		t.Fatalf("checked=%v, chosen=%q, open=%v", checked, chosen, open)
+	if !checked.Get() || chosen != "pin" || open.Get() {
+		t.Fatalf("checked=%v, chosen=%q, open=%v", checked.Get(), chosen, open.Get())
 	}
 	if !tt.Focused("Actions") {
 		t.Fatal("focus did not return to the trigger")
@@ -40,18 +40,16 @@ func TestDropdownKeyboardSkipsDisabledAndRestoresFocus(t *testing.T) {
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if chosen != "date" || open {
-		t.Fatalf("nested menu chose %q, open=%v", chosen, open)
+	if chosen != "date" || open.Get() {
+		t.Fatalf("nested menu chose %q, open=%v", chosen, open.Get())
 	}
 }
 
 func TestContextMenuSecondaryClick(t *testing.T) {
 	chosen := ""
-	tt := ui.NewTester(view(func(c *ui.Context) {
-		target := ui.Box(c).Padding(16).Focusable().Label("Document").Children(func() { ui.Text(c, "Document") })
-		if key := ContextMenu(c, target, MenuProps{Items: []MenuItem{{Key: "rename", Label: "Rename"}}}); key != "" {
-			chosen = key
-		}
+	tt := ui.NewTester(view(func() {
+		target := ui.Box().Style(s.Padding(16)).Focusable().Label("Document").Children(func() { ui.Text("Document") })
+		ContextMenu(target, MenuProps{Items: []MenuItem{{Key: "rename", Label: "Rename"}}, OnChoose: func(key string) { chosen = key }})
 	}), 400, 300)
 	if err := tt.RightClick("Document"); err != nil {
 		t.Fatal(err)
@@ -65,12 +63,13 @@ func TestContextMenuSecondaryClick(t *testing.T) {
 }
 
 func TestDialogEscapeAndFocusRestoration(t *testing.T) {
-	open := false
-	tt := ui.NewTester(view(func(c *ui.Context) {
-		if ui.Button(c, "Open dialog").Clicked() {
-			open = true
-		}
-		Dialog(c, &open, DialogProps{Title: "Edit profile", Description: "Your public details"}, func() { ui.Button(c, "Save profile") })
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(view(func() {
+		// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Open dialog").OnClick(func() {
+			open.Set(true)
+		})
+		Dialog(open, DialogProps{Title: "Edit profile", Description: "Your public details"}, func() { ui.Button("Save profile") })
 	}), 640, 480)
 	if err := tt.Click("Open dialog"); err != nil {
 		t.Fatal(err)
@@ -83,7 +82,7 @@ func TestDialogEscapeAndFocusRestoration(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if open {
+	if open.Get() {
 		t.Fatal("Escape did not close")
 	}
 	tt.Advance(time.Second)
@@ -96,32 +95,32 @@ func TestDialogEscapeAndFocusRestoration(t *testing.T) {
 }
 
 func TestAlertDialogRequiresExplicitResponse(t *testing.T) {
-	open := true
-	tt := ui.NewTester(view(func(c *ui.Context) {
-		AlertDialog(c, &open, AlertDialogProps{Title: "Delete account?", Description: "This cannot be undone", ActionLabel: "Delete"})
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(view(func() {
+		AlertDialog(open, AlertDialogProps{Title: "Delete account?", Description: "This cannot be undone", ActionLabel: "Delete"})
 	}), 640, 480)
 	tt.Advance(time.Second)
 	if _, ok := tt.AccessByRole(ui.RoleAlertDialog, "Delete account?"); !ok {
 		t.Fatal("missing alert-dialog role")
 	}
-	tt.ClickAt(3, 3)
-	if !open {
+	tt.ClickAt(ui.Point{X: 3, Y: 3})
+	if !open.Get() {
 		t.Fatal("backdrop dismissed alert dialog")
 	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if open {
+	if open.Get() {
 		t.Fatal("Cancel did not close alert dialog")
 	}
 }
 
 func TestCommandFiltersKeywordsAndSkipsDisabled(t *testing.T) {
-	query, chosen := "", ""
-	tt := ui.NewTester(view(func(c *ui.Context) {
-		if key := Command(c, &query, CommandProps{Width: 360, AutoFocus: true, Items: []CommandItem{{Value: "locked", Label: "Print locked", Disabled: true}, {Value: "print", Label: "Print document", Keywords: []string{"paper"}}, {Value: "settings", Label: "Settings"}}}); key != "" {
-			chosen = key
-		}
+	query, chosen := ui.NewSignal(""), ""
+	tt := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			chosen = item.Value
+		}, Width: 360, AutoFocus: true, Items: []CommandItem{{Value: "locked", Label: "Print locked", Disabled: true}, {Value: "print", Label: "Print document", Keywords: []string{"paper"}}, {Value: "settings", Label: "Settings"}}})
 	}), 480, 400)
 	tt.Type("paper")
 	if !tt.HasText("Print document") || tt.HasText("Settings") {
@@ -140,11 +139,11 @@ func TestCommandFiltersKeywordsAndSkipsDisabled(t *testing.T) {
 
 func TestToastActionAndClose(t *testing.T) {
 	undo := false
-	tt := ui.NewTester(view(func(c *ui.Context) {
-		if ui.Button(c, "Notify").Clicked() {
-			Toast(c, ui.Toast{Title: "Deleted", Action: "Undo", OnAction: func() { undo = true }, Timeout: -1})
-		}
-		Toaster(c)
+	tt := ui.NewTester(view(func() {
+		ui.Button("Notify").OnClick(func() {
+			Toast(ui.Toast{Title: "Deleted", Action: "Undo", OnAction: func() { undo = true }, Timeout: -1})
+		})
+		Toaster()
 	}), 640, 480)
 	if err := tt.Click("Notify"); err != nil {
 		t.Fatal(err)

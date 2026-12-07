@@ -7,28 +7,32 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/fonts"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type calendarCompositionPreviewState struct {
 	sourceRecipePicker
-	drafts map[string]*calendarRecipeDraft
+	drafts     map[string]*calendarRecipeDraft
+	popupMount uint64
 }
 
 type calendarRecipeDraft struct {
-	date, month time.Time
-	rangeValue  display.DateRange
-	multiple    []time.Time
-	times       [2]time.Time
-	seconds     [2]float64
+	date, month *ui.Signal[time.Time]
+	rangeValue  *ui.Signal[display.DateRange]
+	multiple    *ui.Signal[[]time.Time]
+	times       [2]*ui.Signal[time.Time]
+	seconds     [2]*ui.Signal[float64]
 	bookedMonth time.Time
-	open        bool
+	open        *ui.Signal[bool]
+	popupKey    string
 }
 
 var calendarCompositionRecipes = []control.Option{
@@ -61,11 +65,12 @@ var calendarCompositionRecipes = []control.Option{
 	{Value: "create-popover", Label: "Create: Calendar in Popover"},
 }
 
-func (p *calendarCompositionPreviewState) draft(c *ui.Context) *calendarRecipeDraft {
+func (p *calendarCompositionPreviewState) draft() *calendarRecipeDraft {
+	c := ui.Current()
 	if p.drafts == nil {
 		p.drafts = map[string]*calendarRecipeDraft{}
 	}
-	if draft := p.drafts[p.recipe]; draft != nil {
+	if draft := p.drafts[signalField(&p.recipe).Get()]; draft != nil {
 		return draft
 	}
 	now := c.Now().In(time.Local)
@@ -75,13 +80,13 @@ func (p *calendarCompositionPreviewState) draft(c *ui.Context) *calendarRecipeDr
 	}
 	setRange := func(month time.Month, day, distance int) {
 		from := date(month, day)
-		draft.rangeValue = display.DateRange{From: from, To: from.AddDate(0, 0, distance)}
+		signalField(&draft.rangeValue).Set(display.DateRange{From: from, To: from.AddDate(0, 0, distance)})
 	}
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "demo", "usage", "rtl":
-		draft.date = now
+		signalField(&draft.date).Set(now)
 	case "persian":
-		draft.date = time.Date(2025, time.June, 12, 0, 0, 0, 0, now.Location())
+		signalField(&draft.date).Set(time.Date(2025, time.June, 12, 0, 0, 0, 0, now.Location()))
 	case "range", "create-range":
 		setRange(time.January, 12, 30)
 	case "create-range-months":
@@ -91,51 +96,60 @@ func (p *calendarCompositionPreviewState) draft(c *ui.Context) *calendarRecipeDr
 	case "rates", "create-rates":
 		setRange(time.December, 8, 10)
 	case "presets", "create-presets":
-		draft.date, draft.month = date(time.February, 12), date(now.Month(), 1)
+		{
+			next0, next1 := date(time.February, 12), date(now.Month(), 1)
+			signalField(&draft.date).Set(next0)
+			signalField(&draft.month).Set(next1)
+		}
 	case "time", "create-time", "create-single":
-		draft.date = date(now.Month(), 12)
-		draft.times = [2]time.Time{
-			time.Date(now.Year(), now.Month(), 12, 10, 30, 0, 0, now.Location()),
-			time.Date(now.Year(), now.Month(), 12, 12, 30, 0, 0, now.Location()),
+		signalField(&draft.date).Set(date(now.Month(), 12))
+		draft.times = [2]*ui.Signal[time.Time]{
+			ui.NewSignal(time.Time(time.Date(now.Year(), now.Month(), 12, 10, 30, 0, 0, now.Location()))),
+			ui.NewSignal(time.Time(time.Date(now.Year(), now.Month(), 12, 12, 30, 0, 0, now.Location()))),
 		}
 	case "booked":
-		draft.date, draft.bookedMonth = date(time.January, 6), date(time.January, 1)
+		{
+			next0, next1 := date(time.January, 6), date(time.January, 1)
+			signalField(&draft.date).Set(next0)
+			draft.bookedMonth = next1
+		}
 	case "create-booked":
-		draft.date, draft.bookedMonth = date(time.February, 3), date(time.February, 1)
+		{
+			next0, next1 := date(time.February, 3), date(time.February, 1)
+			signalField(&draft.date).Set(next0)
+			draft.bookedMonth = next1
+		}
 	case "weeks":
-		draft.date = date(time.January, 12)
+		signalField(&draft.date).Set(date(time.January, 12))
 	case "create-weeks":
-		draft.date = date(time.February, 3)
+		signalField(&draft.date).Set(date(time.February, 3))
 	}
-	p.drafts[p.recipe] = draft
+	p.drafts[p.recipe.Get()] = draft
 	return draft
 }
 
-func (p *calendarCompositionPreviewState) view(c *ui.Context, host *desktop.Host, parent *mygo.Window, native bool) {
+func (p *calendarCompositionPreviewState) view(host *desktop.Host, native bool) {
 	if p.native != native && host != nil {
-		for key, draft := range p.drafts {
-			if draft.open {
-				host.Close("source-calendar-" + key)
-				draft.open = false
+		for _, draft := range p.drafts {
+			if signalField(&draft.open).Get() {
+				host.Close(draft.popupKey)
+				signalField(&draft.open).Set(false)
 			}
 		}
 	}
-	p.sourceRecipePicker.view(c, host, native, "source-calendar", "Calendar compositions", "Calendar configuration", "Calendar language", calendarCompositionRecipes,
-		func(child *ui.Context) {
-			body := ui.Column(child).FillWidth().MinWidth(0).AlignItems(ui.Center)
-			width := ui.Local(body, "source-calendar-width", func() float32 { return 0 })
-			body.Draw(func(_ *ui.Painter, r ui.Rect) {
-				if *width != r.W {
-					*width = r.W
-					child.Invalidate()
+	p.sourceRecipePicker.view(host, native, "source-calendar", "Calendar compositions", "Calendar configuration", "Calendar language", calendarCompositionRecipes,
+		func() {
+			window := ui.Current().Size()
+			body := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center))
+			size := body.Size()
+			available := func() float32 {
+				limit := max(1, window.Get().Width-34)
+				if width := size.Get().Width; width > 0 {
+					return min(width, limit)
 				}
-			})
-			available := *width
-			if available <= 0 {
-				window, _ := child.Size()
-				available = max(1, window-34)
+				return limit
 			}
-			body.Children(func() { p.draw(child, host, parent, p.draft(child), available) })
+			body.Children(func() { p.draw(host, p.draft(), available) })
 		})
 }
 
@@ -146,25 +160,27 @@ func calendarSourceRate(date time.Time) string {
 	return "$100"
 }
 
-func (p *calendarCompositionPreviewState) calendarProps(c *ui.Context, d *calendarRecipeDraft, width float32) display.CalendarProps {
-	props := display.CalendarProps{Label: tr(c, "Source calendar"), Location: time.Local, Month: &d.month, Browse: true, AlignSelf: ui.Center, WeekBoundaryKeys: true}
+func (p *calendarCompositionPreviewState) calendarProps(d *calendarRecipeDraft, width func() float32) display.CalendarProps {
+	c := ui.Current()
+	props := display.CalendarProps{Label: tr("Source calendar"), Location: time.Local, Month: signalField(&d.month), Browse: true, AlignSelf: s.Center, WeekBoundaryKeys: true}
 	if p.native {
-		props.CaptionSelect = func(ctx *ui.Context, choice *string, options control.SelectProps) ui.Element {
-			return control.NativeSelect(ctx, choice, options)
+		props.CaptionSelect = func(choice *ui.Signal[string], options control.SelectProps) ui.Element {
+			return control.NativeSelect(choice, options)
 		}
 	}
-	size, columns := display.CalendarCellSize(c), float32(7)
-	switch p.recipe {
+	size, columns := display.CalendarCellSize(), float32(7)
+	recipe := p.recipe.Peek()
+	switch recipe {
 	case "caption", "create-single", "create-date-dropdowns":
 		props.Caption = display.CalendarCaptionDropdown
 	case "rtl":
-		props.Locale = map[string]string{"ar": "ar-SA", "he": "he-IL", "en": "en-US"}[p.language]
+		props.Locale = map[string]string{"ar": "ar-SA", "he": "he-IL", "en": "en-US"}[signalField(&p.language).Get()]
 		props.Caption, size = display.CalendarCaptionDropdown, 36
 	case "persian":
 		props.System, props.Locale = display.CalendarPersian, "fa-IR"
 	case "range", "create-range", "create-date-range":
 		props.NumberOfMonths = 2
-		if p.recipe == "create-range" {
+		if recipe == "create-range" {
 			now := c.Now().In(time.Local)
 			first := time.Date(1900, 1, 1, 0, 0, 0, 0, time.Local)
 			props.Disabled = func(day time.Time) bool { return day.Before(first) || day.After(now) }
@@ -179,205 +195,246 @@ func (p *calendarCompositionPreviewState) calendarProps(c *ui.Context, d *calend
 		props.Disabled = func(day time.Time) bool {
 			return day.Year() == d.bookedMonth.Year() && day.Month() == d.bookedMonth.Month() && day.Day() >= 12 && day.Day() <= 26
 		}
-		booked := tr(c, "Booked")
+		booked := tr("Booked")
 		props.DayDescription = func(day display.CalendarDay) string {
 			if day.Disabled {
 				return booked
 			}
 			return ""
 		}
-		props.DayContent = func(child *ui.Context, day display.CalendarDay) {
-			text := ui.Text(child, i18n.FormatNumber(child.Locale(), day.Date.Day(), i18n.NumberOptions{Integer: true}))
+		props.DayContent = func(day display.CalendarDay) {
+			child := ui.Current()
+			text := ui.Text(i18n.FormatNumber(child.Locale(), day.Date.Day(), i18n.NumberOptions{Integer: true}))
 			if day.Disabled {
-				text.Strikethrough()
+				text.Style(s.Strikethrough(true))
 			}
 		}
 	case "rates", "create-rates":
 		props.Caption, size = display.CalendarCaptionDropdown, 40
-		if windowWidth, _ := c.Size(); windowWidth >= 768 {
-			size = 48
-		}
-		rateLabel := tr(c, "Nightly rate %s")
+		rateLabel := tr("Nightly rate %s")
 		props.DayDescription = func(day display.CalendarDay) string {
 			if day.Outside {
 				return ""
 			}
 			return fmt.Sprintf(rateLabel, calendarSourceRate(day.Date))
 		}
-		props.DayContent = func(child *ui.Context, day display.CalendarDay) {
-			ui.Column(child).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(child, i18n.FormatNumber(child.Locale(), day.Date.Day(), i18n.NumberOptions{Integer: true})).FontSize(13)
+		props.DayContent = func(day display.CalendarDay) {
+			child := ui.Current()
+			ui.Column().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(i18n.FormatNumber(child.Locale(), day.Date.Day(), i18n.NumberOptions{Integer: true})).Style(s.FontSize(13))
 				if !day.Outside {
-					ui.Text(child, calendarSourceRate(day.Date)).FontSize(9).Opacity(.8).SingleLine()
+					ui.Text(calendarSourceRate(day.Date)).Style(s.FontSize(9), s.Opacity(.8), s.SingleLine(true))
 				}
 			})
 		}
 	}
-	props.CellSize = min(size, max(8, float32(math.Floor(float64((width-26)/columns)))))
+	window := c.Size()
+	props.CellSizeSource = func() float32 {
+		preferred := size
+		if (recipe == "rates" || recipe == "create-rates") && window.Get().Width >= 768 {
+			preferred = 48
+		}
+		return min(preferred, max(8, float32(math.Floor(float64((width()-26)/columns)))))
+	}
 	if n := props.NumberOfMonths; n > 1 {
-		props.VerticalMonths = width < 26+float32(n)*7*props.CellSize+float32(n-1)*16
+		props.VerticalMonthsSource = func() bool { return width() < 26+float32(n)*7*props.CellSizeSource()+float32(n-1)*16 }
 	}
 	return props
 }
 
-func (p *calendarCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, parent *mygo.Window, d *calendarRecipeDraft, width float32) {
-	props := p.calendarProps(c, d, width)
-	switch p.recipe {
+func (p *calendarCompositionPreviewState) draw(h *desktop.Host, d *calendarRecipeDraft, width func() float32) {
+	props := p.calendarProps(d, width)
+	switch signalField(&p.recipe).Get() {
 	case "range", "create-range", "create-range-months", "rates", "create-rates":
-		display.CalendarRange(c, &d.rangeValue, props)
+		display.CalendarRange(signalField(&d.rangeValue), props)
 	case "create-multiple":
-		display.CalendarMultiple(c, &d.multiple, props)
+		display.CalendarMultiple(signalField(&d.multiple), props)
 	case "presets", "create-presets":
-		p.presets(c, d, width)
+		p.presets(d, width)
 	case "time", "create-time":
-		p.timeInputs(c, d, width)
+		p.timeInputs(d, width)
 	case "create-date", "create-date-dropdowns", "create-date-range", "create-popover":
-		p.popup(c, h, parent, d, width)
+		p.popup(h, d, width)
 	case "create-card":
-		display.CardWith(c, display.CardProps{Label: tr(c, "Calendar in Card"), Size: display.CardSmall}, display.CardSlots{Content: func(child *ui.Context) {
-			display.CalendarWith(child, &d.date, p.calendarProps(child, d, width-34)).Border(0, ui.Transparent).Background(ui.Transparent)
+		display.CardWith(display.CardProps{Label: tr("Calendar in Card"), Size: display.CardSmall}, display.CardSlots{Content: func() {
+			display.CalendarWith(signalField(&d.date), p.calendarProps(d, func() float32 { return width() - 34 })).Style(s.BorderWidth(0), s.BorderColor(s.Transparent), s.Background(s.Transparent))
 		}})
 	case "persian":
 		font := fonts.Vazirmatn()
-		roles := theme.FontsOf(c)
+		roles := theme.FontsOf()
 		if err := font.Register(); err == nil {
 			roles.Body = font.Family()
 		}
-		theme.FontScope(c, roles).Column().Children(func() { display.CalendarWith(c, &d.date, props) })
+		theme.FontScope(roles).Style(s.Direction(s.Vertical)).Children(func() { display.CalendarWith(signalField(&d.date), props) })
 	default:
-		display.CalendarWith(c, &d.date, props)
+		display.CalendarWith(signalField(&d.date), props)
 	}
 }
 
-func (p *calendarCompositionPreviewState) presets(c *ui.Context, d *calendarRecipeDraft, width float32) {
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Calendar presets")}, display.CardSlots{
-		Content: func(child *ui.Context) {
-			display.CalendarWith(child, &d.date, p.calendarProps(child, d, min(width, 320)-34)).Border(0, ui.Transparent).Background(ui.Transparent)
-		}, Footer: func(child *ui.Context) {
-			ui.Row(child).FillWidth().Wrap().Gap(8).Children(func() {
+func (p *calendarCompositionPreviewState) presets(d *calendarRecipeDraft, width func() float32) {
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Calendar presets")}, display.CardSlots{
+		Content: func() {
+			display.CalendarWith(signalField(&d.date), p.calendarProps(d, func() float32 { return min(width(), 320) - 34 })).Style(s.BorderWidth(0), s.BorderColor(s.Transparent), s.Background(s.Transparent))
+		}, Footer: func() {
+			child := ui.Current()
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				for _, preset := range []struct {
 					label string
 					days  int
 				}{{"Today", 0}, {"Tomorrow", 1}, {"In 3 days", 3}, {"In a week", 7}, {"In 2 weeks", 14}} {
-					if control.Button(child.Key(preset.days), tr(child, preset.label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Grow(1).Clicked() {
-						d.date = child.Now().In(time.Local).AddDate(0, 0, preset.days)
-						d.month = time.Date(d.date.Year(), d.date.Month(), 1, 0, 0, 0, 0, d.date.Location())
-					}
+					control.Button(tr(preset.label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Key(preset.days).Style(s.Grow(1)).OnClick(func() {
+						signalField(&d.date).Set(child.Now().In(time.Local).AddDate(0, 0, preset.days))
+						signalField(&d.month).Set(time.Date(signalField(&d.date).Get().Year(), signalField(&d.date).Get().Month(), 1, 0, 0, 0, 0, signalField(&d.date).Get().Location()))
+					})
 				}
 			})
 		},
-	}).MinWidth(0).MaxWidth(min(width, 320))
+	}).Style(s.MinWidth(0), s.MaxWidth(func() float32 { return min(width(), 320) }))
 }
 
-func (p *calendarCompositionPreviewState) timeInputs(c *ui.Context, d *calendarRecipeDraft, width float32) {
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Calendar with time")}, display.CardSlots{
-		Content: func(child *ui.Context) {
-			display.CalendarWith(child, &d.date, p.calendarProps(child, d, width-34)).Border(0, ui.Transparent).Background(ui.Transparent)
-		}, Footer: func(child *ui.Context) {
-			ui.Column(child).FillWidth().MinWidth(0).Gap(12).Children(func() {
+func (p *calendarCompositionPreviewState) timeInputs(d *calendarRecipeDraft, width func() float32) {
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Calendar with time")}, display.CardSlots{
+		Content: func() {
+			display.CalendarWith(signalField(&d.date), p.calendarProps(d, func() float32 { return min(width(), 320) - 34 })).Style(s.BorderWidth(0), s.BorderColor(s.Transparent), s.Background(s.Transparent))
+		}, Footer: func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
 				for i, heading := range []string{"Start Time", "End Time"} {
-					label := tr(child, heading)
-					control.Label(child, label)
-					previewTimeWithSeconds(child.Key(i), &d.times[i], &d.seconds[i], label)
+					label := tr(heading)
+					control.Label(label)
+					previewTimeWithSeconds(signalField(&d.times[i]), signalField(&d.seconds[i]), label)
 				}
 			})
 		},
-	}).MinWidth(0).MaxWidth(min(width, 320))
+	}).Style(s.MinWidth(0), s.MaxWidth(func() float32 { return min(width(), 320) }))
 }
 
-func previewTimeWithSeconds(c *ui.Context, clock *time.Time, seconds *float64, label string) {
-	ui.Row(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-		control.TimeInput(c, clock, control.TimeInputProps{Label: label}).Grow(1).MinWidth(0)
+func previewTimeWithSeconds(clock *ui.Signal[time.Time], seconds *ui.Signal[float64], label string) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
+		control.TimeInput(clock, control.TimeInputProps{Label: label}).Style(s.Grow(1), s.MinWidth(0))
 		lo, hi := float64(0), float64(59)
-		control.InputGroup(c, control.InputGroupProps{Suffix: "s"}, func() ui.Element {
-			return control.NumberInput(c, seconds, control.NumberInputProps{Label: trf(c, "%s seconds", label), Min: &lo, Max: &hi,
-				OnChange: func(value float64) { *seconds = math.Trunc(value) }})
-		}).Width(76)
+		control.InputGroup(control.InputGroupProps{Suffix: "s"}, func() ui.Element {
+			return control.NumberInput(seconds, control.NumberInputProps{Label: trf("%s seconds", label), Min: &lo, Max: &hi,
+				OnChange: func(value float64) { seconds.Set(math.Trunc(value)) }})
+		}).Style(s.Width(76))
 	})
 }
 
-func (p *calendarCompositionPreviewState) popup(c *ui.Context, h *desktop.Host, parent *mygo.Window, d *calendarRecipeDraft, width float32) {
-	key := "source-calendar-" + p.recipe
-	caption, label, icon := tr(c, "Pick a date"), tr(c, "Date"), outlined.CalendarToday()
-	if !d.date.IsZero() {
-		caption = i18n.FormatDate(c.Locale(), d.date, i18n.DateOptions{Skeleton: "yMMMMd"})
-	}
-	if p.recipe == "create-popover" {
-		caption, label = tr(c, "Open Calendar"), tr(c, "Open Calendar")
-	} else if p.recipe == "create-date-dropdowns" {
-		icon = outlined.ExpandMore()
-	} else if p.recipe == "create-date-range" {
-		label = tr(c, "Date Picker Range")
-		r := d.rangeValue
-		if !r.To.IsZero() {
-			caption = i18n.FormatDateRange(c.Locale(), r.From, r.To, i18n.DateOptions{Skeleton: "yMMMd"})
-		} else if !r.From.IsZero() {
-			caption = i18n.FormatDate(c.Locale(), r.From, i18n.DateOptions{Skeleton: "yMMMd"})
+func (p *calendarCompositionPreviewState) popup(h *desktop.Host, d *calendarRecipeDraft, width func() float32) {
+	window := ui.Current()
+	recipe := p.recipe.Peek()
+	p.popupMount++
+	key := fmt.Sprintf("source-calendar-%s-%d", recipe, p.popupMount)
+	d.popupKey = key
+	date, selectedRange := signalField(&d.date), signalField(&d.rangeValue)
+	open := signalField(&d.open)
+	ui.OnCleanup(func() {
+		if d.popupKey == key {
+			d.popupKey = ""
+			open.Set(false)
 		}
+	})
+	placeholder, label, icon := tr("Pick a date"), tr("Date"), outlined.CalendarToday()
+	if recipe == "create-popover" {
+		placeholder, label = tr("Open Calendar"), tr("Open Calendar")
+	} else if recipe == "create-date-dropdowns" {
+		icon = outlined.ExpandMore()
+	} else if recipe == "create-date-range" {
+		label = tr("Date Picker Range")
 	}
-	button := control.ButtonProps{Label: label, Variant: control.Outline, Icon: icon}
-	var anchor ui.Element
-	if p.recipe == "create-popover" {
-		anchor = control.Button(c, caption, button).MaxWidth(width)
-	} else {
-		ui.Column(c).Width(min(width, 288)).MinWidth(0).Gap(6).Children(func() {
-			heading := control.Label(c, label)
-			trailing := p.recipe == "create-date-dropdowns"
-			if trailing {
-				button.Icon = nil
+	caption := func() string {
+		locale := window.Locale()
+		switch recipe {
+		case "create-date-range":
+			current := selectedRange.Get()
+			if !current.To.IsZero() {
+				return i18n.FormatDateRange(locale, current.From, current.To, i18n.DateOptions{Skeleton: "yMMMd"})
 			}
-			anchor = control.Button(c, caption, button).FillWidth().Justify(ui.Start).LabelledBy(heading)
+			if !current.From.IsZero() {
+				return i18n.FormatDate(locale, current.From, i18n.DateOptions{Skeleton: "yMMMd"})
+			}
+		case "create-popover":
+		default:
+			if value := date.Get(); !value.IsZero() {
+				return i18n.FormatDate(locale, value, i18n.DateOptions{Skeleton: "yMMMMd"})
+			}
+		}
+		return placeholder
+	}
+	trailing := recipe == "create-date-dropdowns"
+	button := control.ButtonProps{Label: label, Variant: control.Outline, Icon: icon}
+	if trailing {
+		button.Icon = nil
+	}
+	makeAnchor := func() ui.Element {
+		anchor := control.StyleButton(ui.ButtonBase(), "", button)
+		return anchor.Children(func() {
+			ui.Text(caption).Style(s.SingleLine(true), s.MinWidth(0)).AccessHidden(true)
 			if trailing {
-				anchor.Children(func() {
-					ui.Box(c).Grow(1)
-					ui.Icon(c, icon).Size(16, 16).AccessHidden(true)
-				})
+				ui.Box().Style(s.Grow(1))
+				ui.Icon(icon).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 			}
 		})
 	}
-	if h == nil && !anchor.Clicked() {
+	var anchor ui.Element
+	if recipe == "create-popover" {
+		anchor = makeAnchor().Style(s.MaxWidth(width))
+	} else {
+		ui.Column().Style(s.Width(func() float32 { return min(width(), 288) }), s.MinWidth(0), s.Gap(6)).Children(func() {
+			heading := control.Label(label)
+			anchor = makeAnchor().Style(s.Width(s.Fill), s.Justify(s.Start)).LabelledBy(heading)
+		})
+	}
+	settings := p.calendarProps(d, width)
+	popupSize := func() (int, int) {
+		cell := settings.CellSizeSource()
+		popupWidth, popupHeight := 36+int(7*cell), 344
+		if recipe == "create-date-dropdowns" {
+			popupHeight += 56
+		}
+		if settings.NumberOfMonths > 1 {
+			if settings.VerticalMonthsSource() {
+				popupHeight = 680
+			} else {
+				popupWidth = 58 + int(14*cell)
+			}
+		}
+		return popupWidth, popupHeight
+	}
+	if h == nil {
+		h = desktop.HostOf()
+	}
+	content := func() {
+		clear := s.Of(s.BorderWidth(0), s.BorderColor(s.Transparent), s.Background(s.Transparent))
+		if recipe == "create-date-range" {
+			display.CalendarRange(selectedRange, settings).Style(clear)
+			return
+		}
+		display.CalendarWith(date, settings).Style(clear)
+		if recipe == "create-date-dropdowns" {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8)).Children(func() {
+				control.Button(tr("Done"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Style(s.Width(s.Fill)).OnClick(func() {
+					if h != nil {
+						h.Close(key)
+					} else {
+						open.Set(false)
+						anchor.Focus()
+					}
+				})
+			})
+		}
+	}
+	popupWidth, popupHeight := popupSize()
+	if h == nil {
+		overlay.InWindowPopover(anchor, open, overlay.PopoverProps{Width: float32(popupWidth)}, content)
 		return
 	}
 	build := desktop.Popover
 	if p.native {
 		build = desktop.NativePopover
 	}
-	recipe := p.recipe
-	settings := p.calendarProps(c, d, width)
-	popupWidth, popupHeight := 36+int(7*settings.CellSize), 344
-	if recipe == "create-date-dropdowns" {
-		popupHeight += 56
-	}
-	if settings.NumberOfMonths > 1 {
-		if settings.VerticalMonths {
-			popupHeight = 680
-		} else {
-			popupWidth = 58 + int(14*settings.CellSize)
-		}
-	}
 	zero := float32(0)
-	if err := build(c, h, key, anchor, &d.open, desktop.PopoverProps{Label: label, Width: popupWidth, Height: popupHeight, FitContent: true,
-		Placement: mygo.PlacementBottomStart, ContentPadding: &zero, Revision: uint64(popupWidth)}, func(child *ui.Context) {
-		if recipe == "create-date-range" {
-			calendar := display.CalendarRange(child, &d.rangeValue, settings).Border(0, ui.Transparent).Background(ui.Transparent)
-			if calendar.Changed() && parent != nil {
-				parent.Invalidate()
-			}
-			return
-		}
-		calendar := display.CalendarWith(child, &d.date, settings).Border(0, ui.Transparent).Background(ui.Transparent)
-		if calendar.Changed() && parent != nil {
-			parent.Invalidate()
-		}
-		if recipe == "create-date-dropdowns" {
-			ui.Row(child).FillWidth().Padding(8).Children(func() {
-				if control.Button(child, tr(child, "Done"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).FillWidth().Clicked() {
-					d.open = false
-					h.Close(key)
-				}
-			})
-		}
-	}); err != nil {
+	if err := build(h, key, anchor, open, desktop.PopoverProps{Label: label, Width: popupWidth, Height: popupHeight, Size: popupSize,
+		FitContent: true, Placement: mygo.PlacementBottomStart, ContentPadding: &zero}, content); err != nil {
 		p.popupError = err.Error()
 	}
 }

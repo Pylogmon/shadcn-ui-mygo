@@ -2,20 +2,22 @@ package control
 
 import (
 	"image/color"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestInputUsesExactVegaHeightAndRowWidth(t *testing.T) {
-	value := ""
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(20).LineHeight(2).Children(func() {
-			ui.Row(c).Width(300).Children(func() { Input(c, &value, InputProps{Label: "Full field"}) })
+	value := ui.NewSignal("")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(20), style.LineHeight(2)).Children(func() {
+			ui.Row().Style(style.Width(300)).Children(func() { Input(value, InputProps{Label: "Full field"}) })
 		})
 	}, 800, 300)
 	field, ok := r.AccessByRole(ui.RoleTextField, "Full field")
@@ -25,61 +27,61 @@ func TestInputUsesExactVegaHeightAndRowWidth(t *testing.T) {
 }
 
 func TestInputNativeLengthSelectionPasteUndoAndCallbacks(t *testing.T) {
-	value := ""
+	value := ui.NewSignal("")
 	var changes, submissions []string
-	r := tester(func(c *ui.Context) {
-		Input(c, &value, InputProps{Label: "Limited", AutoFocus: true, MaxLength: 4,
+	r := tester(func() {
+		Input(value, InputProps{Label: "Limited", AutoFocus: true, MaxLength: 4,
 			OnChange: func(s string) { changes = append(changes, s) }, OnSubmit: func(s string) { submissions = append(submissions, s) }})
 	})
 	r.Type("a😀b")
-	if value != "a😀b" {
-		t.Fatalf("native UTF-16 length limit split a scalar: %q", value)
+	if value.Get() != "a😀b" {
+		t.Fatalf("native UTF-16 length limit split a scalar: %q", value.Get())
 	}
 	before := len(changes)
 	r.Type("c")
-	if value != "a😀b" || len(changes) != before {
+	if value.Get() != "a😀b" || len(changes) != before {
 		t.Fatal("rejected edit changed value or fired a duplicate callback")
 	}
 	r.Key(ui.Shift, ui.KeyLeft)
 	r.SetClipboard("CD")
 	r.Key(ui.Cmd, ui.KeyV)
-	if value != "a😀C" {
-		t.Fatalf("paste did not honor room left by native selection: %q", value)
+	if value.Get() != "a😀C" {
+		t.Fatalf("paste did not honor room left by native selection: %q", value.Get())
 	}
 	r.Key(ui.Cmd, ui.KeyZ)
-	if value != "a😀b" {
-		t.Fatalf("native undo did not restore selection replacement: %q", value)
+	if value.Get() != "a😀b" {
+		t.Fatalf("native undo did not restore selection replacement: %q", value.Get())
 	}
 	r.Key(0, ui.KeyEnter)
 	if !slices.Equal(submissions, []string{"a😀b"}) {
 		t.Fatalf("submit callback = %v", submissions)
 	}
 	before = len(changes)
-	value = "application-owned value longer than four units"
+	value.Set("application-owned value longer than four units")
 	r.Frame()
-	if len(changes) != before || value != "application-owned value longer than four units" {
+	if len(changes) != before || value.Get() != "application-owned value longer than four units" {
 		t.Fatal("app replacement was truncated or reported as a native edit")
 	}
 }
 
 func TestInputCompositionDoesNotSubmitUntilNativeCommit(t *testing.T) {
-	value, submitted, changed := "", 0, 0
-	r := tester(func(c *ui.Context) {
-		Input(c, &value, InputProps{Label: "Composing", AutoFocus: true, MaxLength: 4,
+	value, submitted, changed := ui.NewSignal(""), 0, 0
+	r := tester(func() {
+		Input(value, InputProps{Label: "Composing", AutoFocus: true, MaxLength: 4,
 			OnChange: func(string) { changed++ }, OnSubmit: func(string) { submitted++ }})
 	})
 	r.Compose("你好", 2)
-	if value != "" || submitted != 0 || changed != 0 {
-		t.Fatalf("marked text escaped into committed state or submitted early: value=%q submit=%d changes=%d", value, submitted, changed)
+	if value.Get() != "" || submitted != 0 || changed != 0 {
+		t.Fatalf("marked text escaped into committed state or submitted early: value=%q submit=%d changes=%d", value.Get(), submitted, changed)
 	}
 	// MyGo's Tester gives this key to the input method. Type supplies the commit.
 	r.Key(0, ui.KeyEnter)
-	if value != "" || changed != 0 || submitted != 0 {
-		t.Fatalf("candidate key reached the editor: value=%q changes=%d submissions=%d", value, changed, submitted)
+	if value.Get() != "" || changed != 0 || submitted != 0 {
+		t.Fatalf("candidate key reached the editor: value=%q changes=%d submissions=%d", value.Get(), changed, submitted)
 	}
 	r.Type("你好")
-	if value != "你好" || changed != 1 || submitted != 0 {
-		t.Fatalf("native candidate commit = %q changes=%d submissions=%d", value, changed, submitted)
+	if value.Get() != "你好" || changed != 1 || submitted != 0 {
+		t.Fatalf("native candidate commit = %q changes=%d submissions=%d", value.Get(), changed, submitted)
 	}
 	r.Key(0, ui.KeyEnter)
 	if submitted != 1 {
@@ -87,38 +89,52 @@ func TestInputCompositionDoesNotSubmitUntilNativeCommit(t *testing.T) {
 	}
 }
 
-func TestInputTraitsUseNativeReturnFocusAndKeepIMEPrivate(t *testing.T) {
-	var email, skipped, notes string
-	returnKey := ui.ReturnNext
+func TestInputTraitsExposeNativeReturnHintsAndKeepIMEPrivate(t *testing.T) {
+	var (
+		email   *ui.Signal[string] = ui.NewSignal("")
+		skipped *ui.Signal[string] = ui.NewSignal("")
+		notes   *ui.Signal[string] = ui.NewSignal("")
+	)
+	returnKey := ui.NewSignal(ui.ReturnNext)
 	var submitted []string
-	r := tester(func(c *ui.Context) {
-		Input(c, &email, InputProps{
+	r := tester(func() {
+		Input(email, InputProps{
 			Label: "Email", Search: true, AutoFocus: true,
-			Traits:   TextInputTraits{Keyboard: ui.KeyboardEmail, ReturnKey: returnKey, Autofill: ui.AutofillEmail, Capitalize: ui.CapitalizeNone},
+			Traits:   TextInputTraits{Keyboard: ui.KeyboardEmail, ReturnKeySource: returnKey.Get, Autofill: ui.AutofillEmail, Capitalize: ui.CapitalizeNone},
 			OnSubmit: func(value string) { submitted = append(submitted, value) },
 		})
-		Input(c, &skipped, InputProps{Label: "Skipped", Disabled: true})
-		Textarea(c, &notes, TextareaProps{Label: "Notes", Traits: TextInputTraits{ReturnKey: ui.ReturnNext}})
+		Input(skipped, InputProps{Label: "Skipped", Disabled: true})
+		Textarea(notes, TextareaProps{Label: "Notes", Traits: TextInputTraits{ReturnKey: ui.ReturnNext}})
 	})
 	r.Compose("朋友", 2)
 	r.Key(0, ui.KeyEnter)
-	if !r.Focused("Email") || email != "" || len(submitted) != 0 {
-		t.Fatalf("candidate key moved focus or submitted: %q %v", email, submitted)
+	if !r.Focused("Email") || email.Get() != "" || len(submitted) != 0 {
+		t.Fatalf("candidate key moved focus or submitted: %q %v", email.Get(), submitted)
+	}
+	if traits := r.TextInputState().Traits; traits.ReturnKey != ui.ReturnNext || traits.Keyboard != ui.KeyboardEmail {
+		t.Fatalf("incorrect platform input hints: %+v", traits)
 	}
 	r.Type("friend@example.com")
 	r.Key(0, ui.KeyEnter)
-	if !r.Focused("Notes") || !slices.Equal(submitted, []string{"friend@example.com"}) {
-		t.Fatalf("native Next did not submit and advance: focus=%t submits=%v", r.Focused("Notes"), submitted)
+	if !r.Focused("Email") || !slices.Equal(submitted, []string{"friend@example.com"}) {
+		t.Fatalf("hardware Enter did not submit: focus=%t submits=%v", r.Focused("Email"), submitted)
+	}
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Notes") || r.TextInputState().Traits.ReturnKey != ui.ReturnDefault {
+		t.Fatal("Tab did not skip the disabled input and reach the multiline editor")
 	}
 	r.Type("First line")
 	r.Key(0, ui.KeyEnter)
 	r.Type("Second line")
-	if !r.Focused("Notes") || notes != "First line\nSecond line" {
-		t.Fatalf("multiline field lost native newline or focus: %q", notes)
+	if !r.Focused("Notes") || notes.Get() != "First line\nSecond line" {
+		t.Fatalf("multiline field lost native newline or focus: %q", notes.Get())
 	}
-	returnKey = ui.ReturnDone
+	returnKey.Set(ui.ReturnDone)
 	r.Frame()
 	r.Key(ui.Shift, ui.KeyTab)
+	if r.TextInputState().Traits.ReturnKey != ui.ReturnDone {
+		t.Fatal("changed return hint did not reach the native field")
+	}
 	r.Key(0, ui.KeyEnter)
 	if !r.Focused("Email") || !slices.Equal(submitted, []string{"friend@example.com", "friend@example.com"}) {
 		t.Fatalf("changed return trait was stale: focus=%t submits=%v", r.Focused("Email"), submitted)
@@ -126,40 +142,48 @@ func TestInputTraitsUseNativeReturnFocusAndKeepIMEPrivate(t *testing.T) {
 }
 
 func TestInputTraitsReachNumberAndOTPEditors(t *testing.T) {
-	amount, code := 2.5, ""
+	amount, code := ui.NewSignal(2.5), ui.NewSignal("")
 	var submissions []float64
 	var completions []string
-	r := tester(func(c *ui.Context) {
-		NumberInput(c, &amount, NumberInputProps{
+	r := tester(func() {
+		NumberInput(amount, NumberInputProps{
 			Label: "Amount", AutoFocus: true, Traits: TextInputTraits{Keyboard: ui.KeyboardDecimal, ReturnKey: ui.ReturnNext},
 			OnSubmit: func(value float64) { submissions = append(submissions, value) },
 		})
-		InputOTP(c, &code, InputOTPProps{
+		InputOTP(code, InputOTPProps{
 			Label: "Code", Length: 2, Traits: &TextInputTraits{Autofill: ui.AutofillOneTimeCode, ReturnKey: ui.ReturnNext},
 			OnComplete: func(value string) { completions = append(completions, value) },
 		})
-		Button(c, "Continue", ButtonProps{})
+		Button("Continue", ButtonProps{})
 	})
+	if traits := r.TextInputState().Traits; traits.ReturnKey != ui.ReturnNext || traits.Keyboard != ui.KeyboardDecimal {
+		t.Fatalf("numeric field lost its keyboard or return hints: %+v", traits)
+	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("-12.5")
 	r.Key(0, ui.KeyEnter)
-	if !r.Focused("Code") || amount != -12.5 || !slices.Equal(submissions, []float64{-12.5}) {
-		t.Fatalf("numeric editor lost native Next or its signed value: %g %v", amount, submissions)
+	if !r.Focused("Amount") || amount.Get() != -12.5 || !slices.Equal(submissions, []float64{-12.5}) {
+		t.Fatalf("numeric editor lost its signed value or submit: %g %v", amount.Get(), submissions)
+	}
+	r.Key(0, ui.KeyTab)
+	if traits := r.TextInputState().Traits; !r.Focused("Code") || traits.ReturnKey != ui.ReturnNext || traits.Autofill != ui.AutofillOneTimeCode {
+		t.Fatalf("OTP field lost its native keyboard hints: %+v", traits)
 	}
 	r.Type("A7")
 	r.Key(0, ui.KeyEnter)
-	if !r.Focused("Continue") || code != "A7" || !slices.Equal(completions, []string{"A7"}) {
-		t.Fatalf("OTP editor lost native Next or completion: %q %v", code, completions)
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Continue") || code.Get() != "A7" || !slices.Equal(completions, []string{"A7"}) {
+		t.Fatalf("OTP editor lost native completion or Tab order: %q %v", code.Get(), completions)
 	}
 }
 
 func TestInputReadOnlyPasswordSearchAndPastePolicy(t *testing.T) {
-	readOnly, password, search := "Copy me", "fixture-secret", ""
+	readOnly, password, search := ui.NewSignal("Copy me"), ui.NewSignal("fixture-secret"), ui.NewSignal("")
 	readOnlyPaste, pasteCalls := 0, 0
-	r := tester(func(c *ui.Context) {
-		Input(c, &readOnly, InputProps{Label: "Read only", ReadOnly: true, OnPaste: func(string) bool { readOnlyPaste++; return false }})
-		Input(c, &password, InputProps{Label: "Password", Password: true})
-		Input(c, &search, InputProps{Label: "Search files", Search: true, OnPaste: func(text string) bool { pasteCalls++; return strings.HasPrefix(text, "block") }})
+	r := tester(func() {
+		Input(readOnly, InputProps{Label: "Read only", ReadOnly: true, OnPaste: func(string) bool { readOnlyPaste++; return false }})
+		Input(password, InputProps{Label: "Password", Password: true})
+		Input(search, InputProps{Label: "Search files", Search: true, OnPaste: func(text string) bool { pasteCalls++; return strings.HasPrefix(text, "block") }})
 	})
 	click(t, r, "Read only")
 	r.Key(ui.Cmd, ui.KeyA)
@@ -170,7 +194,7 @@ func TestInputReadOnlyPasswordSearchAndPastePolicy(t *testing.T) {
 	r.SetClipboard("replacement")
 	r.Key(ui.Cmd, ui.KeyV)
 	r.Type("x")
-	if readOnly != "Copy me" || readOnlyPaste != 0 {
+	if readOnly.Get() != "Copy me" || readOnlyPaste != 0 {
 		t.Fatal("read-only field accepted edits or paste callbacks")
 	}
 	secure, _ := r.AccessByRole(ui.RoleTextField, "Password")
@@ -191,20 +215,20 @@ func TestInputReadOnlyPasswordSearchAndPastePolicy(t *testing.T) {
 	click(t, r, "Search files")
 	r.SetClipboard("blocked content")
 	r.Command("paste")
-	if search != "" || pasteCalls != 1 {
+	if search.Get() != "" || pasteCalls != 1 {
 		t.Fatal("consumed paste changed native editor contents")
 	}
 	r.SetClipboard("accepted content")
 	r.Command("paste")
-	if search != "accepted content" || pasteCalls != 2 {
+	if search.Get() != "accepted content" || pasteCalls != 2 {
 		t.Fatal("allowed native paste did not insert")
 	}
 }
 
 func TestInputNativeTextKeyCanConsumeEnterWithoutSubmitting(t *testing.T) {
-	value, submitted := "draft", 0
-	r := tester(func(c *ui.Context) {
-		Input(c, &value, InputProps{Label: "Command editor", AutoFocus: true, OnSubmit: func(string) { submitted++ }, OnTextKey: func(key ui.TextKey) bool {
+	value, submitted := ui.NewSignal("draft"), 0
+	r := tester(func() {
+		Input(value, InputProps{Label: "Command editor", AutoFocus: true, OnSubmit: func(string) { submitted++ }, OnTextKey: func(key ui.TextKey) bool {
 			if key.Key == ui.KeyEnter && key.Mods == 0 {
 				key.SetText(strings.ToUpper(key.Text()))
 				return true
@@ -213,24 +237,24 @@ func TestInputNativeTextKeyCanConsumeEnterWithoutSubmitting(t *testing.T) {
 		}})
 	})
 	r.Key(0, ui.KeyEnter)
-	if value != "DRAFT" || submitted != 0 {
-		t.Fatalf("pre-editor key handling failed: value=%q submit=%d", value, submitted)
+	if value.Get() != "DRAFT" || submitted != 0 {
+		t.Fatalf("pre-editor key handling failed: value=%q submit=%d", value.Get(), submitted)
 	}
 }
 
 func TestInputDisabledAncestorDoesNotAutofocusAndSizesScale(t *testing.T) {
-	value, outside := "", ""
-	r := tester(func(c *ui.Context) {
-		Input(c, &outside, InputProps{Label: "Outside", AutoFocus: true})
-		ui.Column(c).Disabled(true).Children(func() { Input(c, &value, InputProps{Label: "Hidden focus", AutoFocus: true}) })
+	value, outside := ui.NewSignal(""), ui.NewSignal("")
+	r := tester(func() {
+		Input(outside, InputProps{Label: "Outside", AutoFocus: true})
+		ui.Column().Disabled(true).Children(func() { Input(value, InputProps{Label: "Hidden focus", AutoFocus: true}) })
 	})
 	if !r.Focused("Outside") {
 		t.Fatal("disabled descendant stole explicit autofocus")
 	}
 	for _, size := range []Size{ExtraSmall, Small, DefaultSize, Large} {
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			Input(c, &value, InputProps{Label: "Sized field", Size: size})
+		r := ui.NewTester(func() {
+			theme.Apply()
+			Input(value, InputProps{Label: "Sized field", Size: size})
 		}, 800, 200)
 		x, _ := r.AccessByRole(ui.RoleTextField, "Sized field")
 		want := map[Size]float32{ExtraSmall: 24, Small: 32, DefaultSize: 36, Large: 40}[size]
@@ -250,102 +274,111 @@ func TestInputDisabledAncestorDoesNotAutofocusAndSizesScale(t *testing.T) {
 	}
 }
 
+func moveToTextareaEnd(r *ui.Tester) {
+	if runtime.GOOS == "darwin" {
+		r.Key(ui.Cmd, ui.KeyDown)
+	} else {
+		r.Key(ui.Ctrl, ui.KeyEnd)
+	}
+	r.Frame()
+}
+
 func TestTextareaNativeRowsWrapScrollAndCaretRemainCoherent(t *testing.T) {
-	value := strings.Repeat("A native line\n", 15) + "Last line"
-	rows := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(300).Padding(20).Children(func() {
-			Textarea(c, &value, TextareaProps{Label: "Bounded notes", MinRows: 2, MaxRows: 4, Rows: rows, AutoFocus: true})
+	value := ui.NewSignal(strings.Repeat("A native line\n", 15) + "Last line")
+	rows := ui.NewSignal(0)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(300), style.Padding(20)).Children(func() {
+			Textarea(value, TextareaProps{Label: "Bounded notes", MinRows: 2, MaxRows: 4, RowsSource: rows.Get, AutoFocus: true})
 		})
 	}, 800, 500)
 	field, _ := r.AccessByRole(ui.RoleTextField, "Bounded notes")
 	if !field.Multiline || field.Bounds.H != 102 {
 		t.Fatalf("native line bound did not constrain height: %+v", field)
 	}
-	r.Key(ui.Cmd, ui.KeyEnd)
+	moveToTextareaEnd(r)
 	caret, ok := r.TextCaret()
 	if !ok || caret.Y < field.Bounds.Y || caret.Y+caret.H > field.Bounds.Y+field.Bounds.H {
 		t.Fatalf("native caret was not scrolled into the constrained textarea: %+v", caret)
 	}
-	rows = 6
+	rows.Set(6)
 	r.Frame()
 	field, _ = r.AccessByRole(ui.RoleTextField, "Bounded notes")
 	if field.Bounds.H != 144 || !r.Focused("Bounded notes") {
 		t.Fatal("row-count change replaced editor or lost its content size")
 	}
 	info, _ := r.AccessByRole(ui.RoleTextField, "Bounded notes")
-	if info.Value != value {
+	if info.Value != value.Get() {
 		t.Fatal("row-count change mutated controlled content")
 	}
 }
 
 func TestTextareaNoWrapKeepsCaretOnTheSameLine(t *testing.T) {
 	const phrase = "word "
-	value := strings.Repeat(phrase, 80)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Textarea(c, &value, TextareaProps{Label: "Long line", NoWrap: true, MinRows: 2, AutoFocus: true}).Width(240)
+	value := ui.NewSignal(strings.Repeat(phrase, 80))
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Textarea(value, TextareaProps{Label: "Long line", NoWrap: true, MinRows: 2, AutoFocus: true}).Style(style.Width(240))
 	}, 300, 160)
 	field, found := r.AccessByRole(ui.RoleTextField, "Long line")
-	r.Key(ui.Cmd, ui.KeyHome)
+	r.Key(0, ui.KeyHome)
 	start, startActive := r.TextCaret()
-	r.Key(ui.Cmd, ui.KeyEnd)
+	r.Key(0, ui.KeyEnd)
 	end, endActive := r.TextCaret()
 	if !found || !startActive || !endActive || end.Y != start.Y || end.X <= start.X || end.X+end.W > field.Bounds.X+field.Bounds.W {
 		t.Fatalf("the caret did not scroll along one line: %v -> %v in %v", start, end, field.Bounds)
 	}
 	r.Type("end")
-	if value != strings.Repeat(phrase, 80)+"end" {
+	if value.Get() != strings.Repeat(phrase, 80)+"end" {
 		t.Fatal("typing after horizontal scrolling did not update the end of the line")
 	}
 }
 
 func TestTextareaDisabledKeepsAccessibleDraft(t *testing.T) {
-	value := "第一行\nSecond line"
-	disabled := true
-	var handle ui.Handle
-	r := tester(func(c *ui.Context) {
-		Textarea(c, &value, TextareaProps{Label: "Draft", Description: "Saved notes", Disabled: disabled, Handle: &handle})
+	value := ui.NewSignal("第一行\nSecond line")
+	disabled := ui.NewSignal(true)
+	var handle ui.Element
+	r := tester(func() {
+		Textarea(value, TextareaProps{Label: "Draft", Description: "Saved notes", DisabledSource: disabled.Get, Handle: &handle})
 	})
 	check := func(wantDisabled bool) {
 		t.Helper()
 		info, ok := r.AccessByRole(ui.RoleTextField, "Draft")
-		if !ok || info.Disabled != wantDisabled || info.Value != value || info.Description != "Saved notes" {
+		if !ok || info.Disabled != wantDisabled || info.Value != value.Get() || info.Description != "Saved notes" {
 			t.Fatalf("the accessible field lost its draft or semantics: %+v", info)
 		}
 	}
 	check(true)
-	value = "外部更新\nUpdated"
+	value.Set("外部更新\nUpdated")
 	r.Frame()
 	check(true)
 	handle.Focus()
 	r.Frame()
 	r.Type("Blocked")
-	if r.Focused("Draft") || value != "外部更新\nUpdated" {
+	if r.Focused("Draft") || value.Get() != "外部更新\nUpdated" {
 		t.Fatal("the disabled editor accepted focus or editing")
 	}
-	disabled = false
+	disabled.Set(false)
 	r.Frame()
 	check(false)
 	handle.Focus()
 	r.Frame()
 	r.Type("\nEditable")
-	if value != "外部更新\nUpdated\nEditable" {
-		t.Fatalf("the enabled textarea did not resume native input: %q", value)
+	if value.Get() != "外部更新\nUpdated\nEditable" {
+		t.Fatalf("the enabled textarea did not resume native input: %q", value.Get())
 	}
 	check(false)
 }
 
 func TestFieldErrorStylesTextAndCompoundEditorWithoutLeakingScope(t *testing.T) {
-	value, other, message := "", "", "Required field"
+	value, other, message := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("Required field")
 	var tokens *theme.Tokens
-	r := tester(func(c *ui.Context) {
-		tokens = theme.TokensOf(c)
-		Field(c, FieldProps{Label: "Address", Error: message}, func() ui.Element {
-			return InputGroup(c, InputGroupProps{Prefix: "https://"}, func() ui.Element { return Input(c, &value, InputProps{}) }).Label("Address group")
+	r := tester(func() {
+		tokens = theme.TokensOf()
+		Field(FieldProps{Label: "Address", ErrorSource: message.Get}, func() ui.Element {
+			return InputGroup(InputGroupProps{Prefix: "https://"}, func() ui.Element { return Input(value, InputProps{}) }).Label("Address group")
 		})
-		Input(c, &other, InputProps{Label: "Unrelated"})
+		Input(other, InputProps{Label: "Unrelated"})
 	})
 	input, _ := r.AccessByRole(ui.RoleTextField, "Address")
 	if !input.Invalid || len(input.ErrorMessage) != 1 {
@@ -359,7 +392,7 @@ func TestFieldErrorStylesTextAndCompoundEditorWithoutLeakingScope(t *testing.T) 
 	if !near(groupPixel.R, tokens.Destructive.R) || !near(groupPixel.G, tokens.Destructive.G) || !near(otherPixel.R, tokens.Input.R) || !near(otherPixel.G, tokens.Input.G) {
 		t.Fatalf("borders groupR=%d want=%d otherRGB=%d,%d,%d want=%d,%d,%d", groupPixel.R, tokens.Destructive.R, otherPixel.R, otherPixel.G, otherPixel.B, tokens.Input.R, tokens.Input.G, tokens.Input.B)
 	}
-	message = ""
+	message.Set("")
 	r.Frame()
 	input, _ = r.AccessByRole(ui.RoleTextField, "Address")
 	if input.Invalid || len(input.ErrorMessage) != 0 {
@@ -368,10 +401,10 @@ func TestFieldErrorStylesTextAndCompoundEditorWithoutLeakingScope(t *testing.T) 
 }
 
 func TestInputGroupPreservesEditorDisabledInvalidAndCallbacks(t *testing.T) {
-	value, changes := "initial", 0
-	r := tester(func(c *ui.Context) {
-		InputGroup(c, InputGroupProps{Label: "Inner editor"}, func() ui.Element {
-			return Input(c, &value, InputProps{Disabled: true, Invalid: true, OnChange: func(string) { changes++ }})
+	value, changes := ui.NewSignal("initial"), 0
+	r := tester(func() {
+		InputGroup(InputGroupProps{Label: "Inner editor"}, func() ui.Element {
+			return Input(value, InputProps{Disabled: true, Invalid: true, OnChange: func(string) { changes++ }})
 		})
 	})
 	info, _ := r.AccessByRole(ui.RoleTextField, "Inner editor")
@@ -380,7 +413,7 @@ func TestInputGroupPreservesEditorDisabledInvalidAndCallbacks(t *testing.T) {
 	}
 	click(t, r, "Inner editor")
 	r.Type("edited")
-	if value != "initial" || changes != 0 {
+	if value.Get() != "initial" || changes != 0 {
 		t.Fatal("disabled compound editor accepted native edits")
 	}
 }
@@ -388,20 +421,20 @@ func TestInputGroupPreservesEditorDisabledInvalidAndCallbacks(t *testing.T) {
 func TestInputUsesTransparentLightAndSoftDarkSurface(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			value := ""
-			r := ui.NewTester(func(c *ui.Context) {
+			value := ui.NewSignal("")
+			r := ui.NewTester(func() {
 				tokens := theme.Light()
 				if dark {
 					tokens = theme.Dark()
 				}
-				theme.Scope(c, tokens).Fill().Children(func() {
-					ui.Column(c).Fill().Padding(20).Gap(12).Background(ui.RGB(160, 190, 220)).Children(func() {
-						Input(c, &value, InputProps{Label: "Surface"}).Width(200)
-						bg := ui.Transparent
+				theme.Scope(tokens).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(style.RGB(160, 190, 220))).Children(func() {
+						Input(value, InputProps{Label: "Surface"}).Style(style.Width(200))
+						bg := style.Transparent
 						if dark {
 							bg = tokens.Input.Alpha(.3)
 						}
-						ui.Box(c).Size(200, 36).Background(bg).Label("Reference surface")
+						ui.Box().Style(style.Width(200), style.Height(36), style.Background(bg)).Label("Reference surface")
 					})
 				})
 			}, 800, 250)
@@ -417,16 +450,16 @@ func TestInputUsesTransparentLightAndSoftDarkSurface(t *testing.T) {
 }
 
 func TestTextareaDefaultHasVegaMinimumAndGrowsBeyondEightLines(t *testing.T) {
-	value := ""
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(400).Padding(20).Children(func() { Textarea(c, &value, TextareaProps{Label: "Growing notes"}) })
+	value := ui.NewSignal("")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(400), style.Padding(20)).Children(func() { Textarea(value, TextareaProps{Label: "Growing notes"}) })
 	}, 800, 700)
 	field, _ := r.AccessByRole(ui.RoleTextField, "Growing notes")
 	if field.Bounds.H != 64 {
 		t.Fatalf("empty textarea minimum=%g, want 64", field.Bounds.H)
 	}
-	value = strings.Repeat("A line\n", 11) + "Last line"
+	value.Set(strings.Repeat("A line\n", 11) + "Last line")
 	r.Frame()
 	field, _ = r.AccessByRole(ui.RoleTextField, "Growing notes")
 	if field.Bounds.H <= 200 {

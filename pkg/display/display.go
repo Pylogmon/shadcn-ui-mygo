@@ -5,30 +5,32 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func Card(c *ui.Context, content func()) ui.Element {
-	t := theme.TokensOf(c)
-	style := cardStyleOf(t.Style)
-	return style.surface(c, t).Gap(style.spacing).Padding(style.spacing).
-		Children(func() { theme.WithSurface(c, t.Card, content) })
+func Card(content func()) ui.Element {
+	tokens := theme.TokensReader()
+	return cardSurface(tokens).Style(s.Dynamic(func() s.Attr {
+		spacing := cardStyleOf(tokens().Style).spacing
+		return s.Of(s.Gap(spacing), s.Padding(spacing))
+	})).Children(func() { theme.WithSurface(tokens().Card, content) })
 }
-func CardHeader(c *ui.Context, title, description string) ui.Element {
-	style := cardStyleOf(theme.TokensOf(c).Style)
-	return ui.Column(c).Gap(style.headerGap).Children(func() {
-		CardTitle(c, title)
+func CardHeader(title, description string) ui.Element {
+	tokens := theme.TokensReader()
+	return ui.Column().Style(s.Gap(func() float32 { return cardStyleOf(tokens().Style).headerGap })).Children(func() {
+		CardTitle(title)
 		if description != "" {
-			CardDescription(c, description)
+			CardDescription(description)
 		}
 	})
 }
-func CardContent(c *ui.Context, content func()) ui.Element {
-	return ui.Column(c).FillWidth().Gap(12).Children(content)
+func CardContent(content func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(content)
 }
-func CardFooter(c *ui.Context, content func()) ui.Element {
-	return ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(content)
+func CardFooter(content func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(content)
 }
 
 type SeparatorProps struct {
@@ -38,8 +40,8 @@ type SeparatorProps struct {
 	Label    string
 }
 
-func Separator(c *ui.Context, vertical bool, props ...SeparatorProps) ui.Element {
-	e := ui.Box(c).Background(theme.TokensOf(c).Border).Shrink(0)
+func Separator(vertical bool, props ...SeparatorProps) ui.Element {
+	e := ui.Box().Style(s.Background(theme.TokensOf().Border), s.NoShrink(true))
 	p := SeparatorProps{}
 	if len(props) > 0 {
 		p = props[0]
@@ -55,9 +57,9 @@ func Separator(c *ui.Context, vertical bool, props ...SeparatorProps) ui.Element
 		e.AccessHidden(true)
 	}
 	if vertical {
-		return e.Width(1).AlignSelf(ui.Stretch)
+		return e.Style(s.Width(1), s.AlignSelf(s.Stretch))
 	}
-	return e.Height(1).FillWidth()
+	return e.Style(s.Height(1), s.Width(s.Fill))
 }
 
 // Initials uses Unicode words and runes so names need not be Latin text.

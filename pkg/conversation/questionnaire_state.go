@@ -62,26 +62,30 @@ type questionnaireAction struct {
 	kind  questionnaireActionKind
 	value string
 }
+
 type questionnaireAnswerControl struct {
-	handle                                            ui.Handle
+	handle                                            ui.Element
 	value, text, inputKey                             string
 	input, disabled, selected, composing, initialized bool
 	controlled                                        bool
 	controlledChecked                                 bool
 	controlledText                                    string
 	resetVersion                                      uint64
+	position                                          int
+	defaultChecked                                    bool
+	defaultValue                                      string
 }
 type questionnaireRadioValue struct {
 	value    string
 	selected bool
 }
+
 type questionnaireRuntime struct {
-	item            ui.Handle
+	item            ui.Element
 	controls        map[string]*questionnaireAnswerControl
 	order           []*questionnaireAnswerControl
 	radio           questionnaireRadioValue
 	hadAnswer       bool
-	defaults        Answer
 	reported        Answer
 	reportedStatus  QuestionnaireItemStatus
 	composing       bool
@@ -122,6 +126,7 @@ func (s *QuestionnaireState) effectiveQuestion(q Question, index int) Question {
 
 // Status reports successful mounted answers or an intentional skip.
 func (s *QuestionnaireState) Status(q Question, index int) QuestionnaireItemStatus {
+	s.track()
 	q = s.effectiveQuestion(q, index)
 	a := s.Answers[questionID(q, index)]
 	if a.Skipped {
@@ -136,6 +141,7 @@ func (s *QuestionnaireState) Status(q Question, index int) QuestionnaireItemStat
 // SetText selects an input answer (or deselects it when blank), preserving a
 // multiple item's fixed choices. It is the model equivalent of an accepted edit.
 func (s *QuestionnaireState) SetText(q Question, index int, text string) {
+	defer s.notify()
 	s.setInputText(q, index, "", text)
 }
 
@@ -144,11 +150,12 @@ func (s *QuestionnaireState) SetText(q Question, index int, text string) {
 // With controlled Props.Item, update that application value instead.
 func (s *QuestionnaireState) JumpTo(questions []Question, id string) bool {
 	for index, q := range questions {
-		if questionID(q, index) == id && !q.Disabled {
+		if questionID(q, index) == id && !q.disabled() {
 			s.Index = index
 			s.pendingName = id
 			s.focusAttempts = 0
 			s.pendingInvalid = false
+			s.notify()
 			return true
 		}
 	}
@@ -158,12 +165,28 @@ func (s *QuestionnaireState) JumpTo(questions []Question, id string) bool {
 // Reset restores the latest compound defaults and DefaultItem. Retained native
 // controls update on the next build; controlled values remain authoritative.
 func (s *QuestionnaireState) Reset(questions []Question) {
+	defer s.notify()
 	s.init()
 	for i, q := range questions {
 		id := questionID(q, i)
 		a := q.DefaultAnswer
 		if r := s.runtime[id]; r != nil {
-			a = r.defaults
+			a = copyQuestionnaireAnswer(a)
+			for _, candidate := range r.order {
+				if candidate.disabled || candidate.input || !candidate.defaultChecked {
+					continue
+				}
+				if !slices.Contains(a.Values, candidate.value) {
+					a.Values = append(a.Values, candidate.value)
+				}
+			}
+			for _, candidate := range r.order {
+				if candidate.input && candidate.defaultValue != "" {
+					text := candidate.defaultValue
+					selected := text != "" && (q.Multiple || len(a.Values) == 0 && !questionnaireInputSelected(q, a))
+					questionnaireSetInput(q, &a, candidate.inputKey, text, selected)
+				}
+			}
 		}
 		s.Answers[id] = copyQuestionnaireAnswer(a)
 	}
@@ -179,7 +202,7 @@ func (s *QuestionnaireState) Reset(questions []Question) {
 	s.Index = 0
 	if !s.JumpTo(questions, s.defaultItem) {
 		for i, q := range questions {
-			if !q.Disabled {
+			if !q.disabled() {
 				s.Index = i
 				s.pendingName = questionID(q, i)
 				break
@@ -195,6 +218,7 @@ func (s *QuestionnaireState) Reset(questions []Question) {
 // FormValues mirrors successful native form controls: skipped and disabled
 // items are absent, and a single item's inactive freeform draft is excluded.
 func (s *QuestionnaireState) FormValues(questions []Question) map[string][]string {
+	s.track()
 	values := map[string][]string{}
 	result := s.Result(questions)
 	for index, q := range questions {
@@ -246,7 +270,7 @@ func (s *QuestionnaireState) FormValues(questions []Question) map[string][]strin
 func questionnaireEnabled(questions []Question) []int {
 	result := []int{}
 	for i, q := range questions {
-		if !q.Disabled {
+		if !q.disabled() {
 			result = append(result, i)
 		}
 	}
@@ -277,7 +301,7 @@ func (s *QuestionnaireState) prepare(p QuestionnaireProps) {
 				a = copyQuestionnaireAnswer(q.DefaultAnswer)
 				s.Answers[id] = a
 			}
-			r = &questionnaireRuntime{controls: map[string]*questionnaireAnswerControl{}, hadAnswer: exists || len(q.DefaultAnswer.Values) > 0 || q.DefaultAnswer.Text != "" || len(q.DefaultAnswer.Inputs) > 0, defaults: copyQuestionnaireAnswer(q.DefaultAnswer), reportedStatus: QuestionnaireUnanswered}
+			r = &questionnaireRuntime{controls: map[string]*questionnaireAnswerControl{}, hadAnswer: exists || len(q.DefaultAnswer.Values) > 0 || q.DefaultAnswer.Text != "" || len(q.DefaultAnswer.Inputs) > 0, reportedStatus: QuestionnaireUnanswered}
 			s.runtime[id] = r
 		}
 		if r.multiple && !q.Multiple {
@@ -299,7 +323,6 @@ func (s *QuestionnaireState) prepare(p QuestionnaireProps) {
 			s.Answers[id] = a
 		}
 		r.multiple = q.Multiple
-		r.defaults = copyQuestionnaireAnswer(q.DefaultAnswer)
 		r.radio = questionnaireRadioValue{}
 		a := s.Answers[id]
 		if v := validValues(s.effectiveQuestion(q, i), a); len(v) > 0 {
@@ -311,7 +334,7 @@ func (s *QuestionnaireState) prepare(p QuestionnaireProps) {
 		s.defaultItem = p.DefaultItem
 		if p.DefaultItem != "" {
 			for i, q := range p.Questions {
-				if questionID(q, i) == p.DefaultItem && !q.Disabled {
+				if questionID(q, i) == p.DefaultItem && !q.disabled() {
 					s.Index = i
 					break
 				}
@@ -327,7 +350,7 @@ func (s *QuestionnaireState) prepare(p QuestionnaireProps) {
 	if p.Item == nil && s.activeName != "" && s.Index == s.lastIndex && s.pendingName == "" {
 		found := false
 		for i, q := range p.Questions {
-			if questionID(q, i) == s.activeName && !q.Disabled {
+			if questionID(q, i) == s.activeName && !q.disabled() {
 				s.Index = i
 				found = true
 				break
@@ -340,13 +363,13 @@ func (s *QuestionnaireState) prepare(p QuestionnaireProps) {
 	if p.Item != nil {
 		s.Index = -1
 		for i, q := range p.Questions {
-			if questionID(q, i) == *p.Item && !q.Disabled {
+			if questionID(q, i) == p.Item.Peek() && !q.disabled() {
 				s.Index = i
 				break
 			}
 		}
 	}
-	if p.Item == nil && (s.Index < 0 || s.Index >= len(p.Questions) || p.Questions[s.Index].Disabled) {
+	if p.Item == nil && (s.Index < 0 || s.Index >= len(p.Questions) || p.Questions[s.Index].disabled()) {
 		s.Index = enabled[0]
 	}
 }
@@ -366,7 +389,7 @@ func (s *QuestionnaireState) snapshot(p QuestionnaireProps) QuestionnaireSnapsho
 	return snap
 }
 func questionnaireError(q Question, status QuestionnaireItemStatus, a Answer) string {
-	if q.Disabled || status == QuestionnaireSkipped && !q.Required {
+	if q.disabled() || status == QuestionnaireSkipped && !q.Required {
 		return ""
 	}
 	if q.Invalid {
@@ -415,28 +438,6 @@ func (s *QuestionnaireState) inputDisabled(q Question, index int) bool {
 		return true
 	}
 	return false
-}
-
-type questionnaireOwnerKey struct{}
-type questionnaireOwner struct{ state *QuestionnaireState }
-
-func (o *questionnaireOwner) Close() error {
-	if o.state != nil && o.state.owner == o {
-		s := o.state
-		s.pending = nil
-		s.pendingName = ""
-		s.pendingInvalid = false
-		s.owner = nil
-		for _, r := range s.runtime {
-			r.composing = false
-			r.item = ui.Handle{}
-			for _, a := range r.controls {
-				a.composing = false
-				a.handle = ui.Handle{}
-			}
-		}
-	}
-	return nil
 }
 
 func questionnaireInputSelected(q Question, a Answer) bool {

@@ -3,8 +3,11 @@ package conversation
 import (
 	"fmt"
 	"math"
+	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/linkevent"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -35,6 +38,9 @@ type Reaction struct {
 	Label              string
 	Count              int
 	Selected, Disabled bool
+	CountSource        func() int
+	SelectedSource     func() bool
+	DisabledSource     func() bool
 	OnClick            func()
 	OnSelectedChange   func(bool)
 }
@@ -48,42 +54,44 @@ const (
 // BubbleTrigger chooses a real native button or URL link for the content face.
 // Put other interactive controls in a plain face rather than nesting buttons.
 type BubbleTrigger struct {
-	Kind       BubbleTriggerKind
-	Label, URL string
-	Disabled   bool
-	Handle     *ui.Handle
-	OnActivate func()
-	// TextOnly selects MyGo's direct text-only Link. It derives a natural
-	// name from text children, but cannot contain native boxes or icons.
-	// The default compound link accepts arbitrary inert visuals and uses
-	// Label (or URL when omitted) for its actual native Link target.
+	Kind           BubbleTriggerKind
+	Label, URL     string
+	Disabled       bool
+	DisabledSource func() bool
+	Handle         *ui.Element
+	OnActivate     func()
+	// TextOnly names the link from its styled text when Label is empty.
+	// Other link faces use Label or the URL to name their native target.
 	TextOnly bool
 }
 type BubbleProps struct {
-	Key      string
-	Variant  BubbleVariant
-	Align    Alignment
-	Disabled bool
+	Key            string
+	Variant        BubbleVariant
+	Align          Alignment
+	Disabled       bool
+	DisabledSource func() bool
 	// MaxWidth adds a DIP cap to the source's 80% (ghost 100%) maximum. Zero
 	// leaves the source maximum; negative/nonfinite values expose Invalid.
-	MaxWidth  float32
-	Trigger   *BubbleTrigger
-	Reactions []Reaction
+	MaxWidth        float32
+	Trigger         *BubbleTrigger
+	Reactions       []Reaction
+	ReactionsSource func() []Reaction
 	// Expanded and Summary retain the caller-controlled convenience disclosure.
-	Expanded *bool
+	Expanded *ui.Signal[bool]
 	Summary  string
 }
 type BubbleContentProps struct {
-	Variant  BubbleVariant
-	Align    Alignment
-	Disabled bool
-	Trigger  *BubbleTrigger
+	Variant        BubbleVariant
+	Align          Alignment
+	Disabled       bool
+	DisabledSource func() bool
+	Trigger        *BubbleTrigger
 }
 type BubbleSlots struct {
 	// Content receives inherited face props. It can render one or more explicit
 	// BubbleContent faces; leave nil for an empty compound shell.
-	Content   func(*ui.Context, BubbleContentProps)
-	Reactions func(*ui.Context)
+	Content   func(BubbleContentProps)
+	Reactions func()
 }
 type BubbleReactionSide uint8
 
@@ -121,99 +129,127 @@ type bubbleReactionIdentity struct {
 	key        string
 	occurrence int
 }
-type bubbleMessageScopeKey struct{}
-type bubbleMessageScope struct {
-	active bool
-	align  Alignment
-}
 
-// withBubbleMessageAlignment applies the source's message ancestor rule only
-// during the live Children call. The native root owns this numeric local scope.
-func withBubbleMessageAlignment(c *ui.Context, align Alignment, content func()) {
-	scope := ui.Local(c.Root(), bubbleMessageScopeKey{}, func() bubbleMessageScope { return bubbleMessageScope{} })
-	previous := *scope
-	*scope = bubbleMessageScope{true, align}
-	defer func() { *scope = previous }()
+var bubbleMessageAlignments sync.Map // map[*ui.Context]Alignment
+
+func withBubbleMessageAlignment(align Alignment, content func()) {
+	c := ui.Current()
+	old, nested := bubbleMessageAlignments.Swap(c, align)
+	defer func() {
+		if nested {
+			bubbleMessageAlignments.Store(c, old)
+		} else {
+			bubbleMessageAlignments.Delete(c)
+		}
+	}()
 	if content != nil {
 		content()
 	}
 }
-func bubbleInheritedAlignment(c *ui.Context, align Alignment) Alignment {
-	scope := ui.Local(c.Root(), bubbleMessageScopeKey{}, func() bubbleMessageScope { return bubbleMessageScope{} })
-	if scope.active && scope.align == End {
+
+func bubbleInheritedAlignment(align Alignment) Alignment {
+	if parent, ok := bubbleMessageAlignments.Load(ui.Current()); ok && parent.(Alignment) == End {
 		return End
 	}
 	return align
 }
 
-func BubbleGroup(c *ui.Context, content func()) ui.Element {
-	return ui.Column(c).MinWidth(0).Gap(8).Children(content)
+func BubbleGroup(content func()) ui.Element {
+	return ui.Column().Style(s.MinWidth(0), s.Gap(8)).Children(content)
 }
 
 // Bubble preserves the original convenience API, wrapping its children in one
 // content face. BubbleWith exposes the source's separate content/reaction slots.
-func Bubble(c *ui.Context, p BubbleProps, content func()) ui.Element {
-	return BubbleWith(c, p, BubbleSlots{Content: func(c *ui.Context, face BubbleContentProps) {
-		BubbleContent(c.Key(bubbleFace), face, func() {
-			if p.Expanded == nil || *p.Expanded {
+func Bubble(p BubbleProps, content func()) ui.Element {
+	return BubbleWith(p, BubbleSlots{Content: func(face BubbleContentProps) {
+		BubbleContent(face, func() {
+			if p.Expanded == nil {
 				if content != nil {
 					content()
 				}
-			} else {
-				ui.Text(c, p.Summary)
+				return
 			}
-			if p.Expanded != nil {
-				label := "Show more"
-				if *p.Expanded {
-					label = "Show less"
+			ui.Show(p.Expanded, func() {
+				if content != nil {
+					content()
 				}
-				if control.Button(c.Key(bubbleDisclosure), label, control.ButtonProps{Variant: control.Link, Size: control.Small, Disabled: p.Disabled}).Expanded(*p.Expanded).Clicked() {
-					*p.Expanded = !*p.Expanded
-				}
-			}
+			}, func() { ui.Text(p.Summary) })
+			button := control.StyleButton(ui.ButtonBase(), "", control.ButtonProps{Variant: control.Link, Size: control.Small, Disabled: p.Disabled, DisabledSource: p.DisabledSource}).
+				Key(bubbleDisclosure).Expanded(p.Expanded).OnClick(func() { p.Expanded.Update(func(v bool) bool { return !v }) })
+			button.Children(func() {
+				ui.Text(func() string {
+					if p.Expanded.Get() {
+						return "Show less"
+					}
+					return "Show more"
+				})
+			})
 		})
 	}})
 }
 
-func BubbleWith(c *ui.Context, p BubbleProps, slots BubbleSlots) ui.Element {
-	align := bubbleInheritedAlignment(c, p.Align)
-	root := ui.Column(c).MinWidth(0).Gap(4).AlignItems(ui.Start).MaxWidthPercent(80).Disabled(p.Disabled).DimDisabled(false)
+func BubbleWith(p BubbleProps, slots BubbleSlots) ui.Element {
+	align := bubbleInheritedAlignment(p.Align)
+	root := ui.Column().Style(s.MinWidth(0), s.Gap(4), s.Align(s.Start), s.MaxWidth(s.Percent(80))).
+		Disabled(func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }).DimDisabled(false)
 	if p.Key != "" {
 		root.Key(bubbleIdentity{p.Key})
 	}
 	if p.Variant == Ghost {
-		root.MaxWidthPercent(100)
+		root.Style(s.MaxWidth(s.Percent(100)))
 	}
 	if align == End {
-		root.AlignSelf(ui.End)
+		root.Style(s.AlignSelf(s.End))
 	} else {
-		root.AlignSelf(ui.Start)
+		root.Style(s.AlignSelf(s.Start))
 	}
-	if math.IsNaN(float64(p.MaxWidth)) || math.IsInf(float64(p.MaxWidth), 0) || p.MaxWidth < 0 {
+	cap := p.MaxWidth
+	if math.IsNaN(float64(cap)) || math.IsInf(float64(cap), 0) || cap < 0 {
 		root.Invalid(true)
-	} else if p.MaxWidth > 0 {
-		root.MaxWidth(p.MaxWidth)
+		cap = 0
 	}
-	return root.Children(func() {
+	render := func() {
 		if slots.Content != nil {
-			slots.Content(c, BubbleContentProps{p.Variant, align, p.Disabled, p.Trigger})
+			slots.Content(BubbleContentProps{Variant: p.Variant, Align: align, Disabled: p.Disabled, DisabledSource: p.DisabledSource, Trigger: p.Trigger})
 		}
 		if slots.Reactions != nil {
-			slots.Reactions(c)
-		} else if len(p.Reactions) > 0 {
-			BubbleReactions(c.Key(bubbleReactions), BubbleReactionsProps{Interactive: true}, func() {
-				occurrences := map[string]int{}
-				for _, reaction := range p.Reactions {
-					key := reaction.Key
-					if key == "" {
-						key = reaction.Label
+			slots.Reactions()
+			return
+		}
+		reactions := p.ReactionsSource
+		if reactions == nil {
+			reactions = func() []Reaction { return p.Reactions }
+		}
+		type row struct {
+			key      bubbleReactionIdentity
+			reaction Reaction
+		}
+		ui.Show(func() bool { return len(reactions()) > 0 }, func() {
+			BubbleReactions(BubbleReactionsProps{Interactive: true}, func() {
+				ui.ForStore(func() []row {
+					items := reactions()
+					rows := make([]row, 0, len(items))
+					occurrences := make(map[string]int, len(items))
+					for _, reaction := range items {
+						key := reaction.Key
+						if key == "" {
+							key = reaction.Label
+						}
+						rows = append(rows, row{key: bubbleReactionIdentity{key, occurrences[key]}, reaction: reaction})
+						occurrences[key]++
 					}
-					occurrence := occurrences[key]
-					occurrences[key]++
-					reaction.Key = "" // The scoped occurrence key also supports duplicate labels.
-					BubbleReaction(c.Key(bubbleReactionIdentity{key, occurrence}), reaction)
-				}
+					return rows
+				}, func(v row) bubbleReactionIdentity { return v.key }, func(v *ui.Store[row]) {
+					bubbleReaction(func() Reaction { return v.Get().reaction }).Key(v.Get().key)
+				})
 			})
+		})
+	}
+	return root.Children(func() {
+		if cap > 0 {
+			ui.Column().Style(s.MinWidth(0), s.MaxWidth(cap), s.Gap(4)).Children(render)
+		} else {
+			render()
 		}
 	})
 }
@@ -221,40 +257,46 @@ func BubbleWith(c *ui.Context, p BubbleProps, slots BubbleSlots) ui.Element {
 // BubbleContent is the clipped, styled face. Changed reports an activation;
 // OnActivate and Handle refer to its real native target. Compound URL faces
 // preserve native routing while their inert visuals can contain native boxes.
-func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Element {
-	t := theme.TokensOf(c)
-	style := bubbleStyleOf(t.Style)
+func BubbleContent(p BubbleContentProps, content func()) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	currentStyle := func() bubbleStyle { return bubbleStyleOf(tokens().Style) }
+	initial := currentStyle()
+	baseFont := theme.ControlFontSize(initial.font, 0)
+	disabled := func() bool {
+		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() ||
+			p.Trigger != nil && (p.Trigger.Disabled || p.Trigger.DisabledSource != nil && p.Trigger.DisabledSource())
+	}
 	var face, target ui.Element
-	compoundLink := p.Trigger != nil && p.Trigger.Kind == BubbleLink && !p.Trigger.TextOnly
+	compoundLink := p.Trigger != nil && p.Trigger.Kind == BubbleLink
 	if p.Trigger == nil {
-		face = ui.Column(c)
+		face = ui.Column()
 	} else if compoundLink {
-		face = ui.Column(c).Role(ui.RoleNone)
-	} else if p.Trigger.Kind == BubbleLink {
-		face = ui.Link(c, "", p.Trigger.URL)
-		target = face
+		face = ui.Column().Role(ui.RoleNone)
+
 	} else {
-		face = ui.ButtonBase(c)
+		face = ui.ButtonBase()
 		target = face
 	}
-	face.Column().MinWidth(0).MaxWidthPercent(100).AlignItems(ui.Stretch).TextAlign(ui.Start).Gap(0).
-		Padding(style.y, style.x).Radius(t.Radius*style.radius).Border(1, ui.Transparent).
-		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(1.625).
-		Clip().Disabled(p.Disabled).DimDisabled(false).FocusRing(false)
+	face.Style(s.Direction(s.Vertical), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Align(s.Stretch), s.TextAlign(s.Start), s.Gap(0), s.Dynamic(func() s.Attr {
+		style, t := currentStyle(), tokens()
+		return s.Of(s.Padding(style.y, style.x), s.Radius(t.Radius*style.radius), s.FontSize(baseFont*style.font/initial.font))
+	}), s.BorderWidth(1), s.BorderColor(s.Transparent), s.LineHeight(1.625), s.Overflow(s.Clip)).Disabled(disabled).DimDisabled(false).FocusRing(false)
 	if p.Align == End {
-		face.AlignSelf(ui.End)
+		face.Style(s.AlignSelf(s.End))
 	} else {
-		face.AlignSelf(ui.Start)
+		face.Style(s.AlignSelf(s.Start))
 	}
 	if p.Trigger != nil {
-		if p.Trigger.Kind == BubbleButton && c.Direction() == ui.RightToLeft {
-			face.TextAlign(ui.End)
+		if p.Trigger.Kind == BubbleButton {
+			direction := ui.NewMemo(c.Direction)
+			face.Style(s.When(func() bool { return direction.Get() == ui.RightToLeft }, s.TextAlign(s.End)))
 		}
 		label := p.Trigger.Label
-		if compoundLink && label == "" {
+		if compoundLink && !p.Trigger.TextOnly && label == "" {
 			label = p.Trigger.URL
 		}
-		face.Label(label).Disabled(p.Disabled || p.Trigger.Disabled).Cursor(ui.CursorPointer)
+		face.Label(label).Disabled(disabled).Style(s.Cursor(s.CursorPointer))
 	}
 	face.Children(func() {
 		if !compoundLink {
@@ -267,38 +309,62 @@ func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Eleme
 		// Keep the complete clickable face on an actual Link and construct the
 		// source's non-interactive visuals in a separate native sibling.
 		label := p.Trigger.Label
-		if label == "" {
+		if label == "" && !p.Trigger.TextOnly {
 			label = p.Trigger.URL
 		}
-		target = ui.Link(c.Key(bubbleLinkTarget), "", p.Trigger.URL).Label(label).LabelledBy(face).
-			Absolute().Left(-1).Top(-1).Right(-1).Bottom(-1).Disabled(p.Disabled || p.Trigger.Disabled).DimDisabled(false).FocusRing(false)
-		ui.Column(c.Key(bubbleLinkVisual)).MinWidth(0).MaxWidthPercent(100).Gap(0).IgnoreInput(true).
+		target = ui.Link("", p.Trigger.URL).Key(bubbleLinkTarget).
+			Style(s.Position(s.Absolute), s.Left(-1), s.Top(-1), s.Right(-1), s.Bottom(-1)).Disabled(disabled).DimDisabled(false).FocusRing(false)
+		visual := ui.Column().Key(bubbleLinkVisual).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(0)).IgnoreInput(true).
 			Disabled(true).DimDisabled(false).AccessHidden(true).Children(content)
+		if label == "" {
+			target.LabelledBy(visual)
+		} else {
+			target.Label(label).LabelledBy(face)
+		}
 	})
 	if p.Trigger != nil && p.Trigger.Handle != nil {
-		target.Bind(p.Trigger.Handle)
+		target.Ref(p.Trigger.Handle)
 	}
-	interactive := p.Trigger != nil && !target.IsDisabled()
-	hover := interactive && target.Hovered()
-	bg, fg, border := bubbleColors(t, p.Variant, hover)
-	face.Background(bg).Border(1, border)
-	inheritColor := p.Variant == Muted || ((p.Variant == Outline || p.Variant == Ghost) && !hover)
-	if !inheritColor || p.Trigger != nil && p.Trigger.Kind == BubbleLink && p.Trigger.TextOnly {
-		face.TextColor(fg)
-	}
+	face.Style(s.Dynamic(func() s.Attr {
+		bg, fg, border := bubbleColors(tokens(), p.Variant, false)
+		if p.Variant != Muted && p.Variant != Outline && p.Variant != Ghost || p.Trigger != nil && p.Trigger.Kind == BubbleLink && p.Trigger.TextOnly {
+			return s.Of(s.Background(bg), s.BorderColor(border), s.TextColor(fg))
+		}
+		return s.Of(s.Background(bg), s.BorderColor(border))
+	}))
 	if p.Variant == Ghost {
-		face.Padding(0).Radius(0)
+		face.Style(s.Padding(0), s.Radius(0))
 	}
 	if p.Trigger != nil {
-		motion.ApplyTransition(c, face)
-		if interactive && target.FocusVisible() {
-			face.Border(1, t.Ring).Shadow(0, 0, 0, style.focusRing, t.Ring.Alpha(style.focusAlpha))
+		over := ui.NewSignal(false)
+		target.OnHover(over.Set)
+		face.Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			var attrs []s.Attr
+			if over.Get() {
+				bg, fg, border := bubbleColors(t, p.Variant, true)
+				attrs = append(attrs, s.Background(bg), s.TextColor(fg), s.BorderColor(border))
+			}
+			if target.FocusVisible() {
+				style := currentStyle()
+				attrs = append(attrs, s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: style.focusRing, Color: t.Ring.Alpha(style.focusAlpha)}))
+			}
+			return s.Of(attrs...)
+		}))
+		motion.ApplyTransition(face)
+		activate := func() {
+			if disabled() {
+				return
+			}
+			face.SetChanged()
+			if p.Trigger.OnActivate != nil {
+				p.Trigger.OnActivate()
+			}
 		}
-	}
-	if p.Trigger != nil && target.Clicked() {
-		face.SetChanged()
-		if p.Trigger.OnActivate != nil {
-			p.Trigger.OnActivate()
+		if p.Trigger.Kind == BubbleLink && p.Trigger.URL != "" {
+			linkevent.Observe(target, activate)
+		} else {
+			target.OnClick(activate)
 		}
 	}
 	return face
@@ -306,29 +372,34 @@ func BubbleContent(c *ui.Context, p BubbleContentProps, content func()) ui.Eleme
 
 // BubbleReactions overlaps the content without consuming layout space. The
 // source align classes are physical left/right even inside an RTL bubble.
-func BubbleReactions(c *ui.Context, p BubbleReactionsProps, content func()) ui.Element {
-	t := theme.TokensOf(c)
-	style := bubbleStyleOf(t.Style)
-	radius := float32(999)
-	if style.squareReaction {
-		radius = 0
-	}
-	root := ui.Row(c).Absolute().ZIndex(10).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Gap(4).
-		Padding(2, style.reactionX).Radius(radius).Background(t.Muted).TextColor(t.Foreground).
-		FontSize(theme.ControlFontSize(c, style.reactionFont, 0)).LineHeight(style.reactionLine).
-		Shadow(0, 0, 0, style.reactionRing, t.Card)
+func BubbleReactions(p BubbleReactionsProps, content func()) ui.Element {
+	tokens := theme.TokensReader()
+	initial := bubbleStyleOf(tokens().Style)
+	font := theme.ControlFontSize(initial.reactionFont, 0)
+	root := ui.Row().Style(s.Position(s.Absolute), s.ZIndex(10), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Gap(4),
+		s.Dynamic(func() s.Attr {
+			t := tokens()
+			style := bubbleStyleOf(t.Style)
+			radius := float32(999)
+			if style.squareReaction {
+				radius = 0
+			}
+			return s.Of(s.Padding(2, style.reactionX), s.Radius(radius), s.Background(t.Muted), s.TextColor(t.Foreground),
+				s.FontSize(font*style.reactionFont/initial.reactionFont), s.LineHeight(style.reactionLine),
+				s.Shadow(s.BoxShadow{Spread: style.reactionRing, Color: t.Card}))
+		}))
 	if p.Interactive {
-		root.Padding(0)
+		root.Style(s.Padding(0))
 	}
 	if p.Side == BubbleReactionTop {
-		root.Top(0).TranslatePercent(0, -75)
+		root.Style(s.Top(0), s.TranslatePercent(0, -75))
 	} else {
-		root.Bottom(0).TranslatePercent(0, 75)
+		root.Style(s.Bottom(0), s.TranslatePercent(0, 75))
 	}
 	if p.Align == BubbleReactionStart {
-		root.Left(12)
+		root.Style(s.Left(12))
 	} else {
-		root.Right(12)
+		root.Style(s.Right(12))
 	}
 	if p.Label != "" {
 		if p.Interactive {
@@ -341,28 +412,50 @@ func BubbleReactions(c *ui.Context, p BubbleReactionsProps, content func()) ui.E
 	return root.Children(content)
 }
 
-// BubbleReaction is a controlled native pressed button. The callbacks update
-// application state; Selected remains the source of truth on the next build.
-func BubbleReaction(c *ui.Context, r Reaction) ui.Element {
-	label := r.Label
-	if r.Count > 0 {
-		label += fmt.Sprintf(" %d", r.Count)
-	}
-	variant := control.Outline
-	if r.Selected {
-		variant = control.Secondary
-	}
+// BubbleReaction is a controlled native pressed button.
+func BubbleReaction(r Reaction) ui.Element {
+	button := bubbleReaction(func() Reaction { return r })
 	if r.Key != "" {
-		c = c.Key(bubbleReactionIdentity{r.Key, 0})
+		button.Key(bubbleReactionIdentity{r.Key, 0})
 	}
-	button := control.Button(c, label, control.ButtonProps{Variant: variant, Size: control.ExtraSmall, Disabled: r.Disabled}).Role(ui.RoleToggleButton).Checked(r.Selected)
-	if button.Clicked() {
+	return button
+}
+
+func bubbleReaction(read func() Reaction) ui.Element {
+	selected := func() bool {
+		r := read()
+		if r.SelectedSource != nil {
+			return r.SelectedSource()
+		}
+		return r.Selected
+	}
+	label := func() string {
+		r := read()
+		count := r.Count
+		if r.CountSource != nil {
+			count = r.CountSource()
+		}
+		if count > 0 {
+			return fmt.Sprintf("%s %d", r.Label, count)
+		}
+		return r.Label
+	}
+	variant := func() control.Variant {
+		if selected() {
+			return control.Secondary
+		}
+		return control.Outline
+	}
+	disabled := func() bool { r := read(); return r.Disabled || r.DisabledSource != nil && r.DisabledSource() }
+	return control.Button("", control.ButtonProps{VariantSource: variant, Size: control.ExtraSmall, DisabledSource: disabled}).
+		Label(label).Role(ui.RoleToggleButton).Checked(selected).
+		Children(func() { ui.Text(label).Style(s.SingleLine(true)) }).OnClick(func() {
+		r := read()
 		if r.OnSelectedChange != nil {
-			r.OnSelectedChange(!r.Selected)
+			r.OnSelectedChange(!selected())
 		}
 		if r.OnClick != nil {
 			r.OnClick()
 		}
-	}
-	return button
+	})
 }

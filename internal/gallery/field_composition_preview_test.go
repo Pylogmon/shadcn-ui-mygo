@@ -8,12 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func fieldPreviewAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func fieldPreviewAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, label)
 	if !ok || a.Bounds.W <= 0 || a.Bounds.H <= 0 {
@@ -23,11 +24,11 @@ func fieldPreviewAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) 
 }
 func fieldPreviewClick(t *testing.T, r *ui.Tester, label string) {
 	t.Helper()
-	a, ok := r.Access(label)
+	a, ok := r.AccessNamed(label)
 	if !ok || a.Offscreen || a.Bounds.W <= 0 || a.Bounds.H <= 0 {
 		t.Fatalf("missing visible Field action %q: %+v", label, a)
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 func fieldPreviewType(t *testing.T, r *ui.Tester, label, value string) {
@@ -63,31 +64,31 @@ func TestFieldCompositionSourceWorkflow(t *testing.T) {
 	p := &fieldCompositionPreviewState{}
 	backend := &creatorPopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	dark, native, visible := false, true, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave field examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show field examples").Clicked() {
-					visible = true
-				}
+	dark, native, visible := ui.NewSignal(false), ui.NewSignal(true), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(func() s.Color { return tokens().Background }), s.TextColor(func() s.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Leave field examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show field examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, host, native)
-			} else {
-				ui.Text(c, "Another local page")
-			}
+			ui.Show(visible, func() {
+				p.view(host, native.Peek())
+			}, func() {
+				ui.Text("Another local page")
+			})
 		})
-	}, 620, 1120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 1120, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string, items ...string) {
 		t.Helper()
 		a := fieldPreviewAccess(t, r, ui.RoleMenuButton, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 		if err := r.ChooseMenuItem(items...); err != nil {
 			t.Fatal(err)
@@ -96,63 +97,63 @@ func TestFieldCompositionSourceWorkflow(t *testing.T) {
 	}
 	configure := func(item string) { t.Helper(); choose("Field configuration", item) }
 	variant := func(item string) { t.Helper(); choose("Field variant", item) }
-	if p.recipe != "responsive" || p.popupError != "" {
+	if signalField(&p.recipe).Peek() != "responsive" || p.popupError != "" {
 		t.Fatal("initial field source recipe or quiet Host contract changed")
 	}
 	fieldPreviewClick(t, r, "Submit profile")
-	if p.profileError != "Enter your name" || !fieldPreviewAccess(t, r, ui.RoleTextField, "Name *").Invalid {
+	if signalField(&p.profileError).Peek() != "Enter your name" || !fieldPreviewAccess(t, r, ui.RoleTextField, "Name *").Invalid {
 		t.Fatal("required profile did not validate its actual editor")
 	}
 	fieldPreviewType(t, r, "Name *", "Ada Lovelace")
 	fieldPreviewClick(t, r, "Submit profile")
-	if p.profileSaved != "Ada Lovelace" || p.profileError != "" {
+	if p.profileSaved != "Ada Lovelace" || signalField(&p.profileError).Peek() != "" {
 		t.Fatal("profile submit did not save local application state")
 	}
 	name := fieldPreviewAccess(t, r, ui.RoleTextField, "Name *")
-	description, ok := r.Access("Provide your full name for identification")
+	description, ok := r.AccessNamed("Provide your full name for identification")
 	if !ok || description.Bounds.X >= name.Bounds.X {
 		t.Fatal("wide responsive Field did not keep label/description beside the editor")
 	}
-	r.SetSize(390, 1120)
+	r.Resize(390, 1120)
 	r.Frame()
 	name = fieldPreviewAccess(t, r, ui.RoleTextField, "Name *")
-	description, ok = r.Access("Provide your full name for identification")
+	description, ok = r.AccessNamed("Provide your full name for identification")
 	if !ok || description.Bounds.Y+description.Bounds.H > name.Bounds.Y+1 {
 		t.Fatalf("narrow FieldGroup did not stack its responsive content: helper=%+v editor=%+v", description, name)
 	}
 	fieldPreviewSnapshot(t, r, "field-profile-narrow-light")
-	r.SetSize(620, 1120)
+	r.Resize(620, 1120)
 	r.Frame()
 	configure("Username and password")
 	fieldPreviewType(t, r, "Username", "native-go")
 	fieldPreviewType(t, r, "Password", "local-password")
 	password := fieldPreviewAccess(t, r, ui.RoleTextField, "Password")
-	helper, ok := r.Access("Must be at least 8 characters long.")
+	helper, ok := r.AccessNamed("Must be at least 8 characters long.")
 	if !ok || helper.Bounds.Y+helper.Bounds.H > password.Bounds.Y+1 || !slices.Contains(password.DescribedBy, "Must be at least 8 characters long.") {
 		t.Fatal("password description was not before and related to its actual editor")
 	}
 	configure("Compute environment")
-	if *p.text("compute:environment", "") != "kubernetes" {
+	if p.text("compute:environment", "").Peek() != "kubernetes" {
 		t.Fatal("source compute default is not Kubernetes")
 	}
 	vm := fieldPreviewAccess(t, r, ui.RoleRadio, "Virtual Machine")
-	caption, ok := r.Access("Access a cluster to run GPU workloads.")
+	caption, ok := r.AccessNamed("Access a cluster to run GPU workloads.")
 	if !ok {
 		t.Fatal("choice card description missing")
 	}
-	r.ClickAt(caption.Bounds.X+4, caption.Bounds.Y+caption.Bounds.H/2)
+	r.ClickAt(ui.Point{X: caption.Bounds.X + 4, Y: caption.Bounds.Y + caption.Bounds.H/2})
 	r.Frame()
-	if *p.text("compute:environment", "") != "vm" || !fieldPreviewAccess(t, r, ui.RoleRadio, "Virtual Machine").Checked {
+	if p.text("compute:environment", "").Peek() != "vm" || !fieldPreviewAccess(t, r, ui.RoleRadio, "Virtual Machine").Checked {
 		t.Fatalf("clicking the card description did not activate the actual radio: %+v", vm)
 	}
-	dark = true
-	r.SetSize(420, 1120)
+	dark.Set(true)
+	r.Resize(420, 1120)
 	r.SetDirection(ui.RightToLeft)
 	r.Frame()
 	fieldPreviewSnapshot(t, r, "field-compute-dark-rtl")
 	r.SetDirection(ui.LeftToRight)
-	r.SetSize(620, 1120)
-	dark = false
+	r.Resize(620, 1120)
+	dark.Set(false)
 	r.Frame()
 	configure("Payment fields")
 	fieldPreviewType(t, r, "Name on Card", "Local Demo")
@@ -169,7 +170,7 @@ func TestFieldCompositionSourceWorkflow(t *testing.T) {
 	}
 	fieldPreviewType(t, r, "Name on Card", "Changed draft")
 	fieldPreviewClick(t, r, "Cancel payment fields")
-	if *p.text("payment:card-name", "") != "Local Demo" {
+	if p.text("payment:card-name", "").Peek() != "Local Demo" {
 		t.Fatal("payment cancel failed to restore the independent snapshot")
 	}
 	fieldPreviewSnapshot(t, r, "field-payment-light")
@@ -186,28 +187,28 @@ func TestFieldCompositionSourceWorkflow(t *testing.T) {
 	configure("Create: OTP fields")
 	variant("PIN Code")
 	fieldPreviewType(t, r, "PIN Code", "1a2345")
-	if *p.text("create-otp:pin", "") != "1234" {
+	if p.text("create-otp:pin", "").Peek() != "1234" {
 		t.Fatal("four-digit native PIN did not preserve its source input contract")
 	}
 	configure("Create: Native select fields")
 	variant("Grouped Options")
 	choose("Grouped Options", "Germany")
-	if *p.text("create-native:grouped", "") != "de" {
+	if p.text("create-native:grouped", "").Peek() != "de" {
 		t.Fatal("grouped native select did not publish the actual selected value")
 	}
 	configure("Create: Slider fields")
 	variant("Temperature Range")
 	low := fieldPreviewAccess(t, r, ui.RoleSlider, "Temperature Range minimum")
-	r.ClickAt(low.Bounds.X+low.Bounds.W/2, low.Bounds.Y+low.Bounds.H/2)
+	r.ClickAt(ui.Point{X: low.Bounds.X + low.Bounds.W/2, Y: low.Bounds.Y + low.Bounds.H/2})
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if (*p.values("create-slider:temperature", .3, .7))[0] <= .3 || !r.HasText("Range: 0.4 - 0.7") {
+	if (p.values("create-slider:temperature", .3, .7).Peek())[0] <= .3 || !r.HasText("Range: 0.4 - 0.7") {
 		t.Fatal("native range keyboard input did not update the field description")
 	}
 	configure("Create: Horizontal fields")
 	variant("Email Notifications")
 	fieldPreviewClick(t, r, "Email Notifications")
-	if !*p.checked("create-horizontal:notifications", false) {
+	if !p.checked("create-horizontal:notifications", false).Peek() {
 		t.Fatal("horizontal content label did not activate its Switch")
 	}
 	// These two source groups have distinct 12DIP composition contracts.
@@ -254,14 +255,14 @@ func TestFieldCompositionSourceWorkflow(t *testing.T) {
 	if !r.HasText("אמצעי תשלום") || !r.HasText("כתובת חיוב") {
 		t.Fatal("fixed RTL field translations were not used")
 	}
-	dark = true
-	r.SetSize(420, 1120)
+	dark.Set(true)
+	r.Resize(420, 1120)
 	r.Frame()
 	fieldPreviewSnapshot(t, r, "field-payment-hebrew-dark")
 	fieldPreviewClick(t, r, "Leave field examples")
 	fieldPreviewClick(t, r, "Show field examples")
 	configure("Responsive profile")
-	if fieldPreviewAccess(t, r, ui.RoleTextField, "Name *").Value != "Ada Lovelace" || *p.text("input:username", "") != "native-go" || *p.text("create-input:badge", "") != "badge draft" {
+	if fieldPreviewAccess(t, r, ui.RoleTextField, "Name *").Value != "Ada Lovelace" || p.text("input:username", "").Peek() != "native-go" || p.text("create-input:badge", "").Peek() != "badge draft" {
 		t.Fatal("source recipe/page changes lost independent application drafts")
 	}
 }

@@ -50,7 +50,7 @@ func TestPopupLogicalPlacementUpdatesThroughPublicComponents(t *testing.T) {
 		systemPopover      bool
 		wantLTR, wantRTL   mygo.Placement
 		shiftLTR, shiftRTL ui.Point
-		render             func(*ui.Context, *Host, ui.Element, *bool, float32, func(*ui.Context)) error
+		render             func(*Host, ui.Element, *ui.Signal[bool], func() float32, func()) error
 	}{
 		{"popover", false, mygo.PlacementBottomStart, mygo.PlacementBottomEnd, ui.Point{X: 12}, ui.Point{X: -12}, placementPopover(false)},
 		{"native popover", true, mygo.PlacementBottomStart, mygo.PlacementBottomEnd, ui.Point{X: 12}, ui.Point{X: -12}, placementPopover(true)},
@@ -62,17 +62,17 @@ func TestPopupLogicalPlacementUpdatesThroughPublicComponents(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
-			open := true
-			direction := ui.LeftToRight
-			var offset float32
-			parent := ui.NewTester(func(c *ui.Context) {
+			open := ui.NewSignal(true)
+			offset := ui.NewSignal(float32(0))
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetZoom(1.5)
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Direction(direction).Children(func() {
-					anchor := ui.Button(c, "Trigger")
-					if err := tc.render(c, h, anchor, &open, offset, func(child *ui.Context) {
-						ui.Text(child, child.Direction().String())
+
+				ui.Column().Children(func() {
+					anchor := ui.Button("Trigger")
+					if err := tc.render(h, anchor, open, offset.Get, func() {
+						child := ui.Current()
+						ui.Text(child.Direction().String())
 					}); err != nil {
 						t.Fatal(err)
 					}
@@ -94,13 +94,13 @@ func TestPopupLogicalPlacementUpdatesThroughPublicComponents(t *testing.T) {
 					t.Fatalf("native anchor = %+v, want %+v", surface.spec.Anchor, want)
 				}
 			}
-			offset = 8
+			offset.Set(8)
 			parent.Frame()
 			if len(b.surfaces) != 1 || b.surfaces[0].moves != 1 {
 				t.Fatal("changing only the offset must move the existing window once")
 			}
 			checkShift(b.surfaces[0], tc.shiftLTR)
-			direction = ui.RightToLeft
+			parent.SetDirection(ui.RightToLeft)
 			parent.Frame()
 			if len(b.surfaces) != 2 || b.surfaces[0].closes != 1 {
 				t.Fatalf("placement change did not replace one surface exactly once: surfaces=%d", len(b.surfaces))
@@ -111,7 +111,7 @@ func TestPopupLogicalPlacementUpdatesThroughPublicComponents(t *testing.T) {
 			b.surfaces[0].dismiss()
 			current := b.surfaces[1]
 			checkShift(current, tc.shiftRTL)
-			child := ui.NewTester(current.view, current.spec.Width, current.spec.Height)
+			child := ui.NewTester(current.view, float32(current.spec.Width), float32(current.spec.Height))
 			if !h.IsOpen("placement") || !child.HasText("rtl") {
 				t.Fatal("new popup lost its content direction or accepted a late native close")
 			}
@@ -123,32 +123,32 @@ func TestPopupLogicalPlacementUpdatesThroughPublicComponents(t *testing.T) {
 	}
 }
 
-func placementPopover(native bool) func(*ui.Context, *Host, ui.Element, *bool, float32, func(*ui.Context)) error {
+func placementPopover(native bool) func(*Host, ui.Element, *ui.Signal[bool], func() float32, func()) error {
 	render := Popover
 	if native {
 		render = NativePopover
 	}
-	return func(c *ui.Context, h *Host, anchor ui.Element, open *bool, offset float32, content func(*ui.Context)) error {
-		return render(c, h, "placement", anchor, open, PopoverProps{Align: PopupAlignStart, AlignOffset: offset}, content)
+	return func(h *Host, anchor ui.Element, open *ui.Signal[bool], offset func() float32, content func()) error {
+		return render(h, "placement", anchor, open, PopoverProps{Align: PopupAlignStart, AlignOffsetSource: offset}, content)
 	}
 }
 
-func placementHoverCard(native bool) func(*ui.Context, *Host, ui.Element, *bool, float32, func(*ui.Context)) error {
+func placementHoverCard(native bool) func(*Host, ui.Element, *ui.Signal[bool], func() float32, func()) error {
 	render := HoverCard
 	if native {
 		render = NativeHoverCard
 	}
-	return func(c *ui.Context, h *Host, anchor ui.Element, _ *bool, offset float32, content func(*ui.Context)) error {
-		return render(c, h, "placement", anchor, HoverCardProps{Side: PopupInlineEnd, Align: PopupAlignEnd, AlignOffset: offset}, content)
+	return func(h *Host, anchor ui.Element, _ *ui.Signal[bool], offset func() float32, content func()) error {
+		return render(h, "placement", anchor, HoverCardProps{Side: PopupInlineEnd, Align: PopupAlignEnd, AlignOffsetSource: offset}, content)
 	}
 }
 
-func placementTooltip(native bool) func(*ui.Context, *Host, ui.Element, *bool, float32, func(*ui.Context)) error {
+func placementTooltip(native bool) func(*Host, ui.Element, *ui.Signal[bool], func() float32, func()) error {
 	render := TooltipWith
 	if native {
 		render = NativeTooltipWith
 	}
-	return func(c *ui.Context, h *Host, anchor ui.Element, _ *bool, offset float32, content func(*ui.Context)) error {
-		return render(c, h, "placement", anchor, TooltipProps{Align: PopupAlignEnd, AlignOffset: offset, Description: "Hint"}, content)
+	return func(h *Host, anchor ui.Element, _ *ui.Signal[bool], offset func() float32, content func()) error {
+		return render(h, "placement", anchor, TooltipProps{Align: PopupAlignEnd, AlignOffsetSource: offset, Description: "Hint"}, content)
 	}
 }

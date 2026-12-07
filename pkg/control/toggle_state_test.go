@@ -1,10 +1,13 @@
 package control
 
+import "reflect"
+
 import (
 	"image/color"
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -18,31 +21,30 @@ func TestToggleDefaultPressedAndChangeGuard(t *testing.T) {
 		{"bound", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pressed, initial, allow, mounted := false, true, false, true
-			var binding *bool
+			pressed, initial, allow, mounted := ui.NewSignal(false), true, false, ui.NewSignal(true)
+			var binding *ui.Signal[bool]
 			if tc.bound {
-				binding = &pressed
+				binding = pressed
 			}
 			var proposals, commits []bool
 			changes := 0
-			r := tester(func(c *ui.Context) {
-				if !mounted {
-					return
-				}
-				button := Toggle(c, binding, "Bookmark", ToggleProps{
-					DefaultPressed: initial,
-					OnBeforePressedChange: func(next bool) bool {
-						if tc.bound && pressed == next {
-							t.Fatal("bound state committed before the guard ran")
-						}
-						proposals = append(proposals, next)
-						return allow
-					},
-					OnPressedChange: func(next bool) { commits = append(commits, next) },
+			r := tester(func() {
+				ui.Show(mounted.Get, func() {
+					button := Toggle(binding, "Bookmark", ToggleProps{
+						DefaultPressed: initial,
+						OnBeforePressedChange: func(next bool) bool {
+							if tc.bound && pressed.Peek() == next {
+								t.Fatal("bound state committed before the guard ran")
+							}
+							proposals = append(proposals, next)
+							return allow
+						},
+						OnPressedChange: func(next bool) { commits = append(commits, next) },
+					})
+					button.OnChange(func() {
+						changes++
+					})
 				})
-				if button.Changed() {
-					changes++
-				}
 			})
 			start := !tc.bound
 			check := func(want bool) {
@@ -50,8 +52,8 @@ func TestToggleDefaultPressedAndChangeGuard(t *testing.T) {
 				if got := choiceAccess(t, r, ui.RoleToggleButton, "Bookmark"); got.Checked != want {
 					t.Fatalf("native pressed state=%v, expected %v", got.Checked, want)
 				}
-				if tc.bound && pressed != want {
-					t.Fatalf("bound pressed state=%v, expected %v", pressed, want)
+				if tc.bound && pressed.Peek() != want {
+					t.Fatalf("bound pressed state=%v, expected %v", pressed.Peek(), want)
 				}
 			}
 			check(start)
@@ -71,14 +73,14 @@ func TestToggleDefaultPressedAndChangeGuard(t *testing.T) {
 				t.Fatalf("accepted Space did not commit once: proposals=%v commits=%v changes=%d", proposals, commits, changes)
 			}
 			if tc.bound {
-				pressed = start
+				pressed.Set(start)
 				r.Frame()
 				check(start)
 			} else {
 				initial = true
-				mounted = false
+				mounted.Set(false)
 				r.Frame()
-				mounted = true
+				mounted.Set(true)
 				r.Frame()
 				check(true)
 			}
@@ -99,21 +101,21 @@ func TestToggleGroupDefaultsAndGuardedSelection(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defaults := []string{"bold", "later"}
-			selected := []string{"bold"}
-			var binding *[]string
+			selected := ui.NewSignalFunc([]string{"bold"}, slices.Equal)
+			var binding *ui.Signal[[]string]
 			if tc.bound {
-				binding = &selected
+				binding = selected
 				defaults[0] = "italic"
 			}
 			allow := false
-			items := []Option{{Value: "bold", Label: "Bold"}, {Value: "italic", Label: "Italic"}, {Value: "locked", Label: "Locked", Disabled: true}}
+			items := testSignalValue([]Option{{Value: "bold", Label: "Bold"}, {Value: "italic", Label: "Italic"}, {Value: "locked", Label: "Locked", Disabled: true}})
 			var proposals, commits [][]string
 			changes, itemChanges := 0, 0
-			r := tester(func(c *ui.Context) {
-				group := ToggleGroup(c, binding, ToggleGroupProps{
-					Items: items, Multiple: !tc.bound, DefaultValues: defaults,
+			r := tester(func() {
+				group := ToggleGroup(binding, ToggleGroupProps{
+					ItemsSource: items.Get, Multiple: !tc.bound, DefaultValues: defaults,
 					OnBeforeValueChange: func(next []string) bool {
-						if tc.bound && !slices.Equal(selected, []string{"bold"}) {
+						if tc.bound && !slices.Equal(selected.Peek(), []string{"bold"}) {
 							t.Fatal("the binding changed before the guard ran")
 						}
 						proposals = append(proposals, slices.Clone(next))
@@ -124,15 +126,15 @@ func TestToggleGroupDefaultsAndGuardedSelection(t *testing.T) {
 						commits = append(commits, slices.Clone(next))
 						next[0] = "mutated notification"
 					},
-					ItemStyle: func(button ui.Element, _ Option, _ bool) {
-						if button.Changed() {
+					ItemStyle: func(button ui.Element, _ Option, _ func() bool) {
+						button.OnChange(func() {
 							itemChanges++
-						}
+						})
 					},
 				})
-				if group.Changed() {
+				group.OnChange(func() {
 					changes++
-				}
+				})
 			})
 			check := func(label string, want bool) {
 				t.Helper()
@@ -162,11 +164,11 @@ func TestToggleGroupDefaultsAndGuardedSelection(t *testing.T) {
 			want := []string{"bold", "later", "italic"}
 			if tc.bound {
 				want = []string{"italic"}
-				if !slices.Equal(selected, want) {
-					t.Fatalf("accepted selection was not written to the binding: %v", selected)
+				if !slices.Equal(selected.Peek(), want) {
+					t.Fatalf("accepted selection was not written to the binding: %v", selected.Peek())
 				}
 			} else {
-				items = append(items, Option{Value: "later", Label: "Later"})
+				items.Set(append(slices.Clone(items.Peek()), Option{Value: "later", Label: "Later"}))
 				r.Frame()
 				check("Later", true)
 			}
@@ -184,31 +186,35 @@ func TestToggleGroupUsesAcceptedSelectionForEveryItemInTheSameBuild(t *testing.T
 		reduce bool
 	}{{"normal motion", false}, {"reduced motion", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			selected := []string{"bold"}
+			selected := testSignalValue([]string{"bold"})
 			allow := false
 			var content, styled map[string]bool
 			mounts := map[string]int{}
 			commits := 0
-			white := ui.RGB(255, 255, 255)
-			muted := ui.RGB(70, 155, 95)
-			r := ui.NewTesterWith(func(c *ui.Context) {
+			white := s.RGB(255, 255, 255)
+			muted := s.RGB(70, 155, 95)
+			r := ui.NewTesterWith(func() {
 				content, styled = make(map[string]bool), make(map[string]bool)
 				tokens := theme.Preset("blue", false)
 				tokens.Background, tokens.Muted = white, muted
-				theme.Scope(c, tokens).Fill().Padding(20).Background(white).Children(func() {
-					ToggleGroup(c, &selected, ToggleGroupProps{
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(white)).Children(func() {
+					ToggleGroup(selected, ToggleGroupProps{
 						Items:               []Option{{Value: "bold", Label: "Bold"}, {Value: "italic", Label: "Italic"}},
 						OnBeforeValueChange: func([]string) bool { return allow },
-						ItemContent: func(child *ui.Context, item Option, pressed bool) {
-							content[item.Value] = pressed
-							fill := ui.RGB(0, 0, 255)
-							if pressed {
-								fill = ui.RGB(255, 0, 0)
+						ItemContent: func(item Option, pressed func() bool) {
+							ui.Effect(func() { content[item.Value] = pressed() })
+							fill := func() s.Color {
+								if pressed() {
+									return s.RGB(255, 0, 0)
+								}
+								return s.RGB(0, 0, 255)
 							}
-							icon := ui.Box(child).Size(10, 10).Background(fill)
-							ui.Local(icon, "mounts", func() bool { mounts[item.Value]++; return true })
+							ui.Box().Style(s.Width(10), s.Height(10), s.Background(fill))
+							mounts[item.Value]++
 						},
-						ItemStyle: func(_ ui.Element, item Option, pressed bool) { styled[item.Value] = pressed },
+						ItemStyle: func(_ ui.Element, item Option, pressed func() bool) {
+							ui.Effect(func() { styled[item.Value] = pressed() })
+						},
 						OnValueChange: func(values []string) {
 							commits++
 							for _, item := range []string{"bold", "italic"} {
@@ -220,7 +226,7 @@ func TestToggleGroupUsesAcceptedSelectionForEveryItemInTheSameBuild(t *testing.T
 						},
 					})
 				})
-			}, 220, 90, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduce}})
+			}, 220, 90, ui.TesterOptions{ReduceMotion: tc.reduce})
 			check := func(name string, pressed bool) {
 				t.Helper()
 				info := choiceAccess(t, r, ui.RoleToggleButton, name)
@@ -252,12 +258,24 @@ func TestToggleGroupUsesAcceptedSelectionForEveryItemInTheSameBuild(t *testing.T
 			r.Key(0, ui.KeySpace)
 			check("Bold", true)
 			check("Italic", false)
-			if commits != 2 || !slices.Equal(selected, []string{"bold"}) {
-				t.Fatalf("wrong selection or commit count: %v, %d", selected, commits)
+			if commits != 2 || !slices.Equal(selected.Get(), []string{"bold"}) {
+				t.Fatalf("wrong selection or commit count: %v, %d", selected.Get(), commits)
 			}
 			if mounts["bold"] != 1 || mounts["italic"] != 1 {
 				t.Fatalf("selection remounted toggle content: %v", mounts)
 			}
 		})
 	}
+}
+
+func testSignalValue[T any](value T) *ui.Signal[T] {
+	return ui.NewSignalFunc(value, func(a, b T) bool { return reflect.DeepEqual(a, b) })
+}
+
+func testBoundSignal[T any](binding **ui.Signal[T]) *ui.Signal[T] {
+	if *binding == nil {
+		var initial T
+		*binding = testSignalValue(initial)
+	}
+	return *binding
 }

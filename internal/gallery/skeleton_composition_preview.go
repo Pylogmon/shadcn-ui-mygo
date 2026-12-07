@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -25,104 +26,105 @@ var skeletonCompositionRecipes = []control.Option{
 	{Value: "create-table", Label: "Create: Table Skeleton"},
 }
 
-func (p *skeletonCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool, static *bool) {
-	p.loadingCompositionPicker.view(c, h, native, "source-skeleton", "Skeleton compositions", "Skeleton configuration", "Skeleton direction", "Pause source skeleton animations", skeletonCompositionRecipes, static, p.draw)
+func (p *skeletonCompositionPreviewState) view(h *desktop.Host, native bool, static *ui.Signal[bool]) {
+	p.loadingCompositionPicker.view(h, native, "source-skeleton", "Skeleton compositions", "Skeleton configuration", "Skeleton direction", "Pause source skeleton animations", skeletonCompositionRecipes, static, p.draw)
 }
 
-func (p *skeletonCompositionPreviewState) draw(c *ui.Context, static bool) {
-	switch p.recipe {
+func (p *skeletonCompositionPreviewState) draw(static func() bool) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
 	case "form", "create-form":
-		name := tr(c, "Form loading preview")
-		if p.recipe == "create-form" {
-			skeletonForm(c, name, static, 40, 36)
+		name := tr("Form loading preview")
+		if signalField(&p.recipe).Get() == "create-form" {
+			skeletonForm(name, static, 40, 36)
 		} else {
-			skeletonForm(c, name, static, 32, 32)
+			skeletonForm(name, static, 32, 32)
 		}
 	case "table", "create-table":
 		rows := 5
-		if p.recipe == "create-table" {
+		if signalField(&p.recipe).Get() == "create-table" {
 			rows = 3
 		}
-		skeletonTable(c, tr(c, "Table loading preview"), static, rows)
+		skeletonTable(tr("Table loading preview"), static, rows)
 	default:
-		ui.Column(c).Role(ui.RoleGroup).Label(tr(c, "Loading placeholders")).Busy(true).FillWidth().MinWidth(0).MaxWidth(320).AlignSelf(ui.Center).Children(func() {
-			switch p.recipe {
+		ui.Column().Role(ui.RoleGroup).Label(tr("Loading placeholders")).Busy(true).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.AlignSelf(s.Center)).Children(func() {
+			switch signalField(&p.recipe).Get() {
 			case "usage":
-				skeletonShape(c, static, 100, 20).Radius(10).AlignSelf(ui.Center)
+				skeletonShape(static, 100, 20).Style(s.Radius(10), s.AlignSelf(s.Center))
 			case "demo", "rtl":
-				skeletonProfile(c, static, 48, 250, 200)
+				skeletonProfile(static, 48, 250, 200)
 			case "avatar", "create-avatar":
-				skeletonProfile(c, static, 40, 150, 100)
+				skeletonProfile(static, 40, 150, 100)
 			case "text", "create-text":
-				skeletonText(c, static)
+				skeletonText(static)
 			case "card", "create-card":
 				ratio := float32(16.0 / 9)
-				if p.recipe == "create-card" {
+				if signalField(&p.recipe).Get() == "create-card" {
 					ratio = 1
 				}
-				skeletonCard(c, static, ratio)
+				skeletonCard(static, ratio)
 			}
 		})
 	}
 }
 
-func skeletonShape(c *ui.Context, static bool, width, height float32) ui.Element {
-	return display.Skeleton(c, display.SkeletonProps{Width: width, Height: height, Static: static}).AccessHidden(true)
+func skeletonShape(static func() bool, width, height float32) ui.Element {
+	return display.Skeleton(display.SkeletonProps{Width: width, Height: height, StaticSource: static}).AccessHidden(true)
 }
 
-func skeletonProfile(c *ui.Context, static bool, diameter, first, second float32) {
-	ui.Row(c).AlignSelf(ui.Center).Gap(16).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		display.Skeleton(c, display.SkeletonProps{Circle: true, Height: diameter, Static: static}).AccessHidden(true)
-		ui.Column(c).Width(first).MinWidth(0).Gap(8).Children(func() {
-			skeletonShape(c, static, 0, 16)
-			skeletonShape(c, static, 0, 16).WidthPercent(100 * second / first)
+func skeletonProfile(static func() bool, diameter, first, second float32) {
+	ui.Row().Style(s.AlignSelf(s.Center), s.Gap(16), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+		display.Skeleton(display.SkeletonProps{Circle: true, Height: diameter, StaticSource: static}).AccessHidden(true)
+		ui.Column().Style(s.Width(first), s.MinWidth(0), s.Gap(8)).Children(func() {
+			skeletonShape(static, 0, 16)
+			skeletonShape(static, 0, 16).Style(s.Width(s.Percent(100 * second / first)))
 		})
 	})
 }
 
-func skeletonText(c *ui.Context, static bool) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-		skeletonShape(c, static, 0, 16)
-		skeletonShape(c, static, 0, 16)
-		skeletonShape(c, static, 0, 16).WidthPercent(75)
+func skeletonText(static func() bool) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+		skeletonShape(static, 0, 16)
+		skeletonShape(static, 0, 16)
+		skeletonShape(static, 0, 16).Style(s.Width(s.Percent(75)))
 	})
 }
 
-func skeletonCard(c *ui.Context, static bool, ratio float32) {
-	display.CardWith(c, display.CardProps{}, display.CardSlots{
-		Header: func(child *ui.Context) {
-			ui.Column(child).FillWidth().MinWidth(0).Gap(8).Children(func() {
-				skeletonShape(child, static, 0, 16).WidthPercent(200.0 / 3)
-				skeletonShape(child, static, 0, 16).WidthPercent(50)
+func skeletonCard(static func() bool, ratio float32) {
+	display.CardWith(display.CardProps{}, display.CardSlots{
+		Header: func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+				skeletonShape(static, 0, 16).Style(s.Width(s.Percent(200.0 / 3)))
+				skeletonShape(static, 0, 16).Style(s.Width(s.Percent(50)))
 			})
 		},
-		Content: func(child *ui.Context) {
-			display.AspectRatioWith(child, display.AspectRatioProps{Ratio: ratio}, func(current *ui.Context) {
-				skeletonShape(current, static, 0, 16).Absolute().Fill()
+		Content: func() {
+			display.AspectRatioWith(display.AspectRatioProps{Ratio: ratio}, func() {
+				skeletonShape(static, 0, 16).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill))
 			})
 		},
 	})
 }
 
-func skeletonForm(c *ui.Context, label string, static bool, fieldHeight, submitHeight float32) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(320).AlignSelf(ui.Center).Gap(28).Role(ui.RoleGroup).Label(label).Busy(true).Children(func() {
+func skeletonForm(label string, static func() bool, fieldHeight, submitHeight float32) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.AlignSelf(s.Center), s.Gap(28)).Role(ui.RoleGroup).Label(label).Busy(true).Children(func() {
 		for _, labelWidth := range []float32{80, 96} {
-			ui.Column(c).FillWidth().Gap(12).Children(func() {
-				skeletonShape(c, static, labelWidth, 16)
-				skeletonShape(c, static, 0, fieldHeight)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				skeletonShape(static, labelWidth, 16)
+				skeletonShape(static, 0, fieldHeight)
 			})
 		}
-		skeletonShape(c, static, 96, submitHeight)
+		skeletonShape(static, 96, submitHeight)
 	})
 }
 
-func skeletonTable(c *ui.Context, label string, static bool, rows int) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(384).AlignSelf(ui.Center).Gap(8).Role(ui.RoleGroup).Label(label).Busy(true).Children(func() {
+func skeletonTable(label string, static func() bool, rows int) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(384), s.AlignSelf(s.Center), s.Gap(8)).Role(ui.RoleGroup).Label(label).Busy(true).Children(func() {
 		for range rows {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(16).Children(func() {
-				skeletonShape(c, static, 0, 16).Basis(0).Grow(1).MinWidth(0)
-				skeletonShape(c, static, 96, 16).MaxWidthPercent(40)
-				skeletonShape(c, static, 80, 16).MaxWidthPercent(33)
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Children(func() {
+				skeletonShape(static, 0, 16).Style(s.Basis(0), s.Grow(1), s.MinWidth(0))
+				skeletonShape(static, 96, 16).Style(s.MaxWidth(s.Percent(40)))
+				skeletonShape(static, 80, 16).Style(s.MaxWidth(s.Percent(33)))
 			})
 		}
 	})

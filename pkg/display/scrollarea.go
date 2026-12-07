@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -39,17 +40,21 @@ type ScrollAreaProps struct {
 	State              *ui.ScrollState
 	Label, Description string
 	// Scrollbars only controls visibility; MyGo owns the style and interaction.
-	Scrollbars ScrollbarVisibility
+	Scrollbars       ScrollbarVisibility
+	ScrollbarsSource func() ScrollbarVisibility
 	// Fade masks the selected viewport edges according to the native scroll position.
 	Fade ScrollAreaFade
+	// FadeSource binds a live mask configuration and takes precedence over Fade.
+	FadeSource func() ScrollAreaFade
 	// OnScroll receives the accepted offset after native layout/clamping.
 	// Initial placement is silent; wheel, keyboard, drag and app changes notify.
 	OnScroll func(ScrollAreaPosition)
 	// OnScrollSettled reports the last accepted position after 100 ms without
 	// movement, once any native ScrollTo glide has finished. Initial placement
 	// and a replacement scroll-state binding are silent.
-	OnScrollSettled       func(ScrollAreaPosition)
-	OverflowEdgeThreshold ScrollAreaEdgeThreshold
+	OnScrollSettled             func(ScrollAreaPosition)
+	OverflowEdgeThreshold       ScrollAreaEdgeThreshold
+	OverflowEdgeThresholdSource func() ScrollAreaEdgeThreshold
 	// OnOverflowChange receives the first measured state and subsequent changes,
 	// including when content, viewport size or thresholds change without scrolling.
 	OnOverflowChange func(ScrollAreaOverflow)
@@ -59,232 +64,8 @@ type ScrollAreaParts struct {
 	Root, Viewport ui.Element
 	State          *ui.ScrollState
 	// Overflow is the latest overflow measured by the native viewport.
-	Overflow ScrollAreaOverflow
-}
-
-// ScrollTo requests a native programmatic scroll from the current build.
-// Call it on an action, such as a button click. Coordinates follow State:
-// math.MaxFloat32 reaches the end of an axis. Turning on reduced motion while
-// the request is pending or moving immediately places the viewport at its target.
-func (p ScrollAreaParts) ScrollTo(c *ui.Context, x, y float32, animation ui.Animation) {
-	if p.State == nil || !p.Root.Valid() || !p.Viewport.Valid() || !c.Valid() {
-		return
-	}
-	if !scrollFinite(x) || !scrollFinite(y) || animation.Duration < 0 || animation.Delay < 0 {
-		panic("display: ScrollTo requires finite coordinates and non-negative timing")
-	}
-	s := ui.Local(p.Root, scrollAreaRuntimeKey{}, func() scrollAreaRuntime { return scrollAreaRuntime{} })
-	s.pending = scrollAreaRequest{state: p.State, x: x, y: y, animation: animation}
-	c.Invalidate()
-}
-
-type scrollAreaViewportKey struct{}
-type scrollAreaStateKey struct{}
-type scrollAreaRuntimeKey struct{}
-
-type scrollAreaRequest struct {
-	state     *ui.ScrollState
-	x, y      float32
-	animation ui.Animation
-	measured  bool
-}
-
-type scrollAreaRuntime struct {
-	width, height        float32
-	adoptedX, adoptedY   float32
-	position             ScrollAreaPosition
-	overflow             ScrollAreaOverflow
-	initialized, changed bool
-	settleAt             time.Time
-	binding              *ui.ScrollState
-	pending, glide       scrollAreaRequest
-}
-
-func stopScrollGlide(state *ui.ScrollState) {
-	if state != nil && state.Scrolling() {
-		// MyGo keeps its glide private. Preserve the accepted position and
-		// native handle while dropping the animation.
-		*state = ui.ScrollState{Handle: state.Handle, X: state.X, Y: state.Y, MaxX: state.MaxX, MaxY: state.MaxY}
-	}
-}
-
-func (s *scrollAreaRuntime) cancelGlide() {
-	stopScrollGlide(s.glide.state)
-	s.glide = scrollAreaRequest{}
-}
-
-func (s *scrollAreaRuntime) horizontalKeys(viewport ui.Element, state *ui.ScrollState) {
-	if state.MaxX <= .5 || s.width <= 0 || !viewport.Focused() {
-		return
-	}
-	page := max(s.width-40, s.width/2)
-	var target float32
-	switch {
-	case viewport.Shortcut(0, ui.KeyHome):
-		target = 0
-	case viewport.Shortcut(0, ui.KeyEnd):
-		target = state.MaxX
-	case viewport.Shortcut(0, ui.KeyPageUp):
-		target = state.X - page
-	case viewport.Shortcut(0, ui.KeyPageDown):
-		target = state.X + page
-	default:
-		return
-	}
-	s.pending, s.glide = scrollAreaRequest{}, scrollAreaRequest{}
-	stopScrollGlide(state)
-	state.X = min(max(0, target), state.MaxX)
-}
-
-func (s *scrollAreaRuntime) Close() error {
-	s.cancelGlide()
-	s.pending = scrollAreaRequest{}
-	return nil
-}
-
-const scrollAreaSettleDelay = 100 * time.Millisecond
-
-// ScrollArea returns the actual MyGo vertical viewport, including fluent
-// TrackScroll/ScrollSnap support and MyGo's standard overlay scrollbars.
-func ScrollArea(c *ui.Context, content func()) ui.Element {
-	return ui.Scroll(c).Fill().Children(content)
-}
-
-// ScrollAreaWith separates the layout surface from its MyGo viewport.
-// Size and decorate Root and use Parts.ScrollTo or State to move the content.
-// Scrollbar painting, geometry and input all belong to MyGo.
-func ScrollAreaWith(c *ui.Context, p ScrollAreaProps, content func(*ui.Context)) ScrollAreaParts {
-	axis := p.Orientation
-	valid := axis == 0 || axis == ui.Horizontal || axis == ui.Vertical || axis == ui.Horizontal|ui.Vertical
-	if axis == 0 || !valid {
-		axis = ui.Vertical
-	}
-	if p.Scrollbars > ScrollbarsHidden {
-		p.Scrollbars, valid = ScrollbarsAuto, false
-	}
-	root := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Clip().Role(ui.RoleNone).Invalid(!valid)
-	state := p.State
-	if state == nil {
-		state = ui.Local(root, scrollAreaStateKey{}, func() ui.ScrollState { return ui.ScrollState{} })
-	}
-	if !scrollFinite(state.X) || !scrollFinite(state.Y) {
-		*state = ui.ScrollState{Handle: state.Handle, X: scrollNumber(state.X), Y: scrollNumber(state.Y), MaxX: state.MaxX, MaxY: state.MaxY}
-		root.Invalid(true)
-	}
-	s := ui.Local(root, scrollAreaRuntimeKey{}, func() scrollAreaRuntime { return scrollAreaRuntime{} })
-	if s.pending.state != state {
-		s.pending = scrollAreaRequest{}
-	}
-	if s.glide.state != nil && (s.glide.state != state || state.X != s.adoptedX || state.Y != s.adoptedY) {
-		// An application offset (including one written by OnScroll) wins over
-		// the glide we started. Normal native animation samples are recorded below.
-		s.cancelGlide()
-	}
-	if request := s.pending; request.measured {
-		s.pending = scrollAreaRequest{}
-		// A position change since measurement already took control of the viewport.
-		if state.X == s.position.X && state.Y == s.position.Y {
-			state.ScrollTo(request.x, request.y, request.animation)
-			s.glide = request
-		}
-	}
-	if s.glide.state == state && state.Scrolling() && motion.Reduced(c) {
-		x, y := s.glide.x, s.glide.y
-		s.cancelGlide()
-		state.X, state.Y = x, y
-	}
-	if s.changed {
-		root.SetChanged()
-		s.changed = false
-	}
-	parts := ScrollAreaParts{Root: root, State: state, Overflow: s.overflow}
-	root.Children(func() {
-		ctx := c.Key(scrollAreaViewportKey{})
-		switch axis {
-		case ui.Horizontal:
-			parts.Viewport = ui.ScrollHorizontal(ctx)
-		case ui.Horizontal | ui.Vertical:
-			parts.Viewport = ui.ScrollBoth(ctx)
-		default:
-			parts.Viewport = ui.Scroll(ctx)
-		}
-		// A canvas whose height fits still needs page keys on its overflowing
-		// horizontal axis. Keep native vertical paging when it can scroll down.
-		if axis&ui.Horizontal != 0 && (axis&ui.Vertical == 0 || state.MaxY <= .5) {
-			s.horizontalKeys(parts.Viewport, state)
-		}
-		viewport := parts.Viewport.Fill().MinWidth(0).MinHeight(0).TrackScroll(state).FocusRing(false).Invalid(!valid).
-			Label(p.Label).Description(p.Description)
-		s.adoptedX, s.adoptedY = state.X, state.Y
-		if axis&ui.Horizontal != 0 && state.MaxX > .5 || axis&ui.Vertical != 0 && state.MaxY > .5 {
-			viewport.Focusable()
-		} else if viewport.Focused() {
-			// Keep the current traversal position until focus leaves the viewport.
-			viewport.TabStop(false)
-		}
-		if viewport.FocusVisible() {
-			root.Shadow(0, 0, 0, 3, theme.TokensOf(c).Ring.Alpha(.5))
-		}
-		viewport.Scrollbars(p.Scrollbars != ScrollbarsHidden).KeepScrollbars(p.Scrollbars == ScrollbarsAlways)
-		if p.Fade.Edges != 0 && s.binding == state {
-			p.Fade.apply(viewport, axis, c.Direction(), s.position, s.width, s.height)
-		}
-		viewport.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-			position := ScrollAreaPosition{state.X, state.Y, state.MaxX, state.MaxY}
-			s.adoptedX, s.adoptedY = position.X, position.Y
-			geometryChanged := s.width != bounds.W || s.height != bounds.H ||
-				s.position.MaxX != position.MaxX || s.position.MaxY != position.MaxY
-			offsetChanged := s.initialized && (s.position.X != position.X || s.position.Y != position.Y)
-			overflow := scrollOverflow(position, p.OverflowEdgeThreshold)
-			overflowChanged := !s.initialized || s.overflow != overflow
-			s.width, s.height = bounds.W, bounds.H
-			s.position, s.overflow, s.initialized = position, overflow, true
-			sameBinding := s.binding == state
-			s.binding = state
-			if !sameBinding || p.OnScrollSettled == nil {
-				s.settleAt = time.Time{}
-			}
-			if offsetChanged {
-				s.changed = true
-				if sameBinding && p.OnScrollSettled != nil {
-					s.settleAt = painter.Now().Add(scrollAreaSettleDelay)
-				}
-				if p.OnScroll != nil {
-					p.OnScroll(position)
-				}
-			}
-			if overflowChanged && p.OnOverflowChange != nil {
-				p.OnOverflowChange(overflow)
-			}
-			if !state.Scrolling() {
-				s.glide = scrollAreaRequest{}
-			}
-			if s.pending.state == state && !s.pending.measured {
-				// Start the glide in the next build, after this layout has
-				// published its extent and any removed viewport has closed.
-				s.pending.measured = true
-				c.Invalidate()
-			}
-			if !s.settleAt.IsZero() && !state.Scrolling() && s.pending.state == nil {
-				if remaining := s.settleAt.Sub(painter.Now()); remaining > 0 {
-					painter.After(remaining)
-				} else {
-					s.settleAt = time.Time{}
-					p.OnScrollSettled(position)
-					c.Invalidate()
-				}
-			}
-			if geometryChanged || offsetChanged || overflowChanged || !sameBinding && p.Fade.Edges != 0 {
-				// Reflect the measured mask and keyboard focusability in the next build.
-				c.Invalidate()
-			}
-		}).Children(func() {
-			if content != nil {
-				content(c)
-			}
-		})
-	})
-	return parts
+	Overflow func() ScrollAreaOverflow
+	scrollTo func(float32, float32, ui.Animation)
 }
 
 func scrollOverflow(position ScrollAreaPosition, threshold ScrollAreaEdgeThreshold) ScrollAreaOverflow {
@@ -305,4 +86,206 @@ func scrollNumber(v float32) float32 {
 		return 0
 	}
 	return max(0, v)
+}
+
+func (p ScrollAreaParts) ScrollTo(x, y float32, animation ui.Animation) {
+	if p.scrollTo != nil && p.Viewport.Valid() {
+		p.scrollTo(x, y, animation)
+	}
+}
+
+const scrollAreaSettleDelay = 100 * time.Millisecond
+
+func ScrollArea(content func()) ui.Element {
+	return ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(content)
+}
+
+func ScrollAreaWith(p ScrollAreaProps, content func()) ScrollAreaParts {
+	c := ui.Current()
+	direction := ui.NewMemo(c.Direction)
+	axis := p.Orientation
+	valid := axis == 0 || axis == ui.Horizontal || axis == ui.Vertical || axis == ui.Horizontal|ui.Vertical
+	if !valid || axis == 0 {
+		axis = ui.Vertical
+	}
+	bars := func() ScrollbarVisibility {
+		if p.ScrollbarsSource != nil {
+			return p.ScrollbarsSource()
+		}
+		return p.Scrollbars
+	}
+	invalid := func() bool { return !valid || bars() > ScrollbarsHidden }
+	root := ui.Box().Role(ui.RoleNone).Invalid(invalid).Style(style.Width(style.Fill), style.Height(style.Fill),
+		style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip))
+	state := p.State
+	if state == nil {
+		state = ui.NewScrollState()
+	}
+	parts := ScrollAreaParts{Root: root, State: state}
+	position := func() ScrollAreaPosition { return ScrollAreaPosition{state.X(), state.Y(), state.MaxX(), state.MaxY()} }
+	overflow := ui.NewMemo(func() ScrollAreaOverflow {
+		threshold := p.OverflowEdgeThreshold
+		if p.OverflowEdgeThresholdSource != nil {
+			threshold = p.OverflowEdgeThresholdSource()
+		}
+		return scrollOverflow(position(), threshold)
+	})
+	parts.Overflow = overflow.Get
+	var target *ui.Point
+	targetStarted := false
+	parts.scrollTo = func(x, y float32, a ui.Animation) {
+		if !scrollFinite(x) || !scrollFinite(y) || a.Duration < 0 || a.Delay < 0 {
+			panic("display: ScrollTo requires finite coordinates and non-negative timing")
+		}
+		if motion.ReducedIn(c) || a.Duration == 0 && a.Delay == 0 {
+			state.ScrollTo(x, y)
+			target = nil
+			return
+		}
+		to := ui.Point{X: x, Y: y}
+		target, targetStarted = &to, false
+		state.ScrollTo(x, y, a)
+	}
+	root.Children(func() {
+		var viewport ui.Element
+		switch axis {
+		case ui.Horizontal:
+			viewport = ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX))
+		case ui.Horizontal | ui.Vertical:
+			viewport = ui.ScrollView().Style(style.Overflow(style.ScrollBoth))
+		default:
+			viewport = ui.ScrollView()
+		}
+		parts.Viewport = viewport.Key("scroll-area").TrackScroll(state).FocusRing(false).Invalid(invalid).Label(p.Label).Description(p.Description).
+			Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
+		ui.Watch(bars, func(visibility, _ ScrollbarVisibility) {
+			viewport.Scrollbars(visibility != ScrollbarsHidden).KeepScrollbars(visibility == ScrollbarsAlways)
+		})
+		root.Style(style.When(viewport.FocusVisible, style.Shadow(style.BoxShadow{Spread: 3, Color: theme.TokensOf().Ring.Alpha(.5)})))
+		viewportSize := viewport.Size()
+		viewport.OnKey(func(event ui.KeyEvent) bool {
+			if event.Mods != 0 || !viewport.Focused() {
+				return false
+			}
+			target = nil
+			if axis&ui.Horizontal == 0 || state.MaxX() <= .5 || axis&ui.Vertical != 0 && state.MaxY() > .5 {
+				return false
+			}
+			w := viewportSize.Peek().Width
+			page := max(w-40, w/2)
+			x := state.X()
+			switch event.Key {
+			case ui.KeyHome:
+				x = 0
+			case ui.KeyEnd:
+				x = state.MaxX()
+			case ui.KeyPageUp:
+				x -= page
+			case ui.KeyPageDown:
+				x += page
+			default:
+				return false
+			}
+			state.ScrollTo(x, state.Y())
+			return true
+		}).OnScroll(func(ui.ScrollEvent) bool { target = nil; return false }).
+			OnPointer(func(event ui.PointerEvent) {
+				if event.Kind == ui.PointerPress {
+					target = nil
+				}
+			})
+		ui.Watch(func() bool {
+			p := position()
+			return axis&ui.Horizontal != 0 && p.MaxX > .5 || axis&ui.Vertical != 0 && p.MaxY > .5
+		}, func(focusable, _ bool) {
+			if focusable {
+				viewport.Focusable().TabStop(true)
+			} else {
+				viewport.TabStop(false)
+			}
+		})
+		type sample struct {
+			position  ScrollAreaPosition
+			viewport  ui.Size
+			overflow  ScrollAreaOverflow
+			scrolling bool
+			fade      ScrollAreaFade
+			direction ui.Direction
+		}
+		var last sample
+		var cancel func()
+		initialized, moved := false, false
+		var readyPosted bool
+		var pendingOverflow bool
+		fade := p.FadeSource
+		if fade == nil {
+			fade = func() ScrollAreaFade { return p.Fade }
+		}
+		ui.Watch(func() sample {
+			return sample{position(), viewportSize.Get(), overflow.Get(), state.Scrolling(), fade(), direction.Get()}
+		}, func(now, _ sample) {
+			if now.viewport.Width <= 0 || now.viewport.Height <= 0 {
+				return
+			}
+			if now.fade.Edges != 0 || last.fade.Edges != 0 {
+				now.fade.apply(viewport, axis, now.direction, now.position, now.viewport.Width, now.viewport.Height)
+			}
+			if !initialized && !readyPosted {
+				readyPosted = true
+				// Layout publishes size before TrackScroll publishes its first offset.
+				c.Post(func() { initialized = viewport.Valid() })
+			}
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			changed := initialized && (now.position.X != last.position.X || now.position.Y != last.position.Y)
+			if changed {
+				moved = true
+				root.SetChanged()
+				if p.OnScroll != nil {
+					p.OnScroll(now.position)
+				}
+			}
+			if p.OnOverflowChange != nil && !pendingOverflow && (!initialized || last.overflow != now.overflow) {
+				pendingOverflow = true
+				c.Post(func() {
+					pendingOverflow = false
+					if viewport.Valid() {
+						p.OnOverflowChange(overflow.Peek())
+					}
+				})
+			}
+			last = now
+			if !now.scrolling && moved && p.OnScrollSettled != nil {
+				cancel = c.After(scrollAreaSettleDelay, func() {
+					cancel = nil
+					moved = false
+					p.OnScrollSettled(now.position)
+				})
+			}
+			if target != nil {
+				// Size and position are published separately after layout.
+				// An initial size update can arrive before the glide starts.
+				if now.scrolling {
+					targetStarted = true
+				} else if targetStarted {
+					target = nil
+				}
+			}
+		})
+		ui.Watch(func() bool { return motion.ReducedIn(c) }, func(reduced, _ bool) {
+			if reduced && target != nil {
+				state.ScrollTo(target.X, target.Y)
+				target = nil
+			}
+		})
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+		viewport.Children(content)
+	})
+	return parts
 }

@@ -9,14 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestAvatarEdgeBlendsWithActualArtworkInLightAndDark(t *testing.T) {
 	tokens := theme.Light()
-	border := ui.RGB(40, 110, 170)
-	tokens.Border = ui.Transparent
+	border := style.RGB(40, 110, 170)
+	tokens.Border = style.Transparent
+	palette := ui.NewSignal(*tokens)
 	artwork := color.RGBA{R: 210, G: 30, B: 20, A: 255}
 	im := image.NewRGBA(image.Rect(0, 0, 32, 32))
 	for y := range 32 {
@@ -25,9 +27,9 @@ func TestAvatarEdgeBlendsWithActualArtworkInLightAndDark(t *testing.T) {
 		}
 	}
 	bitmap := ui.NewBitmap(im)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Background(ui.RGB(245, 240, 235)).Padding(12).Children(func() {
-			Avatar(c, AvatarProps{Label: "Photograph", Image: bitmap})
+	r := ui.NewTester(func() {
+		theme.ScopeFrom(func() *theme.Tokens { value := palette.Get(); return &value }).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(245, 240, 235)), style.Padding(12)).Children(func() {
+			Avatar(AvatarProps{Label: "Photograph", Image: bitmap})
 		})
 	}, 150, 100)
 	face := avatarBounds(t, r, "Photograph")
@@ -37,6 +39,7 @@ func TestAvatarEdgeBlendsWithActualArtworkInLightAndDark(t *testing.T) {
 	tokens.Border = border
 	for _, dark := range []bool{false, true} {
 		tokens.Dark = dark
+		palette.Set(*tokens)
 		r.Frame()
 		blend := func(a, b uint8) uint8 {
 			if dark {
@@ -59,35 +62,44 @@ func TestAvatarGroupMixedSizesTrackVisibleMembersAndRestyleKeepsDelay(t *testing
 		{Key: "large", Label: "Large", Fallback: "LP", Scale: AvatarLarge, FallbackDelay: 100 * time.Millisecond, OnLoadingStatusChange: func(s AvatarImageStatus) { statuses = append(statuses, s) }},
 		{Key: "small", Label: "Small", Fallback: "S", Scale: AvatarSmall},
 	}}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(12).Children(func() { AvatarGroup(c, p) })
+	appearance := ui.NewSignal(tokens.Style)
+	props := ui.NewSignalFunc(p, nil)
+	r := ui.NewTester(func() {
+		theme.ScopeFrom(func() *theme.Tokens { copy := *tokens; copy.Style = appearance.Get(); return &copy }).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { AvatarGroupFrom(props.Get) })
 	}, 260, 110)
 	if count := avatarBounds(t, r, "1 more people"); count.W != 24 {
 		t.Fatalf("mixed-size group did not use its compact count: %+v", count)
 	}
-	r.Advance(60 * time.Millisecond)
-	tokens.Style = theme.StyleLyra
+	r.Advance(30 * time.Millisecond)
+	appearance.Set(theme.StyleLyra)
+	p.Items = slices.Clone(p.Items)
 	p.Items[0], p.Items[1] = p.Items[1], p.Items[0]
+	props.Set(p)
 	r.Frame()
 	if r.HasText("LP") {
 		t.Fatal("restyle or reorder released the fallback early")
 	}
-	r.Advance(41 * time.Millisecond)
-	if !r.HasText("LP") || !slices.Equal(statuses, []AvatarImageStatus{AvatarImageIdle}) || r.FramePending() {
+	r.Advance(60 * time.Millisecond)
+	if !r.HasText("LP") || !slices.Equal(statuses, []AvatarImageStatus{AvatarImageIdle}) || r.FrameRequested() {
 		t.Fatalf("restyle remounted the avatar or restarted its fallback timer: statuses=%v", statuses)
 	}
+	p.Items = slices.Clone(p.Items)
 	p.Items[0], p.Items[1] = p.Items[1], p.Items[0]
 	p.Max = 1
+	props.Set(p)
 	r.Frame()
 	if count := avatarBounds(t, r, "2 more people"); count.W != 40 {
 		t.Fatalf("a hidden small member changed the visible count size: %+v", count)
 	}
 	p.Size = 28
+	props.Set(p)
 	r.Frame()
 	if count := avatarBounds(t, r, "2 more people"); count.W != 28 {
 		t.Fatalf("explicit group diameter was ignored: %+v", count)
 	}
+	p.Items = slices.Clone(p.Items)
 	p.Size, p.Items[0].Size = float32(math.Inf(1)), 34
+	props.Set(p)
 	r.Frame()
 	if large := avatarBounds(t, r, "Large"); large.W != 34 {
 		t.Fatalf("invalid group diameter erased a valid member diameter: %+v", large)

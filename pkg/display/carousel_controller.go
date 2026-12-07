@@ -63,8 +63,8 @@ type CarouselControllerSnapshot struct {
 	Progress                         float64
 	InView, NotInView                []int
 	CanScrollPrevious, CanScrollNext bool
-	Root, Container, Region          ui.Handle
-	Slides                           []ui.Handle
+	Root, Container, Region          ui.Element
+	Slides                           []ui.Element
 	Engine                           CarouselEngineSnapshot
 	Error                            error
 }
@@ -106,8 +106,9 @@ type CarouselController struct {
 	commands          []carouselCommand
 	listeners         map[CarouselEventType][]*CarouselListener
 	snapshot          CarouselControllerSnapshot
-	services          ui.Services
-	owner             ui.Handle
+	wake              func()
+	owner             *carouselControllerLease
+	replacement       *carouselControllerLease
 	bound             bool
 	generation        uint64
 	desiredPlugins    []CarouselPlugin
@@ -148,9 +149,11 @@ func (a *CarouselController) configure(patch CarouselOptions, kind carouselComma
 	if a.bound {
 		a.commands = append(a.commands, carouselCommand{kind: kind, patch: patch})
 	}
-	services := a.services
+	wake := a.wake
 	a.mu.Unlock()
-	services.Invalidate()
+	if wake != nil {
+		wake()
+	}
 	return nil
 }
 
@@ -164,9 +167,11 @@ func (a *CarouselController) enqueue(command carouselCommand) {
 		return
 	}
 	a.commands = append(a.commands, command)
-	services := a.services
+	wake := a.wake
 	a.mu.Unlock()
-	services.Invalidate()
+	if wake != nil {
+		wake()
+	}
 }
 
 func (a *CarouselController) ScrollPrev(jump bool) {
@@ -232,8 +237,8 @@ func (a *CarouselController) Destroy() {
 	}
 	a.snapshot.Destroyed, a.snapshot.Ready = true, false
 	a.commands = nil
-	services := a.services
-	a.services, a.bound = ui.Services{}, false
+	wake := a.wake
+	a.wake, a.bound, a.owner, a.replacement = nil, false, nil, nil
 	a.mu.Unlock()
 	a.mu.Lock()
 	frame := a.pluginFrame
@@ -243,7 +248,9 @@ func (a *CarouselController) Destroy() {
 	a.mu.Lock()
 	a.listeners = nil
 	a.mu.Unlock()
-	services.Invalidate()
+	if wake != nil {
+		wake()
+	}
 }
 
 func (a *CarouselController) Snapshot() CarouselControllerSnapshot {
@@ -278,10 +285,13 @@ func (a *CarouselController) CanScrollPrev() bool       { return a.Snapshot().Ca
 func (a *CarouselController) CanScrollNext() bool       { return a.Snapshot().CanScrollNext }
 
 // RootHandle is Embla's viewport root, not the surrounding labelled region.
-func (a *CarouselController) RootHandle() ui.Handle                  { return a.Snapshot().Root }
-func (a *CarouselController) ContainerHandle() ui.Handle             { return a.Snapshot().Container }
-func (a *CarouselController) RegionHandle() ui.Handle                { return a.Snapshot().Region }
-func (a *CarouselController) SlideHandles() []ui.Handle              { return a.Snapshot().Slides }
+func (a *CarouselController) RootHandle() ui.Element { return a.Snapshot().Root }
+
+func (a *CarouselController) ContainerHandle() ui.Element { return a.Snapshot().Container }
+
+func (a *CarouselController) RegionHandle() ui.Element { return a.Snapshot().Region }
+
+func (a *CarouselController) SlideHandles() []ui.Element             { return a.Snapshot().Slides }
 func (a *CarouselController) EngineSnapshot() CarouselEngineSnapshot { return a.Snapshot().Engine }
 
 func (a *CarouselController) publish(snapshot CarouselControllerSnapshot, event CarouselEventType) {
@@ -304,32 +314,29 @@ func (a *CarouselController) recordError(err error) {
 	a.mu.Unlock()
 }
 
-func (a *CarouselController) attach(owner ui.Handle, services ui.Services, transfer bool) (uint64, error) {
+func (a *CarouselController) attach(lease *carouselControllerLease) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.snapshot.Destroyed {
-		return 0, &CarouselOptionError{Field: "Controller", Code: CarouselDestroyed}
+		lease.err = &CarouselOptionError{Field: "Controller", Code: CarouselDestroyed}
+		return
 	}
-	if a.bound && a.owner != owner {
-		if !transfer {
-			return 0, &CarouselOptionError{Field: "Controller", Code: CarouselAlreadyBound}
+	if a.bound {
+		lease.err = &CarouselOptionError{Field: "Controller", Code: CarouselAlreadyBound}
+		if a.owner.context == lease.context && a.replacement == nil {
+			a.replacement = lease
 		}
-		a.generation++
-		a.owner = owner
-		a.snapshot.Ready = false
+		return
 	}
-	if !a.bound {
-		a.generation++
-		a.owner, a.bound = owner, true
-	}
-	a.services = services
-	return a.generation, nil
+	a.bind(lease)
 }
 
-func (a *CarouselController) ownerState() (ui.Handle, ui.Services, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.owner, a.services, a.bound
+// bind is called with the controller locked.
+func (a *CarouselController) bind(lease *carouselControllerLease) {
+	a.generation++
+	a.owner, a.bound, a.wake = lease, true, lease.wake
+	a.snapshot.Ready = false
+	lease.err = nil
 }
 
 func (a *CarouselController) hasCommands() bool {
@@ -364,8 +371,24 @@ func (a *CarouselController) acceptOptions(options CarouselOptions) {
 
 type carouselControllerLease struct {
 	controller *CarouselController
-	generation uint64
+	context    *ui.Context
+	wake       func()
+	err        error
+	rejected   bool
 	closed     bool
+}
+
+func (lease *carouselControllerLease) reject() {
+	a := lease.controller
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.replacement == lease {
+		a.replacement = nil
+	}
+	if !a.snapshot.Destroyed && !lease.rejected {
+		a.snapshot.Error = lease.err
+		lease.rejected = true
+	}
 }
 
 func (lease *carouselControllerLease) Close() error {
@@ -375,7 +398,23 @@ func (lease *carouselControllerLease) Close() error {
 	lease.closed = true
 	a := lease.controller
 	a.mu.Lock()
-	current := a.bound && a.generation == lease.generation
+	if a.replacement == lease {
+		a.replacement = nil
+	}
+	current := a.bound && a.owner == lease
+	if lease.rejected && a.snapshot.Error == lease.err {
+		a.snapshot.Error = nil
+	}
+	if current && a.replacement != nil {
+		// DynamicOn makes a replacement before disposing the old branch.
+		// Transfer this lease before cleanup can destroy the controller.
+		replacement := a.replacement
+		a.replacement = nil
+		a.bind(replacement)
+		a.mu.Unlock()
+		replacement.wake()
+		return nil
+	}
 	a.mu.Unlock()
 	if current {
 		a.Destroy()

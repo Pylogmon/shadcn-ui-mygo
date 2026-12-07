@@ -93,9 +93,10 @@ func main() {
 }
 
 func renderSnapshot(state *gallery.State, locale ...string) *image.RGBA {
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		state.View(c)
+		state.View()
 	}
 	if len(locale) > 0 && locale[0] != "" {
 		r := ui.NewTester(view, 1280, 900)

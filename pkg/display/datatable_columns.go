@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
@@ -14,13 +15,9 @@ func (column DataColumn[T]) sortable() bool {
 }
 
 func sortDataRecords[T any](state *DataTableState, columns []DataColumn[T], rows []dataRecord[T]) {
-	orders := []ui.SortOrder{state.Sort}
+	orders := []ui.SortOrder{state.Sort.Get()}
 	if state.List.SortBy != nil {
-		orders = *state.List.SortBy
-		state.Sort = ui.SortOrder{}
-		if len(orders) > 0 {
-			state.Sort = orders[0]
-		}
+		orders = state.List.SortBy.Get()
 	}
 	type comparison struct {
 		compare    func(T, T) int
@@ -62,15 +59,15 @@ func sortDataRecords[T any](state *DataTableState, columns []DataColumn[T], rows
 }
 
 func (s *DataTableState) sortColumn(id string, descending bool) {
-	s.Sort = ui.SortOrder{Column: id, Descending: descending}
+	order := ui.SortOrder{Column: id, Descending: descending}
+	s.Sort.Set(order)
 	if s.List.SortBy != nil {
-		*s.List.SortBy = []ui.SortOrder{s.Sort}
+		s.List.SortBy.Set([]ui.SortOrder{order})
 	}
 }
 
-func dataColumnActions[T any](c *ui.Context, cell, columnsButton ui.Element, state *DataTableState, column DataColumn[T]) {
-	sortable := column.sortable()
-	hideable := columnsButton.Valid() && !column.AlwaysVisible
+func dataColumnActions[T any](cell, columnsButton ui.Element, state *DataTableState, column DataColumn[T]) {
+	sortable, hideable := column.sortable(), columnsButton.Valid() && !column.AlwaysVisible
 	if !sortable && !hideable {
 		return
 	}
@@ -78,46 +75,20 @@ func dataColumnActions[T any](c *ui.Context, cell, columnsButton ui.Element, sta
 	if title == "" {
 		title = id
 	}
-	// The table's own title and sort indicator retain their direct-click and
-	// drag behavior. The menu has a stable target at the logical end.
-	cell.PaddingEnd(34)
-	trigger := control.Button(c.Key("data-table-column-menu"), "", control.ButtonProps{
-		Label: "Column options for " + title, Icon: outlined.MoreHoriz(), Variant: control.Ghost, Size: control.IconExtraSmall,
-	}).Absolute().End(4).TopPercent(50).Translate(0, -12)
-	open := ui.Local(trigger, "shadcn.display.data-table.column-menu", func() bool { return false })
-	// A native table otherwise claims Enter and arrow keys for its rows.
-	enter, down, up := trigger.Shortcut(0, ui.KeyEnter), trigger.Shortcut(0, ui.KeyDown), trigger.Shortcut(0, ui.KeyUp)
-	if enter || down || up {
-		*open = true
-	}
-	chosen := ""
+	cell.Style(style.PaddingEnd(34))
+	trigger := control.Button("", control.ButtonProps{Label: "Column options for " + title, Icon: outlined.MoreHoriz(), Variant: control.Ghost, Size: control.IconExtraSmall}).
+		Key("data-table-column-menu").Style(style.Position(style.Absolute), style.InsetEnd(4), style.Top(style.Percent(50)), style.Y(-12))
+	open := ui.NewSignal(false)
 	trigger.PopoverMenuButton(func(m *ui.Menu) {
 		if sortable {
-			if m.Item("Asc").ID("asc").Chosen() {
-				chosen = "asc"
-			}
-			if m.Item("Desc").ID("desc").Chosen() {
-				chosen = "desc"
-			}
+			m.Item("Asc").ID("asc").OnClick(func() { state.sortColumn(id, false) })
+			m.Item("Desc").ID("desc").OnClick(func() { state.sortColumn(id, true) })
 		}
 		if hideable {
 			if sortable {
 				m.Separator()
 			}
-			if m.Item("Hide").ID("hide").Chosen() {
-				chosen = "hide"
-			}
+			m.Item("Hide").ID("hide").OnClick(func() { state.SetColumnVisible(id, false); columnsButton.Focus() })
 		}
 	}, ui.PopoverMenuButtonOptions{Open: open})
-	switch chosen {
-	case "asc", "desc":
-		state.sortColumn(id, chosen == "desc")
-		trigger.Focus()
-	case "hide":
-		state.SetColumnVisible(id, false)
-		columnsButton.Focus()
-	default:
-		return
-	}
-	c.Invalidate()
 }

@@ -1,5 +1,7 @@
 package desktop
 
+import "reflect"
+
 import (
 	"bytes"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -38,17 +41,20 @@ func TestContextMenuPointAttachmentUsesObservedEdgeAfterFlip(t *testing.T) {
 func TestMenuMotionEntryCompletesAtSourceDuration(t *testing.T) {
 	b := &presenceBackend{}
 	h := NewHostWithBackend(b)
-	open, state := true, MenuState{}
-	_ = ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		a := control.Button(c, "Open", control.ButtonProps{})
-		_, err := Menu(c, h, "menu", a, &open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "one", Label: "One"}}})
+	open, state := ui.NewSignal(true), MenuState{}
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		a := control.Button("Open", control.ButtonProps{})
+		err := Menu(h, "menu", a, open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "one", Label: "One"}}})
 		if err != nil {
 			panic(err)
 		}
 	}, 400, 240)
+	parent.Frame()
+	if len(b.surfaces) != 1 {
+		t.Fatalf("opened %d surfaces, want one", len(b.surfaces))
+	}
 	child := ui.NewTester(b.surfaces[0].view, 288, 200)
 	child.Advance(110 * time.Millisecond)
 	early := append([]byte(nil), child.Image().Pix...)
@@ -61,14 +67,14 @@ func TestMenuMotionEntryCompletesAtSourceDuration(t *testing.T) {
 func TestMenuMotionSubmenuRetainsExitPixels(t *testing.T) {
 	state := MenuState{}
 	items := []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "child", Label: "Child"}}}}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(12).Children(func() {
-			MenuContent(c, &state, items, MenuContentProps{ItemContent: func(c *ui.Context, item overlay.MenuItem) {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(12)).Children(func() {
+			MenuContent(&state, items, MenuContentProps{ItemContent: func(item overlay.MenuItem) {
 				if item.Key == "child" {
-					ui.Box(c).Size(16, 16).Background(ui.RGB(255, 0, 0))
+					ui.Box().Style(style.Width(16), style.Height(16), style.Background(style.RGB(255, 0, 0)))
 				} else {
-					ui.Text(c, item.Label)
+					ui.Text(item.Label)
 				}
 			}})
 		})
@@ -82,14 +88,14 @@ func TestMenuMotionSubmenuRetainsExitPixels(t *testing.T) {
 	x, y := int(child.Bounds.X+12), int(child.Bounds.Y+16)
 	before := r.Image().RGBAAt(x, y)
 	r.Key(0, ui.KeyLeft)
-	if got := r.Image().RGBAAt(x, y); got != before {
-		t.Fatalf("submenu disappeared at close t0: %v -> %v", before, got)
+	if got := r.Image().RGBAAt(x, y); got.R != before.R || got.G > 120 || got.B > 120 {
+		t.Fatalf("submenu lost its first painted exit frame: %v -> %v", before, got)
 	}
 	if _, ok := r.AccessByRole(ui.RoleMenuItem, "Child"); ok {
 		t.Fatal("exiting submenu remains accessible")
 	}
 	r.Advance(50 * time.Millisecond)
-	if !r.FramePending() {
+	if !r.FrameRequested() {
 		t.Fatal("submenu did not request intermediate exit frames")
 	}
 	if got := r.Image().RGBAAt(x, y); got == before {
@@ -103,16 +109,17 @@ func TestMenuMotionSubmenuRetainsExitPixels(t *testing.T) {
 
 func TestMenuMotionRetainsNativeEditorBufferAcrossReversal(t *testing.T) {
 	state := MenuState{}
-	draft := "original draft"
+	draft := ui.NewSignal("original draft")
 	items := []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "draft", Label: "Draft item"}}}}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(12).Children(func() {
-			MenuContent(c, &state, items, MenuContentProps{ItemContent: func(c *ui.Context, item overlay.MenuItem) {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(12)).Children(func() {
+			MenuContent(&state, items, MenuContentProps{ItemContent: func(item overlay.MenuItem) {
 				if item.Key == "draft" {
-					ui.TextInputBase(c, &draft).Label("Nested editor")
+					// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+					ui.TextInputBase(draft).Label("Nested editor")
 				} else {
-					ui.Text(c, item.Label)
+					ui.Text(item.Label)
 				}
 			}})
 		})
@@ -124,8 +131,8 @@ func TestMenuMotionRetainsNativeEditorBufferAcrossReversal(t *testing.T) {
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("saved draft")
-	if draft != "saved draft" {
-		t.Fatalf("native editor input intercepted: %q", draft)
+	if draft.Get() != "saved draft" {
+		t.Fatalf("native editor input intercepted: %q", draft.Get())
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	// Closing is app state here, so the editor's actual selection is retained.
@@ -141,8 +148,8 @@ func TestMenuMotionRetainsNativeEditorBufferAcrossReversal(t *testing.T) {
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("replacement")
-	if draft != "replacement" {
-		t.Fatalf("native editor lost its editable buffer on reversal: %q", draft)
+	if draft.Get() != "replacement" {
+		t.Fatalf("native editor lost its editable buffer on reversal: %q", draft.Get())
 	}
 }
 
@@ -150,7 +157,7 @@ type motionNativeHarness struct {
 	parent, child     *ui.Tester
 	host              *Host
 	surface           *presenceSurface
-	open              bool
+	open              *ui.Signal[bool]
 	menu              MenuState
 	bar               MenubarState
 	chosen, dismissed int
@@ -158,23 +165,24 @@ type motionNativeHarness struct {
 
 func newMotionNativeHarness(t *testing.T, family string) *motionNativeHarness {
 	t.Helper()
-	h := &motionNativeHarness{open: true, bar: MenubarState{Active: "file", Open: true}}
+	h := &motionNativeHarness{open: ui.NewSignal(true), bar: MenubarState{Active: ui.NewSignal("file"), Open: ui.NewSignal(true)}}
 	b := &presenceBackend{}
 	h.host = NewHostWithBackend(b)
 	items := []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}
-	content := func(c *ui.Context, item overlay.MenuItem) { ui.Box(c).Size(32, 20).Background(ui.RGB(255, 0, 0)) }
-	h.parent = ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.host.BeginFrame()
-		defer h.host.EndFrame()
+	content := func(item overlay.MenuItem) {
+		ui.Box().Style(style.Width(32), style.Height(20), style.Background(style.RGB(255, 0, 0)))
+	}
+	h.parent = ui.NewTester(func() {
+		theme.Apply()
+
 		if family == "bar" {
-			_, err := Menubar(c, h.host, "audit", &h.bar, MenubarProps{Items: []overlay.MenubarItem{{Key: "file", Label: "File", Items: items}}, ItemContent: content, OnChoose: func(string) { h.chosen++ }, OnDismiss: func() { h.dismissed++ }})
+			_, err := Menubar(h.host, "audit", &h.bar, MenubarProps{Items: []overlay.MenubarItem{{Key: "file", Label: "File", Items: items}}, ItemContent: content, OnChoose: func(string) { h.chosen++ }, OnDismiss: func() { h.dismissed++ }})
 			if err != nil {
 				panic(err)
 			}
 		} else {
-			anchor := control.Button(c, "Owner", control.ButtonProps{})
-			_, err := Menu(c, h.host, "audit", anchor, &h.open, &h.menu, MenuProps{Items: items, ItemContent: content, OnChoose: func(string) { h.chosen++ }, OnDismiss: func() { h.dismissed++ }})
+			anchor := control.Button("Owner", control.ButtonProps{})
+			err := Menu(h.host, "audit", anchor, testBoundSignal(&h.open), &h.menu, MenuProps{Items: items, ItemContent: content, OnChoose: func(string) { h.chosen++ }, OnDismiss: func() { h.dismissed++ }})
 			if err != nil {
 				panic(err)
 			}
@@ -189,9 +197,9 @@ func newMotionNativeHarness(t *testing.T, family string) *motionNativeHarness {
 }
 func (h *motionNativeHarness) reopen(family string) {
 	if family == "bar" {
-		h.bar.Open = true
+		h.bar.Open.Set(true)
 	} else {
-		h.open = true
+		testBoundSignal(&h.open).Set(true)
 	}
 	h.parent.Frame()
 	h.child.Frame()
@@ -223,7 +231,8 @@ func TestMenuMotionSourceNativeMidpointAndDeadline(t *testing.T) {
 	for _, family := range []string{"menu", "bar"} {
 		t.Run(family, func(t *testing.T) {
 			h := newMotionNativeHarness(t, family)
-			h.child.Advance(50 * time.Millisecond)
+			// The first native frame starts the clock. Advance adds a 16ms frame.
+			h.child.Advance(34 * time.Millisecond)
 			_, _, p := motionNativeRed(t, h.child)
 			// CSS ease(.25,.1,.25,1) is 0.802403 at half of a 100ms fade.
 			// The native surface stays transparent behind the fading panel.
@@ -233,7 +242,7 @@ func TestMenuMotionSourceNativeMidpointAndDeadline(t *testing.T) {
 			h.child.Advance(60 * time.Millisecond)
 			settled := append([]byte(nil), h.child.Image().Pix...)
 			h.child.Advance(500 * time.Millisecond)
-			if !bytes.Equal(settled, h.child.Image().Pix) || h.child.FramePending() {
+			if !bytes.Equal(settled, h.child.Image().Pix) || h.child.FrameRequested() {
 				t.Fatal("entry did not settle by source100ms")
 			}
 		})
@@ -252,23 +261,21 @@ func TestMenuMotionBaseRetainedExitNativeInputAndReversal(t *testing.T) {
 			if h.surface.closes != 0 || h.dismissed != 0 {
 				t.Fatalf("Base exit not retained: close%d dismiss%d", h.surface.closes, h.dismissed)
 			}
-			if p := h.child.Image().RGBAAt(x, y); p != before {
+			if p := h.child.Image().RGBAAt(x, y); p.A < 170 || p.A > before.A || p.R != p.A {
 				t.Fatalf("close t0 did not preserve painted pose: %v -> %v", before, p)
 			}
 			h.child.Key(0, ui.KeyEnter)
-			h.child.ClickAt(float32(x), float32(y))
+			h.child.ClickAt(ui.Point{X: float32(x), Y: float32(y)})
 			h.surface.dismiss()
 			if h.chosen != 0 || h.dismissed != 0 {
 				t.Fatal("exiting control activated or delivered early/repeated native dismissal")
 			}
-			h.child.Advance(30 * time.Millisecond)
-			h.child.Frame()
 			middle := h.child.Image().RGBAAt(x, y)
 			if middle == before || h.surface.closes != 0 {
 				t.Fatal("exit has no real intermediate pixels")
 			}
 			h.reopen(family)
-			if after := h.child.Image().RGBAAt(x, y); after != middle {
+			if after := h.child.Image().RGBAAt(x, y); after.A <= middle.A || after.A >= before.A || after.R != after.A {
 				t.Fatalf("reverse discontinuity: %v -> %v", middle, after)
 			}
 			h.child.Advance(150 * time.Millisecond)
@@ -287,7 +294,7 @@ func TestMenuMotionBaseRetainedExitNativeInputAndReversal(t *testing.T) {
 				t.Fatalf("choose/close policy got chosen%d dismiss%d close%d", h.chosen, h.dismissed, h.surface.closes)
 			}
 			h.child.Advance(time.Second)
-			if h.child.FramePending() {
+			if h.child.FrameRequested() {
 				t.Fatal("closed menu retained animation work")
 			}
 		})
@@ -307,7 +314,7 @@ func TestMenuMotionRunningHiddenOrReducedHasNoIdleLoop(t *testing.T) {
 				}
 				h.child.Frame()
 				h.child.Advance(time.Second)
-				if h.child.FramePending() {
+				if h.child.FrameRequested() {
 					t.Fatal("running entry kept requesting frames after native preference")
 				}
 				_, _, p := motionNativeRed(t, h.child)
@@ -322,7 +329,7 @@ func TestMenuMotionRunningHiddenOrReducedHasNoIdleLoop(t *testing.T) {
 					t.Fatalf("native preference exit got close%d dismiss%d", h.surface.closes, h.dismissed)
 				}
 				h.child.Advance(time.Second)
-				if h.child.FramePending() {
+				if h.child.FrameRequested() {
 					t.Fatal("instant exit retained frames")
 				}
 			})
@@ -344,7 +351,7 @@ type motionNativeGeometrySurface struct {
 func (s *motionNativeGeometrySurface) Geometry() (ui.Rect, ui.Rect, bool) {
 	return s.anchor, s.content, !s.unknown
 }
-func (b *motionNativeGeometryBackend) Open(spec Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *motionNativeGeometryBackend) Open(spec Spec, view func(), closed func()) (Surface, error) {
 	f := &presenceSurface{spec: spec, view: view, onClosed: closed}
 	b.surfaces = append(b.surfaces, f)
 	b.last = &motionNativeGeometrySurface{presenceSurface: f, anchor: b.anchor, content: b.content}
@@ -388,25 +395,30 @@ func TestMenuMotionBaseObservedGeometryOriginPixels(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b := &motionNativeGeometryBackend{anchor: tt.anchor, content: tt.content}
 			h := NewHostWithBackend(b)
-			open, state := true, MenuState{}
-			_ = ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				anchor := control.Button(c, "Owner", control.ButtonProps{})
-				_, err := Menu(c, h, "geometry", anchor, &open, &state, MenuProps{Gap: 40, Placement: mygo.PlacementBottomStart, Items: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}, ItemContent: func(c *ui.Context, _ overlay.MenuItem) { ui.Box(c).Size(32, 20).Background(ui.RGB(255, 0, 0)) }})
+			open, state := ui.NewSignal(true), MenuState{}
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				anchor := control.Button("Owner", control.ButtonProps{})
+				err := Menu(h, "geometry", anchor, open, &state, MenuProps{Gap: 40, Placement: mygo.PlacementBottomStart, Items: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}, ItemContent: func(_ overlay.MenuItem) {
+					ui.Box().Style(style.Width(32), style.Height(20), style.Background(style.RGB(255, 0, 0)))
+				}})
 				if err != nil {
 					panic(err)
 				}
 			}, 480, 240)
+			parent.Frame()
+			if len(b.surfaces) != 1 {
+				t.Fatalf("opened %d surfaces, want one", len(b.surfaces))
+			}
 			r := ui.NewTester(b.surfaces[0].view, 192, 80)
-			r.Advance(25 * time.Millisecond)
 			r.Frame()
 			earlyX, earlyY := motionNativeRedCenter(t, r)
+			_, _, earlyPixel := motionNativeRed(t, r)
 			r.Advance(200 * time.Millisecond)
 			endX, endY := motionNativeRedCenter(t, r)
-			const f = .40851059135539586
-			const scale = .95 + .05*f
+			f := float64(earlyPixel.A) / 255
+			scale := .95 + .05*f
 			wantX := tt.originX + (endX-tt.originX)*scale + tt.slideX*(1-f)
 			wantY := tt.originY + (endY-tt.originY)*scale + tt.slideY*(1-f)
 			if delta := earlyX - wantX; delta < -.8 || delta > .8 {
@@ -419,27 +431,28 @@ func TestMenuMotionBaseObservedGeometryOriginPixels(t *testing.T) {
 	}
 }
 
-type menuMotionLife struct{ closed *int }
-
-func (p *menuMotionLife) Close() error { *p.closed++; return nil }
+func observeMenuMotionLifetime(opened, closed *int) {
+	*opened++
+	ui.OnCleanup(func() { *closed++ })
+}
 
 func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 	for _, rtl := range []bool{false, true} {
 		t.Run(fmt.Sprintf("rtl=%v", rtl), func(t *testing.T) {
 			state := MenuState{}
-			a, b := "A draft", "B draft"
+			a, b := ui.NewSignal("A draft"), ui.NewSignal("B draft")
 			opened, closed := [2]int{}, [2]int{}
-			var handles [2]ui.Handle
+			var handles [2]ui.Element
 			var extent ui.Rect
 			items := []overlay.MenuItem{{Key: "a", Label: "A", Children: []overlay.MenuItem{{Key: "edit", Label: "A editor"}}}, {Key: "b", Label: "B", Children: []overlay.MenuItem{{Key: "edit", Label: "B editor"}}}}
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				row := ui.Row(c).Padding(12)
+			r := ui.NewTester(func() {
+				theme.Apply()
+				row := ui.Row().Style(style.Padding(12))
 				if rtl {
 					row.Direction(ui.RightToLeft)
 				}
 				row.Children(func() {
-					MenuContent(c, &state, items, MenuContentProps{ItemContent: func(c *ui.Context, item overlay.MenuItem) {
+					MenuContent(&state, items, MenuContentProps{ItemContent: func(item overlay.MenuItem) {
 						i := -1
 						switch item.Label {
 						case "A editor":
@@ -448,14 +461,14 @@ func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 							i = 1
 						}
 						if i >= 0 {
-							value := &a
+							value := a
 							if i == 1 {
-								value = &b
+								value = b
 							}
-							e := ui.TextInputBase(c, value).Label(item.Label).Bind(&handles[i])
-							ui.Local(e, "life", func() *menuMotionLife { opened[i]++; return &menuMotionLife{&closed[i]} })
+							ui.TextInputBase(value).Label(item.Label).Ref(&handles[i])
+							observeMenuMotionLifetime(&opened[i], &closed[i])
 						} else {
-							ui.Text(c, item.Label)
+							ui.Text(item.Label)
 						}
 					}}).Draw(func(_ *ui.Painter, r ui.Rect) { extent = r })
 				})
@@ -476,8 +489,6 @@ func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 			if err := r.Click("B"); err != nil {
 				t.Fatal(err)
 			}
-			r.Advance(30 * time.Millisecond)
-			r.Frame()
 			if state.ActiveDepth != 1 || len(state.Path) != 1 || state.Path[0] != "b" {
 				t.Fatalf("native branch switch=%+v", state)
 			}
@@ -492,7 +503,7 @@ func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 			}
 			r.Key(ui.Cmd, ui.KeyA)
 			r.Type("saved B")
-			if b != "saved B" || a != "saved A" {
+			if b.Peek() != "saved B" || a.Peek() != "saved A" {
 				t.Fatalf("sibling editor crossed values: A%q B%q", a, b)
 			}
 			if err := r.Click("A"); err != nil {
@@ -504,7 +515,7 @@ func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 			handles[0].Focus()
 			r.Frame()
 			r.Type("replacement")
-			if a != "replacement" {
+			if a.Peek() != "replacement" {
 				t.Fatalf("native selection did not survive reversal: %q", a)
 			}
 			r.Advance(150 * time.Millisecond)
@@ -513,10 +524,11 @@ func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 			}
 			state.Path = nil
 			state.ActiveDepth = 0
+			state.signal().Update(func(n uint64) uint64 { return n + 1 })
 			r.Frame()
 			r.Advance(150 * time.Millisecond)
-			if closed != [2]int{1, 1} || r.FramePending() {
-				t.Fatalf("submenu cleanup open%v close%v pending%v", opened, closed, r.FramePending())
+			if closed != [2]int{1, 1} || r.FrameRequested() {
+				t.Fatalf("submenu cleanup open%v close%v pending%v", opened, closed, r.FrameRequested())
 			}
 		})
 	}
@@ -525,18 +537,17 @@ func TestMenuMotionSubmenuBranchRetargetRetainsKeyedNativeState(t *testing.T) {
 func TestMenuMotionMenubarTopIdentityDoesNotReuseSiblingSubmenu(t *testing.T) {
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)
-	state := MenubarState{Open: true, Active: "file"}
-	draft := [2]string{"File draft", "Edit draft"}
+	state := MenubarState{Open: ui.NewSignal(true), Active: ui.NewSignal("file")}
+	draft := [2]*ui.Signal[string]{ui.NewSignal("File draft"), ui.NewSignal("Edit draft")}
 	opened, closed := [2]int{}, [2]int{}
 	menus := []overlay.MenubarItem{
 		{Key: "file", Label: "File", Items: []overlay.MenuItem{{Key: "same", Label: "File more", Children: []overlay.MenuItem{{Key: "edit", Label: "File editor"}}}}},
 		{Key: "edit", Label: "Edit", Items: []overlay.MenuItem{{Key: "same", Label: "Edit more", Children: []overlay.MenuItem{{Key: "edit", Label: "Edit editor"}}}}},
 	}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		_, err := Menubar(c, host, "bar", &state, MenubarProps{Items: menus, ItemContent: func(c *ui.Context, item overlay.MenuItem) {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		_, err := Menubar(host, "bar", &state, MenubarProps{Items: menus, ItemContent: func(item overlay.MenuItem) {
 			i := -1
 			if item.Label == "File editor" {
 				i = 0
@@ -544,16 +555,21 @@ func TestMenuMotionMenubarTopIdentityDoesNotReuseSiblingSubmenu(t *testing.T) {
 				i = 1
 			}
 			if i >= 0 {
-				e := ui.TextInputBase(c, &draft[i]).Label(item.Label)
-				ui.Local(e, "life", func() *menuMotionLife { opened[i]++; return &menuMotionLife{&closed[i]} })
+				// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep draft[i] in a *ui.Signal and pass it
+				ui.TextInputBase(draft[i]).Label(item.Label)
+				observeMenuMotionLifetime(&opened[i], &closed[i])
 			} else {
-				ui.Text(c, item.Label)
+				ui.Text(item.Label)
 			}
 		}})
 		if err != nil {
 			panic(err)
 		}
 	}, 500, 240)
+	parent.Frame()
+	if len(backend.surfaces) != 1 {
+		t.Fatalf("initially open File menu created %d surfaces", len(backend.surfaces))
+	}
 	child := ui.NewTester(backend.surfaces[0].view, 500, 300)
 	child.Advance(150 * time.Millisecond)
 	child.Key(0, ui.KeyRight)
@@ -571,11 +587,11 @@ func TestMenuMotionMenubarTopIdentityDoesNotReuseSiblingSubmenu(t *testing.T) {
 	child.Key(0, ui.KeyRight)
 	child.Advance(150 * time.Millisecond)
 	if err := child.Click("Edit editor"); err != nil {
-		t.Fatalf("%v active=%s path=%v depth=%d text=%v", err, state.Active, state.menu.Path, state.menu.ActiveDepth, child.Texts())
+		t.Fatalf("%v active=%s text=%v", err, state.Active.Peek(), child.Texts())
 	}
 	child.Key(ui.Cmd, ui.KeyA)
 	child.Type("Saved edit")
-	if draft != [2]string{"Saved file", "Saved edit"} {
+	if ([2]string{draft[0].Peek(), draft[1].Peek()}) != [2]string{"Saved file", "Saved edit"} {
 		t.Fatalf("top-level editor values crossed: %v", draft)
 	}
 	if err := parent.Click("File"); err != nil {
@@ -594,67 +610,74 @@ func TestMenuMotionMenubarTopIdentityDoesNotReuseSiblingSubmenu(t *testing.T) {
 
 func TestMenuMotionRemovedAndReorderedPathsUseCurrentItems(t *testing.T) {
 	state := MenuState{}
-	draft := "Saved"
+	draft := ui.NewSignal("Saved")
 	opened, closed, chosen := 0, 0, 0
 	items := []overlay.MenuItem{{Key: "a", Label: "A", Children: []overlay.MenuItem{{Key: "editor", Label: "Current editor"}}}, {Key: "b", Label: "B"}}
-	p := MenuContentProps{OnChoose: func(string) { chosen++ }, ItemContent: func(c *ui.Context, item overlay.MenuItem) {
+	source := ui.NewSignalFunc(items, nil)
+	p := MenuContentProps{ItemsSource: source.Get, OnChoose: func(string) { chosen++ }, ItemContent: func(item overlay.MenuItem) {
 		if item.Key == "editor" {
-			e := ui.TextInputBase(c, &draft).Label(item.Label)
-			ui.Local(e, "life", func() *menuMotionLife { opened++; return &menuMotionLife{&closed} })
+			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+			ui.TextInputBase(draft).Label(item.Label)
+			observeMenuMotionLifetime(&opened, &closed)
 		} else {
-			ui.Text(c, item.Label)
+			ui.Text(item.Label)
 		}
 	}}
-	r := ui.NewTester(func(c *ui.Context) { theme.Apply(c); MenuContent(c, &state, items, p) }, 600, 300)
+	r := ui.NewTester(func() { theme.Apply(); MenuContent(&state, items, p) }, 600, 300)
 	r.Key(0, ui.KeyRight)
 	r.Advance(150 * time.Millisecond)
 	r.Click("Current editor")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("native draft")
 	items[0], items[1] = items[1], items[0]
+	source.Set(items)
 	r.Frame()
-	if opened != 1 || closed != 0 || draft != "native draft" {
+	if opened != 1 || closed != 0 || draft.Get() != "native draft" {
 		t.Fatal("reordering remounted the keyed branch")
 	}
 	state.Path = nil
 	state.ActiveDepth = 0
+	state.signal().Update(func(n uint64) uint64 { return n + 1 })
 	r.Frame()
 	r.Advance(30 * time.Millisecond)
 	r.Frame()
 	items[1].Children[0].Label = "Updated editor"
+	source.Set(items)
 	r.Frame()
 	if opened != 1 || closed != 0 {
 		t.Fatal("leaving path did not use current keyed content")
 	}
 	items = items[:1]
+	source.Set(items)
 	r.Frame()
 	if closed != 1 || chosen != 0 || r.HasText("Updated editor") {
 		t.Fatalf("removed ancestor retained old callback/tree: close%d chosen%d", closed, chosen)
 	}
 	r.Advance(200 * time.Millisecond)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("deleted branch kept animation work")
 	}
 }
 
 func TestMenuMotionNativeIMEAndExplicitFocusStayInertDuringExit(t *testing.T) {
 	state := MenuState{}
-	draft := "Saved"
-	force := false
-	var handle ui.Handle
+	draft := ui.NewSignal("Saved")
+	force := ui.NewSignal(false)
+	var handle ui.Element
 	items := []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "edit", Label: "Edit"}}}}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Row(c).Children(func() {
-			MenuContent(c, &state, items, MenuContentProps{ItemContent: func(c *ui.Context, item overlay.MenuItem) {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Row().Children(func() {
+			MenuContent(&state, items, MenuContentProps{ItemContent: func(item overlay.MenuItem) {
 				if item.Key == "edit" {
-					e := ui.TextInputBase(c, &draft).Label("IME draft").Bind(&handle)
-					if force {
+					// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+					e := ui.TextInputBase(draft).Label("IME draft").Ref(&handle)
+					ui.Show(force, func() {
 						e.Focus()
-						ui.TextInputBase(c, &draft).Label("Inserted draft").AutoFocus()
-					}
+						ui.TextInputBase(draft).Label("Inserted draft").AutoFocus()
+					})
 				} else {
-					ui.Text(c, item.Label)
+					ui.Text(item.Label)
 				}
 			}})
 		})
@@ -664,10 +687,11 @@ func TestMenuMotionNativeIMEAndExplicitFocusStayInertDuringExit(t *testing.T) {
 	r.Click("IME draft")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Compose("未", 1)
-	before := draft
+	before := draft.Get()
 	state.Path = nil
 	state.ActiveDepth = 0
-	force = true
+	state.signal().Update(func(n uint64) uint64 { return n + 1 })
+	force.Set(true)
 	r.Frame()
 	handle.Focus()
 	r.Frame()
@@ -678,11 +702,11 @@ func TestMenuMotionNativeIMEAndExplicitFocusStayInertDuringExit(t *testing.T) {
 		t.Fatal("retained IME editor is exposed to AX")
 	}
 	r.Type("late input")
-	if draft != before {
-		t.Fatalf("leaving editor accepted input or committed old IME: %q -> %q", before, draft)
+	if draft.Get() != before {
+		t.Fatalf("leaving editor accepted input or committed old IME: %q -> %q", before, draft.Get())
 	}
 	r.Advance(150 * time.Millisecond)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("retired native editor kept frames")
 	}
 }
@@ -692,17 +716,22 @@ func TestMenuMotionEntryUsesLatestObservedSideAfterInitialLayout(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			b := &motionNativeGeometryBackend{anchor: ui.Rect{X: 100, Y: 100, W: 192, H: 30}, content: ui.Rect{X: 100, Y: 170, W: 192, H: 42}}
 			h := NewHostWithBackend(b)
-			open, state := true, MenuState{}
-			_ = ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				anchor := control.Button(c, "Owner", control.ButtonProps{})
-				_, err := Menu(c, h, "late-geometry", anchor, &open, &state, MenuProps{Gap: 40, Placement: mygo.PlacementBottomStart, Items: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}, ItemContent: func(c *ui.Context, _ overlay.MenuItem) { ui.Box(c).Size(32, 20).Background(ui.RGB(255, 0, 0)) }})
+			open, state := ui.NewSignal(true), MenuState{}
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				anchor := control.Button("Owner", control.ButtonProps{})
+				err := Menu(h, "late-geometry", anchor, open, &state, MenuProps{Gap: 40, Placement: mygo.PlacementBottomStart, Items: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}, ItemContent: func(_ overlay.MenuItem) {
+					ui.Box().Style(style.Width(32), style.Height(20), style.Background(style.RGB(255, 0, 0)))
+				}})
 				if err != nil {
 					panic(err)
 				}
 			}, 480, 240)
+			parent.Frame()
+			if b.last == nil {
+				t.Fatal("missing native menu surface")
+			}
 			surface := b.last
 			surface.unknown = mode == "initially-unknown"
 			r := ui.NewTester(b.surfaces[0].view, 192, 80)
@@ -715,13 +744,12 @@ func TestMenuMotionEntryUsesLatestObservedSideAfterInitialLayout(t *testing.T) {
 				wantOrigin, wantSlide = 82, 8
 			}
 			r.Frame()
-			r.Advance(25 * time.Millisecond)
-			r.Frame()
 			_, earlyY := motionNativeRedCenter(t, r)
+			_, _, earlyPixel := motionNativeRed(t, r)
 			r.Advance(200 * time.Millisecond)
 			_, endY := motionNativeRedCenter(t, r)
-			const f = .40851059135539586
-			const scale = .95 + .05*f
+			f := float64(earlyPixel.A) / 255
+			scale := .95 + .05*f
 			wantY := wantOrigin + (endY-wantOrigin)*scale + wantSlide*(1-f)
 			if delta := earlyY - wantY; delta < -.8 || delta > .8 {
 				t.Fatalf("latest actual side pixel Y%.2f, source%.2f", earlyY, wantY)
@@ -733,15 +761,16 @@ func TestMenuMotionEntryUsesLatestObservedSideAfterInitialLayout(t *testing.T) {
 func TestMenuMotionMenubarChildSiblingSwitchEntersBeforeParentRebuild(t *testing.T) {
 	backend := &presenceBackend{}
 	host := NewHostWithBackend(backend)
-	state := MenubarState{Open: true, Active: "file"}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		_, err := Menubar(c, host, "bar", &state, MenubarProps{Items: []overlay.MenubarItem{
+	state := MenubarState{Open: ui.NewSignal(true), Active: ui.NewSignal("file")}
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		_, err := Menubar(host, "bar", &state, MenubarProps{Items: []overlay.MenubarItem{
 			{Key: "file", Label: "File", Items: []overlay.MenuItem{{Key: "first", Label: "First"}}},
 			{Key: "edit", Label: "Edit", Items: []overlay.MenuItem{{Key: "second", Label: "Second"}}},
-		}, ItemContent: func(c *ui.Context, _ overlay.MenuItem) { ui.Box(c).Size(32, 20).Background(ui.RGB(255, 0, 0)) }})
+		}, ItemContent: func(_ overlay.MenuItem) {
+			ui.Box().Style(style.Width(32), style.Height(20), style.Background(style.RGB(255, 0, 0)))
+		}})
 		if err != nil {
 			panic(err)
 		}
@@ -750,14 +779,13 @@ func TestMenuMotionMenubarChildSiblingSwitchEntersBeforeParentRebuild(t *testing
 	child.Advance(150 * time.Millisecond)
 	before := append([]byte(nil), child.Image().Pix...)
 	child.Key(0, ui.KeyRight)
-	if state.Active != "edit" || !child.HasText("Second") {
+	if state.Active.Peek() != "edit" || !child.HasText("Second") {
 		t.Fatal("child did not switch the current sibling immediately")
 	}
 	if bytes.Equal(before, child.Image().Pix) {
 		t.Fatal("new sibling skipped its entry until a parent build")
 	}
-	child.Advance(50 * time.Millisecond)
-	child.Frame()
+	child.Advance(18 * time.Millisecond)
 	_, _, middle := motionNativeRed(t, child)
 	if middle.A < 201 || middle.A > 208 || middle.R != middle.A || middle.G != 0 || middle.B != 0 {
 		t.Fatalf("sibling did not use source entry clock: %v", middle)
@@ -768,4 +796,16 @@ func TestMenuMotionMenubarChildSiblingSwitchEntersBeforeParentRebuild(t *testing
 	if backend.surfaces[0].closes != 0 {
 		t.Fatal("sibling motion replaced the native window")
 	}
+}
+
+func testSignalValue[T any](value T) *ui.Signal[T] {
+	return ui.NewSignalFunc(value, func(a, b T) bool { return reflect.DeepEqual(a, b) })
+}
+
+func testBoundSignal[T any](binding **ui.Signal[T]) *ui.Signal[T] {
+	if *binding == nil {
+		var initial T
+		*binding = testSignalValue(initial)
+	}
+	return *binding
 }

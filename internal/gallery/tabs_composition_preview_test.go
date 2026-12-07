@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -38,28 +39,26 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	p := &tabsCompositionPreviewState{}
 	backend := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(backend)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, "Leave tabs examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show tabs examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		ui.DynamicOn(dark.Get, func(isDark bool) {
+			tokens := theme.Preset("blue", isDark)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background), s.TextColor(tokens.Foreground)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Button("Leave tabs examples").OnClick(func() { visible.Set(false) })
+					ui.Button("Show tabs examples").OnClick(func() { visible.Set(true) })
+				})
+				ui.DynamicOn(visible.Get, func(show bool) {
+					if !show {
+						ui.Text("Another application page")
+						return
+					}
+					ui.DynamicOn(native.Get, func(useNative bool) { p.view(h, useNative) })
+				})
 			})
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
 		})
-	}, 760, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, label string) ui.AccessInfo {
+	}, 760, 850, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, label string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, label)
 		if !ok {
@@ -67,10 +66,10 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return a
 	}
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		a := access(role, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	choose := func(key string) {
@@ -88,7 +87,7 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 		if err := r.Click("Tabs configuration"); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Get() {
 			if err := r.ChooseMenuItem(tabsSourceRecipes[index].label); err != nil {
 				t.Fatal(err)
 			}
@@ -99,25 +98,26 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 				popup.tester.Key(0, ui.KeyDown)
 			}
 			popup.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !popup.didClose {
 				t.Fatal("styled configuration selector did not close")
 			}
 		}
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || p.popupError != "" {
 			t.Fatalf("configuration %q reached %q error=%q", key, p.recipe, p.popupError)
 		}
 	}
-	if len(tabsSourceRecipes) != 21 || p.recipe != "demo" || !access(ui.RoleTab, "Overview").Selected || !r.HasText("You have 12 active projects and 3 pending tasks.") {
+	if len(tabsSourceRecipes) != 21 || signalField(&p.recipe).Peek() != "demo" || !access(ui.RoleTab, "Overview").Selected || !r.HasText("You have 12 active projects and 3 pending tasks.") {
 		t.Fatal("the complete source catalogue or docs dashboard default was lost")
 	}
 	click(ui.RoleTab, "Analytics")
-	if p.drafts["demo"].value != "analytics" || p.drafts["demo"].changes != 1 || !r.HasText("Page views are up 25% compared to last month.") || access(ui.RoleTab, "Overview").Selected {
+	if signalField(&p.drafts["demo"].value).Peek() != "analytics" || p.drafts["demo"].changes != 1 || !r.HasText("Page views are up 25% compared to last month.") || access(ui.RoleTab, "Overview").Selected {
 		t.Fatal("source tab selection/card did not update exactly once in the native frame")
 	}
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if p.drafts["demo"].value != "reports" || p.drafts["demo"].changes != 2 || !r.HasText("You have 5 reports ready and available to export.") {
+	if signalField(&p.drafts["demo"].value).Peek() != "reports" || p.drafts["demo"].changes != 2 || !r.HasText("You have 5 reports ready and available to export.") {
 		t.Fatal("native source tab keyboard selection lost its panel")
 	}
 	tabsCompositionSnapshot(t, r, "tabs-dashboard-light")
@@ -134,12 +134,12 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	click(ui.RoleTab, "Draft")
 	click(ui.RoleTextField, "Draft editor")
 	r.Key(ui.Cmd, ui.KeyZ)
-	if p.drafts["retained"].query != "" {
+	if signalField(&p.drafts["retained"].query).Peek() != "" {
 		t.Fatal("the Gallery example did not retain native undo history")
 	}
 	choose("usage")
 	click(ui.RoleTab, "Password")
-	if !r.HasText("Change your password here.") || p.drafts["usage"].value != "password" {
+	if !r.HasText("Change your password here.") || signalField(&p.drafts["usage"].value).Peek() != "password" {
 		t.Fatal("the guide's distinct plain content was replaced by a Create panel")
 	}
 	choose("disabled")
@@ -150,19 +150,19 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	click(ui.RoleTab, "Home")
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if p.drafts["disabled"].value != "home" || p.drafts["disabled"].changes != 0 {
+	if signalField(&p.drafts["disabled"].value).Peek() != "home" || p.drafts["disabled"].changes != 0 {
 		t.Fatal("native navigation selected the disabled source trigger")
 	}
 	choose("vertical")
 	click(ui.RoleTab, "Account")
 	r.Key(0, ui.KeyDown)
 	r.Frame()
-	if p.drafts["vertical"].value != "password" || !access(ui.RoleTabList, "Source tabs main").Vertical {
+	if signalField(&p.drafts["vertical"].value).Peek() != "password" || !access(ui.RoleTabList, "Source tabs main").Vertical {
 		t.Fatal("the docs vertical source did not use real vertical native tabs")
 	}
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if p.drafts["vertical"].value != "password" {
+	if signalField(&p.drafts["vertical"].value).Peek() != "password" {
 		t.Fatal("vertical tabs used a horizontal navigation key")
 	}
 	choose("create-comparison")
@@ -170,13 +170,13 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	found := false
 	for _, a := range r.AccessAll() {
 		if a.Role == ui.RoleTab && a.Name == "Analytics" && a.Bounds.X >= second.Bounds.X && a.Bounds.X+a.Bounds.W <= second.Bounds.X+second.Bounds.W+1 && a.Bounds.Y >= second.Bounds.Y && a.Bounds.Y+a.Bounds.H <= second.Bounds.Y+second.Bounds.H+1 {
-			r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			found = true
 			break
 		}
 	}
 	r.Frame()
-	if !found || p.drafts["create-comparison"].value != "overview" || p.drafts["create-comparison"].second != "analytics" || p.drafts["create-comparison"].changes != 1 {
+	if !found || signalField(&p.drafts["create-comparison"].value).Peek() != "overview" || signalField(&p.drafts["create-comparison"].second).Peek() != "analytics" || p.drafts["create-comparison"].changes != 1 {
 		t.Fatal("the source comparison's two actual tab roots were not independent")
 	}
 	choose("create-icon-only")
@@ -186,14 +186,14 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 		}
 	}
 	click(ui.RoleTab, "Search")
-	if p.drafts["create-icon-only"].value != "search" {
+	if signalField(&p.drafts["create-icon-only"].value).Peek() != "search" {
 		t.Fatal("icon-only source lost its meaningful native target")
 	}
 	choose("create-line-disabled")
 	click(ui.RoleTab, "Overview")
 	r.Key(0, ui.KeyEnd)
 	r.Frame()
-	if p.drafts["create-line-disabled"].value != "analytics" || !access(ui.RoleTab, "Reports").Disabled {
+	if signalField(&p.drafts["create-line-disabled"].value).Peek() != "analytics" || !access(ui.RoleTab, "Reports").Disabled {
 		t.Fatal("line tabs did not skip the source's disabled last trigger")
 	}
 	choose("create-content")
@@ -206,7 +206,7 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	if !r.HasText("Update your password to keep your account secure. Use a strong password with a mix of letters, numbers, and symbols.") {
 		t.Fatal("the longer Create vertical panel was collapsed into generic content")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	tabsCompositionSnapshot(t, r, "tabs-vertical-dark")
 	choose("create-input")
@@ -223,11 +223,11 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	r.Type("native query")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.drafts["create-input"].query != "native query" || p.drafts["create-input"].actions != 0 {
+	if signalField(&p.drafts["create-input"].query).Peek() != "native query" || p.drafts["create-input"].actions != 0 {
 		t.Fatal("source input was fake or invented an Enter action")
 	}
 	click(ui.RoleButton, "Action")
-	if p.drafts["create-input"].actions != 1 || p.drafts["create-input"].savedQuery != "native query" || p.drafts["create-input"].savedTab != "overview" || p.action != "Local tabs action: Action" {
+	if p.drafts["create-input"].actions != 1 || p.drafts["create-input"].savedQuery != "native query" || p.drafts["create-input"].savedTab != "overview" || p.action.Get() != "Local tabs action: Action" {
 		t.Fatal("actual Action did not record its local source snapshot once")
 	}
 	click(ui.RoleTab, "Analytics")
@@ -235,12 +235,12 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("tab selection replaced the independent native header input")
 	}
 	tabsCompositionSnapshot(t, r, "tabs-input-dark")
-	r.SetSize(360, 850)
+	r.Resize(360, 850)
 	narrowHeader, ok := r.Find("Tabs header viewport")
 	if !ok {
 		t.Fatal("missing narrow source header viewport")
 	}
-	r.Scroll(narrowHeader.X+narrowHeader.W/2, narrowHeader.Y+narrowHeader.H/2, 600, 0)
+	r.Scroll(ui.Point{X: narrowHeader.X + narrowHeader.W/2, Y: narrowHeader.Y + narrowHeader.H/2}, 600, 0)
 	r.Frame()
 	narrowAction := access(ui.RoleButton, "Action")
 	if narrowAction.Bounds.X < narrowHeader.X || narrowAction.Bounds.X+narrowAction.Bounds.W > narrowHeader.X+narrowHeader.W+1 || access(ui.RoleTextField, "Search tabs").Bounds.W != 176 {
@@ -250,9 +250,9 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	if p.drafts["create-input"].actions != 2 || p.drafts["create-input"].savedQuery != "native query" {
 		t.Fatal("the horizontally revealed native Action did not consume its retained draft")
 	}
-	r.SetSize(760, 850)
+	r.Resize(760, 850)
 	r.Frame()
-	p.drafts["create-input"].value = "reports"
+	signalField(&p.drafts["create-input"].value).Set("reports")
 	r.Frame()
 	if !r.HasText("Generate and view custom reports.") {
 		t.Fatal("the source's untriggered Reports content declaration was lost")
@@ -263,10 +263,10 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.action != "Local tabs menu: Export" || p.drafts["create-dropdown"].actions != 1 {
+	if p.action.Get() != "Local tabs menu: Export" || p.drafts["create-dropdown"].actions != 1 {
 		t.Fatal("the native source menu did not dispatch one local intent")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	choose("create-dropdown")
 	click(ui.RoleButton, "More options")
@@ -274,10 +274,10 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	popup.tester.Key(0, ui.KeyEnd)
 	popup.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.action != "Local tabs menu: Archive" || p.drafts["create-dropdown"].actions != 2 || !popup.didClose {
+	if p.action.Get() != "Local tabs menu: Archive" || p.drafts["create-dropdown"].actions != 2 || !popup.didClose {
 		t.Fatal("styled source menu did not use its independent child window")
 	}
-	native = true
+	native.Set(true)
 	r.Frame()
 	choose("rtl")
 	if err := r.Click("Tabs language"); err != nil {
@@ -287,9 +287,9 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	r.SetSize(360, 850)
+	r.Resize(360, 850)
 	click(ui.RoleTab, "אנליטיקה")
-	if p.drafts["rtl"].value != "analytics" || !r.HasText("צפיות בדף עלו ב-25% בהשוואה לחודש שעבר.") {
+	if signalField(&p.drafts["rtl"].value).Peek() != "analytics" || !r.HasText("צפיות בדף עלו ב-25% בהשוואה לחודש שעבר.") {
 		t.Fatal("the narrow translated source did not select its native Hebrew panel")
 	}
 	tabsCompositionSnapshot(t, r, "tabs-hebrew-narrow-dark")
@@ -297,14 +297,14 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing real translated source list viewport")
 	}
-	r.Scroll(listViewport.X+listViewport.W/2, listViewport.Y+listViewport.H/2, -400, 0)
+	r.Scroll(ui.Point{X: listViewport.X + listViewport.W/2, Y: listViewport.Y + listViewport.H/2}, -400, 0)
 	r.Frame()
 	settings := access(ui.RoleTab, "הגדרות")
 	if settings.Bounds.X < listViewport.X || settings.Bounds.X+settings.Bounds.W > listViewport.X+listViewport.W+1 {
 		t.Fatal("horizontal native scrolling did not expose the complete last RTL trigger")
 	}
 	click(ui.RoleTab, "הגדרות")
-	if p.drafts["rtl"].value != "settings" || !r.HasText("הגדר התראות, אבטחה וערכות נושא.") {
+	if signalField(&p.drafts["rtl"].value).Peek() != "settings" || !r.HasText("הגדר התראות, אבטחה וערכות נושא.") {
 		t.Fatal("the horizontally revealed RTL native tab did not select its actual source panel")
 	}
 	if err := r.Click("Leave tabs examples"); err != nil {
@@ -321,11 +321,11 @@ func TestTabsCompositionsSourceWorkflow(t *testing.T) {
 	if !access(ui.RoleTab, "הגדרות").Selected {
 		t.Fatal("page return lost the independent native source selection")
 	}
-	r.SetSize(760, 850)
-	native = false
+	r.Resize(760, 850)
+	native.Set(false)
 	r.Frame()
 	choose("demo")
-	if p.drafts["demo"].value != "reports" || !access(ui.RoleTab, "Reports").Selected || p.drafts["create-input"].query != "native query" || p.drafts["create-dropdown"].actions != 2 {
+	if signalField(&p.drafts["demo"].value).Peek() != "reports" || !access(ui.RoleTab, "Reports").Selected || signalField(&p.drafts["create-input"].query).Peek() != "native query" || p.drafts["create-dropdown"].actions != 2 {
 		t.Fatal("recipe/style/page changes crossed independent application values")
 	}
 }

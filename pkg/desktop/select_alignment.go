@@ -58,7 +58,7 @@ func (a *selectAlignment) geometry(surface ItemAlignedSurface) (value ui.Point, 
 		return ui.Point{}, ui.Rect{}, ui.Rect{}, false
 	}
 	value = ui.Point{X: anchor.X + a.valueOffset.X, Y: anchor.Y + a.valueOffset.Y}
-	return value, content, work, work.Contains(value.X, value.Y)
+	return value, content, work, selectRectContains(work, value.X, value.Y)
 }
 
 func (a *selectAlignment) position(e *entry, layout control.SelectListGeometry, zoom float32, rtl bool) float32 {
@@ -96,6 +96,8 @@ func (a *selectAlignment) position(e *entry, layout control.SelectListGeometry, 
 		// Horizontal geometry can reflow while the list is open. Keep the
 		// opening row's leading edge aligned without reapplying initial scroll.
 		a.itemOffset.X = inlineStart(layout.OpeningValue, rtl) * zoom
+	} else if layout.Value.H > 0 {
+		a.itemOffset.X = inlineStart(layout.Value, rtl) * zoom
 	}
 	x := int(math.Round(float64(selectPopupOrigin(value.X-a.itemOffset.X, work.X, work.W, content.W))))
 	y := int(math.Round(float64(selectPopupOrigin(value.Y-a.itemOffset.Y, work.Y, work.H, content.H))))
@@ -136,3 +138,5 @@ func selectAlignedRowVisible(layout control.SelectListGeometry, y, arrowHeight f
 	delta := layout.ScrollY - y
 	return layout.Row.Y+delta >= top-.5 && layout.Row.Y+layout.Row.H+delta <= bottom+.5
 }
+
+func selectRectContains(r ui.Rect, x, y float32) bool { return r.Contains(ui.Point{X: x, Y: y}) }

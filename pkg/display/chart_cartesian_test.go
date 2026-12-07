@@ -2,10 +2,11 @@ package display
 
 import (
 	"math"
-
+	"slices"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -20,10 +21,10 @@ func absInt(v int) int {
 }
 
 func TestChartCartesianSignedInnerMarginsAndScopedTickContent(t *testing.T) {
-	selected := -1
+	selected := ui.NewSignal(-1)
 	seenRaw := false
-	p := ChartProps{Label: "Inset plot", Height: 260, HideTooltip: true, Selected: &selected, Labels: []string{"January", "February"}, Series: []ChartSeries{{Name: "Count", Values: []float64{20, 40}}}, Cartesian: ChartCartesianProps{HideValueAxis: true, HideCategoryAxis: true, HideGrid: true, Margin: &ChartInsets{Top: 12, Right: 20, Bottom: 14, Left: -10}}}
-	r := horizontalChartTester(&p)
+	p := ChartProps{Label: "Inset plot", Height: 260, HideTooltip: true, Selected: selected, Labels: []string{"January", "February"}, Series: []ChartSeries{{Name: "Count", Values: []float64{20, 40}}}, Cartesian: ChartCartesianProps{HideValueAxis: true, HideCategoryAxis: true, HideGrid: true, Margin: &ChartInsets{Top: 12, Right: 20, Bottom: 14, Left: -10}}}
+	r, update := mutableChartTester(&p, 600, 400)
 	area := horizontalChartAccess(t, r, p.Label).Bounds
 	horizontalNear(t, area.X, 10)
 	horizontalNear(t, area.Y, 32)
@@ -32,27 +33,29 @@ func TestChartCartesianSignedInnerMarginsAndScopedTickContent(t *testing.T) {
 	p.Cartesian.HideValueAxis = false
 	p.Cartesian.ValueTickCount = 3
 	p.Cartesian.ValueTickMargin = cartesianPtr(float32(17))
-	p.Cartesian.TickContent = func(c *ui.Context, tick ChartAxisTick) {
+	p.Cartesian.TickContent = func(tick ChartAxisTick) {
 		if !tick.Category && tick.Value == 40 {
 			seenRaw = true
 		}
-		ui.Text(c, "tick "+tick.Label).NoWrap()
+		ui.Text("tick " + tick.Label).Style(s.NoWrap(true))
 	}
+	update()
 	r.Frame()
 	if !seenRaw || !r.HasText("tick 40") {
 		t.Fatal("current-build tick content did not receive original numeric tick")
 	}
 	r.Click(p.Label)
 	r.Key(0, ui.KeyHome)
-	if selected != 0 || horizontalChartAccess(t, r, p.Label).Value != "January, Count: 20" {
+	if selected.Get() != 0 || horizontalChartAccess(t, r, p.Label).Value != "January, Count: 20" {
 		t.Fatal("inner layout/formatting changed native raw inspection")
 	}
 }
 
 func TestChartCartesianNativeBarCornersLabelsAndGroupGap(t *testing.T) {
-	selected := -1
-	p := ChartProps{Label: "Labeled groups", Height: 260, HideTooltip: true, Selected: &selected, Labels: []string{"Jan", "Feb"}, Series: []ChartSeries{{Name: "A", Values: []float64{40, 20}, Color: ui.RGB(220, 30, 30), Style: ChartSeriesStyle{BarRadius: &ChartCornerRadii{TopLeft: 14, TopRight: 14}, Labels: []ChartLabelProps{{Offset: cartesianPtr(float32(8)), Formatter: func(d ChartDatum) string { return "raw " + d.Label }}}}}, {Name: "B", Values: []float64{30, 10}, Color: ui.RGB(20, 40, 220)}}, Cartesian: ChartCartesianProps{HideValueAxis: true, HideCategoryAxis: true, HideGrid: true, GroupGap: cartesianPtr(float32(6))}}
-	r := horizontalChartTester(&p)
+	selected := ui.NewSignal(-1)
+	p := ChartProps{Label: "Labeled groups", Height: 260, HideTooltip: true, Selected: selected, Labels: []string{"Jan", "Feb"}, Series: []ChartSeries{{Name: "A", Values: []float64{40, 20}, Color: s.RGB(220, 30, 30), Style: ChartSeriesStyle{BarRadius: &ChartCornerRadii{TopLeft: 14, TopRight: 14}, Labels: []ChartLabelProps{{Offset: cartesianPtr(float32(8)), Formatter: func(d ChartDatum) string { return "raw " + d.Label }}}}}, {Name: "B", Values: []float64{30, 10}, Color: s.RGB(20, 40, 220)}}, Cartesian: ChartCartesianProps{HideValueAxis: true, HideCategoryAxis: true, HideGrid: true, GroupGap: cartesianPtr(float32(6))}}
+	r, update := mutableChartTester(&p, 600, 400)
+	r.Frame()
 	a := horizontalChartMark(t, r, "A Jan: 40")
 	b := horizontalChartMark(t, r, "B Jan: 30")
 	horizontalNear(t, b.X-(a.X+a.W), 6)
@@ -67,6 +70,7 @@ func TestChartCartesianNativeBarCornersLabelsAndGroupGap(t *testing.T) {
 	}
 	p.Orientation = ChartHorizontal
 	p.Series[0].Style.Labels = []ChartLabelProps{{Position: ChartLabelInsideLeft, Offset: cartesianPtr(float32(8)), Formatter: func(d ChartDatum) string { return d.Label }}, {Position: ChartLabelRight, Offset: cartesianPtr(float32(8))}}
+	update()
 	r.Frame()
 	a = horizontalChartMark(t, r, "A Jan: 40")
 	b = horizontalChartMark(t, r, "B Jan: 30")
@@ -74,9 +78,10 @@ func TestChartCartesianNativeBarCornersLabelsAndGroupGap(t *testing.T) {
 	if !r.HasText("40") {
 		t.Fatal("horizontal right value label missing")
 	}
-	selected = 0
-	cursorColor := ui.RGB(90, 120, 90)
+	selected.Set(0)
+	cursorColor := s.RGB(90, 120, 90)
 	p.Cartesian.Cursor = &ChartCursorProps{Band: true, Color: &cursorColor}
+	update()
 	r.Frame()
 	area := horizontalChartAccess(t, r, p.Label).Bounds
 	if got := r.Image().RGBAAt(int(area.X+area.W*.9), int(a.Y+a.H+3)); got.R != 90 || got.G != 120 || got.B != 90 {
@@ -88,25 +93,26 @@ func TestChartCartesianGradientAndCustomMarkSnapshots(t *testing.T) {
 	{
 		// Compare public Chart paint to direct native paint on the same
 		// background. An existing alpha is multiplied only by FillOpacity.
-		color := ui.RGBA(200, 20, 40, .5)
+		color := s.RGBA(200, 20, 40, .5)
 		style := ChartSeriesStyle{}
-		reference := func(c *ui.Context) { ui.Box(c).Size(400, 100).Background(color) }
-		pixels := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
+		reference := func() { ui.Box().Style(s.Width(400), s.Height(100), s.Background(color)) }
+		pixels := ui.NewTester(func() {
+			c := ui.Current()
+			theme.Apply()
 			c.DisableAnimations()
-			c.Root().Background(ui.RGB(255, 255, 255))
-			ui.Column(c).Fill().Children(func() {
-				Chart(c, ChartProps{Height: 100, Labels: []string{"One"}, Series: []ChartSeries{{Name: "Value", Values: []float64{10}, Color: color, Style: style}}, Cartesian: ChartCartesianProps{HideCategoryAxis: true, HideValueAxis: true, HideGrid: true}})
-				reference(c)
+			c.Root().Style(s.Background(s.RGB(255, 255, 255)))
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				Chart(ChartProps{Height: 100, Labels: []string{"One"}, Series: []ChartSeries{{Name: "Value", Values: []float64{10}, Color: color, Style: style}}, Cartesian: ChartCartesianProps{HideCategoryAxis: true, HideValueAxis: true, HideGrid: true}})
+				reference()
 			})
 		}, 400, 220)
 		img := pixels.Image()
 		if got, want := img.RGBAAt(200, 80), img.RGBAAt(200, 180); got != want {
 			t.Errorf("default translucent bar differs from same native color: got%v reference%v", got, want)
 		}
-		style = ChartSeriesStyle{FillOpacity: cartesianPtr(float32(.4)), Gradient: &ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.RGBA(200, 20, 40, .8), At: .05}, {Color: ui.RGBA(200, 20, 40, .1), At: .95}}}}
-		reference = func(c *ui.Context) {
-			ui.Box(c).Size(400, 100).LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.RGBA(200, 20, 40, .32), At: .05}, {Color: ui.RGBA(200, 20, 40, .04), At: .95}}})
+		style = ChartSeriesStyle{FillOpacity: cartesianPtr(float32(.4)), Gradient: &ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: s.RGBA(200, 20, 40, .8), At: .05}, {Color: s.RGBA(200, 20, 40, .1), At: .95}}}}
+		reference = func() {
+			ui.Box().Style(s.Width(400), s.Height(100), ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: s.RGBA(200, 20, 40, .32), At: .05}, {Color: s.RGBA(200, 20, 40, .04), At: .95}}}))
 		}
 		pixels.Frame()
 		img = pixels.Image()
@@ -116,12 +122,12 @@ func TestChartCartesianGradientAndCustomMarkSnapshots(t *testing.T) {
 			}
 		}
 	}
-	col := ui.RGB(220, 20, 20)
-	blue := ui.RGB(20, 20, 220)
-	selected := 1
+	col := s.RGB(220, 20, 20)
+	blue := s.RGB(20, 20, 220)
+	selected := ui.NewSignal(1)
 	bars, dots := 0, 0
-	p := ChartProps{Kind: AreaChart, Label: "Paint snapshot", Height: 240, Selected: &selected, HideTooltip: true, Labels: []string{"A", "B", "C"}, Series: []ChartSeries{{Name: "Value", Values: []float64{100, 100, 100}, Color: col, Style: ChartSeriesStyle{FillOpacity: cartesianPtr(float32(1)), StrokeWidth: cartesianPtr(float32(0)), Gradient: &ui.LinearGradient{Angle: 180, From: col, To: blue}}}}, Cartesian: ChartCartesianProps{PointScale: true, HideValueAxis: true, HideCategoryAxis: true, HideGrid: true, HideCursor: true}}
-	r := horizontalChartTester(&p)
+	p := ChartProps{Kind: AreaChart, Label: "Paint snapshot", Height: 240, Selected: selected, HideTooltip: true, Labels: []string{"A", "B", "C"}, Series: []ChartSeries{{Name: "Value", Values: []float64{100, 100, 100}, Color: col, Style: ChartSeriesStyle{FillOpacity: cartesianPtr(float32(1)), StrokeWidth: cartesianPtr(float32(0)), Gradient: &ui.LinearGradient{Angle: 180, From: col, To: blue}}}}, Cartesian: ChartCartesianProps{PointScale: true, HideValueAxis: true, HideCategoryAxis: true, HideGrid: true, HideCursor: true}}
+	r, update := mutableChartTester(&p, 600, 400)
 	area := horizontalChartAccess(t, r, p.Label).Bounds
 	top := r.Image().RGBAAt(int(area.X+area.W/2), int(area.Y+30))
 	bottom := r.Image().RGBAAt(int(area.X+area.W/2), int(area.Y+area.H-30))
@@ -129,26 +135,28 @@ func TestChartCartesianGradientAndCustomMarkSnapshots(t *testing.T) {
 		t.Fatalf("actual area gradient not vertical: %v %v", top, bottom)
 	}
 	paint := chartCartesianStyle(p, 0, col)
-	p.Series[0].Style.Gradient.From = ui.RGB(0, 200, 0)
+	p.Series[0].Style.Gradient.From = s.RGB(0, 200, 0)
 	if paint.gradient.From != col {
 		t.Fatal("retained paint borrowed mutable app gradient")
 	}
 	p.Kind = BarChart
-	p.Series[0].Style.BarContent = func(_ *ui.Context, d ChartDatum, e ui.Element) {
+	p.Series[0].Style.BarContent = func(d ChartDatum, e ui.Element) {
 		bars++
 		if d.Value != 100 {
 			t.Fatal("custom bar got animation-scaled value")
 		}
-		e.Border(3, blue)
+		e.Style(s.BorderWidth(3), s.BorderColor(blue))
 	}
+	update()
 	r.Frame()
 	if bars < 3 {
 		t.Fatal("native bar customization not connected")
 	}
 	p.Kind = LineChart
 	p.Cartesian.Curve = ChartCurveNatural
-	p.Series[0].Style.Dots = &ChartDotProps{Radius: 10, Content: func(_ *ui.Context, d ChartDatum, e ui.Element) { dots++; e.Background(blue).Label("dot " + d.Label) }}
+	p.Series[0].Style.Dots = &ChartDotProps{Radius: 10, Content: func(d ChartDatum, e ui.Element) { dots++; e.Style(s.Background(blue)).Label("dot " + d.Label) }}
 	p.Series[0].Style.ActiveDot = &ChartDotProps{Disabled: true}
+	update()
 	r.Frame()
 	dot := horizontalChartMark(t, r, "dot B")
 	horizontalNear(t, dot.W, 21)
@@ -158,16 +166,21 @@ func TestChartCartesianGradientAndCustomMarkSnapshots(t *testing.T) {
 }
 
 func TestChartCartesianNewCurvesAnimateAndExposeLatestRawData(t *testing.T) {
-	selected := 1
+	selected := ui.NewSignal(1)
 	labels := 0
-	p := ChartProps{Kind: LineChart, Label: "Animated natural", Height: 240, Selected: &selected, Labels: []string{"A", "B", "C"}, Series: []ChartSeries{{Name: "Value", Values: []float64{10, 30, 20}, Style: ChartSeriesStyle{Dots: &ChartDotProps{Radius: 5}, Labels: []ChartLabelProps{{Content: func(c *ui.Context, d ChartDatum) { labels++; ui.Text(c, "done "+d.Label) }}}}}}, Cartesian: ChartCartesianProps{Curve: ChartCurveNatural, PointScale: true, HideValueAxis: true, HideCategoryAxis: true, HideGrid: true}}
-	r := ui.NewTester(func(c *ui.Context) { theme.Apply(c); ui.Column(c).Fill().Padding(20).Children(func() { Chart(c, p) }) }, 600, 380)
+	p := ChartProps{Kind: LineChart, Label: "Animated natural", Height: 240, Selected: selected, Labels: []string{"A", "B", "C"}, Series: []ChartSeries{{Name: "Value", Values: []float64{10, 30, 20}, Style: ChartSeriesStyle{Dots: &ChartDotProps{Radius: 5}, Labels: []ChartLabelProps{{Content: func(d ChartDatum) { labels++; ui.Text("done " + d.Label) }}}}}}, Cartesian: ChartCartesianProps{Curve: ChartCurveNatural, PointScale: true, HideValueAxis: true, HideCategoryAxis: true, HideGrid: true}}
+	props := ui.NewSignalFunc(p, nil)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() { ChartFrom(props.Get) })
+	}, 600, 380)
 	if labels != 0 || r.HasText("done A") {
 		t.Fatal("data labels appeared during path entrance")
 	}
 	r.Advance(750 * time.Millisecond)
 	before := append([]uint8(nil), r.Image().Pix...)
 	p.Series[0].Values = []float64{40, 60, 15}
+	props.Set(p)
 	r.Frame()
 	if horizontalChartAccess(t, r, p.Label).Value != "B, Value: 60" || !r.HasText("60") {
 		t.Fatal("animation exposed interpolated data to tooltip/AX")
@@ -176,22 +189,16 @@ func TestChartCartesianNewCurvesAnimateAndExposeLatestRawData(t *testing.T) {
 	if labels < 3 || !r.HasText("done A") {
 		t.Fatal("labels did not appear after data animation")
 	}
-	same := true
-	for i, v := range before {
-		if v != r.Image().Pix[i] {
-			same = false
-			break
-		}
-	}
-	if same {
+	if slices.Equal(before, r.Image().Pix) {
 		t.Fatal("actual curve pixels did not update")
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
 	p.Cartesian.Curve = ChartCurveStep
 	p.Series[0].Values = []float64{20, 40, 10}
+	props.Set(p)
 	r.Frame()
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("reduced-motion curve did not settle")
 	}
 }

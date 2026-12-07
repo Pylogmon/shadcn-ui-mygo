@@ -1,9 +1,11 @@
 package gallery
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -14,19 +16,48 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-// Only application values and the public menu state survive a view. Tabs slots
-// always use their current synchronous Root; no Context, Element or callback is
-// kept by this model.
 type tabsCompositionPreviewState struct {
-	ready, native                                    bool
-	recipe, language, lastRecipe, action, popupError string
-	drafts                                           map[string]*tabsCompositionDraft
-	menuOpen                                         bool
-	menu                                             desktop.MenuState
+	sourceRecipePicker
+	action    *ui.Signal[string]
+	drafts    map[string]*tabsCompositionDraft
+	menuMount uint64
+	triggers  map[tabsSourceTrigger]ui.Element
+	focus     tabsSourceTrigger
 }
+
+type tabsSourceTrigger struct{ recipe, list, value string }
+
+func (p *tabsCompositionPreviewState) rememberFocus() {
+	p.focus = tabsSourceTrigger{}
+	for id, tab := range p.triggers {
+		if tab.Focused() {
+			p.focus = id
+			break
+		}
+	}
+}
+
+func (p *tabsCompositionPreviewState) trackTrigger(id tabsSourceTrigger, tab ui.Element) {
+	if p.triggers == nil {
+		p.triggers = make(map[tabsSourceTrigger]ui.Element)
+	}
+	p.triggers[id] = tab
+	ui.OnCleanup(func() {
+		if p.triggers[id] == tab {
+			delete(p.triggers, id)
+		}
+	})
+	if p.focus == id {
+		p.focus = tabsSourceTrigger{}
+		tab.Focus()
+	}
+}
+
 type tabsCompositionDraft struct {
-	value, second, query, savedQuery, savedTab string
-	changes, actions                           int
+	query                *ui.Signal[string]
+	value, second        *ui.Signal[string]
+	savedQuery, savedTab string
+	changes, actions     int
 }
 type tabsSourceRecipe struct {
 	id, label                                   string
@@ -66,17 +97,9 @@ func tabsCompositionOptions() []control.Option {
 	}
 	return options
 }
-func (p *tabsCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
-	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-	p.lastRecipe = p.recipe
-	p.drafts = map[string]*tabsCompositionDraft{}
-}
 func (p *tabsCompositionPreviewState) selectedRecipe() tabsSourceRecipe {
 	for _, r := range tabsSourceRecipes {
-		if r.id == p.recipe {
+		if r.id == signalField(&p.recipe).Get() {
 			return r
 		}
 	}
@@ -86,46 +109,20 @@ func (p *tabsCompositionPreviewState) draft(r tabsSourceRecipe) *tabsComposition
 	if d := p.drafts[r.id]; d != nil {
 		return d
 	}
-	d := &tabsCompositionDraft{value: r.values[0], second: "overview"}
+	d := &tabsCompositionDraft{value: ui.NewSignal(r.values[0]), second: ui.NewSignal("overview")}
 	p.drafts[r.id] = d
 	return d
 }
-func (p *tabsCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+func (p *tabsCompositionPreviewState) view(h *desktop.Host, native bool) {
+	if p.drafts == nil {
+		p.drafts = map[string]*tabsCompositionDraft{}
+		p.action = ui.NewSignal("")
 	}
-}
-func (p *tabsCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native || p.lastRecipe != p.recipe {
-		if h != nil {
-			h.Close("source-tabs-more")
-			if p.native != native {
-				h.Close("source-tabs-config")
-				h.Close("source-tabs-language")
-			}
-		}
-		p.menuOpen = false
-		p.native, p.lastRecipe, p.popupError = native, p.recipe, ""
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Tabs compositions")}, display.CardSlots{Title: tr(c, "Tabs compositions"), Description: tr(c, "Source native tab lists, independent panels, dashboard cards and real header controls."), Content: func(child *ui.Context) {
-		p.choose(child, h, native, "source-tabs-config", &p.recipe, control.SelectProps{Label: tr(child, "Tabs configuration"), Options: localizedOptions(child, tabsCompositionOptions())})
-		if p.recipe == "rtl" {
-			p.choose(child, h, native, "source-tabs-language", &p.language, control.SelectProps{Label: tr(child, "Tabs language"), Options: localizedOptions(child, statusLanguages())})
-		}
-		preview := ui.Column(child.Key("tabs-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center)
-		if p.recipe == "rtl" {
-			preview.Direction(childDirection(p.language))
-		}
-		preview.Children(func() { p.draw(child, h, native) })
-		if p.action != "" {
-			ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-		}
-		if p.popupError != "" {
-			ui.Text(child, p.popupError).Role(ui.RoleAlert)
-		}
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Tabs compositions")}, display.CardSlots{Title: tr("Tabs compositions"), Description: tr("Source native tab lists, independent panels, dashboard cards and real header controls."), Content: func() {
+		p.sourceRecipePicker.content(h, native, "source-tabs", "Tabs configuration", "Tabs language", tabsCompositionOptions(), func() { p.draw(h, native) })
+		ui.Show(func() bool { return p.action.Get() != "" }, func() {
+			ui.Text(p.action).Style(s.FontSize(13)).Role(ui.RoleStatus)
+		})
 	}})
 }
 func tabsSourceLabel(value string) string {
@@ -148,7 +145,7 @@ func tabsSourceIcon(value string) *ui.SVG {
 		return outlined.Window()
 	}
 }
-func (p *tabsCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
+func (p *tabsCompositionPreviewState) draw(h *desktop.Host, native bool) {
 	r := p.selectedRecipe()
 	d := p.draft(r)
 	width := float32(400)
@@ -158,40 +155,40 @@ func (p *tabsCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, nativ
 	if r.id == "create-input" {
 		width = 512
 	}
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(width).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(width), s.AlignSelf(s.Center), s.Align(s.Center)).Children(func() {
 		if r.comparison {
-			ui.ScrollHorizontal(c).FillWidth().MinWidth(0).Label(tr(c, "Tabs variant comparison viewport")).Children(func() {
-				ui.Row(c).Gap(16).Children(func() {
-					p.group(c, h, native, r, d, &d.value, "default", false)
-					p.group(c, h, native, r, d, &d.second, "line", true)
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0)).Label(tr("Tabs variant comparison viewport")).Children(func() {
+				ui.Row().Style(s.Gap(16)).Children(func() {
+					p.group(h, native, r, d, signalField(&d.value), "default", false)
+					p.group(h, native, r, d, signalField(&d.second), "line", true)
 				})
 			})
 		} else {
-			p.group(c, h, native, r, d, &d.value, "main", r.line)
+			p.group(h, native, r, d, signalField(&d.value), "main", r.line)
 		}
 	})
 }
-func (p *tabsCompositionPreviewState) group(c *ui.Context, h *desktop.Host, native bool, r tabsSourceRecipe, d *tabsCompositionDraft, value *string, key string, line bool) {
-	root := nav.TabsRoot(c, value, nav.TabsRootProps{Key: r.id + ":" + key, Label: tr(c, "Source tabs ") + key, Vertical: r.vertical, OnValueChange: func(string) { d.changes++ }}, func(current *ui.Context) {
+func (p *tabsCompositionPreviewState) group(h *desktop.Host, native bool, r tabsSourceRecipe, d *tabsCompositionDraft, value *ui.Signal[string], key string, line bool) {
+	root := nav.TabsRoot(value, nav.TabsRootProps{Key: r.id + ":" + key, Label: tr("Source tabs ") + key, Vertical: r.vertical, OnValueChange: func(string) { d.changes++ }}, func() {
 		list := func() {
 			variant := nav.TabsDefault
 			if line {
 				variant = nav.TabsLine
 			}
-			nav.TabsList(current, nav.TabsListProps{Label: tr(current, "Source tabs ") + key, Variant: variant}, func(current *ui.Context) {
+			nav.TabsList(nav.TabsListProps{Label: tr("Source tabs ") + key, Variant: variant}, func() {
 				for _, v := range r.values {
 					label := tabsSourceLabel(v)
 					if r.id == "rtl" {
-						label = tabsSourceTranslations[p.language][v]
+						label = tabsSourceTranslations[signalField(&p.language).Get()][v]
 					}
 					if v == "settings" && r.disabled == v {
 						label = "Disabled"
 					}
-					props := nav.TabsTriggerProps{Label: tr(current, label), Disabled: r.disabled == v, HideLabel: r.iconOnly}
+					props := nav.TabsTriggerProps{Label: tr(label), Disabled: r.disabled == v, HideLabel: r.iconOnly}
 					if r.icons {
 						props.Icon = tabsSourceIcon(v)
 					}
-					nav.TabsTrigger(current, v, props)
+					p.trackTrigger(tabsSourceTrigger{r.id, key, v}, nav.TabsTrigger(v, props))
 				}
 			})
 		}
@@ -200,38 +197,38 @@ func (p *tabsCompositionPreviewState) group(c *ui.Context, h *desktop.Host, nati
 			if r.id == "create-input" {
 				headerMinimum = 512
 			}
-			ui.ScrollHorizontal(current).FillWidth().MinWidth(0).Label(tr(current, "Tabs header viewport")).Children(func() {
-				ui.Row(current).FillWidth().MinWidth(headerMinimum).Gap(16).AlignItems(ui.Center).Children(func() {
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0)).Label(tr("Tabs header viewport")).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(headerMinimum), s.Gap(16), s.Align(s.Center)).Children(func() {
 					list()
-					ui.Box(current).Grow(1)
+					ui.Box().Style(s.Grow(1))
 					if r.id == "create-input" {
-						ui.Row(current).Gap(8).AlignItems(ui.Center).Children(func() {
-							control.Input(current, &d.query, control.InputProps{Label: tr(current, "Search tabs"), Placeholder: tr(current, "Search...")}).Width(176).Shrink(0)
-							if control.Button(current, tr(current, "Action"), control.ButtonProps{}).Shrink(0).Clicked() {
-								d.savedQuery, d.savedTab = d.query, *value
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							control.Input(signalField(&d.query), control.InputProps{Label: tr("Search tabs"), Placeholder: tr("Search...")}).Style(s.Width(176), s.NoShrink(true))
+							control.Button(tr("Action"), control.ButtonProps{}).Style(s.NoShrink(true)).OnClick(func() {
+								d.savedQuery, d.savedTab = signalField(&d.query).Get(), value.Get()
 								d.actions++
-								p.action = "Local tabs action: Action"
-							}
+								p.action.Set(tr("Local tabs action: Action"))
+							})
 						})
 					} else {
-						p.more(current, h, native, d)
+						p.more(h, native, d)
 					}
 				})
 			})
 		} else if r.content != "" && !r.vertical {
-			ui.ScrollHorizontal(current).FillWidth().MinWidth(0).Label(tr(current, "Source tab list viewport")).Children(list)
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0)).Label(tr("Source tab list viewport")).Children(list)
 		} else {
 			list()
 		}
 		if r.content != "" {
-			panel := ui.Column(current).MinWidth(0)
+			panel := ui.Column().Style(s.MinWidth(0))
 			if r.vertical {
-				panel.Basis(0).Grow(1)
+				panel.Style(s.Basis(0), s.Grow(1))
 			} else {
-				panel.FillWidth()
+				panel.Style(s.Width(s.Fill))
 			}
 			if r.content != "cards" && r.content != "usage" {
-				panel.Padding(24).Radius(theme.TokensOf(current).Radius).Border(1, theme.TokensOf(current).Border)
+				panel.Style(s.Padding(24), s.Radius(theme.TokensOf().Radius), s.BorderWidth(1), s.BorderColor(theme.TokensOf().Border))
 			}
 			panel.Children(func() {
 				values := r.values
@@ -239,34 +236,34 @@ func (p *tabsCompositionPreviewState) group(c *ui.Context, h *desktop.Host, nati
 					values = []string{"overview", "analytics", "reports"}
 				}
 				for _, v := range values {
-					nav.TabsContent(current, v, nav.TabsContentProps{KeepMounted: r.id == "retained"}, func(current *ui.Context) { p.panel(current, r, v) })
+					nav.TabsContent(v, nav.TabsContentProps{KeepMounted: r.id == "retained"}, func() { p.panel(r, v) })
 				}
 			})
 		}
 	})
 	if r.content != "" {
-		root.FillWidth()
+		root.Style(s.Width(s.Fill))
 	} else {
-		root.AlignSelf(ui.Center)
+		root.Style(s.AlignSelf(s.Center))
 	}
 }
-func (p *tabsCompositionPreviewState) panel(c *ui.Context, r tabsSourceRecipe, value string) {
+func (p *tabsCompositionPreviewState) panel(r tabsSourceRecipe, value string) {
 	if r.content == "draft" {
 		if value == "draft" {
-			control.Input(c, &p.draft(r).query, control.InputProps{Label: tr(c, "Draft editor"), Placeholder: tr(c, "Write a draft…")})
+			control.Input(signalField(&p.draft(r).query), control.InputProps{Label: tr("Draft editor"), Placeholder: tr("Write a draft…")})
 		} else {
-			ui.Text(c, tr(c, "Switch back to Draft to keep editing.")).FontSize(14)
+			ui.Text(tr("Switch back to Draft to keep editing.")).Style(s.FontSize(14))
 		}
 		return
 	}
 	if r.content == "cards" {
 		language := "en"
 		if r.id == "rtl" {
-			language = p.language
+			language = signalField(&p.language).Get()
 		}
 		words := tabsSourceTranslations[language]
-		display.CardWith(c, display.CardProps{}, display.CardSlots{Title: tr(c, words[value+"Title"]), Description: tr(c, words[value+"Desc"]), Content: func(current *ui.Context) {
-			ui.Text(current, words[value+"Content"]).FontSize(14).TextColor(theme.TokensOf(current).MutedForeground)
+		display.CardWith(display.CardProps{}, display.CardSlots{Title: tr(words[value+"Title"]), Description: tr(words[value+"Desc"]), Content: func() {
+			ui.Text(words[value+"Content"]).Style(s.FontSize(14), s.TextColor(theme.TokensOf().MutedForeground))
 		}})
 		return
 	}
@@ -286,28 +283,29 @@ func (p *tabsCompositionPreviewState) panel(c *ui.Context, r tabsSourceRecipe, v
 			}
 		}
 	}
-	ui.Text(c, tr(c, text)).FontSize(14)
+	ui.Text(tr(text)).Style(s.FontSize(14))
 }
-func (p *tabsCompositionPreviewState) more(c *ui.Context, h *desktop.Host, native bool, d *tabsCompositionDraft) {
-	items := []overlay.MenuItem{{Key: "settings", Label: tr(c, "Settings")}, {Key: "export", Label: tr(c, "Export")}, {Separator: true}, {Key: "archive", Label: tr(c, "Archive")}}
+func (p *tabsCompositionPreviewState) more(h *desktop.Host, native bool, d *tabsCompositionDraft) {
+	items := []overlay.MenuItem{{Key: "settings", Label: tr("Settings")}, {Key: "export", Label: tr("Export")}, {Separator: true}, {Key: "archive", Label: tr("Archive")}}
 	decorate := func(e ui.Element) {
-		control.StyleButton(c, e, "", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Label: tr(c, "More options"), Icon: outlined.MoreHoriz()}).Size(32, 32)
+		control.StyleButton(e, "", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Label: tr("More options"), Icon: outlined.MoreHoriz()}).Style(s.Width(32), s.Height(32))
 	}
-	choice := ""
+	choose := func(choice string) {
+		d.actions++
+		p.action.Set(tr("Local tabs menu: " + tabsSourceLabel(choice)))
+	}
 	var err error
 	if native {
-		choice, err = desktop.NativeMenu(c, overlay.MenuProps{Items: items}, decorate)
+		desktop.NativeMenu(overlay.MenuProps{OnChoose: choose, Items: items}, decorate)
 	} else {
-		anchor := ui.ButtonBase(c)
+		anchor := ui.ButtonBase()
 		decorate(anchor)
-		choice, err = desktop.DropdownMenu(c, h, "source-tabs-more", anchor, &p.menuOpen, &p.menu, desktop.MenuProps{Label: tr(c, "More options"), Items: items, Width: 192, Placement: mygo.PlacementBottomEnd, Gap: 4})
+		p.menuMount++
+		key := "source-tabs-more-" + strconv.FormatUint(p.menuMount, 10)
+		err = desktop.DropdownMenu(h, key, anchor, ui.NewSignal(false), &desktop.MenuState{}, desktop.MenuProps{OnChoose: choose, Label: tr("More options"), Items: items, Width: 192, Placement: mygo.PlacementBottomEnd, Gap: 4})
 	}
 	if err != nil {
 		p.popupError = err.Error()
-	}
-	if choice != "" {
-		d.actions++
-		p.action = "Local tabs menu: " + tabsSourceLabel(choice)
 	}
 }
 

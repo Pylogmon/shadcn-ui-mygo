@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/chartcatalog"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -38,17 +39,17 @@ func title(v string) string {
 type app struct {
 	appearance               theme.Controller
 	all                      []recipe
-	id, month                string
-	selected, selectedSeries int
-	dark, animate            bool
+	id, month                *ui.Signal[string]
+	selected, selectedSeries *ui.Signal[int]
+	dark, animate            *ui.Signal[bool]
 }
 
 func newApp(id string) *app {
-	return &app{appearance: theme.Controller{Preset: "blue"}, all: recipes(), id: id, month: "january", selected: -1, animate: true}
+	return &app{appearance: theme.Controller{Preset: "blue"}, all: recipes(), id: ui.NewSignal(id), month: ui.NewSignal("january"), selected: ui.NewSignal(-1), animate: ui.NewSignal(true), dark: ui.NewSignal(false), selectedSeries: ui.NewSignal(0)}
 }
 func (a *app) recipe() recipe {
 	for _, r := range a.all {
-		if r.ID == a.id {
+		if r.ID == a.id.Get() {
 			return r
 		}
 	}
@@ -66,83 +67,91 @@ func (r recipe) category() string {
 	}
 	return "month"
 }
-func (a *app) props(c *ui.Context) display.ChartProps {
-	return chartcatalog.PolarProps(c, chartcatalog.PolarRecipe(a.recipe()), chartcatalog.Options{Selected: &a.selected, Animate: a.animate, SelectedSeries: &a.selectedSeries, Month: a.month})
+func (a *app) props() display.ChartProps {
+	return chartcatalog.PolarProps(chartcatalog.PolarRecipe(a.recipe()), chartcatalog.Options{Selected: a.selected, Animate: a.animate.Get(), SelectedSeries: a.selectedSeries, Month: a.month.Get()})
 }
 
-func (a *app) view(c *ui.Context) {
+func (a *app) view() {
+	ui.DynamicOn(a.dark.Get, a.render)
+}
+func (a *app) render(dark bool) {
 	a.appearance.Mode = theme.LightMode
-	if a.dark {
+	if dark {
 		a.appearance.Mode = theme.DarkMode
 	}
-	a.appearance.Apply(c)
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(28).Gap(16).Children(func() {
-			display.Typography(c, "Polar charts", display.H2)
+	a.appearance.Apply()
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(28), s.Gap(16)).Children(func() {
+			display.Typography("Polar charts", display.H2)
 			options := make([]control.Option, len(a.all))
 			for i, r := range a.all {
 				options[i] = control.Option{Value: r.ID, Label: r.Title}
 			}
-			if control.Select(c, &a.id, control.SelectProps{Label: "Chart example", Options: options}).Changed() {
-				a.selected, a.selectedSeries = -1, 0
-				c.Invalidate()
-			}
-			ui.Row(c).Gap(18).Children(func() {
-				control.Switch(c, &a.dark, control.SwitchProps{Label: "Dark appearance"})
-				control.Switch(c, &a.animate, control.SwitchProps{Label: "Animate chart changes"})
+			control.Select(a.id, control.SelectProps{Label: "Chart example", Options: options}).OnChange(func() { a.selected.Set(-1); a.selectedSeries.Set(0) })
+			ui.Row().Style(s.Gap(18)).Children(func() {
+				control.Switch(a.dark, control.SwitchProps{Label: "Dark appearance"})
+				control.Switch(a.animate, control.SwitchProps{Label: "Animate chart changes"})
 			})
-			r := a.recipe()
-			display.Card(c, func() {
-				ui.Text(c, r.Title).FontSize(20).FontWeight(600)
-				ui.Text(c, "Source: "+r.ID).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
-				if r.ID == "chart-pie-interactive" {
-					options := make([]control.Option, len(r.rows()))
-					for i, row := range r.rows() {
-						key := row[r.category()].(string)
-						options[i] = control.Option{Value: key, Label: r.Labels[key]}
-					}
-					control.Select(c, &a.month, control.SelectProps{Label: "Active month", Options: options})
-				}
-				config := display.ChartConfig{}
-				palette := theme.TokensOf(c).Charts()
-				for key, label := range r.Labels {
-					item := display.ChartConfigItem{Label: label}
-					if index, ok := r.Colors[key]; ok {
-						col := palette[index%len(palette)]
-						item.Color = &col
-					}
-					config[key] = item
-					config[title(key)] = item
-				}
-				display.ChartContainer(c, display.ChartContainerProps{Key: "source-polar", Config: config}, func(c *ui.Context) {
-					ui.Column(c).FillWidth().Children(func() {
-						display.Chart(c, a.props(c))
-						if r.ID == "chart-pie-legend" {
-							payload := make([]display.ChartPayloadItem, len(r.rows()))
-							for i, row := range r.rows() {
-								key := row[r.category()].(string)
-								col := palette[r.Colors[key]%len(palette)]
-								payload[i] = display.ChartPayloadItem{DataKey: "visitors", Name: key, Color: &col, Fields: row, Payload: row}
-							}
-							display.ChartLegendContent(c, display.ChartLegendContentProps{Payload: payload, NameKey: "browser"})
+			ui.DynamicOn(a.id.Get, func(_ string) {
+				r := a.recipe()
+				display.Card(func() {
+					ui.Text(r.Title).Style(s.FontSize(20), s.FontWeight(600))
+					ui.Text("Source: "+r.ID).Style(s.FontSize(12), s.TextColor(theme.TokensOf().MutedForeground))
+					if r.ID == "chart-pie-interactive" {
+						options := make([]control.Option, len(r.rows()))
+						for i, row := range r.rows() {
+							key := row[r.category()].(string)
+							options[i] = control.Option{Value: key, Label: r.Labels[key]}
 						}
-						if r.ID == "chart-radar-icons" {
-							for _, key := range []string{"desktop", "mobile"} {
-								item := config[key]
-								arrow := "↗"
-								if key == "desktop" {
-									arrow = "↘"
+						control.Select(a.month, control.SelectProps{Label: "Active month", Options: options})
+					}
+					config := display.ChartConfig{}
+					palette := theme.TokensOf().Charts()
+					for key, label := range r.Labels {
+						item := display.ChartConfigItem{Label: label}
+						if index, ok := r.Colors[key]; ok {
+							col := palette[index%len(palette)]
+							item.Color = &col
+						}
+						config[key] = item
+						config[title(key)] = item
+					}
+					type plotSettings struct {
+						animate bool
+						month   string
+					}
+					ui.DynamicOn(func() plotSettings { return plotSettings{a.animate.Get(), a.month.Get()} }, func(_ plotSettings) {
+						display.ChartContainer(display.ChartContainerProps{Key: "source-polar", Config: config}, func() {
+							ui.Column().Style(s.Width(s.Fill)).Children(func() {
+								display.Chart(a.props())
+								if r.ID == "chart-pie-legend" {
+									payload := make([]display.ChartPayloadItem, len(r.rows()))
+									for i, row := range r.rows() {
+										key := row[r.category()].(string)
+										col := palette[r.Colors[key]%len(palette)]
+										payload[i] = display.ChartPayloadItem{DataKey: "visitors", Name: key, Color: &col, Fields: row, Payload: row}
+									}
+									display.ChartLegendContent(display.ChartLegendContentProps{Payload: payload, NameKey: "browser"})
 								}
-								item.Icon = func(c *ui.Context) ui.Element { return ui.Text(c, arrow).AccessHidden(true) }
-								config[key] = item
-							}
-							display.ChartContainer(c, display.ChartContainerProps{Config: config}, func(c *ui.Context) {
-								display.ChartLegendContent(c, display.ChartLegendContentProps{Payload: []display.ChartPayloadItem{{DataKey: "desktop", Color: &palette[0]}, {DataKey: "mobile", Color: &palette[1]}}})
-							}).AspectRatio(0)
-						}
+								if r.ID == "chart-radar-icons" {
+									for _, key := range []string{"desktop", "mobile"} {
+										item := config[key]
+										arrow := "↗"
+										if key == "desktop" {
+											arrow = "↘"
+										}
+										item.Icon = func() ui.Element { return ui.Text(arrow).AccessHidden(true) }
+										config[key] = item
+									}
+									display.ChartContainer(display.ChartContainerProps{Config: config}, func() {
+										display.ChartLegendContent(display.ChartLegendContentProps{Payload: []display.ChartPayloadItem{{DataKey: "desktop", Color: &palette[0]}, {DataKey: "mobile", Color: &palette[1]}}})
+									}).Style(s.AspectRatio(0))
+								}
+							})
+						}).Style(s.AspectRatio(0))
 					})
-				}).AspectRatio(0)
-				ui.Text(c, "Inspect with the pointer or arrow keys. Page Up / Page Down change stacked Pie rings.").FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+					ui.Text("Inspect with the pointer or arrow keys. Page Up / Page Down change stacked Pie rings.").Style(s.FontSize(12), s.TextColor(theme.TokensOf().MutedForeground))
+				})
 			})
 		})
 	})
@@ -153,9 +162,9 @@ func main() {
 	dark := flag.Bool("dark", false, "dark appearance")
 	flag.Parse()
 	a := newApp(*id)
-	a.dark = *dark
+	a.dark.Set(*dark)
 	if *snapshot != "" {
-		a.animate = false
+		a.animate.Set(false)
 		f, e := os.Create(*snapshot)
 		if e != nil {
 			log.Fatal(e)

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,22 +14,29 @@ func TestInWindowPopoverCancelableOpenChanges(t *testing.T) {
 		reason PopoverChangeReason
 	}
 	var requests []request
-	var open, allow bool
-	var draft string
+	var (
+		open  *ui.Signal[bool] = ui.NewSignal(false)
+		allow bool
+	)
+	var draft *ui.Signal[string] = ui.NewSignal("")
 	var outsidePresses int
-	r := ui.NewTesterWith(view(func(c *ui.Context) {
-		trigger := ui.Button(c, "Edit settings")
-		if ui.Button(c, "Outside").Absolute().Left(24).Top(260).Clicked() {
+	r := ui.NewTesterWith(view(func() {
+		trigger := ui.Button("Edit settings")
+		// TODO(mygo 1.0): this handler changes outsidePresses, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Outside").Style(s.Position(s.Absolute), s.Left(24), s.Top(260)).OnClick(func() {
 			outsidePresses++
-		}
-		InWindowPopover(c, trigger, &open, PopoverProps{OnOpenChange: func(next bool, reason PopoverChangeReason) bool {
-			if open == next {
+		})
+		InWindowPopover(trigger, open, PopoverProps{OnOpenChange: func(next bool, reason PopoverChangeReason) bool {
+			if open.Get() == next {
 				t.Fatal("open changed before its callback")
 			}
 			requests = append(requests, request{next, reason})
 			return allow
-		}}, func() { ui.TextInput(c, &draft).Label("Setting") })
-	}), 440, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}}, func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+			ui.TextInput(draft).Label("Setting")
+		})
+	}), 440, 360, ui.TesterOptions{ReduceMotion: true})
 	click := func(label string) {
 		t.Helper()
 		if err := r.Click(label); err != nil {
@@ -39,9 +47,9 @@ func TestInWindowPopoverCancelableOpenChanges(t *testing.T) {
 		t.Helper()
 		trigger, ok := r.AccessByRole(ui.RoleButton, "Edit settings")
 		_, editorVisible := r.AccessByRole(ui.RoleTextField, "Setting")
-		if !ok || open != wantOpen || trigger.Expanded != wantOpen || editorVisible != wantOpen || !slices.Equal(requests, want) {
+		if !ok || open.Get() != wantOpen || trigger.Expanded != wantOpen || editorVisible != wantOpen || !slices.Equal(requests, want) {
 			t.Fatalf("open=%v expanded=%v editor=%v requests=%v, want open=%v requests=%v",
-				open, trigger.Expanded, editorVisible, requests, wantOpen, want)
+				open.Get(), trigger.Expanded, editorVisible, requests, wantOpen, want)
 		}
 		requests = nil
 	}
@@ -55,8 +63,8 @@ func TestInWindowPopoverCancelableOpenChanges(t *testing.T) {
 	allow = false
 	r.Key(0, ui.KeyEscape)
 	check(true, request{false, PopoverEscape})
-	if !r.Focused("Setting") || draft != "draft" {
-		t.Fatalf("veto lost editor focus or draft: focus=%t draft=%q", r.Focused("Setting"), draft)
+	if !r.Focused("Setting") || draft.Get() != "draft" {
+		t.Fatalf("veto lost editor focus or draft: focus=%t draft=%q", r.Focused("Setting"), draft.Get())
 	}
 	click("Outside")
 	check(true, request{false, PopoverOutsidePress})
@@ -83,54 +91,62 @@ func TestInWindowPopoverCancelableOpenChanges(t *testing.T) {
 }
 
 func TestInWindowPopoverManualTriggerAndProgrammaticState(t *testing.T) {
-	var open, activate bool
+	var (
+		open     *ui.Signal[bool] = ui.NewSignal(false)
+		activate bool
+	)
 	var changes []PopoverChangeReason
-	r := ui.NewTesterWith(view(func(c *ui.Context) {
-		trigger := ui.Button(c, "Edit settings")
-		if trigger.Clicked() && activate {
-			open = true
-		}
-		InWindowPopover(c, trigger, &open, PopoverProps{
+	r := ui.NewTesterWith(view(func() {
+		trigger := ui.Button("Edit settings")
+		trigger.OnClick(func() {
+			if activate {
+				open.Set(true)
+			}
+		})
+		InWindowPopover(trigger, open, PopoverProps{
 			ManualTrigger: true,
 			OnOpenChange: func(_ bool, reason PopoverChangeReason) bool {
 				changes = append(changes, reason)
 				return true
 			},
-		}, func() { ui.Button(c, "Done") })
-	}), 440, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}, func() { ui.Button("Done") })
+	}), 440, 360, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Edit settings"); err != nil {
 		t.Fatal(err)
 	}
-	if open || r.HasText("Done") {
+	if open.Get() || r.HasText("Done") {
 		t.Fatal("manual trigger toggled the popover")
 	}
 	activate = true
 	r.Key(0, ui.KeyEnter)
-	if !open || !r.HasText("Done") || len(changes) != 0 {
-		t.Fatalf("caller opening: open=%t visible=%t requests=%v", open, r.HasText("Done"), changes)
+	if !open.Get() || !r.HasText("Done") || len(changes) != 0 {
+		t.Fatalf("caller opening: open=%t visible=%t requests=%v", open.Get(), r.HasText("Done"), changes)
 	}
-	open = false
+	open.Set(false)
 	r.Frame()
 	if r.HasText("Done") || len(changes) != 0 {
 		t.Fatalf("caller closing: visible=%t requests=%v", r.HasText("Done"), changes)
 	}
-	open = true
+	open.Set(true)
 	r.Frame()
 	r.Key(0, ui.KeyEscape)
-	if open || r.HasText("Done") || !slices.Equal(changes, []PopoverChangeReason{PopoverEscape}) {
-		t.Fatalf("Escape: open=%t visible=%t requests=%v", open, r.HasText("Done"), changes)
+	if open.Get() || r.HasText("Done") || !slices.Equal(changes, []PopoverChangeReason{PopoverEscape}) {
+		t.Fatalf("Escape: open=%t visible=%t requests=%v", open.Get(), r.HasText("Done"), changes)
 	}
 }
 
 func TestInWindowPopoverFocusTargetsAndCloseButton(t *testing.T) {
-	var open, blockClose bool
-	showReturn := true
-	var editor, destination ui.Handle
+	var (
+		open       *ui.Signal[bool] = ui.NewSignal(false)
+		blockClose bool
+	)
+	showReturn := ui.NewSignal(true)
+	var editor, destination ui.Element
 	var closeReasons []PopoverChangeReason
-	var draft string
-	r := ui.NewTesterWith(view(func(c *ui.Context) {
-		trigger := ui.Button(c, "Open editor")
-		InWindowPopover(c, trigger, &open, PopoverProps{
+	var draft *ui.Signal[string] = ui.NewSignal("")
+	r := ui.NewTesterWith(view(func() {
+		trigger := ui.Button("Open editor")
+		InWindowPopover(trigger, open, PopoverProps{
 			InitialFocus: &editor,
 			ReturnFocus:  &destination,
 			OnOpenChange: func(next bool, reason PopoverChangeReason) bool {
@@ -140,15 +156,16 @@ func TestInWindowPopoverFocusTargetsAndCloseButton(t *testing.T) {
 				return next || !blockClose
 			},
 		}, func() {
-			ui.Button(c, "Preview")
-			ui.TextInput(c, &draft).Label("Edit value").Bind(&editor)
-			InWindowPopoverClose(c, ui.Button(c, "Done"))
+			ui.Button("Preview")
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+			ui.TextInput(draft).Label("Edit value").Ref(&editor)
+			InWindowPopoverClose(ui.Button("Done"))
 		})
-		ui.Button(c, "Outside").Absolute().Left(24).Top(260)
-		if !open && showReturn {
-			ui.Button(c, "Reset value").Absolute().Left(120).Top(260).Bind(&destination)
-		}
-	}), 480, 360, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		ui.Button("Outside").Style(s.Position(s.Absolute), s.Left(24), s.Top(260))
+		ui.Show(func() bool { return !open.Get() && showReturn.Get() }, func() {
+			ui.Button("Reset value").Style(s.Position(s.Absolute), s.Left(120), s.Top(260)).Ref(&destination)
+		})
+	}), 480, 360, ui.TesterOptions{ReduceMotion: true})
 	click := func(label string) {
 		t.Helper()
 		if err := r.Click(label); err != nil {
@@ -167,30 +184,30 @@ func TestInWindowPopoverFocusTargetsAndCloseButton(t *testing.T) {
 	}
 	blockClose = true
 	click("Done")
-	if !open || !r.Focused("Done") || draft != "draft" || !slices.Equal(closeReasons, []PopoverChangeReason{PopoverClosePress}) {
-		t.Fatalf("vetoed close: open=%t focused=%t draft=%q reasons=%v", open, r.Focused("Done"), draft, closeReasons)
+	if !open.Get() || !r.Focused("Done") || draft.Get() != "draft" || !slices.Equal(closeReasons, []PopoverChangeReason{PopoverClosePress}) {
+		t.Fatalf("vetoed close: open=%t focused=%t draft=%q reasons=%v", open.Get(), r.Focused("Done"), draft.Get(), closeReasons)
 	}
 	blockClose = false
 	r.Key(0, ui.KeyEnter)
-	if open || !r.Focused("Reset value") || !slices.Equal(closeReasons, []PopoverChangeReason{PopoverClosePress, PopoverClosePress}) {
-		t.Fatalf("keyboard close: open=%t focused=%t reasons=%v", open, r.Focused("Reset value"), closeReasons)
+	if open.Get() || !r.Focused("Reset value") || !slices.Equal(closeReasons, []PopoverChangeReason{PopoverClosePress, PopoverClosePress}) {
+		t.Fatalf("keyboard close: open=%t focused=%t reasons=%v", open.Get(), r.Focused("Reset value"), closeReasons)
 	}
-	open = true
+	open.Set(true)
 	r.Frame()
 	if !r.Focused("Edit value") {
 		t.Fatal("programmatic opening did not focus the editor")
 	}
 	click("Outside")
-	if open || !r.Focused("Outside") {
+	if open.Get() || !r.Focused("Outside") {
 		t.Fatal("return target stole focus from the outside button")
 	}
-	showReturn = false
+	showReturn.Set(false)
 	click("Open editor")
 	r.Key(0, ui.KeyEscape)
-	if open || !r.Focused("Open editor") {
+	if open.Get() || !r.Focused("Open editor") {
 		t.Fatal("missing destination prevented native focus restoration")
 	}
-	showReturn = true
+	showReturn.Set(true)
 	r.Frame()
 	if r.Focused("Reset value") {
 		t.Fatal("missing destination received stale focus on a later mount")

@@ -5,6 +5,7 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -12,37 +13,37 @@ import (
 func TestBadgeSeraPaintsLocalizedUppercaseAndPreservesLinkFocus(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Style = theme.StyleMira
+	appearance := ui.NewSignal(tokens.Style)
 	activated := 0
 	const label = "ilerleme"
-	view := func(reference bool) func(*ui.Context) {
-		return func(c *ui.Context) {
-			theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
+	view := func(reference bool) func() {
+		return func() {
+			theme.ScopeFrom(func() *theme.Tokens { copy := *tokens; copy.Style = appearance.Get(); return &copy }).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
 				if reference {
-					ui.Text(c, "İLERLEME").SingleLine().AlignSelf(ui.Start).FontSize(10).LineHeight(1.5).
-						FontWeight(600).LetterSpacing(1).TextColor(tokens.Foreground)
+					ui.Text("İLERLEME").Style(s.SingleLine(true), s.AlignSelf(s.Start), s.FontSize(10), s.LineHeight(1.5), s.FontWeight(600), s.LetterSpacing(1), s.TextColor(tokens.Foreground))
 					return
 				}
-				BadgeWith(c, label, BadgeProps{URL: "https://example.com/status", OnActivate: func() { activated++ }})
+				BadgeWith(label, BadgeProps{URL: "https://example.com/status", OnActivate: func() { activated++ }})
 			})
 		}
 	}
-	r := ui.NewTesterWith(view(false), 170, 80, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(view(false), 170, 80, ui.TesterOptions{ReduceMotion: true})
 	r.SetLocale("tr-TR")
 	link, ok := r.AccessByRole(ui.RoleLink, label)
 	if !ok || link.Bounds.H != 18 {
 		t.Fatalf("Mira link geometry=%+v", link)
 	}
-	tokens.Style = theme.StyleSera
+	appearance.Set(theme.StyleSera)
 	r.Frame()
 	reference := ui.NewTester(view(true), 170, 80)
 	reference.SetLocale("tr-TR")
 	if !bytes.Equal(r.Image().Pix, reference.Image().Pix) {
 		t.Error("Sera did not match the localized uppercase reference with transparent background")
 	}
-	tokens.Style = theme.StyleMira
+	appearance.Set(theme.StyleMira)
 	r.Frame()
 	r.Key(0, ui.KeyTab)
-	tokens.Style = theme.StyleSera
+	appearance.Set(theme.StyleSera)
 	r.Frame()
 	link, ok = r.AccessByRole(ui.RoleLink, label)
 	if !ok || !link.Focused || link.Bounds.H >= 18 || link.Bounds.H <= 0 {

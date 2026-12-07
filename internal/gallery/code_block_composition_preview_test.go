@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -36,16 +37,16 @@ func TestCodeBlockExportCommitsExactTextAndCleansFailedAttempt(t *testing.T) {
 	}
 }
 
-func codeSourceTester(p *codeBlockCompositionPreviewState, backend *sourcePopupBackend, native *bool, width, height int, dark bool) *ui.Tester {
+func codeSourceTester(p *codeBlockCompositionPreviewState, backend *sourcePopupBackend, native *ui.Signal[bool], width, height int, dark bool) *ui.Tester {
 	host := desktop.NewHostWithBackend(backend)
-	return ui.NewTesterWith(func(c *ui.Context) {
+	p.nativeSource = native.Get
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { p.view(c, host, nil, *native) })
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.view(host, nil, native.Peek()) })
 		})
-	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), float32(height), ui.TesterOptions{Dark: dark, ReduceMotion: true})
 }
 
 func TestCreatorCodeBlockShikiPalettesReachNativeGlyphs(t *testing.T) {
@@ -56,8 +57,8 @@ func TestCreatorCodeBlockShikiPalettesReachNativeGlyphs(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			var p codeBlockCompositionPreviewState
-			native := true
-			r := codeSourceTester(&p, &sourcePopupBackend{}, &native, 570, 900, dark)
+			native := ui.NewSignal(true)
+			r := codeSourceTester(&p, &sourcePopupBackend{}, native, 570, 900, dark)
 			assertToken := func(title, source string, light, darkInk color.RGBA) {
 				t.Helper()
 				info := routeCompositionAccess(t, r, ui.RoleTextField, title)
@@ -90,31 +91,31 @@ func TestCreatorCodeBlockShikiPalettesReachNativeGlyphs(t *testing.T) {
 
 func TestCreatorCodeBlockDocumentRecipesAndNativeActions(t *testing.T) {
 	var p codeBlockCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	var savedName, savedValue string
 	p.save = func(name, content string, finish func(string, error)) {
 		savedName, savedValue = name, content
 		finish("/tmp/"+name, nil)
 	}
-	r := codeSourceTester(&p, &sourcePopupBackend{}, &native, 570, 1150, false)
+	r := codeSourceTester(&p, &sourcePopupBackend{}, native, 570, 1150, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Code Block configuration", label) }
 	if len(codeBlockGuideRecipes) != 26 {
 		t.Fatal("expected 25 guide examples and the inline usage configuration")
 	}
 	for _, recipe := range codeBlockGuideRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("configuration %q failed to mount: %q / %q", recipe.Label, p.recipe, p.popupError)
 		}
 	}
 	choose("Code Block demo (docs)")
 	demo := routeCompositionAccess(t, r, ui.RoleTextField, "app/api/chat/route.ts")
-	if !demo.ReadOnly || demo.Value != codeSourceDemo || p.drafts["demo"].wrap {
+	if !demo.ReadOnly || demo.Value != codeSourceDemo || signalField(&p.drafts["demo"].wrap).Peek() {
 		t.Fatal("demo did not build the original read-only source with wrap initially off")
 	}
 	clickRouteComposition(t, r, ui.RoleToggleButton, "Wrap lines")
 	clickRouteComposition(t, r, ui.RoleButton, "Download")
-	if !p.drafts["demo"].wrap || savedName != "route.ts" || savedValue != codeSourceDemo || !r.HasText("Saved route.ts") {
+	if !signalField(&p.drafts["demo"].wrap).Peek() || savedName != "route.ts" || savedValue != codeSourceDemo || !r.HasText("Saved route.ts") {
 		t.Fatal("folding lines altered the source sent to the save flow")
 	}
 	popupCompositionSnapshot(t, r, "code-block-demo-light")
@@ -124,7 +125,7 @@ func TestCreatorCodeBlockDocumentRecipesAndNativeActions(t *testing.T) {
 		t.Fatalf("header copied its output instead of the install command: %q", r.Clipboard())
 	}
 	choose("Code Block Actions (docs)")
-	if !p.drafts["actions"].wrap {
+	if !signalField(&p.drafts["actions"].wrap).Peek() {
 		t.Fatal("lint actions started with wrap disabled")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Download")
@@ -178,9 +179,9 @@ func TestCreatorCodeBlockDocumentRecipesAndNativeActions(t *testing.T) {
 
 func TestCreatorCodeBlockTerminalStreamingMarkdownAndRTL(t *testing.T) {
 	var p codeBlockCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := codeSourceTester(&p, backend, &native, 500, 1200, true)
+	r := codeSourceTester(&p, backend, native, 500, 1200, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Code Block configuration", label) }
 	choose("Code Block Terminal Output (docs)")
 	terminal := routeCompositionAccess(t, r, ui.RoleTextField, "Terminal output")
@@ -238,7 +239,7 @@ func TestCreatorCodeBlockTerminalStreamingMarkdownAndRTL(t *testing.T) {
 		t.Fatalf("closed Markdown fence did not copy just its code or render its prose: %q", r.Clipboard())
 	}
 	popupCompositionSnapshot(t, r, "code-block-markdown-dark")
-	r.SetSize(320, 610)
+	r.Resize(320, 610)
 	choose("Translated Code Block")
 	for _, example := range []struct{ option, title string }{{"العربية", "الطرفية"}, {"עברית", "מסוף"}, {"English", "Terminal"}} {
 		chooseRouteComposition(t, r, "Code Block language", example.option)
@@ -251,15 +252,15 @@ func TestCreatorCodeBlockTerminalStreamingMarkdownAndRTL(t *testing.T) {
 			popupCompositionSnapshot(t, r, "code-block-arabic-dark-narrow")
 		}
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "Code Block configuration")
 	if len(backend.surfaces) != 1 || backend.surfaces[0].spec.SystemPopover {
 		t.Fatal("the configuration picker did not follow the styled window route")
 	}
-	clickRouteComposition(t, backend.surfaces[0].tester, ui.RoleOption, "Code Block demo (docs)")
+	clickRouteComposition(t, backend.surfaces[0].tester, ui.RoleListItem, "Code Block demo (docs)")
 	r.Frame()
-	if !backend.surfaces[0].didClose || p.recipe != "demo" {
+	if !backend.surfaces[0].didClose || signalField(&p.recipe).Peek() != "demo" {
 		t.Fatal("styled configuration did not publish its selection")
 	}
 }

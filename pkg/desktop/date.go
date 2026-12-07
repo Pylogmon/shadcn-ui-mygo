@@ -2,10 +2,9 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
-	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -22,13 +21,17 @@ type DatePickerProps struct {
 	// precedence over the Go Format layout.
 	FormatDate func(time.Time) string
 	// BuildTrigger optionally builds the real parent-window button.
-	BuildTrigger func(*ui.Context, string) ui.Element
-	Disabled     bool
-	Calendar     display.CalendarProps
-	ShowTime     bool
-	TimeLabel    string
-	Presets      []display.DatePreset
-	RangePresets []display.DateRangePreset
+	BuildTrigger   func(func() string) ui.Element
+	Disabled       bool
+	DisabledSource func() bool
+	Calendar       display.CalendarProps
+	// CalendarSource supplies the live geometry and constraints for the calendar.
+	// Its Month can be a caller-owned signal.
+	CalendarSource func() display.CalendarProps
+	ShowTime       bool
+	TimeLabel      string
+	Presets        []display.DatePreset
+	RangePresets   []display.DateRangePreset
 	// Popup controls the independent window. Structural calendar options and
 	// controlled values refresh automatically; increment Popup.Revision when
 	// mutable matcher/renderer closures change without structural data changes.
@@ -45,390 +48,425 @@ type DatePickerProps struct {
 	LiveRange bool
 	// Footer receives the CHILD context. Calendar.Footer is deliberately
 	// rejected because a zero-argument callback may retain a parent frame.
-	Footer        func(*ui.Context)
+	Footer        func()
 	OnChange      func(time.Time)
 	OnRangeChange func(display.DateRange)
 	OnCancel      func()
 }
 
-type desktopDateState struct {
-	Open, Pending, RestoreFocus bool
-	Committed, CancelReported   bool
-	Source, Working             time.Time
-	SourceRange, Range, Clocks  display.DateRange
-	Revision                    uint64
-	Options                     pickerOptions
+// DatePicker mounts a calendar in an independent styled window. The host
+// must be bound when the trigger is built.
+func DatePicker(h *Host, key string, date *ui.Signal[time.Time], p DatePickerProps) (ui.Element, error) {
+	return datePicker(h, key, date, nil, p, false)
 }
 
-// Structural configuration changes refresh an open child without causing
-// idle redraws. Mutable matcher/content closures use Popup.Revision explicitly.
-type pickerOptions struct {
-	Placeholder, Label, Format, TimeLabel, ApplyLabel, CancelLabel   string
-	Disabled, ShowTime, Confirm                                      bool
-	KeepOpenOnSelect, LiveRange                                      bool
-	CalendarLabel, CalendarLocale                                    string
-	CalendarCellSize                                                 uint32
-	CalendarNavigationVariant                                        control.Variant
-	FirstWeekContainsDate                                            int
-	Month, DefaultMonth, StartMonth, EndMonth, MinDate, MaxDate      time.Time
-	Location                                                         *time.Location
-	WeekStartsOn                                                     int
-	NumberOfMonths, Caption, Min, Max                                int
-	CalendarSystem                                                   display.CalendarSystem
-	CalendarDirection                                                int
-	HideOutside, FixedWeeks, WeekNumbers, DisableNavigation          bool
-	WeekBoundaryKeys                                                 bool
-	Vertical, Reverse, Paged, Required, ExcludeDisabled, ExtendRange bool
-	Presets, RangePresets                                            string
+// NativeDatePicker uses the child window's platform theme.
+func NativeDatePicker(h *Host, key string, date *ui.Signal[time.Time], p DatePickerProps) (ui.Element, error) {
+	return datePicker(h, key, date, nil, p, true)
 }
 
-func pickerOptionsOf(p DatePickerProps) pickerOptions {
-	q := p.Calendar
-	week := -1
-	if q.WeekStartsOn != nil {
-		week = int(*q.WeekStartsOn)
-	}
-	direction := -1
-	if q.Direction != nil {
-		direction = int(*q.Direction)
-	}
-	variant := control.Ghost
-	if q.NavigationVariant != nil {
-		variant = *q.NavigationVariant
-	}
-	var month time.Time
-	if q.Month != nil {
-		month = *q.Month
-	}
-	var presets, ranges []byte
-	for _, preset := range p.Presets {
-		presets = fmt.Appendf(presets, "%q/%v/%s/%t;", preset.Label, preset.Date, preset.Date.Location(), preset.Disabled)
-	}
-	for _, preset := range p.RangePresets {
-		ranges = fmt.Appendf(ranges, "%q/%v/%s/%v/%s/%t;", preset.Label, preset.Range.From, preset.Range.From.Location(), preset.Range.To, preset.Range.To.Location(), preset.Disabled)
-	}
-	return pickerOptions{Placeholder: p.Placeholder, Label: p.Label, Format: p.Format, TimeLabel: p.TimeLabel, ApplyLabel: p.ApplyLabel, CancelLabel: p.CancelLabel,
-		Disabled: p.Disabled, ShowTime: p.ShowTime, Confirm: p.Confirm, KeepOpenOnSelect: p.KeepOpenOnSelect, LiveRange: p.LiveRange,
-		CalendarLabel: q.Label, CalendarLocale: q.Locale, CalendarCellSize: math.Float32bits(q.CellSize), CalendarNavigationVariant: variant, FirstWeekContainsDate: q.FirstWeekContainsDate,
-		Month: month, DefaultMonth: q.DefaultMonth, StartMonth: q.StartMonth, EndMonth: q.EndMonth, MinDate: q.MinDate, MaxDate: q.MaxDate, Location: q.Location, WeekStartsOn: week,
-		NumberOfMonths: q.NumberOfMonths, Caption: int(q.Caption), Min: q.Min, Max: q.Max, CalendarSystem: q.System, CalendarDirection: direction,
-		HideOutside: q.HideOutsideDays, FixedWeeks: q.FixedWeeks, WeekNumbers: q.WeekNumbers, DisableNavigation: q.DisableNavigation,
-		WeekBoundaryKeys: q.WeekBoundaryKeys,
-		Vertical:         q.VerticalMonths, Reverse: q.ReverseMonths, Paged: q.PagedNavigation, Required: q.Required, ExcludeDisabled: q.ExcludeDisabled, ExtendRange: q.ExtendRange,
-		Presets: string(presets), RangePresets: string(ranges)}
+func DateRangePicker(h *Host, key string, dates *ui.Signal[display.DateRange], p DatePickerProps) (ui.Element, error) {
+	return datePicker(h, key, nil, dates, p, false)
 }
 
-// DatePicker opens the uniform shadcn calendar in an independent Flyout.
-// A selected day commits once. Confirm/ShowTime keep a cancellable draft.
-func DatePicker(c *ui.Context, h *Host, key string, date *time.Time, p DatePickerProps) (ui.Element, error) {
-	return datePicker(c, h, key, date, nil, p, false)
+func NativeDateRangePicker(h *Host, key string, dates *ui.Signal[display.DateRange], p DatePickerProps) (ui.Element, error) {
+	return datePicker(h, key, nil, dates, p, true)
 }
 
-// NativeDatePicker keeps the child window's platform theme and native popup
-// exterior, while sharing the constrained Go calendar behavior with DatePicker.
-func NativeDatePicker(c *ui.Context, h *Host, key string, date *time.Time, p DatePickerProps) (ui.Element, error) {
-	return datePicker(c, h, key, date, nil, p, true)
-}
-
-// DateRangePicker isolates an incomplete range in the child by default.
-// Set LiveRange and KeepOpenOnSelect to publish intermediate selections.
-func DateRangePicker(c *ui.Context, h *Host, key string, date *display.DateRange, p DatePickerProps) (ui.Element, error) {
-	return datePicker(c, h, key, nil, date, p, false)
-}
-
-func NativeDateRangePicker(c *ui.Context, h *Host, key string, date *display.DateRange, p DatePickerProps) (ui.Element, error) {
-	return datePicker(c, h, key, nil, date, p, true)
-}
-
-func datePicker(c *ui.Context, h *Host, key string, date *time.Time, dates *display.DateRange, p DatePickerProps, native bool) (ui.Element, error) {
-	h = resolveHost(c, h)
-	if c == nil || !c.Valid() || key == "" || date == nil && dates == nil {
-		return ui.Element{}, errors.New("desktop: date picker needs a live context, stable key and caller-owned value")
+func datePicker(host *Host, key string, date *ui.Signal[time.Time], dates *ui.Signal[display.DateRange], p DatePickerProps, native bool) (ui.Element, error) {
+	if key == "" || date == nil && dates == nil {
+		return ui.Element{}, errors.New("desktop: date picker needs a key and selection signal")
 	}
-	if p.Calendar.Footer != nil {
-		return ui.Element{}, errors.New("desktop: Calendar.Footer cannot cross window contexts; use DatePickerProps.Footer(child)")
+	host = resolveHost(host)
+	c := ui.Current()
+	var selection *time.Time
+	var selectionRange *display.DateRange
+	if date != nil {
+		value := date.Peek()
+		selection = &value
+	} else {
+		value := dates.Peek()
+		selectionRange = &value
 	}
-	rangeMode := dates != nil
-	root := ui.Column(c.Key("date-picker:" + key))
-	s := ui.Local(root, "date-picker", func() desktopDateState { return desktopDateState{} })
-	if options := pickerOptionsOf(p); options != s.Options {
-		s.Options = options
-		s.Revision++
+	calendar := ui.NewMemoFunc(func() *display.CalendarProps {
+		config := p.Calendar
+		if p.CalendarSource != nil {
+			config = p.CalendarSource()
+		}
+		if p.Popup.RevisionSource != nil {
+			p.Popup.RevisionSource()
+		}
+		config.Location = pickerLocation(config, selection, selectionRange)
+		return &config
+	}, nil)
+	if calendar.Get().Footer != nil {
+		return ui.Element{}, errors.New("desktop: set DatePickerProps.Footer for child window content")
 	}
-	loc := pickerLocation(p.Calendar, date, dates)
-	if date != nil && !pickerEqual(s.Source, *date) {
-		s.Source, s.Working = *date, *date
-		s.Revision++
+	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	text := func() string {
+		if date != nil {
+			value := date.Get()
+			return pickerText(&value, nil, p, calendar.Get().Location)
+		}
+		next := dates.Get()
+		return pickerText(nil, &next, p, calendar.Get().Location)
 	}
-	if dates != nil && !pickerRangeEqual(s.SourceRange, *dates) {
-		s.SourceRange, s.Range, s.Clocks = *dates, *dates, *dates
-		s.Revision++
+	label := func() string {
+		if p.Label != "" {
+			return p.Label
+		}
+		return text()
 	}
 	var anchor ui.Element
-	var popupErr error
-	buildTrigger := p.BuildTrigger
-	p.BuildTrigger = nil
-	root.Children(func() {
-		text := pickerText(date, dates, p, loc)
-		label := p.Label
-		if label == "" {
-			label = text
+	switch {
+	case p.BuildTrigger != nil:
+		anchor = p.BuildTrigger(text)
+	case native:
+		anchor = ui.Button("").Children(func() { ui.Text(text).Style(style.NoWrap(true), style.MaxLines(1)) })
+	default:
+		anchor = ui.ButtonBase()
+		control.StyleButtonSurface(anchor, anchor, control.ButtonProps{Variant: control.Outline})
+		anchor.Children(func() { ui.Text(text) })
+	}
+	if !anchor.Valid() {
+		return anchor, errors.New("desktop: date picker trigger must return a mounted button")
+	}
+	open := ui.NewSignal(false)
+	if p.Disabled || p.DisabledSource != nil {
+		anchor.Disabled(disabled)
+	}
+	anchor.Label(label).Value(text).HasPopup(ui.PopupDialog).Expanded(open)
+	if host == nil || host.backend == nil {
+		return anchor, errors.New("desktop: date picker requires a parent-bound Host")
+	}
+	popup := p.Popup
+	popup.ManualTrigger, popup.FitContent = true, true
+	if popup.Label == "" {
+		popup.Label = p.Label
+	}
+	if popup.Width == 0 {
+		popup.Width = 300
+		if dates != nil {
+			popup.Width = 600
 		}
-		if buildTrigger != nil {
-			anchor = buildTrigger(c, text)
-			if !anchor.Valid() {
-				popupErr = errors.New("desktop: date picker trigger must return a live button")
-				return
-			}
-			anchor.Disabled(p.Disabled || anchor.IsDisabled()).Label(label)
-		} else if native {
-			anchor = ui.Button(c, text).Disabled(p.Disabled).Label(label)
-		} else {
-			anchor = control.Button(c, text, control.ButtonProps{Variant: control.Outline, Disabled: p.Disabled, Label: label})
-		}
-		anchor.Value(text).HasPopup(ui.PopupDialog)
-		if anchor.Clicked() && !anchor.IsDisabled() {
-			s.Open = !s.Open
-			if s.Open {
-				s.Committed, s.CancelReported = false, false
-				if date != nil {
-					s.Source, s.Working = *date, *date
-				} else {
-					s.SourceRange, s.Range, s.Clocks = *dates, *dates, *dates
-				}
-				s.Revision++
-			}
-		}
-		if anchor.IsDisabled() {
-			s.Open = false
-		}
-		anchor.Expanded(s.Open)
-		if s.RestoreFocus {
-			anchor.Focus()
-			s.RestoreFocus = false
-		}
-		if s.Pending {
-			anchor.SetChanged()
-			root.SetChanged()
-			s.Pending = false
-		}
-		if h == nil {
-			if s.Open {
-				s.Open = false
-				anchor.Expanded(false)
-				popupErr = errors.New("desktop: opening a date picker requires a parent-bound Host")
-			}
+	}
+	if popup.ContentPadding == nil {
+		padding := float32(4)
+		popup.ContentPadding = &padding
+	}
+	restoreFocus := func() {
+		if popup.NoFocusRestore || popup.NonFocusable || disabled() {
 			return
 		}
-		popup := p.Popup
-		popup.ManualTrigger = true
-		popup.FitContent = true
-		popup.Revision += s.Revision
-		if popup.Label == "" {
-			popup.Label = label
+		target := anchor
+		if popup.ReturnFocus != nil {
+			target = *popup.ReturnFocus
 		}
-		if popup.Width == 0 {
-			popup.Width = 300
-			if rangeMode {
-				popup.Width = 600
+		if target.Valid() {
+			target.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	}
+	confirm := p.Confirm || p.ShowTime
+	committed, canceled := false, false
+	var opening uint64
+	reportCancel := func() {
+		if !committed && !canceled {
+			canceled = true
+			if p.OnCancel != nil {
+				p.OnCancel()
 			}
 		}
-		if popup.ContentPadding == nil {
-			padding := float32(4)
-			popup.ContentPadding = &padding
+	}
+	cancel := func() {
+		reportCancel()
+		open.Set(false)
+		restoreFocus()
+	}
+	if p.DisabledSource != nil {
+		ui.Watch(disabled, func(off, _ bool) {
+			if off && open.Peek() {
+				cancel()
+			}
+		})
+	}
+	anchor.OnClick(func() {
+		if disabled() {
+			return
 		}
-		dismissed := popup.OnDismiss
-		popup.OnDismiss = func() {
-			s.Open = false
-			if !s.Committed && !s.CancelReported {
-				s.CancelReported = true
-				if p.OnCancel != nil {
-					p.OnCancel()
+		if open.Peek() {
+			cancel()
+			return
+		}
+		committed, canceled = false, false
+		opening++
+		open.Set(true)
+	})
+	dismiss := popup.OnDismiss
+	popup.OnDismiss = func() {
+		session := opening
+		c.Post(func() {
+			if opening == session && !open.Peek() {
+				reportCancel()
+			}
+			if dismiss != nil {
+				dismiss()
+			}
+		})
+	}
+	content := func() {
+		session := opening
+		build := func() {
+			draft := datePickerDraft{
+				day: ui.NewSignal(time.Time{}), span: ui.NewSignal(display.DateRange{}),
+				month: ui.NewSignal(time.Time{}), endpointTimes: ui.NewSignal(display.DateRange{}),
+			}
+			initialized := false
+			followDate := func(value time.Time) {
+				if initialized && !value.IsZero() && calendar.Get().Month == nil {
+					draft.month.Set(value)
 				}
+				initialized = true
 			}
-			if dismissed != nil {
-				dismissed()
-			}
-		}
-		commit := func() {
-			changed := false
 			if date != nil {
-				if !pickerValidDate(s.Working, p.Calendar, loc) {
-					return
-				}
-				changed = !pickerEqual(*date, s.Working)
-				*date, s.Source = s.Working, s.Working
-				if changed && p.OnChange != nil {
-					p.OnChange(*date)
-				}
+				ui.Watch(date.Get, func(value, _ time.Time) {
+					draft.previousDay = value
+					draft.day.Set(value)
+					followDate(value)
+				})
 			} else {
-				if !pickerRangePublishable(s.Range, p, loc) {
-					return
-				}
-				changed = !pickerRangeEqual(*dates, s.Range)
-				*dates, s.SourceRange = s.Range, s.Range
-				if changed && p.OnRangeChange != nil {
-					p.OnRangeChange(*dates)
-				}
+				ui.Watch(dates.Get, func(value, _ display.DateRange) {
+					draft.previousSpan = value
+					draft.span.Set(value)
+					draft.endpointTimes.Set(value)
+					followDate(value.From)
+				})
 			}
-			s.Committed = true
-			if !p.KeepOpenOnSelect || p.Confirm || p.ShowTime {
-				s.Open, s.RestoreFocus = false, true
+			commit := func() {
+				single, r := draft.day.Peek(), draft.span.Peek()
+				c.Post(func() {
+					if opening != session || !open.Peek() || !anchor.Valid() || disabled() {
+						return
+					}
+					config := calendar.Get()
+					rangeProps := p
+					rangeProps.Calendar = *config
+					if date != nil && !pickerValidDate(single, *config, config.Location) ||
+						dates != nil && !pickerRangePublishable(r, rangeProps, config.Location) {
+						return
+					}
+					committed = true
+					if !p.KeepOpenOnSelect || confirm {
+						open.Set(false)
+						restoreFocus()
+					}
+					changed := false
+					if date != nil && !pickerEqual(date.Peek(), single) {
+						date.Set(single)
+						changed = true
+						if p.OnChange != nil {
+							p.OnChange(single)
+						}
+					} else if dates != nil && !pickerRangeEqual(dates.Peek(), r) {
+						dates.Set(r)
+						changed = true
+						if p.OnRangeChange != nil {
+							p.OnRangeChange(r)
+						}
+					}
+					if changed {
+						anchor.SetChanged()
+					}
+				})
 			}
-			s.Pending = s.Pending || changed
-		}
-		cancel := func() {
-			s.Open, s.RestoreFocus = false, true
-			h.Close(key)
-			if !s.CancelReported && !s.Committed {
-				s.CancelReported = true
-				if p.OnCancel != nil {
-					p.OnCancel()
-				}
-			}
-		}
-		content := func(child *ui.Context) {
-			build := func() { datePickerContent(child, s, p, loc, rangeMode, native, commit, cancel) }
-			if native {
-				theme.NativeScope(child).Background(ui.Transparent).Children(build)
-			} else {
-				build()
-			}
+			datePickerContent(&draft, p, calendar.Get, dates != nil, native, commit, func() {
+				c.Post(func() {
+					if session == opening && open.Peek() {
+						cancel()
+					}
+				})
+			})
 		}
 		if native {
-			popupErr = NativePopover(c, h, key, anchor, &s.Open, popup, content)
+			theme.NativeScope().Style(style.Background(style.Transparent)).Children(build)
 		} else {
-			popupErr = Popover(c, h, key, anchor, &s.Open, popup, content)
+			build()
 		}
-	})
-	return anchor, popupErr
+	}
+	if native {
+		return anchor, NativePopover(host, key, anchor, open, popup, content)
+	}
+	return anchor, Popover(host, key, anchor, open, popup, content)
 }
 
-func datePickerContent(c *ui.Context, s *desktopDateState, p DatePickerProps, loc *time.Location, rangeMode, native bool, commit, cancel func()) {
+type datePickerDraft struct {
+	day, month          *ui.Signal[time.Time]
+	span, endpointTimes *ui.Signal[display.DateRange]
+	previousDay         time.Time
+	previousSpan        display.DateRange
+}
+
+func datePickerContent(state *datePickerDraft, p DatePickerProps, calendar func() *display.CalendarProps, rangeMode, native bool, commit, cancel func()) {
+	draft, times, clocks := state.day, state.span, state.endpointTimes
+	c := ui.Current()
 	confirm := p.Confirm || p.ShowTime
-	button := func(c *ui.Context, text string, disabled bool, primary bool) ui.Element {
+	button := func(text string, disabled func() bool, primary bool) ui.Element {
+		var e ui.Element
 		if native {
-			return ui.Button(c, text).Disabled(disabled)
+			e = ui.Button(text)
+		} else {
+			variant := control.Ghost
+			if primary {
+				variant = control.Default
+			}
+			e = control.Button(text, control.ButtonProps{Variant: variant, Size: control.Small})
 		}
-		variant := control.Ghost
-		if primary {
-			variant = control.Default
-		}
-		return control.Button(c, text, control.ButtonProps{Variant: variant, Size: control.Small, Disabled: disabled})
+		return e.Disabled(disabled)
 	}
-	props := p.Calendar
-	props.Location, props.Browse, props.AutoFocus = loc, true, true
-	props.Footer = nil
-	if native && props.CaptionSelect == nil {
-		props.CaptionSelect = control.NativeSelect
+	enabled := func() bool { return false }
+	var previousGrid ui.Element
+	keepClocks := func(value display.DateRange) {
+		clocks.Update(func(previous display.DateRange) display.DateRange {
+			if !value.From.IsZero() {
+				previous.From = value.From
+			}
+			if !value.To.IsZero() {
+				previous.To = value.To
+			}
+			return previous
+		})
 	}
-	if p.Footer != nil {
-		props.Footer = func() { p.Footer(c) }
-	}
-	if rangeMode && props.NumberOfMonths <= 0 {
-		props.NumberOfMonths = 2
-	}
-	content := ui.Column(c).Gap(8)
-	escape := content.Shortcut(0, ui.KeyEscape)
-	content.Children(func() {
+	loc := func() *time.Location { return calendar().Location }
+	ui.Column().Style(style.Gap(8)).Children(func() {
 		if rangeMode && len(p.RangePresets) > 0 {
-			ui.Row(c).Gap(4).Wrap().Padding(4).Children(func() {
+			ui.Row().Style(style.Gap(4), style.Wrap(true), style.Padding(4)).Children(func() {
 				for i, preset := range p.RangePresets {
-					value := display.DateRange{From: pickerIn(preset.Range.From, loc), To: pickerIn(preset.Range.To, loc)}
-					if button(c.Key(i), preset.Label, preset.Disabled || !pickerValidRange(value, p.Calendar, loc), false).Clicked() {
-						s.Range, s.Clocks = value, value
+					value := func() display.DateRange {
+						return display.DateRange{From: pickerIn(preset.Range.From, loc()), To: pickerIn(preset.Range.To, loc())}
+					}
+					button(preset.Label, func() bool { return preset.Disabled || !pickerValidRange(value(), *calendar(), loc()) }, false).Key(i).OnClick(func() {
+						next := value()
+						times.Set(next)
+						state.previousSpan = next
+						keepClocks(next)
 						if !confirm {
 							commit()
 						}
-					}
+					})
 				}
 			})
 		} else if !rangeMode && len(p.Presets) > 0 {
-			ui.Row(c).Gap(4).Wrap().Padding(4).Children(func() {
+			ui.Row().Style(style.Gap(4), style.Wrap(true), style.Padding(4)).Children(func() {
 				for i, preset := range p.Presets {
-					value := pickerWithDay(s.Working, preset.Date, loc)
-					if button(c.Key(i), preset.Label, preset.Disabled || preset.Date.IsZero() || !pickerValidDate(value, p.Calendar, loc), false).Clicked() {
-						s.Working = value
+					value := func() time.Time { return pickerWithDay(draft.Get(), preset.Date, loc()) }
+					button(preset.Label, func() bool {
+						return preset.Disabled || preset.Date.IsZero() || !pickerValidDate(value(), *calendar(), loc())
+					}, false).Key(i).OnClick(func() {
+						next := value()
+						draft.Set(next)
+						state.previousDay = next
 						if !confirm {
 							commit()
 						}
-					}
+					})
 				}
 			})
 		}
-		if rangeMode {
-			previous := s.Range
-			calendar := display.CalendarRange(c, &s.Range, props)
-			if native && c.Vibrancy() {
-				calendar.Background(ui.Transparent)
+		ui.DynamicOn(calendar, func(config *display.CalendarProps) {
+			props := *config
+			props.Browse = true
+			props.AutoFocus = !previousGrid.Valid() || previousGrid.FocusWithin()
+			props.Footer = p.Footer
+			if props.Month == nil {
+				props.Month = state.month
 			}
-			if calendar.Changed() {
-				next := s.Range
-				if p.ShowTime {
-					next.From = pickerWithDay(s.Clocks.From, next.From, loc)
-					next.To = pickerWithDay(s.Clocks.To, next.To, loc)
-				}
-				if !pickerValidDraftRange(next, p.Calendar, loc) {
-					s.Range = previous
-				} else {
-					s.Range = next
-					if !next.From.IsZero() {
-						s.Clocks.From = next.From
+			if native && props.CaptionSelect == nil {
+				props.CaptionSelect = control.NativeSelect
+			}
+			if rangeMode && props.NumberOfMonths <= 0 {
+				props.NumberOfMonths = 2
+			}
+			var grid ui.Element
+			if rangeMode {
+				grid = display.CalendarRange(times, props).OnChange(func() {
+					next := times.Peek()
+					if p.ShowTime {
+						each := clocks.Peek()
+						next.From = pickerWithDay(each.From, next.From, loc())
+						next.To = pickerWithDay(each.To, next.To, loc())
 					}
-					if !next.To.IsZero() {
-						s.Clocks.To = next.To
+					if !pickerValidDraftRange(next, props, loc()) {
+						times.Set(state.previousSpan)
+						return
 					}
-					if !confirm && pickerRangePublishable(s.Range, p, loc) {
+					times.Set(next)
+					state.previousSpan = next
+					keepClocks(next)
+					rangeProps := p
+					rangeProps.Calendar = props
+					if !confirm && pickerRangePublishable(next, rangeProps, loc()) {
 						commit()
 					}
-				}
+				})
+			} else {
+				grid = display.CalendarWith(draft, props).OnChange(func() {
+					value := draft.Peek()
+					if !pickerValidDate(value, props, loc()) {
+						draft.Set(state.previousDay)
+						return
+					}
+					state.previousDay = value
+					if !confirm {
+						commit()
+					}
+				})
 			}
-		} else {
-			previous := s.Working
-			calendar := display.CalendarWith(c, &s.Working, props)
-			if native && c.Vibrancy() {
-				calendar.Background(ui.Transparent)
+			previousGrid = grid
+			if native {
+				grid.Style(style.When(c.Vibrancy().Get, style.Background(style.Transparent)))
 			}
-			if calendar.Changed() {
-				if !pickerValidDate(s.Working, p.Calendar, loc) {
-					s.Working = previous
-				} else if !confirm {
-					commit()
-				}
-			}
-		}
+		})
+
 		if p.ShowTime {
-			ui.Row(c).Gap(12).Padding(8).Children(func() {
-				if rangeMode {
-					pickerTime(c.Key("from-time"), &s.Range.From, "Start time", p.Calendar, loc, func(value time.Time) bool {
-						next := s.Range
-						next.From = value
-						if !pickerValidDraftRange(next, p.Calendar, loc) {
-							return false
-						}
-						s.Clocks.From = value
-						return true
-					})
-					pickerTime(c.Key("to-time"), &s.Range.To, "End time", p.Calendar, loc, func(value time.Time) bool {
-						next := s.Range
-						next.To = value
-						if !pickerValidDraftRange(next, p.Calendar, loc) {
-							return false
-						}
-						s.Clocks.To = value
-						return true
-					})
-				} else {
+			ui.Row().Style(style.Gap(12), style.Padding(8)).Children(func() {
+				if !rangeMode {
 					label := p.TimeLabel
 					if label == "" {
 						label = "Time"
 					}
-					pickerTime(c, &s.Working, label, p.Calendar, loc, nil)
+					pickerTime(draft.Get, label, calendar, loc, func(value time.Time) bool {
+						state.previousDay = value
+						draft.Set(value)
+						return true
+					})
+					return
+				}
+				for i, label := range []string{"Start time", "End time"} {
+					read := func() time.Time {
+						if i == 0 {
+							return times.Get().From
+						}
+						return times.Get().To
+					}
+					pickerTime(read, label, calendar, loc, func(value time.Time) bool {
+						next := times.Peek()
+						if i == 0 {
+							next.From = value
+						} else {
+							next.To = value
+						}
+						if !pickerValidDraftRange(next, *calendar(), loc()) {
+							return false
+						}
+						times.Set(next)
+						state.previousSpan = next
+						keepClocks(next)
+						return true
+					})
 				}
 			})
 		}
 		if confirm {
-			ui.Row(c).Gap(8).Padding(8).Justify(ui.End).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Padding(8), style.Justify(style.End)).Children(func() {
 				cancelText, applyText := p.CancelLabel, p.ApplyLabel
 				if cancelText == "" {
 					cancelText = "Cancel"
@@ -436,34 +474,35 @@ func datePickerContent(c *ui.Context, s *desktopDateState, p DatePickerProps, lo
 				if applyText == "" {
 					applyText = "Apply"
 				}
-				if button(c, cancelText, false, false).Clicked() {
-					cancel()
-				}
-				valid := pickerValidDate(s.Working, p.Calendar, loc)
-				if rangeMode {
-					valid = pickerValidRange(s.Range, p.Calendar, loc)
-				}
-				if button(c, applyText, !valid, true).Clicked() {
-					commit()
-				}
+				button(cancelText, enabled, false).OnClick(cancel)
+				button(applyText, func() bool {
+					if rangeMode {
+						return !pickerValidRange(times.Get(), *calendar(), loc())
+					}
+					return !pickerValidDate(draft.Get(), *calendar(), loc())
+				}, true).OnClick(commit)
 			})
 		}
 	})
-	if escape && s.Open {
-		cancel()
-	}
 }
 
-func pickerTime(c *ui.Context, value *time.Time, label string, p display.CalendarProps, loc *time.Location, accept func(time.Time) bool) {
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(12)
-		working := pickerIn(*value, loc)
-		if working.IsZero() {
-			working = c.Now().In(loc)
-		}
-		if ui.TimeInput(c, &working).Label(label).Disabled(value.IsZero()).Changed() && pickerValidDate(working, p, loc) && (accept == nil || accept(working)) {
-			*value = working
-		}
+func pickerTime(read func() time.Time, label string, p func() *display.CalendarProps, loc func() *time.Location, accept func(time.Time) bool) {
+	c := ui.Current()
+	ui.Column().Style(style.Gap(4)).Children(func() {
+		ui.Text(label).Style(style.FontSize(12))
+		clock := ui.NewSignal(read())
+		ui.Watch(read, func(value, _ time.Time) {
+			if value.IsZero() {
+				value = c.Now().In(loc())
+			}
+			clock.Set(value)
+		})
+		ui.TimeInput(clock).Label(label).Disabled(func() bool { return read().IsZero() }).OnChange(func() {
+			next := clock.Peek()
+			if !pickerValidDate(next, *p(), loc()) || !accept(next) {
+				clock.Set(read())
+			}
+		})
 	})
 }
 

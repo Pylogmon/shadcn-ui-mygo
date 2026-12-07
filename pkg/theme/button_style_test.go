@@ -18,14 +18,14 @@ func TestButtonStyleSurvivesControllerAndInvertedScope(t *testing.T) {
 		t.Fatalf("restored button style %q: %v", saved.ButtonStyle, err)
 	}
 	var root, inverted, nested Tokens
-	ui.NewTester(func(c *ui.Context) {
-		saved.Apply(c)
-		root = *TokensOf(c)
-		inverted = MenuOf(c).ForNativeWindow().Tokens
+	ui.NewTester(func() {
+		saved.Apply()
+		root = *TokensOf()
+		inverted = MenuOf().ForNativeWindow().Tokens
 		local := Light()
 		local.Style = StyleLyra
-		MenuScope(c, local, MenuOptions{Color: MenuInverted}).Children(func() {
-			nested = MenuOf(c).Tokens
+		MenuScope(local, MenuOptions{Color: MenuInverted}).Children(func() {
+			nested = MenuOf().Tokens
 		})
 	}, 100, 100)
 	if root.Dark || root.Style != StyleMira || root.EffectiveButtonStyle() != ButtonMaia ||

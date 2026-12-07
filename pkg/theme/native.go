@@ -3,6 +3,7 @@ package theme
 import (
 	"weak"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,9 +22,9 @@ func FromNative(n *ui.Theme) *Tokens {
 	if spacing <= 0 {
 		spacing = 4
 	}
-	dangerText := ui.RGB(255, 255, 255)
-	if Contrast(n.Danger, ui.RGB(0, 0, 0)) > Contrast(n.Danger, dangerText) {
-		dangerText = ui.RGB(0, 0, 0)
+	dangerText := s.RGB(255, 255, 255)
+	if Contrast(n.Danger, s.RGB(0, 0, 0)) > Contrast(n.Danger, dangerText) {
+		dangerText = s.RGB(0, 0, 0)
 	}
 	return &Tokens{
 		Dark: n.Dark, Background: n.Background, Foreground: n.Text,
@@ -42,7 +43,8 @@ func FromNative(n *ui.Theme) *Tokens {
 // NativeScope keeps every native Theme property intact, including font,
 // tooltip delay and focus geometry, while supplying semantic aliases for
 // Go-rendered rich content. It does not change the context outside Children.
-func NativeScope(c *ui.Context) ui.Element {
+func NativeScope() ui.Element {
+	c := ui.Current()
 	native := c.Theme()
 	if native == nil {
 		native = ui.LightTheme()
@@ -52,22 +54,44 @@ func NativeScope(c *ui.Context) ui.Element {
 	key := weak.Make(&copy)
 	value, _ := metadata.Load(key)
 	m := value.(themeMetadata)
-	m.menu.textScale = TextScale(c)
+	m.menu.textScale = TextScale()
 	metadata.Store(key, m)
-	return ui.Themed(c, &copy)
+	return ui.Themed(&copy)
 }
 
 // NativeAppearanceScope overrides runtime widget defaults inside a transparent
 // container while retaining the current semantic tokens, font and menu roles.
-func NativeAppearanceScope(c *ui.Context, configure func(*ui.Theme)) ui.Element {
-	base := c.Theme()
+// The configuration may read live bindings while its children stay mounted.
+func NativeAppearanceScope(configure func(*ui.Theme)) ui.Element {
+	base := ui.Current().Theme()
 	if base == nil {
 		base = ui.LightTheme()
 	}
-	native := *base
-	configure(&native)
-	tokens := TokensOf(c)
-	remember(&native, tokens)
-	metadata.Store(weak.Make(&native), themeMetadata{tokens: *tokens, menu: MenuOf(c), fonts: FontsOf(c)})
-	return ui.Themed(c, &native).Background(ui.Transparent)
+	tokens, fonts := TokensReader(), FontRolesReader()
+	menus := MenuSource()
+	if menus == nil {
+		snapshot := MenuOf()
+		menus = func() MenuSnapshot { return snapshot }
+	}
+	configured := ui.NewMemoFunc(func() ui.Theme {
+		native := *base
+		native.Font = fonts().Body
+		configure(&native)
+		return native
+	}, nil)
+	readFonts := func() FontRoles {
+		roles := fonts()
+		roles.Body = configured.Get().Font
+		return roles
+	}
+	return ui.Themed(func() *ui.Theme {
+		native := configured.Get()
+		current := tokens()
+		remember(&native, current)
+		metadata.Store(weak.Make(&native), themeMetadata{
+			tokens: *current, menu: menus(), fonts: readFonts(),
+			readTokens: tokens, readMenus: menus, readFonts: readFonts,
+		})
+		return &native
+	}).Style(s.Background(s.Transparent))
 }

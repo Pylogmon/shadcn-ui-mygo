@@ -12,12 +12,13 @@ import (
 )
 
 func TestCommandDefaultFuzzyRankingAndNativeSelection(t *testing.T) {
-	query, picked := "OP", ""
+	query, picked := ui.NewSignal("OP"), ""
 	items := []CommandItem{{Key: "deep", Value: "open-deep", Label: "Browse other projects"}, {Key: "open", Value: "route-open", Label: "Open Project"}, {Key: "exact", Value: "route-exact", Label: "OP"}, {Key: "missing", Label: "Archives"}}
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if result := Command(c, &query, CommandProps{Items: items, AutoFocus: true}); result != "" {
+	r := ui.NewTester(view(func() {
+		Command(query, CommandProps{OnSelect: func(item CommandItem) {
+			result := item.Value
 			picked = result
-		}
+		}, Items: items, AutoFocus: true})
 	}), 480, 400)
 	requireCommandHighlight(t, r, "OP")
 	r.Key(0, ui.KeyDown)
@@ -26,10 +27,10 @@ func TestCommandDefaultFuzzyRankingAndNativeSelection(t *testing.T) {
 	if picked != "route-open" {
 		t.Fatalf("fuzzy result lost its caller-owned value: %q", picked)
 	}
-	query = "OpnPrjct"
+	query.Set("OpnPrjct")
 	r.Frame()
 	requireCommandHighlight(t, r, "Open Project")
-	query = "route-open"
+	query.Set("route-open")
 	r.Frame()
 	requireCommandHighlight(t, r, "Open Project")
 	if r.HasText("Archives") {

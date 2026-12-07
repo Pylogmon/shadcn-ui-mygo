@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -17,7 +18,7 @@ import (
 func statusReveal(t *testing.T, r *ui.Tester, label string) ui.AccessInfo {
 	t.Helper()
 	for range 8 {
-		a, found := r.Access(label)
+		a, found := r.AccessNamed(label)
 		viewport, hasViewport := r.AccessByRole(ui.RoleRegion, "Status workspace")
 		if !found || !hasViewport {
 			t.Fatalf("missing status control %q", label)
@@ -29,7 +30,7 @@ func statusReveal(t *testing.T, r *ui.Tester, label string) ui.AccessInfo {
 		if b.Y >= v.Y && b.Y+b.H <= v.Y+v.H {
 			return a
 		}
-		r.Scroll(v.X+v.W-8, v.Y+v.H/2, 0, b.Y+b.H/2-v.Y-v.H/2)
+		r.Scroll(ui.Point{X: v.X + v.W - 8, Y: v.Y + v.H/2}, 0, b.Y+b.H/2-v.Y-v.H/2)
 	}
 	t.Fatalf("could not reveal status control %q", label)
 	return ui.AccessInfo{}
@@ -38,7 +39,7 @@ func statusReveal(t *testing.T, r *ui.Tester, label string) ui.AccessInfo {
 func statusClick(t *testing.T, r *ui.Tester, label string) {
 	t.Helper()
 	a := statusReveal(t, r, label)
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 
@@ -68,31 +69,29 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	p := &statusCompositionPreviewState{}
 	backend := &creatorPopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave status examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show status examples").Clicked() {
-					visible = true
-				}
-			})
-			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label("Status workspace").Children(func() {
-				ui.Column(c).FillWidth().MinWidth(0).Gap(20).Children(func() {
-					if visible {
-						p.view(c, host, native)
-					} else {
-						ui.Text(c, "Another application page")
-					}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		ui.DynamicOn(func() [2]bool { return [2]bool{dark.Get(), native.Get()} }, func(prefs [2]bool) {
+			tokens := theme.Preset("blue", prefs[0])
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background), s.TextColor(tokens.Foreground)).Children(func() {
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button("Leave status examples").OnClick(func() { visible.Set(false) })
+					ui.Button("Show status examples").OnClick(func() { visible.Set(true) })
+				})
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Role(ui.RoleRegion).Label("Status workspace").Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
+						ui.DynamicOn(visible.Get, func(show bool) {
+							if show {
+								p.view(host, prefs[1])
+							} else {
+								ui.Text("Another application page")
+							}
+						})
+					})
 				})
 			})
 		})
-	}, 620, 1120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 1120, ui.TesterOptions{ReduceMotion: true})
 	choose := func(selector, label string) {
 		t.Helper()
 		statusClick(t, r, selector)
@@ -101,7 +100,7 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 		}
 		r.Frame()
 	}
-	if p.popupError != "" || p.alertRecipe != "basic" || p.emptyRecipe != "projects" || !r.HasText("Account updated successfully") {
+	if (p.alertPicker.popupError != "" || p.emptyPicker.popupError != "") || signalField(&p.alertPicker.recipe).Peek() != "basic" || signalField(&p.emptyPicker.recipe).Peek() != "projects" || !r.HasText("Account updated successfully") {
 		t.Fatal("initial source examples or quiet unopened selectors are missing")
 	}
 	// Every Alert recipe is built through an actual native menu choice, with
@@ -118,7 +117,7 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	}
 	choose("Alert configuration", "Icon and two inline links")
 	statusClick(t, r, "second link")
-	if p.alertAction != "Local alert link: second" {
+	if p.alertAction.Peek() != "Local alert link: second" {
 		t.Fatal("the second native inline link did not activate independently")
 	}
 	link, found := r.AccessByRole(ui.RoleLink, "But it has a link")
@@ -133,17 +132,17 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 		t.Fatal("source payment list lost native positions")
 	}
 	statusClick(t, r, "billing information")
-	if p.alertAction != "Local alert link: billing" {
+	if p.alertAction.Peek() != "Local alert link: billing" {
 		t.Fatal("destructive inline billing link is inert")
 	}
 	choose("Alert configuration", "Enable dark mode action")
 	statusClick(t, r, "Enable")
-	if !p.enabled || p.alertAction != "Dark mode preference enabled locally" {
+	if !p.enabled || p.alertAction.Peek() != "Dark mode preference enabled locally" {
 		t.Fatal("enable action did not update its local preference")
 	}
 	choose("Alert configuration", "Undo action")
 	statusClick(t, r, "Undo")
-	if !p.undone || p.alertAction != "Local spam action undone" {
+	if !p.undone || p.alertAction.Peek() != "Local spam action undone" {
 		t.Fatal("Undo did not update the local action state")
 	}
 	choose("Alert configuration", "Amber subscription notice")
@@ -160,7 +159,7 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 		}
 	}
 	assertAmber(50)
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	assertAmber(950)
 	choose("Alert configuration", "Translated RTL alerts")
@@ -169,48 +168,41 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 		t.Fatal("translated alert pair is missing")
 	}
 	choose("Alert configuration", "Account updated")
-	dark = false
+	dark.Set(false)
 	r.Frame()
 	choose("Empty configuration", "Search input group")
 	assertSearchWidth := func(percent float32) {
 		t.Helper()
-		editor := statusReveal(t, r, "Search missing pages")
+		statusReveal(t, r, "Search missing pages")
 		empty, found := r.AccessByRole(ui.RoleGroup, "Source empty")
 		if !found {
 			t.Fatal("source Empty is missing")
 		}
-		// Inspect the actual enclosing native InputGroup, including its search
-		// and Kbd addons, rather than the narrower editor or a text glyph box.
-		var group ui.AccessInfo
-		for _, item := range r.AccessAll() {
-			b, e := item.Bounds, editor.Bounds
-			if item.Role == ui.RoleGroup && b.H <= e.H+4 && b.W > e.W && b.X <= e.X && b.X+b.W >= e.X+e.W && b.Y <= e.Y && b.Y+b.H >= e.Y+e.H {
-				if group.Bounds.W == 0 || b.W < group.Bounds.W {
-					group = item
-				}
-			}
+		group, found := r.AccessByRole(ui.RoleGroup, "Search")
+		if !found {
+			t.Fatal("source search InputGroup is missing")
 		}
 		// Source Empty has p-12 and max-w-sm content; the docs media query is
 		// sm:w-3/4, while Create's two search examples use unqualified w-3/4.
 		contentWidth := min(float32(384), empty.Bounds.W-96)
 		want := contentWidth * percent / 100
 		if group.Bounds.W <= 0 || math.Abs(float64(group.Bounds.W-want)) > .2 {
-			t.Errorf("source %s InputGroup width = %.2f, want %.2f (%.0f%% of %.2f)", p.emptyRecipe, group.Bounds.W, want, percent, contentWidth)
+			t.Errorf("source %s InputGroup width = %.2f, want %.2f (%.0f%% of %.2f)", p.emptyPicker.recipe, group.Bounds.W, want, percent, contentWidth)
 		}
 	}
 	assertSearchWidth(100)
-	r.SetSize(640, 1120)
+	r.Resize(640, 1120)
 	assertSearchWidth(75)
-	r.SetSize(620, 1120)
+	r.Resize(620, 1120)
 	statusClick(t, r, "Search missing pages")
 	r.Type("component docs")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if *p.query("search") != "component docs" || p.emptyAction != "Local page search: component docs" || !r.Focused("Search missing pages") {
+	if p.query("search").Peek() != "component docs" || p.emptyAction.Peek() != "Local page search: component docs" || !r.Focused("Search missing pages") {
 		t.Fatal("real Empty InputGroup editor did not retain and submit its draft")
 	}
 	statusClick(t, r, "Contact support")
-	if p.emptyAction != "Local help action: Contact support" {
+	if p.emptyAction.Peek() != "Local help action: Contact support" {
 		t.Fatal("native support link is inert")
 	}
 	statusSnapshot(t, r, "status-empty-search-light")
@@ -218,13 +210,13 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	assertSearchWidth(75)
 	statusClick(t, r, "Search missing pages")
 	r.Type("separate query")
-	if *p.query("border-search") != "separate query" || *p.query("search") != "component docs" {
+	if p.query("border-search").Peek() != "separate query" || p.query("search").Peek() != "component docs" {
 		t.Fatal("source search configurations shared an editor model")
 	}
 	choose("Empty configuration", "Muted notifications")
 	statusClick(t, r, "Refresh")
 	statusClick(t, r, "Refresh")
-	if p.refreshes != 2 || p.emptyAction != "Local notification refresh: 2" {
+	if p.refreshes != 2 || p.emptyAction.Peek() != "Local notification refresh: 2" {
 		t.Fatal("notification refresh did not report current local state")
 	}
 	choose("Empty configuration", "Offline user")
@@ -233,11 +225,11 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 		t.Fatal("source offline avatar is not a 48DIP real image")
 	}
 	statusClick(t, r, "Leave Message")
-	if p.emptyAction != "Local action: Leave Message" {
+	if p.emptyAction.Peek() != "Local action: Leave Message" {
 		t.Fatal("offline action is inert")
 	}
 	choose("Empty configuration", "No team members")
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	for _, handle := range []string{"@shadcn", "@maxleiter", "@evilrabbit"} {
 		a := statusReveal(t, r, handle)
@@ -246,7 +238,7 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 		}
 	}
 	statusClick(t, r, "Invite Members")
-	if p.emptyAction != "Local action: Invite Members" {
+	if p.emptyAction.Peek() != "Local action: Invite Members" {
 		t.Fatal("invitation action is inert")
 	}
 	statusSnapshot(t, r, "status-empty-team-dark")
@@ -265,16 +257,16 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	}
 	choose("Empty configuration", "Create: Basic projects")
 	statusClick(t, r, "Create project")
-	if _, found := r.AccessByRole(ui.RoleLink, "Create project"); !found || p.emptyAction != "Local action: Create project" {
+	if _, found := r.AccessByRole(ui.RoleLink, "Create project"); !found || p.emptyAction.Peek() != "Local action: Create project" {
 		t.Fatal("source linked button did not retain real native Link behavior")
 	}
 	statusClick(t, r, "Import project")
-	if p.emptyAction != "Local action: Import project" {
+	if p.emptyAction.Peek() != "Local action: Import project" {
 		t.Fatal("the adjacent project action is not independent")
 	}
 	choose("Empty configuration", "Dashed cloud storage")
 	statusClick(t, r, "Upload Files")
-	if p.emptyAction != "Local action: Upload Files" {
+	if p.emptyAction.Peek() != "Local action: Upload Files" {
 		t.Fatal("upload preview action is inert")
 	}
 	choose("Empty configuration", "Create: No posts")
@@ -288,14 +280,14 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	}
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.emptyAction != "Local action: creating your first post" {
+	if p.emptyAction.Peek() != "Local action: creating your first post" {
 		t.Fatal("inline post link is inert")
 	}
 	choose("Empty configuration", "Translated RTL projects")
 	choose("Empty language", "עברית")
-	r.SetSize(500, 1120)
+	r.Resize(500, 1120)
 	statusClick(t, r, "צור פרויקט")
-	if p.emptyAction != "Local action: צור פרויקט" {
+	if p.emptyAction.Peek() != "Local action: צור פרויקט" {
 		t.Fatal("translated project action is inert")
 	}
 	statusSnapshot(t, r, "status-empty-rtl-dark")
@@ -305,11 +297,11 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	if value := statusReveal(t, r, "Search missing pages").Value; value != "component docs" {
 		t.Fatalf("page return lost the actual source search draft: %q", value)
 	}
-	if len(r.OpenedURLs()) != 0 || p.popupError != "" {
+	if len(r.OpenedURLs()) != 0 || (p.alertPicker.popupError != "" || p.emptyPicker.popupError != "") {
 		t.Fatal("placeholder links opened an external URL or a closed selector reported an error")
 	}
 	// The styled selector's collection is a genuine independent child Context.
-	native = false
+	native.Set(false)
 	r.Frame()
 	statusClick(t, r, "Alert configuration")
 	if len(backend.surfaces) == 0 {
@@ -322,7 +314,7 @@ func TestStatusCompositionsSourceActionsAndSearchWorkflow(t *testing.T) {
 	surface.tester.Type("long title")
 	surface.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.alertRecipe != "long-title" || p.popupError != "" || !strings.Contains(p.emptyAction, "צור") {
+	if signalField(&p.alertPicker.recipe).Peek() != "long-title" || (p.alertPicker.popupError != "" || p.emptyPicker.popupError != "") || !strings.Contains(p.emptyAction.Peek(), "צור") {
 		t.Fatal("independent selector did not return the current source recipe or preserve unrelated action state")
 	}
 }

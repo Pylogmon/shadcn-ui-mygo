@@ -1,6 +1,10 @@
 package control
 
-import "github.com/egoist/mygo/ui"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // SelectWithProps is the standard shadcn template over independent Select slots.
 // ItemContent and ValueContent build non-interactive native visuals. The select
@@ -10,77 +14,123 @@ type SelectWithProps struct {
 	Trigger      SelectTriggerProps
 	Content      SelectContentProps
 	Placeholder  string
-	ItemContent  func(*ui.Context, Option)
-	ValueContent func(*ui.Context, SelectValueView)
+	ItemContent  func(Option)
+	ValueContent func(SelectValueView)
 }
 
-func SelectWith(c *ui.Context, state *SelectState, p SelectWithProps) ui.Element {
+func SelectWith(state *ui.Signal[SelectState], p SelectWithProps) ui.Element {
 	var trigger ui.Element
-	SelectRoot(c, state, p.Root, func(b *SelectScope) {
-		trigger = selectTemplate(c, b, p)
+	SelectRoot(state, p.Root, func(b *SelectScope) {
+		trigger = selectTemplate(b, p)
 	})
 	return trigger
 }
 
-func selectTemplate(c *ui.Context, b *SelectScope, p SelectWithProps) ui.Element {
-	trigger := b.Trigger(c, p.Trigger, func() {
+func selectTemplate(b *SelectScope, p SelectWithProps) ui.Element {
+	trigger := b.Trigger(p.Trigger, func() {
 		var content func(SelectValueView)
 		if p.ValueContent != nil {
-			content = func(v SelectValueView) { p.ValueContent(c, v) }
+			content = func(v SelectValueView) { p.ValueContent(v) }
 		}
-		b.Value(c, SelectValueProps{Placeholder: p.Placeholder}, content)
+		b.Value(SelectValueProps{Placeholder: p.Placeholder}, content)
 	})
-	b.Content(c, p.Content, func() {
-		b.optionList(c, "", p.ItemContent)
+	b.Content(p.Content, func() {
+		b.optionList("", p.ItemContent)
 	})
 	return trigger
 }
 
-func (b *SelectScope) optionList(c *ui.Context, label string, render func(*ui.Context, Option)) {
-	b.List(c, SelectListProps{Label: label}, func() {
-		options := b.f.options
-		for i := 0; i < len(options); {
-			if options[i].Separator {
-				b.Separator(c)
-				i++
-				continue
-			}
-			start, group := i, options[i].Group
-			for i < len(options) && !options[i].Separator && options[i].Group == group {
-				i++
-			}
-			b.Group(c.Key(start), group, func() {
-				for _, option := range options[start:i] {
-					var content func()
-					if render != nil {
-						content = func() { render(c, option) }
-					}
-					b.Item(c, option.Value, SelectItemProps{}, content)
+func (b *SelectScope) optionList(label string, render func(Option)) {
+	b.List(SelectListProps{Label: label}, func() {
+		snapshot := ui.NewMemo(func() *[]Option {
+			options := b.options.Get()
+			return &options
+		})
+		ui.DynamicOn(snapshot.Get, func(current *[]Option) {
+			options := *current
+			active, previous := b.active.Peek(), b.rowOrder
+			inList := ui.Untrack(b.panel.FocusWithin)
+			b.rows, b.rowOrder = make(map[string]selectRow), nil
+			for i := 0; i < len(options); {
+				if options[i].Separator {
+					b.Separator()
+					i++
+					continue
 				}
-			})
-		}
+				start, group := i, options[i].Group
+				for i < len(options) && !options[i].Separator && options[i].Group == group {
+					i++
+				}
+				build := func() {
+					for _, option := range options[start:i] {
+						var content func()
+						if render != nil {
+							content = func() { render(option) }
+						}
+						b.Item(option.Value, SelectItemProps{}, content)
+					}
+				}
+				if group == "" {
+					build()
+				} else {
+					b.Group(group, build)
+				}
+			}
+			b.optionPositions()
+			if inList {
+				if active.Valid && !b.rows[active.Value].element.Valid() {
+					b.reconcilingRows = true
+					list := b.list
+					b.ctx.Post(func() {
+						b.reconcilingRows = false
+						if b.list == list && list.Valid() && b.model.Peek().Open && b.active.Peek() == active {
+							b.restoreOptionFocus(active, previous)
+						}
+					})
+				} else {
+					b.restoreOptionFocus(active, previous)
+				}
+			}
+		})
 	})
-	b.ScrollUpButton(c)
-	b.ScrollDownButton(c)
+	b.ScrollUpButton()
+	b.ScrollDownButton()
+}
+
+func (b *SelectScope) restoreOptionFocus(active SelectSelection, previous []string) {
+	if active.Valid && b.rows[active.Value].element.Valid() && b.available(b.rows[active.Value].option) {
+		b.focus(active, true)
+		return
+	}
+	start := min(max(0, slices.Index(previous, active.Value)), max(0, len(b.rowOrder)-1))
+	for i := range len(b.rowOrder) {
+		key := b.rowOrder[(start+i)%len(b.rowOrder)]
+		if b.available(b.rows[key].option) {
+			b.focus(SelectSelection{key, true}, true)
+			return
+		}
+	}
+	b.focus(SelectSelection{}, false)
 }
 
 // MultiSelect is a no-editor, multiple-selection listbox using the same native
 // slots as SelectWith. Selections stay open and toggle without editing a query.
 // NativeSelect remains the operating system's single-selection menu adapter.
-func MultiSelect(c *ui.Context, selected *[]string, p SelectProps) ui.Element {
+
+func MultiSelect(selected *ui.Signal[[]string], p SelectProps) ui.Element {
 	if selected == nil {
 		panic("control.MultiSelect: selected is required")
 	}
-	state := SelectState{Values: *selected}
-	var trigger ui.Element
-	selectRoot(c, nil, &state, SelectRootProps{Options: p.Options, Multiple: true, Disabled: p.Disabled}, true, true, func(b *SelectScope) {
-		trigger = selectTemplate(c, b, SelectWithProps{
-			Root:    SelectRootProps{Options: p.Options, Multiple: true, Disabled: p.Disabled},
-			Trigger: SelectTriggerProps{Label: p.Label, Size: p.Size, FontSize: p.FontSize, Invalid: p.Invalid},
-			Content: p.Content, Placeholder: p.Placeholder, ItemContent: p.ItemContent,
-			ValueContent: p.ValuesContent,
-		})
+	state := NewSelectState(SelectState{Values: selected.Peek()})
+	ui.WatchFunc(selected.Get, func(values, _ []string) {
+		next := state.Peek()
+		next.Values = values
+		state.Set(next)
+	}, slices.Equal)
+	return SelectWith(state, SelectWithProps{
+		Root: SelectRootProps{Options: p.Options, OptionsSource: p.OptionsSource, Multiple: true, Disabled: p.Disabled, DisabledSource: p.DisabledSource, SkipDisabled: true,
+			OnValuesChange: func(values []string, _ *SelectChange) { selected.Set(slices.Clone(values)) }},
+		Trigger: SelectTriggerProps{Label: p.Label, Size: p.Size, FontSize: p.FontSize, FontSizeSource: p.FontSizeSource, Invalid: p.Invalid},
+		Content: p.Content, Placeholder: p.Placeholder, ItemContent: p.ItemContent, ValueContent: p.ValuesContent,
 	})
-	*selected = state.Values
-	return trigger
 }

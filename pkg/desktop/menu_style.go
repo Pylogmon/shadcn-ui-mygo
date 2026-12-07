@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -111,17 +112,53 @@ func menuProfileOf(style theme.Style, kind menuKind) menuProfile {
 type menuLayout struct {
 	menuProfile
 	font, itemHeight, groupHeight float32
+	fontFamily, locale            string
 }
 
-func resolveMenuLayout(c *ui.Context, p MenuContentProps) menuLayout {
-	style := theme.MenuOf(c).Tokens.Style
-	profile := menuProfileOf(style, p.kind)
+func resolveMenuLayout(p MenuContentProps) menuLayout {
+	layout := resolveMenuLayoutWith(p, theme.MenuOf().Tokens.Style, theme.ControlFontSize)
+	layout.fontFamily, layout.locale = theme.FontsOf().Body, ui.Current().Locale()
+	return layout
+}
+
+func menuLayoutSource(p MenuContentProps) func() menuLayout {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	currentFont, currentScale := theme.ControlFontSize(14, 0), theme.TextScale()
+	initialFont := tokens().FontSize
+	fontFamily := theme.FontsOf().Body
+	return func() menuLayout {
+		t := tokens()
+		scale := c.Preferences().TextScale
+		if scale <= 0 || !menuDimensionFinite(scale) {
+			scale = 1
+		}
+		layout := resolveMenuLayoutWith(p, t.Style, func(reference, override float32) float32 {
+			if override > 0 && menuDimensionFinite(override) {
+				return override * scale
+			}
+			base := currentFont / currentScale
+			if initialFont > 0 && t.FontSize > 0 {
+				base *= t.FontSize / initialFont
+			}
+			return reference * base * scale / 14
+		})
+		layout.fontFamily, layout.locale = fontFamily, c.Locale()
+		return layout
+	}
+}
+
+func resolveMenuLayoutWith(p MenuContentProps, preset theme.Style, fontSize func(reference, override float32) float32) menuLayout {
+	profile := menuProfileOf(preset, p.kind)
 	if p.selectList {
 		profile = menuProfileOf(theme.StyleVega, plainMenu)
 		profile.separatorX = 0
 	}
-	font := theme.ControlFontSize(c, profile.rowFont, p.FontSize)
+	font := fontSize(profile.rowFont, p.FontSize)
 	height := p.ItemHeight
+	if p.ItemHeightSource != nil {
+		height = p.ItemHeightSource()
+	}
 	if height <= 0 || !menuDimensionFinite(height) {
 		height = max(menuIconSize, font*profile.rowLine) + 2*profile.rowY
 		if p.ItemContent != nil || p.selectList {
@@ -130,9 +167,9 @@ func resolveMenuLayout(c *ui.Context, p MenuContentProps) menuLayout {
 	}
 	groupHeight := font*profile.captionFont/profile.rowFont*profile.captionLine() + 2*profile.captionY
 	if p.selectList {
-		groupHeight = selectstyle.Of(style).CaptionHeight(font)
+		groupHeight = selectstyle.Of(preset).CaptionHeight(font)
 	}
-	return menuLayout{profile, font, height, groupHeight}
+	return menuLayout{menuProfile: profile, font: font, itemHeight: height, groupHeight: groupHeight}
 }
 
 func (p menuProfile) captionLine() float32 {
@@ -142,9 +179,9 @@ func (p menuProfile) captionLine() float32 {
 	return 4.0 / 3
 }
 
-func menuDisplayText(c *ui.Context, value string, font float32, uppercase bool) (string, float32) {
+func menuDisplayText(value string, font float32, uppercase bool, locale string) (string, float32) {
 	if uppercase {
-		return cases.Upper(language.Make(c.Locale())).String(value), font * .05
+		return cases.Upper(language.Make(locale)).String(value), font * .05
 	}
 	return value, 0
 }
@@ -174,21 +211,21 @@ func (m menuLayout) contentHeight(items []overlay.MenuItem) float32 {
 	return height
 }
 
-func (p menuProfile) surface(c *ui.Context, panel ui.Element, menu theme.MenuSnapshot, contextSubmenu, shadow bool) {
+func (p menuProfile) surface(panel ui.Element, menu theme.MenuSnapshot, contextSubmenu, shadow bool) {
 	t := menu.Tokens
 	border := t.Foreground.Alpha(p.ring)
 	if contextSubmenu && p.contextSubBorder {
 		border = t.Border
 	}
-	menu.Surface(c, panel).Radius(t.Radius*p.panelRadius).Border(1, border)
+	menu.Surface(panel).Style(s.Radius(t.Radius*p.panelRadius), s.BorderWidth(1), s.BorderColor(border))
 	if shadow {
 		switch p.shadow {
 		case 3:
-			panel.Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, .25))
+			panel.Style(s.Shadow(s.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .25)}))
 		case 2:
-			panel.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, .10)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, .10))
+			panel.Style(s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: s.RGBA(0, 0, 0, .10)}, s.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: s.RGBA(0, 0, 0, .10)}))
 		default:
-			panel.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .10)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .10))
+			panel.Style(s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -1, Color: s.RGBA(0, 0, 0, .10)}, s.BoxShadow{X: 0, Y: 2, Blur: 4, Spread: -2, Color: s.RGBA(0, 0, 0, .10)}))
 		}
 	}
 }

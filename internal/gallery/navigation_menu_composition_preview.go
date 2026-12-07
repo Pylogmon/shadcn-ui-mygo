@@ -1,6 +1,9 @@
 package gallery
 
 import (
+	"strconv"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -10,16 +13,17 @@ import (
 )
 
 type navigationMenuCompositionPreviewState struct {
-	recipe, language string
-	native           bool
-	drafts           map[string]*navigationMenuCompositionDraft
+	sourceRecipePicker
+	drafts map[string]*navigationMenuCompositionDraft
+	mount  uint64
 }
 
 type navigationMenuCompositionDraft struct {
-	selected, side, align, openKey string
-	offset                         float64
-	ignoreDismissal                bool
-	router                         *ui.Router
+	selected, openKey *ui.Signal[string]
+	side, align       *ui.Signal[string]
+	offset            *ui.Signal[float64]
+	ignoreDismissal   *ui.Signal[bool]
+	router            *ui.Router
 }
 
 const sourceNavigationMenu = "source-navigation-menu"
@@ -44,134 +48,161 @@ var navigationPanelAlignments = []control.Option{
 	{Value: "start", Label: "Start"}, {Value: "center", Label: "Center"}, {Value: "end", Label: "End"},
 }
 
-func (p *navigationMenuCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
+func (p *navigationMenuCompositionPreviewState) view(host *desktop.Host, native bool, source ...func() bool) {
 	if p.drafts == nil {
-		p.recipe, p.language, p.native = "demo", "ar", native
 		p.drafts = make(map[string]*navigationMenuCompositionDraft)
 	}
-	if p.native != native {
-		if host != nil {
-			host.Close(sourceNavigationMenu + "-configuration")
-			host.Close(sourceNavigationMenu + "-language")
-			host.Close(sourceNavigationMenu + "-panel-side")
-			host.Close(sourceNavigationMenu + "-panel-align")
-			host.Close(sourceNavigationMenu + "-" + p.recipe)
+	readNative := func() bool {
+		if len(source) > 0 && source[0] != nil {
+			return source[0]()
 		}
-		p.native = native
-		if native && p.recipe == "controlled" {
-			p.recipe = "demo"
-		}
+		return native
 	}
-	recipes := navigationMenuCompositionRecipes
-	if !p.native {
-		recipes = append(recipes, control.Option{Value: "controlled", Label: "Controlled navigation panel"})
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Navigation Menu compositions")}, display.CardSlots{
-		Title: tr(c, "Navigation Menu compositions"),
-		Content: func(child *ui.Context) {
-			p.choose(child, host, "configuration", &p.recipe, "Navigation Menu configuration", recipes)
-			if p.recipe == "rtl" {
-				p.choose(child, host, "language", &p.language, "Navigation Menu language", statusLanguages())
-			}
-			p.draw(child, host)
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Navigation Menu compositions")}, display.CardSlots{
+		Title: tr("Navigation Menu compositions"),
+		Content: func() {
+			ui.DynamicOn(readNative, func(useNative bool) {
+				recipes := navigationMenuCompositionRecipes
+				if !useNative {
+					recipes = append(append([]control.Option(nil), recipes...), control.Option{Value: "controlled", Label: "Controlled navigation panel"})
+				} else if signalField(&p.recipe).Peek() == "controlled" {
+					p.recipe.Set("demo")
+				}
+				p.sourceRecipePicker.content(host, useNative, sourceNavigationMenu, "Navigation Menu configuration",
+					"Navigation Menu language", recipes, func() { p.draw(host, useNative) })
+			})
 		},
 	})
 }
 
-func (p *navigationMenuCompositionPreviewState) choose(c *ui.Context, host *desktop.Host, key string, selected *string, label string, options []control.Option) {
-	props := control.SelectProps{Label: tr(c, label), Options: localizedOptions(c, options)}
+func (p *navigationMenuCompositionPreviewState) choose(host *desktop.Host, key string, selected *ui.Signal[string], label string, options []control.Option) {
+	props := control.SelectProps{Label: tr(label), Options: localizedOptions(options)}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.native {
-		control.NativeSelect(c, selected, props)
-	} else if _, err := desktop.Select(c, host, sourceNavigationMenu+"-"+key, selected, props); err != nil {
-		ui.Text(c, err.Error()).Role(ui.RoleAlert)
+		control.NativeSelect(selected, props)
+	} else if _, err := previewSelect(host, sourceNavigationMenu+"-"+key, selected, props); err != nil {
+		ui.Text(err.Error()).Role(ui.RoleAlert)
 	}
 }
 
-func (p *navigationMenuCompositionPreviewState) draw(c *ui.Context, host *desktop.Host) {
-	draft := p.drafts[p.recipe]
+func (p *navigationMenuCompositionPreviewState) draw(host *desktop.Host, native bool) {
+	c := ui.Current()
+	draft := p.drafts[signalField(&p.recipe).Get()]
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if draft == nil {
 		router := ui.NewRouter("/")
-		router.Transition = ui.TransitionNone
-		draft = &navigationMenuCompositionDraft{router: router, side: "bottom", align: "start"}
-		p.drafts[p.recipe] = draft
+		router.Transition = ui.PageNone
+		draft = &navigationMenuCompositionDraft{router: router, side: ui.NewSignal("bottom"), align: ui.NewSignal("start")}
+		p.drafts[p.recipe.Get()] = draft
 	}
 	direction, language := c.Direction(), "en"
-	if p.recipe == "rtl" {
-		direction, language = childDirection(p.language), p.language
+	if signalField(&p.recipe).Get() == "rtl" {
+		direction, language = childDirection(signalField(&p.language).Get()), signalField(&p.language).Get()
 	}
-	width, _ := c.Size()
+	recipe := p.recipe.Get()
 	props := navigation.NavigationMenuProps{
-		Label:    tr(c, "Source navigation links"),
+		Label:    tr("Source navigation links"),
 		URL:      navigationSourceURL,
-		Vertical: p.recipe == "vertical",
-		NoLoop:   p.recipe == "vertical",
+		Router:   draft.router,
+		Vertical: signalField(&p.recipe).Get() == "vertical",
+		NoLoop:   signalField(&p.recipe).Get() == "vertical",
 	}
-	if p.recipe == "controlled" || props.Vertical {
-		installation := navigation.NavItem{Key: "installation", Label: tr(c, "Installation")}
-		if p.recipe == "controlled" {
+	if signalField(&p.recipe).Get() == "controlled" || props.Vertical {
+		installation := navigation.NavItem{Key: "installation", Label: tr("Installation")}
+		if signalField(&p.recipe).Get() == "controlled" {
 			installation.KeepOpen = true
-			installation.Description = tr(c, "Keeps the navigation panel open")
+			installation.Description = tr("Keeps the navigation panel open")
 		}
 		props.Items = []navigation.NavigationMenuItem{
-			{Key: "guides", Label: tr(c, "Guides"), Width: 220, Links: []navigation.NavItem{installation}},
-			{Key: "examples", Label: tr(c, "Examples"), Width: 220, Links: []navigation.NavItem{{Key: "tabs", Label: tr(c, "Tabs")}}},
+			{Key: "guides", Label: tr("Guides"), Width: 220, Links: []navigation.NavItem{installation}},
+			{Key: "examples", Label: tr("Examples"), Width: 220, Links: []navigation.NavItem{{Key: "tabs", Label: tr("Tabs")}}},
 		}
-	} else {
-		props.Items = navigationMenuSourceItems(p.recipe, language, width)
 	}
-	if p.recipe == "placement" && !p.native {
-		p.choose(c, host, "panel-side", &draft.side, "Navigation panel side", navigationPanelSides)
-		p.choose(c, host, "panel-align", &draft.align, "Navigation panel alignment", navigationPanelAlignments)
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			label := tr(c, "Alignment offset")
-			ui.Text(c, label).AccessHidden(true)
-			control.Slider(c, &draft.offset, control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).MaxWidth(180)
+	if recipe == "placement" && !native {
+		p.choose(host, "panel-side", signalField(&draft.side), "Navigation panel side", navigationPanelSides)
+		p.choose(host, "panel-align", signalField(&draft.align), "Navigation panel alignment", navigationPanelAlignments)
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			label := tr("Alignment offset")
+			ui.Text(label).AccessHidden(true)
+			control.Slider(signalField(&draft.offset), control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).Style(s.MaxWidth(180))
 		})
-		props.Side, props.Align, props.AlignOffset = desktop.PopupSide(draft.side), desktop.PopupAlign(draft.align), float32(draft.offset)
 	}
-	if p.recipe == "controlled" {
-		ui.Row(c).Gap(8).Wrap().Children(func() {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if signalField(&p.recipe).Get() == "controlled" {
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 			for _, item := range []struct{ key, label string }{
 				{"guides", "Open guides"}, {"examples", "Open examples"}, {"", "Close navigation panel"},
 			} {
-				if control.Button(c, tr(c, item.label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-					draft.openKey = item.key
-				}
+				control.Button(tr(item.label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
+					signalField(&draft.openKey).Set(item.key)
+				})
 			}
 		})
-		control.Checkbox(c, &draft.ignoreDismissal, tr(c, "Ignore menu dismissal"), control.CheckboxProps{})
-		props.OpenKey = &draft.openKey
+		control.Checkbox(signalField(&draft.ignoreDismissal), tr("Ignore menu dismissal"), control.CheckboxProps{})
+		props.OpenKey = signalField(&draft.openKey)
 		props.OnOpenChange = func(next string, event *navigation.NavigationMenuOpenChange) {
-			if next == "" && draft.ignoreDismissal {
+			if next == "" && signalField(&draft.ignoreDismissal).Get() {
 				event.Cancel()
 				return
 			}
-			draft.openKey = next
+			signalField(&draft.openKey).Set(next)
 		}
 	}
-	ui.Column(c.Key(p.recipe)).FillWidth().MinWidth(0).Direction(direction).Children(func() {
-		draft.router.View(c, func(_ *ui.Route) {
-			var menu ui.Element
-			if p.native {
-				menu = navigation.NativeNavigationMenuWith(c, &draft.selected, props)
-			} else {
-				var err error
-				menu, err = navigation.NavigationMenuWith(c, host, sourceNavigationMenu+"-"+p.recipe, &draft.selected, props)
-				if err != nil {
-					ui.Text(c, err.Error()).Role(ui.RoleAlert)
+	ui.Column().Key(recipe).Style(s.Width(s.Fill), s.MinWidth(0)).Direction(direction).Children(func() {
+		type navigationLayout struct {
+			width  float32
+			side   desktop.PopupSide
+			align  desktop.PopupAlign
+			offset float32
+		}
+		ui.DynamicOn(func() navigationLayout {
+			var value navigationLayout
+			if len(props.Items) == 0 {
+				switch width := c.Size().Get().Width; {
+				case width >= 1024:
+					value.width = 1024
+				case width >= 768:
+					value.width = 768
 				}
 			}
-			menu.MinWidth(0)
-			if props.Vertical {
-				menu.AlignSelf(ui.Start)
+			if recipe == "placement" && !native {
+				value.side = desktop.PopupSide(signalField(&draft.side).Get())
+				value.align = desktop.PopupAlign(signalField(&draft.align).Get())
+				value.offset = float32(signalField(&draft.offset).Get())
+			}
+			return value
+		}, func(layout navigationLayout) {
+			resolved := props
+			if len(resolved.Items) == 0 {
+				resolved.Items = navigationMenuSourceItems(recipe, language, layout.width)
+			}
+			resolved.Side, resolved.Align, resolved.AlignOffset = layout.side, layout.align, layout.offset
+			var menu ui.Element
+			if native {
+				menu = navigation.NativeNavigationMenuWith(signalField(&draft.selected), resolved)
 			} else {
-				menu.FillWidth().Wrap().Justify(ui.Center)
+				key := sourceNavigationMenu + "-" + recipe
+				if recipe != "controlled" {
+					p.mount++
+					key += "-" + strconv.FormatUint(p.mount, 10)
+				}
+				var err error
+				menu, err = navigation.NavigationMenuWith(host, key, signalField(&draft.selected), resolved)
+				if err != nil {
+					ui.Text(err.Error()).Role(ui.RoleAlert)
+				}
 			}
-			if draft.selected != "" && draft.router.Location() != "/" {
-				label := tr(c, "Preview route: ") + draft.router.Location()
-				ui.Text(c, label).FontSize(13).Role(ui.RoleStatus).Label(label)
+			menu.Style(s.MinWidth(0))
+			if resolved.Vertical {
+				menu.Style(s.AlignSelf(s.Start))
+			} else {
+				menu.Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center))
 			}
-		}).Grow(0)
+		})
+		label := func() string { return tr("Preview route: ") + draft.router.Location() }
+		ui.Show(func() bool { return signalField(&draft.selected).Get() != "" && draft.router.Location() != "/" }, func() {
+			ui.Text(label).Style(s.FontSize(13)).Role(ui.RoleStatus).Label(label)
+		})
 	})
 }
 

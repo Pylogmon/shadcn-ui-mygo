@@ -1,6 +1,9 @@
 package control
 
 import (
+	"sync"
+
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -14,15 +17,30 @@ type fieldType struct {
 }
 
 func (s fieldType) apply(e ui.Element) ui.Element {
-	return e.FontSize(s.size).LineHeight(s.line).FontWeight(s.weight).LetterSpacing(s.spacing)
+	return e.Style(s.attrs())
 }
 
-func (s fieldType) text(c *ui.Context, text string) ui.Element {
+func (s fieldType) attrs() style.Attr {
+	return style.Of(style.FontSize(s.size), style.LineHeight(s.line), style.FontWeight(style.Weight(s.weight)), style.LetterSpacing(s.spacing))
+}
+
+func (s fieldType) text(text string) ui.Element {
+	c := ui.Current()
 	if s.uppercase {
 		caption := cases.Upper(language.Make(c.Locale())).String(text)
-		return s.apply(ui.Text(c, caption).Label(text))
+		return s.apply(ui.Text(caption).Label(text))
 	}
-	return s.apply(ui.Text(c, text))
+	return s.apply(ui.Text(text))
+}
+
+func fieldText(text string, look func() fieldType) ui.Element {
+	c := ui.Current()
+	return ui.Text(func() string {
+		if look().uppercase {
+			return cases.Upper(language.Make(c.Locale())).String(text)
+		}
+		return text
+	}).Label(text).Style(style.Dynamic(func() style.Attr { return look().attrs() }))
 }
 
 type fieldStyle struct {
@@ -103,63 +121,68 @@ func (s fieldStyle) composedLabel(choice bool) fieldType {
 	return typeface
 }
 
-func (s fieldStyle) card(c *ui.Context, e ui.Element, p FieldLabelProps) {
-	t := theme.TokensOf(c)
-	e.Column().FillWidth().Padding(s.cardPadding).Radius(t.Radius*s.cardRadius).Border(1, t.Border)
-	if e.Hovered() && !e.IsDisabled() {
-		if s.cardInputHover {
-			e.Background(t.Input.Alpha(.4))
-		} else {
-			e.Background(t.Muted.Alpha(.5))
-		}
-	} else if p.Selected {
-		if s.cardInputFill {
-			e.Background(t.Input.Alpha(.3))
-		} else {
-			alpha := float32(.05)
-			if t.Dark {
-				alpha = .1
+func styleFieldCard(e ui.Element, p FieldLabelProps, tokens func() *theme.Tokens) {
+	selected := p.SelectedSource
+	if selected == nil {
+		selected = func() bool { return p.Selected }
+	}
+	e.Style(style.Direction(style.Vertical), style.Width(style.Fill), style.BorderWidth(1), style.Dynamic(func() style.Attr {
+		t := tokens()
+		look := fieldStyleOf(t.Style)
+		attrs := []style.Attr{style.Padding(look.cardPadding), style.Radius(t.Radius * look.cardRadius), style.BorderColor(t.Border)}
+		if !p.disabled() {
+			hover := t.Muted.Alpha(.5)
+			if look.cardInputHover {
+				hover = t.Input.Alpha(.4)
 			}
-			e.Background(t.Primary.Alpha(alpha))
+			attrs = append(attrs, style.Hover(style.Background(hover)))
 		}
-	}
-	if p.Selected && s.cardSelectedBorder {
-		alpha := float32(.3)
-		if t.Dark {
-			alpha = .2
+		if selected() {
+			alpha, borderAlpha := float32(.05), float32(.3)
+			if t.Dark {
+				alpha, borderAlpha = .1, .2
+			}
+			fill := t.Primary.Alpha(alpha)
+			if look.cardInputFill {
+				fill = t.Input.Alpha(.3)
+			}
+			attrs = append(attrs, style.Background(fill))
+			if look.cardSelectedBorder {
+				attrs = append(attrs, style.BorderColor(t.Primary.Alpha(borderAlpha)))
+			}
 		}
-		e.BorderColor(t.Primary.Alpha(alpha))
-	}
+		return style.Of(attrs...)
+	}))
 }
 
-func (s fieldStyle) focusCard(t *theme.Tokens, card ui.Element) {
-	if s.cardFocusBorder {
-		card.BorderColor(t.Ring)
-	}
-	card.Shadow(0, 0, 0, s.cardRing.width, t.Ring.Alpha(s.cardRing.alpha))
+func styleFieldCardFocus(card ui.Element, tokens func() *theme.Tokens, focused func() bool) {
+	card.Style(style.Dynamic(func() style.Attr {
+		if !focused() {
+			return style.Of()
+		}
+		t := tokens()
+		look := fieldStyleOf(t.Style)
+		ring := style.Shadow(style.BoxShadow{Spread: look.cardRing.width, Color: t.Ring.Alpha(look.cardRing.alpha)})
+		if look.cardFocusBorder {
+			return style.Of(ring, style.BorderColor(t.Ring))
+		}
+		return ring
+	}))
 }
 
-type fieldChoiceCardKey struct{}
+var fieldCards sync.Map    // map[*ui.Context]*[]ui.Element
+var choiceTargets sync.Map // map[ui.Element]func() bool, retaining the disabled source
 
-// A choice trigger inside a card leaves keyboard focus on the native control
-// while the card paints its outline. The scope lasts only during construction.
-func fieldChoiceFocus(c *ui.Context, control ui.Element) bool {
-	if !control.FocusVisible() {
-		return false
+func fieldChoiceFocus(control ui.Element) func() bool {
+	if value, inside := fieldCards.Load(ui.Current()); inside {
+		controls := value.(*[]ui.Element)
+		*controls = append(*controls, control)
+		return func() bool { return false }
 	}
-	scope := ui.Local(c.Root(), fieldChoiceCardKey{}, func() *bool { return nil })
-	if *scope == nil {
-		return true
-	}
-	**scope = true
-	return false
+	return control.FocusVisible
 }
-
-type fieldChoiceTargetKey struct{}
 
 func isFieldChoiceTarget(target ui.Element) bool {
-	if !target.Valid() {
-		return false
-	}
-	return *ui.Local(target, fieldChoiceTargetKey{}, func() bool { return false })
+	_, ok := choiceTargets.Load(target)
+	return ok && target.Valid()
 }

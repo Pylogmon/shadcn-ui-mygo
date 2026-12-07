@@ -1,14 +1,15 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
 )
 
-func (p *attachmentCompositionPreviewState) drawCreate(c *ui.Context, draft *attachmentRecipeDraft) {
-	switch p.recipe {
+func (p *attachmentCompositionPreviewState) drawCreate(draft *attachmentRecipeDraft) {
+	switch signalField(&p.recipe).Get() {
 	case "create-files":
 		files := []attachmentRecipeItem{
 			attachmentRecipeFile("sales-dashboard.pdf", "PDF · 2.4 MB", outlined.Description()),
@@ -17,48 +18,48 @@ func (p *attachmentCompositionPreviewState) drawCreate(c *ui.Context, draft *att
 			attachmentRecipeFile("source-assets.zip", "ZIP · 4.2 MB", outlined.FolderZip()),
 			attachmentRecipeFile("quarterly-review.key", "Keynote · 9 MB", outlined.Slideshow()),
 		}
-		attachmentRecipeOrientations(c, draft, files[:3], files)
+		attachmentRecipeOrientations(draft, files[:3], files)
 	case "create-content":
-		attachmentRecipeContentOnly(c)
+		attachmentRecipeContentOnly()
 	case "create-states", "create-image-states":
-		images := p.recipe == "create-image-states"
-		attachmentRecipeOrientations(c, draft, attachmentRecipeStates(images, false), attachmentRecipeStates(images, true))
+		images := signalField(&p.recipe).Get() == "create-image-states"
+		attachmentRecipeOrientations(draft, attachmentRecipeStates(images, false), attachmentRecipeStates(images, true))
 	case "create-images":
-		attachmentRecipeOrientations(c, draft, attachmentRecipePhotos(3, true), attachmentRecipePhotos(5, true))
+		attachmentRecipeOrientations(draft, attachmentRecipePhotos(3, true), attachmentRecipePhotos(5, true))
 	case "create-group":
-		attachmentRecipeStrip(c.Key("horizontal"), &draft.scrolls[0], "Horizontal attachment group", attachmentRecipeGroup(true), ui.Horizontal, 256)
+		attachmentRecipeStrip(scrollState(&draft.scrolls[0]), "Horizontal attachment group", attachmentRecipeGroup(true), ui.Horizontal, 256)
 		desk, office := attachmentRecipePhoto(1, false, false), attachmentRecipePhoto(2, false, false)
 		desk.name, desk.meta = "desk.jpg", "JPG"
 		office.name, office.meta = "office.jpg", "JPG"
 		desk.actions = []attachmentRecipeAction{attachmentRecipeRemove(desk.name)}
 		office.actions = []attachmentRecipeAction{attachmentRecipeRemove(office.name)}
-		attachmentRecipeStrip(c.Key("vertical"), &draft.scrolls[1], "Vertical attachment group", []attachmentRecipeItem{
+		attachmentRecipeStrip(scrollState(&draft.scrolls[1]), "Vertical attachment group", []attachmentRecipeItem{
 			attachmentRecipeFile("invoice.pdf", "PDF", outlined.Description()), desk,
 			attachmentRecipeFile("assets.zip", "ZIP", outlined.FolderZip()), office,
 			attachmentRecipeFile("notes.pdf", "PDF", outlined.Description()),
 		}, ui.Vertical, 0)
 	case "create-triggers":
-		attachmentRecipeTriggers(c, draft)
+		attachmentRecipeTriggers(draft)
 	}
 }
 
-func attachmentRecipeOrientations(c *ui.Context, draft *attachmentRecipeDraft, horizontal, vertical []attachmentRecipeItem) {
-	attachmentRecipeSection(c.Key("horizontal"), "Horizontal", 8, func() { attachmentRecipeStack(c, horizontal) })
-	attachmentRecipeSection(c.Key("vertical"), "Vertical", 8, func() {
-		attachmentRecipeStrip(c, &draft.scrolls[0], "Vertical attachments", vertical, ui.Vertical, 0)
+func attachmentRecipeOrientations(draft *attachmentRecipeDraft, horizontal, vertical []attachmentRecipeItem) {
+	attachmentRecipeSection("Horizontal", 8, func() { attachmentRecipeStack(horizontal) })
+	attachmentRecipeSection("Vertical", 8, func() {
+		attachmentRecipeStrip(scrollState(&draft.scrolls[0]), "Vertical attachments", vertical, ui.Vertical, 0)
 	})
 }
 
-func attachmentRecipeContentOnly(c *ui.Context) {
-	attachmentRecipeSection(c.Key("title"), "Title", 12, func() {
-		attachmentRecipeStack(c, []attachmentRecipeItem{
+func attachmentRecipeContentOnly() {
+	attachmentRecipeSection("Title", 12, func() {
+		attachmentRecipeStack([]attachmentRecipeItem{
 			attachmentRecipeFile("React Documentation", "", nil),
 			attachmentRecipeFile("Tailwind CSS", "", nil),
 			{name: "shadcn/ui", url: "https://ui.shadcn.com", size: conversation.AttachmentSmall, maxWidth: 192},
 		})
 	})
-	attachmentRecipeSection(c.Key("description"), "Title and Description", 12, func() {
-		attachmentRecipeStack(c, []attachmentRecipeItem{
+	attachmentRecipeSection("Title and Description", 12, func() {
+		attachmentRecipeStack([]attachmentRecipeItem{
 			attachmentRecipeFile("Building accessible components", "react.dev · 8 min read", nil),
 			attachmentRecipeFile("Utility-first CSS framework", "tailwindcss.com", nil),
 			{name: "Compound components in React", meta: "ui.shadcn.com/docs", url: "https://ui.shadcn.com/docs", size: conversation.AttachmentSmall, maxWidth: 320},
@@ -105,27 +106,24 @@ func attachmentRecipeStates(images, vertical bool) []attachmentRecipeItem {
 	return items
 }
 
-func attachmentRecipeTriggers(c *ui.Context, draft *attachmentRecipeDraft) {
-	ui.Column(c.Key("contract")).FillWidth().MinWidth(0).Children(func() {
-		if draft.removed {
-			if control.Button(c, tr(c, "Restore attachment"), control.ButtonProps{Variant: control.Outline}).AlignSelf(ui.Start).Clicked() {
-				draft.removed = false
-				c.Invalidate()
+func attachmentRecipeTriggers(draft *attachmentRecipeDraft) {
+
+	ui.Column().Key("contract").Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+		removed := signalField(&draft.removed)
+		ui.Show(removed, func() {
+			control.Button(tr("Restore attachment"), control.ButtonProps{Variant: control.Outline}).Style(s.AlignSelf(s.Start)).
+				OnClick(func() { removed.Set(false) })
+		}, func() {
+			item := attachmentRecipeItem{name: "contract-review.pdf", meta: "PDF · 820 KB", icon: outlined.Description(), url: "#",
+				actions: []attachmentRecipeAction{
+					{label: "Download attachment", icon: outlined.Download()},
+					{label: "Remove attachment", icon: outlined.Close(), click: func() { removed.Set(true) }},
+				},
 			}
-			return
-		}
-		item := attachmentRecipeItem{name: "contract-review.pdf", meta: "PDF · 820 KB", icon: outlined.Description(), url: "#",
-			actions: []attachmentRecipeAction{
-				{label: "Download attachment", icon: outlined.Download()},
-				{label: "Remove attachment", icon: outlined.Close(), click: func() {
-					draft.removed = true
-					c.Invalidate()
-				}},
-			},
-		}
-		attachmentRecipeCard(c, item, ui.Horizontal, 0, nil)
+			attachmentRecipeCard(item, ui.Horizontal, 0, nil)
+		})
 	})
-	ui.Column(c.Key("preview")).FillWidth().MinWidth(0).Children(func() {
-		attachmentRecipePreview(c, draft, "Attachment triggers can open dialogs while actions remain independently reachable.")
+	ui.Column().Key("preview").Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+		attachmentRecipePreview(draft, "Attachment triggers can open dialogs while actions remain independently reachable.")
 	})
 }

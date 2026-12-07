@@ -3,6 +3,7 @@ package display
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -13,13 +14,13 @@ type chartPolarGridPaint struct {
 	radii        []ChartRadius
 	angles       []float64
 	radial       bool
-	stroke, fill ui.Color
-	fills        []ui.Color
+	stroke, fill style.Color
+	fills        []style.Color
 	width        float32
 }
 type chartPolarRadarPaint struct {
 	points       []chartGeometryDatum
-	fill, stroke ui.Color
+	fill, stroke style.Color
 	width        float32
 }
 type chartSourcePolarPaint struct {
@@ -30,7 +31,7 @@ type chartSourcePolarPaint struct {
 	layers, tracks          []ChartPolarSector
 	radar                   []chartPolarRadarPaint
 	angles                  []float64
-	axisColor               ui.Color
+	axisColor               style.Color
 	axisLine, axisTickLines bool
 	tickSize                float32
 	labelLines              []chartPolarLineLabel
@@ -40,8 +41,7 @@ type chartPolarLineLabel struct {
 	offset float32
 }
 
-func chartPolarPaintOf(c *ui.Context, p ChartProps, frame chartPolarFrame, layers []ChartPolarSector) chartSourcePolarPaint {
-	t := theme.TokensOf(c)
+func chartPolarPaintOf(p ChartProps, frame chartPolarFrame, layers []ChartPolarSector, t *theme.Tokens) chartSourcePolarPaint {
 	start, end := chartPolarAngles(p)
 	inner, outer := chartPolarRadii(p, 0)
 	paint := chartSourcePolarPaint{kind: p.Kind, margin: ChartInsets{Top: 5, Right: 5, Bottom: 5, Left: 5}, inner: inner, outer: outer, layers: append([]ChartPolarSector(nil), layers...), tracks: append([]ChartPolarSector(nil), frame.tracks...), axisColor: t.Border.Alpha(.5)}
@@ -60,7 +60,7 @@ func chartPolarPaintOf(c *ui.Context, p ChartProps, frame chartPolarFrame, layer
 		}
 	}
 	if grid := p.Polar.Grid; grid != nil {
-		g := &chartPolarGridPaint{kind: grid.Kind, radial: true, stroke: t.Border.Alpha(.5), width: chartNonnegative(grid.StrokeWidth, 1), radii: append([]ChartRadius(nil), grid.Radii...), angles: append([]float64(nil), grid.Angles...), fills: append([]ui.Color(nil), grid.Fills...)}
+		g := &chartPolarGridPaint{kind: grid.Kind, radial: true, stroke: t.Border.Alpha(.5), width: chartNonnegative(grid.StrokeWidth, 1), radii: append([]ChartRadius(nil), grid.Radii...), angles: append([]float64(nil), grid.Angles...), fills: append([]style.Color(nil), grid.Fills...)}
 		if grid.RadialLines != nil {
 			g.radial = *grid.RadialLines
 		}
@@ -100,9 +100,9 @@ func chartPolarPaintOf(c *ui.Context, p ChartProps, frame chartPolarFrame, layer
 		paint.grid = g
 	}
 	for j, points := range frame.radar {
-		col := chartColor(c, p, j)
+		col := chartColor(p, j)
 		s := p.Series[j].Style
-		stroke, width := ui.Transparent, float32(0)
+		stroke, width := style.Transparent, float32(0)
 		if s.Stroke != nil {
 			stroke = *s.Stroke
 			width = chartNonnegative(s.StrokeWidth, 1)

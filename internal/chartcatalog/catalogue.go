@@ -1,9 +1,11 @@
 package chartcatalog
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -12,12 +14,15 @@ import (
 
 const SourceCommit = "8ab27715521cbd4f87ae6886cd989cbb678f6de7"
 
-func catalogNumber(c *ui.Context, value float64) string {
-	locale := c.Region().Locale
-	if locale == "" {
-		locale = c.Locale()
+func catalogLocale(c *ui.Context) string {
+	if tag := c.Region().Get().Locale; tag != "" {
+		return tag
 	}
-	return i18n.FormatNumber(locale, value, i18n.NumberOptions{})
+	return c.Locale()
+}
+
+func catalogNumber(value float64) string {
+	return i18n.FormatNumber(catalogLocale(ui.Current()), value, i18n.NumberOptions{})
 }
 
 type Entry struct{ ID, Title, Family, Section, Source string }
@@ -41,38 +46,38 @@ func Entries() []Entry {
 }
 
 type Model struct {
-	Selected, SelectedSeries       int
-	Range, Series, Month, Language string
+	Selected, SelectedSeries       *ui.Signal[int]
+	Range, Series, Month, Language *ui.Signal[string]
 }
 type State struct {
 	// Translate localizes catalogue controls when embedded in an application.
 	// Source IDs, data keys and per-example language choices stay stable.
-	Translate                     func(*ui.Context, string) string
-	Collection, Family, Query, ID string
-	Animate                       bool
+	Translate                     func(string) string
+	Collection, Family, Query, ID *ui.Signal[string]
+	Animate                       *ui.Signal[bool]
 	models                        map[string]*Model
 }
 
-func (s *State) text(c *ui.Context, source string) string {
+func (s *State) text(source string) string {
 	if s.Translate != nil {
-		return s.Translate(c, source)
+		return s.Translate(source)
 	}
 	return source
 }
 
-func (s *State) localizedOptions(c *ui.Context, options []control.Option) []control.Option {
+func (s *State) localizedOptions(options []control.Option) []control.Option {
 	options = append([]control.Option(nil), options...)
 	for i := range options {
-		options[i].Label = s.text(c, options[i].Label)
+		options[i].Label = s.text(options[i].Label)
 	}
 	return options
 }
 
 func New() *State {
-	return &State{Collection: "catalogue", Family: "all", ID: "chart-tooltip-advanced", Animate: true}
+	return &State{Collection: ui.NewSignal("catalogue"), Family: ui.NewSignal("all"), Query: ui.NewSignal(""), ID: ui.NewSignal("chart-tooltip-advanced"), Animate: ui.NewSignal(true)}
 }
 func (s *State) Initialize() {
-	if s.Collection == "" {
+	if s.Collection == nil {
 		translate := s.Translate
 		*s = *New()
 		s.Translate = translate
@@ -85,20 +90,20 @@ func (s *State) Model(id string) *Model {
 	if m := s.models[id]; m != nil {
 		return m
 	}
-	m := &Model{Selected: -1, Range: "90d", Series: "desktop", Month: "january", Language: "ar"}
+	m := &Model{Selected: ui.NewSignal(-1), SelectedSeries: ui.NewSignal(0), Range: ui.NewSignal("90d"), Series: ui.NewSignal("desktop"), Month: ui.NewSignal("january"), Language: ui.NewSignal("ar")}
 	if strings.HasPrefix(id, "chart-tooltip-") {
-		m.Selected = 1
+		m.Selected.Set(1)
 	}
 	s.models[id] = m
 	return m
 }
 func (s *State) options(id string) Options {
 	m := s.Model(id)
-	return Options{Selected: &m.Selected, SelectedSeries: &m.SelectedSeries, Animate: s.Animate, Range: m.Range, Series: m.Series, Month: m.Month}
+	return Options{Selected: m.Selected, SelectedSeries: m.SelectedSeries, Animate: s.Animate.Get(), Range: m.Range.Get(), Series: m.Series.Get(), Month: m.Month.Get()}
 }
-func recipeConfig(c *ui.Context, labels map[string]string, colors map[string]int) display.ChartConfig {
+func recipeConfig(labels map[string]string, colors map[string]int) display.ChartConfig {
 	config := display.ChartConfig{}
-	palette := theme.TokensOf(c).Charts()
+	palette := theme.TokensOf().Charts()
 	for key, label := range labels {
 		entry := display.ChartConfigItem{Label: label}
 		if n, ok := colors[key]; ok {
@@ -113,103 +118,108 @@ func recipeConfig(c *ui.Context, labels map[string]string, colors map[string]int
 
 // Props builds the same public API configurations used by the two standalone
 // apps. The caller installs returned config with ChartContainer.Children.
-func (s *State) Props(c *ui.Context, id string) (props display.ChartProps, config display.ChartConfig) {
+func (s *State) Props(id string) (props display.ChartProps, config display.ChartConfig) {
 	defer func() {
-		props.Label = s.text(c, props.Label)
+		props.Label = s.text(props.Label)
 		for key, item := range config {
-			item.Label = s.text(c, item.Label)
+			item.Label = s.text(item.Label)
 			config[key] = item
 		}
 	}()
 	o := s.options(id)
 	for _, r := range CartesianRecipes() {
 		if r.ID == id {
-			return CartesianProps(c, r, o), recipeConfig(c, r.Labels, r.Colors)
+			return CartesianProps(r, o), recipeConfig(r.Labels, r.Colors)
 		}
 	}
 	for _, r := range PolarRecipes() {
 		if r.ID == id {
-			return PolarProps(c, r, o), recipeConfig(c, r.Labels, r.Colors)
+			return PolarProps(r, o), recipeConfig(r.Labels, r.Colors)
 		}
 	}
 	for _, r := range AdditionalRecipes() {
 		if r.ID == id {
 			switch r.Section {
 			case "catalogue":
-				return TooltipProps(c, r, o), tooltipConfig(c, r)
+				return TooltipProps(r, o), tooltipConfig(r)
 			case "docs":
-				return DocsProps(c, r, o, s.Model(id).Language)
+				return DocsProps(r, o, s.Model(id).Language.Get())
 			case "create":
-				return CreateProps(c, r, o)
+				return CreateProps(r, o)
 			}
 		}
 	}
 	panic("chartcatalog: unknown source ID " + id)
 }
-func (s *State) matches(c *ui.Context) []Entry {
+func (s *State) matches() []Entry {
 	var out []Entry
-	query := strings.ToLower(strings.TrimSpace(s.Query))
+	query := strings.ToLower(strings.TrimSpace(s.Query.Get()))
 	for _, e := range Entries() {
-		if e.Section != s.Collection {
+		if e.Section != s.Collection.Get() {
 			continue
 		}
-		if s.Family != "all" && s.Collection == "catalogue" && e.Family != s.Family {
+		if s.Family.Get() != "all" && s.Collection.Get() == "catalogue" && e.Family != s.Family.Get() {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(e.ID+" "+e.Title+" "+s.text(c, e.Title)), query) {
+		if query != "" && !strings.Contains(strings.ToLower(e.ID+" "+e.Title+" "+s.text(e.Title)), query) {
 			continue
 		}
 		out = append(out, e)
 	}
 	return out
 }
-func (s *State) View(c *ui.Context) {
+func (s *State) View() {
 	s.Initialize()
-	ui.Column(c).FillWidth().MinWidth(0).Gap(16).Children(func() {
-		ui.Text(c, s.text(c, "Chart source catalogue")).FontSize(20).FontWeight(600)
-		ui.Text(c, s.text(c, "70 chart examples · 8 documentation examples · 6 Create cards")).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
-		control.Select(c, &s.Collection, control.SelectProps{Label: s.text(c, "Chart collection"), Options: s.localizedOptions(c, []control.Option{{Value: "catalogue", Label: "Chart examples (70)"}, {Value: "docs", Label: "Documentation (8)"}, {Value: "create", Label: "Create chart preview (6)"}})})
-		if s.Collection == "catalogue" {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(16)).Children(func() {
+		ui.Text(s.text("Chart source catalogue")).Style(style.FontSize(20), style.FontWeight(600))
+		ui.Text(s.text("70 chart examples · 8 documentation examples · 6 Create cards")).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+		control.Select(s.Collection, control.SelectProps{Label: s.text("Chart collection"), Options: s.localizedOptions([]control.Option{{Value: "catalogue", Label: "Chart examples (70)"}, {Value: "docs", Label: "Documentation (8)"}, {Value: "create", Label: "Create chart preview (6)"}})})
+		ui.Show(func() bool { return s.Collection.Get() == "catalogue" }, func() {
 			opts := []control.Option{{Value: "all", Label: "All chart families"}}
 			for _, f := range []string{"area", "bar", "line", "pie", "radar", "radial", "tooltip"} {
 				opts = append(opts, control.Option{Value: f, Label: title(f)})
 			}
-			control.Select(c, &s.Family, control.SelectProps{Label: s.text(c, "Chart family"), Options: s.localizedOptions(c, opts)})
-		}
-		control.Input(c, &s.Query, control.InputProps{Label: s.text(c, "Find chart example"), Placeholder: s.text(c, "Search title or source ID"), Search: true})
-		control.Switch(c, &s.Animate, control.SwitchProps{Label: s.text(c, "Animate source charts"), Size: control.Small})
-		matches := s.matches(c)
-		if len(matches) == 0 {
-			ui.Text(c, s.text(c, "No chart examples match this search."))
-			return
-		}
-		found := false
-		opts := make([]control.Option, len(matches))
-		for i, e := range matches {
-			opts[i] = control.Option{Value: e.ID, Label: s.text(c, e.Title)}
-			found = found || e.ID == s.ID
-		}
-		if !found {
-			s.ID = matches[0].ID
-		}
-		if s.Collection != "create" {
-			control.Select(c, &s.ID, control.SelectProps{Label: s.text(c, "Source chart example"), Options: opts})
-			for _, e := range matches {
-				if e.ID == s.ID {
-					s.Render(c, e)
+			control.Select(s.Family, control.SelectProps{Label: s.text("Chart family"), Options: s.localizedOptions(opts)})
+		})
+		control.Input(s.Query, control.InputProps{Label: s.text("Find chart example"), Placeholder: s.text("Search title or source ID"), Search: true})
+		control.Switch(s.Animate, control.SwitchProps{Label: s.text("Animate source charts"), Size: control.Small})
+		matches := ui.NewMemoFunc(s.matches, slices.Equal)
+		ui.WatchFunc(matches.Get, func(entries, _ []Entry) {
+			if len(entries) > 0 && !slices.ContainsFunc(entries, func(entry Entry) bool { return entry.ID == s.ID.Peek() }) {
+				s.ID.Set(entries[0].ID)
+			}
+		}, slices.Equal)
+		ui.Show(func() bool { return len(matches.Get()) == 0 }, func() { ui.Text(s.text("No chart examples match this search.")) })
+		ui.Show(func() bool { return s.Collection.Get() != "create" }, func() {
+			ui.Dynamic(func() {
+				entries := matches.Get()
+				if len(entries) == 0 {
+					return
 				}
-			}
-		} else {
-			for _, e := range matches {
-				s.Render(c, e)
-			}
-		}
+				opts := make([]control.Option, len(entries))
+				for i, entry := range entries {
+					opts[i] = control.Option{Value: entry.ID, Label: s.text(entry.Title)}
+				}
+				control.Select(s.ID, control.SelectProps{Label: s.text("Source chart example"), Options: opts})
+			})
+			ui.DynamicOn(s.ID.Get, func(id string) {
+				for _, entry := range Entries() {
+					if entry.ID == id {
+						ui.Show(func() bool { return slices.Contains(matches.Get(), entry) }, func() { s.Render(entry) })
+						return
+					}
+				}
+			})
+		}, func() {
+			ui.For(matches.Get, func(entry Entry) string { return entry.ID }, s.Render)
+		})
+
 	})
 }
-func (s *State) controls(c *ui.Context, e Entry) {
+func (s *State) controls(e Entry) {
 	m := s.Model(e.ID)
 	if e.ID == "chart-area-interactive" {
-		control.Select(c, &m.Range, control.SelectProps{Label: s.text(c, "Date range"), Options: s.localizedOptions(c, []control.Option{{Value: "90d", Label: "Last 3 months"}, {Value: "30d", Label: "Last 30 days"}, {Value: "7d", Label: "Last 7 days"}})})
+		control.Select(m.Range, control.SelectProps{Label: s.text("Date range"), Options: s.localizedOptions([]control.Option{{Value: "90d", Label: "Last 3 months"}, {Value: "30d", Label: "Last 30 days"}, {Value: "7d", Label: "Last 7 days"}})})
 	}
 	if e.ID == "chart-bar-interactive" || e.ID == "chart-line-interactive" || e.ID == "docs-chart-demo" {
 		var rows []map[string]any
@@ -223,17 +233,19 @@ func (s *State) controls(c *ui.Context, e Entry) {
 				rows = r.Data
 			}
 		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			c := ui.Current()
+			locale := func() string { return catalogLocale(c) }
 			for _, key := range []string{"desktop", "mobile"} {
 				total := 0.0
 				for _, row := range rows {
 					v, _ := row[key].(float64)
 					total += v
 				}
-				if control.Button(c, s.text(c, title(key))+" · "+catalogNumber(c, total), control.ButtonProps{Variant: control.Outline}).Clicked() {
-					m.Series = key
-					c.Invalidate()
-				}
+				ui.DynamicOn(locale, func(tag string) {
+					amount := i18n.FormatNumber(tag, total, i18n.NumberOptions{})
+					control.Button(s.text(title(key))+" · "+amount, control.ButtonProps{Variant: control.Outline}).OnClick(func() { m.Series.Set(key) })
+				})
 			}
 		})
 	}
@@ -245,49 +257,61 @@ func (s *State) controls(c *ui.Context, e Entry) {
 					key := row[r.category()].(string)
 					opts = append(opts, control.Option{Value: key, Label: r.Labels[key]})
 				}
-				control.Select(c, &m.Month, control.SelectProps{Label: s.text(c, "Active month"), Options: s.localizedOptions(c, opts)})
+				control.Select(m.Month, control.SelectProps{Label: s.text("Active month"), Options: s.localizedOptions(opts)})
 			}
 		}
 	}
 	if e.ID == "docs-chart-rtl" {
-		control.Select(c, &m.Language, control.SelectProps{Label: s.text(c, "Chart language"), Options: []control.Option{{Value: "en", Label: "English"}, {Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}}})
+		control.Select(m.Language, control.SelectProps{Label: s.text("Chart language"), Options: []control.Option{{Value: "en", Label: "English"}, {Value: "ar", Label: "العربية"}, {Value: "he", Label: "עברית"}}})
 	}
 }
-func (s *State) Render(c *ui.Context, e Entry) {
+func (s *State) Render(e Entry) {
 	// Key the entire recipe, including its plot and controls, so changing an ID
 	// mounts new animation geometry without resetting caller-owned inspection.
-	display.Card(c, func() {
-		ui.Text(c, s.text(c, e.Title)).FontSize(18).FontWeight(600)
+	display.Card(func() {
+		ui.Text(s.text(e.Title)).Style(style.FontSize(18), style.FontWeight(600))
 		for _, r := range AdditionalRecipes() {
 			if r.ID == e.ID && r.Description != "" {
-				ui.Text(c, s.text(c, r.Description)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+				ui.Text(s.text(r.Description)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 			}
 		}
-		s.controls(c, e)
+		s.controls(e)
 		if e.ID == "docs-chart-tooltip" {
-			Anatomy(c)
+			Anatomy()
 			return
 		}
-		props, config := s.Props(c, e.ID)
-		ui.Column(c).FillWidth().MinWidth(0).Direction(ui.LeftToRight).Children(func() {
-			if e.ID == "docs-chart-rtl" && s.Model(e.ID).Language != "en" { // direction scopes text and native tooltip layout as source DirectionProvider does
-				ui.Column(c).FillWidth().Direction(ui.RightToLeft).Children(func() { s.plot(c, e, props, config) })
-			} else {
-				s.plot(c, e, props, config)
-			}
+		c := ui.Current()
+		m := s.Model(e.ID)
+		type plotSettings struct {
+			options  Options
+			language string
+			theme    *ui.Theme
+		}
+		ui.DynamicOn(func() plotSettings {
+			return plotSettings{s.options(e.ID), m.Language.Get(), c.Theme()}
+		}, func(settings plotSettings) {
+			props, config := s.Props(e.ID)
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
+				if e.ID == "docs-chart-rtl" && settings.language != "en" {
+					ui.Column().Style(style.Width(style.Fill)).Direction(ui.RightToLeft).Children(func() { s.plot(e, props, config) })
+				} else {
+					s.plot(e, props, config)
+				}
+			})
 		})
+
 		if e.Section == "create" {
-			ui.Text(c, s.text(c, "Trending up by 5.2% this month ↗")).FontSize(14).FontWeight(500)
+			ui.Text(s.text("Trending up by 5.2% this month ↗")).Style(style.FontSize(14), style.FontWeight(500))
 			caption := "Showing total visitors for the last 6 months"
 			if e.Family == "area" || e.Family == "bar" || e.Family == "line" {
 				caption = "January - June 2024"
 			}
-			ui.Text(c, s.text(c, caption)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+			ui.Text(s.text(caption)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 		}
-		ui.Text(c, s.text(c, "Inspect with the pointer or arrow keys; Escape clears inspection.")).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+		ui.Text(s.text("Inspect with the pointer or arrow keys; Escape clears inspection.")).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 	}).Key("source-card-" + e.ID)
 }
-func (s *State) plot(c *ui.Context, e Entry, p display.ChartProps, config display.ChartConfig) {
+func (s *State) plot(e Entry, p display.ChartProps, config display.ChartConfig) {
 	if e.ID == "chart-area-icons" || e.ID == "chart-radar-icons" {
 		for _, key := range []string{"desktop", "mobile"} {
 			item := config[key]
@@ -295,7 +319,7 @@ func (s *State) plot(c *ui.Context, e Entry, p display.ChartProps, config displa
 			if key == "desktop" {
 				arrow = "↘"
 			}
-			item.Icon = func(c *ui.Context) ui.Element { return ui.Text(c, arrow).AccessHidden(true) }
+			item.Icon = func() ui.Element { return ui.Text(arrow).AccessHidden(true) }
 			config[key] = item
 		}
 		p.Legend = false
@@ -303,9 +327,9 @@ func (s *State) plot(c *ui.Context, e Entry, p display.ChartProps, config displa
 	if e.ID == "docs-chart-example-legend" {
 		p.Legend = false
 	}
-	display.ChartContainer(c, display.ChartContainerProps{Key: e.ID, Config: config}, func(c *ui.Context) {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-			display.Chart(c, p)
+	display.ChartContainer(display.ChartContainerProps{Key: e.ID, Config: config}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+			display.Chart(p)
 			switch e.ID {
 			case "chart-area-icons", "chart-radar-icons", "docs-chart-example-legend", "docs-chart-rtl":
 				payload := []display.ChartPayloadItem{}
@@ -317,15 +341,15 @@ func (s *State) plot(c *ui.Context, e Entry, p display.ChartProps, config displa
 					item := config[key]
 					payload = append(payload, display.ChartPayloadItem{DataKey: key, Name: key, Color: item.Color})
 				}
-				display.ChartLegendContent(c, display.ChartLegendContentProps{Payload: payload})
+				display.ChartLegendContent(display.ChartLegendContentProps{Payload: payload})
 			case "chart-pie-legend":
 				payload := []display.ChartPayloadItem{}
 				for i, label := range p.Labels {
 					color := p.CategoryColors[i]
 					payload = append(payload, display.ChartPayloadItem{Name: label, DataKey: "visitors", Color: &color, Payload: p.Data[i]})
 				}
-				display.ChartLegendContent(c, display.ChartLegendContentProps{Payload: payload, NameKey: "browser"})
+				display.ChartLegendContent(display.ChartLegendContentProps{Payload: payload, NameKey: "browser"})
 			}
 		})
-	}).AspectRatio(0)
+	}).Style(style.AspectRatio(0))
 }

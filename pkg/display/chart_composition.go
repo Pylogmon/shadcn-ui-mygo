@@ -3,8 +3,10 @@ package display
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -15,7 +17,7 @@ import (
 // pass that color value to Plot/marks or a Draw closure.
 type ChartConfig map[string]ChartConfigItem
 
-type ChartThemeColors struct{ Light, Dark ui.Color }
+type ChartThemeColors struct{ Light, Dark s.Color }
 
 type ChartConfigItem struct {
 	Label string
@@ -24,13 +26,13 @@ type ChartConfigItem struct {
 	// when a tooltip row falls back to the payload name.
 	HasLabel bool
 	// LabelContent replaces Label with arbitrary native content.
-	LabelContent func(*ui.Context)
+	LabelContent func()
 	// Icon returns the actual native icon. Content helpers apply source size and
 	// muted foreground to it; the callback runs only during the current build.
-	Icon func(*ui.Context) ui.Element
+	Icon func() ui.Element
 	// Color and Theme are mutually exclusive. Pointers preserve an explicit
 	// transparent color, including the all-zero ui.Color value.
-	Color *ui.Color
+	Color *s.Color
 	Theme *ChartThemeColors
 }
 
@@ -39,11 +41,8 @@ type ChartContainerProps struct {
 	Config     ChartConfig
 }
 
-type chartCompositionScopeKey struct{}
-type chartCompositionScope struct {
-	active bool
-	config ChartConfig
-}
+var chartCompositionScopes sync.Map // map[*ui.Context]ChartConfig
+
 type chartCompositionIdentity string
 
 // Optional headings and indicators must not move native editors to another
@@ -83,25 +82,38 @@ func chartCopyConfig(config ChartConfig) ChartConfig {
 	}
 	return copy
 }
-func chartCurrentConfig(c *ui.Context) ChartConfig {
-	scope := ui.Local(c.Root(), chartCompositionScopeKey{}, func() chartCompositionScope { return chartCompositionScope{} })
-	if scope == nil || !scope.active {
-		panic("display: chart composition requires ChartContainer Children")
+func chartCurrentConfig() ChartConfig {
+	if config, ok := chartCompositionScopes.Load(ui.Current()); ok {
+		return config.(ChartConfig)
 	}
-	return scope.config
+	panic("display: chart composition requires ChartContainer Children")
+}
+
+func withChartConfig(config ChartConfig, children func()) {
+	c := ui.Current()
+	previous, nested := chartCompositionScopes.Swap(c, config)
+	defer func() {
+		if nested {
+			chartCompositionScopes.Store(c, previous)
+		} else {
+			chartCompositionScopes.Delete(c)
+		}
+	}()
+	children()
 }
 
 // ChartConfigOf returns a detached copy of the current build's configuration.
 // It panics outside ChartContainer.Children, including in deferred Draw code.
 // Do not retain Context; capture the resolved values your draw callback needs.
-func ChartConfigOf(c *ui.Context) ChartConfig { return chartCopyConfig(chartCurrentConfig(c)) }
+func ChartConfigOf() ChartConfig { return chartCopyConfig(chartCurrentConfig()) }
 
 // ChartColor resolves an entry using the innermost live native theme. A missing
 // entry or an entry without a color returns false; no palette is invented.
-func ChartColor(c *ui.Context, key string) (ui.Color, bool) {
-	item, ok := chartCurrentConfig(c)[key]
+func ChartColor(key string) (s.Color, bool) {
+	c := ui.Current()
+	item, ok := chartCurrentConfig()[key]
 	if !ok {
-		return ui.Color{}, false
+		return s.Color{}, false
 	}
 	if item.Theme != nil {
 		if c.Theme() != nil && c.Theme().Dark {
@@ -112,7 +124,32 @@ func ChartColor(c *ui.Context, key string) (ui.Color, bool) {
 	if item.Color != nil {
 		return *item.Color, true
 	}
-	return ui.Color{}, false
+	return s.Color{}, false
+}
+
+// ChartColorSource supplies the configured color to a native style binding
+// and follows the palette of the enclosing live theme.
+func ChartColorSource(key string) (func() s.Color, bool) {
+	item, ok := chartCurrentConfig()[key]
+	if !ok {
+		return nil, false
+	}
+	if item.Theme == nil {
+		if item.Color == nil {
+			return nil, false
+		}
+		return func() s.Color { return *item.Color }, true
+	}
+	if tokens := theme.TokensSource(); tokens != nil {
+		return func() s.Color {
+			if tokens().Dark {
+				return item.Theme.Dark
+			}
+			return item.Theme.Light
+		}, true
+	}
+	color, _ := ChartColor(key)
+	return func() s.Color { return color }, true
 }
 
 // ChartContainer scopes metadata around arbitrary native content, without
@@ -123,29 +160,24 @@ func ChartColor(c *ui.Context, key string) (ui.Color, bool) {
 // nested native Children calls; nested/sibling containers restore the scope. Replacing the returned element's
 // Children later does not reinstall this scope; use this callback as the build
 // entry point. Late fluent styles do not re-run callbacks or color resolution.
-func ChartContainer(c *ui.Context, p ChartContainerProps, children func(*ui.Context)) ui.Element {
+func ChartContainer(p ChartContainerProps, children func()) ui.Element {
 	config := chartCopyConfig(p.Config)
 	for key, item := range config {
 		if item.Color != nil && item.Theme != nil {
 			panic(fmt.Sprintf("display: ChartConfig[%q] has both Color and Theme", key))
 		}
 	}
-	root := ui.Row(c).FillWidth().MinWidth(0).AspectRatio(16.0 / 9).Justify(ui.Center).FontSize(12).LineHeight(4.0 / 3)
+	root := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.AspectRatio(16.0/9), s.Justify(s.Center), s.FontSize(12), s.LineHeight(4.0/3))
 	if p.Key != "" {
 		root.Key(chartCompositionIdentity(p.Key))
 	}
 	if p.Label != "" {
 		root.Role(ui.RoleGroup).Label(p.Label)
 	}
-	return root.Children(func() {
-		scope := ui.Local(c.Root(), chartCompositionScopeKey{}, func() chartCompositionScope { return chartCompositionScope{} })
-		previous := *scope
-		*scope = chartCompositionScope{active: true, config: config}
-		defer func() { *scope = previous }()
-		if children != nil {
-			children(c)
-		}
-	})
+	if children != nil {
+		root.Children(func() { withChartConfig(config, children) })
+	}
+	return root
 }
 
 // ChartPayloadItem is the native counterpart of a Recharts payload entry.
@@ -163,7 +195,7 @@ type ChartPayloadItem struct {
 	Type            string
 	Value           any
 	HasValue        bool
-	Color           *ui.Color
+	Color           *s.Color
 	Fields, Payload map[string]any
 }
 
@@ -204,8 +236,8 @@ func chartResolvePayload(config ChartConfig, item ChartPayloadItem, key string) 
 // ChartPayloadConfig follows the source's top-level string -> original datum
 // string -> original key resolution, with fallback to config[original key]
 // when the indirect key is absent. It returns a detached entry copy.
-func ChartPayloadConfig(c *ui.Context, item ChartPayloadItem, key string) (ChartConfigItem, bool) {
-	entry, ok := chartResolvePayload(chartCurrentConfig(c), item, key)
+func ChartPayloadConfig(item ChartPayloadItem, key string) (ChartConfigItem, bool) {
+	entry, ok := chartResolvePayload(chartCurrentConfig(), item, key)
 	return chartCopyConfigItem(entry), ok
 }
 
@@ -213,17 +245,17 @@ func ChartPayloadConfig(c *ui.Context, item ChartPayloadItem, key string) (Chart
 // builds it now; neither a Context nor an Element is stored in this value.
 type ChartContentLabel struct {
 	Text    string
-	Content func(*ui.Context)
+	Content func()
 	// Present distinguishes an empty label value from an absent value in
 	// LabelFormatter. Non-empty Text/Content are present automatically.
 	Present bool
 }
 
-func (label ChartContentLabel) Render(c *ui.Context) {
+func (label ChartContentLabel) Render() {
 	if label.Content != nil {
-		label.Content(c)
+		label.Content()
 	} else if label.Text != "" {
-		ui.Text(c, label.Text)
+		ui.Text(label.Text)
 	}
 }
 func (label ChartContentLabel) present() bool { return label.Text != "" || label.Content != nil }
@@ -245,10 +277,17 @@ type ChartTooltipFormatData struct {
 	// Index is the filtered payload index, exactly as in the source.
 	Index   int
 	Payload map[string]any
+	// Current reads the live data for this row in retained native content.
+	Current func() ChartTooltipFormatData
 }
 type ChartTooltipContentProps struct {
-	Active  bool
-	Payload []ChartPayloadItem
+	Active        bool
+	Payload       []ChartPayloadItem
+	ActiveSource  func() bool
+	PayloadSource func() []ChartPayloadItem
+	// Config supplies chart metadata to retained content built after the
+	// ChartContainer callback returned. Nil uses the enclosing container.
+	Config ChartConfig
 	// Nil omits the label prop. Text (even "") follows the source string-label
 	// lookup. A native Content label follows the source's non-string prop path:
 	// the resolved first item's config supplies its heading instead.
@@ -259,11 +298,11 @@ type ChartTooltipContentProps struct {
 	// Non-empty keys are present automatically. These flags distinguish an
 	// explicitly empty string key from the omitted key (source ?? semantics).
 	HasNameKey, HasLabelKey bool
-	Color                   *ui.Color
+	Color                   *s.Color
 	// Formatter replaces a row only for a present value and a truthy name.
 	// Null remains present when HasValue is true. Native controls are allowed.
-	Formatter      func(*ui.Context, ChartTooltipFormatData)
-	LabelFormatter func(*ui.Context, ChartContentLabel, []ChartPayloadItem)
+	Formatter      func(ChartTooltipFormatData)
+	LabelFormatter func(ChartContentLabel, []ChartPayloadItem)
 }
 
 func chartPayloadString(value any) string {
@@ -343,19 +382,19 @@ func chartPayloadKey(explicit string, present bool, values ...any) string {
 func chartDefaultPayloadValue(c *ui.Context, value any) string {
 	switch value.(type) {
 	case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
-		return i18n.FormatNumber(chartNumberLocale(c), value, i18n.NumberOptions{})
+		return i18n.FormatNumber(chartNumberLocaleIn(c), value, i18n.NumberOptions{})
 	default:
 		return chartPayloadString(value)
 	}
 }
-func chartPayloadColor(item ChartPayloadItem, override *ui.Color) ui.Color {
+func chartPayloadColor(item ChartPayloadItem, override *s.Color) s.Color {
 	if override != nil {
 		return *override
 	}
 	switch color := item.Payload["fill"].(type) {
-	case ui.Color:
+	case s.Color:
 		return color
-	case *ui.Color:
+	case *s.Color:
 		if color != nil {
 			return *color
 		}
@@ -363,109 +402,171 @@ func chartPayloadColor(item ChartPayloadItem, override *ui.Color) ui.Color {
 	if item.Color != nil {
 		return *item.Color
 	}
-	return ui.Color{}
+	return s.Color{}
 }
-func chartCompositionEmpty(c *ui.Context) ui.Element {
-	return ui.Box(c).Size(0, 0).Hidden(true).IgnoreInput(true).AccessHidden(true)
+func chartCompositionEmpty() ui.Element {
+	return ui.Box().Style(s.Width(0), s.Height(0)).Hidden(true).IgnoreInput(true).AccessHidden(true)
 }
 
 // ChartTooltipContent builds the fixed source's composable tooltip content.
 // The caller owns visibility/position and supplies the inspected payload; this
 // helper does not invent a hover manager or bind to the high-level Chart.
-func ChartTooltipContent(c *ui.Context, p ChartTooltipContentProps) ui.Element {
-	config := chartCurrentConfig(c) // Source useChart runs even when inactive.
-	if !p.Active || len(p.Payload) == 0 {
-		return chartCompositionEmpty(c)
+func ChartTooltipContent(p ChartTooltipContentProps) ui.Element {
+	config := p.Config
+	if config == nil {
+		config = chartCurrentConfig()
 	}
-	t := theme.TokensOf(c)
-	var heading ChartContentLabel
-	if !p.HideLabel {
-		first := p.Payload[0]
-		key := chartPayloadKey(p.LabelKey, p.HasLabelKey, first.DataKey, first.Name)
-		entry, _ := chartResolvePayload(config, first, key)
-		heading = chartEntryLabel(entry)
-		if p.LabelKey == "" && p.Label != nil && p.Label.Content == nil {
-			if entry, ok := config[p.Label.Text]; ok && chartEntryLabel(entry).Present {
-				heading = chartEntryLabel(entry)
-			} else {
-				heading = *p.Label
-				heading.Present = true
-			}
+	payload := func() []ChartPayloadItem {
+		if p.PayloadSource != nil {
+			return p.PayloadSource()
 		}
+		return p.Payload
 	}
-	showHeading := !p.HideLabel && (heading.present() || p.LabelFormatter != nil)
-	renderHeading := func(child *ui.Context) {
-		ui.Column(child).Key(chartTooltipHeadingPart).FontWeight(500).Children(func() {
-			if p.LabelFormatter != nil {
-				p.LabelFormatter(child, heading, p.Payload)
-			} else {
-				heading.Render(child)
-			}
-		})
-	}
-	nest := len(p.Payload) == 1 && p.Indicator != ChartIndicatorDot
-	return chartTooltipSurface(c, t).Children(func() {
-		if !nest && showHeading {
-			renderHeading(c)
+	active := func() bool {
+		on := p.Active
+		if p.ActiveSource != nil {
+			on = p.ActiveSource()
 		}
-		ui.Column(c).Key(chartTooltipPayloadPart).Gap(6).Children(func() {
-			index := 0
-			for _, item := range p.Payload {
-				if item.Type == "none" {
-					continue
+		return on && len(payload()) > 0
+	}
+	if p.ActiveSource == nil && p.PayloadSource == nil && !active() {
+		return chartCompositionEmpty()
+	}
+	hidden := func() bool { return !active() }
+	tokens := theme.TokensReader()
+	nest := func() bool { return len(payload()) == 1 && p.Indicator != ChartIndicatorDot }
+	renderHeading := func(nested bool) {
+		ui.Dynamic(func() {
+			items := payload()
+			if p.HideLabel || len(items) == 0 || nest() != nested {
+				return
+			}
+			first := items[0]
+			key := chartPayloadKey(p.LabelKey, p.HasLabelKey, first.DataKey, first.Name)
+			entry, _ := chartResolvePayload(config, first, key)
+			heading := chartEntryLabel(entry)
+			if p.LabelKey == "" && p.Label != nil && p.Label.Content == nil {
+				if entry, ok := config[p.Label.Text]; ok && chartEntryLabel(entry).Present {
+					heading = chartEntryLabel(entry)
+				} else {
+					heading = *p.Label
+					heading.Present = true
 				}
-				entry, _ := chartResolvePayload(config, item, chartPayloadKey(p.NameKey, p.HasNameKey, item.Name, item.DataKey))
-				rowIndex := index
-				index++
-				row := ui.Row(c).Key(chartCompositionRowKey{Index: rowIndex}).FillWidth().Wrap().Gap(8).AlignItems(ui.Stretch)
-				if p.Indicator == ChartIndicatorDot {
-					row.AlignItems(ui.Center)
-				}
-				row.Children(func() {
-					if p.Formatter != nil && (item.HasValue || item.Value != nil) && chartPayloadTruthy(item.Name) {
-						p.Formatter(c, ChartTooltipFormatData{Value: item.Value, Name: item.Name, Item: item, Index: rowIndex, Payload: item.Payload})
-						return
-					}
-					if entry.Icon != nil {
-						entry.Icon(c.Key(chartTooltipIconPart)).Size(10, 10).Shrink(0).TextColor(t.MutedForeground)
-					} else if !p.HideIndicator {
-						color := chartPayloadColor(item, p.Color)
-						switch p.Indicator {
-						case ChartIndicatorLine:
-							ui.Box(c).Key(chartTooltipIndicatorPart).Width(4).Shrink(0).Radius(2).Background(color).AccessHidden(true)
-						case ChartIndicatorDashed:
-							line := ui.Box(c).Key(chartTooltipIndicatorPart).Width(3).Shrink(0).Radius(2).Border(1.5, color).BorderStyle(ui.BorderDashed).AccessHidden(true)
-							if nest {
-								line.MarginY(2)
-							}
-						default:
-							ui.Box(c).Key(chartTooltipIndicatorPart).Size(10, 10).Shrink(0).Radius(2).Background(color).AccessHidden(true)
-						}
-					}
-					content := ui.Row(c).Key(chartTooltipContentPart).Grow(1).MinWidth(0).Justify(ui.SpaceBetween).AlignItems(ui.Center).LineHeight(1)
-					if nest {
-						content.AlignItems(ui.End)
-					}
-					content.Children(func() {
-						ui.Column(c).Key(chartTooltipLabelsPart).Gap(6).Children(func() {
-							if nest && showHeading {
-								renderHeading(c)
-							}
-							label := chartEntryLabel(entry)
-							ui.Column(c).Key(chartTooltipLabelPart).TextColor(t.MutedForeground).Children(func() {
-								if label.Present {
-									label.Render(c)
-								} else if item.Name != nil {
-									ui.Text(c, chartPayloadString(item.Name))
-								}
-							})
-						})
-						if item.Value != nil {
-							ui.Text(c, chartDefaultPayloadValue(c, item.Value)).Key(chartTooltipValuePart).Font("monospace").FontWeight(500).FontFeatures("tnum").TextColor(t.Foreground)
+			}
+			if heading.present() || p.LabelFormatter != nil {
+				ui.Column().Key(chartTooltipHeadingPart).Style(s.FontWeight(500)).Children(func() {
+					withChartConfig(config, func() {
+						if p.LabelFormatter != nil {
+							p.LabelFormatter(heading, items)
+						} else {
+							heading.Render()
 						}
 					})
 				})
 			}
+		})
+	}
+	type tooltipRow struct {
+		key   tableIdentity
+		index int
+		item  ChartPayloadItem
+	}
+	rows := func() []tooltipRow {
+		items := payload()
+		result := make([]tooltipRow, 0, len(items))
+		seen := make(map[string]int)
+		for _, item := range items {
+			if item.Type != "none" {
+				id := chartPayloadKey("", false, item.DataKey, item.Name)
+				index := len(result)
+				result = append(result, tooltipRow{tableIdentityFor(1, id, index, seen), index, item})
+			}
+		}
+		return result
+	}
+	return chartTooltipSurface(tokens()).Hidden(hidden).AccessHidden(hidden).Children(func() {
+		ui.Show(active, func() {
+			renderHeading(false)
+			ui.Column().Key(chartTooltipPayloadPart).Style(s.Gap(6)).Children(func() {
+				ui.ForStore(rows, func(row tooltipRow) tableIdentity { return row.key }, func(row *ui.Store[tooltipRow]) {
+					align := s.Stretch
+					if p.Indicator == ChartIndicatorDot {
+						align = s.Center
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(align)).Children(func() {
+						useFormatter := func() bool {
+							item := row.Get().item
+							return p.Formatter != nil && (item.HasValue || item.Value != nil) && chartPayloadTruthy(item.Name)
+						}
+						ui.Show(useFormatter, func() {
+							current := func() ChartTooltipFormatData {
+								value := row.Get()
+								item := value.item
+								return ChartTooltipFormatData{Value: item.Value, Name: item.Name, Item: item, Index: value.index, Payload: item.Payload}
+							}
+							value := ui.Untrack(current)
+							value.Current = current
+							withChartConfig(config, func() { p.Formatter(value) })
+						}, func() {
+							chartTooltipRow(p, config, tokens, func() ChartPayloadItem { return row.Get().item }, nest, renderHeading)
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+func chartTooltipRow(p ChartTooltipContentProps, config ChartConfig, tokens func() *theme.Tokens, item func() ChartPayloadItem, nest func() bool, renderHeading func(bool)) {
+	c := ui.Current()
+	entry := func() ChartConfigItem {
+		value := item()
+		entry, _ := chartResolvePayload(config, value, chartPayloadKey(p.NameKey, p.HasNameKey, value.Name, value.DataKey))
+		return entry
+	}
+	muted := func() s.Color { return tokens().MutedForeground }
+	ui.Show(func() bool { return entry().Icon != nil }, func() {
+		ui.Dynamic(func() {
+			if icon := entry().Icon; icon != nil {
+				withChartConfig(config, func() {
+					icon().Key(chartTooltipIconPart).Style(s.Width(10), s.Height(10), s.NoShrink(true), s.TextColor(muted)).AccessHidden(true)
+				})
+			}
+		})
+	}, func() {
+		if p.HideIndicator {
+			return
+		}
+		color := func() s.Color { return chartPayloadColor(item(), p.Color) }
+		indicator := ui.Box().Key(chartTooltipIndicatorPart).Style(s.NoShrink(true), s.Radius(2)).AccessHidden(true)
+		switch p.Indicator {
+		case ChartIndicatorLine:
+			indicator.Style(s.Width(4), s.Background(color))
+		case ChartIndicatorDashed:
+			indicator.Style(s.Width(3), s.BorderWidth(1.5), s.BorderColor(color), s.BorderStyle(s.Dashed),
+				s.When(nest, s.Margin(2, 0, 2, 0)))
+		default:
+			indicator.Style(s.Width(10), s.Height(10), s.Background(color))
+		}
+	})
+	ui.Row().Key(chartTooltipContentPart).Style(s.Grow(1), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Align(s.Center), s.LineHeight(1),
+		s.When(nest, s.Align(s.End))).Children(func() {
+		ui.Column().Key(chartTooltipLabelsPart).Style(s.Gap(6)).Children(func() {
+			renderHeading(true)
+			ui.Column().Key(chartTooltipLabelPart).Style(s.TextColor(muted)).Children(func() {
+				ui.Dynamic(func() {
+					label := chartEntryLabel(entry())
+					if label.Present {
+						withChartConfig(config, label.Render)
+					} else if item().Name != nil {
+						ui.Text(chartPayloadString(item().Name))
+					}
+				})
+			})
+		})
+		ui.Show(func() bool { return item().Value != nil }, func() {
+			ui.Text(func() string { return chartDefaultPayloadValue(c, item().Value) }).Key(chartTooltipValuePart).
+				Style(s.Font("monospace"), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(func() s.Color { return tokens().Foreground }))
 		})
 	})
 }
@@ -479,6 +580,7 @@ const (
 
 type ChartLegendContentProps struct {
 	Payload  []ChartPayloadItem
+	Config   ChartConfig
 	HideIcon bool
 	NameKey  string
 	// HasNameKey explicitly selects the empty string key.
@@ -489,17 +591,20 @@ type ChartLegendContentProps struct {
 // ChartLegendContent renders config labels/icons and payload colors. Missing
 // labels remain absent, as in the source. Native item wrapping is retained so
 // a narrow legend keeps whole items readable instead of overflowing its plot.
-func ChartLegendContent(c *ui.Context, p ChartLegendContentProps) ui.Element {
-	config := chartCurrentConfig(c)
-	if len(p.Payload) == 0 {
-		return chartCompositionEmpty(c)
+func ChartLegendContent(p ChartLegendContentProps) ui.Element {
+	config := p.Config
+	if config == nil {
+		config = chartCurrentConfig()
 	}
-	t := theme.TokensOf(c)
-	root := ui.Row(c).FillWidth().Wrap().Gap(16).AlignItems(ui.Center).Justify(ui.Center).FontSize(12).LineHeight(4.0 / 3).Role(ui.RoleGroup).Label("Chart legend")
+	if len(p.Payload) == 0 {
+		return chartCompositionEmpty()
+	}
+	t := theme.TokensOf()
+	root := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(16), s.Align(s.Center), s.Justify(s.Center), s.FontSize(12), s.LineHeight(4.0/3)).Role(ui.RoleGroup).Label("Chart legend")
 	if p.VerticalAlign == ChartLegendTop {
-		root.Padding(0, 0, 12, 0)
+		root.Style(s.Padding(0, 0, 12, 0))
 	} else {
-		root.Padding(12, 0, 0, 0)
+		root.Style(s.Padding(12, 0, 0, 0))
 	}
 	return root.Children(func() {
 		index := 0
@@ -510,17 +615,17 @@ func ChartLegendContent(c *ui.Context, p ChartLegendContentProps) ui.Element {
 			entry, _ := chartResolvePayload(config, item, chartPayloadKey(p.NameKey, p.HasNameKey, item.DataKey))
 			rowIndex := index
 			index++
-			ui.Row(c).Key(chartCompositionRowKey{Index: rowIndex}).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key(chartCompositionRowKey{Index: rowIndex}).Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				if entry.Icon != nil && !p.HideIcon {
-					entry.Icon(c.Key(chartLegendIconPart)).Size(12, 12).Shrink(0).TextColor(t.MutedForeground)
+					entry.Icon().Key(chartLegendIconPart).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(t.MutedForeground)).AccessHidden(true)
 				} else {
-					color := ui.Color{}
+					color := s.Color{}
 					if item.Color != nil {
 						color = *item.Color
 					}
-					ui.Box(c).Size(8, 8).Shrink(0).Radius(2).Background(color).AccessHidden(true)
+					ui.Box().Style(s.Width(8), s.Height(8), s.NoShrink(true), s.Radius(2), s.Background(color)).AccessHidden(true)
 				}
-				ui.Row(c).Key(chartLegendLabelPart).MinWidth(0).Children(func() { chartEntryLabel(entry).Render(c) })
+				ui.Row().Key(chartLegendLabelPart).Style(s.MinWidth(0)).Children(func() { chartEntryLabel(entry).Render() })
 			})
 		}
 	})

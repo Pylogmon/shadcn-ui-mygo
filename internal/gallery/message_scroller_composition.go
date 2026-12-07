@@ -1,9 +1,11 @@
 package gallery
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -39,15 +41,16 @@ type scrollerSourceRow struct {
 
 type scrollerCompositionPreviewState struct {
 	sourceRecipePicker
-	drafts map[string]*scrollerRecipeDraft
+	drafts     map[string]*scrollerRecipeDraft
+	popupMount uint64
 }
 
 type scrollerRecipeDraft struct {
 	scroll      *conversation.MessageScrollerState
-	generation  int
-	opening     string
-	history     bool
-	groupStage  int
+	generation  *ui.Signal[uint64]
+	opening     *ui.Signal[string]
+	history     *ui.Signal[bool]
+	groupStage  *ui.Signal[int]
 	commandMenu controlCompoundMenu
 
 	outlineAnchor   string
@@ -58,131 +61,159 @@ type scrollerRecipeDraft struct {
 
 func (d *scrollerRecipeDraft) resetScroll() {
 	d.scroll = new(conversation.MessageScrollerState)
-	d.generation++
+	signalField(&d.generation).Update(func(n uint64) uint64 { return n + 1 })
 }
 
-func (p *scrollerCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool, queue *overlay.ToasterState) {
+func (p *scrollerCompositionPreviewState) popupKey(kind string) string {
+	p.popupMount++
+	return scrollerRecipeKey + "-" + kind + "-" + strconv.FormatUint(p.popupMount, 10)
+}
+
+func (p *scrollerCompositionPreviewState) view(host *desktop.Host, native bool, queue *overlay.ToasterState) {
 	if p.native != native {
 		for _, draft := range p.drafts {
 			draft.commandMenu = controlCompoundMenu{}
 			draft.playback.files = controlCompoundMenu{}
 		}
 	}
-	p.sourceRecipePicker.view(c, host, native, scrollerRecipeKey, "Message Scroller compositions", "Message Scroller configuration", "", scrollerRecipes, func(child *ui.Context) {
+	p.sourceRecipePicker.view(host, native, scrollerRecipeKey, "Message Scroller compositions", "Message Scroller configuration", "", scrollerRecipes, func() {
 		if p.drafts == nil {
 			p.drafts = make(map[string]*scrollerRecipeDraft)
 		}
-		d := p.drafts[p.recipe]
+		d := p.drafts[signalField(&p.recipe).Get()]
 		if d == nil {
-			d = &scrollerRecipeDraft{scroll: new(conversation.MessageScrollerState), opening: "last-anchor"}
-			if p.recipe == "opening-position" {
+			d = &scrollerRecipeDraft{scroll: new(conversation.MessageScrollerState), opening: ui.NewSignal("last-anchor")}
+			if signalField(&p.recipe).Get() == "opening-position" {
 				d.restoreOpening()
 			}
-			p.drafts[p.recipe] = d
+			p.drafts[p.recipe.Get()] = d
 		}
 		width := float32(384)
-		if p.recipe == "visibility" || p.recipe == "state" || p.recipe == "create-chat" {
+		if signalField(&p.recipe).Get() == "visibility" || signalField(&p.recipe).Get() == "state" || signalField(&p.recipe).Get() == "create-chat" {
 			width = 448
 		}
-		ui.Column(child).FillWidth().MaxWidth(width).MinWidth(0).AlignSelf(ui.Center).Gap(16).Children(func() {
-			p.draw(child, host, d, queue)
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.MinWidth(0), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
+			p.draw(host, d, queue)
 		})
 	}, "-command", "-outline", "-files", "-reset", "-preset")
 }
 
 type scrollerCard struct {
 	title, description, caption string
+	descriptionSource           func() string
 	height                      float32
-	action, content, footer     func(*ui.Context)
+	action, content, footer     func()
 }
 
-func (layout scrollerCard) view(c *ui.Context) ui.Element {
+func (layout scrollerCard) view() ui.Element {
 	height := layout.height
 	if height == 0 {
 		height = 560
 	}
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(16).Children(func() {
-		display.Card(c, func() {
-			ui.Row(c).FillWidth().MinWidth(0).Padding(16).Gap(10).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Basis(0).Grow(1).MinWidth(0).Gap(4).Children(func() {
-					display.CardTitle(c, layout.title)
-					display.CardDescription(c, layout.description)
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Children(func() {
+		display.Card(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(16), s.Gap(10), s.Align(s.Start)).Children(func() {
+				ui.Column().Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+					display.CardTitle(layout.title)
+					if layout.descriptionSource == nil {
+						display.CardDescription(layout.description)
+					} else {
+						ui.DynamicOn(layout.descriptionSource, func(text string) { display.CardDescription(text) })
+					}
 				})
 				if layout.action != nil {
-					layout.action(c)
+					layout.action()
 				}
 			})
-			display.Separator(c, false)
-			ui.Column(c).FillWidth().Basis(0).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
-				layout.content(c)
+			display.Separator(false)
+			ui.Column().Style(s.Width(s.Fill), s.Basis(0), s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+				layout.content()
 			})
 			if layout.footer != nil {
-				display.Separator(c, false)
-				ui.Column(c).FillWidth().MinWidth(0).Padding(16).Gap(8).Children(func() { layout.footer(c) })
+				display.Separator(false)
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(16), s.Gap(8)).Children(func() { layout.footer() })
 			}
-		}).Padding(0).Gap(0).FillWidth().Height(height).Shrink(0).MinWidth(0).Clip()
+		}).Style(s.Padding(0), s.Gap(0), s.Width(s.Fill), s.Height(height), s.NoShrink(true), s.MinWidth(0), s.Overflow(s.Clip))
 		if layout.caption != "" {
-			scrollerSmallText(c, layout.caption).PaddingX(2)
+			scrollerSmallText(layout.caption).Style(s.Padding(0, 2, 0, 2))
 		}
 	})
 }
 
-func scrollerSmallText(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(12).TextAlign(ui.Center).FillWidth().TextColor(theme.TokensOf(c).MutedForeground)
+func scrollerSmallText[T ui.StringValue](text T) ui.Element {
+	return ui.Text(text).Style(s.FontSize(12), s.TextAlign(s.Center), s.Width(s.Fill), s.TextColor(theme.TokensOf().MutedForeground))
 }
 
 type scrollerTranscript struct {
 	rows                    []scrollerSourceRow
+	rowsSource              func() []scrollerSourceRow
 	provider                conversation.MessageScrollerProviderProps
+	opening                 func() conversation.MessageScrollerPosition
 	padding, top            float32
 	gap                     *float32
 	userFace, assistantFace conversation.BubbleVariant
-	busy                    bool
-	rowBody                 func(*ui.Context, scrollerSourceRow)
-	over                    func(*ui.Context)
+	busy                    func() bool
+	rowBody                 func(scrollerSourceRow)
+	over                    func()
 }
 
-func (d *scrollerRecipeDraft) transcript(c *ui.Context, t scrollerTranscript) {
+func (d *scrollerRecipeDraft) transcript(t scrollerTranscript) {
 	top := t.top
 	if top == 0 {
 		top = t.padding
 	}
-	conversation.MessageScrollerWith(c.Key(d.generation), d.scroll, t.provider, func(child *ui.Context) {
-		conversation.MessageScrollerViewport(child, conversation.MessageScrollerViewportProps{Label: tr(child, "Messages")}, func(viewport *ui.Context) {
-			conversation.MessageScrollerContent(viewport, conversation.MessageScrollerContentProps{
-				PaddingStart: top, PaddingEnd: t.padding, Gap: t.gap, Label: tr(viewport, "Conversation messages"),
-			}, func(content *ui.Context) {
-				for _, row := range t.rows {
-					conversation.MessageScrollerItem(content, conversation.MessageScrollerItemProps{ID: row.id, ScrollAnchor: row.anchor}, func(item *ui.Context) {
-						if row.marker {
-							conversation.Marker(item, row.text, conversation.MarkerProps{Variant: conversation.MarkerSeparator})
-						} else if t.rowBody != nil {
-							t.rowBody(item, row)
-						} else {
-							scrollerMessage(item, row, t.userFace, t.assistantFace)
-						}
-					})
-				}
-			}).PaddingX(t.padding).Busy(t.busy)
-		})
-		if t.over != nil {
-			t.over(child)
+	rows := t.rowsSource
+	if rows == nil {
+		rows = func() []scrollerSourceRow { return t.rows }
+	}
+	ui.DynamicOn(signalField(&d.generation).Get, func(generation uint64) {
+		state, provider := d.scroll, t.provider
+		if t.opening != nil {
+			provider.DefaultScrollPosition = ui.Untrack(t.opening)
 		}
-		conversation.MessageScrollerButton(child, conversation.MessageScrollerButtonProps{Label: tr(child, "Jump to latest")})
-	}).Basis(0).Grow(1)
+		conversation.MessageScrollerWith(state, provider, func() {
+			conversation.MessageScrollerViewport(state, conversation.MessageScrollerViewportProps{Label: tr("Messages")}, func() {
+				log := conversation.MessageScrollerContent(state, conversation.MessageScrollerContentProps{
+					PaddingStart: top, PaddingEnd: t.padding, Gap: t.gap, Label: tr("Conversation messages"),
+				}, func() {
+					ui.ForStore(rows, func(row scrollerSourceRow) string { return row.id }, func(model *ui.Store[scrollerSourceRow]) {
+						row := model.Peek()
+						conversation.MessageScrollerItem(state, conversation.MessageScrollerItemProps{ID: row.id, ScrollAnchor: row.anchor}, func() {
+							ui.DynamicOn(model.Get, func(row scrollerSourceRow) {
+								if row.marker {
+									conversation.Marker(row.text, conversation.MarkerProps{Variant: conversation.MarkerSeparator})
+								} else if t.rowBody != nil {
+									t.rowBody(row)
+								} else {
+									scrollerMessage(row, t.userFace, t.assistantFace)
+								}
+							})
+						})
+					})
+				}).Style(s.PaddingStart(t.padding), s.PaddingEnd(t.padding))
+				if t.busy != nil {
+					log.Busy(t.busy)
+				}
+			})
+			if t.over != nil {
+				t.over()
+			}
+			conversation.MessageScrollerButton(state, conversation.MessageScrollerButtonProps{Label: tr("Jump to latest")})
+		}).Key(generation).Style(s.Basis(0), s.Grow(1))
+	})
 }
 
-func scrollerMessage(c *ui.Context, row scrollerSourceRow, userFace, assistantFace conversation.BubbleVariant) {
+func scrollerMessage(row scrollerSourceRow, userFace, assistantFace conversation.BubbleVariant) {
 	align, face := conversation.Start, assistantFace
 	if row.user {
 		align, face = conversation.End, userFace
 	}
-	conversation.MessageWith(c, conversation.MessageProps{Align: align, Sender: row.sender, Ghost: face == conversation.Ghost}, conversation.MessageSlots{
-		Content: func(child *ui.Context) {
-			conversation.Bubble(child, conversation.BubbleProps{Variant: face}, func() {
-				ui.Column(child).MinWidth(0).Gap(8).Children(func() {
+	conversation.MessageWith(conversation.MessageProps{Align: align, Sender: row.sender, Ghost: face == conversation.Ghost}, conversation.MessageSlots{
+		Content: func() {
+			conversation.Bubble(conversation.BubbleProps{Variant: face}, func() {
+				ui.Column().Style(s.MinWidth(0), s.Gap(8)).Children(func() {
 					for _, paragraph := range strings.Split(row.text, "\n\n") {
-						ui.Text(child, paragraph).MinWidth(0)
+						ui.Text(paragraph).Style(s.MinWidth(0))
 					}
 				})
 			})
@@ -204,7 +235,7 @@ func scrollerQuestionLabel(text string) string {
 	return text
 }
 
-func (p *scrollerCompositionPreviewState) command(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft) {
+func (p *scrollerCompositionPreviewState) command(host *desktop.Host, d *scrollerRecipeDraft) {
 	items := make([]overlay.MenuItem, 0, len(scrollerCommandRows)/2)
 	for _, row := range scrollerCommandRows {
 		if row.user {
@@ -212,35 +243,34 @@ func (p *scrollerCompositionPreviewState) command(c *ui.Context, host *desktop.H
 		}
 	}
 	label := "Jump to..."
-	id, err := d.commandMenu.popup(c, host, p.native, scrollerRecipeKey+"-command", desktop.MenuProps{
-		Label: label, Width: 256, Items: items, Placement: mygo.PlacementBottomEnd,
+	err := d.commandMenu.popup(host, p.native, p.popupKey("command"), desktop.MenuProps{
+		OnChoose: func(id string) { scrollerJump(d.scroll, id) }, Label: label, Width: 256, Items: items, Placement: mygo.PlacementBottomEnd,
 	}, func(trigger ui.Element) {
-		control.StyleButton(c, trigger, label, control.ButtonProps{Variant: control.Secondary, Size: control.Small})
+		control.StyleButton(trigger, label, control.ButtonProps{Variant: control.Secondary, Size: control.Small})
 	})
 	if err != nil {
 		p.popupError = err.Error()
 	}
-	scrollerJump(d.scroll, id)
 }
 
-func (p *scrollerCompositionPreviewState) outline(c *ui.Context, host *desktop.Host, d *scrollerRecipeDraft) {
-	current := d.scroll.Visibility().CurrentAnchorID
-	if current != d.outlineAnchor {
-		d.outlineAnchor = current
-		d.outlineRevision++
-	}
+func (p *scrollerCompositionPreviewState) outline(host *desktop.Host, d *scrollerRecipeDraft) {
+	c := ui.Current()
+	current := func() string { return d.scroll.Visibility().CurrentAnchorID }
+	ui.Watch(current, func(now, _ string) {
+		if now != d.outlineAnchor {
+			d.outlineAnchor = now
+			d.outlineRevision++
+		}
+	})
 	label := "Open transcript outline"
-	t := theme.TokensOf(c)
-	trigger := control.Button(c, "", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.Icon}).
-		Gap(0).Shrink(0).Children(func() {
-		ui.Column(c).Gap(4).AccessHidden(true).IgnoreInput(true).Children(func() {
+	t := theme.TokensOf()
+	trigger := control.Button("", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.Icon}).
+		Style(s.Gap(0), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Gap(4)).AccessHidden(true).IgnoreInput(true).Children(func() {
 			for _, row := range scrollerOutlineRows {
 				if row.user {
-					color := t.MutedForeground.Alpha(.4)
-					if row.id == current {
-						color = t.Foreground
-					}
-					ui.Box(c.Key(row.id)).Size(16, 2).Radius(1).Background(color)
+					ui.Box().Key(row.id).Style(s.Width(16), s.Height(2), s.Radius(1), s.Background(t.MutedForeground.Alpha(.4)),
+						s.When(func() bool { return row.id == current() }, s.Background(t.Foreground)))
 				}
 			}
 		})
@@ -250,48 +280,49 @@ func (p *scrollerCompositionPreviewState) outline(c *ui.Context, host *desktop.H
 		placement = mygo.PlacementRight
 	}
 	props := desktop.HoverCardProps{Label: label, Width: 256, MaxWidth: 256, Placement: placement, Gap: 4, Revision: d.outlineRevision}
-	draw := func(child *ui.Context) {
-		ui.Column(child).Width(244).MinWidth(0).Gap(4).Children(func() {
-			for _, row := range scrollerOutlineRows {
-				if !row.user {
-					continue
+	draw := func() {
+		ui.Column().Style(s.Width(244), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.DynamicOn(current, func(active string) {
+				for _, row := range scrollerOutlineRows {
+					if !row.user {
+						continue
+					}
+					variant := control.Ghost
+					if row.id == active {
+						variant = control.Secondary
+					}
+					button := control.Button(scrollerQuestionLabel(row.text), control.ButtonProps{Variant: variant, Size: control.Small}).Key(row.id).Style(s.Width(s.Fill), s.Justify(s.Start))
+					if row.id == active {
+						button.Current(ui.CurrentLocation)
+					}
+					button.OnClick(func() {
+						scrollerJump(d.scroll, row.id)
+					})
 				}
-				variant := control.Ghost
-				if row.id == current {
-					variant = control.Secondary
-				}
-				button := control.Button(child.Key(row.id), scrollerQuestionLabel(row.text), control.ButtonProps{Variant: variant, Size: control.Small}).FillWidth().Justify(ui.Start)
-				if row.id == current {
-					button.Current(ui.CurrentLocation)
-				}
-				if button.Clicked() {
-					scrollerJump(d.scroll, row.id)
-				}
-			}
+			})
 		})
 	}
 	var err error
+	key := p.popupKey("outline")
 	if p.native {
-		err = desktop.NativeHoverCard(c, host, scrollerRecipeKey+"-outline", trigger, props, draw)
+		err = desktop.NativeHoverCard(host, key, trigger, props, draw)
 	} else {
-		err = desktop.HoverCard(c, host, scrollerRecipeKey+"-outline", trigger, props, draw)
+		err = desktop.HoverCard(host, key, trigger, props, draw)
 	}
 	if err != nil {
 		p.popupError = err.Error()
 	}
 }
 
-func (p *scrollerCompositionPreviewState) resetButton(c *ui.Context, host *desktop.Host, label string, disabled bool, reset func()) {
-	trigger := control.Button(c, "", control.ButtonProps{Label: label, Size: control.Icon, Variant: control.Outline, Icon: outlined.Refresh(), Disabled: disabled})
-	if trigger.Clicked() {
-		reset()
-		c.Invalidate()
-	}
+func (p *scrollerCompositionPreviewState) resetButton(host *desktop.Host, label string, disabled func() bool, reset func()) {
+	trigger := control.Button("", control.ButtonProps{Label: label, Size: control.Icon, Variant: control.Outline, Icon: outlined.Refresh()}).
+		Disabled(disabled).Style(s.When(disabled, s.Opacity(.5))).OnClick(reset)
 	var err error
+	key := p.popupKey("reset")
 	if p.native {
-		err = desktop.NativeTooltip(c, host, scrollerRecipeKey+"-reset", trigger, "Reset", desktop.TooltipProps{})
+		err = desktop.NativeTooltip(host, key, trigger, "Reset", desktop.TooltipProps{})
 	} else {
-		err = desktop.Tooltip(c, host, scrollerRecipeKey+"-reset", trigger, "Reset", desktop.TooltipProps{})
+		err = desktop.Tooltip(host, key, trigger, "Reset", desktop.TooltipProps{})
 	}
 	if err != nil {
 		p.popupError = err.Error()

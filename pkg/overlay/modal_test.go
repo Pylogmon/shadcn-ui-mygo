@@ -7,21 +7,23 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestDialogClosingContentLeavesInputAndAccessibilityImmediately(t *testing.T) {
-	open := true
+	open := ui.NewSignal(true)
 	actions := 0
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Dialog(c, &open, DialogProps{Title: "Publish"}, func() {
-			if ui.Button(c, "Publish now").Clicked() {
+	r := ui.NewTester(view(func() {
+		Dialog(open, DialogProps{Title: "Publish"}, func() {
+			// TODO(mygo 1.0): this handler changes actions, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Publish now").OnClick(func() {
 				actions++
-			}
+			})
 		})
 	}), 600, 420)
 	r.Advance(300 * time.Millisecond)
-	open = false
+	open.Set(false)
 	r.Frame()
 	if _, ok := r.AccessByRole(ui.RoleButton, "Publish now"); ok {
 		t.Fatal("closing dialog still exposes an actionable button")
@@ -33,29 +35,32 @@ func TestDialogClosingContentLeavesInputAndAccessibilityImmediately(t *testing.T
 }
 
 func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
-	outer, inner, actions := false, false, 0
+	outer, inner, actions := ui.NewSignal(false), ui.NewSignal(false), 0
 	outerAttempts, innerAttempts := 0, 0
-	var first, innerFirst, innerRestore, restore ui.Handle
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if ui.Button(c, "Open outer").Clicked() {
-			outer = true
-		}
-		if ui.Button(c, "Restore here").Bind(&restore).Clicked() {
+	var first, innerFirst, innerRestore, restore ui.Element
+	r := ui.NewTester(view(func() {
+		// TODO(mygo 1.0): this handler changes outer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Open outer").OnClick(func() {
+			outer.Set(true)
+		})
+		// TODO(mygo 1.0): this handler changes actions, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Restore here").Ref(&restore).OnClick(func() {
 			actions++
-		}
-		Dialog(c, &outer, DialogProps{Title: "Outer", HideClose: true, InitialFocus: &first, ReturnFocus: &restore,
+		})
+		Dialog(outer, DialogProps{Title: "Outer", HideClose: true, InitialFocus: &first, ReturnFocus: &restore,
 			OnBeforeDismiss: func(ModalDismissReason) bool { outerAttempts++; return true },
-			Footer:          func() { ui.Button(c, "Outer footer") }}, func() {
-			ui.Button(c, "Outer first").Bind(&first)
-			if ui.Button(c, "Open inner").Bind(&innerRestore).Clicked() {
-				inner = true
-			}
-			Dialog(c, &inner, DialogProps{Title: "Inner", HideClose: true, InitialFocus: &innerFirst, ReturnFocus: &innerRestore,
+			Footer:          func() { ui.Button("Outer footer") }}, func() {
+			ui.Button("Outer first").Ref(&first)
+			// TODO(mygo 1.0): this handler changes inner, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Open inner").Ref(&innerRestore).OnClick(func() {
+				inner.Set(true)
+			})
+			Dialog(inner, DialogProps{Title: "Inner", HideClose: true, InitialFocus: &innerFirst, ReturnFocus: &innerRestore,
 				OnBeforeDismiss: func(ModalDismissReason) bool { innerAttempts++; return false }}, func() {
-				ui.Button(c, "Inner first").Bind(&innerFirst)
-				if ui.Button(c, "Close inner").Clicked() {
-					inner = false
-				}
+				ui.Button("Inner first").Ref(&innerFirst)
+				ui.Button("Close inner").OnClick(func() {
+					inner.Set(false)
+				})
 			})
 		})
 	}), 600, 480)
@@ -74,7 +79,7 @@ func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 		t.Fatal("nested initial focus did not use bound control")
 	}
 	r.Key(0, ui.KeyEscape)
-	if !outer || !inner || outerAttempts != 0 || innerAttempts != 1 || !r.Focused("Inner first") {
+	if !outer.Get() || !inner.Get() || outerAttempts != 0 || innerAttempts != 1 || !r.Focused("Inner first") {
 		t.Fatal("vetoed inner Escape escaped its native scope")
 	}
 	for i := 0; i < 6; i++ {
@@ -87,17 +92,17 @@ func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Pointer input over the covered window must remain blocked during exit.
-	r.ClickAt(30, 82)
+	r.ClickAt(ui.Point{X: 30, Y: 82})
 	if actions != 0 {
 		t.Fatal("underlying window became interactive during modal exit")
 	}
 	r.Advance(200 * time.Millisecond)
-	if !r.Focused("Open inner") || !outer {
-		t.Fatalf("nested removal did not restore outer opener: outer=%v focus=%+v", outer, focusedModalControls(r))
+	if !r.Focused("Open inner") || !outer.Get() {
+		t.Fatalf("nested removal did not restore outer opener: outer=%v focus=%+v", outer.Get(), focusedModalControls(r))
 	}
 	r.Key(0, ui.KeyEscape)
 	r.Advance(200 * time.Millisecond)
-	if outer || !r.Focused("Restore here") {
+	if outer.Get() || !r.Focused("Restore here") {
 		t.Fatal("explicit return focus was lost on native scope removal")
 	}
 }
@@ -105,26 +110,27 @@ func TestDialogNestedFocusInitialRestoreAndClosingTrap(t *testing.T) {
 func TestNestedDialogFocusTargetsAreResolvedOncePerTransition(t *testing.T) {
 	for _, scenario := range []string{"absent", "disabled"} {
 		t.Run(scenario, func(t *testing.T) {
-			outer, inner := true, false
-			initialAvailable, returnAvailable := false, false
-			var initial, restore ui.Handle
-			r := ui.NewTesterWith(view(func(c *ui.Context) {
-				Dialog(c, &outer, DialogProps{Title: "Parent dialog", HideClose: true}, func() {
-					ui.Button(c, "Continue in parent")
-					if ui.Button(c, "Open child").Clicked() {
-						inner = true
-					}
-					Dialog(c, &inner, DialogProps{Title: "Child dialog", HideClose: true, InitialFocus: &initial, ReturnFocus: &restore}, func() {
-						ui.Button(c, "Continue in child")
-						if initialAvailable || scenario == "disabled" {
-							ui.Button(c, "Initial target").Bind(&initial).Disabled(!initialAvailable)
-						}
+			outer, inner := ui.NewSignal(true), ui.NewSignal(false)
+			initialAvailable, returnAvailable := ui.NewSignal(false), ui.NewSignal(false)
+			var initial, restore ui.Element
+			r := ui.NewTesterWith(view(func() {
+				Dialog(outer, DialogProps{Title: "Parent dialog", HideClose: true}, func() {
+					ui.Button("Continue in parent")
+					// TODO(mygo 1.0): this handler changes inner, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					ui.Button("Open child").OnClick(func() {
+						inner.Set(true)
 					})
-					if returnAvailable || scenario == "disabled" {
-						ui.Button(c, "Return target").Bind(&restore).Disabled(!returnAvailable)
-					}
+					Dialog(inner, DialogProps{Title: "Child dialog", HideClose: true, InitialFocus: &initial, ReturnFocus: &restore}, func() {
+						ui.Button("Continue in child")
+						ui.Show(func() bool { return initialAvailable.Get() || scenario == "disabled" }, func() {
+							ui.Button("Initial target").Ref(&initial).Disabled(func() bool { return !initialAvailable.Get() })
+						})
+					})
+					ui.Show(func() bool { return returnAvailable.Get() || scenario == "disabled" }, func() {
+						ui.Button("Return target").Ref(&restore).Disabled(func() bool { return !returnAvailable.Get() })
+					})
 				})
-			}), 580, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}), 580, 420, ui.TesterOptions{ReduceMotion: true})
 			click := func(label string) {
 				t.Helper()
 				if err := r.Click(label); err != nil {
@@ -135,18 +141,18 @@ func TestNestedDialogFocusTargetsAreResolvedOncePerTransition(t *testing.T) {
 			if !r.Focused("Continue in child") {
 				t.Fatal("no native focus fallback when the initial target was unavailable")
 			}
-			initialAvailable = true
+			initialAvailable.Set(true)
 			r.Frame()
 			r.Frame()
 			if !r.Focused("Continue in child") {
 				t.Fatalf("a stale opening request moved focus: %v", focusedModalControls(r))
 			}
 			r.Key(0, ui.KeyEscape)
-			if inner || !outer {
+			if inner.Get() || !outer.Get() {
 				t.Fatal("Escape did not close only the child")
 			}
 			click("Continue in parent")
-			returnAvailable = true
+			returnAvailable.Set(true)
 			r.Frame()
 			r.Frame()
 			if !r.Focused("Continue in parent") {
@@ -157,7 +163,7 @@ func TestNestedDialogFocusTargetsAreResolvedOncePerTransition(t *testing.T) {
 				t.Fatal("next opening ignored an available initial target")
 			}
 			r.Key(0, ui.KeyEscape)
-			if !r.Focused("Return target") || r.FramePending() {
+			if !r.Focused("Return target") || r.FrameRequested() {
 				t.Fatalf("return target declared after dialog did not get focus: %v", focusedModalControls(r))
 			}
 		})
@@ -175,15 +181,15 @@ func focusedModalControls(r *ui.Tester) []string {
 }
 
 func TestDialogExitCanReverseWithoutReplacingNativeModal(t *testing.T) {
-	open := true
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Dialog(c, &open, DialogProps{Title: "Reversible", HideClose: true}, func() { ui.Button(c, "Reversible action") })
+	open := ui.NewSignal(true)
+	r := ui.NewTester(view(func() {
+		Dialog(open, DialogProps{Title: "Reversible", HideClose: true}, func() { ui.Button("Reversible action") })
 	}), 600, 480)
 	r.Advance(200 * time.Millisecond)
-	open = false
+	open.Set(false)
 	r.Frame()
 	r.Advance(30 * time.Millisecond)
-	open = true
+	open.Set(true)
 	r.Frame()
 	r.Advance(200 * time.Millisecond)
 	if _, ok := r.AccessByRole(ui.RoleDialog, "Reversible"); !ok {
@@ -192,7 +198,7 @@ func TestDialogExitCanReverseWithoutReplacingNativeModal(t *testing.T) {
 	if err := r.Click("Reversible action"); err != nil {
 		t.Fatal(err)
 	}
-	if !r.Focused("Reversible action") || r.FramePending() {
+	if !r.Focused("Reversible action") || r.FrameRequested() {
 		t.Fatal("reopened content remained inert or animation never settled")
 	}
 }
@@ -201,31 +207,31 @@ func TestModalCompletionFollowsCommittedFocusAndIgnoresReversedExit(t *testing.T
 	for _, kind := range []string{"dialog", "sheet", "alert", "reduced dialog"} {
 		t.Run(kind, func(t *testing.T) {
 			reduced := kind == "reduced dialog"
-			var open bool
-			var opener, initial ui.Handle
+			var open *ui.Signal[bool] = ui.NewSignal(false)
+			var opener, initial ui.Element
 			var completed []bool
-			r := ui.NewTesterWith(view(func(c *ui.Context) {
-				ui.Button(c, "Modal opener").Bind(&opener)
-				content := func() { ui.Button(c, "Modal action").Bind(&initial) }
+			r := ui.NewTesterWith(view(func() {
+				ui.Button("Modal opener").Ref(&opener)
+				content := func() { ui.Button("Modal action").Ref(&initial) }
 				onComplete := func(next bool) {
-					if open != next || next && !initial.Focused(c) || !next && !opener.Focused(c) {
+					if open.Get() != next || next && !initial.Focused() || !next && !opener.Focused() {
 						t.Fatalf("completion %t preceded the committed state or its focus", next)
 					}
 					completed = append(completed, next)
 				}
 				switch kind {
 				case "sheet":
-					Sheet(c, &open, SheetProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete}, content)
+					Sheet(open, SheetProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete}, content)
 				case "alert":
-					AlertDialog(c, &open, AlertDialogProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete, Content: content})
+					AlertDialog(open, AlertDialogProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete, Content: content})
 				default:
-					Dialog(c, &open, DialogProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete}, content)
+					Dialog(open, DialogProps{Title: "Lifecycle", InitialFocus: &initial, ReturnFocus: &opener, OnOpenChangeComplete: onComplete}, content)
 				}
-			}), 600, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+			}), 600, 420, ui.TesterOptions{ReduceMotion: reduced})
 			if len(completed) != 0 {
 				t.Fatal("initially closed modal reported a transition")
 			}
-			open = true
+			open.Set(true)
 			r.Frame()
 			if !reduced {
 				r.Advance(25 * time.Millisecond)
@@ -238,10 +244,10 @@ func TestModalCompletionFollowsCommittedFocusAndIgnoresReversedExit(t *testing.T
 				t.Fatalf("completed entrance reports = %v", completed)
 			}
 			if !reduced {
-				open = false
+				open.Set(false)
 				r.Frame()
 				r.Advance(25 * time.Millisecond)
-				open = true
+				open.Set(true)
 				r.Frame()
 				r.Advance(300 * time.Millisecond)
 				if !slices.Equal(completed, []bool{true, true}) {
@@ -260,7 +266,7 @@ func TestModalCompletionFollowsCommittedFocusAndIgnoresReversedExit(t *testing.T
 			if reduced {
 				want = []bool{true, false}
 			}
-			if !slices.Equal(completed, want) || !r.Focused("Modal opener") || r.FramePending() {
+			if !slices.Equal(completed, want) || !r.Focused("Modal opener") || r.FrameRequested() {
 				t.Fatalf("expected an idle closed modal with completion %v, got %v", want, completed)
 			}
 		})
@@ -270,20 +276,20 @@ func TestModalCompletionFollowsCommittedFocusAndIgnoresReversedExit(t *testing.T
 func TestDialogAndSheetDismissGuardPreservesNativeDraft(t *testing.T) {
 	for _, sheet := range []bool{false, true} {
 		t.Run(map[bool]string{false: "dialog", true: "sheet"}[sheet], func(t *testing.T) {
-			open, allow := true, false
-			var editor, opener ui.Handle
-			var draft string
+			open, allow := ui.NewSignal(true), false
+			var editor, opener ui.Element
+			var draft *ui.Signal[string] = ui.NewSignal("")
 			var reasons []ModalDismissReason
 			var changes int
 			guard := func(reason ModalDismissReason) bool {
-				if !open {
+				if !open.Get() {
 					t.Fatal("guard observed a committed close")
 				}
 				reasons = append(reasons, reason)
 				return allow
 			}
 			changed := func(next bool) {
-				if next || open {
+				if next || open.Get() {
 					t.Fatal("close callback preceded the committed change")
 				}
 				changes++
@@ -292,40 +298,48 @@ func TestDialogAndSheetDismissGuardPreservesNativeDraft(t *testing.T) {
 			if sheet {
 				closeLabel = "Close sheet"
 			}
-			r := ui.NewTesterWith(view(func(c *ui.Context) {
-				if ui.Button(c, "Open draft").Bind(&opener).Clicked() {
-					open = true
+			r := ui.NewTesterWith(view(func() {
+				// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Open draft").Ref(&opener).OnClick(func() {
+					open.Set(true)
+				})
+				content := func() {
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+					ui.TextInput(draft).Label("Draft editor").Ref(&editor)
 				}
-				content := func() { ui.TextInput(c, &draft).Label("Draft editor").Bind(&editor) }
 				if sheet {
-					Sheet(c, &open, SheetProps{Title: "Draft", Side: Right, InitialFocus: &editor, ReturnFocus: &opener, OnBeforeDismiss: guard, OnOpenChange: changed}, content)
+					Sheet(open, SheetProps{Title: "Draft", Side: Right, InitialFocus: &editor, ReturnFocus: &opener, OnBeforeDismiss: guard, OnOpenChange: changed}, content)
 				} else {
-					Dialog(c, &open, DialogProps{Title: "Draft", InitialFocus: &editor, ReturnFocus: &opener, OnBeforeDismiss: guard, OnOpenChange: changed}, content)
+					Dialog(open, DialogProps{Title: "Draft", InitialFocus: &editor, ReturnFocus: &opener, OnBeforeDismiss: guard, OnOpenChange: changed}, content)
 				}
-			}), 680, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}), 680, 420, ui.TesterOptions{ReduceMotion: true})
 			r.Type("unsaved")
 			r.Key(0, ui.KeyEscape)
 			if !r.Focused("Draft editor") {
 				t.Fatal("denied Escape lost editor focus")
 			}
-			r.ClickAt(4, 4)
+			r.ClickAt(ui.Point{X: 4, Y: 4})
 			if err := r.Click(closeLabel); err != nil {
 				t.Fatal(err)
 			}
-			if !open || draft != "unsaved" || changes != 0 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissEscape, ModalDismissOutsidePress, ModalDismissCloseButton}) {
-				t.Fatalf("denied actions changed the modal or draft: open=%t draft=%q reasons=%v commits=%d", open, draft, reasons, changes)
+			if !open.Get() || draft.Get() != "unsaved" || changes != 0 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissEscape, ModalDismissOutsidePress, ModalDismissCloseButton}) {
+				t.Fatalf("denied actions changed the modal or draft: open=%t draft=%q reasons=%v commits=%d", open.Get(), draft.Get(), reasons, changes)
 			}
 			if _, ok := r.AccessByRole(ui.RoleTextField, "Draft editor"); !ok {
 				t.Fatal("denied close removed the editor from accessibility")
 			}
 			allow = true
 			r.Key(0, ui.KeyEscape)
-			if open || changes != 1 || len(reasons) != 4 || !r.Focused("Open draft") {
-				t.Fatalf("accepted Escape failed to close once and restore focus: open=%t reasons=%v commits=%d", open, reasons, changes)
+			if open.Get() || changes != 1 || len(reasons) != 4 || !r.Focused("Open draft") {
+				t.Fatalf("accepted Escape failed to close once and restore focus: open=%t reasons=%v commits=%d", open.Get(), reasons, changes)
 			}
-			open = true
+			open.Set(true)
 			r.Frame()
-			allow, open = false, false
+			{
+				next1 := false
+				open.Set(next1)
+				allow = false
+			}
 			r.Frame()
 			if len(reasons) != 4 || changes != 1 {
 				t.Fatal("programmatic close invoked the user dismissal callbacks")
@@ -335,46 +349,49 @@ func TestDialogAndSheetDismissGuardPreservesNativeDraft(t *testing.T) {
 }
 
 func TestAlertDialogGuardRespectsPendingAndDelaysCancelCallback(t *testing.T) {
-	open, pending, allow := true, true, false
+	open, pending, allow := ui.NewSignal(true), ui.NewSignal(true), false
 	var reasons []ModalDismissReason
 	cancels := 0
-	r := ui.NewTesterWith(view(func(c *ui.Context) {
-		AlertDialog(c, &open, AlertDialogProps{Title: "Pending confirmation", Pending: pending,
+	r := ui.NewTesterWith(view(func() {
+		AlertDialog(open, AlertDialogProps{Title: "Pending confirmation", PendingState: pending,
 			OnBeforeDismiss: func(reason ModalDismissReason) bool { reasons = append(reasons, reason); return allow },
 			OnCancel:        func() { cancels++ },
 		})
-	}), 680, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}), 680, 420, ui.TesterOptions{ReduceMotion: true})
 	r.Key(0, ui.KeyEscape)
-	r.ClickAt(4, 4)
-	if !open || len(reasons) != 0 {
+	r.ClickAt(ui.Point{X: 4, Y: 4})
+	if !open.Get() || len(reasons) != 0 {
 		t.Fatal("pending Escape or outside press reached the alert guard")
 	}
-	pending = false
+	pending.Set(false)
 	r.Frame()
 	if err := r.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || cancels != 0 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissCloseButton}) {
+	if !open.Get() || cancels != 0 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissCloseButton}) {
 		t.Fatal("vetoed Cancel called OnCancel or closed the alert")
 	}
 	allow = true
 	if err := r.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if open || cancels != 1 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissCloseButton, ModalDismissCloseButton}) {
+	if open.Get() || cancels != 1 || !slices.Equal(reasons, []ModalDismissReason{ModalDismissCloseButton, ModalDismissCloseButton}) {
 		t.Fatal("accepted Cancel did not close and notify once")
 	}
 }
 
 func TestAlertDialogPendingDisablesRepeatedActionAndEscape(t *testing.T) {
-	open, pending, allowCancel, accepted, canceled := true, false, false, 0, 0
-	r := ui.NewTester(view(func(c *ui.Context) {
-		if AlertDialog(c, &open, AlertDialogProps{Title: "Publish changes", ActionLabel: "Publish", Pending: pending,
-			AllowCancelWhilePending: allowCancel, OnCancel: func() { canceled++ }}) {
-			accepted++
-			pending = true
-			c.Invalidate()
-		}
+	open, pending, allowCancel := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(false)
+	accepted, canceled := 0, 0
+	r := ui.NewTester(view(func() {
+		ui.DynamicOn(allowCancel.Get, func(allow bool) {
+			AlertDialog(open, AlertDialogProps{Title: "Publish changes", ActionLabel: "Publish", PendingState: pending,
+				AllowCancelWhilePending: allow, OnCancel: func() { canceled++ }, OnAction: func() {
+					accepted++
+					pending.Set(true)
+				},
+			})
+		})
 	}), 600, 480)
 	r.Advance(200 * time.Millisecond)
 	if err := r.Click("Publish"); err != nil {
@@ -383,21 +400,21 @@ func TestAlertDialogPendingDisablesRepeatedActionAndEscape(t *testing.T) {
 	a, _ := r.AccessByRole(ui.RoleButton, "Publish")
 	cancel, _ := r.AccessByRole(ui.RoleButton, "Cancel")
 	d, _ := r.AccessByRole(ui.RoleAlertDialog, "Publish changes")
-	if accepted != 1 || !a.Disabled || !a.Busy || !cancel.Disabled || !d.Busy || !open {
+	if accepted != 1 || !a.Disabled || !a.Busy || !cancel.Disabled || !d.Busy || !open.Get() {
 		t.Fatalf("pending state incorrect: accepted=%d action=%+v cancel=%+v dialog=%+v", accepted, a, cancel, d)
 	}
 	r.Key(0, ui.KeyEnter)
 	r.Key(0, ui.KeyEscape)
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-	if accepted != 1 || !open || canceled != 0 {
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+	if accepted != 1 || !open.Get() || canceled != 0 {
 		t.Fatal("pending alert accepted another action or dismissal")
 	}
-	allowCancel = true
+	allowCancel.Set(true)
 	r.Frame()
 	if err := r.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if open || canceled != 1 {
+	if open.Get() || canceled != 1 {
 		t.Fatal("explicit cancellation during pending did not work")
 	}
 }
@@ -406,12 +423,12 @@ func TestSheetPhysicalAndLogicalSidesRTL(t *testing.T) {
 	for _, logical := range []bool{false, true} {
 		for _, side := range []Placement{Top, Bottom, Left, Right} {
 			t.Run(fmt.Sprintf("%d/logical=%t", side, logical), func(t *testing.T) {
-				open := false
-				r := ui.NewTester(view(func(c *ui.Context) {
-					Sheet(c, &open, SheetProps{Title: "Edge", Side: side, Size: 200, LogicalSide: logical}, func() { ui.Button(c, "Sheet action") })
+				open := ui.NewSignal(false)
+				r := ui.NewTester(view(func() {
+					Sheet(open, SheetProps{Title: "Edge", Side: side, Size: 200, LogicalSide: logical}, func() { ui.Button("Sheet action") })
 				}), 600, 500)
 				r.SetDirection(ui.RightToLeft)
-				open = true
+				open.Set(true)
 				r.Frame()
 				r.Advance(300 * time.Millisecond)
 				d, ok := r.AccessByRole(ui.RoleDialog, "Edge")
@@ -440,17 +457,19 @@ func TestAlertDialogResponsiveMediaSmallFooterAndPinnedActions(t *testing.T) {
 		wantWidth float32
 	}{{500, false, 320}, {800, false, 512}, {500, true, 320}} {
 		t.Run(fmt.Sprintf("%d/small=%v", variant.width, variant.small), func(t *testing.T) {
-			open := true
-			r := ui.NewTester(view(func(c *ui.Context) {
-				AlertDialog(c, &open, AlertDialogProps{Title: "Delete workspace?", Description: "All projects are included.", Small: variant.small,
-					Media: func() { ui.Box(c).Fill().Label("Warning media").Role(ui.RoleImage) },
+			open := ui.NewSignal(true)
+			r := ui.NewTester(view(func() {
+				AlertDialog(open, AlertDialogProps{Title: "Delete workspace?", Description: "All projects are included.", Small: variant.small,
+					Media: func() {
+						ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Warning media").Role(ui.RoleImage)
+					},
 					Content: func() {
 						for i := 0; i < 25; i++ {
-							ui.Text(c, fmt.Sprintf("Affected project %d", i)).Height(24)
+							ui.Textf("Affected project %d", i).Style(s.Height(24))
 						}
 					},
 				})
-			}), variant.width, 500)
+			}), float32(variant.width), 500)
 			r.Advance(200 * time.Millisecond)
 			d, _ := r.AccessByRole(ui.RoleAlertDialog, "Delete workspace?")
 			media, _ := r.AccessByRole(ui.RoleImage, "Warning media")
@@ -471,7 +490,7 @@ func TestAlertDialogResponsiveMediaSmallFooterAndPinnedActions(t *testing.T) {
 			if err := r.Click("Cancel"); err != nil {
 				t.Fatal(err)
 			}
-			if open {
+			if open.Get() {
 				t.Fatal("pinned cancel action was not reachable")
 			}
 		})
@@ -479,15 +498,16 @@ func TestAlertDialogResponsiveMediaSmallFooterAndPinnedActions(t *testing.T) {
 }
 
 func TestDialogLongContentCanScrollToLastActionWithinWindow(t *testing.T) {
-	open, selected := true, false
-	r := ui.NewTester(view(func(c *ui.Context) {
-		Dialog(c, &open, DialogProps{Title: "Long settings"}, func() {
+	open, selected := ui.NewSignal(true), false
+	r := ui.NewTester(view(func() {
+		Dialog(open, DialogProps{Title: "Long settings"}, func() {
 			for i := 0; i < 30; i++ {
-				ui.Text(c, fmt.Sprintf("Setting row %d", i)).Height(28)
+				ui.Textf("Setting row %d", i).Style(s.Height(28))
 			}
-			if ui.Button(c, "Last setting").Clicked() {
+			// TODO(mygo 1.0): this handler changes selected, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Last setting").OnClick(func() {
 				selected = true
-			}
+			})
 		})
 	}), 600, 420)
 	r.Advance(300 * time.Millisecond)
@@ -495,7 +515,7 @@ func TestDialogLongContentCanScrollToLastActionWithinWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing modal")
 	}
-	r.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 2000)
+	r.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W/2, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, 2000)
 	r.Advance(300 * time.Millisecond)
 	button, ok := r.AccessByRole(ui.RoleButton, "Last setting")
 	if !ok || button.Bounds.Y < panel.Bounds.Y || button.Bounds.Y+button.Bounds.H > panel.Bounds.Y+panel.Bounds.H+1 {

@@ -12,12 +12,11 @@ import (
 func TestNativeDatePickerCaptionUsesSystemMenus(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	value := desktopCivil(2026, time.November, 9)
-	initial := value
-	parent := ui.NewTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		_, err := NativeDatePicker(c, h, "native-caption", &value, DatePickerProps{
+	value := ui.NewSignal(desktopCivil(2026, time.November, 9))
+	initial := value.Get()
+	parent := ui.NewTester(func() {
+
+		_, err := NativeDatePicker(h, "native-caption", value, DatePickerProps{
 			Label:    "Native date",
 			Calendar: display.CalendarProps{Caption: display.CalendarCaptionDropdown},
 		})
@@ -36,8 +35,8 @@ func TestNativeDatePickerCaptionUsesSystemMenus(t *testing.T) {
 	if err := child.ChooseMenuItem("December"); err != nil {
 		t.Fatal(err)
 	}
-	if value != initial {
-		t.Fatalf("browsing committed a date: %v", value)
+	if value.Get() != initial {
+		t.Fatalf("browsing committed a date: %v", value.Get())
 	}
 	month, ok := child.AccessByRole(ui.RoleMenuButton, "Month")
 	if !ok || month.Value != "December" {
@@ -50,7 +49,7 @@ func TestNativeDatePickerCaptionUsesSystemMenus(t *testing.T) {
 	if err := child.ChooseMenuItem("2027"); err != nil {
 		t.Fatal(err)
 	}
-	if value != initial {
-		t.Fatalf("year browsing committed a date: %v", value)
+	if value.Get() != initial {
+		t.Fatalf("year browsing committed a date: %v", value.Get())
 	}
 }

@@ -1,11 +1,11 @@
 package gallery
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -170,100 +170,122 @@ type questionnaireCompositionPreviewState struct {
 }
 
 type questionnaireSourceDraft struct {
-	state         conversation.QuestionnaireState
-	item          string
-	shortcut      string
-	open          bool
-	opener        ui.Handle
-	animatedItem  string
-	animatedStart time.Time
+	state        conversation.QuestionnaireState
+	item         *ui.Signal[string]
+	shortcut     *ui.Signal[string]
+	cloud        *ui.Signal[bool]
+	open         *ui.Signal[bool]
+	opener       ui.Element
+	animatedItem string
 }
 
-type questionnaireSourceDialogMount struct{ open *bool }
+type questionnaireSourceDialogMount struct{ open *ui.Signal[bool] }
 
 func (m *questionnaireSourceDialogMount) Close() error {
-	*m.open = false
+	m.open.Set(false)
 	return nil
 }
 
-func (p *questionnaireCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool, queue *overlay.ToasterState) {
-	p.sourceRecipePicker.view(c, host, native, questionnaireSourceKey, "Questionnaire compositions", "Questionnaire source configuration", "", questionnaireSourceOptions, func(child *ui.Context) {
+func (p *questionnaireCompositionPreviewState) view(host *desktop.Host, native bool, queue *overlay.ToasterState) {
+	p.sourceRecipePicker.view(host, native, questionnaireSourceKey, "Questionnaire compositions", "Questionnaire source configuration", "", questionnaireSourceOptions, func() {
 		if p.drafts == nil {
 			p.drafts = make(map[string]*questionnaireSourceDraft)
 		}
-		draft := p.drafts[p.recipe]
+		draft := p.drafts[signalField(&p.recipe).Get()]
 		if draft == nil {
-			draft = &questionnaireSourceDraft{shortcut: "letters"}
-			p.drafts[p.recipe] = draft
+			draft = &questionnaireSourceDraft{shortcut: ui.NewSignal("letters")}
+			p.drafts[p.recipe.Get()] = draft
 		}
-		spec := questionnaireSourceRecipes[p.recipe]
+		spec := questionnaireSourceRecipes[signalField(&p.recipe).Get()]
 		width := float32(448)
-		if strings.HasPrefix(p.recipe, "create-") {
+		if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
 			width = 512
 		}
-		ui.Column(child).FillWidth().MaxWidth(width).MinWidth(0).AlignSelf(ui.Center).Gap(16).Children(func() {
-			draft.render(child, p.recipe, spec, queue)
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.MinWidth(0), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
+			draft.render(signalField(&p.recipe).Get(), spec, queue)
 		})
 	})
 }
 
-func (d *questionnaireSourceDraft) render(c *ui.Context, key string, spec questionnaireSourceRecipe, queue *overlay.ToasterState) {
+func (d *questionnaireSourceDraft) render(key string, spec questionnaireSourceRecipe, queue *overlay.ToasterState) {
 	switch key {
 	case "conditional":
-		spec.questions = conditionalRecipeQuestions(d.state.Answers)
+		spec.questions = conditionalRecipeQuestions(signalField(&d.cloud))
 	case "validation":
 		spec.questions = validationRecipeQuestions()
 		spec.questions[1].Required = true
 	case "shortcuts":
-		control.NativeSelect(c, &d.shortcut, control.SelectProps{Label: "Shortcut style", Options: []control.Option{
+		control.NativeSelect(signalField(&d.shortcut), control.SelectProps{Label: "Shortcut style", Options: []control.Option{
 			{Value: "none", Label: "No shortcuts"}, {Value: "letters", Label: "Letters"}, {Value: "numbers", Label: "Numbers"},
-		}}).AlignSelf(ui.End).MaxWidthPercent(100)
-		if d.shortcut != "none" {
-			spec.shortcuts = conversation.QuestionnaireShortcutMode(d.shortcut)
-		}
+		}}).Style(s.AlignSelf(s.End), s.MaxWidth(s.Percent(100)))
 	}
 	if len(spec.questions) == 0 {
 		return
 	}
-	if d.item == "" {
-		d.item = spec.questions[0].ID
+	if signalField(&d.item).Get() == "" {
+		signalField(&d.item).Set(spec.questions[0].ID)
 	}
 	if key == "controlled" {
-		label := map[string]string{"scope": "Change scope", "checks": "Verification", "output": "Final output"}[d.item]
-		ui.Text(c, "Current checkpoint: "+label).Role(ui.RoleStatus).AlignSelf(ui.End).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground)
+		labels := map[string]string{"scope": "Change scope", "checks": "Verification", "output": "Final output"}
+		label := func() string { return "Current checkpoint: " + labels[d.item.Get()] }
+		ui.Text(label).Role(ui.RoleStatus).Label(label).Style(s.AlignSelf(s.End), s.FontSize(14), s.TextColor(theme.TokensOf().MutedForeground))
 	}
 	if spec.trigger == "" {
-		d.form(c, key, spec, queue)
+		d.form(key, spec, queue)
 		return
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).AlignItems(ui.Center)
-	ui.Local(root, questionnaireSourceDialogMount{}, func() questionnaireSourceDialogMount {
-		return questionnaireSourceDialogMount{open: &d.open}
-	})
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center))
+	owner := new(func() questionnaireSourceDialogMount {
+		return questionnaireSourceDialogMount{open: signalField(&d.open)}
+	}())
+	ui.OnCleanup(func() { owner.Close() })
 	root.Children(func() {
-		if control.Button(c, spec.trigger, control.ButtonProps{Variant: control.Outline}).Bind(&d.opener).Clicked() {
+		control.Button(spec.trigger, control.ButtonProps{Variant: control.Outline}).Ref(&d.opener).OnClick(func() {
 			d.state = conversation.QuestionnaireState{}
-			d.open = true
-		}
+			d.item.Set(spec.questions[0].ID)
+			signalField(&d.open).Set(true)
+		})
 	})
 	question := spec.questions[min(max(0, d.state.Index), len(spec.questions)-1)]
 	title, description := question.Title, question.Description
 	if key == "create-dialog" {
 		title, description = "Plan an agent interface", "Answer three questions to shape the next prototype."
 	}
-	overlay.Dialog(c, &d.open, overlay.DialogProps{
+	overlay.Dialog(signalField(&d.open), overlay.DialogProps{
 		Title: title, Description: description, HideHeader: true, ReturnFocus: &d.opener,
-	}, func() { d.form(c, key, spec, queue) })
+		ConfigurePanel: func(panel ui.Element) {
+			if key == "dialog" {
+				panel.Label(func() string {
+					for _, question := range spec.questions {
+						if question.ID == d.item.Get() {
+							return question.Title
+						}
+					}
+					return title
+				})
+			}
+		},
+	}, func() { d.form(key, spec, queue) })
 }
 
-func (d *questionnaireSourceDraft) form(c *ui.Context, key string, spec questionnaireSourceRecipe, queue *overlay.ToasterState) {
+func (d *questionnaireSourceDraft) form(key string, spec questionnaireSourceRecipe, queue *overlay.ToasterState) {
+
 	props := conversation.QuestionnaireProps{Questions: spec.questions, Shortcuts: spec.shortcuts}
-	if key == "controlled" || key == "validation" || key == "navigation-state" {
-		props.Item = &d.item
-		props.OnItemChange = func(id string) { d.item = id }
+	if key == "controlled" || key == "validation" || key == "navigation-state" || key == "dialog" {
+		props.Item = signalField(&d.item)
+		props.OnItemChange = func(id string) { signalField(&d.item).Set(id) }
 	}
 	if key == "conditional" {
-		props.OnAnswerChange = func(string, conversation.Answer) { c.Invalidate() }
+		props.OnAnswerChange = func(id string, answer conversation.Answer) {
+			if id == "runtime" {
+				d.cloud.Set(slices.Contains(answer.Values, "cloud"))
+			}
+		}
+	}
+	if key == "shortcuts" {
+		props.ShortcutsSource = func() conversation.QuestionnaireShortcutMode {
+			return conversation.QuestionnaireShortcutMode(d.shortcut.Get())
+		}
 	}
 	if key == "resume" {
 		props.DefaultItem = "verification"
@@ -283,7 +305,7 @@ func (d *questionnaireSourceDraft) form(c *ui.Context, key string, spec question
 	}
 	props.OnSubmit = func(result map[string]conversation.Answer) {
 		if key == "dialog" {
-			d.open = false
+			signalField(&d.open).Set(false)
 		}
 		if queue == nil || spec.toast == "" {
 			return
@@ -304,43 +326,43 @@ func (d *questionnaireSourceDraft) form(c *ui.Context, key string, spec question
 			lines = append(lines, field.label+": "+value)
 		}
 		if key == "shortcuts" {
-			lines = append(lines, "Shortcuts: "+d.shortcut)
+			lines = append(lines, "Shortcuts: "+signalField(&d.shortcut).Get())
 		}
 		queue.Show(ui.Toast{Title: spec.toast, Description: strings.Join(lines, " · ")}, toastSourceOptions(false))
 	}
 	draw := func() {
-		conversation.QuestionnaireWith(c, &d.state, props, func(parts *conversation.QuestionnaireParts) {
+		conversation.QuestionnaireWith(&d.state, props, func(parts *conversation.QuestionnaireParts) {
 			if !spec.card && key != "dialog" {
 				questionnaireSourceProgressView(parts, spec.progress)
 			}
 			for _, question := range spec.questions {
 				parts.Item(question.ID, func(item *conversation.QuestionnaireItemParts) {
-					d.question(c, key, spec, parts, item, question)
+					d.question(key, spec, parts, item, question)
 				})
 			}
-			d.actions(c, key, spec, parts)
+			d.actions(key, spec, parts)
 		})
 	}
 	if spec.card {
-		display.Card(c, draw).MinWidth(0)
+		display.Card(draw).Style(s.MinWidth(0))
 	} else {
 		draw()
 	}
 }
 
-func (d *questionnaireSourceDraft) question(c *ui.Context, key string, spec questionnaireSourceRecipe, p *conversation.QuestionnaireParts, item *conversation.QuestionnaireItemParts, question conversation.Question) {
+func (d *questionnaireSourceDraft) question(key string, spec questionnaireSourceRecipe, p *conversation.QuestionnaireParts, item *conversation.QuestionnaireItemParts, question conversation.Question) {
 	if spec.card {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Start).Children(func() {
-			item.Header(func(child *ui.Context) { questionnaireSourcePrompt(item, question, false) }).Basis(0).Grow(1)
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12), s.Align(s.Start)).Children(func() {
+			item.Header(func() { questionnaireSourcePrompt(item, question, false) }).Style(s.Basis(0), s.Grow(1))
 			questionnaireSourceProgressView(p, spec.progress)
 		})
 	} else {
 		if key == "dialog" {
 			questionnaireSourceProgressView(p, spec.progress)
 		}
-		item.Header(func(child *ui.Context) { questionnaireSourcePrompt(item, question, key == "dialog") })
+		item.Header(func() { questionnaireSourcePrompt(item, question, key == "dialog") })
 	}
-	item.Choices(func(*ui.Context) {
+	item.Choices(func() {
 		for _, choice := range question.Choices {
 			item.Choice(choice.Value)
 		}
@@ -351,15 +373,15 @@ func (d *questionnaireSourceDraft) question(c *ui.Context, key string, spec ques
 	if key != "skip" || question.ID != "constraints" {
 		item.Error()
 	}
-	if key == "animated" && item.Active {
-		d.animate(c, item)
+	if key == "animated" {
+		d.animate(item)
 	}
 }
 
 func questionnaireSourcePrompt(item *conversation.QuestionnaireItemParts, question conversation.Question, dialog bool) {
 	title := item.Title(question.Title)
 	if dialog {
-		title.Role(ui.RoleHeading).Level(2).PaddingEnd(20)
+		title.Role(ui.RoleHeading).Level(2).Style(s.PaddingEnd(20))
 	}
 	if question.Description != "" {
 		item.Description(question.Description)
@@ -371,61 +393,61 @@ func questionnaireSourceProgressView(p *conversation.QuestionnaireParts, mode qu
 	case questionnaireProgressStandard:
 		p.Progress()
 	case questionnaireProgressDialog, questionnaireProgressCompact:
-		p.Progress(conversation.QuestionnaireProgressProps{Content: func(c *ui.Context, state conversation.QuestionnaireSnapshot) {
+		p.Progress(conversation.QuestionnaireProgressProps{Content: func(state conversation.QuestionnaireSnapshot) {
 			if mode == questionnaireProgressCompact {
-				ui.Text(c, fmt.Sprintf("%d / %d", state.Current, state.Total)).SingleLine()
+				ui.Textf("%d / %d", state.Current, state.Total).Style(s.SingleLine(true))
 				return
 			}
-			ui.Text(c, fmt.Sprintf("QUESTION %d OF %d", state.Current, state.Total)).FontWeight(600).TextColor(theme.TokensOf(c).Foreground)
-		}}).MinWidth(0)
+			ui.Textf("QUESTION %d OF %d", state.Current, state.Total).Style(s.FontWeight(600), s.TextColor(theme.TokensOf().Foreground))
+		}}).Style(s.MinWidth(0))
 	case questionnaireProgressSegments:
-		p.Progress(conversation.QuestionnaireProgressProps{Content: func(c *ui.Context, state conversation.QuestionnaireSnapshot) {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-				t := theme.TokensOf(c)
-				ui.Row(c).FillWidth().Gap(6).AccessHidden(true).Children(func() {
+		p.Progress(conversation.QuestionnaireProgressProps{Content: func(state conversation.QuestionnaireSnapshot) {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+				t := theme.TokensOf()
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6)).AccessHidden(true).Children(func() {
 					for index := range state.Total {
 						color := t.Muted
 						if index < state.Current {
 							color = t.Primary
 						}
-						ui.Box(c.Key(index)).Basis(0).Grow(1).Height(6).Radius(999).Background(color)
+						ui.Box().Key(index).Style(s.Basis(0), s.Grow(1), s.Height(6), s.Radius(999), s.Background(color))
 					}
 				})
-				ui.Text(c, fmt.Sprintf("Checkpoint %d of %d", state.Current, state.Total))
+				ui.Textf("Checkpoint %d of %d", state.Current, state.Total)
 			})
-		}}).FillWidth()
+		}}).Style(s.Width(s.Fill))
 	}
 }
 
-func (d *questionnaireSourceDraft) actions(c *ui.Context, key string, spec questionnaireSourceRecipe, p *conversation.QuestionnaireParts) {
-	width, _ := c.Size()
-	p.Actions(func(child *ui.Context) {
+func (d *questionnaireSourceDraft) actions(key string, spec questionnaireSourceRecipe, p *conversation.QuestionnaireParts) {
+	c := ui.Current()
+	width := c.Size().Get().Width
+	p.Actions(func() {
 		var side ui.Element
 		stacked := false
 		if key == "dialog" {
 			stacked = width < 640
-			side = control.Button(child, "Cancel", control.ButtonProps{Variant: control.Outline}).JustifySelf(ui.Start)
-			if side.Clicked() {
-				d.open = false
-				c.Invalidate()
-			}
+			side = control.Button("Cancel", control.ButtonProps{Variant: control.Outline}).Style(s.JustifySelf(s.Start))
+			side.OnClick(func() {
+				signalField(&d.open).Set(false)
+			})
 		} else if key == "resume" {
-			stacked = width < 330 || p.State.Last && width < 360
+			stacked = width < 330 || p.State().Last && width < 360
 			side = p.Reset(conversation.QuestionnaireActionProps{Label: "Reset changes"})
 		}
 		if side.Valid() {
-			side.ColumnStart(1).RowStart(1)
+			side.Style(s.ColumnStart(1), s.RowStart(1))
 			if stacked {
-				side.ColumnSpan(3).RowStart(2).FillWidth()
+				side.Style(s.ColumnSpan(3), s.RowStart(2), s.Width(s.Fill))
 				if key == "dialog" {
-					side.MinHeight(44)
+					side.Style(s.MinHeight(44))
 				}
 			}
 		}
 		if spec.previous {
 			previous := p.Previous()
 			if side.Valid() && !stacked {
-				previous.ColumnStart(2)
+				previous.Style(s.ColumnStart(2))
 			}
 		}
 		if spec.skip {
@@ -436,8 +458,8 @@ func (d *questionnaireSourceDraft) actions(c *ui.Context, key string, spec quest
 		if key == "navigation-state" {
 			secondary := control.Secondary
 			next.Variant = &secondary
-			next.Disabled = p.State.Status == conversation.QuestionnaireUnanswered
-			submit.Disabled = next.Disabled
+			next.DisabledSource = func() bool { return p.State().Status == conversation.QuestionnaireUnanswered }
+			submit.DisabledSource = next.DisabledSource
 		}
 		p.Next(next)
 		p.Submit(submit)
@@ -446,17 +468,17 @@ func (d *questionnaireSourceDraft) actions(c *ui.Context, key string, spec quest
 
 var questionnaireEntranceEase = ui.CubicBezier(.25, .1, .25, 1)
 
-func (d *questionnaireSourceDraft) animate(c *ui.Context, item *conversation.QuestionnaireItemParts) {
-	if item.Question.ID != d.animatedItem {
-		d.animatedItem = item.Question.ID
-		d.animatedStart = c.Now()
-	}
-	const duration = 300 * time.Millisecond
-	elapsed := c.Now().Sub(d.animatedStart)
-	if motion.Reduced(c) || elapsed >= duration {
+func (d *questionnaireSourceDraft) animate(item *conversation.QuestionnaireItemParts) {
+	if motion.Reduced() {
 		return
 	}
-	progress := questionnaireEntranceEase(float32(elapsed) / float32(duration))
-	item.Root.Opacity(progress).Translate(0, 8*(1-progress))
-	c.After(min(16*time.Millisecond, duration-elapsed))
+	progress := ui.NewAnimated(0, ui.Animation{Duration: 300 * time.Millisecond, Ease: questionnaireEntranceEase})
+	item.Root.Style(s.Opacity(progress.Get), s.Y(func() float32 { return 8 * (1 - progress.Get()) }))
+	ui.Watch(item.Active, func(active, _ bool) {
+		if active {
+			d.animatedItem = item.Question.ID
+			progress.Jump(0)
+			progress.Set(1)
+		}
+	})
 }

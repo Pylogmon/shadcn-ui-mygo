@@ -12,10 +12,10 @@ import (
 func TestCreatorTableSourceConfigurations(t *testing.T) {
 	const caption = "A list of your recent invoices."
 	var p tableCompositionPreviewState
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		p.view(c, nil, true)
-	}, 540, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		p.view(nil, true)
+	}, 540, 520, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Table configuration", label)
@@ -55,7 +55,7 @@ func TestCreatorTableSourceConfigurations(t *testing.T) {
 		}
 		if tc.footer {
 			totalLabel := "Total"
-			if p.recipe == "rtl" {
+			if signalField(&p.recipe).Peek() == "rtl" {
 				totalLabel = "المجموع"
 			}
 			span := routeCompositionAccess(t, r, ui.RoleCell, totalLabel)
@@ -115,23 +115,23 @@ func TestCreatorTableSourceConfigurations(t *testing.T) {
 	}
 
 	choose("Invoice Table (docs)")
-	r.SetSize(248, 520)
+	r.Resize(248, 520)
 	table := routeCompositionAccess(t, r, ui.RoleTable, caption).Bounds
 	ltr := p.scrolls["demo"]
-	r.Scroll(150, table.Y+26, 250, 0)
-	if ltr.X <= 0 || ltr.X != ltr.MaxX || ltr.Y != 0 {
-		t.Fatalf("the narrow invoice viewport did not scroll horizontally: %+v", *ltr)
+	r.Scroll(ui.Point{X: 150, Y: table.Y + 26}, ltr.MaxX()+1, 0)
+	if ltr.X() <= 0 || ltr.X() != ltr.MaxX() || ltr.Y() != 0 {
+		t.Fatalf("the narrow invoice viewport did not scroll horizontally: X=%g MaxX=%g", ltr.X(), ltr.MaxX())
 	}
 	choose("Translated Table")
 	chooseRouteComposition(t, r, "Table language", "العربية")
 	table = routeCompositionAccess(t, r, ui.RoleTable, "قائمة بفواتيرك الأخيرة.").Bounds
 	rtl := p.scrolls["rtl"]
-	r.Scroll(150, table.Y+26, -250, 0)
-	if rtl.X <= 0 || rtl.X != rtl.MaxX {
+	r.Scroll(ui.Point{X: 150, Y: table.Y + 26}, -rtl.MaxX()-1, 0)
+	if rtl.X() <= 0 || rtl.X() != rtl.MaxX() {
 		t.Fatalf("the narrow RTL table did not respond to physical left scroll: %+v", *rtl)
 	}
 	choose("Invoice Table (docs)")
-	if ltr.X != ltr.MaxX || ltr.X == 0 {
+	if ltr.X() != ltr.MaxX() || ltr.X() == 0 {
 		t.Fatal("reopening the LTR recipe lost its own scroll offset")
 	}
 }
@@ -140,21 +140,20 @@ func TestCreatorTableSourceCellControls(t *testing.T) {
 	var p tableCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native := true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		p.view(c, host, native)
-	}, 540, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	native := ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.DynamicOn(native.Get, func(on bool) { p.view(host, on) })
+	}, 540, 520, ui.TesterOptions{ReduceMotion: true})
 
 	chooseRouteComposition(t, r, "Table configuration", "Table Actions (docs)")
-	clickAction := func(role ui.Role, product string) {
+	clickAction := func(role ui.AccessRole, product string) {
 		t.Helper()
 		for _, item := range r.AccessAll() {
 			if item.Role == role && item.Name == "Open menu" && item.Description == product {
 				b := item.Bounds
-				r.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				r.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				r.Frame()
 				return
 			}
@@ -168,10 +167,10 @@ func TestCreatorTableSourceCellControls(t *testing.T) {
 	routeCompositionAccess(t, r, ui.RoleCell, "Mechanical Keyboard")
 
 	chooseRouteComposition(t, r, "Table configuration", "Create: Table with Input")
-	r.SetSize(280, 520)
+	r.Resize(280, 520)
 	table := routeCompositionAccess(t, r, ui.RoleTable, "Product quantities").Bounds
-	r.Scroll(160, table.Y+26, 250, 0)
-	if p.scrolls["create-input"].X <= 0 {
+	r.Scroll(ui.Point{X: 160, Y: table.Y + 26}, 250, 0)
+	if p.scrolls["create-input"].X() <= 0 {
 		t.Fatal("quantity table did not overflow at 280 DIPs")
 	}
 	const quantity = "Quantity · Mechanical Keyboard"
@@ -183,22 +182,22 @@ func TestCreatorTableSourceCellControls(t *testing.T) {
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("7")
 	r.Key(0, ui.KeyUp)
-	if p.quantities != [3]float64{1, 8, 1} {
+	if ([3]float64{signalField(&p.quantities[0]).Peek(), signalField(&p.quantities[1]).Peek(), signalField(&p.quantities[2]).Peek()}) != [3]float64{1, 8, 1} {
 		t.Fatalf("updating one row affected the quantity fixtures: %v", p.quantities)
 	}
 	clickRouteComposition(t, r, ui.RoleTextField, "Quantity · USB-C Hub")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Key(0, ui.KeyBackspace)
-	if p.empty != [3]bool{false, false, true} {
+	if ([3]bool{signalField(&p.empty[0]).Peek(), signalField(&p.empty[1]).Peek(), signalField(&p.empty[2]).Peek()}) != [3]bool{false, false, true} {
 		t.Fatalf("clearing a row did not preserve independent empty state: %v", p.empty)
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyDown)
-	if p.empty[2] || p.quantities[2] != 0 {
+	if signalField(&p.empty[2]).Peek() || signalField(&p.quantities[2]).Peek() != 0 {
 		t.Fatalf("numeric arrow keys exceeded the source minimum: empty=%t value=%g", p.empty[2], p.quantities[2])
 	}
 
-	r.SetSize(540, 520)
+	r.Resize(540, 520)
 	chooseRouteComposition(t, r, "Table configuration", "Create: Table with Select")
 	const design = "Assignee · Design homepage"
 	const api = "Assignee · Implement API"
@@ -206,40 +205,46 @@ func TestCreatorTableSourceCellControls(t *testing.T) {
 		t.Fatalf("design assignee default=%q", got)
 	}
 	chooseRouteComposition(t, r, design, "David Kim")
-	if p.assignees[0].Value.Value != "david" || p.assignees[1].Value.Value != "marcus" {
+	if signalField(&p.assignees[0]).Peek().Value.Value != "david" || signalField(&p.assignees[1]).Peek().Value.Value != "marcus" {
 		t.Fatalf("native select did not update a single assignee: %+v", p.assignees)
 	}
 
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, api)
-	if len(backend.surfaces) != 1 || !p.assignees[1].Open {
+	if len(backend.surfaces) != 1 || !signalField(&p.assignees[1]).Peek().Open {
 		t.Fatal("a real hosted listbox did not open from the assignee cell")
 	}
 	selectMenu := backend.surfaces[0]
-	current := routeCompositionAccess(t, selectMenu.tester, ui.RoleOption, "Marc Rodriguez")
+	current := routeCompositionAccess(t, selectMenu.tester, ui.RoleListItem, "Marc Rodriguez")
 	if !current.Selected || !current.Focused {
 		t.Fatalf("the source default was not selected and focused: %+v", current)
 	}
-	clickRouteComposition(t, selectMenu.tester, ui.RoleOption, "Emily Watson")
+	clickRouteComposition(t, selectMenu.tester, ui.RoleListItem, "Emily Watson")
 	r.Frame()
-	if !selectMenu.didClose || !r.Focused(api) || p.assignees[1].Value.Value != "emily" {
+	if !selectMenu.didClose || !r.Focused(api) || signalField(&p.assignees[1]).Peek().Value.Value != "emily" {
 		t.Fatalf("assignee choice did not close, update or restore focus: %+v", p.assignees[1])
 	}
 
 	clickRouteComposition(t, r, ui.RoleComboBox, "Table configuration")
 	configMenu := backend.surfaces[len(backend.surfaces)-1]
-	clickRouteComposition(t, configMenu.tester, ui.RoleOption, "Create: Table with Actions")
+	configMenu.tester.Key(0, ui.KeyEnd)
+	configMenu.tester.Key(0, ui.KeyUp)
+	configMenu.tester.Key(0, ui.KeyUp)
+	configMenu.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	r.SetSize(248, 520)
+	if p.recipe.Peek() != "create-actions" || !configMenu.didClose {
+		t.Fatalf("the popup keyboard choice did not update the table configuration: recipe=%q closed=%t", p.recipe.Peek(), configMenu.didClose)
+	}
+	r.Resize(248, 520)
 	table = routeCompositionAccess(t, r, ui.RoleTable, "Product actions").Bounds
-	r.Scroll(150, table.Y+26, 250, 0)
-	if p.scrolls["create-actions"].X <= 0 {
+	r.Scroll(ui.Point{X: 150, Y: table.Y + 26}, 250, 0)
+	if p.scrolls["create-actions"].X() <= 0 {
 		t.Fatal("the source action column did not require horizontal scrolling")
 	}
 	clickAction(ui.RoleButton, "USB-C Hub")
 	actionsMenu := backend.surfaces[len(backend.surfaces)-1]
-	if !p.createActions[2].Open || actionsMenu.spec.Placement != mygo.PlacementBottomEnd {
+	if !signalField(&p.createActions[2].Open).Peek() || actionsMenu.spec.Placement != mygo.PlacementBottomEnd {
 		t.Fatalf("the correct row did not open a menu at its end: %+v", actionsMenu.spec)
 	}
 	for _, label := range []string{"Edit", "Duplicate", "Delete"} {
@@ -247,13 +252,13 @@ func TestCreatorTableSourceCellControls(t *testing.T) {
 	}
 	clickRouteComposition(t, actionsMenu.tester, ui.RoleMenuItem, "Duplicate")
 	r.Frame()
-	if !actionsMenu.didClose || p.createActions[2].Open {
+	if !actionsMenu.didClose || signalField(&p.createActions[2].Open).Peek() {
 		t.Fatal("row action did not close after choosing an item")
 	}
 	routeCompositionAccess(t, r, ui.RoleCell, "USB-C Hub")
 
-	native = true
-	r.SetSize(540, 520)
+	native.Set(true)
+	r.Resize(540, 520)
 	chooseRouteComposition(t, r, "Table configuration", "Create: Table with Input")
 	if got := routeCompositionAccess(t, r, ui.RoleTextField, quantity).Value; got != "8" {
 		t.Fatalf("returning to the input recipe lost its row draft: %s", got)

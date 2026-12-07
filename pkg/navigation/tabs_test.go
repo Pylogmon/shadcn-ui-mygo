@@ -5,87 +5,86 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func tabView(selected *int, p *TabsProps) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			Tabs(c, selected, *p, func(i int) { ui.Text(c, p.Items[i].Label+" content") })
-			ui.Button(c, "After tabs")
+func tabView(selected *ui.Signal[int], p *TabsProps) func() {
+	return func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(16)).Children(func() {
+			Tabs(selected, *p, func(i int) { ui.Text(p.Items[i].Label + " content") })
+			ui.Button("After tabs")
 		})
 	}
 }
 
-func TestTabsKeyboardQueuesChoicesInNativeFocusOrder(t *testing.T) {
-	press := func(key ui.Key) ui.InputEvent { return ui.InputEvent{Kind: ui.InputKeyDown, Key: key} }
+func TestTabsKeyboardFollowsNativeFocusOrder(t *testing.T) {
 	for _, manual := range []bool{false, true} {
-		s := tabsNavigation{enabled: []uint64{1, 3, 4}}
-		if s.key(press(ui.KeyRight), 1, ui.KeyLeft, ui.KeyRight, manual, true) {
-			t.Fatal("navigation consumed a key that should move native focus")
-		}
-		if !s.key(press(ui.KeyEnter), 3, ui.KeyLeft, ui.KeyRight, manual, true) {
-			t.Fatal("batched Enter did not use the newly focused tab")
-		}
-		repeat := press(ui.KeyEnter)
-		repeat.Repeat = true
-		s.key(repeat, 3, ui.KeyLeft, ui.KeyRight, manual, true)
-		if s.key(press(ui.KeyRight), 3, ui.KeyLeft, ui.KeyRight, manual, true) {
-			t.Fatal("second movement did not reach the native focus group")
-		}
-		if !s.key(press(ui.KeyRight), 4, ui.KeyLeft, ui.KeyRight, manual, true) {
-			t.Fatal("NoLoop did not stop focus at the last enabled tab")
-		}
-		want := []uint64{3, 3, 4}
+		selected := ui.NewSignal(0)
+		p := TabsProps{Manual: manual, NoLoop: true, Items: []TabItem{{Label: "First"}, {Label: "Unavailable", Disabled: true}, {Label: "Third"}, {Label: "Last"}}}
+		r := ui.NewTester(tabView(selected, &p), 480, 250)
+		r.Key(0, ui.KeyTab)
+		r.Key(0, ui.KeyRight)
+		want := 2
 		if manual {
-			want = []uint64{3}
+			want = 0
 		}
-		if !slices.Equal(s.choices, want) {
-			t.Fatalf("manual=%t choices=%v want %v", manual, s.choices, want)
+		if selected.Peek() != want || !r.Focused("Third") {
+			t.Fatalf("manual=%v selection=%d, focus=%v", manual, selected.Peek(), r.Focused("Third"))
 		}
-	}
-	s := tabsNavigation{enabled: []uint64{1, 3}}
-	s.key(press(ui.KeyRight), 1, ui.KeyLeft, ui.KeyRight, false, false)
-	s.confirmFocus(2) // A surrounding focus group moved to one of its own controls.
-	if len(s.choices) != 0 {
-		t.Fatalf("focus outside the tab list selected a tab: %v", s.choices)
+		r.Key(0, ui.KeyEnter)
+		if selected.Peek() != 2 {
+			t.Fatal("Enter did not activate the focused tab")
+		}
+		r.Key(0, ui.KeyRight)
+		r.Key(0, ui.KeyRight)
+		if !r.Focused("Last") {
+			t.Fatal("keyboard loop moved past the last tab")
+		}
+		if manual && selected.Peek() != 2 || !manual && selected.Peek() != 3 {
+			t.Fatalf("manual=%v final selection=%d", manual, selected.Peek())
+		}
 	}
 }
 
-func TestTabsKeyboardRevalidatesStableTargetsAfterReorderAndDisable(t *testing.T) {
-	keys := tabsNavigation{}
-	var chosen []string
-	order := []string{"a", "b", "c", "d"}
-	disabled := ""
-	r := ui.NewTester(func(c *ui.Context) {
-		tabs := make([]ui.Element, 0, len(order))
-		for _, key := range order {
-			tabs = append(tabs, ui.ButtonBase(c.Key(key)).Label(key).Disabled(key == disabled))
-		}
-		keys.finish(tabs, func(i int) { chosen = append(chosen, order[i]) })
+func TestTabsKeyboardUsesCurrentOrderAndSkipsDisabled(t *testing.T) {
+	selected := ui.NewSignal(0)
+	changed := ui.NewSignal(false)
+	items := []TabItem{{Key: "a", Label: "A"}, {Key: "b", Label: "B"}, {Key: "c", Label: "C"}, {Key: "d", Label: "D"}}
+	r := ui.NewTester(func() {
+		ui.DynamicOn(changed.Get, func(reordered bool) {
+			current := items
+			if reordered {
+				current = []TabItem{{Key: "c", Label: "C", Disabled: true}, items[1], items[0]}
+			}
+			Tabs(selected, TabsProps{Items: current}, nil)
+		})
 	}, 480, 250)
-	keys.choices = append(keys.choices, keys.enabled[1], keys.enabled[2], keys.enabled[3])
-	order = []string{"c", "b", "a"}
-	disabled = "c"
+	changed.Set(true)
 	r.Frame()
-	if !slices.Equal(chosen, []string{"b"}) || len(keys.choices) != 0 || r.FramePending() {
-		t.Fatalf("queued choices followed an old index, disabled or removed tab: %v", chosen)
+	r.Key(0, ui.KeyTab)
+	if selected.Peek() != 1 || !r.Focused("B") || r.HasText("D") {
+		t.Fatal("selection or focus used the old tab order")
+	}
+	r.Key(0, ui.KeyRight)
+	if selected.Peek() != 2 || !r.Focused("A") {
+		t.Fatal("navigation did not follow current order")
 	}
 }
 
 func TestTabsManualActivationAndPanelRelationships(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	p := TabsProps{Label: "Settings", Manual: true, Items: []TabItem{{Label: "Account"}, {Label: "Unavailable", Disabled: true}, {Label: "Security"}}}
-	r := ui.NewTester(tabView(&selected, &p), 520, 250)
+	r := ui.NewTester(tabView(selected, &p), 520, 250)
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyRight)
-	if selected != 0 || !r.Focused("Security") || !r.HasText("Account content") {
-		t.Fatalf("manual arrow selected=%d focus=%v texts=%v", selected, r.Focused("Security"), r.Texts())
+	if selected.Peek() != 0 || !r.Focused("Security") || !r.HasText("Account content") {
+		t.Fatalf("manual arrow selected=%d focus=%v texts=%v", selected.Peek(), r.Focused("Security"), r.Texts())
 	}
 	r.Key(0, ui.KeyEnter)
-	if selected != 2 || !r.HasText("Security content") {
+	if selected.Peek() != 2 || !r.HasText("Security content") {
 		t.Fatal("Enter did not activate manual tab")
 	}
 	tab, ok := r.AccessByRole(ui.RoleTab, "Security")
@@ -106,36 +105,37 @@ func TestTabsManualActivationAndPanelRelationships(t *testing.T) {
 	}
 }
 func TestTabsOrientationNoLoopAndRTL(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	p := TabsProps{NoLoop: true, Items: []TabItem{{Label: "First"}, {Label: "Second"}, {Label: "Third"}}}
-	r := ui.NewTester(tabView(&selected, &p), 520, 250)
+	r := ui.NewTester(tabView(selected, &p), 520, 250)
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyUp)
-	if selected != 0 {
+	if selected.Peek() != 0 {
 		t.Fatal("horizontal tabs used Up")
 	}
 	r.Key(0, ui.KeyLeft)
-	if selected != 0 || !r.Focused("First") {
+	if selected.Peek() != 0 || !r.Focused("First") {
 		t.Fatal("NoLoop wrapped backward")
 	}
 	r.Key(0, ui.KeyEnd)
 	r.Key(0, ui.KeyRight)
-	if selected != 2 || !r.Focused("Third") {
+	if selected.Peek() != 2 || !r.Focused("Third") {
 		t.Fatal("NoLoop wrapped forward")
 	}
 	r.SetDirection(ui.RightToLeft)
 	r.Key(0, ui.KeyRight)
-	if selected != 1 {
-		t.Fatalf("RTL right chose %d", selected)
+	if selected.Peek() != 1 {
+		t.Fatalf("RTL right chose %d", selected.Peek())
 	}
 	p.Vertical = true
-	r.Frame()
+	r = ui.NewTester(tabView(selected, &p), 520, 250)
+	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyLeft)
-	if selected != 1 {
+	if selected.Peek() != 1 {
 		t.Fatal("vertical tabs used Left")
 	}
 	r.Key(0, ui.KeyDown)
-	if selected != 2 {
+	if selected.Peek() != 2 {
 		t.Fatal("vertical Down did not choose next tab")
 	}
 	list, _ := r.AccessByRole(ui.RoleTabList, "")
@@ -144,37 +144,44 @@ func TestTabsOrientationNoLoopAndRTL(t *testing.T) {
 	}
 }
 func TestTabsNormalizeDisabledRemovedAndEmpty(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	p := TabsProps{Items: []TabItem{{Key: "a", Label: "First", Disabled: true}, {Key: "b", Label: "Second"}}}
-	r := ui.NewTester(tabView(&selected, &p), 520, 250)
-	if selected != 1 || !r.HasText("Second content") {
+	itemCount := ui.NewSignal(len(p.Items))
+	r := ui.NewTester(func() {
+		ui.DynamicOn(itemCount.Get, func(count int) {
+			props := p
+			props.Items = props.Items[:count]
+			Tabs(selected, props, func(i int) { ui.Text(props.Items[i].Label + " content") })
+		})
+	}, 520, 250)
+	if selected.Peek() != 1 || !r.HasText("Second content") {
 		t.Fatal("disabled selection was not normalized")
 	}
-	p.Items = p.Items[:1]
+	itemCount.Set(1)
 	r.Frame()
-	if selected != -1 {
-		t.Fatalf("all disabled kept selection %d", selected)
+	if selected.Peek() != -1 {
+		t.Fatalf("all disabled kept selection %d", selected.Peek())
 	}
-	p.Items = nil
+	itemCount.Set(0)
 	r.Frame()
-	if selected != -1 {
+	if selected.Peek() != -1 {
 		t.Fatal("empty selection not -1")
 	}
 }
 func TestTabsIndicatorAnimationAndReducedMotion(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
 		t.Run(map[bool]string{false: "animated", true: "reduced"}[reduce], func(t *testing.T) {
-			selected := 0
+			selected := ui.NewSignal(0)
 			p := TabsProps{Variant: TabsLine, Items: []TabItem{{Label: "First"}, {Label: "Second"}}}
-			r := ui.NewTesterWith(tabView(&selected, &p), 520, 250, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
+			r := ui.NewTesterWith(tabView(selected, &p), 520, 250, ui.TesterOptions{ReduceMotion: reduce})
 			if err := r.Click("Second"); err != nil {
 				t.Fatal(err)
 			}
-			if !reduce && !r.FramePending() {
+			if !reduce && !r.FrameRequested() {
 				t.Fatal("indicator transition did not schedule frames")
 			}
 			r.Advance(400 * time.Millisecond)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("indicator did not settle")
 			}
 		})

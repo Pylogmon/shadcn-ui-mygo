@@ -2,28 +2,17 @@ package display
 
 import "github.com/egoist/mygo/ui"
 
-// ResizablePanelGroupParts is valid during the build that returned it.
-// Resize, ResizeDIPs, Collapse and Expand report whether they queued a
-// request. The next build applies requests to the current layout.
+// ResizablePanelGroupParts exposes pane measurements and commands while mounted.
 type ResizablePanelGroupParts struct {
-	Root     ui.Element
-	state    *panelGroupState
-	layout   *ResizableLayout
-	panels   []resizablePanelPart
-	vertical bool
-	valid    bool
+	Root    ui.Element
+	panel   func(string) (ResizablePanelState, bool)
+	command func(panelCommand) bool
 }
 
 // ResizablePanelState describes a pane's measured size and collapse state.
 type ResizablePanelState struct {
 	Size      ResizablePanelSize
 	Collapsed bool
-}
-
-type resizablePanelPart struct {
-	id   string
-	pane ui.Element
-	ResizablePanelState
 }
 
 type panelCommandKind uint8
@@ -42,59 +31,41 @@ type panelCommand struct {
 
 // Panel returns the pane's accepted percentage and last native measurement.
 func (p ResizablePanelGroupParts) Panel(id string) (ResizablePanelState, bool) {
-	if !p.Root.Valid() || !p.valid {
+	if p.panel == nil {
 		return ResizablePanelState{}, false
 	}
-	for _, part := range p.panels {
-		if part.id == id {
-			result := part.ResizablePanelState
-			result.Size.DIPs = panelAxisLength(part.pane.LayoutBounds(), p.vertical)
-			return result, true
-		}
-	}
-	return ResizablePanelState{}, false
+	return p.panel(id)
 }
 
 // Resize requests a percentage of the available length along the resize axis.
-func (p ResizablePanelGroupParts) Resize(c *ui.Context, id string, percentage float64) bool {
-	return p.request(c, panelCommand{id: id, kind: panelResizeLength, length: panelLength{value: percentage, unit: "%"}})
+func (p ResizablePanelGroupParts) Resize(id string, percentage float64) bool {
+	return p.request(panelCommand{id: id, kind: panelResizeLength, length: panelLength{value: percentage, unit: "%"}})
 }
 
 // ResizeDIPs requests a native layout length along the resize axis.
-func (p ResizablePanelGroupParts) ResizeDIPs(c *ui.Context, id string, size float32) bool {
-	return p.request(c, panelCommand{id: id, kind: panelResizeLength, length: panelLength{value: float64(size), unit: "dip"}})
+func (p ResizablePanelGroupParts) ResizeDIPs(id string, size float32) bool {
+	return p.request(panelCommand{id: id, kind: panelResizeLength, length: panelLength{value: float64(size), unit: "dip"}})
 }
 
 // ResizeLength requests any of the units supported by ResizablePanelSizes.
-func (p ResizablePanelGroupParts) ResizeLength(c *ui.Context, id string, size ResizableLength) bool {
+func (p ResizablePanelGroupParts) ResizeLength(id string, size ResizableLength) bool {
 	length, ok := parsePanelLength(size)
-	return ok && p.request(c, panelCommand{id: id, kind: panelResizeLength, length: length})
+	return ok && p.request(panelCommand{id: id, kind: panelResizeLength, length: length})
 }
 
 // Collapse requests the pane's collapsed size if it is collapsible.
-func (p ResizablePanelGroupParts) Collapse(c *ui.Context, id string) bool {
-	return p.request(c, panelCommand{id: id, kind: panelCollapse})
+func (p ResizablePanelGroupParts) Collapse(id string) bool {
+	return p.request(panelCommand{id: id, kind: panelCollapse})
 }
 
 // Expand requests the last expanded size, or the minimum for a pane that
 // started collapsed.
-func (p ResizablePanelGroupParts) Expand(c *ui.Context, id string) bool {
-	return p.request(c, panelCommand{id: id, kind: panelExpand})
+func (p ResizablePanelGroupParts) Expand(id string) bool {
+	return p.request(panelCommand{id: id, kind: panelExpand})
 }
 
-func (p ResizablePanelGroupParts) request(c *ui.Context, command panelCommand) bool {
-	if !p.Root.Valid() || !c.Valid() || !p.valid || len(p.panels) < 2 || !panelFinite(command.length.value) {
-		return false
-	}
-	for _, part := range p.panels {
-		if part.id == command.id {
-			p.state.commandBinding = p.layout
-			p.state.commands = append(p.state.commands, command)
-			c.Invalidate()
-			return true
-		}
-	}
-	return false
+func (p ResizablePanelGroupParts) request(command panelCommand) bool {
+	return p.command != nil && p.command(command)
 }
 
 func panelCommandTarget(command panelCommand, limit panelLimit, current, previous float64, lengths panelLengthMetrics) float64 {

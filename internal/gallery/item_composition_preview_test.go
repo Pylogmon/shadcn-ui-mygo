@@ -8,17 +8,18 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func itemReveal(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func itemReveal(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	for range 8 {
 		a, found := r.AccessByRole(role, label)
-		if role == ui.RoleAuto {
-			a, found = r.Access(label)
+		if role == ui.RoleNone {
+			a, found = r.AccessNamed(label)
 		}
 		v, viewport := r.AccessByRole(ui.RoleRegion, "Item workspace")
 		if !found || !viewport {
@@ -31,15 +32,15 @@ func itemReveal(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.Acces
 		if b.Y >= v.Bounds.Y && b.Y+b.H <= v.Bounds.Y+v.Bounds.H {
 			return a
 		}
-		r.Scroll(v.Bounds.X+v.Bounds.W-8, v.Bounds.Y+v.Bounds.H/2, 0, b.Y+b.H/2-v.Bounds.Y-v.Bounds.H/2)
+		r.Scroll(ui.Point{X: v.Bounds.X + v.Bounds.W - 8, Y: v.Bounds.Y + v.Bounds.H/2}, 0, b.Y+b.H/2-v.Bounds.Y-v.Bounds.H/2)
 	}
 	t.Fatalf("could not reveal item control %s", label)
 	return ui.AccessInfo{}
 }
-func itemClick(t *testing.T, r *ui.Tester, role ui.Role, label string) {
+func itemClick(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) {
 	t.Helper()
 	a := itemReveal(t, r, role, label)
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
 }
 func itemSnapshot(t *testing.T, r *ui.Tester, name string) {
@@ -68,31 +69,27 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 	p := &itemCompositionPreviewState{}
 	backend := &creatorPopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave item examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show item examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(func() s.Color { return tokens().Background }), s.TextColor(func() s.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Leave item examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show item examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label("Item workspace").Children(func() {
-				ui.Column(c).FillWidth().MinWidth(0).Gap(20).Children(func() {
-					if visible {
-						p.view(c, host, native)
-					} else {
-						ui.Text(c, "Another application page")
-					}
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Role(ui.RoleRegion).Label("Item workspace").Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
+					ui.Show(visible.Get, func() { p.view(host, native.Peek()) })
 				})
 			})
 		})
-	}, 620, 1120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 1120, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		itemClick(t, r, ui.RoleMenuButton, "Item configuration")
@@ -104,24 +101,24 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 	clickTrailingVisual := func(label string, padding float32) {
 		t.Helper()
 		a := itemReveal(t, r, ui.RoleListItem, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W-padding-8, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W - padding - 8, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
-	if p.recipe != "demo" || p.popupError != "" {
+	if signalField(&p.recipe).Peek() != "demo" || p.popupError != "" {
 		t.Fatal("initial source recipe or quiet closed selector missing")
 	}
 	itemClick(t, r, ui.RoleButton, "Run basic item action")
-	if p.action != "Local item action: Basic Item" {
+	if p.action.Peek() != "Local item action: Basic Item" {
 		t.Fatal("independent source action was inert")
 	}
 	clickTrailingVisual("Your profile has been verified.", 12)
-	if p.action != "Local item link: Your profile has been verified." {
+	if p.action.Peek() != "Local item link: Your profile has been verified." {
 		t.Error("verified source link did not include its trailing decorative icon")
 	}
 	choose("Native item links")
 	for _, label := range []string{"Visit our documentation", "External resource"} {
 		clickTrailingVisual(label, 16)
-		if p.action != "Local item link: "+label {
+		if p.action.Peek() != "Local item link: "+label {
 			t.Errorf("source link %s did not include its trailing decorative icon", label)
 		}
 	}
@@ -131,7 +128,7 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 			continue
 		}
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.popupError != "" {
 			t.Fatalf("source recipe %s did not build", recipe.Value)
 		}
 		if recipe.Value != "header" {
@@ -142,21 +139,21 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 	}
 	choose("Create: Default")
 	itemClick(t, r, ui.RoleButton, "Action for Title + Description + Button")
-	if p.action != "Local item action: Title + Description + Button" {
+	if p.action.Peek() != "Local item action: Title + Description + Button" {
 		t.Fatal("compound trailing action was inert")
 	}
 	itemClick(t, r, ui.RoleButton, "Confirm multiple actions")
-	if p.action != "Local item action: Confirm multiple actions" {
+	if p.action.Peek() != "Local item action: Confirm multiple actions" {
 		t.Fatal("second action target did not activate independently")
 	}
 	itemSnapshot(t, r, "item-create-actions-light")
 	choose("Create: Outline links")
 	itemClick(t, r, ui.RoleLink, "With Actions (Link)")
-	if p.action != "Local item link: With Actions (Link)" {
+	if p.action.Peek() != "Local item link: With Actions (Link)" {
 		t.Fatal("native composed link did not activate")
 	}
 	itemClick(t, r, ui.RoleButton, "Share linked item")
-	if p.action != "Local item action: Share linked item" {
+	if p.action.Peek() != "Local item action: Share linked item" {
 		t.Fatal("Share also dispatched the primary link")
 	}
 	choose("Music with cover images")
@@ -167,7 +164,7 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatal("source track list positions, album or duration semantics missing")
 		}
 		itemClick(t, r, ui.RoleLink, song.title)
-		if p.action != "Local item link: "+song.title {
+		if p.action.Peek() != "Local item link: "+song.title {
 			t.Fatal("track native link is inert")
 		}
 	}
@@ -193,12 +190,12 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 	if _, found := r.AccessByRole(ui.RoleImage, "@shadcn"); found {
 		t.Fatal("sm:hidden source avatar was visible below640")
 	}
-	r.SetSize(640, 1120)
+	r.Resize(640, 1120)
 	if _, found := r.AccessByRole(ui.RoleImage, "@shadcn"); !found {
 		t.Fatal("source avatar did not appear at640")
 	}
 	itemClick(t, r, ui.RoleButton, "Invite Evil Rabbit")
-	if p.action != "Local item action: Invite Evil Rabbit" {
+	if p.action.Peek() != "Local item action: Invite Evil Rabbit" {
 		t.Fatal("avatar trailing action was inert")
 	}
 	choose("Model image headers")
@@ -215,12 +212,13 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.selectedPerson != "maxleiter" || p.action != "Local person selection: maxleiter" {
+	if p.selectedPerson != "maxleiter" || p.action.Peek() != "Local person selection: maxleiter" {
 		t.Fatal("system text menu did not return selected person")
 	}
-	dark, native = true, false
+	dark.Set(true)
+	native.Set(false)
 	r.Frame()
-	itemClick(t, r, ui.RoleAuto, "Select item person")
+	itemClick(t, r, ui.RoleNone, "Select item person")
 	if len(backend.surfaces) == 0 {
 		t.Fatal("styled people menu did not use independent Flyout")
 	}
@@ -245,12 +243,12 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 	if !found {
 		t.Fatal("the rich menu target omitted the source name or email")
 	}
-	child.tester.ClickAt(menuItem.Bounds.X+menuItem.Bounds.W/2, menuItem.Bounds.Y+menuItem.Bounds.H/2)
+	child.tester.ClickAt(ui.Point{X: menuItem.Bounds.X + menuItem.Bounds.W/2, Y: menuItem.Bounds.Y + menuItem.Bounds.H/2})
 	r.Frame()
 	if p.selectedPerson != "evilrabbit" || p.popupError != "" {
 		t.Fatal("styled rich menu did not return current item")
 	}
-	native = true
+	native.Set(true)
 	r.Frame()
 	choose("Translated RTL items")
 	itemClick(t, r, ui.RoleMenuButton, "Item language")
@@ -258,9 +256,9 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	r.SetSize(420, 1120)
+	r.Resize(420, 1120)
 	itemClick(t, r, ui.RoleButton, "פעולה")
-	if p.action != "Local item action: פריט בסיסי" {
+	if p.action.Peek() != "Local item action: פריט בסיסי" {
 		t.Fatal("translated action did not preserve its native language")
 	}
 	itemSnapshot(t, r, "item-rtl-hebrew-dark")
@@ -275,7 +273,7 @@ func TestItemCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.recipe != "rtl" || p.language != "he" || p.selectedPerson != "evilrabbit" {
+	if signalField(&p.recipe).Peek() != "rtl" || signalField(&p.language).Peek() != "he" || p.selectedPerson != "evilrabbit" {
 		t.Fatal("page navigation lost independent Item application state")
 	}
 }

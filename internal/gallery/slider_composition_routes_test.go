@@ -20,7 +20,7 @@ func TestCreatorSliderCompositionSearchChangeAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("search %q reached %q", query, s.Page)
 		}
 	}
@@ -36,26 +36,30 @@ func TestCreatorSliderCompositionSearchChangeAndPageReturn(t *testing.T) {
 	oldSlider := s.Slider
 	navigate("Slider", "controls")
 	a := thumb()
-	if s.sliderCompositions.drafts["demo"].values[0] != 75 {
+	if signalField(&s.sliderCompositions.drafts["demo"].values).Peek()[0] != 75 {
 		t.Fatal("the source Slider default was lost")
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
-	before, count := s.sliderCompositions.drafts["demo"].values[0], s.sliderCompositions.drafts["demo"].changes
+	before, count := signalField(&s.sliderCompositions.drafts["demo"].values).Peek()[0], s.sliderCompositions.drafts["demo"].changes
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	value := s.sliderCompositions.drafts["demo"].values[0]
+	value := signalField(&s.sliderCompositions.drafts["demo"].values).Peek()[0]
 	if value != before-1 || s.sliderCompositions.drafts["demo"].changes != count+1 {
 		t.Fatal("the real source Slider failed one RTL keyboard step")
 	}
-	s.Config.Style = theme.StyleLuma
+	preset := s.Config
+	preset.Style = theme.StyleLuma
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	if a := thumb(); a.Bounds.W != 24 || a.Bounds.H != 16 || !a.Focused || a.Now != value {
 		t.Fatalf("switching to Luma changed the active slider's focus or value: %+v", a)
 	}
 	navigate("Badge", "content")
 	navigate("Slider", "controls")
-	if a := thumb(); a.Bounds.W != 24 || s.sliderCompositions.recipe != "demo" || s.sliderCompositions.drafts["demo"].values[0] != value || s.sliderCompositions.drafts["demo"].changes != count+1 || s.Slider != oldSlider {
+	if a := thumb(); a.Bounds.W != 24 || signalField(&s.sliderCompositions.recipe).Peek() != "demo" || signalField(&s.sliderCompositions.drafts["demo"].values).Peek()[0] != value || s.sliderCompositions.drafts["demo"].changes != count+1 || signalField(&s.Slider).Peek() != oldSlider.Peek() {
 		t.Fatal("Slider page return lost the style or value, or changed the original Volume")
 	}
 }

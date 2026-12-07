@@ -6,28 +6,30 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestButtonStylesPaintScopedCornersAndKeepNativeLabels(t *testing.T) {
-	background := ui.RGB(255, 255, 255)
-	primary := ui.RGB(30, 90, 180)
-	r := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(background)
-		ui.Row(c).Padding(20).Gap(10).Children(func() {
+	background := s.RGB(255, 255, 255)
+	primary := s.RGB(30, 90, 180)
+	r := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(background))
+		ui.Row().Style(s.Padding(20), s.Gap(10)).Children(func() {
 			for _, style := range []theme.ButtonStyle{theme.ButtonMaia, theme.ButtonLyra, theme.ButtonSera} {
 				tokens := theme.Light()
 				tokens.ButtonStyle, tokens.Primary = style, primary
-				theme.Scope(c.Key(style), tokens).Children(func() {
-					Button(c, string(style), ButtonProps{Size: Icon})
+				theme.Scope(tokens).Key(style).Children(func() {
+					Button(string(style), ButtonProps{Size: Icon})
 				})
 			}
 		})
 	}, 340, 100)
 	for _, tc := range []struct {
 		label string
-		color ui.Color
+		color s.Color
 	}{{"maia", background}, {"lyra", primary}, {"sera", primary}} {
 		b, ok := r.AccessByRole(ui.RoleButton, tc.label)
 		if !ok {
@@ -55,13 +57,13 @@ func TestButtonStylesPaintDarkOutlineHover(t *testing.T) {
 	} {
 		t.Run(string(tc.style), func(t *testing.T) {
 			tokens := theme.Dark()
-			tokens.Input = ui.RGB(120, 140, 180)
+			tokens.Input = s.RGB(120, 140, 180)
 			tokens.ButtonStyle = tc.style
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
-					Button(c, "", ButtonProps{Size: Icon, Variant: Outline, Label: "Outline"})
+			r := ui.NewTesterWith(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+					Button("", ButtonProps{Size: Icon, Variant: Outline, Label: "Outline"})
 				})
-			}, 200, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 200, 100, ui.TesterOptions{ReduceMotion: true})
 			a, ok := r.AccessByRole(ui.RoleButton, "Outline")
 			if !ok {
 				t.Fatal("missing native Outline button")
@@ -76,7 +78,7 @@ func TestButtonStylesPaintDarkOutlineHover(t *testing.T) {
 				}
 			}
 			check(tc.quiet)
-			r.Move(x, y)
+			r.MoveTo(ui.Point{X: x, Y: y})
 			check(tc.hover)
 		})
 	}

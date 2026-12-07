@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func loadingAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func loadingAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	item, ok := r.AccessByRole(role, label)
 	if !ok {
@@ -20,10 +21,10 @@ func loadingAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.Ac
 	return item
 }
 
-func clickLoadingAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) {
+func clickLoadingAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) {
 	t.Helper()
 	bounds := loadingAccess(t, r, role, label).Bounds
-	r.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+	r.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 	r.Frame()
 }
 
@@ -38,10 +39,10 @@ func chooseLoadingMenu(t *testing.T, r *ui.Tester, label, value string) {
 
 func TestCreatorSpinnerSourceWorkflow(t *testing.T) {
 	var p spinnerCompositionPreviewState
-	static := false
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() { p.view(c, nil, true, &static) })
+	static := ui.NewSignal(false)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() { p.view(nil, true, static) })
 	}, 500, 650)
 	choose := func(label string) {
 		t.Helper()
@@ -53,12 +54,12 @@ func TestCreatorSpinnerSourceWorkflow(t *testing.T) {
 	}
 	clickLoadingAccess(t, r, ui.RoleSwitch, "Pause source spinner animations")
 	r.Advance(2 * time.Second)
-	if !static || r.FramePending() {
+	if !static.Get() || r.FrameRequested() {
 		t.Fatal("pause did not stop the running spinner")
 	}
 	for _, recipe := range spinnerCompositionRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source config %q produced %q", recipe.Label, p.recipe)
 		}
 	}
@@ -85,7 +86,7 @@ func TestCreatorSpinnerSourceWorkflow(t *testing.T) {
 	}
 	clickLoadingAccess(t, r, ui.RoleButton, "Loading...")
 	icon := loadingAccess(t, r, ui.RoleButton, "Loading...")
-	if !icon.Disabled || !icon.Busy || icon.Bounds.W != icon.Bounds.H || p.actions[p.recipe] != "Submit requested" {
+	if !icon.Disabled || !icon.Busy || icon.Bounds.W != icon.Bounds.H || p.actions[signalField(&p.recipe).Peek()] != "Submit requested" {
 		t.Fatalf("disabled icon-only button lost its source behavior: %+v", icon)
 	}
 	choose("In Buttons (docs)")
@@ -104,11 +105,11 @@ func TestCreatorSpinnerSourceWorkflow(t *testing.T) {
 		clickLoadingAccess(t, r, ui.RoleTextField, label)
 		r.Type("Disabled input")
 	}
-	if p.disabledMessage != "" || p.disabledNote != "" {
+	if signalField(&p.disabledMessage).Peek() != "" || signalField(&p.disabledNote).Peek() != "" {
 		t.Fatal("a disabled source editor accepted text")
 	}
 	clickLoadingAccess(t, r, ui.RoleButton, "Send")
-	if p.actions[p.recipe] != "Send requested" {
+	if p.actions[signalField(&p.recipe).Peek()] != "Send requested" {
 		t.Fatal("disabling the editor disabled the separate Send action")
 	}
 	choose("Create: In Input Group")
@@ -135,20 +136,20 @@ func TestCreatorSpinnerSourceWorkflow(t *testing.T) {
 	chooseLoadingMenu(t, r, "Spinner language", "עברית")
 	loadingAccess(t, r, ui.RoleProgress, "מעבד תשלום...")
 	choose("Create: In Input Group")
-	if r := loadingAccess(t, r, ui.RoleTextField, "Input Group"); r.Value != "Draft message" || !static {
+	if r := loadingAccess(t, r, ui.RoleTextField, "Input Group"); r.Value != "Draft message" || !static.Get() {
 		t.Fatal("loading configurations lost the input draft or shared animation state")
 	}
 }
 
 func TestCreatorSkeletonSourceShapes(t *testing.T) {
 	var p skeletonCompositionPreviewState
-	static := true
+	static := ui.NewSignal(true)
 	var muted color.RGBA
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
 		palette := theme.Preset("blue", false)
 		muted = color.RGBA{R: palette.Muted.R, G: palette.Muted.G, B: palette.Muted.B, A: palette.Muted.A}
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			p.view(c, nil, true, &static)
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			p.view(nil, true, static)
 		})
 	}, 500, 640)
 	choose := func(label string) {
@@ -180,7 +181,7 @@ func TestCreatorSkeletonSourceShapes(t *testing.T) {
 	}
 	for _, recipe := range skeletonCompositionRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source config %q produced %q", recipe.Label, p.recipe)
 		}
 	}

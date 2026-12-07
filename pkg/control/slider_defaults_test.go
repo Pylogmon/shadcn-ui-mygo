@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,22 +13,22 @@ func TestSliderLocalDefaultsLatchAndAcceptNativeInput(t *testing.T) {
 		name    string
 		initial []float64
 		want    []float64
-		build   func(*ui.Context, SliderProps) ui.Element
+		build   func(SliderProps) ui.Element
 	}{
-		{"single", []float64{78}, []float64{80}, func(c *ui.Context, p SliderProps) ui.Element { return Slider(c, nil, p) }},
-		{"range", []float64{81, 24}, []float64{20, 80}, func(c *ui.Context, p SliderProps) ui.Element { return RangeSlider(c, nil, nil, p) }},
-		{"list", []float64{77, 42, 16}, []float64{20, 40, 80}, func(c *ui.Context, p SliderProps) ui.Element { return SliderValues(c, nil, p) }},
+		{"single", []float64{78}, []float64{80}, func(p SliderProps) ui.Element { return Slider(nil, p) }},
+		{"range", []float64{81, 24}, []float64{20, 80}, func(p SliderProps) ui.Element { return RangeSlider(nil, nil, p) }},
+		{"list", []float64{77, 42, 16}, []float64{20, 40, 80}, func(p SliderProps) ui.Element { return SliderValues(nil, p) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			defaults, visible := slices.Clone(tc.initial), true
+			defaults, visible := slices.Clone(tc.initial), ui.NewSignal(true)
 			labels := []string{"First", "Second", "Third"}
 			var commits []SliderChange
-			r := tester(func(c *ui.Context) {
-				if visible {
-					tc.build(c, SliderProps{Label: "Local", Step: 10, MinGap: 10, DefaultValues: defaults, ThumbLabels: labels,
+			r := tester(func() {
+				ui.Show(visible, func() {
+					tc.build(SliderProps{Label: "Local", Step: 10, MinGap: 10, DefaultValues: defaults, ThumbLabels: labels,
 						OnValueCommitted: func(change SliderChange) { commits = append(commits, change) },
-					}).Width(240)
-				}
+					}).Style(s.Width(240))
+				})
 			})
 			check := func(want []float64) {
 				t.Helper()
@@ -56,14 +57,14 @@ func TestSliderLocalDefaultsLatchAndAcceptNativeInput(t *testing.T) {
 			first := sliderAccess(t, r, "First").Bounds
 			group := choiceAccess(t, r, ui.RoleGroup, "Local").Bounds
 			y := first.Y + first.H/2
-			r.Press(first.X+first.W/2, y)
-			r.Move(group.X+8, y)
+			r.Press(ui.Point{X: first.X + first.W/2, Y: y}, 0)
+			r.MoveTo(ui.Point{X: group.X + 8, Y: y})
 			r.CancelPress()
 			check(edited)
 			defaults = slices.Clone(tc.initial)
-			visible = false
+			visible.Set(false)
 			r.Frame()
-			visible = true
+			visible.Set(true)
 			r.Frame()
 			check(tc.want)
 			if len(commits) != 1 {
@@ -74,16 +75,16 @@ func TestSliderLocalDefaultsLatchAndAcceptNativeInput(t *testing.T) {
 }
 
 func TestSliderDefaultsRespectBindingAndExpectedArity(t *testing.T) {
-	control := 35.0
-	empty := []float64{}
-	r := tester(func(c *ui.Context) {
-		Slider(c, &control, SliderProps{Label: "Bound", DefaultValues: []float64{80}})
-		Slider(c, nil, SliderProps{Label: "Wrong single", DefaultValues: []float64{20, 80}})
-		RangeSlider(c, &control, nil, SliderProps{Label: "Incomplete range", DefaultValues: []float64{20, 80}})
-		RangeSlider(c, nil, nil, SliderProps{Label: "Wrong range", DefaultValues: []float64{20}})
-		SliderValues(c, &empty, SliderProps{Label: "Bound empty", DefaultValues: []float64{20, 80}})
+	control := ui.NewSignal(35.0)
+	empty := testSignalValue([]float64{})
+	r := tester(func() {
+		Slider(control, SliderProps{Label: "Bound", DefaultValues: []float64{80}})
+		Slider(nil, SliderProps{Label: "Wrong single", DefaultValues: []float64{20, 80}})
+		RangeSlider(control, nil, SliderProps{Label: "Incomplete range", DefaultValues: []float64{20, 80}})
+		RangeSlider(nil, nil, SliderProps{Label: "Wrong range", DefaultValues: []float64{20}})
+		SliderValues(empty, SliderProps{Label: "Bound empty", DefaultValues: []float64{20, 80}})
 	})
-	if control != 35 || sliderAccess(t, r, "Bound").Now != 35 {
+	if control.Get() != 35 || sliderAccess(t, r, "Bound").Now != 35 {
 		t.Fatal("defaults overwrote a bound slider value")
 	}
 	for _, label := range []string{"Wrong single", "Incomplete range", "Wrong range", "Bound empty"} {

@@ -6,6 +6,7 @@ package overlay
 import (
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
@@ -24,27 +25,37 @@ const (
 	InlineEnd
 )
 
-func popupSurface(c *ui.Context, panel ui.Element, kind popupstyle.Kind) popupstyle.Style {
-	t := theme.TokensOf(c)
-	style := popupstyle.Of(t, kind)
-	style.Apply(panel, t, style.Padding, theme.ControlFontSize(c, style.Font, 0))
-	return style
+func popupSurface(panel ui.Element, kind popupstyle.Kind) func() popupstyle.Style {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	read := func() popupstyle.Style { return popupstyle.Of(tokens(), kind) }
+	panel.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		appearance := read()
+		return appearance.Attributes(tokens(), appearance.Padding, theme.ControlFontSizeIn(c, appearance.Font, 0))
+	}))
+	ui.Effect(func() { tokens(); panel.Repaint() })
+	panel.DrawOver(func(p *ui.Painter, rect ui.Rect) {
+		t, appearance := tokens(), read()
+		alpha := appearance.Ring
+		if t.Dark {
+			alpha = appearance.DarkRing
+		}
+		p.Border(rect, t.Foreground.Alpha(alpha), 1, t.Radius*appearance.Radius)
+	})
+	return read
 }
 
 // button styles a base button while keeping all of its native behavior.
-func button(c *ui.Context, b ui.Element, label string, primary bool) ui.Element {
-	t := theme.TokensOf(c)
-	motion.ApplyTransition(c, b.Height(36).PaddingX(12).Radius(t.Radius).FontSize(14).FontWeight(500).
-		Border(1, t.Border).Background(t.Background).TextColor(t.Foreground))
+func button(b ui.Element, label string, primary bool) ui.Element {
+	t := theme.TokensOf()
+	motion.ApplyTransition(b.Style(mygostyle.Height(36), mygostyle.Padding(0, 12, 0, 12), mygostyle.Radius(t.Radius), mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Background(t.Background), mygostyle.TextColor(t.Foreground)))
 	if primary {
-		b.Background(t.Primary).TextColor(t.PrimaryForeground).Border(0, ui.Transparent)
-		if b.Hovered() {
-			b.Background(t.Primary.Alpha(0.9))
-		}
-	} else if b.Hovered() {
-		b.Background(t.Accent).TextColor(t.AccentForeground)
+		b.Style(mygostyle.Background(t.Primary), mygostyle.TextColor(t.PrimaryForeground), mygostyle.BorderWidth(0), mygostyle.BorderColor(mygostyle.Transparent))
+		b.Style(mygostyle.Hover(mygostyle.Background(t.Primary.Alpha(.9))))
+	} else {
+		b.Style(mygostyle.Hover(mygostyle.Background(t.Accent), mygostyle.TextColor(t.AccentForeground)))
 	}
-	b.Children(func() { ui.Text(c, label).SingleLine() })
+	b.Children(func() { ui.Text(label).Style(mygostyle.SingleLine(true)) })
 	return b
 }
 
@@ -52,82 +63,96 @@ type TooltipProps struct {
 	Placement Placement
 	// HoverOnly prevents focus alone from showing or retaining the tooltip.
 	// The trigger keeps its accessible description and normal keyboard focus.
-	HoverOnly bool
+	HoverOnly       bool
+	HoverOnlySource func() bool
+	// ConfigurePanel styles the mounted tooltip surface.
+	ConfigurePanel func(ui.Element)
 }
 
 // InWindowTooltip also describes the trigger to assistive technology, and
 // opens on focus unless HoverOnly is set.
-func InWindowTooltip(c *ui.Context, anchor ui.Element, text string, p TooltipProps) ui.Element {
-	return tooltip.InWindow(c, anchor, text, p.HoverOnly, func(panel ui.Element) {
-		attachPopup(c, panel, anchor, p.Placement, PopoverAlignDefault, 6, 0)
-	})
+func InWindowTooltip(anchor ui.Element, text string, p TooltipProps) {
+	placement, _ := popupPlacement(anchor, p.Placement, PopoverAlignDefault, 6, 0)
+	hoverOnly := p.HoverOnlySource
+	if hoverOnly == nil {
+		hoverOnly = func() bool { return p.HoverOnly }
+	}
+	tooltip.InWindow(anchor, text, hoverOnly, placement, p.ConfigurePanel)
 }
 
 type HoverCardProps struct {
 	Placement             Placement
 	Width                 float32
 	OpenDelay, CloseDelay time.Duration
+	// ConfigurePanel styles or observes the mounted hover card.
+	ConfigurePanel func(ui.Element)
 }
 
-type hoverState struct {
-	open, panelHover, suppressed bool
-	enter, leave                 time.Time
-}
-
-// InWindowHoverCard keeps interactive content open while the pointer travels from the
-// trigger to its panel. Keyboard focus opens immediately, and Escape dismisses it.
-func InWindowHoverCard(c *ui.Context, anchor ui.Element, p HoverCardProps, content func()) ui.Element {
-	s := ui.Local(anchor, "shadcn.hover-card", func() hoverState { return hoverState{} })
-	now := c.Now()
-	keyboardFocus := anchor.FocusVisible()
-	over := tooltip.HoverAllowed(c, anchor) && anchor.Hovered() || keyboardFocus || s.panelHover
-	if !over {
-		s.suppressed = false
-	}
-	if over && !s.suppressed {
-		s.leave = time.Time{}
-		if s.enter.IsZero() {
-			s.enter = now
-		}
-		delay := p.OpenDelay
-		if delay <= 0 {
-			delay = 700 * time.Millisecond
-		}
-		if keyboardFocus || now.Sub(s.enter) >= delay {
-			s.open = true
-		} else {
-			c.After(delay - now.Sub(s.enter))
-		}
-	} else {
-		s.enter = time.Time{}
-		if s.leave.IsZero() {
-			s.leave = now
-		}
-		delay := p.CloseDelay
-		if delay <= 0 {
-			delay = 300 * time.Millisecond
-		}
-		if now.Sub(s.leave) >= delay {
-			s.open = false
-		} else if s.open {
-			c.After(delay - now.Sub(s.leave))
+// InWindowHoverCard opens on pointer hover or keyboard focus.
+func InWindowHoverCard(anchor ui.Element, p HoverCardProps, content func()) {
+	c := ui.Current()
+	settlePopupMotionOnPreferenceChange()
+	open := ui.NewSignal(false)
+	panelActive := ui.NewSignal(false)
+	hover := tooltip.Hover(anchor)
+	var cancel func()
+	suppressed := false
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
 		}
 	}
-	wasOpen := s.open
-	s.panelHover = false
-	panel := animatedPopupBase(c, anchor, &s.open, &s.open, func(panel ui.Element) {
-		style := popupSurface(c, panel, popupstyle.HoverCard)
-		side := attachPopup(c, panel, anchor, p.Placement, PopoverAlignDefault, 4, 0)
-		popupEntryMotion(c, panel, side)
-		width := p.Width
-		if width <= 0 {
-			width = float32(style.HoverWidth)
+	ui.OnCleanup(stop)
+	openDelay := p.OpenDelay
+	if openDelay <= 0 {
+		openDelay = 700 * time.Millisecond
+	}
+	closeDelay := p.CloseDelay
+	if closeDelay <= 0 {
+		closeDelay = 300 * time.Millisecond
+	}
+	ui.Watch(func() [2]bool { return [2]bool{hover() || panelActive.Get(), anchor.FocusVisible()} }, func(state, _ [2]bool) {
+		stop()
+		over, focus := state[0], state[1]
+		if !over && !focus {
+			suppressed = false
+			if open.Peek() {
+				cancel = c.After(closeDelay, func() { open.Set(false) })
+			}
+			return
 		}
-		panel.Width(width).MaxWidthPercent(100).Children(func() { theme.WithSurface(c, theme.TokensOf(c).Popover, content) })
-		s.panelHover = tooltip.HoverAllowed(c, panel) && panel.Hovered() || panel.FocusWithin()
+		if !suppressed && !open.Peek() {
+			if focus {
+				open.Set(true)
+			} else {
+				cancel = c.After(openDelay, func() { open.Set(true) })
+			}
+		}
 	})
-	if wasOpen && !s.open {
-		s.suppressed = true
-	}
-	return panel
+	ui.Show(open, func() {
+		place, _ := popupPlacement(anchor, p.Placement, PopoverAlignDefault, 4, 0)
+		ui.AttachTo(anchor, place, func(panel ui.Element) {
+			style := popupSurface(panel, popupstyle.HoverCard)
+			width := func() float32 {
+				if p.Width > 0 {
+					return p.Width
+				}
+				return float32(style().HoverWidth)
+			}
+			panelOver := tooltip.Hover(panel)
+			ui.Watch(func() bool { return panelOver() || panel.FocusWithin() }, func(active, _ bool) { panelActive.Set(active) })
+			panel.Role(ui.RolePopup).Style(mygostyle.Width(width), mygostyle.MaxWidth(mygostyle.Percent(100))).
+				OverlayShortcut(0, ui.KeyEscape, func() {
+					stop()
+					suppressed = true
+					open.Set(false)
+				}).Children(func() { theme.WithSurface(theme.TokensOf().Popover, content) })
+			popupEntryMotion(panel, place, 0, true)
+			if p.ConfigurePanel != nil {
+				p.ConfigurePanel(panel)
+			}
+			ui.OnCleanup(func() { panelActive.Set(false) })
+		})
+	})
 }

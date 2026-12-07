@@ -1,8 +1,12 @@
 package display
 
 import (
+	"time"
+
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -12,9 +16,11 @@ import (
 // Disabled keeps the trigger in keyboard order and blocks activation.
 type CollapsibleRootProps struct {
 	Label string
-	// DefaultOpen seeds local state when CollapsibleRoot receives a nil open pointer.
+	// DefaultOpen seeds local state when CollapsibleRoot receives a nil signal.
 	DefaultOpen           bool
 	Disabled, KeepMounted bool
+	// DisabledSource binds a live disabled state for every trigger.
+	DisabledSource func() bool
 	// OnBeforeOpenChange can reject a trigger's proposed state. External
 	// changes to the open value do not call it.
 	OnBeforeOpenChange func(nextOpen bool) bool
@@ -34,7 +40,8 @@ type CollapsibleContentProps struct {
 	Label string
 	// MountClosed builds and retains the panel from the first frame. Gate
 	// explicit Focus and AutoFocus in retained content on Open.
-	MountClosed bool
+	MountClosed       bool
+	MountClosedSource func() bool
 }
 
 // CollapsibleContentParts contains this build's actual clipping root and inner
@@ -42,184 +49,175 @@ type CollapsibleContentProps struct {
 // them; Root can take grid span, width, margin and alignment declarations.
 type CollapsibleContentParts struct{ Root, Content ui.Element }
 
-type collapsibleScopeState struct {
-	mounted bool
-	panel   ui.Handle
-}
-
-// CollapsibleScope is valid only during the CollapsibleRoot callback. Trigger
-// and Content may be declared in either order and in separate native layouts.
-// Its temporary references and builders are cleared before Root returns.
+// CollapsibleScope supplies a disclosure's retained trigger and content.
 type CollapsibleScope struct {
-	open        *bool
-	props       CollapsibleRootProps
-	state       *collapsibleScopeState
-	part        ui.CollapsibleParts
-	trigger     ui.Element
-	content     CollapsibleContentParts
-	carrier     ui.Element
-	contentCtx  *ui.Context
-	build       func(*ui.Context)
-	alive       bool
-	hasContent  bool
-	mountClosed bool
-	changed     bool
+	open                 *ui.Signal[bool]
+	props                CollapsibleRootProps
+	progress             *ui.Animated
+	root, trigger, panel ui.Element
+	context              *ui.Context
+	removed              bool
 }
 
-// CollapsibleRoot composes a native disclosure without fixing the trigger and
-// content next to each other. It requires one Trigger; Content is optional.
-// Content builds once at the end of this same callback, after the trigger has
-// handled its input. Nothing is queued for another frame or stored in a model.
-func CollapsibleRoot(c *ui.Context, open *bool, p CollapsibleRootProps, build func(*CollapsibleScope)) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
-	open = disclosureOpenState(root, open, p.DefaultOpen)
-	s := &CollapsibleScope{open: open, props: p, alive: true}
-	s.state = ui.Local(root, "collapsible-parts", func() collapsibleScopeState { return collapsibleScopeState{} })
-	defer func() { *s = CollapsibleScope{} }()
+func CollapsibleRoot(open *ui.Signal[bool], p CollapsibleRootProps, build func(*CollapsibleScope)) ui.Element {
+	if open == nil {
+		open = ui.NewSignal(p.DefaultOpen)
+	}
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	target := func() float32 {
+		if open.Get() {
+			return 1
+		}
+		return 0
+	}
+	progress := ui.NewAnimated(ui.Untrack(target), ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)})
+	type disclosureMotion struct {
+		target  float32
+		reduced bool
+	}
+	ui.Watch(func() disclosureMotion {
+		return disclosureMotion{target(), tokens().ReduceMotion || motion.ReducedIn(c)}
+	}, func(next, _ disclosureMotion) {
+		if next.reduced {
+			progress.Jump(next.target)
+		} else {
+			progress.Set(next.target)
+		}
+	})
+	root := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true))
+	scope := &CollapsibleScope{open: open, props: p, progress: progress, root: root, context: c}
+	ui.OnCleanup(func() { scope.removed = true })
 	root.Children(func() {
 		if build != nil {
-			build(s)
+			build(scope)
 		}
-		s.finish(c)
-		if s.changed {
-			root.SetChanged()
-			if p.OnOpenChange != nil {
-				p.OnOpenChange(*open)
-			}
+	})
+	if !scope.trigger.Valid() {
+		panic("display.CollapsibleRoot: declare one Trigger")
+	}
+	if scope.panel.Valid() {
+		scope.trigger.Controls(scope.panel)
+	}
+	ui.Watch(open.Get, func(on, _ bool) {
+		if !on && scope.panel.FocusWithin() {
+			scope.trigger.Focus()
 		}
 	})
 	return root
 }
 
-func (s *CollapsibleScope) check() {
-	if s == nil || !s.alive {
-		panic("display.CollapsibleScope: parts are valid only during CollapsibleRoot's build callback")
-	}
+func (s *CollapsibleScope) Open() bool {
+	s.checkMounted()
+	return s.open.Get()
 }
 
-func (s *CollapsibleScope) Open() bool { s.check(); return *s.open }
-
-// Progress is MyGo's current 200ms native disclosure progress. Call it after
-// Trigger, or from Content's deferred builder, for an animated decorative icon.
 func (s *CollapsibleScope) Progress() float32 {
-	s.check()
-	if !s.trigger.Valid() {
-		if *s.open {
-			return 1
-		}
-		return 0
-	}
-	return s.part.Progress()
+	s.checkMounted()
+	return s.progress.Get()
 }
 
-func (s *CollapsibleScope) Trigger(c *ui.Context, p CollapsibleTriggerProps, children func(*ui.Context)) ui.Element {
-	s.check()
+func (s *CollapsibleScope) checkMounted() {
+	if s.removed {
+		panic("display.CollapsibleScope: the disclosure has been removed")
+	}
+}
+
+func (s *CollapsibleScope) Trigger(p CollapsibleTriggerProps, children func()) ui.Element {
+	s.checkMounted()
 	if s.trigger.Valid() {
 		panic("display.CollapsibleRoot: declare one Trigger")
 	}
-	proposed := *s.open
-	s.part = ui.CollapsibleBase(c.Key("collapsible-trigger"), &proposed)
-	tr := s.part.Trigger
-	s.trigger = tr
 	label := p.Label
 	if label == "" {
 		label = s.props.Label
 	}
-	tr.Label(label)
-	if p.Style != nil {
-		p.Style(tr)
-	} else {
-		t := theme.TokensOf(c)
-		tr.FillWidth().Padding(8).Gap(8).AlignItems(ui.Center).Radius(t.RadiusMD())
+	disabled := func() bool {
+		return s.props.Disabled || p.Disabled || s.props.DisabledSource != nil && s.props.DisabledSource()
 	}
-	disabled := s.props.Disabled || p.Disabled
-	if disabled {
-		disableFocusableDisclosure(tr)
-		tr.Opacity(.5)
-	}
-	s.changed = !disabled && acceptDisclosureChange(tr, s.open, &proposed, s.props.OnBeforeOpenChange)
-	tr.Expanded(*s.open)
-	tr.Children(func() {
-		if children != nil {
-			children(c)
-		} else {
-			ui.Text(c, label).Grow(1).MinWidth(0).IgnoreInput(disabled)
-			indicator.ChevronDown(c).Rotate(180 * s.part.Progress())
+	trigger := ui.CollapsibleBase(s.open).Trigger.Key("collapsible-trigger").Label(label).
+		AccessDisabled(disabled).PassThrough(disabled).OnClick(func() {
+		next := !s.open.Peek()
+		if disabled() || s.props.OnBeforeOpenChange != nil && !s.props.OnBeforeOpenChange(next) {
+			return
 		}
-	})
-	return tr
-}
-
-// Content declares its real native position now, and builds its children once
-// Root has processed Trigger. A hidden theme carrier reenters the declaration's
-// Theme only for the build; it is not an ancestor of the actual content, whose
-// ordinary font/size/color/direction continue to inherit from its real layout.
-func (s *CollapsibleScope) Content(c *ui.Context, p CollapsibleContentProps, children func(*ui.Context)) CollapsibleContentParts {
-	s.check()
-	if s.hasContent {
-		panic("display.CollapsibleRoot: declare one Content")
-	}
-	s.hasContent = true
-	s.mountClosed = p.MountClosed
-	s.contentCtx, s.build = c, children
-	label := p.Label
-	if label == "" {
-		label = s.props.Label
-	}
-	panel := ui.Column(c.Key("collapsible-content")).FillWidth().MinWidth(0).Shrink(0).ClipY().Role(ui.RoleRegion).Label(label)
-	panel.Bind(&s.state.panel)
-	panel.Children(func() {
-		s.content.Content = ui.Column(c.Key("collapsible-inner")).FillWidth().MinWidth(0).Shrink(0)
-		s.carrier = ui.Themed(c.Key("collapsible-build-theme"), c.Theme()).Hidden(true).Background(ui.Transparent).AccessHidden(true).IgnoreInput(true)
-	})
-	s.content.Root = panel
-	return s.content
-}
-
-func (s *CollapsibleScope) finish(c *ui.Context) {
-	if !s.trigger.Valid() {
-		panic("display.CollapsibleRoot: declare a Trigger in the build callback")
-	}
-	if !s.hasContent {
-		return
-	}
-	if *s.open {
-		s.state.mounted = true
-	}
-	if !*s.open && s.state.panel.FocusWithin(c) {
-		s.trigger.Focus()
-	}
-	progress := s.part.Progress()
-	mount := s.mountClosed || s.state.mounted && (*s.open || progress > 0 || s.props.KeepMounted)
-	fullyClosed := !*s.open && progress <= 0
-	panel, inner := s.content.Root, s.content.Content
-	panel.Hidden(fullyClosed).AccessHidden(!*s.open).IgnoreInput(!*s.open).Disabled(!*s.open).DimDisabled(false)
-	s.trigger.Controls(panel)
-	if !mount {
-		return
-	}
-	s.carrier.Children(func() {
-		inner.Children(func() {
-			if s.build != nil {
-				s.build(s.contentCtx)
+		s.open.Set(next)
+		s.context.Post(func() {
+			if s.removed {
+				return
+			}
+			s.root.SetChanged()
+			if s.props.OnOpenChange != nil {
+				s.props.OnOpenChange(next)
 			}
 		})
 	})
-	height := ui.Local(inner, "natural-height", func() float32 { return 0 })
-	// A newly opened panel can clip all its pixels at progress zero, so Draw
-	// may not run yet. Native layout still measures the non-shrinking inner;
-	// use its published previous-frame box to seed the next animation frame.
-	if previous := inner.LayoutBounds().H; previous > 0 {
-		*height = previous
+	s.trigger = trigger
+	if p.Style != nil {
+		p.Style(trigger)
+	} else {
+		t := theme.TokensOf()
+		trigger.Style(style.Width(style.Fill), style.Padding(8), style.Gap(8), style.Align(style.Center), style.Radius(t.RadiusMD()))
 	}
-	current := s.contentCtx
-	inner.Draw(func(_ *ui.Painter, r ui.Rect) {
-		if *height != r.H {
-			*height = r.H
-			current.Invalidate()
+	trigger.Style(style.When(disabled, style.Opacity(.5)))
+	trigger.Children(func() {
+		if children != nil {
+			children()
+			return
+		}
+		if p.Style == nil {
+			ui.Text(label).Style(style.Grow(1), style.MinWidth(0)).IgnoreInput(true)
+			indicator.ChevronDown().Style(style.When(s.Open, style.Rotate(180)))
 		}
 	})
-	if progress < 1 {
-		panel.Height(max(0, progress) * *height)
+	return trigger
+}
+
+func (s *CollapsibleScope) Content(p CollapsibleContentProps, children func()) CollapsibleContentParts {
+	s.checkMounted()
+	if s.panel.Valid() {
+		panic("display.CollapsibleRoot: declare one Content")
 	}
+	label := p.Label
+	if label == "" {
+		label = s.props.Label
+	}
+	closed := func() bool { return !s.open.Get() }
+	hidden := func() bool { return closed() && s.Progress() <= 0 }
+	panel := ui.Column().Key("collapsible-content").Role(ui.RoleRegion).Label(label).
+		Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Overflow(style.ClipY)).
+		AccessHidden(closed).IgnoreInput(closed).Disabled(closed).DimDisabled(false).Hidden(hidden).
+		OnFocusLeave(func() {
+			if closed() && s.trigger.Valid() {
+				s.trigger.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+		})
+	s.panel = panel
+	var inner ui.Element
+	panel.Children(func() {
+		inner = ui.Column().Key("collapsible-inner").Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true))
+		inner.Children(func() {
+			opened := ui.NewSignal(s.open.Peek())
+			if s.props.KeepMounted {
+				ui.Watch(s.open.Get, func(open, _ bool) {
+					if open {
+						opened.Set(true)
+					}
+				})
+			}
+			ui.Show(func() bool {
+				return p.MountClosed || p.MountClosedSource != nil && p.MountClosedSource() ||
+					s.open.Get() || s.Progress() > 0 || s.props.KeepMounted && opened.Get()
+			}, children)
+		})
+	})
+	contentSize := inner.Size()
+	panel.Style(style.Height(func() style.Length {
+		p := s.Progress()
+		if p >= 1 {
+			return style.Auto
+		}
+		return style.Offset(max(0, p) * contentSize.Get().Height)
+	}))
+	return CollapsibleContentParts{Root: panel, Content: inner}
 }

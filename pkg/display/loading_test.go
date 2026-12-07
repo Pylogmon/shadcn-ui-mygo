@@ -7,14 +7,15 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestSpinnerInheritsCurrentColor(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(220, 20, 40)).Children(func() { Spinner(c).Label("Working") })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(s.RGB(255, 255, 255)), s.TextColor(s.RGB(220, 20, 40))).Children(func() { Spinner().Label("Working") })
 	}, 100, 100)
 	box, ok := r.Find("Working")
 	if !ok {
@@ -36,13 +37,13 @@ func TestSpinnerInheritsCurrentColor(t *testing.T) {
 }
 
 func TestSpinnerReducedMotionPixelsStayStillOnUnrelatedFrames(t *testing.T) {
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Background(theme.TokensOf(c).Background).Children(func() { Spinner(c) })
-	}, 100, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(theme.TokensOf().Background)).Children(func() { Spinner() })
+	}, 100, 100, ui.TesterOptions{ReduceMotion: true})
 	before := append([]byte(nil), r.Image().Pix...)
 	r.Advance(325 * time.Millisecond)
-	if !bytes.Equal(before, r.Image().Pix) || r.FramePending() {
+	if !bytes.Equal(before, r.Image().Pix) || r.FrameRequested() {
 		t.Fatal("reduced-motion spinner changed pixels or requested another frame")
 	}
 }
@@ -50,15 +51,15 @@ func TestSpinnerReducedMotionPixelsStayStillOnUnrelatedFrames(t *testing.T) {
 func TestSkeletonUsesVegaRadiusAndPulseCurve(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Radius = 16
-	tokens.Background, tokens.Muted = ui.RGB(255, 255, 255), ui.RGB(10, 10, 220)
-	view := func(reference bool, opacity float32) func(*ui.Context) {
-		return func(c *ui.Context) {
-			theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-				ui.Column(c).Padding(20).Children(func() {
+	tokens.Background, tokens.Muted = s.RGB(255, 255, 255), s.RGB(10, 10, 220)
+	view := func(reference bool, opacity float32) func() {
+		return func() {
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+				ui.Column().Style(s.Padding(20)).Children(func() {
 					if reference {
-						ui.Box(c).Size(80, 40).Radius(12.8).Background(tokens.Muted).Opacity(opacity)
+						ui.Box().Style(s.Width(80), s.Height(40), s.Radius(12.8), s.Background(tokens.Muted), s.Opacity(opacity))
 					} else {
-						Skeleton(c, SkeletonProps{Width: 80, Height: 40})
+						Skeleton(SkeletonProps{Width: 80, Height: 40})
 					}
 				})
 			})
@@ -69,7 +70,7 @@ func TestSkeletonUsesVegaRadiusAndPulseCurve(t *testing.T) {
 	if !bytes.Equal(r.Image().Pix, reference.Image().Pix) {
 		t.Fatal("skeleton radius did not use pinned CSS calc(radius * .8)")
 	}
-	r.Advance(250 * time.Millisecond)
+	r.Advance(234 * time.Millisecond)
 	// CSS pulse has opacity .5 at 50%, using cubic-bezier(.4,0,.6,1).
 	// At 250ms/2s the first half is .25, whose eased progress is .135307.
 	reference = ui.NewTester(view(true, .9323464), 130, 100)
@@ -80,14 +81,15 @@ func TestSkeletonUsesVegaRadiusAndPulseCurve(t *testing.T) {
 }
 
 func TestSkeletonInstantFramesRemainStatic(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
+	r := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply()
 		c.DisableAnimations()
-		ui.Column(c).Fill().Background(theme.TokensOf(c).Background).Children(func() { Skeleton(c, SkeletonProps{Width: 80, Height: 40}) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.TokensOf().Background)).Children(func() { Skeleton(SkeletonProps{Width: 80, Height: 40}) })
 	}, 130, 100)
 	before := append([]byte(nil), r.Image().Pix...)
 	r.Advance(750 * time.Millisecond)
-	if !bytes.Equal(before, r.Image().Pix) || r.FramePending() {
+	if !bytes.Equal(before, r.Image().Pix) || r.FrameRequested() {
 		t.Fatal("instant skeleton changed pixels or kept an animation alive")
 	}
 }
@@ -112,14 +114,14 @@ func checkSpinnerPinnedSVG(t *testing.T, sourceName string, elapsed time.Duratio
 	if custom {
 		spinnerIcon = icon
 	}
-	view := func(reference bool, degrees float32) func(*ui.Context) {
-		return func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Fill().Padding(20).TextColor(ui.RGB(40, 80, 220)).Background(ui.RGB(255, 255, 255)).Children(func() {
+	view := func(reference bool, degrees float32) func() {
+		return func() {
+			theme.Apply()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.TextColor(s.RGB(40, 80, 220)), s.Background(s.RGB(255, 255, 255))).Children(func() {
 				if reference {
-					ui.Icon(c, icon).Size(24, 24).Rotate(degrees)
+					ui.Icon(icon).Style(s.Width(24), s.Height(24), s.AlignSelf(s.Start), s.Rotate(degrees))
 				} else {
-					Spinner(c, SpinnerProps{Size: 24, Icon: spinnerIcon, Label: "Processing", Description: "Loading your workspace"})
+					Spinner(SpinnerProps{Size: 24, Icon: spinnerIcon, Label: "Processing", Description: "Loading your workspace"})
 				}
 			})
 		}
@@ -129,7 +131,7 @@ func checkSpinnerPinnedSVG(t *testing.T, sourceName string, elapsed time.Duratio
 	angleAfterElapsed := float32(elapsed) / float32(time.Second) * 360
 	for _, angle := range []float32{0, angleAfterElapsed} {
 		if angle != 0 {
-			r.Advance(elapsed)
+			r.Advance(elapsed - 16*time.Millisecond)
 		}
 		reference := ui.NewTester(view(true, angle), 100, 100)
 		if !bytes.Equal(r.Image().Pix, reference.Image().Pix) {
@@ -143,26 +145,27 @@ func checkSpinnerPinnedSVG(t *testing.T, sourceName string, elapsed time.Duratio
 	if !ok || progress.Now >= progress.Min || progress.Bounds.W != 24 || progress.Bounds.H != 24 || progress.Description != "Loading your workspace" {
 		t.Fatalf("native unknown-progress semantics/size=%+v", progress)
 	}
-	r.Advance(time.Second - elapsed)
-	if !bytes.Equal(initial, r.Image().Pix) || !r.FramePending() {
+	r.Advance(time.Second - elapsed - 16*time.Millisecond)
+	if !bytes.Equal(initial, r.Image().Pix) || !r.FrameRequested() {
 		t.Fatal("spinner did not complete one linear turn in one second")
 	}
 }
 
 func TestLoadingChangesPreferencesStaticAndUnmountWithoutIdle(t *testing.T) {
-	show, static, reduced := true, false, false
-	view := func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Background(theme.TokensOf(c).Background).Gap(16).Children(func() {
-			if show {
-				Spinner(c, SpinnerProps{Static: static})
-				Skeleton(c, SkeletonProps{Static: static, Width: 80, Height: 40})
-			}
+	show, static := ui.NewSignal(true), ui.NewSignal(false)
+	reduced := false
+	view := func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(theme.TokensOf().Background), s.Gap(16)).Children(func() {
+			ui.Show(show.Get, func() {
+				Spinner(SpinnerProps{StaticSource: static.Get})
+				Skeleton(SkeletonProps{StaticSource: static.Get, Width: 80, Height: 40})
+			})
 		})
 	}
 	r := ui.NewTester(view, 150, 150)
 	r.Advance(300 * time.Millisecond)
-	if !r.FramePending() {
+	if !r.FrameRequested() {
 		t.Fatal("visible loading primitives did not animate")
 	}
 	for _, mode := range []string{"reduced", "static"} {
@@ -170,57 +173,57 @@ func TestLoadingChangesPreferencesStaticAndUnmountWithoutIdle(t *testing.T) {
 			reduced = true
 			r.SetPreferences(ui.Preferences{ReduceMotion: reduced})
 		} else {
-			static = true
+			static.Set(true)
 			r.SetPreferences(ui.Preferences{})
 		}
-		reference := ui.NewTesterWith(view, 150, 150, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
-		if !bytes.Equal(r.Image().Pix, reference.Image().Pix) || r.FramePending() {
+		reference := ui.NewTesterWith(view, 150, 150, ui.TesterOptions{ReduceMotion: reduced})
+		if !bytes.Equal(r.Image().Pix, reference.Image().Pix) || r.FrameRequested() {
 			t.Fatalf("%s did not cancel the running primitives to their static rendering", mode)
 		}
 		frozen := append([]byte(nil), r.Image().Pix...)
 		r.Advance(800 * time.Millisecond)
-		if !bytes.Equal(frozen, r.Image().Pix) || r.FramePending() {
+		if !bytes.Equal(frozen, r.Image().Pix) || r.FrameRequested() {
 			t.Fatalf("%s changed pixels on unrelated frames", mode)
 		}
 		reduced = false
 	}
-	static = false
+	static.Set(false)
 	r.Frame()
-	if !r.FramePending() {
+	if !r.FrameRequested() {
 		t.Fatal("normal loading motion did not resume")
 	}
-	show = false
+	show.Set(false)
 	r.Frame()
 	r.Advance(3 * time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("removed loading primitives kept an animation alive")
 	}
 }
 
 func TestLoadingFluentStylesDecorativeAndFiniteDimensions(t *testing.T) {
 	for _, size := range []float32{-1, float32(math.NaN()), float32(math.Inf(1))} {
-		r := ui.NewTesterWith(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Width(200).Gap(12).Children(func() {
-				Spinner(c, SpinnerProps{Size: size, Label: "Indicator"})
-				Skeleton(c, SkeletonProps{Width: size, Height: size}).Label("Placeholder")
+		r := ui.NewTesterWith(func() {
+			theme.Apply()
+			ui.Column().Style(s.Width(200), s.Gap(12)).Children(func() {
+				Spinner(SpinnerProps{Size: size, Label: "Indicator"})
+				Skeleton(SkeletonProps{Width: size, Height: size}).Label("Placeholder")
 			})
-		}, 250, 150, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}, 250, 150, ui.TesterOptions{ReduceMotion: true})
 		spinner, ok := r.AccessByRole(ui.RoleProgress, "Indicator")
 		placeholder, exists := r.Find("Placeholder")
 		if !ok || !exists || !spinner.Invalid || spinner.Bounds.W != 16 || spinner.Bounds.H != 16 || placeholder.W != 200 || placeholder.H != 16 {
 			t.Fatalf("invalid dimensions escaped to layout: spinner=%+v skeleton=%+v", spinner, placeholder)
 		}
 	}
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(200).Gap(12).Children(func() {
-			Spinner(c, SpinnerProps{Decorative: true}).Size(32, 32).TextColor(ui.RGB(20, 80, 220)).Label("Decorative visual")
-			Skeleton(c, SkeletonProps{}).WidthPercent(75).Label("Three quarters")
-			Skeleton(c, SkeletonProps{Circle: true, Height: 40}).Label("Avatar placeholder")
-			ui.Button(c, "Continue")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(200), s.Gap(12)).Children(func() {
+			Spinner(SpinnerProps{Decorative: true}).Style(s.Width(32), s.Height(32), s.TextColor(s.RGB(20, 80, 220))).Label("Decorative visual")
+			Skeleton(SkeletonProps{}).Style(s.Width(s.Percent(75))).Label("Three quarters")
+			Skeleton(SkeletonProps{Circle: true, Height: 40}).Label("Avatar placeholder")
+			ui.Button("Continue")
 		})
-	}, 250, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 250, 200, ui.TesterOptions{ReduceMotion: true})
 	if _, exposed := r.AccessByRole(ui.RoleProgress, "Decorative visual"); exposed {
 		t.Fatal("decorative spinner exposed a duplicate progress announcement")
 	}

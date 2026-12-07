@@ -7,14 +7,15 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestAlertUsesVegaInsetsAndDescriptionSpacing(t *testing.T) {
-	r := displayTester(func(c *ui.Context) {
-		Alert(c, AlertProps{Title: "Changes saved", Description: "Your workspace is up to date."}).Label("Alert frame")
+	r := displayTester(func() {
+		Alert(AlertProps{Title: "Changes saved", Description: "Your workspace is up to date."}).Label("Alert frame")
 	})
 	frame, _ := r.Find("Alert frame")
 	title, _ := r.Find("Changes saved")
@@ -28,8 +29,8 @@ func TestAlertUsesVegaInsetsAndDescriptionSpacing(t *testing.T) {
 }
 
 func TestEmptyUsesVegaPaddingAndOmitsEmptyText(t *testing.T) {
-	r := displayTester(func(c *ui.Context) {
-		Empty(c, EmptyProps{Title: "No projects"}).Label("Empty frame")
+	r := displayTester(func() {
+		Empty(EmptyProps{Title: "No projects"}).Label("Empty frame")
 	})
 	frame, _ := r.Find("Empty frame")
 	title, _ := r.Find("No projects")
@@ -43,7 +44,7 @@ func TestEmptyUsesVegaPaddingAndOmitsEmptyText(t *testing.T) {
 
 var surfaceGlyph = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M0 0h16v16H0z"/></svg>`))
 
-func surfaceAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func surfaceAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	n, ok := r.AccessByRole(role, label)
 	if !ok {
@@ -55,15 +56,15 @@ func surfaceAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.Ac
 func TestAlertIconActionWrapsAndUsesLogicalEdges(t *testing.T) {
 	clicks := 0
 	label := "A saved update with a long title that must wrap beside the action"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Padding(20).Children(func() {
-			AlertWith(c, AlertProps{Label: "Saved update", Title: label, Description: "You can undo this change."}, AlertSlots{
-				Icon: func(child *ui.Context) { ui.Icon(child, surfaceGlyph).Size(16, 16).Label("Alert glyph") },
-				Action: func(child *ui.Context) {
-					if control.Button(child, "Undo", control.ButtonProps{Size: control.ExtraSmall}).Clicked() {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() {
+			AlertWith(AlertProps{Label: "Saved update", Title: label, Description: "You can undo this change."}, AlertSlots{
+				Icon: func() { ui.Icon(surfaceGlyph).Style(s.Width(16), s.Height(16)).Label("Alert glyph") },
+				Action: func() {
+					control.Button("Undo", control.ButtonProps{Size: control.ExtraSmall}).OnClick(func() {
 						clicks++
-					}
+					})
 				},
 			})
 		})
@@ -95,7 +96,7 @@ func TestAlertIconActionWrapsAndUsesLogicalEdges(t *testing.T) {
 		t.Fatalf("RTL action inset=%g icon inset=%g text/action gap=%g icon/text gap=%g", undo.X-frame.X, frame.X+frame.W-(icon.X+icon.W), title.X-(undo.X+undo.W), icon.X-(title.X+title.W))
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("static alert requested idle animation frames")
 	}
 }
@@ -116,10 +117,10 @@ func TestAlertSemanticSurfaceAndDestructiveDescriptionPixels(t *testing.T) {
 	for _, destructive := range []bool{false, true} {
 		t.Run(map[bool]string{false: "default", true: "destructive"}[destructive], func(t *testing.T) {
 			tokens := theme.Light()
-			tokens.Card, tokens.CardForeground, tokens.MutedForeground, tokens.Destructive = ui.RGB(250, 250, 250), ui.RGB(10, 150, 30), ui.RGB(30, 60, 180), ui.RGB(210, 40, 70)
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).FillWidth().Children(func() {
-					Alert(c, AlertProps{Label: "Status notice", Title: "MMMMM", Description: "NNNNN", Icon: surfaceGlyph, Destructive: destructive})
+			tokens.Card, tokens.CardForeground, tokens.MutedForeground, tokens.Destructive = s.RGB(250, 250, 250), s.RGB(10, 150, 30), s.RGB(30, 60, 180), s.RGB(210, 40, 70)
+			r := ui.NewTester(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill)).Children(func() {
+					Alert(AlertProps{Label: "Status notice", Title: "MMMMM", Description: "NNNNN", Icon: surfaceGlyph, Destructive: destructive})
 				})
 			}, 360, 160)
 			n := surfaceAccess(t, r, ui.RoleAlert, "Status notice")
@@ -155,17 +156,17 @@ func TestAlertSemanticSurfaceAndDestructiveDescriptionPixels(t *testing.T) {
 
 func TestAlertCustomActionsRetainEditorAndNativeLinks(t *testing.T) {
 	showIcon, inits := false, 0
-	r := displayTester(func(c *ui.Context) {
+	r := displayTester(func() {
 		p := AlertProps{Label: "Session expired", Title: "Session expired"}
 		if showIcon {
 			p.Icon = surfaceGlyph
 		}
-		AlertWith(c, p, AlertSlots{
-			Description: func(child *ui.Context) { ui.Link(child, "Get help", "https://example.com/help") },
-			Action: func(child *ui.Context) {
-				owner := ui.Column(child)
-				draft := ui.Local(owner, "name", func() string { inits++; return "Draft" })
-				owner.Children(func() { control.Input(child, draft, control.InputProps{Label: "Recovery name"}).Width(120) })
+		AlertWith(p, AlertSlots{
+			Description: func() { ui.Link("Get help", "https://example.com/help") },
+			Action: func() {
+				owner := ui.Column()
+				draft := ui.NewSignal(func() string { inits++; return "Draft" }())
+				owner.Children(func() { control.Input(draft, control.InputProps{Label: "Recovery name"}).Style(s.Width(120)) })
 			},
 		})
 	})
@@ -185,21 +186,22 @@ func TestAlertCustomActionsRetainEditorAndNativeLinks(t *testing.T) {
 }
 
 func TestAlertWiderNativeActionsReserveRealWidth(t *testing.T) {
-	review, clicks := false, 0
+	review, clicks := ui.NewSignal(false), 0
 	titleText := "Your updates have been saved in the current workspace"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Padding(20).Children(func() {
-			AlertWith(c, AlertProps{Title: titleText, Icon: surfaceGlyph}, AlertSlots{Action: func(child *ui.Context) {
-				control.Button(child, "Undo", control.ButtonProps{Size: control.ExtraSmall})
-				if review && control.Button(child, "Review", control.ButtonProps{Size: control.ExtraSmall}).Clicked() {
-					clicks++
-				}
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() {
+			AlertWith(AlertProps{Title: titleText, Icon: surfaceGlyph}, AlertSlots{Action: func() {
+				control.Button("Undo", control.ButtonProps{Size: control.ExtraSmall})
+				ui.Show(review, func() {
+					control.Button("Review", control.ButtonProps{Size: control.ExtraSmall}).OnClick(func() { clicks++ })
+				})
 			}})
 		})
 	}, 400, 400)
 	before, _ := r.Find(titleText)
-	review = true
+	review.Set(true)
+	r.Frame()
 	r.Frame()
 	after, _ := r.Find(titleText)
 	undo := surfaceAccess(t, r, ui.RoleButton, "Undo").Bounds
@@ -214,13 +216,13 @@ func TestAlertWiderNativeActionsReserveRealWidth(t *testing.T) {
 
 func TestAlertOversizedActionStacksInsideBoundedNativeScroll(t *testing.T) {
 	clicks := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(180).Padding(8).Children(func() {
-			AlertWith(c, AlertProps{Title: "Saved", Label: "Notice"}, AlertSlots{Action: func(child *ui.Context) {
-				if ui.Button(child, "Review all changes").Width(190).Clicked() {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(180), s.Padding(8)).Children(func() {
+			AlertWith(AlertProps{Title: "Saved", Label: "Notice"}, AlertSlots{Action: func() {
+				ui.Button("Review all changes").Style(s.Width(190)).OnClick(func() {
 					clicks++
-				}
+				})
 			}})
 		})
 	}, 240, 300)
@@ -237,11 +239,11 @@ func TestAlertOversizedActionStacksInsideBoundedNativeScroll(t *testing.T) {
 	if got, want := r.Image().RGBAAt(int(x), int(y)), r.Image().RGBAAt(235, int(y)); got != want {
 		t.Fatal("wide action painted outside the alert's bounded viewport")
 	}
-	r.ClickAt(x, y)
+	r.ClickAt(ui.Point{X: x, Y: y})
 	if clicks != 0 {
 		t.Fatal("clipped action accepted an out-of-alert pointer hit")
 	}
-	r.ClickAt(viewport.X+viewport.W/2, y)
+	r.ClickAt(ui.Point{X: viewport.X + viewport.W/2, Y: y})
 	r.Key(0, ui.KeyEnter)
 	if clicks != 2 {
 		t.Fatal("bounded wide action lost native pointer/keyboard activation")
@@ -254,35 +256,35 @@ func TestAlertOversizedActionStacksInsideBoundedNativeScroll(t *testing.T) {
 		t.Fatal("RTL action escaped its horizontal viewport")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("responsive action measurement did not converge")
 	}
 }
 
 func TestAlertResponsiveActionKeepsLocalEditorStateAndFocus(t *testing.T) {
 	inits := 0
-	tokens := theme.Light()
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).FillWidth().Padding(8).Children(func() {
-			AlertWith(c, AlertProps{Title: "Saved", Label: "Editable notice"}, AlertSlots{Action: func(child *ui.Context) {
-				owner := ui.Row(child)
-				draft := ui.Local(owner, "draft", func() string { inits++; return "Draft" })
-				owner.Children(func() { control.Input(child, draft, control.InputProps{Label: "Alert draft"}).Width(120) })
+	tokens := ui.NewSignal(*theme.Light())
+	r := ui.NewTester(func() {
+		theme.ScopeFrom(func() *theme.Tokens { current := tokens.Get(); return &current }).Style(s.Width(s.Fill), s.Padding(8)).Children(func() {
+			AlertWith(AlertProps{Title: "Saved", Label: "Editable notice"}, AlertSlots{Action: func() {
+				owner := ui.Row()
+				draft := ui.NewSignal(func() string { inits++; return "Draft" }())
+				owner.Children(func() { control.Input(draft, control.InputProps{Label: "Alert draft"}).Style(s.Width(120)) })
 			}})
 		})
 	}, 500, 300)
 	displayClick(t, r, "Alert draft")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Edited")
-	tokens.Style = theme.StyleMira
-	r.SetSize(180, 300)
+	tokens.Update(func(current theme.Tokens) theme.Tokens { current.Style = theme.StyleMira; return current })
+	r.Resize(180, 300)
 	r.Frame()
 	input := surfaceAccess(t, r, ui.RoleTextField, "Alert draft")
 	title, _ := r.Find("Saved")
 	if input.Value != "Edited" || !input.Focused || input.Bounds.Y < title.Y+title.H+11 || inits != 1 {
 		t.Fatalf("stacking rebuilt/defocused the native action editor: value=%q focus=%v inits=%d", input.Value, input.Focused, inits)
 	}
-	r.SetSize(500, 300)
+	r.Resize(500, 300)
 	r.Frame()
 	input = surfaceAccess(t, r, ui.RoleTextField, "Alert draft")
 	if input.Value != "Edited" || !input.Focused || inits != 1 {
@@ -291,22 +293,22 @@ func TestAlertResponsiveActionKeepsLocalEditorStateAndFocus(t *testing.T) {
 }
 
 func TestEmptyBoundedHeaderMediaAndNativeContent(t *testing.T) {
-	clicks, query := 0, ""
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Padding(20).Children(func() {
-			EmptyWith(c, EmptyProps{Label: "No projects", Bordered: true}, EmptySlots{
-				Header: func(child *ui.Context) {
-					EmptyMedia(child, EmptyMediaProps{Variant: EmptyMediaIcon, Icon: surfaceGlyph, Label: "Folder illustration"})
-					EmptyTitle(child, "No projects yet")
-					EmptyDescription(child, "There are no projects in this workspace. Create one or search for an existing project to continue.")
+	clicks, query := 0, ui.NewSignal("")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() {
+			EmptyWith(EmptyProps{Label: "No projects", Bordered: true}, EmptySlots{
+				Header: func() {
+					EmptyMedia(EmptyMediaProps{Variant: EmptyMediaIcon, Icon: surfaceGlyph, Label: "Folder illustration"})
+					EmptyTitle("No projects yet")
+					EmptyDescription("There are no projects in this workspace. Create one or search for an existing project to continue.")
 				},
-				Content: func(child *ui.Context) {
-					ui.Box(child).FillWidth().Height(1).Label("Content bounds")
-					control.Input(child, &query, control.InputProps{Label: "Search projects"}).WidthPercent(75)
-					if control.Button(child, "Create project", control.ButtonProps{}).Clicked() {
+				Content: func() {
+					ui.Box().Style(s.Width(s.Fill), s.Height(1)).Label("Content bounds")
+					control.Input(query, control.InputProps{Label: "Search projects"}).Style(s.Width(s.Percent(75)))
+					control.Button("Create project", control.ButtonProps{}).OnClick(func() {
 						clicks++
-					}
+					})
 				},
 			})
 		})
@@ -325,10 +327,10 @@ func TestEmptyBoundedHeaderMediaAndNativeContent(t *testing.T) {
 	displayClick(t, r, "Search projects")
 	r.Type("My project")
 	displayClick(t, r, "Create project")
-	if query != "My project" || clicks != 1 {
+	if query.Get() != "My project" || clicks != 1 {
 		t.Fatal("empty content lost native editor/action input")
 	}
-	r.SetSize(240, 800)
+	r.Resize(240, 800)
 	r.Frame()
 	frame = surfaceAccess(t, r, ui.RoleGroup, "No projects").Bounds
 	content, _ = r.Find("Content bounds")
@@ -337,22 +339,22 @@ func TestEmptyBoundedHeaderMediaAndNativeContent(t *testing.T) {
 		t.Fatalf("empty header/content overflow constrained width: frame=%+v content=%+v input=%+v", frame, content, input)
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("static empty state requested idle frames")
 	}
 }
 
 func TestEmptyMediaKeepsMeaningfulChildrenUnlessDecorative(t *testing.T) {
-	decorative := false
-	r := displayTester(func(c *ui.Context) {
-		EmptyMedia(c, EmptyMediaProps{Decorative: decorative, Content: func(child *ui.Context) {
-			AvatarGroup(child, AvatarGroupProps{Items: []AvatarProps{{Key: "alice", Label: "Alice", Fallback: "A"}, {Key: "bob", Label: "Bob", Fallback: "B"}}})
+	decorative := ui.NewSignal(false)
+	r := displayTester(func() {
+		EmptyMedia(EmptyMediaProps{DecorativeSource: decorative.Get, Content: func() {
+			AvatarGroup(AvatarGroupProps{Items: []AvatarProps{{Key: "alice", Label: "Alice", Fallback: "A"}, {Key: "bob", Label: "Bob", Fallback: "B"}}})
 		}})
 	})
 	if _, ok := r.AccessByRole(ui.RoleImage, "Alice"); !ok {
 		t.Fatal("default custom media hid meaningful avatar semantics")
 	}
-	decorative = true
+	decorative.Set(true)
 	r.Frame()
 	if r.Focused("Invite teammate") {
 		t.Fatal("media turned decorative but retained hidden control focus")
@@ -363,15 +365,15 @@ func TestEmptyMediaKeepsMeaningfulChildrenUnlessDecorative(t *testing.T) {
 }
 
 func TestEmptyNamedCustomMediaPreservesInteractiveAccessibility(t *testing.T) {
-	decorative, calls := false, 0
-	r := displayTester(func(c *ui.Context) {
-		ui.Button(c, "Before media")
-		EmptyMedia(c, EmptyMediaProps{Label: "Team artwork", Decorative: decorative, Content: func(child *ui.Context) {
-			if ui.Button(child, "Invite teammate").Clicked() {
+	decorative, calls := ui.NewSignal(false), 0
+	r := displayTester(func() {
+		ui.Button("Before media")
+		EmptyMedia(EmptyMediaProps{Label: "Team artwork", DecorativeSource: decorative.Get, Content: func() {
+			ui.Button("Invite teammate").OnClick(func() {
 				calls++
-			}
+			})
 		}})
-		ui.Button(c, "After media")
+		ui.Button("After media")
 	})
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyTab)
@@ -385,7 +387,7 @@ func TestEmptyNamedCustomMediaPreservesInteractiveAccessibility(t *testing.T) {
 	if calls != 1 {
 		t.Fatal("custom media control did not activate")
 	}
-	decorative = true
+	decorative.Set(true)
 	r.Frame()
 	displayClick(t, r, "Before media")
 	r.Key(0, ui.KeyTab)
@@ -404,16 +406,16 @@ func TestEmptyThemedDashedBorderAndFinitePadding(t *testing.T) {
 			if dark {
 				tokens = theme.Dark()
 			}
-			padding := float32(math.NaN())
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).FillWidth().Background(tokens.Background).Children(func() {
-					Empty(c, EmptyProps{Label: "Themed empty", Title: "No content", Bordered: true, Muted: true, Padding: &padding, ContentWidth: float32(math.Inf(1))})
+			padding := ui.NewSignal(float32(math.NaN()))
+			r := ui.NewTester(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Background(tokens.Background)).Children(func() {
+					Empty(EmptyProps{Label: "Themed empty", Title: "No content", Bordered: true, Muted: true, PaddingSource: padding.Get, ContentWidth: float32(math.Inf(1))})
 				})
 			}, 600, 300)
 			frame := surfaceAccess(t, r, ui.RoleGroup, "Themed empty").Bounds
 			title, _ := r.Find("No content")
 			if title.Y-frame.Y != 49 {
-				t.Fatal("nonfinite padding was not replaced with the finite default")
+				t.Fatalf("nonfinite padding was not replaced with the finite default: title=%v frame=%v", title, frame)
 			}
 			p := r.Image().RGBAAt(int(frame.X+20), int(frame.Y+20))
 			if p.R != tokens.Muted.R || p.G != tokens.Muted.G || p.B != tokens.Muted.B {
@@ -431,7 +433,7 @@ func TestEmptyThemedDashedBorderAndFinitePadding(t *testing.T) {
 			if transitions < 10 {
 				t.Fatal("border did not actually paint alternating dash segments")
 			}
-			padding = 0
+			padding.Set(0)
 			r.Frame()
 			frame = surfaceAccess(t, r, ui.RoleGroup, "Themed empty").Bounds
 			title, _ = r.Find("No content")
@@ -445,11 +447,11 @@ func TestEmptyThemedDashedBorderAndFinitePadding(t *testing.T) {
 func TestStatusSurfaceEmptyCallbacksDoNotLeakSiblingIdentity(t *testing.T) {
 	for _, slot := range []string{"alert-icon", "alert-title", "alert-description", "alert-content", "alert-action", "empty-header", "empty-media", "empty-title", "empty-description", "empty-content"} {
 		t.Run(slot, func(t *testing.T) {
-			show, text := false, "Outside draft"
-			r := displayTester(func(c *ui.Context) {
-				build := func(child *ui.Context) {
+			show, text := false, ui.NewSignal("Outside draft")
+			r := displayTester(func() {
+				build := func() {
 					if show {
-						ui.Text(child, "Optional content")
+						ui.Text("Optional content")
 					}
 				}
 				a, e := AlertSlots{}, EmptySlots{}
@@ -475,10 +477,10 @@ func TestStatusSurfaceEmptyCallbacksDoNotLeakSiblingIdentity(t *testing.T) {
 				case "empty-content":
 					e.Content = build
 				}
-				AlertWith(c, AlertProps{}, a)
+				AlertWith(AlertProps{}, a)
 				zero := float32(0)
-				EmptyWith(c, EmptyProps{Padding: &zero}, e)
-				control.Input(c, &text, control.InputProps{Label: "Following editor"})
+				EmptyWith(EmptyProps{Padding: &zero}, e)
+				control.Input(text, control.InputProps{Label: "Following editor"})
 			})
 			displayClick(t, r, "Following editor")
 			show = true

@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -11,14 +12,16 @@ import (
 
 type alertDialogCompositionPreviewState struct {
 	sourceRecipePicker
-	action, actionRecipe string
+	action *ui.Signal[alertSourceAction]
 }
 
+type alertSourceAction struct{ name, recipe string }
+
 type alertDialogSourceMount struct {
-	open       [2]bool
-	triggers   [2]ui.Handle
-	parentOpen bool
-	parent     ui.Handle
+	open       [2]*ui.Signal[bool]
+	triggers   [2]ui.Element
+	parentOpen *ui.Signal[bool]
+	parent     ui.Element
 }
 
 type alertDialogSourceExample struct {
@@ -80,35 +83,45 @@ func alertSourcePair(language string) [2]alertDialogSourceExample {
 	}
 }
 
-func (p *alertDialogCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
-	p.sourceRecipePicker.view(c, host, native, "source-alert-dialog", "Alert Dialog compositions", "Alert Dialog configuration",
+func (p *alertDialogCompositionPreviewState) view(host *desktop.Host, native bool) {
+	p.sourceRecipePicker.view(host, native, "source-alert-dialog", "Alert Dialog compositions", "Alert Dialog configuration",
 		"Alert Dialog language", alertDialogCompositionRecipes, p.draw)
 }
 
-func (p *alertDialogCompositionPreviewState) draw(c *ui.Context) {
-	root := ui.Column(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(12)
-	mount := ui.Local(root, "alert-source-state", func() alertDialogSourceMount { return alertDialogSourceMount{} })
+func (p *alertDialogCompositionPreviewState) draw() {
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(12))
+	mount := new(alertDialogSourceMount{})
 	root.Children(func() {
-		switch p.recipe {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		switch signalField(&p.recipe).Get() {
 		case "rtl":
-			ui.Row(c).Wrap().Gap(16).Justify(ui.Center).Children(func() {
-				for i, sample := range alertSourcePair(p.language) {
-					p.example(c.Key(i), sample, &mount.open[i], &mount.triggers[i], control.Outline)
+			ui.Row().Style(s.Wrap(true), s.Gap(16), s.Justify(s.Center)).Children(func() {
+				for i, sample := range alertSourcePair(signalField(&p.language).Get()) {
+					p.example(sample, signalField(&mount.open[i]), &mount.triggers[i], control.Outline)
 				}
 			})
 		case "create-nested":
-			p.nested(c, mount)
+			p.nested(mount)
 		default:
-			p.example(c, p.sample(), &mount.open[0], &mount.triggers[0], control.Outline)
+			p.example(p.sample(), signalField(&mount.open[0]), &mount.triggers[0], control.Outline)
 		}
-		if p.action != "" && p.actionRecipe == p.recipe {
-			ui.Text(c, trf(c, "Local alert action: %s", p.action)).Role(ui.RoleStatus).FontSize(13)
+		action := signalField(&p.action)
+		recipe := p.recipe.Get()
+		status := func() string {
+			entry := action.Get()
+			if entry.recipe != recipe {
+				return ""
+			}
+			return trf("Local alert action: %s", entry.name)
 		}
+		ui.Show(func() bool { return status() != "" }, func() {
+			ui.Text(status).Label(status).Role(ui.RoleStatus).Style(s.FontSize(13))
+		})
 	})
 }
 
 func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "basic":
 		return alertSourceConfirm("Show Dialog", alertSourceDeleteData)
 	case "small":
@@ -118,7 +131,7 @@ func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
 			description: "Anyone with the link will be able to view and edit this project.", cancel: "Cancel", action: "Share", media: outlined.AddCircle()}
 	case "small-media", "create-small-media":
 		trigger := "Show Dialog"
-		if p.recipe == "create-small-media" {
+		if signalField(&p.recipe).Get() == "create-small-media" {
 			trigger = "Small (Media)"
 		}
 		sample := alertSourceSmall(trigger)
@@ -126,7 +139,7 @@ func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
 		return sample
 	case "destructive", "create-destructive":
 		return alertDialogSourceExample{trigger: "Delete Chat", title: "Delete chat?", description: alertSourceChatPrefix + "Settings" + alertSourceChatSuffix,
-			cancel: "Cancel", action: "Delete", small: true, destructive: true, ghostCancel: p.recipe == "create-destructive", media: outlined.Delete()}
+			cancel: "Cancel", action: "Delete", small: true, destructive: true, ghostCancel: signalField(&p.recipe).Get() == "create-destructive", media: outlined.Delete()}
 	case "create-basic":
 		return alertSourceConfirm("Default", alertSourceDeleteData)
 	case "create-small":
@@ -140,52 +153,54 @@ func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
 	}
 }
 
-func (p *alertDialogCompositionPreviewState) example(c *ui.Context, sample alertDialogSourceExample, open *bool, trigger *ui.Handle, variant control.Variant) {
-	tokens := theme.TokensOf(c)
+func (p *alertDialogCompositionPreviewState) example(sample alertDialogSourceExample, open *ui.Signal[bool], trigger *ui.Element, variant control.Variant) {
+	tokens := theme.TokensOf()
 	button := control.ButtonProps{Variant: variant}
 	if sample.destructive {
 		button.Variant, button.Color = control.Soft, &tokens.Destructive
 	}
-	if control.Button(c, sample.trigger, button).Bind(trigger).Clicked() {
-		*open = true
-	}
+	control.Button(sample.trigger, button).Ref(trigger).OnClick(func() {
+		open.Set(true)
+	})
 	props := overlay.AlertDialogProps{
 		Title: sample.title, Description: sample.description, CancelLabel: sample.cancel, ActionLabel: sample.action,
 		Small: sample.small, ReturnFocus: trigger,
 	}
 	if sample.media != nil {
 		props.Media = func() {
-			icon := ui.Icon(c, sample.media).Shrink(0).IgnoreInput(true).AccessHidden(true)
+			icon := ui.Icon(sample.media).Style(s.NoShrink(true)).IgnoreInput(true).AccessHidden(true)
 			if sample.destructive {
-				icon.TextColor(tokens.Destructive)
+				icon.Style(s.TextColor(tokens.Destructive))
 			}
 		}
 	}
 	if sample.destructive {
-		props.DescriptionContent = func(child *ui.Context) { p.chatDescription(child) }
-		props.StyleMedia = func(e ui.Element) { e.Background(alertSourceDestructiveFill(tokens)) }
+		props.DescriptionContent = func() { p.chatDescription() }
+		props.StyleMedia = func(e ui.Element) {
+			e.Style(s.Background(alertSourceDestructiveFill(tokens)))
+		}
 		props.StyleAction = func(e ui.Element) {
 			bg := alertSourceDestructiveFill(tokens)
-			if e.Hovered() {
-				bg = tokens.Destructive.Alpha(.25)
+			hover := tokens.Destructive.Alpha(.25)
+			ink := func(fill s.Color) s.Attr {
+				return s.TextColor(theme.EnsureContrast(tokens.Destructive, theme.Composite(fill, tokens.Popover), 4.5))
 			}
-			e.Background(bg).TextColor(theme.EnsureContrast(tokens.Destructive, theme.Composite(bg, tokens.Popover), 4.5))
+			e.Style(s.Background(bg), ink(bg), s.Hover(s.Background(hover), ink(hover)))
 		}
 	}
 	if sample.ghostCancel {
 		props.StyleCancel = func(e ui.Element) {
-			e.Border(0, ui.Transparent)
-			if !e.Hovered() {
-				e.Background(ui.Transparent)
-			}
+			e.Style(s.BorderWidth(0), s.BorderColor(s.Transparent))
+			e.Style(s.Background(s.Transparent), s.Hover(s.Background(tokens.Muted)))
 		}
 	}
-	if overlay.AlertDialog(c, open, props) {
-		p.action, p.actionRecipe = sample.action, p.recipe
+	props.OnAction = func() {
+		signalField(&p.action).Set(alertSourceAction{sample.action, p.recipe.Peek()})
 	}
+	overlay.AlertDialog(open, props)
 }
 
-func alertSourceDestructiveFill(t *theme.Tokens) ui.Color {
+func alertSourceDestructiveFill(t *theme.Tokens) s.Color {
 	alpha := float32(.1)
 	if t.Dark {
 		alpha = .2
@@ -193,33 +208,30 @@ func alertSourceDestructiveFill(t *theme.Tokens) ui.Color {
 	return t.Destructive.Alpha(alpha)
 }
 
-func (p *alertDialogCompositionPreviewState) chatDescription(c *ui.Context) {
-	t := theme.TokensOf(c)
-	ui.RichText(c).FillWidth().MinWidth(0).TextAlign(ui.Center).LineHeight(1.5).Children(func() {
-		ui.Text(c, alertSourceChatPrefix)
-		link := ui.Link(c, "Settings", "").Underline().UnderlineOffset(3)
-		if link.Hovered() || link.FocusVisible() {
-			link.TextColor(t.PopoverForeground)
-		} else {
-			link.TextColor(t.MutedForeground)
-		}
-		if link.Clicked() {
-			p.action, p.actionRecipe = "Settings", p.recipe
-		}
-		ui.Text(c, alertSourceChatSuffix)
-	})
+func (p *alertDialogCompositionPreviewState) chatDescription() {
+	t := theme.TokensOf()
+	ui.RichText(func() {
+		ui.Text(alertSourceChatPrefix)
+		link := ui.Link("Settings", "").Style(s.Underline(true), s.UnderlineOffset(3))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+		link.Style(s.TextColor(t.MutedForeground), s.Hover(s.TextColor(t.PopoverForeground)), s.FocusVisible(s.TextColor(t.PopoverForeground)))
+		link.OnClick(func() {
+			signalField(&p.action).Set(alertSourceAction{"Settings", p.recipe.Peek()})
+		})
+		ui.Text(alertSourceChatSuffix)
+	}).Style(s.Width(s.Fill), s.MinWidth(0), s.TextAlign(s.Center), s.LineHeight(1.5))
 }
 
-func (p *alertDialogCompositionPreviewState) nested(c *ui.Context, mount *alertDialogSourceMount) {
-	if control.Button(c, "Open Dialog", control.ButtonProps{Variant: control.Outline}).Bind(&mount.parent).Clicked() {
-		mount.parentOpen = true
-	}
-	overlay.Dialog(c, &mount.parentOpen, overlay.DialogProps{
+func (p *alertDialogCompositionPreviewState) nested(mount *alertDialogSourceMount) {
+	control.Button("Open Dialog", control.ButtonProps{Variant: control.Outline}).Ref(&mount.parent).OnClick(func() {
+		signalField(&mount.parentOpen).Set(true)
+	})
+	overlay.Dialog(signalField(&mount.parentOpen), overlay.DialogProps{
 		Title: "Alert Dialog Example", Description: "Click the button below to open an alert dialog.", ReturnFocus: &mount.parent,
 		Footer: func() {
 			sample := alertSourceConfirm("Open Alert Dialog", alertSourceDeleteData)
 			sample.small = true
-			p.example(c, sample, &mount.open[0], &mount.triggers[0], control.Default)
+			p.example(sample, signalField(&mount.open[0]), &mount.triggers[0], control.Default)
 		},
 	}, nil)
 }

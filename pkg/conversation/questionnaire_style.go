@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -12,12 +13,16 @@ type questionnaireTypography struct {
 	weight     int
 }
 
-func (s questionnaireTypography) apply(c *ui.Context, element ui.Element) ui.Element {
-	element.FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.line)
+func (s questionnaireTypography) attrs(scale float32) style.Attr {
+	size := s.font * scale
 	if s.weight > 0 {
-		element.FontWeight(s.weight)
+		return style.Of(style.FontSize(size), style.LineHeight(s.line), style.FontWeight(style.Weight(s.weight)))
 	}
-	return element
+	return style.Of(style.FontSize(size), style.LineHeight(s.line))
+}
+
+func (s questionnaireTypography) apply(element ui.Element) ui.Element {
+	return element.Style(s.attrs(theme.ControlFontSize(1, 0)))
 }
 
 type questionnaireStyle struct {
@@ -85,20 +90,21 @@ func questionnaireStyleOf(preset theme.Style) questionnaireStyle {
 	return s
 }
 
-func (s questionnaireStyle) caption(c *ui.Context, text string, kind questionnaireTypography) ui.Element {
+func (s questionnaireStyle) caption(text string, kind questionnaireTypography) ui.Element {
+	c := ui.Current()
 	display := text
 	if s.uppercase {
 		display = cases.Upper(language.Make(c.Locale())).String(text)
 	}
-	e := kind.apply(c, ui.Text(c, display))
+	e := kind.apply(ui.Text(display))
 	if s.uppercase {
-		e.Label(text).LetterSpacing(theme.ControlFontSize(c, kind.font, 0) * .025)
+		e.Label(text).Style(style.LetterSpacing(theme.ControlFontSize(kind.font, 0) * .025))
 	}
 	return e
 }
 
-func (s questionnaireStyle) paintChoice(button ui.Element, t *theme.Tokens, checked, invalid bool) {
-	bg, hover, fill, border, selectedBorder := ui.Transparent, t.Muted.Alpha(.5), t.Muted, t.Input, t.Primary.Alpha(.4)
+func (s questionnaireStyle) choiceFace(t *theme.Tokens, checked, invalid bool) style.Attr {
+	bg, hover, fill, border, selectedBorder := style.Transparent, t.Muted.Alpha(.5), t.Muted, t.Input, t.Primary.Alpha(.4)
 	switch s.preset {
 	case theme.StyleVega, theme.StyleNova:
 		if t.Dark {
@@ -114,37 +120,33 @@ func (s questionnaireStyle) paintChoice(button ui.Element, t *theme.Tokens, chec
 			fill, selectedBorder = t.Primary.Alpha(.1), t.Primary.Alpha(.2)
 		}
 	}
-	if button.Hovered() && !button.IsDisabled() {
-		bg = hover
+	var attrs []style.Attr
+	if s.preset == theme.StyleVega {
+		attrs = append(attrs, style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}))
 	}
 	if checked {
-		bg, border = fill, selectedBorder
+		bg, hover, border = fill, fill, selectedBorder
+	}
+	focus := style.Shadow(style.BoxShadow{Spread: s.choiceRing, Color: t.Ring.Alpha(s.choiceRingAlpha)})
+	if s.preset != theme.StyleSera {
+		focus = style.Of(focus, style.BorderColor(t.Ring))
 	}
 	if invalid {
 		border = t.Destructive
 	}
-	if s.preset == theme.StyleVega {
-		button.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
-	}
-	if button.FocusVisible() && !button.IsDisabled() {
-		if s.preset != theme.StyleSera {
-			border = t.Ring
-		}
-		button.Shadow(0, 0, 0, s.choiceRing, t.Ring.Alpha(s.choiceRingAlpha))
-	}
-	button.Background(bg).Border(1, border).Invalid(invalid)
+	return style.Of(append(attrs, style.Background(bg), style.BorderWidth(1), style.BorderColor(border),
+		style.Hover(style.Background(hover)), style.FocusVisible(focus))...)
 }
 
-func (s questionnaireStyle) indicator(c *ui.Context, multiple, checked bool, offset float32) (ui.Element, ui.Color, float32) {
-	t := theme.TokensOf(c)
-	fill, border, ink := ui.Transparent, t.Input, t.PrimaryForeground
+func (s questionnaireStyle) indicator(t *theme.Tokens, multiple, checked bool) (style.Attr, style.Color, float32) {
+	fill, border, ink := style.Transparent, t.Input, t.PrimaryForeground
 	radius, dot := s.indicatorRadius, float32(8)
 	if !multiple {
 		radius = s.indicatorSize / 2
 	}
 	switch s.preset {
 	case theme.StyleLuma, theme.StyleRhea:
-		fill, border = t.Input.Alpha(.9), ui.Transparent
+		fill, border = t.Input.Alpha(.9), style.Transparent
 		if t.Dark {
 			dot = 10
 		}
@@ -156,15 +158,13 @@ func (s questionnaireStyle) indicator(c *ui.Context, multiple, checked bool, off
 	if checked {
 		fill, border = t.Primary, t.Primary
 		if s.preset == theme.StyleSera && !multiple {
-			fill, border, ink = ui.Transparent, t.Foreground, t.Foreground
+			fill, border, ink = style.Transparent, t.Foreground, t.Foreground
 		}
 	}
-	return ui.Box(c).Size(s.indicatorSize, s.indicatorSize).Shrink(0).Radius(radius).Border(1, border).Background(fill).
-		Center().Translate(0, offset).IgnoreInput(true).AccessHidden(true), ink, dot
+	return style.Of(style.Width(s.indicatorSize), style.Height(s.indicatorSize), style.Radius(radius), style.BorderWidth(1), style.BorderColor(border), style.Background(fill)), ink, dot
 }
 
-func (s questionnaireStyle) shortcut(c *ui.Context, key string, offset float32) ui.Element {
-	t := theme.TokensOf(c)
+func (s questionnaireStyle) shortcut(scale float32, t *theme.Tokens) style.Attr {
 	fill, border, radius := t.Background, t.Input, t.Radius*s.shortcutRadius
 	switch s.preset {
 	case theme.StyleMaia:
@@ -174,11 +174,11 @@ func (s questionnaireStyle) shortcut(c *ui.Context, key string, offset float32) 
 	case theme.StyleMira:
 		fill = fill.Alpha(.8)
 	}
-	e := ui.Box(c).Size(s.shortcutSize, s.shortcutSize).Shrink(0).Center().Translate(0, offset).Radius(radius).
-		Border(1, border).Background(fill).TextColor(t.MutedForeground).Font("monospace").
-		FontSize(theme.ControlFontSize(c, s.shortcutFont, 0)).FontWeight(500).LineHeight(1).IgnoreInput(true).AccessHidden(true)
+	face := style.Of(style.Width(s.shortcutSize), style.Height(s.shortcutSize), style.Radius(radius), style.BorderWidth(1),
+		style.BorderColor(border), style.Background(fill), style.TextColor(t.MutedForeground),
+		style.FontSize(s.shortcutFont*scale))
 	if s.preset == theme.StyleVega {
-		e.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+		face = style.Of(face, style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}))
 	}
-	return e.Children(func() { ui.Text(c, key) })
+	return face
 }

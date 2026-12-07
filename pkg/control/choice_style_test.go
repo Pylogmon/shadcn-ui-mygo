@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -13,12 +14,13 @@ import (
 func TestChoiceStyleChangeKeepsSwitchFocusAndFitsThumb(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Style = theme.StyleLuma
-	tokens.Background = ui.RGB(255, 255, 255)
-	tokens.Primary = ui.RGB(24, 69, 134)
-	on, calls := false, 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(20).Background(ui.RGB(222, 224, 228)).Children(func() {
-			Switch(c, &on, SwitchProps{OnCheckedChange: func(bool) { calls++ }}).Label("Power")
+	tokens.Background = s.RGB(255, 255, 255)
+	tokens.Primary = s.RGB(24, 69, 134)
+	themeSource := ui.NewSignal(tokens)
+	on, calls := ui.NewSignal(false), 0
+	r := ui.NewTester(func() {
+		theme.ScopeFrom(themeSource.Get).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(s.RGB(222, 224, 228))).Children(func() {
+			Switch(on, SwitchProps{OnCheckedChange: func(bool) { calls++ }}).Label("Power")
 		})
 	}, 180, 100)
 	checkThumb := func(bounds ui.Rect, from, to int) {
@@ -36,10 +38,12 @@ func TestChoiceStyleChangeKeepsSwitchFocusAndFitsThumb(t *testing.T) {
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeySpace)
 	r.Advance(35 * time.Millisecond)
-	if !on || calls != 1 || !r.FramePending() {
+	if !on.Get() || calls != 1 || !r.FrameRequested() {
 		t.Fatal("Luma did not start animating the real switch")
 	}
-	tokens.Style = theme.StyleSera
+	sera := *tokens
+	sera.Style = theme.StyleSera
+	themeSource.Set(&sera)
 	r.Frame()
 	if !r.Focused("Power") || !choiceAccess(t, r, ui.RoleSwitch, "Power").Checked || calls != 1 {
 		t.Fatal("style change disturbed native switch focus or checked state")
@@ -48,7 +52,7 @@ func TestChoiceStyleChangeKeepsSwitchFocusAndFitsThumb(t *testing.T) {
 	r.SetDirection(ui.RightToLeft)
 	checkThumb(choiceAccess(t, r, ui.RoleSwitch, "Power").Bounds, 2, 16)
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("switch animation did not settle in the new geometry")
 	}
 }
@@ -56,13 +60,13 @@ func TestChoiceStyleChangeKeepsSwitchFocusAndFitsThumb(t *testing.T) {
 func TestChoiceSeraSelectedRadioUsesForegroundWithoutFill(t *testing.T) {
 	tokens := theme.Dark()
 	tokens.Style = theme.StyleSera
-	tokens.Background = ui.RGB(19, 22, 28)
-	tokens.Foreground = ui.RGB(226, 225, 220)
-	tokens.Primary = ui.RGB(100, 137, 222)
-	selected := "one"
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(12).Background(tokens.Background).Children(func() {
-			Radio(c, &selected, "one", "", false).Label("One")
+	tokens.Background = s.RGB(19, 22, 28)
+	tokens.Foreground = s.RGB(226, 225, 220)
+	tokens.Primary = s.RGB(100, 137, 222)
+	selected := ui.NewSignal("one")
+	r := ui.NewTester(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Background(tokens.Background)).Children(func() {
+			Radio(selected, "one", "", false).Label("One")
 		})
 	}, 100, 70)
 	info := choiceAccess(t, r, ui.RoleRadio, "One")

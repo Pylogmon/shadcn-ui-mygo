@@ -2,9 +2,11 @@ package overlay
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/commandstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
@@ -52,13 +54,19 @@ type CommandGroup struct {
 
 type CommandProps struct {
 	Items []CommandItem
+	// ItemsSource supplies the current collection, tracked for live results.
+	ItemsSource func() []CommandItem
+	// LoadingState controls the loading view while the search editor stays mounted.
+	LoadingState *ui.Signal[bool]
 	// Groups configures headings and retention by each item's group key.
 	Groups                              map[string]CommandGroup
+	GroupsSource                        func() map[string]CommandGroup
 	Label, InputLabel, ListLabel        string
 	Placeholder, EmptyText, LoadingText string
 	Width, MaxHeight, RowHeight         float32
 	AutoFocus, Disabled, Loading        bool
 	NoLoop, NoFilter, ShowScrollbar     bool
+	DisabledSource, NoLoopSource        func() bool
 	// OnQueryChange reports an accepted native edit to the bound search text
 	// before filtering. Programmatic updates to the binding are silent.
 	OnQueryChange func(string)
@@ -68,34 +76,39 @@ type CommandProps struct {
 	// ActiveKey makes the caller own the highlighted option. It uses an item's
 	// Key or, if absent, its effective Value. OnActiveChange requests a new
 	// key while ActiveKey is set. Choosing an option still calls OnSelect.
-	ActiveKey      *string
+	ActiveKey      *ui.Signal[string]
 	OnActiveChange func(string)
 	// LoadingProgress is a percentage. Nil or an invalid value marks progress
 	// indeterminate. LoadingLabel names the native progress indicator.
 	LoadingProgress *float64
-	LoadingLabel    string
+	// ProgressSource supplies progress as it changes. A negative value marks
+	// progress indeterminate.
+	ProgressSource func() float64
+	LoadingLabel   string
 	// DisablePointerSelection keeps the active row when the pointer moves
 	// across options. Clicking an enabled option still chooses it.
-	DisablePointerSelection bool
+	DisablePointerSelection       bool
+	DisablePointerSelectionSource func() bool
 	// VimBindings uses Ctrl+N/J/P/K to navigate the list. Leave it off to
 	// keep these keys with the platform editor.
-	VimBindings bool
+	VimBindings       bool
+	VimBindingsSource func() bool
 	// Filter returns a positive match score. Higher scores come first within a
 	// group; groups stay together and are ordered by their best matching item.
 	// The default uses cmdk's fuzzy score for Label, with a distinct Value and
 	// Keywords as aliases. An empty query retains registration order.
 	Filter func(CommandItem, string) float64
 	// ItemContent builds non-interactive option content with the current row's context.
-	ItemContent                  func(*ui.Context, CommandItem, bool)
-	EmptyContent, LoadingContent func(*ui.Context)
-	// OnSelect is an alternative to using Command's returned event-frame value.
+	ItemContent                  func(CommandItem, bool)
+	EmptyContent, LoadingContent func()
+	// OnSelect handles activation of an eligible command.
 	OnSelect                       func(CommandItem)
 	DialogTitle, DialogDescription string
 	ShowClose                      bool
 	// KeepOpenOnSelect preserves the dialog and its focused search after a
 	// choice. ReturnFocus identifies the opener when the dialog is dismissed.
 	KeepOpenOnSelect bool
-	ReturnFocus      *ui.Handle
+	ReturnFocus      *ui.Element
 }
 
 type commandKey struct {
@@ -128,24 +141,14 @@ func (entry commandEntry) separators() int {
 }
 
 type commandState struct {
-	list                                            ui.ListState
-	items                                           []commandEntry
-	actions                                         []commandAction
-	active, requested                               commandKey
-	hasActive, hasRequested                         bool
-	position                                        int
-	query, initialActiveKey                         string
-	initialized, enabled, noLoop, composing, reveal bool
-	vimBindings, controlled, requestReveal, repeat  bool
-	height                                          float32
-	layout                                          commandListLayout
-}
-
-type commandAction struct {
-	key          ui.Key
-	group, fixed bool
-	query        string
-	target       commandKey
+	items                                          []commandEntry
+	active, requested                              commandKey
+	hasActive, hasRequested, requestReveal, reveal bool
+	initialized, enabled, noLoop, controlled       bool
+	position                                       int
+	query, initialActiveKey                        string
+	height                                         float32
+	layout                                         commandListLayout
 }
 
 func commandEntries(p CommandProps, query string) ([]commandEntry, int) {
@@ -308,6 +311,7 @@ func (s *commandState) requestActive(i int, reveal bool) {
 	key := s.items[i].key
 	if s.hasActive && key == s.active {
 		s.reveal = reveal
+		return
 	}
 	s.requested, s.hasRequested, s.requestReveal = key, true, reveal
 }
@@ -466,12 +470,6 @@ func (l commandListLayout) optionHeight(item CommandItem) float32 {
 	return l.row
 }
 
-func drawCommandSeparators(c *ui.Context, count int, style commandstyle.Profile, border ui.Color) {
-	for range count {
-		ui.Box(c).Height(1).Margin(style.SeparatorY, -style.SeparatorX).Background(border.Alpha(style.SeparatorAlpha)).Role(ui.RoleSeparator)
-	}
-}
-
 func (s *commandState) page(delta int) {
 	if !s.hasActive {
 		s.edge(delta < 0)
@@ -499,163 +497,7 @@ func (s *commandState) page(delta int) {
 	s.requestActive(target, true)
 }
 
-// Match explicit accelerators in native shortcut order. Their stable keys
-// are checked again against the current results before an action is run.
-func (s *commandState) bindingKey(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown || !s.enabled || s.composing || commandTypesText(ev) {
-		return false
-	}
-	for i := range s.items {
-		binding := s.items[i].item.Binding
-		if s.eligible(i) && binding != nil && binding.Key != ui.KeyUnknown && binding.Key == ev.Key && binding.Modifiers == ev.Mods {
-			if !ev.Repeat {
-				s.actions = append(s.actions, commandAction{target: s.items[i].key})
-			}
-			return true
-		}
-	}
-	return false
-}
-
-func (s *commandState) textKey(input ui.TextKey) bool {
-	if !s.enabled || s.composing {
-		return false
-	}
-	key, mods := input.Key, input.Mods
-	if s.vimBindings && mods&^ui.Alt == ui.Ctrl {
-		switch key {
-		case ui.KeyN, ui.KeyJ:
-			key, mods = ui.KeyDown, mods&^ui.Ctrl
-		case ui.KeyP, ui.KeyK:
-			key, mods = ui.KeyUp, mods&^ui.Ctrl
-		}
-	}
-	if mods&^ui.Alt == ui.Super {
-		switch key {
-		case ui.KeyUp:
-			key, mods = ui.KeyHome, 0
-		case ui.KeyDown:
-			key, mods = ui.KeyEnd, 0
-		}
-	}
-	if mods != 0 && (mods != ui.Alt || key != ui.KeyDown && key != ui.KeyUp) {
-		return false
-	}
-	switch key {
-	case ui.KeyDown, ui.KeyUp, ui.KeyHome, ui.KeyEnd, ui.KeyPageUp, ui.KeyPageDown, ui.KeyEnter:
-		if key != ui.KeyEnter || !s.repeat {
-			s.queueEditorAction(key, mods == ui.Alt, input.Text())
-		}
-		return true
-	}
-	return false
-}
-
-func (s *commandState) queueEditorAction(key ui.Key, group bool, query string) {
-	action := commandAction{key: key, group: group, query: query}
-	if key == ui.KeyEnter && query == s.query {
-		// A standalone Enter targets the highlight the user saw. An earlier
-		// navigation key in this batch can deliberately change that target.
-		action.fixed = true
-		if s.hasActive {
-			action.target = s.active
-		}
-		for _, queued := range s.actions {
-			if queued.query == query && queued.key != ui.KeyUnknown && queued.key != ui.KeyEnter {
-				action.fixed = false
-				break
-			}
-		}
-	}
-	s.actions = append(s.actions, action)
-}
-
-// applyAction uses the filtered results for the editor's accepted query.
-// A later edit or an application change can supersede a queued navigation key.
-func (s *commandState) applyAction(action commandAction, query string) int {
-	if !s.enabled {
-		return -1
-	}
-	if action.key != ui.KeyUnknown && (action.query != query || action.query != s.query) {
-		return -1
-	}
-	if action.key == ui.KeyUnknown || action.fixed {
-		for i, entry := range s.items {
-			if entry.key == action.target && s.eligible(i) {
-				return i
-			}
-		}
-		return -1
-	}
-	switch action.key {
-	case ui.KeyDown, ui.KeyUp:
-		delta := 1
-		if action.key == ui.KeyUp {
-			delta = -1
-		}
-		if action.group {
-			s.moveGroup(delta)
-		} else {
-			s.move(delta, !s.noLoop)
-		}
-	case ui.KeyHome:
-		s.edge(false)
-	case ui.KeyEnd:
-		s.edge(true)
-	case ui.KeyPageUp, ui.KeyPageDown:
-		delta := 1
-		if action.key == ui.KeyPageUp {
-			delta = -1
-		}
-		s.page(delta)
-	case ui.KeyEnter:
-		if s.hasActive {
-			return s.position
-		}
-		return -1
-	}
-	if s.hasActive && !s.controlled {
-		s.reveal = true
-	}
-	return -1
-}
-
-func (s *commandState) takeSelection(query *string, publishActive func()) int {
-	if len(s.actions) == 0 {
-		return -1
-	}
-	defer func() {
-		clear(s.actions)
-		s.actions = s.actions[:0]
-	}()
-	publishActive()
-	for _, action := range s.actions {
-		if i := s.applyAction(action, *query); i >= 0 {
-			return i
-		}
-		publishActive()
-	}
-	return -1
-}
-
-// Native TextInput handles text/composition through its platform text adapter,
-// before HandleInput. Observe the edit stream so a candidate-choosing Enter or
-// navigation key never becomes a command, even if native caret editing clears
-// the marked text before the next frame.
-func (s *commandState) observe(ev ui.InputEvent) {
-	switch ev.Kind {
-	case ui.InputKeyDown:
-		s.repeat = ev.Repeat
-	case ui.InputCompose:
-		s.composing = ev.Text != ""
-	case ui.InputText:
-		s.composing = false
-	}
-}
-
-// Match MyGo's native text editor: Shift and Alt can produce characters, so
-// they alone never turn a character key into a command accelerator.
-func commandTypesText(ev ui.InputEvent) bool {
+func commandTypesText(ev ui.KeyEvent) bool {
 	if ev.Mods & ^(ui.Shift|ui.Alt) != 0 {
 		return false
 	}
@@ -668,328 +510,563 @@ func commandTypesText(ev ui.InputEvent) bool {
 }
 
 func commandBindingValid(binding *CommandBinding) bool {
-	return binding != nil && binding.Key != ui.KeyUnknown && !commandTypesText(ui.InputEvent{Key: binding.Key, Mods: binding.Modifiers})
+	return binding != nil && binding.Key != ui.KeyUnknown && !commandTypesText(ui.KeyEvent{Key: binding.Key, Mods: binding.Modifiers})
 }
 
-// Command provides a native text input and virtual command list. The highlight
-// follows stable keys, skips disabled items and scrolls with arrows, Home/End,
-// Page Up/Down and Super+Up/Down. Enter and Binding choose once. Command returns
-// the chosen Value in the event frame, or an empty string; OnSelect is an
-// alternative notification.
-func Command(c *ui.Context, query *string, p CommandProps) string {
-	selected := command(c, query, p, false)
-	if selected.Value != "" && p.OnSelect != nil {
-		p.OnSelect(selected)
-	}
-	return selected.Value
+// Command renders a native search field and a virtual option list.
+func Command(query *ui.Signal[string], p CommandProps) ui.Element {
+	return command(query, p, nil)
 }
 
-func command(c *ui.Context, query *string, p CommandProps, inDialog bool) CommandItem {
+type commandResults struct {
+	items    []commandEntry
+	trailing int
+}
+
+type commandHighlight struct {
+	key   commandKey
+	valid bool
+}
+
+func command(query *ui.Signal[string], p CommandProps, dialogHeight func() float32) ui.Element {
 	if query == nil {
-		panic("overlay.Command: query must not be nil")
+		panic("overlay.Command: query is required")
 	}
-	t := theme.TokensOf(c)
-	style := commandstyle.Of(t.Style)
-	font := theme.ControlFontSize(c, style.Font, 0)
-	smallFont := theme.ControlFontSize(c, 12, 0)
-	shortcutFont := theme.ControlFontSize(c, style.Shortcut, 0)
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(0).Padding(style.RootPadding).Radius(t.Radius * style.Radius).
-		Clip().Background(t.Popover).TextColor(t.PopoverForeground).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled).Busy(p.Loading)
-	if !inDialog && p.Width > 0 && !math.IsInf(float64(p.Width), 0) {
-		root.Width(p.Width)
-	}
-	s := ui.Local(root, "shadcn.command", func() commandState {
-		return commandState{position: -1, initialActiveKey: p.DefaultActiveKey}
-	})
-	s.enabled, s.noLoop, s.vimBindings = !p.Disabled && !root.IsDisabled() && !p.Loading, p.NoLoop, p.VimBindings
-	s.controlled = p.ActiveKey != nil
-	rowHeight := commandRowHeight(style, p.RowHeight, font)
-	layout := commandListLayout{
-		row: rowHeight, describedRow: max(48, rowHeight, font*style.Line+smallFont*(4.0/3)+2+2*style.RowY),
-		heading: smallFont*(4.0/3) + 2*style.HeadingY, groupPad: style.GroupPadding,
-		separator: 1 + 2*style.SeparatorY, scrollPad: style.ScrollPad,
-	}
-	if s.layout.row > 0 && s.layout != layout {
-		// A ListState caches measurements for rows outside the viewport.
-		// Clear those measurements without remounting the native editor.
-		s.list = ui.ListState{}
-		s.reveal = s.hasActive
-	}
-	s.layout = layout
-	maxHeight := p.MaxHeight
-	if maxHeight <= 0 || math.IsNaN(float64(maxHeight)) || math.IsInf(float64(maxHeight), 0) {
-		maxHeight = 288
-	}
-	var selected CommandItem
-	selectItem := func(i int) bool {
-		if selected.Value != "" || !s.eligible(i) {
-			return false
+	c := ui.Current()
+
+	inDialog := dialogHeight != nil
+	tokens := theme.TokensReader()
+	fontScale := theme.ControlFontSize(1, 0)
+	look := func() commandstyle.Profile { return commandstyle.Of(tokens().Style) }
+	font := func() float32 { return look().Font * fontScale }
+	smallFont := 12 * fontScale
+	layout := ui.NewMemo(func() commandListLayout {
+		profile := look()
+		row := commandRowHeight(profile, p.RowHeight, font())
+		return commandListLayout{
+			row: row, heading: profile.HeadingY*2 + smallFont*4/3,
+			separator: 1 + 2*profile.SeparatorY, groupPad: profile.GroupPadding, scrollPad: profile.ScrollPad,
+			describedRow: row + smallFont*4/3 + 2,
 		}
-		selected = s.items[i].item
-		return true
+	})
+	height, _ := modalDimension(p.MaxHeight, 288)
+	maxHeight := func() float32 {
+		if inDialog {
+			return min(height, dialogHeight())
+		}
+		return height
 	}
-	publishActive := func() {
-		if key, ok := s.takeActiveRequest(); ok && p.ActiveKey != nil && p.OnActiveChange != nil && key != *p.ActiveKey {
-			previous := *p.ActiveKey
-			p.OnActiveChange(key)
-			if current := *p.ActiveKey; current != previous {
-				s.applyActiveKey(current)
-				if current == key && !s.requestReveal {
-					s.reveal = false
+	disabled := func() bool {
+		return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+	}
+	noLoop := func() bool {
+		return p.NoLoop || p.NoLoopSource != nil && p.NoLoopSource()
+	}
+	loading := func() bool {
+		if p.LoadingState != nil {
+			return p.LoadingState.Get()
+		}
+		return p.Loading
+	}
+	root := ui.Column().Role(ui.RoleGroup).Label(p.Label).Disabled(disabled).Busy(loading).
+		Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.Clip),
+			mygostyle.Dynamic(func() mygostyle.Attr {
+				t, profile := tokens(), look()
+				return mygostyle.Of(mygostyle.Padding(profile.RootPadding), mygostyle.Radius(t.Radius*profile.Radius),
+					mygostyle.Background(t.Popover), mygostyle.TextColor(t.PopoverForeground))
+			}))
+	inheritedDisabled := ui.NewSignal(false)
+	lastDisabled := false
+	root.Draw(func(painter *ui.Painter, _ ui.Rect) {
+		current := painter.Disabled()
+		if current != lastDisabled {
+			lastDisabled = current
+			c.Post(func() {
+				if root.Valid() {
+					inheritedDisabled.Set(current)
 				}
-				c.Invalidate()
+			})
+		}
+	})
+	if !inDialog && p.Width > 0 && finitePopupOffset(p.Width) {
+		root.Style(mygostyle.Width(p.Width), mygostyle.MaxWidth(mygostyle.Percent(100)))
+	}
+	results := ui.NewMemoFunc(func() commandResults {
+		q := query.Get()
+		if loading() {
+			return commandResults{}
+		}
+		current := p
+		if p.ItemsSource != nil {
+			current.Items = p.ItemsSource()
+		}
+		if p.GroupsSource != nil {
+			current.Groups = p.GroupsSource()
+		}
+		items, trailing := commandEntries(current, q)
+		return commandResults{items, trailing}
+	}, nil)
+	highlight := ui.NewSignal(commandHighlight{})
+	model := &commandState{enabled: !p.Disabled && !p.Loading, noLoop: p.NoLoop, controlled: p.ActiveKey != nil,
+		layout: layout.Get(), initialActiveKey: p.DefaultActiveKey}
+	var list *ui.ListElement[commandEntry, commandKey]
+	var input *ui.TextInputElement
+	scroll := ui.NewScrollState()
+	held := make(map[ui.Key]bool)
+	options := make(map[commandKey]ui.Element)
+	optionSizes := make(map[commandKey]ui.Reader[ui.Size])
+	syncHighlight := func() {
+		highlight.Set(commandHighlight{model.active, model.hasActive})
+		if !model.hasActive || list == nil {
+			return
+		}
+		if model.reveal {
+			entry := model.items[model.position]
+			size := layout.Get()
+			height := size.optionHeight(entry.item)
+			offset := size.entryHeight(entry) - height
+			if entry.groupEnd {
+				offset -= size.groupPad
+			}
+			list.Reveal(model.position, offset, height)
+			model.reveal = false
+		}
+	}
+	publish := func() {
+		if next, ok := model.takeActiveRequest(); ok && p.OnActiveChange != nil {
+			if before := p.ActiveKey.Peek(); before != next {
+				p.OnActiveChange(next)
+				if p.ActiveKey.Peek() == next && !model.requestReveal {
+					model.applyActiveKey(next)
+					model.reveal = false
+				}
 			}
 		}
+		if p.ActiveKey != nil {
+			model.applyActiveKey(p.ActiveKey.Peek())
+		}
+		syncHighlight()
+	}
+	refresh := func() {
+		model.enabled = !disabled() && !inheritedDisabled.Get() && !loading()
+		model.noLoop = noLoop()
+		r := results.Peek()
+		model.items = r.items
+		if p.ActiveKey != nil {
+			active, currentQuery := p.ActiveKey.Peek(), query.Peek()
+			model.applyActiveKey(active)
+			if model.enabled && (model.initialized || len(model.items) > 0 || active != "") {
+				reset := model.initialized && model.query != currentQuery || !model.initialized && active == ""
+				model.query, model.initialized = currentQuery, true
+				if reset {
+					model.requested, model.hasRequested, model.requestReveal = commandKey{}, true, true
+					if model.hasActive {
+						model.hasRequested = false
+					} else {
+						model.edge(false)
+					}
+					publish()
+					return
+				}
+			}
+		} else {
+			model.ensureActive(query.Peek())
+		}
+		syncHighlight()
+	}
+	choose := func(at int, updateActive bool) {
+		if !model.eligible(at) || input.Composing() {
+			return
+		}
+		item := model.items[at].item
+		if updateActive {
+			model.requestActive(at, false)
+			publish()
+		}
+		if p.OnSelect != nil {
+			p.OnSelect(item)
+		}
+	}
+	key := func(k ui.TextKey) bool {
+		if !model.enabled || input.Composing() {
+			return false
+		}
+		refresh()
+		key, mods := k.Key, k.Mods
+		if (p.VimBindings || p.VimBindingsSource != nil && p.VimBindingsSource()) && mods&^ui.Alt == ui.Ctrl {
+			switch key {
+			case ui.KeyN, ui.KeyJ:
+				key, mods = ui.KeyDown, mods&^ui.Ctrl
+			case ui.KeyP, ui.KeyK:
+				key, mods = ui.KeyUp, mods&^ui.Ctrl
+			}
+		}
+		if mods&^ui.Alt == ui.Super {
+			switch key {
+			case ui.KeyUp:
+				key, mods = ui.KeyHome, 0
+			case ui.KeyDown:
+				key, mods = ui.KeyEnd, 0
+			}
+		}
+		if mods != 0 && (mods != ui.Alt || key != ui.KeyDown && key != ui.KeyUp) {
+			return false
+		}
+		switch key {
+		case ui.KeyDown, ui.KeyUp:
+			delta := 1
+			if key == ui.KeyUp {
+				delta = -1
+			}
+			if mods == ui.Alt {
+				model.moveGroup(delta)
+			} else {
+				model.move(delta, !model.noLoop)
+			}
+		case ui.KeyHome:
+			model.edge(false)
+		case ui.KeyEnd:
+			model.edge(true)
+		case ui.KeyPageUp, ui.KeyPageDown:
+			if list != nil {
+				model.height = list.LayoutBounds().H
+			}
+			delta := 1
+			if key == ui.KeyPageUp {
+				delta = -1
+			}
+			model.page(delta)
+		case ui.KeyEnter:
+			if model.hasActive {
+				choose(model.position, false)
+			}
+			return true
+		default:
+			return false
+		}
+		publish()
+		return true
 	}
 	root.Children(func() {
-		placeholder := p.Placeholder
-		if placeholder == "" {
-			placeholder = "Type a command or search…"
-		}
 		inputLabel := p.InputLabel
 		if inputLabel == "" {
 			inputLabel = "Search commands"
 		}
-		var input ui.Element
-		endMargin := style.InputInset
-		if inDialog && p.ShowClose {
-			close := modalStyleOf(t).dialogClose
-			endMargin = close.inset + close.size + 4
+		placeholder := p.Placeholder
+		if placeholder == "" {
+			placeholder = "Type a command or search…"
 		}
-		inputHeight := style.ResolvedInputHeight(c)
-		innerHeight := inputHeight
-		fill := style.InputFill
-		if t.Dark {
-			fill = style.DarkFill
-		}
-		search := ui.Row(c).Height(inputHeight).Margin(style.InputInset, style.InputInset, style.InputBottom, style.InputInset).
-			MarginEnd(endMargin).Padding(0, style.SearchStart).Gap(8).AlignItems(ui.Center).Radius(t.Radius * style.InputRadius).Background(t.Input.Alpha(fill))
-		if style.Underline {
-			search.Border(1, t.Input).BorderWidth(0, 0, 1, 0)
-			innerHeight--
-		} else if !style.InputDivider {
-			search.Border(1, t.Input.Alpha(style.InputBorderAlpha))
-			innerHeight -= 2
-		}
+		search := ui.Row().Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Dynamic(func() mygostyle.Attr {
+			t, profile := tokens(), look()
+			endMargin := profile.InputInset
+			if inDialog && p.ShowClose {
+				close := modalStyleOf(t).dialogClose
+				endMargin = close.inset + close.size + 4
+			}
+			fill := profile.InputFill
+			if t.Dark {
+				fill = profile.DarkFill
+			}
+			border := mygostyle.Attr{}
+			if profile.Underline {
+				border = mygostyle.Of(mygostyle.BorderWidth(0, 0, 1, 0), mygostyle.BorderColor(t.Input))
+			} else if !profile.InputDivider {
+				border = mygostyle.Of(mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Input.Alpha(profile.InputBorderAlpha)))
+			}
+			attr := mygostyle.Of(mygostyle.Height(profile.InputHeightForFont(font())),
+				mygostyle.Margin(profile.InputInset, profile.InputInset, profile.InputBottom, profile.InputInset),
+				mygostyle.MarginEnd(endMargin), mygostyle.Padding(0, profile.SearchStart),
+				mygostyle.Radius(t.Radius*profile.InputRadius), mygostyle.Background(t.Input.Alpha(fill)))
+			if !profile.InputDivider || profile.Underline {
+				return mygostyle.Of(attr, border)
+			}
+			return attr
+		}))
+		iconSize := func() float32 { return look().Icon }
+		muted := func() mygostyle.Color { return tokens().MutedForeground }
 		search.Children(func() {
-			ui.Icon(c, commandSearchIcon).Size(style.Icon, style.Icon).FontSize(style.Icon).Shrink(0).TextColor(t.MutedForeground).Opacity(.5).AccessHidden(true)
-			input = ui.TextInputBase(c, query).Grow(1).MinWidth(0).Height(innerHeight).FontSize(font).LineHeight(style.Line).Label(inputLabel).Placeholder(placeholder).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).FocusRing(false).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList).Expanded(true).
-				HandleInput(s.bindingKey).ObserveInput(s.observe).OnTextKey(s.textKey)
-			if p.AutoFocus && !input.IsDisabled() {
+			ui.Icon(commandSearchIcon).Style(mygostyle.Width(iconSize), mygostyle.Height(iconSize),
+				mygostyle.NoShrink(true), mygostyle.Opacity(.5), mygostyle.TextColor(muted)).AccessHidden(true)
+			input = ui.TextInputBase(query)
+			input.Placeholder(placeholder).AutoComplete(ui.AutoCompleteList).OnTextKey(key).
+				OnChange(func() {
+					if p.OnQueryChange != nil {
+						p.OnQueryChange(query.Peek())
+					}
+				})
+			input.Element.Label(inputLabel).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).Expanded(true).FocusRing(false).
+				Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(font),
+					mygostyle.Height(func() float32 {
+						profile := look()
+						height := profile.InputHeightForFont(font())
+						if profile.Underline {
+							return height - 1
+						}
+						if !profile.InputDivider {
+							return height - 2
+						}
+						return height
+					}),
+					mygostyle.LineHeight(func() float32 { return look().Line }),
+					mygostyle.Background(mygostyle.Transparent), mygostyle.BorderWidth(0), mygostyle.Padding(0)).
+				OnKeyUp(func(ev ui.KeyEvent) bool {
+					delete(held, ev.Key)
+					return false
+				}).OnFocus(func(on bool) {
+				if !on {
+					clear(held)
+				}
+			}).OnKey(func(ev ui.KeyEvent) bool {
+				if !model.enabled || input.Composing() {
+					return false
+				}
+				if ev.Key == ui.KeyEnter && ev.Mods == 0 {
+					if ev.Repeat || held[ev.Key] {
+						return true
+					}
+					held[ev.Key] = true
+				}
+				if commandTypesText(ev) {
+					return false
+				}
+				refresh()
+				for i, entry := range model.items {
+					b := entry.item.Binding
+					if model.eligible(i) && commandBindingValid(b) && b.Key == ev.Key && b.Modifiers == ev.Mods {
+						if !ev.Repeat && !held[ev.Key] {
+							held[ev.Key] = true
+							choose(i, false)
+						}
+						return true
+					}
+				}
+				return false
+			})
+			if p.AutoFocus && !disabled() {
 				input.AutoFocus()
 			}
-			if !input.Focused() {
-				s.composing = false
-			}
-			// Commit native text, including a same-batch paste or typing,
-			// before filtering or acting on the user's key presses.
-			if input.Changed() && p.OnQueryChange != nil {
-				accepted := *query
-				p.OnQueryChange(accepted)
-				if *query != accepted {
-					c.Invalidate()
-				}
-			}
 		})
-		if style.InputDivider {
-			ui.Box(c).Height(1).FillWidth().Background(t.Border).AccessHidden(true)
-		}
-		var trailingSeparators int
-		s.items, trailingSeparators = commandEntries(p, *query)
-		if s.controlled {
-			s.initialActiveKey = ""
-			s.applyActiveKey(*p.ActiveKey)
-			if s.enabled && (s.initialized || len(s.items) > 0 || *p.ActiveKey != "") {
-				reset := s.initialized && s.query != *query || !s.initialized && *p.ActiveKey == ""
-				s.query, s.initialized = *query, true
-				if reset {
-					s.requested, s.hasRequested, s.requestReveal = commandKey{}, true, true
-					s.edge(false)
-				}
-			}
-		} else {
-			s.hasRequested = false
-			s.ensureActive(*query)
-		}
-		selectItem(s.takeSelection(query, publishActive))
-		// Prefix headings/separators keep native virtual row identities and AX set
-		// positions counting commands rather than decorative section rows.
-		height := 2*layout.scrollPad + float32(trailingSeparators)*layout.separator
-		hasMatch := false
-		for _, entry := range s.items {
-			height += layout.entryHeight(entry)
-			hasMatch = hasMatch || !entry.forced
-		}
-		count := len(s.items)
-		if trailingSeparators > 0 {
-			count++
-		}
-		if p.Loading {
-			count = 0
-		}
-		statusHeight := min(font*style.Line+48, maxHeight)
-		if p.Loading {
-			statusHeight = min(max(80, statusHeight), maxHeight)
-		}
-		listBudget := maxHeight
-		if count == 0 {
-			listBudget = 0
-		} else if !hasMatch {
-			// Share the existing result viewport with the empty state while
-			// keeping the retained actions usable in a short dialog.
-			statusHeight = min(statusHeight, maxHeight/3)
-			listBudget -= statusHeight
-		}
-		s.height = min(height, listBudget)
+		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1),
+			mygostyle.Background(func() mygostyle.Color { return tokens().Border })).
+			Hidden(func() bool { return !look().InputDivider }).AccessHidden(true)
 		listLabel := p.ListLabel
 		if listLabel == "" {
 			listLabel = "Commands"
 		}
-		list := ui.List(c, &s.list, count).Height(s.height).FillWidth().PaddingY(layout.scrollPad).Gap(0).Role(ui.RoleListBox).Label(listLabel).Busy(p.Loading).Scrollbars(p.ShowScrollbar)
-		input.Controls(list)
-		list.Draw(func(_ *ui.Painter, r ui.Rect) { s.height = r.H })
-		s.list.Key = func(i int) any {
-			if i >= len(s.items) {
-				return "trailing-command-separators"
+		hasMatch := ui.NewMemo(func() bool {
+			return slices.ContainsFunc(results.Get().items, func(entry commandEntry) bool { return !entry.forced })
+		})
+		statusHeight := func() float32 { return min(font()*look().Line+48, maxHeight()) }
+		visibleHeight := func() float32 {
+			r := results.Get()
+			if len(r.items) == 0 && r.trailing == 0 {
+				return 0
 			}
-			return s.items[i].key
+			layout := layout.Get()
+			height := 2*layout.scrollPad + float32(r.trailing)*layout.separator
+			for _, entry := range r.items {
+				height += layout.entryHeight(entry)
+			}
+			budget := maxHeight()
+			if !hasMatch.Get() {
+				budget -= min(statusHeight(), budget/3)
+			}
+			return min(height, budget)
 		}
-		if s.reveal && s.hasActive {
-			s.list.ScrollIntoView(s.position)
-			s.reveal = false
-		}
-		firstVisible, lastVisible := s.list.Visible()
-		list.Rows(func(row ui.ListRow) {
-			rc, i := row.Context, row.Index
-			if i == len(s.items) {
-				ui.Column(rc).FillWidth().Gap(0).Children(func() {
-					drawCommandSeparators(rc, trailingSeparators, style, t.Border)
-				})
-				return
+		list = ui.List(func() []commandEntry {
+			r := results.Get()
+			if r.trailing == 0 {
+				return r.items
 			}
-			entry := s.items[i]
-			item := entry.item
-			rowContent := func() {
-				if entry.heading != "" {
-					heading := entry.heading
-					if style.UppercaseHeading {
-						heading = cases.Upper(language.Make(rc.Locale())).String(heading)
-					}
-					title := ui.Text(rc, heading).Label(entry.heading).Height(layout.heading).Padding(style.HeadingY, style.HeadingX).
-						FontSize(smallFont).LineHeight(4.0 / 3).FontWeight(style.HeadingWeight).TextColor(t.MutedForeground).Role(ui.RoleHeading).Level(3)
-					if style.UppercaseHeading {
-						title.LetterSpacing(smallFont * .05)
-					}
+			return append(slices.Clone(r.items), commandEntry{key: commandKey{ordinal: -1}, alwaysSeparators: r.trailing})
+		}, func(e commandEntry) commandKey { return e.key }, func(entry commandEntry, row ui.ListRow) {
+			row.Element().Role(ui.RoleNone).TabStop(false)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
+				for range entry.separators() {
+					ui.Box().Role(ui.RoleSeparator).Style(mygostyle.Height(1), mygostyle.Dynamic(func() mygostyle.Attr {
+						profile := look()
+						return mygostyle.Of(mygostyle.Margin(profile.SeparatorY, -profile.SeparatorX),
+							mygostyle.Background(tokens().Border.Alpha(profile.SeparatorAlpha)))
+					}))
 				}
-				radius := t.Radius * style.RowRadius
-				if inDialog {
-					radius = t.Radius * style.DialogRowRadius
-				}
-				option := ui.ButtonBase(rc).Role(ui.RoleOption).KeepFocus().TabStop(false).Label(item.Label).Description(item.Description).
-					Disabled(item.Disabled || p.Loading).DimDisabled(false).Padding(style.RowY, style.RowX).Gap(8).Height(layout.optionHeight(item)).
-					FillWidth().Radius(radius).FontSize(font).LineHeight(style.Line).FontWeight(style.RowWeight).
-					FocusRing(false).Cursor(ui.CursorDefault).PositionInSet(i+1, len(s.items))
-				if !p.DisablePointerSelection && s.eligible(i) {
-					option.HandleInput(func(ev ui.InputEvent) bool {
-						if ev.Kind != ui.InputPointerMove || (s.hasActive && s.active == entry.key) {
-							return false
-						}
-						s.requestActive(i, false)
-						return true
-					})
-				}
-				if option.Clicked() && selectItem(i) {
-					s.requestActive(i, false)
-					c.Invalidate()
-				}
-				active := s.hasActive && s.active == entry.key
-				option.AccessSelected(active)
-				if active {
-					option.Background(t.Muted).TextColor(t.Foreground)
-					// Native List exposes the last laid-out visible range and asks
-					// for another build when it changes. Never point AX focus at
-					// overscan, or at an option below its visible section heading.
-					if i >= firstVisible && i <= lastVisible {
-						box, viewport := option.Bounds(), list.Bounds()
-						pad := layout.scrollPad
-						if viewport.W > 8 && viewport.H > max(8, 2*pad) {
-							if box.W == 0 && box.H == 0 {
-								c.Invalidate() // one pass to lay out a newly keyed option
-							} else if box.W > 0 && box.H > 0 && box.Y+box.H > viewport.Y+pad && box.Y < viewport.Y+viewport.H-pad {
-								input.ActiveDescendant(option)
-							}
-						}
-					}
-				}
-				if item.Disabled || p.Loading {
-					option.Opacity(.5)
-				}
-				if commandBindingValid(item.Binding) {
-					option.KeyShortcuts(item.Binding.Modifiers, item.Binding.Key)
-				}
-				option.Children(func() {
-					if p.ItemContent != nil {
-						p.ItemContent(rc, item, active)
-						return
-					}
-					secondary := t.MutedForeground
-					if active {
-						secondary = t.Foreground
-					}
-					if item.Icon != nil {
-						ui.Icon(rc, item.Icon).Size(style.Icon, style.Icon).FontSize(style.Icon).Shrink(0).TextColor(secondary).AccessHidden(true)
-					}
-					ui.Column(rc).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(rc, item.Label).SingleLine()
-						if item.Description != "" {
-							ui.Text(rc, item.Description).FontSize(smallFont).FontWeight(400).LineHeight(4.0 / 3).TextColor(t.MutedForeground).SingleLine()
-						}
-					})
-					if item.Shortcut != "" {
-						ui.Text(rc, item.Shortcut).FontSize(shortcutFont).LineHeight(4.0 / 3).FontWeight(400).LetterSpacing(shortcutFont * .1).TextColor(secondary)
-					} else if item.Checked {
-						indicator.Check(rc).Size(style.Icon, style.Icon).FontSize(style.Icon).TextColor(secondary)
-					}
-				})
-			}
-			ui.Column(rc).FillWidth().Gap(0).Children(func() {
-				drawCommandSeparators(rc, entry.separators(), style, t.Border)
-				if entry.group == "" {
-					rowContent()
+				if entry.key.ordinal == -1 {
 					return
 				}
-				top, bottom := float32(0), float32(0)
-				if entry.groupStart {
-					top = layout.groupPad
+				item := entry.item
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Dynamic(func() mygostyle.Attr {
+					padding := layout.Get().groupPad
+					top, bottom := float32(0), float32(0)
+					if entry.groupStart {
+						top = padding
+					}
+					if entry.groupEnd {
+						bottom = padding
+					}
+					return mygostyle.Padding(top, padding, bottom, padding)
+				})).Children(func() {
+					if entry.heading != "" {
+						ui.Text(func() string {
+							if look().UppercaseHeading {
+								return cases.Upper(language.Make(c.Locale())).String(entry.heading)
+							}
+							return entry.heading
+						}).Role(ui.RoleHeading).Level(3).Label(entry.heading).Style(mygostyle.FontSize(smallFont),
+							mygostyle.TextColor(muted), mygostyle.Dynamic(func() mygostyle.Attr {
+								profile := look()
+								return mygostyle.Of(mygostyle.Height(layout.Get().heading),
+									mygostyle.Padding(profile.HeadingY, profile.HeadingX),
+									mygostyle.FontWeight(mygostyle.Weight(profile.HeadingWeight)))
+							}))
+					}
+					active := func() bool {
+						return !disabled() && !inheritedDisabled.Get() && highlight.Get() == (commandHighlight{entry.key, true})
+					}
+					index := func() int { return row.Index() }
+					option := ui.ButtonBase().Role(ui.RoleOption).KeepFocus().TabStop(false).Label(item.Label).Description(item.Description).
+						Disabled(item.Disabled).DimDisabled(false).FocusRing(false).AccessSelected(active).
+						Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(font), mygostyle.Gap(8),
+							mygostyle.Cursor(mygostyle.CursorDefault), mygostyle.Dynamic(func() mygostyle.Attr {
+								t, profile := tokens(), look()
+								radius := profile.RowRadius
+								if inDialog {
+									radius = profile.DialogRowRadius
+								}
+								bg, fg := mygostyle.Transparent, t.PopoverForeground
+								if active() {
+									bg, fg = t.Muted, t.Foreground
+								}
+								return mygostyle.Of(mygostyle.Height(layout.Get().optionHeight(item)),
+									mygostyle.Radius(t.Radius*radius), mygostyle.LineHeight(profile.Line),
+									mygostyle.FontWeight(mygostyle.Weight(profile.RowWeight)), mygostyle.Padding(profile.RowY, profile.RowX),
+									mygostyle.Background(bg), mygostyle.TextColor(fg))
+							})).
+						OnClick(func() { refresh(); choose(index(), true) })
+					if item.Disabled {
+						option.Style(mygostyle.Opacity(.5))
+					} else if !p.DisablePointerSelection || p.DisablePointerSelectionSource != nil {
+						option.OnPointerMove(func(_, _ float32) {
+							if p.DisablePointerSelection || p.DisablePointerSelectionSource != nil && p.DisablePointerSelectionSource() {
+								return
+							}
+							if !ui.Untrack(active) && model.eligible(index()) {
+								model.requestActive(index(), false)
+								publish()
+							}
+						})
+					}
+					if commandBindingValid(item.Binding) {
+						option.KeyShortcuts(item.Binding.Modifiers, item.Binding.Key)
+					}
+					ui.Watch(func() [2]int { return [2]int{row.Index() + 1, len(results.Get().items)} }, func(pos, _ [2]int) {
+						option.PositionInSet(pos[0], pos[1])
+					})
+					options[entry.key] = option
+					optionSizes[entry.key] = option.Size()
+					ui.OnCleanup(func() {
+						if options[entry.key] == option {
+							delete(options, entry.key)
+							delete(optionSizes, entry.key)
+						}
+					})
+					option.Children(func() {
+						ui.Row().Role(ui.RoleNone).IgnoreInput(true).
+							Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).
+							Children(func() {
+								if p.ItemContent != nil {
+									ui.DynamicOn(active, func(on bool) { p.ItemContent(item, on) })
+									return
+								}
+								color := func() mygostyle.Color {
+									if active() {
+										return tokens().Foreground
+									}
+									return tokens().MutedForeground
+								}
+								if item.Icon != nil {
+									ui.Icon(item.Icon).Style(mygostyle.Width(iconSize), mygostyle.Height(iconSize),
+										mygostyle.NoShrink(true), mygostyle.TextColor(color)).AccessHidden(true)
+								}
+								ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(2)).Children(func() {
+									ui.Text(item.Label).Style(mygostyle.SingleLine(true))
+									if item.Description != "" {
+										ui.Text(item.Description).Style(mygostyle.FontSize(smallFont), mygostyle.FontWeight(400),
+											mygostyle.LineHeight(4.0/3), mygostyle.TextColor(muted), mygostyle.SingleLine(true))
+									}
+								})
+								if item.Shortcut != "" {
+									shortcutFont := func() float32 { return look().Shortcut * fontScale }
+									ui.Text(item.Shortcut).Style(mygostyle.FontSize(shortcutFont), mygostyle.FontWeight(400),
+										mygostyle.LetterSpacing(func() float32 { return shortcutFont() * .1 }), mygostyle.TextColor(color))
+								} else if item.Checked {
+									indicator.Check().Style(mygostyle.Width(iconSize), mygostyle.Height(iconSize), mygostyle.TextColor(color))
+								}
+							})
+					})
+				})
+			})
+		}).EstimatedRowHeight(layout.Get().row).RowStyle(mygostyle.Of(mygostyle.Padding(0), mygostyle.Gap(0),
+			mygostyle.Width(mygostyle.Fill), mygostyle.Direction(mygostyle.Vertical))).
+			Role(ui.RoleListBox).Label(listLabel).Style(mygostyle.Height(visibleHeight), mygostyle.Width(mygostyle.Fill),
+			mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Padding(layout.Get().scrollPad, 0) }), mygostyle.Gap(0))
+		list.Element.TrackScroll(scroll).KeepFocus().TabStop(false).Scrollbars(p.ShowScrollbar).Hidden(func() bool {
+			r := results.Get()
+			return len(r.items) == 0 && r.trailing == 0
+		})
+		input.Element.Controls(list.Element)
+		ui.WatchFunc(results.Get, func(_, _ commandResults) { refresh() }, nil)
+		ui.Watch(func() bool { return disabled() || inheritedDisabled.Get() }, func(_, _ bool) { refresh() })
+		if p.ActiveKey != nil {
+			ui.Watch(p.ActiveKey.Get, func(_, _ string) { refresh() })
+		}
+		ui.Watch(layout.Get, func(current, prev commandListLayout) {
+			model.layout = current
+			if prev.row > 0 && model.hasActive {
+				list.EstimatedRowHeight(current.row)
+				model.reveal = true
+				syncHighlight()
+			}
+		})
+		listSize := list.Size()
+		ui.Effect(func() {
+			selected := highlight.Get()
+			_ = scroll.Y()
+			_ = listSize.Get()
+			row := options[selected.key]
+			if selected.valid && row.Valid() {
+				_ = optionSizes[selected.key].Get()
+				if box, window := row.LayoutBounds(), list.LayoutBounds(); box.H >= layout.Get().row && box.Y+box.H <= window.Y+window.H+.5 && box.Y >= window.Y-.5 {
+					input.Element.ActiveDescendant(row)
+					return
 				}
-				if entry.groupEnd {
-					bottom = layout.groupPad
+			}
+			input.Element.ActiveDescendant(ui.Element{})
+		})
+		ui.Show(loading, func() {
+			commandLoading(p, func() float32 { return min(max(80, statusHeight()), maxHeight()) }, font)
+		})
+		ui.Show(func() bool { return !loading() && !hasMatch.Get() }, func() {
+			ui.Column().Role(ui.RoleStatus).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center),
+				mygostyle.Justify(mygostyle.Center), mygostyle.Height(func() float32 {
+					if len(results.Get().items) > 0 {
+						return min(statusHeight(), maxHeight()/3)
+					}
+					return statusHeight()
+				})).Children(func() {
+				if p.EmptyContent != nil {
+					p.EmptyContent()
+					return
 				}
-				ui.Column(rc).FillWidth().Padding(top, layout.groupPad, bottom, layout.groupPad).Children(rowContent)
+				text := p.EmptyText
+				if text == "" {
+					text = "No results found."
+				}
+				ui.Text(text).Style(mygostyle.FontSize(font), mygostyle.TextColor(muted))
 			})
 		})
-		if p.Loading {
-			commandLoading(c, p, statusHeight, font)
-		} else if !hasMatch {
-			// A status outside the list is never a selectable synthetic command.
-			ui.Column(c).Height(statusHeight).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleStatus).Children(func() {
-				if p.EmptyContent != nil {
-					p.EmptyContent(c)
-				} else {
-					text := p.EmptyText
-					if text == "" {
-						text = "No results found."
-					}
-					ui.Text(c, text).FontSize(font).LineHeight(style.Line).TextColor(t.MutedForeground).Role(ui.RoleStatus)
-				}
-			})
-		}
 	})
-	publishActive()
-	return selected
+	return root
 }
-
-func commandLoading(c *ui.Context, p CommandProps, height, font float32) {
+func commandLoading(p CommandProps, height, font func() float32) {
 	text := p.LoadingText
 	if text == "" {
 		text = "Loading commands…"
@@ -998,28 +1075,37 @@ func commandLoading(c *ui.Context, p CommandProps, height, font float32) {
 	if label == "" {
 		label = text
 	}
-	value := -1.0
-	if progress := p.LoadingProgress; progress != nil && *progress >= 0 && !math.IsInf(*progress, 0) {
-		value = min(100, *progress)
+	value := func() float64 {
+		progress := -1.0
+		if p.ProgressSource != nil {
+			progress = p.ProgressSource()
+		} else if p.LoadingProgress != nil {
+			progress = *p.LoadingProgress
+		}
+		if progress < 0 || math.IsNaN(progress) || math.IsInf(progress, 0) {
+			return -1
+		}
+		return min(100, progress)
 	}
-	ui.Column(c).Height(height).FillWidth().AlignItems(ui.Center).Justify(ui.Center).
+	ui.Column().Style(mygostyle.Height(height), mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).
 		Role(ui.RoleProgress).Label(label).Range(0, 100, value).Busy(true).Children(func() {
 		if p.LoadingContent != nil {
-			ui.Column(c).AlignItems(ui.Center).AccessHidden(true).IgnoreInput(true).Children(func() { p.LoadingContent(c) })
+			ui.Column().Style(mygostyle.Align(mygostyle.Center)).AccessHidden(true).IgnoreInput(true).Children(func() { p.LoadingContent() })
 			return
 		}
-		ui.Text(c, text).FontSize(font).TextColor(theme.TokensOf(c).MutedForeground).AccessHidden(true)
+		ui.Text(text).Style(mygostyle.FontSize(font), mygostyle.TextColor(theme.TokensOf().MutedForeground)).AccessHidden(true)
 	})
 }
 
 var commandSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`))
 
-// CommandDialog combines Command with a focus-trapping dialog. Choosing closes
-// the dialog by default; keep query in caller state to preserve the search.
-func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) string {
-	var selected CommandItem
-	t := theme.TokensOf(c)
-	style := commandstyle.Of(t.Style)
+// CommandDialog opens the command palette in a modal layer.
+func CommandDialog(open *ui.Signal[bool], query *ui.Signal[string], p CommandProps) {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	t := tokens()
+	look := func() commandstyle.Profile { return commandstyle.Of(tokens().Style) }
+	modal := modalStyleOf(t)
 	p.AutoFocus = true
 	title, description := p.DialogTitle, p.DialogDescription
 	if title == "" {
@@ -1030,39 +1116,47 @@ func CommandDialog(c *ui.Context, open *bool, query *string, p CommandProps) str
 	}
 	width := p.Width
 	if width <= 0 {
-		width = style.DialogWidth
+		width = look().DialogWidth
 	}
-	windowWidth, windowHeight := c.Size()
-	// The palette starts one third down the window. Bound its own virtual
-	// viewport to the remaining space instead of nesting another Scroll.
-	// Normally top is one third down. On a short window move upwards to leave
-	// room for the input, optional close button and at least one standard row.
-	header := style.InputBlockHeight(c) + 2*style.RootPadding + 2
-	standardRow := commandRowHeight(style, p.RowHeight, theme.ControlFontSize(c, style.Font, 0))
-	top := min(windowHeight/3, max(float32(0), windowHeight-16-max(86, header+standardRow+8)))
-	panelLimit := max(float32(1), windowHeight-top-16)
-	listLimit := max(float32(1), panelLimit-header)
-	if p.MaxHeight <= 0 || math.IsNaN(float64(p.MaxHeight)) || math.IsInf(float64(p.MaxHeight), 0) {
-		p.MaxHeight = min(288, listLimit)
-	} else {
-		p.MaxHeight = min(p.MaxHeight, listLimit)
+	fontScale := theme.ControlFontSize(1, 0)
+	header := func() float32 {
+		profile := look()
+		height := profile.InputHeightForFont(profile.Font*fontScale) + profile.InputInset + profile.InputBottom
+		if profile.InputDivider {
+			height++
+		}
+		return height + 2*profile.RootPadding + 2
 	}
+	top := func() float32 {
+		profile := look()
+		standardRow := commandRowHeight(profile, p.RowHeight, profile.Font*fontScale)
+		h := c.Size().Get().Height
+		return min(h/3, max(0, h-16-max(86, header()+standardRow+8)))
+	}
+	panelLimit := func() float32 { return max(1, c.Size().Get().Height-top()-16) }
 	zero := float32(0)
-	panel := Dialog(c, open, DialogProps{Title: title, Description: description, Width: width, MaxHeight: panelLimit, HideHeader: true, HideClose: !p.ShowClose, NoScroll: true, ContentPadding: &zero, ContentGap: &zero, ReturnFocus: p.ReturnFocus}, func() {
-		selected = command(c, query, p, true)
+	choose := p.OnSelect
+	p.OnSelect = func(item CommandItem) {
+		if !open.Peek() {
+			return
+		}
+		if choose != nil {
+			choose(item)
+		}
+		if !p.KeepOpenOnSelect {
+			open.Set(false)
+		}
+	}
+	dialogWithStyle(open, DialogProps{Title: title, Description: description, Width: width, HideHeader: true, HideClose: !p.ShowClose,
+		NoScroll: true, ContentPadding: &zero, ContentGap: &zero, ReturnFocus: p.ReturnFocus}, func() {
+		command(query, p, func() float32 { return max(1, panelLimit()-header()) })
+	}, t, modal, modal.dialog, func(panel ui.Element) {
+		panel.Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Left(mygostyle.Percent(50)),
+			mygostyle.TranslatePercent(-50, 0), mygostyle.MaxWidth(func() float32 { return max(1, c.Size().Get().Width-32) }),
+			mygostyle.MaxHeight(panelLimit), mygostyle.Radius(func() float32 { return tokens().Radius * look().Radius }),
+			mygostyle.Background(func() mygostyle.Color { return tokens().Popover }), mygostyle.TextColor(func() mygostyle.Color { return tokens().PopoverForeground }))
+		if p.Width <= 0 {
+			panel.Style(mygostyle.Width(func() float32 { return look().DialogWidth }))
+		}
 	})
-	panel.Absolute().Top(top).LeftPercent(50).TranslatePercent(-50, 0).MaxWidth(max(float32(1), windowWidth-32)).MaxHeight(panelLimit).Radius(t.Radius * style.Radius).Clip()
-	// Native dismissal settles as Dialog returns. A selection queued in the
-	// same batch cannot run a command from a palette the user dismissed.
-	if selected.Value == "" || !*open {
-		return ""
-	}
-	if p.OnSelect != nil {
-		p.OnSelect(selected)
-	}
-	if !p.KeepOpenOnSelect {
-		*open = false
-		c.Invalidate()
-	}
-	return selected.Value
 }

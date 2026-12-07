@@ -3,6 +3,7 @@ package overlay
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -26,7 +27,7 @@ type MenuItem struct {
 	// checkboxes and radio items stay open. KeepOpenOnSelect still takes priority.
 	// Native menus and legacy InWindow menus retain MyGo selection tracking.
 	CloseOnSelect *bool
-	Checked       *bool
+	Checked       *ui.Signal[bool]
 	Radio         bool
 	Selected      bool
 	Children      []MenuItem
@@ -38,157 +39,147 @@ type MenuItem struct {
 
 type MenuProps struct {
 	Items []MenuItem
-	Width float32
+	// ItemsSource supplies the menu items when the menu opens.
+	ItemsSource func() []MenuItem
+	Width       float32
+	OnChoose    func(string)
 }
 
-func menuPanel(c *ui.Context, panel ui.Element, width float32) {
-	profile := theme.MenuOf(c).ForScene()
+func menuPanel(panel ui.Element, width float32) {
+	profile := theme.MenuOf().ForScene()
 	t := &profile.Tokens
-	panel.Column().Padding(4).Gap(0).Radius(t.RadiusMD()).FontSize(14).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .12)).Transition(motion.Menu(c))
-	profile.Surface(c, panel)
+	panel.Style(style.Direction(style.Vertical), style.Padding(4), style.Gap(0), style.Radius(t.RadiusMD()), style.FontSize(14), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: style.RGBA(0, 0, 0, .12)})).Style(motion.Menu())
+	profile.Surface(panel)
 	if width <= 0 {
 		width = 192
 	}
-	panel.MinWidth(width)
+	panel.Style(style.MinWidth(width))
 }
 
 // InWindowDropdownMenu opens on pointer press or Enter, Space, Up and Down. The menu
 // supports typeahead, disabled-item skipping, nested arrows and Escape.
-func InWindowDropdownMenu(c *ui.Context, open *bool, p MenuProps, trigger func(ui.Element)) string {
+func InWindowDropdownMenu(open *ui.Signal[bool], p MenuProps, trigger func(ui.Element)) ui.Element {
 	validateMenuWidths(p)
-	m := ui.MenuBase(c, open)
+	m := ui.MenuBase(open)
 	if trigger != nil {
 		trigger(m.Trigger)
 	} else {
-		button(c, m.Trigger, "Open menu", false)
+		button(m.Trigger, "Open menu", false)
 	}
-	chosen := ""
-	m.Popup(func(panel ui.Element) {
-		menuPanel(c, panel, p.Width)
-		panel.Children(func() {
-			profile := theme.MenuOf(c).ForScene()
-			ui.Themed(c, profile.Theme()).Background(ui.Transparent).FillWidth().Children(func() { menuItems(c, m, p.Items, p.Width, &chosen) })
-		})
-	})
-	return chosen
+	buildMenu(m, func() []MenuItem { return menuItemsSource(p) }, p.Width, p.Width, p.OnChoose)
+	return m.Trigger
 }
 
-// InWindowContextMenu opens on secondary click, Control-click on macOS, or Shift+F10.
-func InWindowContextMenu(c *ui.Context, target ui.Element, p MenuProps) string {
+func InWindowContextMenu(target ui.Element, p MenuProps) {
 	validateMenuWidths(p)
-	open := ui.Local(target, "shadcn.context-menu", func() bool { return false })
-	m := ui.ContextMenuBase(c, target, open)
-	chosen := ""
-	m.Popup(func(panel ui.Element) {
-		menuPanel(c, panel, p.Width)
-		panel.Children(func() {
-			profile := theme.MenuOf(c).ForScene()
-			ui.Themed(c, profile.Theme()).Background(ui.Transparent).FillWidth().Children(func() { menuItems(c, m, p.Items, p.Width, &chosen) })
-		})
-	})
-	return chosen
+	m := ui.ContextMenuBase(target, ui.NewSignal(false))
+	buildMenu(m, func() []MenuItem { return menuItemsSource(p) }, p.Width, p.Width, p.OnChoose)
 }
 
-func menuItems(c *ui.Context, m ui.MenuParts, items []MenuItem, width float32, chosen *string) {
-	profile := theme.MenuOf(c)
+func buildMenu(m *ui.MenuParts, items func() []MenuItem, width, fallbackWidth float32, choose func(string)) {
+	m.Popup(func(panel ui.Element) {
+		current := items()
+		validateMenuWidths(MenuProps{Items: current, Width: width})
+		menuPanel(panel, width)
+		panel.Children(func() {
+			profile := theme.MenuOf().ForScene()
+			ui.Themed(profile.Theme()).Style(style.Background(style.Transparent), style.Width(style.Fill)).
+				Children(func() { menuItems(m, current, fallbackWidth, choose) })
+		})
+	})
+}
+
+func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(string)) {
+	c := ui.Current()
+	profile := theme.MenuOf()
 	t := &profile.Tokens
 	group := ""
-	for i := range items {
-		it := items[i]
+	for i, it := range items {
 		if it.Separator {
-			ui.Box(c.Key(i)).Height(1).Margin(4, -4).Background(profile.Separator())
+			m.Separator().Key(i).Style(style.Height(1), style.Margin(4, -4), style.Background(profile.Separator()))
 			continue
 		}
-		if it.Group != "" && it.Group != group {
-			group = it.Group
-			caption := ui.Text(c, group).Padding(6, 8).FontSize(12).FontWeight(500).TextColor(t.MutedForeground)
+		if it.Group != group && it.Group != "" {
+			caption := ui.Text(it.Group).Style(style.Padding(6, 8), style.FontSize(12), style.FontWeight(500), style.TextColor(t.MutedForeground))
 			if it.GroupInset {
-				caption.PaddingStart(32)
+				caption.Style(style.PaddingStart(32))
 			}
 		}
+		group = it.Group
 		var row ui.Element
+		check := it.Checked
 		switch {
 		case len(it.Children) > 0:
-			row = m.SubmenuItem()
-		case it.Checked != nil:
-			row = m.CheckItem(*it.Checked)
+			sub := m.Submenu()
+			row = sub.Trigger
+			panelWidth := width
+			if it.SubmenuWidth > 0 {
+				panelWidth = it.SubmenuWidth
+			}
+			buildMenu(sub, func() []MenuItem { return it.Children }, panelWidth, width, choose)
+		case check != nil:
+			row = m.CheckItem(check)
 		case it.Radio:
-			row = m.RadioItem(it.Selected)
+			check = ui.NewSignal(it.Selected)
+			row = m.RadioItem(check, true)
 		default:
 			row = m.Item()
 		}
-		row.Label(it.Label).Disabled(it.Disabled).Height(32).Padding(6, 8).Gap(8).Radius(max(2, t.Radius-2)).FontSize(14).TextColor(t.PopoverForeground)
-		if it.Inset {
-			row.PaddingStart(32)
+		row.Key(i).Label(it.Label).Disabled(it.Disabled).
+			Style(style.Height(32), style.Padding(6, 8), style.Gap(8), style.Radius(max(2, t.Radius-2)), style.FontSize(14))
+		if len(it.Children) == 0 && choose != nil {
+			row.OnClick(func() { choose(it.Key) })
 		}
-		if it.Checked != nil || it.Radio {
-			row.PaddingEnd(32)
+		if it.CloseOnSelect != nil && !*it.CloseOnSelect {
+			row.KeepOpen()
+		}
+		if it.Inset {
+			row.Style(style.PaddingStart(32))
+		}
+		if check != nil {
+			row.Style(style.PaddingEnd(32))
 		}
 		if profile.Animated() {
-			motion.ApplyTransition(c, row)
+			motion.ApplyTransition(row)
 		}
-		if row.Highlighted() {
-			bg, fg := profile.Highlight(it.Destructive)
-			row.Background(bg).TextColor(fg)
-		}
+		fg := t.PopoverForeground
 		if it.Destructive {
-			row.TextColor(t.Destructive)
+			fg = t.Destructive
 			if profile.Translucent() {
-				row.TextColor(t.AccentForeground)
-			}
-			if row.Highlighted() {
-				bg, fg := profile.Highlight(true)
-				row.Background(bg).TextColor(fg)
+				fg = t.AccentForeground
 			}
 		}
+		bg, highlight := profile.Highlight(it.Destructive)
+		row.Style(style.TextColor(fg), style.Focused(style.Background(bg), style.TextColor(highlight)))
 		if it.Disabled {
-			row.DimDisabled(false).Opacity(0.5)
+			row.DimDisabled(false).Style(style.Opacity(.5))
 		}
 		row.Children(func() {
 			if it.Icon != nil {
-				ui.Icon(c, it.Icon).Size(16, 16).AccessHidden(true)
+				ui.Icon(it.Icon).Style(style.Width(16), style.Height(16)).AccessHidden(true)
 			}
-			if (it.Checked != nil && *it.Checked) || (it.Radio && it.Selected) {
-				ui.Box(c).Absolute().End(8).TopPercent(50).Size(16, 16).Translate(0, -8).Children(func() { indicator.Check(c) })
+			if check != nil {
+				ui.Show(check, func() {
+					indicator.Check().Style(style.Position(style.Absolute), style.InsetEnd(8), style.Top(style.Percent(50)),
+						style.Y(-8), style.Width(16), style.Height(16)).AccessHidden(true)
+				})
 			}
-			ui.Text(c, it.Label).Grow(1).SingleLine()
+			ui.Text(it.Label).Style(style.Grow(1), style.SingleLine(true))
 			if it.Shortcut != "" {
 				shortcutColor := t.MutedForeground
 				if it.Destructive && profile.Translucent() {
 					shortcutColor = t.AccentForeground
 				}
-				ui.Text(c, it.Shortcut).FontSize(12).TextColor(shortcutColor)
+				ui.Text(it.Shortcut).Style(style.FontSize(12), style.TextColor(shortcutColor))
 			}
 			if len(it.Children) > 0 {
 				angle := float32(-90)
 				if c.Direction() == ui.RightToLeft {
 					angle = 90
 				}
-				indicator.ChevronDown(c).Rotate(angle)
+				indicator.ChevronDown().Style(style.Rotate(angle))
 			}
 		})
-		if len(it.Children) > 0 {
-			m.Submenu(row, func(panel ui.Element) {
-				panelWidth := width
-				if it.SubmenuWidth > 0 {
-					panelWidth = it.SubmenuWidth
-				}
-				menuPanel(c, panel, panelWidth)
-				if it.SubmenuWidth > 0 {
-					panel.Width(panelWidth)
-				}
-				panel.Children(func() {
-					profile := theme.MenuOf(c).ForScene()
-					ui.Themed(c, profile.Theme()).Background(ui.Transparent).FillWidth().Children(func() { menuItems(c, m, it.Children, width, chosen) })
-				})
-			})
-		}
-		if row.Clicked() && !it.Disabled && len(it.Children) == 0 {
-			if it.Checked != nil {
-				*it.Checked = !*it.Checked
-			}
-			*chosen = it.Key
-		}
 	}
 }
 
@@ -217,41 +208,37 @@ type MenubarItem struct {
 	// Native system menus retain their operating system's width.
 	Width float32
 }
-type menubarState struct{ open []bool }
 
-// InWindowMenubar is a horizontal group of native menu triggers. Tab enters the group,
-// Left and Right move among triggers, and each menu has full menu navigation.
-func InWindowMenubar(c *ui.Context, items []MenubarItem) string {
-	t := theme.TokensOf(c)
-	root := ui.Row(c).Gap(2).Padding(3).Radius(t.Radius).Border(1, t.Border).Background(t.Background).FocusGroup(ui.Horizontal).Role(ui.RoleMenuBar).Label("Menu bar")
-	s := ui.Local(root, "shadcn.menubar", func() menubarState { return menubarState{} })
-	if len(s.open) != len(items) {
-		s.open = make([]bool, len(items))
+// InWindowMenubar is a horizontal focus group of native menu triggers.
+func InWindowMenubar(items []MenubarItem, choose func(string)) ui.Element {
+	t := theme.TokensOf()
+	root := ui.Row().Style(style.Gap(2), style.Padding(3), style.Radius(t.Radius), style.BorderWidth(1),
+		style.BorderColor(t.Border), style.Background(t.Background)).FocusGroup(ui.Horizontal).Role(ui.RoleMenuBar).Label("Menu bar")
+	open := make([]*ui.Signal[bool], len(items))
+	for i := range open {
+		open[i] = ui.NewSignal(false)
 	}
-	chosen := ""
-	root.Children(func() {
+	return root.Children(func() {
 		for i, item := range items {
 			width := item.Width
-			if math.IsNaN(float64(width)) || math.IsInf(float64(width), 0) {
+			if !finitePopupOffset(width) {
 				width = 0
 			}
-			value := InWindowDropdownMenu(c.Key(i), &s.open[i], MenuProps{Items: item.Items, Width: width}, func(trigger ui.Element) {
-				button(c, trigger.Disabled(item.Disabled), item.Label, false).Border(0, ui.Transparent).Height(28)
-				if s.open[i] {
-					trigger.Background(t.Accent)
-				}
-				if trigger.Hovered() && !item.Disabled {
-					for j := range s.open {
-						if j != i && s.open[j] {
-							s.open[j], s.open[i] = false, true
+			InWindowDropdownMenu(open[i], MenuProps{Items: item.Items, Width: width, OnChoose: choose}, func(trigger ui.Element) {
+				button(trigger.Disabled(item.Disabled), item.Label, false).Key(i).
+					Style(style.BorderWidth(0), style.Height(28), style.When(open[i], style.Background(t.Accent))).
+					OnHover(func(hover bool) {
+						if !hover || item.Disabled {
+							return
 						}
-					}
-				}
+						for j, state := range open {
+							if j != i && state.Peek() {
+								state.Set(false)
+								open[i].Set(true)
+							}
+						}
+					})
 			})
-			if value != "" {
-				chosen = value
-			}
 		}
 	})
-	return chosen
 }

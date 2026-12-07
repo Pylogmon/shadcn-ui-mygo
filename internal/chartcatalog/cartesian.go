@@ -3,6 +3,7 @@ package chartcatalog
 import (
 	_ "embed"
 	"encoding/json"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -43,8 +44,8 @@ func title(v string) string {
 	return strings.ToUpper(v[:1]) + v[1:]
 }
 
-func CartesianProps(c *ui.Context, r CartesianRecipe, o Options) display.ChartProps {
-	colors := theme.TokensOf(c).Charts()
+func CartesianProps(r CartesianRecipe, o Options) display.ChartProps {
+	colors := theme.TokensOf().Charts()
 	rows := r.Data
 	if r.ID == "chart-area-interactive" {
 		days := 90
@@ -189,13 +190,13 @@ func CartesianProps(c *ui.Context, r CartesianRecipe, o Options) display.ChartPr
 	}
 	if r.ID == "chart-bar-active" {
 		p.Cartesian.BarRadius = ptr(float32(8))
-		p.Series[0].Style.BarContent = func(_ *ui.Context, d display.ChartDatum, e ui.Element) {
-			e.Opacity(1)
+		p.Series[0].Style.BarContent = func(d display.ChartDatum, e ui.Element) {
+			e.Style(style.Opacity(1))
 			if d.Index != 2 {
 				return
 			}
 			col := d.Color
-			e.Background(col.Alpha(.8)).DrawOver(func(painter *ui.Painter, r ui.Rect) { painter.StrokePath(roundedRect(r, 8).Dash(4, 4, 4), 2, col) })
+			e.Style(style.Background(col.Alpha(.8))).DrawOver(func(painter *ui.Painter, r ui.Rect) { painter.StrokePath(roundedRect(r, 8).Dash(4, 4, 4), 2, col) })
 		}
 	}
 	if r.ID == "chart-bar-negative" {
@@ -213,7 +214,7 @@ func CartesianProps(c *ui.Context, r CartesianRecipe, o Options) display.ChartPr
 	for j := range p.Series {
 		s := &p.Series[j]
 		if p.Kind == display.LineChart {
-			s.Style.ActiveDot = &display.ChartDotProps{Radius: 4, Stroke: ptr(theme.TokensOf(c).Background), StrokeWidth: ptr(float32(2))}
+			s.Style.ActiveDot = &display.ChartDotProps{Radius: 4, Stroke: ptr(theme.TokensOf().Background), StrokeWidth: ptr(float32(2))}
 			if r.ID != "chart-line-default" && r.ID != "chart-line-linear" && r.ID != "chart-line-step" && r.ID != "chart-line-multiple" && r.ID != "chart-line-interactive" {
 				s.Style.Dots = &display.ChartDotProps{Radius: 3, Fill: &s.Color, StrokeWidth: ptr(float32(2))}
 				s.Style.ActiveDot.Radius = 6
@@ -222,15 +223,15 @@ func CartesianProps(c *ui.Context, r CartesianRecipe, o Options) display.ChartPr
 	}
 	if r.ID == "chart-line-dots-colors" {
 		p.Cartesian.HideCategoryAxis = true
-		p.Series[0].Style.Dots = &display.ChartDotProps{Radius: 5, StrokeWidth: ptr(float32(2)), Content: func(_ *ui.Context, d display.ChartDatum, e ui.Element) {
+		p.Series[0].Style.Dots = &display.ChartDotProps{Radius: 5, StrokeWidth: ptr(float32(2)), Content: func(d display.ChartDatum, e ui.Element) {
 			col := colors[d.Index%len(colors)]
-			e.Background(col).Border(1, col)
+			e.Style(style.Background(col), style.BorderWidth(1), style.BorderColor(col))
 		}}
 	}
 	if r.ID == "chart-line-dots-custom" {
-		p.Series[0].Style.Dots = &display.ChartDotProps{Radius: 12, StrokeWidth: ptr(float32(0)), Content: func(_ *ui.Context, d display.ChartDatum, e ui.Element) {
+		p.Series[0].Style.Dots = &display.ChartDotProps{Radius: 12, StrokeWidth: ptr(float32(0)), Content: func(d display.ChartDatum, e ui.Element) {
 			col := d.Color
-			e.Background(ui.Transparent).Border(0, ui.Transparent).Draw(func(painter *ui.Painter, r ui.Rect) {
+			e.Style(style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent)).Draw(func(painter *ui.Painter, r ui.Rect) {
 				x, y := r.X+r.W/2, r.Y+r.H/2
 				painter.Line(x, r.Y, x, y-4, 2, col)
 				painter.Line(x, y+4, x, r.Y+r.H, 2, col)
@@ -253,7 +254,7 @@ func CartesianProps(c *ui.Context, r CartesianRecipe, o Options) display.ChartPr
 	}
 	if r.ID == "chart-bar-label-custom" {
 		p.Cartesian.HideCategoryAxis = true
-		p.Series[0].Style.Labels = []display.ChartLabelProps{{Position: display.ChartLabelInsideLeft, Offset: ptr(float32(8)), Color: ptr(theme.TokensOf(c).Background), Formatter: func(d display.ChartDatum) string { return d.Label }}, {Position: display.ChartLabelRight, Offset: ptr(float32(8))}}
+		p.Series[0].Style.Labels = []display.ChartLabelProps{{Position: display.ChartLabelInsideLeft, Offset: ptr(float32(8)), Color: ptr(theme.TokensOf().Background), Formatter: func(d display.ChartDatum) string { return d.Label }}, {Position: display.ChartLabelRight, Offset: ptr(float32(8))}}
 	}
 	// Content knobs belong to the existing source-aware content helper, rather
 	// than a second private tooltip renderer in the example.
@@ -275,9 +276,9 @@ func CartesianProps(c *ui.Context, r CartesianRecipe, o Options) display.ChartPr
 			}
 			label = when.Format(format)
 		}
-		content := display.ChartTooltipContent(c, display.ChartTooltipContentProps{Active: true, Label: &display.ChartContentLabel{Text: label}, Payload: payload, Indicator: indicator, HideLabel: r.Tooltip.HideLabel, HideIndicator: r.Tooltip.HideIndicator, NameKey: r.Tooltip.NameKey})
+		content := display.ChartTooltipContent(display.ChartTooltipContentProps{Active: true, Label: &display.ChartContentLabel{Text: label}, Payload: payload, Indicator: indicator, HideLabel: r.Tooltip.HideLabel, HideIndicator: r.Tooltip.HideIndicator, NameKey: r.Tooltip.NameKey})
 		if r.Tooltip.Width > 0 {
-			content.Width(r.Tooltip.Width)
+			content.Style(style.Width(r.Tooltip.Width))
 		}
 	}
 	p.Data = rows

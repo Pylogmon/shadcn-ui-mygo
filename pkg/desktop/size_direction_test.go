@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ type sizeSurface struct {
 	backend *sizeBackend
 }
 
-func (b *sizeBackend) Open(spec Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *sizeBackend) Open(spec Spec, view func(), closed func()) (Surface, error) {
 	s, err := b.fakeBackend.Open(spec, view, closed)
 	if err != nil {
 		return nil, err
@@ -33,42 +34,43 @@ func TestPopoverSizeCapabilityPreservesIndependentTree(t *testing.T) {
 		t.Run(map[bool]string{false: "shadcn", true: "native"}[native], func(t *testing.T) {
 			b := &sizeBackend{}
 			h := NewHostWithBackend(b)
-			open := true
-			width, height := 240, 180
+			open := ui.NewSignal(true)
+			size := ui.NewSignal([2]int{240, 180})
 			created := 0
-			parent := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				anchor := ui.Button(c, "Resize")
-				props := PopoverProps{Width: width, Height: height}
-				content := func(child *ui.Context) {
-					body := ui.Column(child)
-					value := ui.Local(body, "value", func() int { created++; return 0 })
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				anchor := ui.Button("Resize")
+				props := PopoverProps{Size: func() (int, int) {
+					current := size.Get()
+					return current[0], current[1]
+				}}
+				content := func() {
+					body := ui.Column()
+					created++
+					value := ui.NewSignal(0)
 					body.Children(func() {
-						if ui.Button(child, "Increment").Clicked() {
-							*value++
-						}
-						ui.Textf(child, "Value %d", *value)
+						ui.Button("Increment").OnClick(func() { value.Update(func(n int) int { return n + 1 }) })
+						ui.Text(func() string { return fmt.Sprintf("Value %d", value.Get()) })
 					})
 				}
 				var err error
 				if native {
-					err = NativePopover(c, h, "resizable", anchor, &open, props, content)
+					err = NativePopover(h, "resizable", anchor, open, props, content)
 				} else {
-					err = Popover(c, h, "resizable", anchor, &open, props, content)
+					err = Popover(h, "resizable", anchor, open, props, content)
 				}
 				if err != nil {
 					t.Fatal(err)
 				}
 			}, 500, 300)
-			child := ui.NewTester(b.surfaces[0].view, width, height)
+			child := ui.NewTester(b.surfaces[0].view, 240, 180)
 			child.Advance(300 * time.Millisecond)
 			baseline := created
 			child.Click("Increment")
-			width, height = 420, 280
+			size.Set([2]int{420, 280})
 			parent.Frame()
-			child.SetSize(width, height)
+			child.Resize(420, 280)
 			if len(b.surfaces) != 1 || b.surfaces[0].closes != 0 || len(b.sizes) != 1 || b.sizes[0] != [2]int{420, 280} {
 				t.Fatalf("resized by recreation: surfaces=%d sizes=%v", len(b.surfaces), b.sizes)
 			}
@@ -85,17 +87,16 @@ func TestPopoverSizeCapabilityPreservesIndependentTree(t *testing.T) {
 func TestPopoverSizeCapabilityStillRecreatesImmutableNativeOptions(t *testing.T) {
 	b := &sizeBackend{}
 	h := NewHostWithBackend(b)
-	open := true
-	focusable := true
-	parent := ui.NewTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := ui.Button(c, "Trigger")
-		if err := Popover(c, h, "options", anchor, &open, PopoverProps{Width: 240, Height: 180, NonFocusable: !focusable}, func(child *ui.Context) { ui.Text(child, "Content") }); err != nil {
+	open := ui.NewSignal(true)
+	focusable := ui.NewSignal(true)
+	parent := ui.NewTester(func() {
+
+		anchor := ui.Button("Trigger")
+		if err := Popover(h, "options", anchor, open, PopoverProps{Width: 240, Height: 180, NonFocusableSource: func() bool { return !focusable.Get() }}, func() { ui.Text("Content") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 500, 300)
-	focusable = false
+	focusable.Set(false)
 	parent.Frame()
 	if len(b.surfaces) != 2 || b.surfaces[0].closes != 1 || len(b.sizes) != 0 {
 		t.Fatal("immutable changes did not replace native surface")
@@ -106,21 +107,23 @@ func TestPopoverParentDirectionPropagatesAndRefreshesOpenChild(t *testing.T) {
 		t.Run(map[bool]string{false: "shadcn", true: "native"}[native], func(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
-			open := true
-			direction := ui.RightToLeft
+			open := ui.NewSignal(true)
+			direction := ui.NewSignal(ui.RightToLeft)
 			childDirection := ui.LeftToRight
-			parent := ui.NewTester(func(c *ui.Context) {
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Direction(direction).Children(func() {
-					anchor := ui.Button(c, "Direction")
+			parent := ui.NewTester(func() {
+
+				root := ui.Column().Direction(direction.Peek())
+				ui.Watch(direction.Get, func(next, _ ui.Direction) { root.Direction(next) })
+				root.Children(func() {
+					anchor := ui.Button("Direction")
 					fn := Popover
 					if native {
 						fn = NativePopover
 					}
-					if err := fn(c, h, "direction", anchor, &open, PopoverProps{}, func(child *ui.Context) {
-						childDirection = child.Direction()
-						ui.Row(child).Children(func() { ui.Text(child, "First"); ui.Text(child, "Second") })
+					if err := fn(h, "direction", anchor, open, PopoverProps{}, func() {
+						child := ui.Current()
+						ui.Watch(child.Direction, func(direction, _ ui.Direction) { childDirection = direction })
+						ui.Row().Children(func() { ui.Text("First"); ui.Text("Second") })
 					}); err != nil {
 						t.Fatal(err)
 					}
@@ -139,7 +142,7 @@ func TestPopoverParentDirectionPropagatesAndRefreshesOpenChild(t *testing.T) {
 			parent.Frame()
 			parent.Frame()
 			b.surfaces[0].invalidates = 0
-			direction = ui.LeftToRight
+			direction.Set(ui.LeftToRight)
 			parent.Frame()
 			if b.surfaces[0].invalidates != 1 || len(b.surfaces) != 1 {
 				t.Fatal("live direction change did not invalidate existing child once")
@@ -159,16 +162,15 @@ func TestPopoverParentDirectionPropagatesAndRefreshesOpenChild(t *testing.T) {
 func TestPopoverWithoutSizeCapabilityKeepsReplacementBehavior(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	open := true
-	width := 240
-	parent := ui.NewTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		if err := Popover(c, h, "fallback", ui.Button(c, "Resize"), &open, PopoverProps{Width: width, Height: 180}, func(child *ui.Context) { ui.Text(child, "Content") }); err != nil {
+	open := ui.NewSignal(true)
+	width := ui.NewSignal(240)
+	parent := ui.NewTester(func() {
+
+		if err := Popover(h, "fallback", ui.Button("Resize"), open, PopoverProps{Size: func() (int, int) { return width.Get(), 180 }}, func() { ui.Text("Content") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 500, 300)
-	width = 420
+	width.Set(420)
 	parent.Frame()
 	if len(b.surfaces) != 2 || b.surfaces[0].closes != 1 {
 		t.Fatal("legacy surface without SetSize did not recreate")

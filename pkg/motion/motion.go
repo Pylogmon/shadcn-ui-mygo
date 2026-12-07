@@ -1,10 +1,10 @@
-// Package motion contains shadcn's short feedback and presence transitions.
-// Every preset honors the desktop's reduced-motion setting and instant frames.
+// Package motion contains shadcn's feedback and presence styles.
 package motion
 
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -17,42 +17,79 @@ const (
 
 var EaseOut = ui.CubicBezier(.16, 1, .3, 1)
 
-func Reduced(c *ui.Context) bool { return c.Instant() || c.Preferences().ReduceMotion }
+func Reduced() bool {
+	return ReducedIn(ui.Current())
+}
 
-func respect(c *ui.Context, tr ui.ElementTransition) ui.ElementTransition {
-	if Reduced(c) {
-		return ui.ElementTransition{Duration: -1, ExitDuration: -1, Colors: tr.Colors}
+// ReducedIn reads a captured window's preferences from a style binding.
+func ReducedIn(c *ui.Context) bool {
+	return c.Preferences().ReduceMotion || theme.ReducesMotion(c) || c.Instant()
+}
+
+// ReducedSource captures the local theme and window preferences for use by
+// retained bindings that run outside the original theme scope.
+func ReducedSource() func() bool {
+	c := ui.Current()
+	tokens := theme.TokensSource()
+	if tokens == nil {
+		return func() bool { return ReducedIn(c) }
 	}
-	return tr
+	return func() bool { return c.Preferences().ReduceMotion || tokens().ReduceMotion || c.Instant() }
 }
 
-func Transition(c *ui.Context) ui.ElementTransition {
-	return respect(c, ui.ElementTransition{Duration: Normal, Ease: EaseOut, Colors: true})
+func Transition() ui.Transition {
+	return ui.Transition{Animation: ui.Animation{Duration: Normal, Ease: EaseOut}, Colors: true}
 }
 
-// ApplyTransition applies the standard feedback transition. Reduced motion
-// and instant frames skip registration so an in-flight native color transition
-// cannot continue after the preference changes. Transition remains available
-// for callers that need to customize a preset.
-func ApplyTransition(c *ui.Context, element ui.Element) ui.Element {
-	if !Reduced(c) {
-		element.Transition(Transition(c))
+// Feedback follows the desktop preference while the styled element is mounted.
+func Feedback(transition ui.Transition) s.Attr {
+	reduced := ReducedSource()
+	return s.Dynamic(func() s.Attr {
+		if reduced() {
+			return ui.Animate(nil)
+		}
+		return ui.Animate(&transition)
+	})
+}
+
+func ApplyTransition(element ui.Element) ui.Element {
+	return element.Style(Feedback(Transition()))
+}
+
+func presence(transition ui.Transition, enter, exit s.Attr) s.Attr {
+	if Reduced() {
+		return ui.Animate(nil)
 	}
-	return element
+	return s.Of(ui.Animate(&transition), enter, exit)
 }
-func Popup(c *ui.Context) ui.ElementTransition {
-	return respect(c, ui.ElementTransition{Duration: 150 * time.Millisecond, ExitDuration: 100 * time.Millisecond, Ease: EaseOut,
-		Enter: &ui.Motion{Scale: .95, Y: -4, Flip: true}, Exit: &ui.Motion{Scale: .95, Y: -4, Flip: true}})
+
+func Popup() s.Attr {
+	return presence(ui.Transition{
+		Animation:    ui.Animation{Duration: Normal, Ease: EaseOut},
+		ExitDuration: Fast, Pose: true, Opacity: true, Flip: true,
+	}, s.Enter(s.Scale(.95), s.Y(-4), s.Opacity(0)), s.Exit(s.Scale(.95), s.Y(-4), s.Opacity(0)))
 }
-func Modal(c *ui.Context) ui.ElementTransition {
-	return respect(c, ui.ElementTransition{Duration: 200 * time.Millisecond, ExitDuration: 150 * time.Millisecond, Ease: EaseOut,
-		Enter: &ui.Motion{Scale: .95}, Exit: &ui.Motion{Scale: .95}})
+
+func Modal() s.Attr {
+	return presence(ui.Transition{
+		Animation:    ui.Animation{Duration: 200 * time.Millisecond, Ease: EaseOut},
+		ExitDuration: Normal, Pose: true, Opacity: true,
+	}, s.Enter(s.Scale(.95), s.Opacity(0)), s.Exit(s.Scale(.95), s.Opacity(0)))
 }
-func Backdrop(c *ui.Context) ui.ElementTransition {
-	return respect(c, ui.ElementTransition{Duration: 200 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+
+func Backdrop() s.Attr {
+	return presence(ui.Transition{
+		Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:   true,
+	}, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 }
-func Collapse(c *ui.Context) ui.ElementTransition {
-	return respect(c, ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: EaseOut, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
+
+func Collapse() s.Attr {
+	inset := s.ClipInset(s.Inset{Bottom: 100, Percent: true})
+	return presence(ui.Transition{
+		Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: EaseOut},
+		ClipInset: true, Height: true,
+	}, s.Enter(inset), s.Exit(inset))
 }
 
 type Side uint8
@@ -64,36 +101,46 @@ const (
 	Right
 )
 
-func Drawer(c *ui.Context, side Side) ui.ElementTransition {
-	m := ui.Motion{Opacity: 1}
+func Drawer(side Side) s.Attr {
+	x, y := float32(0), float32(0)
 	switch side {
 	case Top:
-		m.YPercent = -100
+		y = -100
 	case Left:
-		m.XPercent = -100
+		x = -100
 	case Right:
-		m.XPercent = 100
+		x = 100
 	default:
-		m.YPercent = 100
+		y = 100
 	}
-	exit := m
-	return respect(c, ui.ElementTransition{Duration: 300 * time.Millisecond, ExitDuration: 200 * time.Millisecond, Ease: EaseOut, Enter: &m, Exit: &exit})
-}
-func Toast(c *ui.Context) ui.ElementTransition {
-	return respect(c, ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: EaseOut, Enter: &ui.Motion{Y: 20}, Exit: &ui.Motion{Y: 20}})
-}
-func Thumb(c *ui.Context) ui.Animation {
-	if Reduced(c) {
-		return ui.Animation{Duration: -1}
-	}
-	return ui.Animation{Duration: 150 * time.Millisecond, Ease: EaseOut}
+	offset := s.TranslatePercent(x, y)
+	return presence(ui.Transition{
+		Animation:    ui.Animation{Duration: Slow, Ease: EaseOut},
+		ExitDuration: 200 * time.Millisecond, Pose: true,
+	}, s.Enter(offset), s.Exit(offset))
 }
 
-// Menu is the fixed Base/Vega menu CSS animation profile. Translucent Create
-// presets override animation entirely; ordinary Popover remains independent.
-func Menu(c *ui.Context) ui.ElementTransition {
-	if !theme.MenuOf(c).Animated() {
-		return ui.ElementTransition{Duration: -1, ExitDuration: -1}
+func Toast() s.Attr {
+	return presence(ui.Transition{
+		Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: EaseOut},
+		Pose:      true, Opacity: true,
+	}, s.Enter(s.Y(20), s.Opacity(0)), s.Exit(s.Y(20), s.Opacity(0)))
+}
+
+func Thumb() ui.Animation {
+	if Reduced() {
+		return ui.Animation{Duration: -1}
 	}
-	return respect(c, ui.ElementTransition{Duration: 100 * time.Millisecond, ExitDuration: 100 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1), Enter: &ui.Motion{Scale: .95, Y: -8, Flip: true}, Exit: &ui.Motion{Scale: .95}})
+	return ui.Animation{Duration: Normal, Ease: EaseOut}
+}
+
+// Menu uses the shared Base/Vega motion for opaque menu panels.
+func Menu() s.Attr {
+	if !theme.MenuOf().Animated() {
+		return ui.Animate(nil)
+	}
+	return presence(ui.Transition{
+		Animation:    ui.Animation{Duration: Fast, Ease: ui.CubicBezier(.25, .1, .25, 1)},
+		ExitDuration: Fast, Pose: true, Opacity: true, Flip: true,
+	}, s.Enter(s.Scale(.95), s.Y(-8), s.Opacity(0)), s.Exit(s.Scale(.95), s.Opacity(0)))
 }

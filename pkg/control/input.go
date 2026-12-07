@@ -2,38 +2,52 @@ package control
 
 import (
 	"strings"
+	"sync"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func Label(c *ui.Context, text string) ui.Element {
-	return fieldCaption(c, text, false)
+func Label(text string) ui.Element {
+	return fieldCaption(text, false)
 }
 
-func fieldCaption(c *ui.Context, text string, choice bool) ui.Element {
-	t := theme.TokensOf(c)
-	return fieldStyleOf(t.Style).labelForChoice(choice).text(c, text).TextColor(t.Foreground).Unselectable()
+func fieldCaption(text string, choice bool) ui.Element {
+	tokens := theme.TokensReader()
+	return fieldText(text, func() fieldType { return fieldStyleOf(tokens().Style).labelForChoice(choice) }).
+		Style(mygostyle.TextColor(func() mygostyle.Color { return tokens().Foreground })).Unselectable()
 }
 
 type FieldProps struct {
 	Label, Description, Error string
+	// ErrorSource supplies an additional live message for a retained editor.
+	ErrorSource func() string
 	// Errors extends the single Error convenience with deduplicated messages.
 	// ErrorContent replaces their visual text/list in the current build only;
 	// ErrorLabel supplies its accessible summary, defaulting to Error/Errors.
-	Errors             []string
+	Errors []string
+	// ErrorsSource follows validation messages or custom error content.
+	ErrorsSource       func() FieldErrorProps
 	ErrorLabel         string
-	ErrorContent       func(*ui.Context)
+	ErrorContent       func()
 	Required, Disabled bool
 	// Invalid marks the field independently of whether error text is present.
-	Invalid     bool
-	Orientation FieldOrientation
+	Invalid                       bool
+	InvalidSource, DisabledSource func() bool
+	Orientation                   FieldOrientation
 	// LabelWidth reserves label room in horizontal layouts; zero uses 140 DIPs.
 	LabelWidth float32
 	// ResponsiveWidth is the enclosing FieldGroup's width for responsive fields.
 	// Without a FieldGroup or this override the window width is used.
-	ResponsiveWidth float32
+	ResponsiveWidth       float32
+	ResponsiveWidthSource func() float32
 }
+
+func (p FieldProps) disabled() bool {
+	return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+}
+func (p FieldProps) invalid() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() }
 
 type FieldOrientation uint8
 
@@ -43,49 +57,47 @@ const (
 	FieldResponsive
 )
 
-type fieldGroupLayout struct {
-	width  float32
-	active bool
-}
+var fieldWidths sync.Map // map[*ui.Context]ui.Reader[ui.Size]
 
-// FieldGroup stacks fields and supplies its measured width for responsive
-// fields. A changed layout requests one correction frame; stable groups do not
-// schedule an idle render loop.
-func FieldGroup(c *ui.Context, content func()) ui.Element {
-	root := ui.Column(c).FillWidth().Gap(fieldStyleOf(theme.TokensOf(c).Style).groupGap)
-	s := ui.Local(c.Root(), "shadcn.control.field-group", func() fieldGroupLayout { return fieldGroupLayout{} })
-	previous := *s
-	measured := ui.Local(root, "responsive-width", func() float32 { return 0 })
-	root.Draw(func(_ *ui.Painter, r ui.Rect) {
-		difference := *measured - r.W
-		if difference > .25 || difference < -.25 {
-			*measured = r.W
-			c.Invalidate()
+// FieldGroup supplies its measured width to responsive fields.
+func FieldGroup(content func()) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(func() float32 { return fieldStyleOf(tokens().Style).groupGap }))
+	previous, nested := fieldWidths.Swap(c, root.Size())
+	defer func() {
+		if nested {
+			fieldWidths.Store(c, previous)
+		} else {
+			fieldWidths.Delete(c)
 		}
-	})
-	width := *measured
-	if width <= 0 {
-		width, _ = c.Size()
-	}
-	s.width, s.active = width, true
-	defer func() { *s = previous }()
+	}()
 	return root.Children(content)
 }
 
 type FieldSetProps struct {
 	Legend, Description string
 	Disabled            bool
+	DisabledSource      func() bool
+	DescriptionSource   func() string
 }
 
-func FieldSet(c *ui.Context, p FieldSetProps, content func()) ui.Element {
-	style := fieldStyleOf(theme.TokensOf(c).Style)
-	root := ui.Column(c).FillWidth().Gap(style.setGap).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.Disabled)
+func (p FieldSetProps) disabled() bool {
+	return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+}
+
+func FieldSet(p FieldSetProps, content func()) ui.Element {
+	tokens := theme.TokensReader()
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(func() float32 { return fieldStyleOf(tokens().Style).setGap })).Role(ui.RoleGroup).Label(p.Legend).Disabled(p.disabled)
 	return root.Children(func() {
 		if p.Legend != "" {
-			style.legend.text(c, p.Legend)
+			fieldText(p.Legend, func() fieldType { return fieldStyleOf(tokens().Style).legend })
 		}
 		if p.Description != "" {
-			root.DescribedBy(FieldDescription(c, p.Description))
+			root.DescribedBy(FieldDescription(p.Description))
+		}
+		if p.DescriptionSource != nil {
+			root.DescribedBy(fieldDescriptionFrom(p.DescriptionSource))
 		}
 		if content != nil {
 			content()
@@ -95,42 +107,44 @@ func FieldSet(c *ui.Context, p FieldSetProps, content func()) ui.Element {
 
 // LabelFor associates an independently built label with its editor. Native
 // label activation focuses text fields and toggles checkboxes/radios/switches.
-func LabelFor(c *ui.Context, text string, editor ui.Element) ui.Element {
-	target := fieldTarget(c, editor)
-	label := fieldCaption(c, text, isFieldChoiceTarget(target))
-	if target.IsDisabled() {
-		label.Cursor(ui.CursorNotAllowed)
-		// A normally disabled ancestor already supplies the native dim layer.
-		// A disabled peer needs the source label treatment independently.
-		if !label.IsDisabled() {
-			label.Opacity(.5)
-		}
+func LabelFor(text string, editor ui.Element) ui.Element {
+	target := fieldTarget(editor)
+	label := fieldCaption(text, isFieldChoiceTarget(target))
+	if disabled, ok := choiceTargets.Load(target); ok {
+		label.Disabled(disabled.(func() bool))
 	}
+
 	target.Label(text).LabelledBy(label)
 	return label
 }
 
-func fieldTarget(c *ui.Context, root ui.Element) ui.Element {
-	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
-	if target := c.Resolve(*handle); target.Valid() {
-		return target
+var editorTargets sync.Map // map[ui.Element]ui.Element
+
+func registerEditorTarget(root, target ui.Element) {
+	editorTargets.Store(root, target)
+	ui.OnCleanup(func() { editorTargets.Delete(root) })
+}
+
+func fieldTarget(root ui.Element) ui.Element {
+	if value, ok := editorTargets.Load(root); ok {
+		if target := value.(ui.Element); target.Valid() {
+			return target
+		}
 	}
 	return root
 }
 
 // Field links its label and helper text to the returned editor for assistive technology.
-func Field(c *ui.Context, p FieldProps, editor func() ui.Element) ui.Element {
-	style := fieldStyleOf(theme.TokensOf(c).Style)
-	messages := p.Errors
-	if p.Error != "" {
-		messages = append([]string{p.Error}, messages...)
+func Field(p FieldProps, editor func() ui.Element) ui.Element {
+	tokens := theme.TokensReader()
+	look := func() fieldStyle { return fieldStyleOf(tokens().Style) }
+	errorContent, liveErrors := fieldErrorsOf(p)
+	invalid := func() bool {
+		return p.invalid() || errorContent.present() || liveErrors != nil && liveErrors().present() || p.ErrorSource != nil && p.ErrorSource() != ""
 	}
-	errorContent := resolveFieldError(FieldErrorProps{Errors: messages, Label: p.ErrorLabel, Content: p.ErrorContent})
-	root := ui.Column(c).Gap(style.gap).FillWidth().Disabled(p.Disabled).Role(ui.RoleGroup)
-	horizontal := fieldIsHorizontal(c, p)
-	if horizontal {
-		root.Row().AlignItems(ui.Start)
-	}
+	root := ui.Column().Style(mygostyle.Gap(func() float32 { return look().gap }), mygostyle.Width(mygostyle.Fill)).Disabled(p.disabled).Role(ui.RoleGroup)
+	horizontal := fieldIsHorizontal(p)
+	root.Style(mygostyle.When(horizontal, mygostyle.Direction(mygostyle.Horizontal), mygostyle.Align(mygostyle.Start)))
 	return root.Children(func() {
 		label := p.Label
 		if p.Required {
@@ -138,33 +152,41 @@ func Field(c *ui.Context, p FieldProps, editor func() ui.Element) ui.Element {
 		}
 		var title ui.Element
 		if label != "" {
-			title = ui.Row(c).Role(ui.RoleText).Label(label)
-			if horizontal {
-				width := p.LabelWidth
-				if width <= 0 {
-					width = 140
-				}
-				title.Width(width).Shrink(0).PaddingY(8)
+			title = ui.Row().Role(ui.RoleText).Label(label)
+			width := p.LabelWidth
+			if width <= 0 {
+				width = 140
 			}
+			title.Style(mygostyle.When(horizontal,
+				mygostyle.Width(width), mygostyle.NoShrink(true), mygostyle.Padding(8, 0, 8, 0),
+			))
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(style.contentGap).Children(func() {
-			input := fieldTarget(c, fieldEditor(c, p.Invalid || errorContent.present(), editor))
-			if p.Invalid {
-				input.Invalid(true)
+		ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(func() float32 { return look().contentGap })).Children(func() {
+			input := fieldTarget(fieldEditorFrom(invalid, editor))
+			if p.Invalid || p.InvalidSource != nil {
+				input.Invalid(invalid)
 			}
 			if label != "" {
-				title.Children(func() { fieldCaption(c, label, isFieldChoiceTarget(input)).AccessHidden(true) })
+				title.Children(func() { fieldCaption(label, isFieldChoiceTarget(input)).AccessHidden(true) })
 				input.Label(label).LabelledBy(title)
 			}
 			if p.Required {
 				input.Description("Required")
 			}
 			if p.Description != "" {
-				input.DescribedBy(FieldDescription(c, p.Description))
+				input.DescribedBy(FieldDescription(p.Description))
 			}
 			if errorContent.present() {
-				desc := renderFieldError(c, errorContent)
+				desc := renderFieldError(errorContent)
 				input.Invalid(true).ErrorMessage(desc).DescribedBy(desc)
+			}
+			if p.ErrorSource != nil {
+				desc := fieldErrorFrom(p.ErrorSource)
+				input.Invalid(invalid).ErrorMessage(desc).DescribedBy(desc)
+			}
+			if liveErrors != nil {
+				desc := renderFieldErrorsFrom(liveErrors)
+				input.Invalid(invalid).ErrorMessage(desc).DescribedBy(desc)
 			}
 		})
 	})
@@ -182,6 +204,7 @@ const (
 type InputGroupProps struct {
 	Prefix, Suffix                               string
 	Disabled, Invalid                            bool
+	DisabledSource, InvalidSource                func() bool
 	InlineStart, InlineEnd, BlockStart, BlockEnd func()
 	Label                                        string
 	// StyleAddon styles each populated addon in the current build.
@@ -189,15 +212,14 @@ type InputGroupProps struct {
 }
 
 // InputGroup surrounds an editor with units, shortcuts, or supporting text.
-func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.Element {
-	p.Invalid = fieldInputInvalid(c, p.Invalid)
-	t := theme.TokensOf(c)
-	style := t.Style.Normalized()
-	look := inputStyles[style]
-	root := ui.Column(c).FillWidth().MinWidth(0).Role(ui.RoleGroup).Disabled(p.Disabled)
+func InputGroup(p InputGroupProps, editor func() ui.Element) ui.Element {
+	p.Invalid = fieldInputInvalid(p.Invalid)
+	tokens := theme.TokensReader()
+	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Role(ui.RoleGroup).Disabled(disabled)
 	// Treat the compound control as one joined group item, rather than
 	// accidentally joining the action buttons inside its addons.
-	scope := groupScope(c)
+	scope := groupScope()
 	var parent *groupBuild
 	before := 0
 	if len(scope.active) > 0 {
@@ -206,45 +228,52 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 	}
 	var input ui.Element
 	var field inputGroupField
+	invalid := func() bool {
+		return p.Invalid || p.InvalidSource != nil && p.InvalidSource() || anyInputState(field.invalid)
+	}
 	positions := inputGroupField{
 		inlineStart: p.Prefix != "" || p.InlineStart != nil,
 		inlineEnd:   p.Suffix != "" || p.InlineEnd != nil,
 		blockStart:  p.BlockStart != nil,
 		blockEnd:    p.BlockEnd != nil,
 	}
-	handle := ui.Local(root, "shadcn.control.editor-target", func() ui.Handle { return ui.Handle{} })
+	var handle ui.Element
 	// Buttons inside an addon retain native activation; unhandled addon pointer
 	// presses focus the editor, matching input-group icon/text click behavior.
 	addon := func(align InputGroupAlign, content func()) {
 		if content == nil {
 			return
 		}
-		a := ui.Row(c.Key(string(align))).Gap(look.addonGap).AlignItems(ui.Center).TextColor(t.MutedForeground).FontSize(look.addonFont)
-		if align == InputGroupBlockStart || align == InputGroupBlockEnd {
-			a.FillWidth().Padding(look.addonBlockY, look.addonBlockX)
-		} else {
-			a.PaddingX(look.addonInlineX).Shrink(0)
-			if style == theme.StyleVega {
-				a.PaddingY(4)
+		a := ui.Row().Key(string(align)).Style(mygostyle.Align(mygostyle.Center), mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			style := t.Style.Normalized()
+			look := inputStyles[style]
+			base := mygostyle.Of(mygostyle.Gap(look.addonGap), mygostyle.TextColor(t.MutedForeground), mygostyle.FontSize(look.addonFont))
+			if align == InputGroupBlockStart || align == InputGroupBlockEnd {
+				return mygostyle.Of(base, mygostyle.Width(mygostyle.Fill), mygostyle.Padding(look.addonBlockY, look.addonBlockX))
 			}
-		}
+			pad := mygostyle.Padding(0, look.addonInlineX, 0, look.addonInlineX)
+			if style == theme.StyleVega {
+				pad = mygostyle.Padding(4, 0)
+			}
+			return mygostyle.Of(base, pad, mygostyle.NoShrink(true))
+		}))
 		if p.StyleAddon != nil {
 			p.StyleAddon(align, a)
 		}
-		a.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && !p.Disabled {
+		a.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && !disabled() {
 				handle.Focus()
 			}
-			return false
 		}).Children(content)
 	}
 	root.Children(func() {
 		addon(InputGroupBlockStart, p.BlockStart)
-		ui.Row(c.Key("control")).FillWidth().Gap(0).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("control").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(0), mygostyle.Align(mygostyle.Center)).Children(func() {
 			if positions.inlineStart {
 				addon(InputGroupInlineStart, func() {
 					if p.Prefix != "" {
-						ui.Text(c, p.Prefix)
+						ui.Text(p.Prefix)
 					}
 					if p.InlineStart != nil {
 						p.InlineStart()
@@ -252,18 +281,14 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 				})
 			}
 			var container ui.Element
-			container, field = inputGroupEditor(c, positions, editor)
-			container.Grow(1).MinWidth(0)
-			input = fieldTarget(c, container)
-			p.Invalid = p.Invalid || field.invalid
-			input.Bind(handle).Grow(1).MinWidth(0).Radius(0).Border(0, ui.Transparent).Background(ui.Transparent).FocusRing(false).Shadow(0, 0, 0, 0, ui.Transparent)
+			container, field = inputGroupEditor(positions, editor)
+			container.Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+			input = fieldTarget(container)
+			input.Ref(&handle).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Radius(0), mygostyle.BorderWidth(0), mygostyle.BorderColor(mygostyle.Transparent), mygostyle.Background(mygostyle.Transparent), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 0, Color: mygostyle.Transparent})).FocusRing(false)
 			// The enclosing disabled group is inherited. Do not overwrite an
 			// editor's explicit Disabled/Invalid with the wrapper's false values.
-			if p.Disabled {
-				input.Disabled(true)
-			}
-			if p.Invalid {
-				input.Invalid(true)
+			if p.Invalid || p.InvalidSource != nil || len(field.invalid) > 0 {
+				input.Invalid(invalid)
 			}
 			if p.Label != "" {
 				input.Label(p.Label)
@@ -271,7 +296,7 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 			if positions.inlineEnd {
 				addon(InputGroupInlineEnd, func() {
 					if p.Suffix != "" {
-						ui.Text(c, p.Suffix)
+						ui.Text(p.Suffix)
 					}
 					if p.InlineEnd != nil {
 						p.InlineEnd()
@@ -281,38 +306,47 @@ func InputGroup(c *ui.Context, p InputGroupProps, editor func() ui.Element) ui.E
 		})
 		addon(InputGroupBlockEnd, p.BlockEnd)
 	})
-	radius := look.groupRadius
-	if positions.blockStart || positions.blockEnd {
-		radius = look.blockGroupRadius
-	}
-	if field.multiline {
-		radius = look.textareaRadius
-	}
-	root.Radius(t.Radius * radius).Invalid(p.Invalid)
-	look.paint(c, root, t, input.FocusVisible(), p.Invalid, p.Disabled || field.disabled)
-	if style == theme.StyleVega {
-		// Match the legacy Vega group surface when nested in a custom root.
-		if !t.Dark {
-			root.Background(t.Background)
+	registerEditorTarget(root, input)
+	root.Invalid(invalid).FocusRing(false).Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		style := t.Style.Normalized()
+		look := inputStyles[style]
+		radius := look.groupRadius
+		if positions.blockStart || positions.blockEnd {
+			radius = look.blockGroupRadius
 		}
-		if p.Invalid {
-			root.BorderColor(t.Destructive)
+		if field.multiline {
+			radius = look.textareaRadius
 		}
-	}
-	if p.Disabled || look.disabledFill && field.disabled {
-		root.Opacity(.5)
-		if style != theme.StyleVega {
-			input.Opacity(1)
+		bad := invalid()
+		editorDisabled := anyInputState(field.disabled)
+		attrs := []mygostyle.Attr{mygostyle.Radius(t.Radius * radius), look.paintAttrs(t, input.FocusVisible(), bad, disabled() || editorDisabled)}
+		if style == theme.StyleVega {
+			if !t.Dark {
+				attrs = append(attrs, mygostyle.Background(t.Background))
+			}
+			if bad {
+				attrs = append(attrs, mygostyle.BorderColor(t.Destructive))
+			}
 		}
-	}
+		if disabled() || look.disabledFill && editorDisabled {
+			attrs = append(attrs, mygostyle.Opacity(.5))
+		}
+		return mygostyle.Of(attrs...)
+	}))
+	inputStyles[tokens().Style.Normalized()].transition(root)
+	input.Style(mygostyle.When(func() bool {
+		style := tokens().Style.Normalized()
+		return style != theme.StyleVega && (disabled() || inputStyles[style].disabledFill && anyInputState(field.disabled))
+	}, mygostyle.Opacity(1)))
 
 	if parent != nil {
 		parent.items = parent.items[:before]
 	}
-	return registerButtonGroupItem(c, root, groupItem{kind: groupInputBox, focused: input.FocusVisible(), invalid: p.Invalid})
+	return registerButtonGroupItem(root, groupItem{kind: groupInputBox, focused: input.FocusVisible, invalidSource: invalid})
 }
 
-func InputGroupButton(c *ui.Context, label string, props ...ButtonProps) ui.Element {
+func InputGroupButton(label string, props ...ButtonProps) ui.Element {
 	p := ButtonProps{Variant: Ghost, Size: ExtraSmall}
 	if len(props) > 0 {
 		p = props[0]
@@ -320,7 +354,7 @@ func InputGroupButton(c *ui.Context, label string, props ...ButtonProps) ui.Elem
 	if p.Size == DefaultSize {
 		p.Size = ExtraSmall
 	}
-	return styleButton(c, ui.ButtonBase(c), label, p, true)
+	return styleButton(ui.ButtonBase(), label, p, true)
 }
 
 // Validator returns an empty string for a valid value, or a user-facing error.

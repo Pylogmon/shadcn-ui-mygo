@@ -1,9 +1,11 @@
 package gallery
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -43,50 +45,38 @@ var bubbleRecipes = append(bubbleGuideRecipes, bubbleCreateRecipes...)
 
 type bubbleCompositionPreviewState struct {
 	sourceRecipePicker
-	drafts map[string]*bubbleRecipeDraft
+	drafts     map[string]*bubbleRecipeDraft
+	popupMount uint64
 }
 
 type bubbleRecipeDraft struct {
-	expanded, popover bool
-	router            *ui.Router
+	popover  *ui.Signal[bool]
+	expanded *ui.Signal[bool]
+	router   *ui.Router
 }
 
-type bubbleRecipeMount struct {
-	host  *desktop.Host
-	key   string
-	draft *bubbleRecipeDraft
-}
-
-func (m *bubbleRecipeMount) Close() error {
-	m.draft.popover = false
-	if m.host != nil {
-		m.host.Close(m.key)
-	}
-	return nil
-}
-
-func (p *bubbleCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool, queue *overlay.ToasterState) {
+func (p *bubbleCompositionPreviewState) view(host *desktop.Host, native bool, queue *overlay.ToasterState) {
 	if p.native != native && p.drafts["popover"] != nil {
-		p.drafts["popover"].popover = false
+		signalField(&p.drafts["popover"].popover).Set(false)
 	}
-	p.sourceRecipePicker.view(c, host, native, bubbleRecipeKey, "Bubble compositions", "Bubble configuration", "", bubbleRecipes, func(child *ui.Context) {
+	p.sourceRecipePicker.view(host, native, bubbleRecipeKey, "Bubble compositions", "Bubble configuration", "", bubbleRecipes, func() {
 		if p.drafts == nil {
 			p.drafts = make(map[string]*bubbleRecipeDraft)
 		}
-		draft := p.drafts[p.recipe]
+		draft := p.drafts[signalField(&p.recipe).Get()]
 		if draft == nil {
 			p.popupError = ""
 			draft = &bubbleRecipeDraft{}
-			if p.recipe == "create-buttons" {
+			if signalField(&p.recipe).Get() == "create-buttons" {
 				draft.router = newRoutePreviewRouter("/bubble-buttons")
 			}
-			p.drafts[p.recipe] = draft
+			p.drafts[p.recipe.Get()] = draft
 		}
 		width, gap, padding := float32(384), float32(32), float32(48)
-		if strings.HasPrefix(p.recipe, "create-") {
+		if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
 			width, padding = 448, 0
 		}
-		switch p.recipe {
+		switch signalField(&p.recipe).Get() {
 		case "variants", "reactions", "create-placement":
 			gap = 48
 		case "tooltip", "popover":
@@ -94,206 +84,220 @@ func (p *bubbleCompositionPreviewState) view(c *ui.Context, host *desktop.Host, 
 		case "usage", "button-usage", "accessibility":
 			padding = 0
 		}
-		root := ui.Column(child).FillWidth().MinWidth(0).MaxWidth(width).AlignSelf(ui.Center).Gap(gap).PaddingY(padding)
-		if p.recipe == "usage" || p.recipe == "accessibility" || p.recipe == "create-reaction-buttons" || p.recipe == "create-placement" {
-			root.Padding(0, 0, 16)
+		root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(width), s.AlignSelf(s.Center), s.Gap(gap), s.Padding(padding, 0, padding, 0))
+		if signalField(&p.recipe).Get() == "usage" || signalField(&p.recipe).Get() == "accessibility" || signalField(&p.recipe).Get() == "create-reaction-buttons" || signalField(&p.recipe).Get() == "create-placement" {
+			root.Style(s.Padding(0, 0, 16))
 		}
-		if p.recipe == "popover" || p.recipe == "tooltip" {
-			key := bubbleRecipePopup
-			if p.recipe == "tooltip" {
-				key = bubbleRecipeTip
-			}
-			ui.Local(root, bubbleRecipeMount{}, func() bubbleRecipeMount { return bubbleRecipeMount{host, key, draft} })
-		}
+
 		root.Children(func() {
 			if draft.router != nil {
-				draft.router.View(child, func(_ *ui.Route) {
-					ui.Column(child).FillWidth().MinWidth(0).Gap(gap).Children(func() { p.drawCreate(child, draft, queue) })
-				}).Grow(0)
+				draft.router.View(func(_ *ui.Route) {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gap)).Children(func() { p.drawCreate(draft, queue) })
+				}).Style(s.Grow(0))
 			} else {
-				p.draw(child, host, draft, queue)
+				p.draw(host, draft, queue)
 			}
 		})
 	}, "-read", "-error")
 }
 
-func bubbleRecipeText(c *ui.Context, text string, variant conversation.BubbleVariant, align conversation.Alignment) {
-	conversation.Bubble(c, conversation.BubbleProps{Variant: variant, Align: align}, func() { ui.Text(c, text) })
+func bubbleRecipeText(text string, variant conversation.BubbleVariant, align conversation.Alignment) {
+	conversation.Bubble(conversation.BubbleProps{Variant: variant, Align: align}, func() { ui.Text(text) })
 }
 
-func bubbleRecipeMarkdown(c *ui.Context, text string, variant conversation.BubbleVariant, align conversation.Alignment) {
-	conversation.Bubble(c, conversation.BubbleProps{Variant: variant, Align: align}, func() { markdown.View(c, text, nil) })
+func bubbleRecipeMarkdown(text string, variant conversation.BubbleVariant, align conversation.Alignment) {
+	conversation.Bubble(conversation.BubbleProps{Variant: variant, Align: align}, func() { markdown.View(text, nil) })
 }
 
-func bubbleRecipePassive(c *ui.Context, text string, variant conversation.BubbleVariant, align conversation.Alignment, reaction conversation.BubbleReactionsProps, glyphs ...string) {
-	conversation.BubbleWith(c, conversation.BubbleProps{Variant: variant, Align: align}, conversation.BubbleSlots{
-		Content: func(child *ui.Context, face conversation.BubbleContentProps) {
-			conversation.BubbleContent(child, face, func() { ui.Text(child, text) })
+func bubbleRecipePassive(text string, variant conversation.BubbleVariant, align conversation.Alignment, reaction conversation.BubbleReactionsProps, glyphs ...string) {
+	conversation.BubbleWith(conversation.BubbleProps{Variant: variant, Align: align}, conversation.BubbleSlots{
+		Content: func(face conversation.BubbleContentProps) {
+			conversation.BubbleContent(face, func() { ui.Text(text) })
 		},
-		Reactions: func(child *ui.Context) {
-			conversation.BubbleReactions(child, reaction, func() {
+		Reactions: func() {
+			conversation.BubbleReactions(reaction, func() {
 				for _, glyph := range glyphs {
-					ui.Text(child, glyph).AccessHidden(true)
+					ui.Text(glyph).AccessHidden(true)
 				}
 			})
 		},
 	})
 }
 
-func bubbleRecipeButton(c *ui.Context, text string, variant conversation.BubbleVariant, align conversation.Alignment, activate func()) {
-	conversation.Bubble(c, conversation.BubbleProps{Variant: variant, Align: align,
-		Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleButton, Label: text, OnActivate: activate}}, func() { ui.Text(c, text) })
+func bubbleRecipeButton(text string, variant conversation.BubbleVariant, align conversation.Alignment, activate func()) {
+	conversation.Bubble(conversation.BubbleProps{Variant: variant, Align: align,
+		Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleButton, Label: text, OnActivate: activate}}, func() { ui.Text(text) })
 }
 
 func bubbleRecipeToast(queue *overlay.ToasterState, text, kind string) func() {
 	return func() { queue.Show(ui.Toast{Title: text, Type: kind}, toastSourceOptions(false)) }
 }
 
-func bubbleRecipeReactionControls(c *ui.Context, text string, variant conversation.BubbleVariant, align conversation.Alignment,
-	reaction conversation.BubbleReactionsProps, controls func(*ui.Context)) ui.Element {
+func bubbleRecipeReactionControls(text string, variant conversation.BubbleVariant, align conversation.Alignment,
+	reaction conversation.BubbleReactionsProps, controls func()) ui.Element {
 	reaction.Interactive = true
 	var pill ui.Element
-	conversation.BubbleWith(c, conversation.BubbleProps{Variant: variant, Align: align}, conversation.BubbleSlots{
-		Content: func(child *ui.Context, face conversation.BubbleContentProps) {
-			conversation.BubbleContent(child, face, func() { ui.Text(child, text) })
+	conversation.BubbleWith(conversation.BubbleProps{Variant: variant, Align: align}, conversation.BubbleSlots{
+		Content: func(face conversation.BubbleContentProps) {
+			conversation.BubbleContent(face, func() { ui.Text(text) })
 		},
-		Reactions: func(child *ui.Context) {
-			pill = conversation.BubbleReactions(child, reaction, func() { controls(child) })
+		Reactions: func() {
+			pill = conversation.BubbleReactions(reaction, func() { controls() })
 		},
 	})
 	return pill
 }
 
-func (p *bubbleCompositionPreviewState) draw(c *ui.Context, host *desktop.Host, draft *bubbleRecipeDraft, queue *overlay.ToasterState) {
-	switch p.recipe {
+func (p *bubbleCompositionPreviewState) draw(host *desktop.Host, draft *bubbleRecipeDraft, queue *overlay.ToasterState) {
+	switch signalField(&p.recipe).Get() {
 	case "demo":
-		bubbleRecipeText(c, "Hey there! what's up?", conversation.Primary, conversation.End)
-		conversation.BubbleGroup(c, func() {
-			bubbleRecipeText(c, "Hey! Want to see chat bubbles?", conversation.Muted, conversation.Start)
-			bubbleRecipePassive(c, "I can group messages, switch sides, and keep the whole thread easy to scan.", conversation.Muted, conversation.Start,
+		bubbleRecipeText("Hey there! what's up?", conversation.Primary, conversation.End)
+		conversation.BubbleGroup(func() {
+			bubbleRecipeText("Hey! Want to see chat bubbles?", conversation.Muted, conversation.Start)
+			bubbleRecipePassive("I can group messages, switch sides, and keep the whole thread easy to scan.", conversation.Muted, conversation.Start,
 				conversation.BubbleReactionsProps{Label: "Reaction: thumbs up"}, "👍")
 		})
-		bubbleRecipeText(c, "Sure. Hit me with your best demo.", conversation.Primary, conversation.End)
-		bubbleRecipePassive(c, "Yes. You are reading a demo that is demoing itself. Very meta. Very on-brand.", conversation.Muted, conversation.Start,
+		bubbleRecipeText("Sure. Hit me with your best demo.", conversation.Primary, conversation.End)
+		bubbleRecipePassive("Yes. You are reading a demo that is demoing itself. Very meta. Very on-brand.", conversation.Muted, conversation.Start,
 			conversation.BubbleReactionsProps{Label: "Reactions: thumbs up, fire, eyes, and 2 more"}, "👍", "🔥", "👀", "+2")
 	case "usage":
-		bubbleRecipePassive(c, "I checked the registry output and removed the stale route.", conversation.Primary, conversation.Start,
+		bubbleRecipePassive("I checked the registry output and removed the stale route.", conversation.Primary, conversation.Start,
 			conversation.BubbleReactionsProps{Label: "Reaction: thumbs up"}, "👍")
 	case "variants":
-		bubbleRecipeText(c, "This is the default primary bubble.", conversation.Primary, conversation.Start)
-		bubbleRecipeText(c, "This is the secondary variant.", conversation.Secondary, conversation.End)
-		bubbleRecipePassive(c, "This one is muted. It uses a lower emphasis color for the chat bubble.", conversation.Muted, conversation.Start,
+		bubbleRecipeText("This is the default primary bubble.", conversation.Primary, conversation.Start)
+		bubbleRecipeText("This is the secondary variant.", conversation.Secondary, conversation.End)
+		bubbleRecipePassive("This one is muted. It uses a lower emphasis color for the chat bubble.", conversation.Muted, conversation.Start,
 			conversation.BubbleReactionsProps{Label: "Reaction: thumbs up"}, "👍")
-		bubbleRecipeText(c, "This one is tinted. The tint is a softer color derived from the primary color.", conversation.Tinted, conversation.End)
-		bubbleRecipeText(c, "We can also use an outlined variant.", conversation.Outline, conversation.Start)
-		bubbleRecipePassive(c, "Or a destructive variant with a reaction.", conversation.Destructive, conversation.End,
+		bubbleRecipeText("This one is tinted. The tint is a softer color derived from the primary color.", conversation.Tinted, conversation.End)
+		bubbleRecipeText("We can also use an outlined variant.", conversation.Outline, conversation.Start)
+		bubbleRecipePassive("Or a destructive variant with a reaction.", conversation.Destructive, conversation.End,
 			conversation.BubbleReactionsProps{Label: "Reaction: fire"}, "🔥")
-		bubbleRecipeMarkdown(c, bubbleMarkdownGhost, conversation.Ghost, conversation.Start)
+		bubbleRecipeMarkdown(bubbleMarkdownGhost, conversation.Ghost, conversation.Start)
 	case "alignment":
-		bubbleRecipeText(c, "This bubble is aligned to the start. This is the default alignment.", conversation.Muted, conversation.Start)
-		bubbleRecipeText(c, "This bubble is aligned to the end. Use this for user messages.", conversation.Primary, conversation.End)
+		bubbleRecipeText("This bubble is aligned to the start. This is the default alignment.", conversation.Muted, conversation.Start)
+		bubbleRecipeText("This bubble is aligned to the end. Use this for user messages.", conversation.Primary, conversation.End)
 	case "group":
-		bubbleRecipeText(c, "Can you tell me what's the issue?", conversation.Muted, conversation.Start)
-		conversation.BubbleGroup(c, func() {
-			bubbleRecipeText(c, "You tell me!", conversation.Primary, conversation.End)
-			bubbleRecipeText(c, "It worked yesterday. You broke it!", conversation.Primary, conversation.End)
-			bubbleRecipePassive(c, "Find the bug and fix it.", conversation.Primary, conversation.End,
+		bubbleRecipeText("Can you tell me what's the issue?", conversation.Muted, conversation.Start)
+		conversation.BubbleGroup(func() {
+			bubbleRecipeText("You tell me!", conversation.Primary, conversation.End)
+			bubbleRecipeText("It worked yesterday. You broke it!", conversation.Primary, conversation.End)
+			bubbleRecipePassive("Find the bug and fix it.", conversation.Primary, conversation.End,
 				conversation.BubbleReactionsProps{Label: "Reactions: eyes", Align: conversation.BubbleReactionStart}, "👀")
 		})
-		bubbleRecipeText(c, "Want me to diff yesterday's you against today's you? It's a bit embarrassing.", conversation.Muted, conversation.Start)
+		bubbleRecipeText("Want me to diff yesterday's you against today's you? It's a bit embarrassing.", conversation.Muted, conversation.Start)
 	case "link-button":
-		bubbleRecipeText(c, "How can I help you today?", conversation.Muted, conversation.Start)
-		conversation.BubbleGroup(c, func() {
-			bubbleRecipeButton(c, "I forgot my password", conversation.Tinted, conversation.End, bubbleRecipeToast(queue, "You clicked forgot password", ""))
-			bubbleRecipeButton(c, "I need help with my subscription", conversation.Tinted, conversation.End, bubbleRecipeToast(queue, "You clicked help with subscription", ""))
-			bubbleRecipeButton(c, "Something else. Talk to a human.", conversation.Tinted, conversation.End, bubbleRecipeToast(queue, "You clicked something else. Talk to a human.", ""))
+		bubbleRecipeText("How can I help you today?", conversation.Muted, conversation.Start)
+		conversation.BubbleGroup(func() {
+			bubbleRecipeButton("I forgot my password", conversation.Tinted, conversation.End, bubbleRecipeToast(queue, "You clicked forgot password", ""))
+			bubbleRecipeButton("I need help with my subscription", conversation.Tinted, conversation.End, bubbleRecipeToast(queue, "You clicked help with subscription", ""))
+			bubbleRecipeButton("Something else. Talk to a human.", conversation.Tinted, conversation.End, bubbleRecipeToast(queue, "You clicked something else. Talk to a human.", ""))
 		})
 	case "button-usage":
-		bubbleRecipeButton(c, "Click here", conversation.Muted, conversation.Start, nil)
+		bubbleRecipeButton("Click here", conversation.Muted, conversation.Start, nil)
 	case "reactions":
-		bubbleRecipeGuideReactions(c, queue)
+		bubbleRecipeGuideReactions(queue)
 	case "collapsible":
-		bubbleRecipeText(c, "How can I help you today?", conversation.Muted, conversation.Start)
-		bubbleRecipeDisclosure(c, draft)
+		bubbleRecipeText("How can I help you today?", conversation.Muted, conversation.Start)
+		bubbleRecipeDisclosure(draft)
 	case "tooltip":
-		p.tooltip(c, host)
+		p.tooltip(host)
 	case "popover":
-		p.popover(c, host, draft)
+		p.popover(host, draft)
 	case "markdown":
-		bubbleRecipeMarkdown(c, "Hello! Are you actually **thinking**?", conversation.Muted, conversation.End)
-		bubbleRecipeMarkdown(c, bubbleMarkdownGhost, conversation.Ghost, conversation.Start)
+		bubbleRecipeMarkdown("Hello! Are you actually **thinking**?", conversation.Muted, conversation.End)
+		bubbleRecipeMarkdown(bubbleMarkdownGhost, conversation.Ghost, conversation.Start)
 	case "accessibility":
-		bubbleRecipePassive(c, "I checked the registry output and removed the stale route.", conversation.Primary, conversation.Start,
+		bubbleRecipePassive("I checked the registry output and removed the stale route.", conversation.Primary, conversation.Start,
 			conversation.BubbleReactionsProps{Label: "Reactions: thumbs up, fire, and 8 more"}, "👍", "🔥", "+8")
-		bubbleRecipeReactionControls(c, "Want me to remove it now?", conversation.Muted, conversation.Start, conversation.BubbleReactionsProps{}, func(child *ui.Context) {
-			control.Button(child, "", control.ButtonProps{Label: "Thumbs up", Icon: outlined.ThumbUp(), Variant: control.Secondary, Size: control.IconExtraSmall})
+		bubbleRecipeReactionControls("Want me to remove it now?", conversation.Muted, conversation.Start, conversation.BubbleReactionsProps{}, func() {
+			control.Button("", control.ButtonProps{Label: "Thumbs up", Icon: outlined.ThumbUp(), Variant: control.Secondary, Size: control.IconExtraSmall})
 		})
-		bubbleRecipeButton(c, "I forgot my password", conversation.Muted, conversation.End, nil)
+		bubbleRecipeButton("I forgot my password", conversation.Muted, conversation.End, nil)
 	default:
-		p.drawCreate(c, draft, queue)
+		p.drawCreate(draft, queue)
 	}
 }
 
-func bubbleRecipeGuideReactions(c *ui.Context, queue *overlay.ToasterState) {
-	bubbleRecipePassive(c, "I don't need tests, I know my code works.", conversation.Muted, conversation.End,
+func bubbleRecipeGuideReactions(queue *overlay.ToasterState) {
+	bubbleRecipePassive("I don't need tests, I know my code works.", conversation.Muted, conversation.End,
 		conversation.BubbleReactionsProps{Label: "Reactions: thumbs up, surprised", Align: conversation.BubbleReactionStart}, "👍", "😮")
-	bubbleRecipePassive(c, "Bold. Fine I'll add some tests. I'll let you know when they're done.", conversation.Muted, conversation.Start,
+	bubbleRecipePassive("Bold. Fine I'll add some tests. I'll let you know when they're done.", conversation.Muted, conversation.Start,
 		conversation.BubbleReactionsProps{Label: "Reactions: eyes, rocket, and 2 more"}, "👀", "🚀", "+2")
-	bubbleRecipePassive(c, "Tests passed on the first try. All 142 of them. Looking good!", conversation.Primary, conversation.End,
+	bubbleRecipePassive("Tests passed on the first try. All 142 of them. Looking good!", conversation.Primary, conversation.End,
 		conversation.BubbleReactionsProps{Label: "Reactions: party popper, clapping hands", Align: conversation.BubbleReactionStart, Side: conversation.BubbleReactionTop}, "🎉", "👏")
-	bubbleRecipeReactionControls(c, "Are you sure I can run this command?", conversation.Destructive, conversation.Start, conversation.BubbleReactionsProps{}, func(child *ui.Context) {
-		if control.Button(child, "Yes, run it", control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall}).Clicked() {
+	bubbleRecipeReactionControls("Are you sure I can run this command?", conversation.Destructive, conversation.Start, conversation.BubbleReactionsProps{}, func() {
+		control.Button("Yes, run it", control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall}).OnClick(func() {
 			bubbleRecipeToast(queue, "You clicked yes, running command...", "success")()
-		}
-	})
-}
-
-func bubbleRecipeDisclosure(c *ui.Context, draft *bubbleRecipeDraft) {
-	conversation.Bubble(c, conversation.BubbleProps{Variant: conversation.Muted, Align: conversation.End}, func() {
-		text, label, angle := bubbleCollapseText[:180]+"...", "Show more", float32(0)
-		if draft.expanded {
-			text, label, angle = bubbleCollapseText, "Show less", 180
-		}
-		body := ui.Text(c.Key("excerpt"), text).MinWidth(0)
-		button := control.Button(c.Key("disclosure"), "", control.ButtonProps{Label: tr(c, label), Variant: control.Link, Size: control.Small}).
-			AlignSelf(ui.Start).Padding(0).Gap(4).Expanded(draft.expanded).Controls(body).TextColor(theme.TokensOf(c).MutedForeground)
-		button.Children(func() {
-			title := ui.Text(c, tr(c, label))
-			if button.Hovered() {
-				title.Underline()
-			}
-			ui.Icon(c, outlined.ExpandMore()).Size(16, 16).Rotate(angle).AccessHidden(true)
 		})
-		if button.Clicked() {
-			draft.expanded = !draft.expanded
-			c.Invalidate()
-		}
 	})
 }
 
-func (p *bubbleCompositionPreviewState) tooltip(c *ui.Context, host *desktop.Host) {
-	bubbleRecipeText(c, "Did you remove the stale route?", conversation.Secondary, conversation.Start)
-	bubbleRecipeReactionControls(c, "Yes, removed it from the registry.", conversation.Primary, conversation.End, conversation.BubbleReactionsProps{}, func(child *ui.Context) {
-		anchor := control.Button(child, "", control.ButtonProps{Label: "Read receipt", Icon: outlined.Check(), Variant: control.Ghost, Size: control.IconExtraSmall})
-		if host == nil {
-			anchor.Description(bubbleReadText)
+func bubbleRecipeDisclosure(draft *bubbleRecipeDraft) {
+	window := ui.Current()
+	expanded := signalField(&draft.expanded)
+	conversation.Bubble(conversation.BubbleProps{Variant: conversation.Muted, Align: conversation.End}, func() {
+		excerpt := func() string {
+			if expanded.Get() {
+				return bubbleCollapseText
+			}
+			return bubbleCollapseText[:180] + "..."
+		}
+		label := func() string {
+			title := "Show more"
+			if expanded.Get() {
+				title = "Show less"
+			}
+			return messages.Format(window.Locale(), title, nil)
+		}
+		body := ui.Text(excerpt).Key("excerpt").Style(s.MinWidth(0))
+		button := control.Button("", control.ButtonProps{Variant: control.Link, Size: control.Small}).Key("disclosure").Label(label).
+			Style(s.AlignSelf(s.Start), s.Padding(0), s.Gap(4), s.TextColor(theme.TokensOf().MutedForeground)).Expanded(expanded).Controls(body)
+		button.Children(func() {
+			button.Group()
+			ui.Text(label).Style(s.GroupHover(s.Underline(true)))
+			ui.Icon(outlined.ExpandMore()).Style(s.Width(16), s.Height(16), s.Rotate(func() float32 {
+				if expanded.Get() {
+					return 180
+				}
+				return 0
+			})).AccessHidden(true)
+		})
+		button.OnClick(func() { expanded.Update(func(open bool) bool { return !open }) })
+	})
+}
+
+func (p *bubbleCompositionPreviewState) popupKey(prefix string) string {
+	p.popupMount++
+	return prefix + "-" + strconv.FormatUint(p.popupMount, 10)
+}
+
+func (p *bubbleCompositionPreviewState) tooltip(host *desktop.Host) {
+	bubbleRecipeText("Did you remove the stale route?", conversation.Secondary, conversation.Start)
+	bubbleRecipeReactionControls("Yes, removed it from the registry.", conversation.Primary, conversation.End, conversation.BubbleReactionsProps{}, func() {
+		anchor := control.Button("", control.ButtonProps{Label: "Read receipt", Icon: outlined.Check(), Variant: control.Ghost, Size: control.IconExtraSmall})
+		if host == nil && desktop.HostOf() == nil {
+			overlay.InWindowTooltip(anchor, bubbleReadText, overlay.TooltipProps{})
 			return
 		}
 		draw := desktop.Tooltip
 		if p.native {
 			draw = desktop.NativeTooltip
 		}
-		if err := draw(child, host, bubbleRecipeTip, anchor, bubbleReadText, desktop.TooltipProps{Side: desktop.TooltipTop}); err != nil {
+		if err := draw(host, p.popupKey(bubbleRecipeTip), anchor, bubbleReadText, desktop.TooltipProps{Side: desktop.TooltipTop}); err != nil {
 			p.popupError = err.Error()
 		}
 	})
 }
 
-func (p *bubbleCompositionPreviewState) popover(c *ui.Context, host *desktop.Host, draft *bubbleRecipeDraft) {
-	bubbleRecipeText(c, "Run the build script.", conversation.Primary, conversation.End)
-	bubbleRecipeReactionControls(c, "Failed to run the command.", conversation.Destructive, conversation.Start, conversation.BubbleReactionsProps{}, func(child *ui.Context) {
-		anchor := control.Button(child, "", control.ButtonProps{Label: "Show error details", Icon: outlined.Info(), Variant: control.Ghost, Size: control.IconExtraSmall})
-		if host == nil {
+func (p *bubbleCompositionPreviewState) popover(host *desktop.Host, draft *bubbleRecipeDraft) {
+	bubbleRecipeText("Run the build script.", conversation.Primary, conversation.End)
+	bubbleRecipeReactionControls("Failed to run the command.", conversation.Destructive, conversation.Start, conversation.BubbleReactionsProps{}, func() {
+		anchor := control.Button("", control.ButtonProps{Label: "Show error details", Icon: outlined.Info(), Variant: control.Ghost, Size: control.IconExtraSmall})
+		open := signalField(&draft.popover)
+		native := p.native
+		content := func() { popupHeader(native, bubbleErrorTitle, bubbleErrorDetail, ui.RoleGroup, false, nil) }
+		if host == nil && desktop.HostOf() == nil {
+			overlay.InWindowPopover(anchor, open, overlay.PopoverProps{Width: 288}, content)
 			return
 		}
 		draw := desktop.Popover
@@ -301,14 +305,9 @@ func (p *bubbleCompositionPreviewState) popover(c *ui.Context, host *desktop.Hos
 			draw = desktop.NativePopover
 		}
 		props := desktop.PopoverProps{Label: bubbleErrorTitle, Width: 288, Height: 108, FitContent: true, MaxHeight: 320, Placement: mygo.PlacementBottom, Gap: 4}
-		if err := draw(child, host, bubbleRecipePopup, anchor, &draft.popover, props, func(panel *ui.Context) {
-			popupHeader(panel, p.native, bubbleErrorTitle, bubbleErrorDetail, ui.RoleGroup, false, nil)
-		}); err != nil {
+		if err := draw(host, p.popupKey(bubbleRecipePopup), anchor, open, props, content); err != nil {
 			p.popupError = err.Error()
 		}
-		anchor.Expanded(draft.popover)
-		if draft.popover {
-			anchor.TextColor(theme.TokensOf(child).Destructive)
-		}
+		anchor.Expanded(open).Style(s.When(open, s.TextColor(theme.TokensOf().Destructive)))
 	})
 }

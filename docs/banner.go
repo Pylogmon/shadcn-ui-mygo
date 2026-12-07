@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"io"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -32,19 +33,19 @@ func renderBanner(name string) error {
 		Mode: theme.DarkMode, Radius: 12,
 		Fonts: &theme.FontRoles{Body: font.Family()},
 	}
-	accent := ui.Hex("#67d7ef")
-	view := func(c *ui.Context) {
-		appearance.Apply(c)
-		t := theme.TokensOf(c)
-		ui.Box(c).Fill().Clip().RadialGradient(ui.RadialGradient{
+	accent := s.Hex("#67d7ef")
+	view := func() {
+		appearance.Apply()
+		t := theme.TokensOf()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip), ui.GradientFill(ui.RadialGradient{
 			Center: ui.Point{X: .83, Y: .61}, Radius: 590,
 			Stops: []ui.GradientStop{
-				{Color: ui.Hex("#193b43"), At: 0},
-				{Color: ui.Hex("#152429"), At: .48},
-				{Color: ui.Hex("#0b0f12"), At: 1},
+				{Color: s.Hex("#193b43"), At: 0},
+				{Color: s.Hex("#152429"), At: .48},
+				{Color: s.Hex("#0b0f12"), At: 1},
 			},
-		}).Children(func() {
-			ui.Box(c).Absolute().Left(404).Top(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		})).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(404), s.Top(0), s.Right(0), s.Bottom(0)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 				mist := accent.Alpha(.18)
 				for y := bounds.Y + 16; y < bounds.Y+bounds.H; y += 18 {
 					for x := bounds.X + 16; x < bounds.X+bounds.W; x += 18 {
@@ -52,75 +53,73 @@ func renderBanner(name string) error {
 					}
 				}
 			})
-			ui.Column(c).Absolute().Left(54).Top(79).Width(336).Gap(18).Children(func() {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Image(c, mark).Size(40, 40).Shrink(0)
-					ui.Text(c, "shadcn/ui for MyGo").FontSize(15).FontWeight(600).TextColor(t.Foreground)
+			ui.Column().Style(s.Position(s.Absolute), s.Left(54), s.Top(79), s.Width(336), s.Gap(18)).Children(func() {
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Image(mark).Style(s.Width(40), s.Height(40), s.NoShrink(true))
+					ui.Text("shadcn/ui for MyGo").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(t.Foreground))
 				})
-				ui.Column(c).Gap(0).Children(func() {
-					ui.Text(c, "Native UI").FontSize(68).FontWeight(700).LetterSpacing(-4).LineHeight(1.02).TextColor(t.Foreground)
-					ui.Text(c, "for Go").FontSize(68).FontWeight(700).LetterSpacing(-4).LineHeight(1.02).TextColor(accent)
+				ui.Column().Style(s.Gap(0)).Children(func() {
+					ui.Text("Native UI").Style(s.FontSize(68), s.FontWeight(700), s.LetterSpacing(-4), s.LineHeight(1.02), s.TextColor(t.Foreground))
+					ui.Text("for Go").Style(s.FontSize(68), s.FontWeight(700), s.LetterSpacing(-4), s.LineHeight(1.02), s.TextColor(accent))
 				})
-				ui.Text(c, "Components, themes, and desktop overlays.").FontSize(16).Wrap().TextColor(t.MutedForeground)
-				display.CodeBlock(c, display.CodeBlockProps{
+				ui.Text("Components, themes, and desktop overlays.").Style(s.FontSize(16), s.TextColor(t.MutedForeground))
+				display.CodeBlock(display.CodeBlockProps{
 					Title: "main.go", Language: "go", HideCopy: true, FitContent: true,
-					Code: "theme.Apply(c)\ncontrol.Button(c, \"Deploy\",\n    control.ButtonProps{})",
-				}).FillWidth()
+					Code: "theme.Apply()\ncontrol.Button(\"Deploy\",\n    control.ButtonProps{})",
+				}).Style(s.Width(s.Fill))
 			})
-			bannerWorkspace(c, accent)
-			bannerUpload(c)
+			bannerWorkspace(accent)
+			bannerUpload()
 		})
 	}
 	return writeFile(name, func(w io.Writer) error { return png.Encode(w, ui.Render(view, 1160, 560, 1.5)) })
 }
 
-func bannerWorkspace(c *ui.Context, accent ui.Color) {
-	t := theme.TokensOf(c)
-	ui.Column(c).Absolute().Left(430).Top(58).Size(677, 442).Radius(17).Clip().
-		Background(t.Background).Border(1, ui.Hex("#48565e")).Shadow(0, 22, 60, 0, ui.RGBA(0, 0, 0, .55)).Children(func() {
-		ui.Row(c).FillWidth().Height(40).Shrink(0).PaddingX(13).Gap(10).AlignItems(ui.Center).
-			Background(t.Card).BorderColor(t.Border).BorderWidth(0, 0, 1, 0).Children(func() {
-			ui.Row(c).Gap(5).Children(func() {
-				for _, color := range []ui.Color{ui.Hex("#e67c79"), ui.Hex("#dcb16a"), ui.Hex("#78ba9b")} {
-					ui.Box(c.Key(color)).Size(7, 7).Radius(4).Background(color)
+func bannerWorkspace(accent s.Color) {
+	t := theme.TokensOf()
+	ui.Column().Style(s.Position(s.Absolute), s.Left(430), s.Top(58), s.Width(677), s.Height(442), s.Radius(17), s.Overflow(s.Clip), s.Background(t.Background), s.BorderWidth(1), s.BorderColor(s.Hex("#48565e")), s.Shadow(s.BoxShadow{X: 0, Y: 22, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, .55)})).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.NoShrink(true), s.Padding(0, 13, 0, 13), s.Gap(10), s.Align(s.Center), s.Background(t.Card), s.BorderColor(t.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(s.Gap(5)).Children(func() {
+				for _, color := range []s.Color{s.Hex("#e67c79"), s.Hex("#dcb16a"), s.Hex("#78ba9b")} {
+					ui.Box().Key(color).Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(color))
 				}
 			})
-			ui.Text(c, "Release Studio").FontSize(12).FontWeight(550).TextColor(t.MutedForeground)
+			ui.Text("Release Studio").Style(s.FontSize(12), s.FontWeight(550), s.TextColor(t.MutedForeground))
 		})
-		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			active := "overview"
-			navigation.Sidebar(c, &active, navigation.SidebarProps{Width: 144, Items: []navigation.NavItem{
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			active := ui.NewSignal("overview")
+			navigation.Sidebar(active, navigation.SidebarProps{Width: 144, Items: []navigation.NavItem{
 				{Key: "overview", Label: "Overview", Group: "Workspace", Icon: outlined.Dashboard()},
 				{Key: "runs", Label: "Build runs", Icon: outlined.History()},
 				{Key: "artifacts", Label: "Artifacts", Icon: outlined.Inventory2()},
 				{Key: "settings", Label: "Settings", Icon: outlined.Settings()},
-			}}, nil).FillHeight().Shrink(0).BorderWidth(0, 1, 0, 0)
-			ui.Column(c).Grow(1).MinWidth(0).Padding(18).Gap(13).Children(func() {
-				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-						ui.Text(c, "Build overview").FontSize(24).FontWeight(650).TextColor(t.Foreground)
-						ui.Text(c, "Desktop release pipeline").FontSize(13).TextColor(t.MutedForeground)
+			}}, nil).Style(s.Height(s.Fill), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(18), s.Gap(13)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+						ui.Text("Build overview").Style(s.FontSize(24), s.FontWeight(650), s.TextColor(t.Foreground))
+						ui.Text("Desktop release pipeline").Style(s.FontSize(13), s.TextColor(t.MutedForeground))
 					})
-					control.Button(c, "New build", control.ButtonProps{Color: &accent, Size: control.Small})
+					control.Button("New build", control.ButtonProps{Color: &accent, Size: control.Small})
 				})
-				display.CardWith(c, display.CardProps{Size: display.CardSmall, Spacing: 14}, display.CardSlots{
+				display.CardWith(display.CardProps{Size: display.CardSmall, Spacing: 14}, display.CardSlots{
 					Title: "Build activity",
-					Action: func(c *ui.Context) {
-						display.Badge(c, "Last 7 days", display.BadgeOutline)
+					Action: func() {
+						display.Badge("Last 7 days", display.BadgeOutline)
 					},
-					Content: func(c *ui.Context) { bannerBuildChart(c, accent) },
-				}).FillWidth()
-				ui.Row(c).Gap(12).Children(func() {
-					bannerMetric(c.Key("total"), "Builds", "128")
-					bannerMetric(c.Key("success"), "Success rate", "98.4%")
+					Content: func() { bannerBuildChart(accent) },
+				}).Style(s.Width(s.Fill))
+				ui.Row().Style(s.Gap(12)).Children(func() {
+					bannerMetric("Builds", "128")
+					bannerMetric("Success rate", "98.4%")
 				})
 			})
 		})
 	})
 }
 
-func bannerBuildChart(c *ui.Context, accent ui.Color) {
-	display.Chart(c, display.ChartProps{
+func bannerBuildChart(accent s.Color) {
+	display.Chart(display.ChartProps{
 		Kind: display.AreaChart, Label: "Builds", Height: 148,
 		Labels: []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"},
 		Series: []display.ChartSeries{{
@@ -137,30 +136,30 @@ func bannerBuildChart(c *ui.Context, accent ui.Color) {
 	})
 }
 
-func bannerMetric(c *ui.Context, label, value string) {
-	t := theme.TokensOf(c)
-	ui.Column(c).Width(111).Padding(10, 12).Gap(2).
-		Background(t.Card).Radius(t.Radius).Border(1, t.Border).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(t.MutedForeground)
-		ui.Text(c, value).FontSize(22).FontWeight(600).TextColor(t.Foreground)
+func bannerMetric(label, value string) {
+	t := theme.TokensOf()
+	ui.Column().Style(s.Width(111), s.Padding(10, 12), s.Gap(2), s.Background(t.Card), s.Radius(t.Radius), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(t.MutedForeground))
+		ui.Text(value).Style(s.FontSize(22), s.FontWeight(600), s.TextColor(t.Foreground))
 	})
 }
 
-func bannerUpload(c *ui.Context) {
+func bannerUpload() {
 	light := theme.Light()
-	light.Primary = ui.Hex("#16788d")
-	light.PrimaryForeground = ui.Hex("#ffffff")
-	theme.Scope(c, light).Absolute().Right(27).Bottom(31).Width(253).
-		Radius(14).Shadow(0, 12, 34, 0, ui.RGBA(0, 0, 0, .45)).Children(func() {
-		display.CardWith(c, display.CardProps{Size: display.CardSmall}, display.CardSlots{
+	light.Primary = s.Hex("#16788d")
+	light.PrimaryForeground = s.Hex("#ffffff")
+	theme.Scope(light).Style(s.Position(s.Absolute), s.Right(27), s.Bottom(31), s.Width(253), s.Radius(14), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 34, Spread: 0, Color: s.RGBA(0, 0, 0, .45)})).Children(func() {
+		display.CardWith(display.CardProps{Size: display.CardSmall}, display.CardSlots{
 			Title: "Exporting artifacts", Description: "Desktop preview · macOS arm64",
-			Action: func(c *ui.Context) { ui.Icon(c, outlined.Package2()).Size(18, 18).TextColor(light.Primary) },
-			Content: func(c *ui.Context) {
-				ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-					display.Progress(c, .78, display.ProgressProps{Label: "Export progress"}).Grow(1).MinWidth(0)
-					ui.Text(c, "78%").FontWeight(600).FontSize(12).TextColor(light.MutedForeground)
+			Action: func() {
+				ui.Icon(outlined.Package2()).Style(s.Width(18), s.Height(18), s.TextColor(light.Primary))
+			},
+			Content: func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
+					display.Progress(.78, display.ProgressProps{Label: "Export progress"}).Style(s.Grow(1), s.MinWidth(0))
+					ui.Text("78%").Style(s.FontWeight(600), s.FontSize(12), s.TextColor(light.MutedForeground))
 				})
 			},
-		}).FillWidth()
+		}).Style(s.Width(s.Fill))
 	})
 }

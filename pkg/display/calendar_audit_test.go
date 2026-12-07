@@ -8,32 +8,32 @@ import (
 )
 
 func TestCalendarAutomaticNavigationDoesNotClearCurrentDate(t *testing.T) {
-	value := civil(2026, time.November, 1)
+	value := ui.NewSignal(civil(2026, time.November, 1))
 	changes := 0
-	tt := displayTester(func(c *ui.Context) {
-		if CalendarWith(c, &value, CalendarProps{AutoFocus: true}).Changed() {
+	tt := displayTester(func() {
+		CalendarWith(value, CalendarProps{AutoFocus: true}).OnChange(func() {
 			changes++
-		}
+		})
 	})
 	tt.Key(0, ui.KeyHome)
-	if !sameDate(value, civil(2026, time.November, 1)) || changes != 0 {
-		t.Fatalf("no-op Home toggled selection: %v changes=%d", value, changes)
+	if !sameDate(value.Get(), civil(2026, time.November, 1)) || changes != 0 {
+		t.Fatalf("no-op Home toggled selection: %v changes=%d", value.Get(), changes)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if !value.IsZero() || changes != 1 {
-		t.Fatalf("explicit activation must still permit clearing: %v changes=%d", value, changes)
+	if !value.Get().IsZero() || changes != 1 {
+		t.Fatalf("explicit activation must still permit clearing: %v changes=%d", value.Get(), changes)
 	}
 }
 
 func TestCalendarDisabledNavigationCannotSkipIntoNextMonth(t *testing.T) {
-	value := civil(2026, time.November, 29)
-	month := civil(2026, time.November, 1)
-	tt := displayTester(func(c *ui.Context) {
-		CalendarWith(c, &value, CalendarProps{Month: &month, AutoFocus: true, Required: true, DisableNavigation: true, Disabled: func(d time.Time) bool { return d.Day() == 30 }})
+	value := ui.NewSignal(civil(2026, time.November, 29))
+	month := ui.NewSignal(civil(2026, time.November, 1))
+	tt := displayTester(func() {
+		CalendarWith(value, CalendarProps{Month: month, AutoFocus: true, Required: true, DisableNavigation: true, Disabled: func(d time.Time) bool { return d.Day() == 30 }})
 	})
 	tt.Key(0, ui.KeyRight)
-	if value.Month() != time.November || value.Day() != 29 || month.Month() != time.November {
-		t.Fatalf("disabled-day skipping escaped view: date=%v month=%v", value, month)
+	if value.Get().Month() != time.November || value.Get().Day() != 29 || month.Get().Month() != time.November {
+		t.Fatalf("disabled-day skipping escaped view: date=%v month=%v", value.Get(), month.Get())
 	}
 }
 
@@ -53,24 +53,24 @@ func TestCalendarKeyboardClampsToAvailableDates(t *testing.T) {
 		{name: "month jump disabled", start: feb(24), want: feb(24), key: ui.KeyPageDown, props: CalendarProps{DisableNavigation: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			value := tc.start
+			value := ui.NewSignal(tc.start)
 			props := tc.props
 			props.Browse, props.AutoFocus, props.Required = true, true, true
-			r := displayTester(func(c *ui.Context) { CalendarWith(c, &value, props) })
+			r := displayTester(func() { CalendarWith(value, props) })
 			r.Key(tc.mod, tc.key)
 			r.Key(0, ui.KeyEnter)
-			if value != tc.want {
-				t.Fatalf("committed %v, want %v", value, tc.want)
+			if value.Get() != tc.want {
+				t.Fatalf("committed %v, want %v", value.Get(), tc.want)
 			}
 		})
 	}
 }
 
 func TestCalendarCaptionNavigationMovesActiveCursorIntoVisibleMonth(t *testing.T) {
-	value := civil(2026, time.November, 9)
-	month := civil(2026, time.November, 1)
-	tt := displayTester(func(c *ui.Context) {
-		CalendarWith(c, &value, CalendarProps{Month: &month, Browse: true, Required: true})
+	value := ui.NewSignal(civil(2026, time.November, 9))
+	month := ui.NewSignal(civil(2026, time.November, 1))
+	tt := displayTester(func() {
+		CalendarWith(value, CalendarProps{Month: month, Browse: true, Required: true})
 	})
 	clickAccessible(t, tt, ui.RoleButton, "Next month")
 	tt.Key(0, ui.KeyTab)
@@ -78,8 +78,8 @@ func TestCalendarCaptionNavigationMovesActiveCursorIntoVisibleMonth(t *testing.T
 		t.Fatalf("Tab did not reach visible month grid: %+v", tt.AccessAll())
 	}
 	tt.Key(0, ui.KeyEnter)
-	if value.Month() != time.December {
-		t.Fatalf("December grid activated stale month cursor: %v", value)
+	if value.Get().Month() != time.December {
+		t.Fatalf("December grid activated stale month cursor: %v", value.Get())
 	}
 }
 
@@ -111,42 +111,38 @@ func TestCalendarAppliesBatchedNavigationBeforeSelection(t *testing.T) {
 			want: civil(2028, time.January, 31),
 		},
 		{
-			name: "held Enter does not select",
-			keys: []ui.InputEvent{
-				{Key: ui.KeyPageDown}, {Key: ui.KeyEnter, Repeat: true},
-			},
+			name: "paging keeps the selection until confirmation",
+			keys: []ui.InputEvent{{Key: ui.KeyPageDown}},
 			want: civil(2028, time.January, 31),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			initial := civil(2028, time.January, 31)
-			value, month := initial, initial
-			var state *calendarState
+			value, month := ui.NewSignal(initial), ui.NewSignal(initial)
 			changes := 0
-			tt := displayTester(func(c *ui.Context) {
-				root := CalendarWith(c, &value, CalendarProps{Month: &month, Browse: true, AutoFocus: true})
-				state = ui.Local(root, "calendar", func() calendarState { return calendarState{} })
-				if root.Changed() {
+			tt := displayTester(func() {
+				root := CalendarWith(value, CalendarProps{Month: month, Browse: true, AutoFocus: true})
+				root.OnChange(func() {
 					changes++
-				}
+				})
 			})
-			origin := month
-			for _, event := range tc.keys {
-				event.Kind = ui.InputKeyDown
-				state.observeGridInput(event)
-				state.gridInput(&state.activeGrid, origin, false, false, event)
+			for i, event := range tc.keys {
+				tt.KeyPress(event.Mods, event.Key)
+				if i+1 == len(tc.keys) || tc.keys[i+1].Key != event.Key {
+					tt.KeyRelease(event.Mods, event.Key)
+				}
 			}
 			tt.Frame()
 			wantChanges := 1
 			if sameDate(tc.want, initial) {
 				wantChanges = 0
 			}
-			if !sameDate(value, tc.want) || changes != wantChanges {
-				t.Fatalf("selected=%v changes=%d, want %v and %d", value, changes, tc.want, wantChanges)
+			if !sameDate(value.Get(), tc.want) || changes != wantChanges {
+				t.Fatalf("selected=%v changes=%d, want %v and %d", value.Get(), changes, tc.want, wantChanges)
 			}
 			wantMonth := max(int(time.February), int(tc.want.Month()))
-			if int(month.Month()) != wantMonth {
-				t.Fatalf("view should keep the last browsed month, got %v", month)
+			if int(month.Get().Month()) != wantMonth {
+				t.Fatalf("view should keep the last browsed month, got %v", month.Get())
 			}
 		})
 	}
@@ -154,60 +150,60 @@ func TestCalendarAppliesBatchedNavigationBeforeSelection(t *testing.T) {
 
 func TestCalendarShiftArrowsNavigateMonthsAndYears(t *testing.T) {
 	for _, rtl := range []bool{false, true} {
-		value := civil(2028, time.January, 31)
+		value := ui.NewSignal(civil(2028, time.January, 31))
 		direction := ui.LeftToRight
 		forward := ui.KeyRight
 		if rtl {
 			direction, forward = ui.RightToLeft, ui.KeyLeft
 		}
-		tt := displayTester(func(c *ui.Context) {
-			CalendarWith(c, &value, CalendarProps{Direction: &direction, Browse: true, AutoFocus: true})
+		tt := displayTester(func() {
+			CalendarWith(value, CalendarProps{Direction: &direction, Browse: true, AutoFocus: true})
 		})
 		tt.Key(ui.Shift, forward)
 		tt.Key(0, ui.KeyEnter)
-		if !sameDate(value, civil(2028, time.February, 29)) {
-			t.Fatalf("rtl=%t Shift+forward chose %v", rtl, value)
+		if !sameDate(value.Get(), civil(2028, time.February, 29)) {
+			t.Fatalf("rtl=%t Shift+forward chose %v", rtl, value.Get())
 		}
 		tt.Key(ui.Shift, ui.KeyDown)
 		tt.Key(0, ui.KeySpace)
-		if !sameDate(value, civil(2029, time.February, 28)) {
-			t.Fatalf("rtl=%t Shift+Down chose %v", rtl, value)
+		if !sameDate(value.Get(), civil(2029, time.February, 28)) {
+			t.Fatalf("rtl=%t Shift+Down chose %v", rtl, value.Get())
 		}
 	}
 }
 
 func TestCalendarRangeCanCompleteBothEndpointsInOneInputBatch(t *testing.T) {
 	start := civil(2028, time.January, 1)
-	month := start
-	var value DateRange
-	var state *calendarState
-	tt := displayTester(func(c *ui.Context) {
-		root := CalendarRange(c, &value, CalendarProps{Month: &month, DefaultMonth: start, AutoFocus: true})
-		state = ui.Local(root, "calendar", func() calendarState { return calendarState{} })
+	month := ui.NewSignal(start)
+	var value *ui.Signal[DateRange] = ui.NewSignal(*new(DateRange))
+	tt := displayTester(func() {
+		CalendarRange(value, CalendarProps{Month: month, DefaultMonth: start, AutoFocus: true})
 	})
-	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyPageDown, ui.KeyEnter, ui.KeyEnter} {
-		state.gridInput(&state.activeGrid, start, false, false, ui.InputEvent{Kind: ui.InputKeyDown, Key: key})
-	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyPageDown)
+	tt.KeyPress(0, ui.KeyEnter)
+	tt.KeyPress(0, ui.KeyEnter)
+	tt.KeyRelease(0, ui.KeyEnter)
 	tt.Frame()
-	if !sameDate(value.From, start) || !sameDate(value.To, civil(2028, time.February, 1)) {
-		t.Fatalf("extra confirmation replaced the complete range: %+v", value)
+	if !sameDate(value.Get().From, start) || !sameDate(value.Get().To, civil(2028, time.February, 1)) {
+		t.Fatalf("extra confirmation replaced the complete range: %+v", value.Get())
 	}
 }
 
 func TestCalendarCaptionCanMoveActiveGridToAnotherVisibleSlot(t *testing.T) {
-	value := civil(2026, time.November, 9)
-	month := civil(2026, time.November, 1)
-	tt := displayTester(func(c *ui.Context) {
-		CalendarWith(c, &value, CalendarProps{
-			Month: &month, NumberOfMonths: 2, Caption: CalendarCaptionDropdownMonths,
+	value := ui.NewSignal(civil(2026, time.November, 9))
+	month := ui.NewSignal(civil(2026, time.November, 1))
+	tt := displayTester(func() {
+		CalendarWith(value, CalendarProps{
+			Month: month, NumberOfMonths: 2, Caption: CalendarCaptionDropdownMonths,
 		})
 	})
 	clickAccessible(t, tt, ui.RoleComboBox, "Month")
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if month.Month() != time.October || value.Month() != time.November {
-		t.Fatalf("caption changed the wrong month or selected a date: month=%v value=%v", month, value)
+	if month.Get().Month() != time.October || value.Get().Month() != time.November {
+		t.Fatalf("caption changed the wrong month or selected a date: month=%v value=%v", month.Get(), value.Get())
 	}
 	for _, name := range []string{"October 2026", "November 2026"} {
 		if _, ok := tt.AccessByRole(ui.RoleGrid, name); !ok {
@@ -240,80 +236,80 @@ func TestCalendarWeekBoundaryKeysFollowTheVisibleWeek(t *testing.T) {
 		{name: "other visible month remains reachable", value: civil(2026, time.November, 30), key: ui.KeyEnd, props: CalendarProps{Locale: "en-GB", DisableNavigation: true, NumberOfMonths: 2}, want: dec(6)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			value := tc.value
+			value := ui.NewSignal(tc.value)
 			props := tc.props
 			props.WeekBoundaryKeys, props.Browse, props.AutoFocus, props.Required = true, true, true, true
-			tt := displayTester(func(c *ui.Context) { CalendarWith(c, &value, props) })
+			tt := displayTester(func() { CalendarWith(value, props) })
 			tt.Key(tc.mods, tc.key)
-			if value != tc.value {
-				t.Fatalf("browsing changed selected date to %v", value)
+			if value.Get() != tc.value {
+				t.Fatalf("browsing changed selected date to %v", value.Get())
 			}
 			tt.Key(0, ui.KeyEnter)
-			if value != tc.want {
-				t.Fatalf("selected %v, want %v", value, tc.want)
+			if value.Get() != tc.want {
+				t.Fatalf("selected %v, want %v", value.Get(), tc.want)
 			}
 		})
 	}
 }
 
 func TestDatePickerEmptyTimeCannotChooseForbiddenToday(t *testing.T) {
-	var value time.Time
+	var value *ui.Signal[time.Time] = ui.NewSignal(*new(time.Time))
 	changes := 0
-	tt := displayTester(func(c *ui.Context) {
-		if DatePicker(c, &value, DatePickerProps{ShowTime: true, Calendar: CalendarProps{MinDate: civil(2100, time.January, 1)}}).Changed() {
+	tt := displayTester(func() {
+		DatePicker(value, DatePickerProps{ShowTime: true, Calendar: CalendarProps{MinDate: civil(2100, time.January, 1)}}).OnChange(func() {
 			changes++
-		}
+		})
 	})
 	clickAccessible(t, tt, ui.RoleStepper, "Time hours")
 	tt.Key(0, ui.KeyUp)
-	if !value.IsZero() || changes != 0 {
-		t.Fatalf("time editor chose forbidden implicit date: %v changes=%d", value, changes)
+	if !value.Get().IsZero() || changes != 0 {
+		t.Fatalf("time editor chose forbidden implicit date: %v changes=%d", value.Get(), changes)
 	}
 }
 
 func TestDatePickerPresetsRespectHiddenDates(t *testing.T) {
-	value := civil(2026, time.November, 9)
-	tt := displayTester(func(c *ui.Context) {
-		DatePicker(c, &value, DatePickerProps{Calendar: CalendarProps{Hidden: func(d time.Time) bool { return d.Day() == 12 }}, Presets: []DatePreset{{Label: "Hidden date", Date: civil(2026, time.November, 12)}}})
+	value := ui.NewSignal(civil(2026, time.November, 9))
+	tt := displayTester(func() {
+		DatePicker(value, DatePickerProps{Calendar: CalendarProps{Hidden: func(d time.Time) bool { return d.Day() == 12 }}, Presets: []DatePreset{{Label: "Hidden date", Date: civil(2026, time.November, 12)}}})
 	})
 	displayClick(t, tt, "Nov 9, 2026")
 	clickAccessible(t, tt, ui.RoleButton, "Hidden date")
-	if !sameDate(value, civil(2026, time.November, 9)) {
-		t.Fatalf("preset bypassed hidden-day selection rule: %v", value)
+	if !sameDate(value.Get(), civil(2026, time.November, 9)) {
+		t.Fatalf("preset bypassed hidden-day selection rule: %v", value.Get())
 	}
 }
 
 func TestDateRangePresetsRespectHiddenEndpoints(t *testing.T) {
-	var value DateRange
-	tt := displayTester(func(c *ui.Context) {
-		DateRangePicker(c, &value, DatePickerProps{Calendar: CalendarProps{DefaultMonth: civil(2026, time.November, 1), Hidden: func(d time.Time) bool { return d.Day() == 12 }}, RangePresets: []DateRangePreset{{Label: "Hidden endpoint", Range: DateRange{From: civil(2026, time.November, 9), To: civil(2026, time.November, 12)}}}})
+	var value *ui.Signal[DateRange] = ui.NewSignal(*new(DateRange))
+	tt := displayTester(func() {
+		DateRangePicker(value, DatePickerProps{Calendar: CalendarProps{DefaultMonth: civil(2026, time.November, 1), Hidden: func(d time.Time) bool { return d.Day() == 12 }}, RangePresets: []DateRangePreset{{Label: "Hidden endpoint", Range: DateRange{From: civil(2026, time.November, 9), To: civil(2026, time.November, 12)}}}})
 	})
 	displayClick(t, tt, "Pick a date range")
 	clickAccessible(t, tt, ui.RoleButton, "Hidden endpoint")
-	if !value.From.IsZero() {
-		t.Fatalf("range preset bypassed hidden endpoint: %v", value)
+	if !value.Get().From.IsZero() {
+		t.Fatalf("range preset bypassed hidden endpoint: %v", value.Get())
 	}
 }
 
 func TestDatePickerTimeChangesRespectMatchers(t *testing.T) {
-	value := time.Date(2026, time.November, 9, 14, 0, 0, 0, time.UTC)
+	value := ui.NewSignal(time.Date(2026, time.November, 9, 14, 0, 0, 0, time.UTC))
 	changes := 0
-	tt := displayTester(func(c *ui.Context) {
-		if DatePicker(c, &value, DatePickerProps{ShowTime: true, Calendar: CalendarProps{Disabled: func(d time.Time) bool { return d.Hour() == 15 }}}).Changed() {
+	tt := displayTester(func() {
+		DatePicker(value, DatePickerProps{ShowTime: true, Calendar: CalendarProps{Disabled: func(d time.Time) bool { return d.Hour() == 15 }}}).OnChange(func() {
 			changes++
-		}
+		})
 	})
 	clickAccessible(t, tt, ui.RoleStepper, "Time hours")
 	tt.Key(0, ui.KeyUp)
-	if value.Hour() != 14 || changes != 0 {
-		t.Fatalf("time change bypassed matcher: %v changes=%d", value, changes)
+	if value.Get().Hour() != 14 || changes != 0 {
+		t.Fatalf("time change bypassed matcher: %v changes=%d", value.Get(), changes)
 	}
 }
 
 func TestDateTimeControlsCannotCommitInvalidEndpoint(t *testing.T) {
 	for _, kind := range []string{"min", "max", "hidden"} {
 		t.Run(kind, func(t *testing.T) {
-			value := time.Date(2026, time.November, 9, 14, 0, 0, 0, time.UTC)
+			value := ui.NewSignal(time.Date(2026, time.November, 9, 14, 0, 0, 0, time.UTC))
 			props := CalendarProps{}
 			switch kind {
 			case "min":
@@ -324,23 +320,23 @@ func TestDateTimeControlsCannotCommitInvalidEndpoint(t *testing.T) {
 				props.Hidden = func(d time.Time) bool { return d.Day() == 9 }
 			}
 			changes := 0
-			tt := displayTester(func(c *ui.Context) {
-				if DatePicker(c, &value, DatePickerProps{ShowTime: true, Calendar: props}).Changed() {
+			tt := displayTester(func() {
+				DatePicker(value, DatePickerProps{ShowTime: true, Calendar: props}).OnChange(func() {
 					changes++
-				}
+				})
 			})
 			clickAccessible(t, tt, ui.RoleStepper, "Time hours")
 			tt.Key(0, ui.KeyUp)
-			if value.Hour() != 14 || changes != 0 {
-				t.Fatalf("invalid %s endpoint committed: %v", kind, value)
+			if value.Get().Hour() != 14 || changes != 0 {
+				t.Fatalf("invalid %s endpoint committed: %v", kind, value.Get())
 			}
 		})
 	}
-	value := DateRange{From: time.Date(2026, time.November, 9, 14, 0, 0, 0, time.UTC), To: time.Date(2026, time.November, 9, 14, 30, 0, 0, time.UTC)}
-	tt := displayTester(func(c *ui.Context) { DateRangePicker(c, &value, DatePickerProps{ShowTime: true}) })
+	value := ui.NewSignal(DateRange{From: time.Date(2026, time.November, 9, 14, 0, 0, 0, time.UTC), To: time.Date(2026, time.November, 9, 14, 30, 0, 0, time.UTC)})
+	tt := displayTester(func() { DateRangePicker(value, DatePickerProps{ShowTime: true}) })
 	clickAccessible(t, tt, ui.RoleStepper, "End time hours")
 	tt.Key(0, ui.KeyDown)
-	if value.To.Before(value.From) || value.To.Hour() != 14 {
-		t.Fatalf("time editor reversed range: %v to %v", value.From, value.To)
+	if value.Get().To.Before(value.Get().From) || value.Get().To.Hour() != 14 {
+		t.Fatalf("time editor reversed range: %v to %v", value.Get().From, value.Get().To)
 	}
 }

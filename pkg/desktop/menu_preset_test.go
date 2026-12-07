@@ -16,7 +16,7 @@ type menuMaterialSurface struct {
 	materialChanges int
 }
 
-func (b *menuMaterialBackend) Open(spec Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *menuMaterialBackend) Open(spec Spec, view func(), closed func()) (Surface, error) {
 	b.surface = &menuMaterialSurface{presenceSurface: presenceSurface{spec: spec, view: view, onClosed: closed}}
 	return b.surface, nil
 }
@@ -28,17 +28,18 @@ func (s *menuMaterialSurface) SetVibrancy(value mygo.Vibrancy) {
 func TestMenuPresetHostCopiesSnapshotRequestsMaterialAndKeepsLiveSurface(t *testing.T) {
 	backend := &menuMaterialBackend{}
 	host := NewHostWithBackend(backend)
-	open := true
+	open := ui.NewSignal(true)
 	state := MenuState{}
-	colorMode := theme.MenuInvertedTranslucent
+	colorMode := ui.NewSignal(theme.MenuInvertedTranslucent)
 	var seen theme.MenuSnapshot
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		theme.MenuScope(c, theme.Preset("blue", false), theme.MenuOptions{Color: colorMode, Accent: theme.MenuBold, InvertedTokens: theme.Preset("blue", true)}).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			anchor := control.Button(c, "Open preset", control.ButtonProps{})
-			_, err := Menu(c, host, "preset", anchor, &open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "child", Label: "Child"}}}}, ItemContent: func(c *ui.Context, item overlay.MenuItem) { seen = theme.MenuOf(c); ui.Text(c, item.Label) }})
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		theme.MenuScopeFrom(func() *theme.Tokens { return theme.Preset("blue", false) }, func() theme.MenuOptions {
+			return theme.MenuOptions{Color: colorMode.Get(), Accent: theme.MenuBold, InvertedTokens: theme.Preset("blue", true)}
+		}).Children(func() {
+
+			anchor := control.Button("Open preset", control.ButtonProps{})
+			err := Menu(host, "preset", anchor, open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "child", Label: "Child"}}}}, ItemContent: func(item overlay.MenuItem) { seen = theme.MenuOf(); ui.Text(item.Label) }})
 			if err != nil {
 				panic(err)
 			}
@@ -63,16 +64,16 @@ func TestMenuPresetHostCopiesSnapshotRequestsMaterialAndKeepsLiveSurface(t *test
 	if _, ok := child.AccessByRole(ui.RoleMenuItem, "Child"); ok {
 		t.Fatal("translucent submenu retained an exit")
 	}
-	colorMode = theme.MenuInverted
+	colorMode.Set(theme.MenuInverted)
 	parent.Frame()
 	child.Frame()
 	if backend.surface != first || first.materialChanges != 1 || first.spec.Vibrancy != mygo.VibrancyNone {
 		t.Fatal("material change remounted child instead of using live public capability")
 	}
-	colorMode = theme.MenuInvertedTranslucent
+	colorMode.Set(theme.MenuInvertedTranslucent)
 	parent.Frame()
 	child.Frame()
-	open = false
+	open.Set(false)
 	parent.Frame()
 	if first.closes != 1 || host.IsPresent("preset") {
 		t.Fatalf("no-animation profile retained native exit: closes%d present%v", first.closes, host.IsPresent("preset"))
@@ -82,14 +83,13 @@ func TestMenuPresetHostCopiesSnapshotRequestsMaterialAndKeepsLiveSurface(t *test
 func TestMenuMaterialTintAndSubmenuGapHaveNoOpaqueBacking(t *testing.T) {
 	backend := &menuMaterialBackend{}
 	host := NewHostWithBackend(backend)
-	open := true
+	open := ui.NewSignal(true)
 	state := MenuState{}
-	ui.NewTester(func(c *ui.Context) {
-		theme.MenuScope(c, theme.Preset("neutral", true), theme.MenuOptions{Color: theme.MenuDefaultTranslucent}).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			anchor := control.Button(c, "Open", control.ButtonProps{})
-			_, err := Menu(c, host, "material", anchor, &open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "child", Label: "Child"}}}}})
+	ui.NewTester(func() {
+		theme.MenuScope(theme.Preset("neutral", true), theme.MenuOptions{Color: theme.MenuDefaultTranslucent}).Children(func() {
+
+			anchor := control.Button("Open", control.ButtonProps{})
+			err := Menu(host, "material", anchor, open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "child", Label: "Child"}}}}})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -17,20 +18,21 @@ import (
 )
 
 type project struct{ ID, Name, Stack string }
+
 type appState struct {
 	host                *desktop.Host
 	appearance          theme.Controller
-	single, multiple    control.ComboboxState[project]
-	catalog             control.ComboboxState[project]
+	single, multiple    *ui.Signal[control.ComboboxState[project]]
+	catalog             *ui.Signal[control.ComboboxState[project]]
 	projects, entries   []project
-	catalogScroll       ui.ScrollState
-	native, cancelClose bool
-	message             string
+	catalogScroll       *ui.ScrollState
+	native, cancelClose *ui.Signal[bool]
+	message             *ui.Signal[string]
 }
 
 // Providers capture the application model. Every handler belongs to this build's
 // current window; no parent Context, Element or ComboboxScope crosses windows.
-func (a *appState) props(window *ui.Context, multiple bool) control.ComboboxRootProps[project] {
+func (a *appState) props(multiple bool) control.ComboboxRootProps[project] {
 	return control.ComboboxRootProps[project]{
 		Items: a.projects, Multiple: multiple, AutoHighlight: control.ComboboxHighlightOnInput,
 		Adapter: control.ComboboxAdapter[project]{
@@ -41,112 +43,120 @@ func (a *appState) props(window *ui.Context, multiple bool) control.ComboboxRoot
 			return strings.Contains(strings.ToLower(p.Name+" "+p.Stack), strings.ToLower(strings.TrimSpace(query)))
 		},
 		OnValueChange: func(value control.ComboboxSelection[project], _ *control.ComboboxChange) {
-			a.message = fmt.Sprintf("Single callback: %s (valid: %t)", value.Value.ID, value.Valid)
-			window.Invalidate()
+			a.message.Set(fmt.Sprintf("Single callback: %s (valid: %t)", value.Value.ID, value.Valid))
 		},
 		OnValuesChange: func(values []project, _ *control.ComboboxChange) {
-			a.message = fmt.Sprintf("Multiple callback: %d projects", len(values))
-			window.Invalidate()
+			a.message.Set(fmt.Sprintf("Multiple callback: %d projects", len(values)))
 		},
 		OnOpenChange: func(open bool, event *control.ComboboxChange) {
-			if !open && a.cancelClose {
+			if !open && a.cancelClose.Peek() {
 				event.Cancel()
-				a.message = "Close canceled. Turn off Cancel popup close to dismiss."
-				window.Invalidate()
+				a.message.Set("Close canceled. Turn off Cancel popup close to dismiss.")
 			}
 		},
 	}
 }
-func (a *appState) singleView(window *ui.Context) control.ComboboxRootProps[project] {
-	return a.props(window, false)
+func (a *appState) singleView() control.ComboboxRootProps[project] {
+	return a.props(false)
 }
-func (a *appState) multipleView(window *ui.Context) control.ComboboxRootProps[project] {
-	return a.props(window, true)
+func (a *appState) multipleView() control.ComboboxRootProps[project] {
+	return a.props(true)
 }
-func (a *appState) combo(c *ui.Context, key string, state *control.ComboboxState[project], view desktop.ComboboxView[project]) {
+func (a *appState) combo(key string, state *ui.Signal[control.ComboboxState[project]], view desktop.ComboboxView[project]) {
 	draw := desktop.Combobox[project]
-	if a.native {
+	if a.native.Peek() {
 		draw = desktop.NativeCombobox[project]
 	}
-	_, err := draw(c, a.host, key, state, desktop.ComboboxProps{
+	_, err := draw(a.host, key, state, desktop.ComboboxProps{
 		Label: key, Placeholder: "Choose projects", SearchPlaceholder: "Search name or stack…", ShowClear: true,
 		Popup: desktop.PopoverProps{Width: 360, Height: 260, MaxHeight: 360},
 	}, view)
 	if err != nil {
-		a.message = err.Error()
+		a.message.Set(err.Error())
 	}
 }
 
-func (a *appState) catalogCombobox(c *ui.Context) {
+func (a *appState) catalogCombobox() {
 	const rowHeight = 56
 	draw := desktop.ComboboxWith[project]
-	if a.native {
+	if a.native.Peek() {
 		draw = desktop.NativeComboboxWith[project]
 	}
-	_, err := draw(c, a.host, "catalog", &a.catalog, desktop.ComboboxProps{
+	_, err := draw(a.host, "catalog", a.catalog, desktop.ComboboxProps{
 		Label: "Project catalog", Placeholder: "Choose a catalog project", SearchPlaceholder: "Search 240 projects…",
 		Popup: desktop.PopoverProps{Width: 380, MaxHeight: 275},
-	}, func(window *ui.Context) control.ComboboxRootProps[project] {
-		root := a.props(window, false)
+	}, func() control.ComboboxRootProps[project] {
+		root := a.props(false)
 		root.Items, root.Virtualized = a.entries, true
-		root.Reveal = func(index int) { a.catalogScroll.Y = float32(index * rowHeight) }
+		root.Reveal = func(index int) { a.catalogScroll.ScrollTo(0, float32(index*rowHeight)) }
 		return root
 	}, desktop.ComboboxSlots[project]{
-		Popup: func(child *ui.Context, b *control.ComboboxScope[project], search control.ComboboxInputProps) control.ComboboxInputParts {
-			input := b.Input(child, search)
-			b.Empty(child, "No catalog projects found.")
-			b.List(child, control.ComboboxListProps{Scroll: &a.catalogScroll}, func() {
-				const window = 10
-				filtered := b.FilteredItems()
-				first := min(max(0, int(a.catalogScroll.Y/rowHeight)-1), max(0, len(filtered)-window))
-				end := min(len(filtered), first+window)
-				ui.Box(child).Height(float32(first * rowHeight))
-				for _, value := range filtered[first:end] {
-					b.Item(child, value, control.ComboboxItemProps{}, func() {
-						ui.Column(child).Children(func() {
-							ui.Text(child, value.Name).SingleLine()
-							ui.Text(child, value.Stack).SingleLine()
-						})
-					}).Height(rowHeight)
+		Popup: func(b *control.ComboboxScope[project], search control.ComboboxInputProps) control.ComboboxInputParts {
+			input := b.Input(search)
+			b.Empty("No catalog projects found.")
+			b.List(control.ComboboxListProps{Scroll: a.catalogScroll}, func() {
+				type window struct{ first, end int }
+				rangeOf := func() window {
+					const count = 10
+					length := len(b.FilteredItems())
+					first := min(max(0, int(a.catalogScroll.Y()/rowHeight)-1), max(0, length-count))
+					return window{first, min(length, first+count)}
 				}
-				ui.Box(child).Height(float32((len(filtered) - end) * rowHeight))
+				ui.Box().Style(s.Height(func() float32 { return float32(rangeOf().first * rowHeight) }))
+				ui.For(func() []project {
+					filtered, visible := b.FilteredItems(), rangeOf()
+					return filtered[visible.first:visible.end]
+				}, func(value project) string { return value.ID }, func(value project) {
+					b.Item(value, control.ComboboxItemProps{}, func() {
+						ui.Column().Children(func() {
+							ui.Text(value.Name).Style(s.SingleLine(true))
+							ui.Text(value.Stack).Style(s.SingleLine(true))
+						})
+					}).Style(s.Height(rowHeight))
+				})
+				ui.Box().Style(s.Height(func() float32 { return float32((len(b.FilteredItems()) - rangeOf().end) * rowHeight) }))
 			})
 			return input
 		},
 	})
 	if err != nil {
-		a.message = err.Error()
+		a.message.Set(err.Error())
 	}
 }
 
-func (a *appState) view(c *ui.Context) {
-	a.appearance.Apply(c)
-	a.host.BeginFrame()
-	defer a.host.EndFrame()
-	t := theme.TokensOf(c)
-	ui.Scroll(c).Fill().Background(t.Background).TextColor(t.Foreground).Children(func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(12).Children(func() {
-			ui.Text(c, "Projects in a separate window").FontSize(20).FontWeight(600)
-			ui.Text(c, "Search by name or stack. The popup can extend beyond this window.").TextColor(t.MutedForeground)
-			control.Switch(c, &a.native, control.SwitchProps{Label: "Platform theme (NativeCombobox)"})
-			control.Switch(c, &a.cancelClose, control.SwitchProps{Label: "Cancel popup close"})
-			control.Label(c, "Single project")
-			a.combo(c, "Single project", &a.single, a.singleView)
-			single := "none"
-			if a.single.Value.Valid {
-				single = a.single.Value.Value.ID
-			}
-			ui.Text(c, "Selected ID: "+single).FontSize(13)
-			control.Label(c, "Multiple projects")
-			a.combo(c, "Multiple projects", &a.multiple, a.multipleView)
-			ids := make([]string, 0, len(a.multiple.Values))
-			for _, p := range a.multiple.Values {
-				ids = append(ids, p.ID)
-			}
-			ui.Text(c, "Selected IDs: "+strings.Join(ids, ", ")).FontSize(13)
-			control.Label(c, "Project catalog")
-			a.catalogCombobox(c)
-			ui.Text(c, a.message).FontSize(13).TextColor(t.MutedForeground).Role(ui.RoleStatus)
+func (a *appState) view() {
+	a.appearance.Apply()
+	t := theme.TokensOf()
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(t.Background), s.TextColor(t.Foreground)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(12)).Children(func() {
+			ui.Text("Projects in a separate window").Style(s.FontSize(20), s.FontWeight(600))
+			ui.Text("Search by name or stack. The popup can extend beyond this window.").Style(s.TextColor(t.MutedForeground))
+			control.Switch(a.native, control.SwitchProps{Label: "Platform theme (NativeCombobox)"})
+			control.Switch(a.cancelClose, control.SwitchProps{Label: "Cancel popup close"})
+			ui.DynamicOn(a.native.Get, func(_ bool) {
+				control.Label("Single project")
+				a.combo("Single project", a.single, a.singleView)
+				ui.Text(func() string {
+					selection := a.single.Get().Value
+					if selection.Valid {
+						return "Selected ID: " + selection.Value.ID
+					}
+					return "Selected ID: none"
+				}).Style(s.FontSize(13))
+				control.Label("Multiple projects")
+				a.combo("Multiple projects", a.multiple, a.multipleView)
+				ui.Text(func() string {
+					values := a.multiple.Get().Values
+					ids := make([]string, 0, len(values))
+					for _, value := range values {
+						ids = append(ids, value.ID)
+					}
+					return "Selected IDs: " + strings.Join(ids, ", ")
+				}).Style(s.FontSize(13))
+				control.Label("Project catalog")
+				a.catalogCombobox()
+			})
+			ui.Text(a.message).Style(s.FontSize(13), s.TextColor(t.MutedForeground)).Role(ui.RoleStatus)
 		})
 	})
 }
@@ -155,25 +165,25 @@ func main() {
 	snapshot := flag.String("snapshot", "", "write the closed parent window as a PNG")
 	native := flag.Bool("native", false, "start with platform-themed controls")
 	flag.Parse()
-	a := &appState{native: *native, message: "Values stay local to this example.", projects: []project{
+	a := &appState{native: ui.NewSignal(*native), cancelClose: ui.NewSignal(false), catalogScroll: ui.NewScrollState(), message: ui.NewSignal("Values stay local to this example."), projects: []project{
 		{"atlas", "Atlas", "Go"}, {"beacon", "Beacon", "Rust"}, {"cedar", "Cedar", "TypeScript"},
 		{"delta", "Delta", "Python"}, {"ember", "Ember", "Go"}, {"fjord", "Fjord", "Swift"},
 		{"grove", "Grove", "Kotlin"}, {"harbor", "Harbor", "Rust"}, {"iris", "Iris", "TypeScript"},
 		{"juniper", "Juniper", "Go"}, {"kite", "Kite", "Python"}, {"lumen", "Lumen", "Swift"},
 	}}
-	a.single.Value = control.ComboboxSelection[project]{Value: a.projects[0], Valid: true}
-	a.multiple.Values = []project{a.projects[1], a.projects[4]}
+	a.single = control.NewComboboxState(control.ComboboxState[project]{Value: control.ComboboxSelection[project]{Value: a.projects[0], Valid: true}})
+	a.multiple = control.NewComboboxState(control.ComboboxState[project]{Values: []project{a.projects[1], a.projects[4]}})
 	for i := range 240 {
 		base := a.projects[i%len(a.projects)]
 		a.entries = append(a.entries, project{fmt.Sprintf("%s-%03d", base.ID, i+1), fmt.Sprintf("%s %03d", base.Name, i+1), base.Stack})
 	}
-	a.catalog.Value = control.ComboboxSelection[project]{Value: a.entries[160], Valid: true}
+	a.catalog = control.NewComboboxState(control.ComboboxState[project]{Value: control.ComboboxSelection[project]{Value: a.entries[160], Valid: true}})
 	if *snapshot != "" {
 		f, err := os.Create(*snapshot)
 		if err != nil {
 			log.Fatal(err)
 		}
-		err = png.Encode(f, ui.Render(func(c *ui.Context) { c.DisableAnimations(); a.view(c) }, 520, 500, 1))
+		err = png.Encode(f, ui.Render(func() { c := ui.Current(); c.DisableAnimations(); a.view() }, 520, 500, 1))
 		closeErr := f.Close()
 		if err != nil || closeErr != nil {
 			log.Fatal(err, closeErr)

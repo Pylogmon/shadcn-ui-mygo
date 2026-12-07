@@ -10,8 +10,8 @@ import (
 
 func TestCreatorTraceCreateRecipesAndNativeRows(t *testing.T) {
 	var p traceCompositionPreviewState
-	native := true
-	r := traceSourceTester(&p, &sourcePopupBackend{}, &native, 350, 850, false)
+	native := ui.NewSignal(true)
+	r := traceSourceTester(&p, &sourcePopupBackend{}, native, 350, 850, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Trace configuration", label) }
 	field := func(label string) ui.AccessInfo { return routeCompositionAccess(t, r, ui.RoleTextField, label) }
 	if len(traceCreateRecipes) != 8 || len(traceRecipes) != 26 {
@@ -19,7 +19,7 @@ func TestCreatorTraceCreateRecipesAndNativeRows(t *testing.T) {
 	}
 	for _, recipe := range traceCreateRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("could not mount %q: recipe=%q popup=%q", recipe.Label, p.recipe, p.popupError)
 		}
 	}
@@ -103,8 +103,8 @@ func TestCreatorTraceCreateRecipesAndNativeRows(t *testing.T) {
 
 func TestCreatorTraceCreateReasoningSurvivesManualToggle(t *testing.T) {
 	var p traceCompositionPreviewState
-	native := true
-	r := traceSourceTester(&p, &sourcePopupBackend{}, &native, 520, 990, true)
+	native := ui.NewSignal(true)
+	r := traceSourceTester(&p, &sourcePopupBackend{}, native, 520, 990, true)
 	chooseRouteComposition(t, r, "Trace configuration", "Trace Reasoning (Create)")
 	clickRouteComposition(t, r, ui.RoleButton, "Thought for 12 seconds")
 	if !r.HasText(traceCreateReasoning) {
@@ -129,7 +129,7 @@ func TestCreatorTraceCreateReasoningSurvivesManualToggle(t *testing.T) {
 		t.Fatal("the final reply did not retain the Create stream state")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Reset")
-	if !routeCompositionAccess(t, r, ui.RoleButton, "Thought for 12 seconds").Expanded {
+	if !routeCompositionAccess(t, r, ui.RoleButton, "Thought for 12 seconds").Expanded || r.HasText("Why is the checkout deploy so slow?") {
 		t.Fatal("reset should clear the streamed conversation and keep the separate example")
 	}
 	popupCompositionSnapshot(t, r, "trace-create-reasoning")
@@ -137,8 +137,8 @@ func TestCreatorTraceCreateReasoningSurvivesManualToggle(t *testing.T) {
 
 func TestCreatorTraceCreateChatApprovalAndDenial(t *testing.T) {
 	var p traceCompositionPreviewState
-	native := true
-	r := traceSourceTester(&p, &sourcePopupBackend{}, &native, 336, 1550, true)
+	native := ui.NewSignal(true)
+	r := traceSourceTester(&p, &sourcePopupBackend{}, native, 336, 1550, true)
 	chooseRouteComposition(t, r, "Trace configuration", "Trace Chat (Create)")
 	button := func(label string) { clickRouteComposition(t, r, ui.RoleButton, label) }
 	field := func(label string) ui.AccessInfo { return routeCompositionAccess(t, r, ui.RoleTextField, label) }

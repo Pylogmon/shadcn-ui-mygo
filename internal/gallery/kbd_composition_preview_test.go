@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -36,29 +37,28 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	p := &kbdCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, "Leave Kbd examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show Kbd examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		tokens := theme.Preset("blue", dark.Peek())
+		theme.ScopeFrom(func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(tokens.Background), style.TextColor(tokens.Foreground)).Children(func() {
+
+			ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+				ui.Button("Leave Kbd examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show Kbd examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
-			ui.Button(c, "After Kbd examples")
+			ui.Show(visible, func() {
+				p.nativeSource = native.Get
+				p.view(h, native.Peek())
+			})
+			ui.Show(func() bool { return !visible.Get() }, func() { ui.Text("Another application page") })
+			ui.Button("After Kbd examples")
 		})
-	}, 620, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	}, 620, 850, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -66,10 +66,10 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return a
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		a := access(role, name)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	choose := func(key string) {
@@ -87,7 +87,7 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 		if err := r.Click("Kbd configuration"); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Peek() {
 			if err := r.ChooseMenuItem(kbdCompositionRecipes[index].Label); err != nil {
 				t.Fatal(err)
 			}
@@ -98,16 +98,17 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 				s.tester.Key(0, ui.KeyDown)
 			}
 			s.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !s.didClose {
 				t.Fatal("styled Kbd configuration did not close")
 			}
 		}
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || p.popupError != "" {
 			t.Fatalf("recipe %s reached %s/%s", key, p.recipe, p.popupError)
 		}
 	}
-	if len(kbdCompositionRecipes) != 17 || p.recipe != "demo" {
+	if len(kbdCompositionRecipes) != 17 || signalField(&p.recipe).Peek() != "demo" {
 		t.Fatal("incomplete fixed Kbd source catalogue")
 	}
 	for _, name := range []string{"⌘", "⇧", "⌥", "⌃", "Ctrl", "B"} {
@@ -140,10 +141,10 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	if !hasCap {
 		t.Fatal("the real Accept button omitted its inert return keycap")
 	}
-	r.ClickAt(cap.X+cap.W/2, cap.Y+cap.H/2)
+	r.ClickAt(ui.Point{X: cap.X + cap.W/2, Y: cap.Y + cap.H/2})
 	r.Key(0, ui.KeySpace)
 	r.Frame()
-	if p.accepted != 2 || p.action != "Local Kbd action: Accept" {
+	if p.accepted != 2 || signalField(&p.action).Peek() != "Local Kbd action: Accept" {
 		t.Fatal("inert keycap blocked or duplicated its real parent button")
 	}
 	r.Key(0, ui.KeyTab)
@@ -156,19 +157,19 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	r.Key(ui.Cmd, ui.KeyA)
 	r.SetClipboard("pasted query")
 	r.Key(ui.Cmd, ui.KeyV)
-	if *p.drafts["input-group"] != "pasted query" {
+	if p.drafts["input-group"].Peek() != "pasted query" {
 		t.Fatal("Kbd addon replaced the real native editor")
 	}
 	r.Key(ui.Cmd, ui.KeyZ)
-	if *p.drafts["input-group"] != "native query" {
+	if p.drafts["input-group"].Peek() != "native query" {
 		t.Fatal("native paste undo was lost in the Kbd input group")
 	}
 	r.Key(0, ui.KeyRight)
 	click(ui.RoleText, "K")
 	r.Type("!")
 	r.Key(ui.Cmd, ui.KeyK)
-	if *p.drafts["input-group"] != "native query!" || !r.Focused("Kbd source input") || p.accepted != 2 {
-		t.Fatalf("inert Kbd addon value=%q focused=%v accepted=%d", *p.drafts["input-group"], r.Focused("Kbd source input"), p.accepted)
+	if p.drafts["input-group"].Peek() != "native query!" || !r.Focused("Kbd source input") || p.accepted != 2 {
+		t.Fatalf("inert Kbd addon value=%q focused=%v accepted=%d", p.drafts["input-group"].Peek(), r.Focused("Kbd source input"), p.accepted)
 	}
 	choose("create-input")
 	if access(ui.RoleTextField, "Kbd source input").Placeholder != "" || !r.HasText("Space") {
@@ -186,7 +187,7 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	if !r.HasText("Left") || !r.HasText("Voice Enabled") {
 		t.Fatal("source icon-and-text keycaps were truncated")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	kbdCompositionSnapshot(t, r, "kbd-icon-text-dark")
 	choose("create-samp")
@@ -195,7 +196,7 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	}
 	choose("tooltip")
 	save := access(ui.RoleButton, "Save")
-	r.Move(save.Bounds.X+save.Bounds.W/2, save.Bounds.Y+save.Bounds.H/2)
+	r.MoveTo(ui.Point{X: save.Bounds.X + save.Bounds.W/2, Y: save.Bounds.Y + save.Bounds.H/2})
 	r.Frame()
 	if len(b.surfaces) == 0 {
 		t.Fatal("native tooltip route did not open a separate child")
@@ -213,7 +214,7 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 		}
 	}
 	print := access(ui.RoleButton, "Print")
-	r.Move(print.Bounds.X+print.Bounds.W/2, print.Bounds.Y+print.Bounds.H/2)
+	r.MoveTo(ui.Point{X: print.Bounds.X + print.Bounds.W/2, Y: print.Bounds.Y + print.Bounds.H/2})
 	r.Frame()
 	s = b.surfaces[len(b.surfaces)-1]
 	if r.HasText("Print Document") || !s.tester.HasText("Print Document") {
@@ -229,13 +230,13 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	if !s.didClose {
 		t.Fatal("the real parent Escape did not dismiss its inert tooltip")
 	}
-	r.Move(5, 840)
+	r.MoveTo(ui.Point{X: 5, Y: 840})
 	r.Frame()
-	native = false
+	native.Set(false)
 	r.Frame()
 	choose("tooltip")
 	save = access(ui.RoleButton, "Save")
-	r.Move(save.Bounds.X+save.Bounds.W/2, save.Bounds.Y+save.Bounds.H/2)
+	r.MoveTo(ui.Point{X: save.Bounds.X + save.Bounds.W/2, Y: save.Bounds.Y + save.Bounds.H/2})
 	r.Frame()
 	s = b.surfaces[len(b.surfaces)-1]
 	if !s.spec.FitContent || s.spec.Focusable {
@@ -243,7 +244,7 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	}
 	// This injected Backend does not emulate the operating system's FitContent
 	// loop. Expand the software canvas to inspect the actual rich child safely.
-	s.tester.SetSize(s.spec.Width, 80)
+	s.tester.Resize(float32(s.spec.Width), 80)
 	s.tester.Frame()
 	key, ok := s.tester.Find("S")
 	if !ok {
@@ -257,20 +258,20 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatalf("styled source keycap lost inverse tooltip tint: %v", pixel)
 	}
 	kbdCompositionSnapshot(t, s.tester, "kbd-tooltip-dark")
-	r.Move(5, 840)
+	r.MoveTo(ui.Point{X: 5, Y: 840})
 	r.Frame()
 	choose("create-tooltip")
 	save = access(ui.RoleButton, "Save changes")
 	if save.Bounds.W != 32 || save.Bounds.H != 32 {
 		t.Fatal("Create tooltip omitted its original small icon button")
 	}
-	r.Move(save.Bounds.X+save.Bounds.W/2, save.Bounds.Y+save.Bounds.H/2)
+	r.MoveTo(ui.Point{X: save.Bounds.X + save.Bounds.W/2, Y: save.Bounds.Y + save.Bounds.H/2})
 	r.Frame()
 	s = b.surfaces[len(b.surfaces)-1]
 	if !s.tester.HasText("Save Changes") {
 		t.Fatal("Create icon trigger omitted its real rich tooltip")
 	}
-	r.Move(5, 840)
+	r.MoveTo(ui.Point{X: 5, Y: 840})
 	r.Frame()
 	choose("rtl")
 	if err := r.Click("Kbd language"); err != nil {
@@ -281,10 +282,10 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	s.tester.Key(0, ui.KeyDown)
 	s.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.language != "he" {
+	if signalField(&p.language).Peek() != "he" {
 		t.Fatal("the actual language selector failed Hebrew")
 	}
-	r.SetSize(360, 850)
+	r.Resize(360, 850)
 	r.Frame()
 	command, shift := access(ui.RoleText, "⌘"), access(ui.RoleText, "⇧")
 	if command.Bounds.X <= shift.Bounds.X || command.Bounds.Y != shift.Bounds.Y {
@@ -300,10 +301,10 @@ func TestKbdCompositionsSourceWorkflow(t *testing.T) {
 	if err := r.Click("Show Kbd examples"); err != nil {
 		t.Fatal(err)
 	}
-	r.SetSize(620, 850)
+	r.Resize(620, 850)
 	r.Frame()
 	choose("input-group")
-	if access(ui.RoleTextField, "Kbd source input").Value != "native query!" || *p.drafts["create-input"] != "independent draft" || p.accepted != 2 {
+	if access(ui.RoleTextField, "Kbd source input").Value != "native query!" || p.drafts["create-input"].Peek() != "independent draft" || p.accepted != 2 {
 		t.Fatal("source/page/style changes mixed independent Kbd application drafts")
 	}
 }

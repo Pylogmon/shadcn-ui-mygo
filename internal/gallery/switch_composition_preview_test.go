@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -41,25 +42,27 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 	p := &switchCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		ui.DynamicOn(dark.Get, func(isDark bool) {
+			tokens := theme.Preset("blue", isDark)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background), s.TextColor(tokens.Foreground)).Children(func() {
+				ui.DynamicOn(visible.Get, func(show bool) {
+					if !show {
+						ui.Text("Another application page")
+						return
+					}
+					ui.DynamicOn(native.Get, func(useNative bool) { p.view(h, useNative) })
+				})
+			})
 		})
-	}, 620, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 800, ui.TesterOptions{ReduceMotion: true})
 	choose := func(selector, label string) {
 		t.Helper()
 		if err := r.Click(selector); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Get() {
 			if err := r.ChooseMenuItem(label); err != nil {
 				t.Fatal(err)
 			}
@@ -73,6 +76,7 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 				surface.tester.Key(0, ui.KeyDown)
 			}
 			surface.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !surface.didClose {
 				t.Fatal("the source styled selector did not close after committing")
 			}
@@ -82,7 +86,7 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatal(p.popupError)
 		}
 	}
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -93,18 +97,18 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 	clickSwitch := func(label string) {
 		t.Helper()
 		a := access(ui.RoleSwitch, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
-	if p.recipe != "demo" || len(switchCompositionRecipes) != 12 || access(ui.RoleSwitch, "Airplane Mode").Checked {
+	if signalField(&p.recipe).Peek() != "demo" || len(switchCompositionRecipes) != 12 || access(ui.RoleSwitch, "Airplane Mode").Checked {
 		t.Fatal("the source default or complete collection changed")
 	}
 	clickSwitch("Airplane Mode")
-	if !*p.values["demo:airplane"] || p.changes != 1 || p.action != "Local switch action: Airplane Mode" {
+	if !p.values["demo:airplane"].Peek() || p.changes != 1 || p.action.Get() != "Local switch action: Airplane Mode" {
 		t.Fatal("the real source switch did not activate once")
 	}
 	r.Key(0, ui.KeySpace)
-	if *p.values["demo:airplane"] || p.changes != 2 {
+	if p.values["demo:airplane"].Peek() || p.changes != 2 {
 		t.Fatal("native Space did not toggle the source model once")
 	}
 	r.SetPreferences(ui.Preferences{})
@@ -112,13 +116,13 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 	r.Advance(20 * time.Millisecond)
 	before := append([]byte(nil), r.Image().Pix...)
 	r.Advance(250 * time.Millisecond)
-	if bytes.Equal(before, r.Image().Pix) || p.changes != 3 || !*p.values["demo:airplane"] {
+	if bytes.Equal(before, r.Image().Pix) || p.changes != 3 || !p.values["demo:airplane"].Peek() {
 		t.Fatal("the actual source switch was disconnected from native thumb motion")
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
 	for _, recipe := range switchCompositionRecipes {
 		choose("Switch configuration", recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source configuration %s built %s", recipe.Value, p.recipe)
 		}
 	}
@@ -131,14 +135,14 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if !*p.values["description:share"] || p.changes != 4 {
+	if !p.values["description:share"].Peek() || p.changes != 4 {
 		t.Fatal("the source Field label did not toggle its actual native switch once")
 	}
 	description, ok := r.Find(switchSourceDescription)
 	if !ok {
 		t.Fatal("the full description was not rendered")
 	}
-	r.ClickAt(description.X+description.W/2, description.Y+description.H/2)
+	r.ClickAt(ui.Point{X: description.X + description.W/2, Y: description.Y + description.H/2})
 	r.Frame()
 	if p.changes != 4 {
 		t.Fatal("a plain description incorrectly became a choice-card label")
@@ -149,16 +153,16 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("the independent source card defaults changed")
 	}
 	description, _ = r.Find(switchSourceDescription)
-	r.ClickAt(description.X+4, description.Y+description.H/2)
+	r.ClickAt(ui.Point{X: description.X + 4, Y: description.Y + description.H/2})
 	r.Frame()
-	if !*p.values["choice-card:share"] || p.changes != 5 || p.lastKey != "choice-card:share" {
+	if !p.values["choice-card:share"].Peek() || p.changes != 5 || p.lastKey != "choice-card:share" {
 		t.Fatal("clicking the whole card's description did not toggle the actual switch once")
 	}
 	clickSwitch("Enable notifications")
-	if *p.values["choice-card:notifications"] || p.changes != 6 {
+	if p.values["choice-card:notifications"].Peek() || p.changes != 6 {
 		t.Fatal("the card wrapper double-activated a direct switch click")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	switchCompositionSnapshot(t, r, "switch-choice-cards-dark")
 	choose("Switch configuration", "Create: Description Choice Card")
@@ -166,9 +170,9 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("Create's choice-card state shared the distinct docs draft")
 	}
 	description, _ = r.Find(switchSourceDescription)
-	r.ClickAt(description.X+4, description.Y+description.H/2)
+	r.ClickAt(ui.Point{X: description.X + 4, Y: description.Y + description.H/2})
 	r.Frame()
-	if !*p.values["create-description:share"] || p.changes != 7 {
+	if !p.values["create-description:share"].Peek() || p.changes != 7 {
 		t.Fatal("Create's description did not keep its whole-card activation")
 	}
 	choose("Switch configuration", "Create: Bluetooth Label")
@@ -180,9 +184,9 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 	if !disabled.Disabled || disabled.Checked || disabled.Focusable {
 		t.Fatal("the source disabled state was not native")
 	}
-	r.ClickAt(disabled.Bounds.X+2, disabled.Bounds.Y+disabled.Bounds.H/2)
+	r.ClickAt(ui.Point{X: disabled.Bounds.X + 2, Y: disabled.Bounds.Y + disabled.Bounds.H/2})
 	r.Key(0, ui.KeySpace)
-	if *p.values["disabled:disabled"] || p.changes != 7 {
+	if p.values["disabled:disabled"].Peek() || p.changes != 7 {
 		t.Fatal("a disabled source switch changed")
 	}
 	choose("Switch configuration", "Create: Disabled States")
@@ -201,7 +205,7 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("source invalid styling disabled a valid switch or lost its description")
 	}
 	clickSwitch("Accept terms and conditions")
-	if !*p.values["invalid:terms"] || !access(ui.RoleSwitch, "Accept terms and conditions").Invalid {
+	if !p.values["invalid:terms"].Peek() || !access(ui.RoleSwitch, "Accept terms and conditions").Invalid {
 		t.Fatal("invalid remained uneditable or lost invalid state after activation")
 	}
 	choose("Switch configuration", "Sizes (docs)")
@@ -229,7 +233,7 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 	if math.Abs(float64(docsGap-28)) > .1 || math.Abs(float64(createGap-48)) > .1 {
 		t.Fatalf("source group gap28 vs gap48 collapsed: docs=%g Create=%g", docsGap, createGap)
 	}
-	dark = false
+	dark.Set(false)
 	r.Frame()
 	switchCompositionSnapshot(t, r, "switch-create-sizes-light")
 	choose("Switch configuration", "Translated Switch")
@@ -241,20 +245,20 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("the source RTL content/control ordering or default was lost")
 	}
 	clickSwitch(label)
-	if !*p.values["rtl:share"] || p.action != "Local switch action: "+label {
+	if !p.values["rtl:share"].Peek() || p.action.Get() != "Local switch action: "+label {
 		t.Fatal("translated source action did not update its independent model")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	switchCompositionSnapshot(t, r, "switch-hebrew-dark")
-	r.SetSize(280, 800)
+	r.Resize(280, 800)
 	card := access(ui.RoleGroup, "Switch compositions").Bounds
 	a = access(ui.RoleSwitch, label)
 	if a.Bounds.X < card.X || a.Bounds.X+a.Bounds.W > card.X+card.W || a.Bounds.Y+a.Bounds.H > card.Y+card.H {
 		t.Fatal("the real source switch escaped the narrow card")
 	}
-	r.SetSize(620, 800)
-	native = false
+	r.Resize(620, 800)
+	native.Set(false)
 	r.Frame()
 	choose("Switch configuration", "Airplane Mode (docs)")
 	if !access(ui.RoleSwitch, "Airplane Mode").Checked || p.changes != 9 {
@@ -264,14 +268,14 @@ func TestSwitchCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	surface := b.surfaces[len(b.surfaces)-1]
-	visible = false
+	visible.Set(false)
 	r.Frame()
 	if !surface.didClose {
 		t.Fatal("leaving source content retained its selector window")
 	}
-	visible = true
+	visible.Set(true)
 	r.Frame()
-	if p.recipe != "demo" || !access(ui.RoleSwitch, "Airplane Mode").Checked || p.changes != 9 {
+	if signalField(&p.recipe).Peek() != "demo" || !access(ui.RoleSwitch, "Airplane Mode").Checked || p.changes != 9 {
 		t.Fatal("page return lost application state or replayed old input")
 	}
 }

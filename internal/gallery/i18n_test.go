@@ -88,7 +88,7 @@ func TestGalleryLanguageSwitchPreservesDraftsAndBilingualSearch(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Command || s.Page != "controls" {
+		if signalField(&s.Command).Peek() || s.Page != "controls" {
 			t.Fatalf("bilingual search %q did not navigate to Forms", query)
 		}
 		if query != "Forms & controls" {
@@ -104,7 +104,7 @@ func TestGalleryLanguageSwitchPreservesDraftsAndBilingualSearch(t *testing.T) {
 		t.Fatalf("requested return locale = %q", requested)
 	}
 	r.SetLocale(requested)
-	if !r.HasText("Design system") || s.websiteName != "未保存的 draft" || s.Config != wantPreset {
+	if !r.HasText("Design system") || signalField(&s.websiteName).Peek() != "未保存的 draft" || s.Config != wantPreset {
 		t.Fatal("switching back lost the draft, design or English text")
 	}
 }
@@ -180,16 +180,16 @@ func TestGalleryChartCatalogueLocalizesControlsAndKeepsInspection(t *testing.T) 
 	field := advancedAccess(t, r, ui.RoleTextField, "查找图表示例")
 	queryFieldClick(r, field)
 	r.Type("交互")
-	if s.chartCatalogue.ID != "chart-area-interactive" {
+	if signalField(&s.chartCatalogue.ID).Peek() != "chart-area-interactive" {
 		t.Fatalf("localized chart search selected %q", s.chartCatalogue.ID)
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("chart-bar-stacked")
-	model := s.chartCatalogue.Model(s.chartCatalogue.ID)
-	model.Selected = 2
+	model := s.chartCatalogue.Model(signalField(&s.chartCatalogue.ID).Peek())
+	signalField(&model.Selected).Set(2)
 	wantID := s.chartCatalogue.ID
 	r.SetLocale(LocaleEnglish)
-	if !r.HasText("Chart source catalogue") || s.chartCatalogue.Query != "chart-bar-stacked" || s.chartCatalogue.ID != wantID || model.Selected != 2 {
+	if !r.HasText("Chart source catalogue") || signalField(&s.chartCatalogue.Query).Peek() != "chart-bar-stacked" || signalField(&s.chartCatalogue.ID).Peek() != wantID.Peek() || signalField(&model.Selected).Peek() != 2 {
 		t.Fatal("switching catalogue language lost the search or inspection state")
 	}
 }

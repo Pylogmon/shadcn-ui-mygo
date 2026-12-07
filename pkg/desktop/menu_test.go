@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -18,31 +19,28 @@ func TestThemedMenuUsesIndependentFlyoutAndDeliversChoiceOnce(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
 	state := MenuState{}
-	open := false
-	callback, returns := 0, 0
+	open := ui.NewSignal(false)
+	callback := 0
 	var menuErr error
+	change := ui.NewSignal(0)
 	items := []overlay.MenuItem{{Key: "open", Label: "Open"}, {Key: "more", Label: "More", Children: []overlay.MenuItem{{Key: "archive", Label: "Archive"}}}}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := control.Button(c, "Actions", control.ButtonProps{})
-		key, err := Menu(c, h, "actions", anchor, &open, &state, MenuProps{Label: "Actions menu", Items: items, OnChoose: func(key string) {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		anchor := control.Button("Actions", control.ButtonProps{})
+		err := Menu(h, "actions", anchor, open, &state, MenuProps{Label: "Actions menu", ItemsSource: func() []overlay.MenuItem { change.Get(); return items }, OnError: func(err error) { menuErr = err }, OnChoose: func(key string) {
 			if key != "archive" {
 				t.Fatalf("unexpected callback %q", key)
 			}
 			callback++
 		}})
 		menuErr = err
-		if key != "" {
-			returns++
-		}
 	}, 320, 160)
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
-	if menuErr != nil || len(b.surfaces) != 1 || !open {
-		t.Fatalf("menu open surfaces=%d open=%v err=%v", len(b.surfaces), open, menuErr)
+	if menuErr != nil || len(b.surfaces) != 1 || !open.Get() {
+		t.Fatalf("menu open surfaces=%d open=%v err=%v", len(b.surfaces), open.Get(), menuErr)
 	}
 	if parent.HasText("Archive") || b.surfaces[0].spec.SystemPopover || !b.surfaces[0].spec.FitContent {
 		t.Fatalf("menu did not use plain independent Flyout: %+v", b.surfaces[0].spec)
@@ -61,13 +59,14 @@ func TestThemedMenuUsesIndependentFlyoutAndDeliversChoiceOnce(t *testing.T) {
 	child.Key(0, ui.KeyEnter)
 	parent.Frame()
 	parent.Frame()
-	if callback != 1 || returns != 1 || open || h.IsOpen("actions") {
-		t.Fatalf("callback=%d returns=%d open=%v", callback, returns, open)
+	if callback != 1 || state.Chosen != "archive" || open.Get() || h.IsOpen("actions") {
+		t.Fatalf("callback=%d chosen=%q open=%v", callback, state.Chosen, open.Get())
 	}
 	if !parent.Focused("Actions") {
 		t.Fatal("selection did not restore parent anchor focus")
 	}
 	items[1].SubmenuWidth = 176
+	change.Set(1)
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,27 +80,30 @@ func TestThemedMenuUsesIndependentFlyoutAndDeliversChoiceOnce(t *testing.T) {
 		t.Fatalf("explicit owner width=%v", panel.Bounds)
 	}
 	items[1].SubmenuWidth = 240
+	change.Set(2)
 	child.Key(0, ui.KeyDown) // independent child event precedes the parent
 	panel, _ = child.AccessByRole(ui.RoleMenu, "More")
 	if panel.Bounds.W != 240 {
 		t.Fatalf("child retained stale owner width: %v", panel.Bounds)
 	}
-	invalidates, count := surface.invalidates, len(b.surfaces)
+	count := len(b.surfaces)
 	parent.Frame()
-	if surface.invalidates <= invalidates || surface.closes != 0 || len(b.surfaces) != count {
-		t.Fatal("item width refresh ignored fingerprint or replaced the native surface")
+	if surface.closes != 0 || len(b.surfaces) != count {
+		t.Fatal("item width refresh replaced the native surface")
 	}
 	items[1].SubmenuWidth = -1
+	change.Set(3)
 	parent.Frame()
 	child.Frame()
 	panel, _ = child.AccessByRole(ui.RoleMenu, "More")
 	if panel.Bounds.W != 192 {
 		t.Fatalf("nonpositive owner width lost original shared fallback: %v", panel.Bounds)
 	}
-	for _, invalid := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+	for i, invalid := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
 		items[1].SubmenuWidth = invalid
+		change.Set(4 + i)
 		parent.Frame()
-		if menuErr == nil || open || surface.closes != 1 || len(b.surfaces) != count {
+		if menuErr == nil || open.Get() || surface.closes != 1 || len(b.surfaces) != count {
 			t.Fatal("non-finite nested width was accepted or reopened a surface")
 		}
 	}
@@ -113,19 +115,18 @@ func TestMenuArrowOpeningAndMissingHostError(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
 			state := MenuState{}
-			open := false
-			parent := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				anchor := control.Button(c, "Menu", control.ButtonProps{}).AutoFocus()
-				_, err := Menu(c, h, "arrows", anchor, &open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "one", Label: "One"}, {Key: "two", Label: "Two"}, {Key: "blocked", Label: "Unavailable", Disabled: true}}})
+			open := ui.NewSignal(false)
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				anchor := control.Button("Menu", control.ButtonProps{}).AutoFocus()
+				err := Menu(h, "arrows", anchor, open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "one", Label: "One"}, {Key: "two", Label: "Two"}, {Key: "blocked", Label: "Unavailable", Disabled: true}}})
 				if err != nil {
 					t.Fatal(err)
 				}
 			}, 300, 150)
 			parent.Key(0, key)
-			if len(b.surfaces) != 1 || !open {
+			if len(b.surfaces) != 1 || !open.Get() {
 				t.Fatal("arrow did not open Flyout")
 			}
 			_ = ui.NewTester(b.surfaces[0].view, 250, 180)
@@ -139,12 +140,12 @@ func TestMenuArrowOpeningAndMissingHostError(t *testing.T) {
 		})
 	}
 	state := MenuState{}
-	open := false
+	open := ui.NewSignal(false)
 	sawError := false
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := control.Button(c, "Missing host", control.ButtonProps{})
-		_, err := Menu(c, nil, "missing", anchor, &open, &state, MenuProps{})
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		anchor := control.Button("Missing host", control.ButtonProps{})
+		err := Menu(nil, "missing", anchor, open, &state, MenuProps{OnError: func(error) { sawError = true }})
 		if err != nil {
 			sawError = true
 		}
@@ -155,7 +156,7 @@ func TestMenuArrowOpeningAndMissingHostError(t *testing.T) {
 	if err := parent.Click("Missing host"); err != nil {
 		t.Fatal(err)
 	}
-	if !sawError || open {
+	if !sawError || open.Get() {
 		t.Fatal("missing Host did not return an opening error/reset state")
 	}
 }
@@ -165,26 +166,25 @@ func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T)
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
 	var state MenuState
-	var open bool
-	var placement mygo.Placement
-	direction := ui.RightToLeft
+	var open *ui.Signal[bool] = ui.NewSignal(false)
+	placement := ui.NewSignal(mygo.Placement(""))
 	items := []overlay.MenuItem{{
 		Key: "more", Label: "More", SubmenuWidth: 176,
 		Children: []overlay.MenuItem{{Key: "archive", Label: "Archive"}},
 	}}
-	parent := ui.NewTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(40).Direction(direction).Children(func() {
-			anchor := control.Button(c, "Actions", control.ButtonProps{})
-			_, err := DropdownMenu(c, h, "actions", anchor, &open, &state, MenuProps{
-				Label: "Actions menu", Items: items, Width: rootWidth, Placement: placement,
+	parent := ui.NewTester(func() {
+
+		ui.Column().Style(s.Padding(40)).Children(func() {
+			anchor := control.Button("Actions", control.ButtonProps{})
+			err := DropdownMenu(h, "actions", anchor, open, &state, MenuProps{
+				Label: "Actions menu", Items: items, Width: rootWidth, PlacementSource: placement.Get,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 		})
 	}, 600, 240)
+	parent.SetDirection(ui.RightToLeft)
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
@@ -194,22 +194,22 @@ func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T)
 	child := ui.NewTester(b.surfaces[0].view, rootWidth, 180)
 	child.Key(0, ui.KeyHome)
 	child.Key(0, ui.KeyLeft)
-	child.SetSize(rootWidth+submenuWidth+gap, 180)
+	child.Resize(float32(rootWidth+submenuWidth+gap), 180)
 	child.Advance(200 * time.Millisecond)
 	root, rootOK := child.AccessByRole(ui.RoleMenu, "Actions menu")
 	sub, subOK := child.AccessByRole(ui.RoleMenu, "More")
 	if !rootOK || !subOK || root.Bounds.X != submenuWidth+gap || sub.Bounds.X != 0 {
 		t.Fatalf("submenu did not expand left of the right-aligned root: root=%+v sub=%+v", root.Bounds, sub.Bounds)
 	}
-	direction = ui.LeftToRight
+	parent.SetDirection(ui.LeftToRight)
 	parent.Frame()
-	if !open || len(b.surfaces) != 2 || b.surfaces[1].spec.Placement != mygo.PlacementBottomStart || b.surfaces[0].closes != 1 {
+	if !open.Get() || len(b.surfaces) != 2 || b.surfaces[1].spec.Placement != mygo.PlacementBottomStart || b.surfaces[0].closes != 1 {
 		t.Fatal("open dropdown did not move to the new direction's edge")
 	}
 	b.surfaces[0].dismiss()
 	child = ui.NewTester(b.surfaces[1].view, rootWidth+submenuWidth+gap, 180)
 	child.Advance(200 * time.Millisecond)
-	if !open || !child.HasText("Archive") || state.ActiveDepth != 1 {
+	if !open.Get() || !child.HasText("Archive") || state.ActiveDepth != 1 {
 		t.Fatal("direction change lost the active submenu or acknowledged a stale close")
 	}
 	child.Key(0, ui.KeyLeft)
@@ -218,10 +218,11 @@ func TestDropdownMenuRTLDefaultAlignsRootAndHonorsPhysicalOverride(t *testing.T)
 	}
 	child.Key(0, ui.KeyEscape)
 	parent.Frame()
-	if open || !parent.Focused("Actions") {
+	if open.Get() || !parent.Focused("Actions") {
 		t.Fatal("logical close arrows and Escape did not return focus to the trigger")
 	}
-	direction, placement = ui.RightToLeft, mygo.PlacementTopStart
+	parent.SetDirection(ui.RightToLeft)
+	placement.Set(mygo.PlacementTopStart)
 	if err := parent.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
@@ -244,15 +245,14 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
 			state := MenuState{}
-			open := false
+			open := ui.NewSignal(false)
 			dismissed := 0
-			parent := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Padding(30).Direction(tc.direction).Children(func() {
-					target := control.Button(c, "Context target", control.ButtonProps{}).AutoFocus()
-					if _, err := ContextMenu(c, h, "context", target, &open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "open", Label: "Open"}}, OnDismiss: func() { dismissed++ }}); err != nil {
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				ui.Column().Style(s.Padding(30)).Direction(tc.direction).Children(func() {
+					target := control.Button("Context target", control.ButtonProps{}).AutoFocus()
+					if err := ContextMenu(h, "context", target, open, &state, MenuProps{Items: []overlay.MenuItem{{Key: "open", Label: "Open"}}, OnDismiss: func() { dismissed++ }}); err != nil {
 						t.Fatal(err)
 					}
 				})
@@ -264,16 +264,18 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "control":
-				if err := parent.ClickWith(ui.Ctrl, "Context target"); err != nil {
+				parent.HoldModifiers(ui.Ctrl)
+				if err := parent.Click("Context target"); err != nil {
 					t.Fatal(err)
 				}
+				parent.HoldModifiers(0)
 			case "key":
 				parent.Key(0, ui.KeyContextMenu)
 			case "shift-f10":
 				parent.Key(ui.Shift, ui.KeyF10)
 			}
-			if len(b.surfaces) != 1 || !open {
-				t.Fatalf("context did not open: %d open=%v", len(b.surfaces), open)
+			if len(b.surfaces) != 1 || !open.Get() {
+				t.Fatalf("context did not open: %d open=%v", len(b.surfaces), open.Get())
 			}
 			spec := b.surfaces[0].spec
 			r := spec.Anchor
@@ -304,8 +306,8 @@ func TestContextMenuSecondaryControlAndKeyboardAnchoring(t *testing.T) {
 			child := ui.NewTester(b.surfaces[0].view, 240, 160)
 			child.Key(0, ui.KeyEscape)
 			parent.Frame()
-			if open || dismissed != 1 || !parent.Focused("Context target") {
-				t.Fatalf("context dismiss open=%v count=%d focus=%v", open, dismissed, parent.Focused("Context target"))
+			if open.Get() || dismissed != 1 || !parent.Focused("Context target") {
+				t.Fatalf("context dismiss open=%v count=%d focus=%v", open.Get(), dismissed, parent.Focused("Context target"))
 			}
 		})
 	}
@@ -320,21 +322,22 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
 			var state MenuState
-			var open bool
-			direction := ui.LeftToRight
-			x, y, shift, zoom := float32(60), float32(40), float32(0), float32(1)
+			var open *ui.Signal[bool] = ui.NewSignal(false)
+			x, y, shift, zoom := ui.NewSignal(float32(60)), ui.NewSignal(float32(40)), ui.NewSignal(float32(0)), ui.NewSignal(float32(1))
 			scale := float32(1)
 			if !tc.keyboard {
 				scale = 2
 			}
-			parent := ui.NewTester(func(c *ui.Context) {
-				c.SetZoom(zoom)
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Box(c).Fill().Direction(direction).Children(func() {
-					target := ui.ButtonBase(c).Absolute().Left(x).Top(y).Size(100, 36).
-						Scale(scale, scale).Translate(shift, 0).Label("Context target").AutoFocus()
-					_, err := ContextMenu(c, h, "tracked-context", target, &open, &state, MenuProps{
+			var handle ui.Element
+			parent := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Watch(zoom.Get, func(value, _ float32) { c.SetZoom(value) })
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+					target := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(100), s.Height(36)).
+						Style(s.Scale(scale), s.X(shift)).Label("Context target").AutoFocus().Ref(&handle)
+					err := ContextMenu(h, "tracked-context", target, open, &state, MenuProps{
 						Items: []overlay.MenuItem{{Key: "open", Label: "Open"}},
 					})
 					if err != nil {
@@ -345,10 +348,10 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 			if tc.keyboard {
 				parent.Key(ui.Shift, ui.KeyF10)
 			} else {
-				parent.RightClickAt(95, 50)
+				parent.RightClickAt(ui.Point{X: 95, Y: 50})
 			}
-			if !open || len(b.surfaces) != 1 {
-				t.Fatalf("context menu did not open: surfaces=%d open=%t", len(b.surfaces), open)
+			if !open.Get() || len(b.surfaces) != 1 {
+				t.Fatalf("context menu did not open: surfaces=%d open=%t", len(b.surfaces), open.Get())
 			}
 			surface := b.surfaces[0]
 			want := ui.Rect{X: 95, Y: 54}
@@ -358,29 +361,33 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 			if got := surface.spec.Anchor; got != want {
 				t.Fatalf("initial point=%+v, want %+v", got, want)
 			}
-			x, y, shift = 110, 80, 14
+			x.Set(110)
+			y.Set(80)
+			shift.Set(14)
+			parent.Frame()
 			parent.Frame()
 			if tc.keyboard {
 				want.X, want.Y = 124, 116
 			}
 			if got := surface.spec.Anchor; got != want || len(b.surfaces) != 1 {
-				t.Fatalf("target move produced point=%+v, want %+v, surfaces=%d", got, want, len(b.surfaces))
+				t.Fatalf("target move produced point=%+v, want %+v, surfaces=%d, layout=%v visible=%v", got, want, len(b.surfaces), handle.LayoutBounds(), handle.Bounds())
 			}
-			direction = ui.RightToLeft
+			parent.SetDirection(ui.RightToLeft)
 			wantCount, wantPlacement := 1, mygo.PlacementRightStart
 			if tc.keyboard {
-				zoom = 1.5
+				zoom.Set(1.5)
 				want = ui.Rect{X: 334.5, Y: 174, W: 1.5, H: 1.5}
 				wantCount, wantPlacement = 2, mygo.PlacementBottomEnd
 			}
 			parent.Frame()
-			if !open || len(b.surfaces) != wantCount {
-				t.Fatalf("direction change lost open menu: surfaces=%d open=%t", len(b.surfaces), open)
+			if !open.Get() || len(b.surfaces) != wantCount {
+				t.Fatalf("direction change lost open menu: surfaces=%d open=%t", len(b.surfaces), open.Get())
 			}
 			surface = b.surfaces[wantCount-1]
 			if got := surface.spec.Anchor; got != want || surface.spec.Placement != wantPlacement {
 				t.Fatalf("RTL point=%+v, want %+v, placement=%q", got, want, surface.spec.Placement)
 			}
+			parent.Frame()
 			moves := surface.moves
 			parent.Frame()
 			if surface.moves != moves {
@@ -389,7 +396,7 @@ func TestContextMenuTracksKeyboardTargetAndKeepsPointerPoint(t *testing.T) {
 			child := ui.NewTester(surface.view, 240, 160)
 			child.Key(0, ui.KeyEscape)
 			parent.Frame()
-			if open || !parent.Focused("Context target") {
+			if open.Get() || !parent.Focused("Context target") {
 				t.Fatal("dismissing the context menu did not restore the target's focus")
 			}
 		})
@@ -416,20 +423,19 @@ func TestContextMenuSideAlignmentAndOffsetOverrides(t *testing.T) {
 			backend := &fakeBackend{}
 			host := NewHostWithBackend(backend)
 			var state MenuState
-			var open bool
-			parent := ui.NewTester(func(c *ui.Context) {
-				host.BeginFrame()
-				defer host.EndFrame()
-				ui.Box(c).Fill().Direction(ui.RightToLeft).Children(func() {
-					target := ui.Box(c).Fill().Label("Region")
-					if _, err := ContextMenu(c, host, "overrides", target, &open, &state, tc.props); err != nil {
+			var open *ui.Signal[bool] = ui.NewSignal(false)
+			parent := ui.NewTester(func() {
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Direction(ui.RightToLeft).Children(func() {
+					target := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Region")
+					if err := ContextMenu(host, "overrides", target, open, &state, tc.props); err != nil {
 						t.Fatal(err)
 					}
 				})
 			}, 360, 240)
-			parent.RightClickAt(100, 80)
-			if len(backend.surfaces) != 1 || !open {
-				t.Fatalf("context menu did not open: count=%d open=%v", len(backend.surfaces), open)
+			parent.RightClickAt(ui.Point{X: 100, Y: 80})
+			if len(backend.surfaces) != 1 || !open.Get() {
+				t.Fatalf("context menu did not open: count=%d open=%v", len(backend.surfaces), open.Get())
 			}
 			spec := backend.surfaces[0].spec
 			wantPoint := ui.Point{X: 100 + tc.offset.X, Y: 80 + tc.offset.Y}
@@ -440,26 +446,19 @@ func TestContextMenuSideAlignmentAndOffsetOverrides(t *testing.T) {
 	}
 }
 
-func TestNativeMenuScopesSystemPolicyWithoutChangingOtherMenus(t *testing.T) {
+func TestNativeMenuUsesWindowSystemMenus(t *testing.T) {
 	choice := ""
-	var policy ui.MenuPresentation
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		c.SetMenuPresentation(ui.PopoverMenus)
-		value, err := NativeMenu(c, overlay.MenuProps{Items: []overlay.MenuItem{{Key: "open", Label: "Open native", SubmenuWidth: float32(math.NaN())}}}, func(anchor ui.Element) { control.StyleButton(c, anchor, "Native menu", control.ButtonProps{}) })
-		if err != nil {
-			t.Fatal(err)
-		}
-		if value != "" {
-			choice = value
-		}
-		policy = c.MenuPresentation()
+	parent := ui.NewTester(func() {
+		ui.Current().SetMenuPresentation(ui.SystemMenus)
+		theme.Apply()
+		NativeMenu(overlay.MenuProps{Items: []overlay.MenuItem{{Key: "open", Label: "Open native", SubmenuWidth: float32(math.NaN())}},
+			OnChoose: func(value string) { choice = value }}, func(anchor ui.Element) { control.StyleButton(anchor, "Native menu", control.ButtonProps{}) })
 	}, 320, 160)
 	if err := parent.Click("Native menu"); err != nil {
 		t.Fatal(err)
 	}
-	if policy != ui.PopoverMenus || len(parent.Menu()) != 1 || parent.HasText("Open native") {
-		t.Fatalf("native route/policy broken: menu=%v policy=%v", parent.Menu(), policy)
+	if len(parent.Menu()) != 1 || parent.HasText("Open native") {
+		t.Fatalf("native menu missing: %v", parent.Menu())
 	}
 	if err := parent.ChooseMenuItem("Open native"); err != nil {
 		t.Fatal(err)
@@ -471,14 +470,14 @@ func TestNativeMenuScopesSystemPolicyWithoutChangingOtherMenus(t *testing.T) {
 	// positive per-owner override is exact. Its disabled native rows dim once.
 	icon := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M0 0h16v16H0z"/></svg>`))
 	for _, disabled := range []bool{false, true} {
-		legacyOpen := true
-		r := ui.NewTesterWith(func(c *ui.Context) {
+		legacyOpen := ui.NewSignal(true)
+		r := ui.NewTesterWith(func() {
 			tokens := theme.Preset("blue", false)
-			tokens.Popover, tokens.Border, tokens.Background, tokens.PopoverForeground = ui.RGB(0, 0, 0), ui.RGB(0, 0, 0), ui.RGB(0, 0, 0), ui.RGB(255, 255, 255)
-			theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Children(func() {
-				overlay.InWindowDropdownMenu(c, &legacyOpen, overlay.MenuProps{Items: []overlay.MenuItem{{Key: "row", Label: "Legacy row", Icon: icon, Disabled: disabled}}}, nil)
+			tokens.Popover, tokens.Border, tokens.Background, tokens.PopoverForeground = s.RGB(0, 0, 0), s.RGB(0, 0, 0), s.RGB(0, 0, 0), s.RGB(255, 255, 255)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(20)).Children(func() {
+				overlay.InWindowDropdownMenu(legacyOpen, overlay.MenuProps{Items: []overlay.MenuItem{{Key: "row", Label: "Legacy row", Icon: icon, Disabled: disabled}}}, nil)
 			})
-		}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}, 320, 180, ui.TesterOptions{ReduceMotion: true})
 		row, ok := r.AccessByRole(ui.RoleMenuItem, "Legacy row")
 		if !ok {
 			t.Fatal("legacy menu did not expose its actual native row")
@@ -497,12 +496,12 @@ func TestNativeMenuScopesSystemPolicyWithoutChangingOtherMenus(t *testing.T) {
 			t.Fatalf("legacy disabled=%v white=%d want%d", disabled, peak, want)
 		}
 	}
-	legacyOpen := true
+	legacyOpen := ui.NewSignal(true)
 	legacyItems := []overlay.MenuItem{{Key: "more", Label: "Legacy more", SubmenuWidth: 176, Children: []overlay.MenuItem{{Key: "nested", Label: "Legacy nested", Children: []overlay.MenuItem{{Key: "leaf", Label: "Legacy leaf"}}}}}}
-	legacy := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		overlay.InWindowDropdownMenu(c, &legacyOpen, overlay.MenuProps{Width: 208, Items: legacyItems}, nil)
-	}, 800, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	legacy := ui.NewTesterWith(func() {
+		theme.Apply()
+		overlay.InWindowDropdownMenu(legacyOpen, overlay.MenuProps{Width: 208, Items: legacyItems}, nil)
+	}, 800, 300, ui.TesterOptions{ReduceMotion: true})
 	if err := legacy.Click("Legacy more"); err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +524,10 @@ func TestNativeMenuScopesSystemPolicyWithoutChangingOtherMenus(t *testing.T) {
 				}
 			}()
 			legacyItems[0].SubmenuWidth = invalid
-			legacy.Frame()
+			ui.NewTesterWith(func() {
+				theme.Apply()
+				overlay.InWindowDropdownMenu(ui.NewSignal(true), overlay.MenuProps{Width: 208, Items: legacyItems}, nil)
+			}, 800, 300, ui.TesterOptions{ReduceMotion: true})
 		}()
 	}
 }

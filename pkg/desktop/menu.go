@@ -2,8 +2,6 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
-	"hash/fnv"
 	"math"
 
 	"github.com/egoist/mygo"
@@ -15,41 +13,45 @@ import (
 type MenuProps struct {
 	selectList bool
 	Items      []overlay.MenuItem
-	Label      string
+	// ItemsSource supplies live menu items to the retained child window.
+	ItemsSource func() []overlay.MenuItem
+	Label       string
 	// Width overrides the root panel width in DIPs. Without an override,
 	// ContextMenu measures standard rows and DropdownMenu follows its trigger.
 	// Menu and custom rows default to 192.
 	Width, MaxHeight float32
+	// WidthSource follows a caller-controlled panel width.
+	WidthSource func() float32
 	// MinWidth raises the automatic or default root width when Width is unset.
-	MinWidth float32
+	MinWidth       float32
+	MinWidthSource func() float32
 	// ItemHeight is the full height of each themed row, including ItemContent.
 	// Non-positive or non-finite values use the style's font-aware default.
 	// NativeMenu uses the operating system's own metrics.
 	ItemHeight float32
+	// ItemHeightSource follows a caller-controlled row height.
+	ItemHeightSource func() float32
 	// FontSize overrides all themed row text in unscaled DIPs.
 	FontSize float32
 	// Placement is physical. Side and Align override its corresponding parts.
 	// ContextMenu opens to the right for pointer input by default. Other
 	// openings align below the trigger at its reading-direction start.
 	Placement mygo.Placement
-	Side      PopupSide
-	Align     PopupAlign
+	// PlacementSource follows a caller-controlled physical placement.
+	PlacementSource func() mygo.Placement
+	Side            PopupSide
+	Align           PopupAlign
 	// AlignOffset moves the popup along its alignment axis in parent DIPs.
 	// Nil uses 4 for pointer-opened context menus and zero for other menus.
-	AlignOffset      *float32
-	Gap              int
-	Revision         uint64
-	KeepOpenOnSelect bool
-	ItemContent      func(*ui.Context, overlay.MenuItem)
-	OnChoose         func(string)
-	OnDismiss        func()
-}
-
-type menuItemLayoutKey struct{ key string }
-type menuItemLayout struct {
-	metrics  menuLayout
-	stamp    uint64
-	revision uint64
+	AlignOffset            *float32
+	Gap                    int
+	Revision               uint64
+	KeepOpenOnSelect       bool
+	KeepOpenOnSelectSource func() bool
+	ItemContent            func(overlay.MenuItem)
+	OnChoose               func(string)
+	OnDismiss              func()
+	OnError                func(error)
 }
 
 func menuPlacement(placement mygo.Placement, direction ui.Direction) mygo.Placement {
@@ -71,189 +73,205 @@ const (
 	menubarMenu
 )
 
-// Menu opens a shadcn-styled, measured menu in its own native Flyout. The Host
-// is required when opening, and there is no parent-bounded overlay fallback.
-// OnChoose runs in the child UI event; the return reports that key once on the
-// next parent build. Use either to dispatch an action, not both.
-func Menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
-	return menu(c, h, key, anchor, open, state, p, plainMenu)
+// Menu mounts a styled menu in an independent native flyout.
+func Menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], state *MenuState, p MenuProps) error {
+	return menu(host, key, anchor, open, state, p, plainMenu)
 }
 
-// DropdownMenu opens a themed Flyout at the trigger. Standard panels follow
-// the trigger width with a 128-DIP minimum when Width is unspecified.
-func DropdownMenu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
-	return menu(c, h, key, anchor, open, state, p, dropdownMenu)
+func DropdownMenu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], state *MenuState, p MenuProps) error {
+	return menu(host, key, anchor, open, state, p, dropdownMenu)
 }
-func menu(c *ui.Context, h *Host, key string, anchor ui.Element, open *bool, state *MenuState, p MenuProps, kind menuKind) (string, error) {
-	if c == nil || !c.Valid() || !anchor.Valid() {
-		return "", errors.New("desktop: Menu needs a live parent context and anchor")
+
+func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], state *MenuState, p MenuProps, kind menuKind) error {
+	c := ui.Current()
+	if !anchor.Valid() || open == nil || state == nil || key == "" {
+		return errors.New("desktop: Menu needs a key, mounted anchor, open signal and MenuState")
 	}
-	if open == nil || state == nil {
-		return "", errors.New("desktop: Menu needs caller-owned open state and MenuState")
+	host = resolveHost(host)
+	itemsSource := func() []overlay.MenuItem { return p.Items }
+	if p.ItemsSource != nil {
+		source := ui.NewMemoFunc(p.ItemsSource, nil)
+		itemsSource = source.Get
 	}
-	h = resolveHost(c, h)
-	result := state.Chosen
-	state.Chosen = ""
-	if !menuDimensionFinite(p.MinWidth) || !menuDimensionsFinite(p.Width, p.MaxHeight, p.Items) ||
+	widthSource := p.WidthSource
+	if widthSource == nil {
+		widthSource = func() float32 { return p.Width }
+	}
+	minWidth := p.MinWidthSource
+	if minWidth == nil {
+		minWidth = func() float32 { return p.MinWidth }
+	}
+	if !menuDimensionFinite(minWidth()) || !menuDimensionsFinite(widthSource(), p.MaxHeight, itemsSource()) ||
 		p.AlignOffset != nil && !menuDimensionFinite(*p.AlignOffset) {
-		*open, state.wasOpen = false, false
-		if h != nil {
-			h.Close(key)
+		return errors.New("desktop: menu dimensions must be finite")
+	}
+	isContext := kind == contextMenu
+	fromEnd := false
+	if !isContext {
+		anchor.OnClick(func() { open.Update(func(value bool) bool { return !value }) }).OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Mods != 0 || ev.Key != ui.KeyUp && ev.Key != ui.KeyDown {
+				return false
+			}
+			fromEnd = ev.Key == ui.KeyUp
+			open.Set(true)
+			return true
+		})
+	}
+	ui.Watch(open.Get, func(on, _ bool) {
+		if !on {
+			return
 		}
-		return result, errors.New("desktop: menu dimensions must be finite")
-	}
-	manual := kind == contextMenu
-	if !manual {
-		anchor.Bind(&state.contextFocus)
-	}
-	willOpen := *open
-	if !manual && anchor.Clicked() {
-		willOpen = !willOpen
-	}
-	fromUp := !manual && anchor.Shortcut(0, ui.KeyUp)
-	fromDown := !manual && anchor.Shortcut(0, ui.KeyDown)
-	if fromDown || fromUp {
-		willOpen = true
-		*open = true
-	}
-	if willOpen && !state.wasOpen {
-		focus, anchor, keyboard := state.contextFocus, state.contextAnchor, state.contextKeyboard
+		if host != nil && !fromEnd {
+			if entry := host.entries[key]; entry != nil && entry.closing {
+				return
+			}
+		}
+		point, keyboard, focus := state.contextAnchor, state.contextKeyboard, state.contextFocus
 		state.Reset()
-		state.contextFocus, state.contextAnchor, state.contextKeyboard = focus, anchor, keyboard
-		if fromUp {
-			for i := len(p.Items) - 1; i >= 0; i-- {
-				if menuEnabled(p.Items[i]) {
-					state.Highlighted = []string{menuItemKey(p.Items[i], i)}
+		state.contextAnchor, state.contextKeyboard, state.contextFocus = point, keyboard, focus
+		if fromEnd {
+			for i, items := len(itemsSource())-1, itemsSource(); i >= 0; i-- {
+				if menuEnabled(items[i]) {
+					state.Highlighted = []string{menuItemKey(items[i], i)}
 					break
 				}
 			}
+			fromEnd = false
 		}
-	}
-	state.wasOpen = willOpen
-	if h == nil {
-		if willOpen {
-			*open = false
-			state.wasOpen = false
-			return result, errors.New("desktop: opening a themed Menu requires a parent-bound Host; create desktop.NewHost(parentWindow)")
+	})
+	if host == nil || host.backend == nil {
+		err := errors.New("desktop: opening Menu requires a parent-bound Host")
+		if open.Peek() {
+			open.Set(false)
+			return err
 		}
-		anchor.HasPopup(menuPopup(p)).Expanded(false)
-		return result, nil
-	}
-	width, maxHeight := p.Width, p.MaxHeight
-	content := MenuContentProps{kind: kind, selectList: p.selectList, FontSize: p.FontSize, ItemHeight: p.ItemHeight, ItemContent: p.ItemContent}
-	metrics := resolveMenuLayout(c, content)
-	content.layout = metrics
-	contextMinimumWidth := max(metrics.rootMin, p.MinWidth)
-	fitContextWidth := manual && p.Width <= 0 && p.ItemContent == nil
-	if p.ItemContent == nil {
-		switch kind {
-		case contextMenu:
-			content.submenuMinWidth = metrics.submenuMin
-		case dropdownMenu:
-			content.submenuMinWidth = metrics.submenuMin
-			if width <= 0 {
-				anchorWidth := nativeAnchorDIPs(anchor.Bounds(), c.Zoom()).W
-				width = max(metrics.rootMin, float32(math.Ceil(float64(anchorWidth))))
+		ui.Watch(open.Get, func(on, _ bool) {
+			if on {
+				open.Set(false)
+				if p.OnError != nil {
+					p.OnError(err)
+				}
 			}
-		}
+		})
+		anchor.HasPopup(menuPopup(p)).Expanded(false)
+		return nil
 	}
-	if width <= 0 {
-		width = 192
-	}
-	if p.Width <= 0 {
-		width = max(width, p.MinWidth)
-	}
-	if fitContextWidth && willOpen {
-		width = metrics.panelIntrinsicWidth(c, p.Items, contextMinimumWidth)
-	}
+	maxHeight := p.MaxHeight
 	if maxHeight <= 0 {
 		maxHeight = 480
 	}
-	stamp := menuItemsStamp(p.Items)
-	layout := ui.Local(anchor, menuItemLayoutKey{key}, func() menuItemLayout { return menuItemLayout{metrics: metrics, stamp: stamp} })
-	if layout.metrics != metrics || layout.stamp != stamp {
-		layout.metrics = metrics
-		layout.stamp = stamp
-		layout.revision++
+	content := MenuContentProps{Label: p.Label, kind: kind, selectList: p.selectList, FontSize: p.FontSize, ItemHeight: p.ItemHeight, ItemHeightSource: p.ItemHeightSource,
+		ItemContent: p.ItemContent, KeepOpenOnSelect: p.KeepOpenOnSelect, KeepOpenOnSelectSource: p.KeepOpenOnSelectSource, ItemsSource: itemsSource}
+	if kind == dropdownMenu && p.ItemContent != nil {
+		content.ItemContent = func(item overlay.MenuItem) { itemlayout.WithDropdown(func() { p.ItemContent(item) }) }
 	}
-	pointerContext := manual && !state.contextKeyboard
-	direction := c.Direction()
-	basePlacement := menuPlacement(p.Placement, direction)
+	metricSource := ui.NewMemo(menuLayoutSource(content))
+	content.layout = metricSource.Get()
+	content.layoutSource = metricSource.Get
+	anchorSize := anchor.Size()
+	widthRead := func() float32 {
+		if width := widthSource(); width > 0 {
+			return width
+		}
+		metrics := metricSource.Get()
+		minimum := max(metrics.rootMin, minWidth())
+		switch {
+		case isContext && p.ItemContent == nil:
+			return metrics.panelIntrinsicWidth(itemsSource(), minimum)
+		case kind == dropdownMenu && p.ItemContent == nil:
+			return max(minimum, float32(math.Ceil(float64(anchorSize.Get().Width*c.Zoom()))))
+		default:
+			return max(192, minimum)
+		}
+	}
+	dimensions := ui.NewMemo(func() [2]int {
+		w := widthRead()
+		h := metricSource.Get().panelHeight(itemsSource(), maxHeight)
+		if !menuDimensionsFinite(w, maxHeight, itemsSource()) || !menuDimensionFinite(widthSource()) || !menuDimensionFinite(minWidth()) {
+			return [2]int{}
+		}
+		return [2]int{int(math.Ceil(float64(w))), int(math.Ceil(float64(h)))}
+	})
+	initial := dimensions.Get()
+	content.widthSource = func() float32 { return float32(dimensions.Get()[0]) }
+	ui.Watch(dimensions.Get, func(size, _ [2]int) {
+		if size == [2]int{} {
+			open.Set(false)
+			if p.OnError != nil {
+				p.OnError(errors.New("desktop: menu dimensions must be finite"))
+			}
+			return
+		}
+	})
+	zero := float32(0)
+	direction := ui.NewMemo(c.Direction)
+	placementSource := p.PlacementSource
+	if placementSource == nil {
+		placementSource = func() mygo.Placement { return p.Placement }
+	}
+	base := menuPlacement(placementSource(), direction.Get())
 	align := p.Align
 	if p.Placement == "" && p.Side != "" && align == "" {
 		align = PopupAlignStart
 	}
-	if pointerContext && p.Placement == "" {
-		basePlacement = mygo.PlacementRightStart
+	props := PopoverProps{Label: p.Label, Placement: base, Side: p.Side, Align: align, Width: initial[0], Height: initial[1],
+		Size: func() (int, int) { size := dimensions.Get(); return size[0], size[1] }, Gap: p.Gap, FitContent: true,
+		MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, ContentRoleSet: true,
+		menuMotion: menuMotionPopup, menuContext: isContext, OnDismiss: p.OnDismiss, OnError: p.OnError, menuDirection: direction.Get, menuPlacementSource: p.PlacementSource,
 	}
-	placement, err := resolvePopupPlacement(basePlacement, p.Side, align, direction)
-	if err != nil {
-		state.wasOpen = false
-		return result, err
-	}
-	alignOffset := float32(0)
-	if pointerContext {
-		alignOffset = 4
-	}
+
 	if p.AlignOffset != nil {
-		alignOffset = *p.AlignOffset
+		props.AlignOffset = *p.AlignOffset
 	}
-	zero := float32(0)
-	props := PopoverProps{menuMotion: menuMotionPopup, menuContext: manual, Label: p.Label, Placement: placement, Width: int(math.Ceil(float64(width))), Height: int(math.Ceil(float64(metrics.panelHeight(p.Items, maxHeight)))), Gap: p.Gap, FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: manual, Revision: p.Revision + layout.revision, ContentPadding: &zero, ContentRole: ui.RoleGroup,
-		anchorOffset: popupAlignmentOffset(placement, alignOffset, direction), gapSpecified: pointerContext,
-		menuKeyboardAnchor: manual && state.contextKeyboard, menuPointAnchor: pointerContext && state.contextAnchor.W == 0, NoFocusRestore: manual,
-		OnDismiss: func() {
-			state.wasOpen = false
-			if manual {
-				state.contextFocus.Focus()
+	if isContext {
+		props.ReturnFocus = &state.contextFocus
+		props.resolvePosition = func(pop PopoverProps, bounds ui.Rect, zoom float32) (PopoverProps, ui.Rect) {
+			pop.Placement = menuPlacement(placementSource(), direction.Peek())
+			point := state.contextAnchor
+			pointer := !state.contextKeyboard && point != (ui.Rect{})
+			if !pointer {
+				pop.menuKeyboardAnchor = true
+				return pop, bounds
 			}
-			if p.OnDismiss != nil {
-				p.OnDismiss()
+			if placementSource() == "" {
+				pop.Placement = mygo.PlacementRightStart
 			}
-		}}
-	closeMenu := func(selected bool) {
-		*open = false
-		state.wasOpen = false
-		h.Close(key)
-		state.contextFocus.Focus()
+			if p.AlignOffset == nil {
+				pop.AlignOffset = 4
+			}
+			pop.gapSpecified = true
+			pop.menuPointAnchor = point.W <= 0 || point.H <= 0
+			return pop, point
+		}
+	} else {
+		props.resolvePosition = func(pop PopoverProps, bounds ui.Rect, _ float32) (PopoverProps, ui.Rect) {
+			pop.Placement = menuPlacement(placementSource(), direction.Peek())
+			return pop, bounds
+		}
+	}
+	content.inputItems = func() ([]overlay.MenuItem, bool) { return itemsSource(), open.Get() }
+	content.OnChoose = func(value string) {
+		if anchor.Valid() && p.OnChoose != nil {
+			p.OnChoose(value)
+		}
+	}
+	content.onClose = func(selected bool) {
+		open.Set(false)
 		if !selected && p.OnDismiss != nil {
-			p.OnDismiss()
+			c.Post(p.OnDismiss)
 		}
 	}
-	err = Popover(c, h, key, anchor, open, props, func(child *ui.Context) {
-		// An independently scheduled child may render changed item data before
-		// the parent can report its normal dimensions error.
-		if !menuDimensionsFinite(width, maxHeight, p.Items) {
-			closeMenu(false)
-			return
+	err := host.Popover(key, anchor, open, props, func() {
+		view := content
+		view.Width, view.MaxHeight = content.widthSource(), maxHeight
+		view.layout = metricSource.Get()
+		if p.ItemContent == nil && (kind == dropdownMenu || isContext) {
+			view.submenuMinWidth = view.layout.submenuMin
 		}
-		currentWidth := width
-		if fitContextWidth {
-			currentWidth = metrics.panelIntrinsicWidth(child, p.Items, contextMinimumWidth)
-		}
-		current := content
-		current.Label, current.Width, current.MaxHeight = p.Label, currentWidth, maxHeight
-		current.KeepOpenOnSelect = p.KeepOpenOnSelect
-		if kind == dropdownMenu && p.ItemContent != nil {
-			current.ItemContent = func(current *ui.Context, item overlay.MenuItem) {
-				itemlayout.WithDropdown(current, func() { p.ItemContent(current, item) })
-			}
-		}
-		current.inputItems = func() ([]overlay.MenuItem, bool) { return p.Items, *open }
-		current.OnChoose = func(value string) {
-			if p.OnChoose != nil {
-				p.OnChoose(value)
-			}
-			h.backend.InvalidateParent()
-		}
-		current.onClose = closeMenu
-		MenuContent(child, state, p.Items, current)
+		MenuContent(state, itemsSource(), view)
 	})
-	anchor.HasPopup(menuPopup(p)).Expanded(*open)
-	if err != nil {
-		state.wasOpen = false
-	}
-	return result, err
+	anchor.HasPopup(menuPopup(p)).Expanded(open)
+	return err
 }
 
 func menuPopup(p MenuProps) ui.Popup {
@@ -279,102 +297,49 @@ func menuDimensionsFinite(width, height float32, items []overlay.MenuItem) bool 
 	return true
 }
 
-// Only item data participates in automatic refresh. Custom content and callback
-// changes continue to use the caller's explicit Revision contract.
-func menuItemsStamp(items []overlay.MenuItem) uint64 {
-	hash := fnv.New64a()
-	var visit func([]overlay.MenuItem)
-	visit = func(items []overlay.MenuItem) {
-		fmt.Fprint(hash, "[")
-		for _, item := range items {
-			closeOnSelect, checked := "default", "none"
-			if item.CloseOnSelect != nil {
-				closeOnSelect = fmt.Sprint(*item.CloseOnSelect)
-			}
-			if item.Checked != nil {
-				checked = fmt.Sprint(*item.Checked)
-			}
-			fmt.Fprintf(hash, "%q/%q/%q/%q/%t/%t/%t/%t/%t/%t/%t/%s/%s/%p/%g;", item.Key, item.Label, item.Shortcut, item.Group,
-				item.Disabled, item.Destructive, item.Separator, item.Radio, item.Selected, item.Inset, item.GroupInset, checked, closeOnSelect, item.Icon, item.SubmenuWidth)
-			visit(item.Children)
-		}
-		fmt.Fprint(hash, "]")
-	}
-	visit(items)
-	return hash.Sum64()
-}
-
 const contextMenuAnchorSize = 1
 
 // ContextMenu opens the themed Flyout at a secondary click or touch long
 // press. Keyboard opening tracks the target's bottom start corner. A stable
 // native handle restores target focus.
-func ContextMenu(c *ui.Context, h *Host, key string, target ui.Element, open *bool, state *MenuState, p MenuProps) (string, error) {
-	if state == nil || open == nil {
-		return "", errors.New("desktop: ContextMenu needs caller-owned open state and MenuState")
+func ContextMenu(host *Host, key string, target ui.Element, open *ui.Signal[bool], state *MenuState, p MenuProps) error {
+	if state == nil || open == nil || !target.Valid() {
+		return errors.New("desktop: ContextMenu needs a mounted target, open signal and MenuState")
 	}
-	if c == nil || !c.Valid() || !target.Valid() {
-		return "", errors.New("desktop: ContextMenu needs a live target")
-	}
-	target.Bind(&state.contextFocus)
-	keyboard := target.Shortcut(ui.Shift, ui.KeyF10) || target.Shortcut(0, ui.KeyContextMenu)
-	pointer := target.RightClicked() || target.Clicked() && target.ClickModifiers()&ui.Ctrl != 0
-	press := ui.Local(target, contextTouchKey{key}, func() contextTouchPress { return contextTouchPress{} })
-	touchAnchor, touch := press.advance(c, target, *open || keyboard || pointer)
-	if keyboard || pointer || touch {
-		state.contextKeyboard = keyboard
-		switch {
-		case touch:
-			state.contextAnchor = touchAnchor
-		case !keyboard:
-			r := target.Bounds()
-			x, y := r.X, r.Y+r.H
-			if localX, localY, over := target.PointerPosition(); over {
-				x, y = target.LocalToWindow(localX, localY)
+	state.contextFocus = target
+	touch := watchContextTouch(target, open, func(bounds ui.Rect) {
+		state.contextAnchor, state.contextKeyboard = bounds, false
+		open.Set(true)
+	})
+	target.ObserveInput(func(event ui.InputEvent) {
+		touch(event)
+		if event.Kind == ui.InputPointerUp && !event.Canceled && (event.Button == 1 || event.Button == 0 && event.Mods&ui.Ctrl != 0) {
+			x, y := target.LocalToWindow(event.X, event.Y)
+			state.contextAnchor, state.contextKeyboard = ui.Rect{X: x, Y: y}, false
+			open.Set(true)
+		}
+	}).OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Key != ui.KeyContextMenu || ev.Mods != 0 {
+			if ev.Key != ui.KeyF10 || ev.Mods != ui.Shift {
+				return false
 			}
-			state.contextAnchor = ui.Rect{X: x, Y: y}
 		}
-		*open = true
-		state.wasOpen = false
-	}
-	anchor := target
-	if *open && !state.contextKeyboard {
-		bounds := state.contextAnchor
-		// Keep a measurable stand-in until layout commits the position. A
-		// secondary click is sent to the native placer as a zero-area point.
-		if bounds.W <= 0 {
-			bounds.W, bounds.H = contextMenuAnchorSize, contextMenuAnchorSize
-		}
-		ui.Overlay(c.Key("context-menu-anchor:"+key), func() {
-			anchor = ui.Box(c).Absolute().Left(bounds.X).Top(bounds.Y).
-				Size(bounds.W, bounds.H).IgnoreInput(true).AccessHidden(true)
-		})
-	}
-	value, err := menu(c, h, key, anchor, open, state, p, contextMenu)
-	target.HasPopup(ui.PopupMenu).Expanded(*open)
-	return value, err
+		state.contextKeyboard = true
+		open.Set(true)
+		return true
+	})
+
+	return menu(host, key, target, open, state, p, contextMenu)
 }
 
-// NativeMenu always registers MyGo's OS menu adapter, independently of the
-// surrounding preview policy. The previous policy is restored in this frame.
-func NativeMenu(c *ui.Context, p overlay.MenuProps, trigger func(ui.Element)) (string, error) {
-	if c == nil || !c.Valid() {
-		return "", errors.New("desktop: NativeMenu needs a live context")
-	}
-	policy := c.MenuPresentation()
-	c.SetMenuPresentation(ui.SystemMenus)
-	defer c.SetMenuPresentation(policy)
-	return overlay.NativeDropdownMenu(c, p, trigger), nil
+func NativeMenu(p overlay.MenuProps, trigger func(ui.Element)) ui.Element {
+	return overlay.NativeDropdownMenu(p, trigger)
 }
-func NativeDropdownMenu(c *ui.Context, p overlay.MenuProps, trigger func(ui.Element)) (string, error) {
-	return NativeMenu(c, p, trigger)
+
+func NativeDropdownMenu(p overlay.MenuProps, trigger func(ui.Element)) ui.Element {
+	return NativeMenu(p, trigger)
 }
-func NativeContextMenu(c *ui.Context, target ui.Element, p overlay.MenuProps) (string, error) {
-	if c == nil || !c.Valid() || !target.Valid() {
-		return "", errors.New("desktop: NativeContextMenu needs a live context and target")
-	}
-	policy := c.MenuPresentation()
-	c.SetMenuPresentation(ui.SystemMenus)
-	defer c.SetMenuPresentation(policy)
-	return overlay.NativeContextMenu(c, target, p), nil
+
+func NativeContextMenu(target ui.Element, p overlay.MenuProps) {
+	overlay.NativeContextMenu(target, p)
 }

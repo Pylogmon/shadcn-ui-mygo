@@ -234,7 +234,8 @@ func (m calendarModel) weekdays(locale string) []string {
 	names := i18n.Weekdays(locale, i18n.Short, true)
 	return names[:]
 }
-func (m calendarModel) firstWeekday(c *ui.Context, p CalendarProps) time.Weekday {
+func (m calendarModel) firstWeekday(p CalendarProps) time.Weekday {
+	c := ui.Current()
 	if p.WeekStartsOn != nil {
 		return *p.WeekStartsOn
 	}
@@ -244,7 +245,7 @@ func (m calendarModel) firstWeekday(c *ui.Context, p CalendarProps) time.Weekday
 	if p.Locale != "" {
 		return i18n.FirstWeekday(p.Locale)
 	}
-	return c.Region().FirstWeekday
+	return c.Region().Get().FirstWeekday
 }
 func (m calendarModel) week(date time.Time, first time.Weekday) string {
 	if m.system == CalendarGregorian {

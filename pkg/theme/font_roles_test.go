@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func fontAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func fontAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	n, ok := r.AccessByRole(role, name)
 	if !ok || n.Offscreen {
@@ -38,46 +39,47 @@ func fontInkWidth(im image.Image, rect ui.Rect) int {
 func TestFontRolesSourceTitlesAndLiveNativeEditor(t *testing.T) {
 	const sample = "iiiiiiiiiiiiiiii"
 	fonts := theme.FontRoles{Body: "monospace", Heading: "Georgia"}
-	controller := theme.Controller{Fonts: &fonts}
-	draft, open := "Keep this native draft", false
+	controller := ui.NewSignal(theme.Controller{Fonts: &fonts})
+	applyFonts := func() { next := fonts; controller.Set(theme.Controller{Fonts: &next}) }
+	draft, open := ui.NewSignal("Keep this native draft"), ui.NewSignal(false)
 	var nested, after theme.FontRoles
-	var selection [2]int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		controller.Apply(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(0, 0, 0)).Children(func() {
-			ui.Row(c).Children(func() { display.CardTitle(c, sample).Role(ui.RoleHeading).Label("Source card title") })
-			ui.Row(c).Children(func() {
-				ui.Text(c, sample).FontSize(theme.ControlFontSize(c, 16, 0)).FontWeight(500).LineHeight(1.5).Role(ui.RoleHeading).Label("Body reference")
+	var editor *ui.TextInputElement
+	selection := func() [2]int { start, end := editor.TextSelection(); return [2]int{start, end} }
+	r := ui.NewTesterWith(func() {
+		theme.BindController(controller)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(s.RGB(255, 255, 255)), s.TextColor(s.RGB(0, 0, 0))).Children(func() {
+			ui.Row().Children(func() { display.CardTitle(sample).Role(ui.RoleHeading).Label("Source card title") })
+			ui.Row().Children(func() {
+				ui.Text(sample).Style(s.FontSize(theme.ControlFontSize(16, 0)), s.FontWeight(500), s.LineHeight(1.5)).Role(ui.RoleHeading).Label("Body reference")
 			})
 			padding := float32(0)
-			display.EmptyWith(c, display.EmptyProps{Padding: &padding}, display.EmptySlots{Title: func(child *ui.Context) {
-				ui.Text(child, sample).Role(ui.RoleHeading).Label("Custom empty title")
+			display.EmptyWith(display.EmptyProps{Padding: &padding}, display.EmptySlots{Title: func() {
+				ui.Text(sample).Role(ui.RoleHeading).Label("Custom empty title")
 			}})
-			ui.Row(c).Children(func() {
-				font := theme.ControlFontSize(c, 18, 0)
-				ui.Text(c, sample).Font("Georgia").FontSize(font).FontWeight(500).LineHeight(28.0 / 18).LetterSpacing(font * -.025).Role(ui.RoleHeading).Label("Custom title reference")
+			ui.Row().Children(func() {
+				font := theme.ControlFontSize(18, 0)
+				ui.Text(sample).Style(s.Font("Georgia"), s.FontSize(font), s.FontWeight(500), s.LineHeight(28.0/18), s.LetterSpacing(font*-.025)).Role(ui.RoleHeading).Label("Custom title reference")
 			})
-			theme.Scope(c, theme.Preset("rose", false)).Children(func() {
-				theme.MenuScope(c, theme.Preset("blue", false), theme.MenuOptions{Color: theme.MenuInverted}).Children(func() {
-					nested = theme.FontsOf(c)
+			theme.Scope(theme.Preset("rose", false)).Children(func() {
+				theme.MenuScope(theme.Preset("blue", false), theme.MenuOptions{Color: theme.MenuInverted}).Children(func() {
+					nested = theme.FontsOf()
 				})
 			})
-			after = theme.FontsOf(c)
-			editor := ui.TextInputBase(c, &draft).Label("Font editor")
-			a, b := editor.TextSelection()
-			selection = [2]int{a, b}
-			if ui.Button(c, "Open heading dialog").Clicked() {
-				open = true
-			}
+			after = theme.FontsOf()
+			editor = ui.TextInputBase(draft)
+			editor.Label("Font editor")
+			ui.Button("Open heading dialog").OnClick(func() {
+				open.Set(true)
+			})
 			// The close glyph otherwise overlaps the heading's stretched AX box;
 			// omit it from this native text-pixel fixture and dismiss with Escape.
-			overlay.Dialog(c, &open, overlay.DialogProps{Title: sample, Description: "The description keeps the body role.", HideClose: true}, func() {
-				ui.Row(c).Children(func() {
-					ui.Text(c, sample).Font("monospace").FontSize(theme.ControlFontSize(c, 14, 0)).FontWeight(500).LineHeight(1).Role(ui.RoleHeading).Label("Dialog reference")
+			overlay.Dialog(open, overlay.DialogProps{Title: sample, Description: "The description keeps the body role.", HideClose: true}, func() {
+				ui.Row().Children(func() {
+					ui.Text(sample).Style(s.Font("monospace"), s.FontSize(theme.ControlFontSize(14, 0)), s.FontWeight(500), s.LineHeight(1)).Role(ui.RoleHeading).Label("Dialog reference")
 				})
 			})
 		})
-	}, 700, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 700, 500, ui.TesterOptions{ReduceMotion: true})
 	ink := func(name string) int { return fontInkWidth(r.Image(), fontAccess(t, r, ui.RoleHeading, name).Bounds) }
 	if nested != fonts.Normalized() || after != fonts.Normalized() {
 		t.Fatalf("color/menu scopes lost role values: nested%+v after%+v", nested, after)
@@ -89,6 +91,7 @@ func TestFontRolesSourceTitlesAndLiveNativeEditor(t *testing.T) {
 		t.Fatalf("custom Empty title did not inherit wrapper heading: title%d Georgia reference%d", title, reference)
 	}
 	fonts.Heading = theme.FontInherit
+	applyFonts()
 	r.Frame()
 	if heading, body := ink("Source card title"), ink("Body reference"); heading != body {
 		t.Fatalf("inherit retained a stale explicit heading font: %d/%d", heading, body)
@@ -98,11 +101,12 @@ func TestFontRolesSourceTitlesAndLiveNativeEditor(t *testing.T) {
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Frame()
-	before := selection
+	before := selection()
 	fonts.Body, fonts.Heading = "Georgia", "monospace"
+	applyFonts()
 	r.Frame()
-	if draft != "Keep this native draft" || selection != before || !r.Focused("Font editor") || after != fonts.Normalized() {
-		t.Fatalf("same-pointer role change replaced native editor/state: %q %v/%v %+v", draft, selection, before, after)
+	if draft.Get() != "Keep this native draft" || selection() != before || !r.Focused("Font editor") {
+		t.Fatalf("font role update replaced native editor/state: %q %v/%v %+v", draft.Get(), selection(), before, after)
 	}
 	if heading, body := ink("Source card title"), ink("Body reference"); body == 0 || float64(body) > float64(heading)*.75 {
 		t.Fatalf("live roles did not change actual glyphs: heading%d body%d", heading, body)
@@ -117,7 +121,7 @@ func TestFontRolesSourceTitlesAndLiveNativeEditor(t *testing.T) {
 	}
 	r.Key(0, ui.KeyEscape)
 	r.Frame()
-	if open || !r.Focused("Open heading dialog") {
+	if open.Get() || !r.Focused("Open heading dialog") {
 		t.Fatal("heading role styling changed dialog dismissal/focus")
 	}
 }
@@ -127,34 +131,35 @@ func TestFontScopeNativePropertiesAndDefaultLocalInheritance(t *testing.T) {
 	native.Font, native.FontSize, native.TooltipDelay = "monospace", 17, 123*time.Millisecond
 	var inside, outside, nativeRoles theme.FontRoles
 	var preserved ui.Theme
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&native)
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(0, 0, 0)).Children(func() {
-			theme.FontScope(c, theme.FontRoles{Body: "Georgia", Heading: "monospace"}).Children(func() {
-				inside, preserved = theme.FontsOf(c), *c.Theme()
-				theme.NativeScope(c).Children(func() { nativeRoles = theme.FontsOf(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255)), s.TextColor(s.RGB(0, 0, 0))).Children(func() {
+			theme.FontScope(theme.FontRoles{Body: "Georgia", Heading: "monospace"}).Children(func() {
+				inside, preserved = theme.FontsOf(), *c.Theme()
+				theme.NativeScope().Children(func() { nativeRoles = theme.FontsOf() })
 			})
-			outside = theme.FontsOf(c)
-			ui.Column(c).Font("Georgia").Children(func() {
-				ui.Row(c).Children(func() { display.CardTitle(c, "iiiiiiiiiiiiiiii").Role(ui.RoleHeading).Label("Local title") })
-				ui.Row(c).Children(func() {
-					ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(theme.ControlFontSize(c, 16, 0)).FontWeight(500).LineHeight(1.5).Role(ui.RoleHeading).Label("Local reference")
+			outside = theme.FontsOf()
+			ui.Column().Style(s.Font("Georgia")).Children(func() {
+				ui.Row().Children(func() { display.CardTitle("iiiiiiiiiiiiiiii").Role(ui.RoleHeading).Label("Local title") })
+				ui.Row().Children(func() {
+					ui.Text("iiiiiiiiiiiiiiii").Style(s.FontSize(theme.ControlFontSize(16, 0)), s.FontWeight(500), s.LineHeight(1.5)).Role(ui.RoleHeading).Label("Local reference")
 				})
 			})
-			theme.FontScope(c, theme.FontRoles{Body: "monospace", Heading: theme.FontSystem}).Children(func() {
-				ui.Row(c).Children(func() { display.EmptyTitle(c, "iiiiiiiiiiiiiiii").Role(ui.RoleHeading).Label("System heading") })
+			theme.FontScope(theme.FontRoles{Body: "monospace", Heading: theme.FontSystem}).Children(func() {
+				ui.Row().Children(func() { display.EmptyTitle("iiiiiiiiiiiiiiii").Role(ui.RoleHeading).Label("System heading") })
 			})
 			// Independent system-font context, rather than another Font("")
 			// under the mono theme: the two APIs must not share a false oracle.
-			theme.FontScope(c, theme.FontRoles{Body: theme.FontSystem}).Children(func() {
-				ui.Row(c).Children(func() {
-					font := theme.ControlFontSize(c, 18, 0)
-					ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(font).FontWeight(500).LineHeight(28.0 / 18).LetterSpacing(font * -.025).Role(ui.RoleHeading).Label("System reference")
+			theme.FontScope(theme.FontRoles{Body: theme.FontSystem}).Children(func() {
+				ui.Row().Children(func() {
+					font := theme.ControlFontSize(18, 0)
+					ui.Text("iiiiiiiiiiiiiiii").Style(s.FontSize(font), s.FontWeight(500), s.LineHeight(28.0/18), s.LetterSpacing(font*-.025)).Role(ui.RoleHeading).Label("System reference")
 				})
 			})
-			ui.Row(c).Children(func() {
-				font := theme.ControlFontSize(c, 18, 0)
-				ui.Text(c, "iiiiiiiiiiiiiiii").FontSize(font).FontWeight(500).LineHeight(28.0 / 18).LetterSpacing(font * -.025).Role(ui.RoleHeading).Label("Mono reference")
+			ui.Row().Children(func() {
+				font := theme.ControlFontSize(18, 0)
+				ui.Text("iiiiiiiiiiiiiiii").Style(s.FontSize(font), s.FontWeight(500), s.LineHeight(28.0/18), s.LetterSpacing(font*-.025)).Role(ui.RoleHeading).Label("Mono reference")
 			})
 		})
 	}, 700, 350)

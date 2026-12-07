@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -12,11 +13,16 @@ import (
 func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	var preview progressCompositionPreviewState
 	palette := theme.Preset("blue", false)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			preview.view(c, nil, true)
+	profile := ui.NewSignal(theme.StyleVega)
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			current := *palette
+			current.Style = profile.Get()
+			return &current
+		}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			preview.view(nil, true)
 		})
-	}, 530, 440, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 530, 440, ui.TesterOptions{ReduceMotion: true})
 	expect := func(name, valueText string, amount float64) ui.AccessInfo {
 		t.Helper()
 		info := routeCompositionAccess(t, r, ui.RoleProgress, name)
@@ -26,9 +32,11 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 		return info
 	}
 	expect("Loading progress", "13%", 13)
-	r.Advance(499 * time.Millisecond)
+	// The construction frame and Advance's final frame each advance the
+	// native clock by 16ms.
+	r.Advance(467 * time.Millisecond)
 	expect("Loading progress", "13%", 13)
-	r.Advance(time.Millisecond)
+	r.Frame()
 	expect("Loading progress", "66%", 66)
 
 	choose := func(label string) {
@@ -37,7 +45,7 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	}
 	for _, recipe := range progressCompositionRecipes {
 		choose(recipe.Label)
-		if preview.recipe != recipe.Value {
+		if signalField(&preview.recipe).Peek() != recipe.Value {
 			t.Fatalf("configuration %q opened %q", recipe.Label, preview.recipe)
 		}
 	}
@@ -51,14 +59,14 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	expect("Controlled progress", "50%", 50)
 	choose("Controlled Progress (docs)")
 	expect("Controlled progress", "52%", 52)
-	palette.Style = theme.StyleLuma
+	profile.Set(theme.StyleLuma)
 	r.Frame()
 	if bar := expect("Controlled progress", "52%", 52); bar.Bounds.H != 12 {
 		t.Fatalf("the controlled example did not adopt Luma track thickness: %+v", bar)
 	}
 
 	choose("Translated Progress")
-	palette.Style = theme.StyleSera
+	profile.Set(theme.StyleSera)
 	r.Frame()
 	meta := expect("تقدم الرفع", "٥٦%", 56)
 	label, hasLabel := r.Find("تقدم الرفع")
@@ -70,7 +78,7 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 	expect("התקדמות העלאה", "56%", 56)
 
 	choose("Create: File Upload List")
-	r.SetSize(320, 440)
+	r.Resize(320, 440)
 	for _, file := range []struct {
 		name, status, percent string
 		amount                float64
@@ -98,20 +106,20 @@ func TestCreatorProgressSourceWorkflow(t *testing.T) {
 func TestCreatorSeparatorSourceGeometry(t *testing.T) {
 	var preview separatorCompositionPreviewState
 	var border color.RGBA
-	r := ui.NewTesterWith(func(c *ui.Context) {
+	r := ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", false)
 		border = color.RGBA{R: palette.Border.R, G: palette.Border.G, B: palette.Border.B, A: palette.Border.A}
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			preview.view(c, nil, true)
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			preview.view(nil, true)
 		})
-	}, 520, 320, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 520, 320, ui.TesterOptions{ReduceMotion: true})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Separator configuration", label)
 	}
 	for _, recipe := range separatorCompositionRecipes {
 		choose(recipe.Label)
-		if preview.recipe != recipe.Value {
+		if signalField(&preview.recipe).Peek() != recipe.Value {
 			t.Fatalf("configuration %q opened %q", recipe.Label, preview.recipe)
 		}
 		for _, info := range r.AccessAll() {
@@ -143,11 +151,11 @@ func TestCreatorSeparatorSourceGeometry(t *testing.T) {
 	if r.HasText("Support & docs") || !r.HasText("Profile & security") {
 		t.Fatal("source menu did not use its narrow configuration")
 	}
-	r.SetSize(900, 320)
+	r.Resize(900, 320)
 	if !r.HasText("Support & docs") {
 		t.Fatal("wide source menu is missing its third column")
 	}
-	r.SetSize(520, 320)
+	r.Resize(520, 320)
 	choose("Create: Vertical Separator Menu")
 	if !r.HasText("Support & docs") {
 		t.Fatal("Create menu hid its third column at narrow width")

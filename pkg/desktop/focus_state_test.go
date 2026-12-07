@@ -16,7 +16,7 @@ type focusStateSurface struct {
 }
 
 func (b *focusStateBackend) ApplicationActive() bool { return b.active }
-func (b *focusStateBackend) Open(spec Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *focusStateBackend) Open(spec Spec, view func(), closed func()) (Surface, error) {
 	f, err := b.fakeBackend.Open(spec, view, closed)
 	if err != nil {
 		return nil, err
@@ -28,12 +28,11 @@ func (s *focusStateSurface) IsFocused() bool { return s.backend.focused }
 func TestHostFocusStateReportsRealOwnershipAndEndsWithSurface(t *testing.T) {
 	b := &focusStateBackend{active: true}
 	h := NewHostWithBackend(b)
-	open := true
-	parent := ui.NewTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := ui.Button(c, "Preview")
-		if err := Popover(c, h, "preview", anchor, &open, PopoverProps{ShowInactive: true}, func(child *ui.Context) { ui.Text(child, "Details") }); err != nil {
+	open := ui.NewSignal(true)
+	parent := ui.NewTester(func() {
+
+		anchor := ui.Button("Preview")
+		if err := Popover(h, "preview", anchor, open, PopoverProps{ShowInactive: true}, func() { ui.Text("Details") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 400, 240)
@@ -61,12 +60,11 @@ func TestHostFocusStateReportsRealOwnershipAndEndsWithSurface(t *testing.T) {
 func TestHostFocusAndApplicationCapabilitiesRemainUnknownWhenAbsent(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	open := true
-	ui.NewTester(func(c *ui.Context) {
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := ui.Button(c, "Preview")
-		if err := Popover(c, h, "preview", anchor, &open, PopoverProps{}, func(child *ui.Context) { ui.Text(child, "Details") }); err != nil {
+	open := ui.NewSignal(true)
+	ui.NewTester(func() {
+
+		anchor := ui.Button("Preview")
+		if err := Popover(h, "preview", anchor, open, PopoverProps{}, func() { ui.Text("Details") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 400, 240)

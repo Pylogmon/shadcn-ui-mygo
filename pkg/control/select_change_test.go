@@ -9,25 +9,25 @@ import (
 func TestSelectConvenienceCallbacksMatchChangedAndAllowRedirection(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(map[bool]string{false: "listbox", true: "system-menu"}[native], func(t *testing.T) {
-			selected, callbacks, changes := "one", 0, 0
+			selected, callbacks, changes := ui.NewSignal("one"), 0, 0
 			redirect := false
-			r := tester(func(c *ui.Context) {
+			r := tester(func() {
 				props := SelectProps{Label: "Plan", Options: []Option{{Value: "one", Label: "One"}, {Value: "two", Label: "Two"}}, OnChange: func(value string) {
-					if selected != value {
+					if selected.Get() != value {
 						t.Fatal("callback preceded storage update")
 					}
 					callbacks++
 					if redirect {
-						selected = "one"
+						selected.Set("one")
 					}
 				}}
 				build := Select
 				if native {
 					build = NativeSelect
 				}
-				if build(c, &selected, props).Changed() {
+				build(selected, props).OnChange(func() {
 					changes++
-				}
+				})
 			})
 			chooseTwo := func() {
 				t.Helper()
@@ -45,21 +45,21 @@ func TestSelectConvenienceCallbacksMatchChangedAndAllowRedirection(t *testing.T)
 				r.Frame()
 			}
 			chooseTwo()
-			if selected != "two" || callbacks != 1 || changes != 1 {
-				t.Fatalf("callback/Changed mismatch: selected=%q callbacks=%d changes=%d", selected, callbacks, changes)
+			if selected.Get() != "two" || callbacks != 1 || changes != 1 {
+				t.Fatalf("callback/Changed mismatch: selected=%q callbacks=%d changes=%d", selected.Get(), callbacks, changes)
 			}
 			chooseTwo()
 			if callbacks != 1 || changes != 1 {
 				t.Fatal("same choice emitted another change")
 			}
-			selected = "one"
+			selected.Set("one")
 			r.Frame()
 			if callbacks != 1 || changes != 1 {
 				t.Fatal("external model synchronization emitted a user change")
 			}
 			redirect = true
 			chooseTwo()
-			if selected != "one" || callbacks != 2 || changes != 2 {
+			if selected.Get() != "one" || callbacks != 2 || changes != 2 {
 				t.Fatal("synchronous callback redirection was lost or notified twice")
 			}
 		})

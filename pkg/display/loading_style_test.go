@@ -2,29 +2,33 @@ package display
 
 import (
 	"bytes"
-
 	"image/color"
-
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestProgressRestyleKeepsAnimationAndNativeReading(t *testing.T) {
 	tokens := theme.Light()
-	tokens.Primary = ui.RGB(11, 86, 203)
+	tokens.Primary = s.RGB(11, 86, 203)
 	stable := *tokens
-	value := .2
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(12).Children(func() {
-			ProgressWith(c, value, ProgressProps{Label: "File transfer"}, ProgressSlots{
+	value := ui.NewSignal(.2)
+	profile := ui.NewSignal(theme.StyleVega)
+	r := ui.NewTester(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			current := *tokens
+			current.Style = profile.Get()
+			return &current
+		}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			ProgressWith(value, ProgressProps{Label: "File transfer"}, ProgressSlots{
 				Label: ProgressLabel, Value: ProgressValue,
-			}).Root.Width(200)
-			Progress(c, value, ProgressProps{Height: 9, Label: "Custom height"}).Width(200)
-			theme.Scope(c, &stable).Children(func() {
-				ProgressWith(c, value, ProgressProps{Label: "Unchanged style"}, ProgressSlots{}).Root.Width(200)
+			}).Root.Style(s.Width(200))
+			Progress(value, ProgressProps{Height: 9, Label: "Custom height"}).Style(s.Width(200))
+			theme.Scope(&stable).Children(func() {
+				ProgressWith(value, ProgressProps{Label: "Unchanged style"}, ProgressSlots{}).Root.Style(s.Width(200))
 			})
 		})
 	}, 260, 110)
@@ -48,21 +52,21 @@ func TestProgressRestyleKeepsAnimationAndNativeReading(t *testing.T) {
 		}
 		return count
 	}
-	value = .8
+	value.Set(.8)
 	r.Frame()
 	r.Advance(60 * time.Millisecond)
 	before := width("File transfer", 6)
 	if before <= 40 || before >= 160 {
 		t.Fatalf("fill not in flight: %d", before)
 	}
-	tokens.Style = theme.StyleSera
+	profile.Set(theme.StyleSera)
 	r.Frame()
 	after, control := width("File transfer", 2), width("Unchanged style", 6)
 	if after < control-2 || after > control+2 || after >= 160 {
 		t.Fatalf("switching styles restarted or jumped the fill: before=%d after=%d control=%d", before, after, control)
 	}
 	r.Advance(150 * time.Millisecond)
-	if after := width("File transfer", 2); after != 160 || r.FramePending() {
+	if after := width("File transfer", 2); after != 160 || r.FrameRequested() {
 		t.Fatalf("Sera fill did not settle: width=%d", after)
 	}
 }
@@ -70,13 +74,13 @@ func TestProgressRestyleKeepsAnimationAndNativeReading(t *testing.T) {
 func TestProgressSeraLabelUsesLocaleForVisibleUppercase(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Style = theme.StyleSera
-	view := func(reference bool) func(*ui.Context) {
-		return func(c *ui.Context) {
-			theme.Scope(c, tokens).Fill().Padding(12).Children(func() {
+	view := func(reference bool) func() {
+		return func() {
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
 				if reference {
-					ui.Text(c, "İLERLEME").FontSize(12).LineHeight(4.0 / 3).FontWeight(600).LetterSpacing(.3)
+					ui.Text("İLERLEME").Style(s.FontSize(12), s.LineHeight(4.0/3), s.FontWeight(600), s.LetterSpacing(.3))
 				} else {
-					ProgressLabel(c, "ilerleme")
+					ProgressLabel("ilerleme")
 				}
 			})
 		}

@@ -41,94 +41,105 @@ var messages = func() *i18n.Catalog {
 	return catalog
 }()
 
-func tr(c *ui.Context, source string) string {
+func tr(source string) string {
+	c := ui.Current()
 	return messages.Format(c.Locale(), source, nil)
 }
 
-func trf(c *ui.Context, source string, args ...any) string {
-	return fmt.Sprintf(tr(c, source), args...)
+func trf(source string, args ...any) string {
+	return fmt.Sprintf(tr(source), args...)
 }
 
-func localizedOptions(c *ui.Context, options []control.Option) []control.Option {
-	if !strings.HasPrefix(c.Locale(), "zh") {
+func localizedOptions(options []control.Option) []control.Option {
+	return optionsInLocale(options, ui.Current().Locale())
+}
+
+func optionsInLocale(options []control.Option, locale string) []control.Option {
+	if !strings.HasPrefix(locale, "zh") {
 		return options
 	}
 	options = slices.Clone(options)
 	for i := range options {
-		options[i].Label = tr(c, options[i].Label)
-		options[i].Description = tr(c, options[i].Description)
-		options[i].Group = tr(c, options[i].Group)
+		options[i].Label = messages.Format(locale, options[i].Label, nil)
+		options[i].Description = messages.Format(locale, options[i].Description, nil)
+		options[i].Group = messages.Format(locale, options[i].Group, nil)
 	}
 	return options
 }
 
-func localizedChart(c *ui.Context, props display.ChartProps) display.ChartProps {
+func localizedChart(props display.ChartProps) display.ChartProps {
+	return localizeChart(ui.Current(), props)
+}
+
+func localizeChart(c *ui.Context, props display.ChartProps) display.ChartProps {
+	locale := c.Locale()
 	props.Labels = slices.Clone(props.Labels)
 	for i := range props.Labels {
-		props.Labels[i] = tr(c, props.Labels[i])
+		props.Labels[i] = messages.Format(locale, props.Labels[i], nil)
 	}
 	props.Series = slices.Clone(props.Series)
 	for i := range props.Series {
-		props.Series[i].Name = tr(c, props.Series[i].Name)
+		props.Series[i].Name = messages.Format(locale, props.Series[i].Name, nil)
 	}
 	return props
 }
 
-func localizedMenuItems(c *ui.Context, items []overlay.MenuItem) []overlay.MenuItem {
+func localizedMenuItems(items []overlay.MenuItem) []overlay.MenuItem {
 	items = slices.Clone(items)
 	for i := range items {
-		items[i].Label = tr(c, items[i].Label)
-		items[i].Group = tr(c, items[i].Group)
-		items[i].Children = localizedMenuItems(c, items[i].Children)
+		items[i].Label = tr(items[i].Label)
+		items[i].Group = tr(items[i].Group)
+		items[i].Children = localizedMenuItems(items[i].Children)
 	}
 	return items
 }
 
-func localizedMenubarItems(c *ui.Context, items []overlay.MenubarItem) []overlay.MenubarItem {
+func localizedMenubarItems(items []overlay.MenubarItem) []overlay.MenubarItem {
 	items = slices.Clone(items)
 	for i := range items {
-		items[i].Label = tr(c, items[i].Label)
-		items[i].Items = localizedMenuItems(c, items[i].Items)
+		items[i].Label = tr(items[i].Label)
+		items[i].Items = localizedMenuItems(items[i].Items)
 	}
 	return items
 }
 
-func localizedQuestions(c *ui.Context, questions []conversation.Question) []conversation.Question {
+func localizedQuestions(questions []conversation.Question) []conversation.Question {
 	questions = slices.Clone(questions)
 	for i := range questions {
-		questions[i].Title = tr(c, questions[i].Title)
-		questions[i].Description = tr(c, questions[i].Description)
-		questions[i].InputLabel = tr(c, questions[i].InputLabel)
-		questions[i].Placeholder = tr(c, questions[i].Placeholder)
-		questions[i].Choices = localizedOptions(c, questions[i].Choices)
+		questions[i].Title = tr(questions[i].Title)
+		questions[i].Description = tr(questions[i].Description)
+		questions[i].InputLabel = tr(questions[i].InputLabel)
+		questions[i].Placeholder = tr(questions[i].Placeholder)
+		questions[i].Choices = localizedOptions(questions[i].Choices)
 	}
 	return questions
 }
 
-func localizedQuestionnaireProgress(c *ui.Context, parts *conversation.QuestionnaireParts, label string) {
+func localizedQuestionnaireProgress(parts *conversation.QuestionnaireParts, label string) {
 	progress := parts.Progress(conversation.QuestionnaireProgressProps{
-		Label: tr(c, label),
-		Content: func(child *ui.Context, state conversation.QuestionnaireSnapshot) {
+		Label: tr(label),
+		Content: func(state conversation.QuestionnaireSnapshot) {
 			if state.Total > 0 {
-				ui.Text(child, trf(child, "Question %d of %d", state.Current, state.Total))
+				ui.Text(trf("Question %d of %d", state.Current, state.Total))
 			}
 		},
 	})
-	if parts.State.Total > 0 {
-		progress.Value(trf(c, "Question %d of %d", parts.State.Current, parts.State.Total))
+	if parts.State().Total > 0 {
+		progress.Value(trf("Question %d of %d", parts.State().Current, parts.State().Total))
 	}
 }
 
-func (s *State) languageSwitch(c *ui.Context) {
+func (s *State) languageSwitch() {
+	c := ui.Current()
 	locale, text, label := LocaleChinese, "中文", "Switch to Chinese"
 	if strings.HasPrefix(c.Locale(), "zh") {
 		locale, text, label = LocaleEnglish, "English", "Switch to English"
 	}
-	if control.Button(c.Key("gallery-language"), text, control.ButtonProps{Variant: control.Ghost, Size: control.Small, Label: tr(c, label)}).Clicked() {
+	control.Button(text, control.ButtonProps{Variant: control.Ghost, Size: control.Small, Label: tr(label)}).Key("gallery-language").OnClick(func() {
 		if s.OnLocaleChange != nil {
 			s.OnLocaleChange(locale)
 		} else {
 			mygo.App.SetLocale(locale)
 		}
-	}
+	})
 }

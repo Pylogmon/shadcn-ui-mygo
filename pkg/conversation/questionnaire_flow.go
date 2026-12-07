@@ -8,19 +8,20 @@ import (
 )
 
 func (p *QuestionnaireParts) requestItem(index int, invalid bool) {
-	if index < 0 || index >= len(p.props.Questions) || p.props.Questions[index].Disabled {
+	if index < 0 || index >= len(p.props.Questions) || p.props.Questions[index].disabled() {
 		return
 	}
+	previousName := p.State().Item
 	name := questionID(p.props.Questions[index], index)
 	p.model.pendingName, p.model.pendingInvalid = name, invalid
 	p.model.focusAttempts = 0
 	if p.props.Item == nil {
 		p.model.Index = index
 	}
-	if p.props.OnItemChange != nil && name != p.State.Item {
+	if p.props.OnItemChange != nil && name != previousName {
 		p.props.OnItemChange(name)
 	}
-	p.c.Invalidate()
+	p.model.notify()
 }
 func (p *QuestionnaireParts) validate(index int) bool {
 	if index < 0 || index >= len(p.props.Questions) {
@@ -63,7 +64,7 @@ func (p *QuestionnaireParts) validate(index int) bool {
 func (p *QuestionnaireParts) submit() {
 	first := -1
 	for i, q := range p.props.Questions {
-		if !q.Disabled && !p.validate(i) && first < 0 {
+		if !q.disabled() && !p.validate(i) && first < 0 {
 			first = i
 		}
 	}
@@ -79,7 +80,7 @@ func (p *QuestionnaireParts) submit() {
 			}
 		}
 		for i, q := range p.props.Questions {
-			if !q.Disabled && p.model.Errors[questionID(q, i)] != "" {
+			if !q.disabled() && p.model.Errors[questionID(q, i)] != "" {
 				first = i
 				break
 			}
@@ -94,16 +95,16 @@ func (p *QuestionnaireParts) submit() {
 	if p.props.OnSubmit != nil {
 		p.props.OnSubmit(p.model.Result(p.props.Questions))
 	}
-	p.c.Invalidate()
+	p.model.notify()
 }
 func (p *QuestionnaireParts) finish() {
 	state := p.model
 	// A controlled invalid name stays inactive until the caller accepts the
 	// fallback request; never silently turn a controlled value into local state.
-	if p.props.Item != nil && p.State.Current == 0 && p.State.Total > 0 {
+	if p.props.Item != nil && p.State().Current == 0 && p.State().Total > 0 {
 		enabled := questionnaireEnabled(p.props.Questions)
 		name := questionID(p.props.Questions[enabled[0]], enabled[0])
-		request := *p.props.Item + "\x00" + name
+		request := p.props.Item.Peek() + "\x00" + name
 		if state.fallbackRequested != request {
 			state.fallbackRequested = request
 			p.requestItem(enabled[0], false)
@@ -147,29 +148,32 @@ func (p *QuestionnaireParts) finish() {
 				if other.crossError != "" {
 					other.crossError = ""
 					delete(state.Errors, otherID)
-					p.c.Invalidate()
+					p.model.notify()
 				}
 			}
 			break
 		}
 	}
 
-	for _, action := range append([]questionnaireAction(nil), state.pending...) {
+	actions := slices.Clone(state.pending)
+	state.pending = state.pending[:0]
+	for _, action := range actions {
 		switch action.kind {
 		case qReset:
+			previousName := p.State().Item
 			event := QuestionnaireResetEvent{}
 			if p.props.OnReset != nil {
 				p.props.OnReset(&event)
 			}
 			if !event.prevented {
 				state.Reset(p.props.Questions)
-				if p.props.OnItemChange != nil && state.Index >= 0 && state.Index < len(p.props.Questions) && !p.props.Questions[state.Index].Disabled {
+				if p.props.OnItemChange != nil && state.Index >= 0 && state.Index < len(p.props.Questions) && !p.props.Questions[state.Index].disabled() {
 					name := questionID(p.props.Questions[state.Index], state.Index)
-					if name != p.State.Item {
+					if name != previousName {
 						p.props.OnItemChange(name)
 					}
 				}
-				p.c.Invalidate()
+				p.model.notify()
 			}
 		case qPrevious, qNext, qConfirm, qSkip, qSubmit:
 			enabled := questionnaireEnabled(p.props.Questions)
@@ -226,7 +230,7 @@ func (p *QuestionnaireParts) finish() {
 					continue
 				}
 				p.choose(q, state.Index, control, !control.selected || !q.Multiple)
-				control.handle.Focus(p.c)
+				control.handle.Focus()
 				break
 			}
 		case qMoveFocus:
@@ -245,12 +249,11 @@ func (p *QuestionnaireParts) finish() {
 				if !control.input && !q.Multiple && !control.selected {
 					p.choose(q, state.Index, control, true)
 				}
-				control.handle.Focus(p.c)
+				control.handle.Focus()
 				break
 			}
 		}
 	}
-	state.pending = state.pending[:0]
 	// Keep validation attempted until reset; editing into an unanswered state
 	// exposes the error again instead of forgetting the attempted action.
 	for index, q := range p.props.Questions {
@@ -275,7 +278,7 @@ func (p *QuestionnaireParts) finish() {
 			if p.props.OnStatusChange != nil {
 				p.props.OnStatusChange(id, status)
 			}
-			p.c.Invalidate()
+			p.model.notify()
 		}
 		if !questionnaireAnswersEqual(r.reported, a) {
 			r.reported = copyQuestionnaireAnswer(a)
@@ -326,19 +329,26 @@ func (p *QuestionnaireParts) finish() {
 			}
 			// An inert-to-active subtree may require one settled layout before native
 			// focus accepts the target. Retry once with the current live handle only.
-			if target.Focused(p.c) || state.focusAttempts >= 2 {
+			if target.Focused() || state.focusAttempts >= 2 {
 				state.pendingName = ""
 				state.pendingInvalid = false
 				state.focusAttempts = 0
 			} else {
-				target.Focus(p.c)
-				p.c.Invalidate()
 				state.focusAttempts++
+				if p.focusCancel != nil {
+					p.focusCancel()
+				}
+				p.focusCancel = p.c.After(0, func() {
+					p.focusCancel = nil
+					if p.mounted && target.Valid() && state.pendingName == snapshot.Item {
+						target.Focus()
+						state.notify()
+					}
+				})
 			}
 		}
 	}
 
-	p.installKeyboard(snapshot)
 }
 func (p *QuestionnaireParts) choose(q Question, index int, control *questionnaireAnswerControl, selected bool) {
 	id := questionID(q, index)
@@ -357,29 +367,30 @@ func (p *QuestionnaireParts) choose(q Question, index int, control *questionnair
 		}
 		p.model.Answers[id] = a
 	}
-	p.c.Invalidate()
+	p.model.notify()
 }
-func (p *QuestionnaireParts) installKeyboard(snapshot QuestionnaireSnapshot) {
-	if snapshot.Item == "" || p.disabled {
-		return
+func (p *QuestionnaireParts) keyboard(event ui.KeyEvent) bool {
+	snapshot := p.State()
+	if snapshot.Item == "" || p.disabled() {
+		return false
 	}
 	state := p.model
 	r := state.runtime[snapshot.Item]
 	if r == nil {
-		return
+		return false
 	}
 	var focused *questionnaireAnswerControl
 	for _, control := range r.order {
-		if control.handle.Focused(p.c) {
+		if control.handle.Focused() {
 			focused = control
 			break
 		}
 	}
-	itemFocused := r.item.Focused(p.c)
+	itemFocused := r.item.Focused()
 	textEntry := p.c.FocusTakesText()
 	multiple := p.props.Questions[state.Index].Multiple
 	rtl := p.c.Direction() == ui.RightToLeft
-	mode := p.props.Shortcuts
+	mode := p.props.shortcuts()
 	shortcuts := map[ui.Key]string{}
 	n := 0
 	if p.props.Questions[state.Index].Choices == nil {
@@ -402,14 +413,14 @@ func (p *QuestionnaireParts) installKeyboard(snapshot QuestionnaireSnapshot) {
 		}
 		n++
 	}
-	handler := func(event ui.InputEvent) bool {
-
-		if event.Kind != ui.InputKeyDown || r.composing {
+	{
+		if r.composing {
 			return false
 		}
 		queue := func(action questionnaireAction) {
 			if !event.Repeat || action.kind == qMoveFocus {
 				state.pending = append(state.pending, action)
+				state.notify()
 			}
 		}
 		if event.Key == ui.KeyEnter && event.Mods&(ui.Ctrl|ui.Super) != 0 && event.Mods&^(ui.Ctrl|ui.Super) == 0 {
@@ -512,43 +523,5 @@ func (p *QuestionnaireParts) installKeyboard(snapshot QuestionnaireSnapshot) {
 			}
 		}
 		return false
-	}
-	// MyGo HandleInput keys belong to the focused node only. Scoped native
-	// shortcuts on this root provide the source form's bubbling key policy
-	// without replacing editor handlers or retaining an old Context.
-	register := func(mods ui.Modifiers, key ui.Key) {
-		if p.Root.Shortcut(mods, key) {
-			handler(ui.InputEvent{Kind: ui.InputKeyDown, Mods: mods, Key: key, Repeat: p.c.ShortcutRepeated()})
-			p.c.Invalidate()
-		}
-	}
-	if !r.composing && (focused == nil || !focused.composing) {
-		register(ui.Ctrl, ui.KeyEnter)
-		register(ui.Super, ui.KeyEnter)
-		register(ui.Ctrl|ui.Super, ui.KeyEnter)
-		if (focused != nil && (!focused.input || strings.TrimSpace(focused.text) == "")) || itemFocused {
-			register(0, ui.KeyUp)
-			register(0, ui.KeyDown)
-			register(ui.Shift, ui.KeyUp)
-			register(ui.Shift, ui.KeyDown)
-		}
-		if !textEntry && (focused == nil || !focused.input) {
-			register(0, ui.KeyLeft)
-			register(0, ui.KeyRight)
-			register(ui.Shift, ui.KeyLeft)
-			register(ui.Shift, ui.KeyRight)
-		}
-		if focused != nil {
-			register(0, ui.KeyEnter)
-			register(ui.Shift, ui.KeyEnter)
-		}
-		if !textEntry && (focused == nil || !focused.input) {
-			for key := range shortcuts {
-				register(0, key)
-				if mode == QuestionnaireLetters {
-					register(ui.Shift, key)
-				}
-			}
-		}
 	}
 }

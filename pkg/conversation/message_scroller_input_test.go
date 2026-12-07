@@ -3,12 +3,12 @@ package conversation
 import (
 	"fmt"
 	"math"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestMessageScrollerCompoundButtonsNativeFocusAXAndPreventDefault(t *testing.T) {
@@ -16,21 +16,19 @@ func TestMessageScrollerCompoundButtonsNativeFocusAXAndPreventDefault(t *testing
 	zero := float32(0)
 	prevent := true
 	calls := 0
-	viewportFocused := false
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		MessageScrollerWith(c, &s, MessageScrollerProviderProps{AutoScroll: true, DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
-			MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
-				MessageScrollerContent(c, MessageScrollerContentProps{Gap: &zero, Label: "Transcript"}, func(c *ui.Context) {
+	r := ui.NewTesterWith(func() {
+		MessageScrollerWith(&s, MessageScrollerProviderProps{AutoScroll: true, DefaultScrollPosition: MessageScrollerStart}, func() {
+			MessageScrollerViewport(&s, MessageScrollerViewportProps{}, func() {
+				MessageScrollerContent(&s, MessageScrollerContentProps{Gap: &zero, Label: "Transcript"}, func() {
 					for i := 0; i < 8; i++ {
-						MessageScrollerItem(c, MessageScrollerItemProps{ID: fmt.Sprint(i)}, func(c *ui.Context) { ui.Text(c, fmt.Sprint(i)).Height(80) })
+						MessageScrollerItem(&s, MessageScrollerItemProps{ID: fmt.Sprint(i)}, func() { ui.Text(fmt.Sprint(i)).Style(style.Height(80)) })
 					}
 				})
 			})
-			MessageScrollerButton(c.Key("start"), MessageScrollerButtonProps{Direction: MessageScrollerStart, Instant: true})
-			MessageScrollerButton(c.Key("end"), MessageScrollerButtonProps{Instant: true, OnClick: func() bool { calls++; return !prevent }})
+			MessageScrollerButton(&s, MessageScrollerButtonProps{Direction: MessageScrollerStart, Instant: true})
+			MessageScrollerButton(&s, MessageScrollerButtonProps{Instant: true, OnClick: func() bool { calls++; return !prevent }})
 		})
-		viewportFocused = s.Scroll.Handle.Focused(c)
-	}, 320, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true})
 	if _, ok := r.AccessByRole(ui.RoleRegion, "Messages"); !ok {
 		t.Fatal("native region absent")
 	}
@@ -50,15 +48,15 @@ func TestMessageScrollerCompoundButtonsNativeFocusAXAndPreventDefault(t *testing
 	if err := r.Click("Scroll to end"); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 || s.Scroll.Y != 0 {
-		t.Fatalf("prevent calls%v y%v", calls, s.Scroll.Y)
+	if calls != 1 || s.Scroll.Y() != 0 {
+		t.Fatalf("prevent calls%v y%v", calls, s.Scroll.Y())
 	}
 	prevent = false
 	if err := r.Click("Scroll to end"); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || s.Scroll.Y != 440 || !viewportFocused {
-		t.Fatalf("click calls%v y%v viewportfocus%v", calls, s.Scroll.Y, viewportFocused)
+	if calls != 2 || s.Scroll.Y() != 440 || !s.viewport.Focused() {
+		t.Fatalf("click calls%v y%v viewportfocus%v", calls, s.Scroll.Y(), s.viewport.Focused())
 	}
 	if _, ok := r.AccessByRole(ui.RoleButton, "Scroll to end"); ok {
 		t.Fatal("caught-up end still exposed")
@@ -72,47 +70,47 @@ func TestMessageScrollerCompoundSmoothInputCancellationAndRunningReducedMotion(t
 			var s MessageScrollerState
 			messages := scrollerRows(30)
 			p := MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}
-			r := scrollerFixture(t, &s, &messages, &p)
+			r, _ := scrollerFixture(t, &s, &messages, &p)
 			r.SetPreferences(ui.Preferences{})
 			if !s.ScrollToEnd(MessageScrollerScrollOptions{Smooth: true}) {
 				t.Fatal("end request rejected")
 			}
 			r.Frame()
 			r.Advance(50 * time.Millisecond)
-			if s.Scroll.Y <= 0 || s.Scroll.Y >= 2200 || !s.Scroll.Scrolling() {
-				t.Fatalf("not a real native glide y=%v moving=%v", s.Scroll.Y, s.Scroll.Scrolling())
+			if s.Scroll.Y() <= 0 || s.Scroll.Y() >= 2200 || !s.Scroll.Scrolling() {
+				t.Fatalf("not a real native glide y=%v moving=%v", s.Scroll.Y(), s.Scroll.Scrolling())
 			}
 			switch action {
 			case "wheel":
-				r.Scroll(100, 100, 0, -50)
+				r.Scroll(ui.Point{X: 100, Y: 100}, 0, -50)
 				if s.Mode() != MessageScrollerFree {
 					t.Fatalf("wheel retained mode%v", s.Mode())
 				}
-				y := s.Scroll.Y
+				y := s.Scroll.Y()
 				r.Advance(time.Second)
 				r.Frame()
-				if math.Abs(float64(s.Scroll.Y-y)) > .5 || s.Scroll.Scrolling() {
-					t.Fatalf("wheel did not cancel y%v→%v moving%v", y, s.Scroll.Y, s.Scroll.Scrolling())
+				if math.Abs(float64(s.Scroll.Y()-y)) > .5 || s.Scroll.Scrolling() {
+					t.Fatalf("wheel did not cancel y%v→%v moving%v", y, s.Scroll.Y(), s.Scroll.Scrolling())
 				}
 			case "key":
-				s.Scroll.Handle.Focus()
+				s.viewport.Focus()
 				r.Frame()
 				r.Key(0, ui.KeyHome)
-				if s.Scroll.Y != 0 || s.Scroll.Scrolling() || s.Mode() != MessageScrollerFree {
-					t.Fatalf("Home y%v moving%v mode%v", s.Scroll.Y, s.Scroll.Scrolling(), s.Mode())
+				if s.Scroll.Y() != 0 || s.Scroll.Scrolling() || s.Mode() != MessageScrollerFree {
+					t.Fatalf("Home y%v moving%v mode%v", s.Scroll.Y(), s.Scroll.Scrolling(), s.Mode())
 				}
 			case "reduce":
 				r.SetPreferences(ui.Preferences{ReduceMotion: true})
-				if s.Scroll.Y != 2200 || s.Scroll.Scrolling() {
-					t.Fatalf("running reduce y%v moving%v", s.Scroll.Y, s.Scroll.Scrolling())
+				if s.Scroll.Y() != 2200 || s.Scroll.Scrolling() {
+					t.Fatalf("running reduce y%v moving%v", s.Scroll.Y(), s.Scroll.Scrolling())
 				}
 			case "reduce-with-new-command":
 				if !s.ScrollToMessage("message-3", MessageScrollerScrollOptions{Smooth: true}) {
 					t.Fatal("replacement target rejected")
 				}
 				r.SetPreferences(ui.Preferences{ReduceMotion: true})
-				if s.Scroll.Y != 240 || s.Scroll.Scrolling() {
-					t.Fatalf("reduced motion restored the superseded target: y=%v moving=%v", s.Scroll.Y, s.Scroll.Scrolling())
+				if s.Scroll.Y() != 240 || s.Scroll.Scrolling() {
+					t.Fatalf("reduced motion restored the superseded target: y=%v moving=%v", s.Scroll.Y(), s.Scroll.Scrolling())
 				}
 			case "hidden":
 				r.SetWindowHidden(true)
@@ -120,8 +118,8 @@ func TestMessageScrollerCompoundSmoothInputCancellationAndRunningReducedMotion(t
 				r.SetWindowHidden(false)
 				r.Frame()
 				r.Advance(time.Second)
-				if s.Scroll.Y != 2200 || s.Scroll.Scrolling() {
-					t.Fatalf("resume y%v moving%v", s.Scroll.Y, s.Scroll.Scrolling())
+				if s.Scroll.Y() != 2200 || s.Scroll.Scrolling() {
+					t.Fatalf("resume y%v moving%v", s.Scroll.Y(), s.Scroll.Scrolling())
 				}
 			}
 			scrollerIdle(t, r)
@@ -134,33 +132,35 @@ func TestMessageScrollerCompoundTouchReleasesTurnAnchor(t *testing.T) {
 	messages := scrollerRows(5)
 	messages[2].anchor = true
 	props := MessageScrollerProviderProps{AutoScroll: true, DefaultScrollPosition: MessageScrollerLastAnchor}
-	r := scrollerFixture(t, &transcript, &messages, &props)
-	start := transcript.Scroll.Y
+	r, publish := scrollerFixture(t, &transcript, &messages, &props)
+	start := transcript.Scroll.Y()
 	if start == 0 || transcript.Mode() != MessageScrollerAnchored {
 		t.Fatalf("fixture did not start at the turn anchor: y=%g mode=%v", start, transcript.Mode())
 	}
-	r.TouchDown(1, 100, 80)
-	r.FingerDown(100, 80)
+	r.Touch(1, ui.TouchBegan, ui.Point{X: 100, Y: 80})
+	r.FingerDown(ui.Point{X: 100, Y: 80})
 	if transcript.Mode() != MessageScrollerAnchored {
 		t.Fatal("landing a finger released the anchor before movement")
 	}
-	r.TouchMove(1, 100, 110)
+	r.Touch(1, ui.TouchMoved, ui.Point{X: 100, Y: 110})
 	if transcript.Mode() != MessageScrollerFree {
 		t.Fatalf("touch motion left the turn anchored: mode=%v", transcript.Mode())
 	}
-	r.FingerMove(100, 110)
-	r.TouchMove(1, 100, 145)
-	r.FingerMove(100, 145)
-	r.TouchUp(1, 100, 145)
-	r.FingerUp(100, 145)
-	read := transcript.Scroll.Y
+	r.FingerMove(ui.Point{X: 100, Y: 110})
+	r.Touch(1, ui.TouchMoved, ui.Point{X: 100, Y: 145})
+	r.FingerMove(ui.Point{X: 100, Y: 145})
+	r.Touch(1, ui.TouchEnded, ui.Point{X: 100, Y: 145})
+	r.FingerUp(ui.Point{X: 100, Y: 145})
+	read := transcript.Scroll.Y()
 	if read >= start {
 		t.Fatal("native finger scrolling did not move the viewport")
 	}
 	messages[len(messages)-1].height += 120
+	publish()
 	r.Frame()
-	if transcript.Mode() != MessageScrollerFree || transcript.Scroll.Y != read {
-		t.Fatalf("streamed content pulled the reader back toward the anchor: y=%g mode=%v", transcript.Scroll.Y, transcript.Mode())
+	r.Frame()
+	if transcript.Mode() != MessageScrollerFree || transcript.Scroll.Y() != read {
+		t.Fatalf("streamed content pulled the reader back toward the anchor: y=%g mode=%v", transcript.Scroll.Y(), transcript.Mode())
 	}
 	scrollerIdle(t, r)
 }
@@ -174,30 +174,17 @@ func TestMessageScrollerCompoundNestedScrollStopsOnlyTheTranscriptJump(t *testin
 func testMessageScrollerNestedScroll(t *testing.T, device string) {
 	t.Helper()
 	var transcript MessageScrollerState
-	var nested ui.ScrollState
-	notes := editor.State{Buffer: editor.NewBuffer(strings.Repeat("Attachment details\n", 100)), ReadOnly: true}
-	nestedY := func() float32 {
-		if device == "touch" {
-			return float32(notes.ScrollY())
-		}
-		return nested.Y
-	}
-	r := ui.NewTester(func(c *ui.Context) {
-		MessageScrollerWith(c, &transcript, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
-			MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
-				MessageScrollerContent(c, MessageScrollerContentProps{}, func(c *ui.Context) {
-					MessageScrollerItem(c, MessageScrollerItemProps{ID: "nested"}, func(c *ui.Context) {
-						if device == "touch" {
-							// This native editor takes scrolling in its input handler,
-							// before MyGo passes an event to the transcript.
-							editor.View(c, &notes).FillWidth().Height(520)
-							return
-						}
-						ui.Scroll(c).FillWidth().Height(520).TrackScroll(&nested).Role(ui.RoleRegion).Label("Attachment details").Children(func() {
-							ui.Box(c).Height(800).Shrink(0)
+	var nested ui.ScrollState = *ui.NewScrollState()
+	r := ui.NewTester(func() {
+		MessageScrollerWith(&transcript, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func() {
+			MessageScrollerViewport(&transcript, MessageScrollerViewportProps{}, func() {
+				MessageScrollerContent(&transcript, MessageScrollerContentProps{}, func() {
+					MessageScrollerItem(&transcript, MessageScrollerItemProps{ID: "nested"}, func() {
+						ui.ScrollView().Style(style.Width(style.Fill), style.Height(520)).TrackScroll(&nested).Role(ui.RoleRegion).Label("Attachment details").Children(func() {
+							ui.Box().Style(style.Height(800), style.NoShrink(true))
 						})
 					})
-					MessageScrollerItem(c, MessageScrollerItemProps{ID: "result"}, func(c *ui.Context) { ui.Text(c, "Result").Height(900) })
+					MessageScrollerItem(&transcript, MessageScrollerItemProps{ID: "result"}, func() { ui.Text("Result").Style(style.Height(900)) })
 				})
 			})
 		})
@@ -207,40 +194,42 @@ func testMessageScrollerNestedScroll(t *testing.T, device string) {
 	}
 	r.Frame()
 	r.Advance(45 * time.Millisecond)
-	y := transcript.Scroll.Y
+	y := transcript.Scroll.Y()
 	if !transcript.Scroll.Scrolling() || y <= 0 || y >= 250 {
 		t.Fatalf("expected a running jump over the nested viewport: y=%v moving=%v", y, transcript.Scroll.Scrolling())
 	}
 	if device == "touch" {
-		r.TouchDown(1, 80, 80)
-		r.FingerDown(80, 80)
-		y = transcript.Scroll.Y
-		r.TouchMove(1, 80, 50)
+		r.Touch(1, ui.TouchBegan, ui.Point{X: 80, Y: 80})
+		r.FingerDown(ui.Point{X: 80, Y: 80})
+		y = transcript.Scroll.Y()
+		r.Touch(1, ui.TouchMoved, ui.Point{X: 80, Y: 50})
 		if transcript.Mode() != MessageScrollerFree || transcript.Scroll.Scrolling() {
 			t.Fatalf("touch contact did not stop the jump before nested scrolling: mode=%v moving=%v", transcript.Mode(), transcript.Scroll.Scrolling())
 		}
-		r.FingerMove(80, 50)
-		r.TouchMove(1, 80, 10)
-		r.FingerMove(80, 10)
-		r.TouchUp(1, 80, 10)
-		r.FingerUp(80, 10)
+		r.FingerMove(ui.Point{X: 80, Y: 50})
+		r.Touch(1, ui.TouchMoved, ui.Point{X: 80, Y: 10})
+		r.FingerMove(ui.Point{X: 80, Y: 10})
+		// Hold before release so this measures the completed pan.
+		r.Advance(120 * time.Millisecond)
+		r.Touch(1, ui.TouchEnded, ui.Point{X: 80, Y: 10})
+		r.FingerUp(ui.Point{X: 80, Y: 10})
 	} else {
-		r.Scroll(80, 80, 0, 40)
+		r.Scroll(ui.Point{X: 80, Y: 80}, 0, 40)
 	}
-	if nestedY() != 40 || transcript.Mode() != MessageScrollerFree {
-		t.Fatalf("native %s did not reach nested content or release jump mode: child=%v mode=%v", device, nestedY(), transcript.Mode())
+	if nested.Y() != 40 || transcript.Mode() != MessageScrollerFree {
+		t.Fatalf("native %s did not reach nested content or release jump mode: child=%v mode=%v", device, nested.Y(), transcript.Mode())
 	}
 	r.Advance(time.Second)
-	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-y)) > .5 {
-		t.Fatalf("interrupted transcript kept gliding from %v to %v", y, transcript.Scroll.Y)
+	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y()-y)) > .5 {
+		t.Fatalf("interrupted transcript kept gliding from %v to %v", y, transcript.Scroll.Y())
 	}
 	if !transcript.ScrollToEnd(MessageScrollerScrollOptions{Smooth: true}) {
 		t.Fatal("a new jump was rejected after the interruption")
 	}
 	r.Frame()
 	r.Advance(2 * time.Second)
-	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y-transcript.Scroll.MaxY)) > .5 || nestedY() != 40 {
-		t.Fatalf("new jump failed to reach the end without moving the child: y=%v max=%v child=%v", transcript.Scroll.Y, transcript.Scroll.MaxY, nestedY())
+	if transcript.Scroll.Scrolling() || math.Abs(float64(transcript.Scroll.Y()-transcript.Scroll.MaxY())) > .5 || nested.Y() != 40 {
+		t.Fatalf("new jump failed to reach the end without moving the child: y=%v max=%v child=%v", transcript.Scroll.Y(), transcript.Scroll.MaxY(), nested.Y())
 	}
 	scrollerIdle(t, r)
 }
@@ -248,55 +237,53 @@ func testMessageScrollerNestedScroll(t *testing.T, device string) {
 func TestMessageScrollerCompoundEditorSelectionIMEAndKeyedReorder(t *testing.T) {
 	var s MessageScrollerState
 	zero := float32(0)
-	ids := []string{"one", "two", "three"}
-	text := "original"
-	focused := false
-	selectionStart, selectionEnd := 0, 0
-	var editor ui.Handle
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		MessageScrollerWith(c, &s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func(c *ui.Context) {
-			MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
-				MessageScrollerContent(c, MessageScrollerContentProps{Gap: &zero}, func(c *ui.Context) {
-					for _, id := range ids {
-						MessageScrollerItem(c, MessageScrollerItemProps{ID: id}, func(c *ui.Context) {
+	ids := ui.NewSignalFunc([]string{"one", "two", "three"}, slices.Equal)
+	text := ui.NewSignal("original")
+	var selectionScope ui.Element
+	var editor ui.Element
+	r := ui.NewTesterWith(func() {
+		MessageScrollerWith(&s, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart}, func() {
+			MessageScrollerViewport(&s, MessageScrollerViewportProps{}, func() {
+				MessageScrollerContent(&s, MessageScrollerContentProps{Gap: &zero}, func() {
+					ui.For(ids, func(id string) string { return id }, func(id string) {
+						MessageScrollerItem(&s, MessageScrollerItemProps{ID: id}, func() {
 							if id == "two" {
-								ui.TextInput(c, &text).Label("Message editor").Bind(&editor).Height(50)
+								ui.TextInput(text).Label("Message editor").Ref(&editor).Style(style.Height(50))
 							} else {
-								text := ui.Text(c, id).Selectable().Height(50)
+								row := ui.Column().Selectable().Children(func() { ui.Text(id).Style(style.Height(50)) })
 								if id == "one" {
-									selectionStart, selectionEnd = text.TextSelection()
+									selectionScope = row
 								}
 							}
 						})
-					}
+					})
 				})
 			})
 		})
-		focused = editor.Focused(c)
-	}, 320, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Message editor"); err != nil {
 		t.Fatal(err)
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Compose("中文", 2)
-	ids = []string{"three", "two", "one"}
+	ids.Set([]string{"three", "two", "one"})
 	r.Frame()
-	if !focused {
+	if !editor.Focused() {
 		t.Fatal("stable message lost native editor focus")
 	}
 	r.Type("替换")
-	if text != "替换" {
-		t.Fatalf("keyed native selection/IME lost: %q", text)
+	if text.Get() != "替换" {
+		t.Fatalf("keyed native selection/IME lost: %q", text.Get())
 	}
 	if err := r.Click("one"); err != nil {
 		t.Fatal(err)
 	}
 	row, _ := r.Find("one")
-	r.Press(row.X+2, row.Y+20)
-	r.Move(row.X+30, row.Y+20)
-	r.Release(row.X+30, row.Y+20)
-	if selectionEnd <= selectionStart {
-		t.Fatalf("native message text selection absent %d:%d", selectionStart, selectionEnd)
+	r.Press(ui.Point{X: row.X + 2, Y: row.Y + 8}, 0)
+	r.MoveTo(ui.Point{X: row.X + 30, Y: row.Y + 8})
+	r.Release(ui.Point{X: row.X + 30, Y: row.Y + 8})
+	if parts := selectionScope.SelectedTexts(); len(parts) == 0 || parts[0].End <= parts[0].Start {
+		t.Fatalf("native message text selection absent %+v", parts)
 	}
 	scrollerIdle(t, r)
 }

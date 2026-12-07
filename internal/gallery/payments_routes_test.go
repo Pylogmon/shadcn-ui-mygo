@@ -6,13 +6,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func revealPreviewPart(t *testing.T, r *ui.Tester, region string, role ui.Role, label string) ui.AccessInfo {
+func revealPreviewPart(t *testing.T, r *ui.Tester, region string, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	for range 12 {
 		var part ui.AccessInfo
 		var found bool
-		if role == ui.RoleAuto {
-			part, found = r.Access(label)
+		if role == ui.RoleNone {
+			part, found = r.AccessNamed(label)
 		} else {
 			part, found = r.AccessByRole(role, label)
 		}
@@ -37,7 +37,7 @@ func previewPartVisible(target, viewport ui.Rect) bool {
 
 func scrollPreviewToward(r *ui.Tester, target, viewport ui.Rect) {
 	delta := target.Y + target.H/2 - viewport.Y - viewport.H/2
-	r.Scroll(viewport.X+viewport.W-12, viewport.Y+viewport.H/2, 0, delta)
+	r.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, delta)
 }
 
 func TestCreatorPaymentsSearchEditingAndPageReturn(t *testing.T) {
@@ -50,17 +50,17 @@ func TestCreatorPaymentsSearchEditingAndPageReturn(t *testing.T) {
 	r.Type("Payments")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if s.Page != "display" || s.Command || !r.HasText("Recent invoices") || !r.HasText("Table composition") {
+	if s.Page != "display" || signalField(&s.Command).Peek() || !r.HasText("Recent invoices") || !r.HasText("Table composition") {
 		t.Fatal("Payments search did not reach the composed Data page with its existing examples")
 	}
 	a := revealPreviewPart(t, r, "Data & display", ui.RoleTextField, "Filter payment emails")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Type("abe45")
 	r.Frame()
-	if s.payments.table.Query != "abe45" || !r.Focused("Filter payment emails") || !r.HasText("abe45@example.com") || s.payments.popupError != "" {
+	if signalField(&s.payments.table.Query).Peek() != "abe45" || !r.Focused("Filter payment emails") || !r.HasText("abe45@example.com") || s.payments.popupError != "" {
 		t.Fatal("the narrow Data page did not bind the real email filter to Payments")
 	}
-	s.Page = "navigation"
+	s.selectPreview("navigation")
 	r.Frame()
 	r.Key(ui.Cmd, ui.KeyK)
 	r.Frame()
@@ -68,7 +68,7 @@ func TestCreatorPaymentsSearchEditingAndPageReturn(t *testing.T) {
 	r.Type("Payment")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if s.Page != "display" || s.Command || s.payments.table.Query != "abe45" || s.Table.Query != "" {
+	if s.Page != "display" || signalField(&s.Command).Peek() || signalField(&s.payments.table.Query).Peek() != "abe45" || signalField(&s.Table.Query).Peek() != "" {
 		t.Fatal("Payments page return lost its filter or changed the independent invoice model")
 	}
 	if revealPreviewPart(t, r, "Data & display", ui.RoleTextField, "Filter payment emails").Value != "abe45" {

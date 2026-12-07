@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -15,33 +16,34 @@ import (
 
 func TestTableStaticStyleHooksConfigureLiveNativeRowsAndCells(t *testing.T) {
 	builds, rows, cells := 0, 0, 0
-	background := ui.RGB(20, 55, 100)
-	foreground := ui.RGB(230, 40, 30)
-	r := ui.NewTesterWith(func(c *ui.Context) {
+	background := s.RGB(20, 55, 100)
+	foreground := s.RGB(230, 40, 30)
+	r := ui.NewTesterWith(func() {
 		builds++
-		theme.Apply(c)
-		TableWith(c, TableOptions{Label: "Styled"}, TableBody(TableRow(TableRowProps{Key: "value", Style: func(row ui.Element) {
+		theme.Apply()
+		TableWith(TableOptions{Label: "Styled"}, TableBody(TableRow(TableRowProps{Key: "value", Style: func(row ui.Element) {
 			rows++
 			if !row.Valid() {
 				t.Fatal("row style received an expired frame element")
 			}
-			row.Height(56).Background(background)
+			row.Style(s.Height(56), s.Background(background))
 		}}, TableCell("Value", TableCellProps{Style: func(cell ui.Element) {
 			cells++
-			cell.Label("Styled value").Description("Native cell description").FontSize(18).TextColor(foreground)
+			cell.Label("Styled value").Description("Native cell description").Style(s.FontSize(18), s.TextColor(foreground))
 		}}))))
-	}, 300, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 300, 180, ui.TesterOptions{ReduceMotion: true})
 	cell := tableAccess(t, r, ui.RoleCell, "Styled value")
 	if cell.Bounds.H != 56 || cell.Description != "Native cell description" || rows != builds || cells != builds {
 		t.Fatalf("live styling did not reach native geometry/metadata or ran outside its build: cell=%+v callbacks=%d/%d builds=%d", cell, rows, cells, builds)
 	}
-	if pixel := r.Image().RGBAAt(2, 25); pixel != (color.RGBA{20, 55, 100, 255}) {
+	image := r.Image()
+	if pixel := image.RGBAAt(2, 25); pixel != (color.RGBA{20, 55, 100, 255}) {
 		t.Fatalf("row style did not override the actual source background: %v", pixel)
 	}
 	colored := 0
 	for y := 0; y < 56; y++ {
 		for x := 0; x < 100; x++ {
-			pixel := r.Image().RGBAAt(x, y)
+			pixel := image.RGBAAt(x, y)
 			if pixel.R > 100 && int(pixel.R) > int(pixel.B)*2 {
 				colored++
 			}
@@ -53,9 +55,9 @@ func TestTableStaticStyleHooksConfigureLiveNativeRowsAndCells(t *testing.T) {
 }
 
 func TestTableCompatibleCaptionUsesSourceMargin(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Table(c, TableProps{Columns: []ui.TableColumn{{Title: "Invoice"}}, Rows: [][]string{{"INV001"}}, Caption: "Recent invoices"})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Table(TableProps{Columns: []ui.TableColumn{{Title: "Invoice"}}, Rows: [][]string{{"INV001"}}, Caption: "Recent invoices"})
 	}, 480, 300)
 	caption, ok := r.Find("Recent invoices")
 	if !ok {
@@ -73,7 +75,7 @@ func TestTableCompatibleCaptionUsesSourceMargin(t *testing.T) {
 	}
 }
 
-func tableAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func tableAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, name)
 	if !ok {
@@ -84,17 +86,17 @@ func tableAccess(t *testing.T, r *ui.Tester, role ui.Role, name string) ui.Acces
 
 type tableTestLayout map[string]*layouttest.BoundsProbe
 
-func (layout tableTestLayout) bind(c *ui.Context, name string, e ui.Element) {
+func (layout tableTestLayout) bind(name string, e ui.Element) {
 	probe := layout[name]
 	if probe == nil {
 		probe = new(layouttest.BoundsProbe)
 		layout[name] = probe
 	}
-	probe.Bind(c, e)
+	probe.Bind(e)
 }
 
-func (layout tableTestLayout) track(c *ui.Context, name string) func(ui.Element) {
-	return func(e ui.Element) { layout.bind(c, name, e) }
+func (layout tableTestLayout) track(name string) func(ui.Element) {
+	return func(e ui.Element) { layout.bind(name, e) }
 }
 
 func (layout tableTestLayout) bounds(name string) ui.Rect {
@@ -105,9 +107,9 @@ func (layout tableTestLayout) bounds(name string) ui.Rect {
 }
 
 func TestTableStaticCompoundSectionsShareColumnsAndFooterSpan(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Label: "Invoices", Columns: []TableColumn{{Key: "invoice", Width: 100}, {Key: "status"}, {Key: "amount", Align: ui.End}}},
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{Label: "Invoices", Columns: []TableColumn{{Key: "invoice", Width: 100}, {Key: "status"}, {Key: "amount", Align: s.End}}},
 			TableCaption("Recent invoices"),
 			TableHeader(TableRow(TableRowProps{Key: "head"}, TableHead("Invoice"), TableHead("Status"), TableHead("Amount"))),
 			TableBody(TableRow(TableRowProps{Key: "one"}, TableRowHead("INV001"), TableCell("Paid"), TableCell("$250.00"))),
@@ -147,18 +149,20 @@ func TestTableStaticCaptionReservesOnlyItsUnbreakableWidth(t *testing.T) {
 			const large = "InvoiceMeasurementReferenceIdentifier"
 			const wrapper = "The last invoice is awaiting a reply from the account owner."
 			const viewportWidth = 150
-			caption := large
-			var scroll ui.ScrollState
+			caption := ui.NewSignal(large)
+			var scroll ui.ScrollState = *ui.NewScrollState()
 			var intrinsic float32
 			layout := make(tableTestLayout)
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				intrinsic, _ = c.MeasureText(0, ui.Span{Text: large, Size: 14})
-				TableWith(c, TableOptions{Label: "Invoices", Scroll: &scroll},
-					TableBody(TableRow(TableRowProps{}, TableCell("One", TableCellProps{Style: layout.track(c, "One")}), TableCell("Two", TableCellProps{Style: layout.track(c, "Two")}))),
-					TableCaption(caption),
-				)
-			}, viewportWidth, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r := ui.NewTesterWith(func() {
+				theme.Apply()
+				intrinsic = ui.ShapeText(large, s.FontSize(14), 0).Width
+				TableWith(TableOptions{Label: "Invoices", Scroll: &scroll, SectionsSource: func() []TableSection {
+					return []TableSection{
+						TableBody(TableRow(TableRowProps{}, TableCell("One", TableCellProps{Style: layout.track("One")}), TableCell("Two", TableCellProps{Style: layout.track("Two")}))),
+						TableCaption(caption.Get()),
+					}
+				}})
+			}, viewportWidth, 200, ui.TesterOptions{ReduceMotion: true})
 			r.SetDirection(direction)
 			captionBounds, ok := r.Find(large)
 			if !ok {
@@ -175,16 +179,16 @@ func TestTableStaticCaptionReservesOnlyItsUnbreakableWidth(t *testing.T) {
 			}
 			table := tableAccess(t, r, ui.RoleTable, "Invoices")
 			first, second := layout.bounds("One"), layout.bounds("Two")
-			if table.Bounds.W != viewportWidth || math.Abs(float64(scroll.MaxX-(intrinsic-viewportWidth))) > .1 ||
+			if table.Bounds.W != viewportWidth || math.Abs(float64(scroll.MaxX()-(intrinsic-viewportWidth))) > .1 ||
 				math.Abs(float64(first.W+second.W-intrinsic)) > .1 || captionBounds.H > 22 {
-				t.Errorf("unbreakable caption did not widen the table: caption=%+v table=%+v reach=%v intrinsic=%v", captionBounds, table.Bounds, scroll.MaxX, intrinsic)
+				t.Errorf("unbreakable caption did not widen the table: caption=%+v table=%+v reach=%v intrinsic=%v", captionBounds, table.Bounds, scroll.MaxX(), intrinsic)
 			}
-			scroll.X = scroll.MaxX
+			scroll.ScrollTo(scroll.MaxX(), scroll.Y())
 			r.Frame()
-			caption = wrapper
-			r.Frame()
+			caption.Set(wrapper)
+			r.Advance(48 * time.Millisecond)
 			wrapped, ok := r.Find(wrapper)
-			if table := tableAccess(t, r, ui.RoleTable, "Invoices"); !ok || wrapped.H <= 22 || table.Bounds.W != viewportWidth || scroll.X != 0 || scroll.MaxX != 0 {
+			if table := tableAccess(t, r, ui.RoleTable, "Invoices"); !ok || wrapped.H <= 22 || table.Bounds.W != viewportWidth || scroll.X() != 0 || scroll.MaxX() != 0 {
 				t.Errorf("ordinary caption should wrap in the viewport: caption=%+v table=%+v scroll=%+v", wrapped, table.Bounds, scroll)
 			}
 		})
@@ -194,26 +198,27 @@ func TestTableStaticCaptionReservesOnlyItsUnbreakableWidth(t *testing.T) {
 func TestTableStaticRowSpanReservesColumnsAndPreservesNativeControls(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			contentHeight := float32(124)
-			value := "draft"
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				TableWith(c, TableOptions{Label: "Schedules"},
+			contentHeight := ui.NewSignal(float32(124))
+			value := ui.NewSignal("draft")
+			r := ui.NewTester(func() {
+				theme.Apply()
+				TableWith(TableOptions{Label: "Schedules"},
 					TableHeader(TableRow(TableRowProps{}, TableHead("Team"), TableHead("Morning"), TableHead("Afternoon"))),
 					TableBody(
 						TableRow(TableRowProps{Key: "monday"},
 							TableRowHead("", TableCellProps{Key: "team", RowSpan: 2, Style: func(cell ui.Element) { cell.Label("Team A") },
-								Content: func(c *ui.Context) {
-									ui.Column(c).Width(110).Height(contentHeight).Justify(ui.End).Children(func() {
-										ui.TextInput(c, &value).FillWidth().Label("Team name")
+								Content: func() {
+									ui.Column().Style(s.Width(110), s.Height(contentHeight), s.Justify(s.End)).Children(func() {
+										ui.TextInput(value).Style(s.Width(s.Fill)).Label("Team name")
 									})
 								}}), TableCell("Monday morning"), TableCell("Monday afternoon")),
 						TableRow(TableRowProps{Key: "tuesday", Selected: true}, TableCell("Tuesday", TableCellProps{ColSpan: 2}))),
 					TableFooter(TableRow(TableRowProps{}, TableCell("Total", TableCellProps{ColSpan: 3}))),
 				)
-				ui.Button(c, "After table")
+				ui.Button("After table")
 			}, 540, 400)
 			r.SetDirection(direction)
+			r.Advance(64 * time.Millisecond)
 			team := tableAccess(t, r, ui.RoleRowHeader, "Team A")
 			monday := tableAccess(t, r, ui.RoleCell, "Monday morning")
 			tuesday := tableAccess(t, r, ui.RoleCell, "Tuesday")
@@ -223,7 +228,7 @@ func TestTableStaticRowSpanReservesColumnsAndPreservesNativeControls(t *testing.
 				tuesday.RowIndex != 3 || tuesday.ColumnIndex != 2 || tuesday.ColumnSpan != 2 || total.ColumnIndex != 1 {
 				t.Fatalf("unexpected table coordinates or spans: table=%+v team=%+v Tuesday=%+v Total=%+v", table, team, tuesday, total)
 			}
-			if team.Bounds.H < contentHeight || math.Abs(float64(team.Bounds.Y+team.Bounds.H-tuesday.Bounds.Y-tuesday.Bounds.H)) > .25 ||
+			if team.Bounds.H < contentHeight.Peek() || math.Abs(float64(team.Bounds.Y+team.Bounds.H-tuesday.Bounds.Y-tuesday.Bounds.H)) > .25 ||
 				math.Abs(float64(monday.Bounds.Y+monday.Bounds.H-tuesday.Bounds.Y)) > .25 {
 				t.Fatalf("row heights did not cover the spanning cell: team=%v Monday=%v Tuesday=%v", team.Bounds, monday.Bounds, tuesday.Bounds)
 			}
@@ -235,23 +240,23 @@ func TestTableStaticRowSpanReservesColumnsAndPreservesNativeControls(t *testing.
 			if field.Y+field.H/2 <= tuesday.Bounds.Y {
 				t.Fatalf("test editor never reached the next row: field=%v Tuesday=%v", field, tuesday.Bounds)
 			}
-			r.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+			r.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 			if !r.Focused("Team name") {
 				t.Fatal("the next row intercepted a click in the spanning cell")
 			}
 			r.Key(ui.Cmd, ui.KeyA)
-			contentHeight = 44
-			r.Frame()
+			contentHeight.Set(44)
+			r.Advance(64 * time.Millisecond)
 			r.Type("updated")
-			if value != "updated" || !r.Focused("Team name") || tableAccess(t, r, ui.RoleRowHeader, "Team A").Bounds.H >= team.Bounds.H {
-				t.Fatalf("shrinking spanning content lost selection, focus or row reflow: value=%q", value)
+			if value.Get() != "updated" || !r.Focused("Team name") || tableAccess(t, r, ui.RoleRowHeader, "Team A").Bounds.H >= team.Bounds.H {
+				t.Fatalf("shrinking spanning content lost selection, focus or row reflow: value=%q", value.Get())
 			}
 			r.Key(0, ui.KeyTab)
 			if !r.Focused("After table") {
 				t.Fatal("the spanning control changed the table's Tab exit")
 			}
 			r.Advance(time.Second)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("settled spans kept the table drawing")
 			}
 		})
@@ -259,9 +264,9 @@ func TestTableStaticRowSpanReservesColumnsAndPreservesNativeControls(t *testing.
 }
 
 func TestTableStaticCombinedSpanFindsAFreeColumnRun(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Label: "Combined spans"},
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{Label: "Combined spans"},
 			TableHeader(
 				TableRow(TableRowProps{}, TableHead("Name"), TableHead("Availability", TableCellProps{ColSpan: 2, RowSpan: 8})),
 				TableRow(TableRowProps{}, TableHead("Follow-up", TableCellProps{ColSpan: 2})),
@@ -282,37 +287,43 @@ func TestTableStaticCombinedSpanFindsAFreeColumnRun(t *testing.T) {
 func TestTableStaticSpanRedistributesWidthAroundCappedColumns(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			var scroll ui.ScrollState
+			var scroll ui.ScrollState = *ui.NewScrollState()
 			layout := make(tableTestLayout)
-			wideFirst, allCapped := true, false
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				columns := []TableColumn{{Width: 54, MaxWidth: 54}, {MaxWidth: 100}, {}}
-				if allCapped {
-					columns[2].MaxWidth = 70
-				}
-				wide := TableRow(TableRowProps{Key: "wide"}, TableCell("", TableCellProps{ColSpan: 3,
-					Style: layout.track(c, "Wide cell"),
-					Content: func(c *ui.Context) {
-						layout.bind(c, "Wide action", ui.Button(c, "Wide action").Width(270).Shrink(0))
-					},
-				}))
-				regular := TableRow(TableRowProps{Key: "regular"}, TableCell("A", TableCellProps{Style: layout.track(c, "A")}), TableCell("B", TableCellProps{
-					Style:   layout.track(c, "Middle cell"),
-					Content: func(c *ui.Context) { ui.Box(c).Width(110).Shrink(0) },
-				}), TableCell("Last cell", TableCellProps{Style: layout.track(c, "Last cell")}))
-				rows := []TableRowProps{wide, regular}
-				if !wideFirst {
-					rows[0], rows[1] = rows[1], rows[0]
-				}
-				TableWith(c, TableOptions{Columns: columns, Scroll: &scroll}, TableBody(rows...))
+			wideFirst, allCapped := ui.NewSignal(true), ui.NewSignal(false)
+			r := ui.NewTester(func() {
+				theme.Apply()
+				options := TableOptions{Scroll: &scroll, ColumnsSource: func() []TableColumn {
+					columns := []TableColumn{{Width: 54, MaxWidth: 54}, {MaxWidth: 100}, {}}
+					if allCapped.Get() {
+						columns[2].MaxWidth = 70
+					}
+					return columns
+				}, SectionsSource: func() []TableSection {
+					wide := TableRow(TableRowProps{Key: "wide"}, TableCell("", TableCellProps{ColSpan: 3,
+						Style: layout.track("Wide cell"),
+						Content: func() {
+							layout.bind("Wide action", ui.Button("Wide action").Style(s.Width(270), s.NoShrink(true)))
+						},
+					}))
+					regular := TableRow(TableRowProps{Key: "regular"}, TableCell("A", TableCellProps{Style: layout.track("A")}), TableCell("B", TableCellProps{
+						Style:   layout.track("Middle cell"),
+						Content: func() { ui.Box().Style(s.Width(110), s.NoShrink(true)) },
+					}), TableCell("Last cell", TableCellProps{Style: layout.track("Last cell")}))
+					rows := []TableRowProps{wide, regular}
+					if !wideFirst.Get() {
+						rows[0], rows[1] = rows[1], rows[0]
+					}
+					return []TableSection{TableBody(rows...)}
+				}}
+				TableWith(options)
 			}, 214, 200)
 			r.SetDirection(direction)
+			r.Advance(64 * time.Millisecond)
 			assertWidth := func(expected float32) {
 				t.Helper()
 				wide := layout.bounds("Wide cell")
-				if math.Abs(float64(wide.W-expected)) > .5 || math.Abs(float64(scroll.MaxX-(expected-214))) > .5 {
-					t.Fatalf("width=%v scroll reach=%v, want %v and %v", wide.W, scroll.MaxX, expected, expected-214)
+				if math.Abs(float64(wide.W-expected)) > .5 || math.Abs(float64(scroll.MaxX()-(expected-214))) > .5 {
+					t.Fatalf("width=%v scroll reach=%v, want %v and %v", wide.W, scroll.MaxX(), expected, expected-214)
 				}
 				for label, width := range map[string]float32{"A": 54, "Middle cell": 100, "Last cell": expected - 154} {
 					if cell := layout.bounds(label); math.Abs(float64(cell.W-width)) > .5 {
@@ -321,21 +332,21 @@ func TestTableStaticSpanRedistributesWidthAroundCappedColumns(t *testing.T) {
 				}
 			}
 			assertWidth(286)
-			wideFirst = false
-			r.Frame()
+			wideFirst.Set(false)
+			r.Advance(48 * time.Millisecond)
 			assertWidth(286)
 			before := layout.bounds("Wide action")
-			scroll.X = scroll.MaxX
+			scroll.ScrollTo(scroll.MaxX(), scroll.Y())
 			r.Frame()
 			after := layout.bounds("Wide action")
 			if math.Abs(math.Abs(float64(after.X-before.X))-72) > .5 {
 				t.Fatalf("horizontal scroll did not expose the other end of the action: before=%v after=%v", before, after)
 			}
-			allCapped = true
-			r.Frame()
+			allCapped.Set(true)
+			r.Advance(48 * time.Millisecond)
 			assertWidth(224)
-			if math.Abs(float64(scroll.X-10)) > .5 {
-				t.Fatalf("scroll position was not clamped after the columns narrowed: x=%v", scroll.X)
+			if math.Abs(float64(scroll.X()-10)) > .5 {
+				t.Fatalf("scroll position was not clamped after the columns narrowed: x=%v", scroll.X())
 			}
 		})
 	}
@@ -344,34 +355,40 @@ func TestTableStaticSpanRedistributesWidthAroundCappedColumns(t *testing.T) {
 func TestTableStaticSpansGrowColumnsInProportionToTheirMeasuredWidths(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			var scroll ui.ScrollState
+			var scroll ui.ScrollState = *ui.NewScrollState()
 			layout := make(tableTestLayout)
-			overlap, reversed, capped := false, false, false
-			cell := func(c *ui.Context, label string, width float32, span int) TableCellProps {
+			overlap, reversed, capped := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+			cell := func(label string, width float32, span int) TableCellProps {
 				return TableCell("", TableCellProps{ColSpan: span,
-					Style:   layout.track(c, label),
-					Content: func(c *ui.Context) { ui.Box(c).Size(width-16, 12).Shrink(0) },
+					Style:   layout.track(label),
+					Content: func() { ui.Box().Style(s.Width(width-16), s.Height(12), s.NoShrink(true)) },
 				})
 			}
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				columns := make([]TableColumn, 3)
-				if capped {
-					columns[0].MaxWidth = 48
-				}
-				regular := TableRow(TableRowProps{Key: "regular"}, cell(c, "First", 40, 1), cell(c, "Middle", 80, 1), cell(c, "Last", 40, 1))
-				left := TableRow(TableRowProps{Key: "left"}, cell(c, "First and middle", 160, 2), cell(c, "Last copy", 40, 1))
-				right := TableRow(TableRowProps{Key: "right"}, cell(c, "First copy", 40, 1), cell(c, "Middle and last", 160, 2))
-				rows := []TableRowProps{regular, left}
-				if overlap {
-					rows = append(rows, right)
-					if reversed {
-						rows[1], rows[2] = rows[2], rows[1]
+			r := ui.NewTester(func() {
+				theme.Apply()
+				options := TableOptions{Scroll: &scroll, ColumnsSource: func() []TableColumn {
+					columns := make([]TableColumn, 3)
+					if capped.Get() {
+						columns[0].MaxWidth = 48
 					}
-				}
-				TableWith(c, TableOptions{Columns: columns, Scroll: &scroll}, TableBody(rows...))
+					return columns
+				}, SectionsSource: func() []TableSection {
+					regular := TableRow(TableRowProps{Key: "regular"}, cell("First", 40, 1), cell("Middle", 80, 1), cell("Last", 40, 1))
+					left := TableRow(TableRowProps{Key: "left"}, cell("First and middle", 160, 2), cell("Last copy", 40, 1))
+					right := TableRow(TableRowProps{Key: "right"}, cell("First copy", 40, 1), cell("Middle and last", 160, 2))
+					rows := []TableRowProps{regular, left}
+					if overlap.Get() {
+						rows = append(rows, right)
+						if reversed.Get() {
+							rows[1], rows[2] = rows[2], rows[1]
+						}
+					}
+					return []TableSection{TableBody(rows...)}
+				}}
+				TableWith(options)
 			}, 178, 200)
 			r.SetDirection(direction)
+			r.Advance(64 * time.Millisecond)
 			check := func(want ...float32) {
 				t.Helper()
 				var total float32
@@ -382,19 +399,20 @@ func TestTableStaticSpansGrowColumnsInProportionToTheirMeasuredWidths(t *testing
 					}
 					total += want[i]
 				}
-				if math.Abs(float64(scroll.MaxX-(total-178))) > .1 {
-					t.Errorf("horizontal reach=%v, want %v", scroll.MaxX, total-178)
+				if math.Abs(float64(scroll.MaxX()-(total-178))) > .1 {
+					t.Errorf("horizontal reach=%v, want %v", scroll.MaxX(), total-178)
 				}
 			}
 			check(160.0/3, 320.0/3, 40)
-			overlap = true
-			r.Frame()
+			overlap.Set(true)
+			r.Advance(48 * time.Millisecond)
 			check(160.0/3, 1280.0/11, 480.0/11)
-			reversed = true
-			r.Frame()
+			reversed.Set(true)
+			r.Advance(48 * time.Millisecond)
 			check(160.0/3, 1280.0/11, 480.0/11)
-			overlap, capped = false, true
-			r.Frame()
+			overlap.Set(false)
+			capped.Set(true)
+			r.Advance(48 * time.Millisecond)
 			check(48, 112, 40)
 		})
 	}
@@ -403,53 +421,60 @@ func TestTableStaticSpansGrowColumnsInProportionToTheirMeasuredWidths(t *testing
 func TestTableStaticTracksMeasureStyledCellPadding(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			var scroll ui.ScrollState
+			var scroll ui.ScrollState = *ui.NewScrollState()
 			layout := make(tableTestLayout)
-			left, right := float32(44), float32(28)
-			showAction, span := true, 1
+			padding := ui.NewSignal([2]float32{44, 28})
+			showAction, span := ui.NewSignal(true), ui.NewSignal(1)
 			clicks := 0
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				TableWith(c, TableOptions{Label: "Padded table", Scroll: &scroll}, TableBody(TableRow(TableRowProps{},
-					TableCell("", TableCellProps{
-						ColSpan: span,
-						Style: func(cell ui.Element) {
-							layout.bind(c, "Action cell", cell.Label("Action cell").Padding(8, right, 8, left))
-						},
-						Content: func(c *ui.Context) {
-							if showAction {
-								layout.bind(c, "Open", ui.Button(c, "Open").Width(100).Shrink(0).OnClick(func() { clicks++ }))
-							}
-						},
-					}),
-					TableCell("", TableCellProps{
-						Style:   layout.track(c, "Adjacent cell"),
-						Content: func(c *ui.Context) { ui.Box(c).Size(36, 10) },
-					}),
-				)))
-			}, 160, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			r := ui.NewTesterWith(func() {
+				theme.Apply()
+				TableWith(TableOptions{Label: "Padded table", Scroll: &scroll, SectionsSource: func() []TableSection {
+					return []TableSection{TableBody(TableRow(TableRowProps{},
+						TableCell("", TableCellProps{
+							ColSpan: span.Get(),
+							Style: func(cell ui.Element) {
+								layout.bind("Action cell", cell.Label("Action cell").Style(s.Padding(func() s.Edges { leftRight := padding.Get(); return s.Pad(8, leftRight[1], 8, leftRight[0]) })))
+							},
+							Content: func() {
+								ui.Show(showAction, func() {
+									layout.bind("Open", ui.Button("Open").Style(s.Width(100), s.NoShrink(true)).OnClick(func() { clicks++ }))
+								})
+							},
+						}),
+						TableCell("", TableCellProps{
+							Style:   layout.track("Adjacent cell"),
+							Content: func() { ui.Box().Style(s.Width(36), s.Height(10)) },
+						}),
+					))}
+				}})
+			}, 160, 180, ui.TesterOptions{ReduceMotion: true})
 			r.SetDirection(direction)
+			r.Advance(64 * time.Millisecond)
 			check := func(width, reach float32) {
 				t.Helper()
+				leftRight := padding.Peek()
+				left, right := leftRight[0], leftRight[1]
 				cell, other, button := layout.bounds("Action cell"), layout.bounds("Adjacent cell"), layout.bounds("Open")
-				if cell.W != width || other.W != 52 || scroll.MaxX != reach ||
+				if cell.W != width || other.W != 52 || scroll.MaxX() != reach ||
 					button.X-cell.X != left || cell.X+cell.W-button.X-button.W != right {
-					t.Errorf("styled padding did not size the shared track: direction=%v cell=%+v button=%+v other=%+v reach=%v", direction, cell, button, other, scroll.MaxX)
+					t.Errorf("styled padding did not size the shared track: direction=%v cell=%+v button=%+v other=%+v reach=%v", direction, cell, button, other, scroll.MaxX())
 				}
 			}
 			check(172, 64)
-			left, right = 12, 10
-			r.Frame()
+			padding.Set([2]float32{12, 10})
+			r.Advance(48 * time.Millisecond)
 			check(122, 14)
 			if err := r.Click("Open"); err != nil || clicks != 1 {
 				t.Fatalf("native action was not usable after changing the padding: clicks=%d error=%v", clicks, err)
 			}
-			showAction, span = false, 2
-			left, right = 44, 28
-			r.SetSize(80, 180)
+			showAction.Set(false)
+			span.Set(2)
+			padding.Set([2]float32{44, 28})
+			r.Resize(80, 180)
+			r.Advance(48 * time.Millisecond)
 			cell := tableAccess(t, r, ui.RoleCell, "Action cell")
-			if cell.ColumnSpan != 2 || layout.bounds("Action cell").W != 72 || scroll.MaxX != 44 {
-				t.Errorf("an empty spanning cell lost its padding width: width=%v span=%d reach=%v", cell.Bounds.W, cell.ColumnSpan, scroll.MaxX)
+			if cell.ColumnSpan != 2 || layout.bounds("Action cell").W != 72 || scroll.MaxX() != 44 {
+				t.Errorf("an empty spanning cell lost its padding width: width=%v span=%d reach=%v", cell.Bounds.W, cell.ColumnSpan, scroll.MaxX())
 			}
 		})
 	}
@@ -463,9 +488,9 @@ func TestTableStaticSelectedExpandedAndLastBorderPixels(t *testing.T) {
 				tokens = theme.Dark()
 			}
 			expanded, collapsed := true, false
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					TableWith(c, TableOptions{Label: "States"}, TableBody(
+			r := ui.NewTester(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					TableWith(TableOptions{Label: "States"}, TableBody(
 						TableRow(TableRowProps{Key: "selected", Selected: true}, TableCell("Selected")),
 						TableRow(TableRowProps{Key: "expanded", Expanded: &expanded}, TableCell("Expanded")),
 						TableRow(TableRowProps{Key: "collapsed", Expanded: &collapsed}, TableCell("Collapsed")),
@@ -499,21 +524,21 @@ func TestTableStaticSelectedExpandedAndLastBorderPixels(t *testing.T) {
 
 func TestTableStaticCustomNativeControlsKeepIdentityAcrossRowInsertion(t *testing.T) {
 	rows := []string{"one", "two"}
-	values := map[string]*string{"one": new(string), "two": new(string), "before": new(string)}
+	values := map[string]*ui.Signal[string]{"one": ui.NewSignal(""), "two": ui.NewSignal(""), "before": ui.NewSignal("")}
 	clicked := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
+	r := ui.NewTester(func() {
+		theme.Apply()
 		body := make([]TableRowProps, 0, len(rows))
 		for _, id := range rows {
-			body = append(body, TableRow(TableRowProps{Key: id}, TableCell(id), TableCell("", TableCellProps{Key: "editor", Content: func(child *ui.Context) {
-				control.Input(child, values[id], control.InputProps{Label: "Edit " + id}).Width(120)
-			}}), TableCell("", TableCellProps{Content: func(child *ui.Context) {
-				if control.Button(child, "Save "+id, control.ButtonProps{Size: control.Small}).Clicked() {
+			body = append(body, TableRow(TableRowProps{Key: id}, TableCell(id), TableCell("", TableCellProps{Key: "editor", Content: func() {
+				control.Input(values[id], control.InputProps{Label: "Edit " + id}).Style(s.Width(120))
+			}}), TableCell("", TableCellProps{Content: func() {
+				control.Button("Save "+id, control.ButtonProps{Size: control.Small}).OnClick(func() {
 					clicked++
-				}
+				})
 			}})))
 		}
-		TableWith(c, TableOptions{Label: "Editable"}, TableBody(body...))
+		TableWith(TableOptions{Label: "Editable"}, TableBody(body...))
 	}, 600, 320)
 	if err := r.Click("Edit two"); err != nil {
 		t.Fatal(err)
@@ -522,12 +547,12 @@ func TestTableStaticCustomNativeControlsKeepIdentityAcrossRowInsertion(t *testin
 	r.Key(ui.Cmd, ui.KeyA)
 	rows = append([]string{"before"}, rows...)
 	r.Frame()
-	if !r.Focused("Edit two") || *values["two"] != "draft" {
+	if !r.Focused("Edit two") || values["two"].Peek() != "draft" {
 		t.Fatal("keyed row insertion replaced the live native editor")
 	}
 	r.Type("replacement")
-	if *values["two"] != "replacement" {
-		t.Fatalf("native selection was lost on insertion: %q", *values["two"])
+	if values["two"].Peek() != "replacement" {
+		t.Fatalf("native selection was lost on insertion: %q", values["two"].Peek())
 	}
 	if err := r.Click("Save two"); err != nil {
 		t.Fatal(err)
@@ -539,17 +564,17 @@ func TestTableStaticCustomNativeControlsKeepIdentityAcrossRowInsertion(t *testin
 
 func TestTableStaticEmptyCustomSlotDoesNotMoveSiblingEditor(t *testing.T) {
 	show := false
-	value := ""
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{}, TableBody(TableRow(TableRowProps{Key: "one"},
-			TableCell("", TableCellProps{Key: "optional", Content: func(child *ui.Context) {
+	value := ui.NewSignal("")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{}, TableBody(TableRow(TableRowProps{Key: "one"},
+			TableCell("", TableCellProps{Key: "optional", Content: func() {
 				if show {
-					ui.Text(child, "Now visible")
+					ui.Text("Now visible")
 				}
 			}}),
-			TableCell("", TableCellProps{Key: "editor", Content: func(child *ui.Context) {
-				control.Input(child, &value, control.InputProps{Label: "Stable editor"}).Width(140)
+			TableCell("", TableCellProps{Key: "editor", Content: func() {
+				control.Input(value, control.InputProps{Label: "Stable editor"}).Style(s.Width(140))
 			}}),
 		)))
 	}, 500, 240)
@@ -560,18 +585,18 @@ func TestTableStaticEmptyCustomSlotDoesNotMoveSiblingEditor(t *testing.T) {
 	show = true
 	r.Frame()
 	r.Type(" after")
-	if value != "before after" || !r.Focused("Stable editor") {
-		t.Fatalf("empty custom slot moved native sibling identity: %q", value)
+	if value.Get() != "before after" || !r.Focused("Stable editor") {
+		t.Fatalf("empty custom slot moved native sibling identity: %q", value.Get())
 	}
 }
 
 func TestTableVirtualPathBuildsOnlyVisibleLazyRows(t *testing.T) {
-	var state ui.ListState
+	var state TableViewState
 	state.Key = func(row int) any { return row }
 	built := map[int]bool{}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Table(c, TableProps{Label: "Large", Columns: []ui.TableColumn{{Title: "Record", ID: "record"}}, State: &state, Height: 200, RowCount: 100000, CellContent: func(child *ui.Context, row, col int) { built[row] = true; ui.Text(child, fmt.Sprintf("Row %d", row)) }})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Table(TableProps{Label: "Large", Columns: []ui.TableColumn{{Title: "Record", ID: "record"}}, State: &state, Height: 200, RowCount: 100000, CellContent: func(row, col int) { built[row] = true; ui.Textf("Row %d", row) }})
 	}, 500, 320)
 	if len(built) > 40 || !r.HasText("Row 0") || built[99999] {
 		t.Fatalf("lazy path eagerly built data: count=%d last=%v", len(built), built[99999])
@@ -587,12 +612,12 @@ func TestTableVirtualPathBuildsOnlyVisibleLazyRows(t *testing.T) {
 func TestTableStaticCheckboxSpacingUsesPhysicalRightInLTRAndRTL(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			checked := false
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				TableWith(c, TableOptions{Label: "Selection", Columns: []TableColumn{{Width: 24}, {}}},
-					TableBody(TableRow(TableRowProps{Key: "item"}, TableCell("", TableCellProps{Checkbox: true, Content: func(child *ui.Context) {
-						control.Checkbox(child, &checked, "", control.CheckboxProps{}).Label("Select item")
+			checked := ui.NewSignal(false)
+			r := ui.NewTester(func() {
+				theme.Apply()
+				TableWith(TableOptions{Label: "Selection", Columns: []TableColumn{{Width: 24}, {}}},
+					TableBody(TableRow(TableRowProps{Key: "item"}, TableCell("", TableCellProps{Checkbox: true, Content: func() {
+						control.Checkbox(checked, "", control.CheckboxProps{}).Label("Select item")
 					}}), TableCell("Item"))),
 				)
 			}, 300, 180)
@@ -611,7 +636,7 @@ func TestTableStaticCheckboxSpacingUsesPhysicalRightInLTRAndRTL(t *testing.T) {
 			if err := r.Click("Select item"); err != nil {
 				t.Fatal(err)
 			}
-			if !checked {
+			if !checked.Get() {
 				t.Fatal("custom native checkbox did not update caller state")
 			}
 		})
@@ -621,23 +646,23 @@ func TestTableStaticCheckboxSpacingUsesPhysicalRightInLTRAndRTL(t *testing.T) {
 func TestTableStaticOverflowScrollsWithoutWrappingCells(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
-			var scroll ui.ScrollState
+			var scroll ui.ScrollState = *ui.NewScrollState()
 			var start layouttest.BoundsProbe
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				TableWith(c, TableOptions{Label: "Wide", Scroll: &scroll, MinWidth: 640, Columns: []TableColumn{{Width: 320}, {Width: 320}}},
-					TableBody(TableRow(TableRowProps{}, TableCell("Start", TableCellProps{Style: func(e ui.Element) { start.Bind(c, e) }}), TableCell("End"))))
+			r := ui.NewTester(func() {
+				theme.Apply()
+				TableWith(TableOptions{Label: "Wide", Scroll: &scroll, MinWidth: 640, Columns: []TableColumn{{Width: 320}, {Width: 320}}},
+					TableBody(TableRow(TableRowProps{}, TableCell("Start", TableCellProps{Style: func(e ui.Element) { start.Bind(e) }}), TableCell("End"))))
 			}, 260, 180)
 			r.SetDirection(direction)
-			if scroll.MaxX < 379 || scroll.MaxY != 0 {
+			if scroll.MaxX() < 379 || scroll.MaxY() != 0 {
 				t.Fatalf("table did not create native horizontal overflow: %+v", scroll)
 			}
 			before := start.Bounds()
-			scroll.X = scroll.MaxX
+			scroll.ScrollTo(scroll.MaxX(), scroll.Y())
 			r.Frame()
 			after := start.Bounds()
 			if math.Abs(float64(after.X-before.X)) < 379 || after.H != before.H || !tableAccess(t, r, ui.RoleCell, "Start").Offscreen {
-				t.Fatalf("native horizontal scrolling did not move nowrap content: beforeX=%g afterX=%g H=%g->%g scrollX=%g maxX=%g", before.X, after.X, before.H, after.H, scroll.X, scroll.MaxX)
+				t.Fatalf("native horizontal scrolling did not move nowrap content: beforeX=%g afterX=%g H=%g->%g scrollX=%g maxX=%g", before.X, after.X, before.H, after.H, scroll.X(), scroll.MaxX())
 			}
 		})
 	}
@@ -646,15 +671,15 @@ func TestTableStaticOverflowScrollsWithoutWrappingCells(t *testing.T) {
 func TestTableStaticRendersWholeArabicCell(t *testing.T) {
 	const transfer = "تحويل بنكي"
 	render := func(reference bool) *ui.Tester {
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
+		r := ui.NewTester(func() {
+			theme.Apply()
 			cell := TableCell(transfer)
 			if reference {
-				cell.Content = func(child *ui.Context) {
-					ui.Text(child, transfer).NoWrap().Role(ui.RoleNone)
+				cell.Content = func() {
+					ui.Text(transfer).Style(s.NoWrap(true)).Role(ui.RoleNone)
 				}
 			}
-			TableWith(c, TableOptions{Columns: []TableColumn{{Width: 140}, {Width: 100}}},
+			TableWith(TableOptions{Columns: []TableColumn{{Width: 140}, {Width: 100}}},
 				TableBody(TableRow(TableRowProps{}, cell, TableCell("$350.00"))))
 		}, 240, 80)
 		r.SetDirection(ui.RightToLeft)
@@ -673,9 +698,9 @@ func TestTableStaticRendersWholeArabicCell(t *testing.T) {
 }
 
 func TestTableStaticColumnMaximumSurvivesSurplusSpace(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Columns: []TableColumn{{Width: 60, MaxWidth: 80}, {MaxWidth: 100}}}, TableBody(TableRow(TableRowProps{}, TableCell("First"), TableCell("Second"))))
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{Columns: []TableColumn{{Width: 60, MaxWidth: 80}, {MaxWidth: 100}}}, TableBody(TableRow(TableRowProps{}, TableCell("First"), TableCell("Second"))))
 	}, 480, 200)
 	first := tableAccess(t, r, ui.RoleCell, "First")
 	second := tableAccess(t, r, ui.RoleCell, "Second")
@@ -687,10 +712,10 @@ func TestTableStaticColumnMaximumSurvivesSurplusSpace(t *testing.T) {
 func TestTableStaticInvalidDimensionsPreserveNativeEditing(t *testing.T) {
 	for _, value := range []float32{float32(math.NaN()), float32(math.Inf(1)), -1, math.MaxFloat32} {
 		t.Run(fmt.Sprint(value), func(t *testing.T) {
-			draft := ""
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				TableWith(c, TableOptions{Label: "Invalid", MinWidth: value, Columns: []TableColumn{{Width: value, MinWidth: value, MaxWidth: value}}}, TableBody(TableRow(TableRowProps{}, TableCell("", TableCellProps{Content: func(child *ui.Context) { control.Input(child, &draft, control.InputProps{Label: "Draft"}).Width(120) }}))))
+			draft := ui.NewSignal("")
+			r := ui.NewTester(func() {
+				theme.Apply()
+				TableWith(TableOptions{Label: "Invalid", MinWidth: value, Columns: []TableColumn{{Width: value, MinWidth: value, MaxWidth: value}}}, TableBody(TableRow(TableRowProps{}, TableCell("", TableCellProps{Content: func() { control.Input(draft, control.InputProps{Label: "Draft"}).Style(s.Width(120)) }}))))
 			}, 400, 220)
 			table := tableAccess(t, r, ui.RoleTable, "Invalid")
 			if !table.Invalid {
@@ -707,7 +732,7 @@ func TestTableStaticInvalidDimensionsPreserveNativeEditing(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.Type("safe")
-			if draft != "safe" {
+			if draft.Get() != "safe" {
 				t.Fatal("invalid dimensions disabled actual editor")
 			}
 		})
@@ -715,13 +740,13 @@ func TestTableStaticInvalidDimensionsPreserveNativeEditing(t *testing.T) {
 }
 
 func TestTableStaticSelectPopupWorksOutsideItsRowAndKeepsFocus(t *testing.T) {
-	assignee := "sarah"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Label: "Tasks"}, TableBody(TableRow(TableRowProps{Key: "task"}, TableCell("Design homepage"), TableCell("", TableCellProps{Content: func(child *ui.Context) {
-			control.Select(child, &assignee, control.SelectProps{Label: "Assignee", Size: control.Small, Options: []control.Option{{Value: "sarah", Label: "Sarah Chen"}, {Value: "marcus", Label: "Marcus Rodriguez"}}}).Width(160)
+	assignee := ui.NewSignal("sarah")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		TableWith(TableOptions{Label: "Tasks"}, TableBody(TableRow(TableRowProps{Key: "task"}, TableCell("Design homepage"), TableCell("", TableCellProps{Content: func() {
+			control.Select(assignee, control.SelectProps{Label: "Assignee", Size: control.Small, Options: []control.Option{{Value: "sarah", Label: "Sarah Chen"}, {Value: "marcus", Label: "Marcus Rodriguez"}}}).Style(s.Width(160))
 		}}))))
-	}, 480, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 480, 300, ui.TesterOptions{ReduceMotion: true})
 	trigger := tableAccess(t, r, ui.RoleComboBox, "Assignee")
 	if trigger.HasPopup != ui.PopupListBox || trigger.AutoComplete != ui.AutoCompleteNone {
 		t.Fatalf("Select is not a no-editor combobox/listbox trigger: %+v", trigger)
@@ -732,7 +757,7 @@ func TestTableStaticSelectPopupWorksOutsideItsRowAndKeepsFocus(t *testing.T) {
 	if err := r.Click("Assignee"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := r.AccessByRole(ui.RoleListBox, ""); !ok {
+	if _, ok := r.AccessByRole(ui.RoleList, ""); !ok {
 		t.Fatal("missing native listbox")
 	}
 	for _, item := range r.AccessAll() {
@@ -740,14 +765,14 @@ func TestTableStaticSelectPopupWorksOutsideItsRowAndKeepsFocus(t *testing.T) {
 			t.Fatal("no-editor Select introduced an editable field")
 		}
 	}
-	option := tableAccess(t, r, ui.RoleOption, "Marcus Rodriguez")
+	option := tableAccess(t, r, ui.RoleListItem, "Marcus Rodriguez")
 	if option.Bounds.Y <= trigger.Bounds.Y+trigger.Bounds.H {
 		t.Fatal("native listbox did not escape the table row")
 	}
 	if err := r.Click("Marcus Rodriguez"); err != nil {
 		t.Fatal(err)
 	}
-	if assignee != "marcus" || !r.Focused("Assignee") {
+	if assignee.Get() != "marcus" || !r.Focused("Assignee") {
 		t.Fatal("native select did not update caller state and restore focus")
 	}
 }
@@ -759,21 +784,21 @@ func TestTableStaticFooterAndHoverUseSourceLayeredPixels(t *testing.T) {
 			if dark {
 				tokens = theme.Dark()
 			}
-			tokens.Background = ui.RGB(220, 240, 250)
-			tokens.Muted = ui.RGB(30, 60, 90)
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-					TableWith(c, TableOptions{}, TableBody(TableRow(TableRowProps{}, TableCell("Body"))), TableFooter(TableRow(TableRowProps{}, TableCell("Footer"))))
+			tokens.Background = s.RGB(220, 240, 250)
+			tokens.Muted = s.RGB(30, 60, 90)
+			r := ui.NewTesterWith(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					TableWith(TableOptions{}, TableBody(TableRow(TableRowProps{}, TableCell("Body"))), TableFooter(TableRow(TableRowProps{}, TableCell("Footer"))))
 				})
-			}, 400, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 400, 220, ui.TesterOptions{ReduceMotion: true})
 			footer := tableAccess(t, r, ui.RoleCell, "Footer")
 			x, y := int(footer.Bounds.X+footer.Bounds.W-5), int(footer.Bounds.Y+footer.Bounds.H/2)
-			colorOf := func(c ui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
+			colorOf := func(c s.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
 			background := tokens.Muted.Alpha(.5).Over(tokens.Background)
 			if got := r.Image().RGBAAt(x, y); got != colorOf(background) {
 				t.Fatalf("footer background=%v want=%v", got, colorOf(background))
 			}
-			r.Move(float32(x), float32(y))
+			r.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 			want := tokens.Muted.Alpha(.5).Over(background)
 			if got := r.Image().RGBAAt(x, y); got != colorOf(want) {
 				t.Fatalf("footer hover did not layer row over section: got=%v want=%v", got, colorOf(want))
@@ -784,11 +809,11 @@ func TestTableStaticFooterAndHoverUseSourceLayeredPixels(t *testing.T) {
 
 func TestTableStaticHoverAnimatesAndReducedMotionSettles(t *testing.T) {
 	render := func(reduced bool) *ui.Tester {
-		return ui.NewTesterWith(func(c *ui.Context) {
+		return ui.NewTesterWith(func() {
 			tokens := theme.Light()
-			tokens.Muted = ui.RGB(20, 40, 60)
-			theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() { TableWith(c, TableOptions{}, TableBody(TableRow(TableRowProps{}, TableCell("Hover row")))) })
-		}, 400, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+			tokens.Muted = s.RGB(20, 40, 60)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() { TableWith(TableOptions{}, TableBody(TableRow(TableRowProps{}, TableCell("Hover row")))) })
+		}, 400, 220, ui.TesterOptions{ReduceMotion: reduced})
 	}
 	for _, reduced := range []bool{false, true} {
 		t.Run(fmt.Sprint(reduced), func(t *testing.T) {
@@ -796,7 +821,7 @@ func TestTableStaticHoverAnimatesAndReducedMotionSettles(t *testing.T) {
 			cell := tableAccess(t, r, ui.RoleCell, "Hover row")
 			x, y := int(cell.Bounds.X+cell.Bounds.W-5), int(cell.Bounds.Y+cell.Bounds.H/2)
 			before := r.Image().RGBAAt(x, y)
-			r.Move(float32(x), float32(y))
+			r.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 			r.Advance(75 * time.Millisecond)
 			middle := r.Image().RGBAAt(x, y)
 			r.Advance(100 * time.Millisecond)
@@ -805,7 +830,7 @@ func TestTableStaticHoverAnimatesAndReducedMotionSettles(t *testing.T) {
 				t.Fatal("hover did not change actual native pixels")
 			}
 			if reduced {
-				if middle != after || r.FramePending() {
+				if middle != after || r.FrameRequested() {
 					t.Fatal("reduced motion kept animating")
 				}
 			} else if middle == before || middle == after {
@@ -817,14 +842,14 @@ func TestTableStaticHoverAnimatesAndReducedMotionSettles(t *testing.T) {
 
 func TestTableVirtualKeyPreservesNativeEditorAcrossRowInsertion(t *testing.T) {
 	ids := []string{"one", "two"}
-	drafts := map[string]*string{"one": new(string), "two": new(string), "before": new(string)}
-	var state ui.ListState
+	drafts := map[string]*ui.Signal[string]{"one": ui.NewSignal(""), "two": ui.NewSignal(""), "before": ui.NewSignal("")}
+	var state TableViewState
 	state.Key = func(row int) any { return ids[row] }
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Table(c, TableProps{Label: "Virtual editors", State: &state, Columns: []ui.TableColumn{{ID: "draft", Title: "Draft"}}, RowCount: len(ids), Height: 220, CellContent: func(child *ui.Context, row, col int) {
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Table(TableProps{Label: "Virtual editors", State: &state, Columns: []ui.TableColumn{{ID: "draft", Title: "Draft"}}, Count: func() int { return len(ids) }, Height: 220, CellContent: func(row, col int) {
 			id := ids[row]
-			control.Input(child, drafts[id], control.InputProps{Label: "Draft " + id}).Width(160)
+			control.Input(drafts[id], control.InputProps{Label: "Draft " + id}).Style(s.Width(160))
 		}})
 	}, 440, 280)
 	if err := r.Click("Draft two"); err != nil {
@@ -835,7 +860,7 @@ func TestTableVirtualKeyPreservesNativeEditorAcrossRowInsertion(t *testing.T) {
 	ids = append([]string{"before"}, ids...)
 	r.Frame()
 	r.Type("kept")
-	if *drafts["two"] != "kept" || !r.Focused("Draft two") {
+	if drafts["two"].Peek() != "kept" || !r.Focused("Draft two") {
 		t.Fatal("native virtual row key did not retain editor selection/focus")
 	}
 }
@@ -845,11 +870,11 @@ func TestTableStaticEmptyCellsAndBodyKeepSourceGeometry(t *testing.T) {
 		t.Run(fmt.Sprint(custom), func(t *testing.T) {
 			cell := TableCell("")
 			if custom {
-				cell.Content = func(*ui.Context) {}
+				cell.Content = func() {}
 			}
-			r := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				TableWith(c, TableOptions{Label: "Empty cell"}, TableBody(TableRow(TableRowProps{}, cell)))
+			r := ui.NewTester(func() {
+				theme.Apply()
+				TableWith(TableOptions{Label: "Empty cell"}, TableBody(TableRow(TableRowProps{}, cell)))
 			}, 400, 180)
 			empty := tableAccess(t, r, ui.RoleCell, "")
 			if empty.Bounds.H != 16 {
@@ -857,9 +882,9 @@ func TestTableStaticEmptyCellsAndBodyKeepSourceGeometry(t *testing.T) {
 			}
 		})
 	}
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Label: "Empty body"}, TableHeader(TableRow(TableRowProps{}, TableHead("Name"))), TableBody(), TableCaption("No records yet"))
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{Label: "Empty body"}, TableHeader(TableRow(TableRowProps{}, TableHead("Name"))), TableBody(), TableCaption("No records yet"))
 	}, 400, 180)
 	table := tableAccess(t, r, ui.RoleTable, "Empty body")
 	if table.RowCount != 1 || table.Bounds.H != 40 {
@@ -869,10 +894,10 @@ func TestTableStaticEmptyCellsAndBodyKeepSourceGeometry(t *testing.T) {
 
 func TestTableStaticCustomContentRunsOncePerNativeBuild(t *testing.T) {
 	builds, callbacks := 0, 0
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
 		builds++
-		theme.Apply(c)
-		TableWith(c, TableOptions{}, TableBody(TableRow(TableRowProps{}, TableCell("", TableCellProps{Content: func(child *ui.Context) { callbacks++; control.Button(child, "Only once", control.ButtonProps{}) }}))))
+		theme.Apply()
+		TableWith(TableOptions{}, TableBody(TableRow(TableRowProps{}, TableCell("", TableCellProps{Content: func() { callbacks++; control.Button("Only once", control.ButtonProps{}) }}))))
 	}, 400, 180)
 	r.Frame()
 	if builds != callbacks {
@@ -881,36 +906,40 @@ func TestTableStaticCustomContentRunsOncePerNativeBuild(t *testing.T) {
 }
 
 func TestTableStaticRemovedContentReleasesIntrinsicColumnWidth(t *testing.T) {
-	wide := true
-	var scroll ui.ScrollState
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		rows := []TableRowProps{TableRow(TableRowProps{Key: "short"}, TableCell("Short"))}
-		if wide {
-			rows = append(rows, TableRow(TableRowProps{Key: "wide"}, TableCell("A very long unbroken native table label that must overflow the window")))
-		}
-		TableWith(c, TableOptions{Scroll: &scroll}, TableBody(rows...))
+	wide := ui.NewSignal(true)
+	var scroll ui.ScrollState = *ui.NewScrollState()
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{Scroll: &scroll, SectionsSource: func() []TableSection {
+			rows := []TableRowProps{TableRow(TableRowProps{Key: "short"}, TableCell("Short"))}
+			if wide.Get() {
+				rows = append(rows, TableRow(TableRowProps{Key: "wide"}, TableCell("A very long unbroken native table label that must overflow the window")))
+			}
+			return []TableSection{TableBody(rows...)}
+		}})
 	}, 200, 180)
-	if scroll.MaxX <= 100 {
+	r.Advance(48 * time.Millisecond)
+	if scroll.MaxX() <= 100 {
 		t.Fatal("unbroken source content was wrapped or squeezed")
 	}
-	wide = false
-	r.Frame()
-	if scroll.MaxX != 0 {
-		t.Fatalf("unmounted content retained a stale intrinsic width: %g", scroll.MaxX)
+	wide.Set(false)
+	r.Advance(48 * time.Millisecond)
+	if scroll.MaxX() != 0 {
+		t.Fatalf("unmounted content retained a stale intrinsic width: %g", scroll.MaxX())
 	}
 }
 
-func TestTableStaticInvalidCallerScrollKeepsBoundsAndEditorFinite(t *testing.T) {
-	scroll := ui.ScrollState{X: float32(math.NaN()), Y: float32(math.Inf(1))}
-	draft := ""
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Label: "Invalid scroll", Scroll: &scroll}, TableBody(TableRow(TableRowProps{}, TableCell("", TableCellProps{Content: func(child *ui.Context) {
-			control.Input(child, &draft, control.InputProps{Label: "Scroll draft"}).Width(120)
+func TestTableStaticOversizedCallerScrollKeepsBoundsAndEditorFinite(t *testing.T) {
+	scroll := *ui.NewScrollState()
+	scroll.ScrollTo(math.MaxFloat32, math.MaxFloat32)
+	draft := ui.NewSignal("")
+	r := ui.NewTester(func() {
+		theme.Apply()
+		TableWith(TableOptions{Label: "Invalid scroll", Scroll: &scroll}, TableBody(TableRow(TableRowProps{}, TableCell("", TableCellProps{Content: func() {
+			control.Input(draft, control.InputProps{Label: "Scroll draft"}).Style(s.Width(120))
 		}}))))
 	}, 400, 180)
-	if !tableFinite(scroll.X) || !tableFinite(scroll.Y) {
+	if !tableFinite(scroll.X()) || !tableFinite(scroll.Y()) {
 		t.Fatal("caller scroll poisoned native offsets")
 	}
 	for _, a := range r.AccessAll() {
@@ -922,18 +951,18 @@ func TestTableStaticInvalidCallerScrollKeepsBoundsAndEditorFinite(t *testing.T) 
 		t.Fatal(err)
 	}
 	r.Type("kept")
-	if draft != "kept" {
+	if draft.Get() != "kept" {
 		t.Fatal("invalid scroll disabled native editing")
 	}
 }
 
 func TestTableStaticFooterTopBorderRemainsAboveSelectedRow(t *testing.T) {
 	tokens := theme.Light()
-	tokens.Border = ui.RGB(210, 30, 90)
-	tokens.Muted = ui.RGB(30, 60, 90)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Background(tokens.Background).Children(func() {
-			TableWith(c, TableOptions{}, TableFooter(TableRow(TableRowProps{Selected: true}, TableCell("Selected footer"))))
+	tokens.Border = s.RGB(210, 30, 90)
+	tokens.Muted = s.RGB(30, 60, 90)
+	r := ui.NewTester(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+			TableWith(TableOptions{}, TableFooter(TableRow(TableRowProps{Selected: true}, TableCell("Selected footer"))))
 		})
 	}, 400, 180)
 	cell := tableAccess(t, r, ui.RoleCell, "Selected footer")
@@ -951,23 +980,25 @@ func TestTableStaticOffscreenCustomContentContributesToSharedWidth(t *testing.T)
 		columns[i].Width = 100
 		cells[i] = TableCell("short")
 	}
-	value := "wide"
-	cells[9] = TableCell("", TableCellProps{Key: "offscreen", Content: func(c *ui.Context) { ui.TextInput(c, &value).Width(300).Label("Offscreen editor") }})
-	var scroll ui.ScrollState
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		TableWith(c, TableOptions{Columns: columns, Scroll: &scroll}, TableBody(TableRow(TableRowProps{}, cells...)))
-	}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	value := ui.NewSignal("wide")
+	cells[9] = TableCell("", TableCellProps{Key: "offscreen", Content: func() {
+		ui.TextInput(value).Style(s.Width(300)).Label("Offscreen editor")
+	}})
+	var scroll ui.ScrollState = *ui.NewScrollState()
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		TableWith(TableOptions{Columns: columns, Scroll: &scroll}, TableBody(TableRow(TableRowProps{}, cells...)))
+	}, 400, 180, ui.TesterOptions{ReduceMotion: true})
 	var last ui.AccessInfo
 	for _, node := range r.AccessAll() {
 		if node.Role == ui.RoleCell && node.ColumnIndex == 10 {
 			last = node
 		}
 	}
-	if !last.Offscreen || scroll.MaxX < 815 {
-		t.Fatalf("offscreen native width was ignored: lastCell=%v scrollMax=%v", last.Bounds, scroll.MaxX)
+	if !last.Offscreen || scroll.MaxX() < 815 {
+		t.Fatalf("offscreen native width was ignored: lastCell=%v scrollMax=%v", last.Bounds, scroll.MaxX())
 	}
-	scroll.X = scroll.MaxX
+	scroll.ScrollTo(scroll.MaxX(), scroll.Y())
 	r.Frame()
 	if editor := tableAccess(t, r, ui.RoleTextField, "Offscreen editor"); editor.Bounds.W < 300 {
 		t.Fatalf("scrolling did not reveal the full editor: %v", editor.Bounds)
@@ -979,21 +1010,23 @@ func TestTableStaticOffscreenSameKeyCustomWidthChangeReconciles(t *testing.T) {
 	for i := range columns {
 		columns[i].Width = 100
 	}
-	width := float32(300)
-	value := "wide"
+	width := ui.NewSignal(float32(300))
+	value := ui.NewSignal("wide")
 	var last layouttest.BoundsProbe
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
 		cells := make([]TableCellProps, 10)
 		for i := range cells {
 			cells[i] = TableCell("short")
 		}
-		cells[9] = TableCell("", TableCellProps{Key: "offscreen", Style: func(e ui.Element) { last.Bind(c, e) },
-			Content: func(c *ui.Context) { ui.TextInput(c, &value).Width(width).Label("Resizable offscreen editor") }})
-		TableWith(c, TableOptions{Columns: columns}, TableBody(TableRow(TableRowProps{Key: "stable row"}, cells...)))
-	}, 400, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	width = 500
-	r.Frame()
+		cells[9] = TableCell("", TableCellProps{Key: "offscreen", Style: func(e ui.Element) { last.Bind(e) },
+			Content: func() {
+				ui.TextInput(value).Style(s.Width(width)).Label("Resizable offscreen editor")
+			}})
+		TableWith(TableOptions{Columns: columns}, TableBody(TableRow(TableRowProps{Key: "stable row"}, cells...)))
+	}, 400, 180, ui.TesterOptions{ReduceMotion: true})
+	width.Set(500)
+	r.Advance(48 * time.Millisecond)
 	if last.Bounds().W < 516 {
 		t.Fatalf("offscreen same-key native width change stayed stale: cell=%v", last.Bounds())
 	}

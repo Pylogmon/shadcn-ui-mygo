@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -12,18 +13,18 @@ import (
 
 func TestCompoundCardPaddedSlotsActionAndRTL(t *testing.T) {
 	clicks := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(280).Padding(20).Children(func() {
-			CardWith(c, CardProps{Label: "Meeting notes", HeaderBorder: true, FooterBorder: true}, CardSlots{
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(280), s.Padding(20)).Children(func() {
+			CardWith(CardProps{Label: "Meeting notes", HeaderBorder: true, FooterBorder: true}, CardSlots{
 				Title: "A long title wraps beside its action", Description: "Last updated today",
-				Action: func(child *ui.Context) {
-					if control.Button(child, "Edit", control.ButtonProps{Variant: control.Ghost}).Clicked() {
+				Action: func() {
+					control.Button("Edit", control.ButtonProps{Variant: control.Ghost}).OnClick(func() {
 						clicks++
-					}
+					})
 				},
-				Content: func(child *ui.Context) { ui.Box(child).Height(28).FillWidth().Label("Card body") },
-				Footer:  func(child *ui.Context) { control.Button(child, "Save", control.ButtonProps{}) },
+				Content: func() { ui.Box().Style(s.Height(28), s.Width(s.Fill)).Label("Card body") },
+				Footer:  func() { control.Button("Save", control.ButtonProps{}) },
 			})
 		})
 	}, 320, 480)
@@ -58,9 +59,9 @@ func TestCompoundCardSizesAndFiniteSpacing(t *testing.T) {
 		spacing float32
 		want    float32
 	}{{CardDefault, 0, 24}, {CardSmall, 0, 16}, {CardSmall, 32, 32}, {CardDefault, float32(math.NaN()), 24}, {CardSmall, float32(math.Inf(1)), 16}} {
-		r := displayTester(func(c *ui.Context) {
-			CardWith(c, CardProps{Label: "Spacing", Size: example.size, Spacing: example.spacing}, CardSlots{
-				Content: func(child *ui.Context) { ui.Box(child).FillWidth().Height(20).Label("Content bounds") },
+		r := displayTester(func() {
+			CardWith(CardProps{Label: "Spacing", Size: example.size, Spacing: example.spacing}, CardSlots{
+				Content: func() { ui.Box().Style(s.Width(s.Fill), s.Height(20)).Label("Content bounds") },
 			})
 		})
 		card, _ := r.AccessByRole(ui.RoleGroup, "Spacing")
@@ -73,13 +74,13 @@ func TestCompoundCardSizesAndFiniteSpacing(t *testing.T) {
 
 func TestCompoundCardMediaBleedClipAndBottomEdge(t *testing.T) {
 	for _, bottom := range []bool{false, true} {
-		r := displayTester(func(c *ui.Context) {
-			CardWith(c, CardProps{Label: "Media card", ContentBleed: true, MediaBottom: bottom}, CardSlots{
-				Media: func(child *ui.Context) {
-					ui.Box(child).FillWidth().Height(80).Background(ui.RGB(240, 50, 50)).Label("Media bounds")
+		r := displayTester(func() {
+			CardWith(CardProps{Label: "Media card", ContentBleed: true, MediaBottom: bottom}, CardSlots{
+				Media: func() {
+					ui.Box().Style(s.Width(s.Fill), s.Height(80), s.Background(s.RGB(240, 50, 50))).Label("Media bounds")
 				},
-				Content: func(child *ui.Context) {
-					ui.Box(child).FillWidth().Height(24).Background(ui.RGB(40, 50, 240)).Label("Bleed bounds")
+				Content: func() {
+					ui.Box().Style(s.Width(s.Fill), s.Height(24), s.Background(s.RGB(40, 50, 240))).Label("Bleed bounds")
 				},
 			})
 		})
@@ -104,16 +105,16 @@ func TestCompoundCardMediaBleedClipAndBottomEdge(t *testing.T) {
 
 func TestCompoundCardOptionalHeaderPreservesBodyLocalStateAndFocus(t *testing.T) {
 	show := false
-	r := displayTester(func(c *ui.Context) {
-		slots := CardSlots{Content: func(child *ui.Context) {
-			owner := ui.Column(child)
-			text := ui.Local(owner, "draft", func() string { return "Draft" })
-			owner.Children(func() { control.Input(child, text, control.InputProps{Label: "Card draft"}) })
+	r := displayTester(func() {
+		slots := CardSlots{Content: func() {
+			owner := ui.Column()
+			text := ui.NewSignal(func() string { return "Draft" }())
+			owner.Children(func() { control.Input(text, control.InputProps{Label: "Card draft"}) })
 		}}
 		if show {
-			slots.Header = func(child *ui.Context) { ui.Text(child, "Optional header") }
+			slots.Header = func() { ui.Text("Optional header") }
 		}
-		CardWith(c, CardProps{}, slots)
+		CardWith(CardProps{}, slots)
 	})
 	displayClick(t, r, "Card draft")
 	r.Key(ui.Cmd, ui.KeyA)
@@ -132,12 +133,12 @@ func TestCompoundCardOptionalHeaderPreservesBodyLocalStateAndFocus(t *testing.T)
 func TestCompoundCardEmptySlotsDoNotLeakIdentityToFollowingEditor(t *testing.T) {
 	for _, slot := range []string{"header", "media", "content", "footer"} {
 		t.Run(slot, func(t *testing.T) {
-			show, text := false, "Outside draft"
-			r := displayTester(func(c *ui.Context) {
+			show, text := false, ui.NewSignal("Outside draft")
+			r := displayTester(func() {
 				slots := CardSlots{}
-				build := func(child *ui.Context) {
+				build := func() {
 					if show {
-						ui.Text(child, "Optional content")
+						ui.Text("Optional content")
 					}
 				}
 				switch slot {
@@ -150,8 +151,8 @@ func TestCompoundCardEmptySlotsDoNotLeakIdentityToFollowingEditor(t *testing.T) 
 				case "footer":
 					slots.Footer = build
 				}
-				CardWith(c, CardProps{}, slots)
-				control.Input(c, &text, control.InputProps{Label: "Following editor"})
+				CardWith(CardProps{}, slots)
+				control.Input(text, control.InputProps{Label: "Following editor"})
 			})
 			displayClick(t, r, "Following editor")
 			show = true

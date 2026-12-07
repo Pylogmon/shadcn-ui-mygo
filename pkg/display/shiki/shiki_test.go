@@ -86,9 +86,9 @@ func TestWorkerWithPinnedShiki(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			display.CodeBlock(c, display.CodeBlockProps{
+		r := ui.NewTester(func() {
+			theme.Apply()
+			display.CodeBlock(display.CodeBlockProps{
 				Label: "Source", Code: source, Highlights: palettes.Light, HideCopy: true, Height: 100,
 			})
 		}, 340, 180)

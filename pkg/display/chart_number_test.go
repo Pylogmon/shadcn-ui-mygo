@@ -9,20 +9,20 @@ import (
 
 func TestChartNumberFormattingUsesRegionAndPreservesFormatterPrecedence(t *testing.T) {
 	const measuredValue = 12345.6789
-	selected := 0
+	selected := ui.NewSignal(0)
 	var payload ChartTooltipData
 	props := ChartProps{
-		Label: "Regional chart", Orientation: ChartHorizontal, Selected: &selected,
+		Label: "Regional chart", Orientation: ChartHorizontal, Selected: selected,
 		Labels: []string{"First"}, Series: []ChartSeries{{Name: "Total", Values: []float64{measuredValue}}},
 	}
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		p := props
-		p.TooltipContent = func(data ChartTooltipData) {
-			payload = data
-			ChartTooltip(c, data)
-		}
-		Chart(c, p)
-	}, 560, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	props.TooltipContent = func(data ChartTooltipData) {
+		payload = data
+		ChartTooltip(data)
+	}
+	settings := ui.NewSignalFunc(props, nil)
+	r := ui.NewTesterWith(func() {
+		ChartFrom(settings.Get)
+	}, 560, 300, ui.TesterOptions{ReduceMotion: true})
 	r.SetLocale("en-US")
 	if !r.HasText("12,345.679") || !r.HasText("10,000") {
 		t.Fatalf("English grouping and decimal precision did not reach the tooltip and axis: %q", r.Texts())
@@ -43,11 +43,13 @@ func TestChartNumberFormattingUsesRegionAndPreservesFormatterPrecedence(t *testi
 		t.Fatalf("explicit numbering-system preference did not reach the tooltip: %q", r.Texts())
 	}
 	props.FormatValue = func(float64) string { return "custom measurement" }
+	settings.Set(props)
 	r.Frame()
 	if !r.HasText("custom measurement") || horizontalChartAccess(t, r, props.Label).Value != "First, Total: custom measurement" || r.HasText("10,000") {
 		t.Fatalf("top-level override did not win over regional defaults: %q", r.Texts())
 	}
 	props.Cartesian.FormatValue = func(float64) string { return "axis override" }
+	settings.Set(props)
 	r.Frame()
 	if !r.HasText("axis override") || !r.HasText("custom measurement") {
 		t.Fatalf("axis override changed the tooltip or was ignored: %q", r.Texts())
@@ -71,13 +73,15 @@ func TestChartPolarAxisLocalizesItsDefaultAndAllowsAnOverride(t *testing.T) {
 		Labels: []string{"A", "B", "C"}, Series: []ChartSeries{{Values: []float64{5000, 12000, 40000}}},
 		Polar: &ChartPolarProps{RadiusAxis: &ChartPolarRadiusAxisProps{}},
 	}
-	r := ui.NewTesterWith(func(c *ui.Context) { Chart(c, p) }, 500, 300,
-		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	settings := ui.NewSignalFunc(p, nil)
+	r := ui.NewTesterWith(func() { ChartFrom(settings.Get) }, 500, 300,
+		ui.TesterOptions{ReduceMotion: true})
 	r.SetLocale("de-DE")
 	if !r.HasText("12.500") || !r.HasText("50.000") {
 		t.Fatalf("polar ticks did not follow the display locale: %q", r.Texts())
 	}
-	p.Polar.RadiusAxis.Formatter = func(float64) string { return "radius override" }
+	p.Polar = &ChartPolarProps{RadiusAxis: &ChartPolarRadiusAxisProps{Formatter: func(float64) string { return "radius override" }}}
+	settings.Set(p)
 	r.Frame()
 	if !r.HasText("radius override") || r.HasText("12.500") {
 		t.Fatalf("custom polar tick formatter did not take precedence: %q", r.Texts())

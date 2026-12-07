@@ -3,6 +3,7 @@ package display
 import (
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -65,9 +66,9 @@ func Fragment(dst vec4, pos vec2) vec4 {
 }`)
 })
 
-func avatarEdge(c *ui.Context, t *theme.Tokens) {
-	uniforms := map[string]any{"Border": t.Border, "Dark": t.Dark}
-	ui.Box(c).Absolute().Fill().IgnoreInput(true).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+func avatarEdge(border s.Color, dark bool) {
+	uniforms := map[string]any{"Border": border, "Dark": dark}
+	ui.Box().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).IgnoreInput(true).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 		avatarEdgeShader().Draw(p, r, shader.Options{Uniforms: uniforms})
 	})
 }

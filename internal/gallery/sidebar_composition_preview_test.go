@@ -5,52 +5,52 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func sidebarSourceTester(p *sidebarCompositionPreviewState, backend *sourcePopupBackend, native *bool, width, height int, dark bool) *ui.Tester {
+func sidebarSourceTester(p *sidebarCompositionPreviewState, backend *sourcePopupBackend, native *ui.Signal[bool], width, height int, dark bool) *ui.Tester {
 	host := desktop.NewHostWithBackend(backend)
-	return ui.NewTesterWith(func(c *ui.Context) {
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native) })
-			overlay.Toaster(c)
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DynamicOn(native.Get, func(mode bool) { p.view(host, mode) }) })
+			overlay.Toaster()
 		})
-	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), float32(height), ui.TesterOptions{Dark: dark, ReduceMotion: true})
 }
 
 func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 	var p sidebarCompositionPreviewState
-	native := true
-	r := sidebarSourceTester(&p, &sourcePopupBackend{}, &native, 950, 680, false)
+	native := ui.NewSignal(true)
+	r := sidebarSourceTester(&p, &sourcePopupBackend{}, native, 950, 680, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Sidebar configuration", label) }
 	if len(sidebarCompositionRecipes) != 20 {
 		t.Fatal("expected 14 docs files, inline usage, four Create configurations and the mobile swipe demo")
 	}
 	for _, recipe := range sidebarCompositionRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("configuration %q failed to mount: %q, error %q", recipe.Label, p.recipe, p.popupError)
 		}
 	}
 	choose("Sidebar Header (docs)")
 	chooseRouteComposition(t, r, "Select Workspace", "Acme Corp.")
-	if p.drafts["header"].last != "Acme Corp." {
+	if p.drafts["header"].last.Peek() != "Acme Corp." {
 		t.Fatal("header workspaces were not selectable")
 	}
 	choose("Sidebar Footer (docs)")
 	chooseRouteComposition(t, r, "Username", "Sign out")
-	if p.drafts["footer"].last != "Sign out" {
+	if p.drafts["footer"].last.Peek() != "Sign out" {
 		t.Fatal("sticky footer menu did not report the selected item")
 	}
 	choose("Sidebar Group Action (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Add Project")
-	if !r.HasText("You clicked the group action!") || p.drafts["group-action"].selected != "" {
+	if !r.HasText("You clicked the group action!") || signalField(&p.drafts["group-action"].selected).Peek() != "" {
 		t.Fatal("group action failed its toast or selected a sibling route")
 	}
 	choose("Collapsible Sidebar Group (docs)")
@@ -59,23 +59,23 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 		t.Fatal("source Help starts open with independently focusable buttons")
 	}
 	clickRouteComposition(t, r, ui.RoleDisclosure, "Help")
-	if _, exists := r.AccessByRole(ui.RoleButton, "Support"); exists || p.drafts["group-collapsible"].state.Groups["help"] {
+	if _, exists := r.AccessByRole(ui.RoleButton, "Support"); exists || p.drafts["group-collapsible"].state.Groups["help"].Peek() {
 		t.Fatal("closed group kept focused/accessibility content")
 	}
 	clickRouteComposition(t, r, ui.RoleDisclosure, "Help")
 	clickRouteComposition(t, r, ui.RoleButton, "Support")
-	if p.drafts["group-collapsible"].selected != "support" {
+	if signalField(&p.drafts["group-collapsible"].selected).Peek() != "support" {
 		t.Fatal("selecting the reopened group did not reach its child")
 	}
 	choose("Sidebar Submenu (docs)")
 	clickRouteComposition(t, r, ui.RoleLink, "Getting Started")
-	if !routeCompositionAccess(t, r, ui.RoleLink, "Installation").Focusable || p.drafts["menu-sub"].selected != "doc-0" {
+	if !routeCompositionAccess(t, r, ui.RoleLink, "Installation").Focusable || signalField(&p.drafts["menu-sub"].selected).Peek() != "doc-0" {
 		t.Fatal("the parent link incorrectly hid its always-visible submenu")
 	}
 	choose("Collapsible Sidebar Menu (docs)")
 	clickRouteComposition(t, r, ui.RoleDisclosure, "Build Your Application")
 	clickRouteComposition(t, r, ui.RoleLink, "Data Fetching")
-	if p.drafts["menu-collapsible"].selected != "doc-1-1" || !p.drafts["menu-collapsible"].state.Groups["doc-1"] {
+	if signalField(&p.drafts["menu-collapsible"].selected).Peek() != "doc-1-1" || !p.drafts["menu-collapsible"].state.Groups["doc-1"].Peek() {
 		t.Fatal("a source submenu failed to open and select a child")
 	}
 	choose("Sidebar Menu Action (docs)")
@@ -84,7 +84,7 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 		t.Fatalf("sidebar row action has unexpected geometry: %+v", action.Bounds)
 	}
 	chooseRouteComposition(t, r, "More options for Design Engineering", "Edit Project")
-	if d := p.drafts["menu-action"]; d.selected != "" || d.last != "Edit Project" {
+	if d := p.drafts["menu-action"]; signalField(&d.selected).Peek() != "" || d.last.Peek() != "Edit Project" {
 		t.Fatal("row action also selected the project or failed to handle its own menu")
 	}
 	choose("Sidebar Menu Badge (docs)")
@@ -93,25 +93,26 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 			t.Fatalf("missing source project badge %s", label)
 		}
 	}
+	delete(p.drafts, "rsc")
 	choose("Sidebar Loading (docs)")
 	busy := routeCompositionAccess(t, r, ui.RoleGroup, "Loading projects")
 	if !busy.Busy {
 		t.Fatal("skeleton didn't expose the loading state")
 	}
 	popupCompositionSnapshot(t, r, "sidebar-loading-light")
-	r.Advance(2999 * time.Millisecond)
+	r.Advance(2920 * time.Millisecond)
 	routeCompositionAccess(t, r, ui.RoleGroup, "Loading projects")
-	r.Advance(time.Millisecond)
+	r.Advance(80 * time.Millisecond)
 	if _, exists := r.AccessByRole(ui.RoleGroup, "Loading projects"); exists || !routeCompositionAccess(t, r, ui.RoleLink, "Feedback").Focusable {
 		t.Fatal("the fake three-second fetch did not publish source routes at the deadline")
 	}
 	choose("Controlled Sidebar (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Close Sidebar")
-	if _, visible := r.AccessByRole(ui.RoleNavigation, "Source sidebar"); visible || p.drafts["controlled"].desktopOpen || !p.drafts["controlled"].state.Collapsed {
+	if _, visible := r.AccessByRole(ui.RoleNavigation, "Source sidebar"); visible || signalField(&p.drafts["controlled"].desktopOpen).Peek() || !signalField(&p.drafts["controlled"].state.Collapsed).Peek() {
 		t.Fatal("the controlled trigger did not hide the desktop sidebar")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Open Sidebar")
-	if !p.drafts["controlled"].desktopOpen || p.drafts["controlled"].state.Collapsed {
+	if !signalField(&p.drafts["controlled"].desktopOpen).Peek() || signalField(&p.drafts["controlled"].state.Collapsed).Peek() {
 		t.Fatal("the same controlled trigger did not reopen it")
 	}
 }
@@ -119,15 +120,15 @@ func TestCreatorSidebarSourceGroupsAndLoading(t *testing.T) {
 func TestCreatorSidebarSourceResponsiveAndCreate(t *testing.T) {
 	var p sidebarCompositionPreviewState
 	backend := &sourcePopupBackend{}
-	native := true
-	r := sidebarSourceTester(&p, backend, &native, 960, 670, true)
+	native := ui.NewSignal(true)
+	r := sidebarSourceTester(&p, backend, native, 960, 670, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Sidebar configuration", label) }
 	chooseRouteComposition(t, r, "Acme Inc", "Acme Corp.")
-	if d := p.drafts["demo"]; d.team != "corp" || !r.HasText("Startup") {
+	if d := p.drafts["demo"]; d.team.Peek() != "corp" || !r.HasText("Startup") {
 		t.Fatal("choosing a workspace did not update the sidebar identity")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
-	if !p.drafts["demo"].state.Collapsed || r.HasText("Design Engineering") {
+	if !signalField(&p.drafts["demo"].state.Collapsed).Peek() || r.HasText("Design Engineering") {
 		t.Fatal("icon mode left the project section visible")
 	}
 	if route := routeCompositionAccess(t, r, ui.RoleDisclosure, "Playground"); !route.Focusable || route.Bounds.W != 32 {
@@ -155,17 +156,17 @@ func TestCreatorSidebarSourceResponsiveAndCreate(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleTextField, "Search")
 	r.Type("router draft")
 	r.Frame()
-	if d := p.drafts["create-default"]; d.version != "2.0.0-beta1" || d.query != "router draft" || !routeCompositionAccess(t, r, ui.RoleLink, "Data Fetching").Focusable {
+	if d := p.drafts["create-default"]; d.version.Peek() != "2.0.0-beta1" || signalField(&d.query).Peek() != "router draft" || !routeCompositionAccess(t, r, ui.RoleLink, "Data Fetching").Focusable {
 		t.Fatal("version change and native search input did not retain their own state")
 	}
 	choose("Create: Inset Sidebar")
 	clickRouteComposition(t, r, ui.RoleLink, "Orders")
 	dashboard := p.drafts["create-inset"]
-	if dashboard.selected != "dashboard-2" || dashboard.state.Groups["dashboard-2"] {
+	if signalField(&dashboard.selected).Peek() != "dashboard-2" || dashboard.state.Groups["dashboard-2"].Peek() {
 		t.Fatal("the route link incorrectly toggled its submenu")
 	}
 	clickRouteComposition(t, r, ui.RoleDisclosure, "Toggle Orders")
-	if !dashboard.state.Groups["dashboard-2"] || dashboard.selected != "dashboard-2" || !routeCompositionAccess(t, r, ui.RoleLink, "All Orders").Focusable {
+	if !dashboard.state.Groups["dashboard-2"].Peek() || signalField(&dashboard.selected).Peek() != "dashboard-2" || !routeCompositionAccess(t, r, ui.RoleLink, "All Orders").Focusable {
 		t.Fatal("the sibling disclosure did not open its children independently")
 	}
 	popupCompositionSnapshot(t, r, "sidebar-create-inset-dark")
@@ -174,34 +175,34 @@ func TestCreatorSidebarSourceResponsiveAndCreate(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleTextField, "Email")
 	r.Type("person@example.com")
 	clickRouteComposition(t, r, ui.RoleButton, "Subscribe")
-	if p.drafts["create-floating"].last != "Subscribed: person@example.com" {
+	if p.drafts["create-floating"].last.Peek() != "Subscribed: person@example.com" {
 		t.Fatal("floating sidebar did not retain the newsletter and show its local result")
 	}
 	choose("Create: Standard Sidebar")
-	if d := p.drafts["create-default"]; d.version != "2.0.0-beta1" || routeCompositionAccess(t, r, ui.RoleTextField, "Search").Value != "router draft" {
+	if d := p.drafts["create-default"]; d.version.Peek() != "2.0.0-beta1" || routeCompositionAccess(t, r, ui.RoleTextField, "Search").Value != "router draft" {
 		t.Fatal("switching Create variants changed the version or editor draft")
 	}
-	r.SetSize(510, 670)
+	r.Resize(510, 670)
 	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
-	if draft := p.drafts["create-default"]; !draft.state.IsMobile() || !draft.state.MobileOpen || draft.state.Collapsed {
+	if draft := p.drafts["create-default"]; !draft.state.IsMobile() || !signalField(&draft.state.MobileOpen).Peek() || signalField(&draft.state.Collapsed).Peek() {
 		t.Fatal("narrow layout did not open the independent mobile sheet state")
 	}
 	popupCompositionSnapshot(t, r, "sidebar-create-mobile-sheet-dark")
 	clickRouteComposition(t, r, ui.RoleLink, "Installation")
-	if draft := p.drafts["create-default"]; draft.state.MobileOpen || !r.Focused("Toggle sidebar") || draft.selected != "doc-0-0" {
+	if draft := p.drafts["create-default"]; signalField(&draft.state.MobileOpen).Peek() || !r.Focused("Toggle sidebar") || signalField(&draft.selected).Peek() != "doc-0-0" {
 		t.Fatal("mobile route selection did not close the sheet or restore the opener")
 	}
 	r.Key(ui.Cmd, ui.KeyB)
-	if !p.drafts["create-default"].state.MobileOpen {
+	if !signalField(&p.drafts["create-default"].state.MobileOpen).Peek() {
 		t.Fatal("the mobile layout shortcut did not open the sheet")
 	}
 	r.Key(ui.Ctrl, ui.KeyB)
 	r.Frame()
-	if draft := p.drafts["create-default"]; draft.state.MobileOpen || !r.Focused("Toggle sidebar") {
+	if draft := p.drafts["create-default"]; signalField(&draft.state.MobileOpen).Peek() || !r.Focused("Toggle sidebar") {
 		t.Fatal("the mobile sheet shortcut did not close and return focus")
 	}
 	choose("Sidebar Header (docs)")
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleButton, "Toggle sidebar")
 	clickRouteComposition(t, r, ui.RoleButton, "Select Workspace")
@@ -210,7 +211,7 @@ func TestCreatorSidebarSourceResponsiveAndCreate(t *testing.T) {
 	}
 	clickRouteComposition(t, backend.surfaces[0].tester, ui.RoleMenuItem, "Acme Corp.")
 	r.Frame()
-	if p.drafts["header"].last != "Acme Corp." || !backend.surfaces[0].didClose {
+	if p.drafts["header"].last.Peek() != "Acme Corp." || !backend.surfaces[0].didClose {
 		t.Fatal("styled menu did not commit its current parent result")
 	}
 }

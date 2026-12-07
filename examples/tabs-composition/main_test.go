@@ -8,7 +8,7 @@ import (
 )
 
 func exampleTabs(s *appState) *ui.Tester {
-	return ui.NewTesterWith(s.view, 1000, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	return ui.NewTesterWith(s.view, 1000, 700, ui.TesterOptions{ReduceMotion: true})
 }
 func TestFixedTabsRecipesRenderNativeSlots(t *testing.T) {
 	if len(recipes) != 13 {
@@ -57,13 +57,13 @@ func TestTabsHeaderInputActionMenuAndPanelDraft(t *testing.T) {
 	}
 	r.Type("native query")
 	r.Key(0, ui.KeyLeft)
-	if s.query != "native query" || *s.values["input"] != "overview" {
+	if s.query.Peek() != "native query" || s.values["input"].Peek() != "overview" {
 		t.Fatal("tab list captured external editor")
 	}
 	if err := r.Click("Action"); err != nil {
 		t.Fatal(err)
 	}
-	if s.status != "Action for overview: native query" {
+	if s.status.Peek() != "Action for overview: native query" {
 		t.Fatal("action did not use actual editor state")
 	}
 	r.Click("Note for Overview")
@@ -77,7 +77,7 @@ func TestTabsHeaderInputActionMenuAndPanelDraft(t *testing.T) {
 	if !ok || note.Value != "A kept draft" {
 		t.Fatal("application panel draft was lost")
 	}
-	s.recipe = "dropdown"
+	s.recipe.Set("dropdown")
 	r.Frame()
 	if err := r.Click("More options"); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestTabsHeaderInputActionMenuAndPanelDraft(t *testing.T) {
 		t.Fatal("header menu was only a visual placeholder")
 	}
 	r.Click("Export")
-	if s.status != "Menu export for overview" || s.menu || *s.values["dropdown"] != "overview" {
+	if s.status.Peek() != "Menu export for overview" || s.menu.Peek() || s.values["dropdown"].Peek() != "overview" {
 		t.Fatal("native menu action changed tab group or failed to close")
 	}
 }

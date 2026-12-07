@@ -20,15 +20,15 @@ func TestMenuContentPointerHighlightPreservesUserScroll(t *testing.T) {
 				for i := range items {
 					items[i] = overlay.MenuItem{Key: fmt.Sprint(i), Label: fmt.Sprintf("Font %02d", i)}
 				}
-				tt := ui.NewTesterWith(func(c *ui.Context) {
-					theme.Apply(c)
-					MenuContent(c, &state, items, MenuContentProps{selectList: selectList, Label: "Fonts", MaxHeight: 170})
-				}, 260, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+				tt := ui.NewTesterWith(func() {
+					theme.Apply()
+					MenuContent(&state, items, MenuContentProps{selectList: selectList, Label: "Fonts", MaxHeight: 170})
+				}, 260, 200, ui.TesterOptions{ReduceMotion: reduced})
 				role, panelRole := ui.RoleMenuItem, ui.RoleMenu
 				if selectList {
-					role, panelRole = ui.RoleOption, ui.RoleListBox
+					role, panelRole = ui.RoleListItem, ui.RoleList
 				}
-				access := func(role ui.Role, label string) ui.AccessInfo {
+				access := func(role ui.AccessRole, label string) ui.AccessInfo {
 					t.Helper()
 					a, ok := tt.AccessByRole(role, label)
 					if !ok {
@@ -43,16 +43,16 @@ func TestMenuContentPointerHighlightPreservesUserScroll(t *testing.T) {
 				}
 				panel := access(panelRole, "Fonts").Bounds
 				x, y := panel.X+panel.W/2, panel.Y+panel.H/2
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				previous := state.Highlighted[0]
-				tt.Scroll(x, y, 0, -384)
+				tt.Scroll(ui.Point{X: x, Y: y}, 0, -384)
 				before := access(role, "Font 00").Bounds.Y
 				if old := access(role, items[menuItemIndex(items, previous)].Label); !old.Offscreen {
 					t.Fatal("manual scroll did not move the previous highlight offscreen")
 				}
 				// Hovering an earlier row must not reveal the previous, later
 				// highlight while that stale row is still being built this frame.
-				tt.Move(x+1, y)
+				tt.MoveTo(ui.Point{X: x + 1, Y: y})
 				tt.Advance(200 * time.Millisecond)
 				if after := access(role, "Font 00").Bounds.Y; math.Abs(float64(after-before)) > .1 {
 					t.Fatalf("pointer highlight pulled the list back: first row y=%v, want %v", after, before)

@@ -2,10 +2,12 @@ package display
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -17,33 +19,39 @@ type ResizableProps struct {
 
 // Resizable preserves the two-pane native Split API: size, Min and Max are
 // DIPs, rather than the percentage units of ResizablePanelGroup.
-func Resizable(c *ui.Context, size *float32, p ResizableProps, first, second func()) ui.Element {
+func Resizable(size *ui.Signal[float32], p ResizableProps, first, second func()) ui.Element {
 	if size == nil {
-		return ui.Box(c).Invalid(true)
+		return ui.Box().Invalid(true)
 	}
 	valid := panelFinite(float64(p.Min)) && panelFinite(float64(p.Max)) && (p.Min <= 0 || p.Max <= 0 || p.Min <= p.Max)
-	if !panelFinite(float64(*size)) {
-		*size = 40
-	}
-	if panelFinite(float64(p.Min)) && p.Min > 0 {
-		*size = max(p.Min, *size)
-	}
-	if panelFinite(float64(p.Max)) && p.Max > 0 {
-		*size = min(p.Max, *size)
-	}
+	ui.Watch(size.Get, func(value, _ float32) {
+		if !panelFinite(float64(value)) {
+			value = 40
+		}
+		if valid && p.Min > 0 {
+			value = max(value, p.Min)
+		}
+		if valid && p.Max > 0 {
+			value = min(value, p.Max)
+		}
+		size.Set(value)
+	})
 	if first == nil {
 		first = func() {}
 	}
 	if second == nil {
 		second = func() {}
 	}
-	var split ui.Element
+	var split *ui.SplitElement
 	if p.Vertical {
-		split = ui.SplitVertical(c, size, first, second)
+		split = ui.SplitVertical(size, first, second)
 	} else {
-		split = ui.Split(c, size, first, second)
+		split = ui.Split(size, first, second)
 	}
-	return split.Invalid(!valid).Disabled(!valid)
+	if valid {
+		split.Limits(ui.SplitLimits{FirstMin: p.Min, FirstMax: p.Max})
+	}
+	return split.Element.Invalid(!valid).Disabled(!valid)
 }
 
 // ResizableLayout maps stable panel IDs to percentages of the available pane
@@ -59,9 +67,10 @@ type ResizablePanelProps struct {
 	// an absent layout entry uses DefaultSize, or an equal share if unset.
 	DefaultSize, MinSize, MaxSize float64
 	Sizes                         ResizablePanelSizes
+	SizesSource                   func() ResizablePanelSizes
 	Collapsible                   bool
 	CollapsedSize                 float64
-	Content                       func(*ui.Context)
+	Content                       func()
 	// OnResize reports the first native measurement and subsequent size changes,
 	// including when the group changes size at the same layout percentage.
 	OnResize func(ResizablePanelResize)
@@ -81,12 +90,18 @@ type ResizablePanelResize struct {
 }
 
 type ResizablePanelGroupProps struct {
-	Panels                         []ResizablePanelProps
+	Panels []ResizablePanelProps
+	// PanelsSource supplies the ordered panes. Their IDs retain content and
+	// splitters across changes to the order.
+	PanelsSource                   func() []ResizablePanelProps
 	Label                          string
 	Vertical, Disabled, WithHandle bool
+	DisabledSource                 func() bool
 	ResizeTargetMinimumSize        ResizableTargetSize
+	ResizeTargetSource             func() ResizableTargetSize
 	// DisableCursor keeps the ordinary pointer cursor over the resize target.
-	DisableCursor bool
+	DisableCursor       bool
+	DisableCursorSource func() bool
 	// Step is the percentage moved by an arrow key, default 2. Shift moves ten
 	// steps. Enter collapses/restores the preceding pane if collapsible. F6 and
 	// Shift+F6 move focus among the splitters in the current group.
@@ -123,508 +138,550 @@ type panelLimit struct {
 }
 type panelSeparatorKey struct{ pane any }
 
-type panelDrag struct {
-	boundary            int
-	start, room, sign   float64
-	panels              []string
-	before              []float64
-	binding             *ResizableLayout
-	expanded, collapsed map[string]float64
-	releasing, reset    bool
-	release             float64
+type panelGroupItem struct {
+	key   any
+	panel ResizablePanelProps
 }
 
-func (d *panelDrag) ownsPreview(layout *ResizableLayout, preview []float64) bool {
-	if layout == nil || layout != d.binding || len(preview) != len(d.panels) {
-		return false
+type panelDrag struct {
+	pane                any
+	start, room, sign   float64
+	before              []float64
+	expanded, collapsed ResizableLayout
+}
+
+type panelGroupView struct {
+	panels         []ResizablePanelProps
+	keys           []any
+	indices        map[any]int
+	values         []float64
+	limits         []panelLimit
+	lengths        panelLengthMetrics
+	valid, invalid bool
+}
+
+// ResizablePanelGroup renders a controlled layout with native focusable
+// splitters. Neighbouring panels absorb a resize in order, continuing past
+// a pane that reaches its constraint. Normalization of external layouts
+// does not fire user-change callbacks.
+func ResizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGroupProps) ui.Element {
+	return resizablePanelGroup(layout, p).Root
+}
+
+// ResizablePanelGroupWith also exposes pane measurements and resize commands.
+func ResizablePanelGroupWith(layout *ui.Signal[ResizableLayout], p ResizablePanelGroupProps) ResizablePanelGroupParts {
+	return resizablePanelGroup(layout, p)
+}
+
+func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGroupProps) ResizablePanelGroupParts {
+	c := ui.Current()
+	t := theme.TokensOf()
+	p.Panels = slices.Clone(p.Panels)
+	items := ui.NewMemoFunc(func() []panelGroupItem {
+		panels := p.Panels
+		if p.PanelsSource != nil {
+			panels = p.PanelsSource()
+		}
+		rows := make([]panelGroupItem, len(panels))
+		seen := make(map[string]bool, len(panels))
+		for i, panel := range panels {
+			key := any(panel.ID)
+			if panel.ID == "" || seen[panel.ID] {
+				key = i
+			}
+			seen[panel.ID] = true
+			rows[i] = panelGroupItem{key, panel}
+		}
+		return rows
+	}, nil)
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).
+		Role(ui.RoleGroup).Label(p.Label)
+	var row ui.Element
+	root.Children(func() {
+		row = ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
+	})
+	axis := style.Horizontal
+	if p.Vertical {
+		axis = style.Vertical
+		row.Style(style.Direction(axis))
 	}
-	for i, id := range d.panels {
-		if value, ok := (*layout)[id]; !ok || value != preview[i] {
+	readLayout := func() ResizableLayout {
+		if layout == nil {
+			return nil
+		}
+		return layout.Get()
+	}
+	rowSize, rootSize := row.Size(), root.Size()
+	room := func() float64 {
+		available := panelAxisSize(rowSize.Get(), p.Vertical)
+		if available <= 0 {
+			available = panelAxisSize(rootSize.Get(), p.Vertical)
+		}
+		return max(0, float64(available)-float64(max(0, len(items.Get())-1)))
+	}
+	view := ui.NewSignalFunc(panelGroupView{}, nil)
+	root.Invalid(func() bool { return view.Get().invalid })
+	inactive := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	disabled := func() bool {
+		current := view.Get()
+		return inactive() || !current.valid || len(current.keys) < 2
+	}
+	expanded, collapsed := make(ResizableLayout), make(ResizableLayout)
+	remember := func(panels []ResizablePanelProps, values []float64, limits []panelLimit) {
+		for i, value := range values {
+			panel, limit := panels[i], limits[i]
+			delete(collapsed, panel.ID)
+			if limit.collapsible && value <= limit.collapsed+1e-7 {
+				if panel.Sizes.Collapsed != "" {
+					collapsed[panel.ID] = value
+				}
+			} else if limit.collapsible {
+				expanded[panel.ID] = value
+			}
+		}
+	}
+	store := func(snapshot ResizableLayout, panels []ResizablePanelProps, values []float64) {
+		if layout != nil && !panelMatchesLayout(snapshot, panels, values) {
+			next := panelClone(snapshot)
+			panelWrite(&next, panels, values)
+			layout.Set(next)
+		}
+	}
+	var drag *panelDrag
+	write := func(values []float64) bool {
+		current := view.Peek()
+		if panelEqual(current.values, values) {
 			return false
 		}
+		remember(current.panels, values, current.limits)
+		current.values = values
+		view.Set(current)
+		store(layout.Peek(), current.panels, values)
+		root.SetChanged()
+		if p.OnLayout != nil {
+			p.OnLayout(panelClone(layout.Peek()))
+		}
+		return true
 	}
-	return true
-}
+	commit := func() {
+		if p.OnLayoutCommitted != nil {
+			p.OnLayoutCommitted(panelClone(layout.Peek()))
+		}
+	}
+	finishDrag := func(cancel bool) {
+		previous := drag
+		drag = nil
+		current := view.Peek()
+		if previous == nil || !panelMatchesLayout(layout.Peek(), current.panels, current.values) {
+			return
+		}
+		if cancel {
+			expanded, collapsed = previous.expanded, previous.collapsed
+			write(previous.before)
+		} else if !panelEqual(previous.before, current.values) {
+			commit()
+		} else {
+			expanded, collapsed = previous.expanded, previous.collapsed
+		}
+	}
+	ui.Watch(inactive, func(on, _ bool) {
+		if on {
+			finishDrag(true)
+		}
+	})
+	ui.OnCleanup(func() {
+		current := view.Peek()
+		if drag != nil && panelMatchesLayout(layout.Peek(), current.panels, current.values) {
+			store(layout.Peek(), current.panels, drag.before)
+		}
+		drag = nil
+	})
+	resizeTo := func(index int, target float64) {
+		finishDrag(true)
+		current := view.Peek()
+		if write(panelResizeTo(current.values, current.limits, index, target)) {
+			commit()
+		}
+	}
+	var commands []panelCommand
+	request := func(command panelCommand) bool {
+		current := view.Peek()
+		if !root.Valid() || layout == nil || inactive() || len(current.keys) < 2 || !panelFinite(command.length.value) {
+			return false
+		}
+		index := slices.IndexFunc(current.panels, func(panel ResizablePanelProps) bool { return panel.ID == command.id })
+		if index < 0 {
+			return false
+		}
+		if current.invalid {
+			return false
+		}
+		if !current.valid || command.kind == panelResizeLength && command.length.unit != "%" && current.lengths.room <= 0 {
+			commands = append(commands, command)
+			return true
+		}
+		target := panelCommandTarget(command, current.limits[index], current.values[index], expanded[command.id], current.lengths)
+		resizeTo(index, target)
+		return true
+	}
 
-type panelGroupState struct {
-	services       ui.Services
-	room           float64
-	lengthRoom     panelRoomKey
-	bounds         ui.Rect
-	origins        map[int]float64
-	drag           *panelDrag
-	changed        bool
-	config         string
-	last           []float64
-	expanded       map[string]float64
-	collapsed      map[string]float64
-	layoutBinding  *ResizableLayout
-	commits        []ResizableLayout
-	commands       []panelCommand
-	commandBinding *ResizableLayout
-}
-
-func (s *panelGroupState) discardDrag() {
-	if s.drag != nil {
-		s.expanded, s.drag = s.drag.expanded, nil
+	window := c.Size()
+	direction := ui.NewMemo(c.Direction)
+	direction.Get()
+	rtl := func() bool { return !p.Vertical && direction.Get() == ui.RightToLeft }
+	readTokens := theme.TokensSource()
+	type input struct {
+		layout          ResizableLayout
+		window          ui.Size
+		room            float64
+		font, textScale float32
+		rtl             bool
+		rows            []panelGroupItem
+		panels          []ResizablePanelProps
 	}
-}
-
-func (s *panelGroupState) rollbackDrag(layout *ResizableLayout) bool {
-	drag := s.drag
-	s.discardDrag()
-	if drag == nil || !drag.ownsPreview(layout, s.last) {
-		return false
-	}
-	s.collapsed = drag.collapsed
-	if panelEqual(drag.before, s.last) {
-		return false
-	}
-	for i, id := range drag.panels {
-		(*layout)[id] = drag.before[i]
-	}
-	s.last, s.changed = drag.before, true
-	return true
-}
-
-func (s *panelGroupState) Close() error {
-	if s.rollbackDrag(s.layoutBinding) {
-		s.services.Invalidate()
-	}
-	return nil
-}
-
-func (s *panelGroupState) rememberPanelSizes(panels []ResizablePanelProps, limits []panelLimit, values []float64) {
-	for i, value := range values {
-		panel := panels[i]
-		delete(s.collapsed, panel.ID)
-		if limits[i].collapsible && value <= limits[i].collapsed+1e-7 {
-			if panel.Sizes.Collapsed != "" {
-				if s.collapsed == nil {
-					s.collapsed = make(map[string]float64)
-				}
-				s.collapsed[panel.ID] = value
+	ui.WatchFunc(func() input {
+		font := t.FontSize
+		if readTokens != nil {
+			font = readTokens().FontSize
+		}
+		rows := items.Get()
+		panels := make([]ResizablePanelProps, len(rows))
+		for i, row := range rows {
+			panel := row.panel
+			if panel.SizesSource != nil {
+				panel.Sizes = panel.SizesSource()
 			}
-			continue
+			panels[i] = panel
 		}
-		if limits[i].collapsible {
-			s.expanded[panel.ID] = value
+		return input{readLayout(), window.Get(), room(), font, c.Preferences().TextScale, rtl(), rows, panels}
+	}, func(next, before input) {
+		previous := view.Peek()
+		snapshot := next.layout
+		if drag != nil {
+			if !panelMatchesLayout(snapshot, previous.panels, previous.values) {
+				drag = nil
+			} else if !slices.EqualFunc(next.panels, before.panels, samePanelConstraints) {
+				finishDrag(true)
+				snapshot = layout.Peek()
+			} else if next.room != previous.lengths.room || next.rtl != before.rtl {
+				expanded, collapsed = drag.expanded, drag.collapsed
+				snapshot = panelClone(snapshot)
+				panelWrite(&snapshot, previous.panels, drag.before)
+				drag = nil
+			}
 		}
-	}
-}
-
-// ResizablePanelGroup renders a controlled group with real native focusable
-// splitters and captured pointer input. Neighbouring panels absorb a resize in
-// order, continuing past a pane that reaches its constraint. External layouts
-// are normalized without Changed/OnLayout; impossible constraints are exposed as
-// invalid and disable resizing without overwriting the caller's layout.
-func ResizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps) ui.Element {
-	return resizablePanelGroup(c, layout, p, false).Root
-}
-
-// ResizablePanelGroupWith builds the same group and exposes its panel commands
-// and measurements to the current UI build.
-func ResizablePanelGroupWith(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps) ResizablePanelGroupParts {
-	return resizablePanelGroup(c, layout, p, true)
-}
-
-func resizablePanelGroup(c *ui.Context, layout *ResizableLayout, p ResizablePanelGroupProps, expose bool) ResizablePanelGroupParts {
-	t := theme.TokensOf(c)
-	gripRadius := resizableGripRadius(t)
-	root := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup).Label(p.Label)
-	s := ui.Local(root, "shadcn.resizable", func() panelGroupState {
-		return panelGroupState{services: c.Services(), origins: make(map[int]float64), expanded: make(map[string]float64)}
+		panels := next.panels
+		lengths := measurePanelLengths(next.room, panelRoomKey{width: next.window.Width, height: next.window.Height}, next.font, next.textScale)
+		limits, _, valid, usesRoom := panelLimits(panels, lengths)
+		waiting := usesRoom && next.room <= 0
+		valid = valid && layout != nil && !waiting
+		values := panelStartingSizes(panels, limits, &snapshot, collapsed)
+		if valid {
+			values, valid = panelNormalize(values, limits)
+		}
+		if valid {
+			remember(panels, values, limits)
+			store(layout.Peek(), panels, values)
+		} else {
+			for i := range values {
+				values[i] = 100 / float64(len(panels))
+				limits[i] = panelLimit{max: 100}
+			}
+		}
+		keys := make([]any, len(next.rows))
+		indices := make(map[any]int, len(keys))
+		for i, row := range next.rows {
+			keys[i], indices[row.key] = row.key, i
+		}
+		view.Set(panelGroupView{panels: panels, keys: keys, indices: indices, values: values, limits: limits,
+			lengths: lengths, valid: valid, invalid: layout == nil || !waiting && !valid})
+		if valid && next.room > 0 && len(commands) > 0 {
+			pending := commands
+			commands = nil
+			for _, command := range pending {
+				request(command)
+			}
+		}
+	}, func(a, b input) bool {
+		return a.room == b.room && a.window == b.window && a.font == b.font && a.textScale == b.textScale &&
+			a.rtl == b.rtl && maps.Equal(a.layout, b.layout) && slices.EqualFunc(a.panels, b.panels, samePanelConstraints)
 	})
-	width, height := c.Size()
-	roomKey := panelRoomKey{width: width, height: height, separators: max(0, len(p.Panels)-1), vertical: p.Vertical}
-	room := float64(0)
-	if s.lengthRoom == roomKey {
-		room = s.room
-	}
-	lengths := measurePanelLengths(c, room, roomKey)
-	limits, config, valid, usesRoom := panelLimits(p.Panels, lengths)
-	commandUsesRoom := slices.ContainsFunc(s.commands, func(command panelCommand) bool {
-		return command.kind == panelResizeLength && command.length.unit != "%"
-	})
-	waitingForLengths := usesRoom && lengths.room <= 0
-	valid = valid && layout != nil && !waitingForLengths
-	if s.layoutBinding != layout {
-		s.layoutBinding = layout
-		clear(s.collapsed)
-	}
-	config = fmt.Sprintf("%t/%v/%s", p.Vertical, c.Direction(), config)
-	if drag := s.drag; drag != nil {
-		switch {
-		case p.Disabled || !valid || len(p.Panels) < 2 || s.config != config:
-			// Restore by ID before applying the new order and constraints.
-			s.rollbackDrag(layout)
-		case !drag.ownsPreview(layout, s.last):
-			s.discardDrag()
-		}
-	}
-	values := panelStartingSizes(p.Panels, limits, layout, s.collapsed)
-	if valid {
-		var ok bool
-		values, ok = panelNormalize(values, limits)
-		valid = ok
-	}
-	if valid {
-		panelWrite(layout, p.Panels, values)
-	} else if waitingForLengths && layout != nil && len(s.last) == len(values) && panelMatchesLayout(*layout, p.Panels, s.last) {
-		values = slices.Clone(s.last)
-	} else {
-		for i := range values {
-			values[i] = 100 / float64(max(1, len(values)))
-		}
-	}
-	if !valid {
-		for i := range limits {
-			limits[i] = panelLimit{max: 100}
-		}
-	}
-	disabled := p.Disabled || !valid || len(values) < 2
-	invalid := layout == nil || !waitingForLengths && !valid
-	root.Invalid(invalid)
-	if valid {
-		// Bound layouts can collapse panes without going through an input handler.
-		s.rememberPanelSizes(p.Panels, limits, values)
-	}
-	s.config = config
-	s.last = slices.Clone(values)
-	changed := s.changed
-	s.changed = false
+
 	step := p.Step
 	if !panelFinite(step) || step <= 0 {
 		step = 2
 	}
 	step = min(step, 100)
-	write := func(next []float64) bool {
-		if panelEqual(values, next) {
+	targetSize := ui.NewMemo(func() float32 {
+		size := p.ResizeTargetMinimumSize
+		if p.ResizeTargetSource != nil {
+			size = p.ResizeTargetSource()
+		}
+		return size.width(c.Preferences().Pointer)
+	})
+	cursorAllowed := func() bool {
+		return !p.DisableCursor && (p.DisableCursorSource == nil || !p.DisableCursorSource()) && !disabled()
+	}
+	gripRadius := resizableGripRadius(t)
+	separators := make(map[any]ui.Element)
+	panes := make(map[any]ui.Element)
+	paneSizes := make(map[any]ui.Reader[ui.Size])
+	readingFromRight := func(current panelGroupView) bool {
+		if p.Vertical || len(current.keys) < 2 {
 			return false
 		}
-		s.rememberPanelSizes(p.Panels, limits, next)
-		values = next
-		panelWrite(layout, p.Panels, next)
-		s.last = slices.Clone(next)
-		s.changed = true
-		return true
+		// In a retained handler the current Context can be at the window root.
+		// The layout reflects the direction of this splitter's own scope.
+		first := panes[current.keys[0]].LayoutBounds()
+		last := panes[current.keys[len(current.keys)-1]].LayoutBounds()
+		if first.X != last.X {
+			return first.X > last.X
+		}
+		return rtl()
 	}
-	commit := func() {
-		if p.OnLayoutCommitted != nil {
-			s.commits = append(s.commits, panelClone(*layout))
-		}
-	}
-	resizeTo := func(index int, target float64) {
-		next := panelResizeTo(values, limits, index, target)
-		if !panelEqual(values, next) {
-			s.discardDrag()
-			write(next)
-			commit()
-		}
-	}
-	parts := ResizablePanelGroupParts{Root: root, state: s, layout: layout, vertical: p.Vertical, valid: valid}
-	rtl := !p.Vertical && c.Direction() == ui.RightToLeft
-	targetSize := p.ResizeTargetMinimumSize.width(c.Preferences().Pointer)
-	root.Children(func() {
-		row := ui.Row(c).Fill().MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
-		var measurements []panelMeasurement
-		separatorCount := max(0, len(values)-1)
-		if p.Vertical {
-			row.Column()
-		}
-		commands, binding := s.commands, s.commandBinding
-		s.commands, s.commandBinding = nil, nil
-		if waitingForLengths && binding == layout {
-			s.commands, s.commandBinding = commands, binding
-		}
-		if valid && separatorCount > 0 && binding == layout {
-			for n, command := range commands {
-				index := slices.IndexFunc(p.Panels, func(panel ResizablePanelProps) bool { return panel.ID == command.id })
-				if index < 0 {
-					continue
+	row.Children(func() {
+		ui.ForStore(items, func(row panelGroupItem) any { return row.key }, func(item *ui.Store[panelGroupItem]) {
+			initial := item.Peek()
+			key, panel := initial.key, initial.panel
+			label := func() string { return panelLabel(item.Get().panel) }
+			isCollapsed := func() bool {
+				current := view.Get()
+				index, mounted := current.indices[key]
+				if !mounted {
+					return true
 				}
-				if command.kind == panelResizeLength && command.length.unit != "%" && lengths.room <= 0 {
-					s.commands, s.commandBinding = commands[n:], layout
-					break
-				}
-				resizeTo(index, panelCommandTarget(command, limits[index], values[index], s.expanded[command.id], lengths))
+				value, limit := current.values[index], current.limits[index]
+				return value <= 1e-7 || current.valid && limit.collapsible && value <= limit.collapsed+1e-7
 			}
-		}
-		row.Draw(func(_ *ui.Painter, r ui.Rect) {
-			s.bounds = r
-			s.lengthRoom = roomKey
-			if room := panelGroupRoom(r, separatorCount, p.Vertical); room != s.room {
-				s.room = room
-				c.Invalidate()
-			}
-		})
-		row.Children(func() {
-			var previousSeparator ui.Element
-			separators := make([]ui.Element, 0, separatorCount)
-			nextFocus := -1
-			keys := make(map[string]bool, len(p.Panels))
-			for i, panel := range p.Panels {
-				key := any(panel.ID)
-				if panel.ID == "" || keys[panel.ID] {
-					key = i
-				}
-				keys[panel.ID] = true
-				collapsed := valid && limits[i].collapsible && values[i] <= limits[i].collapsed+1e-7 || values[i] <= 1e-7
-				pane := ui.Box(c.Key(key)).Basis(0).Grow(float32(values[i] / 100)).Shrink(1).MinWidth(0).MinHeight(0).Clip().
-					Role(ui.RoleGroup).Label(panelLabel(panel)).AccessHidden(collapsed).IgnoreInput(collapsed)
-				if expose && valid {
-					parts.panels = append(parts.panels, resizablePanelPart{id: panel.ID, pane: pane})
-				}
-				if panel.OnResize != nil {
-					measurements = append(measurements, observePanelSize(pane, panel))
-				}
-				pane.Children(func() {
-					if panel.Content != nil {
-						panel.Content(c)
+			pane := ui.Box().Key(key).
+				Style(style.Basis(0), style.Grow(func() float32 {
+					current := view.Get()
+					if i, ok := current.indices[key]; ok {
+						return float32(current.values[i] / 100)
 					}
+					return 0
+				}),
+					style.Shrink(1), style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip)).
+				Role(ui.RoleGroup).Label(label)
+			panes[key], paneSizes[key] = pane, pane.Size()
+			ui.OnCleanup(func() {
+				delete(panes, key)
+				delete(paneSizes, key)
+			})
+			if panel.Content != nil {
+				pane.Children(panel.Content)
+			}
+			if panel.OnResize != nil {
+				watchPanelMeasurement(pane, panel, p.Vertical, room, func() (float64, bool) {
+					current := view.Get()
+					if i, ok := current.indices[key]; ok {
+						return current.values[i], current.valid && !current.invalid
+					}
+					return 0, false
 				})
-				if i+1 == len(values) {
-					if collapsed && pane.FocusWithin() && previousSeparator.Valid() && !disabled {
-						previousSeparator.Focus()
+			}
+			ui.Watch(isCollapsed, func(on, _ bool) {
+				if on && pane.FocusWithin() && !disabled() {
+					current := view.Peek()
+					at := min(current.indices[key], len(current.keys)-2)
+					separators[current.keys[at]].Focus(ui.FocusOptions{PreventScroll: true})
+				}
+			})
+			pane.AccessHidden(isCollapsed).IgnoreInput(isCollapsed)
+			ui.Show(func() bool {
+				current := view.Get()
+				index, ok := current.indices[key]
+				return ok && index < len(current.keys)-1
+			}, func() {
+				separatorLabel := func() string {
+					if value := item.Get().panel.SeparatorLabel; value != "" {
+						return value
 					}
-					continue
+					return "Resize " + label()
 				}
-				boundary := i
-				label := panel.SeparatorLabel
-				if label == "" {
-					label = "Resize " + panelLabel(panel)
-				}
-				sep := ui.Box(c.Key(panelSeparatorKey{pane: key})).Shrink(0).Focusable().PassThrough().Role(ui.RoleSplitter).
-					Label(label).Controls(pane).Disabled(p.Disabled || invalid).Invalid(invalid).FocusRing(false)
-				cursor := ui.CursorResizeEW
+				sep := ui.Box().Key(panelSeparatorKey{pane: key}).Style(style.NoShrink(true)).
+					Focusable().PassThrough(true).Role(ui.RoleSplitter).Label(separatorLabel).Controls(pane).
+					Disabled(disabled).Invalid(func() bool { return view.Get().invalid }).FocusRing(false)
+				separators[key] = sep
+				ui.OnCleanup(func() { delete(separators, key) })
+				cursor := style.CursorResizeEW
 				if p.Vertical {
-					sep.Height(8).MarginY(-3.5).Orientation(ui.Horizontal).Direction(ui.LeftToRight)
-					cursor = ui.CursorResizeNS
+					sep.Style(style.Height(8), style.Margin(-3.5, 0, -3.5, 0)).Orientation(ui.Horizontal).Direction(ui.LeftToRight)
+					cursor = style.CursorResizeNS
 				} else {
-					sep.Width(8).MarginX(-3.5).Orientation(ui.Vertical)
+					sep.Style(style.Width(8), style.Margin(0, -3.5, 0, -3.5)).Orientation(ui.Vertical)
 				}
-				if !disabled {
-					if !p.DisableCursor {
-						sep.Cursor(cursor)
+				layer := func() int {
+					if rtl() {
+						current := view.Get()
+						return len(current.keys) - 1 - current.indices[key]
 					}
-					// Keep the hit area above both neighboring panes. When hit
-					// areas overlap, prefer the later one in physical order.
-					layer := 1
-					if rtl {
-						layer = separatorCount - boundary
-					}
-					sep.ZIndex(layer).Children(func() {
-						target := ui.Box(c).Absolute().AccessHidden(true).HitTest(func(x, y float32, _ ui.Rect) bool {
-							return s.bounds.Contains(x, y)
-						})
-						if p.Vertical {
-							target.Left(0).Right(0).TopPercent(50).Height(targetSize).MarginY(-targetSize / 2)
-						} else {
-							target.Top(0).Bottom(0).LeftPercent(50).Width(targetSize).MarginX(-targetSize / 2)
-						}
-					})
+					return 1
 				}
-				if collapsed && pane.FocusWithin() && !disabled {
-					sep.Focus()
-				}
-				previousSeparator = sep
-				separators = append(separators, sep)
-				sep.Draw(func(painter *ui.Painter, r ui.Rect) {
-					origin := float64(r.X)
+				var target ui.Element
+				sep.Style(style.When(cursorAllowed, style.Cursor(cursor)), style.Dynamic(func() style.Attr { return style.ZIndex(layer()) })).Children(func() {
+					target = ui.Box().Style(style.Position(style.Absolute)).AccessHidden(true).IgnoreInput(disabled).
+						HitTest(func(x, y float32, _ ui.Rect) bool { return row.Bounds().Contains(ui.Point{X: x, Y: y}) })
+					offset := func() float32 { return -targetSize.Get() / 2 }
 					if p.Vertical {
-						origin = float64(r.Y)
+						target.Style(style.Left(0), style.Right(0), style.Top(style.Percent(50)), style.Height(targetSize.Get), style.MarginTop(offset))
+					} else {
+						target.Style(style.Top(0), style.Bottom(0), style.Left(style.Percent(50)), style.Width(targetSize.Get), style.MarginLeft(offset))
 					}
-					s.origins[boundary] = origin
-					drawResizableSeparator(painter, r, t, gripRadius, p.Vertical, p.WithHandle, !disabled && sep.FocusVisible())
 				})
-				move := func(at float64) {
-					d := s.drag
-					delta := (at - d.start) * 100 / d.room * d.sign
-					write(panelResize(d.before, limits, boundary, delta))
-				}
-				finish := func(canceled bool) {
-					if canceled {
-						if s.rollbackDrag(layout) {
-							values = s.last
+				sep.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+					drawResizableSeparator(painter, bounds, t, gripRadius, p.Vertical, p.WithHandle, !disabled() && sep.FocusVisible())
+				})
+				target.DragAxis(axis).OnPointer(func(ev ui.PointerEvent) {
+					if disabled() || ev.Button != 0 {
+						return
+					}
+					at := float64(ev.Window.X)
+					if p.Vertical {
+						at = float64(ev.Window.Y)
+					}
+					current := view.Peek()
+					index, mounted := current.indices[key]
+					if !mounted || index >= len(current.keys)-1 {
+						return
+					}
+					if ev.Kind == ui.PointerPress {
+						if current.lengths.room <= 0 {
+							return
+						}
+						sign := float64(1)
+						if readingFromRight(current) {
+							sign = -1
+						}
+						sep.Focus()
+						drag = &panelDrag{pane: key, start: at, room: current.lengths.room, sign: sign,
+							before: current.values, expanded: panelClone(expanded), collapsed: panelClone(collapsed)}
+						return
+					}
+					if drag == nil || drag.pane != key {
+						return
+					}
+					if !panelMatchesLayout(layout.Peek(), current.panels, current.values) {
+						drag = nil
+						return
+					}
+					if ev.Kind == ui.PointerCancel {
+						finishDrag(true)
+						return
+					}
+					reset := ev.Kind == ui.PointerRelease && ev.Clicks == 2 && math.Abs(at-drag.start) < .5
+					if reset {
+						finishDrag(true)
+						if pane := panelDefaultAtSeparator(current.limits, index); pane >= 0 {
+							resizeTo(pane, current.limits[pane].defaultSize)
 						}
 						return
 					}
-					if panelEqual(values, s.drag.before) {
-						s.discardDrag()
-					} else {
-						commit()
-						s.drag = nil
+					delta := (at - drag.start) * 100 / drag.room * drag.sign
+					write(panelResize(drag.before, current.limits, index, delta))
+					if ev.Kind == ui.PointerRelease {
+						finishDrag(false)
 					}
-				}
-				sep.HandleInput(func(ev ui.InputEvent) bool {
-					if disabled || ev.Button != 0 && ev.Kind != ui.InputPointerMove {
+				})
+				sep.OnKey(func(ev ui.KeyEvent) bool {
+					if disabled() || ev.Mods & ^ui.Shift != 0 {
 						return false
 					}
-					at := float64(ev.X)
+					current := view.Peek()
+					index, mounted := current.indices[key]
+					separatorCount := len(current.keys) - 1
+					if !mounted || index >= separatorCount {
+						return false
+					}
+					back, forth := ui.KeyLeft, ui.KeyRight
 					if p.Vertical {
-						at = float64(ev.Y)
+						back, forth = ui.KeyUp, ui.KeyDown
+					} else if readingFromRight(current) {
+						back, forth = forth, back
 					}
-					at += s.origins[boundary]
-					switch ev.Kind {
-					case ui.InputPointerDown:
-						if s.room <= 0 {
-							return false
+					shift := ev.Mods == ui.Shift
+					var delta float64
+					switch {
+					case ev.Key == back:
+						delta = -step
+					case ev.Key == forth:
+						delta = step
+					case !shift && (!p.Vertical && ev.Key == ui.KeyDown || p.Vertical && ev.Key == ui.KeyLeft):
+						delta = -step
+					case !shift && (!p.Vertical && ev.Key == ui.KeyUp || p.Vertical && ev.Key == ui.KeyRight):
+						delta = step
+					case !shift && ev.Key == ui.KeyHome:
+						delta = -100
+					case !shift && ev.Key == ui.KeyEnd:
+						delta = 100
+					case ev.Key == ui.KeyF6:
+						offset := 1
+						if shift {
+							offset = separatorCount - 1
 						}
-						sign := float64(1)
-						if rtl {
-							sign = -1
-						}
-						ids := make([]string, len(p.Panels))
-						for i, panel := range p.Panels {
-							ids[i] = panel.ID
-						}
-						s.drag = &panelDrag{
-							boundary: boundary, start: at, room: s.room, sign: sign, panels: ids,
-							before: slices.Clone(values), binding: layout, expanded: panelClone(s.expanded),
-							collapsed: panelClone(s.collapsed),
-						}
+						separators[current.keys[(index+offset)%separatorCount]].Focus()
 						return true
-					case ui.InputPointerMove, ui.InputPointerUp:
-						if s.drag == nil || s.drag.boundary != boundary {
-							return false
-						}
-						if ev.Canceled {
-							finish(true)
-							return true
-						}
-						// An application can update the binding before the next
-						// frame has a chance to cancel the captured gesture.
-						if !panelMatchesLayout(*layout, p.Panels, s.last) {
-							s.discardDrag()
-							return true
-						}
-						switch {
-						case ev.Kind == ui.InputPointerUp:
-							s.drag.releasing, s.drag.release = true, at
-							// Captured presses report the runtime's click count on release.
-							s.drag.reset = ev.Clicks == 2 && math.Abs(at-s.drag.start) < .5
-						default:
-							move(at)
-						}
-						return true
-					}
-					return false
-				})
-				if disabled {
-					continue
-				}
-				// A native drag target claims finger presses inside scroll
-				// views. The pane layout supplies all visual motion.
-				sep.Dragged()
-				if s.drag != nil && s.drag.boundary == boundary && s.drag.releasing {
-					if _, held := sep.PressedButton(); held {
-						// MyGo may still be delivering the final move for this release.
-						c.Invalidate()
-					} else {
-						// Touch cancellation can also arrive as a pointer-up.
-						_, _, released := sep.DragEnded()
-						reset := s.drag.reset && !released && !sep.PressCanceled()
-						if released {
-							move(s.drag.release)
-						}
-						finish(!released)
-						if reset {
-							if index := panelDefaultAtSeparator(limits, boundary); index >= 0 {
-								resizeTo(index, limits[index].defaultSize)
+					case !shift && ev.Key == ui.KeyEnter:
+						limit := current.limits[index]
+						if limit.collapsible {
+							target := limit.collapsed
+							if current.values[index] <= target+1e-7 {
+								target = min(limit.max, max(limit.min, expanded[panel.ID]))
 							}
+							delta = target - current.values[index]
+						}
+					default:
+						return false
+					}
+					if shift {
+						delta *= 10
+					}
+					if delta != 0 {
+						distance := panelKeyboardDelta(current.values, current.limits, index, delta)
+						if write(panelResize(current.values, current.limits, index, distance)) && drag == nil {
+							commit()
 						}
 					}
-				}
-				back, forth := ui.KeyLeft, ui.KeyRight
-				if rtl {
-					back, forth = forth, back
-				}
-				if p.Vertical {
-					back, forth = ui.KeyUp, ui.KeyDown
-				}
-				delta := float64(0)
-				switch {
-				// MyGo's native AccessIncrement/Decrement bridge sends Right/Left,
-				// or Up/Down for RTL. Accept those aliases while retaining physical
-				// vertical Up/Down resize semantics. A vertical splitter's own LTR
-				// direction keeps its native bridge on the unambiguous Right/Left.
-				case sep.Shortcut(0, back), !p.Vertical && sep.Shortcut(0, ui.KeyDown), p.Vertical && sep.Shortcut(0, ui.KeyLeft):
-					delta = -step
-				case sep.Shortcut(0, forth), !p.Vertical && sep.Shortcut(0, ui.KeyUp), p.Vertical && sep.Shortcut(0, ui.KeyRight):
-					delta = step
-				case sep.Shortcut(ui.Shift, back):
-					delta = -10 * step
-				case sep.Shortcut(ui.Shift, forth):
-					delta = 10 * step
-				case sep.Shortcut(0, ui.KeyHome):
-					delta = -100
-				case sep.Shortcut(0, ui.KeyEnd):
-					delta = 100
-				case sep.Shortcut(0, ui.KeyF6):
-					nextFocus = (boundary + 1) % separatorCount
-				case sep.Shortcut(ui.Shift, ui.KeyF6):
-					nextFocus = (boundary + separatorCount - 1) % separatorCount
-				case sep.Shortcut(0, ui.KeyEnter):
-					limit := limits[boundary]
-					if limit.collapsible {
-						to := limit.collapsed
-						if values[boundary] <= to+1e-7 {
-							to = min(limit.max, max(limit.min, s.expanded[panel.ID]))
-						}
-						delta = to - values[boundary]
+					return true
+				})
+				ui.WatchFunc(view.Get, func(current, _ panelGroupView) {
+					index, ok := current.indices[key]
+					if !ok || index >= len(current.keys)-1 {
+						return
 					}
-				}
-				if delta != 0 {
-					distance := panelKeyboardDelta(values, limits, boundary, delta)
-					if write(panelResize(values, limits, boundary, distance)) && s.drag == nil {
-						commit()
-					}
-				}
-			}
-			// A later splitter can resize earlier panes too. Expose the final
-			// pane sizes after all keyboard input for this build has been applied.
-			for boundary, sep := range separators {
-				now := values[boundary]
-				minimum := panelResize(values, limits, boundary, -100)[boundary]
-				maximum := panelResize(values, limits, boundary, 100)[boundary]
-				sep.Range(minimum, maximum, now).Step(step).Value(fmt.Sprintf("%.1f%%", now))
-			}
-			for i := range parts.panels {
-				parts.panels[i].Size.Percentage = values[i]
-				parts.panels[i].Collapsed = limits[i].collapsible && values[i] <= limits[i].collapsed+1e-7
-			}
-			if nextFocus >= 0 {
-				separators[nextFocus].Focus()
-			}
+					now := current.values[index]
+					minimum := panelResize(current.values, current.limits, index, -100)[index]
+					maximum := panelResize(current.values, current.limits, index, 100)[index]
+					sep.Range(minimum, maximum, now).Step(step).Value(fmt.Sprintf("%.1f%%", now))
+				}, nil)
+			})
 		})
-		var syncRoom func(float64) bool
-		if usesRoom || commandUsesRoom {
-			syncRoom = func(room float64) bool {
-				s.room, s.lengthRoom = room, roomKey
-				return room != lengths.room
+	})
+	return ResizablePanelGroupParts{Root: root, command: request, panel: func(id string) (ResizablePanelState, bool) {
+		current := view.Get()
+		if !root.Valid() || !current.valid {
+			return ResizablePanelState{}, false
+		}
+		for i, part := range current.panels {
+			if part.ID == id {
+				value, limit := current.values[i], current.limits[i]
+				size := paneSizes[current.keys[i]]
+				if size == nil {
+					return ResizablePanelState{}, false
+				}
+				return ResizablePanelState{
+					Size:      ResizablePanelSize{Percentage: value, DIPs: panelAxisSize(size.Get(), p.Vertical)},
+					Collapsed: limit.collapsible && value <= limit.collapsed+1e-7,
+				}, true
 			}
 		}
-		if waitingForLengths {
-			measurements = nil
-		}
-		watchPanelMeasurements(c, row, measurements, separatorCount, p.Vertical, syncRoom)
-	})
-	commits := s.commits
-	s.commits = nil
-	if changed || s.changed {
-		root.SetChanged()
-		s.changed = false
-		c.Invalidate()
-		if p.OnLayout != nil && layout != nil {
-			p.OnLayout(panelClone(*layout))
-		}
-	}
-	if p.OnLayoutCommitted != nil {
-		for _, snapshot := range commits {
-			p.OnLayoutCommitted(snapshot)
-		}
-	}
-	return parts
+		return ResizablePanelState{}, false
+	}}
+}
+
+func samePanelConstraints(a, b ResizablePanelProps) bool {
+	return a.ID == b.ID && a.DefaultSize == b.DefaultSize && a.MinSize == b.MinSize && a.MaxSize == b.MaxSize &&
+		a.Sizes == b.Sizes && a.Collapsible == b.Collapsible && a.CollapsedSize == b.CollapsedSize
 }
 
 func panelLabel(p ResizablePanelProps) string {

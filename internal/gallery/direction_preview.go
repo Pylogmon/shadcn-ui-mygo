@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -20,64 +21,71 @@ var directionPreviewOptions = []control.Option{
 type directionCompositionPreviewState struct {
 	sourceRecipePicker
 	login cardCompositionPreviewState
-	open  bool
+	open  *ui.Signal[bool]
 }
 
-func (p *directionCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
+func (p *directionCompositionPreviewState) view(host *desktop.Host, native bool) {
 	if p.native != native {
-		p.open = false
+		signalField(&p.open).Set(false)
 	}
-	p.sourceRecipePicker.view(c, host, native, directionPreviewKey, "Direction", "Direction configuration", "", directionPreviewOptions, func(child *ui.Context) {
-		p.choose(child, host, directionPreviewKey+"-language", &p.language, "Direction language", statusLanguages())
-		if p.recipe == "usage" {
-			p.usage(child, host)
+	p.sourceRecipePicker.view(host, native, directionPreviewKey, "Direction", "Direction configuration", "", directionPreviewOptions, func() {
+		recipe := p.recipe.Peek()
+		p.choose(host, directionPreviewKey+"-language-"+recipe, p.language, "Direction language", statusLanguages())
+		if recipe == "usage" {
+			p.usage(host)
 			return
 		}
-		p.login.initialize(native)
-		p.login.recipe, p.login.language = "rtl", p.language
-		p.login.card(child.Key("source-direction-card"))
-		if p.login.action != "" {
-			ui.Text(child, tr(child, p.login.action)).FontSize(13).Role(ui.RoleStatus)
-		}
+		p.login.initialize()
+		p.login.recipe.Set("rtl")
+		p.login.language = p.language
+		ui.DynamicOn(p.language.Get, func(language string) {
+			display.Direction(childDirection(language), p.login.card)
+		})
+		p.login.status()
 	}, "-preview")
 }
 
-func currentDirectionLabel(c *ui.Context) string {
-	return fmt.Sprintf(tr(c, "Current direction: %s"), c.Direction())
+func directionPreviewScope(direction func() ui.Direction, content func()) ui.Element {
+	root := ui.Column()
+	ui.Watch(direction, func(value, _ ui.Direction) { root.Direction(value) })
+	return root.Children(content)
 }
 
-func (p *directionCompositionPreviewState) usage(c *ui.Context, host *desktop.Host) {
+func (p *directionCompositionPreviewState) usage(host *desktop.Host) {
 	if host == nil {
-		host = desktop.HostOf(c)
+		host = desktop.HostOf()
 	}
-	display.Direction(c, childDirection(p.language), func() {
-		ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, currentDirectionLabel(c)).Role(ui.RoleStatus)
-			anchor := control.Button(c, tr(c, "Open direction preview"), control.ButtonProps{Variant: control.Outline, Disabled: host == nil})
+	direction := func() ui.Direction { return childDirection(p.language.Get()) }
+	format := tr("Current direction: %s")
+	label := func() string { return fmt.Sprintf(format, direction()) }
+	directionPreviewScope(direction, func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Text(label).Label(label).Role(ui.RoleStatus)
+			anchor := control.Button(tr("Open direction preview"), control.ButtonProps{Variant: control.Outline, Disabled: host == nil})
 			if host == nil {
 				return
 			}
 			key := directionPreviewKey + "-preview"
 			props := desktop.PopoverProps{
-				Label: tr(c, "Direction preview"), Placement: mygo.PlacementBottomEnd, Width: 248, Height: 128,
+				Label: tr("Direction preview"), Placement: mygo.PlacementBottomEnd, Width: 248, Height: 128,
 			}
-			content := func(child *ui.Context) {
-				ui.Column(child).FillWidth().Gap(12).Children(func() {
-					ui.Text(child, currentDirectionLabel(child)).FontSize(14).AlignSelf(ui.Start).Role(ui.RoleStatus)
-					ui.Row(child).FillWidth().Justify(ui.End).Children(func() {
-						if control.Button(child, tr(child, "Close"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+			content := func() {
+				directionPreviewScope(direction, func() {
+					ui.Text(label).Label(label).Style(s.FontSize(14), s.AlignSelf(s.Start)).Role(ui.RoleStatus)
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+						control.Button(tr("Close"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
 							host.Close(key)
-						}
+						})
 					})
-				})
+				}).Style(s.Width(s.Fill), s.Gap(12))
 			}
 			show := desktop.Popover
 			if p.native {
 				show = desktop.NativePopover
 			}
-			if err := show(c, host, key, anchor, &p.open, props, content); err != nil {
+			if err := show(host, key, anchor, signalField(&p.open), props, content); err != nil {
 				p.popupError = err.Error()
 			}
 		})
-	}).FillWidth().MinWidth(0)
+	}).Style(s.Width(s.Fill), s.MinWidth(0))
 }

@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -41,16 +42,9 @@ type AvatarProps struct {
 	// A later image change does not restart an already completed delay.
 	FallbackDelay         time.Duration
 	OnLoadingStatusChange func(AvatarImageStatus)
-	FallbackContent       func(*ui.Context)
+	FallbackContent       func()
 	Badge                 *AvatarBadgeProps
 	Decorative            bool
-}
-
-type avatarState struct {
-	mounted        time.Time
-	delayPassed    bool
-	status         AvatarImageStatus
-	statusReported bool
 }
 
 func avatarDiameter(size float32, scale AvatarSize) float32 {
@@ -90,81 +84,108 @@ func avatarStatus(p AvatarProps) AvatarImageStatus {
 
 // Avatar shows a decoded image or a delayed fallback. It performs no network
 // I/O; loading belongs to the application's native resource lifecycle.
-func Avatar(c *ui.Context, p AvatarProps) ui.Element { return avatar(c, p, false) }
+func Avatar(p AvatarProps) ui.Element { return avatar(func() AvatarProps { return p }, false) }
 
-func avatar(c *ui.Context, p AvatarProps, grouped bool) ui.Element {
-	if p.Key != "" {
-		c = c.Key(p.Key)
+// AvatarFrom binds image status, size and fallback content without replacing the
+// native avatar or restarting its fallback delay.
+func AvatarFrom(read func() AvatarProps) ui.Element { return avatar(read, false) }
+
+func avatar(read func() AvatarProps, grouped bool) ui.Element {
+	c := ui.Current()
+	initial, tokens := theme.TokensOf(), theme.TokensSource()
+	if tokens == nil {
+		tokens = func() *theme.Tokens { return initial }
 	}
-	t := theme.TokensOf(c)
-	size := avatarDiameter(p.Size, p.Scale)
-	label := p.Label
-	if label == "" {
-		label = p.Fallback
-	}
-	root := ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Role(ui.RoleImage).Label(label).AccessHidden(p.Decorative)
+	p := ui.Untrack(read)
+	size := func() float32 { current := read(); return avatarDiameter(current.Size, current.Scale) }
+	diameter := func() style.Length { return style.Offset(size()) }
+	root := ui.Box().Style(style.Width(diameter), style.Height(diameter), style.NoShrink(true), style.Radius(func() float32 { return size() / 2 })).
+		Role(ui.RoleImage).Label(func() string {
+		current := read()
+		if current.Label != "" {
+			return current.Label
+		}
+		return current.Fallback
+	}).AccessHidden(func() bool { return read().Decorative }).Description(func() string {
+		if badge := read().Badge; badge != nil {
+			return badge.Label
+		}
+		return ""
+	})
 	if grouped {
-		root.Shadow(0, 0, 0, 2, t.Background)
+		root.Style(style.Dynamic(func() style.Attr { return style.Shadow(style.BoxShadow{Spread: 2, Color: tokens().Background}) }))
 	}
-	if p.Badge != nil && p.Badge.Label != "" {
-		root.Description(p.Badge.Label)
+	if p.Key != "" {
+		root.Key(p.Key)
 	}
-	s := ui.Local(root, "avatar", func() avatarState { return avatarState{mounted: c.Now()} })
-	status := avatarStatus(p)
-	if !s.statusReported || s.status != status {
-		s.status, s.statusReported = status, true
-		if p.OnLoadingStatusChange != nil {
-			p.OnLoadingStatusChange(status)
+	status := ui.NewMemo(func() AvatarImageStatus { return avatarStatus(read()) })
+	ui.Watch(status.Get, func(value, _ AvatarImageStatus) {
+		if report := read().OnLoadingStatusChange; report != nil {
+			report(value)
 		}
+	})
+	fallback := ui.NewSignal(p.FallbackDelay <= 0)
+	if !fallback.Peek() {
+		ui.OnCleanup(c.After(p.FallbackDelay, func() { fallback.Set(true) }))
 	}
-	if !s.delayPassed && (p.FallbackDelay <= 0 || c.Now().Sub(s.mounted) >= p.FallbackDelay) {
-		s.delayPassed = true
-	}
-	if !s.delayPassed && status != AvatarImageLoaded {
-		c.After(p.FallbackDelay - c.Now().Sub(s.mounted))
-	}
+	showFallback := func() bool { return status.Get() != AvatarImageLoaded && fallback.Get() }
+	fontScale := theme.ControlFontSize(1, 0)
 	root.Children(func() {
-		background := ui.Transparent
-		if status != AvatarImageLoaded && s.delayPassed {
-			background = t.Muted
-		}
-		face := ui.Box(c).Fill().Radius(size / 2).Clip().Background(background).Center().AccessHidden(true)
-		if status != AvatarImageLoaded && s.delayPassed {
+		face := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(func() float32 { return size() / 2 }),
+			style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).AccessHidden(true)
+		face.Style(style.Dynamic(func() style.Attr {
+			if !showFallback() {
+				return style.Of()
+			}
+			current, t := read(), tokens()
 			font, line := float32(14), float32(20.0/14)
-			if p.Scale == AvatarSmall {
+			if current.Scale == AvatarSmall {
 				font, line = 12, 16.0/12
 			}
-			if validAvatarDiameter(p.Size) {
-				font = size * .35
+			if validAvatarDiameter(current.Size) {
+				font = size() * .35
 			}
-			face.TextColor(t.MutedForeground).FontSize(theme.ControlFontSize(c, font, 0)).LineHeight(line)
-		}
+			return style.Of(style.Background(t.Muted), style.TextColor(t.MutedForeground), style.FontSize(font*fontScale), style.LineHeight(line))
+		}))
 		face.Children(func() {
-			if status == AvatarImageLoaded {
-				ui.Image(c, p.Image).Fill().Fit(ui.Cover).AccessHidden(true)
-			} else if s.delayPassed {
-				if p.FallbackContent != nil {
-					p.FallbackContent(c)
-				} else {
-					ui.Text(c, p.Fallback).SingleLine().AccessHidden(true)
-				}
-			}
+			ui.Show(func() bool { return status.Get() == AvatarImageLoaded }, func() {
+				ui.Image(func() ui.ImageSource { return read().Image }).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).AccessHidden(true)
+			})
+			ui.Show(showFallback, func() {
+				ui.Dynamic(func() {
+					current := read()
+					if current.FallbackContent != nil {
+						current.FallbackContent()
+					} else {
+						ui.Text(current.Fallback).Style(style.SingleLine(true)).AccessHidden(true)
+					}
+				})
+			})
 		})
-		// The ring is a separate visual layer, preserving the image's native
-		// clip and keeping a corner badge outside the circular crop.
-		avatarEdge(c, t)
-		if p.Badge != nil {
-			badge := *p.Badge
+		type edge struct {
+			Border style.Color
+			Dark   bool
+		}
+		ui.DynamicOn(func() edge { t := tokens(); return edge{t.Border, t.Dark} }, func(p edge) { avatarEdge(p.Border, p.Dark) })
+		type badgeView struct {
+			props *AvatarBadgeProps
+			size  float32
+		}
+		ui.DynamicOn(func() badgeView { return badgeView{read().Badge, size()} }, func(view badgeView) {
+			if view.props == nil {
+				return
+			}
+			badge := *view.props
 			if !validAvatarDiameter(badge.Size) {
 				badge.Size = 10
-				if size <= 24 {
+				if view.size <= 24 {
 					badge.Size = 8
-				} else if size >= 40 {
+				} else if view.size >= 40 {
 					badge.Size = 12
 				}
 			}
-			avatarBadge(c, badge, size > 24).Absolute().End(0).Bottom(0).AccessHidden(true)
-		}
+			avatarBadge(badge, view.size > 24).Style(style.Position(style.Absolute), style.InsetEnd(0), style.Bottom(0)).AccessHidden(true)
+		})
 	})
 	return root
 }
@@ -173,16 +194,16 @@ type AvatarBadgeProps struct {
 	Label   string
 	Icon    *ui.SVG
 	Size    float32
-	Color   *ui.Color // nil uses Primary
-	Content func(*ui.Context)
+	Color   *style.Color // nil uses Primary
+	Content func()
 }
 
 // AvatarBadge is a non-interactive status mark. AvatarProps.Badge positions it
 // on the image and includes its label in the avatar's accessible description.
-func AvatarBadge(c *ui.Context, p AvatarBadgeProps) ui.Element { return avatarBadge(c, p, true) }
+func AvatarBadge(p AvatarBadgeProps) ui.Element { return avatarBadge(p, true) }
 
-func avatarBadge(c *ui.Context, p AvatarBadgeProps, showIcon bool) ui.Element {
-	t := theme.TokensOf(c)
+func avatarBadge(p AvatarBadgeProps, showIcon bool) ui.Element {
+	t := theme.TokensOf()
 	size := p.Size
 	if !validAvatarDiameter(size) {
 		size = 10
@@ -190,17 +211,16 @@ func avatarBadge(c *ui.Context, p AvatarBadgeProps, showIcon bool) ui.Element {
 	background, foreground := t.Primary, t.PrimaryForeground
 	if p.Color != nil {
 		background = *p.Color
-		foreground = theme.EnsureContrast(foreground, theme.ResolveSurface(c, p.Color), 3)
+		foreground = theme.EnsureContrast(foreground, theme.ResolveSurface(p.Color), 3)
 	}
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).Background(background).TextColor(foreground).
-		Shadow(0, 0, 0, 2, t.Background).Center().Role(ui.RoleImage).Label(p.Label).Children(func() {
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2), style.Background(background), style.TextColor(foreground), style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: t.Background}), style.Align(style.Center), style.Justify(style.Center)).Role(ui.RoleImage).Label(p.Label).Children(func() {
 		if !showIcon {
 			return
 		}
 		if p.Content != nil {
-			p.Content(c)
+			p.Content()
 		} else if p.Icon != nil {
-			ui.Icon(c, p.Icon).Size(8, 8).AccessHidden(true)
+			ui.Icon(p.Icon).Style(style.Width(8), style.Height(8)).AccessHidden(true)
 		}
 	})
 }
@@ -217,49 +237,78 @@ type AvatarGroupProps struct {
 	Overlap      float32
 	CountLabel   func(int) string
 	CountIcon    *ui.SVG // replaces the number when CountContent is nil
-	CountContent func(*ui.Context, int)
+	CountContent func(int)
 }
 
 type avatarGroupCountKey struct{}
 
 // AvatarGroup overlaps keyed avatars and optionally adds a remaining-count
 // member. Give each AvatarProps.Key a stable value when reordering a group.
-func AvatarGroup(c *ui.Context, p AvatarGroupProps) ui.Element {
-	visible := len(p.Items)
-	if p.Max > 0 {
-		visible = min(visible, p.Max)
+func AvatarGroup(p AvatarGroupProps) ui.Element {
+	return AvatarGroupFrom(func() AvatarGroupProps { return p })
+}
+
+// AvatarGroupFrom reorders existing native members by their keys and updates the
+// remaining-count member as its inventory and visible limit change.
+func AvatarGroupFrom(read func() AvatarGroupProps) ui.Element {
+	type memberKey struct {
+		key   string
+		index int
 	}
-	total := max(len(p.Items), p.Total)
-	more := total - visible
-	overlap := p.Overlap
-	if !validAvatarDiameter(overlap) {
-		overlap = 8
+	type member struct {
+		key   memberKey
+		props AvatarProps
 	}
-	root := ui.Row(c).AlignItems(ui.Center).Gap(-overlap).Role(ui.RoleGroup).Label(p.Label)
-	root.Children(func() {
-		for i, item := range p.Items[:visible] {
+	visible := func(p AvatarGroupProps) int {
+		if p.Max > 0 {
+			return min(len(p.Items), p.Max)
+		}
+		return len(p.Items)
+	}
+	members := func() []member {
+		p := read()
+		items := make([]member, 0, visible(p))
+		for i, item := range p.Items[:visible(p)] {
 			if p.Scale != AvatarDefault {
 				item.Scale = p.Scale
 			}
 			if validAvatarDiameter(p.Size) {
 				item.Size = p.Size
 			}
-			key := any(i)
-			if item.Key != "" {
-				key = item.Key
+			key := memberKey{key: item.Key}
+			if key.key == "" {
+				key.index = i
 			}
-			avatar(c.Key(key), item, true)
+			items = append(items, member{key, item})
 		}
-		if more > 0 {
+		return items
+	}
+	gap := func() float32 {
+		if overlap := read().Overlap; validAvatarDiameter(overlap) {
+			return -overlap
+		}
+		return -8
+	}
+	root := ui.Row().Style(style.Align(style.Center), style.Gap(gap)).Role(ui.RoleGroup).Label(func() string { return read().Label })
+	return root.Children(func() {
+		ui.ForStore(members, func(m member) memberKey { return m.key }, func(row *ui.Store[member]) {
+			avatar(func() AvatarProps { return row.Get().props }, true).Key(row.Peek().key)
+		})
+		ui.Dynamic(func() {
+			p := read()
+			n := visible(p)
+			more := max(len(p.Items), p.Total) - n
+			if more <= 0 {
+				return
+			}
 			label := fmt.Sprintf("%d more people", more)
 			if p.CountLabel != nil {
 				label = p.CountLabel(more)
 			}
-			scale, size := avatarGroupCountSize(p, visible)
-			AvatarGroupCount(c.Key(avatarGroupCountKey{}), more, AvatarGroupCountProps{Label: label, Scale: scale, Size: size, Icon: p.CountIcon, Content: p.CountContent})
-		}
+			scale, size := avatarGroupCountSize(p, n)
+			AvatarGroupCount(more, AvatarGroupCountProps{Label: label, Scale: scale, Size: size, Icon: p.CountIcon, Content: p.CountContent})
+		})
 	})
-	return root
 }
 
 func avatarGroupCountSize(p AvatarGroupProps, visible int) (AvatarSize, float32) {
@@ -287,27 +336,25 @@ type AvatarGroupCountProps struct {
 	Size    float32
 	Scale   AvatarSize
 	Icon    *ui.SVG // replaces the number when Content is nil
-	Content func(*ui.Context, int)
+	Content func(int)
 }
 
-func AvatarGroupCount(c *ui.Context, count int, p AvatarGroupCountProps) ui.Element {
-	t := theme.TokensOf(c)
+func AvatarGroupCount(count int, p AvatarGroupCountProps) ui.Element {
+	t := theme.TokensOf()
 	size := avatarDiameter(p.Size, p.Scale)
 	font, line := avatarCountFont(t.Style)
 	label := p.Label
 	if label == "" {
 		label = fmt.Sprintf("%d more people", max(0, count))
 	}
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).Background(t.Muted).TextColor(t.MutedForeground).
-		FontSize(theme.ControlFontSize(c, font, 0)).LineHeight(line).
-		Shadow(0, 0, 0, 2, t.Background).Center().Role(ui.RoleImage).Label(label).Children(func() {
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2), style.Background(t.Muted), style.TextColor(t.MutedForeground), style.FontSize(theme.ControlFontSize(font, 0)), style.LineHeight(line), style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: t.Background}), style.Align(style.Center), style.Justify(style.Center)).Role(ui.RoleImage).Label(label).Children(func() {
 		if p.Content != nil {
-			p.Content(c, count)
+			p.Content(count)
 		} else if p.Icon != nil {
 			iconSize := avatarCountIconSize(size)
-			ui.Icon(c, p.Icon).Size(iconSize, iconSize).AccessHidden(true)
+			ui.Icon(p.Icon).Style(style.Width(iconSize), style.Height(iconSize)).AccessHidden(true)
 		} else {
-			ui.Textf(c, "+%d", max(0, count)).AccessHidden(true)
+			ui.Textf("+%d", max(0, count)).AccessHidden(true)
 		}
 	})
 }

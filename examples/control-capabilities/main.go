@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -16,44 +17,55 @@ import (
 )
 
 type application struct {
-	host                       *desktop.Host
-	dark                       bool
-	fontSize                   float32
-	plan, status               string
-	quantity, minimum, maximum float64
-	empty, readOnly            bool
-	menuOpen                   bool
-	menu                       desktop.MenuState
+	host             *desktop.Host
+	dark             *ui.Signal[bool]
+	fontSize         *ui.Signal[float32]
+	plan, status     *ui.Signal[string]
+	quantity         *ui.Signal[float64]
+	minimum, maximum float64
+	empty, readOnly  *ui.Signal[bool]
+	menuOpen         *ui.Signal[bool]
+	menu             desktop.MenuState
 }
 
 func newApplication() *application {
-	return &application{fontSize: 20, plan: "basic", quantity: 2, minimum: 0, maximum: 10, status: "Choose a plan or change the quantity."}
+	return &application{fontSize: ui.NewSignal(float32(20)), plan: ui.NewSignal("basic"), quantity: ui.NewSignal(float64(2)), maximum: 10, status: ui.NewSignal("Choose a plan or change the quantity."),
+		dark: ui.NewSignal(false), empty: ui.NewSignal(false), readOnly: ui.NewSignal(false), menuOpen: ui.NewSignal(false)}
 }
 
-func (a *application) view(c *ui.Context) {
-	tokens := theme.Preset("neutral", a.dark)
-	tokens.FontSize = a.fontSize
+func (a *application) view() {
+	type appearance struct {
+		dark bool
+		size float32
+	}
+	ui.DynamicOn(func() appearance { return appearance{a.dark.Get(), a.fontSize.Get()} }, func(settings appearance) { a.render(settings.dark, settings.size) })
+}
+
+func (a *application) render(dark bool, fontSize float32) {
+	c := ui.Current()
+	tokens := theme.Preset("neutral", dark)
+	tokens.FontSize = fontSize
 	c.SetTheme(tokens.Theme())
-	desktop.BindHost(c, a.host)
-	a.host.BeginFrame()
-	defer a.host.EndFrame()
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(20).FontSize(theme.ControlFontSize(c, 14, 0)).Children(func() {
-			ui.Text(c, "Shared control capabilities").FontWeight(600)
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				if control.Button(c, "Change theme size", control.ButtonProps{Variant: control.Outline}).Clicked() {
-					a.fontSize += 6
-					if a.fontSize > 32 {
-						a.fontSize = 14
-					}
-				}
-				if control.Button(c, "Toggle appearance", control.ButtonProps{Variant: control.Outline}).Clicked() {
-					a.dark = !a.dark
-				}
-				control.Button(c, "Local 18 DIP font", control.ButtonProps{Variant: control.Secondary, FontSize: 18})
+	desktop.BindHost(a.host)
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(20), s.FontSize(theme.ControlFontSize(14, 0))).Children(func() {
+			ui.Text("Shared control capabilities").Style(s.FontWeight(600))
+			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
+				control.Button("Change theme size", control.ButtonProps{Variant: control.Outline}).OnClick(func() {
+					a.fontSize.Update(func(size float32) float32 {
+						if size >= 32 {
+							return 14
+						}
+						return size + 6
+					})
+				})
+				control.Button("Toggle appearance", control.ButtonProps{Variant: control.Outline}).OnClick(func() {
+					a.dark.Update(func(on bool) bool { return !on })
+				})
+				control.Button("Local 18 DIP font", control.ButtonProps{Variant: control.Secondary, FontSize: 18})
 			})
-			ui.Text(c, "Plan · independent native list")
-			_, err := desktop.Select(c, nil, "plan", &a.plan, control.SelectProps{
+			ui.Text("Plan · independent native list")
+			_, err := desktop.Select(nil, "plan", a.plan, control.SelectProps{
 				Label: "Plan", Options: []control.Option{
 					{Value: "basic", Label: "Basic"}, {Value: "team", Label: "Team"},
 					{Value: "unavailable", Label: "Unavailable", Disabled: true},
@@ -61,38 +73,40 @@ func (a *application) view(c *ui.Context) {
 				OnChange: func(value string) {
 					// Business identifiers and display conversion belong to the app.
 					names := map[string]string{"basic": "Basic subscription", "team": "Team subscription"}
-					a.status = "Selected: " + names[value]
+					a.status.Set("Selected: " + names[value])
 				},
 			})
 			if err != nil {
 				log.Print(err)
 			}
-			control.Field(c, control.FieldProps{Label: "Quantity", Description: "Optional, 0–10; buttons and Up/Down use a step of 0.5."}, func() ui.Element {
-				return control.NumberInput(c, &a.quantity, control.NumberInputProps{
-					Empty: &a.empty, Min: &a.minimum, Max: &a.maximum, Step: .5,
-					ReadOnly: a.readOnly, Placeholder: "No quantity",
-					Stepper: &control.NumberInputStepperProps{
-						Decrement:        control.ButtonProps{Variant: control.Outline, Icon: outlined.Remove(), Label: "Decrease quantity"},
-						Increment:        control.ButtonProps{Variant: control.Outline, Icon: outlined.Add(), Label: "Increase quantity"},
-						DecrementTooltip: "Subtract 0.5", IncrementTooltip: "Add 0.5",
-					},
+			ui.DynamicOn(a.readOnly.Get, func(readOnly bool) {
+				control.Field(control.FieldProps{Label: "Quantity", Description: "Optional, 0–10; buttons and Up/Down use a step of 0.5."}, func() ui.Element {
+					return control.NumberInput(a.quantity, control.NumberInputProps{
+						Empty: a.empty, Min: &a.minimum, Max: &a.maximum, Step: .5,
+						ReadOnly: readOnly, Placeholder: "No quantity",
+						Stepper: &control.NumberInputStepperProps{
+							Decrement:        control.ButtonProps{Variant: control.Outline, Icon: outlined.Remove(), Label: "Decrease quantity"},
+							Increment:        control.ButtonProps{Variant: control.Outline, Icon: outlined.Add(), Label: "Increase quantity"},
+							DecrementTooltip: "Subtract 0.5", IncrementTooltip: "Add 0.5",
+						},
+					})
 				})
 			})
-			control.Checkbox(c, &a.readOnly, "Read only", control.CheckboxProps{})
-			ui.Row(c).Gap(8).Children(func() {
-				anchor := control.Button(c, "Actions", control.ButtonProps{Variant: control.Outline})
-				if _, err := desktop.Menu(c, nil, "actions", anchor, &a.menuOpen, &a.menu, desktop.MenuProps{
+			control.Checkbox(a.readOnly, "Read only", control.CheckboxProps{})
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				anchor := control.Button("Actions", control.ButtonProps{Variant: control.Outline})
+				if err := desktop.Menu(nil, "actions", anchor, a.menuOpen, &a.menu, desktop.MenuProps{
 					Items:    []overlay.MenuItem{{Key: "clear", Label: "Clear quantity"}},
-					OnChoose: func(string) { a.empty = true },
+					OnChoose: func(string) { a.empty.Set(true) },
 				}); err != nil {
 					log.Print(err)
 				}
-				anchor = control.Button(c, "Help", control.ButtonProps{Variant: control.Ghost})
-				if err := desktop.Tooltip(c, nil, "help", anchor, "Select, Menu and Tooltip share this window's bound Host.", desktop.TooltipProps{}); err != nil {
+				anchor = control.Button("Help", control.ButtonProps{Variant: control.Ghost})
+				if err := desktop.Tooltip(nil, "help", anchor, "Select, Menu and Tooltip share this window's bound Host.", desktop.TooltipProps{}); err != nil {
 					log.Print(err)
 				}
 			})
-			ui.Text(c, a.status)
+			ui.Text(a.status)
 		})
 	})
 }
@@ -102,7 +116,7 @@ func main() {
 	dark := flag.Bool("dark", false, "use the dark theme")
 	flag.Parse()
 	a := newApplication()
-	a.dark = *dark
+	a.dark.Set(*dark)
 	if *snapshot != "" {
 		f, err := os.Create(*snapshot)
 		if err != nil {

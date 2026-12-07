@@ -3,66 +3,81 @@ package main
 import (
 	"flag"
 	"fmt"
+
 	"image/png"
 	"log"
 	"os"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type appState struct {
-	appearance       theme.Controller
-	colors           [3]ui.Color
-	custom, disabled bool
+	appearance       *ui.Signal[theme.Controller]
+	colors           [3]*ui.Signal[style.Color]
+	custom, disabled *ui.Signal[bool]
 }
 
 func newState(dark bool) *appState {
-	s := &appState{custom: true, appearance: theme.Controller{Mode: theme.LightMode}}
+	mode := theme.LightMode
 	if dark {
-		s.appearance.Mode = theme.DarkMode
+		mode = theme.DarkMode
+	}
+	s := &appState{
+		custom:     ui.NewSignal(true),
+		disabled:   ui.NewSignal(false),
+		appearance: ui.NewSignal(theme.Controller{Mode: mode}),
 	}
 	for i := range s.colors {
-		s.colors[i] = control.DefaultColorOptions()[0].Color
+		s.colors[i] = ui.NewSignal(control.DefaultColorOptions()[0].Color)
 	}
 	return s
 }
 
-func (s *appState) view(c *ui.Context) {
-	s.appearance.Apply(c)
-	t := theme.TokensOf(c)
-	ui.Column(c).Fill().Padding(28).Gap(20).Background(t.Background).TextColor(t.Foreground).Children(func() {
-		ui.Text(c, "Color Picker").FontSize(28).FontWeight(600)
-		ui.Text(c, "Eight presets, three shapes, and any color you can imagine.").TextColor(t.MutedForeground)
-		ui.Row(c).Wrap().Gap(24).Children(func() {
-			control.Switch(c, &s.custom, control.SwitchProps{Label: "Custom color well"})
-			control.Switch(c, &s.disabled, control.SwitchProps{Label: "Disabled"})
-			dark := s.appearance.Mode == theme.DarkMode
-			if control.Switch(c, &dark, control.SwitchProps{Label: "Dark appearance"}).Changed() {
-				s.appearance.Mode = theme.LightMode
-				if dark {
-					s.appearance.Mode = theme.DarkMode
-				}
-			}
+func (s *appState) view() {
+	theme.BindController(s.appearance)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(28), style.Gap(20), style.Background(style.Palette.Background), style.TextColor(style.Palette.Text)).Children(func() {
+		ui.Text("Color Picker").Style(style.FontSize(28), style.FontWeight(600))
+		ui.Text("Eight presets, three shapes, and any color you can imagine.").Style(style.TextColor(style.Palette.TextMuted))
+		ui.Row().Style(style.Wrap(true), style.Gap(24)).Children(func() {
+			control.Switch(s.custom, control.SwitchProps{Label: "Custom color well"})
+			control.Switch(s.disabled, control.SwitchProps{Label: "Disabled"})
+			dark := ui.NewSignal(s.appearance.Peek().Mode == theme.DarkMode)
+			control.Switch(dark, control.SwitchProps{Label: "Dark appearance"}).OnChange(func() {
+				s.appearance.Update(func(appearance theme.Controller) theme.Controller {
+					appearance.Mode = theme.LightMode
+					if dark.Peek() {
+						appearance.Mode = theme.DarkMode
+					}
+					return appearance
+				})
+			})
 		})
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Gap(28).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(28)).Children(func() {
 				for i, item := range []struct {
 					name  string
 					shape control.ColorSwatchShape
 				}{{"Rounded square", control.ColorSwatchRounded}, {"Square", control.ColorSwatchSquare}, {"Circle", control.ColorSwatchCircle}} {
-					ui.Column(c.Key(item.name)).FillWidth().Gap(12).Children(func() {
-						ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-							ui.Text(c, item.name).FontSize(14).FontWeight(500)
-							color := s.colors[i]
-							ui.Text(c, fmt.Sprintf("#%02x%02x%02x · alpha %d%%", color.R, color.G, color.B, int(color.A)*100/255)).FontSize(13).TextColor(t.MutedForeground)
+					ui.Column().Key(item.name).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
+							ui.Text(item.name).Style(style.FontSize(14), style.FontWeight(500))
+							ui.Text(func() string {
+								color := s.colors[i].Get()
+								return fmt.Sprintf("#%02x%02x%02x · alpha %d%%", color.R, color.G, color.B, int(color.A)*100/255)
+							}).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 						})
-						ui.Column(c).FillWidth().Padding(12).Children(func() {
-							control.ColorPicker(c, &s.colors[i], control.ColorPickerProps{Label: item.name + " colors", CustomLabel: item.name + " custom color", Custom: s.custom, Disabled: s.disabled, Shape: item.shape})
+						ui.Column().Style(style.Width(style.Fill), style.Padding(12)).Children(func() {
+							ui.Dynamic(func() {
+								_ = s.appearance.Get()
+								control.ColorPicker(s.colors[i], control.ColorPickerProps{Label: item.name + " colors",
+									CustomLabel: item.name + " custom color", Custom: s.custom.Get(), Disabled: s.disabled.Get(), Shape: item.shape})
+							})
 						})
-						ui.Box(c).FillWidth().Height(1).Background(t.Border)
+						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 					})
 				}
 			})

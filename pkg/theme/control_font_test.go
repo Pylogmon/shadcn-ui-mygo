@@ -12,32 +12,35 @@ func TestControlFontsApplyDesktopScaleExactlyOnce(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			controller := Controller{}
 			var actual, small, override float32
-			read := func(c *ui.Context) {
-				actual = ControlFontSize(c, 14, 0)
-				small = ControlFontSize(c, 12, 0)
-				override = ControlFontSize(c, 14, 18)
+			read := func() {
+				actual = ControlFontSize(14, 0)
+				small = ControlFontSize(12, 0)
+				override = ControlFontSize(14, 18)
 			}
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				switch route {
-				case "apply":
-					Apply(c)
-					read(c)
-				case "tokens":
-					c.SetTheme(Light().Theme())
-					read(c)
-				case "native-scope":
-					// NativeScope retains the platform theme, which already follows preferences.
-					NativeScope(c).Children(func() { read(c) })
-				default:
-					controller.Apply(c)
-					if route == "font-scope" {
-						FontScope(c, FontRoles{Body: "monospace"}).Children(func() { read(c) })
-					} else if route == "menu" {
-						ui.Themed(c, MenuOf(c).Theme()).Children(func() { read(c) })
-					} else {
-						read(c)
+			r := ui.NewTesterWith(func() {
+				c := ui.Current()
+				ui.DynamicOn(c.Preferences, func(ui.Preferences) {
+					switch route {
+					case "apply":
+						Apply()
+						read()
+					case "tokens":
+						c.SetTheme(Light().Theme())
+						read()
+					case "native-scope":
+						// NativeScope retains the platform theme, which already follows preferences.
+						NativeScope().Children(func() { read() })
+					default:
+						controller.Apply()
+						if route == "font-scope" {
+							FontScope(FontRoles{Body: "monospace"}).Children(func() { read() })
+						} else if route == "menu" {
+							ui.Themed(MenuOf().Theme()).Children(func() { read() })
+						} else {
+							read()
+						}
 					}
-				}
+				})
 			}, 200, 100, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 			// The platform's default font can differ from the shadcn baseline.
 			if route != "native-scope" && (actual != 28 || small != 24) || override != 36 {
@@ -54,10 +57,11 @@ func TestControlFontsApplyDesktopScaleExactlyOnce(t *testing.T) {
 func TestControlFontsRespectNativeThemeMutationAndRejectInvalidOverrides(t *testing.T) {
 	native := Light().Theme()
 	for _, invalid := range []float32{0, -1, float32(math.NaN()), float32(math.Inf(1))} {
-		ui.NewTester(func(c *ui.Context) {
+		ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(native)
 			native.FontSize = 28
-			if got := ControlFontSize(c, 12, invalid); got != 24 {
+			if got := ControlFontSize(12, invalid); got != 24 {
 				t.Fatalf("native FontSize or invalid override ignored: %g", got)
 			}
 		}, 200, 100)

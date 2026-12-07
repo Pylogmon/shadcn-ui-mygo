@@ -3,6 +3,7 @@ package gallery
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -34,103 +35,107 @@ var traceCreateSources = []traceRecipeLink{
 	{"Deploy hooks and cache keys | example.com", "https://example.com/docs/deploy-hooks"},
 }
 
-func (p *traceCompositionPreviewState) drawCreate(c *ui.Context, draft *traceCompositionDraft) {
-	switch p.recipe {
+func (p *traceCompositionPreviewState) drawCreate(draft *traceCompositionDraft) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
 	case "create-chat":
-		traceCreateChat(c, draft)
+		traceCreateChat(draft)
 	case "create-rows":
-		conversation.TraceGroup(c, func(child *ui.Context) {
-			traceRecipeRow{title: "Scanning 52 files", icon: outlined.ManageSearch(), status: conversation.Running}.line(child)
-			traceCreateCommand(child, draft, "Ran node --version", "Node version output", "v24.18.0", conversation.Complete, false)
-			draft.fragment(child, "Read apps/v4/lib/docs.ts", "#rows")
-			traceRecipeFilesSheet(child, draft)
-			traceRecipeSearchDialog(child, draft, func(detail *ui.Context) {
-				ui.Column(detail).Role(ui.RoleList).Gap(8).Children(func() {
+		conversation.TraceGroup(func() {
+			traceRecipeRow{title: "Scanning 52 files", icon: outlined.ManageSearch(), status: conversation.Running}.line()
+			traceCreateCommand(draft, "Ran node --version", "Node version output", "v24.18.0", conversation.Complete, false)
+			draft.fragment("Read apps/v4/lib/docs.ts", "#rows")
+			traceRecipeFilesSheet(draft)
+			traceRecipeSearchDialog(draft, func() {
+				ui.Column().Role(ui.RoleList).Style(s.Gap(8)).Children(func() {
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, result := range traceGuideResults {
-						ui.Text(detail.Key(result.title), result.title).Role(ui.RoleListItem)
+						ui.Text(result.title).Key(result.title).Role(ui.RoleListItem)
 					}
 				})
 			})
 		})
 	case "create-tool-calls":
-		conversation.TraceGroup(c, func(child *ui.Context) {
-			traceCreateCommand(child, draft, "Running npm --version", "npm command", "$ npm --version", conversation.Running, false)
-			traceRecipeRow{title: "Searched the web for app getting started installation", icon: outlined.Public()}.collapse(child, draft.disclosure("web", false), false, func(detail *ui.Context) {
-				traceCreateBadges(detail, "example.com/docs/install", "example.com/blog/getting-started")
+		conversation.TraceGroup(func() {
+			traceCreateCommand(draft, "Running npm --version", "npm command", "$ npm --version", conversation.Running, false)
+			traceRecipeRow{title: "Searched the web for app getting started installation", icon: outlined.Public()}.collapse(draft.disclosure("web", false), false, func() {
+				traceCreateBadges("example.com/docs/install", "example.com/blog/getting-started")
 			})
-			traceRecipeRow{title: "Searched for minimumReleaseAge", icon: outlined.Search()}.line(child)
-			traceCreateCommand(child, draft, "Ran node --version", "Node version output", "$ node --version\nv24.18.0", conversation.Complete, true)
-			traceCreateCommand(child, draft, "Failed to run pnpm --version", "pnpm command error", "command not found: pnpm", conversation.Error, false)
+			traceRecipeRow{title: "Searched for minimumReleaseAge", icon: outlined.Search()}.line()
+			traceCreateCommand(draft, "Ran node --version", "Node version output", "$ node --version\nv24.18.0", conversation.Complete, true)
+			traceCreateCommand(draft, "Failed to run pnpm --version", "pnpm command error", "command not found: pnpm", conversation.Error, false)
 		})
 	case "create-reasoning":
-		traceCreateReasoningPreview(c, draft)
+		traceCreateReasoningPreview(draft)
 	case "create-steps":
-		traceCreateSteps(c, draft)
+		traceCreateSteps(draft)
 	case "create-task":
-		traceRecipeRow{title: "Found the project files"}.collapse(c, draft.disclosure("task", true), true, func(child *ui.Context) {
-			conversation.TraceGroup(child, func(inner *ui.Context) {
-				traceRecipeRow{title: "Searched for app/page.tsx", icon: outlined.Search()}.line(inner)
-				draft.fragment(inner, "Read app/page.tsx", "#task")
-				traceRecipeRow{title: "Scanned 52 files", icon: outlined.ManageSearch()}.line(inner)
-				draft.fragment(inner, "Read app/layout.tsx", "#task")
+		traceRecipeRow{title: "Found the project files"}.collapse(draft.disclosure("task", true), true, func() {
+			conversation.TraceGroup(func() {
+				traceRecipeRow{title: "Searched for app/page.tsx", icon: outlined.Search()}.line()
+				draft.fragment("Read app/page.tsx", "#task")
+				traceRecipeRow{title: "Scanned 52 files", icon: outlined.ManageSearch()}.line()
+				draft.fragment("Read app/layout.tsx", "#task")
 			})
 		})
 	case "create-sources":
-		traceRecipeRow{title: "Used 3 sources"}.collapse(c, draft.disclosure("sources", true), false, func(child *ui.Context) {
-			traceRecipeExternalLinks(child, traceCreateSources)
+		traceRecipeRow{title: "Used 3 sources"}.collapse(draft.disclosure("sources", true), false, func() {
+			traceRecipeExternalLinks(traceCreateSources)
 		})
 	case "create-turn":
-		traceCreateWholeTurn(c, draft)
+		traceCreateWholeTurn(draft)
 	}
 }
 
-func traceCreateCommand(c *ui.Context, draft *traceCompositionDraft, title, label, output string, status conversation.TraceStatus, open bool) {
-	traceRecipeRow{title: title, icon: outlined.Terminal(), status: status}.collapse(c.Key(label), draft.disclosure(label, open), false, func(child *ui.Context) {
-		traceRecipeOutput(child, label, output, status == conversation.Error)
+func traceCreateCommand(draft *traceCompositionDraft, title, label, output string, status conversation.TraceStatus, open bool) {
+	traceRecipeRow{title: title, icon: outlined.Terminal(), status: status}.collapse(draft.disclosure(label, open), false, func() {
+		traceRecipeOutput(label, output, status == conversation.Error)
 	})
 }
 
-func traceCreateBadges(c *ui.Context, sources ...string) {
-	ui.Row(c).MinWidth(0).Gap(6).Wrap().Children(func() {
+func traceCreateBadges(sources ...string) {
+
+	ui.Row().Style(s.MinWidth(0), s.Gap(6), s.Wrap(true)).Children(func() {
 		for _, source := range sources {
-			display.Badge(c.Key(source), source, display.BadgeSoft)
+			display.Badge(source, display.BadgeSoft).Key(source)
 		}
 	})
 }
 
-func traceCreateSteps(c *ui.Context, draft *traceCompositionDraft) {
-	traceRecipeRow{title: "Looking into the slow deploy", status: conversation.Running}.collapse(c, draft.disclosure("parent", true), true, func(child *ui.Context) {
-		conversation.TraceGroup(child, func(inner *ui.Context) {
-			traceRecipeRow{title: "Searched for the checkout build log", icon: outlined.Search()}.collapse(inner.Key("build"), draft.disclosure("build", false), false, func(detail *ui.Context) {
-				traceCreateBadges(detail, "vercel.com", "github.com", "nextjs.org")
+func traceCreateSteps(draft *traceCompositionDraft) {
+	traceRecipeRow{title: "Looking into the slow deploy", status: conversation.Running}.collapse(draft.disclosure("parent", true), true, func() {
+		conversation.TraceGroup(func() {
+			traceRecipeRow{title: "Searched for the checkout build log", icon: outlined.Search()}.collapse(draft.disclosure("build", false), false, func() {
+				traceCreateBadges("vercel.com", "github.com", "nextjs.org")
 			})
-			traceRecipeRow{title: "Read the last twelve deploys", icon: outlined.Description()}.collapse(inner.Key("deploy"), draft.disclosure("deploy", true), false, func(detail *ui.Context) {
-				ui.Text(detail, "Image optimization takes almost four minutes on every deploy. The other steps finish in under a minute.")
+			traceRecipeRow{title: "Read the last twelve deploys", icon: outlined.Description()}.collapse(draft.disclosure("deploy", true), false, func() {
+				ui.Text("Image optimization takes almost four minutes on every deploy. The other steps finish in under a minute.")
 			})
-			traceRecipeRow{title: "Searching for the cache key", icon: outlined.Search(), status: conversation.Running}.collapse(inner.Key("cache"), draft.disclosure("cache", false), false, func(detail *ui.Context) {
-				traceRecipeOutput(detail, "Cache key query", "cache key image optimization", false)
+			traceRecipeRow{title: "Searching for the cache key", icon: outlined.Search(), status: conversation.Running}.collapse(draft.disclosure("cache", false), false, func() {
+				traceRecipeOutput("Cache key query", "cache key image optimization", false)
 			})
 		})
 	})
 }
 
-func traceCreateWholeTurn(c *ui.Context, draft *traceCompositionDraft) {
-	traceRecipeRow{title: "Worked for 2m 4s, 1 command failed", status: conversation.Error}.collapse(c, draft.disclosure("turn", true), true, func(child *ui.Context) {
-		ui.Column(child).FillWidth().MinWidth(0).Gap(8).Children(func() {
-			conversation.TraceGroup(child.Key("commands"), func(inner *ui.Context) {
-				traceRecipeRow{title: "Thought for 12 seconds", icon: outlined.Psychology()}.collapse(inner.Key("thought"), draft.disclosure("thought", false), false, func(detail *ui.Context) {
-					ui.Text(detail, traceCreateReasoning)
+func traceCreateWholeTurn(draft *traceCompositionDraft) {
+	traceRecipeRow{title: "Worked for 2m 4s, 1 command failed", status: conversation.Error}.collapse(draft.disclosure("turn", true), true, func() {
+
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+			conversation.TraceGroup(func() {
+				traceRecipeRow{title: "Thought for 12 seconds", icon: outlined.Psychology()}.collapse(draft.disclosure("thought", false), false, func() {
+					ui.Text(traceCreateReasoning)
 				})
-				traceRecipeRow{title: "Ran 3 commands, 1 failed", icon: outlined.Terminal(), status: conversation.Error}.collapse(inner.Key("summary"), draft.disclosure("summary", true), true, func(detail *ui.Context) {
-					conversation.TraceGroup(detail, func(nested *ui.Context) {
-						traceCreateCommand(nested, draft, "Ran node --version", "Node version output", "v24.18.0", conversation.Complete, false)
-						traceRecipeRow{title: "Ran mkdir -p dist", icon: outlined.Terminal()}.line(nested)
-						traceCreateCommand(nested, draft, "Failed to run pnpm --version", "pnpm command error", "command not found: pnpm", conversation.Error, false)
+				traceRecipeRow{title: "Ran 3 commands, 1 failed", icon: outlined.Terminal(), status: conversation.Error}.collapse(draft.disclosure("summary", true), true, func() {
+					conversation.TraceGroup(func() {
+						traceCreateCommand(draft, "Ran node --version", "Node version output", "v24.18.0", conversation.Complete, false)
+						traceRecipeRow{title: "Ran mkdir -p dist", icon: outlined.Terminal()}.line()
+						traceCreateCommand(draft, "Failed to run pnpm --version", "pnpm command error", "command not found: pnpm", conversation.Error, false)
 					})
 				})
-			})
-			ui.Text(child, "Node is installed and pnpm is not. Reading the docs config.")
-			conversation.TraceGroup(child.Key("files"), func(inner *ui.Context) { draft.fragment(inner, "Read apps/v4/lib/docs.ts", "#whole-turn") })
+			}).Key("commands")
+			ui.Text("Node is installed and pnpm is not. Reading the docs config.")
+			conversation.TraceGroup(func() { draft.fragment("Read apps/v4/lib/docs.ts", "#whole-turn") }).Key("files")
 		})
 	})
 }
@@ -138,52 +143,57 @@ func traceCreateWholeTurn(c *ui.Context, draft *traceCompositionDraft) {
 var traceCreateReasoningText = newTraceScriptText(traceCreateReasoning, 60*time.Millisecond)
 var traceCreateReasoningAnswer = newTraceScriptText("Image optimization is the bottleneck. It reruns on every deploy because the cache key includes the commit hash. Key it on the lockfile and the image directory instead.", traceScriptTick)
 
-func traceCreateReasoningPreview(c *ui.Context, draft *traceCompositionDraft) {
-	traceRecipeRow{title: "Thought for 12 seconds"}.collapse(c.Key("example"), draft.disclosure("example", false), false, func(child *ui.Context) {
-		ui.Text(child, traceCreateReasoning)
-	})
-	display.Separator(c.Key("separator"), false).MarginY(8)
-	ui.Column(c.Key("conversation")).FillWidth().MinWidth(0).MinHeight(320).Gap(16).Children(func() {
-		textEnd := traceCreateReasoningText.duration()
-		answerStart := textEnd + 400*time.Millisecond
-		end := answerStart + traceCreateReasoningAnswer.duration()
-		elapsed := end
-		if !draft.started.IsZero() {
-			elapsed = max(0, c.Now().Sub(draft.started))
-		}
-		busy := elapsed < end
-		if busy {
-			c.After(min(traceScriptTick-elapsed%traceScriptTick, end-elapsed))
-		} else {
-			draft.started = time.Time{}
-		}
-		if draft.sent {
-			ui.Text(c.Key("question"), "Why is the checkout deploy so slow?").FontWeight(500)
-			row := traceRecipeRow{title: "Thought"}
-			running := elapsed < textEnd
-			if running {
-				row.title, row.status = "Thinking", conversation.Running
+func traceCreateReasoningPreview(draft *traceCompositionDraft) {
+	timedPreview(func(schedule func(time.Duration)) {
+		c := ui.Current()
+		traceRecipeRow{title: "Thought for 12 seconds"}.collapse(draft.disclosure("example", false), false, func() {
+			ui.Text(traceCreateReasoning)
+		})
+		display.Separator(false).Key("separator").Style(s.Margin(8, 0, 8, 0))
+		ui.Column().Key("conversation").Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(320), s.Gap(16)).Children(func() {
+			textEnd := traceCreateReasoningText.duration()
+			answerStart := textEnd + 400*time.Millisecond
+			end := answerStart + traceCreateReasoningAnswer.duration()
+			elapsed := end
+			if !draft.started.IsZero() {
+				elapsed = max(0, c.Now().Sub(draft.started))
 			}
-			conversation.TraceGroup(c.Key("reasoning"), func(child *ui.Context) {
-				draft.reasoning.view(child, row, traceCreateReasoningText.at(elapsed), running, true)
-			})
-			if answer := traceCreateReasoningAnswer.at(elapsed - answerStart); answer != "" {
-				ui.Text(c.Key("answer"), answer).LineHeight(1.625)
+			busy := elapsed < end
+			if busy {
+				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
+				schedule(min(traceScriptTick-elapsed%traceScriptTick, end-elapsed))
+			} else {
+				draft.started = time.Time{}
 			}
-		}
-		label := "Send message"
-		if draft.sent {
-			label = "Reset"
-		}
-		ui.Column(c.Key("replay")).Grow(1).Justify(ui.End).AlignItems(ui.Start).Children(func() {
-			if control.Button(c, tr(c, label), control.ButtonProps{Size: control.Small, Variant: control.Outline, Disabled: busy}).Clicked() {
-				draft.sent = !draft.sent
-				draft.reasoning = traceReasoningDisclosure{}
-				if draft.sent {
-					draft.started = c.Now()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if draft.sent {
+				ui.Text("Why is the checkout deploy so slow?").Key("question").Style(s.FontWeight(500))
+				row := traceRecipeRow{title: "Thought"}
+				running := elapsed < textEnd
+				if running {
+					row.title, row.status = "Thinking", conversation.Running
 				}
-				c.Invalidate()
+				conversation.TraceGroup(func() {
+					draft.reasoning.view(row, traceCreateReasoningText.at(elapsed), running, true)
+				}).Key("reasoning")
+				if answer := traceCreateReasoningAnswer.at(elapsed - answerStart); answer != "" {
+					ui.Text(answer).Key("answer").Style(s.LineHeight(1.625))
+				}
 			}
+			label := "Send message"
+			if draft.sent {
+				label = "Reset"
+			}
+			ui.Column().Key("replay").Style(s.Grow(1), s.Justify(s.End), s.Align(s.Start)).Children(func() {
+				control.Button(tr(label), control.ButtonProps{Size: control.Small, Variant: control.Outline, Disabled: busy}).OnClick(func() {
+					draft.sent = !draft.sent
+					draft.reasoning = traceReasoningDisclosure{}
+					if draft.sent {
+						draft.started = c.Now()
+					}
+					schedule(0)
+				})
+			})
 		})
 	})
 }

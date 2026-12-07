@@ -2,9 +2,11 @@ package gallery
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -13,33 +15,39 @@ import (
 
 type carouselPreviewState struct {
 	initialized                           bool
-	layout                                string
-	compact, loop, short                  bool
-	horizontal, vertical, rtl             int
+	layout                                *ui.Signal[string]
+	compact, loop, short                  *ui.Signal[bool]
+	horizontal, vertical, rtl             *ui.Signal[int]
 	order                                 []int
-	notes                                 [5]string
+	orderVersion                          *ui.Signal[uint64]
+	notes                                 [5]*ui.Signal[string]
 	horizontalView, verticalView, rtlView display.CarouselSnapshot
 	controllers                           [4]*display.CarouselController
 	autoplay                              *display.CarouselAutoplay
-	autoplayRoot                          ui.Handle
+	autoplayRoot                          ui.Element
 	autoplayHovered                       bool
-	autoplaySelected                      int
+	autoplaySelected                      *ui.Signal[int]
 	autoplayView                          display.CarouselSnapshot
-	alignment                             string
-	attraction                            string
-	free, skip                            bool
+	alignment                             *ui.Signal[string]
+	attraction                            *ui.Signal[string]
+	free, skip                            *ui.Signal[bool]
 	selectionEvents                       int
 }
 
 var carouselProjectNames = [...]string{"Discover", "Create", "Review", "Publish", "Share"}
 
-func (s *State) carouselPreview(c *ui.Context) {
+func (s *State) carouselPreview() {
+	c := ui.Current()
 	p := &s.carousels
 	if !p.initialized {
-		p.initialized, p.layout = true, "half"
+		{
+			next0, next1 := true, "half"
+			p.initialized = next0
+			signalField(&p.layout).Set(next1)
+		}
 		p.order = []int{0, 1, 2, 3, 4}
-		p.attraction = "25"
-		p.alignment = "start"
+		signalField(&p.attraction).Set("25")
+		signalField(&p.alignment).Set("start")
 	}
 	ensure := func(index, selected int) *display.CarouselController {
 		if p.controllers[index] == nil || p.controllers[index].Snapshot().Destroyed {
@@ -50,217 +58,269 @@ func (s *State) carouselPreview(c *ui.Context) {
 		}
 		return p.controllers[index]
 	}
-	horizontal := ensure(0, p.horizontal)
-	vertical := ensure(1, p.vertical)
-	rtl := ensure(2, p.rtl)
-	autoplayController := ensure(3, p.autoplaySelected)
+	vertical := ensure(1, signalField(&p.vertical).Get())
+	rtl := ensure(2, signalField(&p.rtl).Get())
+	autoplayController := ensure(3, signalField(&p.autoplaySelected).Get())
 	if p.autoplay == nil {
 		p.autoplay, _ = display.NewCarouselAutoplay(display.CarouselAutoplayOptions{Delay: display.CarouselValue(2 * time.Second), StopOnInteraction: display.CarouselValue(true)})
 	}
-	attraction := 25.
-	switch p.attraction {
-	case "0":
-		attraction = 0
-	case "40":
-		attraction = 40
-	}
-	align := display.CarouselAlignStart
-	if p.alignment == "center" {
-		align = display.CarouselAlignCenter
-	}
-	horizontalOptions := display.CarouselOptions{Align: &display.CarouselAlignment{Mode: align}, Loop: &p.loop, Duration: &attraction, DragFree: &p.free, SkipSnaps: &p.skip}
-	ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(20).Children(func() {
-		explorer := display.Card(c.Key("carousel-explorer"), func() {
-			s.cardHeader(c, "Carousel", "Browse projects, change the layout and keep a note with each card.")
-			control.RadioGroup(c, &p.layout, control.RadioGroupProps{Label: tr(c, "Carousel layout"), Horizontal: true, Options: localizedOptions(c, []control.Option{
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Gap(20)).Children(func() {
+		explorer := display.Card(func() {
+			s.cardHeader("Carousel", "Browse projects, change the layout and keep a note with each card.")
+			control.RadioGroup(signalField(&p.layout), control.RadioGroupProps{Label: tr("Carousel layout"), Horizontal: true, Options: localizedOptions([]control.Option{
 				{Value: "full", Label: "One card"}, {Value: "half", Label: "Two cards"}, {Value: "third", Label: "Three cards"},
 				{Value: "responsive", Label: "Responsive cards"}, {Value: "size", Label: "Responsive item size"}, {Value: "fixed", Label: "Fixed card width"},
-			})}).Wrap().MinWidth(0)
-			ui.Row(c).FillWidth().Wrap().Gap(16).AlignItems(ui.Center).Children(func() {
-				control.Switch(c, &p.compact, control.SwitchProps{Label: tr(c, "Compact card spacing"), Size: control.Small})
-				control.Switch(c, &p.loop, control.SwitchProps{Label: tr(c, "Loop project cards"), Size: control.Small})
-				control.Switch(c, &p.short, control.SwitchProps{Label: tr(c, "Show only two projects"), Size: control.Small})
-				if control.Button(c, tr(c, "Reverse projects"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+			})}).Style(style.Wrap(true), style.MinWidth(0))
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(16), style.Align(style.Center)).Children(func() {
+				control.Switch(signalField(&p.compact), control.SwitchProps{Label: tr("Compact card spacing"), Size: control.Small})
+				control.Switch(signalField(&p.loop), control.SwitchProps{Label: tr("Loop project cards"), Size: control.Small})
+				control.Switch(signalField(&p.short), control.SwitchProps{Label: tr("Show only two projects"), Size: control.Small})
+				control.Button(tr("Reverse projects"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
 					slices.Reverse(p.order)
-					c.Invalidate()
-				}
-			})
-			spacing := float32(16)
-			if p.compact {
-				spacing = 4
-			}
-			basis := display.CarouselFraction(.5)
-			switch p.layout {
-			case "full":
-				basis = display.CarouselBasis{}
-			case "third":
-				basis = display.CarouselFraction(1.0 / 3)
-			case "fixed":
-				basis = display.CarouselFixed(220)
-			case "size":
-				width, _ := c.Size()
-				basis = display.CarouselFraction(.5)
-				if width >= 1024 {
-					basis = display.CarouselFraction(1.0 / 3)
-				}
-			case "responsive":
-				width, _ := c.Size()
-				basis = display.CarouselBasis{}
-				if width >= 1024 {
-					basis = display.CarouselFraction(1.0 / 3)
-				} else if width >= 640 {
-					basis = display.CarouselFraction(.5)
-				}
-			}
-			count := len(p.order)
-			if p.short {
-				count = 2
-			}
-			ui.Box(c).FillWidth().MinWidth(0).Padding(8, 48).Children(func() {
-				display.CarouselContainer(c, &p.horizontal, display.CarouselContainerProps{
-					Key: "project-cards", Label: tr(c, "Project carousel"), Count: count, Height: 180,
-					Align: align, Controller: horizontal, Options: &horizontalOptions,
-				}, func(c *ui.Context) {
-					display.CarouselContent(c, display.CarouselContentProps{Spacing: &spacing}, func(c *ui.Context) {
-						for index, id := range p.order[:count] {
-							display.CarouselItem(c, index, display.CarouselItemProps{Key: id, Basis: basis}, func(c *ui.Context) {
-								s.carouselProjectCard(c, id, true)
-							})
-						}
-					})
-					display.CarouselPrevious(c, display.CarouselControlProps{Label: tr(c, "Previous project")})
-					display.CarouselNext(c, display.CarouselControlProps{Label: tr(c, "Next project")})
-					p.horizontalView = display.CarouselSnapshotOf(c)
+					signalField(&p.orderVersion).Update(func(n uint64) uint64 { return n + 1 })
+
 				})
 			})
-			carouselPreviewPosition(c, p.horizontalView)
-			ui.Row(c).FillWidth().Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-				control.RadioGroup(c, &p.attraction, control.RadioGroupProps{Label: tr(c, "Carousel motion"), Horizontal: true, Options: localizedOptions(c, []control.Option{{Value: "25", Label: "Default motion"}, {Value: "40", Label: "Gentler motion"}, {Value: "0", Label: "Instant motion"}})}).Wrap()
-				control.RadioGroup(c, &p.alignment, control.RadioGroupProps{Label: tr(c, "Card alignment"), Horizontal: true, Options: localizedOptions(c, []control.Option{{Value: "start", Label: "Start alignment"}, {Value: "center", Label: "Centered alignment"}})})
-				control.Switch(c, &p.free, control.SwitchProps{Label: tr(c, "Free dragging"), Size: control.Small})
-				control.Switch(c, &p.skip, control.SwitchProps{Label: tr(c, "Skip snap positions"), Size: control.Small})
+			geometry := ui.NewSignalFunc(display.CarouselSnapshot{}, nil)
+			horizontal := ensure(0, signalField(&p.horizontal).Peek())
+			type behavior struct {
+				attraction, alignment string
+				loop, free, skip      bool
+			}
+			ui.Watch(func() behavior {
+				return behavior{signalField(&p.attraction).Get(), signalField(&p.alignment).Get(),
+					signalField(&p.loop).Get(), signalField(&p.free).Get(), signalField(&p.skip).Get()}
+			}, func(config, _ behavior) {
+				attraction := 25.
+				switch config.attraction {
+				case "0":
+					attraction = 0
+				case "40":
+					attraction = 40
+				}
+				align := display.CarouselAlignStart
+				if config.alignment == "center" {
+					align = display.CarouselAlignCenter
+				}
+				horizontal.Configure(display.CarouselOptions{
+					Align: &display.CarouselAlignment{Mode: align}, Loop: &config.loop,
+					Duration: &attraction, DragFree: &config.free, SkipSnaps: &config.skip,
+				})
 			})
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				if control.Button(c, tr(c, "Jump to first"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
-					horizontal.ScrollTo(0, true)
+			window := c.Size()
+			basis := func() display.CarouselBasis {
+				switch signalField(&p.layout).Get() {
+				case "full":
+					return display.CarouselBasis{}
+				case "third":
+					return display.CarouselFraction(1.0 / 3)
+				case "fixed":
+					return display.CarouselFixed(220)
+				case "size":
+					if window.Get().Width >= 1024 {
+						return display.CarouselFraction(1.0 / 3)
+					}
+				case "responsive":
+					width := window.Get().Width
+					if width >= 1024 {
+						return display.CarouselFraction(1.0 / 3)
+					}
+					if width < 640 {
+						return display.CarouselBasis{}
+					}
 				}
-				if control.Button(c, tr(c, "Jump to last"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+				return display.CarouselFraction(.5)
+			}
+			spacing := func() float32 {
+				if signalField(&p.compact).Get() {
+					return 4
+				}
+				return 16
+			}
+			ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 48)).Children(func() {
+				display.CarouselContainer(signalField(&p.horizontal), display.CarouselContainerProps{
+					Key: "project-cards", Label: tr("Project carousel"), Height: 180,
+					Align: display.CarouselAlignStart, Controller: horizontal,
+				}, func() {
+					display.CarouselContentFor(display.CarouselContentProps{SpacingSource: spacing}, func() []int {
+						signalField(&p.orderVersion).Get()
+						if signalField(&p.short).Get() {
+							return p.order[:2]
+						}
+						return p.order
+					}, func(int) display.CarouselItemProps {
+						return display.CarouselItemProps{BasisSource: basis}
+					}, func(id int) {
+						s.carouselProjectCard(id, true)
+					})
+					display.CarouselPrevious(display.CarouselControlProps{Label: tr("Previous project")})
+					display.CarouselNext(display.CarouselControlProps{Label: tr("Next project")})
+					view := display.CarouselSnapshotReader()
+					ui.WatchFunc(view, func(current, _ display.CarouselSnapshot) {
+						p.horizontalView = current
+						geometry.Set(current)
+					}, nil)
+				})
+			})
+			carouselPreviewPosition(geometry.Get)
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+				control.RadioGroup(signalField(&p.attraction), control.RadioGroupProps{Label: tr("Carousel motion"), Horizontal: true, Options: localizedOptions([]control.Option{{Value: "25", Label: "Default motion"}, {Value: "40", Label: "Gentler motion"}, {Value: "0", Label: "Instant motion"}})}).Style(style.Wrap(true))
+				control.RadioGroup(signalField(&p.alignment), control.RadioGroupProps{Label: tr("Card alignment"), Horizontal: true, Options: localizedOptions([]control.Option{{Value: "start", Label: "Start alignment"}, {Value: "center", Label: "Centered alignment"}})})
+				control.Switch(signalField(&p.free), control.SwitchProps{Label: tr("Free dragging"), Size: control.Small})
+				control.Switch(signalField(&p.skip), control.SwitchProps{Label: tr("Skip snap positions"), Size: control.Small})
+			})
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+				control.Button(tr("Jump to first"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
+					p.controllers[0].ScrollTo(0, true)
+				})
+				control.Button(tr("Jump to last"), control.ButtonProps{Variant: control.Outline, Size: control.Small}).OnClick(func() {
+					horizontal := p.controllers[0]
 					horizontal.ScrollTo(len(horizontal.ScrollSnapList())-1, true)
-				}
-				ui.Text(c, fmt.Sprintf(tr(c, "%d selections · %.0f%% through"), p.selectionEvents, horizontal.ScrollProgress()*100)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+				})
+				summary := tr("%d selections · %.0f%% through")
+				ui.Text(func() string {
+					geometry.Get()
+					return fmt.Sprintf(summary, p.selectionEvents, math.Abs(p.controllers[0].ScrollProgress())*100)
+				}).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 			})
 
-			if p.loop && !p.horizontalView.Loop {
-				ui.Text(c, tr(c, "This layout needs more projects to loop.")).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
-			}
-		}).Label(tr(c, "Carousel explorer")).Shrink(0)
+			ui.Show(func() bool { return signalField(&p.loop).Get() && !geometry.Get().Loop }, func() {
+				ui.Text(tr("This layout needs more projects to loop.")).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+			})
+		}).Key("carousel-explorer").Label(tr("Carousel explorer")).Style(style.NoShrink(true))
 		s.revealComponent("carousel", explorer)
 
-		display.Card(c.Key("carousel-autoplay"), func() {
-			s.cardHeader(c, "Autoplay carousel", "Cards advance every two seconds. Hover or interact to pause, then press Play to resume.")
-			outer := ui.Box(c).FillWidth().MinWidth(0).Padding(8, 48).Bind(&p.autoplayRoot)
-			hovered := outer.Hovered()
-			if hovered != p.autoplayHovered {
-				p.autoplayHovered = hovered
-				if hovered {
-					p.autoplay.Stop()
-				} else {
-					p.autoplay.Reset()
+		display.Card(func() {
+			geometry := ui.NewSignalFunc(display.CarouselSnapshot{}, nil)
+			s.cardHeader("Autoplay carousel", "Cards advance every two seconds. Hover or interact to pause, then press Play to resume.")
+			outer := ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 48)).Ref(&p.autoplayRoot)
+			outer.OnHover(func(hovered bool) {
+				if hovered != p.autoplayHovered {
+					p.autoplayHovered = hovered
+					if hovered {
+						p.autoplay.Stop()
+					} else {
+						p.autoplay.Reset()
+					}
 				}
-			}
+			})
 			outer.Children(func() {
-				display.CarouselContainer(c, &p.autoplaySelected, display.CarouselContainerProps{Key: "autoplay-projects", Label: tr(c, "Autoplay project carousel"), Count: 5, Height: 160, Controller: autoplayController, Plugins: []display.CarouselPlugin{p.autoplay}, Align: display.CarouselAlignStart}, func(c *ui.Context) {
-					display.CarouselContent(c, display.CarouselContentProps{}, func(c *ui.Context) {
+				display.CarouselContainer(signalField(&p.autoplaySelected), display.CarouselContainerProps{Key: "autoplay-projects", Label: tr("Autoplay project carousel"), Count: 5, Height: 160, Controller: autoplayController, Plugins: []display.CarouselPlugin{p.autoplay}, Align: display.CarouselAlignStart}, func() {
+					display.CarouselContent(display.CarouselContentProps{}, func() {
 						for id := range 5 {
-							display.CarouselItem(c, id, display.CarouselItemProps{Key: id}, func(c *ui.Context) { s.carouselProjectCard(c, id, false) })
+							display.CarouselItem(id, display.CarouselItemProps{Key: id}, func() { s.carouselProjectCard(id, false) })
 						}
 					})
-					display.CarouselPrevious(c, display.CarouselControlProps{Label: tr(c, "Previous autoplay project")})
-					display.CarouselNext(c, display.CarouselControlProps{Label: tr(c, "Next autoplay project")})
-					p.autoplayView = display.CarouselSnapshotOf(c)
+					display.CarouselPrevious(display.CarouselControlProps{Label: tr("Previous autoplay project")})
+					display.CarouselNext(display.CarouselControlProps{Label: tr("Next autoplay project")})
+					view := display.CarouselSnapshotReader()
+					ui.WatchFunc(view, func(current, _ display.CarouselSnapshot) {
+						p.autoplayView = current
+						geometry.Set(current)
+					}, nil)
 				})
 			})
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				label := "Play autoplay"
-				if p.autoplay.IsPlaying() {
-					label = "Pause autoplay"
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+				play, pause := tr("Play autoplay"), tr("Pause autoplay")
+				label := func() string {
+					geometry.Get()
+					if p.autoplay.IsPlaying() {
+						return pause
+					}
+					return play
 				}
-				if control.Button(c, tr(c, label), control.ButtonProps{Variant: control.Outline, Size: control.Small}).Clicked() {
+				control.Button("", control.ButtonProps{Variant: control.Outline, Size: control.Small}).
+					Label(label).Children(func() { ui.Text(label).Style(style.SingleLine(true)) }).OnClick(func() {
 					if p.autoplay.IsPlaying() {
 						p.autoplay.Stop()
 					} else {
 						p.autoplay.Play()
 					}
-				}
-				if control.Button(c, tr(c, "Restart autoplay timer"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Clicked() {
+				})
+				control.Button(tr("Restart autoplay timer"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).OnClick(func() {
 					p.autoplay.Reset()
-				}
-				if control.Button(c, tr(c, "Play with instant transitions"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Clicked() {
+				})
+				control.Button(tr("Play with instant transitions"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).OnClick(func() {
 					p.autoplay.Play(true)
-				}
+				})
 			})
-			carouselPreviewPosition(c, p.autoplayView)
-		}).Label(tr(c, "Autoplay carousel example")).Shrink(0)
-		columns(c, func() {
-			display.Card(c.Key("carousel-vertical"), func() {
-				s.cardHeader(c, "Vertical carousel", "Use the arrows above and below to browse the collection.")
+			carouselPreviewPosition(geometry.Get)
+		}).Key("carousel-autoplay").Label(tr("Autoplay carousel example")).Style(style.NoShrink(true))
+		columns(func() {
+			display.Card(func() {
+				geometry := ui.NewSignalFunc(display.CarouselSnapshot{}, nil)
+				s.cardHeader("Vertical carousel", "Use the arrows above and below to browse the collection.")
 				spacing := float32(4)
-				ui.Box(c).FillWidth().MinWidth(0).Padding(52, 24).Children(func() {
-					display.CarouselContainer(c, &p.vertical, display.CarouselContainerProps{
-						Key: "vertical-projects", Label: tr(c, "Vertical project carousel"), Count: 5, Height: 270,
+				ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(52, 24)).Children(func() {
+					display.CarouselContainer(signalField(&p.vertical), display.CarouselContainerProps{
+						Key: "vertical-projects", Label: tr("Vertical project carousel"), Count: 5, Height: 270,
 						Vertical: true, Align: display.CarouselAlignStart, Controller: vertical,
-					}, func(c *ui.Context) {
-						display.CarouselContent(c, display.CarouselContentProps{Spacing: &spacing}, func(c *ui.Context) {
+					}, func() {
+						display.CarouselContent(display.CarouselContentProps{Spacing: &spacing}, func() {
 							for id := range 5 {
-								display.CarouselItem(c, id, display.CarouselItemProps{Key: id, Basis: display.CarouselFraction(.5)}, func(c *ui.Context) { s.carouselProjectCard(c, id, false) })
+								display.CarouselItem(id, display.CarouselItemProps{Key: id, Basis: display.CarouselFraction(.5)}, func() { s.carouselProjectCard(id, false) })
 							}
 						})
-						display.CarouselPrevious(c, display.CarouselControlProps{Label: tr(c, "Previous vertical project")})
-						display.CarouselNext(c, display.CarouselControlProps{Label: tr(c, "Next vertical project")})
-						p.verticalView = display.CarouselSnapshotOf(c)
+						display.CarouselPrevious(display.CarouselControlProps{Label: tr("Previous vertical project")})
+						display.CarouselNext(display.CarouselControlProps{Label: tr("Next vertical project")})
+						view := display.CarouselSnapshotReader()
+						ui.WatchFunc(view, func(current, _ display.CarouselSnapshot) {
+							p.verticalView = current
+							geometry.Set(current)
+						}, nil)
 					})
 				})
-				carouselPreviewPosition(c, p.verticalView)
-			}).Label(tr(c, "Vertical carousel example")).Shrink(0)
+				carouselPreviewPosition(geometry.Get)
+			}).Key("carousel-vertical").Label(tr("Vertical carousel example")).Style(style.NoShrink(true))
 		}, func() {
-			display.Card(c.Key("carousel-rtl"), func() {
-				s.cardHeader(c, "Right-to-left carousel", "The next card follows the reading direction.")
-				ui.Box(c).FillWidth().MinWidth(0).Padding(8, 48).Direction(ui.RightToLeft).Children(func() {
-					display.CarouselContainer(c, &p.rtl, display.CarouselContainerProps{
-						Key: "rtl-projects", Label: tr(c, "RTL project carousel"), Count: 5, Height: 180,
-						Align: display.CarouselAlignStart, Controller: rtl,
-					}, func(c *ui.Context) {
-						display.CarouselContent(c, display.CarouselContentProps{}, func(c *ui.Context) {
+			display.Card(func() {
+				geometry := ui.NewSignalFunc(display.CarouselSnapshot{}, nil)
+				s.cardHeader("Right-to-left carousel", "The next card follows the reading direction.")
+				ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 48)).Direction(ui.RightToLeft).Children(func() {
+					options := display.CarouselOptions{Direction: display.CarouselValue(display.CarouselRTL)}
+					display.CarouselContainer(signalField(&p.rtl), display.CarouselContainerProps{
+						Key: "rtl-projects", Label: tr("RTL project carousel"), Count: 5, Height: 180,
+						Align: display.CarouselAlignStart, Controller: rtl, Options: &options,
+					}, func() {
+						display.CarouselContent(display.CarouselContentProps{}, func() {
 							for id := range 5 {
-								display.CarouselItem(c, id, display.CarouselItemProps{Key: id}, func(c *ui.Context) { s.carouselProjectCard(c, id, false) })
+								display.CarouselItem(id, display.CarouselItemProps{Key: id}, func() { s.carouselProjectCard(id, false) })
 							}
 						})
-						display.CarouselPrevious(c, display.CarouselControlProps{Label: tr(c, "Previous RTL project")})
-						display.CarouselNext(c, display.CarouselControlProps{Label: tr(c, "Next RTL project")})
-						p.rtlView = display.CarouselSnapshotOf(c)
+						display.CarouselPrevious(display.CarouselControlProps{Label: tr("Previous RTL project")})
+						display.CarouselNext(display.CarouselControlProps{Label: tr("Next RTL project")})
+						view := display.CarouselSnapshotReader()
+						ui.WatchFunc(view, func(current, _ display.CarouselSnapshot) {
+							p.rtlView = current
+							geometry.Set(current)
+						}, nil)
 					})
 				})
-				carouselPreviewPosition(c, p.rtlView)
-			}).Label(tr(c, "RTL carousel example")).Shrink(0)
+				carouselPreviewPosition(geometry.Get)
+			}).Key("carousel-rtl").Label(tr("RTL carousel example")).Style(style.NoShrink(true))
 		})
 	})
 }
 
-func (s *State) carouselProjectCard(c *ui.Context, id int, editable bool) {
-	t := theme.TokensOf(c)
-	ui.Column(c).Fill().MinWidth(0).Padding(16).Gap(10).Radius(t.RadiusMD()).Border(1, t.Border).Background(t.Card).Children(func() {
-		ui.Text(c, fmt.Sprintf("%02d", id+1)).FontSize(24).FontWeight(600)
-		ui.Text(c, carouselProjectNames[id]).FontWeight(600).SingleLine()
+func (s *State) carouselProjectCard(id int, editable bool) {
+	t := theme.TokensOf()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(16), style.Gap(10), style.Radius(t.RadiusMD()), style.BorderWidth(1), style.BorderColor(t.Border), style.Background(t.Card)).Children(func() {
+		ui.Textf("%02d", id+1).Style(style.FontSize(24), style.FontWeight(600))
+		ui.Text(carouselProjectNames[id]).Style(style.FontWeight(600), style.SingleLine(true))
 		if editable {
-			control.Input(c, &s.carousels.notes[id], control.InputProps{Label: tr(c, "Notes for ") + carouselProjectNames[id], Placeholder: tr(c, "Add a note…"), Size: control.Small}).MinWidth(0)
-			clear := control.Button(c, tr(c, "Clear note"), control.ButtonProps{
-				Label: trf(c, "Clear note for %s", carouselProjectNames[id]), Variant: control.Ghost, Size: control.ExtraSmall,
+			control.Input(signalField(&s.carousels.notes[id]), control.InputProps{Label: tr("Notes for ") + carouselProjectNames[id], Placeholder: tr("Add a note…"), Size: control.Small}).Style(style.MinWidth(0))
+			clear := control.Button(tr("Clear note"), control.ButtonProps{
+				Label: trf("Clear note for %s", carouselProjectNames[id]), Variant: control.Ghost, Size: control.ExtraSmall,
 			})
-			display.CarouselSlideAction(c, clear, func() { s.carousels.notes[id] = "" })
+			display.CarouselSlideAction(clear, func() { signalField(&s.carousels.notes[id]).Set("") })
 		}
 	})
 }
 
-func carouselPreviewPosition(c *ui.Context, snapshot display.CarouselSnapshot) {
-	ui.Text(c, fmt.Sprintf(tr(c, "Position %d of %d · %d projects"), snapshot.SelectedSnap+1, len(snapshot.Snaps), snapshot.SlideCount)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
+func carouselPreviewPosition(read func() display.CarouselSnapshot) {
+	pattern := tr("Position %d of %d · %d projects")
+	ui.Text(func() string {
+		snapshot := read()
+		return fmt.Sprintf(pattern, snapshot.SelectedSnap+1, len(snapshot.Snaps), snapshot.SlideCount)
+	}).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 }

@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -10,11 +11,11 @@ import (
 // Only application values survive a build. Field scopes, targets and callbacks
 // are constructed with the current view, including inside a Flyout selector.
 type switchCompositionPreviewState struct {
-	ready, native                     bool
-	recipe, language, action, lastKey string
-	popupError                        string
-	values                            map[string]*bool
-	changes                           int
+	sourceRecipePicker
+	action  *ui.Signal[string]
+	lastKey string
+	values  map[string]*ui.Signal[bool]
+	changes int
 }
 
 var switchCompositionRecipes = []control.Option{
@@ -32,58 +33,27 @@ var switchCompositionRecipes = []control.Option{
 	{Value: "create-sizes", Label: "Create: Sizes"},
 }
 
-func (p *switchCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
-	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-	p.values = map[string]*bool{}
-}
-
-func (p *switchCompositionPreviewState) value(key string, initial bool) *bool {
+func (p *switchCompositionPreviewState) value(key string, initial bool) *ui.Signal[bool] {
 	if value := p.values[key]; value != nil {
 		return value
 	}
-	value := initial
-	p.values[key] = &value
-	return &value
+	signal := ui.NewSignal(initial)
+	p.values[key] = signal
+	return signal
 }
 
-func (p *switchCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+func (p *switchCompositionPreviewState) view(h *desktop.Host, native bool) {
+	if p.values == nil {
+		p.values = map[string]*ui.Signal[bool]{}
+		p.action = ui.NewSignal("")
 	}
-}
-
-func (p *switchCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			h.Close("source-switch-config")
-			h.Close("source-switch-language")
-		}
-		p.native, p.popupError = native, ""
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Switch compositions")}, display.CardSlots{
-		Title: tr(c, "Switch compositions"), Description: tr(c, "Source labels, descriptions, choice cards and native switch state."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-switch-config", &p.recipe, control.SelectProps{Label: tr(child, "Switch configuration"), Options: localizedOptions(child, switchCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-switch-language", &p.language, control.SelectProps{Label: tr(child, "Switch language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			preview := ui.Column(child.Key("switch-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center)
-			if p.recipe == "rtl" {
-				preview.Direction(childDirection(p.language))
-			}
-			preview.Children(func() { p.draw(child) })
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus).Label(tr(child, p.action))
-			}
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).Role(ui.RoleAlert)
-			}
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Switch compositions")}, display.CardSlots{
+		Title: tr("Switch compositions"), Description: tr("Source labels, descriptions, choice cards and native switch state."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "source-switch", "Switch configuration", "Switch language", switchCompositionRecipes, p.draw)
+			ui.Show(func() bool { return p.action.Get() != "" }, func() {
+				ui.Text(p.action).Style(s.FontSize(13)).Role(ui.RoleStatus).Label(p.action)
+			})
 		},
 	})
 }
@@ -97,11 +67,11 @@ type switchSourceRow struct {
 const switchSourceDescription = "Focus is shared across devices, and turns off when you leave the app."
 
 func (p *switchCompositionPreviewState) rows() []switchSourceRow {
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "description", "rtl":
 		label, description := "Share across devices", switchSourceDescription
-		if p.recipe == "rtl" {
-			switch p.language {
+		if signalField(&p.recipe).Get() == "rtl" {
+			switch signalField(&p.language).Get() {
 			case "ar":
 				label, description = "المشاركة عبر الأجهزة", "يتم مشاركة التركيز عبر الأجهزة، ويتم إيقاف تشغيله عند مغادرة التطبيق."
 			case "he":
@@ -135,29 +105,30 @@ func (p *switchCompositionPreviewState) rows() []switchSourceRow {
 	}
 }
 
-func (p *switchCompositionPreviewState) draw(c *ui.Context) {
+func (p *switchCompositionPreviewState) draw() {
 	rows := p.rows()
-	group := ui.Column(c).MinWidth(0).AlignSelf(ui.Center).Gap(28)
-	switch p.recipe {
+	group := ui.Column().Style(s.MinWidth(0), s.AlignSelf(s.Center), s.Gap(28))
+	switch signalField(&p.recipe).Get() {
 	case "description", "choice-card", "invalid", "rtl", "create-description":
-		group.FillWidth().MaxWidth(384)
+		group.Style(s.Width(s.Fill), s.MaxWidth(384))
 	case "sizes":
-		group.FillWidth().MaxWidth(160)
+		group.Style(s.Width(s.Fill), s.MaxWidth(160))
 	case "create-disabled", "create-sizes":
-		group.Gap(48)
+		group.Style(s.Gap(48))
 	}
 	group.Children(func() {
 		for _, row := range rows {
-			p.row(c.Key(row.key), row)
+			p.row(row)
 		}
 	})
 }
 
-func (p *switchCompositionPreviewState) row(c *ui.Context, row switchSourceRow) {
-	key := p.recipe + ":" + row.key
+func (p *switchCompositionPreviewState) row(row switchSourceRow) {
+	key := signalField(&p.recipe).Get() + ":" + row.key
 	value := p.value(key, row.initial)
 	props := control.SwitchProps{Disabled: row.disabled, Invalid: row.invalid, OnCheckedChange: func(bool) {
-		p.lastKey, p.action = key, "Local switch action: "+row.label
+		p.lastKey = key
+		p.action.Set(tr("Local switch action: " + row.label))
 		p.changes++
 	}}
 	if row.small {
@@ -165,25 +136,25 @@ func (p *switchCompositionPreviewState) row(c *ui.Context, row switchSourceRow) 
 	}
 	if !row.field {
 		props.Label = row.label
-		control.Switch(c, value, props).LineHeight(1).FontWeight(500)
+		control.Switch(value, props).Style(s.LineHeight(1), s.FontWeight(500))
 		return
 	}
-	control.FieldWith(c, control.FieldProps{Orientation: control.FieldHorizontal, Disabled: row.disabled, Invalid: row.invalid}, func(f *control.FieldScope) {
-		buildControl := func() { f.Control(c, func() ui.Element { return control.Switch(c, value, props) }) }
+	control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal, Disabled: row.disabled, Invalid: row.invalid}, func(f *control.FieldScope) {
+		buildControl := func() { f.Control(func() ui.Element { return control.Switch(value, props) }) }
 		buildCaption := func() {
 			if row.description == "" {
-				f.Label(c, control.FieldLabelProps{Text: tr(c, row.label)}, nil)
+				f.Label(control.FieldLabelProps{Text: tr(row.label)}, nil)
 				return
 			}
-			f.Content(c, func() {
-				f.Label(c, control.FieldLabelProps{Text: tr(c, row.label)}, nil)
-				f.Description(c, tr(c, row.description))
+			f.Content(func() {
+				f.Label(control.FieldLabelProps{Text: tr(row.label)}, nil)
+				f.Description(tr(row.description))
 			})
 		}
 		if row.card {
-			f.Label(c, control.FieldLabelProps{Label: tr(c, row.label), Choice: true, Selected: *value}, func() {
-				ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Start).Children(func() {
-					f.Content(c, func() { control.FieldTitle(c, tr(c, row.label)); f.Description(c, tr(c, row.description)) })
+			f.Label(control.FieldLabelProps{Label: tr(row.label), Choice: true, SelectedSource: value.Get}, func() {
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12), s.Align(s.Start)).Children(func() {
+					f.Content(func() { control.FieldTitle(tr(row.label)); f.Description(tr(row.description)) })
 					buildControl()
 				})
 			})
@@ -194,5 +165,5 @@ func (p *switchCompositionPreviewState) row(c *ui.Context, row switchSourceRow) 
 			buildControl()
 			buildCaption()
 		}
-	})
+	}).Label(tr(row.label))
 }

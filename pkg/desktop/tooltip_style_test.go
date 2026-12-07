@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -15,30 +16,30 @@ func TestTooltipMotionUsesObservedSideAndSourceDuration(t *testing.T) {
 		anchor: ui.Rect{X: 30, Y: 100, W: 40, H: 20}, content: ui.Rect{X: 80, Y: 84, W: 160, H: 52}, known: true,
 	}
 	host := NewHostWithBackend(backend)
-	open := true
-	ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		err := TooltipWith(c, host, "hint", ui.Button(c, "Trigger"), TooltipProps{Open: &open, Side: TooltipLeft, Description: "Motion hint"}, func(child *ui.Context) {
-			ui.Text(child, "Animated body")
+	open := ui.NewSignal(true)
+	ui.NewTester(func() {
+		theme.Apply()
+		err := TooltipWith(host, "hint", ui.Button("Trigger"), TooltipProps{Open: open, Side: TooltipLeft, Description: "Motion hint"}, func() {
+			ui.Text("Animated body")
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}, 320, 160)
 	child := ui.NewTester(backend.surfaces[0].view, 160, 52)
-	child.Advance(45 * time.Millisecond)
+	child.Advance(13 * time.Millisecond)
 	middle, midOK := child.Find("Animated body")
 	child.Advance(125 * time.Millisecond)
 	settled, settledOK := child.Find("Animated body")
-	if !midOK || !settledOK || settled.X-middle.X < 3 || child.FramePending() {
+	if !midOK || !settledOK || settled.X-middle.X < 3 || child.FrameRequested() {
 		t.Fatalf("tooltip did not settle from the actual right-side attachment: mid=%+v settled=%+v", middle, settled)
 	}
 
 	native := &presenceBackend{}
 	host = NewHostWithBackend(native)
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		err := Tooltip(c, host, "hint", ui.Button(c, "Trigger"), "Motion hint", TooltipProps{Open: &open})
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		err := Tooltip(host, "hint", ui.Button("Trigger"), "Motion hint", TooltipProps{Open: open})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,10 +47,10 @@ func TestTooltipMotionUsesObservedSideAndSourceDuration(t *testing.T) {
 	surface := native.surfaces[0]
 	child = ui.NewTester(surface.view, 160, 52)
 	child.Advance(200 * time.Millisecond)
-	open = false
+	open.Set(false)
 	parent.Frame()
 	child.Frame()
-	child.Advance(120 * time.Millisecond)
+	child.Advance(85 * time.Millisecond)
 	if surface.closes != 0 || !host.IsPresent("hint") {
 		t.Fatal("tooltip surface closed before the 150 ms source exit")
 	}
@@ -63,15 +64,22 @@ func TestTooltipMotionUsesObservedSideAndSourceDuration(t *testing.T) {
 }
 
 func TestTooltipRestyleKeepsItsNativeWindowAndTriggerFocus(t *testing.T) {
-	tokens := theme.Light()
+	appearance := ui.NewSignal(theme.StyleVega)
 	backend := &fakeBackend{}
 	host := NewHostWithBackend(backend)
-	options := ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}
-	parent := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() {
-			anchor := ui.Button(c, "Save")
-			err := TooltipWith(c, host, "tip", anchor, TooltipProps{Description: "Save changes"}, func(child *ui.Context) {
-				display.Kbd(child, "S")
+	options := ui.TesterOptions{ReduceMotion: true}
+	parent := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			tokens := theme.Light()
+			tokens.Style = appearance.Get()
+			if tokens.Style == theme.StyleSera {
+				tokens.Radius = 14
+			}
+			return tokens
+		}).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			anchor := ui.Button("Save")
+			err := TooltipWith(host, "tip", anchor, TooltipProps{Description: "Save changes"}, func() {
+				display.Kbd("S")
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -88,7 +96,7 @@ func TestTooltipRestyleKeepsItsNativeWindowAndTriggerFocus(t *testing.T) {
 	if !ok || before.H != 20 {
 		t.Fatalf("expected the Vega keycap, got %+v", before)
 	}
-	tokens.Style, tokens.Radius = theme.StyleSera, 14
+	appearance.Set(theme.StyleSera)
 	parent.Frame()
 	child.Frame()
 	after, ok := child.Find("S")

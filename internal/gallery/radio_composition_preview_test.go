@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -39,20 +40,18 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 	p := &radioCompositionPreviewState{}
 	b := &creatorPopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Show(visible, func() { p.view(h, native.Peek()) }, func() {
+				ui.Text("Another application page")
+			})
 		})
-	}, 620, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, label string) ui.AccessInfo {
+	}, 620, 800, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, label string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, label)
 		if !ok {
@@ -65,7 +64,7 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 		if err := r.Click(selector); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Peek() {
 			if err := r.ChooseMenuItem(label); err != nil {
 				t.Fatal(err)
 			}
@@ -88,7 +87,7 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 	clickRadio := func(label string) {
 		t.Helper()
 		a := access(ui.RoleRadio, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	}
 	unique := func(label string) {
 		t.Helper()
@@ -105,25 +104,25 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatalf("native group has %d checked radios, want1", count)
 		}
 	}
-	if p.recipe != "demo" || !access(ui.RoleRadio, "Comfortable").Checked {
+	if signalField(&p.recipe).Peek() != "demo" || !access(ui.RoleRadio, "Comfortable").Checked {
 		t.Fatal("source default Comfortable was not selected")
 	}
 	for _, recipe := range radioCompositionRecipes {
 		choose("Radio Group configuration", recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source selection %s built %s", recipe.Value, p.recipe)
 		}
 	}
 	choose("Radio Group configuration", "Spacing")
 	clickRadio("Compact")
 	unique("Compact") // No explicit extra Frame may hide transient double checks.
-	if *p.values["demo"] != "compact" || p.changes["demo"] != 1 || p.action != "Local radio choice: Compact" {
+	if p.values["demo"].Peek() != "compact" || p.changes["demo"] != 1 || p.action != "Local radio choice: Compact" {
 		t.Fatal("pointer activation was not a single native source change")
 	}
 	r.Key(0, ui.KeyUp)
 	unique("Comfortable")
 	r.Key(0, ui.KeySpace)
-	if *p.values["demo"] != "comfortable" || p.changes["demo"] != 2 {
+	if p.values["demo"].Peek() != "comfortable" || p.changes["demo"] != 2 {
 		t.Fatal("Space toggled an already-selected radio or replayed a callback")
 	}
 	choose("Radio Group configuration", "One disabled option")
@@ -131,7 +130,7 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("docs one-disabled source was changed to a disabled group")
 	}
 	clickRadio("Disabled")
-	if *p.values["disabled"] != "option2" || p.changes["disabled"] != 0 {
+	if p.values["disabled"].Peek() != "option2" || p.changes["disabled"] != 0 {
 		t.Fatal("disabled native radio changed its model")
 	}
 	clickRadio("Option 2")
@@ -146,7 +145,7 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 		}
 	}
 	clickRadio("Option 1")
-	if *p.values["create-disabled"] != "option2" || p.changes["create-disabled"] != 0 {
+	if p.values["create-disabled"].Peek() != "option2" || p.changes["create-disabled"] != 0 {
 		t.Fatal("disabled whole group accepted an activation")
 	}
 	choose("Radio Group configuration", "Invalid notification preferences")
@@ -163,21 +162,21 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 	choose("Radio Group configuration", "Subscription plan fieldset")
 	clickRadio("Yearly ($99.99/year)")
 	unique("Yearly ($99.99/year)")
-	if *p.values["create-fieldset"] != "medium" {
+	if p.values["create-fieldset"].Peek() != "medium" {
 		t.Fatal("subscription and battery fieldset models were coupled")
 	}
 	radioCompositionSnapshot(t, r, "radio-subscription-light")
 	choose("Radio Group configuration", "Plan choice cards")
 	card := access(ui.RoleGroup, "Pro")
-	r.ClickAt(card.Bounds.X+card.Bounds.W-4, card.Bounds.Y+card.Bounds.H/2)
+	r.ClickAt(ui.Point{X: card.Bounds.X + card.Bounds.W - 4, Y: card.Bounds.Y + card.Bounds.H/2})
 	unique("Pro")
-	if *p.values["choice-card"] != "pro" || p.changes["choice-card"] != 1 || !r.HasText("For growing businesses.") || access(ui.RoleRadio, "Pro").Description != "For growing businesses." {
+	if p.values["choice-card"].Peek() != "pro" || p.changes["choice-card"] != 1 || !r.HasText("For growing businesses.") || access(ui.RoleRadio, "Pro").Description != "For growing businesses." {
 		t.Fatal("whole source card or its native description association failed")
 	}
 	radioCompositionSnapshot(t, r, "radio-plan-cards-light")
 	r.Key(0, ui.KeyDown)
 	unique("Enterprise")
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	choose("Radio Group configuration", "Create: Grid Layout")
 	clickRadio("Small")
@@ -185,7 +184,7 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 	unique("Medium")
 	r.Key(0, ui.KeyDown)
 	unique("Large")
-	if *p.values["create-grid"] != "large" || *p.values["choice-card"] != "enterprise" || *p.values["fieldset"] != "yearly" {
+	if p.values["create-grid"].Peek() != "large" || p.values["choice-card"].Peek() != "enterprise" || p.values["fieldset"].Peek() != "yearly" {
 		t.Fatal("grid navigation lost independent source values")
 	}
 	radioCompositionSnapshot(t, r, "radio-grid-dark")
@@ -194,19 +193,19 @@ func TestRadioCompositionsSourceWorkflow(t *testing.T) {
 	clickRadio("ברירת מחדל")
 	r.Key(0, ui.KeyLeft)
 	unique("נוח")
-	if *p.values["rtl"] != "comfortable" || access(ui.RoleRadio, "נוח").Description != "יותר מקום בין האלמנטים." {
+	if p.values["rtl"].Peek() != "comfortable" || access(ui.RoleRadio, "נוח").Description != "יותר מקום בין האלמנטים." {
 		t.Fatal("RTL arrow navigation or source description changed")
 	}
 	radioCompositionSnapshot(t, r, "radio-hebrew-dark")
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	visible = true
+	visible.Set(true)
 	r.Frame()
 	unique("נוח")
-	native = false
+	native.Set(false)
 	r.Frame()
 	choose("Radio Group configuration", "Create: Grid Layout")
-	if len(b.surfaces) == 0 || h.IsOpen("source-radio-config") || *p.values["create-grid"] != "large" {
+	if len(b.surfaces) == 0 || !b.surfaces[len(b.surfaces)-1].didClose || p.values["create-grid"].Peek() != "large" {
 		t.Fatal("styled selector did not close on select or source model was reset")
 	}
 	unique("Large")

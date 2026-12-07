@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -15,14 +16,15 @@ import (
 // Only application values survive a build. Native thumbs own pointer capture,
 // keyboard focus and accessibility; no frame Context or Element is retained.
 type sliderCompositionPreviewState struct {
-	ready, native                bool
-	recipe, language, popupError string
-	drafts                       map[string]*sliderCompositionDraft
+	ready, native    bool
+	recipe, language *ui.Signal[string]
+	popupError       *ui.Signal[string]
+	drafts           map[string]*sliderCompositionDraft
 }
 
 type sliderCompositionDraft struct {
-	values   []float64
-	vertical [2]float64
+	values   *ui.Signal[[]float64]
+	vertical [2]*ui.Signal[float64]
 	changes  int
 }
 
@@ -46,117 +48,117 @@ func (p *sliderCompositionPreviewState) initialize(native bool) {
 	if p.ready {
 		return
 	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
+	p.ready, p.native = true, native
+	p.recipe, p.language = ui.NewSignal("demo"), ui.NewSignal("ar")
+	p.popupError = ui.NewSignal("")
 	p.drafts = map[string]*sliderCompositionDraft{}
 }
 
 func (p *sliderCompositionPreviewState) draft() *sliderCompositionDraft {
-	if draft := p.drafts[p.recipe]; draft != nil {
+	recipe := p.recipe.Peek()
+	if draft := p.drafts[recipe]; draft != nil {
 		return draft
 	}
-	draft := &sliderCompositionDraft{values: []float64{75}, vertical: [2]float64{50, 25}}
-	switch strings.TrimPrefix(p.recipe, "create-") {
+	values := []float64{75}
+	switch strings.TrimPrefix(recipe, "create-") {
 	case "basic", "disabled":
-		draft.values = []float64{50}
+		values = []float64{50}
 	case "range":
-		draft.values = []float64{25, 50}
+		values = []float64{25, 50}
 	case "multiple":
-		draft.values = []float64{10, 20, 70}
+		values = []float64{10, 20, 70}
 	case "controlled":
-		draft.values = []float64{.3, .7}
+		values = []float64{.3, .7}
 	}
-	p.drafts[p.recipe] = draft
+	draft := &sliderCompositionDraft{values: newSignalValue(values), vertical: [2]*ui.Signal[float64]{ui.NewSignal(50.0), ui.NewSignal(25.0)}}
+	p.drafts[recipe] = draft
 	return draft
 }
 
-func (p *sliderCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
+func (p *sliderCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) {
 	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
+		control.NativeSelect(value, props)
+	} else if _, err := previewSelect(h, key, value, props); err != nil {
+		p.popupError.Set(err.Error())
 	}
 }
 
-func (p *sliderCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
+func (p *sliderCompositionPreviewState) view(h *desktop.Host, native bool) {
 	p.initialize(native)
 	if p.native != native {
 		if h != nil {
 			h.Close("source-slider-config")
 			h.Close("source-slider-language")
 		}
-		p.native, p.popupError = native, ""
+		p.native = native
+		p.popupError.Set("")
 	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Slider compositions")}, display.CardSlots{
-		Title: tr(c, "Slider compositions"), Description: tr(c, "Source single, range and multiple native thumbs, vertical pairs and controlled temperature values."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-slider-config", &p.recipe, control.SelectProps{Label: tr(child, "Slider configuration"), Options: localizedOptions(child, sliderCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-slider-language", &p.language, control.SelectProps{Label: tr(child, "Slider language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			preview := ui.Column(child.Key("slider-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center)
-			if p.recipe == "rtl" {
-				preview.Direction(childDirection(p.language))
-			}
-			preview.Children(func() { p.draw(child) })
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).Role(ui.RoleAlert).TextColor(theme.TokensOf(child).Destructive)
-			}
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Slider compositions")}, display.CardSlots{
+		Title: tr("Slider compositions"), Description: tr("Source single, range and multiple native thumbs, vertical pairs and controlled temperature values."),
+		Content: func() {
+			p.choose(h, native, "source-slider-config", p.recipe, control.SelectProps{Label: tr("Slider configuration"), Options: localizedOptions(sliderCompositionRecipes)})
+			ui.Show(func() bool { return p.recipe.Get() == "rtl" }, func() {
+				p.choose(h, native, "source-slider-language", p.language, control.SelectProps{Label: tr("Slider language"), Options: localizedOptions(statusLanguages())})
+			})
+			ui.DynamicOn(func() [2]string {
+				recipe := p.recipe.Get()
+				if recipe == "rtl" {
+					return [2]string{recipe, p.language.Get()}
+				}
+				return [2]string{recipe, ""}
+			}, func(current [2]string) {
+				preview := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center))
+				if current[0] == "rtl" {
+					preview.Direction(childDirection(current[1]))
+				}
+				preview.Children(func() { p.draw(current[0]) })
+			})
+			ui.Show(func() bool { return p.popupError.Get() != "" }, func() {
+				ui.Text(p.popupError).Role(ui.RoleAlert).Style(s.TextColor(theme.TokensOf().Destructive))
+			})
 		},
 	})
 }
 
-func (p *sliderCompositionPreviewState) draw(c *ui.Context) {
+func (p *sliderCompositionPreviewState) draw(recipe string) {
 	draft := p.draft()
-	kind := strings.TrimPrefix(p.recipe, "create-")
-	container := ui.Column(c).FillWidth().MinWidth(0).Gap(12)
-	if !strings.HasPrefix(p.recipe, "create-") {
-		container.MaxWidth(320)
+	kind := strings.TrimPrefix(recipe, "create-")
+	container := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12))
+	if !strings.HasPrefix(recipe, "create-") {
+		container.Style(s.MaxWidth(320))
 	}
 	container.Children(func() {
 		if kind == "vertical" {
-			row := ui.Row(c).Gap(24).AlignItems(ui.Center).AlignSelf(ui.Center)
-			if p.recipe == "vertical" {
-				row.FillWidth().Justify(ui.Center)
+			row := ui.Row().Style(s.Gap(24), s.Align(s.Center), s.AlignSelf(s.Center))
+			if recipe == "vertical" {
+				row.Style(s.Width(s.Fill), s.Justify(s.Center))
 			}
 			row.Children(func() {
 				for i, label := range []string{"Vertical slider 1", "Vertical slider 2"} {
-					if control.Slider(c.Key(i), &draft.vertical[i], control.SliderProps{Label: tr(c, label), Max: 100, Step: 1, LargeStep: 10, Vertical: true}).Height(160).Changed() {
+					control.Slider(signalField(&draft.vertical[i]), control.SliderProps{Label: tr(label), Max: 100, Step: 1, LargeStep: 10, Vertical: true}).Key(i).Style(s.Height(160)).OnChange(func() {
 						draft.changes++
-					}
+					})
 				}
 			})
 			return
 		}
-		props := control.SliderProps{Label: tr(c, "Slider"), Max: 100, Step: 1, LargeStep: 10, Disabled: kind == "disabled",
+		props := control.SliderProps{Label: tr("Slider"), Max: 100, Step: 1, LargeStep: 10, Disabled: kind == "disabled",
 			ThumbCollision: control.SliderThumbPush}
-		var label ui.Element
 		if kind == "controlled" {
-			props.Label, props.Max, props.Step = "Temperature", 1, .1
-			ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				label = control.Label(c, tr(c, "Temperature"))
-				ui.Box(c).Grow(1)
-				ui.Text(c, sliderSourceTemperature(draft.values)).FontSize(14).TextColor(theme.TokensOf(c).MutedForeground)
+			props.Label, props.Max, props.Step = tr("Temperature"), 1, .1
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				control.Label(props.Label)
+				ui.Box().Style(s.Grow(1))
+				ui.Text(func() string { return sliderSourceTemperature(draft.values.Get()) }).Style(s.FontSize(14), s.TextColor(theme.TokensOf().MutedForeground))
 			})
 		} else if kind == "range" {
 			props.Step = 5
 		} else if kind == "multiple" {
 			props.Step = 10
 		}
-		var slider ui.Element
-		switch len(draft.values) {
-		case 1:
-			slider = control.Slider(c, &draft.values[0], props)
-		case 2:
-			slider = control.RangeSlider(c, &draft.values[0], &draft.values[1], props)
-		default:
-			slider = control.SliderValues(c, &draft.values, props)
-		}
-		if label.Valid() {
-			slider.LabelledBy(label)
-		}
-		if slider.Changed() {
+		control.SliderValues(draft.values, props).OnChange(func() {
 			draft.changes++
-		}
+		})
 	})
 }
 

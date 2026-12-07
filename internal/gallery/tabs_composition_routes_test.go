@@ -20,7 +20,7 @@ func TestCreatorTabsCompositionSearchChoiceAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("search %q reached %q", query, s.Page)
 		}
 	}
@@ -42,28 +42,32 @@ func TestCreatorTabsCompositionSearchChoiceAndPageReturn(t *testing.T) {
 	}
 	oldTab, oldLineTab := s.Tab, s.lineTab
 	navigate("Tabs", "navigation")
-	if !tab("Overview").Selected || s.tabsCompositions.drafts["demo"].value != "overview" {
+	if !tab("Overview").Selected || signalField(&s.tabsCompositions.drafts["demo"].value).Peek() != "overview" {
 		t.Fatal("the source dashboard tab default was lost")
 	}
 	a := tab("Reports")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
-	if !tab("Reports").Selected || s.tabsCompositions.drafts["demo"].value != "reports" || s.tabsCompositions.drafts["demo"].changes != 1 {
+	if !tab("Reports").Selected || signalField(&s.tabsCompositions.drafts["demo"].value).Peek() != "reports" || s.tabsCompositions.drafts["demo"].changes != 1 {
 		t.Fatal("the real Reports tab failed one source selection")
 	}
-	s.Config.Style = theme.StyleSera
+	preset := s.Config
+	preset.Style = theme.StyleSera
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	if reports := tab("Reports"); !reports.Selected || !reports.Focused || reports.Bounds.H != 31 {
 		t.Fatalf("the source tab did not keep focus and selection in Sera: %+v", reports)
 	}
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if !tab("Analytics").Selected || s.tabsCompositions.drafts["demo"].value != "analytics" || s.tabsCompositions.drafts["demo"].changes != 2 {
+	if !tab("Analytics").Selected || signalField(&s.tabsCompositions.drafts["demo"].value).Peek() != "analytics" || s.tabsCompositions.drafts["demo"].changes != 2 {
 		t.Fatal("the source tabs failed native RTL keyboard navigation")
 	}
 	navigate("Badge", "content")
 	navigate("Tabs", "navigation")
-	if !tab("Analytics").Selected || s.tabsCompositions.recipe != "demo" || s.tabsCompositions.drafts["demo"].changes != 2 || s.Tab != oldTab || s.lineTab != oldLineTab {
+	if !tab("Analytics").Selected || signalField(&s.tabsCompositions.recipe).Peek() != "demo" || s.tabsCompositions.drafts["demo"].changes != 2 || s.Tab != oldTab || s.lineTab != oldLineTab {
 		t.Fatal("Tabs page return lost independent source state or changed the original tabs")
 	}
 }

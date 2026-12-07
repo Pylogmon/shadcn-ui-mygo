@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -38,41 +39,41 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	p := &disclosureCompositionPreviewState{}
 	backend := &creatorPopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	native, dark, visible := true, false, true
-	style := theme.StyleVega
-	var anchor, caret int
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		tokens.Style = style
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			host.BeginFrame()
-			defer host.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave disclosures").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show disclosures").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	appearance := ui.NewSignal(theme.StyleVega)
+	selection := func() (int, int) { return p.radiusEditors[2].TextSelection() }
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens {
+			t := theme.Preset("blue", dark.Get())
+			t.Style = appearance.Get()
+			return t
+		}
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12),
+			s.Background(func() s.Color { return tokens().Background }), s.TextColor(func() s.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Leave disclosures").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show disclosures").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, host, native)
-				if e := c.Resolve(p.radiusHandles[2]); e.Valid() {
-					anchor, caret = e.TextSelection()
-				}
-			} else {
-				ui.Text(c, "Another application page")
-			}
+			ui.Show(visible, func() {
+				ui.DynamicOn(native.Get, func(mode bool) { p.view(host, mode) })
+			}, func() {
+				ui.Text("Another application page")
+			})
 		})
-	}, 620, 1120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, label string) ui.AccessInfo {
+	}, 620, 1120, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, label string) ui.AccessInfo {
 		t.Helper()
 		return compoundAccess(t, r, role, label)
 	}
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		a := access(role, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	choose := func(label string) {
@@ -84,7 +85,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		r.Frame()
 	}
 	near := func(a, b float32) bool { return math.Abs(float64(a-b)) <= .1 }
-	if p.recipe != "settings" || p.popupError != "" {
+	if signalField(&p.recipe).Peek() != "settings" || p.popupError != "" {
 		t.Fatal("the initial source layout or quiet unopened Host changed")
 	}
 	x, y := access(ui.RoleTextField, "Radius X"), access(ui.RoleTextField, "Radius Y")
@@ -95,7 +96,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Expanded Radius X"); ok {
 		t.Fatal("closed settings exposed its additional native editor")
 	}
-	if p.radiusHandles[2] == (ui.Handle{}) || p.radiusHandles[3] == (ui.Handle{}) {
+	if p.radiusEditors[2] == nil || p.radiusEditors[3] == nil {
 		t.Fatal("closed settings did not mount its additional native editors")
 	}
 	compoundType(t, r, "Radius X", "12")
@@ -123,17 +124,19 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	r.Type("6.25")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Frame()
-	before := p.radiusHandles[2]
+	before := p.radiusEditors[2]
+	anchor, caret := selection()
 	if anchor != 0 || caret != 4 {
 		t.Fatalf("additional radius did not keep the actual editor selection: %d/%d", anchor, caret)
 	}
-	*p.open("settings", false) = false
+	p.open("settings", false).Set(false)
 	r.Frame()
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Expanded Radius X"); ok || !access(ui.RoleDisclosure, "Expand radius settings").Focused {
 		t.Fatal("external close did not hide the panel and restore its real trigger")
 	}
 	click(ui.RoleDisclosure, "Expand radius settings")
-	if p.radiusHandles[2] != before || p.radius[2] != "6.25" || anchor != 0 || caret != 4 {
+	anchor, caret = selection()
+	if p.radiusEditors[2] != before || signalField(&p.radius[2]).Peek() != "6.25" || anchor != 0 || caret != 4 {
 		t.Fatal("reopening retained radius content lost its editor identity or selection")
 	}
 	disclosureCompositionSnapshot(t, r, "disclosure-settings-light")
@@ -152,7 +155,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	choose("Product details")
 	click(ui.RoleDisclosure, "Product details")
 	click(ui.RoleButton, "Learn More")
-	if p.action != "Local product details preview" {
+	if p.action.Peek() != "Local product details preview" {
 		t.Fatal("source product action did not use its native button")
 	}
 	choose("File tree")
@@ -163,7 +166,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		t.Fatal("nested source explorer did not preserve its selected application path")
 	}
 	click(ui.RoleTab, "Outline")
-	if p.treeTab != "settings" || !access(ui.RoleTab, "Outline").Selected {
+	if signalField(&p.treeTab).Peek() != "settings" || !access(ui.RoleTab, "Outline").Selected {
 		t.Fatal("source Explorer/Outline tabs did not preserve actual native selection")
 	}
 	click(ui.RoleDisclosure, "Folder components")
@@ -172,16 +175,16 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	}
 	click(ui.RoleDisclosure, "Folder components")
 	access(ui.RoleButton, "Open components/ui/button.tsx")
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	disclosureCompositionSnapshot(t, r, "disclosure-file-tree-dark")
 	choose("Create: Subscription card")
 	click(ui.RoleLink, "Annual billing is available")
-	if p.action != "Local annual-billing information" {
+	if p.action.Peek() != "Local annual-billing information" {
 		t.Fatal("rich source paragraph did not retain its actual native link")
 	}
 	click(ui.RoleButton, "View plans")
-	if p.action != "Local subscription-plan preview" {
+	if p.action.Peek() != "Local subscription-plan preview" {
 		t.Fatal("source Card's independent action did not run")
 	}
 	click(ui.RoleDisclosure, "How does billing work?")
@@ -189,10 +192,10 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		t.Fatal("Create card did not retain its source multiple/default-open state")
 	}
 	disclosureCompositionSnapshot(t, r, "disclosure-subscription-card-dark")
-	dark = false
+	dark.Set(false)
 	r.Frame()
 	disclosureCompositionSnapshot(t, r, "disclosure-subscription-card-light")
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	choose("Account questions")
 	click(ui.RoleDisclosure, "Can I change my subscription plan?")
@@ -200,13 +203,13 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 		t.Fatal("single Accordion did not close the previous source question")
 	}
 	vegaHeader := access(ui.RoleDisclosure, "Can I change my subscription plan?")
-	style = theme.StyleMira
+	appearance.Set(theme.StyleMira)
 	r.Frame()
 	miraHeader := access(ui.RoleDisclosure, "Can I change my subscription plan?")
 	if !miraHeader.Expanded || !miraHeader.Focused || miraHeader.Bounds.H >= vegaHeader.Bounds.H {
 		t.Fatalf("the current source section did not retain focus and adopt Mira's compact header: %+v", miraHeader)
 	}
-	style = theme.StyleVega
+	appearance.Set(theme.StyleVega)
 	r.Frame()
 	choose("Preference questions")
 	click(ui.RoleDisclosure, "Privacy & Security")
@@ -247,7 +250,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	}
 	for _, config := range []string{"Shipping questions", "Joined billing questions", "Disabled account question", "Subscription card", "Create: Basic accordion", "Create: Separate borders"} {
 		choose(config)
-		if len(disclosureQuestions[p.recipe]) == 0 {
+		if len(disclosureQuestions[signalField(&p.recipe).Peek()]) == 0 {
 			t.Fatal("source Accordion configuration has no native question collection")
 		}
 	}
@@ -262,7 +265,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	}
 	r.Frame()
 	click(ui.RoleDisclosure, "Toggle order details")
-	r.SetSize(420, 1120)
+	r.Resize(420, 1120)
 	if !r.HasText("2x אוזניות סטודיו") {
 		t.Fatal("Hebrew order details did not retain their translated content")
 	}
@@ -281,7 +284,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	if access(ui.RoleTextField, "Radius X").Value != "12" || access(ui.RoleTextField, "Expanded Radius X").Value != "6.25" {
 		t.Fatal("source radius drafts did not survive recipe and page changes")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	compoundClick(t, r, "Disclosure configuration")
 	if len(backend.surfaces) == 0 {
@@ -294,7 +297,7 @@ func TestDisclosureCompositionsSourceWorkflowAndNativeDrafts(t *testing.T) {
 	surface.tester.Type("product")
 	surface.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.recipe != "product" || p.popupError != "" {
+	if signalField(&p.recipe).Peek() != "product" || p.popupError != "" {
 		t.Fatalf("styled source selector did not return current data: %q %q", p.recipe, p.popupError)
 	}
 }

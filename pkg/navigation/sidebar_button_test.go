@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/navigation"
@@ -15,9 +16,9 @@ import (
 
 var menuGlyph = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h16v16H0z"/></svg>`))
 
-func menuPixel(r *ui.Tester, b ui.Rect) ui.Color {
+func menuPixel(r *ui.Tester, b ui.Rect) s.Color {
 	p := r.Image().RGBAAt(int(b.X+b.W/2), int(b.Y+b.H/2))
-	return ui.RGB(p.R, p.G, p.B)
+	return s.RGB(p.R, p.G, p.B)
 }
 
 func menuBounds(t *testing.T, r *ui.Tester, name string) ui.Rect {
@@ -29,7 +30,7 @@ func menuBounds(t *testing.T, r *ui.Tester, name string) ui.Rect {
 	return b
 }
 
-func hasTextColor(r *ui.Tester, b ui.Rect, want ui.Color) bool {
+func hasTextColor(r *ui.Tester, b ui.Rect, want s.Color) bool {
 	img := r.Image()
 	for y := int(b.Y); y < int(b.Y+b.H); y++ {
 		for x := int(b.X); x < int(b.X+b.W); x++ {
@@ -55,32 +56,33 @@ func TestSidebarMenuButtonRenderedForegroundAndTokens(t *testing.T) {
 						p.Color = &tokens.Primary
 					}
 					p.Muted = mode == "free"
-					r := ui.NewTesterWith(func(c *ui.Context) {
+					r := ui.NewTesterWith(func() {
+						c := ui.Current()
 						c.SetTheme(tokens.Theme())
-						ui.Column(c).Fill().Padding(20).Background(tokens.Sidebar).Children(func() {
-							navigation.SidebarMenuButton(c, p, func(c *ui.Context) {
-								ui.Icon(c, menuGlyph).Size(12, 12).Role(ui.RoleImage).Label("Menu icon")
-								ui.Text(c, "Menu label").SingleLine()
-								display.BadgeWith(c, "Pro", display.BadgeProps{Variant: display.BadgeOutline, InheritForeground: true, Label: "Inline badge"})
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Sidebar)).Children(func() {
+							navigation.SidebarMenuButton(p, func() {
+								ui.Icon(menuGlyph).Style(s.Width(12), s.Height(12)).Role(ui.RoleImage).Label("Menu icon")
+								ui.Text("Menu label").Style(s.SingleLine(true))
+								display.BadgeWith("Pro", display.BadgeProps{Variant: display.BadgeOutline, InheritForeground: true, Label: "Inline badge"})
 							})
 						})
-					}, 320, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					}, 320, 100, ui.TesterOptions{ReduceMotion: true})
 					button := menuBounds(t, r, p.Label)
 					x, y := button.X+button.W/2, button.Y+button.H/2
 					for _, state := range []string{"idle", "hover", "pressed", "focus"} {
 						switch state {
 						case "hover":
-							r.Move(x, y)
+							r.MoveTo(ui.Point{X: x, Y: y})
 						case "pressed":
-							r.Press(x, y)
+							r.Press(ui.Point{X: x, Y: y}, 0)
 						case "focus":
-							r.Release(x, y)
-							r.Move(310, 90)
+							r.Release(ui.Point{X: x, Y: y})
+							r.MoveTo(ui.Point{X: 310, Y: 90})
 							r.Key(0, ui.KeyTab)
 						}
 						icon := menuPixel(r, menuBounds(t, r, "Menu icon"))
 						fillPixel := r.Image().RGBAAt(int(x), int(button.Y+3))
-						fill := ui.RGB(fillPixel.R, fillPixel.G, fillPixel.B)
+						fill := s.RGB(fillPixel.R, fillPixel.G, fillPixel.B)
 						if p.Color != nil {
 							if ratio := theme.Contrast(icon, fill); ratio < 4.5 {
 								t.Fatalf("%s colored text contrast=%.5f fg=%v bg=%v", state, ratio, icon, fill)
@@ -117,17 +119,18 @@ func TestSidebarMenuButtonRenderedForegroundAndTokens(t *testing.T) {
 }
 
 func TestSidebarMenuButtonCompositionDisabledAndSizing(t *testing.T) {
-	p := navigation.SidebarMenuButtonProps{Label: "Custom layout", FontSize: 20, Active: true}
+	disabled := ui.NewSignal(false)
+	p := navigation.SidebarMenuButtonProps{Label: "Custom layout", FontSize: 20, Active: true, DisabledSource: disabled.Get}
 	calls := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			navigation.SidebarMenuButton(c, p, func(c *ui.Context) {
-				ui.Box(c).Width(28).Shrink(0).Center().Children(func() { ui.Icon(c, menuGlyph).Size(16, 16).Label("Fixed icon") })
-				ui.Text(c, "Centered label").Basis(0).Grow(1).TextAlign(ui.Center).SingleLine()
-			}).FillWidth().Gap(0).OnClick(func() { calls++ })
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			navigation.SidebarMenuButton(p, func() {
+				ui.Box().Style(s.Width(28), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Icon(menuGlyph).Style(s.Width(16), s.Height(16)).Label("Fixed icon") })
+				ui.Text("Centered label").Style(s.Basis(0), s.Grow(1), s.TextAlign(s.Center), s.SingleLine(true))
+			}).Style(s.Width(s.Fill), s.Gap(0)).OnClick(func() { calls++ })
 		})
-	}, 360, 120, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5, ReduceMotion: true}})
+	}, 360, 120, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{TextScale: 1.5}})
 	b := menuBounds(t, r, p.Label)
 	if b.H < 30*20/14+8 {
 		t.Fatalf("scaled custom text clipped: %v", b)
@@ -145,7 +148,7 @@ func TestSidebarMenuButtonCompositionDisabledAndSizing(t *testing.T) {
 	if calls != 3 {
 		t.Fatalf("native pointer/Enter/Space activations=%d", calls)
 	}
-	p.Disabled = true
+	disabled.Set(true)
 	r.Frame()
 	a, _ := r.AccessByRole(ui.RoleButton, p.Label)
 	if !a.Disabled || a.Focusable || a.Current != ui.CurrentPage {
@@ -160,30 +163,35 @@ func TestSidebarMenuButtonCompositionDisabledAndSizing(t *testing.T) {
 
 func TestSidebarMenuButtonRespectsMotionPreferenceChanges(t *testing.T) {
 	tokens := theme.Preset("amber", true)
-	active := false
-	view := func(c *ui.Context) {
+	active := ui.NewSignal(false)
+	view := func() {
+		c := ui.Current()
 		c.SetTheme(tokens.Theme())
-		ui.Column(c).Fill().Padding(20).Background(tokens.Sidebar).Children(func() {
-			navigation.SidebarMenuButton(c, navigation.SidebarMenuButtonProps{Label: "Animated", Active: active, Color: &tokens.Primary, Icon: menuGlyph}, nil)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Sidebar)).Children(func() {
+			navigation.SidebarMenuButton(navigation.SidebarMenuButtonProps{Label: "Animated", IsActive: active.Get, Color: &tokens.Primary}, func() {
+				// Exercise the animated fill and inherited foreground.
+				ui.Icon(menuGlyph).Style(s.Width(16), s.Height(16))
+			})
 		})
 	}
 	r := ui.NewTester(view, 220, 100)
-	active = true
+	active.Set(true)
 	r.Frame()
 	r.Advance(30 * time.Millisecond)
-	if !r.FramePending() {
+	if !r.FrameRequested() {
 		t.Fatal("normal feedback did not animate")
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
-	ref := ui.NewTesterWith(view, 220, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	if !bytes.Equal(r.Image().Pix, ref.Image().Pix) || r.FramePending() {
-		t.Fatal("reduced motion did not stop running feedback")
+	ref := ui.NewTesterWith(view, 220, 100, ui.TesterOptions{ReduceMotion: true})
+	equal, pending := bytes.Equal(r.Image().Pix, ref.Image().Pix), r.FrameRequested()
+	if !equal || pending {
+		t.Fatalf("reduced motion left running feedback: equal pixels=%t, pending frame=%t", equal, pending)
 	}
 	r.SetPreferences(ui.Preferences{})
-	active = false
+	active.Set(false)
 	r.Frame()
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("feedback animation did not settle")
 	}
 }

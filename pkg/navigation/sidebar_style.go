@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -63,33 +64,51 @@ type sidebarHeadingKey string
 const (
 	sidebarRowRegular sidebarRowMode = iota
 	sidebarRowSubmenu
-	sidebarRowIcon
 )
 
-func (s sidebarStyle) label(c *ui.Context, label string) ui.Element {
-	t := theme.TokensOf(c)
-	visual := label
-	if s.uppercase {
-		visual = cases.Upper(language.Make(c.Locale())).String(label)
-	}
-	font := theme.ControlFontSize(c, 12, 0)
-	heading := ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center)
-	if s.uppercase {
-		heading.Role(ui.RoleText).Label(label)
-	}
-	return heading.Children(func() {
-		text := ui.Text(c, visual).MinWidth(0).SingleLine().FontSize(font).LineHeight(4.0 / 3).
-			FontWeight(s.labelWeight).TextColor(t.SidebarForeground.Alpha(.7))
-		if s.uppercase {
-			text.AccessHidden(true).LetterSpacing(.05 * font)
+func sidebarStyleReader() func() sidebarStyle {
+	tokens := theme.TokensReader()
+	return func() sidebarStyle { return sidebarStyleOf(tokens().Style) }
+}
+
+func sidebarHeadingInset(appearance func() sidebarStyle) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		inset := appearance().labelInset
+		return style.Padding(0, inset, 0, inset)
+	})
+}
+
+func sidebarLabel(label string) ui.Element {
+	return sidebarLabelFrom(func() string { return label })
+}
+
+func sidebarLabelFrom(label func() string) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	appearance := sidebarStyleReader()
+	visual := func() string {
+		if appearance().uppercase {
+			return cases.Upper(language.Make(c.Locale())).String(label())
 		}
+		return label()
+	}
+	font := theme.ControlFontSize(12, 0)
+	heading := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Role(ui.RoleText).Label(label)
+	return heading.Children(func() {
+		ui.Text(visual).AccessHidden(true).Style(style.MinWidth(0), style.SingleLine(true), style.FontSize(font), style.LineHeight(4.0/3),
+			style.FontWeight(func() style.Weight { return style.Weight(appearance().labelWeight) }),
+			style.TextColor(func() style.Color { return tokens().SidebarForeground.Alpha(.7) }),
+			style.When(func() bool { return appearance().uppercase }, style.LetterSpacing(.05*font)))
 	})
 }
 
 // Header and content carry the source's local radius so custom child buttons
 // and menus see the same geometry, while the footer uses the ambient radius.
-func (s sidebarStyle) contentColumn(c *ui.Context) ui.Element {
-	t := theme.TokensOf(c)
-	t.Radius *= s.contentScale
-	return theme.Scope(c, t).Background(ui.Transparent).TextColor(t.SidebarForeground).FillWidth().MinWidth(0)
+func sidebarContentColumn() ui.Element {
+	tokens := theme.TokensReader()
+	return theme.ScopeFrom(func() *theme.Tokens {
+		t := *tokens()
+		t.Radius *= sidebarStyleOf(t.Style).contentScale
+		return &t
+	}).Style(style.Background(style.Transparent), style.TextColor(func() style.Color { return tokens().SidebarForeground }), style.Width(style.Fill), style.MinWidth(0))
 }

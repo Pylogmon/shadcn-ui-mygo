@@ -7,23 +7,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func chartPreviewTester(s *State, width int) *ui.Tester {
-	s.Page = "display"
-	return ui.NewTesterWith(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
-			ui.Button(c, "Chart page anchor")
-			if s.Page == "display" {
-				ui.Scroll(c).Fill().Children(func() { s.chartCompositionPreview(c) })
-			} else {
-				ui.Text(c, "Another preview")
-			}
+	s.selectPreview("display")
+	return ui.NewTesterWith(func() {
+		s.Theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12)).Children(func() {
+			ui.Button("Chart page anchor")
+			ui.Show(func() bool { return s.previewIndex.Get() == previewPageIndex("display") }, func() {
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.chartCompositionPreview() })
+			}, func() {
+				ui.Text("Another preview")
+			})
 		})
-	}, width, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), 900, ui.TesterOptions{ReduceMotion: true})
 }
 
 func chartPreviewInspect(t *testing.T, r *ui.Tester, keys ...ui.Key) ui.AccessInfo {
@@ -39,16 +40,16 @@ func TestCreatorChartOrientationUsesActualNativeCategoryKeys(t *testing.T) {
 	s := New()
 	r := chartPreviewTester(s, 800)
 	info := chartPreviewInspect(t, r, ui.KeyHome, ui.KeyDown)
-	if s.chartPreview.selected != 1 || !strings.Contains(info.Value, "February, Desktop: 305") || !strings.Contains(info.Description, "Up and Down") {
+	if signalField(&s.chartPreview.selected).Peek() != 1 || !strings.Contains(info.Value, "February, Desktop: 305") || !strings.Contains(info.Description, "Up and Down") {
 		t.Fatalf("horizontal preview did not inspect the actual second row: %+v", info)
 	}
 	advancedClick(t, r, "Vertical bars")
 	info = chartPreviewInspect(t, r, ui.KeyHome, ui.KeyRight)
-	if s.chartPreview.selected != 1 || !strings.Contains(info.Value, "February, Desktop: 305") || !strings.Contains(info.Description, "Left and Right") {
+	if signalField(&s.chartPreview.selected).Peek() != 1 || !strings.Contains(info.Value, "February, Desktop: 305") || !strings.Contains(info.Description, "Left and Right") {
 		t.Fatalf("vertical preview did not switch actual category navigation: %+v", info)
 	}
 	r.Key(0, ui.KeyEscape)
-	if s.chartPreview.selected != -1 {
+	if signalField(&s.chartPreview.selected).Peek() != -1 {
 		t.Fatal("native chart Escape did not clear inspection")
 	}
 }
@@ -125,7 +126,7 @@ func TestCreatorChartUpdatesReachNativeMarksAndRestoreWithoutAnExtraInput(t *tes
 		t.Fatal("restore did not update the native plot in its own action")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("reduced chart preview kept requesting idle frames")
 	}
 }
@@ -137,10 +138,10 @@ func TestCreatorChartViewAndSavedValuesSurvivePreviewNavigation(t *testing.T) {
 	advancedClick(t, r, "Browsers")
 	advancedClick(t, r, "Show chart legend")
 	advancedClick(t, r, "Update visitor counts")
-	s.Page = "content"
+	s.selectPreview("content")
 	r.Frame()
 	advancedClick(t, r, "Chart page anchor")
-	s.Page = "display"
+	s.selectPreview("display")
 	r.Frame()
 	if !r.Focused("Chart page anchor") || !advancedAccess(t, r, ui.RoleRadio, "Vertical bars").Checked || !advancedAccess(t, r, ui.RoleRadio, "Browsers").Checked || !advancedAccess(t, r, ui.RoleSwitch, "Show chart legend").Checked {
 		t.Fatal("chart page reset application choices or stole focus on return")
@@ -153,7 +154,7 @@ func TestCreatorChartViewAndSavedValuesSurvivePreviewNavigation(t *testing.T) {
 
 func chartPreviewReveal(t *testing.T, r *ui.Tester, name string) ui.Rect {
 	t.Helper()
-	return revealPreviewPart(t, r, "Data & display", ui.RoleAuto, name).Bounds
+	return revealPreviewPart(t, r, "Data & display", ui.RoleNone, name).Bounds
 }
 
 func TestCreatorChartWholePageNarrowAndWideKeepPlotAndControlsReachable(t *testing.T) {
@@ -161,7 +162,7 @@ func TestCreatorChartWholePageNarrowAndWideKeepPlotAndControlsReachable(t *testi
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
 			s.Page, s.Config.ReduceMotion = "display", true
-			r := ui.NewTester(s.View, width, 900)
+			r := ui.NewTester(s.View, float32(width), 900)
 			if width == 500 {
 				r.SetDirection(ui.RightToLeft)
 			}
@@ -175,11 +176,11 @@ func TestCreatorChartWholePageNarrowAndWideKeepPlotAndControlsReachable(t *testi
 			if !strings.Contains(info.Value, "Safari, Visitors: 200") {
 				t.Fatalf("whole-page chart was not actually usable: %+v", info)
 			}
-			chartPreviewReveal(t, r, "Update visitor counts")
+			revealPreviewPart(t, r, "Data & display", ui.RoleButton, "Update visitor counts")
 			advancedClick(t, r, "Update visitor counts")
 			card := advancedAccess(t, r, ui.RoleGroup, "Visitor explorer").Bounds
 			for _, label := range []string{"Horizontal bars", "Vertical bars", "Browsers", "Show chart legend", "Update visitor counts", "Restore visitor counts"} {
-				control, ok := r.Access(label)
+				control, ok := r.AccessNamed(label)
 				if !ok || control.Bounds.X < card.X-.5 || control.Bounds.X+control.Bounds.W > card.X+card.W+.5 || math.IsNaN(float64(control.Bounds.Y)) {
 					t.Fatalf("wrapped control escaped its chart card: %s %+v card%v", label, control, card)
 				}
@@ -193,12 +194,12 @@ func TestCreatorChartOtherFamiliesRenderAndUseNativeInspection(t *testing.T) {
 		t.Run(family, func(t *testing.T) {
 			s := New()
 			s.chartPreview.initialize()
-			var palette [5]ui.Color
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				s.Theme.Apply(c)
-				palette = theme.TokensOf(c).Charts()
-				ui.Column(c).Fill().Padding(20).Children(func() { s.chartFamilyPreview(c) })
-			}, 620, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			var palette [5]style.Color
+			r := ui.NewTesterWith(func() {
+				s.Theme.Apply()
+				palette = theme.TokensOf().Charts()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() { s.chartFamilyPreview() })
+			}, 620, 700, ui.TesterOptions{ReduceMotion: true})
 			advancedClick(t, r, family)
 			advancedClick(t, r, "Visitor story")
 			r.Key(0, ui.KeyHome)
@@ -211,7 +212,7 @@ func TestCreatorChartOtherFamiliesRenderAndUseNativeInspection(t *testing.T) {
 				t.Fatalf("%s did not inspect both real series: %s", family, value)
 			}
 			r.Key(0, ui.KeyRight)
-			if s.chartPreview.familySelected != 1 {
+			if signalField(&s.chartPreview.familySelected).Peek() != 1 {
 				t.Fatal("family view did not use the native category inspection")
 			}
 			plot := advancedAccess(t, r, ui.RoleGroup, "Visitor story").Bounds
@@ -258,7 +259,7 @@ func TestCreatorChartOtherFamiliesRenderAndUseNativeInspection(t *testing.T) {
 				}
 			}
 			r.Advance(time.Second)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("static family chart kept requesting frames")
 			}
 		})
@@ -268,10 +269,10 @@ func TestCreatorChartOtherFamiliesRenderAndUseNativeInspection(t *testing.T) {
 func TestCreatorChartPeerPolarChartDoesNotCaptureBarKeys(t *testing.T) {
 	s := New()
 	r := chartPreviewTester(s, 800)
-	s.chartPreview.family = "pie"
+	signalField(&s.chartPreview.family).Set("pie")
 	r.Frame()
 	chartPreviewInspect(t, r, ui.KeyHome, ui.KeyDown)
-	if s.chartPreview.selected != 1 || s.chartPreview.familySelected != -1 {
+	if signalField(&s.chartPreview.selected).Peek() != 1 || signalField(&s.chartPreview.familySelected).Peek() != -1 {
 		t.Fatal("a peer polar chart stole the focused bar's native key")
 	}
 }

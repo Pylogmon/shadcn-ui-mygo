@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,18 +24,18 @@ func TestInWindowPopoverMotionFollowsNativeAttachment(t *testing.T) {
 		{name: "logical start in RTL", side: InlineStart, direction: ui.RightToLeft, left: 220, top: 110, approach: ui.Point{X: -1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
+			var open *ui.Signal[bool] = ui.NewSignal(false)
 			var center ui.Point
-			r := ui.NewTester(func(c *ui.Context) {
-				trigger := ui.Button(c, "Trigger").Direction(tc.direction).Absolute().Left(tc.left).Top(tc.top).Size(80, 30)
-				panel := InWindowPopover(c, trigger, &open, PopoverProps{Placement: tc.side, Align: PopoverAlignCenter, Width: 144}, func() {
-					ui.Box(c).Size(50, 54)
-				})
-				panel.Draw(func(_ *ui.Painter, b ui.Rect) {
-					center.X, center.Y = panel.LocalToWindow(b.W/2, b.H/2)
+			r := ui.NewTester(func() {
+				trigger := ui.Button("Trigger").Direction(tc.direction).Style(s.Position(s.Absolute), s.Left(tc.left), s.Top(tc.top), s.Width(80), s.Height(30))
+				configure := func(panel ui.Element) {
+					panel.Draw(func(_ *ui.Painter, b ui.Rect) { center.X, center.Y = panel.LocalToWindow(b.W/2, b.H/2) })
+				}
+				InWindowPopover(trigger, open, PopoverProps{Placement: tc.side, Align: PopoverAlignCenter, Width: 144, ConfigurePanel: configure}, func() {
+					ui.Box().Style(s.Width(50), s.Height(54))
 				})
 			}, 500, 365)
-			open = true
+			open.Set(true)
 			r.Frame()
 			r.Advance(25 * time.Millisecond)
 			mid := center
@@ -55,22 +56,22 @@ func TestInWindowPopoverMotionFollowsNativeAttachment(t *testing.T) {
 func TestInWindowPopupsFadeOutWithoutKeepingInputAndStopForReducedMotion(t *testing.T) {
 	for _, kind := range []string{"popover", "hover card"} {
 		t.Run(kind, func(t *testing.T) {
-			var open bool
+			var open *ui.Signal[bool] = ui.NewSignal(false)
 			backgroundClicks := 0
-			r := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-					if ui.Box(c).Absolute().Top(65).Left(0).Size(380, 160).Clicked() {
+			r := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+					// TODO(mygo 1.0): this handler changes backgroundClicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					ui.Box().Style(s.Position(s.Absolute), s.Top(65), s.Left(0), s.Width(380), s.Height(160)).OnClick(func() {
 						backgroundClicks++
-					}
-					trigger := ui.Button(c, "Trigger").Absolute().Top(28).Left(36).Size(80, 32)
-					content := func() { ui.Button(c, "Inside").Size(60, 26) }
-					var panel ui.Element
+					})
+					trigger := ui.Button("Trigger").Style(s.Position(s.Absolute), s.Top(28), s.Left(36), s.Width(80), s.Height(32))
+					content := func() { ui.Button("Inside").Style(s.Width(60), s.Height(26)) }
+					configure := func(panel ui.Element) { panel.Label("Popup").Style(s.Background(s.RGB(25, 70, 180))) }
 					if kind == "hover card" {
-						panel = InWindowHoverCard(c, trigger, HoverCardProps{Width: 170}, content)
+						InWindowHoverCard(trigger, HoverCardProps{Width: 170, ConfigurePanel: configure}, content)
 					} else {
-						panel = InWindowPopover(c, trigger, &open, PopoverProps{Width: 170}, content)
+						InWindowPopover(trigger, open, PopoverProps{Width: 170, ConfigurePanel: configure}, content)
 					}
-					panel.Label("Popup").Background(ui.RGB(25, 70, 180))
 				})
 			}, 380, 250)
 			if kind == "hover card" {
@@ -87,17 +88,18 @@ func TestInWindowPopupsFadeOutWithoutKeepingInputAndStopForReducedMotion(t *test
 			}
 			r.Key(0, ui.KeyEscape)
 			r.Advance(25 * time.Millisecond)
-			if _, exists := r.AccessByRole(ui.RoleButton, "Inside"); exists || open {
+			if _, exists := r.AccessByRole(ui.RoleButton, "Inside"); exists || open.Get() {
 				t.Fatal("exiting popup retained its live controls")
 			}
 			if leaving := r.Image().RGBAAt(x, y); leaving.R <= shown.R || leaving.R >= 255 {
 				t.Fatalf("popup did not paint a partial exit: shown=%v leaving=%v", shown, leaving)
 			}
-			r.ClickAt(float32(x), float32(y))
+			r.ClickAt(ui.Point{X: float32(x), Y: float32(y)})
 			if backgroundClicks != 1 {
 				t.Fatalf("painted exit intercepted the background click: clicks=%d", backgroundClicks)
 			}
 			r.SetPreferences(ui.Preferences{ReduceMotion: true})
+			r.Frame()
 			if cleared := r.Image().RGBAAt(x, y); cleared.R != 255 || cleared.G != 255 || cleared.B != 255 {
 				t.Fatalf("reduced motion kept the exiting copy: pixel=%v", cleared)
 			}

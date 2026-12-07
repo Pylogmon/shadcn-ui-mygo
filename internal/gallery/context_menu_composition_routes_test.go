@@ -19,7 +19,7 @@ func TestCreatorContextMenuCompositionSearchActionAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
@@ -40,7 +40,7 @@ func TestCreatorContextMenuCompositionSearchActionAndPageReturn(t *testing.T) {
 	}
 	navigate("DropdownMenu", "overlays")
 	navigate("ContextMenu", "navigation")
-	if s.contextMenuCompositions.recipe != "basic" || s.contextMenuCompositions.action != "Local context action: Back" || s.pendingMenuAction != "" {
+	if signalField(&s.contextMenuCompositions.recipe).Peek() != "basic" || s.contextMenuCompositions.action != "Local context action: Back" || s.pendingMenuAction != "" {
 		t.Fatal("Context menu page return lost source state or changed the existing project menu")
 	}
 	revealPreviewPart(t, r, "Navigation", ui.RoleGroup, "Context menu target")

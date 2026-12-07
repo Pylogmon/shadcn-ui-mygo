@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -43,30 +44,28 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	p := &contextMenuCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(16).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Leave context examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show context examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(16), style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): this handler changes visible, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Leave context examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show context examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label("Context workspace").Children(func() {
-				ui.Column(c).FillWidth().MinWidth(0).Gap(20).Children(func() {
-					if visible {
-						p.view(c, h, native)
-					}
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Role(ui.RoleRegion).Label("Context workspace").Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(20)).Children(func() {
+					ui.Show(visible, func() { ui.DynamicOn(native.Get, func(native bool) { p.view(h, native) }) })
 				})
 			})
 		})
-	}, 620, 980, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, label string) ui.AccessInfo {
+	}, 620, 980, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, label string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, label)
 		if !ok || a.Bounds.W <= 0 || a.Bounds.H <= 0 || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > 621 || a.Bounds.Y < 0 || a.Bounds.Y+a.Bounds.H > 981 {
@@ -74,10 +73,10 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return a
 	}
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		a := access(role, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	latest := func() *sourcePopupSurface {
@@ -90,11 +89,11 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	choose := func(selector, label string) {
 		t.Helper()
 		role := ui.RoleComboBox
-		if native {
+		if native.Get() {
 			role = ui.RoleMenuButton
 		}
 		click(role, selector)
-		if native {
+		if native.Get() {
 			if err := r.ChooseMenuItem(label); err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +109,9 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 			latest().tester.Key(0, ui.KeyEnter)
 		}
 		r.Frame()
-		if selector == "Context menu configuration" && !slices.ContainsFunc(contextMenuCompositionRecipes, func(option control.Option) bool { return option.Label == label && option.Value == p.recipe }) {
+		if selector == "Context menu configuration" && !slices.ContainsFunc(contextMenuCompositionRecipes, func(option control.Option) bool {
+			return option.Label == label && option.Value == signalField(&p.recipe).Peek()
+		}) {
 			t.Fatalf("selector did not choose %s; current=%s", label, p.recipe)
 		}
 	}
@@ -129,7 +130,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 		}
 		r.Frame()
 	}
-	if p.recipe != "basic" || p.popupError != "" {
+	if signalField(&p.recipe).Peek() != "basic" || p.popupError != "" {
 		t.Fatal("initial source configuration missing")
 	}
 	open("Context menu target")
@@ -146,7 +147,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	// Every pinned docs/Create composition is selected through the real selector.
 	for _, recipe := range contextMenuCompositionRecipes {
 		choose("Context menu configuration", recipe.Label)
-		if p.recipe != recipe.Value || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.popupError != "" {
 			t.Fatalf("source configuration %s did not build: %s", recipe.Value, p.popupError)
 		}
 		if strings.HasSuffix(recipe.Value, "sides") {
@@ -160,7 +161,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 			click(ui.RoleButton, "Open Dialog")
 			open("Context menu target")
 			selectNative("More Options", "Developer Tools")
-			if !p.dialog {
+			if !signalField(&p.dialog).Peek() {
 				t.Fatal("system child replaced the actual parent Dialog")
 			}
 			contextCompositionSnapshot(t, r, "context-native-dialog-parent-light")
@@ -182,7 +183,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 				selectNative("New File")
 			case "checkboxes":
 				selectNative("Show Full URLs")
-				if !p.draft().bookmarks || !p.draft().developer || !p.draft().urls {
+				if !signalField(&p.draft().bookmarks).Peek() || !signalField(&p.draft().developer).Peek() || !signalField(&p.draft().urls).Peek() {
 					t.Fatal("source checkbox defaults/change missing")
 				}
 			case "radio":
@@ -204,7 +205,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 			case "rtl":
 				selectNative("التنقل", "رجوع")
 			case "inset":
-				if p.draft().theme != "system" || !p.draft().bookmarks || p.draft().urls {
+				if p.draft().theme != "system" || !signalField(&p.draft().bookmarks).Peek() || signalField(&p.draft().urls).Peek() {
 					t.Fatal("source inset defaults changed")
 				}
 				selectNative("Dark")
@@ -226,7 +227,8 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	}
 	selectNative("Colm Tuite")
 	choose("Context menu configuration", "Create: With Inset")
-	native, dark = false, true
+	native.Set(false)
+	dark.Set(true)
 	r.Frame()
 	open("Context menu target")
 	s := latest()
@@ -243,14 +245,14 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if !p.draft().urls || !h.IsOpen("source-context:create-inset:target") {
+	if !signalField(&p.draft().urls).Peek() || !h.IsOpen(p.menuMount.current("source-context:create-inset:target")) {
 		t.Fatal("independent Flyout checkbox did not update and remain open")
 	}
 	if err := s.tester.Click("Light"); err != nil {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.draft().theme != "light" || !h.IsOpen("source-context:create-inset:target") {
+	if p.draft().theme != "light" || !h.IsOpen(p.menuMount.current("source-context:create-inset:target")) {
 		t.Fatal("styled radio did not update and remain open")
 	}
 	if err := s.tester.Click("Dark"); err != nil {
@@ -260,7 +262,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	if err := s.tester.Click("More Options"); err != nil {
 		t.Fatal(err)
 	}
-	s.tester.SetSize(356, s.spec.Height)
+	s.tester.Resize(356, float32(s.spec.Height))
 	s.tester.Frame()
 	for _, label := range []string{"Save Page...", "Create Shortcut..."} {
 		if _, found := s.tester.AccessByRole(ui.RoleMenuItem, label); !found {
@@ -293,7 +295,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 		} {
 			target := access(ui.RoleGroup, "Context menu target: "+tc.side)
 			x, y := target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
-			r.RightClickAt(x, y)
+			r.RightClickAt(ui.Point{X: x, Y: y})
 			r.Frame()
 			s = latest()
 			want := tc.ltr
@@ -321,7 +323,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	if err := s.tester.Click("More Tools"); err != nil {
 		t.Fatal(err)
 	}
-	s.tester.SetSize(376, max(s.spec.Height, 240))
+	s.tester.Resize(376, float32(max(s.spec.Height, 240)))
 	s.tester.Frame()
 	demoRoot, _ := s.tester.AccessByRole(ui.RoleMenu, "Context menu")
 	demoChild, _ := s.tester.AccessByRole(ui.RoleMenu, "More Tools")
@@ -340,7 +342,7 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	}
 	// The injected Backend does not run the operating system's FitContent
 	// sizing loop. Give both native panels a canvas, as menu SDK tests do.
-	s.tester.SetSize(376, s.spec.Height)
+	s.tester.Resize(376, float32(s.spec.Height))
 	s.tester.Frame()
 	r.Frame()
 	forward, found := s.tester.AccessByRole(ui.RoleMenuItem, "קדימה")
@@ -368,26 +370,26 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	click(ui.RoleButton, "Open Dialog")
 	open("Context menu target")
 	s = latest()
-	if !p.dialog {
+	if !signalField(&p.dialog).Peek() {
 		t.Fatal("Flyout did not retain parent Dialog")
 	}
 	if err := s.tester.Click("More Options"); err != nil {
 		t.Fatal(err)
 	}
-	s.tester.SetSize(392, max(s.spec.Height, 240))
+	s.tester.Resize(392, float32(max(s.spec.Height, 240)))
 	s.tester.Frame()
 	r.Frame()
 	dialogSubmenu, _ := s.tester.AccessByRole(ui.RoleMenu, "More Options")
 	if dialogSubmenu.Bounds.W < 128 || dialogSubmenu.Bounds.W >= 192 {
 		t.Fatalf("unsized source submenu did not measure its own content: %v", dialogSubmenu.Bounds)
 	}
-	s.tester.SetSize(s.spec.Width+int(dialogSubmenu.Bounds.W)+4, max(s.spec.Height, 240))
+	s.tester.Resize(float32(s.spec.Width+int(dialogSubmenu.Bounds.W)+4), float32(max(s.spec.Height, 240)))
 	contextCompositionSnapshot(t, s.tester, "context-dialog-submenu-flyout-dark")
 	if err := s.tester.Click("Save Page..."); err != nil {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if !p.dialog || p.action != "Local context action: Save Page..." {
+	if !signalField(&p.dialog).Peek() || p.action != "Local context action: Save Page..." {
 		t.Fatal("child local action dismissed its actual parent")
 	}
 	click(ui.RoleButton, "Close dialog")
@@ -395,17 +397,15 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 	touchTarget := access(ui.RoleGroup, "Context menu target")
 	x, y := touchTarget.Bounds.X+touchTarget.Bounds.W/2, touchTarget.Bounds.Y+touchTarget.Bounds.H/2
 	surfacesBeforeTouch := len(b.surfaces)
-	r.UsePointer(ui.PointerTouch, .5)
-	r.Press(x, y)
+	r.FingerDown(ui.Point{X: x, Y: y})
 	r.Advance(500 * time.Millisecond)
 	r.Frame()
 	s = latest()
 	if len(b.surfaces) != surfacesBeforeTouch+1 || s.spec.Anchor != (ui.Rect{X: x, Y: y + 4, W: 10, H: 10}) || s.spec.Placement != mygo.PlacementRightStart || s.spec.Gap != 0 {
 		t.Fatalf("Gallery long press did not open at its contact point: anchor=%+v surfaces=%d", s.spec.Anchor, len(b.surfaces))
 	}
-	r.Release(x, y)
-	r.UsePointer(ui.PointerMouse, 0)
-	if !h.IsOpen("source-context:basic:target") {
+	r.FingerUp(ui.Point{X: x, Y: y})
+	if !h.IsOpen(p.menuMount.current("source-context:basic:target")) {
 		t.Fatal("releasing the opening touch dismissed the menu")
 	}
 	contextCompositionSnapshot(t, s.tester, "context-basic-touch-flyout-dark")
@@ -432,11 +432,11 @@ func TestContextMenuCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatalf("styled Context key did not open at the RTL target's bottom-right point: anchor=%+v target=%+v", point, target.Bounds)
 	}
 	click(ui.RoleButton, "Leave context examples")
-	if h.IsPresent("source-context:basic:target") {
+	if h.IsPresent(p.menuMount.current("source-context:basic:target")) {
 		t.Fatal("leaving application page retained a child window")
 	}
 	click(ui.RoleButton, "Show context examples")
-	if p.popupError != "" || p.drafts["create-inset"].theme != "dark" || !p.drafts["create-inset"].urls || !p.drafts["checkboxes"].urls || !p.drafts["create-checkboxes"].urls {
+	if p.popupError != "" || p.drafts["create-inset"].theme != "dark" || !signalField(&p.drafts["create-inset"].urls).Peek() || !signalField(&p.drafts["checkboxes"].urls).Peek() || !signalField(&p.drafts["create-checkboxes"].urls).Peek() {
 		t.Fatal("independent configuration values did not survive page return")
 	}
 }

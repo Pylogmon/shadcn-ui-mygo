@@ -3,28 +3,28 @@ package gallery
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func typographySourceTester(p *typographyCompositionPreviewState, backend *sourcePopupBackend, native *bool, width, height int, dark bool) *ui.Tester {
+func typographySourceTester(p *typographyCompositionPreviewState, backend *sourcePopupBackend, native *ui.Signal[bool], width, height int, dark bool) *ui.Tester {
 	host := desktop.NewHostWithBackend(backend)
-	return ui.NewTesterWith(func(c *ui.Context) {
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native) })
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.nativeSource = native.Get; p.view(host, native.Peek()) })
 		})
-	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), float32(height), ui.TesterOptions{Dark: dark, ReduceMotion: true})
 }
 
 func TestCreatorTypographySourceStandaloneRecipes(t *testing.T) {
 	var p typographyCompositionPreviewState
 	backend := &sourcePopupBackend{}
-	native := true
-	r := typographySourceTester(&p, backend, &native, 560, 720, false)
+	native := ui.NewSignal(true)
+	r := typographySourceTester(&p, backend, native, 560, 720, false)
 	choose := func(value string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Typography configuration", value)
@@ -34,7 +34,7 @@ func TestCreatorTypographySourceStandaloneRecipes(t *testing.T) {
 	}
 	for _, recipe := range typographyCompositionRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value {
+		if signalField(&p.recipe).Peek() != recipe.Value {
 			t.Fatalf("source selection %q built %q", recipe.Label, p.recipe)
 		}
 		if item, ok := typographyTextSamples[recipe.Value]; ok && !r.HasText(item.text) {
@@ -73,24 +73,24 @@ func TestCreatorTypographySourceStandaloneRecipes(t *testing.T) {
 	}
 	popupCompositionSnapshot(t, r, "typography-standalone-table-light")
 
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "Typography configuration")
 	if len(backend.surfaces) != 1 || backend.surfaces[0].spec.SystemPopover {
 		t.Fatal("styled Gallery preference did not open a separate style chooser")
 	}
 	config := backend.surfaces[0]
-	clickRouteComposition(t, config.tester, ui.RoleOption, "Heading 1 (docs)")
+	clickRouteComposition(t, config.tester, ui.RoleListItem, "Heading 1 (docs)")
 	r.Frame()
-	if !config.didClose || p.recipe != "h1" || !r.HasText("Taxing Laughter: The Joke Tax Chronicles") {
+	if !config.didClose || signalField(&p.recipe).Peek() != "h1" || !r.HasText("Taxing Laughter: The Joke Tax Chronicles") {
 		t.Fatal("styled configuration did not open the selected fixed sample")
 	}
 }
 
 func TestCreatorTypographySourceFullArticleAndTranslations(t *testing.T) {
 	var p typographyCompositionPreviewState
-	native := true
-	r := typographySourceTester(&p, &sourcePopupBackend{}, &native, 540, 640, false)
+	native := ui.NewSignal(true)
+	r := typographySourceTester(&p, &sourcePopupBackend{}, native, 540, 640, false)
 	const title = "Taxing Laughter: The Joke Tax Chronicles"
 	routeCompositionAccess(t, r, ui.RoleArticle, title)
 	for i, old := range []string{title, "The King's Plan", "The Joke Tax", "Jokester's Revolt", "The People's Rebellion"} {
@@ -104,27 +104,35 @@ func TestCreatorTypographySourceFullArticleAndTranslations(t *testing.T) {
 		t.Fatal("complete article must contain its original ending below the fold")
 	}
 	initial := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds
-	r.Scroll(260, 200, 0, 115)
+	r.Scroll(ui.Point{X: 260, Y: 200}, 0, 115)
 	before := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds
 	link := routeCompositionAccess(t, r, ui.RoleLink, "a brilliant plan")
 	if link.Offscreen || link.Bounds.H <= 0 || before.H >= initial.H {
 		t.Fatalf("article test must scroll below the title to a visible link: heading=%v, link=%v", before, link.Bounds)
 	}
-	if err := r.Click("a brilliant plan"); err != nil {
-		t.Fatal(err)
+	for range 4 {
+		r.Key(0, ui.KeyTab)
+		if routeCompositionAccess(t, r, ui.RoleLink, "a brilliant plan").Focused {
+			break
+		}
 	}
+	if !routeCompositionAccess(t, r, ui.RoleLink, "a brilliant plan").Focused {
+		t.Fatal("native Tab did not reach the article fragment link")
+	}
+	r.Key(0, ui.KeyEnter)
+	r.Frame()
 	if after := routeCompositionAccess(t, r, ui.RoleHeading, title).Bounds; len(r.OpenedURLs()) != 0 || after.H != initial.H || after.Y > initial.Y {
-		t.Fatalf("the source fragment did not return to the article start: %v, external urls=%v", after, r.OpenedURLs())
+		t.Fatalf("the source fragment did not return to the article start: initial=%v before=%v after=%v, external URLs=%v", initial, before, after, r.OpenedURLs())
 	}
 	popupCompositionSnapshot(t, r, "typography-article-light")
-	r.Scroll(260, 200, 0, 5000)
+	r.Scroll(ui.Point{X: 260, Y: 200}, 0, 5000)
 	if ending, ok := r.Find(moral); !ok || ending.Y < 0 || ending.Y+ending.H > 640 {
 		t.Fatalf("native scrolling did not reveal the original ending: %v", ending)
 	}
 	popupCompositionSnapshot(t, r, "typography-article-ending-light")
 
 	var translated typographyCompositionPreviewState
-	r = typographySourceTester(&translated, &sourcePopupBackend{}, &native, 294, 760, true)
+	r = typographySourceTester(&translated, &sourcePopupBackend{}, native, 294, 760, true)
 	chooseRouteComposition(t, r, "Typography configuration", "Translated Typography")
 	for _, example := range []struct {
 		language, title, link, left, right, ending string
@@ -137,13 +145,13 @@ func TestCreatorTypographySourceFullArticleAndTranslations(t *testing.T) {
 		chooseRouteComposition(t, r, "Typography language", example.language)
 		article := routeCompositionAccess(t, r, ui.RoleArticle, example.title)
 		link := routeCompositionAccess(t, r, ui.RoleLink, example.link)
-		r.Scroll(147, 400, 0, 5000)
+		r.Scroll(ui.Point{X: 147, Y: 400}, 0, 5000)
 		head := routeCompositionAccess(t, r, ui.RoleColumnHeader, example.left)
 		end := routeCompositionAccess(t, r, ui.RoleColumnHeader, example.right)
 		if (head.Bounds.X > end.Bounds.X) != example.rtl || !r.HasText(example.ending) || !link.Focusable || article.Bounds.W > 294 {
 			t.Fatalf("%q article lost mirrored columns, ending or inline link: article=%v, left=%v, right=%v", example.language, article.Bounds, head.Bounds, end.Bounds)
 		}
-		r.Scroll(147, 400, 0, -5000)
+		r.Scroll(ui.Point{X: 147, Y: 400}, 0, -5000)
 		if example.language == "العربية" {
 			popupCompositionSnapshot(t, r, "typography-article-arabic-dark-narrow")
 		}

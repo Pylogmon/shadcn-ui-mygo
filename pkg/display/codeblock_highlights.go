@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -15,7 +15,7 @@ import (
 // color and leave the existing background visible, respectively.
 type CodeBlockHighlightSpan struct {
 	Start, End             int
-	Foreground, Background ui.Color
+	Foreground, Background mygostyle.Color
 	Bold, Italic           bool
 }
 
@@ -126,7 +126,7 @@ func (s *CodeBlockState) highlightLanguage(base *editor.Language, highlights *Co
 		if base != nil {
 			language = *base
 		}
-		language.Highlighter = snapshotCodeHighlighter(highlights.source, highlights.lines)
+		language.Tokenizer = editor.HighlighterFunc(snapshotCodeHighlighter(highlights.source, highlights.lines))
 		s.highlights, s.baseLanguage, s.styledLanguage = highlights, base, &language
 	}
 	return s.styledLanguage
@@ -134,7 +134,7 @@ func (s *CodeBlockState) highlightLanguage(base *editor.Language, highlights *Co
 
 func (s *CodeBlockState) applyHighlights(highlights *CodeBlockHighlights, ct *editor.Theme) {
 	for i, style := range highlights.styles {
-		if style.Color == (ui.Color{}) {
+		if style.Color == (mygostyle.Color{}) {
 			style.Color = ct.Text
 		}
 		ct.Tokens[i] = style

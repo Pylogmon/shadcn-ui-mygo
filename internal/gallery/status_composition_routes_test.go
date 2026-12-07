@@ -20,14 +20,14 @@ func TestCreatorStatusCompositionSearchEditingAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		a := revealPreviewPart(t, r, "Content & feedback", role, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	navigate("Empty", "content")
@@ -42,7 +42,7 @@ func TestCreatorStatusCompositionSearchEditingAndPageReturn(t *testing.T) {
 	click(ui.RoleTextField, "Search missing pages")
 	r.Type("local page")
 	r.Frame()
-	if s.statusCompositions.emptyRecipe != "search" || s.statusCompositions.queries["search"] == nil || *s.statusCompositions.queries["search"] != "local page" {
+	if signalField(&s.statusCompositions.emptyPicker.recipe).Peek() != "search" || s.statusCompositions.queries["search"] == nil || s.statusCompositions.queries["search"].Peek() != "local page" {
 		t.Fatal("the actual Empty search editor did not bind its application draft")
 	}
 	s.Config.Style = theme.StyleMira
@@ -52,7 +52,7 @@ func TestCreatorStatusCompositionSearchEditingAndPageReturn(t *testing.T) {
 	}
 	navigate("AlertDialog", "overlays")
 	navigate("EmptySearch", "content")
-	if s.statusCompositions.emptyRecipe != "search" || *s.statusCompositions.queries["search"] != "local page" || s.contentProject != "" {
+	if signalField(&s.statusCompositions.emptyPicker.recipe).Peek() != "search" || s.statusCompositions.queries["search"].Peek() != "local page" || signalField(&s.contentProject).Peek() != "" {
 		t.Fatal("page return lost the source search or changed the original Empty form")
 	}
 	if revealPreviewPart(t, r, "Content & feedback", ui.RoleTextField, "Search missing pages").Value != "local page" {

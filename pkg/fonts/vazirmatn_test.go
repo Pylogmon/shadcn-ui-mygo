@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/fonts"
@@ -60,19 +61,19 @@ func TestPersianCalendarUsesItsOptionalSourceFont(t *testing.T) {
 		t.Fatal("optional font was not registered or changed the Create catalog")
 	}
 	location := time.FixedZone("Tehran", 3*3600+30*60)
-	selected := time.Date(2025, 6, 12, 14, 35, 0, 0, location)
-	month := selected
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		theme.FontScope(c, theme.FontRoles{Body: font.Family()}).Column().Fill().Padding(16).Gap(16).Background(ui.RGB(255, 255, 255)).TextColor(ui.RGB(0, 0, 0)).Children(func() {
-			ui.Row(c).Gap(8).Children(func() {
+	selected := ui.NewSignal(time.Date(2025, 6, 12, 14, 35, 0, 0, location))
+	month := ui.NewSignal(selected.Get())
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		theme.FontScope(theme.FontRoles{Body: font.Family()}).Style(style.Direction(style.Vertical), style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(16), style.Background(style.RGB(255, 255, 255)), style.TextColor(style.RGB(0, 0, 0))).Children(func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
 				for _, weight := range []int{400, 500, 600, 800} {
-					ui.Text(c, "فارسی ۱۴۰۴").Width(140).FontSize(20).LineHeight(1).FontWeight(weight).Role(ui.RoleHeading).Label(fmt.Sprintf("Persian %d", weight))
+					ui.Text("فارسی ۱۴۰۴").Style(style.Width(140), style.FontSize(20), style.LineHeight(1), style.FontWeight(style.Weight(weight))).Role(ui.RoleHeading).Label(fmt.Sprintf("Persian %d", weight))
 				}
 			})
-			display.CalendarWith(c, &selected, display.CalendarProps{System: display.CalendarPersian, Location: location, Month: &month, AutoFocus: true})
+			display.CalendarWith(selected, display.CalendarProps{System: display.CalendarPersian, Location: location, Month: month, AutoFocus: true})
 		})
-	}, 640, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 640, 500, ui.TesterOptions{ReduceMotion: true})
 	previous := ""
 	for _, weight := range []int{400, 500, 600, 800} {
 		ink, hash, width := fontPixels(t, r, fmt.Sprintf("Persian %d", weight))
@@ -87,7 +88,7 @@ func TestPersianCalendarUsesItsOptionalSourceFont(t *testing.T) {
 	if err := r.Click("جمعه ۲۳-ام خرداد ۱۴۰۴"); err != nil {
 		t.Fatal(err)
 	}
-	if selected.Day() != 13 || selected.Hour() != 14 || selected.Minute() != 35 || selected.Location() != location {
+	if selected.Get().Day() != 13 || selected.Get().Hour() != 14 || selected.Get().Minute() != 35 || selected.Get().Location() != location {
 		t.Fatal("source font changed native date selection or the selected civil time")
 	}
 	writeImage(t, r.Image(), "persian-vazirmatn-native.png")

@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -18,8 +19,8 @@ type resizableCompositionPreviewState struct {
 }
 
 type resizableRecipeLayout struct {
-	outer, inner  display.ResizableLayout
-	inspectorDIPs float32
+	outer, inner  *ui.Signal[display.ResizableLayout]
+	inspectorDIPs *ui.Signal[float32]
 }
 
 var resizableCompositionRecipes = []control.Option{
@@ -36,30 +37,30 @@ var resizableCompositionRecipes = []control.Option{
 	{Value: "native-lengths", Label: "Native length constraints"},
 }
 
-func (p *resizableCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.sourceRecipePicker.view(c, h, native, "source-resizable", "Resizable compositions", "Resizable configuration",
+func (p *resizableCompositionPreviewState) view(h *desktop.Host, native bool) {
+	p.sourceRecipePicker.view(h, native, "source-resizable", "Resizable compositions", "Resizable configuration",
 		"Resizable language", resizableCompositionRecipes, p.draw)
 }
 
-func (p *resizableCompositionPreviewState) draw(c *ui.Context) {
+func (p *resizableCompositionPreviewState) draw() {
 	if p.layouts == nil {
 		p.layouts = make(map[string]*resizableRecipeLayout)
 	}
-	layout := p.layouts[p.recipe]
+	layout := p.layouts[signalField(&p.recipe).Get()]
 	if layout == nil {
-		layout = &resizableRecipeLayout{}
-		p.layouts[p.recipe] = layout
+		layout = &resizableRecipeLayout{inspectorDIPs: ui.NewSignal[float32](0)}
+		p.layouts[p.recipe.Get()] = layout
 	}
-	usage := p.recipe == "usage"
-	controlled := p.recipe == "create-controlled"
-	nativeLengths := p.recipe == "native-lengths"
-	vertical := p.recipe == "vertical" || p.recipe == "create-vertical"
-	withHandle := p.recipe == "demo" || p.recipe == "handle" || p.recipe == "rtl" || p.recipe == "create-handle" || nativeLengths
-	groupLabel, nestedLabel := tr(c, "Resizable panels"), tr(c, "Nested panels")
-	one, two, three := tr(c, "One"), tr(c, "Two"), tr(c, "Three")
-	resizeFormat := tr(c, "Resize %s")
-	if p.recipe == "rtl" {
-		switch p.language {
+	usage := signalField(&p.recipe).Get() == "usage"
+	controlled := signalField(&p.recipe).Get() == "create-controlled"
+	nativeLengths := signalField(&p.recipe).Get() == "native-lengths"
+	vertical := signalField(&p.recipe).Get() == "vertical" || signalField(&p.recipe).Get() == "create-vertical"
+	withHandle := signalField(&p.recipe).Get() == "demo" || signalField(&p.recipe).Get() == "handle" || signalField(&p.recipe).Get() == "rtl" || signalField(&p.recipe).Get() == "create-handle" || nativeLengths
+	groupLabel, nestedLabel := tr("Resizable panels"), tr("Nested panels")
+	one, two, three := tr("One"), tr("Two"), tr("Three")
+	resizeFormat := tr("Resize %s")
+	if signalField(&p.recipe).Get() == "rtl" {
+		switch signalField(&p.language).Get() {
 		case "ar":
 			one, two, three = "واحد", "اثنان", "ثلاثة"
 			groupLabel, nestedLabel, resizeFormat = "لوحات قابلة لتغيير الحجم", "لوحات متداخلة", "تغيير حجم %s"
@@ -74,62 +75,63 @@ func (p *resizableCompositionPreviewState) draw(c *ui.Context) {
 	pane := func(id, label string, initial, minimum float64) display.ResizablePanelProps {
 		return display.ResizablePanelProps{
 			ID: id, Label: label, SeparatorLabel: fmt.Sprintf(resizeFormat, label), DefaultSize: initial, MinSize: minimum,
-			Content: func(child *ui.Context) {
+			Content: func() {
 				if usage {
-					ui.Text(child, label).FontSize(14)
+					ui.Text(label).Style(s.FontSize(14))
 					return
 				}
-				ui.Column(child).Fill().MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					text := label
-					if controlled {
-						text = fmt.Sprintf("%d%%", int(math.Round(layout.outer[id])))
-					}
-					if nativeLengths && id == "inspector" {
-						text = fmt.Sprintf("%.0f DIP", layout.inspectorDIPs)
-					}
-					ui.Text(child, text).SingleLine().FontSize(14).FontWeight(600)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(func() string {
+						if controlled {
+							return fmt.Sprintf("%d%%", int(math.Round(signalField(&layout.outer).Get()[id])))
+						}
+						if nativeLengths && id == "inspector" {
+							return fmt.Sprintf("%.0f DIP", layout.inspectorDIPs.Get())
+						}
+						return label
+					}).Style(s.SingleLine(true), s.FontSize(14), s.FontWeight(600))
 				})
 			},
 		}
 	}
 	var first, second display.ResizablePanelProps
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "usage":
 		first, second = pane("one", one, 0, 0), pane("two", two, 0, 0)
 	case "demo", "rtl", "create-nested":
 		first, second = pane("one", one, 50, 0), pane("nested", nestedLabel, 50, 0)
-		second.Content = func(child *ui.Context) {
-			display.ResizablePanelGroup(child, &layout.inner, display.ResizablePanelGroupProps{
+		second.Content = func() {
+			display.ResizablePanelGroup(signalField(&layout.inner), display.ResizablePanelGroupProps{
 				Vertical: true, WithHandle: withHandle, Step: 5,
 				Panels: []display.ResizablePanelProps{pane("two", two, 25, 0), pane("three", three, 75, 0)},
 			})
 		}
 	case "create-controlled":
-		first, second = pane("left", tr(c, "Left panel"), 30, 20), pane("right", tr(c, "Right panel"), 70, 30)
+		first, second = pane("left", tr("Left panel"), 30, 20), pane("right", tr("Right panel"), 70, 30)
 	case "native-lengths":
-		first, second = pane("inspector", tr(c, "Inspector"), 0, 0), pane("content", tr(c, "Content"), 0, 0)
+		first, second = pane("inspector", tr("Inspector"), 0, 0), pane("content", tr("Content"), 0, 0)
 		first.Sizes = display.ResizablePanelSizes{Default: "160dip", Min: "96dip", Max: "240dip"}
 		first.OnResize = func(event display.ResizablePanelResize) {
-			layout.inspectorDIPs = event.Size.DIPs
+			layout.inspectorDIPs.Set(event.Size.DIPs)
 		}
 	default:
-		label := tr(c, "Sidebar")
+		label := tr("Sidebar")
 		if vertical {
-			label = tr(c, "Header")
+			label = tr("Header")
 		}
-		first, second = pane("primary", label, 25, 0), pane("content", tr(c, "Content"), 75, 0)
+		first, second = pane("primary", label, 25, 0), pane("content", tr("Content"), 75, 0)
 	}
-	group := display.ResizablePanelGroup(c, &layout.outer, display.ResizablePanelGroupProps{
+	group := display.ResizablePanelGroup(signalField(&layout.outer), display.ResizablePanelGroupProps{
 		Label: groupLabel, Vertical: vertical, WithHandle: withHandle, Step: 5,
 		Panels: []display.ResizablePanelProps{first, second},
-	}).Height(200).AlignSelf(ui.Center)
+	}).Style(s.Height(200), s.AlignSelf(s.Center))
 	if usage {
-		group.Height(48)
+		group.Style(s.Height(48))
 	} else {
-		tokens := theme.TokensOf(c)
-		group.Radius(tokens.RadiusLG()).Border(1, tokens.Border).Clip()
-		if !strings.HasPrefix(p.recipe, "create-") {
-			group.MaxWidth(384)
+		tokens := theme.TokensOf()
+		group.Style(s.Radius(tokens.RadiusLG()), s.BorderWidth(1), s.BorderColor(tokens.Border), s.Overflow(s.Clip))
+		if !strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+			group.Style(s.MaxWidth(384))
 		}
 	}
 }

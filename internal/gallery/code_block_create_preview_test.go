@@ -16,9 +16,9 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 		savedName, savedText = name, text
 		finish("/tmp/"+name, nil)
 	}
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := codeSourceTester(&p, backend, &native, 530, 1340, false)
+	r := codeSourceTester(&p, backend, native, 530, 1340, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Code Block configuration", label) }
 	field := func(label string) ui.AccessInfo { return routeCompositionAccess(t, r, ui.RoleTextField, label) }
 	copyValue := func(want string) {
@@ -32,7 +32,7 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	}
 	for _, recipe := range codeBlockCreateRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("configuration %q failed to mount: %q / %q", recipe.Label, p.recipe, p.popupError)
 		}
 		found := false
@@ -50,12 +50,12 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	choose("Code Block Header (Create)")
 	copyValue(codeCreateInstall)
 	choose("Code Block Actions (Create)")
-	if p.drafts["create-actions"].wrap || field(codeCreateRouteTitle).Value != codeSourceStreamRoute {
+	if signalField(&p.drafts["create-actions"].wrap).Peek() || field(codeCreateRouteTitle).Value != codeSourceStreamRoute {
 		t.Fatal("Create Actions lost its original route or default wrap state")
 	}
 	clickRouteComposition(t, r, ui.RoleToggleButton, "Wrap lines")
 	clickRouteComposition(t, r, ui.RoleButton, "Download")
-	if !p.drafts["create-actions"].wrap || savedName != "route.ts" || savedText != codeSourceStreamRoute || !r.HasText("Saved route.ts") {
+	if !signalField(&p.drafts["create-actions"].wrap).Peek() || savedName != "route.ts" || savedText != codeSourceStreamRoute || !r.HasText("Saved route.ts") {
 		t.Fatal("Create Actions did not save the visible route with its original bytes")
 	}
 	copyValue(codeSourceStreamRoute)
@@ -78,7 +78,7 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	}
 	popupCompositionSnapshot(t, r, "code-block-create-show-more")
 	choose("Code Block Show More (Create)")
-	if p.drafts["create-more"].expanded {
+	if signalField(&p.drafts["create-more"].expanded).Peek() {
 		t.Fatal("Create Show More variants unexpectedly share a disclosure")
 	}
 	clickRouteComposition(t, r, ui.RoleButton, "Show more")
@@ -90,7 +90,7 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 		t.Fatal("title-only example lost its code")
 	}
 	floating := field("Installation output").Bounds
-	r.Move(floating.X+40, floating.Y+10)
+	r.MoveTo(ui.Point{X: floating.X + 40, Y: floating.Y + 10})
 	r.Frame()
 	var copyButtons []ui.AccessInfo
 	for _, node := range r.AccessAll() {
@@ -103,7 +103,7 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	}
 	for i, want := range []string{codeCreateInstall, codeSourceStreamRoute} {
 		b := copyButtons[i].Bounds
-		r.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		r.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		r.Frame()
 		if r.Clipboard() != want {
 			t.Fatalf("edge case %d copied %q, want %q", i, r.Clipboard(), want)
@@ -119,7 +119,7 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	}
 	copyValue("AI_GATEWAY_API_KEY=your-api-key")
 	choose("Code Block Actions (Create)")
-	if !p.drafts["create-actions"].wrap {
+	if !signalField(&p.drafts["create-actions"].wrap).Peek() {
 		t.Fatal("returning to the Create Actions recipe lost its independent wrap setting")
 	}
 	choose("Code Block in Tabs (Create)")
@@ -128,10 +128,10 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	}
 	r.SetLocale(LocaleChinese)
 	chooseRouteComposition(t, r, "代码块配置", "代码块操作（Create）")
-	if p.recipe != "create-actions" || !p.drafts[p.recipe].wrap {
+	if signalField(&p.recipe).Peek() != "create-actions" || !signalField(&p.drafts[signalField(&p.recipe).Peek()].wrap).Peek() {
 		t.Fatal("the localized native menu lost the selected recipe's state")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "代码块配置")
 	if len(backend.surfaces) != 1 || backend.surfaces[0].spec.SystemPopover {
@@ -141,15 +141,15 @@ func TestCreatorCodeBlockCreateRecipesAndActions(t *testing.T) {
 	chooser.tester.Key(0, ui.KeyEnd)
 	chooser.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.recipe != "create-rtl" || !chooser.didClose || field(codeCreateRouteTitle).Value != codeSourceStreamRoute {
+	if signalField(&p.recipe).Peek() != "create-rtl" || !chooser.didClose || field(codeCreateRouteTitle).Value != codeSourceStreamRoute {
 		t.Fatal("the last configuration was unreachable in the styled picker")
 	}
 }
 
 func TestCreatorCodeBlockCreateCompositionsAndReplay(t *testing.T) {
 	var p codeBlockCompositionPreviewState
-	native := true
-	r := codeSourceTester(&p, &sourcePopupBackend{}, &native, 520, 1450, true)
+	native := ui.NewSignal(true)
+	r := codeSourceTester(&p, &sourcePopupBackend{}, native, 520, 1450, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Code Block configuration", label) }
 	field := func(label string) ui.AccessInfo { return routeCompositionAccess(t, r, ui.RoleTextField, label) }
 	choose("Code Block Languages (Create)")
@@ -193,7 +193,7 @@ func TestCreatorCodeBlockCreateCompositionsAndReplay(t *testing.T) {
 		t.Fatal("Markdown replay did not finish both of the source's code fences")
 	}
 	popupCompositionSnapshot(t, r, "code-block-create-markdown")
-	r.SetSize(340, 700)
+	r.Resize(340, 700)
 	choose("Code Block in Card and Dialog (Create)")
 	if field("Terminal").Value != codeCreateAIInstall {
 		t.Fatal("the card lost its terminal command")
@@ -206,7 +206,7 @@ func TestCreatorCodeBlockCreateCompositionsAndReplay(t *testing.T) {
 	popupCompositionSnapshot(t, r, "code-block-create-dialog")
 	r.Key(0, ui.KeyEscape)
 	r.Frame()
-	if p.drafts["create-card"].dialog || !r.Focused("View route") {
+	if signalField(&p.drafts["create-card"].dialog).Peek() || !r.Focused("View route") {
 		t.Fatal("closing the Create dialog did not restore focus to its trigger")
 	}
 	choose("RTL Code Block (Create)")

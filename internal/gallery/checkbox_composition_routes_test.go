@@ -19,23 +19,23 @@ func TestCreatorCheckboxCompositionSearchToggleAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
 	navigate("Checkbox", "controls")
 	a := revealCompositionControl(t, r, "Forms & controls", "Checkbox compositions", ui.RoleCheckBox, "Accept terms and conditions")
-	if a.Checked || !s.checkboxCompositions.drafts["demo"].values[1] {
+	if a.Checked || !signalField(&s.checkboxCompositions.drafts["demo"].values[1]).Peek() {
 		t.Fatal("the two source terms checkboxes lost their distinct initial defaults")
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
-	if !s.checkboxCompositions.drafts["demo"].values[0] || s.checkboxCompositions.changes["demo"] != 1 || s.checkboxCompositions.action != "Local checkbox change: Accept terms and conditions" {
+	if !signalField(&s.checkboxCompositions.drafts["demo"].values[0]).Peek() || s.checkboxCompositions.changes["demo"] != 1 || s.checkboxCompositions.action.Peek() != "Local checkbox change: Accept terms and conditions" {
 		t.Fatal("the real source checkbox failed to update its independent draft once")
 	}
 	navigate("Badge", "content")
 	navigate("Checkbox", "controls")
-	if s.checkboxCompositions.recipe != "demo" || !s.checkboxCompositions.drafts["demo"].values[0] || s.checkboxCompositions.changes["demo"] != 1 || s.Checked || !s.readAccess || s.writeAccess {
+	if signalField(&s.checkboxCompositions.recipe).Peek() != "demo" || !signalField(&s.checkboxCompositions.drafts["demo"].values[0]).Peek() || s.checkboxCompositions.changes["demo"] != 1 || signalField(&s.Checked).Peek() || !signalField(&s.readAccess).Peek() || signalField(&s.writeAccess).Peek() {
 		t.Fatal("Checkbox page return lost source state or changed the original permission/terms model")
 	}
 	if !revealCompositionControl(t, r, "Forms & controls", "Checkbox compositions", ui.RoleCheckBox, "Accept terms and conditions").Checked {

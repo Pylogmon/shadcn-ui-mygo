@@ -19,7 +19,7 @@ func TestCreatorItemCompositionSearchActionAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
@@ -28,14 +28,14 @@ func TestCreatorItemCompositionSearchActionAndPageReturn(t *testing.T) {
 		t.Fatal("Item compositions displaced the original Content examples")
 	}
 	a := revealPreviewPart(t, r, "Content & feedback", ui.RoleButton, "Run basic item action")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Frame()
-	if s.itemCompositions.action != "Local item action: Basic Item" {
+	if s.itemCompositions.action.Peek() != "Local item action: Basic Item" {
 		t.Fatal("the real source Item action did not update its independent application model")
 	}
 	navigate("Popover", "overlays")
 	navigate("Item", "content")
-	if s.itemCompositions.recipe != "demo" || s.itemCompositions.action != "Local item action: Basic Item" || s.contentPinned {
+	if signalField(&s.itemCompositions.recipe).Peek() != "demo" || s.itemCompositions.action.Peek() != "Local item action: Basic Item" || signalField(&s.contentPinned).Peek() {
 		t.Fatal("Item page return lost its configuration or changed the original file model")
 	}
 	if revealPreviewPart(t, r, "Content & feedback", ui.RoleButton, "Run basic item action").Bounds.W <= 0 {

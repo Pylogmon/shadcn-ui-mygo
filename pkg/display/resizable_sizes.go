@@ -4,8 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // ResizableLength is a panel length. A bare number or % is a share of the
@@ -46,14 +44,12 @@ type panelLengthMetrics struct {
 
 type panelRoomKey struct {
 	width, height float32
-	separators    int
-	vertical      bool
 }
 
-func measurePanelLengths(c *ui.Context, room float64, key panelRoomKey) panelLengthMetrics {
-	scale, font := float64(c.Preferences().TextScale), float64(14)
-	if native := c.Theme(); native != nil && panelFinite(float64(native.FontSize)) && native.FontSize > 0 {
-		font = float64(native.FontSize)
+func measurePanelLengths(room float64, key panelRoomKey, fontSize, textScale float32) panelLengthMetrics {
+	scale, font := float64(textScale), float64(fontSize)
+	if !panelFinite(font) || font <= 0 {
+		font = 14
 	}
 	if !panelFinite(scale) || scale <= 0 {
 		scale = 1

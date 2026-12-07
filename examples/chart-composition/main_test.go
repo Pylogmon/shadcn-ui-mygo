@@ -13,10 +13,10 @@ import (
 
 func exampleTester(s *appState, width int) *ui.Tester {
 	s.appearance.ReduceMotion = true
-	return ui.NewTesterWith(s.view, width, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	return ui.NewTesterWith(s.view, float32(width), 1000, ui.TesterOptions{ReduceMotion: true})
 }
 
-func exampleAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func exampleAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, label)
 	if !ok || a.Offscreen || a.Bounds.W <= 0 || a.Bounds.H <= 0 {
@@ -25,10 +25,10 @@ func exampleAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.Ac
 	return a
 }
 
-func exampleClick(t *testing.T, r *ui.Tester, role ui.Role, label string) {
+func exampleClick(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) {
 	t.Helper()
 	a := exampleAccess(t, r, role, label)
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 }
 
 func examplePixel(r *ui.Tester, x, y float32) color.RGBA {
@@ -66,8 +66,21 @@ func TestCompositionRawBarsLabelsThresholdAndNativeInspection(t *testing.T) {
 			t.Fatalf("live config color did not reach raw %s mark: %v", pair.month, got)
 		}
 		// A real Anchor paints each value above its bar, outside the bar box.
-		label := ui.Rect{X: bar.X + bar.W/2 - 18, Y: bar.Y - 20, W: 36, H: 16}
-		if exampleColorCount(r.Image(), label, color.RGBA{10, 10, 10, 255}) < 3 {
+		label, ok := r.Find(fmt.Sprintf("%.0f", pair.value))
+		if !ok || label.Y+label.H > bar.Y || math.Abs(float64(label.Center().X-bar.Center().X)) > 1 {
+			t.Fatalf("%s label is not positioned above its raw mark: label=%v bar=%v", pair.month, label, bar)
+		}
+		img := r.Image()
+		ink := 0
+		for y := int(label.Y); y < int(label.Y+label.H); y++ {
+			for x := int(label.X); x < int(label.X+label.W); x++ {
+				pixel := img.RGBAAt(x, y)
+				if pixel.R < 96 && pixel.G < 96 && pixel.B < 96 {
+					ink++
+				}
+			}
+		}
+		if ink < 3 {
 			t.Fatalf("%s label did not paint above its raw mark", pair.month)
 		}
 	}
@@ -78,9 +91,9 @@ func TestCompositionRawBarsLabelsThresholdAndNativeInspection(t *testing.T) {
 		t.Fatal("the config labels did not reach the composed legend")
 	}
 	march := exampleAccess(t, r, ui.RoleImage, "March revenue 237").Bounds
-	r.Move(march.X+march.W/2, plot.Y+plot.H*.8)
-	if s.selected != 2 || !r.HasText("March") || !r.HasText("237") {
-		t.Fatalf("native pointer did not inspect March: index=%d", s.selected)
+	r.MoveTo(ui.Point{X: march.X + march.W/2, Y: plot.Y + plot.H*.8})
+	if s.selected.Peek() != 2 || !r.HasText("March") || !r.HasText("237") {
+		t.Fatalf("native pointer did not inspect March: index=%d", s.selected.Peek())
 	}
 	if got := exampleAccess(t, r, ui.RoleGroup, "Monthly revenue plot").Value; got != "March: $237k revenue" {
 		t.Fatalf("native Select value = %q", got)
@@ -88,28 +101,28 @@ func TestCompositionRawBarsLabelsThresholdAndNativeInspection(t *testing.T) {
 	// The application retains its inspection when the pointer leaves so that
 	// the value can be edited. Its native accessible value must agree even on
 	// that exact leave frame, without relying on a later incidental rebuild.
-	r.Move(4, 4)
-	if s.selected != 2 || !r.HasText("March") || !r.HasText("237") {
+	r.MoveTo(ui.Point{X: 4, Y: 4})
+	if s.selected.Peek() != 2 || !r.HasText("March") || !r.HasText("237") {
 		t.Fatal("leaving the plot discarded the app-owned inspection")
 	}
 	if got := exampleAccess(t, r, ui.RoleGroup, "Monthly revenue plot").Value; got != "March: $237k revenue" {
 		t.Fatalf("retained tooltip and native plot value disagree after pointer leave: %q", got)
 	}
-	r.ClickAt(march.X+march.W/2, plot.Y+plot.H*.8)
+	r.ClickAt(ui.Point{X: march.X + march.W/2, Y: plot.Y + plot.H*.8})
 	if !r.Focused("Monthly revenue plot") {
 		t.Fatal("the native plot did not take keyboard focus")
 	}
 	r.Key(0, ui.KeyEnd)
-	if s.selected != 5 || !r.HasText("June") {
+	if s.selected.Peek() != 5 || !r.HasText("June") {
 		t.Fatal("native End did not inspect the final visible month")
 	}
 	r.Key(0, ui.KeyHome)
 	r.Key(0, ui.KeyRight)
-	if s.selected != 1 || !r.HasText("February") {
+	if s.selected.Peek() != 1 || !r.HasText("February") {
 		t.Fatal("native Home/Right did not inspect February")
 	}
 	r.Key(0, ui.KeyEscape)
-	if s.selected != -1 || !exampleAccess(t, r, ui.RoleTextField, "Inspected revenue").Disabled {
+	if s.selected.Peek() != -1 || !exampleAccess(t, r, ui.RoleTextField, "Inspected revenue").Disabled {
 		t.Fatal("Escape did not clear inspection and disable its editor")
 	}
 	if got := exampleAccess(t, r, ui.RoleGroup, "Monthly revenue plot").Value; got != "" {
@@ -122,8 +135,8 @@ func TestCompositionRangeUsesRealThumbsAndRemovesExcludedRawMarks(t *testing.T) 
 	r := exampleTester(s, 760)
 	exampleClick(t, r, ui.RoleSlider, "First month")
 	r.Key(0, ui.KeyRight)
-	if s.low != 1 || !r.HasText("February – June") || s.selected != 2 {
-		t.Fatalf("native minimum range move lost its visible inspection: range=[%v,%v] inspected=%d", s.low, s.high, s.selected)
+	if s.low.Peek() != 1 || !r.HasText("February – June") || s.selected.Peek() != 2 {
+		t.Fatalf("native minimum range move lost its visible inspection: range=[%v,%v] inspected=%d", s.low.Peek(), s.high.Peek(), s.selected.Peek())
 	}
 	if _, ok := r.AccessByRole(ui.RoleImage, "January revenue 186"); ok {
 		t.Fatal("excluded January raw mark remained in native tree")
@@ -135,15 +148,15 @@ func TestCompositionRangeUsesRealThumbsAndRemovesExcludedRawMarks(t *testing.T) 
 	}
 	exampleClick(t, r, ui.RoleSlider, "Last month")
 	r.Key(0, ui.KeyHome)
-	if s.high != 2 || !r.HasText("February – March") {
-		t.Fatalf("constrained native high endpoint = %v", s.high)
+	if s.high.Peek() != 2 || !r.HasText("February – March") {
+		t.Fatalf("constrained native high endpoint = %v", s.high.Peek())
 	}
 	exampleClick(t, r, ui.RoleSlider, "First month")
 	r.Key(0, ui.KeyHome)
 	exampleClick(t, r, ui.RoleSlider, "Last month")
 	r.Key(0, ui.KeyLeft)
-	if s.high != 1 || s.selected != -1 {
-		t.Fatalf("excluding March did not clear its app-owned inspection: high=%v selected=%d", s.high, s.selected)
+	if s.high.Peek() != 1 || s.selected.Peek() != -1 {
+		t.Fatalf("excluding March did not clear its app-owned inspection: high=%v selected=%d", s.high.Peek(), s.selected.Peek())
 	}
 	if _, ok := r.AccessByRole(ui.RoleGroup, "Inspected month"); ok {
 		t.Fatal("an out-of-range payload remained in the tooltip")
@@ -157,7 +170,7 @@ func TestCompositionNativeEditorValidatesAndRepaintsRawMark(t *testing.T) {
 	r.Command("selectAll")
 	r.Type("NaN")
 	r.Key(0, ui.KeyEnter)
-	if s.revenue[2] != 237 || !exampleAccess(t, r, ui.RoleTextField, "Inspected revenue").Invalid || !r.HasText("Enter a number from 0 to 400.") {
+	if s.revenue[2].Peek() != 237 || !exampleAccess(t, r, ui.RoleTextField, "Inspected revenue").Invalid || !r.HasText("Enter a number from 0 to 400.") {
 		t.Fatal("invalid native text input mutated data or failed to expose validation")
 	}
 	r.Command("selectAll")
@@ -165,8 +178,8 @@ func TestCompositionNativeEditorValidatesAndRepaintsRawMark(t *testing.T) {
 	r.Key(0, ui.KeyEnter)
 	plot := exampleAccess(t, r, ui.RoleGroup, "Monthly revenue plot").Bounds
 	bar := exampleAccess(t, r, ui.RoleImage, "March revenue 380").Bounds
-	if s.revenue[2] != 380 || exampleAccess(t, r, ui.RoleTextField, "Inspected revenue").Invalid || math.Abs(float64(bar.H-plot.H*.95)) > 1 {
-		t.Fatalf("committed editor value did not reach real mark geometry: value=%v bar=%v plot=%v", s.revenue[2], bar, plot)
+	if s.revenue[2].Peek() != 380 || exampleAccess(t, r, ui.RoleTextField, "Inspected revenue").Invalid || math.Abs(float64(bar.H-plot.H*.95)) > 1 {
+		t.Fatalf("committed editor value did not reach real mark geometry: value=%v bar=%v plot=%v", s.revenue[2].Peek(), bar, plot)
 	}
 	if !r.HasText("March") || !r.HasText("380") || !r.Focused("Inspected revenue") {
 		t.Fatal("moving into the native editor discarded the inspected month or focus")
@@ -196,14 +209,14 @@ func TestCompositionIndicatorsAndThemeUseLiveResolvedColors(t *testing.T) {
 		t.Fatalf("indicator controls did not paint distinct real marks: dot=%d line=%d dashed=%d", dot, line, dashed)
 	}
 	exampleClick(t, r, ui.RoleSwitch, "Hide indicator")
-	if got := count(blue); got != 0 || s.selected != 2 || !r.HasText("237") {
+	if got := count(blue); got != 0 || s.selected.Peek() != 2 || !r.HasText("237") {
 		t.Fatalf("hidden indicator did not preserve data without its visual mark: count=%d", got)
 	}
 	exampleClick(t, r, ui.RoleSwitch, "Hide indicator")
 	exampleClick(t, r, ui.RoleSwitch, "Dark appearance")
 	darkBlue := color.RGBA{147, 197, 253, 255}
 	bar := exampleAccess(t, r, ui.RoleImage, "March revenue 237").Bounds
-	if !s.dark || examplePixel(r, bar.X+bar.W/2, bar.Y+bar.H*.8) != darkBlue || count(darkBlue) < 3 {
+	if !s.dark.Peek() || examplePixel(r, bar.X+bar.W/2, bar.Y+bar.H*.8) != darkBlue || count(darkBlue) < 3 {
 		t.Fatal("dark theme colors did not reach both raw marks and tooltip")
 	}
 	legend := exampleAccess(t, r, ui.RoleGroup, "Chart legend").Bounds
@@ -214,27 +227,29 @@ func TestCompositionIndicatorsAndThemeUseLiveResolvedColors(t *testing.T) {
 
 func TestCompositionNativeNoteSurvivesRangeThemeAndIMECandidate(t *testing.T) {
 	s := newState(false, true)
-	s.note = ""
+	s.note.Set("")
 	r := exampleTester(s, 760)
 	exampleClick(t, r, ui.RoleTextField, "Chart note")
 	r.Compose("季度", 2)
 	// The app can replace filter/theme state without remounting its editor.
-	s.low, s.high, s.dark = 1, 4, true
+	s.low.Set(1)
+	s.high.Set(4)
+	s.dark.Set(true)
 	r.Frame()
 	if !r.Focused("Chart note") {
 		t.Fatal("native IME focus was lost during a chart rebuild")
 	}
 	// A remounted editor would treat the candidate's Enter as a newline.
 	r.Key(0, ui.KeyEnter)
-	if s.note != "" {
-		t.Fatalf("candidate Enter reached the note after the rebuild: %q", s.note)
+	if s.note.Peek() != "" {
+		t.Fatalf("candidate Enter reached the note after the rebuild: %q", s.note.Peek())
 	}
 	// MyGo's Tester delivers the input method's text commit separately.
 	r.Type("季度")
 	r.Key(0, ui.KeyEnter)
 	r.Type(" review")
-	if s.note != "季度\n review" {
-		t.Fatalf("the original native editor did not commit exactly once: %q", s.note)
+	if s.note.Peek() != "季度\n review" {
+		t.Fatalf("the original native editor did not commit exactly once: %q", s.note.Peek())
 	}
 	r.Command("selectAll")
 	r.Command("copy")
@@ -253,10 +268,10 @@ func TestCompositionRTLTimelineKeepsPhysicalSelectionAndNarrowControlsReachable(
 	if jan.X >= jun.X || plot.W < 300 || plot.X < 0 || plot.X+plot.W > 500 {
 		t.Fatalf("explicit LTR timeline was mirrored or overflowed an RTL window: plot=%v January=%v June=%v", plot, jan, jun)
 	}
-	r.ClickAt(jan.X+jan.W/2, plot.Y+plot.H*.8)
+	r.ClickAt(ui.Point{X: jan.X + jan.W/2, Y: plot.Y + plot.H*.8})
 	r.Key(0, ui.KeyRight)
-	if s.selected != 1 || !r.HasText("February") {
-		t.Fatalf("physical native Right no longer matched the plot: selected=%d", s.selected)
+	if s.selected.Peek() != 1 || !r.HasText("February") {
+		t.Fatalf("physical native Right no longer matched the plot: selected=%d", s.selected.Peek())
 	}
 	for _, name := range []string{"Inspected revenue", "Chart note"} {
 		box := exampleAccess(t, r, ui.RoleTextField, name).Bounds
@@ -264,7 +279,7 @@ func TestCompositionRTLTimelineKeepsPhysicalSelectionAndNarrowControlsReachable(
 			t.Fatalf("narrow editor is clipped: %s %v", name, box)
 		}
 	}
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("the static composed example keeps requesting frames")
 	}
 }

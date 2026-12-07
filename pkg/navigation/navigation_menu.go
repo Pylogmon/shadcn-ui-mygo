@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 )
@@ -13,33 +14,28 @@ func menuItems(items []NavItem) []overlay.MenuItem {
 	return out
 }
 
-type navMenuState struct{ open []bool }
-
-// InWindowNavigationMenu explicitly confines route dropdowns to the parent
-// window. NativeNavigationMenu and NavigationMenuWith provide independent menus.
-func InWindowNavigationMenu(c *ui.Context, items []NavItem) string {
-	chosen := ""
-	root := ui.Row(c).Gap(4).Role(ui.RoleNavigation).Label("Main navigation").FocusGroup(ui.Horizontal)
-	s := ui.Local(root, "shadcn.navigation-menu", func() navMenuState { return navMenuState{} })
-	if len(s.open) != len(items) {
-		s.open = make([]bool, len(items))
+// InWindowNavigationMenu mounts route menus inside the current window.
+func InWindowNavigationMenu(items []NavItem, choose func(string)) ui.Element {
+	root := ui.Row().Style(style.Gap(4)).Role(ui.RoleNavigation).Label("Navigation menu")
+	selectItem := func(key string) {
+		root.SetChanged()
+		if choose != nil {
+			choose(key)
+		}
 	}
-	root.Children(func() {
-		for i, it := range items {
-			if len(it.Children) > 0 {
-				key := overlay.InWindowDropdownMenu(c.Key(i), &s.open[i], overlay.MenuProps{Items: menuItems(it.Children)}, func(b ui.Element) { navButton(c, b.Disabled(it.Disabled), it.Label+" ⌄") })
-				if key != "" {
-					chosen = key
-				}
-			} else if navButton(c, ui.ButtonBase(c.Key(i)).Disabled(it.Disabled), it.Label).Clicked() {
-				chosen = it.Key
+	return root.Children(func() {
+		for i, item := range items {
+			if len(item.Children) > 0 {
+				overlay.InWindowDropdownMenu(ui.NewSignal(false), overlay.MenuProps{Items: menuItems(item.Children), OnChoose: selectItem}, func(button ui.Element) {
+					navButton(button.Disabled(item.Disabled), item.Label+" ⌄")
+				}).Key(i)
+			} else {
+				navButton(ui.ButtonBase().Key(i).Disabled(item.Disabled), item.Label).OnClick(func() { selectItem(item.Key) })
 			}
 		}
 	})
-	return chosen
 }
 
-// NavigationMenu retains the original parent-bounded route menu.
-// Deprecated: use NavigationMenuWith for an independent shadcn Flyout, or
-// NativeNavigationMenu for operating-system route menus.
-func NavigationMenu(c *ui.Context, items []NavItem) string { return InWindowNavigationMenu(c, items) }
+func NavigationMenu(items []NavItem, choose func(string)) ui.Element {
+	return InWindowNavigationMenu(items, choose)
+}

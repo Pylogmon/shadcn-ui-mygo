@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -15,23 +16,23 @@ import (
 )
 
 func contentTester(state *MenuState, items []overlay.MenuItem, p MenuContentProps, rtl bool) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		container := ui.Column(c).Padding(12)
+	return ui.NewTester(func() {
+		theme.Apply()
+		container := ui.Column().Style(s.Padding(12))
 		if rtl {
 			container.Direction(ui.RightToLeft)
 		}
-		container.Children(func() { MenuContent(c, state, items, p) })
+		container.Children(func() { MenuContent(state, items, p) })
 	}, 700, 600)
 }
 
 func TestMenuContentRoutesBatchedKeysBeforeNextBuild(t *testing.T) {
-	check := false
+	check := ui.NewSignal(false)
 	items := []overlay.MenuItem{
 		{Key: "run", Label: "Run"},
 		{Key: "more", Label: "More", Children: []overlay.MenuItem{
 			{Key: "leaf", Label: "Leaf"},
-			{Key: "toggle", Label: "Toggle", Checked: &check},
+			{Key: "toggle", Label: "Toggle", Checked: check},
 		}},
 	}
 	for _, tc := range []struct {
@@ -54,7 +55,7 @@ func TestMenuContentRoutesBatchedKeysBeforeNextBuild(t *testing.T) {
 		{name: "switch root then choose", batch: []ui.Key{ui.KeyRight, ui.KeyEnter}, want: []string{"edit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			check = false
+			check.Set(false)
 			state := MenuState{}
 			current, open := items, true
 			var got []string
@@ -73,17 +74,17 @@ func TestMenuContentRoutesBatchedKeysBeforeNextBuild(t *testing.T) {
 				},
 			}
 			for _, key := range tc.setup {
-				menuInput(&state, items, state.ActiveDepth, p, tc.rtl, ui.InputEvent{Kind: ui.InputKeyDown, Key: key})
+				menuInput(&state, items, state.ActiveDepth, p, tc.rtl, ui.KeyEvent{Key: key}, time.Time{})
 				state.focus = false // Focus committed by a build between setup keys.
 			}
 			depth := state.ActiveDepth
 			for _, key := range tc.batch {
-				if !menuInput(&state, items, depth, p, tc.rtl, ui.InputEvent{Kind: ui.InputKeyDown, Key: key}) {
+				if !menuInput(&state, items, depth, p, tc.rtl, ui.KeyEvent{Key: key}, time.Time{}) {
 					t.Fatalf("key %v escaped the menu", key)
 				}
 			}
-			if !slices.Equal(got, tc.want) || check != tc.wantCheck || open != tc.wantOpen {
-				t.Fatalf("events=%v checked=%v open=%v, want %v, %v, %v", got, check, open, tc.want, tc.wantCheck, tc.wantOpen)
+			if !slices.Equal(got, tc.want) || check.Get() != tc.wantCheck || open != tc.wantOpen {
+				t.Fatalf("events=%v checked=%v open=%v, want %v, %v, %v", got, check.Get(), open, tc.want, tc.wantCheck, tc.wantOpen)
 			}
 		})
 	}
@@ -133,15 +134,15 @@ func TestMenuContentKeyboardTypeaheadAndDisabledSkipping(t *testing.T) {
 	for _, disabled := range []bool{false, true} {
 		state := MenuState{}
 		selected := 0
-		paint := ui.NewTesterWith(func(c *ui.Context) {
+		paint := ui.NewTesterWith(func() {
 			tokens := theme.Preset("blue", false)
-			tokens.Popover, tokens.Border, tokens.Background = ui.RGB(0, 0, 0), ui.RGB(0, 0, 0), ui.RGB(0, 0, 0)
-			theme.Scope(c, tokens).Fill().Background(tokens.Background).Padding(20).Children(func() {
-				MenuContent(c, &state, []overlay.MenuItem{{Key: "row", Label: "Paint row", Disabled: disabled}}, MenuContentProps{ItemContent: func(c *ui.Context, _ overlay.MenuItem) {
-					ui.Box(c).Size(16, 16).Background(ui.RGB(255, 255, 255)).AccessHidden(true)
+			tokens.Popover, tokens.Border, tokens.Background = s.RGB(0, 0, 0), s.RGB(0, 0, 0), s.RGB(0, 0, 0)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background), s.Padding(20)).Children(func() {
+				MenuContent(&state, []overlay.MenuItem{{Key: "row", Label: "Paint row", Disabled: disabled}}, MenuContentProps{ItemContent: func(_ overlay.MenuItem) {
+					ui.Box().Style(s.Width(16), s.Height(16), s.Background(s.RGB(255, 255, 255))).AccessHidden(true)
 				}, OnChoose: func(string) { selected++ }})
 			})
-		}, 240, 120, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		}, 240, 120, ui.TesterOptions{ReduceMotion: true})
 		row, _ := paint.AccessByRole(ui.RoleMenuItem, "Paint row")
 		peak := uint8(0)
 		image := paint.Image()
@@ -157,7 +158,7 @@ func TestMenuContentKeyboardTypeaheadAndDisabledSkipping(t *testing.T) {
 		if peak != want || row.Disabled != disabled {
 			t.Fatalf("disabled=%v decorative white=%d want%d", disabled, peak, want)
 		}
-		paint.ClickAt(row.Bounds.X+12, row.Bounds.Y+16)
+		paint.ClickAt(ui.Point{X: row.Bounds.X + 12, Y: row.Bounds.Y + 16})
 		paint.Key(0, ui.KeyEnter)
 		if disabled && selected != 0 {
 			t.Fatal("disabled row accepted native pointer or keyboard input")
@@ -213,7 +214,8 @@ func TestMenuContentTypeaheadWordsAndRepeatedInitials(t *testing.T) {
 	tt := contentTester(&state, items, MenuContentProps{OnChoose: func(key string) { chosen = append(chosen, key) }}, false)
 	tt.Type("z")
 	tt.Type("save")
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.Key(0, ui.KeySpace)
+	tt.Type(" ")
 	if len(chosen) != 0 || state.Highlighted[0] != "save-as" {
 		t.Fatalf("Space did not continue the search once: chosen=%v highlight=%v", chosen, state.Highlighted)
 	}
@@ -255,8 +257,8 @@ func TestMenuContentTypeaheadUsesMenuAndSelectTimeouts(t *testing.T) {
 			start := time.Unix(1, 0)
 			for _, elapsed := range []time.Duration{tc.timeout - time.Millisecond, tc.timeout} {
 				state := MenuState{}
-				menuInput(&state, items, 0, MenuContentProps{selectList: tc.selectList}, false, ui.InputEvent{Kind: ui.InputText, Text: "save", Time: start})
-				menuInput(&state, items, 0, MenuContentProps{selectList: tc.selectList}, false, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeySpace, Time: start.Add(elapsed)})
+				menuText(&state, items, 0, MenuContentProps{selectList: tc.selectList}, "save", start)
+				menuInput(&state, items, 0, MenuContentProps{selectList: tc.selectList}, false, ui.KeyEvent{Key: ui.KeySpace}, start.Add(elapsed))
 				if elapsed < tc.timeout && (state.Chosen != "" || state.Highlighted[0] != "save-as") {
 					t.Fatalf("space before expiry: chosen=%q highlighted=%v", state.Chosen, state.Highlighted)
 				}
@@ -269,15 +271,17 @@ func TestMenuContentTypeaheadUsesMenuAndSelectTimeouts(t *testing.T) {
 }
 
 func TestMenuContentScopedSubmenusChecksAndFocus(t *testing.T) {
-	left, right := false, false
+	left, right := ui.NewSignal(false), ui.NewSignal(false)
 	state := MenuState{}
-	items := []overlay.MenuItem{{Key: "left", Label: "Left", Children: []overlay.MenuItem{{Key: "pin", Label: "Pin left", Checked: &left}}}, {Key: "right", Label: "Right", Children: []overlay.MenuItem{{Key: "pin", Label: "Pin right", Checked: &right}}}}
+	items := []overlay.MenuItem{{Key: "left", Label: "Left", Children: []overlay.MenuItem{{Key: "pin", Label: "Pin left", Checked: left}}}, {Key: "right", Label: "Right", Children: []overlay.MenuItem{{Key: "pin", Label: "Pin right", Checked: right}}}}
 	closed := 0
-	var measured ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(12).AlignItems(ui.Start).Children(func() {
-			measured = MenuContent(c, &state, items, MenuContentProps{OnClose: func() { closed++ }}).LayoutBounds()
+	var menu ui.Element
+	itemsVersion := ui.NewSignal(0)
+	itemsSource := func() []overlay.MenuItem { itemsVersion.Get(); return items }
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(12), s.Align(s.Start)).Children(func() {
+			MenuContent(&state, items, MenuContentProps{ItemsSource: itemsSource, OnClose: func() { closed++ }}).Ref(&menu)
 		})
 	}, 700, 600)
 	tt.Key(0, ui.KeyRight)
@@ -298,8 +302,8 @@ func TestMenuContentScopedSubmenusChecksAndFocus(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyEnter)
-	if left || !right || closed != 0 || !slices.Equal(state.ChosenPath, []string{"right", "pin"}) {
-		t.Fatalf("duplicate leaf crossed branches: left=%v right=%v state=%+v", left, right, state)
+	if left.Get() || !right.Get() || closed != 0 || !slices.Equal(state.ChosenPath, []string{"right", "pin"}) {
+		t.Fatalf("duplicate leaf crossed branches: left=%v right=%v state=%+v", left.Get(), right.Get(), state)
 	}
 	node, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Pin right")
 	if !ok || !node.Checked {
@@ -311,20 +315,25 @@ func TestMenuContentScopedSubmenusChecksAndFocus(t *testing.T) {
 	items[1].SubmenuWidth = 176
 	items[1].Children = append(items[1].Children, overlay.MenuItem{Key: "nested", Label: "Nested", Children: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}})
 	state.Path, state.Highlighted, state.ActiveDepth = []string{"left"}, []string{"left", "pin"}, 1
+	itemsVersion.Set(1)
+	state.signal().Update(func(n uint64) uint64 { return n + 1 })
 	tt.Frame()
 	tt.Advance(110 * time.Millisecond)
 	state.Path, state.Highlighted, state.ActiveDepth = []string{"right", "nested"}, []string{"right", "nested", "leaf"}, 2
+	state.signal().Update(func(n uint64) uint64 { return n + 1 })
 	tt.Frame()
 	// The old240-DIP sibling is still leaving. Advance into its overlap with
 	// the narrower live path, then settle and verify exact native panel geometry.
-	tt.Advance(50 * time.Millisecond)
-	tt.Frame()
+	tt.Advance(20 * time.Millisecond)
+	measured := menu.LayoutBounds()
 	if len(state.Path) != 2 || !tt.HasText("Leaf") || measured.W != 192+4+240+4+192 {
 		t.Fatalf("retiring sibling did not retain its max envelope: bounds=%v path=%v", measured, state.Path)
 	}
 	items[0].SubmenuWidth = 128
+	itemsVersion.Set(2)
 	tt.Frame()
 	tt.Frame()
+	measured = menu.LayoutBounds()
 	if measured.W != 192+4+240+4+192 {
 		t.Fatalf("retiring owner resize collapsed its in-flight envelope: %v", measured)
 	}
@@ -336,6 +345,7 @@ func TestMenuContentScopedSubmenusChecksAndFocus(t *testing.T) {
 		t.Fatalf("per-owner width/shared fallback/gap: root=%v right=%v nested=%v", root.Bounds, rightPanel.Bounds, nested.Bounds)
 	}
 	items[1].Children[1].SubmenuWidth = 144
+	itemsVersion.Set(3)
 	tt.Frame()
 	nested, _ = tt.AccessByRole(ui.RoleMenu, "Nested")
 	if nested.Bounds.W != 144 {
@@ -364,7 +374,8 @@ func TestMenuContentLinksLiveSubmenusAndRestoresFocus(t *testing.T) {
 		}},
 		{Key: "other", Label: "Other", Children: []overlay.MenuItem{{Key: "leaf", Label: "Other leaf"}}},
 	}
-	tt := contentTester(&state, items, MenuContentProps{}, false)
+	source := ui.NewSignalFunc(items, nil)
+	tt := contentTester(&state, items, MenuContentProps{ItemsSource: source.Get}, false)
 	assertOwner := func(label string, open bool) {
 		t.Helper()
 		row, ok := tt.AccessByRole(ui.RoleMenuItem, label)
@@ -415,6 +426,7 @@ func TestMenuContentLinksLiveSubmenusAndRestoresFocus(t *testing.T) {
 
 	tt.Key(0, ui.KeyRight)
 	items[1].Disabled = true
+	source.Set(items)
 	tt.Frame()
 	assertOwner("More", false)
 	assertFocus("Run")
@@ -427,12 +439,12 @@ func TestMenuContentLinksLiveSubmenusAndRestoresFocus(t *testing.T) {
 func TestMenuContentRTLSubmenuArrows(t *testing.T) {
 	state := MenuState{}
 	items := []overlay.MenuItem{{Key: "more", Label: "More", SubmenuWidth: 176, Children: []overlay.MenuItem{{Key: "one", Label: "One", SubmenuWidth: 144, Children: []overlay.MenuItem{{Key: "leaf", Label: "Leaf"}}}}}, {Key: "wide", Label: "Wide", SubmenuWidth: 240, Children: []overlay.MenuItem{{Key: "old", Label: "Old"}}}}
-	markers := map[string]ui.Rect{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(12).Direction(ui.RightToLeft).Children(func() {
-			MenuContent(c, &state, items, MenuContentProps{ItemContent: func(c *ui.Context, item overlay.MenuItem) {
-				markers[item.Label] = ui.Box(c).FillWidth().Height(16).LayoutBounds()
+	markers := map[string]ui.Element{}
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(12)).Direction(ui.RightToLeft).Children(func() {
+			MenuContent(&state, items, MenuContentProps{ItemContent: func(item overlay.MenuItem) {
+				markers[item.Label] = ui.Box().Style(s.Width(s.Fill), s.Height(16))
 			}})
 		})
 	}, 700, 600)
@@ -469,7 +481,7 @@ func TestMenuContentRTLSubmenuArrows(t *testing.T) {
 	tt.Frame()
 	// Scalar LayoutBounds omit entry transforms. A retiring240-DIP column must
 	// not leave64 extra DIPs between the current176 parent and144 grandchild.
-	one, leaf := markers["One"], markers["Leaf"]
+	one, leaf := markers["One"].LayoutBounds(), markers["Leaf"].LayoutBounds()
 	if math.Abs(float64((one.X+one.W)-(leaf.X+leaf.W)-(176+4))) > .1 {
 		t.Fatalf("RTL retained wide branch left a gap before the live grandchild: one=%v leaf=%v", one, leaf)
 	}
@@ -480,7 +492,7 @@ func TestMenuContentHoverAndRadioSemantics(t *testing.T) {
 	items := []overlay.MenuItem{{Key: "themes", Label: "Themes", Children: []overlay.MenuItem{{Key: "light", Label: "Light", Radio: true, Selected: true}, {Key: "dark", Label: "Dark", Radio: true}}}, {Key: "blocked", Label: "Unavailable", Disabled: true}}
 	tt := contentTester(&state, items, MenuContentProps{KeepOpenOnSelect: true}, false)
 	row, _ := tt.AccessByRole(ui.RoleMenuItem, "Themes")
-	tt.Move(row.Bounds.X+8, row.Bounds.Y+16)
+	tt.MoveTo(ui.Point{X: row.Bounds.X + 8, Y: row.Bounds.Y + 16})
 	if !slices.Equal(state.Path, []string{"themes"}) {
 		t.Fatalf("hover did not open submenu: %+v", state)
 	}
@@ -501,18 +513,19 @@ func TestMenuContentKeyboardRevealsLongListAndHonorsReducedMotion(t *testing.T) 
 		items[i] = overlay.MenuItem{Key: fmt.Sprint(i), Label: fmt.Sprintf("Option %02d", i)}
 	}
 	var reduced bool
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		reduced = motion.Reduced(c)
-		MenuContent(c, &state, items, MenuContentProps{MaxHeight: 120})
-	}, 260, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt := ui.NewTesterWith(func() {
+		theme.Apply()
+		reduced = motion.Reduced()
+		MenuContent(&state, items, MenuContentProps{MaxHeight: 120})
+	}, 260, 200, ui.TesterOptions{ReduceMotion: true})
 	tt.Key(0, ui.KeyEnd)
 	item, _ := tt.AccessByRole(ui.RoleMenuItem, "Option 39")
 	panel, _ := tt.AccessByRole(ui.RoleMenu, "Menu")
 	if state.Highlighted[0] != "39" || item.Offscreen || item.Bounds.H <= 0 || item.Bounds.Y+item.Bounds.H > panel.Bounds.Y+panel.Bounds.H+1 {
 		t.Fatalf("End did not reveal last row: item=%+v panel=%v state=%+v", item, panel.Bounds, state)
 	}
-	if !reduced || tt.FramePending() {
+	tt.Frame()
+	if !reduced || tt.FrameRequested() {
 		t.Fatal("reduced motion menu scheduled idle animation")
 	}
 }

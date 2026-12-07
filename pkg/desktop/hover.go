@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	tooltipstyle "github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
@@ -20,28 +21,36 @@ type TooltipProps struct {
 	Side  TooltipSide
 	Align PopupAlign
 	// AlignOffset follows the signed alignment offset in PopoverProps.
-	AlignOffset float32
+	AlignOffset       float32
+	AlignOffsetSource func() float32
 	// Description is required by TooltipWith and NativeTooltipWith. Rich
 	// visuals do not replace the trigger's assistive-technology description.
-	Description           string
+	Description string
+	// DescriptionSource supplies a live description for both windows.
+	DescriptionSource     func() string
+	SystemStyleSource     func() bool
 	Gap, MaxWidth         int
 	OpenDelay, CloseDelay time.Duration
 	Disabled              bool
+	DisabledSource        func() bool
 	// HoverOnly ignores focus when opening or retaining the visual tooltip.
 	// The trigger keeps its accessible description and normal keyboard focus.
-	HoverOnly bool
+	HoverOnly       bool
+	HoverOnlySource func() bool
 	// KeepOpenOnPress leaves the tooltip active when the trigger is pressed
 	// or activated. Escape and ordinary hover and focus dismissal still apply.
 	KeepOpenOnPress bool
-	// TrackCursorAxis follows the pointer on the selected axes when hover
-	// opens the tooltip. Keyboard-opened tips use the trigger's bounds.
+	// TrackCursorAxis follows the pointer over the trigger on the selected
+	// axes. A delayed close stays at the last point. Keyboard-opened tips use
+	// the trigger's bounds.
 	TrackCursorAxis TooltipCursorAxis
 	// Group optionally coordinates handoff and the warm delay across triggers.
-	Group    *TooltipGroup
-	Revision uint64
+	Group          *TooltipGroup
+	Revision       uint64
+	RevisionSource func() uint64
 	// Open binds application state. DefaultOpen seeds a tooltip without a binding.
 	// A directly opened tooltip uses the trigger as its anchor.
-	Open        *bool
+	Open        *ui.Signal[bool]
 	DefaultOpen bool
 	// OnOpenChange reports interaction and native dismissal. Setting Open
 	// directly applies the state without reporting a user event.
@@ -60,7 +69,8 @@ type HoverCardProps struct {
 	Side  PopupSide
 	Align PopupAlign
 	// AlignOffset follows the signed alignment offset in PopoverProps.
-	AlignOffset float32
+	AlignOffset       float32
+	AlignOffsetSource func() float32
 	// Width defaults to the active style's 256 or 288 DIPs. NativeHoverCard
 	// defaults to 320. MinWidth and MaxWidth let the content size the card.
 	Width, Height, Gap                       int
@@ -68,112 +78,73 @@ type HoverCardProps struct {
 	OpenDelay, CloseDelay                    time.Duration
 	Disabled, NonInteractive                 bool
 	Revision                                 uint64
+	RevisionSource                           func() uint64
+	SystemStyleSource                        func() bool
 	// Open binds the application state to the card. DefaultOpen seeds a card
 	// without a binding. An explicitly opened card stays up until dismissed
 	// or until ordinary trigger/card interaction takes over.
-	Open        *bool
+	Open        *ui.Signal[bool]
 	DefaultOpen bool
 	// OnOpenChange reports interaction and native dismissal. Setting Open
 	// directly applies the state without reporting a user event.
 	OnOpenChange func(bool)
 }
 
-type hoverKey struct{ kind, key string }
-
-type hoverApplicationState struct{ known, active bool }
-
-// WindowActive describes a rendered window and can lag a native focus transfer.
-// Only explicit application activity can bridge that gap; unknown backends keep
-// the conservative window-based dismissal behavior.
-func hoverApplication(h *Host) hoverApplicationState {
-	active, known := h.ApplicationState()
-	return hoverApplicationState{known: known, active: active}
-}
-
-// Flyouts inherit their owner's drawn-active appearance even when ShowInactive
-// leaves the keyboard in the parent. Only real window focus may keep a pointer
-// preview alive after the pointer leaves both windows. Injected surfaces can
-// report IsFocused. Without that capability, an exact body focus proves initial
-// keyboard ownership; FocusLeft then tracks a move into its descendants or out
-// of the window without mistaking a merely retained UI focus for ownership.
-func hoverWindowFocused(h *Host, key string, body ui.Element, wasFocused, focusLeft bool) bool {
-	if h != nil {
-		if focused, known := h.FocusState(key); known {
-			return focused
-		}
-	}
-	return body.Focused() || wasFocused && !focusLeft && body.FocusWithin()
-}
-
 type hoverFlyoutState struct {
-	open, suppressed, heldOpen                 bool
-	childHover, childFocus, childWindowFocus   bool
-	enterChild, keyboardChild, keyboardPending bool
-	enteredAt, leftAt                          time.Time
-	text                                       string
-	lastRevision, renderRevision               uint64
-	onOpenChange                               func(bool)
-	anchor                                     ui.Handle
-	tooltipGroup                               *TooltipGroup
-	tooltipInstant                             bool
-	tooltipFromPointer, tooltipPointKnown      bool
-	tooltipPoint                               ui.Point
-	// Host may close the native surface before its OnDismiss callback runs.
-	// Keep the logical state independent so the binding is updated once.
-	surfaceOpen, registeredOpen bool
+	open, suppressed, heldOpen bool
+	surfaceOpen                *ui.Signal[bool]
+	binding                    *ui.Signal[bool]
+	onChange                   func(bool)
+	cancelTimer                func()
+	epoch                      uint64
+	anchor                     ui.Element
+	keyboard                   *ui.Signal[bool]
+	group                      *TooltipGroup
+	host                       *Host
+	hot                        func() bool
+	boundOpen                  func()
+	returnFocus                func()
+	removed                    bool
 }
 
-func initialHoverState(binding *bool, defaultOpen bool) hoverFlyoutState {
-	open := binding == nil && defaultOpen
-	return hoverFlyoutState{open: open, heldOpen: open}
-}
-
-func (s *hoverFlyoutState) bindOpen(binding *bool, onChange func(bool)) {
-	s.onOpenChange = func(open bool) {
-		if !open {
-			s.surfaceOpen = false
+func newHoverFlyout(anchor ui.Element, host *Host, binding *ui.Signal[bool], defaultOpen bool, onChange func(bool)) *hoverFlyoutState {
+	open := defaultOpen
+	if binding != nil {
+		open = binding.Peek()
+	}
+	s := &hoverFlyoutState{open: open, heldOpen: open, surfaceOpen: ui.NewSignal(open),
+		binding: binding, onChange: onChange, anchor: anchor, keyboard: ui.NewSignal(false), host: host}
+	ui.OnCleanup(func() {
+		s.removed = true
+		s.stopTimer()
+		if s.group != nil {
+			s.group.detached(s)
 		}
 		if binding != nil {
-			*binding = open
+			binding.Set(false)
 		}
-		if onChange != nil {
-			onChange(open)
-		}
-	}
-	if binding != nil && *binding != s.open {
-		// A new application value supersedes activity on the old surface.
-		s.registeredOpen = false
-		s.open = *binding
-		if s.open {
-			s.suppressed, s.heldOpen = false, true
-			s.tooltipFromPointer, s.tooltipPointKnown = false, false
-		} else {
-			s.dismiss()
-		}
-	}
-	if s.registeredOpen && !s.surfaceOpen {
-		s.dismissFromSurface()
-	}
-}
-
-func (s *hoverFlyoutState) prepareSurface() *bool {
-	s.surfaceOpen, s.registeredOpen = s.open, s.open
-	return &s.surfaceOpen
-}
-
-func (s *hoverFlyoutState) removeAnchor(binding *bool) {
-	// Structural removal closes the binding, as Host does for Popover.
-	s.open, s.childWindowFocus, s.keyboardPending = false, false, false
-	s.dismiss()
+	})
 	if binding != nil {
-		*binding = false
+		ui.Watch(binding.Get, func(on, _ bool) {
+			if on == s.open {
+				return
+			}
+			s.stopTimer()
+			s.open, s.heldOpen, s.suppressed = on, on, !on
+			if on && s.boundOpen != nil {
+				s.boundOpen()
+			}
+			s.surfaceOpen.Set(on)
+		})
 	}
+	return s
 }
 
-func (s *hoverFlyoutState) dismissFromSurface() {
-	if s.open {
-		s.childWindowFocus, s.keyboardPending = false, false
-		s.dismiss()
+func (s *hoverFlyoutState) stopTimer() {
+	s.epoch++
+	if s.cancelTimer != nil {
+		s.cancelTimer()
+		s.cancelTimer = nil
 	}
 }
 
@@ -182,276 +153,335 @@ func (s *hoverFlyoutState) setOpen(open bool) {
 		return
 	}
 	s.open = open
-	if s.onOpenChange != nil {
-		s.onOpenChange(open)
+	s.surfaceOpen.Set(open)
+	if s.binding != nil {
+		s.binding.Set(open)
+	}
+	if s.onChange != nil {
+		s.onChange(open)
+	}
+	if !open && s.group != nil {
+		s.group.closed(s, ui.Current().Now())
 	}
 }
+
 func (s *hoverFlyoutState) dismiss() {
-	s.suppressed = true
-	s.cancel()
-}
-func (s *hoverFlyoutState) cancel() {
-	if s.keyboardChild && (s.keyboardPending || s.childWindowFocus) {
-		s.anchor.Focus()
+	s.stopTimer()
+	s.suppressed, s.heldOpen = s.hot == nil || ui.Untrack(s.hot), false
+	if s.keyboard.Peek() {
+		s.keyboard.Set(false)
+		if s.returnFocus != nil {
+			s.returnFocus()
+		}
 	}
-	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
-	s.heldOpen = false
-	s.childHover, s.childFocus, s.childWindowFocus = false, false, false
-	s.enterChild, s.keyboardChild, s.keyboardPending = false, false, false
 	s.setOpen(false)
 }
 
-func hoverArgs(c *ui.Context, key string, anchor ui.Element) error {
-	if c == nil || !c.Valid() || !anchor.Valid() {
-		return errors.New("desktop: hover content needs a live parent context and anchor")
-	}
-	if key == "" {
-		return errors.New("desktop: hover content needs a stable nonempty key")
+func hoverArgs(key string, anchor ui.Element) error {
+	if !anchor.Valid() || key == "" {
+		return errors.New("desktop: hover content needs a key and mounted anchor")
 	}
 	return nil
 }
 
-// advanceHover runs the timer only in the parent Context. Child windows report
-// transitions, not timestamps or parent-frame Elements, so clocked tests and
-// native frames both cancel/re-enter the same state machine without idle loops.
-func advanceHover(c *ui.Context, s *hoverFlyoutState, anchorHot, immediate bool, openDelay, closeDelay time.Duration, interactive bool, application hoverApplicationState, beforeOpen func()) {
-	keyboardActive := interactive && s.keyboardPending && application.known && application.active
-	childHot := interactive && (s.childHover || s.childFocus || s.childWindowFocus || keyboardActive)
-	hot := anchorHot || childHot
-	if c.WindowHidden() || application.known && !application.active || !c.WindowActive() && (!interactive || !s.childWindowFocus) && !keyboardActive {
-		if s.open || !s.enteredAt.IsZero() {
-			s.dismiss()
-		}
-		return
+func watchHover(s *hoverFlyoutState, hot, immediate, childActive func() bool, openDelay, closeDelay time.Duration, disabled func() bool, opening func()) {
+	c := ui.Current()
+	s.hot = hot
+	visible, active := c.WindowHidden(), c.WindowActive()
+	type state struct{ hot, immediate, available bool }
+	read := func() state {
+		focused := childActive != nil && childActive()
+		a, known := s.host.ApplicationState()
+		return state{hot: hot(), immediate: immediate(), available: !disabled() && !visible.Get() && (active.Get() || focused) && (!known || a)}
 	}
-	if s.suppressed {
-		if !hot {
-			s.suppressed = false
-		} else {
-			s.cancel()
-			return
-		}
-	}
-	now := c.Now()
-	if hot {
-		s.heldOpen = false
-		s.leftAt = time.Time{}
-		if s.enteredAt.IsZero() {
-			s.enteredAt = now
-		}
-		if s.open || immediate || openDelay <= 0 || now.Sub(s.enteredAt) >= openDelay {
-			if !s.open && beforeOpen != nil {
-				beforeOpen()
+	post := func(fn func()) {
+		epoch := s.epoch
+		c.Post(func() {
+			if !s.removed && s.epoch == epoch && s.anchor.Valid() {
+				fn()
 			}
-			s.setOpen(true)
+		})
+	}
+	ui.Watch(read, func(value, _ state) {
+		s.stopTimer()
+		if !value.available {
+			if s.open {
+				s.dismiss()
+			}
 			return
 		}
-		c.After(openDelay - now.Sub(s.enteredAt))
-		return
-	}
-	s.enteredAt = time.Time{}
-	if !s.open {
-		s.leftAt = time.Time{}
-		return
-	}
-	if s.heldOpen {
-		return
-	}
-	if s.leftAt.IsZero() {
-		s.leftAt = now
-	}
-	if closeDelay <= 0 || now.Sub(s.leftAt) >= closeDelay {
-		s.cancel()
-	} else {
-		c.After(closeDelay - now.Sub(s.leftAt))
-	}
+		if s.suppressed {
+			if value.hot {
+				return
+			}
+			s.suppressed = false
+		}
+		if value.hot {
+			s.heldOpen = false
+			if s.open {
+				return
+			}
+			start := func() {
+				s.cancelTimer = nil
+				if opening != nil {
+					opening()
+				}
+				s.setOpen(true)
+			}
+			if value.immediate || openDelay <= 0 {
+				post(start)
+			} else {
+				s.cancelTimer = c.After(openDelay, start)
+			}
+		} else if s.open && !s.heldOpen {
+			close := func() { s.cancelTimer = nil; s.setOpen(false) }
+			if closeDelay <= 0 {
+				post(close)
+			} else {
+				s.cancelTimer = c.After(closeDelay, close)
+			}
+		}
+	})
+	ui.Show(s.surfaceOpen, func() {
+		ui.Shortcut(0, ui.KeyEscape, s.dismiss)
+	})
+}
+
+func hoverPointer(anchor ui.Element, onPress func(), moved func(ui.Point)) (overPointer, touchPointer func() bool) {
+	c := ui.Current()
+	over, touch := ui.NewSignal(false), ui.NewSignal(false)
+	var touching bool
+	var activeContacts int
+	anchor.OnHover(func(in bool) {
+		over.Set(in)
+		if !in && !touching {
+			touch.Set(false)
+		}
+	}).OnTouch(func(contact ui.Touch) {
+		switch contact.Phase {
+		case ui.TouchBegan:
+			activeContacts++
+			touching = true
+			touch.Set(true)
+			if onPress != nil {
+				onPress()
+			}
+		case ui.TouchEnded, ui.TouchCanceled:
+			activeContacts = max(0, activeContacts-1)
+			touching = activeContacts > 0
+		}
+	}).ObserveInput(func(event ui.InputEvent) {
+		switch event.Kind {
+		case ui.InputPointerDown:
+			touching = activeContacts > 0 || event.Pointer == ui.PointerTouch
+			touch.Set(touching)
+			if onPress != nil {
+				onPress()
+			}
+		case ui.InputPointerUp:
+			touching = activeContacts > 0
+		case ui.InputKeyDown:
+			touch.Set(false)
+		}
+	})
+	var previous ui.Point
+	anchor.OnPointerMove(func(x, y float32) {
+		bounds := anchor.LayoutBounds()
+		point := ui.Point{X: bounds.X + x, Y: bounds.Y + y}
+		if point != previous {
+			previous = point
+			if !touching {
+				touch.Set(false)
+			}
+		}
+		if moved != nil {
+			moved(point)
+		}
+	})
+	ui.Watch(anchor.Focused, func(focused, previously bool) {
+		if previously && !focused && !touching {
+			touch.Set(false)
+		}
+	})
+	return func() bool { return c.Preferences().AnyHover() && over.Get() && !touch.Get() }, touch.Get
 }
 
 // Tooltip uses an independent native Flyout with shadcn's inverse surface.
 // It never takes focus or mouse input and can extend beyond its parent window.
-func Tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string, p TooltipProps) error {
-	return tooltip(c, h, key, anchor, text, p, false, nil)
+func Tooltip(h *Host, key string, anchor ui.Element, text string, p TooltipProps) error {
+	return tooltip(h, key, anchor, text, p, false, nil)
 }
 
 // TooltipWith builds inert rich content in the independent child Context.
-// Give Description and advance Revision when application content changes.
+// Use DescriptionSource if the accessible description changes while mounted.
 // The callback must never capture a parent Context or Element.
-func TooltipWith(c *ui.Context, h *Host, key string, anchor ui.Element, p TooltipProps, content func(*ui.Context)) error {
-	if p.Description == "" {
+func TooltipWith(h *Host, key string, anchor ui.Element, p TooltipProps, content func()) error {
+	if p.Description == "" && (p.DescriptionSource == nil || ui.Untrack(p.DescriptionSource) == "") {
 		return errors.New("desktop: rich Tooltip needs an accessible Description")
 	}
-	return tooltip(c, h, key, anchor, p.Description, p, false, content)
+	return tooltip(h, key, anchor, p.Description, p, false, content)
 }
 
 // NativeTooltipWith retains the independent window's platform theme for rich
 // inert visuals. Like NativeTooltip, it is not an OS tooltip-widget API.
-func NativeTooltipWith(c *ui.Context, h *Host, key string, anchor ui.Element, p TooltipProps, content func(*ui.Context)) error {
-	if p.Description == "" {
+func NativeTooltipWith(h *Host, key string, anchor ui.Element, p TooltipProps, content func()) error {
+	if p.Description == "" && (p.DescriptionSource == nil || ui.Untrack(p.DescriptionSource) == "") {
 		return errors.New("desktop: rich Tooltip needs an accessible Description")
 	}
-	return tooltip(c, h, key, anchor, p.Description, p, true, content)
+	return tooltip(h, key, anchor, p.Description, p, true, content)
 }
 
 // NativeTooltip uses a pointer-transparent native Flyout and its child's
 // platform theme. MyGo does not expose an operating-system tooltip-widget API;
 // this is deliberately a platform-themed native window, not such a widget.
-func NativeTooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string, p TooltipProps) error {
-	return tooltip(c, h, key, anchor, text, p, true, nil)
+func NativeTooltip(h *Host, key string, anchor ui.Element, text string, p TooltipProps) error {
+	return tooltip(h, key, anchor, text, p, true, nil)
 }
 
-func tooltip(c *ui.Context, h *Host, key string, anchor ui.Element, text string, p TooltipProps, native bool, content func(*ui.Context)) error {
-	if err := hoverArgs(c, key, anchor); err != nil {
+func tooltip(host *Host, key string, anchor ui.Element, text string, p TooltipProps, native bool, content func()) error {
+	c := ui.Current()
+	if err := hoverArgs(key, anchor); err != nil {
 		return err
 	}
 	if p.TrackCursorAxis > TooltipCursorBoth {
 		return errors.New("desktop: invalid Tooltip cursor tracking axis")
 	}
-	h = resolveHost(c, h)
-	anchor.Description(text)
+	host = resolveHost(host)
+	if host == nil || host.backend == nil {
+		return errors.New("desktop: Tooltip requires a parent-bound Host")
+	}
+	if p.DescriptionSource == nil {
+		anchor.Description(text)
+	} else {
+		anchor.Description(p.DescriptionSource)
+		text = ui.Untrack(p.DescriptionSource)
+	}
 	placement, err := tooltipPlacement(p, c.Direction())
 	if err != nil {
 		return err
 	}
-	s := ui.Local(anchor, hoverKey{"tooltip", key}, func() hoverFlyoutState {
-		return initialHoverState(p.Open, p.DefaultOpen)
+	s := newHoverFlyout(anchor, host, p.Open, p.DefaultOpen, p.OnOpenChange)
+	s.group = p.Group
+	cursor := ui.NewSignal(tooltipCursorAnchor{})
+	hover, touch := hoverPointer(anchor, func() {
+		if !p.KeepOpenOnPress {
+			s.dismiss()
+		}
+	}, func(point ui.Point) {
+		if p.TrackCursorAxis != TooltipCursorNone {
+			cursor.Set(tooltipCursorAnchor{axis: p.TrackCursorAxis, point: point})
+		}
 	})
-	s.bindOpen(p.Open, p.OnOpenChange)
-	if s.tooltipGroup != p.Group {
-		if s.tooltipGroup != nil {
-			s.tooltipGroup.detached(s)
-		}
-		s.tooltipGroup = p.Group
+	focus := func() bool {
+		return !p.HoverOnly && (p.HoverOnlySource == nil || !p.HoverOnlySource()) && !touch() && anchor.FocusVisible()
 	}
-	now := c.Now()
-	warm := p.Group != nil && p.Group.warm(h, now)
-	focus := !p.HoverOnly && anchor.FocusVisible()
-	beforeOpen := func() {
-		s.tooltipFromPointer, s.tooltipPointKnown = !focus, false
-		if p.Group != nil && h != nil {
-			s.tooltipInstant = warm && p.Group.active != s
-			p.Group.activate(h, key, s)
-		}
+	fromPointer, instant := false, false
+	label := p.DescriptionSource
+	if label == nil {
+		label = func() string { return text }
 	}
-	if s.text != text || s.lastRevision != p.Revision {
-		s.text, s.lastRevision = text, p.Revision
-		s.renderRevision++
+	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() || label() == "" }
+	width := p.MaxWidth
+	if width <= 0 {
+		width = 320
 	}
-	hoverAllowed := tooltipstyle.HoverAllowed(c, anchor)
-	anchorHot := hoverAllowed && anchor.Hovered() || focus
-	if p.Disabled || text == "" {
-		s.cancel()
-	} else {
-		escape := (s.open || !s.enteredAt.IsZero()) && c.Shortcut(0, ui.KeyEscape)
-		pressed := !p.KeepOpenOnPress && (anchor.PressedInside() || anchor.Clicked())
-		if escape || pressed {
-			s.dismiss()
-		}
-		advanceHover(c, s, anchorHot, focus || warm, max(0, p.OpenDelay), max(0, p.CloseDelay), false, hoverApplicationState{}, beforeOpen)
-	}
-	if h == nil {
-		if s.open {
-			s.dismiss()
-			return errors.New("desktop: opening a Tooltip requires a parent-bound Host")
-		}
-		return nil
-	}
-	maxWidth := p.MaxWidth
-	if maxWidth <= 0 {
-		maxWidth = 320
-	}
-	maxWidth = max(32, maxWidth)
-	windowWidth := maxWidth
-	if !native {
+	width = max(32, width)
+	windowWidth := width
+	if !native || p.SystemStyleSource != nil {
 		windowWidth += 2 * tooltipArrowInset
 	}
-	if p.Group != nil {
-		if s.open {
-			if p.Group.active != s {
-				s.tooltipInstant = warm
-				p.Group.activate(h, key, s)
-			}
-		} else {
-			p.Group.closed(s, now)
-		}
-	}
-	cursor := tooltipCursorAnchor{}
-	if p.TrackCursorAxis != TooltipCursorNone && s.open && s.tooltipFromPointer && hoverAllowed {
-		// Track the window's point so transforms on the trigger do not skew
-		// it, and a pending CloseDelay can still follow pointer movement.
-		root := c.Root()
-		if x, y, over := root.PointerPosition(); over {
-			x, y = root.LocalToWindow(x, y)
-			s.tooltipPoint, s.tooltipPointKnown = ui.Point{X: x, Y: y}, true
-		}
-		if s.tooltipPointKnown {
-			cursor = tooltipCursorAnchor{axis: p.TrackCursorAxis, point: s.tooltipPoint}
-		}
-	}
 	zero := float32(0)
-	err = h.Popover(c, key, anchor, s.prepareSurface(), PopoverProps{
-		Label: text, Placement: placement, AlignOffset: p.AlignOffset, Width: windowWidth, Height: 32, Gap: p.Gap,
-		FitContent: true, MaxWidth: windowWidth, NonFocusable: true, Plain: true,
-		SystemStyle: native, IgnoreMouseEvents: true, ShowInactive: true,
-		tooltipSurface: true, tooltipInstant: p.Group != nil && s.tooltipInstant,
-		tooltipCursor:  cursor,
-		ContentPadding: &zero, ContentRole: ui.RoleTooltip, ManualTrigger: true,
-		Revision: s.renderRevision, OnDismiss: s.dismissFromSurface, NoFocusRestore: true,
-		onAnchorRemoved: func() {
-			if p.Group != nil {
-				p.Group.detached(s)
-				if p.Open == nil {
-					s.cancel()
-				}
+	props := PopoverProps{
+		Label: text, Placement: placement, Side: PopupSide(p.Side), Align: p.Align, AlignOffset: p.AlignOffset, AlignOffsetSource: p.AlignOffsetSource,
+		Width: windowWidth, Height: 32, Gap: p.Gap,
+		labelSource: p.DescriptionSource,
+		Revision:    p.Revision, RevisionSource: p.RevisionSource,
+		FitContent: true, MaxWidth: windowWidth, NonFocusable: true, Plain: true, SystemStyle: native, SystemStyleSource: p.SystemStyleSource,
+		IgnoreMouseEvents: true, ShowInactive: true, tooltipSurface: true, ContentPadding: &zero,
+		ContentRole: ui.RoleTooltip, ManualTrigger: true, OnDismiss: s.dismiss, NoFocusRestore: true,
+		tooltipInstantOnOpen: func() bool { return instant },
+		tooltipPosition: func() tooltipCursorAnchor {
+			if fromPointer {
+				return cursor.Get()
 			}
-			s.removeAnchor(p.Open)
+			return tooltipCursorAnchor{}
 		},
-	}, func(child *ui.Context) {
-		tooltipContent(child, h, key, maxWidth, !native, func(child *ui.Context) {
+	}
+	err = host.Popover(key, anchor, s.surfaceOpen, props, func() {
+		styled := !native
+		if p.SystemStyleSource != nil {
+			styled = !p.SystemStyleSource()
+		}
+		tooltipContent(host, key, width, styled, func() {
 			if content != nil {
-				content(child)
+				content()
 			} else {
-				ui.Text(child, text).MaxWidth(float32(maxWidth - 2*tooltipstyle.BubblePaddingX))
+				ui.Text(label).Style(style.MaxWidth(float32(width - 2*tooltipstyle.BubblePaddingX)))
 			}
 		})
 	})
 	if err != nil {
-		s.dismiss()
+		return err
+	}
+	if s.open && p.Group != nil {
+		p.Group.activate(host, key, s)
+	}
+	s.boundOpen = func() {
+		fromPointer, instant = false, false
 		if p.Group != nil {
-			p.Group.closed(s, now)
+			instant = p.Group.warm(host, c.Now()) && p.Group.active != s
+			p.Group.activate(host, key, s)
 		}
 	}
-	return err
+	watchHover(s, func() bool { return hover() || focus() }, func() bool {
+		return focus() || p.Group != nil && p.Group.warm(host, c.Now())
+	}, nil, max(0, p.OpenDelay), max(0, p.CloseDelay), disabled, func() {
+		fromPointer = !focus()
+		if p.Group != nil {
+			instant = p.Group.warm(host, c.Now()) && p.Group.active != s
+			p.Group.activate(host, key, s)
+		}
+	})
+	return nil
 }
 
 // HoverCard shows interactive shadcn content in a Flyout without stealing
 // keyboard focus on hover. content must build with its child Context.
-func HoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCardProps, content func(*ui.Context)) error {
-	return hoverCard(c, h, key, anchor, p, content, false)
+func HoverCard(h *Host, key string, anchor ui.Element, p HoverCardProps, content func()) error {
+	return hoverCard(h, key, anchor, p, content, false)
 }
 
 // NativeHoverCard retains the independent child's platform theme. It uses a
 // plain native Flyout shown inactive: macOS NSPopover always takes focus, so
 // it is intentionally not used for a pointer-opened preview card.
-func NativeHoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCardProps, content func(*ui.Context)) error {
-	return hoverCard(c, h, key, anchor, p, content, true)
+func NativeHoverCard(h *Host, key string, anchor ui.Element, p HoverCardProps, content func()) error {
+	return hoverCard(h, key, anchor, p, content, true)
 }
 
-func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCardProps, content func(*ui.Context), native bool) error {
-	if err := hoverArgs(c, key, anchor); err != nil {
+func hoverCard(host *Host, key string, anchor ui.Element, p HoverCardProps, content func(), native bool) error {
+	if err := hoverArgs(key, anchor); err != nil {
 		return err
 	}
-	h = resolveHost(c, h)
-	s := ui.Local(anchor, hoverKey{"hover-card", key}, func() hoverFlyoutState {
-		return initialHoverState(p.Open, p.DefaultOpen)
-	})
-	anchor.Bind(&s.anchor)
-	s.bindOpen(p.Open, p.OnOpenChange)
+	host = resolveHost(host)
+	if host == nil || host.backend == nil {
+		return errors.New("desktop: HoverCard requires a parent-bound Host")
+	}
+	parent := ui.Current()
+	s := newHoverFlyout(anchor, host, p.Open, p.DefaultOpen, p.OnOpenChange)
+	parentActive := parent.WindowActive()
+	s.returnFocus = func() {
+		if anchor.Focused() || !parentActive.Get() {
+			anchor.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	}
 	if p.Description != "" {
 		anchor.Description(p.Description)
 	}
-	anchorHover := tooltipstyle.HoverAllowed(c, anchor) && anchor.Hovered()
-	anchorFocus := anchor.FocusVisible()
+	hover, touch := hoverPointer(anchor, nil, nil)
 	interactive := !p.NonInteractive
+	childHover, childFocus := ui.NewSignal(false), ui.NewSignal(false)
+	pendingFocus := ui.NewSignal(false)
+	childActivity := ui.NewSignal(uint64(0))
 	openDelay, closeDelay := p.OpenDelay, p.CloseDelay
 	if openDelay == 0 {
 		openDelay = 700 * time.Millisecond
@@ -459,34 +489,13 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 	if closeDelay == 0 {
 		closeDelay = 300 * time.Millisecond
 	}
-	if p.Disabled {
-		s.cancel()
-	} else {
-		if (s.open || !s.enteredAt.IsZero()) && c.Shortcut(0, ui.KeyEscape) {
-			s.dismiss()
-		}
-		if interactive && (anchor.Shortcut(0, ui.KeyDown) || s.open && anchor.Shortcut(0, ui.KeyTab)) {
-			s.suppressed = false
-			s.enterChild, s.keyboardChild, s.keyboardPending = true, true, true
-		}
-		keyboardOpen := anchorFocus || s.enterChild
-		advanceHover(c, s, anchorHover || keyboardOpen, keyboardOpen, openDelay, closeDelay, interactive, hoverApplication(h), nil)
-	}
-	if h == nil {
-		if s.open {
-			s.dismiss()
-			return errors.New("desktop: opening a HoverCard requires a parent-bound Host")
-		}
-		return nil
-	}
-	width := p.Width
-	minWidth, maxWidth := p.MinWidth, p.MaxWidth
-	fittedStyleWidth := !native && width == 0 && minWidth == 0 && maxWidth == 0
+	width, minWidth, maxWidth := p.Width, p.MinWidth, p.MaxWidth
+	fitted := !native && width == 0 && minWidth == 0 && maxWidth == 0
 	if width == 0 {
 		width = 320
 	}
-	if fittedStyleWidth {
-		width = popupstyle.Of(theme.TokensOf(c), popupstyle.HoverCard).HoverWidth
+	if fitted {
+		width = popupstyle.Of(theme.TokensOf(), popupstyle.HoverCard).HoverWidth
 	} else if minWidth == 0 && maxWidth == 0 {
 		minWidth, maxWidth = width, width
 	}
@@ -495,68 +504,95 @@ func hoverCard(c *ui.Context, h *Host, key string, anchor ui.Element, p HoverCar
 		label = "Preview"
 	}
 	props := PopoverProps{
-		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, AlignOffset: p.AlignOffset, Width: width, Height: p.Height, Gap: p.Gap,
+		Label: label, Placement: p.Placement, Side: p.Side, Align: p.Align, AlignOffset: p.AlignOffset, AlignOffsetSource: p.AlignOffsetSource,
+		Width: width, Height: p.Height, Gap: p.Gap,
 		FitContent: true, MinWidth: minWidth, MinHeight: p.MinHeight, MaxWidth: maxWidth, MaxHeight: p.MaxHeight,
 		NonFocusable: !interactive, Plain: true, SystemStyle: native, ShowInactive: true, IgnoreMouseEvents: !interactive,
-		ContentRole: ui.RoleNone, ManualTrigger: true, Revision: p.Revision, NoFocusRestore: true,
-		OnDismiss: s.dismissFromSurface,
-		onAnchorRemoved: func() {
-			s.removeAnchor(p.Open)
-		},
+		ContentRole: ui.RoleNone, ManualTrigger: true, NoFocusRestore: true, OnDismiss: s.dismiss,
+		onDismissAccepted: s.dismiss, Revision: p.Revision, RevisionSource: p.RevisionSource,
+		SystemStyleSource: p.SystemStyleSource,
+		showInactive:      func() bool { return !s.keyboard.Peek() },
 	}
 	if !native {
-		props.appearance, props.fittedStyleWidth = popupstyle.HoverCard, fittedStyleWidth
+		props.appearance, props.fittedStyleWidth = popupstyle.HoverCard, fitted
 	}
-	err := h.Popover(c, key, anchor, s.prepareSurface(), props, func(child *ui.Context) {
-		body := ui.Column(child).FillWidth().Gap(8).Role(ui.RoleGroup).Label(label).Disabled(!interactive)
+	err := host.Popover(key, anchor, s.surfaceOpen, props, func() {
+		c := ui.Current()
+		body := ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Role(ui.RoleGroup).Label(label).Disabled(!interactive)
 		if interactive {
-			// The explicit keyboard-entry group is a real focus target, not a
-			// hidden parent-frame sentinel. It survives the Host's entry animation.
-			body.Focusable()
-			if s.keyboardChild && !body.FocusWithin() {
-				body.Focus()
-			}
-			if body.Focused() && body.Shortcut(ui.Shift, ui.KeyTab) || body.Shortcut(0, ui.KeyEscape) {
-				s.dismiss()
-				h.backend.InvalidateParent()
-			}
+			body.Focusable().OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Key == ui.KeyEscape && ev.Mods == 0 || ev.Key == ui.KeyTab && ev.Mods == ui.Shift && body.Focused() {
+					parent.Post(s.dismiss)
+					return true
+				}
+				return false
+			})
+			body.OnHover(func(inside bool) { parent.Post(func() { childHover.Set(inside) }) })
+			active := c.WindowActive()
+			ui.Watch(func() [2]bool {
+				windowActive := active.Get()
+				focused, known := host.FocusState(key)
+				if !known {
+					focused = windowActive && body.FocusWithin()
+				}
+				return [2]bool{windowActive, focused}
+			}, func(state, _ [2]bool) {
+				parent.Post(func() {
+					childFocus.Set(state[1])
+					if state[1] {
+						pendingFocus.Set(false)
+					}
+					childActivity.Update(func(n uint64) uint64 { return n + 1 })
+				})
+			})
+			hidden := c.WindowHidden()
+			ui.Watch(func() bool { return s.keyboard.Get() && !hidden.Get() }, func(enter, _ bool) {
+				if enter {
+					body.Focus()
+				}
+			})
+			ui.OnCleanup(func() { parent.Post(func() { childHover.Set(false); childFocus.Set(false) }) })
 		}
-		body.Children(func() {
-			if content != nil {
-				content(child)
-			}
-		})
-		// Observe the native keyboard boundary as well as its drawn appearance;
-		// WindowActive may stay true for both owner and inactive child. This
-		// dependency schedules the child frame that reports a real focus change.
-		focusLeft := body.FocusLeft()
-		hover := tooltipstyle.HoverAllowed(child, body) && body.Hovered()
-		windowFocus := hoverWindowFocused(h, key, body, s.childWindowFocus, focusLeft)
-		focus := windowFocus && body.FocusWithin()
-		if !interactive {
-			focus, windowFocus = false, false
-		}
-		// Application activity bridges only the unconfirmed native transfer.
-		// Once the child actually owns the keyboard, ordinary hover/focus rules
-		// resume so moving to another parent control can close the preview.
-		confirmed := s.keyboardPending && windowFocus
-		if confirmed {
-			s.keyboardPending = false
-		}
-		if s.childHover != hover || s.childFocus != focus || s.childWindowFocus != windowFocus || confirmed {
-			s.childHover, s.childFocus, s.childWindowFocus = hover, focus, windowFocus
-			h.backend.InvalidateParent()
+		if content != nil {
+			body.Children(content)
 		}
 	})
-	// Preview cards are descriptive content, not menu/dialog trigger controls.
-	anchor.HasPopup(ui.PopupNone).Expanded(false)
 	if err != nil {
-		s.dismiss()
 		return err
 	}
-	if s.enterChild && h.Focus(key) {
-		s.enterChild = false
-		h.Refresh(key)
+	anchor.HasPopup(ui.PopupNone).Expanded(false)
+	if interactive {
+		anchor.OnKey(func(ev ui.KeyEvent) bool {
+			if p.Disabled || ev.Mods != 0 || ev.Key != ui.KeyDown && !(ev.Key == ui.KeyTab && s.open) {
+				return false
+			}
+			s.suppressed, s.heldOpen = false, false
+			pendingFocus.Set(true)
+			s.keyboard.Set(true)
+			s.setOpen(true)
+			if !host.Focus(key) {
+				parent.Post(func() {
+					if s.keyboard.Peek() && s.open {
+						host.Focus(key)
+					}
+				})
+			}
+			return true
+		})
 	}
+	ui.Watch(s.surfaceOpen.Get, func(open, _ bool) {
+		if !open {
+			s.keyboard.Set(false)
+			pendingFocus.Set(false)
+		}
+	})
+	keyboard := func() bool { return !touch() && anchor.FocusVisible() }
+	childActive := func() bool {
+		childActivity.Get()
+		active, known := host.ApplicationState()
+		return childFocus.Get() || known && active && pendingFocus.Get()
+	}
+	watchHover(s, func() bool { return hover() || keyboard() || childHover.Get() || childActive() }, keyboard,
+		childActive, openDelay, closeDelay, func() bool { return p.Disabled }, nil)
 	return nil
 }

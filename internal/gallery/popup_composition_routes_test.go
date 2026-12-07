@@ -22,14 +22,17 @@ func TestCreatorPopupCompositionChildEditingAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
 	open := func() *creatorPopupSurface {
 		t.Helper()
+		if _, found := r.AccessByRole(ui.RoleButton, "Open dimensions popover"); !found {
+			t.Fatalf("missing source trigger on %q: %v", s.Page, r.Texts())
+		}
 		a := revealPreviewPart(t, r, "Overlays", ui.RoleButton, "Open dimensions popover")
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 		if len(b.surfaces) == 0 {
 			t.Fatal("the source Popover did not open an independent window")
@@ -49,11 +52,11 @@ func TestCreatorPopupCompositionChildEditingAndPageReturn(t *testing.T) {
 	if !ok {
 		t.Fatal("the native child did not construct its actual Width editor")
 	}
-	surface.tester.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	surface.tester.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	surface.tester.Key(ui.Cmd, ui.KeyA)
 	surface.tester.Type("80%")
 	r.Frame()
-	if s.popupCompositions.dimensions[0] != "80%" || s.popupCompositions.popupError != "" {
+	if signalField(&s.popupCompositions.dimensions[0]).Peek() != "80%" || signalField(&s.popupCompositions.popupError).Peek() != "" {
 		t.Fatal("the actual child edit did not reach the source application model")
 	}
 	// Inject the backend's native-close notification; this is not a claim about
@@ -64,7 +67,7 @@ func TestCreatorPopupCompositionChildEditingAndPageReturn(t *testing.T) {
 	navigate("Popover", "overlays")
 	surface = open()
 	field, ok = surface.tester.AccessByRole(ui.RoleTextField, "Width")
-	if !ok || field.Value != "80%" || s.popupCompositions.dimensions[0] != "80%" {
+	if !ok || field.Value != "80%" || signalField(&s.popupCompositions.dimensions[0]).Peek() != "80%" {
 		t.Fatal("the independent source draft did not survive page navigation and reopening")
 	}
 	surface.Close()

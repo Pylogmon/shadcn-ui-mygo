@@ -13,63 +13,78 @@ import (
 func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 	var state QuestionnaireState
 	var submitted map[string]Answer
-	keyed, reverse, secondDisabled, showSecond, duplicate := false, false, false, true, false
-	choiceLast, validateSecond, slotDefaults := false, false, true
-	generation, changedGeneration := 1, 0
+	keyed, reverse, secondDisabled := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+	showSecond, duplicate, choiceLast := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(false)
+	validateSecond, slotDefaults := ui.NewSignal(false), ui.NewSignal(true)
+	generation, changedGeneration := ui.NewSignal(1), 0
 	p := QuestionnaireProps{Questions: []Question{{ID: "context", Title: "Execution context", Required: true, Choices: []control.Option{{Value: "fixed", Label: "Workspace context"}}}}, OnSubmit: func(a map[string]Answer) { submitted = a }}
+	refreshDefinitions := bindQuestionnaireDefinitions(&p)
+	type answerSlot struct{ kind, key string }
+	slots := func() []answerSlot {
+		first, second := answerSlot{kind: "first"}, answerSlot{kind: "second"}
+		if keyed.Get() {
+			first.key, second.key = "location", "policy"
+			if duplicate.Get() {
+				second.key = first.key
+			}
+		}
+		choice := answerSlot{kind: "choice"}
+		answers := make([]answerSlot, 0, 3)
+		if !choiceLast.Get() {
+			answers = append(answers, choice)
+		}
+		if reverse.Get() && showSecond.Get() {
+			answers = append(answers, second)
+		}
+		answers = append(answers, first)
+		if !reverse.Get() && showSecond.Get() {
+			answers = append(answers, second)
+		}
+		if choiceLast.Get() {
+			answers = append(answers, choice)
+		}
+		return answers
+	}
 	r := questionnaireSourceTester(&state, &p, func(parts *QuestionnaireParts) {
 		parts.Item("context", func(item *QuestionnaireItemParts) {
 			item.Title("Execution context")
-			item.Choices(func(*ui.Context) {
-				if !choiceLast {
-					item.Choice("fixed")
-				}
-				current := generation
-				first := func() {
-					props := QuestionnaireInputProps{Label: "First detail", OnChange: func(string) { changedGeneration = current }}
-					if validateSecond {
-						props.Validate = func(string) string { return "" }
+			item.Choices(func() {
+				ui.For(slots, func(slot answerSlot) answerSlot { return slot }, func(slot answerSlot) {
+					order := func() int { return slices.Index(slots(), slot) }
+					switch slot.kind {
+					case "choice":
+						item.Choice("fixed", QuestionnaireChoiceProps{OrderSource: order})
+					case "first":
+						item.Input(QuestionnaireInputProps{Label: "First detail", Key: slot.key, OrderSource: order,
+							OnChange: func(string) { changedGeneration = generation.Peek() },
+							DefaultValueSource: func() string {
+								if slot.key != "" && slotDefaults.Get() {
+									return "initial staging"
+								}
+								return ""
+							},
+						})
+					case "second":
+						item.Input(QuestionnaireInputProps{Label: "Second detail", Key: slot.key, OrderSource: order, DisabledSource: secondDisabled.Get,
+							DefaultValueSource: func() string {
+								if slot.key != "" && slotDefaults.Get() {
+									return "initial review"
+								}
+								return ""
+							},
+							Validate: func(string) string {
+								if validateSecond.Peek() {
+									return "Review policy needs approval"
+								}
+								return ""
+							},
+						})
 					}
-					if keyed {
-						props.Key = "location"
-						if slotDefaults {
-							props.DefaultValue = "initial staging"
-						}
-					}
-					item.Input(props)
-				}
-				second := func() {
-					if showSecond {
-						props := QuestionnaireInputProps{Label: "Second detail", Disabled: secondDisabled}
-						if validateSecond {
-							props.Validate = func(string) string { return "Review policy needs approval" }
-						}
-						if keyed {
-							props.Key = "policy"
-							if slotDefaults {
-								props.DefaultValue = "initial review"
-							}
-							if duplicate {
-								props.Key = "location"
-							}
-						}
-						item.Input(props)
-					}
-				}
-				if reverse {
-					second()
-					first()
-				} else {
-					first()
-					second()
-				}
-				if choiceLast {
-					item.Choice("fixed")
-				}
+				})
 			})
 			item.Error()
 		})
-		parts.Actions(func(*ui.Context) {
+		parts.Actions(func() {
 			parts.Reset(QuestionnaireActionProps{Label: "Reset answers"})
 			parts.Skip(QuestionnaireActionProps{Label: "Skip context"})
 			parts.Submit()
@@ -110,6 +125,7 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 	}
 
 	p.Questions[0].Multiple = true
+	refreshDefinitions()
 	r.Frame()
 	if err := r.Click("Workspace context"); err != nil {
 		t.Fatal(err)
@@ -125,23 +141,23 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 	if len(submitted["context"].Inputs) != 2 || submitted["context"].Inputs[0].Text != submitted["context"].Inputs[1].Text {
 		t.Fatal("same-text native inputs were collapsed in the submitted answer")
 	}
-	choiceLast = true
+	choiceLast.Set(true)
 	r.Frame()
 	edit("First detail", "fixed")
 	edit("Second detail", "different detail")
 	if got := state.FormValues(p.Questions)["context"]; !slices.Equal(got, []string{"fixed", "different detail", "fixed"}) {
 		t.Errorf("input text suppressed a later successful choice with the same value: %q", got)
 	}
-	choiceLast = false
+	choiceLast.Set(false)
 	r.Frame()
 
 	// Named slots keep their native model when they move. Disabling excludes a
 	// successful value while retaining the draft; removal unregisters its draft.
-	keyed = true
 	state.Answers["context"] = Answer{}
+	keyed.Set(true)
 	r.Frame()
 	values("initial staging", "initial review")
-	validateSecond = true
+	validateSecond.Set(true)
 	submitted = nil
 	r.Frame()
 	if err := r.Click("First detail"); err != nil {
@@ -157,17 +173,17 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 		}
 		t.Errorf("validation did not focus the actual invalid second editor: submitted=%t, error=%q, focused=%q", submitted != nil, state.Errors["context"], focused)
 	}
-	validateSecond = false
+	validateSecond.Set(false)
 	r.Frame()
 	edit("First detail", "rehearsal")
 	edit("Second detail", "approval required")
-	reverse = true
+	reverse.Set(true)
 	r.Frame()
 	values("approval required", "rehearsal")
 	if !r.Focused("Second detail") || questionnaireAccess(t, r, ui.RoleTextField, "First detail").Value != "rehearsal" {
 		t.Fatal("keyed native input reordering replaced a draft or focused editor")
 	}
-	secondDisabled = true
+	secondDisabled.Set(true)
 	r.Frame()
 	values("rehearsal")
 	retained := slices.ContainsFunc(state.Answers["context"].Inputs, func(input QuestionnaireInputValue) bool {
@@ -176,13 +192,13 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 	if !questionnaireAccess(t, r, ui.RoleTextField, "Second detail").Disabled || !retained {
 		t.Fatal("disabling a slot discarded its draft")
 	}
-	secondDisabled = false
+	secondDisabled.Set(false)
 	r.Frame()
 	values("approval required", "rehearsal")
 	if questionnaireAccess(t, r, ui.RoleTextField, "Second detail").Value != "approval required" {
 		t.Fatal("reenabling the native editor lost its retained draft")
 	}
-	showSecond = false
+	showSecond.Set(false)
 	r.Frame()
 	values("rehearsal")
 	for _, input := range state.Answers["context"].Inputs {
@@ -190,10 +206,10 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 			t.Fatal("removed input retained its answer registration")
 		}
 	}
-	showSecond = true
+	showSecond.Set(true)
 	r.Frame()
 	values("initial review", "rehearsal")
-	generation = 2
+	generation.Set(2)
 	r.Frame()
 	edit("First detail", "current staging")
 	if changedGeneration != 2 {
@@ -213,6 +229,7 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 	// keeps text but excludes every answer until a new accepted interaction.
 	p.Questions[0].Multiple = false
 	p.Questions[0].Required = false
+	refreshDefinitions()
 	r.Frame()
 	values("initial review")
 	if err := r.Click("Skip context"); err != nil {
@@ -231,10 +248,11 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 	if questionnaireAccess(t, r, ui.RoleTextField, "First detail").Value != "initial staging" {
 		t.Fatal("reset did not restore each input's own default")
 	}
-	slotDefaults = false
+	slotDefaults.Set(false)
 	p.Questions[0].Multiple = true
 	p.Questions[0].DefaultAnswer = Answer{Inputs: []QuestionnaireInputValue{{Key: "location", Text: "unselected saved draft"}, {Key: "policy", Text: "accepted saved review", Selected: true}}, Mode: QuestionnaireInputAnswer}
 	state.Answers["context"] = Answer{Inputs: slices.Clone(p.Questions[0].DefaultAnswer.Inputs), Mode: QuestionnaireInputAnswer}
+	refreshDefinitions()
 	r.Frame()
 	values("accepted saved review")
 	if err := r.Click("Reset answers"); err != nil {
@@ -252,7 +270,7 @@ func TestQuestionnaireIndependentNativeInputAnswers(t *testing.T) {
 				t.Fatal("duplicate explicit Input keys were accepted")
 			}
 		}()
-		duplicate = true
+		duplicate.Set(true)
 		r.Frame()
 	}()
 }

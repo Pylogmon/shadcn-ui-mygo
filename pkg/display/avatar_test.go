@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestAvatarUsesVegaDefaultDiameterAndAccessibleImageName(t *testing.T) {
-	r := displayTester(func(c *ui.Context) { Avatar(c, AvatarProps{Fallback: "SD", Label: "Sofia Davis"}) })
+	r := displayTester(func() { Avatar(AvatarProps{Fallback: "SD", Label: "Sofia Davis"}) })
 	box, ok := r.Find("Sofia Davis")
 	if !ok || box.W != 32 || box.H != 32 {
 		t.Fatalf("default avatar diameter=%+v, present=%v", box, ok)
@@ -26,7 +27,7 @@ func TestAvatarUsesVegaDefaultDiameterAndAccessibleImageName(t *testing.T) {
 
 func TestAvatarInvalidDecodedImageShowsFallback(t *testing.T) {
 	for _, source := range []ui.ImageSource{(*ui.Bitmap)(nil), new(ui.Bitmap), (*ui.SVG)(nil)} {
-		r := displayTester(func(c *ui.Context) { Avatar(c, AvatarProps{Image: source, Fallback: "SD"}) })
+		r := displayTester(func() { Avatar(AvatarProps{Image: source, Fallback: "SD"}) })
 		if !r.HasText("SD") {
 			t.Fatal("missing decoded image hid the fallback")
 		}
@@ -51,10 +52,11 @@ func TestAvatarControlledLoadErrorFallbackDelayAndIdle(t *testing.T) {
 	p := AvatarProps{Label: "Sofia", Fallback: "SD", Loading: true, FallbackDelay: 200 * time.Millisecond}
 	var statuses []AvatarImageStatus
 	p.OnLoadingStatusChange = func(status AvatarImageStatus) { statuses = append(statuses, status) }
-	back := ui.RGB(220, 230, 240)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Background(back).Children(func() { Avatar(c, p) })
+	props := ui.NewSignalFunc(p, nil)
+	back := s.RGB(220, 230, 240)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(back)).Children(func() { AvatarFrom(props.Get) })
 	}, 240, 120)
 	box, _ := r.Find("Sofia")
 	if r.HasText("SD") {
@@ -68,17 +70,19 @@ func TestAvatarControlledLoadErrorFallbackDelayAndIdle(t *testing.T) {
 	if !r.HasText("SD") {
 		t.Fatal("fallback timer did not display initials")
 	}
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("settled fallback kept requesting frames")
 	}
 	p.Loading = false
 	p.Error = errors.New("decode failed")
+	props.Set(p)
 	r.Frame()
 	if !r.HasText("SD") {
 		t.Fatal("load failure removed the fallback")
 	}
 	p.Error = nil
 	p.Image = avatarPicture()
+	props.Set(p)
 	r.Frame()
 	if r.HasText("SD") {
 		t.Fatal("loaded image retained fallback text")
@@ -87,6 +91,7 @@ func TestAvatarControlledLoadErrorFallbackDelayAndIdle(t *testing.T) {
 		t.Fatalf("loaded cover image did not paint: %v", got)
 	}
 	p.Image = nil
+	props.Set(p)
 	r.Frame()
 	if !r.HasText("SD") {
 		t.Fatal("image removal restarted an already passed fallback delay")
@@ -97,7 +102,7 @@ func TestAvatarControlledLoadErrorFallbackDelayAndIdle(t *testing.T) {
 		t.Fatalf("status notifications=%v", statuses)
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("completed image changes left idle frames")
 	}
 }
@@ -106,8 +111,8 @@ func TestAvatarSizesCoverPixelsCornerBadgeAndSemantics(t *testing.T) {
 	for _, scale := range []AvatarSize{AvatarSmall, AvatarDefault, AvatarLarge} {
 		t.Run(map[AvatarSize]string{AvatarSmall: "small", AvatarDefault: "default", AvatarLarge: "large"}[scale], func(t *testing.T) {
 			content := 0
-			r := displayTester(func(c *ui.Context) {
-				Avatar(c, AvatarProps{Label: "Sofia", Scale: scale, Image: avatarPicture(), Badge: &AvatarBadgeProps{Label: "Online", Content: func(child *ui.Context) { content++; ui.Text(child, "+").FontSize(8) }}})
+			r := displayTester(func() {
+				Avatar(AvatarProps{Label: "Sofia", Scale: scale, Image: avatarPicture(), Badge: &AvatarBadgeProps{Label: "Online", Content: func() { content++; ui.Text("+").Style(s.FontSize(8)) }}})
 			})
 			info, ok := r.AccessByRole(ui.RoleImage, "Sofia")
 			if !ok || info.Description != "Online" {
@@ -132,9 +137,9 @@ func TestAvatarSizesCoverPixelsCornerBadgeAndSemantics(t *testing.T) {
 				t.Fatalf("cover right=%v", right)
 			}
 			var tokens *theme.Tokens
-			r2 := displayTester(func(c *ui.Context) {
-				tokens = theme.TokensOf(c)
-				Avatar(c, AvatarProps{Label: "Badge crop", Scale: scale, Image: avatarPicture(), Badge: &AvatarBadgeProps{Label: "Online"}})
+			r2 := displayTester(func() {
+				tokens = theme.TokensOf()
+				Avatar(AvatarProps{Label: "Badge crop", Scale: scale, Image: avatarPicture(), Badge: &AvatarBadgeProps{Label: "Online"}})
 			})
 			badge, _ := r2.Find("Badge crop")
 			px := r2.Image().RGBAAt(int(badge.X+want-3), int(badge.Y+want-3))
@@ -151,7 +156,8 @@ func TestAvatarGroupOverlapCountRTLAndKeyedDelay(t *testing.T) {
 		{Key: "jackson", Label: "Jackson", Fallback: "JL"},
 		{Key: "other", Label: "Other", Fallback: "OM"},
 	}}
-	r := displayTester(func(c *ui.Context) { AvatarGroup(c, p) })
+	props := ui.NewSignalFunc(p, nil)
+	r := displayTester(func() { AvatarGroupFrom(props.Get) })
 	a, _ := r.AccessByRole(ui.RoleImage, "Sofia")
 	b, _ := r.AccessByRole(ui.RoleImage, "Jackson")
 	count, ok := r.AccessByRole(ui.RoleImage, "3 more people")
@@ -165,7 +171,9 @@ func TestAvatarGroupOverlapCountRTLAndKeyedDelay(t *testing.T) {
 	if !r.HasText("SD") {
 		t.Fatal("initial fallback delay never passed")
 	}
+	p.Items = slices.Clone(p.Items)
 	p.Items[0], p.Items[1] = p.Items[1], p.Items[0]
+	props.Set(p)
 	r.Frame()
 	if !r.HasText("SD") {
 		t.Fatal("reordered avatar lost its keyed delay state")
@@ -177,15 +185,15 @@ func TestAvatarGroupOverlapCountRTLAndKeyedDelay(t *testing.T) {
 		t.Fatalf("RTL overlap a=%+v b=%+v", a.Bounds, b.Bounds)
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("group scheduled idle frames")
 	}
 }
 
 func TestAvatarInvalidSizeDecorativeAndCustomFallback(t *testing.T) {
 	for _, size := range []float32{float32(math.NaN()), float32(math.Inf(1)), -2} {
-		r := displayTester(func(c *ui.Context) {
-			Avatar(c, AvatarProps{Label: "Decorative", Decorative: true, Size: size, FallbackContent: func(child *ui.Context) { ui.Text(child, "Custom fallback") }})
+		r := displayTester(func() {
+			Avatar(AvatarProps{Label: "Decorative", Decorative: true, Size: size, FallbackContent: func() { ui.Text("Custom fallback") }})
 		})
 		if _, ok := r.AccessByRole(ui.RoleImage, "Decorative"); ok {
 			t.Fatal("decorative avatar remained accessible")
@@ -202,7 +210,7 @@ func TestAvatarInvalidSizeDecorativeAndCustomFallback(t *testing.T) {
 
 func TestAvatarGroupUserKeyCannotCollideWithRemainingCount(t *testing.T) {
 	p := AvatarGroupProps{Label: "Team", Total: 3, Items: []AvatarProps{{Key: "remaining", Label: "Alice", Fallback: "A", FallbackDelay: 100 * time.Millisecond}}}
-	r := displayTester(func(c *ui.Context) { AvatarGroup(c, p) })
+	r := displayTester(func() { AvatarGroup(p) })
 	if _, ok := r.AccessByRole(ui.RoleImage, "Alice"); !ok {
 		t.Fatal("reserved-looking member key removed the member")
 	}

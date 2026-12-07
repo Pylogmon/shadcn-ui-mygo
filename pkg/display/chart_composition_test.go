@@ -7,15 +7,14 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-type compositionLife struct{ closed *int }
+func compositionColor(c s.Color) *s.Color { return &c }
 
-func (l *compositionLife) Close() error     { *l.closed++; return nil }
-func compositionColor(c ui.Color) *ui.Color { return &c }
 func compositionMustPanic(t *testing.T, f func()) {
 	t.Helper()
 	defer func() {
@@ -25,83 +24,85 @@ func compositionMustPanic(t *testing.T, f func()) {
 	}()
 	f()
 }
-func compositionTester(content func(*ui.Context)) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{}}, func(c *ui.Context) {
-			ui.Column(c).Fill().AlignItems(ui.Start).Padding(30).Gap(12).Children(func() { content(c) })
+
+func compositionTester(content func()) *ui.Tester {
+	return ui.NewTester(func() {
+		theme.Apply()
+		ChartContainer(ChartContainerProps{Config: ChartConfig{}}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start), s.Padding(30), s.Gap(12)).Children(content)
 		})
 	}, 600, 380)
 }
 
 func TestChartCompositionScopeErrorsAndDetachedConfig(t *testing.T) {
-	red := ui.RGB(210, 30, 70)
-	blue := ui.RGB(30, 70, 210)
-	ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		compositionMustPanic(t, func() { ChartConfigOf(c) })
-		compositionMustPanic(t, func() { ChartTooltipContent(c, ChartTooltipContentProps{}) })
-		compositionMustPanic(t, func() { ChartLegendContent(c, ChartLegendContentProps{}) })
+	red := s.RGB(210, 30, 70)
+	blue := s.RGB(30, 70, 210)
+	ui.NewTester(func() {
+		theme.Apply()
+		compositionMustPanic(t, func() { ChartConfigOf() })
+		compositionMustPanic(t, func() { ChartTooltipContent(ChartTooltipContentProps{}) })
+		compositionMustPanic(t, func() { ChartLegendContent(ChartLegendContentProps{}) })
 		compositionMustPanic(t, func() {
-			ChartContainer(c, ChartContainerProps{Config: ChartConfig{"bad": {Color: &red, Theme: &ChartThemeColors{}}}}, nil)
+			ChartContainer(ChartContainerProps{Config: ChartConfig{"bad": {Color: &red, Theme: &ChartThemeColors{}}}}, nil)
 		})
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"series": {Label: "Outer", Color: &red}}}, func(c *ui.Context) {
-			detached := ChartConfigOf(c)
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"series": {Label: "Outer", Color: &red}}}, func() {
+			detached := ChartConfigOf()
 			*detached["series"].Color = blue
 			detached["series"] = ChartConfigItem{Label: "Changed"}
-			if got, _ := ChartColor(c, "series"); got != red {
+			if got, _ := ChartColor("series"); got != red {
 				t.Fatal("ConfigOf mutated the live scope")
 			}
-			ChartContainer(c, ChartContainerProps{Key: "nested", Config: ChartConfig{"series": {Label: "Inner", Color: &blue}}}, func(c *ui.Context) {
-				if got, _ := ChartColor(c, "series"); got != blue {
+			ChartContainer(ChartContainerProps{Key: "nested", Config: ChartConfig{"series": {Label: "Inner", Color: &blue}}}, func() {
+				if got, _ := ChartColor("series"); got != blue {
 					t.Fatal("nested config did not replace outer")
 				}
 			})
-			if got, _ := ChartColor(c, "series"); got != red {
+			if got, _ := ChartColor("series"); got != red {
 				t.Fatal("nested scope did not restore")
 			}
-			if _, ok := ChartColor(c, "missing"); ok {
+			if _, ok := ChartColor("missing"); ok {
 				t.Fatal("unknown key invented a color")
 			}
 		})
-		compositionMustPanic(t, func() { ChartConfigOf(c) })
+		compositionMustPanic(t, func() { ChartConfigOf() })
 	}, 400, 300)
 }
 
 func TestChartCompositionRawNativePlotEditorAndScopedColors(t *testing.T) {
-	dark := false
-	disabled := false
-	draft := "Initial"
-	scopeText := "Outer"
+	dark := ui.NewSignal(false)
+	disabled := ui.NewSignal(false)
+	draft := ui.NewSignal("Initial")
 	disposed := 0
-	red, blue := ui.RGB(210, 30, 70), ui.RGB(30, 70, 210)
+	red, blue := s.RGB(210, 30, 70), s.RGB(30, 70, 210)
 	var areaBox, barBox ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		tk := theme.Light()
-		if dark {
-			tk = theme.Dark()
+	r := ui.NewTester(func() {
+		theme.Apply()
+		tokens := func() *theme.Tokens {
+			if dark.Get() {
+				return theme.Dark()
+			}
+			return theme.Light()
 		}
-		theme.Scope(c, tk).Fill().Background(tk.Background).Children(func() {
-			ChartContainer(c, ChartContainerProps{Key: "raw", Label: "Raw chart", Config: ChartConfig{"sales": {Label: scopeText, Theme: &ChartThemeColors{Light: red, Dark: blue}}}}, func(c *ui.Context) {
-				color, ok := ChartColor(c, "sales")
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return tokens().Background })).Children(func() {
+			ChartContainer(ChartContainerProps{Key: "raw", Label: "Raw chart", Config: ChartConfig{"sales": {Label: "Outer", Theme: &ChartThemeColors{Light: red, Dark: blue}}}}, func() {
+				color, ok := ChartColorSource("sales")
 				if !ok {
 					t.Fatal("missing configured raw color")
 				}
-				ui.Column(c).Fill().Gap(8).Children(func() {
-					chart.Plot(c, chart.Axes{Bottom: []chart.Tick{{At: .25, Label: "A"}, {At: .75, Label: "B"}}}, func(area ui.Element) {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+					chart.Plot(chart.Axes{Bottom: []chart.Tick{{At: .25, Label: "A"}, {At: .75, Label: "B"}}}, func(area ui.Element) {
 						area.Role(ui.RoleGroup).Label("Raw plot").Draw(func(_ *ui.Painter, b ui.Rect) { areaBox = b })
-						ui.Local(area, "lifecycle", func() *compositionLife { return &compositionLife{closed: &disposed} })
-						chart.Rect(c, chart.Span{Lo: .15, Hi: .4}, chart.Span{Lo: 0, Hi: .75}).Background(color).Draw(func(_ *ui.Painter, b ui.Rect) { barBox = b })
-						chart.RuleY(c, .85, 2).Background(ui.RGB(20, 150, 80))
-						chart.Anchor(c, .65, .7, ui.Center, ui.Center, func() { ui.Text(c, "Goal") })
-					}).FillWidth().Height(180).Direction(ui.LeftToRight)
-					ui.TextInput(c, &draft).Label("Native notes")
+						ui.OnCleanup(func() { disposed++ })
+						chart.Rect(chart.Span{Lo: .15, Hi: .4}, chart.Span{Lo: 0, Hi: .75}).Style(s.Background(color)).Draw(func(_ *ui.Painter, b ui.Rect) { barBox = b })
+						chart.RuleY(.85, 2).Style(s.Background(s.RGB(20, 150, 80)))
+						chart.Anchor(.65, .7, s.Center, s.Center, func() { ui.Text("Goal") })
+					}).Style(s.Width(s.Fill), s.Height(180)).Direction(ui.LeftToRight)
+					ui.TextInput(draft).Label("Native notes")
 				})
 			}).Disabled(disabled)
 		})
 	}, 600, 380)
-	check := func(want ui.Color) {
+	check := func(want s.Color) {
 		pixel := r.Image().RGBAAt(int(barBox.X+barBox.W/2), int(barBox.Y+barBox.H/2))
 		if pixel != (color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}) {
 			t.Fatalf("raw configured mark%v want%v area%v", pixel, want, areaBox)
@@ -117,44 +118,43 @@ func TestChartCompositionRawNativePlotEditorAndScopedColors(t *testing.T) {
 	r.Command("selectAll")
 	r.Compose("中", 1)
 	r.Type("中文 draft")
-	if draft != "中文 draft" {
-		t.Fatalf("native IME commit=%q", draft)
+	if draft.Get() != "中文 draft" {
+		t.Fatalf("native IME commit=%q", draft.Get())
 	}
 	r.Command("selectAll")
-	dark = true
-	scopeText = "Renamed"
+	dark.Set(true)
 	r.Frame()
 	r.SetDirection(ui.RightToLeft)
 	r.Type("Preserved selection")
-	if draft != "Preserved selection" {
-		t.Fatalf("theme/scope rebuild reset native selection: %q", draft)
+	if draft.Get() != "Preserved selection" {
+		t.Fatalf("theme/scope rebuild reset native selection: %q", draft.Get())
 	}
 	check(blue)
 	if disposed != 0 {
 		t.Fatal("stable container rebuilt/disposed its raw plot")
 	}
-	disabled = true
+	disabled.Set(true)
 	r.Frame()
 	input, _ := r.AccessByRole(ui.RoleTextField, "Native notes")
 	if !input.Disabled {
 		t.Fatal("native disabled ancestor did not reach the editor")
 	}
 	r.Type(" blocked")
-	if draft != "Preserved selection" {
+	if draft.Get() != "Preserved selection" {
 		t.Fatal("disabled editor accepted input")
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
 	r.SetFocused(false)
 	before := append([]byte(nil), r.Image().Pix...)
 	r.Advance(time.Second)
-	if r.FramePending() || !bytes.Equal(before, r.Image().Pix) {
+	if r.FrameRequested() || !bytes.Equal(before, r.Image().Pix) {
 		t.Fatal("passive composition did not idle")
 	}
 }
 
 func TestChartCompositionPayloadIndirectionAndCopy(t *testing.T) {
-	ui.NewTester(func(c *ui.Context) {
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"selector": {Label: "Fallback"}, "outer": {Label: "Outer"}, "inner": {Label: "Inner"}, "": {Label: "Empty key"}}}, func(c *ui.Context) {
+	ui.NewTester(func() {
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"selector": {Label: "Fallback"}, "outer": {Label: "Outer"}, "inner": {Label: "Inner"}, "": {Label: "Empty key"}}}, func() {
 			cases := []struct {
 				name      string
 				item      ChartPayloadItem
@@ -169,7 +169,7 @@ func TestChartCompositionPayloadIndirectionAndCopy(t *testing.T) {
 			}
 			for _, test := range cases {
 				t.Run(test.name, func(t *testing.T) {
-					entry, ok := ChartPayloadConfig(c, test.item, test.key)
+					entry, ok := ChartPayloadConfig(test.item, test.key)
 					if !ok || entry.Label != test.want {
 						t.Fatalf("resolved%+v want%s", entry, test.want)
 					}
@@ -180,18 +180,21 @@ func TestChartCompositionPayloadIndirectionAndCopy(t *testing.T) {
 }
 
 func TestChartCompositionTooltipNativeFormatterAndPresence(t *testing.T) {
-	draft := "Editable"
+	draft := ui.NewSignal("Editable")
 	calls := []ChartTooltipFormatData{}
-	active := true
-	value := any([]float64{2, 5})
-	r := compositionTester(func(c *ui.Context) {
-		ChartTooltipContent(c, ChartTooltipContentProps{Active: active, Payload: []ChartPayloadItem{{Name: "hidden", Value: 999, Type: "none"}, {Name: 7, Value: value, Payload: map[string]any{"unit": "hours"}}, {Name: "Null", HasValue: true}, {Name: "Undefined"}, {Name: 0, Value: 12}},
-			Formatter: func(c *ui.Context, data ChartTooltipFormatData) {
+	active := ui.NewSignal(true)
+	value := ui.NewSignalFunc[any]([]float64{2, 5}, nil)
+	r := compositionTester(func() {
+		ChartTooltipContent(ChartTooltipContentProps{ActiveSource: active.Get, PayloadSource: func() []ChartPayloadItem {
+			return []ChartPayloadItem{{Name: "hidden", Value: 999, Type: "none"}, {Name: 7, Value: value.Get(), Payload: map[string]any{"unit": "hours"}}, {Name: "Null", HasValue: true}, {Name: "Undefined"}, {Name: 0, Value: 12}}
+		},
+			Formatter: func(data ChartTooltipFormatData) {
 				calls = append(calls, data)
 				if data.Index == 0 {
-					ui.TextInput(c, &draft).Label("Formatted editor")
+					ui.TextInput(draft).Label("Formatted editor")
+					ui.Text(func() string { return chartPayloadString(data.Current().Value) })
 				} else {
-					ui.Text(c, "Explicit null")
+					ui.Text("Explicit null")
 				}
 			},
 		})
@@ -206,14 +209,17 @@ func TestChartCompositionTooltipNativeFormatterAndPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Command("selectAll")
-	value = "updated"
+	value.Set("updated")
 	r.Frame()
+	if !r.HasText("updated") || !r.Focused("Formatted editor") {
+		t.Fatal("live formatter did not receive the updated payload")
+	}
 	r.Type("Native state")
-	if draft != "Native state" {
-		t.Fatalf("custom native formatter editor lost focus/selection: %q", draft)
+	if draft.Get() != "Native state" {
+		t.Fatalf("custom native formatter editor lost focus/selection: %q", draft.Get())
 	}
 	calls = nil
-	active = false
+	active.Set(false)
 	r.Frame()
 	if len(calls) != 0 || r.HasText("Explicit null") {
 		t.Fatal("inactive tooltip built content")
@@ -221,11 +227,11 @@ func TestChartCompositionTooltipNativeFormatterAndPresence(t *testing.T) {
 }
 
 func TestChartCompositionTooltipDefaultValuesAndNativeLabels(t *testing.T) {
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"series": {Label: "Configured", LabelContent: func(c *ui.Context) { ui.Text(c, "Native config label") }}, "empty": {HasLabel: true}}}, func(c *ui.Context) {
-			ui.Column(c).Fill().AlignItems(ui.Start).Padding(20).Children(func() {
-				ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Label: &ChartContentLabel{Text: "Heading"}, Payload: []ChartPayloadItem{{Name: "series", Value: 12345.6789}, {Name: "Array", Value: []any{2, "five", nil}}, {Name: "String", Value: "Ready"}, {Name: "empty", Value: 1}, {Name: "No value"}}})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"series": {Label: "Configured", LabelContent: func() { ui.Text("Native config label") }}, "empty": {HasLabel: true}}}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start), s.Padding(20)).Children(func() {
+				ChartTooltipContent(ChartTooltipContentProps{Active: true, Label: &ChartContentLabel{Text: "Heading"}, Payload: []ChartPayloadItem{{Name: "series", Value: 12345.6789}, {Name: "Array", Value: []any{2, "five", nil}}, {Name: "String", Value: "Ready"}, {Name: "empty", Value: 1}, {Name: "No value"}}})
 			})
 		})
 	}, 600, 400)
@@ -247,10 +253,10 @@ func TestChartCompositionTooltipDefaultValuesAndNativeLabels(t *testing.T) {
 func TestChartCompositionTooltipIndicatorGeometryAndNestedHeading(t *testing.T) {
 	for _, indicator := range []ChartIndicator{ChartIndicatorDot, ChartIndicatorLine, ChartIndicatorDashed} {
 		t.Run(fmt.Sprint(indicator), func(t *testing.T) {
-			red := ui.RGB(210, 30, 40)
+			red := s.RGB(210, 30, 40)
 			var bounds ui.Rect
-			r := compositionTester(func(c *ui.Context) {
-				ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Indicator: indicator, Color: &red, Label: &ChartContentLabel{Text: "Heading"}, Payload: []ChartPayloadItem{{Name: "Desktop", Value: 42, Color: compositionColor(ui.RGB(10, 180, 60))}}}).Draw(func(_ *ui.Painter, b ui.Rect) { bounds = b })
+			r := compositionTester(func() {
+				ChartTooltipContent(ChartTooltipContentProps{Active: true, Indicator: indicator, Color: &red, Label: &ChartContentLabel{Text: "Heading"}, Payload: []ChartPayloadItem{{Name: "Desktop", Value: 42, Color: compositionColor(s.RGB(10, 180, 60))}}}).Draw(func(_ *ui.Painter, b ui.Rect) { bounds = b })
 			})
 			heading, _ := r.Find("Heading")
 			name, _ := r.Find("Desktop")
@@ -297,10 +303,10 @@ func TestChartCompositionTooltipIndicatorGeometryAndNestedHeading(t *testing.T) 
 
 func TestChartCompositionTooltipRawPayloadLengthControlsNesting(t *testing.T) {
 	spans := []int{}
-	red := ui.RGB(210, 30, 40)
+	red := s.RGB(210, 30, 40)
 	for _, payload := range [][]ChartPayloadItem{{{Name: "Desktop", Value: 42}}, {{Name: "Ignored", Type: "none"}, {Name: "Desktop", Value: 42}}} {
-		r := compositionTester(func(c *ui.Context) {
-			ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Indicator: ChartIndicatorLine, Color: &red, Label: &ChartContentLabel{Text: "Heading"}, Payload: payload})
+		r := compositionTester(func() {
+			ChartTooltipContent(ChartTooltipContentProps{Active: true, Indicator: ChartIndicatorLine, Color: &red, Label: &ChartContentLabel{Text: "Heading"}, Payload: payload})
 		})
 		image := r.Image()
 		low, high := image.Bounds().Max.Y, 0
@@ -330,16 +336,16 @@ func TestChartCompositionIconsHideSemanticsAndLegendAlignment(t *testing.T) {
 			t.Run(fmt.Sprint(align, hideIcon), func(t *testing.T) {
 				calls := 0
 				var iconBounds, legendBounds ui.Rect
-				payloadColor := ui.RGB(210, 30, 40)
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ChartContainer(c, ChartContainerProps{Config: ChartConfig{"desktop": {Label: "Desktop", Icon: func(c *ui.Context) ui.Element {
+				payloadColor := s.RGB(210, 30, 40)
+				r := ui.NewTester(func() {
+					theme.Apply()
+					ChartContainer(ChartContainerProps{Config: ChartConfig{"desktop": {Label: "Desktop", Icon: func() ui.Element {
 						calls++
-						return ui.Icon(c, solid).Draw(func(_ *ui.Painter, b ui.Rect) { iconBounds = b })
-					}}}}, func(c *ui.Context) {
-						ui.Column(c).Fill().Padding(30).AlignItems(ui.Start).Gap(10).Children(func() {
-							ChartTooltipContent(c, ChartTooltipContentProps{Active: true, HideIndicator: true, Payload: []ChartPayloadItem{{Name: "desktop", Value: 1, Color: &payloadColor}}})
-							ChartLegendContent(c, ChartLegendContentProps{VerticalAlign: align, HideIcon: hideIcon, Payload: []ChartPayloadItem{{DataKey: "desktop", Color: &payloadColor}, {DataKey: "ignored", Type: "none"}}}).Draw(func(_ *ui.Painter, b ui.Rect) { legendBounds = b })
+						return ui.Icon(solid).DrawOver(func(_ *ui.Painter, b ui.Rect) { iconBounds = b })
+					}}}}, func() {
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(30), s.Align(s.Start), s.Gap(10)).Children(func() {
+							ChartTooltipContent(ChartTooltipContentProps{Active: true, HideIndicator: true, Payload: []ChartPayloadItem{{Name: "desktop", Value: 1, Color: &payloadColor}}})
+							ChartLegendContent(ChartLegendContentProps{VerticalAlign: align, HideIcon: hideIcon, Payload: []ChartPayloadItem{{DataKey: "desktop", Color: &payloadColor}, {DataKey: "ignored", Type: "none"}}}).Draw(func(_ *ui.Painter, b ui.Rect) { legendBounds = b })
 						})
 					})
 				}, 400, 300)
@@ -373,11 +379,11 @@ func TestChartCompositionIconsHideSemanticsAndLegendAlignment(t *testing.T) {
 
 func TestChartCompositionLabelFormatterAndIndependentKeys(t *testing.T) {
 	var received ChartContentLabel
-	r := ui.NewTester(func(c *ui.Context) {
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"month": {Label: "June"}, "browser": {Label: "Chrome"}}}, func(c *ui.Context) {
-			ChartTooltipContent(c, ChartTooltipContentProps{Active: true, NameKey: "browserKey", LabelKey: "monthKey", Payload: []ChartPayloadItem{{Name: "Fallback", Value: 18, Payload: map[string]any{"browserKey": "browser", "monthKey": "month"}}}, LabelFormatter: func(c *ui.Context, label ChartContentLabel, payload []ChartPayloadItem) {
+	r := ui.NewTester(func() {
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"month": {Label: "June"}, "browser": {Label: "Chrome"}}}, func() {
+			ChartTooltipContent(ChartTooltipContentProps{Active: true, NameKey: "browserKey", LabelKey: "monthKey", Payload: []ChartPayloadItem{{Name: "Fallback", Value: 18, Payload: map[string]any{"browserKey": "browser", "monthKey": "month"}}}, LabelFormatter: func(label ChartContentLabel, payload []ChartPayloadItem) {
 				received = label
-				ui.Text(c, label.Text+" report")
+				ui.Text(label.Text + " report")
 			}})
 		})
 	}, 400, 280)
@@ -399,9 +405,9 @@ func TestChartCompositionOptionalPayloadKeysAndEmptyLabels(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var heading ChartContentLabel
-			r := ui.NewTester(func(c *ui.Context) {
-				ChartContainer(c, ChartContainerProps{Config: ChartConfig{"desktop": {Label: "Desktop label"}, "value": {Label: "Default value"}, "": {Label: "Empty key"}, "visitors": {Label: "Visitor label"}}}, func(c *ui.Context) {
-					ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Payload: []ChartPayloadItem{test.item}, LabelFormatter: func(c *ui.Context, label ChartContentLabel, _ []ChartPayloadItem) { heading = label; label.Render(c) }})
+			r := ui.NewTester(func() {
+				ChartContainer(ChartContainerProps{Config: ChartConfig{"desktop": {Label: "Desktop label"}, "value": {Label: "Default value"}, "": {Label: "Empty key"}, "visitors": {Label: "Visitor label"}}}, func() {
+					ChartTooltipContent(ChartTooltipContentProps{Active: true, Payload: []ChartPayloadItem{test.item}, LabelFormatter: func(label ChartContentLabel, _ []ChartPayloadItem) { heading = label; label.Render() }})
 				})
 			}, 400, 280)
 			if heading.Text != test.want || !r.HasText(test.want) {
@@ -409,10 +415,10 @@ func TestChartCompositionOptionalPayloadKeysAndEmptyLabels(t *testing.T) {
 			}
 		})
 	}
-	ui.NewTester(func(c *ui.Context) {
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"inner": {Label: "Resolved datum"}}}, func(c *ui.Context) {
+	ui.NewTester(func() {
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"inner": {Label: "Resolved datum"}}}, func() {
 			for _, key := range []string{"dataKey", "type"} {
-				entry, ok := ChartPayloadConfig(c, ChartPayloadItem{Payload: map[string]any{key: "inner"}}, key)
+				entry, ok := ChartPayloadConfig(ChartPayloadItem{Payload: map[string]any{key: "inner"}}, key)
 				if !ok || entry.Label != "Resolved datum" {
 					t.Fatalf("omitted top-level %s blocked original datum: %+v", key, entry)
 				}
@@ -423,10 +429,10 @@ func TestChartCompositionOptionalPayloadKeysAndEmptyLabels(t *testing.T) {
 
 func TestChartCompositionContainerDefaultsAndInheritedNativeContent(t *testing.T) {
 	var bounds ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Font("serif").FontWeight(700).TextColor(ui.RGB(180, 30, 80)).Children(func() {
-			ChartContainer(c, ChartContainerProps{Label: "Unstyled composition"}, func(c *ui.Context) { ui.Text(c, "Native inheritance") }).Draw(func(_ *ui.Painter, b ui.Rect) { bounds = b })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Font("serif"), s.FontWeight(700), s.TextColor(s.RGB(180, 30, 80))).Children(func() {
+			ChartContainer(ChartContainerProps{Label: "Unstyled composition"}, func() { ui.Text("Native inheritance") }).Draw(func(_ *ui.Painter, b ui.Rect) { bounds = b })
 		})
 	}, 320, 260)
 	if bounds.W != 320 || bounds.H != 180 {
@@ -436,8 +442,8 @@ func TestChartCompositionContainerDefaultsAndInheritedNativeContent(t *testing.T
 	if label.H != 16 {
 		t.Fatalf("source text-xs/line-height=%v", label)
 	}
-	reference := ui.NewTester(func(c *ui.Context) {
-		ui.Text(c, "Native inheritance").Font("serif").FontSize(12).FontWeight(700).LineHeight(4.0/3).TextColor(ui.RGB(180, 30, 80)).Absolute().Left(label.X).Top(label.Y).Size(label.W, label.H)
+	reference := ui.NewTester(func() {
+		ui.Text("Native inheritance").Style(s.Font("serif"), s.FontSize(12), s.FontWeight(700), s.LineHeight(4.0/3), s.TextColor(s.RGB(180, 30, 80)), s.Position(s.Absolute), s.Left(label.X), s.Top(label.Y), s.Width(label.W), s.Height(label.H))
 	}, 320, 260)
 	actualImage, refImage := r.Image(), reference.Image()
 	for y := int(label.Y); y < int(label.Y+label.H); y++ {
@@ -454,13 +460,13 @@ func TestChartCompositionLabelVisibilityAndAllNonePayload(t *testing.T) {
 		t.Run(fmt.Sprint(hide), func(t *testing.T) {
 			calls := 0
 			var size ui.Rect
-			r := compositionTester(func(c *ui.Context) {
-				ChartTooltipContent(c, ChartTooltipContentProps{Active: true, HideLabel: hide, Payload: []ChartPayloadItem{{Name: "Removed", Type: "none", Value: 1}}, LabelFormatter: func(c *ui.Context, label ChartContentLabel, _ []ChartPayloadItem) {
+			r := compositionTester(func() {
+				ChartTooltipContent(ChartTooltipContentProps{Active: true, HideLabel: hide, Payload: []ChartPayloadItem{{Name: "Removed", Type: "none", Value: 1}}, LabelFormatter: func(label ChartContentLabel, _ []ChartPayloadItem) {
 					calls++
 					if label.Present {
 						t.Fatal("absent label became present")
 					}
-					ui.Text(c, "Only heading")
+					ui.Text("Only heading")
 				}}).Draw(func(_ *ui.Painter, b ui.Rect) { size = b })
 			})
 			if hide {
@@ -476,9 +482,9 @@ func TestChartCompositionLabelVisibilityAndAllNonePayload(t *testing.T) {
 		})
 	}
 	var tooltip, legend ui.Rect
-	compositionTester(func(c *ui.Context) {
-		ChartTooltipContent(c, ChartTooltipContentProps{Active: true}).Draw(func(_ *ui.Painter, b ui.Rect) { tooltip = b })
-		ChartLegendContent(c, ChartLegendContentProps{}).Draw(func(_ *ui.Painter, b ui.Rect) { legend = b })
+	compositionTester(func() {
+		ChartTooltipContent(ChartTooltipContentProps{Active: true}).Draw(func(_ *ui.Painter, b ui.Rect) { tooltip = b })
+		ChartLegendContent(ChartLegendContentProps{}).Draw(func(_ *ui.Painter, b ui.Rect) { legend = b })
 	})
 	if tooltip.W != 0 || tooltip.H != 0 || legend.W != 0 || legend.H != 0 {
 		t.Fatalf("empty payload reserves layout: tooltip%v legend%v", tooltip, legend)
@@ -486,17 +492,17 @@ func TestChartCompositionLabelVisibilityAndAllNonePayload(t *testing.T) {
 }
 
 func TestChartCompositionNativeFormatterSurvivesHeaderAndIndicatorLayout(t *testing.T) {
-	draft := "Native draft"
+	draft := ui.NewSignal("Native draft")
 	hide := false
 	indicator := ChartIndicatorDot
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ChartContainer(c, ChartContainerProps{}, func(c *ui.Context) {
-			ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Label: &ChartContentLabel{Text: "Heading"}, HideLabel: hide, Indicator: indicator, Payload: []ChartPayloadItem{{Name: "Metric", Value: 1}}, Formatter: func(c *ui.Context, _ ChartTooltipFormatData) {
-				ui.TextInputBase(c, &draft).Size(180, 30).Label("Native formatter editor")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ChartContainer(ChartContainerProps{}, func() {
+			ChartTooltipContent(ChartTooltipContentProps{Active: true, Label: &ChartContentLabel{Text: "Heading"}, HideLabel: hide, Indicator: indicator, Payload: []ChartPayloadItem{{Name: "Metric", Value: 1}}, Formatter: func(_ ChartTooltipFormatData) {
+				ui.TextInputBase(draft).Style(s.Width(180), s.Height(30)).Label("Native formatter editor")
 			}})
 		})
-	}, 500, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 300, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Native formatter editor"); err != nil {
 		t.Fatal(err)
 	}
@@ -507,8 +513,8 @@ func TestChartCompositionNativeFormatterSurvivesHeaderAndIndicatorLayout(t *test
 		t.Fatal("HideLabel discarded the real formatter editor focus")
 	}
 	r.Type("After hidden heading")
-	if draft != "After hidden heading" {
-		t.Fatalf("heading layout reset real native selection: %q", draft)
+	if draft.Get() != "After hidden heading" {
+		t.Fatalf("heading layout reset real native selection: %q", draft.Get())
 	}
 	r.Key(ui.Cmd, ui.KeyA)
 	hide = false
@@ -518,20 +524,22 @@ func TestChartCompositionNativeFormatterSurvivesHeaderAndIndicatorLayout(t *test
 		t.Fatal("indicator nesting discarded the real formatter editor focus")
 	}
 	r.Type("After nesting")
-	if draft != "After nesting" {
-		t.Fatalf("indicator layout reset real native selection: %q", draft)
+	if draft.Get() != "After nesting" {
+		t.Fatalf("indicator layout reset real native selection: %q", draft.Get())
 	}
 }
 
 func TestChartCompositionNativeConfigLabelSurvivesIndicatorVisibility(t *testing.T) {
-	draft := "Config editor"
+	draft := ui.NewSignal("Config editor")
 	hide := false
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"metric": {LabelContent: func(c *ui.Context) { ui.TextInputBase(c, &draft).Size(160, 30).Label("Native config editor") }}}}, func(c *ui.Context) {
-			ChartTooltipContent(c, ChartTooltipContentProps{Active: true, HideLabel: true, HideIndicator: hide, Payload: []ChartPayloadItem{{Name: "metric", Value: 7}}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"metric": {LabelContent: func() {
+			ui.TextInputBase(draft).Style(s.Width(160), s.Height(30)).Label("Native config editor")
+		}}}}, func() {
+			ChartTooltipContent(ChartTooltipContentProps{Active: true, HideLabel: true, HideIndicator: hide, Payload: []ChartPayloadItem{{Name: "metric", Value: 7}}})
 		})
-	}, 500, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 300, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Native config editor"); err != nil {
 		t.Fatal(err)
 	}
@@ -542,19 +550,21 @@ func TestChartCompositionNativeConfigLabelSurvivesIndicatorVisibility(t *testing
 		t.Fatal("HideIndicator discarded native config label editor focus")
 	}
 	r.Type("After indicator hidden")
-	if draft != "After indicator hidden" {
-		t.Fatalf("indicator visibility reset native editor selection: %q", draft)
+	if draft.Get() != "After indicator hidden" {
+		t.Fatalf("indicator visibility reset native editor selection: %q", draft.Get())
 	}
 }
 
 func TestChartCompositionNativeLegendLabelSurvivesEmptyIconAndAlignment(t *testing.T) {
-	draft := "Legend draft"
+	draft := ui.NewSignal("Legend draft")
 	hideIcon := false
 	align := ChartLegendBottom
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ChartContainer(c, ChartContainerProps{Config: ChartConfig{"metric": {Icon: func(*ui.Context) ui.Element { return ui.Element{} }, LabelContent: func(c *ui.Context) { ui.TextInputBase(c, &draft).Size(160, 30).Label("Legend editor") }}}}, func(c *ui.Context) {
-			ChartLegendContent(c, ChartLegendContentProps{HideIcon: hideIcon, VerticalAlign: align, Payload: []ChartPayloadItem{{DataKey: "metric", Color: compositionColor(ui.RGB(30, 120, 180))}}})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ChartContainer(ChartContainerProps{Config: ChartConfig{"metric": {Icon: func() ui.Element { return ui.Element{} }, LabelContent: func() {
+			ui.TextInputBase(draft).Style(s.Width(160), s.Height(30)).Label("Legend editor")
+		}}}}, func() {
+			ChartLegendContent(ChartLegendContentProps{HideIcon: hideIcon, VerticalAlign: align, Payload: []ChartPayloadItem{{DataKey: "metric", Color: compositionColor(s.RGB(30, 120, 180))}}})
 		})
 	}, 500, 300)
 	if err := r.Click("Legend editor"); err != nil {
@@ -568,8 +578,8 @@ func TestChartCompositionNativeLegendLabelSurvivesEmptyIconAndAlignment(t *testi
 		t.Fatal("source empty-icon slot or side padding reset native label focus")
 	}
 	r.Type("Kept selection")
-	if draft != "Kept selection" {
-		t.Fatalf("native legend editor selection reset: %q", draft)
+	if draft.Get() != "Kept selection" {
+		t.Fatalf("native legend editor selection reset: %q", draft.Get())
 	}
 }
 
@@ -577,13 +587,13 @@ func TestChartCompositionExplicitEmptySelectorKeys(t *testing.T) {
 	for _, explicit := range []bool{false, true} {
 		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
 			var heading ChartContentLabel
-			r := ui.NewTester(func(c *ui.Context) {
+			r := ui.NewTester(func() {
 				config := ChartConfig{"ordinary": {Label: "Default heading"}, "name": {Label: "Default name"}, "outer": {Label: "Outer selector"}, "inner": {Label: "Inner selector"}}
-				ChartContainer(c, ChartContainerProps{Config: config}, func(c *ui.Context) {
-					ui.Column(c).Fill().AlignItems(ui.Start).Children(func() {
+				ChartContainer(ChartContainerProps{Config: config}, func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start)).Children(func() {
 						payload := []ChartPayloadItem{{Name: "name", DataKey: "ordinary", Value: 1, Fields: map[string]any{"": "outer"}, Payload: map[string]any{"": "inner"}}}
-						ChartTooltipContent(c, ChartTooltipContentProps{Active: true, Payload: payload, HasNameKey: explicit, HasLabelKey: explicit, LabelFormatter: func(c *ui.Context, label ChartContentLabel, _ []ChartPayloadItem) { heading = label; label.Render(c) }})
-						ChartLegendContent(c, ChartLegendContentProps{Payload: payload, HasNameKey: explicit})
+						ChartTooltipContent(ChartTooltipContentProps{Active: true, Payload: payload, HasNameKey: explicit, HasLabelKey: explicit, LabelFormatter: func(label ChartContentLabel, _ []ChartPayloadItem) { heading = label; label.Render() }})
+						ChartLegendContent(ChartLegendContentProps{Payload: payload, HasNameKey: explicit})
 					})
 				})
 			}, 400, 300)
@@ -611,16 +621,16 @@ func TestChartCompositionEmptyContentAddsNoNativeLayoutGap(t *testing.T) {
 			name = "legend"
 		}
 		t.Run(name, func(t *testing.T) {
-			r := ui.NewTester(func(c *ui.Context) {
-				ChartContainer(c, ChartContainerProps{}, func(c *ui.Context) {
-					ui.Column(c).Gap(10).Children(func() {
-						ui.Box(c).Size(20, 20).Label("Before empty")
+			r := ui.NewTester(func() {
+				ChartContainer(ChartContainerProps{}, func() {
+					ui.Column().Style(s.Gap(10)).Children(func() {
+						ui.Box().Style(s.Width(20), s.Height(20)).Label("Before empty")
 						if legend {
-							ChartLegendContent(c, ChartLegendContentProps{})
+							ChartLegendContent(ChartLegendContentProps{})
 						} else {
-							ChartTooltipContent(c, ChartTooltipContentProps{Active: false})
+							ChartTooltipContent(ChartTooltipContentProps{Active: false})
 						}
-						ui.Box(c).Size(20, 20).Label("After empty")
+						ui.Box().Style(s.Width(20), s.Height(20)).Label("After empty")
 					})
 				})
 			}, 400, 300)

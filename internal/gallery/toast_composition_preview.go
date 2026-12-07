@@ -1,9 +1,9 @@
 package gallery
 
 import (
-	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
@@ -11,15 +11,9 @@ import (
 
 type toastCompositionPreviewState struct {
 	sourceRecipePicker
-	buttons map[string]*ui.Handle
-	jobs    []toastSourceJob
-	result  string
-}
-
-type toastSourceJob struct {
-	id       string
-	deadline time.Time
-	success  ui.Toast
+	buttons map[string]*ui.Element
+	jobs    map[string]func()
+	result  *ui.Signal[string]
 }
 
 var baseToastCompositionRecipes = []control.Option{
@@ -69,9 +63,9 @@ var toastSourcePositions = [...]struct {
 	{"Bottom Left", overlay.ToastBottomLeft}, {"Bottom Center", overlay.ToastBottomCenter}, {"Bottom Right", overlay.ToastBottomRight},
 }
 
-func (p *toastCompositionPreviewState) view(c *ui.Context, s *State, base bool) {
+func (p *toastCompositionPreviewState) view(s *State, base bool) {
 	if p.buttons == nil {
-		p.buttons = make(map[string]*ui.Handle)
+		p.buttons = make(map[string]*ui.Element)
 	}
 	key, title, configuration := "source-sonner", "Sonner compositions", "Sonner configuration"
 	recipes := sonnerCompositionRecipes
@@ -79,31 +73,32 @@ func (p *toastCompositionPreviewState) view(c *ui.Context, s *State, base bool) 
 		key, title, configuration = "source-base-toast", "Toast compositions", "Toast configuration"
 		recipes = baseToastCompositionRecipes
 	}
-	p.sourceRecipePicker.view(c, s.Popovers, s.Config.NativeMenus, key, title, configuration, "", recipes, func(child *ui.Context) {
-		p.draw(child, s, base)
+	p.sourceRecipePicker.view(s.Popovers, s.Config.NativeMenus, key, title, configuration, "", recipes, func() {
+		p.draw(s, base)
 	})
 }
 
-func (p *toastCompositionPreviewState) trigger(c *ui.Context, s *State, label string, show func()) {
-	key := p.recipe + "/" + label
+func (p *toastCompositionPreviewState) trigger(s *State, label string, show func()) {
+
+	key := signalField(&p.recipe).Get() + "/" + label
 	handle := p.buttons[key]
 	if handle == nil {
-		handle = &ui.Handle{}
+		handle = &ui.Element{}
 		p.buttons[key] = handle
 	}
-	if control.Button(c.Key(key), label, control.ButtonProps{Variant: control.Outline}).Bind(handle).Clicked() {
+	control.Button(label, control.ButtonProps{Variant: control.Outline}).Key(key).Ref(handle).OnClick(func() {
 		s.toastReturnFocus = handle
 		show()
-	}
+	})
 }
 
-func (p *toastCompositionPreviewState) draw(c *ui.Context, s *State, base bool) {
+func (p *toastCompositionPreviewState) draw(s *State, base bool) {
 	opts := toastSourceOptions(base)
-	ui.Row(c).Gap(8).FillWidth().Wrap().Justify(ui.Center).Children(func() {
-		switch p.recipe {
+	ui.Row().Style(style.Gap(8), style.Width(style.Fill), style.Wrap(true), style.Justify(style.Center)).Children(func() {
+		switch signalField(&p.recipe).Get() {
 		case "types":
 			for _, entry := range toastSourceTypes {
-				p.trigger(c, s, entry.button, func() {
+				p.trigger(s, entry.button, func() {
 					model := ui.Toast{Type: entry.kind, Title: entry.sonnerText}
 					if base {
 						model.Title, model.Description = "", entry.baseText
@@ -112,36 +107,37 @@ func (p *toastCompositionPreviewState) draw(c *ui.Context, s *State, base bool) 
 				})
 			}
 			if !base {
-				p.trigger(c, s, "Promise", func() { p.showPromise(c, &s.toastPreview, false) })
+				p.trigger(s, "Promise", func() { p.showPromise(&s.toastPreview, false) })
 			}
 		case "position":
 			for _, position := range toastSourcePositions {
-				p.trigger(c, s, position.label, func() {
+				p.trigger(s, position.label, func() {
 					at := opts
 					at.Position = position.value
 					s.toastPreview.Show(ui.Toast{Title: sonnerToastTitle}, at)
 				})
 			}
 		case "promise", "create-promise":
-			p.trigger(c, s, "Create Event", func() { p.showPromise(c, &s.toastPreview, true) })
+			p.trigger(s, "Create Event", func() { p.showPromise(&s.toastPreview, true) })
 		case "priority":
 			for _, choice := range []struct {
 				label    string
 				priority overlay.ToastPriority
 			}{{"Show polite notification", overlay.ToastPriorityLow}, {"Show urgent alert", overlay.ToastPriorityHigh}} {
-				p.trigger(c, s, tr(c, choice.label), func() {
+				p.trigger(s, tr(choice.label), func() {
 					options := opts
 					options.Priority = choice.priority
-					s.toastPreview.Show(ui.Toast{Title: tr(c, toastPriorityTitle), Description: tr(c, toastPriorityMessage), Type: "warning"}, options)
+					s.toastPreview.Show(ui.Toast{Title: tr(toastPriorityTitle), Description: tr(toastPriorityMessage), Type: "warning"}, options)
 				})
 			}
 		default:
-			p.trigger(c, s, "Show Toast", func() { p.showMessage(&s.toastPreview, base) })
+			p.trigger(s, "Show Toast", func() { p.showMessage(&s.toastPreview, base) })
 		}
 	})
-	if p.result != "" {
-		ui.Text(c, tr(c, p.result)).FontSize(13).Role(ui.RoleStatus)
-	}
+	result := signalField(&p.result)
+	ui.Show(func() bool { return result.Get() != "" }, func() {
+		ui.Text(func() string { return tr(result.Get()) }).Style(style.FontSize(13)).Role(ui.RoleStatus)
+	})
 }
 
 func toastSourceOptions(base bool) overlay.ToastOptions {
@@ -158,10 +154,10 @@ func toastSourceOptions(base bool) overlay.ToastOptions {
 func (p *toastCompositionPreviewState) showMessage(queue *overlay.ToasterState, base bool) {
 	opts := toastSourceOptions(base)
 	model := ui.Toast{Title: sonnerToastTitle}
-	undo, undoNotification := p.recipe == "demo", false
+	undo, undoNotification := signalField(&p.recipe).Get() == "demo", false
 	if base {
 		model.Title = baseToastTitle
-		switch p.recipe {
+		switch signalField(&p.recipe).Get() {
 		case "action":
 			undo = true
 		case "create-action":
@@ -171,7 +167,7 @@ func (p *toastCompositionPreviewState) showMessage(queue *overlay.ToasterState, 
 			model.Description = baseToastDescription
 		}
 	} else {
-		switch p.recipe {
+		switch signalField(&p.recipe).Get() {
 		case "demo":
 			model.Description = "Sunday, December 03, 2023 at 9:00 AM"
 		case "usage":
@@ -180,48 +176,41 @@ func (p *toastCompositionPreviewState) showMessage(queue *overlay.ToasterState, 
 			model.Description = sonnerDescriptionText
 		}
 	}
-	p.result = ""
+	signalField(&p.result).Set("")
 	if undo {
 		model.Action = "Undo"
 		opts.Action = func(*overlay.ToastActionEvent) {
 			if undoNotification {
 				queue.Show(ui.Toast{Description: "Event creation undone."}, toastSourceOptions(base))
 			} else if !base {
-				p.result = "Undo selected"
+				signalField(&p.result).Set("Undo selected")
 			}
 		}
 	}
 	queue.Show(model, opts)
 }
 
-func (p *toastCompositionPreviewState) showPromise(c *ui.Context, queue *overlay.ToasterState, base bool) {
+func (p *toastCompositionPreviewState) showPromise(queue *overlay.ToasterState, base bool) {
+	c := ui.Current()
 	loading := ui.Toast{Title: "Loading...", Type: "loading"}
 	success := ui.Toast{Title: sonnerToastTitle, Type: "success"}
 	if base {
 		loading.Title, loading.Description = "", "Creating event…"
 		success.Title, success.Description = "", "Event created."
 	}
-	id := queue.Show(loading, toastSourceOptions(base))
-	p.jobs = append(p.jobs, toastSourceJob{id: id, deadline: c.Now().Add(2 * time.Second), success: success})
-}
-
-func (p *toastCompositionPreviewState) advance(c *ui.Context, queue *overlay.ToasterState) {
-	if len(p.jobs) == 0 {
-		return
+	if p.jobs == nil {
+		p.jobs = make(map[string]func())
 	}
-	live := queue.Toasts()
-	pending := p.jobs[:0]
-	for _, job := range p.jobs {
-		if !slices.ContainsFunc(live, func(toast ui.Toast) bool { return toast.ID == job.id }) {
-			continue
-		}
-		if remaining := job.deadline.Sub(c.Now()); remaining > 0 {
-			pending = append(pending, job)
-			c.After(remaining)
-		} else {
-			queue.Update(job.id, job.success)
+	var id string
+	loading.OnClose = func() {
+		if cancel := p.jobs[id]; cancel != nil {
+			cancel()
+			delete(p.jobs, id)
 		}
 	}
-	clear(p.jobs[len(pending):])
-	p.jobs = pending
+	id = queue.Show(loading, toastSourceOptions(base))
+	p.jobs[id] = c.After(2*time.Second, func() {
+		delete(p.jobs, id)
+		queue.Update(id, success)
+	})
 }

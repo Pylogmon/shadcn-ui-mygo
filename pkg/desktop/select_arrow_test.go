@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -50,8 +51,10 @@ func selectArrowPixels(t *testing.T, im *image.RGBA) selectArrowInk {
 	return selectArrowInk{box, mask}
 }
 func selectArrowReferencePixels(t *testing.T) selectArrowInk {
-	r := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Size(16, 16).Background(ui.RGB(255, 255, 255)).Children(func() { ui.Icon(c, selectArrowReference).Size(16, 16).FontSize(16).TextColor(ui.RGB(255, 0, 255)) })
+	r := ui.NewTester(func() {
+		ui.Box().Style(s.Width(16), s.Height(16), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			ui.Icon(selectArrowReference).Style(s.Width(16), s.Height(16), s.FontSize(16), s.TextColor(s.RGB(255, 0, 255)))
+		})
 	}, 16, 16)
 	return selectArrowPixels(t, r.Image())
 }
@@ -72,24 +75,24 @@ func TestSelectArrowHasFixedVectorPixelsAcrossTriggers(t *testing.T) {
 				{"long-custom", control.Small, "monospace", true, true},
 			} {
 				t.Run(fmt.Sprintf("%s/rtl=%v/%s", route, rtl, style.name), func(t *testing.T) {
-					selected := "one"
+					selected := ui.NewSignal("one")
 					label := "One"
 					if style.long {
 						label = strings.Repeat("Long selected label ", 8)
 					}
 					props := control.SelectProps{Label: "Arrow choice", Size: style.size, Options: []control.Option{{Value: "one", Label: label}, {Value: "two", Label: "Two"}}}
 					if style.custom {
-						props.TriggerContent = func(c *ui.Context, o control.Option) { ui.Text(c, o.Label).SingleLine().FontSize(22) }
+						props.TriggerContent = func(o control.Option) { ui.Text(o.Label).Style(s.SingleLine(true), s.FontSize(22)) }
 					}
 					backend := &fakeBackend{}
 					host := NewHostWithBackend(backend)
-					r := ui.NewTesterWith(func(c *ui.Context) {
+					r := ui.NewTesterWith(func() {
+						c := ui.Current()
 						tokens := *theme.Light()
-						tokens.MutedForeground = ui.RGB(255, 0, 255)
+						tokens.MutedForeground = s.RGB(255, 0, 255)
 						c.SetTheme(tokens.Theme())
-						host.BeginFrame()
-						defer host.EndFrame()
-						row := ui.Column(c).Padding(12).Font(style.font).FontSize(12)
+
+						row := ui.Column().Style(s.Padding(12), s.Font(style.font), s.FontSize(12))
 						if rtl {
 							row.Direction(ui.RightToLeft)
 						}
@@ -98,18 +101,18 @@ func TestSelectArrowHasFixedVectorPixelsAcrossTriggers(t *testing.T) {
 							switch route {
 							case "flyout":
 								var err error
-								trigger, err = Select(c, host, "choice", &selected, props)
+								trigger, err = Select(host, "choice", selected, props)
 								if err != nil {
 									panic(err)
 								}
 							case "system":
-								trigger = control.NativeSelect(c, &selected, props)
+								trigger = control.NativeSelect(selected, props)
 							default:
-								trigger = control.Select(c, &selected, props)
+								trigger = control.Select(selected, props)
 							}
-							trigger.Width(220).FontSize(12)
+							trigger.Style(s.Width(220), s.FontSize(12))
 						})
-					}, 300, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					}, 300, 100, ui.TesterOptions{ReduceMotion: true})
 					arrow := selectArrowPixels(t, r.Image())
 					if arrow.bounds.Size() != reference.bounds.Size() || !bytes.Equal(arrow.mask, reference.mask) {
 						t.Fatalf("arrow differs from fixed16DIP native vector: ink=%v reference=%v", arrow.bounds, reference.bounds)
@@ -134,7 +137,7 @@ func TestSelectArrowHasFixedVectorPixelsAcrossTriggers(t *testing.T) {
 							t.Fatalf("decorative arrow exposed as image: %+v", node)
 						}
 					}
-					if node, ok := r.Access("Arrow choice"); !ok || node.Name != "Arrow choice" {
+					if node, ok := r.AccessNamed("Arrow choice"); !ok || node.Name != "Arrow choice" {
 						t.Fatalf("arrow changed trigger accessible name: %+v", node)
 					}
 				})
@@ -146,43 +149,43 @@ func TestSelectArrowHasFixedVectorPixelsAcrossTriggers(t *testing.T) {
 func TestSelectArrowPreservesSystemAndFlyoutSelectionRoutes(t *testing.T) {
 	for _, route := range []string{"flyout", "system", "in-window"} {
 		t.Run(route, func(t *testing.T) {
-			value := "one"
+			value := ui.NewSignal("one")
 			changes := 0
 			backend := &fakeBackend{}
 			host := NewHostWithBackend(backend)
-			r := ui.NewTesterWith(func(c *ui.Context) {
+			r := ui.NewTesterWith(func() {
+				c := ui.Current()
 				tokens := *theme.Light()
-				tokens.MutedForeground = ui.RGB(255, 0, 255)
+				tokens.MutedForeground = s.RGB(255, 0, 255)
 				c.SetTheme(tokens.Theme())
-				host.BeginFrame()
-				defer host.EndFrame()
+
 				p := control.SelectProps{Label: "Choose plan", Options: []control.Option{{Value: "one", Label: "One"}, {Value: "blocked", Label: "Unavailable", Disabled: true}, {Value: "two", Label: "Two"}}}
 				var e ui.Element
 				switch route {
 				case "flyout":
 					var err error
-					e, err = Select(c, host, "plan", &value, p)
+					e, err = Select(host, "plan", value, p)
 					if err != nil {
 						panic(err)
 					}
 				case "system":
-					e = control.NativeSelect(c, &value, p)
+					e = control.NativeSelect(value, p)
 				default:
-					e = control.Select(c, &value, p)
+					e = control.Select(value, p)
 				}
-				e.Width(220).FontSize(12)
-				if e.Changed() {
+				e.Style(s.Width(220), s.FontSize(12))
+				e.OnChange(func() {
 					changes++
-				}
-			}, 300, 130, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				})
+			}, 300, 130, ui.TesterOptions{ReduceMotion: true})
 			arrow := selectArrowPixels(t, r.Image())
-			r.ClickAt(float32(arrow.bounds.Min.X+arrow.bounds.Max.X)/2, float32(arrow.bounds.Min.Y+arrow.bounds.Max.Y)/2)
+			r.ClickAt(ui.Point{X: float32(arrow.bounds.Min.X+arrow.bounds.Max.X) / 2, Y: float32(arrow.bounds.Min.Y+arrow.bounds.Max.Y) / 2})
 			switch route {
 			case "flyout":
 				if len(backend.surfaces) != 1 || len(r.Menu()) != 0 {
 					t.Fatal("Flyout used the system-menu route")
 				}
-				child := ui.NewTesterWith(backend.surfaces[0].view, 260, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				child := ui.NewTesterWith(backend.surfaces[0].view, 260, 180, ui.TesterOptions{ReduceMotion: true})
 				child.Key(0, ui.KeyEnd)
 				child.Key(0, ui.KeyEnter)
 				r.Frame()
@@ -203,8 +206,8 @@ func TestSelectArrowPreservesSystemAndFlyoutSelectionRoutes(t *testing.T) {
 				r.Advance(time.Second)
 				r.Frame()
 			}
-			if value != "two" || changes != 1 {
-				t.Fatalf("selection/change changed: value%q changes%d", value, changes)
+			if value.Get() != "two" || changes != 1 {
+				t.Fatalf("selection/change changed: value%q changes%d", value.Get(), changes)
 			}
 			r.Frame()
 			if changes != 1 {
@@ -221,10 +224,10 @@ func TestSelectArrowIndicatorKeepsSixteenDIPBoxUnderFontAndFlexPressure(t *testi
 	}{{"monospace", 12}, {"serif", 28}} {
 		t.Run(font.family, func(t *testing.T) {
 			var actual ui.Rect
-			r := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Width(36).Height(44).AlignItems(ui.Center).Font(font.family).FontSize(font.size).LineHeight(3).Children(func() {
-					ui.Text(c, "Long label under flex pressure").Width(36).MinWidth(0).Shrink(1)
-					indicator.ChevronDown(c).TextColor(ui.RGB(255, 0, 255)).DrawOver(func(_ *ui.Painter, r ui.Rect) { actual = r })
+			r := ui.NewTester(func() {
+				ui.Row().Style(s.Width(36), s.Height(44), s.Align(s.Center), s.Font(font.family), s.FontSize(font.size), s.LineHeight(3)).Children(func() {
+					ui.Text("Long label under flex pressure").Style(s.Width(36), s.MinWidth(0), s.Shrink(1))
+					indicator.ChevronDown().Style(s.TextColor(s.RGB(255, 0, 255))).DrawOver(func(_ *ui.Painter, r ui.Rect) { actual = r })
 				})
 			}, 80, 60)
 			if actual.W != 16 || actual.H != 16 {

@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -20,9 +21,7 @@ type breadcrumbCompositionPreviewState struct {
 
 type breadcrumbCompositionDraft struct {
 	router   *ui.Router
-	selected string
-	open     bool
-	menu     desktop.MenuState
+	selected *ui.Signal[string]
 }
 
 var breadcrumbCompositionRecipes = []control.Option{
@@ -41,19 +40,18 @@ var breadcrumbCompositionRecipes = []control.Option{
 
 const breadcrumbSourceKey = "source-breadcrumb"
 
-func (p *breadcrumbCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	if p.native != native {
-		for _, draft := range p.drafts {
-			draft.open = false
-		}
+func (p *breadcrumbCompositionPreviewState) view(h *desktop.Host, native bool) {
+	readMode := p.nativeSource
+	if readMode == nil {
+		readMode = func() bool { return native }
 	}
-	p.sourceRecipePicker.view(c, h, native, breadcrumbSourceKey, "Breadcrumb compositions", "Breadcrumb configuration", "Breadcrumb language", breadcrumbCompositionRecipes,
-		func(child *ui.Context) { p.draw(child, h) }, "-crumb-menu")
+	p.sourceRecipePicker.view(h, native, breadcrumbSourceKey, "Breadcrumb compositions", "Breadcrumb configuration", "Breadcrumb language", breadcrumbCompositionRecipes,
+		func() { p.draw(h, readMode) }, "-crumb-menu")
 }
 
 func newRoutePreviewRouter(path string) *ui.Router {
 	router := ui.NewRouter(path)
-	router.Transition = ui.TransitionNone
+	router.Transition = ui.PageNone
 	return router
 }
 
@@ -70,22 +68,22 @@ func breadcrumbWords(language string) breadcrumbSourceLabels {
 	}
 }
 
-func (p *breadcrumbCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
+func (p *breadcrumbCompositionPreviewState) draw(h *desktop.Host, native func() bool) {
 	if p.drafts == nil {
 		p.drafts = make(map[string]*breadcrumbCompositionDraft)
 	}
-	d := p.drafts[p.recipe]
+	d := p.drafts[signalField(&p.recipe).Get()]
 	if d == nil {
-		d = &breadcrumbCompositionDraft{router: newRoutePreviewRouter("/breadcrumb-examples")}
-		p.drafts[p.recipe] = d
+		d = &breadcrumbCompositionDraft{router: newRoutePreviewRouter("/breadcrumb-examples"), selected: ui.NewSignal("")}
+		p.drafts[p.recipe.Get()] = d
 	}
 	words := breadcrumbWords("en")
-	if p.recipe == "rtl" {
-		words = breadcrumbWords(p.language)
+	if signalField(&p.recipe).Get() == "rtl" {
+		words = breadcrumbWords(signalField(&p.language).Get())
 	}
 	home, components := "#", "#"
-	var separator func(*ui.Context)
-	switch p.recipe {
+	var separator func()
+	switch signalField(&p.recipe).Get() {
 	case "usage", "separator", "dropdown", "rtl":
 		home, components = "/", "/components"
 	case "collapsed":
@@ -93,110 +91,120 @@ func (p *breadcrumbCompositionPreviewState) draw(c *ui.Context, h *desktop.Host)
 	case "link":
 		home, components = "#link-component", "#link-component"
 	}
-	if p.recipe == "separator" || p.recipe == "dropdown" || p.recipe == "rtl" {
+	if signalField(&p.recipe).Get() == "separator" || signalField(&p.recipe).Get() == "dropdown" || signalField(&p.recipe).Get() == "rtl" {
 		separator = breadcrumbDot
 	}
-	d.router.View(c, func(_ *ui.Route) {
-		reveal := false
-		link := func(ctx *ui.Context, key, name, url string) {
-			navigation.BreadcrumbListItem(ctx.Key(key), func(item *ui.Context) {
-				if navigation.BreadcrumbLink(item, name, url).Changed() {
-					d.selected = key
+	window := ui.Current()
+	var trail ui.Element
+	d.router.View(func(_ *ui.Route) {
+		link := func(key, name, url string) {
+
+			navigation.BreadcrumbListItem(func() {
+				navigation.BreadcrumbLink(name, url).OnChange(func() {
+					d.selected.Set(key)
 					if url == "#link-component" {
-						reveal = true
+						window.Post(func() {
+							if trail.Valid() {
+								trail.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+							}
+						})
 					}
-				}
-			})
-		}
-		trail := navigation.BreadcrumbNav(c, tr(c, "Source breadcrumb"), func(child *ui.Context) {
-			navigation.BreadcrumbList(child, func(list *ui.Context) {
-				link(list, "home", words.home, home)
-				navigation.BreadcrumbSeparator(list, separator)
-				switch p.recipe {
-				case "demo", "create-dropdown":
-					p.menu(list, h, d, words, true)
-					navigation.BreadcrumbSeparator(list, separator)
-					link(list, "components", words.components, components)
-					navigation.BreadcrumbSeparator(list, separator)
-				case "dropdown", "rtl":
-					p.menu(list, h, d, words, false)
-					navigation.BreadcrumbSeparator(list, separator)
-				default:
-					if p.recipe == "collapsed" || p.recipe == "create-link" {
-						navigation.BreadcrumbEllipsis(list.Key("collapsed"))
-						navigation.BreadcrumbSeparator(list, separator)
-					}
-					link(list, "components", words.components, components)
-					navigation.BreadcrumbSeparator(list, separator)
-				}
-				navigation.BreadcrumbListItem(list.Key("current"), func(item *ui.Context) {
-					navigation.BreadcrumbPage(item, words.current)
 				})
+			}).Key(key)
+		}
+		trail = navigation.BreadcrumbNav(tr("Source breadcrumb"), func() {
+			navigation.BreadcrumbList(func() {
+
+				link("home", words.home, home)
+				navigation.BreadcrumbSeparator(separator)
+				switch signalField(&p.recipe).Get() {
+				case "demo", "create-dropdown":
+					p.menu(h, d, words, true, native)
+					navigation.BreadcrumbSeparator(separator)
+					link("components", words.components, components)
+					navigation.BreadcrumbSeparator(separator)
+				case "dropdown", "rtl":
+					p.menu(h, d, words, false, native)
+					navigation.BreadcrumbSeparator(separator)
+				default:
+					if signalField(&p.recipe).Get() == "collapsed" || signalField(&p.recipe).Get() == "create-link" {
+						navigation.BreadcrumbEllipsis().Key("collapsed")
+						navigation.BreadcrumbSeparator(separator)
+					}
+					link("components", words.components, components)
+					navigation.BreadcrumbSeparator(separator)
+				}
+				navigation.BreadcrumbListItem(func() {
+					navigation.BreadcrumbPage(words.current)
+				}).Key("current")
 			})
-		}).FillWidth().Justify(ui.Center)
-		if reveal {
-			trail.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-		}
-		if d.selected != "" {
-			names := map[string]string{"home": words.home, "components": words.components, "docs": words.docs, "themes": words.themes, "github": words.github}
-			label := tr(c, "Selected breadcrumb: ") + names[d.selected]
-			ui.Text(c, label).Role(ui.RoleStatus).Label(label).FontSize(13)
-		}
-	}).Grow(0)
+		}).Style(s.Width(s.Fill), s.Justify(s.Center))
+		names := map[string]string{"home": words.home, "components": words.components, "docs": words.docs, "themes": words.themes, "github": words.github}
+		prefix := tr("Selected breadcrumb: ")
+		label := func() string { return prefix + names[d.selected.Get()] }
+		ui.Show(func() bool { return d.selected.Get() != "" }, func() {
+			ui.Text(label).Role(ui.RoleStatus).Label(label).Style(s.FontSize(13))
+		})
+	}).Style(s.Grow(0))
 }
 
-func breadcrumbDot(c *ui.Context) {
-	ui.Box(c).Size(14, 14).Center().Children(func() {
-		ui.Box(c).Size(3, 3).Radius(1.5).Background(theme.TokensOf(c).MutedForeground)
+func breadcrumbDot() {
+	ui.Box().Style(s.Width(14), s.Height(14), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(3), s.Height(3), s.Radius(1.5), s.Background(theme.TokensOf().MutedForeground))
 	})
 }
 
-func (p *breadcrumbCompositionPreviewState) menu(c *ui.Context, h *desktop.Host, d *breadcrumbCompositionDraft, words breadcrumbSourceLabels, iconOnly bool) {
+func (p *breadcrumbCompositionPreviewState) menu(h *desktop.Host, d *breadcrumbCompositionDraft, words breadcrumbSourceLabels, iconOnly bool, native func() bool) {
+
 	label := words.components
 	if iconOnly {
-		label = tr(c, "Toggle menu")
+		label = tr("Toggle menu")
 	}
 	items := []overlay.MenuItem{
 		{Key: "docs", Label: words.docs},
 		{Key: "themes", Label: words.themes},
 		{Key: "github", Label: words.github},
 	}
-	navigation.BreadcrumbListItem(c.Key("crumb-menu"), func(child *ui.Context) {
+	navigation.BreadcrumbListItem(func() {
+		child := ui.Current()
 		style := func(trigger ui.Element) {
 			if iconOnly {
-				control.StyleButton(child, trigger, "", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.IconSmall}).
-					Children(func() { navigation.BreadcrumbEllipsis(child) })
+				control.StyleButton(trigger, "", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.IconSmall}).
+					Children(func() { navigation.BreadcrumbEllipsis() })
 				return
 			}
-			tokens := theme.TokensOf(child)
+			tokens := theme.TokensOf()
 			caption := label
 			if tokens.Style.Normalized() == theme.StyleSera {
 				caption = cases.Upper(language.Make(child.Locale())).String(label)
 			}
-			trigger.Label(label).Gap(4).AlignItems(ui.Center).Radius(tokens.RadiusSM()).Children(func() {
-				ui.Text(child, caption).SingleLine()
-				indicator.ChevronDown(child).Size(14, 14)
+			trigger.Label(label).Style(s.Gap(4), s.Align(s.Center), s.Radius(tokens.RadiusSM())).Children(func() {
+				ui.Text(caption).Style(s.SingleLine(true))
+				indicator.ChevronDown().Style(s.Width(14), s.Height(14))
 			})
 		}
-		var selected string
-		var err error
-		if p.native {
-			selected, err = desktop.NativeMenu(child, overlay.MenuProps{Items: items}, style)
-		} else {
-			trigger := ui.ButtonBase(child)
+		choose := func(selected string) { d.selected.Set(selected) }
+		ui.DynamicOn(native, func(system bool) {
+			if system {
+				desktop.NativeMenu(overlay.MenuProps{OnChoose: choose, Items: items}, style)
+				return
+			}
+			open := ui.NewSignal(false)
+			if h == nil && desktop.HostOf() == nil {
+				overlay.InWindowDropdownMenu(open, overlay.MenuProps{OnChoose: choose, Items: items}, style)
+				return
+			}
+			trigger := ui.ButtonBase()
 			style(trigger)
 			placement := mygo.PlacementBottomStart
 			if child.Direction() == ui.RightToLeft {
 				placement = mygo.PlacementBottomEnd
 			}
-			selected, err = desktop.Menu(child, h, breadcrumbSourceKey+"-crumb-menu", trigger, &d.open, &d.menu,
-				desktop.MenuProps{Items: items, Label: label, Placement: placement})
-		}
-		if err != nil {
-			ui.Text(child, err.Error()).Role(ui.RoleAlert)
-		}
-		if selected != "" {
-			d.selected = selected
-		}
-	})
+			menu := &desktop.MenuState{}
+			if err := desktop.Menu(h, breadcrumbSourceKey+"-crumb-menu", trigger, open, menu,
+				desktop.MenuProps{OnChoose: choose, Items: items, Label: label, Placement: placement}); err != nil {
+				ui.Text(err.Error()).Role(ui.RoleAlert)
+			}
+		})
+	}).Key("crumb-menu")
 }

@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -47,18 +48,20 @@ func navigationMenuStyleOf(style theme.Style) navigationMenuStyle {
 	return s
 }
 
-func (s navigationMenuStyle) applyTrigger(c *ui.Context, trigger ui.Element, hasPanel bool) {
-	t := theme.TokensOf(c)
-	font := theme.ControlFontSize(c, s.font, 0)
+func (s navigationMenuStyle) applyTrigger(trigger ui.Element, hasPanel bool) {
+	t := theme.TokensOf()
+	font := theme.ControlFontSize(s.font, 0)
 	contentHeight := font * s.line
 	if hasPanel {
 		contentHeight = max(12, contentHeight)
 	}
 	radius := t.Radius * s.triggerRadius
-	trigger.Height(contentHeight + 2*s.triggerY).PaddingX(s.triggerX).Gap(4).Radius(radius).
-		FontSize(font).LineHeight(s.line).FontWeight(500).TextColor(t.Foreground).FocusRing(false)
-	if trigger.FocusVisible() && !trigger.IsDisabled() {
-		trigger.Shadow(0, 0, 0, s.ring, t.Ring.Alpha(s.ringAlpha)).
-			DrawOver(func(p *ui.Painter, r ui.Rect) { p.Stroke(r, t.Ring, radius, 1) })
-	}
+	trigger.Style(mygostyle.Height(contentHeight+2*s.triggerY), mygostyle.Padding(0, s.triggerX, 0, s.triggerX), mygostyle.Gap(4), mygostyle.Radius(radius), mygostyle.FontSize(font), mygostyle.LineHeight(s.line), mygostyle.FontWeight(500), mygostyle.TextColor(t.Foreground)).FocusRing(false)
+	trigger.Style(mygostyle.FocusVisible(mygostyle.Shadow(mygostyle.BoxShadow{Spread: s.ring, Color: t.Ring.Alpha(s.ringAlpha)})))
+	trigger.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if trigger.FocusVisible() && !p.Disabled() {
+			p.Border(r, t.Ring, 1, radius)
+		}
+	})
+
 }

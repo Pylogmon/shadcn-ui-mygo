@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -18,109 +19,95 @@ import (
 func main() {
 	var host *desktop.Host
 	var appearance theme.Controller
-	var menuOpen, popoverOpen, nativePopoverOpen bool
+	menuOpen, popoverOpen, nativePopoverOpen := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
 	var state desktop.MenuState
-	name := "Sofia Davis"
-	lastName := name
-	var nameRevision uint64
-	date := time.Date(2026, time.November, 9, 0, 0, 0, 0, time.Local)
-	var dates display.DateRange
+	name := ui.NewSignal("Sofia Davis")
+	date := ui.NewSignal(time.Date(2026, time.November, 9, 0, 0, 0, 0, time.Local))
+	dates := ui.NewSignal(display.DateRange{})
 	items := []overlay.MenuItem{
 		{Key: "profile", Label: "Profile"},
 		{Key: "export", Label: "Export", Children: []overlay.MenuItem{{Key: "go", Label: "Go source"}, {Key: "json", Label: "Preset JSON"}}},
 		{Separator: true},
 		{Key: "remove", Label: "Remove", Destructive: true},
 	}
-	view := func(c *ui.Context) {
-		appearance.Apply(c)
-		if host != nil {
-			host.BeginFrame()
-			defer host.EndFrame()
-		}
-		ui.Column(c).Fill().Padding(24).Gap(16).Background(c.Theme().Background).Children(func() {
-			display.Typography(c, "One design. Two menu styles.", display.H3)
-			display.Typography(c, "Menu uses a shadcn Flyout. NativeMenu uses the operating system.", display.Muted)
-			control.NativeSelect(c, &name, control.SelectProps{Label: "NativeSelect", Options: []control.Option{{Value: "Sofia Davis", Label: "Sofia Davis"}, {Value: "Jackson Lee", Label: "Jackson Lee"}}})
-			if name != lastName {
-				lastName = name
-				nameRevision++
-			}
-			ui.Row(c).Gap(8).FillWidth().Wrap().Children(func() {
+	view := func() {
+		appearance.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(16), s.Background(s.Palette.Background)).Children(func() {
+			display.Typography("One design. Two menu styles.", display.H3)
+			display.Typography("Menu uses a shadcn Flyout. NativeMenu uses the operating system.", display.Muted)
+			control.NativeSelect(name, control.SelectProps{Label: "NativeSelect", Options: []control.Option{{Value: "Sofia Davis", Label: "Sofia Davis"}, {Value: "Jackson Lee", Label: "Jackson Lee"}}})
+			ui.Row().Style(s.Gap(8), s.Width(s.Fill), s.Wrap(true)).Children(func() {
 				if host == nil {
 					return
 				}
-				props := desktop.DatePickerProps{Label: "DatePicker", Calendar: display.CalendarProps{DefaultMonth: date, Browse: true}}
-				_, err := desktop.DatePicker(c, host, "date", &date, props)
+				props := desktop.DatePickerProps{Label: "DatePicker", Calendar: display.CalendarProps{DefaultMonth: date.Peek(), Browse: true}}
+				_, err := desktop.DatePicker(host, "date", date, props)
 				report(err)
 				props.Label = "NativeDatePicker"
-				_, err = desktop.NativeDatePicker(c, host, "native-date", &date, props)
+				_, err = desktop.NativeDatePicker(host, "native-date", date, props)
 				report(err)
-				rangeProps := desktop.DatePickerProps{Label: "DateRangePicker", Calendar: display.CalendarProps{DefaultMonth: date, NumberOfMonths: 2, Browse: true}}
-				_, err = desktop.DateRangePicker(c, host, "dates", &dates, rangeProps)
+				rangeProps := desktop.DatePickerProps{Label: "DateRangePicker", Calendar: display.CalendarProps{DefaultMonth: date.Peek(), NumberOfMonths: 2, Browse: true}}
+				_, err = desktop.DateRangePicker(host, "dates", dates, rangeProps)
 				report(err)
 				rangeProps.Label = "NativeDateRangePicker"
-				_, err = desktop.NativeDateRangePicker(c, host, "native-dates", &dates, rangeProps)
+				_, err = desktop.NativeDateRangePicker(host, "native-dates", dates, rangeProps)
 				report(err)
 			})
-			ui.Row(c).Gap(8).FillWidth().Wrap().Children(func() {
-				tip := control.Button(c, "Tooltip", control.ButtonProps{Variant: control.Outline})
+			ui.Row().Style(s.Gap(8), s.Width(s.Fill), s.Wrap(true)).Children(func() {
+				tip := control.Button("Tooltip", control.ButtonProps{Variant: control.Outline})
 				if host != nil {
-					report(desktop.Tooltip(c, host, "tip", tip, "Shadcn tooltip outside the parent.", desktop.TooltipProps{}))
+					report(desktop.Tooltip(host, "tip", tip, "Shadcn tooltip outside the parent.", desktop.TooltipProps{}))
 				}
-				tip = control.Button(c, "NativeTooltip", control.ButtonProps{Variant: control.Outline})
+				tip = control.Button("NativeTooltip", control.ButtonProps{Variant: control.Outline})
 				if host != nil {
-					report(desktop.NativeTooltip(c, host, "native-tip", tip, "Platform-themed tooltip.", desktop.TooltipProps{}))
+					report(desktop.NativeTooltip(host, "native-tip", tip, "Platform-themed tooltip.", desktop.TooltipProps{}))
 				}
-				card := control.Button(c, "HoverCard", control.ButtonProps{Variant: control.Outline})
+				card := control.Button("HoverCard", control.ButtonProps{Variant: control.Outline})
 				if host != nil {
-					report(desktop.HoverCard(c, host, "hover", card, desktop.HoverCardProps{Label: "Author", Width: 280, Revision: nameRevision}, func(child *ui.Context) {
-						ui.Text(child, "Sofia Davis").FontSize(18).FontWeight(600)
-						control.Input(child, &name, control.InputProps{Label: "Name"})
+					report(desktop.HoverCard(host, "hover", card, desktop.HoverCardProps{Label: "Author", Width: 280}, func() {
+						ui.Text(name).Style(s.FontSize(18), s.FontWeight(600))
+						control.Input(name, control.InputProps{Label: "Name"})
 					}))
 				}
-				card = control.Button(c, "NativeHoverCard", control.ButtonProps{Variant: control.Outline})
+				card = control.Button("NativeHoverCard", control.ButtonProps{Variant: control.Outline})
 				if host != nil {
-					report(desktop.NativeHoverCard(c, host, "native-hover", card, desktop.HoverCardProps{Label: "Native author", Width: 280, Revision: nameRevision}, func(child *ui.Context) {
-						ui.Text(child, "Sofia Davis").FontWeight(600)
-						ui.TextInput(child, &name).Label("Name")
+					report(desktop.NativeHoverCard(host, "native-hover", card, desktop.HoverCardProps{Label: "Native author", Width: 280}, func() {
+						ui.Text(name).Style(s.FontWeight(600))
+						ui.TextInput(name).Label("Name")
 					}))
 				}
 			})
-			ui.Box(c).Grow(1)
-			ui.Row(c).FillWidth().Gap(8).Wrap().Justify(ui.End).Children(func() {
-				anchor := control.Button(c, "Menu", control.ButtonProps{Variant: control.Outline})
+			ui.Box().Style(s.Grow(1))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Justify(s.End)).Children(func() {
+				anchor := control.Button("Menu", control.ButtonProps{Variant: control.Outline})
 				if host != nil {
-					_, err := desktop.Menu(c, host, "menu", anchor, &menuOpen, &state, desktop.MenuProps{Items: items, Width: 240, Label: "Project actions"})
+					err := desktop.Menu(host, "menu", anchor, menuOpen, &state, desktop.MenuProps{Items: items, Width: 240, Label: "Project actions"})
 					if err != nil {
 						log.Print(err)
 					}
 				}
-				if _, err := desktop.NativeMenu(c, overlay.MenuProps{Items: items}, func(b ui.Element) {
-					control.StyleButton(c, b, "NativeMenu", control.ButtonProps{Variant: control.Outline})
-				}); err != nil {
-					log.Print(err)
-				}
-				anchor = control.Button(c, "Popover", control.ButtonProps{})
+				desktop.NativeMenu(overlay.MenuProps{Items: items}, func(b ui.Element) {
+					control.StyleButton(b, "NativeMenu", control.ButtonProps{Variant: control.Outline})
+				})
+				anchor = control.Button("Popover", control.ButtonProps{})
 				if host != nil {
-					err := desktop.Popover(c, host, "popover", anchor, &popoverOpen, desktop.PopoverProps{Width: 320, Height: 220, Label: "Shadcn popover", Revision: nameRevision}, func(child *ui.Context) {
-						ui.Text(child, "Shadcn popover").FontSize(18).FontWeight(600)
-						control.Input(child, &name, control.InputProps{Label: "Name"})
-						if control.Button(child, "Done", control.ButtonProps{}).Clicked() {
-							popoverOpen = false
-						}
+					err := desktop.Popover(host, "popover", anchor, popoverOpen, desktop.PopoverProps{Width: 320, Height: 220, Label: "Shadcn popover"}, func() {
+						ui.Text("Shadcn popover").Style(s.FontSize(18), s.FontWeight(600))
+						control.Input(name, control.InputProps{Label: "Name"})
+						control.Button("Done", control.ButtonProps{}).OnClick(func() { popoverOpen.Set(false) })
 					})
 					if err != nil {
 						log.Print(err)
 					}
 				}
-				anchor = control.Button(c, "NativePopover", control.ButtonProps{Variant: control.Outline})
+				anchor = control.Button("NativePopover", control.ButtonProps{Variant: control.Outline})
 				if host != nil {
-					err := desktop.NativePopover(c, host, "native-popover", anchor, &nativePopoverOpen, desktop.PopoverProps{Width: 300, Height: 200, Label: "Native popover", Revision: nameRevision}, func(child *ui.Context) {
-						ui.Text(child, "Native popover").FontWeight(600)
-						ui.TextInput(child, &name).Label("Name")
-						if ui.Button(child, "Done").Clicked() {
-							nativePopoverOpen = false
-						}
+					err := desktop.NativePopover(host, "native-popover", anchor, nativePopoverOpen, desktop.PopoverProps{Width: 300, Height: 200, Label: "Native popover"}, func() {
+						ui.Text("Native popover").Style(s.FontWeight(600))
+						ui.TextInput(name).Label("Name")
+						ui.Button("Done").OnClick(func() {
+							nativePopoverOpen.Set(false)
+						})
 					})
 					if err != nil {
 						log.Print(err)

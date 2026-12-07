@@ -18,9 +18,12 @@ import (
 // There is no global current theme: every Context and Themed subtree keeps its
 // own identity. Weak keys and cleanup avoid retaining finished windows/themes.
 type themeMetadata struct {
-	tokens Tokens
-	menu   MenuSnapshot
-	fonts  FontRoles
+	tokens     Tokens
+	menu       MenuSnapshot
+	fonts      FontRoles
+	readFonts  func() FontRoles
+	readTokens func() *Tokens
+	readMenus  func() MenuSnapshot
 }
 
 var metadata sync.Map // map[weak.Pointer[ui.Theme]]themeMetadata
@@ -49,8 +52,12 @@ func remember(native *ui.Theme, tokens *Tokens) {
 
 // TokensOf returns a copy of the tokens of the innermost theme. Changing the
 // result never changes another widget. Use Scope or Controller to apply edits.
-func TokensOf(c *ui.Context) *Tokens {
-	if native := c.Theme(); native != nil {
+func TokensOf() *Tokens {
+	return tokensForTheme(ui.Current().Theme())
+}
+
+func tokensForTheme(native *ui.Theme) *Tokens {
+	if native != nil {
 		if value, ok := metadata.Load(weak.Make(native)); ok {
 			t := value.(themeMetadata).tokens
 			return &t
@@ -64,23 +71,115 @@ func TokensOf(c *ui.Context) *Tokens {
 
 // Scope builds a container with its own complete semantic tokens. Overlays
 // opened within its children inherit the same theme through MyGo.
-func Scope(c *ui.Context, t *Tokens) ui.Element { return ui.Themed(c, menuTheme(c, t, nil)) }
+func Scope(t *Tokens) ui.Element { return ui.Themed(menuTheme(t, nil)) }
+
+// ScopeFrom follows a token snapshot supplied by the caller's signals.
+func ScopeFrom(read func() *Tokens) ui.Element {
+	return menuScopeFrom(read, nil)
+}
+
+// MenuScopeFrom follows a live palette and menu appearance.
+func MenuScopeFrom(read func() *Tokens, options func() MenuOptions) ui.Element {
+	return menuScopeFrom(read, options)
+}
+
+// MenuFontScopeFrom updates the palette, menu appearance and font roles
+// together while keeping the scope's children mounted.
+func MenuFontScopeFrom(read func() *Tokens, options func() MenuOptions, fonts func() FontRoles) ui.Element {
+	return liveThemeScope(read, options, fonts)
+}
+
+func menuScopeFrom(read func() *Tokens, options func() MenuOptions) ui.Element {
+	return liveThemeScope(read, options, fontRolesSource())
+}
+
+func liveThemeScope(read func() *Tokens, options func() MenuOptions, fonts func() FontRoles) ui.Element {
+	menus := MenuOf()
+	inherited := MenuSource()
+	current := ui.NewMemo(func() Tokens { return *read() })
+	tokens := func() *Tokens {
+		value := current.Get()
+		return &value
+	}
+	type scopedMenus struct {
+		tokens Tokens
+		menu   MenuSnapshot
+	}
+	snapshot := ui.NewMemo(func() scopedMenus {
+		var liveOptions []MenuOptions
+		if options != nil {
+			liveOptions = []MenuOptions{options()}
+		}
+		base := menus
+		if inherited != nil {
+			base = inherited()
+		}
+		root, menu := menuSnapshotFrom(tokens(), base, liveOptions)
+		if fonts != nil {
+			menu.Fonts = fonts().Normalized()
+		}
+		return scopedMenus{root, menu}
+	})
+	readMenus := func() MenuSnapshot { return snapshot.Get().menu }
+	return ui.Themed(func() *ui.Theme {
+		return ThemeWithMenusFrom(func() *Tokens {
+			value := snapshot.Get().tokens
+			return &value
+		}, readMenus)
+	})
+}
+
+// TokensSource returns the innermost live token binding, when supplied by a scope.
+func TokensSource() func() *Tokens {
+	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
+		return value.(themeMetadata).readTokens
+	}
+	return nil
+}
+
+// TokensReader captures the active tokens for use in retained style bindings.
+func TokensReader() func() *Tokens {
+	if read := TokensSource(); read != nil {
+		return read
+	}
+	initial := TokensOf()
+	return func() *Tokens { return initial }
+}
+
+// ThemeWithMenusFrom creates a native theme for a window whose semantic tokens
+// and menu appearance are supplied by live bindings. Descendant styles can
+// capture the same readers as they are mounted.
+func ThemeWithMenusFrom(tokens func() *Tokens, menus func() MenuSnapshot) *ui.Theme {
+	native := tokens().ThemeWithMenus(menus())
+	key := weak.Make(native)
+	value, _ := metadata.Load(key)
+	m := value.(themeMetadata)
+	m.readTokens, m.readMenus = tokens, menus
+	m.readFonts = func() FontRoles { return menus().Fonts }
+	metadata.Store(key, m)
+	return native
+}
 
 // MenuScope configures Create menu appearance and its matching inverted palette
 // while retaining the ordinary theme for controls outside menu surfaces.
-func MenuScope(c *ui.Context, t *Tokens, menus MenuOptions) ui.Element {
-	return ui.Themed(c, menuTheme(c, t, []MenuOptions{menus}))
+func MenuScope(t *Tokens, menus MenuOptions) ui.Element {
+	return ui.Themed(menuTheme(t, []MenuOptions{menus}))
 }
 
-// Apply installs Neutral, following the appearance supplied by MyGo for this
-// frame. Call at the start of the view. Existing complete scoped themes stay.
-func Apply(c *ui.Context) {
-	if native := c.Theme(); native != nil {
-		if _, ok := metadata.Load(weak.Make(native)); ok {
-			return
-		}
+// Apply installs the default shadcn palette for the window's appearance.
+// Call it when mounting the window view.
+func Apply() {
+	c := ui.Current()
+	if _, ok := metadata.Load(weak.Make(c.Theme())); ok {
+		return
 	}
-	c.SetTheme(TokensOf(c).Theme())
+	(&Controller{}).Apply()
+}
+
+// ReducesMotion reports the active theme's application-level preference.
+func ReducesMotion(c *ui.Context) bool {
+	value, ok := metadata.Load(weak.Make(c.Theme()))
+	return ok && value.(themeMetadata).tokens.ReduceMotion
 }
 
 type Mode string
@@ -91,9 +190,9 @@ const (
 	DarkMode  Mode = "dark"
 )
 
-// Controller is application-owned state. Its zero value follows the desktop.
-// Apply belongs at the beginning of each frame, before any theme override.
-// Public fields may be changed by controls on the UI thread.
+// Controller is the application's theme configuration. Its zero value
+// follows the desktop. Use BindController for configuration changes while a
+// window is open.
 type Controller struct {
 	Mode        Mode        `json:"mode"`
 	Preset      string      `json:"preset"`
@@ -108,12 +207,7 @@ type Controller struct {
 	ReduceMotion   bool     `json:"reduceMotion,omitempty"`
 	// Fonts nil inherits the caller's native roles. Non-nil is an explicit
 	// copied configuration; mutations at the same pointer refresh the theme.
-	Fonts          *FontRoles `json:"fonts,omitempty"`
-	last           Tokens
-	lastFonts      FontRoles
-	lastMenuColor  MenuColor
-	lastMenuAccent MenuAccent
-	native         *ui.Theme
+	Fonts *FontRoles `json:"fonts,omitempty"`
 }
 
 func (s *Controller) Resolve(systemDark bool) *Tokens {
@@ -126,6 +220,7 @@ func (s *Controller) Resolve(systemDark bool) *Tokens {
 	}
 	t := Preset(s.Preset, dark)
 	t.Style, t.ButtonStyle = s.Style, s.ButtonStyle
+	t.ReduceMotion = s.ReduceMotion
 	if s.Radius > 0 {
 		t.Radius = s.Radius
 	}
@@ -138,40 +233,78 @@ func (s *Controller) Resolve(systemDark bool) *Tokens {
 	return t
 }
 
-func (s *Controller) Apply(c *ui.Context) {
-	dark := false
-	if c.Theme() != nil {
-		dark = c.Theme().Dark
-	}
-	t := s.Resolve(dark)
-	fonts := FontsOf(c)
-	if s.Fonts != nil {
-		fonts = s.Fonts.Normalized()
-	}
-	p := c.Preferences()
-	applyPreferences(t, p)
-	if s.native == nil || s.last != *t || s.lastFonts != fonts || s.lastMenuColor != s.MenuColor || s.lastMenuAccent != s.MenuAccent {
-		s.lastMenuColor, s.lastMenuAccent = s.MenuColor, s.MenuAccent
-		s.last = *t
-		s.lastFonts = fonts
-		darkController := *s
-		darkController.Mode = DarkMode
-		darkTokens := darkController.Resolve(true)
-		applyPreferences(darkTokens, p)
-		s.native = menuTheme(c, t, []MenuOptions{{Color: s.MenuColor, Accent: s.MenuAccent, InvertedTokens: darkTokens}})
-		s.native.Font = fonts.Body
-		m := MenuOf(c)
-		if value, ok := metadata.Load(weak.Make(s.native)); ok {
-			m = value.(themeMetadata).menu
+// Apply installs this configuration for the mounted view and follows
+// desktop appearance and accessibility preferences.
+func (s *Controller) Apply() {
+	value := *s
+	bindController(func() Controller { return value })
+}
+
+// BindController installs a configuration that can be updated by the app's
+// handlers. Replace the value in the signal when changing the theme.
+func BindController(settings *ui.Signal[Controller]) {
+	bindController(settings.Get)
+}
+
+func bindController(read func() Controller) {
+	c := ui.Current()
+	fonts := FontsOf()
+	readFonts := func() FontRoles {
+		if roles := read().Fonts; roles != nil {
+			return roles.Normalized()
 		}
-		m.Fonts = fonts
-		m.textScale = TextScale(c)
-		metadata.Store(weak.Make(s.native), themeMetadata{tokens: *t, menu: m, fonts: fonts})
+		return fonts
 	}
-	c.SetTheme(s.native)
-	if s.ReduceMotion {
-		c.DisableAnimations()
+	type configuration struct {
+		controller  Controller
+		fonts       FontRoles
+		preferences ui.Preferences
 	}
+	ui.Watch(func() configuration {
+		options := read()
+		roles := fonts
+		if options.Fonts != nil {
+			roles = options.Fonts.Normalized()
+		}
+		options.Fonts = nil
+		return configuration{options, roles, c.Preferences()}
+	}, func(next, _ configuration) {
+		light := next.controller.nativeTheme(false, next.fonts, next.preferences)
+		dark := next.controller.nativeTheme(true, next.fonts, next.preferences)
+		for _, native := range []*ui.Theme{light, dark} {
+			key := weak.Make(native)
+			value, _ := metadata.Load(key)
+			m := value.(themeMetadata)
+			m.readFonts = readFonts
+			metadata.Store(key, m)
+		}
+		c.SetThemes(light, dark)
+		if next.controller.ReduceMotion {
+			c.DisableAnimations()
+		}
+	})
+}
+
+func (s Controller) nativeTheme(systemDark bool, fonts FontRoles, p ui.Preferences) *ui.Theme {
+	tokens := s.Resolve(systemDark)
+	applyPreferences(tokens, p)
+	dark := s
+	dark.Mode = DarkMode
+	inverted := dark.Resolve(true)
+	applyPreferences(inverted, p)
+	current := MenuSnapshot{Color: MenuDefault, Accent: MenuSubtle, Fonts: fonts}
+	native := menuThemeFrom(tokens, current, []MenuOptions{{
+		Color: s.MenuColor, Accent: s.MenuAccent, InvertedTokens: inverted,
+	}})
+	key := weak.Make(native)
+	value, _ := metadata.Load(key)
+	data := value.(themeMetadata)
+	data.menu.textScale = 1
+	if positiveFontSize(p.TextScale) {
+		data.menu.textScale = p.TextScale
+	}
+	metadata.Store(key, data)
+	return native
 }
 
 func applyPreferences(t *Tokens, p ui.Preferences) {

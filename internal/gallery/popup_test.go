@@ -16,16 +16,16 @@ type creatorPopupBackend struct {
 }
 type creatorPopupSurface struct {
 	spec     desktop.Spec
-	view     func(*ui.Context)
+	view     func()
 	tester   *ui.Tester
 	closed   func()
 	didClose bool
 }
 
-func (b *creatorPopupBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
+func (b *creatorPopupBackend) Open(spec desktop.Spec, view func(), closed func()) (desktop.Surface, error) {
 	s := &creatorPopupSurface{spec: spec, view: view, closed: closed}
 	b.surfaces = append(b.surfaces, s)
-	s.tester = ui.NewTester(view, max(1, spec.Width), max(1, spec.Height))
+	s.tester = ui.NewTester(view, float32(max(1, spec.Width)), float32(max(1, spec.Height)))
 	return s, nil
 }
 func (b *creatorPopupBackend) InvalidateParent()   { b.invalidates++ }
@@ -48,7 +48,7 @@ func TestCreatorSecondaryDateAndHoverPopupsUseDesktopHost(t *testing.T) {
 			s := New()
 			s.Config.NativeMenus = native
 			s.Page = "display"
-			s.Date = time.Date(2026, time.November, 9, 0, 0, 0, 0, time.UTC)
+			signalField(&s.Date).Set(time.Date(2026, time.November, 9, 0, 0, 0, 0, time.UTC))
 			b := &creatorPopupBackend{}
 			s.Popovers = desktop.NewHostWithBackend(b)
 			r := ui.NewTester(s.View, 1280, 900)
@@ -68,19 +68,19 @@ func TestCreatorSecondaryDateAndHoverPopupsUseDesktopHost(t *testing.T) {
 			popup.tester.Key(0, ui.KeyRight)
 			popup.tester.Key(0, ui.KeyEnter)
 			r.Frame()
-			if s.Date.Day() != 10 {
+			if signalField(&s.Date).Peek().Day() != 10 {
 				t.Fatalf("child choice not reflected in Gallery: %v", s.Date)
 			}
 			if s.Popovers.IsOpen("preview-project-date") {
 				t.Fatal("date popup did not close")
 			}
-			s.Page = "overlays"
+			s.selectPreview("overlays")
 			r.Frame()
 			trigger, ok := r.Find("Hover for a tip")
 			if !ok {
 				t.Fatal("tooltip trigger missing")
 			}
-			r.Move(trigger.X+trigger.W/2, trigger.Y+trigger.H/2)
+			r.MoveTo(ui.Point{X: trigger.X + trigger.W/2, Y: trigger.Y + trigger.H/2})
 			if len(b.surfaces) != 2 {
 				t.Fatalf("tooltip surfaces=%d", len(b.surfaces))
 			}
@@ -91,7 +91,7 @@ func TestCreatorSecondaryDateAndHoverPopupsUseDesktopHost(t *testing.T) {
 			if !tip.tester.HasText("Small details make a difference.") {
 				t.Fatal("tooltip did not render in child window")
 			}
-			tip.tester.SetSize(tip.spec.MaxWidth, 100)
+			tip.tester.Resize(float32(tip.spec.MaxWidth), 100)
 			// Find returns visual bounds, including the flyout's entry scale.
 			tip.tester.Advance(200 * time.Millisecond)
 			if !tip.tester.HasText("Search components") {
@@ -104,13 +104,13 @@ func TestCreatorSecondaryDateAndHoverPopupsUseDesktopHost(t *testing.T) {
 			}
 			r.Key(ui.Cmd, ui.KeyK)
 			r.Frame()
-			if !s.Command {
+			if !signalField(&s.Command).Peek() {
 				t.Fatal("tooltip advertised a shortcut without an application action")
 			}
 			if _, ok := r.AccessByRole(ui.RoleComboBox, "Search commands"); !ok {
 				t.Fatal("advertised search shortcut did not open the real command input")
 			}
-			s.Page = "overview"
+			s.selectPreview("overview")
 			r.Frame()
 			if s.Popovers.IsPresent("preview-tooltip") {
 				t.Fatal("hidden preview kept detached tooltip")
@@ -131,7 +131,7 @@ func TestCreatorHoverCardRefreshesSharedValueAcrossStylesAndClosesOnNavigation(t
 			if !ok {
 				t.Fatal("author trigger missing")
 			}
-			parent.Move(anchor.X+anchor.W/2, anchor.Y+anchor.H/2)
+			parent.MoveTo(ui.Point{X: anchor.X + anchor.W/2, Y: anchor.Y + anchor.H/2})
 			parent.Advance(701 * time.Millisecond)
 			if len(b.surfaces) != 1 {
 				t.Fatalf("hover surfaces=%d", len(b.surfaces))
@@ -161,17 +161,18 @@ func TestCreatorHoverCardRefreshesSharedValueAcrossStylesAndClosesOnNavigation(t
 				if popup.tester.HasText("SD") == mode {
 					t.Fatalf("native=%v did not refresh the matching content", mode)
 				}
-				s.Marketing = !s.Marketing
+				signalField(&s.Marketing).Set(!signalField(&s.Marketing).Peek())
 				parent.Frame()
+				popup.tester.Frame()
 				checkbox, ok := popup.tester.AccessByRole(ui.RoleCheckBox, "Follow project updates")
-				if !ok || checkbox.Checked != s.Marketing {
+				if !ok || checkbox.Checked != signalField(&s.Marketing).Peek() {
 					t.Fatalf("native=%v child retained old shared value: %+v", mode, checkbox)
 				}
 				if parent.HasText("Follow project updates") {
 					t.Fatal("hover content leaked into the parent tree")
 				}
 			}
-			s.Page = "overview"
+			s.selectPreview("overview")
 			parent.Frame()
 			if s.Popovers.IsPresent("preview-author") || !popup.didClose {
 				t.Fatal("leaving the page retained the detached hover window")
@@ -203,16 +204,17 @@ func TestCreatorPopoverRefreshesSharedValueAcrossStylesAndClosesOnNavigation(t *
 				if popup.spec.SystemPopover != mode || !s.Popovers.IsOpen("preview-popover") {
 					t.Fatalf("native=%v did not use the matching open container", mode)
 				}
-				s.Name = fmt.Sprintf("External name %d", i)
+				signalField(&s.Name).Set(fmt.Sprintf("External name %d", i))
 				parent.Frame()
+				popup.tester.Frame()
 				input, ok := popup.tester.AccessByRole(ui.RoleTextField, "Layer name")
-				if !ok || input.Value != s.Name {
+				if !ok || input.Value != signalField(&s.Name).Peek() {
 					t.Fatalf("native=%v child retained old name: %+v", mode, input)
 				}
 			}
-			s.Page = "overview"
+			s.selectPreview("overview")
 			parent.Frame()
-			if s.Popover || s.Popovers.IsPresent("preview-popover") {
+			if signalField(&s.Popover).Peek() || s.Popovers.IsPresent("preview-popover") {
 				t.Fatal("leaving the page retained the controlled popover")
 			}
 			for _, popup := range b.surfaces {
@@ -253,6 +255,7 @@ func TestCreatorInspectorUsesIndependentShadcnAndSystemSurfaces(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Frame()
+		popup.tester.Frame()
 		color := s.Config.Tokens(false).Primary
 		label := fmt.Sprintf("#%02x%02x%02x", color.R, color.G, color.B)
 		if !popup.tester.HasText(label) {
@@ -266,7 +269,7 @@ func TestCreatorInspectorUsesIndependentShadcnAndSystemSurfaces(t *testing.T) {
 		}
 		s.Popovers.CloseAll()
 		r.Frame()
-		if s.tokenOpen || !popup.didClose {
+		if signalField(&s.tokenOpen).Peek() || !popup.didClose {
 			t.Fatal("closing popup did not synchronize controlled state")
 		}
 	}
@@ -295,7 +298,7 @@ func TestCreatorFlyoutThemeChoiceChangesLivePreviewAndDismisses(t *testing.T) {
 	if !ok {
 		t.Fatal("theme selector missing")
 	}
-	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	r.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	if len(b.surfaces) != 1 || b.surfaces[0].spec.SystemPopover {
 		t.Fatal("theme choice did not use a shadcn Flyout")
 	}
@@ -334,7 +337,7 @@ func TestCreatorMenuStyleSwitchesBetweenFlyoutAndSystemAdapters(t *testing.T) {
 	if !ok {
 		t.Fatal("menu style selector missing")
 	}
-	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	r.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	if len(b.surfaces) != 1 {
 		t.Fatalf("style list did not open Flyout: %d", len(b.surfaces))
 	}
@@ -349,7 +352,7 @@ func TestCreatorMenuStyleSwitchesBetweenFlyoutAndSystemAdapters(t *testing.T) {
 	if !ok {
 		t.Fatal("native Theme selector missing")
 	}
-	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	r.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	if len(r.Menu()) == 0 || len(b.surfaces) != 1 {
 		t.Fatal("system choice did not use OS menu route")
 	}

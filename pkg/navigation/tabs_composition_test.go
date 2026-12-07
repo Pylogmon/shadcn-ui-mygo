@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
@@ -13,7 +14,7 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func tabsAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func tabsAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	a, ok := r.AccessByRole(role, label)
 	if !ok {
@@ -22,34 +23,34 @@ func tabsAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.Acces
 	return a
 }
 func TestTabsCompositionHeaderControlsExternalPanelAndNativeAX(t *testing.T) {
-	value, query, draft := "home", "", "kept"
+	value, query, draft := ui.NewSignal("home"), ui.NewSignal(""), ui.NewSignal("kept")
 	clicks, changes := 0, 0
-	var trigger, panel ui.Handle
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			nav.TabsRoot(c, &value, nav.TabsRootProps{Label: "Workspace", OnValueChange: func(string) { changes++ }}, func(c *ui.Context) {
-				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-					nav.TabsList(c, nav.TabsListProps{}, func(c *ui.Context) {
-						nav.TabsTrigger(c, "home", nav.TabsTriggerProps{Label: "Home"}).Bind(&trigger)
-						nav.TabsTrigger(c, "settings", nav.TabsTriggerProps{Label: "Settings"})
+	var trigger, panel ui.Element
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			nav.TabsRoot(value, nav.TabsRootProps{Label: "Workspace", OnValueChange: func(string) { changes++ }}, func() {
+				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					nav.TabsList(nav.TabsListProps{}, func() {
+						nav.TabsTrigger("home", nav.TabsTriggerProps{Label: "Home"}).Ref(&trigger)
+						nav.TabsTrigger("settings", nav.TabsTriggerProps{Label: "Settings"})
 					})
-					control.Input(c, &query, control.InputProps{Label: "Header search"}).Width(140)
-					if control.Button(c, "Header action", control.ButtonProps{Variant: control.Outline}).Clicked() {
+					control.Input(query, control.InputProps{Label: "Header search"}).Style(s.Width(140))
+					control.Button("Header action", control.ButtonProps{Variant: control.Outline}).OnClick(func() {
 						clicks++
-					}
+					})
 				})
-				ui.Box(c).FillWidth().Height(100).Padding(12).Border(1, theme.TokensOf(c).Border).Role(ui.RoleGroup).Label("External panel").Children(func() {
-					nav.TabsContent(c, "home", nav.TabsContentProps{}, func(c *ui.Context) { control.Input(c, &draft, control.InputProps{Label: "Home draft"}) }).Bind(&panel)
-					nav.TabsContent(c, "settings", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Settings panel") })
+				ui.Box().Style(s.Width(s.Fill), s.Height(100), s.Padding(12), s.BorderWidth(1), s.BorderColor(theme.TokensOf().Border)).Role(ui.RoleGroup).Label("External panel").Children(func() {
+					nav.TabsContent("home", nav.TabsContentProps{}, func() { control.Input(draft, control.InputProps{Label: "Home draft"}) }).Ref(&panel)
+					nav.TabsContent("settings", nav.TabsContentProps{}, func() { ui.Text("Settings panel") })
 				})
-			}).FillWidth()
+			}).Style(s.Width(s.Fill))
 		})
-	}, 700, 280, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 700, 280, ui.TesterOptions{ReduceMotion: true})
 	list := tabsAccess(t, r, ui.RoleTabList, "Workspace")
 	external := tabsAccess(t, r, ui.RoleGroup, "External panel")
 	search := tabsAccess(t, r, ui.RoleTextField, "Header search")
-	if external.Bounds.Y < list.Bounds.Y+list.Bounds.H || search.Bounds.Y >= list.Bounds.Y+list.Bounds.H || trigger == (ui.Handle{}) || panel == (ui.Handle{}) {
+	if external.Bounds.Y < list.Bounds.Y+list.Bounds.H || search.Bounds.Y >= list.Bounds.Y+list.Bounds.H || trigger == (ui.Element{}) || panel == (ui.Element{}) {
 		t.Fatal("slots did not produce independent real layout/handles")
 	}
 	tab := tabsAccess(t, r, ui.RoleTab, "Home")
@@ -60,15 +61,15 @@ func TestTabsCompositionHeaderControlsExternalPanelAndNativeAX(t *testing.T) {
 	r.Click("Header search")
 	r.Type("query")
 	r.Key(0, ui.KeyLeft)
-	if query != "query" || value != "home" || !r.Focused("Header search") {
+	if query.Get() != "query" || value.Get() != "home" || !r.Focused("Header search") {
 		t.Fatal("list captured unrelated input keys")
 	}
 	r.Click("Header action")
-	if clicks != 1 || value != "home" {
+	if clicks != 1 || value.Get() != "home" {
 		t.Fatal("header action became a tab")
 	}
 	r.Click("Settings")
-	if value != "settings" || changes != 1 || !r.HasText("Settings panel") || !r.Focused("Settings") {
+	if value.Get() != "settings" || changes != 1 || !r.HasText("Settings panel") || !r.Focused("Settings") {
 		t.Fatal("independent trigger did not activate panel")
 	}
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Home draft"); ok {
@@ -84,31 +85,35 @@ func TestTabsCompositionHeaderControlsExternalPanelAndNativeAX(t *testing.T) {
 	}
 }
 func TestTabsCompositionManualDisabledOrientationAndRTL(t *testing.T) {
-	value := "a"
+	value := ui.NewSignal("a")
 	p := nav.TabsRootProps{Manual: true, NoLoop: true}
+	vertical := ui.NewSignal(false)
 	changes := 0
 	p.OnValueChange = func(string) { changes++ }
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(20).Children(func() {
-			nav.TabsRoot(c, &value, p, func(c *ui.Context) {
-				nav.TabsList(c, nav.TabsListProps{Label: "Modes", Variant: nav.TabsLine}, func(c *ui.Context) {
-					nav.TabsTrigger(c, "a", nav.TabsTriggerProps{Label: "First"})
-					nav.TabsTrigger(c, "disabled", nav.TabsTriggerProps{Label: "Disabled", Disabled: true})
-					nav.TabsTrigger(c, "b", nav.TabsTriggerProps{Label: "Last"})
+	r := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			ui.DynamicOn(vertical.Get, func(isVertical bool) {
+				p.Vertical = isVertical
+				nav.TabsRoot(value, p, func() {
+					nav.TabsList(nav.TabsListProps{Label: "Modes", Variant: nav.TabsLine}, func() {
+						nav.TabsTrigger("a", nav.TabsTriggerProps{Label: "First"})
+						nav.TabsTrigger("disabled", nav.TabsTriggerProps{Label: "Disabled", Disabled: true})
+						nav.TabsTrigger("b", nav.TabsTriggerProps{Label: "Last"})
+					})
+					nav.TabsContent("a", nav.TabsContentProps{}, func() { ui.Text("First panel") })
+					nav.TabsContent("b", nav.TabsContentProps{}, func() { ui.Text("Last panel") })
 				})
-				nav.TabsContent(c, "a", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "First panel") })
-				nav.TabsContent(c, "b", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Last panel") })
 			})
 		})
 	}, 500, 250)
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyRight)
-	if value != "a" || !r.Focused("Last") || changes != 0 {
+	if value.Get() != "a" || !r.Focused("Last") || changes != 0 {
 		t.Fatal("manual navigation selected or failed to skip disabled")
 	}
 	r.Key(0, ui.KeySpace)
-	if value != "b" || changes != 1 {
+	if value.Get() != "b" || changes != 1 {
 		t.Fatal("Space did not activate manual tab")
 	}
 	r.Key(0, ui.KeyRight)
@@ -117,22 +122,25 @@ func TestTabsCompositionManualDisabledOrientationAndRTL(t *testing.T) {
 	}
 	r.SetDirection(ui.RightToLeft)
 	r.Key(0, ui.KeyRight)
-	if !r.Focused("First") || value != "b" {
-		t.Fatalf("RTL manual direction was not logical: value=%q first=%+v last=%+v", value, tabsAccess(t, r, ui.RoleTab, "First"), tabsAccess(t, r, ui.RoleTab, "Last"))
+	if !r.Focused("First") || value.Get() != "b" {
+		t.Fatalf("RTL manual direction was not logical: value=%q first=%+v last=%+v", value.Get(), tabsAccess(t, r, ui.RoleTab, "First"), tabsAccess(t, r, ui.RoleTab, "Last"))
 	}
-	p.Vertical = true
+	vertical.Set(true)
 	r.Frame()
+	if err := r.Focus("First"); err != nil {
+		t.Fatal(err)
+	}
 	r.Key(0, ui.KeyLeft)
 	if !r.Focused("First") {
 		t.Fatal("vertical list used horizontal key")
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
-	if value != "b" || !tabsAccess(t, r, ui.RoleTabList, "Modes").Vertical {
+	if value.Get() != "b" || !tabsAccess(t, r, ui.RoleTabList, "Modes").Vertical {
 		t.Fatal("native vertical orientation/activation lost")
 	}
 	r.Click("Disabled")
-	if value != "b" {
+	if value.Get() != "b" {
 		t.Fatal("disabled trigger activated")
 	}
 
@@ -140,21 +148,21 @@ func TestTabsCompositionManualDisabledOrientationAndRTL(t *testing.T) {
 	// disabled states apply one half-opacity layer and block native input.
 	glyph := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M0 0h16v16H0z"/></svg>`))
 	for _, legacy := range []bool{false, true} {
-		explicit, inherited := false, false
-		selected, index := "enabled", 0
-		pixels := ui.NewTester(func(c *ui.Context) {
+		explicit, inherited := ui.NewSignal(false), ui.NewSignal(false)
+		selected, index := ui.NewSignal("enabled"), ui.NewSignal(0)
+		pixels := ui.NewTester(func() {
 			tokens := theme.Preset("blue", false)
-			tokens.Background, tokens.Muted = ui.RGB(0, 0, 0), ui.RGB(0, 0, 0)
-			tokens.Foreground, tokens.MutedForeground = ui.RGB(255, 255, 255), ui.RGB(255, 255, 255)
-			theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
-				ui.Column(c).Disabled(inherited).Children(func() {
+			tokens.Background, tokens.Muted = s.RGB(0, 0, 0), s.RGB(0, 0, 0)
+			tokens.Foreground, tokens.MutedForeground = s.RGB(255, 255, 255), s.RGB(255, 255, 255)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+				ui.Column().Disabled(inherited).Children(func() {
 					if legacy {
-						nav.Tabs(c, &index, nav.TabsProps{Items: []nav.TabItem{{Label: "Enabled", Icon: glyph}, {Label: "Pixel disabled", Icon: glyph, Disabled: explicit}}}, nil)
+						nav.Tabs(index, nav.TabsProps{Items: []nav.TabItem{{Label: "Enabled", Icon: glyph}, {Label: "Pixel disabled", Icon: glyph, DisabledSource: explicit.Get}}}, nil)
 					} else {
-						nav.TabsRoot(c, &selected, nav.TabsRootProps{}, func(c *ui.Context) {
-							nav.TabsList(c, nav.TabsListProps{}, func(c *ui.Context) {
-								nav.TabsTrigger(c, "enabled", nav.TabsTriggerProps{Label: "Enabled", Icon: glyph})
-								nav.TabsTrigger(c, "disabled", nav.TabsTriggerProps{Label: "Pixel disabled", Icon: glyph, Disabled: explicit})
+						nav.TabsRoot(selected, nav.TabsRootProps{}, func() {
+							nav.TabsList(nav.TabsListProps{}, func() {
+								nav.TabsTrigger("enabled", nav.TabsTriggerProps{Label: "Enabled", Icon: glyph})
+								nav.TabsTrigger("disabled", nav.TabsTriggerProps{Label: "Pixel disabled", Icon: glyph, DisabledSource: explicit.Get})
 							})
 						})
 					}
@@ -166,100 +174,100 @@ func TestTabsCompositionManualDisabledOrientationAndRTL(t *testing.T) {
 			a := tabsAccess(t, pixels, ui.RoleTab, "Pixel disabled")
 			p := color.NRGBAModel.Convert(pixels.Image().At(int(a.Bounds.X+20), int(a.Bounds.Y+a.Bounds.H/2))).(color.NRGBA)
 			if p.R != want || p.G != want || p.B != want || p.A != 255 {
-				t.Fatalf("legacy=%v explicit=%v inherited=%v pixel=%v want=%d", legacy, explicit, inherited, p, want)
+				t.Fatalf("legacy=%v explicit=%v inherited=%v pixel=%v want=%d", legacy, explicit.Peek(), inherited.Peek(), p, want)
 			}
 		}
 		check(153)
-		explicit = true
+		explicit.Set(true)
 		pixels.Frame()
 		check(77)
-		explicit, inherited = false, true
+		explicit.Set(false)
+		inherited.Set(true)
 		pixels.Frame()
 		check(77)
-		explicit = true
+		explicit.Set(true)
 		pixels.Frame()
 		check(77)
 		a := tabsAccess(t, pixels, ui.RoleTab, "Pixel disabled")
 		if !a.Disabled {
 			t.Fatal("ancestor disabled failed to reach the actual tab")
 		}
-		pixels.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		pixels.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		pixels.Key(0, ui.KeyEnter)
-		if selected != "enabled" || index != 0 {
+		if selected.Get() != "enabled" || index.Get() != 0 {
 			t.Fatal("ancestor disabled tab accepted input")
 		}
 	}
 }
 func TestTabsCompositionNestedSiblingScopesAndPanelBeforeList(t *testing.T) {
-	outer, inner, sibling := "a", "x", "one"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(20).Gap(20).Children(func() {
-			nav.TabsRoot(c, &outer, nav.TabsRootProps{Key: "outer"}, func(c *ui.Context) {
-				nav.TabsContent(c, "a", nav.TabsContentProps{}, func(c *ui.Context) {
-					nav.TabsRoot(c, &inner, nav.TabsRootProps{Key: "inner"}, func(c *ui.Context) {
-						nav.TabsList(c, nav.TabsListProps{}, func(c *ui.Context) {
-							nav.TabsTrigger(c, "x", nav.TabsTriggerProps{Label: "Inner X"})
-							nav.TabsTrigger(c, "y", nav.TabsTriggerProps{Label: "Inner Y"})
+	outer, inner, sibling := ui.NewSignal("a"), ui.NewSignal("x"), ui.NewSignal("one")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(20), s.Gap(20)).Children(func() {
+			nav.TabsRoot(outer, nav.TabsRootProps{Key: "outer"}, func() {
+				nav.TabsContent("a", nav.TabsContentProps{}, func() {
+					nav.TabsRoot(inner, nav.TabsRootProps{Key: "inner"}, func() {
+						nav.TabsList(nav.TabsListProps{}, func() {
+							nav.TabsTrigger("x", nav.TabsTriggerProps{Label: "Inner X"})
+							nav.TabsTrigger("y", nav.TabsTriggerProps{Label: "Inner Y"})
 						})
-						nav.TabsContent(c, "x", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Inner X panel") })
-						nav.TabsContent(c, "y", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Inner Y panel") })
+						nav.TabsContent("x", nav.TabsContentProps{}, func() { ui.Text("Inner X panel") })
+						nav.TabsContent("y", nav.TabsContentProps{}, func() { ui.Text("Inner Y panel") })
 					})
 				})
-				nav.TabsList(c, nav.TabsListProps{}, func(c *ui.Context) {
-					nav.TabsTrigger(c, "a", nav.TabsTriggerProps{Label: "Outer A"})
-					nav.TabsTrigger(c, "b", nav.TabsTriggerProps{Label: "Outer B"})
+				nav.TabsList(nav.TabsListProps{}, func() {
+					nav.TabsTrigger("a", nav.TabsTriggerProps{Label: "Outer A"})
+					nav.TabsTrigger("b", nav.TabsTriggerProps{Label: "Outer B"})
 				})
-				nav.TabsContent(c, "b", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Outer B panel") })
+				nav.TabsContent("b", nav.TabsContentProps{}, func() { ui.Text("Outer B panel") })
 			})
-			nav.TabsRoot(c, &sibling, nav.TabsRootProps{Key: "sibling"}, func(c *ui.Context) {
-				nav.TabsList(c, nav.TabsListProps{}, func(c *ui.Context) {
-					nav.TabsTrigger(c, "one", nav.TabsTriggerProps{Label: "Sibling One"})
-					nav.TabsTrigger(c, "two", nav.TabsTriggerProps{Label: "Sibling Two"})
+			nav.TabsRoot(sibling, nav.TabsRootProps{Key: "sibling"}, func() {
+				nav.TabsList(nav.TabsListProps{}, func() {
+					nav.TabsTrigger("one", nav.TabsTriggerProps{Label: "Sibling One"})
+					nav.TabsTrigger("two", nav.TabsTriggerProps{Label: "Sibling Two"})
 				})
-				nav.TabsContent(c, "one", nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Sibling panel") })
+				nav.TabsContent("one", nav.TabsContentProps{}, func() { ui.Text("Sibling panel") })
 			})
 		})
-	}, 620, 460, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 620, 460, ui.TesterOptions{ReduceMotion: true})
 	if !slices.Equal(tabsAccess(t, r, ui.RoleTab, "Outer A").Controls, []string{"Outer A"}) {
 		t.Fatal("panel before list was not linked")
 	}
 	r.Click("Inner Y")
-	if outer != "a" || inner != "y" || sibling != "one" || !r.HasText("Inner Y panel") {
+	if outer.Get() != "a" || inner.Get() != "y" || sibling.Get() != "one" || !r.HasText("Inner Y panel") {
 		t.Fatal("nested scope selected another root")
 	}
 	r.Click("Sibling Two")
 	r.Click("Outer B")
-	if inner != "y" || sibling != "two" || !r.HasText("Outer B panel") {
+	if inner.Get() != "y" || sibling.Get() != "two" || !r.HasText("Outer B panel") {
 		t.Fatal("scope restoration lost sibling or outer state")
 	}
 }
 
 func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
-	value := "draft"
-	var editor ui.Handle
+	value := ui.NewSignal("draft")
+	var editor *ui.TextInputElement
 	var draftMounts, settingsMounts, defaultBuilds int
-	var draft, selection string
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		nav.TabsRoot(c, &value, nav.TabsRootProps{}, func(c *ui.Context) {
-			nav.TabsContent(c, "draft", nav.TabsContentProps{Label: "Draft panel", KeepMounted: true}, func(c *ui.Context) {
-				input := control.Input(c, &draft, control.InputProps{Label: "Draft editor"}).Bind(&editor)
-				ui.Local(input, "mount", func() struct{} { draftMounts++; return struct{}{} })
-				start, end := input.TextSelection()
-				selection = string([]rune(draft)[start:end])
+	draft := ui.NewSignal("")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		nav.TabsRoot(value, nav.TabsRootProps{}, func() {
+			nav.TabsContent("draft", nav.TabsContentProps{Label: "Draft panel", KeepMounted: true}, func() {
+				editor = ui.TextInputBase(draft)
+				editor.Label("Draft editor").Style(s.Width(s.Fill), s.Height(30))
+				draftMounts++
 			})
-			settings := nav.TabsContent(c, "settings", nav.TabsContentProps{Label: "Settings panel", KeepMounted: true}, func(c *ui.Context) {
-				ui.Button(c, "Settings action")
-			}).Height(140)
-			ui.Local(settings, "mount", func() struct{} { settingsMounts++; return struct{}{} })
-			nav.TabsContent(c, "preview", nav.TabsContentProps{}, func(c *ui.Context) { defaultBuilds++ })
-			nav.TabsList(c, nav.TabsListProps{Label: "Workspace"}, func(c *ui.Context) {
-				nav.TabsTrigger(c, "draft", nav.TabsTriggerProps{Label: "Draft"})
-				nav.TabsTrigger(c, "settings", nav.TabsTriggerProps{Label: "Settings"})
+			nav.TabsContent("settings", nav.TabsContentProps{Label: "Settings panel", KeepMounted: true}, func() {
+				ui.Button("Settings action")
+			}).Style(s.Height(140))
+			settingsMounts++
+			nav.TabsContent("preview", nav.TabsContentProps{}, func() { defaultBuilds++ })
+			nav.TabsList(nav.TabsListProps{Label: "Workspace"}, func() {
+				nav.TabsTrigger("draft", nav.TabsTriggerProps{Label: "Draft"})
+				nav.TabsTrigger("settings", nav.TabsTriggerProps{Label: "Settings"})
 			})
 		})
-	}, 500, 250, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 500, 250, ui.TesterOptions{ReduceMotion: true})
 	if draftMounts != 1 || settingsMounts != 1 || defaultBuilds != 0 {
 		t.Fatalf("initial builders: draft=%d settings=%d default=%d", draftMounts, settingsMounts, defaultBuilds)
 	}
@@ -267,7 +275,7 @@ func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
 		t.Fatal("inactive settings panel remained exposed")
 	}
 	for _, node := range r.AccessAll() {
-		if node.Role == ui.RoleTabPanel && node.Name != "Draft" {
+		if node.Role == ui.RoleTabPanel && node.Name != "Draft panel" {
 			t.Fatalf("inactive panel remained in the accessibility tree: %+v", node)
 		}
 	}
@@ -279,10 +287,10 @@ func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
 	}
 	r.Type("draft")
 	r.Key(ui.Shift, ui.KeyLeft)
-	value = "settings"
+	value.Set("settings")
 	r.Frame()
 	settingsTab := tabsAccess(t, r, ui.RoleTab, "Settings")
-	if !tabsAccess(t, r, ui.RoleTabPanel, "Settings").Focused || !slices.Equal(settingsTab.Controls, []string{"Settings"}) {
+	if !tabsAccess(t, r, ui.RoleTabPanel, "Settings panel").Focused || !slices.Equal(settingsTab.Controls, []string{"Settings panel"}) {
 		t.Fatal("controlled selection did not move focus and the tab relation to the visible panel")
 	}
 	if _, visible := r.AccessByRole(ui.RoleTextField, "Draft editor"); visible {
@@ -296,60 +304,62 @@ func TestTabsCompositionKeepMountedRetainsNativeEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	draftTab := tabsAccess(t, r, ui.RoleTab, "Draft")
-	if !draftTab.Focused || !slices.Equal(draftTab.Controls, []string{"Draft"}) {
+	if !draftTab.Focused || !slices.Equal(draftTab.Controls, []string{"Draft panel"}) {
 		t.Fatal("pointer activation did not restore the draft panel and keep focus on the clicked tab")
 	}
 	editor.Focus()
 	r.Frame()
-	if !r.Focused("Draft editor") || draft != "draft" || selection != "t" || draftMounts != 1 || settingsMounts != 1 {
-		t.Fatalf("retained draft=%q selection=%q, draft mounts=%d settings mounts=%d", draft, selection, draftMounts, settingsMounts)
+	start, end := editor.TextSelection()
+	selection := string([]rune(draft.Peek())[start:end])
+	if !r.Focused("Draft editor") || draft.Get() != "draft" || selection != "t" || draftMounts != 1 || settingsMounts != 1 {
+		t.Fatalf("retained draft=%q selection=%q, draft mounts=%d settings mounts=%d", draft.Get(), selection, draftMounts, settingsMounts)
 	}
 	r.Key(ui.Cmd, ui.KeyZ)
-	if draft != "" {
-		t.Fatalf("editor lost its undo history on switching tabs: %q", draft)
+	if draft.Get() != "" {
+		t.Fatalf("editor lost its undo history on switching tabs: %q", draft.Get())
 	}
 }
 
 func TestTabsCompositionIconLabelReorderAndIndicator(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		t.Run(map[bool]string{false: "motion", true: "reduced"}[reduced], func(t *testing.T) {
-			value := "home"
+			value := ui.NewSignal("home")
 			order := []string{"home", "search"}
 			labels := map[string]string{"home": "Home icon", "search": "Search icon"}
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Padding(20).Children(func() {
-					nav.TabsRoot(c, &value, nav.TabsRootProps{}, func(c *ui.Context) {
-						nav.TabsList(c, nav.TabsListProps{Variant: nav.TabsLine}, func(c *ui.Context) {
+			r := ui.NewTesterWith(func() {
+				theme.Apply()
+				ui.Column().Style(s.Padding(20)).Children(func() {
+					nav.TabsRoot(value, nav.TabsRootProps{}, func() {
+						nav.TabsList(nav.TabsListProps{Variant: nav.TabsLine}, func() {
 							for _, v := range order {
 								icon := outlined.Home()
 								if v == "search" {
 									icon = outlined.Search()
 								}
-								nav.TabsTrigger(c, v, nav.TabsTriggerProps{Label: labels[v], Icon: icon, HideLabel: true})
+								nav.TabsTrigger(v, nav.TabsTriggerProps{Label: labels[v], Icon: icon, HideLabel: true})
 							}
 						})
-						nav.TabsContent(c, value, nav.TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Icon content") })
+						nav.TabsContent(value.Get(), nav.TabsContentProps{}, func() { ui.Text("Icon content") })
 					})
 				})
-			}, 450, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+			}, 450, 200, ui.TesterOptions{ReduceMotion: reduced})
 			if tabsAccess(t, r, ui.RoleTab, "Home icon").Bounds.W > 42 || tabsAccess(t, r, ui.RoleTab, "Search icon").Bounds.W > 42 {
 				t.Fatalf("HideLabel painted its accessible label: %v", r.Texts())
 			}
 			r.Click("Search icon")
-			if value != "search" || !tabsAccess(t, r, ui.RoleTab, "Search icon").Selected {
+			if value.Get() != "search" || !tabsAccess(t, r, ui.RoleTab, "Search icon").Selected {
 				t.Fatal("icon-only trigger had no usable native name")
 			}
-			if !reduced && !r.FramePending() {
+			if !reduced && !r.FrameRequested() {
 				t.Fatal("composed indicator did not animate")
 			}
 			r.Advance(400 * time.Millisecond)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("composed indicator did not settle")
 			}
 			slices.Reverse(order)
 			r.Frame()
-			if !r.Focused("Search icon") || value != "search" {
+			if !r.Focused("Search icon") || value.Get() != "search" {
 				t.Fatal("keyed reorder lost focused semantic trigger")
 			}
 		})

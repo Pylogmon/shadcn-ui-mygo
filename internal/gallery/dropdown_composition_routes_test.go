@@ -19,7 +19,7 @@ func TestCreatorDropdownCompositionSearchActionAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
@@ -27,8 +27,8 @@ func TestCreatorDropdownCompositionSearchActionAndPageReturn(t *testing.T) {
 	if !r.HasText("Command palette") || !r.HasText("Popover compositions") {
 		t.Fatal("source Dropdown menus displaced the existing Overlays examples")
 	}
-	a := revealPreviewPart(t, r, "Overlays", ui.RoleMenuButton, "Open")
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	a := revealCompositionControl(t, r, "Overlays", "Dropdown Menu compositions", ui.RoleMenuButton, "Open")
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	if err := r.ChooseMenuItem("Profile"); err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +38,8 @@ func TestCreatorDropdownCompositionSearchActionAndPageReturn(t *testing.T) {
 	}
 	navigate("Item", "content")
 	navigate("DropdownMenu", "overlays")
-	if s.dropdownCompositions.recipe != "demo" || s.dropdownCompositions.action != "Local dropdown action: Profile" || s.contentPinned {
+	if signalField(&s.dropdownCompositions.recipe).Peek() != "demo" || s.dropdownCompositions.action != "Local dropdown action: Profile" || signalField(&s.contentPinned).Peek() {
 		t.Fatal("Dropdown page return lost its configuration or changed the original file model")
 	}
-	revealPreviewPart(t, r, "Overlays", ui.RoleMenuButton, "Open")
+	revealCompositionControl(t, r, "Overlays", "Dropdown Menu compositions", ui.RoleMenuButton, "Open")
 }

@@ -20,14 +20,14 @@ func TestCreatorFieldCompositionSearchEditingAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		a := revealPreviewPart(t, r, "Forms & controls", role, label)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	navigate("FieldComposition", "controls")
@@ -38,9 +38,14 @@ func TestCreatorFieldCompositionSearchEditingAndPageReturn(t *testing.T) {
 		t.Fatal("the actual composed Field editor/action did not save its application draft")
 	}
 	navigate("CardSpacing", "overview")
-	s.Config.Style = theme.StyleLyra
+	preset := s.Config
+	preset.Style = theme.StyleLyra
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
+	r.Frame()
 	navigate("FieldSet", "controls")
-	if s.fieldCompositions.recipe != "responsive" || s.fieldCompositions.profileSaved != "Native field draft" || s.Name != "Sofia Davis" {
+	if signalField(&s.fieldCompositions.recipe).Peek() != "responsive" || s.fieldCompositions.profileSaved != "Native field draft" || signalField(&s.Name).Peek() != "Sofia Davis" {
 		t.Fatal("Field page return lost its source model or changed the original profile")
 	}
 	if revealPreviewPart(t, r, "Forms & controls", ui.RoleTextField, "Name *").Value != "Native field draft" {

@@ -16,8 +16,8 @@ func main() {
 	}
 	s := newPreview()
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "MyGo 组件预览", Content: ui.View(func(c *ui.Context) {
-			s.view(c, name)
+		mygo.NewWindow(mygo.WindowOptions{Title: "MyGo 组件预览", Content: ui.View(func() {
+			s.view(name)
 		})})
 	})
 	if err := mygo.App.Run(); err != nil {

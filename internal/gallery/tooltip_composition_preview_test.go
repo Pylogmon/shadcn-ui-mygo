@@ -10,7 +10,7 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func hoverSourceTooltip(t *testing.T, r *ui.Tester, backend *sourcePopupBackend, role ui.Role, label, description string) *sourcePopupSurface {
+func hoverSourceTooltip(t *testing.T, r *ui.Tester, backend *sourcePopupBackend, role ui.AccessRole, label, description string) *sourcePopupSurface {
 	t.Helper()
 	trigger := routeCompositionAccess(t, r, role, label)
 	if trigger.Description != description {
@@ -18,7 +18,7 @@ func hoverSourceTooltip(t *testing.T, r *ui.Tester, backend *sourcePopupBackend,
 	}
 	before := len(backend.surfaces)
 	b := trigger.Bounds
-	r.Move(b.X+b.W/2, b.Y+b.H/2)
+	r.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	if len(backend.surfaces) != before+1 {
 		t.Fatalf("%q did not open a tooltip", label)
 	}
@@ -34,15 +34,14 @@ func TestCreatorTooltipDocsAndCreateConfigurations(t *testing.T) {
 	var p tooltipCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		p.view(c, host, true)
-	}, 520, 440, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		p.view(host, true)
+	}, 520, 440, ui.TesterOptions{ReduceMotion: true})
 	for _, recipe := range []struct {
 		configuration, trigger, description, content string
-		role                                         ui.Role
+		role                                         ui.AccessRole
 	}{
 		{"Tooltip demo (docs)", "Hover", "Add to library", "Add to library", ui.RoleButton},
 		{"Tooltip usage (docs)", "Hover", "Add to library", "Add to library", ui.RoleButton},
@@ -76,7 +75,7 @@ func TestCreatorTooltipDocsAndCreateConfigurations(t *testing.T) {
 				t.Fatalf("the source hash link left its preview: %v", r.OpenedURLs())
 			}
 		}
-		r.Move(510, 430)
+		r.MoveTo(ui.Point{X: 510, Y: 430})
 		if !surface.didClose {
 			t.Fatalf("%q tooltip stayed visible after its pointer left", recipe.configuration)
 		}
@@ -86,7 +85,7 @@ func TestCreatorTooltipDocsAndCreateConfigurations(t *testing.T) {
 	anchor := routeCompositionAccess(t, r, ui.RoleButton, "Track both axes").Bounds
 	before := len(backend.surfaces)
 	x, y := anchor.X+5, anchor.Y+7
-	r.Move(x, y)
+	r.MoveTo(ui.Point{X: x, Y: y})
 	if got, want := surface.spec.Anchor, (ui.Rect{X: x, Y: y}); got != want || len(backend.surfaces) != before {
 		t.Fatalf("the Gallery cursor recipe did not move its existing surface: got %+v, want %+v", got, want)
 	}
@@ -94,12 +93,12 @@ func TestCreatorTooltipDocsAndCreateConfigurations(t *testing.T) {
 	chooseRouteComposition(t, r, "Tooltip configuration", "Application-controlled tooltip")
 	clickRouteComposition(t, r, ui.RoleButton, "Show hint")
 	r.Advance(500 * time.Millisecond)
-	if !p.hintOpen || !host.IsOpen("source-tooltip-controlled") || !r.Focused("Hide hint") {
+	if !signalField(&p.hintOpen).Peek() || !host.IsOpen("source-tooltip-controlled") || !r.Focused("Hide hint") {
 		t.Fatal("the application button did not keep a pointer-transparent hint visible")
 	}
 	routeCompositionAccess(t, backend.surfaces[len(backend.surfaces)-1].tester, ui.RoleTooltip, "This hint can be opened from the application.")
 	r.Key(0, ui.KeyEscape)
-	if p.hintOpen || host.IsPresent("source-tooltip-controlled") || !r.Focused("Show hint") {
+	if signalField(&p.hintOpen).Peek() || host.IsPresent("source-tooltip-controlled") || !r.Focused("Show hint") {
 		t.Fatal("Escape did not update the application button while keeping its focus")
 	}
 }
@@ -108,12 +107,11 @@ func TestCreatorTooltipSourcePhysicalAndLogicalSides(t *testing.T) {
 	var p tooltipCompositionPreviewState
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		p.view(c, host, true)
-	}, 244, 445, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		p.view(host, true)
+	}, 244, 445, ui.TesterOptions{ReduceMotion: true})
 	chooseRouteComposition(t, r, "Tooltip configuration", "Tooltip Sides (docs)")
 	if _, ok := r.AccessByRole(ui.RoleButton, "Inline Start"); ok {
 		t.Fatal("the docs physical-sides configuration added a logical trigger")
@@ -147,7 +145,7 @@ func TestCreatorTooltipSourcePhysicalAndLogicalSides(t *testing.T) {
 			if surface.spec.Placement != placement {
 				t.Fatalf("%q requested %s, want %s", sample.words.labels[i], surface.spec.Placement, placement)
 			}
-			r.Move(238, 435)
+			r.MoveTo(ui.Point{X: 238, Y: 435})
 		}
 		if sample.lang == "العربية" {
 			popupCompositionSnapshot(t, r, "tooltip-arabic-narrow")
@@ -157,18 +155,15 @@ func TestCreatorTooltipSourcePhysicalAndLogicalSides(t *testing.T) {
 
 func TestCreatorStyledTooltipKeyboardAndLongContent(t *testing.T) {
 	var p tooltipCompositionPreviewState
-	p.recipe = "keyboard"
+	signalField(&p.recipe).Set("keyboard")
 	backend := &sourcePopupBackend{}
 	host := desktop.NewHostWithBackend(backend)
-	show := true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		host.BeginFrame()
-		defer host.EndFrame()
-		if show {
-			p.view(c, host, false)
-		}
-	}, 320, 380, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	show := ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+
+		ui.Show(show, func() { p.view(host, false) })
+	}, 320, 380, ui.TesterOptions{ReduceMotion: true})
 	r.Key(0, ui.KeyTab)
 	r.Key(0, ui.KeyTab)
 	if len(backend.surfaces) != 1 || !r.Focused("Save changes") {
@@ -177,7 +172,7 @@ func TestCreatorStyledTooltipKeyboardAndLongContent(t *testing.T) {
 	s := backend.surfaces[0]
 	// The test backend uses the requested fallback size. The native backend
 	// measures fitted content, including the keycap and arrow gutter.
-	s.tester.SetSize(160, 46)
+	s.tester.Resize(160, 46)
 	key, found := s.tester.Find("S")
 	if !found || key.H != 20 || s.spec.Focusable || !s.spec.FitContent || s.spec.MaxWidth != 334 {
 		t.Fatalf("styled keycap semantics or layout: %+v", key)
@@ -188,16 +183,16 @@ func TestCreatorStyledTooltipKeyboardAndLongContent(t *testing.T) {
 	if !r.Focused("Save changes") || !s.didClose || len(backend.surfaces) != 1 {
 		t.Fatal("Escape closed the tooltip without keeping parent focus and suppression")
 	}
-	p.recipe = "create-long"
+	signalField(&p.recipe).Set("create-long")
 	r.Frame()
 	s = hoverSourceTooltip(t, r, backend, ui.RoleButton, "Show Tooltip", tooltipLongDescription)
-	s.tester.SetSize(334, 100)
+	s.tester.Resize(334, 100)
 	long := routeCompositionAccess(t, s.tester, ui.RoleTooltip, tooltipLongDescription).Bounds
 	if long.W > 334 || long.H < 52 {
 		t.Fatalf("long tooltip did not fit multiple lines within its width: %v", long)
 	}
 	popupCompositionSnapshot(t, s.tester, "tooltip-styled-long")
-	show = false
+	show.Set(false)
 	r.Frame()
 	if !s.didClose || host.IsPresent("source-tooltip-create-long") {
 		t.Fatal("unmount did not clear the long tooltip")

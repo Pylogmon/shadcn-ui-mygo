@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -29,9 +30,9 @@ const sourceAvatarMenuKey = "source-avatar-menu"
 
 type avatarCompositionPreviewState struct {
 	sourceRecipePicker
-	menu            controlCompoundMenu
-	accountAction   string
-	inviteRequested bool
+	menuMount       uint64
+	accountAction   *ui.Signal[string]
+	inviteRequested *ui.Signal[bool]
 }
 
 var avatarCompositionRecipes = []control.Option{
@@ -55,133 +56,128 @@ var avatarCompositionRecipes = []control.Option{
 	{Value: "create-empty", Label: "Create: Avatar in Empty"},
 }
 
-func (p *avatarCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	if p.native != native {
-		p.menu = controlCompoundMenu{}
-	}
-	p.sourceRecipePicker.view(c, h, native, "source-avatar", "Avatar compositions", "Avatar configuration", "Avatar language", avatarCompositionRecipes, func(child *ui.Context) {
-		if p.recipe == "dropdown" {
-			p.dropdown(child, h)
-			return
-		}
-		if p.menu.open {
-			if h != nil {
-				h.Close(sourceAvatarMenuKey)
-			}
-			p.menu = controlCompoundMenu{}
-		}
-		p.draw(child)
-	}, sourceAvatarMenuKey)
-}
-
-func (p *avatarCompositionPreviewState) draw(c *ui.Context) {
-	shadcn := display.AvatarProps{Image: cardMeetingImages[0], Label: "@shadcn", Fallback: "CN"}
-	pranathi := display.AvatarProps{Image: avatarPranathi, Label: "@pranathip", Fallback: "PP"}
-	green := avatarOnlineBadge(c)
-	grayShadcn := shadcn
-	grayShadcn.Image = statusGrayAvatars[0]
-	switch p.recipe {
-	case "demo", "rtl":
-		gap := float32(24)
-		if width, _ := c.Size(); width >= 768 {
-			gap = 48
-		}
-		ui.Row(c).FillWidth().Wrap().Gap(gap).AlignItems(ui.Center).Children(func() {
-			display.Avatar(c, grayShadcn)
-			display.Avatar(c, display.AvatarProps{Image: cardMeetingImages[2], Label: "@evilrabbit", Fallback: "ER", Badge: &green})
-			language := ""
-			if p.recipe == "rtl" {
-				language = p.language
-			}
-			avatarSourceGroup(c, display.AvatarDefault, true, 3, false, language)
-		})
-	case "usage":
-		display.Avatar(c, shadcn)
-	case "basic":
-		display.Avatar(c, grayShadcn)
-	case "badge":
-		shadcn.Badge = &green
-		display.Avatar(c, shadcn)
-	case "badge-icon":
-		pranathi.Image = avatarPranathiGray
-		pranathi.Badge = &display.AvatarBadgeProps{Label: tr(c, "New member"), Icon: outlined.Add()}
-		display.Avatar(c, pranathi)
-	case "group", "group-count", "group-icon":
-		more := 0
-		if p.recipe == "group-count" {
-			more = 3
-		}
-		avatarSourceGroup(c, display.AvatarDefault, true, more, p.recipe == "group-icon", "")
-	case "size":
-		avatarSourceSizeRow(c, grayShadcn)
-	case "create-size", "create-badge", "create-badge-icon":
-		photo := shadcn
-		if p.recipe == "create-badge" {
-			photo = display.AvatarProps{Image: avatarJorge, Label: "@jorgezreik", Fallback: "JZ", Badge: &display.AvatarBadgeProps{Label: tr(c, "Online")}}
-		} else if p.recipe == "create-badge-icon" {
-			photo = pranathi
-			photo.Badge = &display.AvatarBadgeProps{Label: tr(c, "New member"), Icon: outlined.Add()}
-		}
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			avatarSourceSizeRow(c, photo)
-			photo.Image, photo.Label = nil, trf(c, "Initials %s", photo.Fallback)
-			if p.recipe == "create-badge-icon" {
-				photo.Badge = &display.AvatarBadgeProps{Label: tr(c, "Verified"), Icon: avatarCheck}
-			}
-			avatarSourceSizeRow(c, photo)
-		})
-	case "create-group", "create-count", "create-icon":
-		more, icon := 0, p.recipe == "create-icon"
-		if p.recipe == "create-count" {
-			more = 3
-		}
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			for _, scale := range avatarSourceScales {
-				avatarSourceGroup(c.Key(scale), scale, icon && scale == display.AvatarLarge, more, icon, "")
-			}
-		})
-	case "create-empty":
-		p.empty(c)
-	}
-}
-
-func avatarOnlineBadge(c *ui.Context) display.AvatarBadgeProps {
-	shade := 600
-	if theme.TokensOf(c).Dark {
-		shade = 800
-	}
-	color, _ := theme.Palette("green", shade)
-	return display.AvatarBadgeProps{Label: tr(c, "Online"), Color: &color}
-}
-
-func avatarSourceSizeRow(c *ui.Context, photo display.AvatarProps) {
-	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-		for _, scale := range avatarSourceScales {
-			photo.Scale = scale
-			display.Avatar(c.Key(scale), photo)
+func (p *avatarCompositionPreviewState) view(h *desktop.Host, native bool) {
+	p.sourceRecipePicker.view(h, native, "source-avatar", "Avatar compositions", "Avatar configuration", "Avatar language", avatarCompositionRecipes, func() {
+		if p.recipe.Peek() == "dropdown" {
+			p.dropdown(h)
+		} else {
+			p.draw()
 		}
 	})
 }
 
-func avatarSourceGroup(c *ui.Context, scale display.AvatarSize, gray bool, more int, icon bool, language string) {
+func (p *avatarCompositionPreviewState) draw() {
+	c := ui.Current()
+	shadcn := display.AvatarProps{Image: cardMeetingImages[0], Label: "@shadcn", Fallback: "CN"}
+	pranathi := display.AvatarProps{Image: avatarPranathi, Label: "@pranathip", Fallback: "PP"}
+	green := avatarOnlineBadge()
+	grayShadcn := shadcn
+	grayShadcn.Image = statusGrayAvatars[0]
+	switch signalField(&p.recipe).Get() {
+	case "demo", "rtl":
+		gap := func() float32 {
+			if c.Size().Get().Width >= 768 {
+				return 48
+			}
+			return 24
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(gap), s.Align(s.Center)).Children(func() {
+			display.Avatar(grayShadcn)
+			display.Avatar(display.AvatarProps{Image: cardMeetingImages[2], Label: "@evilrabbit", Fallback: "ER", Badge: &green})
+			language := ""
+			if signalField(&p.recipe).Get() == "rtl" {
+				language = signalField(&p.language).Get()
+			}
+			avatarSourceGroup(display.AvatarDefault, true, 3, false, language)
+		})
+	case "usage":
+		display.Avatar(shadcn)
+	case "basic":
+		display.Avatar(grayShadcn)
+	case "badge":
+		shadcn.Badge = &green
+		display.Avatar(shadcn)
+	case "badge-icon":
+		pranathi.Image = avatarPranathiGray
+		pranathi.Badge = &display.AvatarBadgeProps{Label: tr("New member"), Icon: outlined.Add()}
+		display.Avatar(pranathi)
+	case "group", "group-count", "group-icon":
+		more := 0
+		if signalField(&p.recipe).Get() == "group-count" {
+			more = 3
+		}
+		avatarSourceGroup(display.AvatarDefault, true, more, signalField(&p.recipe).Get() == "group-icon", "")
+	case "size":
+		avatarSourceSizeRow(grayShadcn)
+	case "create-size", "create-badge", "create-badge-icon":
+		photo := shadcn
+		if signalField(&p.recipe).Get() == "create-badge" {
+			photo = display.AvatarProps{Image: avatarJorge, Label: "@jorgezreik", Fallback: "JZ", Badge: &display.AvatarBadgeProps{Label: tr("Online")}}
+		} else if signalField(&p.recipe).Get() == "create-badge-icon" {
+			photo = pranathi
+			photo.Badge = &display.AvatarBadgeProps{Label: tr("New member"), Icon: outlined.Add()}
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			avatarSourceSizeRow(photo)
+			photo.Image, photo.Label = nil, trf("Initials %s", photo.Fallback)
+			if signalField(&p.recipe).Get() == "create-badge-icon" {
+				photo.Badge = &display.AvatarBadgeProps{Label: tr("Verified"), Icon: avatarCheck}
+			}
+			avatarSourceSizeRow(photo)
+		})
+	case "create-group", "create-count", "create-icon":
+		more, icon := 0, signalField(&p.recipe).Get() == "create-icon"
+		if signalField(&p.recipe).Get() == "create-count" {
+			more = 3
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			for _, scale := range avatarSourceScales {
+				avatarSourceGroup(scale, icon && scale == display.AvatarLarge, more, icon, "")
+			}
+		})
+	case "create-empty":
+		p.empty()
+	}
+}
+
+func avatarOnlineBadge() display.AvatarBadgeProps {
+	shade := 600
+	if theme.TokensOf().Dark {
+		shade = 800
+	}
+	color, _ := theme.Palette("green", shade)
+	return display.AvatarBadgeProps{Label: tr("Online"), Color: &color}
+}
+
+func avatarSourceSizeRow(photo display.AvatarProps) {
+
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+		for _, scale := range avatarSourceScales {
+			photo.Scale = scale
+			display.Avatar(photo).Key(scale)
+		}
+	})
+}
+
+func avatarSourceGroup(scale display.AvatarSize, gray bool, more int, icon bool, language string) {
 	items := cardMeetingParticipants()
 	if gray {
 		for i := range items {
 			items[i].Image = statusGrayAvatars[i]
 		}
 	}
-	p := display.AvatarGroupProps{Label: tr(c, "Avatar group"), Scale: scale, Items: items, Total: len(items) + more,
-		CountLabel: func(n int) string { return trf(c, "%d more people", n) },
+	p := display.AvatarGroupProps{Label: tr("Avatar group"), Scale: scale, Items: items, Total: len(items) + more,
+		CountLabel: func(n int) string { return trf("%d more people", n) },
 	}
 	if icon {
 		p.Total = len(items) + 1
 		p.CountIcon = outlined.Add()
-		p.CountLabel = func(int) string { return tr(c, "More people") }
+		p.CountLabel = func(int) string { return tr("More people") }
 	}
 	if language == "ar" {
 		p.Label = "مجموعة الصور الشخصية"
 		p.CountLabel = func(int) string { return "٣ أشخاص آخرون" }
-		p.CountContent = func(child *ui.Context, _ int) { ui.Text(child, "+٣").AccessHidden(true) }
+		p.CountContent = func(_ int) { ui.Text("+٣").AccessHidden(true) }
 	} else if language == "he" {
 		p.Label = "קבוצת תמונות פרופיל"
 		p.CountLabel = func(n int) string { return fmt.Sprintf("עוד %d אנשים", n) }
@@ -189,50 +185,63 @@ func avatarSourceGroup(c *ui.Context, scale display.AvatarSize, gray bool, more 
 		p.Label = "Avatar group"
 		p.CountLabel = func(n int) string { return fmt.Sprintf("%d more people", n) }
 	}
-	display.AvatarGroup(c, p)
+	display.AvatarGroup(p)
 }
 
-func (p *avatarCompositionPreviewState) dropdown(c *ui.Context, h *desktop.Host) {
-	label := tr(c, "Open profile actions")
+func (p *avatarCompositionPreviewState) dropdown(h *desktop.Host) {
+	label := tr("Open profile actions")
 	items := []overlay.MenuItem{
-		{Key: "profile", Label: tr(c, "Profile")}, {Key: "billing", Label: tr(c, "Billing")}, {Key: "settings", Label: tr(c, "Settings")},
-		{Separator: true}, {Key: "logout", Label: tr(c, "Log out"), Destructive: true},
+		{Key: "profile", Label: tr("Profile")}, {Key: "billing", Label: tr("Billing")}, {Key: "settings", Label: tr("Settings")},
+		{Separator: true}, {Key: "logout", Label: tr("Log out"), Destructive: true},
 	}
-	chosen, err := p.menu.popup(c, h, p.native, sourceAvatarMenuKey, desktop.MenuProps{
-		Label: label, Items: items, Width: 128, Placement: mygo.PlacementBottomEnd, Gap: 6,
+	action := signalField(&p.accountAction)
+	var menu controlCompoundMenu
+	p.menuMount++
+	key := fmt.Sprintf("%s-%d", sourceAvatarMenuKey, p.menuMount)
+	err := menu.popup(h, p.native, key, desktop.MenuProps{
+		OnChoose: func(chosen string) { action.Set(chosen); p.popupError = "" }, Label: label, Items: items, Width: 128, Placement: mygo.PlacementBottomEnd, Gap: 6,
 	}, func(e ui.Element) {
-		control.StyleButton(c, e, "", control.ButtonProps{Variant: control.Ghost, Size: control.Icon, Label: label}).Radius(999).Children(func() {
-			display.Avatar(c, display.AvatarProps{Image: cardMeetingImages[0], Fallback: "CN", Decorative: true})
+		control.StyleButton(e, "", control.ButtonProps{Variant: control.Ghost, Size: control.Icon, Label: label}).Style(s.Radius(999)).Children(func() {
+			display.Avatar(display.AvatarProps{Image: cardMeetingImages[0], Fallback: "CN", Decorative: true})
 		})
 	})
 	if err != nil {
 		p.popupError = err.Error()
-	} else if chosen != "" {
-		p.accountAction, p.popupError = chosen, ""
 	}
-	for _, item := range items {
-		if p.accountAction != "" && item.Key == p.accountAction {
-			ui.Text(c, trf(c, "Selected account action: %s", item.Label)).FontSize(13).Role(ui.RoleStatus)
-			break
+	locale := ui.Current().Locale()
+	text := func() string {
+		key := action.Get()
+		if key != "" {
+			for _, item := range items {
+				if item.Key == key {
+					return fmt.Sprintf(messages.Format(locale, "Selected account action: %s", nil), item.Label)
+				}
+			}
 		}
+		return ""
 	}
+	ui.Show(func() bool { return action.Get() != "" }, func() {
+		ui.Text(text).Style(s.FontSize(13)).Role(ui.RoleStatus).Label(text)
+	})
 }
 
-func (p *avatarCompositionPreviewState) empty(c *ui.Context) {
-	padding := float32(24)
-	if width, _ := c.Size(); width >= 640 {
-		padding = 48
+func (p *avatarCompositionPreviewState) empty() {
+	c := ui.Current()
+	padding := func() float32 {
+		if c.Size().Get().Width >= 640 {
+			return 48
+		}
+		return 24
 	}
-	display.EmptyWith(c, display.EmptyProps{Label: tr(c, "Team invitation"), Title: tr(c, "No Team Members"),
-		Description: tr(c, "Invite your team to collaborate on this project."), Bordered: true, Padding: &padding}, display.EmptySlots{
-		Media: func(child *ui.Context) { avatarSourceGroup(child, display.AvatarLarge, true, 0, true, "") },
-		Content: func(child *ui.Context) {
-			if control.Button(child, tr(child, "Invite Members"), control.ButtonProps{Icon: outlined.Add()}).Clicked() {
-				p.inviteRequested = true
-			}
-			if p.inviteRequested {
-				ui.Text(child, tr(child, "Invitation requested in preview")).FontSize(13).Role(ui.RoleStatus)
-			}
+	display.EmptyWith(display.EmptyProps{Label: tr("Team invitation"), Title: tr("No Team Members"),
+		Description: tr("Invite your team to collaborate on this project."), Bordered: true, PaddingSource: padding}, display.EmptySlots{
+		Media: func() { avatarSourceGroup(display.AvatarLarge, true, 0, true, "") },
+		Content: func() {
+			invited := signalField(&p.inviteRequested)
+			control.Button(tr("Invite Members"), control.ButtonProps{Icon: outlined.Add()}).OnClick(func() { invited.Set(true) })
+			ui.Show(invited.Get, func() {
+				ui.Text(tr("Invitation requested in preview")).Style(s.FontSize(13)).Role(ui.RoleStatus)
+			})
 		},
-	}).BorderStyle(ui.BorderSolid)
+	}).Style(s.BorderStyle(s.Solid))
 }

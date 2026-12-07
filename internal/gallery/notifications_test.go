@@ -5,39 +5,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func notificationPreviewTester(s *State) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		c.DisableAnimations()
-		ui.Column(c).Fill().Padding(24).Children(func() {
-			if s.Page == "overlays" {
-				s.notificationsPreview(c)
-			} else {
-				ui.Text(c, "Another preview")
-			}
+func notificationPreviewTester(s *State) (*ui.Tester, *ui.Signal[string]) {
+	page := ui.NewSignal(s.Page)
+	tester := ui.NewTesterWith(func() {
+		s.Theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+			ui.Show(func() bool { return page.Get() == "overlays" }, s.notificationsPreview, func() {
+				ui.Text("Another preview")
+			})
 		})
 		// The application-owned viewport stays mounted across preview pages.
-		s.notificationViewport(c)
-	}, 1100, 800)
+		s.notificationViewport()
+	}, 1100, 800, ui.TesterOptions{ReduceMotion: true})
+	return tester, page
 }
 
 func TestCreatorNotificationActionsCanKeepOpenAndCancel(t *testing.T) {
 	s := New()
 	s.Page = "overlays"
-	r := notificationPreviewTester(s)
+	r, _ := notificationPreviewTester(s)
 	advancedClick(t, r, "Success")
 	advancedClick(t, r, "Keep open after action")
 	advancedClick(t, r, "Show notification")
 	advancedClick(t, r, "Review")
-	if s.toastResult != "Notification action selected" || !r.HasText("Workspace saved") {
+	if signalField(&s.toastResult).Peek() != "Notification action selected" || !r.HasText("Workspace saved") {
 		t.Fatal("actual notification action did not run or prevent its dismissal")
 	}
 	advancedClick(t, r, "Later")
 	r.Advance(250 * time.Millisecond)
-	if s.toastResult != "Notification postponed" || r.HasText("Workspace saved") {
+	if signalField(&s.toastResult).Peek() != "Notification postponed" || r.HasText("Workspace saved") {
 		t.Fatal("cancel did not run and remove the preview notification")
 	}
 }
@@ -45,26 +45,26 @@ func TestCreatorNotificationActionsCanKeepOpenAndCancel(t *testing.T) {
 func TestCreatorUploadUpdatesSameNotificationAndSurvivesPageChanges(t *testing.T) {
 	s := New()
 	s.Page = "overlays"
-	r := notificationPreviewTester(s)
+	r, page := notificationPreviewTester(s)
 	advancedClick(t, r, "Start upload")
-	id := s.toastUploadID
+	id := signalField(&s.toastUploadID).Peek()
 	r.Advance(10 * time.Second)
 	if id == "" || !r.HasText("Uploading your file") {
 		t.Fatal("loading notification expired or never rendered")
 	}
-	s.Page = "text-layout"
+	page.Set("text-layout")
 	r.Frame()
 	if !r.HasText("Uploading your file") {
 		t.Fatal("changing preview pages removed an app-owned notification")
 	}
-	s.Page = "overlays"
+	page.Set("overlays")
 	r.Frame()
 	advancedClick(t, r, "Complete upload")
 	toasts := s.toastPreview.Toasts()
 	if !r.HasText("Upload complete") || r.HasText("Uploading your file") || len(toasts) != 1 || toasts[0].ID != id || toasts[0].Type != "success" {
 		t.Fatal("completion added a second notification instead of updating the loading toast")
 	}
-	if s.toastResult != "Upload notification updated" || !advancedAccess(t, r, ui.RoleButton, "Complete upload").Disabled {
+	if signalField(&s.toastResult).Peek() != "Upload notification updated" || !advancedAccess(t, r, ui.RoleButton, "Complete upload").Disabled {
 		t.Fatal("completion status/action availability did not follow the update")
 	}
 	r.Advance(4250 * time.Millisecond)
@@ -78,7 +78,7 @@ func TestCreatorNotificationPositionChangesActualViewport(t *testing.T) {
 		t.Run(choice, func(t *testing.T) {
 			s := New()
 			s.Page = "overlays"
-			r := notificationPreviewTester(s)
+			r, _ := notificationPreviewTester(s)
 			advancedClick(t, r, choice)
 			advancedClick(t, r, "Show notification")
 			bounds, ok := r.Find("Event created")
@@ -98,7 +98,7 @@ func TestCreatorNotificationPositionChangesActualViewport(t *testing.T) {
 func TestCreatorNotificationSettingsAndClearPersistAcrossPages(t *testing.T) {
 	s := New()
 	s.Page = "overlays"
-	r := notificationPreviewTester(s)
+	r, page := notificationPreviewTester(s)
 	advancedClick(t, r, "Rich notification colors")
 	advancedClick(t, r, "Show notification close button")
 	advancedClick(t, r, "Expand notifications")
@@ -106,11 +106,11 @@ func TestCreatorNotificationSettingsAndClearPersistAcrossPages(t *testing.T) {
 	if len(s.toastPreview.Toasts()) != 3 || !r.HasText("Workspace update 1") || !r.HasText("Workspace update 3") {
 		t.Fatal("stack action did not create actual notifications")
 	}
-	s.Page = "text-layout"
+	page.Set("text-layout")
 	r.Frame()
-	s.Page = "overlays"
+	page.Set("overlays")
 	r.Frame()
-	if !s.toastRich || !s.toastClose || !s.toastExpand {
+	if !signalField(&s.toastRich).Peek() || !signalField(&s.toastClose).Peek() || !signalField(&s.toastExpand).Peek() {
 		t.Fatal("leaving preview pages lost notification settings")
 	}
 	advancedClick(t, r, "Clear preview notifications")
@@ -123,7 +123,7 @@ func TestCreatorNotificationSettingsAndClearPersistAcrossPages(t *testing.T) {
 func TestCreatorNotificationHotkeyReturnsToEnabledTrigger(t *testing.T) {
 	s := New()
 	s.Page = "overlays"
-	r := notificationPreviewTester(s)
+	r, _ := notificationPreviewTester(s)
 	advancedClick(t, r, "Stack three updates")
 	r.Key(ui.Alt, ui.KeyT)
 	r.Key(0, ui.KeyTab)
@@ -146,7 +146,7 @@ func TestCreatorNotificationViewportUsesWindowBoundsInsidePreviewScope(t *testin
 	s := New()
 	s.Page = "overlays"
 	s.toastPreview.Show(ui.Toast{Title: "Window bounds", Timeout: -1})
-	r := ui.NewTesterWith(s.View, 1280, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(s.View, 1280, 900, ui.TesterOptions{ReduceMotion: true})
 	notice := advancedAccess(t, r, ui.RoleListItem, "Window bounds")
 	if notice.Bounds.X+notice.Bounds.W != 1256 || notice.Bounds.Y+notice.Bounds.H != 876 {
 		t.Fatalf("nested preview scope changed window-edge offsets: %+v", notice.Bounds)
@@ -156,7 +156,7 @@ func TestCreatorNotificationViewportUsesWindowBoundsInsidePreviewScope(t *testin
 func TestCreatorNotificationReturnFocusFollowsCurrentPreviewPage(t *testing.T) {
 	s := New()
 	s.Page = "overlays"
-	r := ui.NewTesterWith(s.View, 1280, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(s.View, 1280, 900, ui.TesterOptions{ReduceMotion: true})
 	advancedClick(t, r, "Start upload")
 	advancedClick(t, r, "Text & layout")
 	r.Key(ui.Alt, ui.KeyT)
@@ -178,13 +178,18 @@ func TestCreatorNotificationReturnFocusFollowsCurrentPreviewPage(t *testing.T) {
 func TestCreatorNotificationClearAlsoRemovesLegacyPreview(t *testing.T) {
 	s := New()
 	s.Page = "overlays"
-	r := ui.NewTesterWith(s.View, 1280, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	r := ui.NewTesterWith(s.View, 1280, 900, ui.TesterOptions{ReduceMotion: true})
 	advancedClick(t, r, "Show toast")
 	advancedClick(t, r, "Start upload")
 	if !r.HasText("Event created") || !r.HasText("Uploading your file") {
 		t.Fatal("mixed preview queues were not displayed")
 	}
-	advancedClick(t, r, "Clear preview notifications")
+	r.Key(0, ui.KeyTab)
+	r.Key(0, ui.KeyTab)
+	if !r.Focused("Clear preview notifications") {
+		t.Fatal("keyboard navigation could not reach Clear preview notifications")
+	}
+	r.Key(0, ui.KeyEnter)
 	r.Advance(250 * time.Millisecond)
 	if r.HasText("Event created") || r.HasText("Uploading your file") {
 		t.Fatal("clear preview left a legacy or application notification visible")

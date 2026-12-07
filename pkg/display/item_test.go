@@ -8,15 +8,16 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/layouttest"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestItemDefaultVegaInsetsAndDescriptionClamp(t *testing.T) {
-	r := displayTester(func(c *ui.Context) {
-		Item(c, ItemProps{Title: "Document", Description: "A useful description.", Leading: func() {
-			ui.Box(c).Size(16, 16).Label("Item media bounds")
+	r := displayTester(func() {
+		Item(ItemProps{Title: "Document", Description: "A useful description.", Leading: func() {
+			ui.Box().Style(s.Width(16), s.Height(16)).Label("Item media bounds")
 		}})
 	})
 	media, ok := r.Find("Item media bounds")
@@ -25,7 +26,7 @@ func TestItemDefaultVegaInsetsAndDescriptionClamp(t *testing.T) {
 	}
 }
 
-func itemAccess(t *testing.T, r *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func itemAccess(t *testing.T, r *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 	t.Helper()
 	info, ok := r.AccessByRole(role, label)
 	if !ok {
@@ -39,13 +40,13 @@ func TestItemVariantSizeMediaCoverPixelsAndRTL(t *testing.T) {
 		for _, variant := range []ItemVariant{ItemDefault, ItemOutline, ItemMuted} {
 			t.Run(fmt.Sprintf("size=%d/variant=%d", size, variant), func(t *testing.T) {
 				var tokens *theme.Tokens
-				r := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					tokens = theme.TokensOf(c)
-					ui.Column(c).Fill().Padding(20).Background(tokens.Background).Children(func() {
-						Item(c, ItemProps{Label: "File item", Title: "Document", Description: "Two versions available.", Size: size, Variant: variant,
+				r := ui.NewTester(func() {
+					theme.Apply()
+					tokens = theme.TokensOf()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+						Item(ItemProps{Label: "File item", Title: "Document", Description: "Two versions available.", Size: size, Variant: variant,
 							Media:   &ItemMediaProps{Variant: ItemMediaImage, Image: avatarPicture(), Label: "Document cover"},
-							Actions: func(child *ui.Context) { ui.Button(child, "Download") }})
+							Actions: func() { ui.Button("Download") }})
 					})
 				}, 500, 250)
 				root := itemAccess(t, r, ui.RoleGroup, "File item")
@@ -86,11 +87,11 @@ func TestItemVariantSizeMediaCoverPixelsAndRTL(t *testing.T) {
 func TestItemDescriptionClampsTwoLinesAndActionsWrap(t *testing.T) {
 	for _, size := range []ItemSize{ItemDefaultSize, ItemSmall, ItemExtraSmall} {
 		description := strings.Repeat("A detailed item description. ", 20)
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Width(200).Padding(8).Children(func() {
-				Item(c, ItemProps{Label: "Wrapped item", Title: strings.Repeat("Long title ", 20), Description: description, Size: size,
-					Actions: func(child *ui.Context) { ui.Button(child, "Long action").Width(130) }})
+		r := ui.NewTester(func() {
+			theme.Apply()
+			ui.Column().Style(s.Width(200), s.Padding(8)).Children(func() {
+				Item(ItemProps{Label: "Wrapped item", Title: strings.Repeat("Long title ", 20), Description: description, Size: size,
+					Actions: func() { ui.Button("Long action").Style(s.Width(130)) }})
 			})
 		}, 230, 300)
 		desc, ok := r.Find(description)
@@ -107,29 +108,30 @@ func TestItemDescriptionClampsTwoLinesAndActionsWrap(t *testing.T) {
 
 func TestItemPrimaryButtonHasIndependentActionsHeaderFooterAndEditor(t *testing.T) {
 	activated, changed, shares, header, footer := 0, 0, 0, 0, 0
-	draft := "Draft"
-	p := ItemProps{Title: "Open project", Description: "Read the project", Primary: &ItemPrimary{OnActivate: func() { activated++ }},
-		Header: func(child *ui.Context) {
-			if ui.Button(child, "Pin").Clicked() {
+	draft := ui.NewSignal("Draft")
+	disabled, primaryDisabled := ui.NewSignal(false), ui.NewSignal(false)
+	p := ItemProps{Title: "Open project", Description: "Read the project", DisabledSource: disabled.Get, Primary: &ItemPrimary{DisabledSource: primaryDisabled.Get, OnActivate: func() { activated++ }},
+		Header: func() {
+			ui.Button("Pin").OnClick(func() {
 				header++
-			}
+			})
 		},
-		Actions: func(child *ui.Context) {
-			if ui.Button(child, "Share").Clicked() {
+		Actions: func() {
+			ui.Button("Share").OnClick(func() {
 				shares++
-			}
-			ui.TextInput(child, &draft).Label("Rename project").Width(120)
+			})
+			ui.TextInput(draft).Label("Rename project").Style(s.Width(120))
 		},
-		Footer: func(child *ui.Context) {
-			if ui.Button(child, "Archive").Clicked() {
+		Footer: func() {
+			ui.Button("Archive").OnClick(func() {
 				footer++
-			}
+			})
 		},
 	}
-	r := displayTester(func(c *ui.Context) {
-		if Item(c, p).Changed() {
+	r := displayTester(func() {
+		Item(p).OnChange(func() {
 			changed++
-		}
+		})
 	})
 	for _, label := range []string{"Pin", "Share", "Archive"} {
 		displayClick(t, r, label)
@@ -140,7 +142,7 @@ func TestItemPrimaryButtonHasIndependentActionsHeaderFooterAndEditor(t *testing.
 	displayClick(t, r, "Rename project")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Edited")
-	if draft != "Edited" || activated != 0 {
+	if draft.Get() != "Edited" || activated != 0 {
 		t.Fatal("action editor lost native input or activated primary")
 	}
 	displayClick(t, r, "Open project")
@@ -150,7 +152,7 @@ func TestItemPrimaryButtonHasIndependentActionsHeaderFooterAndEditor(t *testing.
 		t.Fatalf("native primary button event counts: activated=%d changed=%d", activated, changed)
 	}
 	itemAccess(t, r, ui.RoleButton, "Open project")
-	p.Disabled = true
+	disabled.Set(true)
 	r.Frame()
 	if !itemAccess(t, r, ui.RoleButton, "Share").Disabled || !itemAccess(t, r, ui.RoleTextField, "Rename project").Disabled {
 		t.Fatal("disabled item left sibling actions interactive")
@@ -159,7 +161,8 @@ func TestItemPrimaryButtonHasIndependentActionsHeaderFooterAndEditor(t *testing.
 	if activated != 3 {
 		t.Fatal("disabled item primary still activated")
 	}
-	p.Disabled, p.Primary.Disabled = false, true
+	disabled.Set(false)
+	primaryDisabled.Set(true)
 	r.Frame()
 	displayClick(t, r, "Share")
 	if shares != 2 || !itemAccess(t, r, ui.RoleButton, "Open project").Disabled {
@@ -169,10 +172,10 @@ func TestItemPrimaryButtonHasIndependentActionsHeaderFooterAndEditor(t *testing.
 
 func TestItemPrimaryLinkUsesNativeURLAndRouterEnterOnly(t *testing.T) {
 	activated, changed := 0, 0
-	r := displayTester(func(c *ui.Context) {
-		if Item(c, ItemProps{Title: "Documentation", Description: "Learn more", Primary: &ItemPrimary{Kind: ItemPrimaryLink, URL: "https://example.com/docs", OnActivate: func() { activated++ }}}).Changed() {
+	r := displayTester(func() {
+		Item(ItemProps{Title: "Documentation", Description: "Learn more", Primary: &ItemPrimary{Kind: ItemPrimaryLink, URL: "https://example.com/docs", OnActivate: func() { activated++ }}}).OnChange(func() {
 			changed++
-		}
+		})
 	})
 	displayClick(t, r, "Documentation")
 	r.Key(0, ui.KeySpace)
@@ -185,12 +188,12 @@ func TestItemPrimaryLinkUsesNativeURLAndRouterEnterOnly(t *testing.T) {
 	}
 	itemAccess(t, r, ui.RoleLink, "Documentation")
 	router := ui.NewRouter("/start")
-	rr := displayTester(func(c *ui.Context) {
-		router.View(c, func(route *ui.Route) {
+	rr := displayTester(func() {
+		router.View(func(route *ui.Route) {
 			if route.Match("/start") {
-				Item(c, ItemProps{Title: "Open settings", Primary: &ItemPrimary{Kind: ItemPrimaryLink, URL: "/settings"}})
+				Item(ItemProps{Title: "Open settings", Primary: &ItemPrimary{Kind: ItemPrimaryLink, URL: "/settings"}})
 			} else {
-				ui.Text(c, "Settings route")
+				ui.Text("Settings route")
 			}
 		})
 	})
@@ -202,18 +205,20 @@ func TestItemPrimaryLinkUsesNativeURLAndRouterEnterOnly(t *testing.T) {
 
 func TestItemGroupKeysKeepActionEditorStateFocusAndListSemantics(t *testing.T) {
 	starts := map[string]int{}
-	action := func(key string) func(*ui.Context) {
-		return func(c *ui.Context) {
-			owner := ui.Box(c)
-			draft := ui.Local(owner, "draft", func() string { starts[key]++; return "Draft " + key })
-			owner.Children(func() { ui.TextInput(c, draft).Label("Editor " + key).Width(130) })
+	action := func(key string) func() {
+		return func() {
+			owner := ui.Box()
+			draft := ui.NewSignal(func() string { starts[key]++; return "Draft " + key }())
+			owner.Children(func() { ui.TextInput(draft).Label("Editor " + key).Style(s.Width(130)) })
 		}
 	}
 	p := ItemGroupProps{Label: "Files", Separators: true, Items: []ItemProps{
 		{Key: "remaining", Title: "Alpha", Actions: action("Alpha")},
 		{Key: "separator", Title: "Beta", Size: ItemExtraSmall, Actions: action("Beta")},
 	}}
-	r := displayTester(func(c *ui.Context) { ItemGroup(c, p) })
+	items := ui.NewSignalFunc(p.Items, nil)
+	p.ItemsSource = items.Get
+	r := displayTester(func() { ItemGroup(p) })
 	itemAccess(t, r, ui.RoleList, "Files")
 	a := itemAccess(t, r, ui.RoleListItem, "Alpha")
 	b := itemAccess(t, r, ui.RoleListItem, "Beta")
@@ -223,7 +228,9 @@ func TestItemGroupKeysKeepActionEditorStateFocusAndListSemantics(t *testing.T) {
 	displayClick(t, r, "Editor Alpha")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("Saved draft")
-	slices.Reverse(p.Items)
+	reordered := slices.Clone(items.Peek())
+	slices.Reverse(reordered)
+	items.Set(reordered)
 	r.Frame()
 	if !r.Focused("Editor Alpha") || itemAccess(t, r, ui.RoleTextField, "Editor Alpha").Value != "Saved draft" || starts["Alpha"] != 1 || starts["Beta"] != 1 {
 		t.Fatalf("reorder remounted state/focus: starts=%v focus=%v input=%+v", starts, r.Focused("Editor Alpha"), itemAccess(t, r, ui.RoleTextField, "Editor Alpha"))
@@ -233,7 +240,7 @@ func TestItemGroupKeysKeepActionEditorStateFocusAndListSemantics(t *testing.T) {
 		t.Fatal("reorder left stale native list position")
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("static item group kept requesting frames")
 	}
 }
@@ -241,11 +248,11 @@ func TestItemGroupKeysKeepActionEditorStateFocusAndListSemantics(t *testing.T) {
 func TestItemEmptyCallbacksDoNotLeakKeyToFollowingEditor(t *testing.T) {
 	for _, slot := range []string{"header", "media", "content", "actions", "footer"} {
 		t.Run(slot, func(t *testing.T) {
-			show, draft := false, "Outside draft"
-			r := displayTester(func(c *ui.Context) {
-				build := func(child *ui.Context) {
+			show, draft := false, ui.NewSignal("Outside draft")
+			r := displayTester(func() {
+				build := func() {
 					if show {
-						ui.Text(child, "Optional content")
+						ui.Text("Optional content")
 					}
 				}
 				p := ItemProps{}
@@ -261,8 +268,8 @@ func TestItemEmptyCallbacksDoNotLeakKeyToFollowingEditor(t *testing.T) {
 				case "footer":
 					p.Footer = build
 				}
-				Item(c, p)
-				ui.TextInput(c, &draft).Label("Following editor")
+				Item(p)
+				ui.TextInput(draft).Label("Following editor")
 			})
 			displayClick(t, r, "Following editor")
 			show = true
@@ -277,15 +284,15 @@ func TestItemEmptyCallbacksDoNotLeakKeyToFollowingEditor(t *testing.T) {
 func TestItemNativeFocusRingInvalidAndReducedMotionDoNotIdle(t *testing.T) {
 	activated := 0
 	var tokens *theme.Tokens
-	var primary ui.Handle
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		tokens = theme.TokensOf(c)
-		ui.Column(c).Fill().Padding(20).Background(tokens.Background).Children(func() {
-			Item(c, ItemProps{Label: "Keyboard item", Title: "Open", Invalid: true,
+	var primary ui.Element
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		tokens = theme.TokensOf()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+			Item(ItemProps{Label: "Keyboard item", Title: "Open", Invalid: true,
 				Primary: &ItemPrimary{Handle: &primary, OnActivate: func() { activated++ }}})
 		})
-	}, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: true})
 	r.Key(0, ui.KeyTab)
 	a := itemAccess(t, r, ui.RoleButton, "Keyboard item")
 	if !a.Focused || !a.Invalid {
@@ -296,30 +303,32 @@ func TestItemNativeFocusRingInvalidAndReducedMotionDoNotIdle(t *testing.T) {
 	if pixel.R == tokens.Background.R && pixel.G == tokens.Background.G && pixel.B == tokens.Background.B {
 		t.Fatal("keyboard focus did not paint the Item outer focus ring")
 	}
-	r.Move(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-	r.Press(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.MoveTo(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+	r.Press(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}, 0)
 	r.CancelPress()
-	if activated != 0 || r.FramePending() {
-		t.Fatalf("cancelled or reduced-motion item kept an action/animation: activated=%d idle=%v", activated, r.FramePending())
+	if activated != 0 || r.FrameRequested() {
+		t.Fatalf("cancelled or reduced-motion item kept an action/animation: activated=%d idle=%v", activated, r.FrameRequested())
 	}
 }
 
 func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) {
 	clicks := 0
 	var actionLayout layouttest.BoundsProbe
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Width(180).Padding(8).Children(func() {
-			Item(c, ItemProps{Label: "Narrow item", Title: "Document", Actions: func(child *ui.Context) {
-				button := ui.Button(child, "Wide action").Width(190)
-				actionLayout.Bind(child, button)
-				button.Children(func() { ui.Box(child).Absolute().Right(0).Top(0).Bottom(0).Width(10).Background(ui.RGB(0, 0, 255)) })
-				if button.Clicked() {
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(180), s.Padding(8)).Children(func() {
+			Item(ItemProps{Label: "Narrow item", Title: "Document", Actions: func() {
+				button := ui.Button("Wide action").Style(s.Width(190))
+				actionLayout.Bind(button)
+				button.Children(func() {
+					ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Bottom(0), s.Width(10), s.Background(s.RGB(0, 0, 255)))
+				})
+				button.OnClick(func() {
 					clicks++
-				}
+				})
 			}})
 		})
-	}, 240, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 240, 220, ui.TesterOptions{ReduceMotion: true})
 	root := itemAccess(t, r, ui.RoleGroup, "Narrow item")
 	action := itemAccess(t, r, ui.RoleButton, "Wide action")
 	var viewport ui.Rect
@@ -344,7 +353,7 @@ func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) 
 		return count
 	}
 	before := bluePixels()
-	r.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 100, 0)
+	r.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 100, 0)
 	r.Advance(time.Second)
 	if after := bluePixels(); after <= before {
 		t.Fatalf("bounded actions were clipped without native scrolling: before=%d after=%d", before, after)
@@ -356,11 +365,11 @@ func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) 
 			}
 		}
 	}
-	r.ClickAt(viewport.X+viewport.W+5, viewport.Y+viewport.H/2)
+	r.ClickAt(ui.Point{X: viewport.X + viewport.W + 5, Y: viewport.Y + viewport.H/2})
 	if clicks != 0 {
 		t.Fatal("fixed action accepted a hit outside its scrolling viewport")
 	}
-	r.ClickAt(viewport.X+viewport.W/2, viewport.Y+viewport.H/2)
+	r.ClickAt(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2})
 	if clicks != 1 {
 		t.Fatal("scrolling fixed action made it unreachable")
 	}
@@ -375,12 +384,12 @@ func TestItemOverwideActionsScrollInsideSurfaceAndRemainReachable(t *testing.T) 
 
 func TestItemNamedCustomMediaKeepsControlsAndDecorativeMediaSkipsStops(t *testing.T) {
 	for _, decorative := range []bool{false, true} {
-		r := displayTester(func(c *ui.Context) {
-			ui.Button(c, "Before media")
-			ItemMedia(c, ItemMediaProps{Label: "Team illustration", Decorative: decorative, Content: func(child *ui.Context) {
-				ui.Button(child, "Illustration action")
+		r := displayTester(func() {
+			ui.Button("Before media")
+			ItemMedia(ItemMediaProps{Label: "Team illustration", Decorative: decorative, Content: func() {
+				ui.Button("Illustration action")
 			}})
-			ui.Button(c, "After media")
+			ui.Button("After media")
 		})
 		r.Key(0, ui.KeyTab)
 		r.Key(0, ui.KeyTab)

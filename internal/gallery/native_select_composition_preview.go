@@ -3,6 +3,7 @@ package gallery
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -10,7 +11,7 @@ import (
 
 type nativeSelectCompositionPreviewState struct {
 	sourceRecipePicker
-	values map[string]*string
+	values map[string]*ui.Signal[string]
 }
 
 var nativeSelectCompositionRecipes = []control.Option{
@@ -82,29 +83,31 @@ var nativeSelectSourceCountries = []control.Option{
 	{Value: "au", Label: "Australia"},
 }
 
-func (p *nativeSelectCompositionPreviewState) view(c *ui.Context, host *desktop.Host, native bool) {
+func (p *nativeSelectCompositionPreviewState) view(host *desktop.Host, native bool) {
 	if p.values == nil {
-		p.values = make(map[string]*string)
+		p.values = make(map[string]*ui.Signal[string])
 	}
-	p.sourceRecipePicker.view(c, host, native, "source-native-select", "Native Select compositions",
+	p.sourceRecipePicker.view(host, native, "source-native-select", "Native Select compositions",
 		"Native Select configuration", "Native Select language", nativeSelectCompositionRecipes, p.draw)
 }
 
-func (p *nativeSelectCompositionPreviewState) selectValue(c *ui.Context, key string, props control.SelectProps) ui.Element {
+func (p *nativeSelectCompositionPreviewState) selectValue(key string, props control.SelectProps) ui.Element {
+
 	if p.values[key] == nil {
-		p.values[key] = new(string)
+		p.values[key] = ui.NewSignal("")
 	}
-	return control.NativeSelect(c.Key(key), p.values[key], props).AlignSelf(ui.Start).MaxWidthPercent(100)
+	return control.NativeSelect(p.values[key], props).Key(key).Style(s.AlignSelf(s.Start), s.MaxWidth(s.Percent(100)))
 }
 
-func (p *nativeSelectCompositionPreviewState) draw(c *ui.Context) {
+func (p *nativeSelectCompositionPreviewState) draw() {
 	fruits := slices.Concat([]control.Option{{Label: "Select a fruit"}}, nativeSelectSourceFruits)
 	props := control.SelectProps{Label: "Fruit", Options: fruits}
-	switch p.recipe {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch signalField(&p.recipe).Get() {
 	case "demo", "rtl":
 		props.Label, props.Options = "Select status", nativeSelectSourceStatus
-		if p.recipe == "rtl" {
-			if labels, ok := nativeSelectStatusTranslations[p.language]; ok {
+		if signalField(&p.recipe).Get() == "rtl" {
+			if labels, ok := nativeSelectStatusTranslations[signalField(&p.language).Get()]; ok {
 				props.Options = slices.Clone(nativeSelectSourceStatus)
 				for i, label := range labels {
 					props.Options[i].Label = label
@@ -127,23 +130,23 @@ func (p *nativeSelectCompositionPreviewState) draw(c *ui.Context) {
 	case "create-groups":
 		props.Label, props.Options = "Food", nativeSelectSourceFood
 	case "create-sizes":
-		ui.Column(c).FillWidth().MinWidth(0).Gap(16).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Children(func() {
 			small := props
 			small.Size, small.Label = control.Small, "Fruit (small)"
-			p.selectValue(c, "create-sizes-small", small)
+			p.selectValue("create-sizes-small", small)
 			props.Label = "Fruit (default)"
-			p.selectValue(c, p.recipe, props)
+			p.selectValue(signalField(&p.recipe).Get(), props)
 		})
 		return
 	case "create-field":
-		control.FieldWith(c, control.FieldProps{}, func(scope *control.FieldScope) {
-			scope.Label(c, control.FieldLabelProps{Text: "Country"}, nil)
-			scope.Control(c, func() ui.Element {
-				return p.selectValue(c, p.recipe, control.SelectProps{Options: nativeSelectSourceCountries})
+		control.FieldWith(control.FieldProps{}, func(scope *control.FieldScope) {
+			scope.Label(control.FieldLabelProps{Text: "Country"}, nil)
+			scope.Control(func() ui.Element {
+				return p.selectValue(signalField(&p.recipe).Get(), control.SelectProps{Options: nativeSelectSourceCountries})
 			})
-			scope.Description(c, "Select your country of residence.")
+			scope.Description("Select your country of residence.")
 		})
 		return
 	}
-	p.selectValue(c, p.recipe, props)
+	p.selectValue(signalField(&p.recipe).Get(), props)
 }

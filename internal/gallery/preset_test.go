@@ -69,7 +69,7 @@ func TestCreatorImportValidatesBeforeChangingState(t *testing.T) {
 func TestCreatorUndoRedoRandomAndResetPreservePreviewState(t *testing.T) {
 	s := New()
 	original := s.Config
-	s.Name = "A persistent form value"
+	signalField(&s.Name).Set("A persistent form value")
 	s.Randomize(11)
 	randomized := s.Config
 	if randomized == original || randomized.Validate() != nil {
@@ -79,7 +79,7 @@ func TestCreatorUndoRedoRandomAndResetPreservePreviewState(t *testing.T) {
 		t.Fatal("undo/redo did not restore exact designs")
 	}
 	s.Reset()
-	if s.Config != original || s.Name != "A persistent form value" {
+	if s.Config != original || signalField(&s.Name).Peek() != "A persistent form value" {
 		t.Fatal("reset altered form state or failed design reset")
 	}
 	s.Undo()
@@ -109,7 +109,7 @@ func TestCreatorNativeChoiceChangesPreviewAndCanUndo(t *testing.T) {
 	if !ok {
 		t.Fatal("native theme selector missing")
 	}
-	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	r.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	if err := r.ChooseMenuItem("Blue"); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestCreatorInputStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
 	s := New()
 	s.Config.NativeMenus = true
 	r := ui.NewTester(s.View, 1280, 900)
-	height := func(role ui.Role, name string) float32 {
+	height := func(role ui.AccessRole, name string) float32 {
 		t.Helper()
 		control, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -151,7 +151,7 @@ func TestCreatorInputStyleChoiceUpdatesAndPersistsPreview(t *testing.T) {
 	if !ok {
 		t.Fatal("missing native style selector")
 	}
-	r.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	r.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	if err := r.ChooseMenuItem("Mira"); err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +181,14 @@ func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, exposed := r.AccessByRole(ui.RoleStatus, "Could not copy preset."); !exposed || r.Clipboard() != "previous clipboard contents" {
-		t.Fatalf("failed copy reported status %q and clipboard %q", s.status, r.Clipboard())
+		t.Fatalf("failed copy reported status %q and clipboard %q", signalField(&s.status).Peek(), r.Clipboard())
 	}
 	r.FailClipboard(nil)
 	if err := r.Click("Copy preset"); err != nil {
 		t.Fatal(err)
 	}
 	if _, exposed := r.AccessByRole(ui.RoleStatus, "Preset copied"); !exposed {
-		t.Fatalf("successful retry reported status %q", s.status)
+		t.Fatalf("successful retry reported status %q", signalField(&s.status).Peek())
 	}
 	if copied, err := ParsePreset(r.Clipboard()); err != nil || copied != s.Config {
 		t.Fatalf("clipboard preset=%+v err=%v", copied, err)
@@ -204,17 +204,17 @@ func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	if err := r.Click("Apply preset"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.importOpen || s.importError == "" {
+	if !signalField(&s.importOpen).Peek() || signalField(&s.importError).Peek() == "" {
 		t.Fatal("bad import did not preserve dialog with validation feedback")
 	}
-	validation := s.importError
+	validation := signalField(&s.importError).Peek()
 	for _, clipboard := range []string{"", " \n\t"} {
 		r.SetClipboard(clipboard)
 		if err := r.Click("Paste clipboard"); err != nil {
 			t.Fatal(err)
 		}
-		if field, ok := r.AccessByRole(ui.RoleTextField, "Preset JSON"); !ok || field.Value != draft || s.importError != validation {
-			t.Fatalf("blank clipboard changed the draft or its validation: field=%q error=%q", field.Value, s.importError)
+		if field, ok := r.AccessByRole(ui.RoleTextField, "Preset JSON"); !ok || field.Value != draft || signalField(&s.importError).Peek() != validation {
+			t.Fatalf("blank clipboard changed the draft or its validation: field=%q error=%q", field.Value, signalField(&s.importError).Peek())
 		}
 	}
 	p := s.Config
@@ -225,13 +225,13 @@ func TestCreatorClipboardImportAndErrorRecovery(t *testing.T) {
 	if err := r.Click("Paste clipboard"); err != nil {
 		t.Fatal(err)
 	}
-	if s.importText != p.JSON() || s.importError != "" || s.Config == p {
+	if signalField(&s.importText).Peek() != p.JSON() || signalField(&s.importError).Peek() != "" || s.Config == p {
 		t.Fatal("pasting a preset did not replace the draft without applying it")
 	}
 	if err := r.Click("Apply preset"); err != nil {
 		t.Fatal(err)
 	}
-	if s.importOpen || s.Config != p {
+	if signalField(&s.importOpen).Peek() || s.Config != p {
 		t.Fatalf("valid import did not apply: %+v", s.Config)
 	}
 }
@@ -243,7 +243,7 @@ func TestCreatorResponsiveLayoutKeepsCustomizerAndLivePreviewVisible(t *testing.
 			p := s.Config
 			p.Appearance = mode
 			_ = s.ApplyPreset(p)
-			r := ui.NewTester(s.View, size[0], size[1])
+			r := ui.NewTester(s.View, float32(size[0]), float32(size[1]))
 			for _, label := range []string{"Design system", "Cards", "Base color"} {
 				b, ok := r.Find(label)
 				if !ok || b.X < 0 || b.Y < 0 || b.X+b.W > float32(size[0])+1 || b.Y+b.H > float32(size[1])+1 {

@@ -6,6 +6,7 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -16,17 +17,17 @@ func TestTabsLineIndicatorPaintsBeyondTriggerOnLogicalEnd(t *testing.T) {
 			t.Run(fmt.Sprintf("vertical=%v/%s", vertical, direction), func(t *testing.T) {
 				tokens := theme.Light()
 				tokens.Style = theme.StyleSera
-				tokens.Foreground, tokens.Background = ui.RGB(0, 245, 0), ui.RGB(0, 0, 0)
-				value := "one"
-				r := ui.NewTesterWith(func(c *ui.Context) {
-					theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
-						TabsRoot(c, &value, TabsRootProps{Vertical: vertical}, func(c *ui.Context) {
-							TabsList(c, TabsListProps{Variant: TabsLine}, func(c *ui.Context) {
-								TabsTrigger(c, "one", TabsTriggerProps{Label: "Selected tab", HideLabel: true}).Size(80, 32)
+				tokens.Foreground, tokens.Background = s.RGB(0, 245, 0), s.RGB(0, 0, 0)
+				value := ui.NewSignal("one")
+				r := ui.NewTesterWith(func() {
+					theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+						TabsRoot(value, TabsRootProps{Vertical: vertical}, func() {
+							TabsList(TabsListProps{Variant: TabsLine}, func() {
+								TabsTrigger("one", TabsTriggerProps{Label: "Selected tab", HideLabel: true}).Style(s.Width(80), s.Height(32))
 							})
 						})
 					})
-				}, 240, 140, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				}, 240, 140, ui.TesterOptions{ReduceMotion: true})
 				r.SetDirection(direction)
 				tab, ok := r.AccessByRole(ui.RoleTab, "Selected tab")
 				if !ok || !tab.Selected {
@@ -56,23 +57,27 @@ func TestTabsLineIndicatorPaintsBeyondTriggerOnLogicalEnd(t *testing.T) {
 }
 
 func TestTabsSeraRestyleRetainsNativeNamesAndFocus(t *testing.T) {
-	tokens := theme.Light()
-	value, changes := "one", 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(20).Children(func() {
-			TabsRoot(c, &value, TabsRootProps{OnValueChange: func(string) { changes++ }}, func(c *ui.Context) {
-				TabsList(c, TabsListProps{}, func(c *ui.Context) {
-					TabsTrigger(c, "one", TabsTriggerProps{Label: "ilerleme"})
-					TabsTrigger(c, "two", TabsTriggerProps{Label: "sonraki"})
+	preset := ui.NewSignal(theme.StyleVega)
+	value, changes := ui.NewSignal("one"), 0
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			tokens := theme.Light()
+			tokens.Style = preset.Get()
+			return tokens
+		}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			TabsRoot(value, TabsRootProps{OnValueChange: func(string) { changes++ }}, func() {
+				TabsList(TabsListProps{}, func() {
+					TabsTrigger("one", TabsTriggerProps{Label: "ilerleme"})
+					TabsTrigger("two", TabsTriggerProps{Label: "sonraki"})
 				})
-				TabsContent(c, "one", TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "First panel") })
-				TabsContent(c, "two", TabsContentProps{}, func(c *ui.Context) { ui.Text(c, "Second panel") })
+				TabsContent("one", TabsContentProps{}, func() { ui.Text("First panel") })
+				TabsContent("two", TabsContentProps{}, func() { ui.Text("Second panel") })
 			})
 		})
-	}, 380, 160, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 380, 160, ui.TesterOptions{ReduceMotion: true})
 	r.SetLocale("tr-TR")
 	r.Key(0, ui.KeyTab)
-	tokens.Style = theme.StyleSera
+	preset.Set(theme.StyleSera)
 	r.Frame()
 	first, ok := r.AccessByRole(ui.RoleTab, "ilerleme")
 	if !ok || !first.Focused || !first.Selected || first.Bounds.H != 31 || !r.HasText("İLERLEME") || changes != 0 {
@@ -80,7 +85,7 @@ func TestTabsSeraRestyleRetainsNativeNamesAndFocus(t *testing.T) {
 	}
 	r.Key(0, ui.KeyRight)
 	second, ok := r.AccessByRole(ui.RoleTab, "sonraki")
-	if !ok || !second.Focused || !second.Selected || value != "two" || changes != 1 || !r.HasText("Second panel") {
-		t.Fatalf("native keyboard navigation after restyling selected %q (%d changes): %+v", value, changes, second)
+	if !ok || !second.Focused || !second.Selected || value.Get() != "two" || changes != 1 || !r.HasText("Second panel") {
+		t.Fatalf("native keyboard navigation after restyling selected %q (%d changes): %+v", value.Get(), changes, second)
 	}
 }

@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -37,11 +38,11 @@ func routeStyleOf(style theme.Style) routeStyle {
 	return s
 }
 
-func (s routeStyle) crumbTypography(c *ui.Context, element ui.Element) ui.Element {
-	font := theme.ControlFontSize(c, s.crumbFont, 0)
-	element.FontSize(font).LineHeight(s.crumbLine)
+func (s routeStyle) crumbTypography(element ui.Element) ui.Element {
+	font := theme.ControlFontSize(s.crumbFont, 0)
+	element.Style(style.FontSize(font), style.LineHeight(s.crumbLine))
 	if s.crumbUppercase {
-		element.LetterSpacing(font * .025)
+		element.Style(style.LetterSpacing(font * .025))
 	}
 	return element
 }

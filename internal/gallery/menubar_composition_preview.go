@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -16,17 +17,18 @@ import (
 // This is an application model: drafts, checked values, public popup state and
 // handles. Contexts, Elements and child view closures belong to the current build.
 type menubarCompositionPreviewState struct {
-	ready, native                           bool
-	recipe, language, sideDirection         string
-	lastRecipe, lastLanguage, lastDirection string
-	checks                                  map[string]*bool
-	selections                              map[string]string
-	bars                                    map[string]*desktop.MenubarState
-	nativeIcons                             map[*ui.SVG]ui.MenuIcon
-	dialog                                  bool
-	dialogReturn                            ui.Handle
-	lastAction, menuError                   string
-	commandCount                            int
+	ready, native                   bool
+	recipe, language, sideDirection *ui.Signal[string]
+	checks                          map[string]*ui.Signal[bool]
+	selections                      map[string]string
+	bars                            map[string]*desktop.MenubarState
+	nativeIcons                     map[*ui.SVG]ui.MenuIcon
+	dialog                          *ui.Signal[bool]
+	dialogReturn                    ui.Element
+	lastAction, menuError           string
+	commandCount                    int
+	actionVersion                   *ui.Signal[uint64]
+	menuMount                       menuPreviewMount
 }
 
 var menubarCompositionRecipes = []control.Option{
@@ -52,9 +54,9 @@ func (p *menubarCompositionPreviewState) initialize(native bool) {
 		return
 	}
 	p.ready, p.native = true, native
-	p.recipe, p.language, p.sideDirection = "demo", "ar", "ltr"
-	p.lastRecipe, p.lastLanguage, p.lastDirection = p.recipe, p.language, p.sideDirection
-	p.checks = map[string]*bool{}
+	p.recipe, p.language, p.sideDirection = ui.NewSignal("demo"), ui.NewSignal("ar"), ui.NewSignal("ltr")
+	p.actionVersion = ui.NewSignal(uint64(0))
+	p.checks = map[string]*ui.Signal[bool]{}
 	p.selections = map[string]string{}
 	p.bars = map[string]*desktop.MenubarState{}
 	p.nativeIcons = map[*ui.SVG]ui.MenuIcon{}
@@ -62,96 +64,99 @@ func (p *menubarCompositionPreviewState) initialize(native bool) {
 
 func (p *menubarCompositionPreviewState) close(h *desktop.Host) {
 	for key, bar := range p.bars {
-		bar.Open = false
+		signalField(&bar.Open).Set(false)
 		if h != nil {
-			h.Close("source-menubar:" + key)
+			h.Close(p.menuMount.current("source-menubar:" + key))
 		}
 	}
 }
 
-func (p *menubarCompositionPreviewState) sync(h *desktop.Host, native bool) {
-	if p.native != native || p.lastRecipe != p.recipe || p.lastLanguage != p.language || p.lastDirection != p.sideDirection {
-		p.close(h)
-		p.dialog, p.menuError = false, ""
-	}
-	if p.native != native && h != nil {
-		h.Close("source-menubar-config")
-		h.Close("source-menubar-language")
-		h.Close("source-menubar-direction")
-	}
-	p.native, p.lastRecipe, p.lastLanguage, p.lastDirection = native, p.recipe, p.language, p.sideDirection
-}
-
-func (p *menubarCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
+func (p *menubarCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) {
 	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
+		control.NativeSelect(value, props)
+	} else if _, err := previewSelect(h, key, value, props); err != nil {
 		p.menuError = err.Error()
 	}
 }
 
-func (p *menubarCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
+func (p *menubarCompositionPreviewState) view(h *desktop.Host, native bool) {
 	p.initialize(native)
-	p.sync(h, native)
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Menubar compositions")}, display.CardSlots{
-		Title: tr(c, "Menubar compositions"), Description: tr(c, "Source commands, checked options and nested menus."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-menubar-config", &p.recipe, control.SelectProps{Label: tr(child, "Menubar configuration"), Options: localizedOptions(child, menubarCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-menubar-language", &p.language, control.SelectProps{Label: tr(child, "Menubar language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			if p.recipe == "sides" {
-				p.choose(child, h, native, "source-menubar-direction", &p.sideDirection, control.SelectProps{Label: tr(child, "Menubar direction"), Options: localizedOptions(child, []control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}})})
-			}
-			p.sync(h, native)
-			ui.Column(child.Key("source:" + p.recipe)).FillWidth().MinWidth(0).Gap(12).Children(func() {
-				p.draw(child, h, native)
+	p.native = native
+	window := ui.Current()
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Menubar compositions")}, display.CardSlots{
+		Title: tr("Menubar compositions"), Description: tr("Source commands, checked options and nested menus."),
+		Content: func() {
+			ui.DynamicOn(window.Locale, func(string) {
+				p.choose(h, native, p.menuMount.next("source-menubar-config"), p.recipe, control.SelectProps{Label: tr("Menubar configuration"), Options: localizedOptions(menubarCompositionRecipes)})
+				ui.Show(func() bool { return p.recipe.Get() == "rtl" }, func() {
+					p.choose(h, native, p.menuMount.next("source-menubar-language"), p.language, control.SelectProps{Label: tr("Menubar language"), Options: localizedOptions(statusLanguages())})
+				})
+				ui.Show(func() bool { return p.recipe.Get() == "sides" }, func() {
+					p.choose(h, native, p.menuMount.next("source-menubar-direction"), p.sideDirection, control.SelectProps{Label: tr("Menubar direction"), Options: localizedOptions([]control.Option{{Value: "ltr", Label: "Left to right"}, {Value: "rtl", Label: "Right to left"}})})
+				})
 			})
-			last := "No command selected"
-			if p.lastAction != "" {
-				last = "Last command: " + p.lastAction
+			type selection struct {
+				menuPreviewSelection
+				direction string
 			}
-			ui.Text(child, last).FontSize(13).TextColor(theme.TokensOf(child).MutedForeground).Role(ui.RoleStatus).Label(last)
+			ui.DynamicOn(func() selection {
+				current := selection{menuPreviewSelection: menuPreviewSelected(p.recipe, p.language, window.Locale)}
+				if current.recipe == "sides" {
+					current.direction = p.sideDirection.Get()
+				}
+				return current
+			}, func(current selection) {
+				ui.OnCleanup(func() { signalField(&p.dialog).Set(false) })
+				ui.Column().Key("source:"+current.recipe).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
+					p.draw(h, native)
+				})
+			})
+			menuPreviewStatus(p.actionVersion, func() string {
+				if p.lastAction != "" {
+					return "Last command: " + p.lastAction
+				}
+				return ""
+			}, "No command selected")
 			if p.menuError != "" {
-				ui.Text(child, p.menuError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
+				ui.Text(p.menuError).Style(s.FontSize(13), s.TextColor(theme.TokensOf().Destructive)).Role(ui.RoleAlert)
 			}
 		},
 	})
 }
 
-func (p *menubarCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
-	if p.recipe == "dialog" {
-		if control.Button(c, tr(c, "Open Dialog"), control.ButtonProps{Variant: control.Outline}).Bind(&p.dialogReturn).Clicked() {
-			p.dialog = true
-		}
-		overlay.Dialog(c, &p.dialog, overlay.DialogProps{
-			Title: tr(c, "Menubar Example"), Description: tr(c, "Use the menubar below to see the menu options."), Width: 512,
+func (p *menubarCompositionPreviewState) draw(h *desktop.Host, native bool) {
+	if signalField(&p.recipe).Get() == "dialog" {
+		control.Button(tr("Open Dialog"), control.ButtonProps{Variant: control.Outline}).Ref(&p.dialogReturn).OnClick(func() {
+			signalField(&p.dialog).Set(true)
+		})
+		overlay.Dialog(signalField(&p.dialog), overlay.DialogProps{
+			Title: tr("Menubar Example"), Description: tr("Use the menubar below to see the menu options."), Width: 512,
 			ReturnFocus: &p.dialogReturn, OnOpenChange: func(open bool) {
 				if !open {
 					p.close(h)
 				}
 			},
-		}, func() { p.bar(c, h, native, "dialog", p.items("dialog"), "") })
+		}, func() { p.bar(h, native, "dialog", p.items("dialog"), "") })
 		return
 	}
-	if p.recipe == "sides" {
+	if signalField(&p.recipe).Get() == "sides" {
 		direction := ui.LeftToRight
-		if p.sideDirection == "rtl" {
+		if signalField(&p.sideDirection).Get() == "rtl" {
 			direction = ui.RightToLeft
 		}
-		ui.Row(c).FillWidth().Direction(direction).Wrap().Justify(ui.Center).Gap(8).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center), s.Gap(8)).Direction(direction).Children(func() {
 			for _, side := range []string{"inline-start", "left", "top", "bottom", "right", "inline-end"} {
 				label := map[string]string{"inline-start": "Inline Start", "left": "Left", "top": "Top", "bottom": "Bottom", "right": "Right", "inline-end": "Inline End"}[side]
-				p.bar(c, h, native, "side:"+side, []overlay.MenubarItem{{Key: side, Label: tr(c, label), Items: []overlay.MenuItem{menubarAction("New Tab", ""), menubarAction("New Window", ""), menubarAction("New Incognito Window", "")}}}, popupPlacement(side, direction))
+				p.bar(h, native, "side:"+side, []overlay.MenubarItem{{Key: side, Label: tr(label), Items: []overlay.MenuItem{menubarAction("New Tab", ""), menubarAction("New Window", ""), menubarAction("New Incognito Window", "")}}}, popupPlacement(side, direction))
 			}
 		})
 		return
 	}
 	build := func() {
-		p.bar(c, h, native, p.recipe, p.items(p.recipe), "")
+		p.bar(h, native, signalField(&p.recipe).Get(), p.items(signalField(&p.recipe).Get()), "")
 	}
-	if p.recipe == "rtl" {
-		ui.Column(c).FillWidth().MinWidth(0).Direction(childDirection(p.language)).Children(build)
+	if signalField(&p.recipe).Get() == "rtl" {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Direction(childDirection(signalField(&p.language).Get())).Children(build)
 	} else {
 		build()
 	}
@@ -184,16 +189,11 @@ func (p *menubarCompositionPreviewState) withNativeIcons(items []overlay.Menubar
 	return items
 }
 
-func (p *menubarCompositionPreviewState) bar(c *ui.Context, h *desktop.Host, native bool, key string, items []overlay.MenubarItem, placement mygo.Placement) {
-	items = localizedMenubarItems(c, items)
+func (p *menubarCompositionPreviewState) bar(h *desktop.Host, native bool, key string, items []overlay.MenubarItem, placement mygo.Placement) {
+
+	items = localizedMenubarItems(items)
 	if native {
-		chosen, err := desktop.NativeMenubar(c.Key(key), p.withNativeIcons(items))
-		if err != nil {
-			p.menuError = err.Error()
-		}
-		if chosen != "" {
-			p.dispatch(items, chosen)
-		}
+		desktop.NativeMenubar(p.withNativeIcons(items), func(value string) { p.dispatch(items, value) }).Key(key)
 		return
 	}
 	bar := p.bars[key]
@@ -201,8 +201,12 @@ func (p *menubarCompositionPreviewState) bar(c *ui.Context, h *desktop.Host, nat
 		bar = &desktop.MenubarState{}
 		p.bars[key] = bar
 	}
-	_, err := desktop.Menubar(c, h, "source-menubar:"+key, bar, desktop.MenubarProps{
-		Items: items, Label: tr(c, "Source menubar"), Placement: placement, MaxHeight: 480, Gap: 4,
+	if h == nil && desktop.HostOf() == nil {
+		overlay.InWindowMenubar(items, func(value string) { p.dispatch(items, value) }).Key(key)
+		return
+	}
+	_, err := desktop.Menubar(h, p.menuMount.next("source-menubar:"+key), bar, desktop.MenubarProps{
+		Items: items, Label: tr("Source menubar"), Placement: placement, MaxHeight: 480, Gap: 4,
 		Revision: uint64(p.commandCount), OnChoose: func(value string) { p.dispatch(items, value) },
 	})
 	if err != nil {
@@ -233,6 +237,7 @@ func (p *menubarCompositionPreviewState) dispatch(items []overlay.MenubarItem, c
 		if label := find(item.Items); label != "" {
 			p.lastAction = label
 			p.commandCount++
+			p.actionVersion.Update(func(n uint64) uint64 { return n + 1 })
 			return
 		}
 	}
@@ -272,8 +277,8 @@ func (p *menubarCompositionPreviewState) check(recipe, name, label string, initi
 	key := recipe + ":" + name
 	value := p.checks[key]
 	if value == nil {
-		v := initial
-		value, p.checks[key] = &v, &v
+		value = ui.NewSignal(initial)
+		p.checks[key] = value
 	}
 	return overlay.MenuItem{Key: "check:" + key, Label: label, Checked: value}
 }
@@ -369,7 +374,7 @@ func (p *menubarCompositionPreviewState) demoItems(recipe string) []overlay.Menu
 	a, sep := menubarAction, menubarSeparator
 	words := menubarWords["en"]
 	if recipe == "rtl" {
-		if translated, ok := menubarWords[p.language]; ok {
+		if translated, ok := menubarWords[signalField(&p.language).Get()]; ok {
 			words = translated
 		}
 	}

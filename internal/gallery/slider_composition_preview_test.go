@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -39,28 +40,26 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	p := &sliderCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, "Leave slider examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show slider examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		ui.DynamicOn(dark.Get, func(isDark bool) {
+			tokens := theme.Preset("blue", isDark)
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background), s.TextColor(tokens.Foreground)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Button("Leave slider examples").OnClick(func() { visible.Set(false) })
+					ui.Button("Show slider examples").OnClick(func() { visible.Set(true) })
+				})
+				ui.DynamicOn(visible.Get, func(show bool) {
+					if !show {
+						ui.Text("Another application page")
+						return
+					}
+					ui.DynamicOn(native.Get, func(useNative bool) { p.view(h, useNative) })
+				})
 			})
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
 		})
-	}, 620, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	}, 620, 700, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -83,7 +82,7 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 		if err := r.Click("Slider configuration"); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Get() {
 			if err := r.ChooseMenuItem(sliderCompositionRecipes[index].Label); err != nil {
 				t.Fatal(err)
 			}
@@ -94,29 +93,30 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 				surface.tester.Key(0, ui.KeyDown)
 			}
 			surface.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !surface.didClose {
 				t.Fatal("styled slider selector failed to close")
 			}
 		}
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
-			t.Fatalf("recipe %q reached %q error=%s", key, p.recipe, p.popupError)
+		if p.recipe.Peek() != key || p.popupError.Get() != "" {
+			t.Fatalf("recipe %q reached %q error=%s", key, p.recipe.Peek(), p.popupError.Get())
 		}
 	}
 	clickThumb := func(name string) {
 		t.Helper()
 		a := access(ui.RoleSlider, name)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	}
 	group := access(ui.RoleGroup, "Slider")
 	thumb := access(ui.RoleSlider, "Slider")
-	if p.recipe != "demo" || len(sliderCompositionRecipes) != 13 || thumb.Now != 75 || thumb.Step != 1 || group.Bounds.W != 320 || !thumb.Horizontal {
+	if signalField(&p.recipe).Peek() != "demo" || len(sliderCompositionRecipes) != 13 || thumb.Now != 75 || thumb.Step != 1 || group.Bounds.W != 320 || !thumb.Horizontal {
 		t.Fatal("docs source default, domain or 320-DIP width changed")
 	}
-	r.ClickAt(group.Bounds.X+8+(group.Bounds.W-16)*.25, group.Bounds.Y+group.Bounds.H/2)
+	r.ClickAt(ui.Point{X: group.Bounds.X + 8 + (group.Bounds.W-16)*.25, Y: group.Bounds.Y + group.Bounds.H/2})
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if p.drafts["demo"].values[0] != 26 || p.drafts["demo"].changes != 2 || !access(ui.RoleSlider, "Slider").Focused {
+	if signalField(&p.drafts["demo"].values).Peek()[0] != 26 || p.drafts["demo"].changes != 2 || !access(ui.RoleSlider, "Slider").Focused {
 		t.Fatal("source slider pointer/keyboard input did not update once per value change")
 	}
 	for _, recipe := range sliderCompositionRecipes {
@@ -127,16 +127,16 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("Create Basic inherited the docs value or maximum width")
 	}
 	choose("range")
-	if p.draft().values[0] != 25 || p.draft().values[1] != 50 || access(ui.RoleSlider, "Slider minimum").Step != 5 {
+	if signalField(&p.draft().values).Peek()[0] != 25 || signalField(&p.draft().values).Peek()[1] != 50 || access(ui.RoleSlider, "Slider minimum").Step != 5 {
 		t.Fatal("source range defaults or step changed")
 	}
 	clickThumb("Slider minimum")
 	r.Key(0, ui.KeyRight)
-	if !slices.Equal(p.draft().values, []float64{30, 50}) {
+	if !slices.Equal(signalField(&p.draft().values).Peek(), []float64{30, 50}) {
 		t.Fatal("range input did not move the actual lower thumb by five")
 	}
 	r.Key(0, ui.KeyEnd)
-	if !slices.Equal(p.draft().values, []float64{50, 50}) {
+	if !slices.Equal(signalField(&p.draft().values).Peek(), []float64{50, 50}) {
 		t.Fatal("source range crossing boundary did not keep ordered endpoints")
 	}
 	r.Key(0, ui.KeyLeft)
@@ -147,20 +147,20 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	lower := access(ui.RoleSlider, "Slider minimum").Bounds
 	y := group.Bounds.Y + group.Bounds.H/2
 	x := func(fraction float32) float32 { return group.Bounds.X + 8 + (group.Bounds.W-16)*fraction }
-	r.Press(lower.X+lower.W/2, y)
-	r.Move(x(.8), y)
-	if !slices.Equal(p.draft().values, []float64{80, 80}) || !access(ui.RoleSlider, "Slider minimum").Focused {
+	r.Press(ui.Point{X: lower.X + lower.W/2, Y: y}, 0)
+	r.MoveTo(ui.Point{X: x(.8), Y: y})
+	if !slices.Equal(signalField(&p.draft().values).Peek(), []float64{80, 80}) || !access(ui.RoleSlider, "Slider minimum").Focused {
 		t.Fatalf("the source's default pointer mode did not push the upper thumb: %v", p.draft().values)
 	}
-	r.Move(x(.4), y)
-	r.Release(x(.4), y)
-	if !slices.Equal(p.draft().values, []float64{40, 80}) || access(ui.RoleSlider, "Slider maximum").Now != 80 {
+	r.MoveTo(ui.Point{X: x(.4), Y: y})
+	r.Release(ui.Point{X: x(.4), Y: y})
+	if !slices.Equal(signalField(&p.draft().values).Peek(), []float64{40, 80}) || access(ui.RoleSlider, "Slider maximum").Now != 80 {
 		t.Fatalf("the pushed thumb did not keep its new position: %v", p.draft().values)
 	}
 	choose("multiple")
 	clickThumb("Slider Thumb 2")
 	r.Key(0, ui.KeyRight)
-	if !slices.Equal(p.draft().values, []float64{10, 30, 70}) || access(ui.RoleSlider, "Slider Thumb 2").Step != 10 {
+	if !slices.Equal(signalField(&p.draft().values).Peek(), []float64{10, 30, 70}) || access(ui.RoleSlider, "Slider Thumb 2").Step != 10 {
 		t.Fatal("native multiple thumb input lost its independent slot or step")
 	}
 	choose("disabled")
@@ -170,7 +170,7 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	}
 	clickThumb("Slider")
 	r.Key(0, ui.KeyRight)
-	if p.draft().values[0] != 50 || p.draft().changes != disabledChanges {
+	if signalField(&p.draft().values).Peek()[0] != 50 || p.draft().changes != disabledChanges {
 		t.Fatal("disabled source accepted pointer or keyboard input")
 	}
 	choose("vertical")
@@ -181,14 +181,14 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	}
 	clickThumb("Vertical slider 2")
 	r.Key(0, ui.KeyUp)
-	if p.draft().vertical != [2]float64{50, 26} {
+	if ([2]float64{signalField(&p.draft().vertical[0]).Peek(), signalField(&p.draft().vertical[1]).Peek()}) != [2]float64{50, 26} {
 		t.Fatal("vertical keyboard input changed the wrong native slider")
 	}
-	r.ClickAt(firstGroup.Bounds.X+firstGroup.Bounds.W/2, firstGroup.Bounds.Y)
-	if p.draft().vertical != [2]float64{100, 26} {
+	r.ClickAt(ui.Point{X: firstGroup.Bounds.X + firstGroup.Bounds.W/2, Y: firstGroup.Bounds.Y})
+	if ([2]float64{signalField(&p.draft().vertical[0]).Peek(), signalField(&p.draft().vertical[1]).Peek()}) != [2]float64{100, 26} {
 		t.Fatal("vertical native pointer input did not reach its upper endpoint")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	sliderCompositionSnapshot(t, r, "slider-vertical-dark")
 	choose("controlled")
@@ -198,7 +198,7 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	clickThumb("Temperature minimum")
 	r.Key(0, ui.KeyRight)
 	r.Frame()
-	if math.Abs(p.draft().values[0]-.4) > 1e-9 || math.Abs(p.draft().values[1]-.7) > 1e-9 || access(ui.RoleSlider, "Temperature minimum").Step != .1 {
+	if math.Abs(signalField(&p.draft().values).Peek()[0]-.4) > 1e-9 || math.Abs(signalField(&p.draft().values).Peek()[1]-.7) > 1e-9 || access(ui.RoleSlider, "Temperature minimum").Step != .1 {
 		t.Fatal("fractional controlled source did not retain its real numeric domain")
 	}
 	if _, ok := r.Find("0.4, 0.7"); !ok {
@@ -206,7 +206,7 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	}
 	sliderCompositionSnapshot(t, r, "slider-controlled-dark")
 	choose("create-controlled")
-	if math.Abs(p.draft().values[0]-.3) > 1e-9 || math.Abs(p.draft().values[1]-.7) > 1e-9 {
+	if math.Abs(signalField(&p.draft().values).Peek()[0]-.3) > 1e-9 || math.Abs(signalField(&p.draft().values).Peek()[1]-.7) > 1e-9 {
 		t.Fatal("Create controlled slider shared docs storage")
 	}
 	clickThumb("Temperature minimum")
@@ -228,20 +228,20 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	r.SetSize(360, 700)
+	r.Resize(360, 700)
 	group = access(ui.RoleGroup, "Slider")
 	if group.Bounds.X < 20 || group.Bounds.X+group.Bounds.W > 340 || group.Bounds.W >= 320 {
 		t.Fatal("the RTL native slider overflowed its narrow parent")
 	}
 	clickThumb("Slider")
 	r.Key(0, ui.KeyRight)
-	if p.draft().values[0] != 74 {
+	if signalField(&p.draft().values).Peek()[0] != 74 {
 		t.Fatal("RTL Right did not move the source slider toward its lower value")
 	}
 	r.Key(0, ui.KeyUp)
-	r.ClickAt(group.Bounds.X, group.Bounds.Y+group.Bounds.H/2)
+	r.ClickAt(ui.Point{X: group.Bounds.X, Y: group.Bounds.Y + group.Bounds.H/2})
 	r.Frame()
-	if p.draft().values[0] != 100 {
+	if signalField(&p.draft().values).Peek()[0] != 100 {
 		t.Fatal("RTL native pointer geometry did not put the upper endpoint on the left")
 	}
 	sliderCompositionSnapshot(t, r, "slider-hebrew-narrow-dark")
@@ -254,14 +254,14 @@ func TestSliderCompositionsSourceWorkflow(t *testing.T) {
 	if err := r.Click("Show slider examples"); err != nil {
 		t.Fatal(err)
 	}
-	if access(ui.RoleSlider, "Slider").Now != 100 || p.draft().values[0] != 100 {
+	if access(ui.RoleSlider, "Slider").Now != 100 || signalField(&p.draft().values).Peek()[0] != 100 {
 		t.Fatal("source hide/page return lost the independent RTL value")
 	}
-	r.SetSize(620, 700)
-	native = false
+	r.Resize(620, 700)
+	native.Set(false)
 	r.Frame()
 	choose("demo")
-	if p.draft().values[0] != 26 || access(ui.RoleSlider, "Slider").Now != 26 || p.drafts["range"].values[0] != 45 || math.Abs(p.drafts["controlled"].values[1]-.7) > 1e-9 {
+	if signalField(&p.draft().values).Peek()[0] != 26 || access(ui.RoleSlider, "Slider").Now != 26 || signalField(&p.drafts["range"].values).Peek()[0] != 45 || math.Abs(signalField(&p.drafts["controlled"].values).Peek()[1]-.7) > 1e-9 {
 		t.Fatal("changing selector style/source recipe crossed independent slider drafts")
 	}
 }

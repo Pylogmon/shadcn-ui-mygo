@@ -20,7 +20,7 @@ func TestCreatorOTPCompositionSearchEditAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("search %q reached %q", query, s.Page)
 		}
 	}
@@ -33,24 +33,29 @@ func TestCreatorOTPCompositionSearchEditAndPageReturn(t *testing.T) {
 		}
 		return a
 	}
-	oldOTP := s.OTP
+	oldOTP := signalField(&s.OTP).Peek()
 	navigate("InputOTP", "controls")
 	a := code()
 	if a.Value != "123456" {
 		t.Fatal("the source default populated OTP was lost")
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("987654")
 	r.Frame()
-	if *s.otpCompositions.drafts["demo"] != "987654" || s.otpCompositions.changes["demo"] == 0 {
+	if s.otpCompositions.drafts["demo"].Peek() != "987654" || s.otpCompositions.changes["demo"] == 0 {
 		t.Fatal("the source native OTP did not update its independent draft")
 	}
 	navigate("Badge", "content")
-	s.Config.Style = theme.StyleSera
+	preset := s.Config
+	preset.Style = theme.StyleSera
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
+	r.Frame()
 	navigate("InputOTP", "controls")
 	a = code()
-	if a.Value != "987654" || *s.otpCompositions.drafts["demo"] != "987654" || s.otpCompositions.recipe != "demo" || s.OTP != oldOTP {
+	if a.Value != "987654" || s.otpCompositions.drafts["demo"].Peek() != "987654" || signalField(&s.otpCompositions.recipe).Peek() != "demo" || signalField(&s.OTP).Peek() != oldOTP {
 		t.Fatal("OTP page return lost its source draft or changed the original OTP model")
 	}
 	const seraSlotSize, seraSlotGap = 40, 4

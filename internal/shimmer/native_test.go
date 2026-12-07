@@ -1,6 +1,7 @@
 package shimmer
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"testing"
@@ -8,8 +9,8 @@ import (
 
 func TestNativeMaskPreservesShapedTextAndAccessibility(t *testing.T) {
 	text := "MMMM MMMM MMMM"
-	r := ui.NewTester(func(c *ui.Context) {
-		ui.Text(c, text).Font("monospace").FontSize(28).TextColor(ui.RGB(20, 80, 160)).Role(ui.RoleText).MaskLinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{Color: ui.RGBA(0, 0, 0, 1), At: -1}, {Color: ui.RGBA(0, 0, 0, 1), At: .3}, {Color: ui.RGBA(0, 0, 0, 0), At: .5}, {Color: ui.RGBA(0, 0, 0, 1), At: .7}, {Color: ui.RGBA(0, 0, 0, 1), At: 2}}})
+	r := ui.NewTester(func() {
+		ui.Text(text).Style(s.Font("monospace"), s.FontSize(28), s.TextColor(s.RGB(20, 80, 160))).Role(ui.RoleText).Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{Color: s.RGBA(0, 0, 0, 1), At: -1}, {Color: s.RGBA(0, 0, 0, 1), At: .3}, {Color: s.RGBA(0, 0, 0, 0), At: .5}, {Color: s.RGBA(0, 0, 0, 1), At: .7}, {Color: s.RGBA(0, 0, 0, 1), At: 2}}}})
 	}, 400, 100)
 	n, ok := r.AccessByRole(ui.RoleText, text)
 	if !ok || n.Bounds.W <= 0 {
@@ -37,8 +38,8 @@ func TestNativeMaskPreservesShapedTextAndAccessibility(t *testing.T) {
 func TestNativeColorEffectRecolorsGlyphCoverageWithoutPaintingBackground(t *testing.T) {
 	effect := shader.MustCompile("package main\nfunc ColorEffect(pos vec2,color vec4)vec4{return vec4(color.a,0,0,color.a)}\n")
 	text := "Native 字形"
-	r := ui.NewTester(func(c *ui.Context) {
-		ui.Text(c, text).FontSize(28).TextColor(ui.RGB(20, 80, 160)).Role(ui.RoleText).Effect(effect.Effect(shader.Options{}))
+	r := ui.NewTester(func() {
+		ui.Text(text).Style(s.FontSize(28), s.TextColor(s.RGB(20, 80, 160))).Role(ui.RoleText).Effect(effect.Effect(shader.Options{}))
 	}, 400, 100)
 	n, ok := r.AccessByRole(ui.RoleText, text)
 	if !ok || n.Bounds.W <= 0 {

@@ -5,209 +5,345 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/carouselphysics"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 )
 
-func carouselControllerContainer(c *ui.Context, selected *int, p CarouselContainerProps, children func(*ui.Context)) ui.Element {
+func carouselControllerContainer(selected *ui.Signal[int], p CarouselContainerProps, children func()) ui.Element {
+	c := ui.Current()
 	if selected == nil {
-		panic("display: CarouselContainer requires selected snap state")
+		panic("display: CarouselContainer requires a selected snap signal")
 	}
 	p.Count = max(0, p.Count)
 	label := p.Label
 	if label == "" {
 		label = "Carousel"
 	}
-	root := ui.Box(c).FillWidth().MinWidth(0).Role(ui.RoleRegion).RoleDescription("carousel").Label(label).Focusable().Disabled(p.Disabled)
+	root := ui.Box().Style(style.Width(style.Fill), style.MinWidth(0)).
+		Role(ui.RoleRegion).RoleDescription("carousel").Label(label).Focusable().Disabled(p.Disabled)
 	if p.Key != "" {
 		root.Key(carouselContainerKey(p.Key))
 	}
-	state := ui.Local(root, "shadcn.carousel.composition", func() carouselCompositionState { return carouselCompositionState{spacing: 16} })
-	if len(state.bases) != p.Count {
-		next := make([]CarouselBasis, p.Count)
-		copy(next, state.bases)
-		state.bases = next
-	}
-	e := ui.Local(root, "shadcn.carousel.controller.engine", func() carouselControllerEngine { return carouselControllerEngine{} })
-	root.Bind(&e.region)
 	api := p.Controller
 	if api == nil {
-		owned := ui.Local(root, "shadcn.carousel.controller.owned", func() *CarouselController { a, _ := NewCarouselController(CarouselOptions{}); return a })
-		api = *owned
+		api, _ = NewCarouselController(CarouselOptions{})
 	}
-	lease := ui.Local(root, "shadcn.carousel.controller.lease", func() carouselControllerLease { return carouselControllerLease{} })
-	if lease.controller != api {
-		lease.Close()
-		*lease = carouselControllerLease{controller: api}
-		region := e.region
-		*e = carouselControllerEngine{region: region}
+	request := ui.NewSignal(uint64(0))
+	wake := func() {
+		c.Post(func() {
+			if root.Valid() {
+				request.Update(func(n uint64) uint64 { return n + 1 })
+			}
+		})
 	}
-	previousOwner, previousServices, previouslyBound := api.ownerState()
-	transfer := previouslyBound && previousOwner != e.region && previousServices == c.Services() && !c.Resolve(previousOwner).Valid()
-	generation, attachError := api.attach(e.region, c.Services(), transfer)
-	if attachError == nil {
-		lease.generation = generation
-	}
-	width, height := c.Size()
-	direction := CarouselLTR
-	if c.Direction() == ui.RightToLeft {
-		direction = CarouselRTL
+	lease := &carouselControllerLease{controller: api, context: c, wake: wake}
+	api.attach(lease)
+	ui.OnCleanup(func() { lease.Close() })
+	if lease.err != nil {
+		c.Post(func() {
+			if root.Valid() && lease.err != nil {
+				lease.reject()
+			}
+		})
 	}
 	axis := CarouselHorizontal
 	if p.Vertical {
 		axis = CarouselVertical
 	}
-	env := CarouselEnvironment{Width: width, Height: height, Direction: direction, Reduced: motion.Reduced(c), Dark: c.Theme() != nil && c.Theme().Dark}
-	if !e.initialized {
-		e.options = carouselMergeOptions(CarouselOptions{Axis: &axis, Direction: &direction, Align: &CarouselAlignment{Mode: p.Align}, Contain: &p.Contain, Loop: &p.Loop}, api.baseOptions())
-		e.lastControlled = *selected
-		e.plugins = api.basePlugins()
-		e.initialized = true
+	base := CarouselOptions{Axis: &axis, Align: &CarouselAlignment{Mode: p.Align}, Contain: &p.Contain, Loop: &p.Loop}
+	if p.Duration > 0 {
+		duration := float64(p.Duration) / float64(10*time.Millisecond)
+		base.Duration = &duration
 	}
-	frame := &carouselControllerBuild{api: api, engine: e, lease: lease, hooks: p.Hooks, options: p.Options, root: root, contextEnvironment: env, optionsError: attachError, onSelect: p.OnSelect, now: c.Now()}
-	api.mu.Lock()
-	previousFrame := api.pluginFrame
-	if attachError == nil {
-		api.pluginFrame = frame
-		api.lastNow = frame.now
+	if p.DragThreshold > 0 && carouselFinite(p.DragThreshold) {
+		threshold := float64(p.DragThreshold)
+		base.DragThreshold = &threshold
 	}
-	api.mu.Unlock()
-	defer func() { api.mu.Lock(); api.pluginFrame = previousFrame; api.mu.Unlock() }()
-	frame.previousOptions = e.options
-	if p.Options != nil {
-		if err := p.Options.Validate(); err != nil {
-			frame.optionsError = err
-			frame.invalidOptions = true
-		} else if !e.propsSet || !carouselOptionsSame(e.lastProps, *p.Options) {
-			e.options = carouselMergeOptions(e.options, *p.Options)
-			frame.forceReInit = true
-			frame.startIndex = p.Options.StartIndex
+	options := carouselMergeOptions(base, api.baseOptions())
+	type optionInput struct {
+		patch *CarouselOptions
+		err   error
+	}
+	boundOptions := ui.NewMemo(func() optionInput {
+		patch := p.Options
+		if p.OptionsSource != nil {
+			patch = p.OptionsSource()
 		}
+		if patch == nil {
+			return optionInput{}
+		}
+		return optionInput{patch, patch.Validate()}
+	})
+	initialOptions := ui.Untrack(boundOptions.Get)
+	frame := &carouselControllerBuild{
+		api: api, lease: lease, root: root, hooks: p.Hooks,
+		wake: wake, selected: selected, onSelect: p.OnSelect,
 	}
-	if p.Plugins != nil && (!e.pluginPropsSet || !carouselSamePlugins(e.lastPluginProps, p.Plugins)) {
-		if err := carouselValidatePlugins(p.Plugins); err != nil {
-			frame.optionsError = err
-			frame.invalidOptions = true
-		} else {
+	hasInitialPatch := initialOptions.patch != nil && initialOptions.err == nil
+	if hasInitialPatch {
+		options = carouselMergeOptions(options, *initialOptions.patch)
+	}
+	e := &carouselControllerEngine{region: root, initialized: true, options: options, lastControlled: selected.Peek(), plugins: api.basePlugins()}
+	frame.engine = e
+	if hasInitialPatch {
+		e.lastProps, e.propsSet = carouselCloneOptions(*initialOptions.patch), true
+	}
+	var pluginError error
+	if p.Plugins != nil {
+		pluginError = carouselValidatePlugins(p.Plugins)
+		if pluginError == nil {
 			e.plugins = slices.Clone(p.Plugins)
-			e.lastPluginProps = slices.Clone(p.Plugins)
-			e.pluginPropsSet = true
-			frame.forceReInit = true
 		}
 	}
-	resolved := carouselResolveOptions(e.options, env)
-	if e.ready && (resolved.Axis != e.resolved.Axis || resolved.Direction != e.resolved.Direction || !carouselMediaEnvironmentSame(e.lastEnvironment, env, e.options.Breakpoints)) {
-		frame.forceReInit = true
-	}
-	if e.pluginMediaPending {
-		frame.forceReInit = true
-		e.pluginMediaPending = false
-	}
-	if e.ready && carouselPluginMediaChanged(e.plugins, e.lastEnvironment, env) {
-		if env.Width != e.lastEnvironment.Width || env.Height != e.lastEnvironment.Height {
-			// Resolve a size-driven plugin media change after the viewport has had one
-			// real layout. This also works with watchResize=false and avoids Init at an
-			// obsolete viewport size followed by a second resize-driven Init.
-			e.pluginMediaPending = true
-			c.Invalidate()
-		} else {
-			frame.forceReInit = true
+	windowSize := c.Size()
+	readEnvironment := func() CarouselEnvironment {
+		size := windowSize.Get()
+		direction := CarouselLTR
+		if c.Direction() == ui.RightToLeft {
+			direction = CarouselRTL
 		}
+		return CarouselEnvironment{Width: size.Width, Height: size.Height, Direction: direction, Reduced: motion.ReducedIn(c), Dark: c.Theme() != nil && c.Theme().Dark}
 	}
-	e.lastEnvironment = env
-	p.Vertical = resolved.Axis == CarouselVertical
-	state.vertical, state.rtl = p.Vertical, resolved.Direction == CarouselRTL
-	if e.viewportBox.W > 0 {
-		state.extent = e.viewportBox.W
-		if p.Vertical {
-			state.extent = e.viewportBox.H
-		}
-	}
-	root.Direction(ui.LeftToRight)
-	if state.rtl {
-		root.Direction(ui.RightToLeft)
-	}
-	frame.resolvedDirection(root, resolved.Direction)
-	if api.Snapshot().Destroyed {
-		e.scheduler.Stop()
-		e.pointerEvents = nil
-		e.pendingTab = false
-	}
-	// Always subscribe to visibility, including instant/reduced-motion builds.
-	hidden := c.WindowHidden()
-	if hidden != e.hidden {
-		e.hidden = hidden
-		e.scheduler.Reset()
-		e.lastTick = time.Time{}
-	}
-	// Sample steady animation before composing independent siblings. Pending
-	// input/commands run first in finalize so a press/retarget cannot see an extra
-	// seek at the old target merely because the owner happened to rebuild.
-	if e.ready && frame.optionsError == nil && !hidden && len(e.pointerEvents) == 0 && !api.hasCommands() {
-		if frame.tick(c.Now(), motion.Reduced(c) || p.Duration < 0) && !(motion.Reduced(c) || p.Duration < 0) {
-			c.AnimationFrame()
-		}
-	}
-	layout := carouselMeasure(state.extent, state.spacing, state.bases, CarouselAlignStart, CarouselTrimSnaps, false)
-	state.geometry = layout
-	b := &carouselCompositionBuild{root: root, state: state, p: p, selected: selected, seen: make([]bool, p.Count), usedKeys: make(map[any]bool), geometry: layout, controller: frame}
-	if e.ready && e.resolved.Active && !api.Snapshot().Destroyed {
-		b.position = float32(e.offset)
+	env := ui.Untrack(readEnvironment)
+	e.resolved = carouselResolveOptions(options, env)
+	frame.resolvedDirection(root, e.resolved.Direction)
+	initial := selected.Peek()
+	state := &carouselCompositionState{spacing: 16, bases: make([]CarouselBasis, p.Count)}
+	b := &carouselCompositionBuild{
+		root: root, state: state, p: p, selected: &initial, seen: make([]bool, p.Count),
+		usedKeys: make(map[any]bool), controller: frame, revision: ui.NewSignal(uint64(0)),
 	}
 	b.choose = func(target int) {
-		if p.Disabled || attachError != nil {
+		if p.Disabled || lease.err != nil {
 			return
 		}
-		delta := target - *selected
-		if delta == 1 {
+		switch target - e.selected {
+		case 1:
 			api.ScrollNext(false)
-		} else if delta == -1 {
+		case -1:
 			api.ScrollPrev(false)
-		} else {
+		default:
 			api.ScrollTo(target, false)
 		}
-		c.Invalidate()
 	}
 	b.keys = func(element ui.Element) {
-		if !element.Focused() || p.Disabled || attachError != nil {
-			return
-		}
-		previous, next := ui.KeyLeft, ui.KeyRight
-		if state.rtl {
-			previous, next = next, previous
-		}
-		if p.Vertical {
-			previous, next = ui.KeyUp, ui.KeyDown
-		}
-		switch {
-		case element.Shortcut(0, previous):
-			b.choose(*selected - 1)
-		case element.Shortcut(0, next):
-			b.choose(*selected + 1)
-		case element.Shortcut(0, ui.KeyHome):
-			api.ScrollTo(0, false)
-		case element.Shortcut(0, ui.KeyEnd):
-			api.ScrollTo(len(e.geometry.snaps)-1, false)
-		}
+		element.OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Mods != 0 || !element.Focused() || p.Disabled || lease.err != nil {
+				return false
+			}
+			previous, next := ui.KeyLeft, ui.KeyRight
+			if e.resolved.Direction == CarouselRTL {
+				previous, next = next, previous
+			}
+			if e.resolved.Axis == CarouselVertical {
+				previous, next = ui.KeyUp, ui.KeyDown
+			}
+			switch ev.Key {
+			case previous:
+				b.choose(e.selected - 1)
+			case next:
+				b.choose(e.selected + 1)
+			case ui.KeyHome:
+				api.ScrollTo(0, false)
+			case ui.KeyEnd:
+				api.ScrollTo(len(e.geometry.snaps)-1, false)
+			default:
+				return false
+			}
+			return true
+		})
 	}
 	b.keys(root)
 	root.ObserveInput(func(event ui.InputEvent) {
 		if event.Kind == ui.InputKeyDown && event.Key == ui.KeyTab {
-			e.lastTab = event.Time
-			e.pendingTab = true
+			e.lastTab, e.pendingTab = c.Now(), true
+			wake()
 		}
 	})
-	root.Children(func() {
-		scope := ui.Local(c.Root(), carouselCompositionKey{}, func() carouselCompositionScope { return carouselCompositionScope{} })
-		previous := *scope
-		scope.build = b
-		defer func() { *scope = previous }()
-		if children != nil {
-			children(c)
+	hovers := make(map[ui.Element]bool)
+	frame.hovered = func(el ui.Element) bool {
+		if in, ok := hovers[el]; ok {
+			return in
 		}
+		if el.Valid() {
+			hovers[el] = false
+			el.OnHover(func(in bool) { hovers[el] = in; wake() })
+		}
+		return false
+	}
+	root.Children(func() {
+		carouselWithBuild(c, b, children)
 		b.linkNavigation()
-		frame.finalize(c, b)
+	})
+	if !b.viewport.Valid() {
+		return root.Invalid(p.Count > 0)
+	}
+	size := b.viewport.Size()
+	hidden, active := c.WindowHidden(), c.WindowActive()
+	tickTime := ui.NewSignal(time.Time{})
+	awaitingWindowLayout := false
+	frameTick := ui.OnFrame(func(f ui.Frame) bool {
+		if awaitingWindowLayout {
+			// Surface dimensions arrive before layout. Let the first layout
+			// and its size notification finish before applying media rules.
+			c.Post(func() {
+				if awaitingWindowLayout && root.Valid() {
+					awaitingWindowLayout = false
+					request.Update(func(n uint64) uint64 { return n + 1 })
+				}
+			})
+		}
+		running := e.scheduler.Active() && !e.hidden && !api.Snapshot().Destroyed
+		if running {
+			tickTime.Set(f.Now)
+		}
+		return running
+	})
+	var cancelTimer func()
+	ui.OnCleanup(func() {
+		if cancelTimer != nil {
+			cancelTimer()
+		}
+	})
+	var deadline time.Time
+	frame.schedule = func(next time.Time) {
+		if deadline.IsZero() || next.Before(deadline) {
+			deadline = next
+		}
+	}
+	type layoutInput struct {
+		spacing float32
+		items   []carouselBoundItem
+		bases   []CarouselBasis
+	}
+	layout := ui.NewMemo(func() *layoutInput {
+		items := b.current
+		if b.readItems != nil {
+			var ready bool
+			items, ready = b.readItems()
+			if !ready {
+				return nil
+			}
+		}
+		bases := make([]CarouselBasis, len(items))
+		for i, item := range items {
+			bases[i] = item.basis()
+		}
+		return &layoutInput{state.readSpacing(), items, bases}
+	})
+	type input struct {
+		layout                *layoutInput
+		options               optionInput
+		env                   CarouselEnvironment
+		viewport              ui.Size
+		selected              int
+		request               uint64
+		tick                  time.Time
+		focus, hidden, active bool
+	}
+	ui.Watch(func() input {
+		return input{layout.Get(), boundOptions.Get(), readEnvironment(), size.Get(), selected.Get(), request.Get(), tickTime.Get(), frame.track.FocusWithin(), hidden.Get(), active.Get()}
+	}, func(value, previous input) {
+		if value.layout == nil {
+			return
+		}
+		if e.ready && !value.hidden && value.viewport == previous.viewport &&
+			(value.env.Width != previous.env.Width || value.env.Height != previous.env.Height) {
+			awaitingWindowLayout = true
+			frameTick.Start()
+		}
+		if awaitingWindowLayout {
+			if value.viewport == previous.viewport && !value.hidden {
+				return
+			}
+			awaitingWindowLayout = false
+		}
+		if cancelTimer != nil {
+			cancelTimer()
+			cancelTimer = nil
+		}
+		deadline = time.Time{}
+		if lease.err != nil {
+			root.Invalid(true)
+			if value.viewport != (ui.Size{}) {
+				lease.reject()
+			}
+			return
+		}
+		if api.Snapshot().Destroyed {
+			e.scheduler.Stop()
+			frameTick.Stop()
+			e.pointerEvents = nil
+			b.revision.Update(func(n uint64) uint64 { return n + 1 })
+			return
+		}
+		frame.now = c.Now()
+		frame.tickTime = time.Time{}
+		if value.tick != previous.tick {
+			frame.tickTime = value.tick
+		}
+		frame.contextEnvironment = value.env
+		frame.options, frame.optionsError = value.options.patch, pluginError
+		if frame.optionsError == nil {
+			frame.optionsError = value.options.err
+		}
+		frame.invalidOptions = frame.optionsError != nil
+		frame.previousOptions = e.options
+		frame.forceReInit = false
+		frame.startIndex = nil
+		if e.hidden != value.hidden {
+			e.hidden = value.hidden
+			e.scheduler.Reset()
+			e.lastTick = time.Time{}
+		}
+		resolved := carouselResolveOptions(e.options, value.env)
+		if e.ready && (resolved.Axis != e.resolved.Axis || resolved.Direction != e.resolved.Direction ||
+			!carouselMediaEnvironmentSame(e.lastEnvironment, value.env, e.options.Breakpoints) ||
+			carouselPluginMediaChanged(e.plugins, e.lastEnvironment, value.env)) {
+			frame.forceReInit = true
+		}
+		e.lastEnvironment = value.env
+		b.p.Vertical = resolved.Axis == CarouselVertical
+		state.rtl = resolved.Direction == CarouselRTL
+		state.extent = panelAxisSize(value.viewport, b.p.Vertical)
+		state.spacing, state.bases = value.layout.spacing, value.layout.bases
+		b.current = value.layout.items
+		b.p.Count = len(b.current)
+		e.viewportBox = ui.Rect{W: value.viewport.Width, H: value.viewport.Height}
+		state.geometry = carouselMeasure(state.extent, state.spacing, state.bases, CarouselAlignStart, CarouselTrimSnaps, false)
+		b.geometry = state.geometry
+		*b.selected = value.selected
+		api.mu.Lock()
+		api.pluginFrame, api.lastNow = frame, frame.now
+		api.mu.Unlock()
+		frame.finalize(b)
+		api.mu.Lock()
+		api.pluginFrame = nil
+		api.mu.Unlock()
+		if e.ready {
+			if selected.Peek() == value.selected || selected.Peek() == e.selected {
+				selected.Set(e.selected)
+			}
+			b.p.Vertical = e.resolved.Axis == CarouselVertical
+			state.rtl = e.resolved.Direction == CarouselRTL
+		}
+		b.position = float32(e.offset)
+		if !e.resolved.Active {
+			b.position = 0
+		}
+		frame.resolvedDirection(root, e.resolved.Direction)
+		root.Invalid(e.lastError != nil)
+		b.revision.Update(func(n uint64) uint64 { return n + 1 })
+		if e.scheduler.Active() && !e.hidden && !value.env.Reduced && p.Duration >= 0 {
+			frameTick.Start()
+		} else {
+			frameTick.Stop()
+		}
+		if !deadline.IsZero() {
+			cancelTimer = c.After(max(0, deadline.Sub(frame.now)), func() { request.Update(func(n uint64) uint64 { return n + 1 }) })
+		}
 	})
 	return root
 }
@@ -228,80 +364,102 @@ func carouselMediaEnvironmentSame(a, b CarouselEnvironment, rules []CarouselBrea
 	return true
 }
 
-func carouselControllerContent(c *ui.Context, b *carouselCompositionBuild, p CarouselContentProps, children func(*ui.Context)) ui.Element {
-	if b.content {
+func carouselControllerContent(b *carouselCompositionBuild, p CarouselContentProps, children func()) ui.Element {
+	c := ui.Current()
+	if b.viewport.Valid() {
 		panic("display: CarouselContainer accepts one CarouselContent")
 	}
-	b.content = true
 	s, frame := b.state, b.controller
 	e := frame.engine
-	spacing := float32(16)
-	if p.Spacing != nil {
-		spacing = *p.Spacing
-		if !carouselFinite(spacing) || spacing < 0 {
-			spacing = 0
+	s.readSpacing = func() float32 {
+		spacing := float32(16)
+		if p.SpacingSource != nil {
+			spacing = p.SpacingSource()
+		} else if p.Spacing != nil {
+			spacing = *p.Spacing
 		}
+		if !carouselFinite(spacing) || spacing < 0 {
+			return 0
+		}
+		return spacing
 	}
-	s.spacing = spacing
-	b.geometry = carouselMeasure(s.extent, spacing, s.bases, CarouselAlignStart, CarouselTrimSnaps, false)
+	s.spacing = ui.Untrack(s.readSpacing)
 	height := b.p.Height
 	if !carouselFinite(height) || height < 0 {
 		height = 0
 	}
-	if b.p.Vertical && height == 0 {
-		height = 240
-	}
-	viewport := ui.Box(c.Key(carouselViewportPart)).FillWidth().MinWidth(0).Clip().Role(ui.RoleGroup).Label("Slides").Bind(&e.root)
-	b.viewport = viewport
-	viewport.ObserveInput(func(event ui.InputEvent) { e.recordPointer(event, false, nil) })
-	// Declaring capture does not move the viewport. A non-consuming handler
-	// preserves child buttons, while the viewport receives its own captured
-	// moves/releases even beyond its bounds. The SDK exposes no ancestor takeover.
-	frame.captureEnabled = frame.canDrag(b)
-	if frame.captureEnabled {
-		_, _, frame.captureHeld = viewport.Dragged()
-		viewport.HandleInput(func(event ui.InputEvent) bool { e.recordPointer(event, true, nil); return false })
-	}
-	frame.viewport = viewport
-	if height > 0 {
-		viewport.Height(height)
-	}
-	viewport.Draw(func(_ *ui.Painter, r ui.Rect) {
-		e.viewportBox = r
-		extent := r.W
-		if b.p.Vertical {
-			extent = r.H
+	viewport := ui.Box().Key(carouselViewportPart).Style(style.Width(style.Fill), style.MinWidth(0), style.Overflow(style.Clip)).
+		Role(ui.RoleGroup).Label("Slides")
+	e.root, frame.viewport, b.viewport = viewport, viewport, viewport
+	viewport.Style(style.Height(func() style.Length {
+		if height > 0 {
+			return style.Px(height)
 		}
-		if s.extent != extent {
-			s.extent = extent
-			c.Invalidate()
+		if b.axis() == style.Vertical {
+			return style.Px(240)
 		}
+		return style.Auto
+	}))
+	if !b.p.NoDrag && !b.p.Disabled {
+		ui.Watch(b.axis, func(axis style.Axis, _ style.Axis) { viewport.DragAxis(axis) })
+		viewport.OnPointer(func(ev ui.PointerEvent) {
+			if frame.lease.err != nil {
+				return
+			}
+			e.recordPointer(ev, c.Now(), true, nil)
+			frame.wake()
+		}).OnTouch(func(touch ui.Touch) {
+			if frame.lease.err == nil {
+				frame.observeTouch(touch, c.Now())
+			}
+		})
+	}
+	viewport.ObserveInput(func(ev ui.InputEvent) {
+		if frame.lease.err != nil {
+			return
+		}
+		var kind ui.PointerEventKind
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			kind = ui.PointerPress
+		case ui.InputPointerUp:
+			kind = ui.PointerRelease
+			if ev.Canceled {
+				kind = ui.PointerCancel
+			}
+		default:
+			return
+		}
+		px, py := viewport.LocalToWindow(ev.X, ev.Y)
+		e.recordPointer(ui.PointerEvent{Kind: kind, Window: ui.Point{X: px, Y: py}, Button: ev.Button,
+			Clicks: ev.Clicks, Mods: ev.Mods, Pointer: ev.Pointer}, c.Now(), false, nil)
+		frame.wake()
 	})
 	var track ui.Element
 	viewport.Children(func() {
-		track = ui.Row(c.Key(carouselTrackPart)).FillWidth().AlignItems(ui.Stretch).Bind(&e.track)
-		frame.track = track
-		if b.p.Vertical {
-			track.Column().Height(s.extent+spacing).Margin(-spacing, 0, 0, 0).Translate(0, b.position)
-		} else {
-			if s.extent > 0 {
-				track.Width(s.extent + spacing)
-			}
-			track.MarginStart(-spacing)
-			if height > 0 {
-				track.Height(height)
-			}
-			x := b.position
-			if s.rtl {
-				x = -x
-			}
-			track.Translate(x, 0)
-		}
+		track = ui.Row().Key(carouselTrackPart).Style(style.Width(style.Fill), style.Align(style.Stretch), style.Direction(b.axis)).
+			Style(style.Dynamic(func() style.Attr {
+				axis := b.axis()
+				spacing := s.spacing
+				if axis == style.Vertical {
+					return style.Of(style.Height(s.extent+spacing), style.Margin(-spacing, 0, 0, 0), style.Y(b.position))
+				}
+				width := style.Fill
+				if s.extent > 0 {
+					width = style.Px(s.extent + spacing)
+				}
+				offset := b.position
+				if e.resolved.Direction == CarouselRTL {
+					offset = -offset
+				}
+				return style.Of(style.Width(width), style.MarginStart(-spacing), style.X(offset), style.When(height > 0, style.Height(height)))
+			}))
+		e.track, frame.track = track, track
 		track.Children(func() {
 			b.inContent = true
 			defer func() { b.inContent = false }()
 			if children != nil {
-				children(c)
+				children()
 			}
 		})
 	})
@@ -310,15 +468,10 @@ func carouselControllerContent(c *ui.Context, b *carouselCompositionBuild, p Car
 			panic("display: CarouselContent must build every declared item exactly once")
 		}
 	}
-	live := carouselMeasure(s.extent, spacing, s.bases, CarouselAlignStart, CarouselTrimSnaps, false)
-	if !live.equal(b.geometry) {
-		c.Invalidate()
-	}
-	s.geometry = live
 	return track
 }
 
-func carouselControllerItemVisual(b *carouselCompositionBuild, index int, handle ui.Handle) (float32, bool) {
+func carouselControllerItemVisual(b *carouselCompositionBuild, index int, handle ui.Element) (float32, bool) {
 	g, frame := b.geometry, b.controller
 	e := frame.engine
 	shift := float64(0)
@@ -335,8 +488,9 @@ func carouselControllerItemVisual(b *carouselCompositionBuild, index int, handle
 	return float32(shift), start < float64(g.viewport)-.01 && start+float64(g.sizes[index]) > .01
 }
 
-func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselCompositionBuild) {
-	defer frame.activateActions(c)
+func (frame *carouselControllerBuild) finalize(b *carouselCompositionBuild) {
+	c := ui.Current()
+	defer frame.activateActions()
 	e, s := frame.engine, b.state
 	if frame.api.Snapshot().Destroyed {
 		return
@@ -363,7 +517,7 @@ func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselComposi
 	if s.extent <= 0 {
 		return
 	}
-	handles := make([]ui.Handle, len(b.current))
+	handles := make([]ui.Element, len(b.current))
 	for i, item := range b.current {
 		handles[i] = item.handle
 	}
@@ -399,7 +553,7 @@ func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselComposi
 		resolved = carouselResolveOptions(e.options, frame.contextEnvironment)
 	}
 	if force {
-		if !frame.reinitialize(c, b, resolved, reason) {
+		if !frame.reinitialize(b, resolved, reason) {
 			e.options = frame.previousOptions
 			return
 		}
@@ -408,7 +562,6 @@ func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselComposi
 		frame.scroll(*b.selected, 0, false, c.Now())
 		e.lastControlled = *b.selected
 	}
-	oldSelected := e.selected
 	for _, command := range commands {
 		switch command.kind {
 		case carouselCommandConfigure, carouselCommandReInit, carouselCommandPlugins:
@@ -420,7 +573,7 @@ func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselComposi
 			e.options = carouselMergeOptions(e.options, command.patch)
 			frame.startIndex = command.patch.StartIndex
 			resolved = carouselResolveOptions(e.options, frame.contextEnvironment)
-			if !frame.reinitialize(c, b, resolved, "") {
+			if !frame.reinitialize(b, resolved, "") {
 				e.options = previousOptions
 				e.plugins = previousPlugins
 				continue
@@ -437,13 +590,10 @@ func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselComposi
 	}
 	*b.selected = e.selected
 	e.lastControlled = e.selected
-	if oldSelected != e.selected {
-		c.Invalidate()
-	}
-	frame.updatePlugins(c, b, true)
-	var focused ui.Handle
+	frame.updatePlugins(b, true)
+	var focused ui.Element
 	for i, item := range e.selectedItems {
-		if item.canonical.FocusWithin(c) {
+		if item.canonical.FocusWithin() {
 			focused = item.canonical
 			if e.resolved.Active && e.resolved.WatchFocus && (focused != e.focusedSlide || e.pendingTab) {
 				allowed := frame.hooks.BeforeFocus == nil || frame.hooks.BeforeFocus(frame.api, CarouselFocusEvent{Slide: i, Handle: item.public, ViaTab: e.pendingTab, Time: c.Now()})
@@ -461,30 +611,24 @@ func (frame *carouselControllerBuild) finalize(c *ui.Context, b *carouselComposi
 	}
 	e.focusedSlide = focused
 	e.pendingTab = false
-	frame.processPointers(c, b)
-	frame.updatePlugins(c, b, false)
+	frame.processPointers(b)
+	frame.updatePlugins(b, false)
 	*b.selected = e.selected
 	e.lastControlled = e.selected
 	if e.scheduler.Active() && !e.hidden {
-		frame.tick(c.Now(), motion.Reduced(c) || b.p.Duration < 0)
-	}
-	if e.scheduler.Active() && !e.hidden && !(motion.Reduced(c) || b.p.Duration < 0) {
-		c.AnimationFrame()
+		instant := motion.Reduced() || b.p.Duration < 0
+		if instant {
+			frame.tick(frame.now, true)
+		} else if !frame.tickTime.IsZero() {
+			frame.tick(frame.tickTime, false)
+		}
 	}
 	frame.updateInView(b)
 	frame.publish("")
-	if b.position != float32(e.offset) && e.resolved.Active {
-		c.Invalidate()
-	}
-	for _, old := range s.bound {
-		if old.handle.FocusWithin(c) && !slices.ContainsFunc(b.current, func(item carouselBoundItem) bool { return item.key == old.key && item.shown }) {
-			b.root.Focus()
-		}
-	}
-	s.bound = b.current
+
 }
 
-func carouselTrackedResize(baseline carouselGeometry, baselineHandles []ui.Handle, selectedItems []carouselSelectedItem, live carouselGeometry, handles []ui.Handle, threshold float64) bool {
+func carouselTrackedResize(baseline carouselGeometry, baselineHandles []ui.Element, selectedItems []carouselSelectedItem, live carouselGeometry, handles []ui.Element, threshold float64) bool {
 	changed := func(a, b float32) bool {
 		difference := math.Abs(float64(a - b))
 		return difference > 0 && difference >= threshold
@@ -516,7 +660,8 @@ func carouselLayoutRects(g carouselGeometry) []ui.Rect {
 	return out
 }
 
-func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCompositionBuild, options CarouselResolvedOptions, reason CarouselEventType) bool {
+func (frame *carouselControllerBuild) reinitialize(b *carouselCompositionBuild, options CarouselResolvedOptions, reason CarouselEventType) bool {
+	c := ui.Current()
 	e := frame.engine
 	live := b.state.geometry
 	if e.ready {
@@ -536,20 +681,20 @@ func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCom
 	}
 	selected := make([]carouselSelectedItem, 0, len(b.current))
 	indices := make([]int, 0, len(b.current))
-	if options.HasContainer && c.Resolve(options.Container) != frame.track {
+	if options.HasContainer && (options.Container) != frame.track {
 		e.lastError = &CarouselOptionError{Field: "Nodes.Container", Code: CarouselForeignNode}
 		frame.publish("")
 		return false
 	}
 	if options.HasSlides {
 		for _, handle := range options.Slides {
-			if handle == (ui.Handle{}) || !c.Resolve(handle).Valid() {
+			if handle == (ui.Element{}) || !(handle).Valid() {
 				e.lastError = &CarouselOptionError{Field: "Nodes.Slides", Code: CarouselUnresolvedNode}
 				frame.publish("")
 				return false
 			}
-			element := c.Resolve(handle)
-			index := slices.Index(frame.items, element)
+			element := (handle)
+			index := slices.IndexFunc(b.current, func(item carouselBoundItem) bool { return item.handle == element })
 			if index < 0 {
 				e.lastError = &CarouselOptionError{Field: "Nodes.Slides", Code: CarouselForeignNode}
 				frame.publish("")
@@ -575,7 +720,7 @@ func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCom
 		frame.publish("")
 		return false
 	}
-	if err := frame.validatePlugins(c, e.plugins, len(g.snaps), options.Active); err != nil {
+	if err := frame.validatePlugins(e.plugins, len(g.snaps), options.Active); err != nil {
 		e.lastError = err
 		frame.publish("")
 		return false
@@ -621,7 +766,7 @@ func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCom
 	*b.selected = e.selected
 	e.lastControlled = e.selected
 	frame.publish("")
-	frame.initPlugins(c)
+	frame.initPlugins()
 	if !wasReady {
 		frame.publish(CarouselInit)
 	} else {
@@ -630,7 +775,6 @@ func (frame *carouselControllerBuild) reinitialize(c *ui.Context, b *carouselCom
 	if reason != "" {
 		frame.publish(reason)
 	}
-	c.Invalidate()
 	return true
 }
 

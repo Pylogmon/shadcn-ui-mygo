@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -30,14 +31,15 @@ type menuMotionBackend struct {
 type menuMotionSurface struct {
 	backend                       *menuMotionBackend
 	spec                          desktop.Spec
-	view                          func(*ui.Context)
+	view                          func()
 	closed                        func()
 	dismiss                       func() bool
 	r                             *ui.Tester
+	context                       *ui.Context
 	dirty, closePending, didClose bool
 }
 
-func (b *menuMotionBackend) Open(spec desktop.Spec, view func(*ui.Context), closed func()) (desktop.Surface, error) {
+func (b *menuMotionBackend) Open(spec desktop.Spec, view func(), closed func()) (desktop.Surface, error) {
 	s := &menuMotionSurface{backend: b, spec: spec, view: view, closed: closed, dirty: true}
 	b.surfaces = append(b.surfaces, s)
 	return s, nil
@@ -75,9 +77,11 @@ func (s *menuMotionSurface) Geometry() (anchor, content ui.Rect, known bool) {
 }
 
 type menuMotionDriver struct {
-	s      *State
-	b      *menuMotionBackend
-	parent *ui.Tester
+	s             *State
+	b             *menuMotionBackend
+	parent        *ui.Tester
+	parentContext *ui.Context
+	page          *ui.Signal[string]
 }
 
 func newMenuMotionDriver(width int, native, reduced, dark, rtl bool) *menuMotionDriver {
@@ -88,24 +92,22 @@ func newMenuMotionDriver(width int, native, reduced, dark, rtl bool) *menuMotion
 	}
 	b := &menuMotionBackend{actualSide: "right", reduced: reduced}
 	s.Popovers = desktop.NewHostWithBackend(b)
-	d := &menuMotionDriver{s: s, b: b}
-	d.parent = ui.NewTesterWith(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		s.Popovers.BeginFrame()
-		defer s.Popovers.EndFrame()
-		ui.Column(c).Fill().Padding(16).Gap(10).Children(func() {
-			ui.Button(c, "Menu page anchor")
-			ui.Scroll(c).Fill().Role(ui.RoleRegion).Label("Menu preview page").Children(func() {
-				ui.Column(c).FillWidth().Padding(8).Children(func() {
-					if s.Page == "navigation" {
-						s.navigationPreview(c)
-					} else {
-						ui.Text(c, "Another preview")
-					}
+	d := &menuMotionDriver{s: s, b: b, page: ui.NewSignal(s.Page)}
+	d.parent = ui.NewTesterWith(func() {
+		d.parentContext = ui.Current()
+		s.Theme.Apply()
+
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
+			ui.Button("Menu page anchor")
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Role(ui.RoleRegion).Label("Menu preview page").Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(8)).Children(func() {
+					ui.Show(func() bool { return d.page.Get() == "navigation" }, s.navigationPreview, func() {
+						ui.Text("Another preview")
+					})
 				})
 			})
 		})
-	}, width, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+	}, float32(width), 900, ui.TesterOptions{ReduceMotion: reduced})
 	if rtl {
 		d.parent.SetDirection(ui.RightToLeft)
 	}
@@ -113,18 +115,18 @@ func newMenuMotionDriver(width int, native, reduced, dark, rtl bool) *menuMotion
 }
 
 func (d *menuMotionDriver) synchronizeClocks() {
-	now := d.parent.Now()
+	now := d.parentContext.Now()
 	for _, s := range d.b.surfaces {
-		if s.r != nil && !s.didClose && s.r.Now().After(now) {
-			now = s.r.Now()
+		if s.r != nil && !s.didClose && s.context.Now().After(now) {
+			now = s.context.Now()
 		}
 	}
-	if d.parent.Now().Before(now) {
-		d.parent.Advance(now.Sub(d.parent.Now()))
+	if d.parentContext.Now().Before(now) {
+		d.parent.Advance(max(0, now.Sub(d.parentContext.Now())-16*time.Millisecond))
 	}
 	for _, s := range d.b.surfaces {
-		if s.r != nil && !s.didClose && s.r.Now().Before(now) {
-			s.r.Advance(now.Sub(s.r.Now()))
+		if s.r != nil && !s.didClose && s.context.Now().Before(now) {
+			s.r.Advance(max(0, now.Sub(s.context.Now())-16*time.Millisecond))
 		}
 	}
 }
@@ -151,12 +153,12 @@ func (d *menuMotionDriver) flush(t *testing.T) {
 			}
 			if s.r == nil {
 				w, h := s.canvasSize()
-				s.r = ui.NewTesterWith(s.view, w, h, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: d.b.reduced}})
+				s.r = ui.NewTesterWith(func() { s.context = ui.Current(); s.view() }, float32(w), float32(h), ui.TesterOptions{ReduceMotion: d.b.reduced})
 				work = true
 			}
 			w, h := s.canvasSize()
 			if s.r.Image().Bounds().Dx() != w || s.r.Image().Bounds().Dy() != h {
-				s.r.SetSize(w, h)
+				s.r.Resize(float32(w), float32(h))
 				work = true
 			}
 			if s.dirty {
@@ -188,7 +190,7 @@ func (d *menuMotionDriver) advance(t *testing.T, elapsed time.Duration) {
 func menuMotionReveal(t *testing.T, r *ui.Tester, name string) ui.Rect {
 	t.Helper()
 	for attempt := 0; attempt < 8; attempt++ {
-		a, ok := r.Access(name)
+		a, ok := r.AccessNamed(name)
 		panel, pok := r.AccessByRole(ui.RoleRegion, "Menu preview page")
 		if !ok || !pok {
 			t.Fatalf("missing Gallery target/viewport: %q", name)
@@ -196,7 +198,7 @@ func menuMotionReveal(t *testing.T, r *ui.Tester, name string) ui.Rect {
 		if !a.Offscreen && a.Bounds.H > 0 && a.Bounds.Y >= panel.Bounds.Y && a.Bounds.Y+a.Bounds.H <= panel.Bounds.Y+panel.Bounds.H {
 			return a.Bounds
 		}
-		r.Scroll(panel.Bounds.X+panel.Bounds.W-8, panel.Bounds.Y+panel.Bounds.H/2, 0, a.Bounds.Y+a.Bounds.H/2-panel.Bounds.Y-panel.Bounds.H/2)
+		r.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W - 8, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, a.Bounds.Y+a.Bounds.H/2-panel.Bounds.Y-panel.Bounds.H/2)
 	}
 	t.Fatalf("Gallery could not reveal %q", name)
 	return ui.Rect{}
@@ -210,7 +212,7 @@ func (d *menuMotionDriver) open(t *testing.T, kind string) *menuMotionSurface {
 		advancedClick(t, d.parent, "Project actions")
 	case "context":
 		b := menuMotionReveal(t, d.parent, "Project workspace")
-		d.parent.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		d.parent.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		d.parent.Key(ui.Shift, ui.KeyF10)
 	case "menubar":
 		menuMotionReveal(t, d.parent, "File")
@@ -243,7 +245,7 @@ func TestCreatorMenuMotionUsesObservedPhysicalSideForNativeEntry(t *testing.T) {
 			d := newMenuMotionDriver(1100, false, false, false, false)
 			d.b.actualSide = side
 			s := d.open(t, "project")
-			d.advance(t, 40*time.Millisecond)
+			d.advance(t, 12*time.Millisecond)
 			middle := advancedAccess(t, s.r, ui.RoleMenu, "Project actions").Bounds
 			d.advance(t, 100*time.Millisecond)
 			final := advancedAccess(t, s.r, ui.RoleMenu, "Project actions").Bounds
@@ -277,7 +279,7 @@ func TestCreatorMenuMotionRootsUseRealDefaultClockAndRetainInertExit(t *testing.
 			d := newMenuMotionDriver(1100, false, false, false, false)
 			s := d.open(t, kind)
 			initial := menuMotionSnapshot(s)
-			d.advance(t, 40*time.Millisecond)
+			d.advance(t, 12*time.Millisecond)
 			middle := menuMotionSnapshot(s)
 			d.advance(t, 100*time.Millisecond)
 			full := menuMotionSnapshot(s)
@@ -296,12 +298,12 @@ func TestCreatorMenuMotionRootsUseRealDefaultClockAndRetainInertExit(t *testing.
 			if _, ok := s.r.AccessByRole(ui.RoleMenuItem, first); ok {
 				t.Fatal("retained closed menu still exposes actionable accessibility")
 			}
-			s.r.ClickAt(item.X+item.W/2, item.Y+item.H/2)
+			s.r.ClickAt(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 			d.flush(t)
 			if d.s.pendingMenuAction != "" {
 				t.Fatal("a click on exiting menu pixels dispatched an action")
 			}
-			d.advance(t, 40*time.Millisecond)
+			d.advance(t, 12*time.Millisecond)
 			if s.didClose {
 				t.Fatal("source exit ended before its visible middle frame")
 			}
@@ -382,7 +384,7 @@ func TestCreatorMenuMotionSubmenuExitReversesAndDoesNotDispatchFromRetainedPixel
 			if _, ok := s.r.AccessByRole(ui.RoleMenuItem, "Go source"); ok {
 				t.Fatal("closing submenu remains in the actionable tree")
 			}
-			d.advance(t, 40*time.Millisecond)
+			d.advance(t, 12*time.Millisecond)
 			closing := menuMotionVariance(s.r.Image(), panel)
 			if closing <= 0 || s.r.Image().Bounds().Dx() != width {
 				t.Fatalf("submenu pixels or their native window disappeared during retained exit: variance=%d width=%d→%d panel=%v", closing, width, s.r.Image().Bounds().Dx(), panel)
@@ -395,7 +397,7 @@ func TestCreatorMenuMotionSubmenuExitReversesAndDoesNotDispatchFromRetainedPixel
 			}
 			d.advance(t, 140*time.Millisecond)
 			menuMotionKey(t, d, s, closeKey)
-			s.r.ClickAt(leaf.X+leaf.W/2, leaf.Y+leaf.H/2)
+			s.r.ClickAt(ui.Point{X: leaf.X + leaf.W/2, Y: leaf.Y + leaf.H/2})
 			d.flush(t)
 			if d.s.pendingMenuAction != "" {
 				t.Fatal("closing submenu pixels executed an action")
@@ -404,7 +406,7 @@ func TestCreatorMenuMotionSubmenuExitReversesAndDoesNotDispatchFromRetainedPixel
 			menuMotionKey(t, d, s, openKey)
 			d.advance(t, 140*time.Millisecond)
 			menuMotionKey(t, d, s, ui.KeyEnter)
-			if d.s.pendingMenuAction != "go-source" || d.s.navigationMenuAction != "Go source" {
+			if d.s.pendingMenuAction != "go-source" || signalField(&d.s.navigationMenuAction).Peek() != "Go source" {
 				t.Fatal("real submenu choice did not reach Gallery")
 			}
 			d.s.pendingMenuAction = ""
@@ -430,7 +432,7 @@ func TestCreatorMenuMotionNativeFamiliesKeepOSSubmenusAndReturnOneAction(t *test
 				t.Fatal(err)
 			}
 			d.parent.Frame()
-			if d.s.pendingMenuAction != "go-source" || d.s.navigationMenuAction != "Go source" || len(d.parent.Menu()) != 0 {
+			if d.s.pendingMenuAction != "go-source" || signalField(&d.s.navigationMenuAction).Peek() != "Go source" || len(d.parent.Menu()) != 0 {
 				t.Fatal("OS submenu choice did not reach the app once")
 			}
 			d.s.pendingMenuAction = ""
@@ -448,7 +450,7 @@ func TestCreatorMenuMotionReducedMenusCloseImmediately(t *testing.T) {
 			d := newMenuMotionDriver(1100, false, true, false, false)
 			s := d.open(t, kind)
 			immediate := menuMotionSnapshot(s)
-			d.advance(t, 40*time.Millisecond)
+			d.advance(t, 12*time.Millisecond)
 			if !bytes.Equal(immediate, menuMotionSnapshot(s)) {
 				t.Fatal("reduced menu retained animated entry geometry")
 			}
@@ -469,7 +471,7 @@ func TestCreatorMenuMotionNarrowRTLContextIsKeyboardReachableAndRestoresFocus(t 
 	menuMotionKey(t, d, s, ui.KeyLeft)
 	advancedAccess(t, s.r, ui.RoleMenuItem, "Go source")
 	menuMotionKey(t, d, s, ui.KeyEnter)
-	if d.s.navigationMenuAction != "Go source" || !d.parent.Focused("Project workspace") {
+	if signalField(&d.s.navigationMenuAction).Peek() != "Go source" || !d.parent.Focused("Project workspace") {
 		t.Fatal("narrow context action or focus restoration failed")
 	}
 	card := advancedAccess(t, d.parent, ui.RoleGroup, "Project menu preview").Bounds
@@ -486,14 +488,14 @@ func TestCreatorMenuMotionPageRemovalCancelsRetainedExitAndPendingFocus(t *testi
 	s := d.open(t, "project")
 	d.advance(t, 140*time.Millisecond)
 	menuMotionKey(t, d, s, ui.KeyEscape)
-	d.s.Page = "overview"
+	d.page.Set("overview")
 	d.parent.Frame()
 	d.flush(t)
 	if !s.didClose || d.s.Popovers.IsPresent("navigation-project-actions") {
 		t.Fatal("leaving the page retained a detached exit window")
 	}
 	advancedClick(t, d.parent, "Menu page anchor")
-	d.s.Page = "navigation"
+	d.page.Set("navigation")
 	d.parent.Frame()
 	d.advance(t, 200*time.Millisecond)
 	if !d.parent.Focused("Menu page anchor") || d.s.pendingMenuAction != "" {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -14,20 +15,27 @@ import (
 )
 
 func carouselPreviewTester(s *State, width, height int, reduced bool) *ui.Tester {
-	s.Page = "display"
-	return ui.NewTesterWith(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		tokens := s.Config.Tokens(c.Theme().Dark)
-		theme.Scope(c, tokens).Fill().Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Padding(20).Children(func() {
-				if s.Page == "display" {
-					s.carouselPreview(c)
-				} else {
-					control.Input(c, &s.Name, control.InputProps{Label: "Another carousel page draft"})
-				}
+	s.selectPreview("display")
+	return ui.NewTesterWith(func() {
+		c := ui.Current()
+		s.Theme.Apply()
+		tokens := func() *theme.Tokens {
+			signalField(&s.appearanceChanged).Get()
+			return s.Config.Tokens(c.Theme().Dark)
+		}
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(func() style.Color { return tokens().Background }),
+			style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+				ui.DynamicOn(signalField(&s.previewIndex).Get, func(index int) {
+					if pages[index].Key == "display" {
+						s.carouselPreview()
+					} else {
+						control.Input(s.Name, control.InputProps{Label: "Another carousel page draft"})
+					}
+				})
 			})
 		})
-	}, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduced}})
+	}, float32(width), float32(height), ui.TesterOptions{ReduceMotion: reduced})
 }
 
 func TestCreatorCarouselLayoutSpacingAndLoopAreRealGeometry(t *testing.T) {
@@ -56,11 +64,11 @@ func TestCreatorCarouselLayoutSpacingAndLoopAreRealGeometry(t *testing.T) {
 		t.Fatal("loop switch did not enable the previous boundary")
 	}
 	advancedClick(t, r, "Previous project")
-	if p.horizontal != 4 {
+	if signalField(&p.horizontal).Peek() != 4 {
 		t.Fatalf("loop previous selected=%d want4", p.horizontal)
 	}
 	advancedClick(t, r, "Show only two projects")
-	if p.horizontal != 0 || p.horizontalView.Loop || len(p.horizontalView.Snaps) != 1 || !r.HasText("This layout needs more projects to loop.") {
+	if signalField(&p.horizontal).Peek() != 0 || p.horizontalView.Loop || len(p.horizontalView.Snaps) != 1 || !r.HasText("This layout needs more projects to loop.") {
 		t.Fatalf("short collection did not normalize actual loop/snaps: %+v", p.horizontalView)
 	}
 	if !advancedAccess(t, r, ui.RoleButton, "Previous project").Disabled || !advancedAccess(t, r, ui.RoleButton, "Next project").Disabled {
@@ -71,7 +79,7 @@ func TestCreatorCarouselLayoutSpacingAndLoopAreRealGeometry(t *testing.T) {
 	if p.horizontalView.Snaps[1] != -220 {
 		t.Fatalf("fixed item geometry did not use220DIP: %v", p.horizontalView.Snaps)
 	}
-	r.SetSize(1100, 1200)
+	r.Resize(1100, 1200)
 	if p.horizontalView.Loop || len(p.horizontalView.Snaps) < 2 || !r.HasText("This layout needs more projects to loop.") {
 		t.Fatal("loop fallback incorrectly implied that every project fits in one position")
 	}
@@ -93,24 +101,29 @@ func TestCreatorCarouselDraftFollowsKeyAcrossNavigationReorderAndPages(t *testin
 	}
 	clear := advancedAccess(t, r, ui.RoleButton, "Clear note for Discover").Bounds
 	x, y := clear.X+clear.W/2, clear.Y+clear.H/2
-	r.Press(x, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
 	r.Advance(40 * time.Millisecond)
-	r.Move(x-18, y)
+	r.MoveTo(ui.Point{X: x - 18, Y: y})
 	r.Advance(time.Second / 2)
-	r.Release(x-18, y)
-	if s.carousels.notes[0] != "Ship the native app" {
+	r.Release(ui.Point{X: x - 18, Y: y})
+	if signalField(&s.carousels.notes[0]).Peek() != "Ship the native app" {
 		t.Fatal("starting a drag on Clear note cleared the editor")
 	}
+	before := s.carousels.controllers[0].Snapshot()
 	advancedClick(t, r, "Reverse projects")
-	if s.carousels.order[0] != 4 || s.carousels.notes[0] != "Ship the native app" {
+	if s.carousels.order[0] != 4 || signalField(&s.carousels.notes[0]).Peek() != "Ship the native app" {
 		t.Fatal("reorder moved text to positional identity")
 	}
-	s.carousels.horizontal = 3
+	after := s.carousels.controllers[0].Snapshot()
+	if after.Container != before.Container || after.Slides[4] != before.Slides[0] {
+		t.Fatal("reordering replaced the track or slide")
+	}
+	signalField(&s.carousels.horizontal).Set(3)
 	r.Frame()
 	if advancedAccess(t, r, ui.RoleTextField, "Notes for Discover").Value != "Ship the native app" {
 		t.Fatal("reordered keyed slide did not show its own draft")
 	}
-	s.Page = "overview"
+	s.selectPreview("overview")
 	r.Frame()
 	advancedClick(t, r, "Another carousel page draft")
 	r.Type("Keep this focus")
@@ -118,7 +131,9 @@ func TestCreatorCarouselDraftFollowsKeyAcrossNavigationReorderAndPages(t *testin
 	if !r.Focused("Another carousel page draft") {
 		t.Fatal("removed carousel stole the new page's focus")
 	}
-	s.Page = "display"
+	s.selectPreview("display")
+	r.Frame()
+	// The next frame places slides using the newly measured viewport.
 	r.Frame()
 	if s.carousels.order[0] != 4 || advancedAccess(t, r, ui.RoleTextField, "Notes for Discover").Value != "Ship the native app" {
 		t.Fatal("page navigation lost the caller-owned carousel state")
@@ -147,19 +162,19 @@ func TestCreatorCarouselNativeMotionVerticalAndRTLKeys(t *testing.T) {
 	r.Key(0, ui.KeyDown)
 	r.Advance(2 * time.Second)
 	r.Frame()
-	if s.carousels.vertical != 2 || !slices.Equal(s.carousels.verticalView.Visible, []int{2, 3}) || s.carousels.horizontal != 1 {
+	if signalField(&s.carousels.vertical).Peek() != 2 || !slices.Equal(s.carousels.verticalView.Visible, []int{2, 3}) || signalField(&s.carousels.horizontal).Peek() != 1 {
 		t.Fatal("vertical keys did not navigate the independent vertical track")
 	}
 	advancedClick(t, r, "Next RTL project")
 	r.Key(0, ui.KeyLeft)
 	r.Advance(2 * time.Second)
 	r.Frame()
-	if s.carousels.rtl != 2 || !slices.Equal(s.carousels.rtlView.Visible, []int{2}) {
+	if signalField(&s.carousels.rtl).Peek() != 2 || !slices.Equal(s.carousels.rtlView.Visible, []int{2}) {
 		t.Fatal("RTL Left did not move forward along the real RTL track")
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
 	advancedClick(t, r, "Previous project")
-	if s.carousels.horizontal != 0 || !slices.Equal(s.carousels.horizontalView.Visible, []int{0, 1}) {
+	if signalField(&s.carousels.horizontal).Peek() != 0 || !slices.Equal(s.carousels.horizontalView.Visible, []int{0, 1}) {
 		t.Fatal("Reduce motion did not immediately update the composed preview")
 	}
 }
@@ -167,25 +182,29 @@ func TestCreatorCarouselNativeMotionVerticalAndRTLKeys(t *testing.T) {
 func TestCreatorCarouselSmallWindowCanReachBothEndsByNativeScroll(t *testing.T) {
 	s := New()
 	r := carouselPreviewTester(s, 500, 600, true)
-	r.Scroll(440, 500, 0, 1800)
+	r.Scroll(ui.Point{X: 440, Y: 500}, 0, 1800)
 	advancedClick(t, r, "Next RTL project")
-	if s.carousels.rtl != 1 {
+	if signalField(&s.carousels.rtl).Peek() != 1 {
 		t.Fatal("small-window scrolling did not reach the final example's real control")
 	}
-	s.Config.Style = theme.StyleMira
+	preset := s.Config
+	preset.Style = theme.StyleMira
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	next := advancedAccess(t, r, ui.RoleButton, "Next RTL project")
-	if next.Bounds.W != 24 || next.Bounds.H != 24 || !r.Focused("Next RTL project") || s.carousels.rtl != 1 {
+	if next.Bounds.W != 24 || next.Bounds.H != 24 || !r.Focused("Next RTL project") || signalField(&s.carousels.rtl).Peek() != 1 {
 		t.Fatalf("restyling the scrolled RTL carousel disturbed its active control: button=%+v position=%d", next, s.carousels.rtl)
 	}
 	r.Key(0, ui.KeyLeft)
-	if s.carousels.rtl != 2 {
+	if signalField(&s.carousels.rtl).Peek() != 2 {
 		t.Fatal("the restyled RTL button lost native navigation")
 	}
-	r.Scroll(440, 500, 0, -1800)
+	r.Scroll(ui.Point{X: 440, Y: 500}, 0, -1800)
 	advancedClick(t, r, "Notes for Discover")
 	r.Type("A reachable draft")
-	if s.carousels.notes[0] != "A reachable draft" {
+	if signalField(&s.carousels.notes[0]).Peek() != "A reachable draft" {
 		t.Fatal("scrolling back did not restore the first native editor's input target")
 	}
 }
@@ -220,11 +239,11 @@ func TestCreatorCarouselSearchEntersActualDataPage(t *testing.T) {
 	for _, query := range []string{"Carousel", "Slides", "Slideshow"} {
 		t.Run(query, func(t *testing.T) {
 			s := New()
-			r := ui.NewTester(func(c *ui.Context) { c.DisableAnimations(); s.View(c) }, 1280, 900)
+			r := ui.NewTester(func() { c := ui.Current(); c.DisableAnimations(); s.View() }, 1280, 900)
 			advancedClick(t, r, "Search components")
 			r.Type(query)
 			r.Key(0, ui.KeyEnter)
-			if s.Command || s.Page != "display" || !s.carousels.initialized || !r.HasText("Carousel") {
+			if signalField(&s.Command).Peek() || s.Page != "display" || !s.carousels.initialized || !r.HasText("Carousel") {
 				t.Fatalf("%q did not navigate to the actual source composition", query)
 			}
 		})
@@ -239,12 +258,12 @@ func TestCreatorCarouselControllerAutoplayAndSourceConfigurations(t *testing.T) 
 		t.Fatal("gallery did not bind real controller/plugin")
 	}
 	advancedClick(t, r, "Jump to last")
-	if p.horizontal != len(p.horizontalView.Snaps)-1 || p.selectionEvents == 0 {
+	if signalField(&p.horizontal).Peek() != len(p.horizontalView.Snaps)-1 || p.selectionEvents == 0 {
 		t.Fatal("API example did not execute controller/listener")
 	}
 	advancedClick(t, r, "Instant motion")
 	advancedClick(t, r, "Jump to first")
-	if p.controllers[0].EngineSnapshot().Options.Duration != 0 || p.horizontal != 0 {
+	if p.controllers[0].EngineSnapshot().Options.Duration != 0 || signalField(&p.horizontal).Peek() != 0 {
 		t.Fatal("motion control did not configure source option")
 	}
 	advancedClick(t, r, "Responsive item size")
@@ -255,31 +274,31 @@ func TestCreatorCarouselControllerAutoplayAndSourceConfigurations(t *testing.T) 
 		t.Fatal("source spacing example was only a cosmetic preset")
 	}
 	r.Advance(2 * time.Second)
-	if p.autoplaySelected != 1 {
+	if signalField(&p.autoplaySelected).Peek() != 1 {
 		t.Fatal("source plugin delay did not advance actual cards")
 	}
 	advancedClick(t, r, "Pause autoplay")
-	paused := p.autoplaySelected
+	paused := p.autoplaySelected.Peek()
 	r.Advance(3 * time.Second)
-	if p.autoplay.IsPlaying() || p.autoplaySelected != paused {
+	if p.autoplay.IsPlaying() || signalField(&p.autoplaySelected).Peek() != paused {
 		t.Fatal("autoplay pause retained a live action")
 	}
 	advancedClick(t, r, "Play with instant transitions")
 	r.Advance(2 * time.Second)
-	if p.autoplaySelected == paused || p.controllers[3].EngineSnapshot().Duration != 0 {
+	if signalField(&p.autoplaySelected).Peek() == paused || p.controllers[3].EngineSnapshot().Duration != 0 {
 		t.Fatal("jump override did not reach physics/controller")
 	}
 	oldController, oldAutoplay := p.controllers[0], p.controllers[3]
-	saved, autoSelected := p.horizontal, p.autoplaySelected
-	s.Page = "overview"
+	saved, autoSelected := p.horizontal.Peek(), p.autoplaySelected.Peek()
+	s.selectPreview("overview")
 	r.Frame()
 	r.Advance(3 * time.Second)
 	if !oldController.Snapshot().Destroyed || !oldAutoplay.Snapshot().Destroyed || p.autoplay.IsPlaying() {
 		t.Fatal("page removal retained controller/plugin")
 	}
-	s.Page = "display"
+	s.selectPreview("display")
 	r.Frame()
-	if p.controllers[0] == oldController || p.controllers[3] == oldAutoplay || p.horizontal != saved || p.autoplaySelected != autoSelected || !p.autoplay.IsPlaying() {
+	if p.controllers[0] == oldController || p.controllers[3] == oldAutoplay || signalField(&p.horizontal).Peek() != saved || signalField(&p.autoplaySelected).Peek() != autoSelected || !p.autoplay.IsPlaying() {
 		t.Fatal("page remount revived destroyed controller or lost application selection")
 	}
 }

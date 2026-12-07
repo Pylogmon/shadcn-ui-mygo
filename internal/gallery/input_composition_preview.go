@@ -2,10 +2,12 @@ package gallery
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -17,23 +19,24 @@ import (
 // Only application values and public handles survive a view. The picker gets
 // native dialog values, never a frame Context. Native editors own their buffers.
 type inputCompositionPreviewState struct {
-	ready, native                        bool
-	recipe, language, action, popupError string
-	drafts                               map[string]*inputCompositionDraft
-	picker                               control.FilePicker
+	sourceRecipePicker
+	action *ui.Signal[string]
+	drafts map[string]*inputCompositionDraft
+	picker control.FilePicker
 }
+
 type inputCompositionDraft struct {
-	texts                map[string]*string
-	targets              map[string]*ui.Handle
-	choice               string
-	number               float64
-	numberEmpty          bool
-	date, clock          time.Time
-	dateEmpty, timeEmpty bool
-	files                []string
-	saved                map[string]string
+	texts                map[string]*ui.Signal[string]
+	targets              map[string]*ui.Element
+	choice               *ui.Signal[string]
+	number               *ui.Signal[float64]
+	numberEmpty          *ui.Signal[bool]
+	date, clock          *ui.Signal[time.Time]
+	dateEmpty, timeEmpty *ui.Signal[bool]
+	files                *ui.Signal[[]string]
+	saved                *ui.Signal[map[string]string]
 	submitted, changes   int
-	error                string
+	error                *ui.Signal[string]
 }
 
 var inputCompositionRecipes = []control.Option{
@@ -52,83 +55,72 @@ var inputCompositionRecipes = []control.Option{
 	{Value: "create-native-select", Label: "Create: With Native Select"}, {Value: "create-form", Label: "Create: Contact Form"},
 }
 
-func (p *inputCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
-	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-	p.drafts = map[string]*inputCompositionDraft{}
-}
 func (p *inputCompositionPreviewState) draft() *inputCompositionDraft {
-	if d := p.drafts[p.recipe]; d != nil {
+	if d := p.drafts[signalField(&p.recipe).Get()]; d != nil {
 		return d
 	}
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	d := &inputCompositionDraft{texts: map[string]*string{}, targets: map[string]*ui.Handle{}, choice: "us", numberEmpty: true, date: today, clock: today, dateEmpty: true, timeEmpty: true}
-	if p.recipe == "create-select" {
-		d.choice = "usd"
+	d := &inputCompositionDraft{texts: map[string]*ui.Signal[string]{}, targets: map[string]*ui.Element{}, choice: ui.NewSignal("us"), numberEmpty: ui.NewSignal(true), date: ui.NewSignal(today), clock: ui.NewSignal(today), dateEmpty: ui.NewSignal(true), timeEmpty: ui.NewSignal(true)}
+	if signalField(&p.recipe).Get() == "create-select" {
+		signalField(&d.choice).Set("usd")
 	}
-	if p.recipe == "create-native-select" {
-		d.choice = "+1"
+	if signalField(&p.recipe).Get() == "create-native-select" {
+		signalField(&d.choice).Set("+1")
 	}
-	p.drafts[p.recipe] = d
+	p.drafts[p.recipe.Get()] = d
 	return d
 }
-func (d *inputCompositionDraft) text(key string) *string {
+func (d *inputCompositionDraft) text(key string) *ui.Signal[string] {
 	if v := d.texts[key]; v != nil {
 		return v
 	}
 	v := ""
-	d.texts[key] = &v
-	return &v
+	signal := ui.NewSignal(v)
+	d.texts[key] = signal
+	return signal
 }
-func (d *inputCompositionDraft) target(key string) *ui.Handle {
+
+func (d *inputCompositionDraft) target(key string) *ui.Element {
 	if h := d.targets[key]; h != nil {
 		return h
 	}
-	h := &ui.Handle{}
+	h := &ui.Element{}
 	d.targets[key] = h
 	return h
 }
-func (p *inputCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) ui.Element {
+func (p *inputCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) ui.Element {
 	if native {
-		return control.NativeSelect(c, value, props).MinWidth(0)
+		return control.NativeSelect(value, props).Style(style.MinWidth(0))
 	}
-	e, err := desktop.Select(c, h, key, value, props)
+	p.pickerMount++
+	e, err := previewSelect(h, key+"-"+strconv.FormatUint(p.pickerMount, 10), value, props)
 	if err != nil {
 		p.popupError = err.Error()
 	}
-	return e.MinWidth(0)
+	return e.Style(style.MinWidth(0))
 }
-func (p *inputCompositionPreviewState) view(c *ui.Context, window *mygo.Window, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		if h != nil {
-			h.Close("source-input-config")
-			h.Close("source-input-language")
-			h.Close("source-input-country")
-			h.Close("source-input-currency")
-		}
-		p.native, p.popupError = native, ""
+func (p *inputCompositionPreviewState) view(window *mygo.Window, h *desktop.Host, native bool) {
+	if p.drafts == nil {
+		p.drafts = make(map[string]*inputCompositionDraft)
 	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Input compositions")}, display.CardSlots{Title: tr(c, "Input compositions"), Description: tr(c, "Source fields, native editors, typed values and local form drafts."), Content: func(child *ui.Context) {
-		p.choose(child, h, native, "source-input-config", &p.recipe, control.SelectProps{Label: tr(child, "Input configuration"), Options: localizedOptions(child, inputCompositionRecipes)})
-		if p.recipe == "rtl" {
-			p.choose(child, h, native, "source-input-language", &p.language, control.SelectProps{Label: tr(child, "Input language"), Options: localizedOptions(child, statusLanguages())})
-		}
-		box := ui.Column(child.Key("source-input:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center)
-		if p.recipe == "rtl" {
-			box.Direction(childDirection(p.language))
-		}
-		box.Children(func() { p.draw(child, window, h, native) })
-		if p.action != "" {
-			ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus).Label(tr(child, p.action))
-		}
-		if p.popupError != "" {
-			ui.Text(child, p.popupError).Role(ui.RoleAlert).TextColor(theme.TokensOf(child).Destructive)
-		}
-	}})
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Input compositions")}, display.CardSlots{
+		Title: tr("Input compositions"), Description: tr("Source fields, native editors, typed values and local form drafts."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "source-input", "Input configuration", "Input language", inputCompositionRecipes, func() {
+				show := func(mode bool) {
+					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center)).
+						Children(func() { p.draw(window, h, mode) })
+				}
+				if p.nativeSource != nil {
+					ui.DynamicOn(p.nativeSource, show)
+				} else {
+					show(native)
+				}
+			})
+			recipeStatus(signalField(&p.action).Get, ui.RoleStatus, style.FontSize(13))
+		},
+	})
 }
 
 type inputSourceField struct {
@@ -149,10 +141,10 @@ func inputSourceTraits(kind string) control.TextInputTraits {
 	}
 }
 
-func (p *inputCompositionPreviewState) editor(c *ui.Context, window *mygo.Window, d *inputCompositionDraft, s inputSourceField) ui.Element {
-	changed := func() { d.changes++; p.action = "Local input edit: " + s.label }
-	optional := func(empty *bool, placeholder string) control.DateTimeOptionalProps {
-		return control.DateTimeOptionalProps{Empty: empty, Placeholder: tr(c, placeholder), ApplyLabel: tr(c, "Apply"), CancelLabel: tr(c, "Cancel"), ClearLabel: tr(c, "Clear"), OnEmptyChange: func(empty bool) {
+func (p *inputCompositionPreviewState) editor(window *mygo.Window, d *inputCompositionDraft, s inputSourceField) ui.Element {
+	changed := func() { d.changes++; signalField(&p.action).Set("Local input edit: " + s.label) }
+	optional := func(empty *ui.Signal[bool], placeholder string) control.DateTimeOptionalProps {
+		return control.DateTimeOptionalProps{Empty: empty, Placeholder: tr(placeholder), ApplyLabel: tr("Apply"), CancelLabel: tr("Cancel"), ClearLabel: tr("Clear"), OnEmptyChange: func(empty bool) {
 			if empty {
 				changed()
 			}
@@ -160,44 +152,45 @@ func (p *inputCompositionPreviewState) editor(c *ui.Context, window *mygo.Window
 	}
 	switch s.kind {
 	case "number":
-		return control.NumberInput(c, &d.number, control.NumberInputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Empty: &d.numberEmpty, Traits: control.TextInputTraits{Keyboard: ui.KeyboardDecimal}, OnEmptyChange: func(empty bool) {
+		return control.NumberInput(signalField(&d.number), control.NumberInputProps{Label: tr(s.label), Placeholder: tr(s.placeholder), Empty: signalField(&d.numberEmpty), Traits: control.TextInputTraits{Keyboard: ui.KeyboardDecimal}, OnEmptyChange: func(empty bool) {
 			if empty {
 				changed()
 			}
 		}, OnChange: func(float64) { changed() }})
 	case "date":
-		return control.DateInput(c, &d.date, control.DateInputProps{Label: tr(c, s.label), Optional: optional(&d.dateEmpty, "Select date"), OnChange: func(time.Time) { changed() }})
+		return control.DateInput(signalField(&d.date), control.DateInputProps{Label: tr(s.label), Optional: optional(signalField(&d.dateEmpty), "Select date"), OnChange: func(time.Time) { changed() }})
 	case "time":
-		return control.TimeInput(c, &d.clock, control.TimeInputProps{Label: tr(c, s.label), Optional: optional(&d.timeEmpty, "Select time"), OnChange: func(time.Time) { changed() }})
+		return control.TimeInput(signalField(&d.clock), control.TimeInputProps{Label: tr(s.label), Optional: optional(signalField(&d.timeEmpty), "Select time"), OnChange: func(time.Time) { changed() }})
 	case "file":
-		return control.FileInput(c, &d.files, control.FileInputProps{Label: tr(c, s.label), Parent: window, Picker: p.picker, OnChange: func([]string) { changed() }, OnError: func(err error) { p.action = "File selection error: " + err.Error() }})
+		return control.FileInput(signalField(&d.files), control.FileInputProps{Label: tr(s.label), Parent: window, Picker: p.picker, OnChange: func([]string) { changed() }, OnError: func(err error) { signalField(&p.action).Set("File selection error: " + err.Error()) }})
 	}
-	return control.Input(c, d.text(s.key), control.InputProps{Label: tr(c, s.label), Placeholder: tr(c, s.placeholder), Disabled: s.disabled, Invalid: s.invalid, Password: s.kind == "password", Search: s.kind == "search", Traits: inputSourceTraits(s.kind), Handle: d.target(s.key), OnChange: func(string) { changed() }})
+	return control.Input(d.text(s.key), control.InputProps{Label: tr(s.label), Placeholder: tr(s.placeholder), Disabled: s.disabled, Invalid: s.invalid, Password: s.kind == "password", Search: s.kind == "search", Traits: inputSourceTraits(s.kind), Handle: d.target(s.key), OnChange: func(string) { changed() }})
 }
-func (p *inputCompositionPreviewState) field(c *ui.Context, window *mygo.Window, d *inputCompositionDraft, s inputSourceField) {
-	control.FieldWith(c.Key(s.key), control.FieldProps{Required: s.required, Disabled: s.fieldDisabled, Invalid: s.invalid}, func(f *control.FieldScope) {
+func (p *inputCompositionPreviewState) field(window *mygo.Window, d *inputCompositionDraft, s inputSourceField) {
+
+	control.FieldWith(control.FieldProps{Required: s.required, Disabled: s.fieldDisabled, Invalid: s.invalid}, func(f *control.FieldScope) {
 		if s.badge || s.required {
-			f.Label(c, control.FieldLabelProps{Label: tr(c, s.label)}, func() {
-				ui.Text(c, tr(c, s.label)).FontSize(14).FontWeight(500)
+			f.Label(control.FieldLabelProps{Label: tr(s.label)}, func() {
+				ui.Text(tr(s.label)).Style(style.FontSize(14), style.FontWeight(500))
 				if s.requiredMarker {
-					ui.Text(c, "*").FontSize(14).TextColor(theme.TokensOf(c).Destructive)
+					ui.Text("*").Style(style.FontSize(14), style.TextColor(theme.TokensOf().Destructive))
 				}
 				if s.badge {
-					ui.Box(c).Grow(1)
-					display.Badge(c, tr(c, "Beta"), display.BadgeSecondary)
+					ui.Box().Style(style.Grow(1))
+					display.Badge(tr("Beta"), display.BadgeSecondary)
 				}
 			})
 		} else {
-			f.Label(c, control.FieldLabelProps{Text: tr(c, s.label)}, nil)
+			f.Label(control.FieldLabelProps{Text: tr(s.label)}, nil)
 		}
-		f.Control(c, func() ui.Element { return p.editor(c, window, d, s) })
+		f.Control(func() ui.Element { return p.editor(window, d, s) })
 		if s.description != "" {
-			f.Description(c, tr(c, s.description))
+			f.Description(tr(s.description))
 		}
-	})
+	}).Key(s.key)
 }
 func (p *inputCompositionPreviewState) apiWords() (string, string) {
-	switch p.language {
+	switch signalField(&p.language).Get() {
 	case "ar":
 		return "مفتاح API", "مفتاح API الخاص بك مشفر ومخزن بأمان."
 	case "he":
@@ -207,109 +200,109 @@ func (p *inputCompositionPreviewState) apiWords() (string, string) {
 }
 func (p *inputCompositionPreviewState) search(d *inputCompositionDraft, key string) {
 	d.submitted++
-	d.saved = map[string]string{"query": *d.text(key)}
-	p.action = "Local input action: Search"
+	signalField(&d.saved).Set(map[string]string{"query": d.text(key).Get()})
+	signalField(&p.action).Set("Local input action: Search")
 }
-func (p *inputCompositionPreviewState) draw(c *ui.Context, window *mygo.Window, h *desktop.Host, native bool) {
+func (p *inputCompositionPreviewState) draw(window *mygo.Window, h *desktop.Host, native bool) {
 	d := p.draft()
 	width := float32(320)
-	if strings.HasPrefix(p.recipe, "create-") || p.recipe == "form" || p.recipe == "grid" {
+	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") || signalField(&p.recipe).Get() == "form" || signalField(&p.recipe).Get() == "grid" {
 		width = 384
 	}
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(width).Gap(28).Children(func() {
-		switch p.recipe {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(width), style.Gap(28)).Children(func() {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		switch signalField(&p.recipe).Get() {
 		case "demo", "rtl":
 			label, description := "API Key", "Your API key is encrypted and stored securely."
-			if p.recipe == "rtl" {
+			if signalField(&p.recipe).Get() == "rtl" {
 				label, description = p.apiWords()
 			}
-			p.field(c, window, d, inputSourceField{key: "api", label: label, placeholder: "sk-...", description: description, kind: "password"})
+			p.field(window, d, inputSourceField{key: "api", label: label, placeholder: "sk-...", description: description, kind: "password"})
 		case "basic":
-			p.editor(c, window, d, inputSourceField{key: "text", label: "Enter text", placeholder: "Enter text"})
+			p.editor(window, d, inputSourceField{key: "text", label: "Enter text", placeholder: "Enter text"})
 		case "create-basic":
-			p.editor(c, window, d, inputSourceField{key: "email", label: "Email", placeholder: "Email", kind: "email"})
+			p.editor(window, d, inputSourceField{key: "email", label: "Email", placeholder: "Email", kind: "email"})
 		case "field", "create-description":
-			p.field(c, window, d, inputSourceField{key: "username", label: "Username", placeholder: "Enter your username", description: "Choose a unique username for your account."})
+			p.field(window, d, inputSourceField{key: "username", label: "Username", placeholder: "Enter your username", description: "Choose a unique username for your account."})
 		case "create-label":
-			p.field(c, window, d, inputSourceField{key: "email", label: "Email", placeholder: "name@example.com", kind: "email"})
+			p.field(window, d, inputSourceField{key: "email", label: "Email", placeholder: "name@example.com", kind: "email"})
 		case "disabled":
-			p.field(c, window, d, inputSourceField{key: "email", label: "Email", placeholder: "Email", description: "This field is currently disabled.", kind: "email", disabled: true, fieldDisabled: true})
+			p.field(window, d, inputSourceField{key: "email", label: "Email", placeholder: "Email", description: "This field is currently disabled.", kind: "email", disabled: true, fieldDisabled: true})
 		case "create-disabled":
-			p.field(c, window, d, inputSourceField{key: "email", label: "Email", placeholder: "Email", kind: "email", disabled: true})
+			p.field(window, d, inputSourceField{key: "email", label: "Email", placeholder: "Email", kind: "email", disabled: true})
 		case "invalid":
-			p.field(c, window, d, inputSourceField{key: "invalid", label: "Invalid Input", placeholder: "Error", description: "This field contains validation errors.", invalid: true})
+			p.field(window, d, inputSourceField{key: "invalid", label: "Invalid Input", placeholder: "Error", description: "This field contains validation errors.", invalid: true})
 		case "create-invalid":
-			p.editor(c, window, d, inputSourceField{key: "invalid", label: "Error", placeholder: "Error", invalid: true})
+			p.editor(window, d, inputSourceField{key: "invalid", label: "Error", placeholder: "Error", invalid: true})
 		case "required":
-			p.field(c, window, d, inputSourceField{key: "required", label: "Required Field", placeholder: "This field is required", description: "This field must be filled out.", required: true, requiredMarker: true})
+			p.field(window, d, inputSourceField{key: "required", label: "Required Field", placeholder: "This field is required", description: "This field must be filled out.", required: true, requiredMarker: true})
 		case "badge":
-			p.field(c, window, d, inputSourceField{key: "webhook", label: "Webhook URL", placeholder: "https://api.example.com/webhook", kind: "url", badge: true})
+			p.field(window, d, inputSourceField{key: "webhook", label: "Webhook URL", placeholder: "https://api.example.com/webhook", kind: "url", badge: true})
 		case "file":
-			p.field(c, window, d, inputSourceField{key: "picture", label: "Picture", description: "Select a picture to upload.", kind: "file"})
+			p.field(window, d, inputSourceField{key: "picture", label: "Picture", description: "Select a picture to upload.", kind: "file"})
 		case "grid":
-			ui.Column(c).FillWidth().MinWidth(0).Grid().Columns(2).Gap(28).Children(func() {
-				p.field(c, window, d, inputSourceField{key: "first", label: "First Name", placeholder: "Jordan"})
-				p.field(c, window, d, inputSourceField{key: "last", label: "Last Name", placeholder: "Lee"})
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(28)).Children(func() {
+				p.field(window, d, inputSourceField{key: "first", label: "First Name", placeholder: "Jordan"})
+				p.field(window, d, inputSourceField{key: "last", label: "Last Name", placeholder: "Lee"})
 			})
 		case "input-group":
-			control.FieldWith(c, control.FieldProps{Label: tr(c, "Website URL")}, func(f *control.FieldScope) {
-				f.Label(c, control.FieldLabelProps{Text: tr(c, "Website URL")}, nil)
-				f.Control(c, func() ui.Element {
-					return control.InputGroup(c, control.InputGroupProps{Prefix: "https://", InlineEnd: func() { ui.Icon(c, outlined.Info()).Size(16, 16).AccessHidden(true) }}, func() ui.Element {
-						return p.editor(c, window, d, inputSourceField{key: "website", label: "Website URL", placeholder: "example.com"})
+			control.FieldWith(control.FieldProps{Label: tr("Website URL")}, func(f *control.FieldScope) {
+				f.Label(control.FieldLabelProps{Text: tr("Website URL")}, nil)
+				f.Control(func() ui.Element {
+					return control.InputGroup(control.InputGroupProps{Prefix: "https://", InlineEnd: func() { ui.Icon(outlined.Info()).Style(style.Width(16), style.Height(16)).AccessHidden(true) }}, func() ui.Element {
+						return p.editor(window, d, inputSourceField{key: "website", label: "Website URL", placeholder: "example.com"})
 					})
 				})
 			})
 		case "button-group":
-			control.FieldWith(c, control.FieldProps{Label: tr(c, "Search")}, func(f *control.FieldScope) {
-				f.Label(c, control.FieldLabelProps{Text: tr(c, "Search")}, nil)
-				control.ButtonGroup(c, func() {
-					f.Control(c, func() ui.Element {
-						return p.editor(c, window, d, inputSourceField{key: "search", label: "Search", placeholder: "Type to search..."}).Grow(1).MinWidth(0)
+			control.FieldWith(control.FieldProps{Label: tr("Search")}, func(f *control.FieldScope) {
+				f.Label(control.FieldLabelProps{Text: tr("Search")}, nil)
+				control.ButtonGroup(func() {
+					f.Control(func() ui.Element {
+						return p.editor(window, d, inputSourceField{key: "search", label: "Search", placeholder: "Type to search..."}).Style(style.Grow(1), style.MinWidth(0))
 					})
-					if control.Button(c, tr(c, "Search"), control.ButtonProps{Variant: control.Outline}).Clicked() {
+					control.Button(tr("Search"), control.ButtonProps{Variant: control.Outline}).OnClick(func() {
 						p.search(d, "search")
-					}
-				}).FillWidth()
+					})
+				}).Style(style.Width(style.Fill))
 			})
 		case "inline", "create-button":
 			gap := float32(8)
-			if p.recipe == "inline" {
+			if signalField(&p.recipe).Get() == "inline" {
 				gap = 12
 			}
-			ui.Row(c).FillWidth().MinWidth(0).Gap(gap).Children(func() {
-				p.editor(c, window, d, inputSourceField{key: "search", label: "Search query", placeholder: "Search...", kind: "search"}).Grow(1).MinWidth(0)
-				if control.Button(c, tr(c, "Search"), control.ButtonProps{}).Clicked() {
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gap)).Children(func() {
+				p.editor(window, d, inputSourceField{key: "search", label: "Search query", placeholder: "Search...", kind: "search"}).Style(style.Grow(1), style.MinWidth(0))
+				control.Button(tr("Search"), control.ButtonProps{}).OnClick(func() {
 					p.search(d, "search")
-				}
+				})
 			})
 		case "create-select":
-			ui.Row(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-				p.editor(c, window, d, inputSourceField{key: "amount", label: "Amount", placeholder: "Enter amount"}).Grow(1).MinWidth(0)
-				p.choose(c, h, native, "source-input-currency", &d.choice, control.SelectProps{Label: tr(c, "Currency"), Options: localizedOptions(c, []control.Option{{Value: "usd", Label: "USD"}, {Value: "eur", Label: "EUR"}, {Value: "gbp", Label: "GBP"}})}).Width(128).Shrink(0)
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8)).Children(func() {
+				p.editor(window, d, inputSourceField{key: "amount", label: "Amount", placeholder: "Enter amount"}).Style(style.Grow(1), style.MinWidth(0))
+				p.choose(h, native, "source-input-currency", signalField(&d.choice), control.SelectProps{Label: tr("Currency"), Options: localizedOptions([]control.Option{{Value: "usd", Label: "USD"}, {Value: "eur", Label: "EUR"}, {Value: "gbp", Label: "GBP"}})}).Style(style.Width(128), style.NoShrink(true))
 			})
 		case "create-native-select":
-			ui.Row(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-				p.editor(c, window, d, inputSourceField{key: "phone", label: "Phone", placeholder: "(555) 123-4567", kind: "tel"}).Grow(1).MinWidth(0)
-				control.NativeSelect(c, &d.choice, control.SelectProps{Label: tr(c, "Phone country code"), Options: localizedOptions(c, []control.Option{{Value: "+1", Label: "+1"}, {Value: "+44", Label: "+44"}, {Value: "+46", Label: "+46"}})}).Shrink(0)
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8)).Children(func() {
+				p.editor(window, d, inputSourceField{key: "phone", label: "Phone", placeholder: "(555) 123-4567", kind: "tel"}).Style(style.Grow(1), style.MinWidth(0))
+				control.NativeSelect(signalField(&d.choice), control.SelectProps{Label: tr("Phone country code"), Options: localizedOptions([]control.Option{{Value: "+1", Label: "+1"}, {Value: "+44", Label: "+44"}, {Value: "+46", Label: "+46"}})}).Style(style.NoShrink(true))
 			})
 		case "fieldgroup":
-			p.simpleForm(c, window, d)
+			p.simpleForm(window, d)
 		case "form", "create-form":
-			p.form(c, window, h, native, d)
+			p.form(window, h, native, d)
 		case "create-types":
-			ui.Column(c).FillWidth().MinWidth(0).Gap(24).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(24)).Children(func() {
 				for _, s := range []inputSourceField{{key: "password", label: "Password", placeholder: "Password", kind: "password"}, {key: "phone", label: "Phone", placeholder: "+1 (555) 123-4567", kind: "tel"}, {key: "url", label: "URL", placeholder: "https://example.com", kind: "url"}, {key: "search", label: "Search", placeholder: "Search", kind: "search"}, {key: "number", label: "Number", placeholder: "123", kind: "number"}, {key: "date", label: "Date", kind: "date"}, {key: "time", label: "Time", kind: "time"}, {key: "file", label: "File", kind: "file"}} {
-					p.field(c, window, d, s)
+					p.field(window, d, s)
 				}
 			})
 		}
-		if d.error != "" {
-			ui.Text(c, tr(c, d.error)).FontSize(13).TextColor(theme.TokensOf(c).Destructive).Role(ui.RoleAlert)
-		}
-		if d.saved != nil {
-			ui.Text(c, tr(c, "Saved input values: ")+inputSavedSummary(d.saved)).FontSize(12).Role(ui.RoleStatus)
-		}
+		recipeStatus(signalField(&d.error).Get, ui.RoleAlert, style.FontSize(13), style.TextColor(theme.TokensOf().Destructive))
+		values, label := signalField(&d.saved), tr("Saved input values: ")
+		ui.Show(func() bool { return values.Get() != nil }, func() {
+			ui.Text(func() string { return label + inputSavedSummary(values.Get()) }).Style(style.FontSize(12)).Role(ui.RoleStatus)
+		})
 	})
 }
 func inputSavedSummary(values map[string]string) string {
@@ -328,67 +321,69 @@ var inputEmailPattern = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a
 
 func inputEmailValid(s string) bool { return s == "" || inputEmailPattern.MatchString(s) }
 func (p *inputCompositionPreviewState) save(d *inputCompositionDraft, required bool) {
-	d.error = ""
-	if required && *d.text("name") == "" {
-		d.error = "Name is required."
+	message := ""
+	if required && d.text("name").Get() == "" {
+		message = "Name is required."
 		d.target("name").Focus()
-	} else if !inputEmailValid(strings.Trim(*d.text("email"), " \t\n\r\f")) {
-		d.error = "Enter a valid email address."
+	} else if !inputEmailValid(strings.Trim(d.text("email").Get(), " \t\r\n\f")) {
+		message = "Enter a valid email address."
 		d.target("email").Focus()
 	}
-	if d.error != "" {
-		p.action = "Local input validation: " + d.error
+	signalField(&d.error).Set(message)
+	if message != "" {
+		signalField(&p.action).Set("Local input validation: " + message)
 		return
 	}
-	d.saved = map[string]string{}
+	saved := make(map[string]string)
 	for _, key := range []string{"name", "email", "phone", "address"} {
-		d.saved[key] = *d.text(key)
+		saved[key] = d.text(key).Peek()
 	}
-	d.saved["country"] = d.choice
-	d.saved["email"] = strings.Trim(d.saved["email"], " \t\n\r\f")
+	saved["country"] = signalField(&d.choice).Peek()
+	saved["email"] = strings.Trim(saved["email"], " \t\n\r\f")
+	signalField(&d.saved).Set(saved)
 	d.submitted++
-	p.action = "Local input action: Submit"
+	signalField(&p.action).Set("Local input action: Submit")
 }
-func (p *inputCompositionPreviewState) simpleForm(c *ui.Context, window *mygo.Window, d *inputCompositionDraft) {
-	p.field(c, window, d, inputSourceField{key: "name", label: "Name", placeholder: "Jordan Lee"})
-	p.field(c, window, d, inputSourceField{key: "email", label: "Email", placeholder: "name@example.com", description: "We'll send updates to this address.", kind: "email"})
-	ui.Row(c).Gap(12).Children(func() {
-		if control.Button(c, tr(c, "Reset"), control.ButtonProps{Variant: control.Outline}).Clicked() {
+func (p *inputCompositionPreviewState) simpleForm(window *mygo.Window, d *inputCompositionDraft) {
+	p.field(window, d, inputSourceField{key: "name", label: "Name", placeholder: "Jordan Lee"})
+	p.field(window, d, inputSourceField{key: "email", label: "Email", placeholder: "name@example.com", description: "We'll send updates to this address.", kind: "email"})
+	ui.Row().Style(style.Gap(12)).Children(func() {
+		control.Button(tr("Reset"), control.ButtonProps{Variant: control.Outline}).OnClick(func() {
 			for _, v := range d.texts {
-				*v = ""
+				v.Set("")
 			}
-			d.saved = nil
-			d.error = ""
-			p.action = "Local input action: Reset"
-		}
-		if control.Button(c, tr(c, "Submit"), control.ButtonProps{}).Clicked() {
+			signalField(&d.saved).Set(nil)
+			signalField(&d.error).Set("")
+			signalField(&p.action).Set("Local input action: Reset")
+		})
+		control.Button(tr("Submit"), control.ButtonProps{}).OnClick(func() {
 			p.save(d, false)
-		}
+		})
 	})
 }
-func (p *inputCompositionPreviewState) form(c *ui.Context, window *mygo.Window, h *desktop.Host, native bool, d *inputCompositionDraft) {
+func (p *inputCompositionPreviewState) form(window *mygo.Window, h *desktop.Host, native bool, d *inputCompositionDraft) {
 	namePlaceholder := "Evil Rabbit"
-	if p.recipe == "create-form" {
+	if signalField(&p.recipe).Get() == "create-form" {
 		namePlaceholder = "John Doe"
 	}
-	p.field(c, window, d, inputSourceField{key: "name", label: "Name", placeholder: namePlaceholder, required: p.recipe == "form"})
-	p.field(c, window, d, inputSourceField{key: "email", label: "Email", placeholder: "john@example.com", description: "We'll never share your email with anyone.", kind: "email"})
-	ui.Column(c).FillWidth().MinWidth(0).Grid().Columns(2).Gap(16).Children(func() {
-		p.field(c, window, d, inputSourceField{key: "phone", label: "Phone", placeholder: "+1 (555) 123-4567", kind: "tel"})
-		control.FieldWith(c, control.FieldProps{Label: tr(c, "Country")}, func(f *control.FieldScope) {
-			f.Label(c, control.FieldLabelProps{Text: tr(c, "Country")}, nil)
-			f.Control(c, func() ui.Element {
-				return p.choose(c, h, native, "source-input-country", &d.choice, control.SelectProps{Label: tr(c, "Country"), Options: localizedOptions(c, []control.Option{{Value: "us", Label: "United States"}, {Value: "uk", Label: "United Kingdom"}, {Value: "ca", Label: "Canada"}})})
+	p.field(window, d, inputSourceField{key: "name", label: "Name", placeholder: namePlaceholder, required: signalField(&p.recipe).Get() == "form"})
+	p.field(window, d, inputSourceField{key: "email", label: "Email", placeholder: "john@example.com", description: "We'll never share your email with anyone.", kind: "email"})
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(16)).Children(func() {
+		p.field(window, d, inputSourceField{key: "phone", label: "Phone", placeholder: "+1 (555) 123-4567", kind: "tel"})
+		control.FieldWith(control.FieldProps{Label: tr("Country")}, func(f *control.FieldScope) {
+			f.Label(control.FieldLabelProps{Text: tr("Country")}, nil)
+			f.Control(func() ui.Element {
+				return p.choose(h, native, "source-input-country", signalField(&d.choice), control.SelectProps{Label: tr("Country"), Options: localizedOptions([]control.Option{{Value: "us", Label: "United States"}, {Value: "uk", Label: "United Kingdom"}, {Value: "ca", Label: "Canada"}})})
 			})
 		})
 	})
-	p.field(c, window, d, inputSourceField{key: "address", label: "Address", placeholder: "123 Main St"})
-	ui.Row(c).Gap(12).Children(func() {
-		if control.Button(c, tr(c, "Cancel"), control.ButtonProps{Variant: control.Outline}).Clicked() {
-			p.action = "Local input action: Cancel"
-		}
-		if control.Button(c, tr(c, "Submit"), control.ButtonProps{}).Clicked() {
-			p.save(d, p.recipe == "form")
-		}
+	p.field(window, d, inputSourceField{key: "address", label: "Address", placeholder: "123 Main St"})
+	ui.Row().Style(style.Gap(12)).Children(func() {
+		control.Button(tr("Cancel"), control.ButtonProps{Variant: control.Outline}).OnClick(func() {
+			signalField(&p.action).Set("Local input action: Cancel")
+		})
+		control.Button(tr("Submit"), control.ButtonProps{}).OnClick(func() {
+			p.save(d, signalField(&p.recipe).Get() == "form")
+		})
 	})
 }

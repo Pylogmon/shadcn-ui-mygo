@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -15,97 +16,90 @@ import (
 // status and Accordion styling. It uses real native editors/disclosures rather
 // than a second checkbox or a button simulating a disclosure.
 func TestCollapsiblePartsIndependentLayoutAndScopedContent(t *testing.T) {
-	open, disabled, reduce := false, false, false
-	values := [4]string{"0", "0", "0", "0"}
-	scene, changes, frame, builtAt, builds := "settings", 0, 0, -1, 0
+	open, disabled := ui.NewSignal(false), ui.NewSignal(false)
+	values := [4]*ui.Signal[string]{ui.NewSignal("0"), ui.NewSignal("0"), ui.NewSignal("0"), ui.NewSignal("0")}
+	scene, changes, builds := ui.NewSignal("settings"), 0, 0
 	var escaped *display.CollapsibleScope
-	var detail ui.Handle
-	var selection [2]int
+	var detail *ui.TextInputElement
+	selection := func() [2]int { a, b := detail.TextSelection(); return [2]int{a, b} }
 	var declaredTokens, builtTokens theme.Tokens
 	var declaredFonts, builtFonts theme.FontRoles
 	var declaredMenu, builtMenu theme.MenuSnapshot
 	var builtDirection ui.Direction
 	local, localDark := theme.Preset("rose", false), theme.Preset("rose", true)
 	local.FontSize = 17
-	first, second, legacyOpen := true, false, false
+	first, second, legacyOpen := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(false)
 	accordionCallbacks := 0
-	r := ui.NewTester(func(c *ui.Context) {
-		frame++
-		if reduce {
-			c.DisableAnimations()
-		}
-		theme.Scope(c, theme.Light()).Fill().Padding(20).Gap(12).Children(func() {
-			switch scene {
-			case "settings":
-				display.CollapsibleRoot(c, &open, display.CollapsibleRootProps{Label: "Radius settings", Disabled: disabled, KeepMounted: true, OnOpenChange: func(bool) { changes++ }}, func(s *display.CollapsibleScope) {
-					escaped = s
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-						theme.FontScope(c, theme.FontRoles{Body: "serif", Heading: "monospace"}).Grow(1).MinWidth(0).Children(func() {
-							theme.MenuScope(c, local, theme.MenuOptions{Color: theme.MenuInverted, Accent: theme.MenuBold, InvertedTokens: localDark}).Children(func() {
-								ui.Column(c).FillWidth().MinWidth(0).Gap(8).Font("monospace").FontSize(23).TextColor(ui.RGB(173, 34, 105)).Direction(ui.RightToLeft).Children(func() {
-									ui.Text(c, "MWMW 123").Label("Inheritance reference").AlignSelf(ui.Start)
-									ui.Grid(c).FillWidth().Columns(2).Gap(8).Children(func() {
-										control.Input(c.Key("x"), &values[0], control.InputProps{Label: "Radius X"})
-										control.Input(c.Key("y"), &values[1], control.InputProps{Label: "Radius Y"})
-										declaredTokens, declaredFonts, declaredMenu = *theme.TokensOf(c), theme.FontsOf(c), theme.MenuOf(c)
-										before := builds
-										parts := s.Content(c, display.CollapsibleContentProps{Label: "Radius detail panel"}, func(child *ui.Context) {
-											if builtAt == frame {
-												t.Fatal("Content was built twice in one current Root build")
-											}
-											builtAt, builds = frame, builds+1
-											builtTokens, builtFonts, builtMenu, builtDirection = *theme.TokensOf(child), theme.FontsOf(child), theme.MenuOf(child), child.Direction()
-											control.Input(child.Key("detail-x"), &values[2], control.InputProps{Label: "Radius X detail", Handle: &detail})
-											control.Input(child.Key("detail-y"), &values[3], control.InputProps{Label: "Radius Y detail"})
-											ui.Column(child).ColumnSpan(2).AlignItems(ui.Start).Children(func() {
-												ui.Text(child, "MWMW 123").Label("Deferred inheritance")
+	r := ui.NewTester(func() {
+		theme.Scope(theme.Light()).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12)).Children(func() {
+			ui.DynamicOn(scene.Get, func(name string) {
+				switch name {
+				case "settings":
+					display.CollapsibleRoot(open, display.CollapsibleRootProps{Label: "Radius settings", KeepMounted: true, DisabledSource: disabled.Get, OnOpenChange: func(bool) { changes++ }}, func(s *display.CollapsibleScope) {
+						escaped = s
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
+							theme.FontScope(theme.FontRoles{Body: "serif", Heading: "monospace"}).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+								theme.MenuScope(local, theme.MenuOptions{Color: theme.MenuInverted, Accent: theme.MenuBold, InvertedTokens: localDark}).Children(func() {
+									ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Font("monospace"), style.FontSize(23), style.TextColor(style.RGB(173, 34, 105))).Direction(ui.RightToLeft).Children(func() {
+										ui.Text("MWMW 123").Label("Inheritance reference").Style(style.AlignSelf(style.Start))
+										ui.Box().Style(style.Width(style.Fill), style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(8)).Children(func() {
+											control.Input(values[0], control.InputProps{Label: "Radius X"})
+											control.Input(values[1], control.InputProps{Label: "Radius Y"})
+											declaredTokens, declaredFonts, declaredMenu = *theme.TokensOf(), theme.FontsOf(), theme.MenuOf()
+											before := builds
+											parts := s.Content(display.CollapsibleContentProps{Label: "Radius detail panel"}, func() {
+												child := ui.Current()
+												builds++
+												builtTokens, builtFonts, builtMenu, builtDirection = *theme.TokensOf(), theme.FontsOf(), theme.MenuOf(), child.Direction()
+												control.Input(values[2], control.InputProps{Label: "Radius X detail", Editor: &detail})
+												control.Input(values[3], control.InputProps{Label: "Radius Y detail"})
+												ui.Column().Style(style.ColumnSpan(2), style.Align(style.Start)).Children(func() {
+													ui.Text("MWMW 123").Label("Deferred inheritance")
+												})
 											})
-											if target := child.Resolve(detail); target.Valid() {
-												selection[0], selection[1] = target.TextSelection()
+											parts.Root.Style(style.ColumnSpan(2))
+											parts.Content.Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(8))
+											if builds != before {
+												t.Fatal("Content executed before the later Trigger")
 											}
 										})
-										parts.Root.ColumnSpan(2)
-										parts.Content.Grid().Columns(2).Gap(8)
-										if builds != before {
-											t.Fatal("Content executed before the later Trigger")
-										}
 									})
 								})
 							})
+							s.Trigger(display.CollapsibleTriggerProps{Label: "Expand radius settings", Style: func(tr ui.Element) {
+								control.StyleButton(tr, "", control.ButtonProps{Variant: control.Outline, Size: control.IconSmall})
+							}}, func() { ui.Text("+").AccessHidden(true) })
 						})
-						s.Trigger(c, display.CollapsibleTriggerProps{Label: "Expand radius settings", Style: func(tr ui.Element) {
-							control.StyleButton(c, tr, "", control.ButtonProps{Variant: control.Outline, Size: control.IconSmall})
-						}}, func(child *ui.Context) { ui.Text(child, "+").AccessHidden(true) })
 					})
-				})
-			case "order":
-				display.CollapsibleRoot(c, &open, display.CollapsibleRootProps{Label: "Order #4189"}, func(s *display.CollapsibleScope) {
-					ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, "Order #4189")
-						s.Trigger(c, display.CollapsibleTriggerProps{Label: "Toggle order details"}, nil)
+				case "order":
+					display.CollapsibleRoot(open, display.CollapsibleRootProps{Label: "Order #4189"}, func(s *display.CollapsibleScope) {
+						ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
+							ui.Text("Order #4189")
+							s.Trigger(display.CollapsibleTriggerProps{Label: "Toggle order details"}, nil)
+						})
+						ui.Text("Status: Shipped")
+						s.Content(display.CollapsibleContentProps{}, func() { ui.Text("100 Market St, San Francisco") })
 					})
-					ui.Text(c, "Status: Shipped")
-					s.Content(c, display.CollapsibleContentProps{}, func(child *ui.Context) { ui.Text(child, "100 Market St, San Francisco") })
-				})
-			case "accordion":
-				display.Accordion(c, display.AccordionProps{Single: true, Items: []display.AccordionItem{
-					{Key: "one", Title: "Styled first", Open: &first, Content: func() { ui.Text(c, "Styled body text") }},
-					{Key: "two", Title: "Styled second", Open: &second},
-				}, StyleItem: func(child *ui.Context, parts display.AccordionItemParts) {
-					accordionCallbacks++
-					parts.Trigger.PaddingX(16)
-					if parts.Content.Valid() {
-						parts.Content.PaddingX(16)
-					}
-				}}).Border(1, theme.TokensOf(c).Border)
-			case "legacy":
-				display.Collapsible(c.Key("legacy"), "Legacy details", &legacyOpen, func() {
-					ui.Box(c).FillWidth().Height(120)
-				})
-			}
+				case "accordion":
+					display.Accordion(display.AccordionProps{Single: true, Items: []display.AccordionItem{
+						{Key: "one", Title: "Styled first", Open: first, Content: func() { ui.Text("Styled body text") }},
+						{Key: "two", Title: "Styled second", Open: second},
+					}, StyleItem: func(parts display.AccordionItemParts) {
+						accordionCallbacks++
+						parts.Trigger.Style(style.Padding(0, 16, 0, 16))
+						if parts.Content.Valid() {
+							parts.Content.Style(style.Padding(0, 16, 0, 16))
+						}
+					}}).Style(style.BorderWidth(1), style.BorderColor(theme.TokensOf().Border))
+				case "legacy":
+					display.Collapsible("Legacy details", legacyOpen, func() {
+						ui.Box().Style(style.Width(style.Fill), style.Height(120))
+					})
+				}
+			})
 		})
 	}, 560, 600)
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -129,14 +123,6 @@ func TestCollapsiblePartsIndependentLayoutAndScopedContent(t *testing.T) {
 	if access(ui.RoleTextField, "Radius X").Bounds.H < 30 || access(ui.RoleTextField, "Radius Y").Bounds.H < 30 {
 		t.Fatal("always-visible editors were compressed into the trigger")
 	}
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Fatal("a retained Scope stayed usable after its build")
-			}
-		}()
-		escaped.Open()
-	}()
 	click("Radius X")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("12")
@@ -147,7 +133,7 @@ func TestCollapsiblePartsIndependentLayoutAndScopedContent(t *testing.T) {
 	if full := access(ui.RoleRegion, "Radius detail panel").Bounds.H; enteringHeight <= 0 || enteringHeight >= full {
 		t.Fatalf("native disclosure skipped its measured intermediate height: %.2f -> %.2f", enteringHeight, full)
 	}
-	if !open || changes != 1 || values[0] != "12" || builds == 0 {
+	if !open.Peek() || changes != 1 || values[0].Peek() != "12" || builds == 0 {
 		t.Fatal("independent native trigger did not preserve/edit the two visible inputs")
 	}
 	if declaredTokens != builtTokens || declaredFonts != builtFonts || declaredMenu != builtMenu || builtDirection != ui.RightToLeft {
@@ -165,36 +151,47 @@ func TestCollapsiblePartsIndependentLayoutAndScopedContent(t *testing.T) {
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("1234")
 	r.Key(ui.Shift, ui.KeyLeft)
-	beforeSelection := selection
+	beforeSelection := selection()
 	click("Expand radius settings")
-	if open || changes != 2 {
+	if open.Peek() || changes != 2 {
 		t.Fatal("native close was not reported exactly once")
 	}
 	if _, ok := r.AccessByRole(ui.RoleTextField, "Radius X detail"); ok {
 		t.Fatal("closing content was not immediately excluded from AX")
 	}
 	r.Advance(250 * time.Millisecond)
-	if !r.Focused("Expand radius settings") || r.FramePending() {
+	if !r.Focused("Expand radius settings") || r.FrameRequested() {
 		t.Fatal("closed retained content lost trigger focus or scheduled idle frames")
 	}
 	click("Expand radius settings")
 	r.Advance(250 * time.Millisecond)
-	if values[2] != "1234" || selection != beforeSelection {
-		t.Fatalf("reopening discarded the real editor draft/selection: %q %v vs %v", values[2], selection, beforeSelection)
+	if values[2].Peek() != "1234" || selection() != beforeSelection {
+		t.Fatalf("reopening discarded the real editor draft/selection: %q %v vs %v", values[2].Peek(), selection(), beforeSelection)
 	}
-	disabled = true
+	disabled.Set(true)
 	r.Frame()
-	click("Expand radius settings")
-	if !open || changes != 3 {
+	blocked := access(ui.RoleDisclosure, "Expand radius settings").Bounds
+	r.ClickAt(ui.Point{X: blocked.X + blocked.W/2, Y: blocked.Y + blocked.H/2})
+	if !open.Peek() || changes != 3 {
 		t.Fatal("disabled trigger changed the disclosure")
 	}
-	disabled, reduce, open = false, true, false
+	disabled.Set(false)
+	r.SetPreferences(ui.Preferences{ReduceMotion: true})
+	open.Set(false)
 	r.Frame()
-	if access(ui.RoleTextField, "Radius X").Value != "12" || r.FramePending() {
+	if access(ui.RoleTextField, "Radius X").Value != "12" || r.FrameRequested() {
 		t.Fatal("reduced external close changed the always-visible input or stayed animated")
 	}
-	scene = "order"
+	scene.Set("order")
 	r.Frame()
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("a retained scope stayed usable after removing the disclosure")
+			}
+		}()
+		escaped.Open()
+	}()
 	if !r.HasText("Status: Shipped") || r.HasText("100 Market St, San Francisco") {
 		t.Fatal("order status was hidden inside the closed panel")
 	}
@@ -202,7 +199,7 @@ func TestCollapsiblePartsIndependentLayoutAndScopedContent(t *testing.T) {
 	if !r.HasText("Status: Shipped") || !r.HasText("100 Market St, San Francisco") {
 		t.Fatal("order content did not open independently of its status")
 	}
-	scene = "accordion"
+	scene.Set("accordion")
 	r.Frame()
 	a, text := access(ui.RoleDisclosure, "Styled first"), access(ui.RoleText, "Styled body text")
 	if math.Abs(float64(text.Bounds.X-a.Bounds.X-16)) > .1 || accordionCallbacks < 2 {
@@ -215,7 +212,8 @@ func TestCollapsiblePartsIndependentLayoutAndScopedContent(t *testing.T) {
 	}
 	// The compatibility entry uses the same height measurement boundary. Its
 	// first lazy opening must animate too, rather than wait for an unclipped Draw.
-	scene, reduce = "legacy", false
+	r.SetPreferences(ui.Preferences{})
+	scene.Set("legacy")
 	r.Frame()
 	click("Legacy details")
 	r.Advance(100 * time.Millisecond)

@@ -1,10 +1,13 @@
 package control
 
 import (
+	"reflect"
 	"slices"
-	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // ComboboxSelection represents a selected value, including a valid zero value.
@@ -13,9 +16,7 @@ type ComboboxSelection[T any] struct {
 	Valid bool
 }
 
-// ComboboxState contains application values only. Keep its address stable while
-// mounted. Changing these fields controls the next frame; native gestures update
-// them. Internal editor, presence and navigation state belongs to the mount.
+// ComboboxState contains the caller-owned selection, query and popup visibility.
 type ComboboxState[T any] struct {
 	Value  ComboboxSelection[T]
 	Values []T
@@ -25,7 +26,7 @@ type ComboboxState[T any] struct {
 
 // ComboboxAdapter separates stable widget identity, display, submission and
 // selection equality. Key is required. Equal defaults to comparing keys.
-// Adapters are used during the current build and never retained by the widget.
+// Keep the identity of an item stable while it is in the collection.
 type ComboboxAdapter[T any] struct {
 	Key       func(T) string
 	Label     func(T) string
@@ -53,8 +54,7 @@ const (
 	ComboboxHighlightAlways
 )
 
-// ComboboxChange is an event in the current build. Cancel rejects a proposed
-// controlled change. It must not be retained as an application subscription.
+// ComboboxChange describes a user request. Cancel rejects the proposed change.
 type ComboboxChange struct {
 	Reason   string
 	canceled bool
@@ -75,6 +75,7 @@ type ComboboxRootProps[T any] struct {
 	Groups                               []ComboboxGroupData[T]
 	Adapter                              ComboboxAdapter[T]
 	Multiple, Disabled, ReadOnly, NoLoop bool
+	DisabledSource, ReadOnlySource       func() bool
 	// QueryControlled keeps an explicit empty query independent of the chosen
 	// label; otherwise external inputs derive that label on mount/value changes.
 	QueryControlled bool
@@ -96,6 +97,7 @@ type ComboboxRootProps[T any] struct {
 	OnOpenChange         func(bool, *ComboboxChange)
 	OnHighlighted        func(ComboboxSelection[T], *ComboboxChange)
 	OnOpenChangeComplete func(bool)
+	OnChange             func()
 }
 
 type ComboboxSide string
@@ -125,7 +127,7 @@ type ComboboxContentProps struct {
 	AlignOffset float32
 	// An explicit anchor follows the source data-chips sizing branch, whether
 	// it refers to chips or to a caller-supplied native element.
-	Anchor           *ui.Handle
+	Anchor           *ui.Element
 	Width, MaxHeight float32
 	Style            func(ui.Element)
 }
@@ -133,14 +135,21 @@ type ComboboxInputProps struct {
 	Label, Placeholder              string
 	Size                            Size
 	Invalid, HideTrigger, ShowClear bool
+	InvalidSource                   func() bool
 	Addons                          InputGroupProps
+	OnSubmit                        func()
 }
-type ComboboxInputParts struct{ Root, Editor ui.Element }
+type ComboboxInputParts struct {
+	Root, Editor ui.Element
+	// TextInput exposes the mounted native editor, including its selection.
+	TextInput *ui.TextInputElement
+}
 type ComboboxTriggerProps struct {
 	Label  string
 	Button ButtonProps
-	Render func(*ui.Context) ui.Element
+	Render func() ui.Element
 }
+
 type ComboboxListProps struct {
 	Label  string
 	Scroll *ui.ScrollState
@@ -152,7 +161,11 @@ type ComboboxChipsProps struct {
 	Label   string
 	Invalid bool
 }
-type ComboboxChipProps struct{ HideRemove bool }
+type ComboboxChipProps struct {
+	HideRemove       bool
+	HideRemoveSource func() bool
+	RemoveTabStop    bool
+}
 type ComboboxValueProps struct{ Placeholder string }
 type ComboboxValueView[T any] struct {
 	Value    ComboboxSelection[T]
@@ -160,475 +173,733 @@ type ComboboxValueView[T any] struct {
 	Multiple bool
 }
 
-// ComboboxScope exposes independent native slots. The scope, elements and
-// callbacks are valid only during ComboboxRoot's build callback.
+// ComboboxScope composes input, trigger, content, list and option slots.
 type ComboboxScope[T any] struct {
-	f        *comboFrame
-	state    *ComboboxState[T]
-	p        ComboboxRootProps[T]
-	byKey    map[string]T
-	groups   map[string]ComboboxGroupData[T]
-	group    string
-	groupSet bool
-	key      func(T) string
+	ctx                  *ui.Context
+	model                *ui.Signal[ComboboxState[T]]
+	props                ComboboxRootProps[T]
+	config               *ui.Memo[ComboboxRootProps[T]]
+	look                 comboStyle
+	query                *ui.Signal[string]
+	items                *ui.Memo[[]comboEntry]
+	options              *ui.Signal[[]Option]
+	byKey                map[string]T
+	filtering            *ui.Signal[bool]
+	exitQuery            *ui.Signal[*string]
+	active               *ui.Signal[SelectSelection]
+	pendingVirtualChoice SelectSelection
+	pointerHighlight     bool
+
+	disabled, popupInput, inPopup, hosted, native, freeText bool
+	disposed                                                bool
+	maxSelected                                             int
+	label                                                   string
+	maxHeight                                               func() float32
+	anchor, trigger, panel, list                            ui.Element
+	editor                                                  *ui.TextInputElement
+	listScroll                                              *ui.ScrollState
+	optionsByKey                                            map[string]ui.Element
+	slotsDisabled                                           map[string]bool
+	chips                                                   map[string]ui.Element
+
+	group                   string
+	grouped                 bool
+	row, column             int
+	inRow                   bool
+	gridCells               map[string]comboGridCell
+	onTab                   func(bool)
+	openKey                 ui.Key
+	closeReason             string
+	cancelComplete          func()
+	cancelReset             func()
+	animated                bool
+	lastSelection           *comboEditorSelection
+	prefix                  string
+	prefixAt                time.Time
+	prefixFrom, prefixMatch int
+	spaceCommit             bool
 }
 
-type comboMountKey struct{ identity any }
-type comboRuntimeReference struct{ runtime *comboRuntime }
+type comboEditorSelection struct {
+	query      string
+	start, end int
+}
 
-// ComboboxRoot is layout-transparent: a zero-size absolute native mount owns
-// ui.Local state but does not wrap its slots or enter the accessibility tree.
-// Leaving the view releases that mount and its state through public io.Closer
-// semantics. State and every callback are supplied anew on each build.
-func ComboboxRoot[T any](c *ui.Context, state *ComboboxState[T], p ComboboxRootProps[T], build func(*ComboboxScope[T])) {
-	if state == nil || p.Adapter.Key == nil {
-		panic("control.ComboboxRoot: state and Adapter.Key are required")
+// NewComboboxState creates a signal for the query, open state and selection.
+// Set a new Values slice when changing the multiple selection.
+func NewComboboxState[T any](initial ComboboxState[T]) *ui.Signal[ComboboxState[T]] {
+	initial.Values = slices.Clone(initial.Values)
+	return ui.NewSignalFunc(initial, func(a, b ComboboxState[T]) bool {
+		return a.Query == b.Query && a.Open == b.Open && reflect.DeepEqual(a.Value, b.Value) &&
+			slices.EqualFunc(a.Values, b.Values, func(a, b T) bool { return reflect.DeepEqual(a, b) })
+	})
+}
+
+func ComboboxRoot[T any](state *ui.Signal[ComboboxState[T]], p ComboboxRootProps[T], build func(*ComboboxScope[T])) {
+	mountCombobox(state, normalizeComboboxProps(p), nil, build)
+}
+
+// ComboboxRootFrom binds changing collection data, options and callbacks to a
+// mounted combobox. Keep the adapter and the composition's slots stable.
+func ComboboxRootFrom[T any](state *ui.Signal[ComboboxState[T]], read func() ComboboxRootProps[T], build func(*ComboboxScope[T])) {
+	config := ui.NewMemoFunc(func() ComboboxRootProps[T] { return normalizeComboboxProps(read()) }, nil)
+	mountCombobox(state, config.Peek(), config, build)
+}
+
+func normalizeComboboxProps[T any](p ComboboxRootProps[T]) ComboboxRootProps[T] {
+	if p.Adapter.Key == nil {
+		panic("control.ComboboxRoot: Adapter.Key is required")
 	}
 	if len(p.Items) > 0 && len(p.Groups) > 0 {
-		panic("control.ComboboxRoot: provide Items or Groups, not both")
+		panic("control.ComboboxRoot: provide Items or Groups")
 	}
 	if p.Adapter.Label == nil {
-		p.Adapter.Label = func(v T) string { return p.Adapter.Key(v) }
+		p.Adapter.Label = p.Adapter.Key
 	}
 	if p.Adapter.FormValue == nil {
 		p.Adapter.FormValue = p.Adapter.Key
 	}
 	if p.Adapter.Equal == nil {
-		p.Adapter.Equal = func(a, b T) bool { return p.Adapter.Key(a) == p.Adapter.Key(b) }
+		key := p.Adapter.Key
+		p.Adapter.Equal = func(a, b T) bool { return key(a) == key(b) }
 	}
-	b := &ComboboxScope[T]{state: state, p: p, byKey: map[string]T{}, groups: map[string]ComboboxGroupData[T]{}}
-	options := []Option{}
+	return p
+}
+
+func mountCombobox[T any](state *ui.Signal[ComboboxState[T]], p ComboboxRootProps[T], config *ui.Memo[ComboboxRootProps[T]], build func(*ComboboxScope[T])) {
+	if state == nil {
+		panic("control.ComboboxRoot: state is required")
+	}
+	b := &ComboboxScope[T]{
+		ctx: ui.Current(), model: state, props: p, config: config, look: comboStyleOf(theme.TokensOf().Style),
+		byKey: make(map[string]T), filtering: ui.NewSignal(false), active: ui.NewSignal(SelectSelection{}),
+		exitQuery:    ui.NewSignal[*string](nil),
+		optionsByKey: make(map[string]ui.Element), slotsDisabled: make(map[string]bool),
+		chips: make(map[string]ui.Element), gridCells: make(map[string]comboGridCell),
+		animated: theme.MenuOf().Animated(),
+	}
+	b.options = ui.NewSignalFunc([]Option(nil), slices.Equal).OwnedWrite()
+	b.installOptions()
+	if config != nil {
+		ui.WatchFunc(config.Get, func(current, previous ComboboxRootProps[T]) {
+			b.props = current
+			if current.Items != nil || current.Groups != nil || previous.Items != nil || previous.Groups != nil {
+				b.installOptions()
+			}
+		}, nil)
+	}
+	v := state.Peek()
+	b.query = ui.NewSignal(v.Query)
+	b.items = ui.NewMemoFunc(func() []comboEntry {
+		model := b.model.Get()
+		options := b.options.Get()
+		current := b.currentProps()
+		p := ComboboxWithProps{Options: options, Locale: current.Locale, MaxSelected: b.maxSelected}
+		if current.Filter != nil {
+			p.Filter = func(o Option, query string) bool { return current.Filter(b.byKey[o.Value], query) }
+		}
+		query := model.Query
+		if exiting := b.exitQuery.Get(); exiting != nil && !model.Open {
+			query = *exiting
+		}
+		return comboEntries(p, query, b.filtering.Get(), b.selectedKeys(model, options))
+	}, slices.Equal)
+	build(b)
+	ui.Watch(func() string { return b.editorQuery(b.model.Get()) }, func(query, _ string) { b.query.Set(query) })
+	ui.Watch(b.query.Get, func(query, _ string) {
+		if b.editor != nil && query != b.editorQuery(b.model.Peek()) {
+			b.updateEditor()
+		}
+	})
+	ui.Watch(func() bool { return b.model.Get().Open }, func(open, previous bool) {
+		if open && b.cancelReset != nil {
+			b.cancelReset()
+			b.cancelReset = nil
+			b.exitQuery.Set(nil)
+		}
+		if !open {
+			if previous {
+				b.cleanClose(b.closeReason)
+				b.closeReason = ""
+			}
+		}
+		if b.hosted || b.props.OnOpenChangeComplete == nil {
+			return
+		}
+		if b.cancelComplete != nil {
+			b.cancelComplete()
+		}
+		delay := comboMotionDuration
+		if !b.animated || motion.ReducedIn(b.ctx) {
+			delay = 0
+		}
+		b.cancelComplete = b.ctx.After(delay, func() {
+			b.cancelComplete = nil
+			if complete := b.props.OnOpenChangeComplete; complete != nil {
+				complete(open)
+			}
+		})
+	})
+	ui.OnCleanup(func() {
+		b.disposed = true
+		if b.cancelComplete != nil {
+			b.cancelComplete()
+		}
+		if b.cancelReset != nil {
+			b.cancelReset()
+		}
+	})
+}
+
+func (b *ComboboxScope[T]) installOptions() {
+	clear(b.byKey)
+	p := b.props
+	var options []Option
 	add := func(item T, group string) {
-		key := p.Adapter.Key(item)
-		if _, exists := b.byKey[key]; exists {
-			panic("control.ComboboxRoot: duplicate item key " + key)
+		o := b.describe(item, group)
+		if _, exists := b.byKey[o.Value]; exists {
+			panic("control.ComboboxRoot: duplicate item key " + o.Value)
 		}
-		b.byKey[key] = item
-		o := Option{Value: key, Label: p.Adapter.Label(item), Group: group}
-		if p.Adapter.Disabled != nil {
-			o.Disabled = p.Adapter.Disabled(item)
-		}
+		b.byKey[o.Value] = item
 		options = append(options, o)
 	}
 	for _, item := range p.Items {
 		add(item, "")
 	}
+	groups := make(map[string]bool)
 	for _, g := range p.Groups {
-		if _, exists := b.groups[g.Key]; exists {
+		if groups[g.Key] {
 			panic("control.ComboboxRoot: duplicate group key " + g.Key)
 		}
-		b.groups[g.Key] = g
+		groups[g.Key] = true
 		for _, item := range g.Items {
 			add(item, g.Key)
 		}
 	}
-	canonical := func(v T) string {
-		ordered := options
-		if b.f != nil {
-			ordered = b.f.p.Options
+	b.options.Set(options)
+}
+
+func (b *ComboboxScope[T]) currentProps() ComboboxRootProps[T] {
+	if b.config != nil {
+		return b.config.Get()
+	}
+	return b.props
+}
+
+func (b *ComboboxScope[T]) readOnly() bool {
+	p := b.currentProps()
+	return p.ReadOnly || p.ReadOnlySource != nil && p.ReadOnlySource()
+}
+
+func (b *ComboboxScope[T]) isDisabled() bool {
+	p := b.currentProps()
+	return b.disabled || p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+}
+
+func (b *ComboboxScope[T]) blocked() bool {
+	return b.isDisabled() || b.readOnly()
+}
+
+func (b *ComboboxScope[T]) editorQuery(state ComboboxState[T]) string {
+	if !b.popupInput && !b.props.Multiple && !b.props.QueryControlled && state.Value.Valid && state.Query == "" {
+		return b.props.Adapter.Label(state.Value.Value)
+	}
+	return state.Query
+}
+
+func (b *ComboboxScope[T]) describe(value T, group string) Option {
+	o := Option{Value: b.props.Adapter.Key(value), Label: b.props.Adapter.Label(value), Group: group}
+	if b.props.Adapter.Disabled != nil {
+		o.Disabled = b.props.Adapter.Disabled(value)
+	}
+	return o
+}
+
+func (b *ComboboxScope[T]) selectedKeys(state ComboboxState[T], options []Option) []string {
+	values := state.Values
+	if !b.props.Multiple {
+		if !state.Value.Valid {
+			return nil
 		}
-		for _, option := range ordered {
-			if item, exists := b.byKey[option.Value]; exists && p.Adapter.Equal(item, v) {
-				return option.Value
+		values = []T{state.Value.Value}
+	}
+	keys := make([]string, 0, len(values))
+	for _, v := range values {
+		key := b.props.Adapter.Key(v)
+		for _, o := range options {
+			if !o.Separator && b.props.Adapter.Equal(v, b.byKey[o.Value]) {
+				key = o.Value
+				break
 			}
 		}
-		key := p.Adapter.Key(v)
-		// Identity and selection equality are separate: a new item reusing a
-		// key must not silently become selected when Equal explicitly rejects it.
-		if _, collision := b.byKey[key]; collision {
-			for {
-				key = "\x00unmatched:" + key
-				if _, exists := b.byKey[key]; !exists {
-					break
-				}
+		if item, ok := b.byKey[key]; ok && !b.props.Adapter.Equal(v, item) {
+			continue
+		}
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+func (b *ComboboxScope[T]) hasSelection() bool {
+	v := b.model.Get()
+	if b.props.Multiple {
+		return len(v.Values) != 0
+	}
+	return v.Value.Valid
+}
+
+func (b *ComboboxScope[T]) setValue(next ComboboxSelection[T], reason string) bool {
+	state := b.model.Peek()
+	if state.Value.Valid == next.Valid && (!next.Valid || b.props.Adapter.Equal(state.Value.Value, next.Value)) {
+		return true
+	}
+	e := &ComboboxChange{Reason: reason}
+	if b.props.OnValueChange != nil {
+		b.props.OnValueChange(next, e)
+	}
+	if e.Canceled() {
+		return false
+	}
+	state = b.model.Peek()
+	state.Value = next
+	b.model.Set(state)
+	b.changed()
+	return true
+}
+
+func (b *ComboboxScope[T]) setValues(next []T, reason string) bool {
+	if slices.EqualFunc(b.model.Peek().Values, next, b.props.Adapter.Equal) {
+		return true
+	}
+	e := &ComboboxChange{Reason: reason}
+	if b.props.OnValuesChange != nil {
+		b.props.OnValuesChange(slices.Clone(next), e)
+	}
+	if e.Canceled() {
+		return false
+	}
+	state := b.model.Peek()
+	state.Values = next
+	b.model.Set(state)
+	b.changed()
+	return true
+}
+
+func (b *ComboboxScope[T]) changed() {
+	target := b.trigger
+	if !target.Valid() {
+		target = b.anchor
+	}
+	target.SetChanged()
+	if b.props.OnChange != nil {
+		b.props.OnChange()
+	}
+}
+
+func (b *ComboboxScope[T]) setQuery(query, reason string) bool {
+	state := b.model.Peek()
+	if state.Query != query {
+		e := &ComboboxChange{Reason: reason}
+		if b.props.OnQueryChange != nil {
+			b.props.OnQueryChange(query, e)
+		}
+		if e.Canceled() {
+			b.query.Set(b.model.Peek().Query)
+			return false
+		}
+		state = b.model.Peek()
+		state.Query = query
+		b.model.Set(state)
+	}
+	b.query.Set(query)
+	return true
+}
+
+func (b *ComboboxScope[T]) setOpen(open bool, reason string, key ui.Key) bool {
+	if open && b.blocked() {
+		return false
+	}
+	state := b.model.Peek()
+	if state.Open == open {
+		return true
+	}
+	e := &ComboboxChange{Reason: reason, openKey: key}
+	if b.props.OnOpenChange != nil {
+		b.props.OnOpenChange(open, e)
+	}
+	if e.Canceled() {
+		return false
+	}
+	b.openKey = key
+	b.prefix = ""
+	if !open {
+		b.closeReason = reason
+		b.pendingVirtualChoice = SelectSelection{}
+	}
+	state = b.model.Peek()
+	state.Open = open
+	b.model.Set(state)
+	return true
+}
+
+func (b *ComboboxScope[T]) cleanClose(reason string) {
+	b.active.Set(SelectSelection{})
+	b.pointerHighlight = false
+	if b.hosted {
+		b.filtering.Set(false)
+		return
+	}
+	if b.popupInput && (reason == "escape-key" || reason == "item-press" || reason == "focus-out" || reason == "submit" || reason == "" && b.panel.FocusWithin()) {
+		b.trigger.Focus()
+	}
+	query := b.model.Peek().Query
+	deferReset := b.animated && !motion.ReducedIn(b.ctx) && !b.ctx.WindowHidden().Get()
+	if deferReset && b.filtering.Peek() {
+		b.exitQuery.Set(&query)
+	}
+	if b.props.Multiple && !b.popupInput {
+		b.setQuery("", "close-reset")
+	}
+	reset := func() {
+		b.cancelReset = nil
+		b.exitQuery.Set(nil)
+		b.filtering.Set(false)
+		b.lastSelection = nil
+		model := b.model.Peek()
+		if model.Open || model.Query != query {
+			return
+		}
+		switch {
+		case b.popupInput || b.props.Multiple:
+			b.setQuery("", "close-reset")
+		case !b.freeText:
+			label := ""
+			if model.Value.Valid {
+				label = b.props.Adapter.Label(model.Value.Value)
+			}
+			b.setQuery(label, "close-reset")
+		}
+	}
+	if deferReset {
+		b.cancelReset = b.ctx.After(comboMotionDuration, reset)
+	} else {
+		reset()
+	}
+}
+
+func (b *ComboboxScope[T]) updateEditor() {
+	if b.blocked() || b.editor.Composing() || !b.setQuery(b.query.Peek(), "input-change") {
+		return
+	}
+	b.filtering.Set(true)
+	if !b.props.Multiple && !b.popupInput && !b.freeText && b.query.Peek() == "" {
+		b.setValue(ComboboxSelection[T]{}, "input-clear")
+	}
+	if b.setOpen(true, "input-change", ui.KeyUnknown) {
+		if b.props.AutoHighlight != ComboboxHighlightOff && comboTrimQuery(b.query.Peek()) != "" {
+			b.move(1, true)
+		} else {
+			b.highlight(SelectSelection{}, "input-change", false)
+		}
+	}
+}
+
+func (b *ComboboxScope[T]) choose(key string) {
+	if b.blocked() {
+		return
+	}
+	var entry comboEntry
+	found := false
+	for _, e := range b.items.Peek() {
+		if e.option.Value == key && !e.option.Separator && b.available(e) {
+			entry, found = e, true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	value := b.byKey[key]
+	state := b.model.Peek()
+	filtered := b.filtering.Peek() && comboTrimQuery(state.Query) != ""
+	if b.props.Multiple {
+		values := slices.Clone(state.Values)
+		if slices.ContainsFunc(values, func(v T) bool { return b.props.Adapter.Equal(v, value) }) {
+			values = slices.DeleteFunc(values, func(v T) bool { return b.props.Adapter.Equal(v, value) })
+		} else {
+			values = append(values, value)
+		}
+		if !b.setValues(values, "item-press") {
+			return
+		}
+		if filtered {
+			if !b.popupInput {
+				b.setOpen(false, "item-press", ui.KeyUnknown)
+			} else {
+				b.setQuery("", "item-press")
+				b.filtering.Set(false)
 			}
 		}
-		return key
-	}
-	b.key = canonical
-	single := ComboboxValue{}
-	keys := []string{}
-	if p.Multiple {
-		for _, v := range state.Values {
-			keys = append(keys, canonical(v))
+	} else {
+		if !b.setValue(ComboboxSelection[T]{value, true}, "item-press") {
+			return
 		}
-	} else if state.Value.Valid {
-		single = ComboboxValue{canonical(state.Value.Value), true}
-		keys = []string{single.Value}
+		if !b.popupInput {
+			query := entry.option.Label
+			if b.freeText {
+				query = b.props.Adapter.Key(value)
+			}
+			b.setQuery(query, "item-press")
+		}
+		b.setOpen(false, "item-press", ui.KeyUnknown)
 	}
-	props := ComboboxWithProps{Options: options, Disabled: p.Disabled, ReadOnly: p.ReadOnly, NoLoop: p.NoLoop, AutoHighlight: p.AutoHighlight != ComboboxHighlightOff, Locale: p.Locale}
-	if p.Filter != nil {
-		props.Filter = func(o Option, query string) bool { return p.Filter(b.byKey[o.Value], query) }
+}
+
+func (b *ComboboxScope[T]) available(e comboEntry) bool {
+	return !e.option.Separator && !e.option.Disabled && !b.slotsDisabled[e.option.Value]
+}
+
+func (b *ComboboxScope[T]) highlight(next SelectSelection, reason string, reveal bool) {
+	if next != b.active.Peek() {
+		b.pendingVirtualChoice = SelectSelection{}
+		e := &ComboboxChange{Reason: reason}
+		if b.props.OnHighlighted != nil {
+			b.props.OnHighlighted(ComboboxSelection[T]{Value: b.byKey[next.Value], Valid: next.Valid}, e)
+		}
+		if e.Canceled() {
+			return
+		}
+		b.active.Set(next)
 	}
-	props.OnValueChange = func(next ComboboxValue) {
-		v := ComboboxSelection[T]{}
-		if next.Valid {
-			item, ok := b.byKey[next.Value]
-			if !ok {
+	if b.editor != nil {
+		b.editor.Element.ActiveDescendant(b.optionsByKey[next.Value])
+	}
+	if !next.Valid || !reveal || b.props.Virtualized {
+		return
+	}
+	if row := b.optionsByKey[next.Value]; row.Valid() {
+		b.revealRow(next.Value, row)
+	}
+}
+
+func (b *ComboboxScope[T]) revealRow(key string, row ui.Element) {
+	list, scroll := b.list, b.listScroll
+	if !list.Valid() || scroll == nil {
+		return
+	}
+	b.ctx.Post(func() {
+		if b.list != list || !list.Valid() || b.optionsByKey[key] != row || b.active.Peek() != (SelectSelection{key, true}) {
+			return
+		}
+		view, item := list.LayoutBounds(), row.LayoutBounds()
+		if item.H <= 0 {
+			_, item.H = row.MeasureWithin(view.W, 1e30)
+		}
+		if view.H <= 0 || item.H <= 0 {
+			return
+		}
+		if item.Y < view.Y {
+			scroll.ScrollTo(scroll.X(), scroll.Y()+item.Y-view.Y)
+		} else if item.Y+item.H > view.Y+view.H {
+			scroll.ScrollTo(scroll.X(), scroll.Y()+item.Y+item.H-view.Y-view.H)
+		}
+	})
+}
+
+func (b *ComboboxScope[T]) move(delta int, edge bool) {
+	items := b.items.Peek()
+	n := len(items)
+	active := b.active.Peek()
+	index := -1
+	if delta < 0 {
+		index = n
+	}
+	if !edge && active.Valid {
+		if i := slices.IndexFunc(items, func(e comboEntry) bool { return !e.option.Separator && e.option.Value == active.Value }); i >= 0 {
+			index = i
+		}
+	}
+	step := delta
+	b.pointerHighlight = false
+	for attempt := 0; attempt < n; attempt++ {
+		index += step
+		if index < 0 || index >= n {
+			if edge || b.props.NoLoop {
+				break
+			}
+			if b.props.AutoHighlight == ComboboxHighlightOff {
+				b.highlight(SelectSelection{}, "keyboard", false)
 				return
 			}
-			v = ComboboxSelection[T]{item, true}
+			index = (index + n) % n
 		}
-		event := &ComboboxChange{Reason: "value-change"}
-		if p.OnValueChange != nil {
-			p.OnValueChange(v, event)
-		}
-		if !event.canceled {
-			state.Value = v
-		} else {
-			single = ComboboxValue{}
-			keys = nil
-			if state.Value.Valid {
-				single = ComboboxValue{canonical(state.Value.Value), true}
-				keys = []string{single.Value}
-			}
+		if entry := items[index]; b.available(entry) {
+			b.highlight(SelectSelection{entry.option.Value, true}, "keyboard", true)
+			return
 		}
 	}
-	props.OnValuesChange = func(next []string) {
-		values := make([]T, 0, len(next))
-		for _, key := range next {
-			if item, ok := b.byKey[key]; ok {
-				values = append(values, item)
-			} else {
-				for _, existing := range state.Values {
-					if canonical(existing) == key {
-						values = append(values, existing)
-						break
+	if active.Valid && !slices.ContainsFunc(items, func(entry comboEntry) bool { return entry.option.Value == active.Value && b.available(entry) }) {
+		b.highlight(SelectSelection{}, "keyboard", false)
+	}
+}
+
+func (b *ComboboxScope[T]) focusOpening() {
+	if b.editor != nil && b.popupInput {
+		b.editor.Focus()
+	}
+	for _, e := range b.items.Peek() {
+		if e.selected && !e.option.Separator {
+			b.highlight(SelectSelection{e.option.Value, true}, "opening", true)
+			return
+		}
+	}
+	if b.props.Grid && (b.openKey == ui.KeyUp || b.openKey == ui.KeyDown) && b.gridMove(b.openKey) {
+		return
+	}
+	if b.openKey == ui.KeyUp {
+		b.move(-1, true)
+	} else if b.openKey == ui.KeyDown || b.props.AutoHighlight == ComboboxHighlightAlways {
+		b.move(1, true)
+	}
+}
+
+func (b *ComboboxScope[T]) editorKey(key ui.TextKey) bool {
+	if b.blocked() {
+		return false
+	}
+	open := b.model.Peek().Open
+	if open && key.Key == ui.KeyTab && key.Mods&^ui.Shift == 0 {
+		return b.tabFromContent(key.Mods&ui.Shift != 0)
+	}
+	if key.Mods != 0 {
+		return false
+	}
+	if (key.Key == ui.KeyDown || key.Key == ui.KeyUp) && !open && b.setOpen(true, "trigger-key", key.Key) {
+		return true
+	}
+	if open && b.gridMove(key.Key) {
+		return true
+	}
+	switch key.Key {
+	case ui.KeyUp, ui.KeyDown:
+		if open {
+			delta := 1
+			if key.Key == ui.KeyUp {
+				delta = -1
+			}
+			b.move(delta, false)
+			return true
+		}
+	case ui.KeyEnter:
+		if open {
+			if current := b.active.Peek(); current.Valid {
+				if b.props.Virtualized && !b.optionsByKey[current.Value].Valid() && b.props.Reveal != nil {
+					b.revealChoice(current)
+					return true
+				}
+				for _, entry := range b.items.Peek() {
+					if !entry.option.Separator && entry.option.Value == current.Value && (b.available(entry) || entry.selected) {
+						b.choose(current.Value)
+						return true
 					}
 				}
 			}
+			b.setOpen(false, "submit", ui.KeyUnknown)
 		}
-		event := &ComboboxChange{Reason: "value-change"}
-		if p.OnValuesChange != nil {
-			p.OnValuesChange(slices.Clone(values), event)
+	case ui.KeyEscape:
+		if open {
+			b.setOpen(false, "escape-key", ui.KeyUnknown)
+			return true
 		}
-		if !event.canceled {
-			state.Values = values
-		} else {
-			keys = nil
-			for _, v := range state.Values {
-				keys = append(keys, canonical(v))
+		if !b.popupInput && !b.props.Multiple && !b.freeText && !b.props.QueryControlled && b.model.Peek().Value.Valid {
+			if b.setValue(ComboboxSelection[T]{}, "escape-key") {
+				b.setQuery("", "escape-key")
 			}
+			return true
 		}
+	case ui.KeyLeft, ui.KeyRight, ui.KeyBackspace:
+		return b.editChips(key.Key)
 	}
-	props.OnInputChange = func(next string) {
-		event := &ComboboxChange{Reason: "input-change"}
-		if p.OnQueryChange != nil {
-			p.OnQueryChange(next, event)
-		}
-		if event.canceled && b.f != nil {
-			state.Query = b.f.inputBefore
-			b.f.queryCanceled = true
-		}
-	}
-	props.OnOpenChange = func(next bool) {
-		event := &ComboboxChange{Reason: "open-change"}
-		if next && b.f != nil {
-			event.openKey = b.f.s.openKey
-		}
-		if p.OnOpenChange != nil {
-			p.OnOpenChange(next, event)
-		}
-		if !event.canceled {
-			state.Open = next
-		} else if b.f != nil {
-			b.f.s.open = state.Open
-			c.Invalidate()
-		}
-	}
-	b.f = newComboFrame(c, state, &single, &keys, &state.Query, &state.Open, props, p.Multiple)
-	b.f.resolveSelection = func() {
-		keys = keys[:0]
-		if p.Multiple {
-			for _, value := range state.Values {
-				keys = append(keys, canonical(value))
-			}
-		} else if state.Value.Valid {
-			single = ComboboxValue{Value: canonical(state.Value.Value), Valid: true}
-			keys = append(keys, single.Value)
-		} else {
-			single = ComboboxValue{}
-		}
-		b.f.s.selected = slices.Clone(keys)
-	}
-	b.f.manual = p.Items == nil && p.Groups == nil
-	if b.f.manual {
-		b.f.p.Options = slices.Clone(b.f.s.manualOptions)
-	}
-	b.f.always = p.AutoHighlight == ComboboxHighlightAlways
-	b.f.queryControlled = p.QueryControlled
-	b.f.grid, b.f.virtualized, b.f.reveal = p.Grid, p.Virtualized, p.Reveal
-	b.f.s.grid, b.f.s.gridColumns = p.Grid, comboGridColumns(p.GridColumns)
-	b.f.s.gridVirtualized = p.Virtualized
-	b.f.itemsSynced = false
-	b.f.highlighted = func(key string, valid bool) {
-		if p.OnHighlighted == nil {
-			return
-		}
-		selection := ComboboxSelection[T]{}
-		if value, ok := b.byKey[key]; valid && ok {
-			selection = ComboboxSelection[T]{Value: value, Valid: true}
-		}
-		event := &ComboboxChange{Reason: "highlight-change"}
-		p.OnHighlighted(selection, event)
-		if event.canceled {
-			b.f.s.active, b.f.s.hasActive = b.f.s.lastActive, b.f.s.lastHasActive
-		}
-	}
-	b.f.completed = p.OnOpenChangeComplete
-	b.f.groupLabel = func(key string) string {
-		if g, ok := b.groups[key]; ok {
-			return g.Label
-		}
-		return key
-	}
-	b.f.label = func(key string) string {
-		if state.Value.Valid && canonical(state.Value.Value) == key {
-			return p.Adapter.Label(state.Value.Value)
-		}
-		for _, v := range state.Values {
-			if canonical(v) == key {
-				return p.Adapter.Label(v)
-			}
-		}
-		if v, ok := b.byKey[key]; ok {
-			return p.Adapter.Label(v)
-		}
-		return key
-	}
-	defer b.f.finish()
-	if build != nil {
-		build(b)
-	}
+	return false
 }
 
-func (b *ComboboxScope[T]) Input(c *ui.Context, p ComboboxInputProps) ComboboxInputParts {
-	b.f.check()
-	return b.f.input(c, p)
-}
-func (b *ComboboxScope[T]) Trigger(c *ui.Context, p ComboboxTriggerProps, children func()) ui.Element {
-	b.f.check()
-	return b.f.trigger(c, p, children)
-}
-func (b *ComboboxScope[T]) Content(c *ui.Context, p ComboboxContentProps, children func()) ui.Element {
-	b.f.check()
-	return b.f.content(c, p, children)
-}
-func (b *ComboboxScope[T]) List(c *ui.Context, p ComboboxListProps, children func()) ui.Element {
-	b.f.check()
-	return b.f.list(c, p, children)
-}
-func (b *ComboboxScope[T]) Empty(c *ui.Context, text string) ui.Element {
-	b.f.check()
-	return b.f.empty(c, text)
-}
-func (b *ComboboxScope[T]) Separator(c *ui.Context) ui.Element { b.f.check(); return b.f.separator(c) }
-func (b *ComboboxScope[T]) Clear(c *ui.Context, label string) ui.Element {
-	b.f.check()
-	return b.f.clear(c, label)
-}
-func (b *ComboboxScope[T]) Label(c *ui.Context, label string) ui.Element {
-	b.f.check()
-	return b.f.groupTitle(c, label)
-}
-func (b *ComboboxScope[T]) Item(c *ui.Context, value T, p ComboboxItemProps, children func()) ui.Element {
-	b.f.check()
-	key := b.p.Adapter.Key(value)
-	b.byKey[key] = value
-	option := Option{Value: key, Label: b.p.Adapter.Label(value), Disabled: p.Disabled, Group: b.group}
-	if b.p.Adapter.Disabled != nil {
-		option.Disabled = option.Disabled || b.p.Adapter.Disabled(value)
+func (b *ComboboxScope[T]) revealChoice(choice SelectSelection) {
+	b.pendingVirtualChoice = choice
+	scroll := b.listScroll
+	var startX, startY float32
+	if scroll != nil {
+		startX, startY = scroll.X(), scroll.Y()
 	}
-	if b.f.manual {
-		b.registerManual(option)
-		updated := false
-		for i := range b.f.p.Options {
-			if b.f.p.Options[i].Value == key {
-				b.f.p.Options[i] = option
-				updated = true
-				break
+	b.props.Reveal(b.HighlightedIndex())
+	// The native scroll position and its rows are projected during layout.
+	// Retry after that frame, and allow one more projection if it moved.
+	var follow func(ui.Frame) bool
+	frames := 0
+	follow = func(ui.Frame) bool {
+		frames++
+		b.ctx.Post(func() {
+			if b.disposed || b.pendingVirtualChoice != choice {
+				return
 			}
-		}
-		if !updated {
-			b.f.p.Options = append(b.f.p.Options, option)
-		}
-		b.f.itemsSynced = false
-		if b.f.s.hasPending && b.f.s.pending == key {
-			b.f.s.hasPending = false
-			b.f.choose(key)
-		}
-	} else {
-		found := false
-		for _, item := range b.f.p.Options {
-			if item.Value == key {
-				found = true
-				break
+			if b.optionsByKey[choice.Value].Valid() {
+				b.pendingVirtualChoice = SelectSelection{}
+				b.choose(choice.Value)
+			} else if frames == 1 && scroll != nil && (scroll.X() != startX || scroll.Y() != startY) {
+				ui.OnFrame(follow)
+			} else {
+				b.pendingVirtualChoice = SelectSelection{}
 			}
-		}
-		if !found {
-			b.f.p.Options = append(b.f.p.Options, option)
-			b.f.itemsSynced = false
-		}
+		})
+		return false
 	}
-	return b.f.item(c, key, p, children)
+	ui.OnFrame(follow)
 }
 
-// Collection iterates the current group's filtered children, or the root's
-// filtered collection. It renders no wrapper of its own.
-func (b *ComboboxScope[T]) Collection(c *ui.Context, render func(*ui.Context, T, int)) {
-	b.f.check()
-	b.f.syncItems()
-	index := 0
-	for _, entry := range b.f.s.items {
-		if entry.option.Separator || b.groupSet && entry.option.Group != b.group {
-			continue
-		}
-		if value, ok := b.byKey[entry.option.Value]; ok && render != nil {
-			render(c, value, index)
-			index++
-		}
+func (b *ComboboxScope[T]) tabFromContent(backward bool) bool {
+	if !b.setOpen(false, "focus-out", ui.KeyUnknown) {
+		return true
 	}
+	if b.onTab != nil {
+		b.onTab(backward)
+		return true
+	}
+	return false
 }
 
-// FilteredItems returns a current-frame copy for an external native scroll
-// window or custom collection renderer. Item keeps full collection positions,
-// even when only a window is rendered; Reveal receives that full filtered index.
-func (b *ComboboxScope[T]) FilteredItems() []T {
-	b.f.check()
-	b.f.syncItems()
-	out := []T{}
-	for _, entry := range b.f.s.items {
-		if !entry.option.Separator {
-			if value, ok := b.byKey[entry.option.Value]; ok {
-				out = append(out, value)
-			}
-		}
-	}
-	return out
-}
 func (b *ComboboxScope[T]) HighlightedIndex() int {
-	b.f.check()
-	b.f.syncItems()
-	i := 0
-	for _, entry := range b.f.s.items {
-		if entry.option.Separator {
+	active := b.active.Get()
+	if !active.Valid {
+		return -1
+	}
+	index := 0
+	for _, e := range b.items.Get() {
+		if e.option.Separator {
 			continue
 		}
-		if b.f.s.hasActive && entry.option.Value == b.f.s.active {
-			return i
+		if e.option.Value == active.Value {
+			return index
 		}
-		i++
+		index++
 	}
 	return -1
 }
 
-func (b *ComboboxScope[T]) registerManual(option Option) {
-	for i := range b.f.manualEntries {
-		if b.f.manualEntries[i].Value == option.Value {
-			b.f.manualEntries[i] = option
-			return
-		}
-	}
-	b.f.manualEntries = append(b.f.manualEntries, option)
-}
-func (b *ComboboxScope[T]) Group(c *ui.Context, g ComboboxGroupData[T], children func()) ui.Element {
-	b.f.check()
-	if b.f.manual {
-		for _, value := range g.Items {
-			key := b.p.Adapter.Key(value)
-			b.byKey[key] = value
-			option := Option{Value: key, Label: b.p.Adapter.Label(value), Group: g.Key}
-			if b.p.Adapter.Disabled != nil {
-				option.Disabled = b.p.Adapter.Disabled(value)
-			}
-			b.registerManual(option)
-			updated := false
-			for i := range b.f.p.Options {
-				if b.f.p.Options[i].Value == key {
-					b.f.p.Options[i] = option
-					updated = true
-					break
-				}
-			}
-			if !updated {
-				b.f.p.Options = append(b.f.p.Options, option)
-			}
-		}
-		b.f.itemsSynced = false
-	}
-	previous, previousSet := b.group, b.groupSet
-	b.group, b.groupSet = g.Key, true
-	defer func() { b.group, b.groupSet = previous, previousSet }()
-	return ui.Column(c.Key(struct{ Group string }{g.Key})).FillWidth().Role(ui.RoleGroup).Label(g.Label).Children(children)
-}
-func (b *ComboboxScope[T]) Groups(c *ui.Context, render func(*ui.Context, ComboboxGroupData[T], int)) {
-	b.f.check()
-	b.f.syncItems()
-	i := 0
-	for _, g := range b.p.Groups {
-		visible := false
-		for _, e := range b.f.s.items {
-			if !e.option.Separator && e.option.Group == g.Key {
-				visible = true
-				break
-			}
-		}
-		if visible && render != nil {
-			render(c, g, i)
-			i++
-		}
-	}
-}
-func (b *ComboboxScope[T]) Value(c *ui.Context, p ComboboxValueProps, render ...func(ComboboxValueView[T])) {
-	b.f.check()
-	view := ComboboxValueView[T]{Value: b.state.Value, Values: slices.Clone(b.state.Values), Multiple: b.p.Multiple}
-	if len(render) > 0 && render[0] != nil {
-		render[0](view)
-		return
-	}
-	label := p.Placeholder
-	if b.p.Multiple {
-		labels := []string{}
-		for _, v := range b.state.Values {
-			labels = append(labels, b.p.Adapter.Label(v))
-		}
-		if len(labels) > 0 {
-			label = strings.Join(labels, ", ")
-		}
-	} else if b.state.Value.Valid {
-		label = b.p.Adapter.Label(b.state.Value.Value)
-	}
-	ui.Text(c, label).SingleLine()
-}
-func (b *ComboboxScope[T]) Chips(c *ui.Context, p ComboboxChipsProps, children func()) ui.Element {
-	b.f.check()
-	return b.f.chips(c, p, children)
-}
-func (b *ComboboxScope[T]) Chip(c *ui.Context, value T, p ComboboxChipProps, children func()) ui.Element {
-	b.f.check()
-	return b.f.chip(c, b.key(value), b.p.Adapter.Label(value), p, children)
-}
-func (b *ComboboxScope[T]) ChipsInput(c *ui.Context, p ComboboxInputProps) ui.Element {
-	b.f.check()
-	return b.f.editor(c, p, false, true)
-}
 func (b *ComboboxScope[T]) FormValues() []string {
-	b.f.check()
-	if b.p.Multiple {
-		out := make([]string, 0, len(b.state.Values))
-		for _, v := range b.state.Values {
-			out = append(out, b.p.Adapter.FormValue(v))
-		}
-		return out
-	}
-	if b.state.Value.Valid {
-		return []string{b.p.Adapter.FormValue(b.state.Value.Value)}
-	}
-	return nil
-}
-
-func comboRequireScope(alive bool) {
-	if !alive {
+	if b.disposed {
 		panic("control.ComboboxScope: slots must be built during ComboboxRoot")
 	}
+	state := b.model.Get()
+	if b.props.Multiple {
+		result := make([]string, 0, len(state.Values))
+		for _, value := range state.Values {
+			result = append(result, b.props.Adapter.FormValue(value))
+		}
+		return result
+	}
+	if state.Value.Valid {
+		return []string{b.props.Adapter.FormValue(state.Value.Value)}
+	}
+	return nil
 }

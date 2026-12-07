@@ -1,82 +1,52 @@
 package display
 
-import "github.com/egoist/mygo/ui"
+import (
+	"math"
 
-type panelMeasurementKey struct{}
-type panelMeasurementOverlayKey uint64
+	"github.com/egoist/mygo/ui"
+)
 
-type panelSizeReading struct {
-	id       string
-	size     ResizablePanelSize
-	measured bool
-}
-
-type panelMeasurement struct {
-	pane   ui.Element
-	id     string
-	last   *panelSizeReading
-	notify func(ResizablePanelResize)
-}
-
-func observePanelSize(pane ui.Element, props ResizablePanelProps) panelMeasurement {
-	last := ui.Local(pane, panelMeasurementKey{}, func() panelSizeReading { return panelSizeReading{} })
-	if last.measured && last.id != props.ID {
-		*last = panelSizeReading{}
-	}
-	return panelMeasurement{pane: pane, id: props.ID, last: last, notify: props.OnResize}
-}
-
-func panelAxisLength(bounds ui.Rect, vertical bool) float32 {
+func panelAxisSize(size ui.Size, vertical bool) float32 {
 	if vertical {
-		return bounds.H
+		return size.Height
 	}
-	return bounds.W
+	return size.Width
 }
 
-func panelGroupRoom(bounds ui.Rect, separators int, vertical bool) float64 {
-	return max(0, float64(panelAxisLength(bounds, vertical))-float64(separators))
-}
-
-func watchPanelMeasurements(c *ui.Context, group ui.Element, measurements []panelMeasurement, separators int, vertical bool, syncRoom func(float64) bool) {
-	if len(measurements) == 0 && syncRoom == nil {
-		return
+func watchPanelMeasurement(pane ui.Element, props ResizablePanelProps, vertical bool, room func() float64, expected func() (float64, bool)) {
+	type reading struct {
+		size  ResizablePanelSize
+		ready bool
 	}
-	services := c.Services()
-	// At paint time the layout boxes are available, including for groups
-	// clipped out of a scrolling container. The overlay carries no visuals or input.
-	ui.Overlay(c, func() {
-		ui.Box(c.Key(panelMeasurementOverlayKey(group.ID()))).Absolute().Left(0).Top(0).Size(1, 1).
-			Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true).PassThrough().Draw(func(_ *ui.Painter, _ ui.Rect) {
-			room := panelGroupRoom(group.LayoutBounds(), separators, vertical)
-			if syncRoom != nil && syncRoom(room) {
-				services.Invalidate()
-				return
-			}
-			if reportPanelMeasurements(measurements, room, vertical) {
-				services.Invalidate()
-			}
-		})
-	})
-}
-
-func reportPanelMeasurements(measurements []panelMeasurement, room float64, vertical bool) bool {
-	changed := false
-	for _, measurement := range measurements {
-		size := ResizablePanelSize{DIPs: panelAxisLength(measurement.pane.LayoutBounds(), vertical)}
-		if room > 0 {
-			size.Percentage = min(100, max(0, 100*float64(size.DIPs)/room))
+	var last reading
+	size := pane.Size()
+	ui.Watch(func() reading {
+		available := room()
+		percent, ready := expected()
+		if available <= 0 || !ready {
+			return reading{}
 		}
-		if measurement.last.measured && measurement.last.size == size {
-			continue
+		dips := panelAxisSize(size.Get(), vertical)
+		target := available * percent / 100
+		if dips == 0 && target > 0 && !pane.FocusWithin() {
+			// An offscreen native group is measured before its panes are
+			// arranged. Their share of the measured axis is already known.
+			dips = float32(target)
 		}
-		event := ResizablePanelResize{ID: measurement.id, Size: size}
-		if measurement.last.measured {
-			previous := measurement.last.size
+		if math.Abs(float64(dips)-target) > .25 {
+			return reading{}
+		}
+		return reading{ResizablePanelSize{Percentage: percent, DIPs: dips}, true}
+	}, func(next, _ reading) {
+		if !next.ready || next == last {
+			return
+		}
+		event := ResizablePanelResize{ID: props.ID, Size: next.size}
+		if last.ready {
+			previous := last.size
 			event.Previous = &previous
 		}
-		*measurement.last = panelSizeReading{id: measurement.id, size: size, measured: true}
-		measurement.notify(event)
-		changed = true
-	}
-	return changed
+		last = next
+		props.OnResize(event)
+	})
 }

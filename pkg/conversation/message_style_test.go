@@ -8,6 +8,7 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -16,13 +17,13 @@ func TestMessageSeraMetadataPaintsLocalizedUppercaseWithOriginalName(t *testing.
 	tokens := theme.Light()
 	tokens.Style = theme.StyleSera
 	render := func(reference bool) *ui.Tester {
-		r := ui.NewTester(func(c *ui.Context) {
-			theme.Scope(c, tokens).Padding(20).Children(func() {
-				MessageFooter(c, func(c *ui.Context) {
+		r := ui.NewTester(func() {
+			theme.Scope(tokens).Style(s.Padding(20)).Children(func() {
+				MessageFooter(func() {
 					if reference {
-						ui.Text(c, "BİLDİRİM")
+						ui.Text("BİLDİRİM")
 					} else {
-						MessageMetadataText(c, "bildirim")
+						MessageMetadataText("bildirim")
 					}
 				})
 			})
@@ -46,17 +47,18 @@ func TestMessageScrollerRestyleKeepsReadingPositionAndUsesNewCommandGeometry(t *
 		t.Run(tc.name, func(t *testing.T) {
 			tokens := theme.Light()
 			var state MessageScrollerState
-			auto := false
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Scope(c, tokens).Fill().Direction(ui.RightToLeft).Children(func() {
-					MessageScrollerWith(c, &state, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart, AutoScroll: auto}, func(c *ui.Context) {
-						MessageScrollerViewport(c, MessageScrollerViewportProps{}, func(c *ui.Context) {
-							MessageScrollerContent(c, MessageScrollerContentProps{Gap: tc.gap}, func(c *ui.Context) {
+			auto := ui.NewSignal(false)
+			appearance := ui.NewSignal(tokens.Style)
+			r := ui.NewTesterWith(func() {
+				theme.ScopeFrom(func() *theme.Tokens { copy := *tokens; copy.Style = appearance.Get(); return &copy }).Style(s.Width(s.Fill), s.Height(s.Fill)).Direction(ui.RightToLeft).Children(func() {
+					MessageScrollerWith(&state, MessageScrollerProviderProps{DefaultScrollPosition: MessageScrollerStart, AutoScrollSource: auto.Get}, func() {
+						MessageScrollerViewport(&state, MessageScrollerViewportProps{}, func() {
+							MessageScrollerContent(&state, MessageScrollerContentProps{Gap: tc.gap}, func() {
 								for i := range 24 {
 									id := fmt.Sprintf("entry-%02d", i)
-									MessageScrollerItem(c, MessageScrollerItemProps{ID: id}, func(c *ui.Context) {
-										MessageWith(c, MessageProps{Sender: "Reader", Label: id}, MessageSlots{
-											Content: func(c *ui.Context) { ui.Box(c).Height(52) },
+									MessageScrollerItem(&state, MessageScrollerItemProps{ID: id}, func() {
+										MessageWith(MessageProps{Sender: "Reader", Label: id}, MessageSlots{
+											Content: func() { ui.Box().Style(s.Height(52)) },
 										})
 									})
 								}
@@ -64,15 +66,15 @@ func TestMessageScrollerRestyleKeepsReadingPositionAndUsesNewCommandGeometry(t *
 						})
 					})
 				})
-			}, 440, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-			r.Scroll(200, 100, 0, 920)
+			}, 440, 240, ui.TesterOptions{ReduceMotion: true})
+			r.Scroll(ui.Point{X: 200, Y: 100}, 0, 920)
 			scrollerIdle(t, r)
-			if state.prepend == nil || state.Scroll.Y <= 100 || state.Mode() != MessageScrollerFree {
-				t.Fatalf("did not enter free reading mode: y=%v mode=%s", state.Scroll.Y, state.Mode())
+			if state.prepend == nil || state.Scroll.Y() <= 100 || state.Mode() != MessageScrollerFree {
+				t.Fatalf("did not enter free reading mode: y=%v mode=%s", state.Scroll.Y(), state.Mode())
 			}
 			id := state.prepend.id
 			before := bubbleNode(t, r, ui.RoleArticle, id).Bounds.Y
-			tokens.Style = theme.StyleLyra
+			appearance.Set(theme.StyleLyra)
 			r.Frame()
 			scrollerIdle(t, r)
 			after := bubbleNode(t, r, ui.RoleArticle, id).Bounds.Y
@@ -87,25 +89,25 @@ func TestMessageScrollerRestyleKeepsReadingPositionAndUsesNewCommandGeometry(t *
 				t.Fatalf("restyled gap=%v, want %v", got, wantGap)
 			}
 
-			tokens.Style = theme.StyleSera
+			appearance.Set(theme.StyleSera)
 			if !state.ScrollToMessage("entry-17") {
 				t.Fatal("current row ID was rejected")
 			}
 			r.Frame()
 			scrollerIdle(t, r)
 			target := bubbleNode(t, r, ui.RoleArticle, "entry-17").Bounds
-			if math.Abs(float64(target.Y)) > .5 || math.Abs(float64(state.Scroll.Y-state.rows[17].top)) > .5 {
-				t.Fatalf("explicit command did not use the new layout: bounds=%+v y=%v target=%v", target, state.Scroll.Y, state.rows[17].top)
+			if math.Abs(float64(target.Y)) > .5 || math.Abs(float64(state.Scroll.Y()-state.rows[17].top)) > .5 {
+				t.Fatalf("explicit command did not use the new layout: bounds=%+v y=%v target=%v", target, state.Scroll.Y(), state.rows[17].top)
 			}
-			auto = true
+			auto.Set(true)
 			state.ScrollToEnd()
 			r.Frame()
 			scrollerIdle(t, r)
-			tokens.Style = theme.StyleMira
+			appearance.Set(theme.StyleMira)
 			r.Frame()
 			scrollerIdle(t, r)
-			if state.Mode() != MessageScrollerFollowing || math.Abs(float64(state.Scroll.Y-state.Scroll.MaxY)) > .5 {
-				t.Fatalf("restyling interrupted bottom following: y=%v max=%v mode=%s", state.Scroll.Y, state.Scroll.MaxY, state.Mode())
+			if state.Mode() != MessageScrollerFollowing || math.Abs(float64(state.Scroll.Y()-state.Scroll.MaxY())) > .5 {
+				t.Fatalf("restyling interrupted bottom following: y=%v max=%v mode=%s", state.Scroll.Y(), state.Scroll.MaxY(), state.Mode())
 			}
 		})
 	}

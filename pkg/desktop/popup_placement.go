@@ -48,7 +48,9 @@ func (h *Host) ObservedSide(key string) PopupSide {
 	if !h.IsOpen(key) {
 		return ""
 	}
-	switch h.entries[key].observedAttachment(0).side {
+	entry := h.entries[key]
+	entry.geometryRevision.Get()
+	switch entry.observedAttachment(0).side {
 	case popupSideTop:
 		return PopupTop
 	case popupSideBottom:

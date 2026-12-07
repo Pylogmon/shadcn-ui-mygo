@@ -1,9 +1,12 @@
 package conversation
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/linkevent"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/shimmer"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
+	"sync"
 )
 
 type MarkerVariant uint8
@@ -35,36 +38,43 @@ type MarkerTrigger struct {
 	// separate inert row. Interactive content belongs in a static Marker.
 	Label, URL string
 	Disabled   bool
-	Handle     *ui.Handle
+	Handle     *ui.Element
 	OnActivate func()
 }
 
 type MarkerProps struct {
-	Variant          MarkerVariant
-	Icon             *ui.SVG
-	Busy             bool
-	Key, Label       string
-	Status, Disabled bool
-	Trigger          *MarkerTrigger
+	Variant                 MarkerVariant
+	Icon                    *ui.SVG
+	Busy                    bool
+	Key, Label              string
+	TextSource, LabelSource func() string
+	Status, Disabled        bool
+	DisabledSource          func() bool
+	Trigger                 *MarkerTrigger
 	// Shimmer affects the convenience API's text only. Compound compositions
 	// opt in through MarkerText; a spinner belongs in a decorative icon slot.
-	Shimmer bool
+	Shimmer       bool
+	ShimmerSource func() bool
 }
 
-type MarkerIconProps struct{ Content func(*ui.Context) }
+type MarkerIconProps struct{ Content func() }
 type MarkerTextProps struct {
-	Shimmer bool
+	Shimmer       bool
+	ShimmerSource func() bool
+	TextSource    func() string
 	// Color supplies a custom currentColor to the glyph-only shimmer. Plain
 	// text otherwise inherits native parent color and font normally.
-	Color       *ui.Color
+	Color       *mygostyle.Color
 	MeasureFont *ui.Font
 }
-type markerScopeKey struct{}
+
+var markerScopes sync.Map // map[*ui.Context]*markerScope
 type markerScope struct {
-	active, uppercase bool
-	variant           MarkerVariant
-	base              ui.Color
-	text              string
+	active    bool
+	uppercase func() bool
+	variant   MarkerVariant
+	base      func() mygostyle.Color
+	text      string
 }
 type markerIdentity string
 type markerPart uint8
@@ -78,31 +88,42 @@ const (
 	markerVisual
 )
 
-func markerInherited(c *ui.Context) markerScope {
-	return *ui.Local(c.Root(), markerScopeKey{}, func() markerScope { return markerScope{} })
-}
-func withMarkerScope(c *ui.Context, value markerScope, content func(*ui.Context)) string {
-	s := ui.Local(c.Root(), markerScopeKey{}, func() markerScope { return markerScope{} })
-	previous := *s
-	*s = value
-	defer func() { *s = previous }()
-	if content != nil {
-		content(c)
+func markerInherited() markerScope {
+	if scope, ok := markerScopes.Load(ui.Current()); ok {
+		return *scope.(*markerScope)
 	}
-	return s.text
+	return markerScope{}
+}
+func withMarkerScope(value markerScope, content func()) string {
+	c := ui.Current()
+	old, nested := markerScopes.Swap(c, &value)
+	defer func() {
+		if nested {
+			markerScopes.Store(c, old)
+		} else {
+			markerScopes.Delete(c)
+		}
+	}()
+	if content != nil {
+		content()
+	}
+	return value.text
 }
 
 // Marker preserves the text/icon convenience entry point. Static markers are
 // not live regions: explicitly choose Status or Busy for advisory updates.
-func Marker(c *ui.Context, text string, p MarkerProps) ui.Element {
-	if p.Label == "" && p.Trigger != nil && p.Trigger.Label == "" {
+func Marker(text string, p MarkerProps) ui.Element {
+	if p.Label == "" && p.LabelSource == nil && (p.Trigger == nil || p.Trigger.Label == "") {
 		p.Label = text
+		p.LabelSource = p.TextSource
 	}
-	return MarkerWith(c, p, func(child *ui.Context) {
+	return MarkerWith(p, func() {
 		if p.Icon != nil {
-			MarkerIcon(child.Key(markerIcon), p.Icon)
+			MarkerIcon(p.Icon)
 		}
-		MarkerContent(child.Key(markerContent), func(textContext *ui.Context) { MarkerText(textContext, text, MarkerTextProps{Shimmer: p.Shimmer}) })
+		MarkerContent(func() {
+			MarkerText(text, MarkerTextProps{Shimmer: p.Shimmer, ShimmerSource: p.ShimmerSource, TextSource: p.TextSource})
+		})
 	})
 }
 
@@ -110,59 +131,68 @@ func Marker(c *ui.Context, text string, p MarkerProps) ui.Element {
 // chooses an actual native button or URL link. Without one it adds no input.
 // The returned visual root reports Changed for an activation. Trigger.Handle
 // binds the actual native focus target; Label also names that target.
-func MarkerWith(c *ui.Context, p MarkerProps, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(c)
-	style := markerStyleOf(t.Style)
-	font := theme.ControlFontSize(c, style.font, 0)
+func MarkerWith(p MarkerProps, content func()) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	look := func() markerStyle { return markerStyleOf(tokens().Style) }
+	fontScale := theme.ControlFontSize(1, 0)
+	disabled := func() bool {
+		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() || p.Trigger != nil && p.Trigger.Disabled
+	}
 	var root, target ui.Element
 	anchor := p.Trigger != nil && p.Trigger.Kind == MarkerAnchor
 	if p.Trigger == nil || anchor {
-		root = ui.Row(c)
+		root = ui.Row()
 	} else {
-		root = ui.ButtonBase(c)
+		root = ui.ButtonBase()
 		target = root
 	}
-	root.Row().FillWidth().MinHeight(16).Gap(8).AlignItems(ui.Center).FontSize(font).LineHeight(style.line).TextColor(t.MutedForeground).
-		TextAlign(ui.Start).Disabled(p.Disabled).DimDisabled(false).Busy(p.Busy)
-	if style.tracking > 0 {
-		root.LetterSpacing(font * style.tracking)
-	}
-	if c.Direction() == ui.RightToLeft {
-		root.TextAlign(ui.End)
-	}
+	root.Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(16),
+		mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Dynamic(func() mygostyle.Attr {
+			l, t := look(), tokens()
+			font := fontScale * l.font
+			align := mygostyle.Start
+			if c.Direction() == ui.RightToLeft {
+				align = mygostyle.End
+			}
+			attrs := mygostyle.Of(mygostyle.FontSize(font), mygostyle.LineHeight(l.line), mygostyle.LetterSpacing(font*l.tracking),
+				mygostyle.TextColor(t.MutedForeground), mygostyle.TextAlign(align))
+			if p.Trigger != nil && !disabled() {
+				return mygostyle.Of(attrs, mygostyle.Hover(mygostyle.TextColor(t.Foreground)))
+			}
+			return attrs
+		})).Disabled(disabled).DimDisabled(false).Busy(p.Busy)
 	if p.Key != "" {
 		root.Key(markerIdentity(p.Key))
 	}
 	label := p.Label
-	base := t.MutedForeground
+	base := func() mygostyle.Color { return tokens().MutedForeground }
 	if p.Trigger != nil {
-		root.Disabled(p.Disabled || p.Trigger.Disabled).Cursor(ui.CursorPointer)
+		root.Style(mygostyle.Cursor(mygostyle.CursorPointer))
 		if label == "" {
 			label = p.Trigger.Label
 		}
-		if root.Hovered() && !p.Disabled && !p.Trigger.Disabled {
-			base = t.Foreground
-			root.TextColor(base)
-		}
 		if anchor {
-			root.Underline().UnderlineOffset(3)
+			root.Style(mygostyle.Underline(true), mygostyle.UnderlineOffset(3))
 		}
 	}
 	if p.Status || p.Busy {
 		root.Role(ui.RoleStatus)
 	}
-	if label != "" {
+	if p.LabelSource != nil {
+		root.Label(p.LabelSource)
+	} else if label != "" {
 		root.Label(label)
 	}
 	if p.Variant == Bordered {
-		root.BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Padding(0, 0, 8, 0)
+		root.Style(mygostyle.BorderColor(func() mygostyle.Color { return tokens().Border }), mygostyle.Padding(0, 0, 8, 0), mygostyle.BorderWidth(0, 0, 1, 0))
 	}
 	buildContent := func() {
 		if p.Variant == Separator {
-			ui.Box(c.Key(markerBefore)).Grow(1).Shrink(1).MinWidth(0).Height(1).Background(t.Border).Margin(0, 4, 0, 0).AccessHidden(true).IgnoreInput(true)
+			ui.Box().Key(markerBefore).Style(mygostyle.Grow(1), mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.Height(1), mygostyle.Background(func() mygostyle.Color { return tokens().Border }), mygostyle.Margin(0, 4, 0, 0)).AccessHidden(true).IgnoreInput(true)
 		}
-		natural := withMarkerScope(c, markerScope{active: true, variant: p.Variant, base: base, uppercase: style.tracking > 0}, content)
-		if anchor && label == "" {
+		natural := withMarkerScope(markerScope{active: true, variant: p.Variant, base: base, uppercase: func() bool { return look().tracking > 0 }}, content)
+		if anchor && label == "" && p.LabelSource == nil {
 			label = natural
 			if label == "" {
 				label = p.Trigger.URL
@@ -170,7 +200,7 @@ func MarkerWith(c *ui.Context, p MarkerProps, content func(*ui.Context)) ui.Elem
 			root.Label(label)
 		}
 		if p.Variant == Separator {
-			ui.Box(c.Key(markerAfter)).Grow(1).Shrink(1).MinWidth(0).Height(1).Background(t.Border).Margin(0, 0, 0, 4).AccessHidden(true).IgnoreInput(true)
+			ui.Box().Key(markerAfter).Style(mygostyle.Grow(1), mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.Height(1), mygostyle.Background(func() mygostyle.Color { return tokens().Border }), mygostyle.Margin(0, 0, 0, 4)).AccessHidden(true).IgnoreInput(true)
 		}
 	}
 	root.Children(func() {
@@ -182,120 +212,126 @@ func MarkerWith(c *ui.Context, p MarkerProps, content func(*ui.Context)) ui.Elem
 		// handling on an actual native Link. Its text-only child restriction
 		// requires a separate decorative visual row for icon/control slots.
 		root.Role(ui.RoleNone)
-		target = ui.Link(c.Key(markerTarget), "", p.Trigger.URL).Label(label).LabelledBy(root).Absolute().Fill().Disabled(p.Disabled || p.Trigger.Disabled).DimDisabled(false)
-		if target.Hovered() && !target.IsDisabled() {
-			base = t.Foreground
-			root.TextColor(base)
-		}
-		ui.Row(c.Key(markerVisual)).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(buildContent)
+		target = ui.Link("", p.Trigger.URL).Key(markerTarget).Label(label).LabelledBy(root).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Disabled(disabled).DimDisabled(false)
+		ui.Row().Key(markerVisual).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).IgnoreInput(true).Disabled(true).DimDisabled(false).AccessHidden(true).Children(buildContent)
 	})
 	if p.Trigger != nil && target.Valid() {
 		if p.Trigger.Handle != nil {
-			target.Bind(p.Trigger.Handle)
+			target.Ref(p.Trigger.Handle)
 		}
-		if target.Clicked() {
+		activate := func() {
 			root.SetChanged()
 			if p.Trigger.OnActivate != nil {
 				p.Trigger.OnActivate()
 			}
 		}
+		if anchor && p.Trigger.URL != "" {
+			linkevent.Observe(target, activate)
+		} else {
+			target.OnClick(activate)
+		}
 	}
 	return root
 }
 
-func MarkerIcon(c *ui.Context, icon *ui.SVG, props ...MarkerIconProps) ui.Element {
+func MarkerIcon(icon *ui.SVG, props ...MarkerIconProps) ui.Element {
 	p := MarkerIconProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	size := markerStyleOf(theme.TokensOf(c).Style).icon
-	return ui.Box(c).Size(size, size).Shrink(0).Center().AccessHidden(true).IgnoreInput(true).Children(func() {
-		scope := ui.Local(c.Root(), markerScopeKey{}, func() markerScope { return markerScope{} })
-		previousText := scope.text
-		defer func() { scope.text = previousText }()
+	tokens := theme.TokensReader()
+	size := func() float32 { return markerStyleOf(tokens().Style).icon }
+	return ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).IgnoreInput(true).Children(func() {
+		if raw, ok := markerScopes.Load(ui.Current()); ok {
+			scope := raw.(*markerScope)
+			previous := scope.text
+			defer func() { scope.text = previous }()
+		}
 		if p.Content != nil {
-			p.Content(c)
+			p.Content()
 		} else if icon != nil {
-			ui.Icon(c, icon).Size(size, size).AccessHidden(true).IgnoreInput(true)
+			ui.Icon(icon).Style(mygostyle.Width(size), mygostyle.Height(size)).AccessHidden(true).IgnoreInput(true)
 		}
 	})
 }
 
-func MarkerContent(c *ui.Context, content func(*ui.Context)) ui.Element {
-	root := ui.Column(c).MinWidth(0).Shrink(1)
-	if markerInherited(c).variant == Separator {
-		root.Shrink(0).TextAlign(ui.Center)
+func MarkerContent(content func()) ui.Element {
+	root := ui.Column().Style(mygostyle.MinWidth(0), mygostyle.Shrink(1))
+	if markerInherited().variant == Separator {
+		root.Style(mygostyle.NoShrink(true), mygostyle.TextAlign(mygostyle.Center))
 	}
 	return root.Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func MarkerText(c *ui.Context, text string, props ...MarkerTextProps) ui.Element {
-	markerCollectText(c, text)
-	scope := markerInherited(c)
-	display := markerDisplayText(c, text, scope.uppercase)
+func MarkerText(text string, props ...MarkerTextProps) ui.Element {
+	c := ui.Current()
+	scope := markerInherited()
 	p := MarkerTextProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	var root ui.Element
-	if !p.Shimmer {
-		root = ui.Text(c, display)
+	read := p.TextSource
+	if read == nil {
+		read = func() string { return text }
+	}
+	markerCollectText(ui.Untrack(read))
+	display := func() string {
+		return markerDisplayText(c, read(), scope.uppercase != nil && scope.uppercase())
+	}
+	tokens := theme.TokensReader()
+	base := func() mygostyle.Color {
 		if p.Color != nil {
-			root.TextColor(*p.Color)
+			return *p.Color
+		}
+		if scope.active {
+			return scope.base()
+		}
+		return tokens().MutedForeground
+	}
+	var root ui.Element
+	if !p.Shimmer && p.ShimmerSource == nil {
+		root = ui.Text(display)
+		if p.Color != nil {
+			root.Style(mygostyle.TextColor(base))
 		}
 	} else {
-		tokens := theme.TokensOf(c)
-		base := tokens.MutedForeground
-		if scope.active {
-			base = scope.base
-		}
-		if p.Color != nil {
-			base = *p.Color
-		}
 		measure := p.MeasureFont
 		if measure == nil {
-			style := markerStyleOf(tokens.Style)
-			measure = &ui.Font{Family: c.Theme().Font, Size: theme.ControlFontSize(c, style.font, 0), Weight: 400, LineHeight: style.line}
+			look := markerStyleOf(tokens().Style)
+			measure = &ui.Font{Family: c.Theme().Font, Size: theme.ControlFontSize(look.font, 0), Weight: 400}
 		}
-		root = shimmer.Text(c, display, shimmer.Props{Active: text != "", Base: base, MeasureFont: measure})
+		active := func() bool { return read() != "" && (p.Shimmer || p.ShimmerSource != nil && p.ShimmerSource()) }
+		root = shimmer.Text(display, shimmer.Props{ActiveWhen: active, BaseSource: base, MeasureFont: measure})
 	}
-	root.MinWidth(0)
-	if display != text {
-		root.Label(text)
-	}
-	if text == "" {
-		root.Size(0, 0)
-	}
-	return root
+	return root.Label(read).Style(mygostyle.MinWidth(0),
+		mygostyle.When(func() bool { return read() == "" }, mygostyle.Width(0), mygostyle.Height(0)))
 }
 
 // MarkerLink keeps native URL/router/keyboard semantics. The source's links
 // stay underlined, with a three-DIP offset, including before hover.
-func MarkerLink(c *ui.Context, text, url string) ui.Element {
-	markerCollectText(c, text)
-	scope := markerInherited(c)
-	base := theme.TokensOf(c).MutedForeground
-	if scope.active {
-		base = scope.base
+func MarkerLink(text, url string) ui.Element {
+	markerCollectText(text)
+	scope := markerInherited()
+	c, tokens := ui.Current(), theme.TokensReader()
+	base := func() mygostyle.Color {
+		if scope.active {
+			return scope.base()
+		}
+		return tokens().MutedForeground
 	}
-	display := markerDisplayText(c, text, scope.uppercase)
-	link := ui.Link(c, display, url).TextColor(base).Underline().UnderlineOffset(3)
-	if display != text {
-		link.Label(text)
-	}
-	if link.Hovered() {
-		link.TextColor(theme.TokensOf(c).Foreground)
-	}
+	display := func() string { return markerDisplayText(c, text, scope.uppercase != nil && scope.uppercase()) }
+	link := ui.Link(display, url).Label(text).Style(mygostyle.TextColor(base), mygostyle.Underline(true), mygostyle.UnderlineOffset(3))
+	link.Style(mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Hover(mygostyle.TextColor(tokens().Foreground)) }))
 	return link
 }
 
-func markerCollectText(c *ui.Context, text string) {
-	scope := ui.Local(c.Root(), markerScopeKey{}, func() markerScope { return markerScope{} })
-	if scope.active && text != "" {
+func markerCollectText(text string) {
+	if raw, ok := markerScopes.Load(ui.Current()); ok && text != "" {
+		scope := raw.(*markerScope)
 		if scope.text != "" {
 			scope.text += " "
 		}

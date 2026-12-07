@@ -1,369 +1,362 @@
 package conversation
 
 import (
+	"cmp"
 	"math"
-	"time"
+	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-type messageScrollerScopeKey struct{}
-type messageScrollerScope struct{ state *MessageScrollerState }
-
-func scrollerScope(c *ui.Context) *MessageScrollerState {
-	s := ui.Local(c.Root(), messageScrollerScopeKey{}, func() messageScrollerScope { return messageScrollerScope{} }).state
-	if s == nil {
-		panic("conversation: MessageScroller parts require a provider")
-	}
-	return s
-}
-func MessageScrollerProvider(c *ui.Context, s *MessageScrollerState, p MessageScrollerProviderProps, content func(*ui.Context)) {
-	if s == nil {
+func MessageScrollerProvider(state *MessageScrollerState, p MessageScrollerProviderProps, content func()) {
+	if state == nil {
 		panic("conversation: MessageScrollerProvider requires caller-owned state")
 	}
-	scope := ui.Local(c.Root(), messageScrollerScopeKey{}, func() messageScrollerScope { return messageScrollerScope{} })
-	previous := scope.state
-	scope.state = s
-	defer func() { scope.state = previous }()
-	if s.initialized && s.props.AutoScroll != p.AutoScroll {
-		s.autoChanged = true
+	c := ui.Current()
+	state.ctx = c
+	state.providerMount++
+	mount := state.providerMount
+	if state.Scroll == nil {
+		state.Scroll = ui.NewScrollState()
 	}
-	s.props = p
-	s.services = c.Services()
-	s.now = c.Now()
-	s.invalid = false
+	if state.changed == nil {
+		state.changed = ui.NewSignal(uint64(0))
+	}
+	if p.AutoScrollSource != nil {
+		p.AutoScroll = ui.Untrack(p.AutoScrollSource)
+	}
+	state.autoChanged = state.initialized && state.props.AutoScroll != p.AutoScroll
+	state.props = p
+	state.now = c.Now()
+	state.invalid = false
 	for _, v := range []*float32{p.ScrollMargin, p.ScrollPreviousItemPeek, p.ScrollEdgeThreshold} {
 		if v != nil && !scrollerFinite(*v) {
-			s.invalid = true
+			state.invalid = true
 		}
 	}
-	if !scrollerFinite(s.Scroll.X) || !scrollerFinite(s.Scroll.Y) {
-		x, y := s.Scroll.X, s.Scroll.Y
-		if !scrollerFinite(x) {
-			x = 0
-		}
-		if !scrollerFinite(y) {
-			y = 0
-		}
-		s.Scroll = ui.ScrollState{Handle: s.Scroll.Handle, X: x, Y: y, MaxX: s.Scroll.MaxX, MaxY: s.Scroll.MaxY}
-		s.invalid = true
-	}
-	_ = c.WindowHidden()
 	position := p.DefaultScrollPosition
-	if position == "" {
-		position = MessageScrollerEnd
+	if p.DefaultScrollPositionSource != nil {
+		position = ui.Untrack(p.DefaultScrollPositionSource)
 	}
-	if position != MessageScrollerStart && position != MessageScrollerEnd && position != MessageScrollerLastAnchor {
-		position = MessageScrollerEnd
-		s.invalid = true
-	}
-	if !s.initialized {
-		s.initialized = true
-		s.pending = position != MessageScrollerStart && !s.defaultApplied
-		s.mode = MessageScrollerFree
+	position, badPosition := normalizeScrollerPosition(position)
+	state.invalid = state.invalid || badPosition
+	if !state.initialized {
+		state.initialized = true
+		state.pending = position != MessageScrollerStart && !state.defaultApplied
+		state.mode = MessageScrollerFree
 		if p.AutoScroll {
-			s.mode = MessageScrollerFollowing
+			state.mode = MessageScrollerFollowing
 		}
-		s.preserve = true
-		s.handled = map[*messageScrollerItem]bool{}
-	} else if position != s.defaultPosition {
-		s.defaultApplied = false
+		state.handled = make(map[*messageScrollerItem]bool)
+	} else if position != state.defaultPosition {
+		state.defaultApplied = false
 	}
-	s.defaultPosition = position
-	if !s.autoUntil.IsZero() {
-		if !s.now.Before(s.autoUntil) {
-			s.autoUntil = time.Time{}
-		} else {
-			c.After(s.autoUntil.Sub(s.now))
+	state.defaultPosition = position
+	if p.DefaultScrollPositionSource != nil {
+		ui.Watch(p.DefaultScrollPositionSource, func(value, _ MessageScrollerPosition) {
+			position, _ := normalizeScrollerPosition(value)
+			if state.defaultPosition != position {
+				state.defaultPosition = position
+				state.defaultApplied = false
+				state.schedule()
+			}
+		})
+	}
+	if p.AutoScrollSource != nil {
+		ui.Watch(p.AutoScrollSource, func(auto, _ bool) {
+			if state.props.AutoScroll != auto {
+				state.autoChanged = true
+				state.props.AutoScroll = auto
+				state.schedule()
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		if state.providerMount != mount {
+			return
 		}
-	}
+		if state.autoTimer != nil {
+			state.autoTimer()
+			state.autoTimer = nil
+		}
+		if state.measureTimer != nil {
+			state.measureTimer()
+			state.measureTimer = nil
+		}
+		state.ctx = nil
+	})
 	if content != nil {
-		content(c)
+		content()
 	}
 }
-func MessageScrollerWith(c *ui.Context, s *MessageScrollerState, p MessageScrollerProviderProps, content func(*ui.Context)) ui.Element {
+
+func normalizeScrollerPosition(position MessageScrollerPosition) (MessageScrollerPosition, bool) {
+	switch position {
+	case MessageScrollerStart, MessageScrollerEnd, MessageScrollerLastAnchor:
+		return position, false
+	case "":
+		return MessageScrollerEnd, false
+	default:
+		return MessageScrollerEnd, true
+	}
+}
+
+func MessageScrollerWith(state *MessageScrollerState, p MessageScrollerProviderProps, content func()) ui.Element {
 	var root ui.Element
-	MessageScrollerProvider(c, s, p, func(c *ui.Context) { root = MessageScrollerRoot(c, content) })
+	MessageScrollerProvider(state, p, func() { root = MessageScrollerRoot(state, content) })
 	return root
 }
-func MessageScrollerRoot(c *ui.Context, content func(*ui.Context)) ui.Element {
-	s := scrollerScope(c)
-	root := ui.Column(c).Fill().MinWidth(0).MinHeight(0).Clip().Invalid(s.invalid)
-	owner := ui.Local(root, messageScrollerOwnerKey{}, func() messageScrollerOwner { return messageScrollerOwner{} })
-	if owner.state != s {
-		owner.Close()
-		owner.state = s
-	}
-	s.owner = owner
-	s.mounted = true
-	root.Children(func() {
-		if content != nil {
-			content(c)
+
+func MessageScrollerRoot(state *MessageScrollerState, content func()) ui.Element {
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Invalid(state.invalid)
+	state.root = root
+	state.mounted = true
+	ui.OnCleanup(func() {
+		if state.root == root {
+			state.root = ui.Element{}
+			state.mounted = false
+			state.request, state.move, state.smoothTarget = nil, nil, nil
 		}
 	})
-	messageScrollerProbe(c, s)
-	return root
+	return root.Children(content)
 }
-func MessageScrollerViewport(c *ui.Context, p MessageScrollerViewportProps, content func(*ui.Context)) ui.Element {
-	s := scrollerScope(c)
-	s.viewportMounted = true
+
+func (s *MessageScrollerState) track() {
+	if s.changed != nil {
+		_ = s.changed.Get()
+	}
+}
+
+func (s *MessageScrollerState) schedule() {
+	if s.ctx == nil || !s.viewportMounted || s.measureTimer != nil {
+		return
+	}
+	s.measureTimer = s.ctx.After(0, func() {
+		s.measureTimer = nil
+		if s.viewport.Valid() {
+			s.measure()
+		}
+	})
+}
+
+func (s *MessageScrollerState) measure() {
+	if s.itemLayoutPending {
+		return
+	}
+	s.now = s.ctx.Now()
+	box := s.viewport.LayoutBounds()
+	s.width, s.height = box.W, box.H
+	s.content = s.contentRoot.LayoutBounds()
+	for _, item := range s.items {
+		bounds := item.element.LayoutBounds()
+		item.top, item.height = bounds.Y-s.content.Y, bounds.H
+		item.measured = bounds.W > 0
+		if !item.measured && s.content.W > 0 && item.element.Valid() {
+			width, height := item.element.MeasureWithin(s.content.W, 1e30)
+			item.height, item.measured = height, width > 0
+		}
+	}
+	slices.SortStableFunc(s.items, func(a, b *messageScrollerItem) int { return cmp.Compare(a.top, b.top) })
+	if s.contentRoot.Valid() {
+		s.reconcile()
+	} else if req := s.request; req != nil && req.edge != "" {
+		s.contentBottom = s.Scroll.MaxY() + s.height
+		s.edge(req.edge, req.options.Smooth)
+		s.request = nil
+	}
+	if s.move != nil {
+		target, smooth := *s.move, s.moveSmooth
+		s.move = nil
+		if smooth && !motion.ReducedIn(s.ctx) {
+			s.Scroll.ScrollTo(s.Scroll.X(), target, ui.Smooth)
+			s.smoothTarget = &target
+		} else {
+			s.Scroll.ScrollTo(s.Scroll.X(), target)
+			s.smoothTarget = nil
+		}
+	} else if !s.Scroll.Scrolling() {
+		s.smoothTarget = nil
+	}
+	s.changed.Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func MessageScrollerViewport(state *MessageScrollerState, p MessageScrollerViewportProps, content func()) ui.Element {
+	c := ui.Current()
+	state.viewportMounted = true
 	label := p.Label
 	if label == "" {
 		label = "Messages"
 	}
-	s.preserve = p.PreserveScrollOnPrepend == nil || *p.PreserveScrollOnPrepend
-	viewport := ui.Scroll(c).Fill().MinWidth(0).MinHeight(0).TrackScroll(&s.Scroll).Role(ui.RoleRegion).Label(label).Focusable().FocusRing(false)
-	owner := ui.Local(viewport, messageScrollerViewportOwnerKey{}, func() messageScrollerViewportOwner { return messageScrollerViewportOwner{} })
-	if owner.state != s {
-		owner.Close()
-		owner.state = s
-	}
-	s.viewportOwner = owner
-	// Contacts reach the viewport even when an editor or another child takes
-	// the scroll produced by the gesture. MyGo still owns native panning.
-	for _, touch := range viewport.Touches() {
-		if touch.Phase == ui.TouchMoved || touch.Phase == ui.TouchBegan && (touch.X != touch.StartX || touch.Y != touch.StartY) {
-			s.userIntent()
-			break
+	state.preserve = p.PreserveScrollOnPrepend == nil || *p.PreserveScrollOnPrepend
+	viewport := ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).
+		TrackScroll(state.Scroll).Role(ui.RoleRegion).Label(label).Focusable().FocusRing(false)
+	state.viewport = viewport
+	viewport.Style(s.When(state.Pending, s.Opacity(0))).IgnoreInput(state.Pending).AccessHidden(state.Pending)
+	touches := 0
+	viewport.OnTouch(func(touch ui.Touch) {
+		switch touch.Phase {
+		case ui.TouchBegan:
+			touches++
+		case ui.TouchMoved:
+			state.userIntent()
+		case ui.TouchEnded, ui.TouchCanceled:
+			touches = max(0, touches-1)
 		}
-	}
-	bounds := viewport.LayoutBounds()
-	s.width, s.height = bounds.W, bounds.H
-	if s.pending {
-		viewport.Opacity(0).IgnoreInput(true).AccessHidden(true)
-	}
-	if s.height > 0 && s.Scroll.MaxY > 0 {
-		fraction := min(float32(.12), 40/s.height) * ui.CubicBezier(.42, 0, .58, 1)(min(float32(1), max(float32(0), (s.Scroll.MaxY-s.Scroll.Y)/96)))
-		viewport.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: ui.RGB(0, 0, 0), At: 0}, {Color: ui.RGB(0, 0, 0), At: 1 - fraction}, {Color: ui.Transparent, At: 1},
-		}})
-	}
-	services := c.Services()
-	viewport.Draw(func(_ *ui.Painter, r ui.Rect) {
-		if s.lastAcceptedY != s.Scroll.Y || s.lastMaxY != s.Scroll.MaxY || s.height != r.H {
-			s.lastAcceptedY, s.lastMaxY = s.Scroll.Y, s.Scroll.MaxY
-			services.Invalidate()
+	}).ObserveInput(func(event ui.InputEvent) {
+		if event.Kind == ui.InputPointerDown && event.Button == 0 && event.Pointer != ui.PointerTouch && touches == 0 {
+			state.userIntent()
 		}
-	})
-	viewport.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputScroll || ev.Kind == ui.InputKeyDown && messageScrollerScrollKey(ev.Key) {
-			s.userIntent()
-		}
-		// Native child scroll containers must get their default routing. The
-		// flat-transcript opt-in cannot distinguish them at an outer edge.
-		return p.ContainScrollAtEdges && ev.Kind == ui.InputScroll && (ev.DY < 0 && s.Scroll.Y <= 0 || ev.DY > 0 && s.Scroll.Y >= s.Scroll.MaxY)
-	})
-	viewport.ObserveInput(func(ev ui.InputEvent) {
-		// ObserveInput runs before MyGo handles its overlay scrollbar press.
-		// Leave painting, hit testing and capture to the native viewport.
-		if ev.Kind == ui.InputKeyDown && messageScrollerScrollKey(ev.Key) || ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-			s.userIntent()
-		}
-	})
-	viewport.Children(func() {
-		if content != nil {
-			content(c)
-		}
-	})
-	if s.contentOwner == nil && s.request != nil && s.request.edge != "" {
-		s.contentBottom = s.Scroll.MaxY + s.height
-		request := s.request
-		s.edge(request.edge, request.options.Smooth)
-		s.request = nil
-	}
-	if !s.Scroll.Scrolling() {
-		s.smoothTarget = nil
-	} else if s.move == nil && s.smoothTarget != nil && motion.Reduced(c) {
-		s.move = s.smoothTarget
-		s.moveSmooth = false
-	}
-	if s.move != nil {
-		target := *s.move
-		if !s.moveSmooth || motion.Reduced(c) {
-			if s.Scroll.Scrolling() {
-				s.stopScrollAnimation()
+	}).
+		OnKey(func(event ui.KeyEvent) bool {
+			if messageScrollerScrollKey(event.Key) {
+				state.userIntent()
 			}
-			s.smoothTarget = nil
-			s.Scroll.Y = target
-			viewport.TrackScroll(&s.Scroll)
-			s.move = nil
-		} else if target <= s.Scroll.MaxY+.5 {
-			s.Scroll.ScrollTo(s.Scroll.X, target, ui.Smooth)
-			viewport.TrackScroll(&s.Scroll)
-			s.smoothTarget = &target
-			s.move = nil
+			return false
+		}).
+		OnScroll(func(event ui.ScrollEvent) bool {
+			state.userIntent()
+			return p.ContainScrollAtEdges && (event.DY < 0 && state.Scroll.Y() <= 0 || event.DY > 0 && state.Scroll.Y() >= state.Scroll.MaxY())
+		})
+	size := viewport.Size()
+	fade := ui.CubicBezier(.42, 0, .58, 1)
+	ui.Watch(func() [3]float32 {
+		return [3]float32{size.Get().Height, state.Scroll.Y(), state.Scroll.MaxY()}
+	}, func(v, _ [3]float32) {
+		if v[0] > 0 && v[2] > 0 {
+			fraction := min(float32(.12), 40/v[0]) * fade(min(1, max(0, (v[2]-v[1])/96)))
+			viewport.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: s.RGB(0, 0, 0), At: 0}, {Color: s.RGB(0, 0, 0), At: 1 - fraction}, {Color: s.Transparent, At: 1},
+			}}})
+		} else {
+			viewport.Mask()
 		}
-	}
-	return viewport
+		if v[0] > 0 && state.viewport == viewport {
+			if state.contentRoot.LayoutBounds().W > 0 {
+				state.itemLayoutPending = false
+			}
+			state.measure()
+		} else {
+			state.schedule()
+		}
+	})
+	ui.OnCleanup(func() {
+		if state.viewport != viewport {
+			return
+		}
+		state.stopScrollAnimation()
+		state.viewportMounted = false
+		state.viewport = ui.Element{}
+		state.scrollable = MessageScrollerScrollable{}
+		state.request, state.move, state.smoothTarget = nil, nil, nil
+		state.changed.Update(func(n uint64) uint64 { return n + 1 })
+		if state.measureTimer != nil {
+			state.measureTimer()
+			state.measureTimer = nil
+		}
+	})
+	ui.Watch(func() bool { return motion.ReducedIn(c) }, func(reduced, _ bool) {
+		if reduced && state.smoothTarget != nil {
+			viewport.ScrollTo(state.Scroll.X(), *state.smoothTarget)
+			state.smoothTarget = nil
+			state.schedule()
+		}
+	})
+	return viewport.Children(content)
 }
 
-func MessageScrollerContent(c *ui.Context, p MessageScrollerContentProps, content func(*ui.Context)) ui.Element {
-	s := scrollerScope(c)
-	s.paddingStart, s.paddingEnd = p.PaddingStart, p.PaddingEnd
-	valid := scrollerFinite(s.paddingStart) && scrollerFinite(s.paddingEnd) && (p.Gap == nil || scrollerFinite(*p.Gap))
-	if !scrollerFinite(s.paddingStart) {
-		s.paddingStart = 0
+func MessageScrollerContent(state *MessageScrollerState, p MessageScrollerContentProps, content func()) ui.Element {
+	valid := scrollerFinite(p.PaddingStart) && scrollerFinite(p.PaddingEnd) && (p.Gap == nil || scrollerFinite(*p.Gap))
+	state.paddingStart, state.paddingEnd = attachmentGroupPadding(p.PaddingStart), attachmentGroupPadding(p.PaddingEnd)
+	initial := theme.TokensOf()
+	tokens := theme.TokensSource()
+	gap := func() float32 {
+		t := initial
+		if tokens != nil {
+			t = tokens()
+		}
+		return max(0, scrollerValue(p.Gap, messageStyleOf(t.Style).scrollGap))
 	}
-	if !scrollerFinite(s.paddingEnd) {
-		s.paddingEnd = 0
+	state.gap = ui.Untrack(gap)
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(s.Percent(100)), s.NoShrink(true),
+		s.Gap(gap), s.Padding(state.paddingStart, 0, state.paddingEnd, 0)).Role(ui.RoleLog).Invalid(!valid)
+	state.contentRoot = root
+	if tokens != nil && p.Gap == nil {
+		ui.Watch(gap, func(next, _ float32) {
+			if next != state.gap {
+				state.captureRestylePosition()
+				state.gap = next
+				state.itemLayoutPending = true
+				state.schedule()
+			}
+		})
 	}
-	s.paddingStart, s.paddingEnd = max(0, s.paddingStart), max(0, s.paddingEnd)
-	preset := theme.TokensOf(c).Style.Normalized()
-	s.gap = max(0, scrollerValue(p.Gap, messageStyleOf(preset).scrollGap))
-	root := ui.Column(c).FillWidth().MinWidth(0).MinHeightPercent(100).Shrink(0).Gap(s.gap).Padding(s.paddingStart, 0, s.paddingEnd, 0).Role(ui.RoleLog).Invalid(!valid)
-	owner := ui.Local(root, messageScrollerContentOwnerKey{}, func() messageScrollerContentOwner { return messageScrollerContentOwner{} })
-	if owner.state != s {
-		owner.Close()
-		owner.state = s
-	}
-	styleChanged := owner.style != "" && owner.style != preset
-	if styleChanged {
-		s.captureRestylePosition()
-		c.Invalidate()
-	}
-	owner.style = preset
-	s.contentOwner = owner
 	if p.Label != "" {
 		root.Label(p.Label)
 	}
-	s.content = root.LayoutBounds()
-	s.items = nil
-	root.Children(func() {
-		if content != nil {
-			content(c)
+	ui.OnCleanup(func() {
+		if state.contentRoot != root {
+			return
 		}
-		// LayoutBounds still describes the old style during this build.
-		if !styleChanged {
-			s.reconcile()
+		state.stopScrollAnimation()
+		state.contentRoot = ui.Element{}
+		state.rows = nil
+		state.scrollable = MessageScrollerScrollable{}
+		state.request, state.move, state.smoothTarget = nil, nil, nil
+		state.schedule()
+	})
+	ui.Watch(root.Size().Get, func(_, _ ui.Size) { state.schedule() })
+	// A paint after keyed rows move also detects reordering at a fixed size.
+	root.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		if state.itemLayoutPending {
+			state.itemLayoutPending = false
+			state.schedule()
+			return
 		}
-		if s.spacer > 0 {
-			ui.Box(c.Key(messageScrollerSpacerKey{})).Height(s.spacer).Margin(-s.gap, 0, 0, 0).Shrink(0).AccessHidden(true).IgnoreInput(true)
+		box := root.LayoutBounds()
+		for _, item := range state.items {
+			r := item.element.LayoutBounds()
+			if !item.measured || r.Y-box.Y != item.top || r.W > 0 && r.H != item.height {
+				state.schedule()
+				return
+			}
 		}
 	})
-	return root
+	return root.Children(func() {
+		if content != nil {
+			content()
+		}
+		ui.Show(func() bool { return state.TailSpace() > 0 }, func() {
+			ui.Box().Style(s.Height(state.TailSpace), s.MarginTop(func() float32 { return -gap() }), s.NoShrink(true)).AccessHidden(true).IgnoreInput(true)
+		})
+	})
 }
-func MessageScrollerItem(c *ui.Context, p MessageScrollerItemProps, content func(*ui.Context)) ui.Element {
-	s := scrollerScope(c)
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
+
+func MessageScrollerItem(state *MessageScrollerState, p MessageScrollerItemProps, content func()) ui.Element {
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
 	if p.Key != nil {
 		root.Key(p.Key)
 	} else if p.ID != "" {
 		root.Key(p.ID)
 	}
-	item := ui.Local(root, messageScrollerItemKey{}, func() messageScrollerItem { return messageScrollerItem{} })
-	item.id, item.anchor = p.ID, p.ScrollAnchor
-	r := root.LayoutBounds()
-	item.measured = r.W > 0
-	item.top, item.height = r.Y-s.content.Y, r.H
-	s.items = append(s.items, item)
-	return root.Children(func() {
-		if content != nil {
-			content(c)
+	item := &messageScrollerItem{id: p.ID, anchor: p.ScrollAnchor, element: root}
+	state.items = append(state.items, item)
+	state.itemLayoutPending = true
+	ui.OnCleanup(func() {
+		state.items = slices.DeleteFunc(state.items, func(it *messageScrollerItem) bool { return it == item })
+		state.itemLayoutPending = state.contentRoot.Valid()
+		state.schedule()
+	})
+	ui.Watch(root.Size().Get, func(size, _ ui.Size) {
+		if size.Width > 0 {
+			state.schedule()
 		}
 	})
+	return root.Children(content)
 }
 
-type messageScrollerItemKey struct{}
-type messageScrollerSpacerKey struct{}
-type messageScrollerOwnerKey struct{}
-type messageScrollerOwner struct{ state *MessageScrollerState }
-type messageScrollerViewportOwnerKey struct{}
-type messageScrollerViewportOwner struct{ state *MessageScrollerState }
-type messageScrollerContentOwnerKey struct{}
-type messageScrollerContentOwner struct {
-	state *MessageScrollerState
-	style theme.Style
-}
-
-func (o *messageScrollerContentOwner) Close() error {
-	if s := o.state; s != nil && s.contentOwner == o {
-		s.clearContent()
-		s.services.Invalidate()
-	}
-	o.state = nil
-	o.style = ""
-	return nil
-}
-func (s *MessageScrollerState) clearContent() {
-	s.contentOwner = nil
-	s.items, s.rows = nil, nil
-	s.anchor, s.prepend = nil, nil
-	s.restyle = messageScrollerReading{}
-	s.handled = map[*messageScrollerItem]bool{}
-	s.spacer = 0
-	s.scrollable = MessageScrollerScrollable{}
-	s.contentBottom = 0
-	s.request = nil
-	s.move, s.smoothTarget = nil, nil
-	s.autoUntil = time.Time{}
-	s.stopScrollAnimation()
-}
-
-func (o *messageScrollerViewportOwner) Close() error {
-	if s := o.state; s != nil && s.viewportOwner == o {
-		s.unmountViewport()
-		s.services.Invalidate()
-	}
-	o.state = nil
-	return nil
-}
-func (s *MessageScrollerState) unmountViewport() {
-	s.viewportMounted = false
-	s.viewportOwner = nil
-	s.autoUntil = time.Time{}
-	s.move, s.smoothTarget = nil, nil
-	s.clearContent()
-	s.mode = MessageScrollerFree
-	s.scrollable = MessageScrollerScrollable{}
-	s.request = nil
-}
-
-func (o *messageScrollerOwner) Close() error {
-	if s := o.state; s != nil && s.owner == o {
-		s.mounted = false
-		s.unmountViewport()
-		s.owner = nil
-	}
-	o.state = nil
-	return nil
-}
-
-type messageScrollerProbeKey struct{}
-type messageScrollerSentinelKey struct{ state *MessageScrollerState }
-type messageScrollerProbeWave struct {
-	seen            map[*MessageScrollerState]bool
-	drawn, followup bool
-}
-type messageScrollerProbeCoordinator struct {
-	wave       *messageScrollerProbeWave
-	correction bool
-}
-
-func messageScrollerProbe(c *ui.Context, s *MessageScrollerState) {
-	coordinator := ui.Local(c.Root(), messageScrollerProbeKey{}, func() messageScrollerProbeCoordinator { return messageScrollerProbeCoordinator{} })
-	wave := coordinator.wave
-	if wave == nil || wave.drawn || wave.seen[s] {
-		wave = &messageScrollerProbeWave{seen: map[*MessageScrollerState]bool{}, followup: !coordinator.correction}
-		coordinator.wave = wave
-	}
-	wave.seen[s] = true
-	services := c.Services()
-	ui.Overlay(c, func() {
-		ui.Box(c).Key(messageScrollerSentinelKey{s}).Absolute().Left(0).Top(0).Size(1, 1).Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true).PassThrough().Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if coordinator.wave != wave || wave.drawn {
-				return
-			}
-			wave.drawn = true
-			wave.seen = nil
-			coordinator.correction = wave.followup
-			if wave.followup {
-				services.Invalidate()
-			}
-		})
-	})
-}
 func messageScrollerScrollKey(key ui.Key) bool {
 	switch key {
 	case ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd, ui.KeyPageUp, ui.KeyPageDown, ui.KeySpace:

@@ -2,9 +2,12 @@ package display
 
 import (
 	"math"
+	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/itemlayout"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/linkevent"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -38,26 +41,28 @@ const (
 // Footer and Actions remain sibling controls and never activate this action.
 // Link uses MyGo's actual Link widget, including its native URL/router policy.
 type ItemPrimary struct {
-	Kind       ItemPrimaryKind
-	Label, URL string
-	Disabled   bool
-	Handle     *ui.Handle
-	OnActivate func()
+	Kind           ItemPrimaryKind
+	Label, URL     string
+	Disabled       bool
+	DisabledSource func() bool
+	Handle         *ui.Element
+	OnActivate     func()
 }
 
 type ItemProps struct {
 	// Key is stable among siblings; give every grouped/reordered item a unique key.
-	Key                string
-	Title, Description string
-	Label              string
-	Variant            ItemVariant
-	Size               ItemSize
-	Disabled, Invalid  bool
+	Key                           string
+	Title, Description            string
+	Label                         string
+	Variant                       ItemVariant
+	Size                          ItemSize
+	Disabled, Invalid             bool
+	DisabledSource, InvalidSource func() bool
 	// Leading/Trailing retain the original API. Media/Actions take precedence.
 	Leading, Trailing func()
 	Media             *ItemMediaProps
-	Header, Footer    func(*ui.Context)
-	Content, Actions  func(*ui.Context)
+	Header, Footer    func()
+	Content, Actions  func()
 	// When Primary is set, Content and media are non-interactive visuals. Put
 	// buttons/editors in Actions, Header or Footer; they keep their own focus.
 	Primary *ItemPrimary
@@ -79,14 +84,17 @@ const (
 
 type itemKey struct{ key string }
 
-type itemFrameKey struct{}
+var itemScopes sync.Map // map[*ui.Context]*itemFrame
 type itemFrame struct {
 	size           ItemSize
 	hasDescription bool
 }
 
-func itemScope(c *ui.Context) **itemFrame {
-	return ui.Local(c.Root(), itemFrameKey{}, func() *itemFrame { return nil })
+func itemScope() *itemFrame {
+	if raw, ok := itemScopes.Load(ui.Current()); ok {
+		return raw.(*itemFrame)
+	}
+	return nil
 }
 
 func itemPartSize(frame *itemFrame, sizes []ItemSize) ItemSize {
@@ -101,51 +109,69 @@ func itemPartSize(frame *itemFrame, sizes []ItemSize) ItemSize {
 
 var itemColorEase = ui.CubicBezier(.4, 0, .2, 1)
 
+func (p ItemProps) disabled() bool {
+	return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+}
+func (p ItemProps) invalid() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() }
+
 // Item is a composed surface. Its returned outer Element reports Changed when
 // the optional Primary activates; use Primary.OnActivate or Changed once, rather
 // than treating the outer non-interactive container as a clickable button.
-func Item(c *ui.Context, p ItemProps) ui.Element {
-	t := theme.TokensOf(c)
-	style := itemStyleOf(t.Style)
-	dimensions := style.size(p.Size)
-	if p.Size == ItemExtraSmall && itemlayout.InDropdown(c) {
-		dimensions.x, dimensions.y = 0, 0
-	}
-	gap := dimensions.gap
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Padding(dimensions.y, dimensions.x).Radius(t.Radius*style.radius).
-		Border(1, ui.Transparent).TextColor(t.Foreground).FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).
-		Disabled(p.Disabled).Invalid(p.Invalid).DimDisabled(false)
-	if !motion.Reduced(c) {
-		root.Transition(ui.ElementTransition{Duration: motion.Fast, Ease: itemColorEase, Colors: true})
-	}
+func Item(p ItemProps) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	dropdown := p.Size == ItemExtraSmall && itemlayout.InDropdown()
+	gap := func() float32 { return itemStyleOf(tokens().Style).size(p.Size).gap }
+	transition := ui.Transition{Animation: ui.Animation{Duration: motion.Fast, Ease: itemColorEase}, Colors: true}
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gap), s.BorderWidth(1), motion.Feedback(transition),
+		s.When(p.disabled, s.Opacity(.5)),
+		s.Dynamic(func() s.Attr {
+			t := tokens()
+			style := itemStyleOf(t.Style)
+			dimensions := style.size(p.Size)
+			if dropdown {
+				dimensions.x, dimensions.y = 0, 0
+			}
+			background, border := s.Transparent, s.Transparent
+			switch p.Variant {
+			case ItemOutline:
+				border = t.Border
+			case ItemMuted:
+				background = t.Muted.Alpha(.5)
+			}
+			if p.invalid() {
+				border = t.Destructive
+			}
+			return s.Of(s.Padding(dimensions.y, dimensions.x), s.Radius(t.Radius*style.radius), s.BorderColor(border),
+				s.Background(background), s.TextColor(t.Foreground), s.FontSize(theme.ControlFontSizeIn(c, style.font, 0)), s.LineHeight(style.line))
+		})).Disabled(p.disabled).Invalid(p.invalid).DimDisabled(false)
 	if p.Key != "" {
 		root.Key(itemKey{p.Key})
 	}
 	if p.Label != "" {
 		root.Role(ui.RoleGroup).Label(p.Label)
 	}
-	switch p.Variant {
-	case ItemOutline:
-		root.Border(1, t.Border)
-	case ItemMuted:
-		root.Background(t.Muted.Alpha(.5))
-	}
-	if p.Disabled {
-		root.Opacity(.5)
+	primaryDisabled := func() bool {
+		return p.Primary != nil && (p.Primary.Disabled || p.Primary.DisabledSource != nil && p.Primary.DisabledSource())
 	}
 	var primary ui.Element
 	root.Children(func() {
-		scope := itemScope(c)
-		previous := *scope
+		c := ui.Current()
 		frame := itemFrame{size: p.Size}
-		*scope = &frame
-		defer func() { *scope = previous }()
+		old, nested := itemScopes.Swap(c, &frame)
+		defer func() {
+			if nested {
+				itemScopes.Store(c, old)
+			} else {
+				itemScopes.Delete(c)
+			}
+		}()
 		var media ui.Element
 		if p.Header != nil {
-			ItemHeader(c.Key(itemHeaderSlot), p.Header)
+			ItemHeader(p.Header)
 		}
-		ui.Row(c).Key(itemMiddleSlot).FillWidth().MinWidth(0).Gap(gap).AlignItems(ui.Center).Wrap().Children(func() {
-			region := ui.Box(c).Key(itemPrimarySlot).Basis(72).Grow(1).MinWidth(0)
+		ui.Row().Key(itemMiddleSlot).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gap), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			region := ui.Box().Key(itemPrimarySlot).Style(s.Basis(72), s.Grow(1), s.MinWidth(0))
 			region.Children(func() {
 				if p.Primary != nil {
 					label := p.Primary.Label
@@ -159,54 +185,52 @@ func Item(c *ui.Context, p ItemProps) ui.Element {
 						label = "Item"
 					}
 					if p.Primary.Kind == ItemPrimaryLink {
-						primary = ui.Link(c.Key(itemTargetSlot), "", p.Primary.URL)
+						primary = ui.Link("", p.Primary.URL).Key(itemTargetSlot)
 					} else {
-						primary = ui.ButtonBase(c.Key(itemTargetSlot))
+						primary = ui.ButtonBase().Key(itemTargetSlot)
 					}
-					primary.Absolute().Fill().Label(label).Description(p.Description).Disabled(p.Primary.Disabled).
-						Background(ui.Transparent).TextColor(ui.Transparent).Border(0, ui.Transparent).FocusRing(false).Cursor(ui.CursorPointer).Invalid(p.Invalid)
+					primary.Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent), s.TextColor(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Cursor(s.CursorPointer)).Label(label).Description(p.Description).Disabled(primaryDisabled).
+						FocusRing(false).Invalid(p.invalid)
 					if p.Primary.Handle != nil {
-						primary.Bind(p.Primary.Handle)
+						primary.Ref(p.Primary.Handle)
 					}
 				}
-				visual := ui.Row(c).Key(itemVisualSlot).FillWidth().MinWidth(0).Gap(gap).AlignItems(ui.Center)
+				visual := ui.Row().Key(itemVisualSlot).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gap), s.Align(s.Center))
 				if p.Primary != nil {
 					// The real native target occupies this region. Decorative
 					// children must not replace it as a pointer/AX target.
 					visual.IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-					if p.Primary.Disabled && !p.Disabled {
-						visual.Opacity(.5)
-					}
+					visual.Style(s.When(func() bool { return primaryDisabled() && !p.disabled() }, s.Opacity(.5)))
 				}
 				visual.Children(func() {
 					if p.Media != nil || p.Leading != nil {
-						media = ui.Box(c).Key(itemMediaSlot).Shrink(0)
+						media = ui.Box().Key(itemMediaSlot).Style(s.NoShrink(true))
 						media.Children(func() {
 							if p.Media != nil {
-								ItemMedia(c, *p.Media)
+								ItemMedia(*p.Media)
 							} else {
 								p.Leading()
 							}
 						})
 					}
-					ItemContent(c.Key(itemBodySlot), func(child *ui.Context) {
+					ItemContent(func() {
 						if p.Content != nil {
-							p.Content(child)
+							p.Content()
 						} else {
 							if p.Title != "" {
-								ItemTitle(child, p.Title)
+								ItemTitle(p.Title)
 							}
 							if p.Description != "" {
-								ItemDescription(child, p.Description)
+								ItemDescription(p.Description)
 							}
 						}
 					})
 				})
 			})
 			if p.Actions != nil || p.Trailing != nil {
-				ItemActions(c.Key(itemActionsSlot), func(child *ui.Context) {
+				ItemActions(func() {
 					if p.Actions != nil {
-						p.Actions(child)
+						p.Actions()
 					} else {
 						p.Trailing()
 					}
@@ -214,27 +238,36 @@ func Item(c *ui.Context, p ItemProps) ui.Element {
 			}
 		})
 		if p.Footer != nil {
-			ItemFooter(c.Key(itemFooterSlot), p.Footer)
+			ItemFooter(p.Footer)
 		}
 		if media.Valid() && frame.hasDescription {
-			media.AlignSelf(ui.Start).Translate(0, 2)
+			media.Style(s.AlignSelf(s.Start), s.Y(2))
 		}
 	})
-	if p.Invalid {
-		root.Border(1, t.Destructive)
-	}
 	if primary.Valid() {
-		if !primary.IsDisabled() && (primary.Hovered() || primary.Pressed()) {
-			root.Background(t.Muted)
-		}
-		if primary.FocusVisible() {
-			root.Border(1, t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		}
-		if primary.Clicked() && !primary.IsDisabled() {
+		hover, press := ui.NewSignal(false), ui.NewSignal(false)
+		primary.OnHover(hover.Set).OnPress(press.Set)
+		root.Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			var attrs []s.Attr
+			if !p.disabled() && !primaryDisabled() && (hover.Get() || press.Get()) {
+				attrs = append(attrs, s.Background(t.Muted))
+			}
+			if primary.FocusVisible() {
+				attrs = append(attrs, s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)}))
+			}
+			return s.Of(attrs...)
+		}))
+		activate := func() {
 			root.SetChanged()
 			if p.Primary.OnActivate != nil {
 				p.Primary.OnActivate()
 			}
+		}
+		if p.Primary.Kind == ItemPrimaryLink && p.Primary.URL != "" {
+			linkevent.Observe(primary, activate)
+		} else {
+			primary.OnClick(activate)
 		}
 	}
 	return root
@@ -257,13 +290,13 @@ type ItemMediaProps struct {
 	Decorative bool
 	// Custom content keeps its own native accessibility/input; Label names its
 	// group. Simple images/icons use an image role. Decorative makes it inert.
-	Content func(*ui.Context)
+	Content func()
 }
 
 // ItemMedia accepts already decoded images; loading/fetching belongs to the app.
-func ItemMedia(c *ui.Context, p ItemMediaProps, size ...ItemSize) ui.Element {
-	t := theme.TokensOf(c)
-	root := ui.Box(c).Shrink(0).Gap(8).Center()
+func ItemMedia(p ItemMediaProps, size ...ItemSize) ui.Element {
+	t := theme.TokensOf()
+	root := ui.Box().Style(s.NoShrink(true), s.Gap(8), s.Align(s.Center), s.Justify(s.Center))
 	if p.Label != "" && !p.Decorative {
 		role := ui.RoleImage
 		if p.Content != nil {
@@ -274,141 +307,167 @@ func ItemMedia(c *ui.Context, p ItemMediaProps, size ...ItemSize) ui.Element {
 		root.IgnoreInput(true).AccessHidden(true)
 	}
 	if p.Variant == ItemMediaImage {
-		style := itemStyleOf(t.Style).size(itemPartSize(*itemScope(c), size))
-		root.Size(style.imageSize, style.imageSize).Radius(t.Radius * style.imageRadius).Clip()
+		style := itemStyleOf(t.Style).size(itemPartSize(itemScope(), size))
+		root.Style(s.Width(style.imageSize), s.Height(style.imageSize), s.Radius(t.Radius*style.imageRadius), s.Overflow(s.Clip))
 	}
 	root.Children(func() {
-		visual := ui.Box(c).Center()
+		visual := ui.Box().Style(s.Align(s.Center), s.Justify(s.Center))
 		if p.Variant == ItemMediaImage {
-			visual.Fill()
+			visual.Style(s.Width(s.Fill), s.Height(s.Fill))
 		}
 		if p.Decorative || p.Content == nil {
 			visual.IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
 		}
 		visual.Children(func() {
 			if p.Content != nil {
-				p.Content(c)
+				p.Content()
 			} else if p.Image != nil && p.Variant == ItemMediaImage {
 				w, h := ui.ImageSize(p.Image)
 				if w > 0 && h > 0 && !math.IsNaN(float64(w)) && !math.IsNaN(float64(h)) && !math.IsInf(float64(w), 0) && !math.IsInf(float64(h), 0) {
-					ui.Image(c, p.Image).Fill().Fit(ui.Cover).AccessHidden(true)
+					ui.Image(func() ui.ImageSource { return p.Image }).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill)).AccessHidden(true)
 				}
 			} else if p.Icon != nil {
 				diameter := p.IconSize
 				if diameter <= 0 || math.IsNaN(float64(diameter)) || math.IsInf(float64(diameter), 0) {
 					diameter = 16
 				}
-				ui.Icon(c, p.Icon).Size(diameter, diameter).AccessHidden(true)
+				ui.Icon(p.Icon).Style(s.Width(diameter), s.Height(diameter)).AccessHidden(true)
 			}
 		})
 	})
 	return root
 }
 
-func ItemContent(c *ui.Context, content func(*ui.Context), size ...ItemSize) ui.Element {
-	style := itemStyleOf(theme.TokensOf(c).Style).size(itemPartSize(*itemScope(c), size))
-	return ui.Column(c).Grow(1).MinWidth(0).Gap(style.contentGap).Children(func() {
+func ItemContent(content func(), size ...ItemSize) ui.Element {
+	style := itemStyleOf(theme.TokensOf().Style).size(itemPartSize(itemScope(), size))
+	return ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(style.contentGap)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func ItemTitle(c *ui.Context, title string) ui.Element {
-	style := itemStyleOf(theme.TokensOf(c).Style)
+func ItemTitle(title string) ui.Element {
+	c := ui.Current()
+	style := itemStyleOf(theme.TokensOf().Style)
 	visible := title
 	if style.titleUppercase {
 		visible = cases.Upper(language.Make(c.Locale())).String(title)
 	}
-	return ui.Text(c, visible).Label(title).FontSize(theme.ControlFontSize(c, style.titleFont, 0)).
-		FontWeight(style.titleWeight).LineHeight(style.titleLine).MaxLines(1)
+	return ui.Text(visible).Label(title).Style(s.FontSize(theme.ControlFontSize(style.titleFont, 0)), s.FontWeight(s.Weight(
+		style.titleWeight)), s.LineHeight(style.titleLine), s.MaxLines(1))
 }
 
-func ItemDescription(c *ui.Context, description string, size ...ItemSize) ui.Element {
-	t := theme.TokensOf(c)
-	frame := *itemScope(c)
+func ItemDescription(description string, size ...ItemSize) ui.Element {
+	c := ui.Current()
+	t := theme.TokensOf()
+	frame := itemScope()
 	if frame != nil {
 		frame.hasDescription = true
 	}
 	style := itemStyleOf(t.Style).size(itemPartSize(frame, size))
-	element := ui.Text(c, description).FontSize(theme.ControlFontSize(c, style.descriptionFont, 0)).
-		LineHeight(style.descriptionLine).MaxLines(2).TextColor(t.MutedForeground)
+	element := ui.Text(description).Style(s.FontSize(theme.ControlFontSize(style.descriptionFont, 0)), s.LineHeight(style.descriptionLine), s.MaxLines(2), s.TextColor(t.MutedForeground))
 	if c.Direction() == ui.RightToLeft {
-		element.TextAlign(ui.End) // The pinned description uses physical text-left.
+		element.Style(s.TextAlign(s.End)) // The pinned description uses physical text-left.
 	}
 	return element
 }
 
-func ItemActions(c *ui.Context, content func(*ui.Context)) ui.Element {
+func ItemActions(content func()) ui.Element {
 	// Native fixed-size custom controls cannot be shrunk by a parent. Only
 	// genuinely overflowing actions scroll; ordinary strips stay content-sized.
-	return ui.ScrollHorizontal(c).Shrink(0).MinWidth(0).MaxWidthPercent(100).Gap(8).AlignItems(ui.Center).Children(func() {
+	return ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.NoShrink(true), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func ItemHeader(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+func ItemHeader(content func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
-func ItemFooter(c *ui.Context, content func(*ui.Context)) ui.Element {
-	return ItemHeader(c, content)
+func ItemFooter(content func()) ui.Element {
+	return ItemHeader(content)
 }
 
 type ItemGroupProps struct {
-	Items      []ItemProps
-	Label      string
-	Separators bool
+	Items []ItemProps
+	// ItemsSource follows the collection order. Each explicit key keeps its
+	// mounted item and slot callbacks. Use item-level sources for live fields.
+	ItemsSource func() []ItemProps
+	Label       string
+	Separators  bool
 	// Gap explicitly overrides auto spacing derived from the smallest item.
 	Gap *float32
 }
 
-type itemGroupIndexKey struct{ index int }
-type itemGroupSeparatorKey struct {
-	before string
-	index  int
+type itemGroupKey struct {
+	key   string
+	index int
 }
 
 // ItemGroup uses native list/list-item semantics. Explicit unique item Keys keep
 // local state, caret and focus stable when data is reordered.
-func ItemGroup(c *ui.Context, p ItemGroupProps) ui.Element {
-	gap := float32(16)
-	for _, item := range p.Items {
-		if item.Size == ItemSmall {
-			gap = min(gap, 10)
-		} else if item.Size == ItemExtraSmall {
-			gap = 8
+func ItemGroup(p ItemGroupProps) ui.Element {
+	items := p.ItemsSource
+	if items == nil {
+		items = func() []ItemProps { return p.Items }
+	}
+	gap := func() float32 {
+		if p.Gap != nil && *p.Gap >= 0 && !math.IsNaN(float64(*p.Gap)) && !math.IsInf(float64(*p.Gap), 0) {
+			return *p.Gap
 		}
-	}
-	if p.Gap != nil && *p.Gap >= 0 && !math.IsNaN(float64(*p.Gap)) && !math.IsInf(float64(*p.Gap), 0) {
-		gap = *p.Gap
-	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Role(ui.RoleList).Label(p.Label)
-	root.Children(func() {
-		for i, item := range p.Items {
-			if p.Separators && i > 0 {
-				ItemSeparator(c).Key(itemGroupSeparatorKey{before: item.Key, index: i})
+		gap := float32(16)
+		for _, item := range items() {
+			if item.Size == ItemSmall {
+				gap = min(gap, 10)
+			} else if item.Size == ItemExtraSmall {
+				gap = 8
 			}
-			label := item.Label
-			if label == "" {
-				label = item.Title
-			}
+		}
+		return gap
+	}
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gap)).Role(ui.RoleList).Label(p.Label)
+	type entry struct {
+		key          itemGroupKey
+		item         ItemProps
+		index, count int
+	}
+	rows := func() []entry {
+		items := items()
+		rows := make([]entry, 0, len(items))
+		for index, item := range items {
+			key := itemGroupKey{key: item.Key}
 			if item.Key == "" {
-				ui.Box(c).Key(itemGroupIndexKey{i}).FillWidth().Children(func() {
-					Item(c, item).Role(ui.RoleListItem).Label(label).PositionInSet(i+1, len(p.Items))
-				})
-			} else {
-				Item(c, item).Role(ui.RoleListItem).Label(label).PositionInSet(i+1, len(p.Items))
+				key.index = index
 			}
+			rows = append(rows, entry{key, item, index, len(items)})
 		}
+		return rows
+	}
+	root.Children(func() {
+		ui.ForStore(rows, func(row entry) itemGroupKey { return row.key }, func(row *ui.Store[entry]) {
+			if p.Separators {
+				ui.Show(func() bool { return row.Get().index > 0 }, func() { ItemSeparator() })
+			}
+			p := row.Peek().item
+			label := p.Label
+			if label == "" {
+				label = p.Title
+			}
+			e := Item(p).Role(ui.RoleListItem).Label(label)
+			ui.Watch(func() [2]int {
+				r := row.Get()
+				return [2]int{r.index + 1, r.count}
+			}, func(position, _ [2]int) { e.PositionInSet(position[0], position[1]) })
+		})
 	})
 	return root
 }
 
-func ItemSeparator(c *ui.Context) ui.Element { return Separator(c, false).MarginY(8) }
+func ItemSeparator() ui.Element { return Separator(false).Style(s.Margin(8, 0, 8, 0)) }

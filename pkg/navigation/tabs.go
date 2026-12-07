@@ -1,15 +1,15 @@
 package navigation
 
 import (
-	"slices"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type TabItem struct {
-	Key, Label string
-	Icon       *ui.SVG
-	Disabled   bool
+	Key, Label     string
+	Icon           *ui.SVG
+	Disabled       bool
+	DisabledSource func() bool
 }
 type TabsVariant uint8
 
@@ -29,122 +29,69 @@ type TabsProps struct {
 	// NoLoop stops arrow navigation at the ends instead of wrapping.
 	NoLoop bool
 }
-type tabsIndicatorKey struct{ selected *int }
-
-// tabsNavigation leaves focus movement with MyGo, which applies it before
-// the next input event arrives. Only selection is deferred to the build.
-type tabsNavigation struct {
-	enabled, choices    []uint64
-	from                uint64
-	selectOnMove, moved bool
+type tabTrigger struct {
+	element  ui.Element
+	disabled func() bool
 }
 
-func (s *tabsNavigation) bind(c *ui.Context, tab ui.Element, vertical, manual, noLoop bool) {
-	if tab.IsDisabled() {
-		return
-	}
-	id := tab.ID()
-	back, forth := ui.KeyLeft, ui.KeyRight
-	if c.Direction() == ui.RightToLeft {
-		back, forth = forth, back
-	}
-	if vertical {
-		back, forth = ui.KeyUp, ui.KeyDown
-	}
-	tab.HandleInput(func(ev ui.InputEvent) bool {
-		return s.key(ev, id, back, forth, manual, noLoop)
+func (item TabItem) isDisabled() bool {
+	return item.Disabled || item.DisabledSource != nil && item.DisabledSource()
+}
+
+func bindTabKeys(items *[]tabTrigger, index int, vertical, manual, noLoop bool, choose func(int)) {
+	tab := (*items)[index].element
+	tab.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 {
+			return false
+		}
+		tabs := *items
+		back, forth := ui.KeyLeft, ui.KeyRight
+		if vertical {
+			back, forth = ui.KeyUp, ui.KeyDown
+		} else if len(tabs) > 1 && tabs[0].element.LayoutBounds().X > tabs[len(tabs)-1].element.LayoutBounds().X {
+			back, forth = forth, back
+		}
+		at, step := index, 1
+		switch ev.Key {
+		case back:
+			step = -1
+		case forth:
+		case ui.KeyHome:
+			at = -1
+		case ui.KeyEnd:
+			at, step = len(tabs), -1
+		case ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown:
+			return true
+		case ui.KeyEnter:
+			return ev.Repeat
+		default:
+			return false
+		}
+		loop := !noLoop && ev.Key != ui.KeyHome && ev.Key != ui.KeyEnd
+		for range tabs {
+			at += step
+			if at < 0 || at >= len(tabs) {
+				if !loop {
+					break
+				}
+				at = (at + len(tabs)) % len(tabs)
+			}
+			if !tabs[at].disabled() {
+				tabs[at].element.Focus()
+				if !manual {
+					choose(at)
+				}
+				break
+			}
+		}
+		return true
 	})
 }
 
-func (s *tabsNavigation) key(ev ui.InputEvent, id uint64, back, forth ui.Key, manual, noLoop bool) bool {
-	if ev.Kind != ui.InputKeyDown {
-		return false
-	}
-	s.confirmFocus(id)
-	if ev.Mods != 0 {
-		return false
-	}
-	if s.moved && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
-		// Use the native tab that owns focus after the navigation keys.
-		// A normal, unbatched activation still goes through ButtonBase.
-		if !ev.Repeat {
-			s.choices = append(s.choices, id)
-		}
-		return true
-	}
-	at := slices.Index(s.enabled, id)
-	if at < 0 {
-		return false
-	}
-	switch ev.Key {
-	case back:
-		if noLoop && at == 0 {
-			return true
-		}
-	case forth:
-		if noLoop && at == len(s.enabled)-1 {
-			return true
-		}
-	case ui.KeyHome, ui.KeyEnd:
-	default:
-		return false
-	}
-	s.from, s.selectOnMove = id, !manual
-	return false // FocusGroup moves focus, updates visibility and reveals the tab.
-}
-
-func (s *tabsNavigation) confirmFocus(id uint64) {
-	if s.from != 0 && s.from != id && slices.Contains(s.enabled, id) {
-		s.moved = true
-		if s.selectOnMove {
-			s.choices = append(s.choices, id)
-		}
-	}
-	s.from = 0
-}
-
-func (s *tabsNavigation) finish(tabs []ui.Element, selectTab func(int)) {
-	if s.from != 0 {
-		focused := uint64(0)
-		for _, tab := range tabs {
-			if tab.Focused() {
-				focused = tab.ID()
-				break
-			}
-		}
-		s.confirmFocus(focused)
-	}
-	s.enabled = s.enabled[:0]
-	for _, tab := range tabs {
-		if !tab.IsDisabled() {
-			s.enabled = append(s.enabled, tab.ID())
-		}
-	}
-	for _, id := range s.choices {
-		for i, tab := range tabs {
-			if tab.ID() == id && !tab.IsDisabled() {
-				selectTab(i)
-				break
-			}
-		}
-	}
-	s.choices = s.choices[:0]
-	s.moved = false
-}
-
-func relateTabPanel(c *ui.Context, tab, panel ui.Element) {
+func relateTabPanel(tab, panel ui.Element) {
+	// LabelledBy turns its label into a focus proxy for a focusable panel.
+	// Keep the tab's activation and give the panel its own accessible name.
 	tab.Controls(panel)
-	clicked := tab.Clicked()
-	if clicked && !tab.Focused() {
-		// LabelledBy forwards a pending click to its labelled control. A
-		// later key already moved focus, so complete the relation next build.
-		c.Invalidate()
-		return
-	}
-	panel.LabelledBy(tab)
-	if clicked {
-		tab.Focus()
-	}
 }
 
 func nextTab(items []TabItem, from, direction int, loop bool) int {
@@ -155,67 +102,74 @@ func nextTab(items []TabItem, from, direction int, loop bool) int {
 			return from
 		}
 		at = (at%n + n) % n
-		if !items[at].Disabled {
+		if !items[at].isDisabled() {
 			return at
 		}
 	}
 	return -1
 }
 
-// Tabs uses native buttons and a roving focus group. Only the orientation's
-// arrows move between tabs; disabled tabs are skipped. The selected trigger
-// controls and labels a focusable native tab panel.
-func Tabs(c *ui.Context, selected *int, p TabsProps, panel func(int)) ui.Element {
-	if len(p.Items) == 0 {
-		*selected = -1
-	} else if *selected < 0 || *selected >= len(p.Items) || p.Items[*selected].Disabled {
-		*selected = nextTab(p.Items, -1, 1, false)
+// Tabs binds selection and maintains keyboard focus among the mounted triggers.
+func Tabs(selected *ui.Signal[int], p TabsProps, panel func(int)) ui.Element {
+	if selected == nil {
+		panic("navigation: Tabs requires a selection signal")
 	}
-	appearance := tabsAppearanceOf(c, p.Vertical, p.Variant)
-	root := ui.Column(c).Gap(8)
-	keyboard := ui.Local(root, "shadcn.tabs.keys", func() tabsNavigation { return tabsNavigation{} })
+	normalize := func(at int) int {
+		if at < 0 || at >= len(p.Items) || p.Items[at].isDisabled() {
+			return nextTab(p.Items, -1, 1, false)
+		}
+		return at
+	}
+	current := func() int { return normalize(selected.Get()) }
+	type selection struct{ input, active int }
+	ui.Watch(func() selection {
+		index := selected.Get()
+		return selection{index, normalize(index)}
+	}, func(next, _ selection) {
+		if next.input != next.active {
+			selected.Set(next.active)
+		}
+	})
+	appearance := tabsAppearanceOf(p.Vertical, p.Variant)
+	root := ui.Column().Style(style.Gap(8))
 	if p.Vertical {
-		root.Row()
+		root.Style(style.Direction(style.Horizontal))
+	}
+	choose := func(index int) {
+		if index != selected.Peek() {
+			selected.Set(index)
+			root.SetChanged()
+		}
 	}
 	root.Children(func() {
-		list := appearance.list(c, p.Label, ui.Start)
-		tabs := make([]ui.Element, len(p.Items))
+		list := appearance.list(p.Label, style.Start)
+		tabs := make([]tabTrigger, 0, len(p.Items))
 		list.Children(func() {
 			for i, item := range p.Items {
 				key := any(i)
 				if item.Key != "" {
 					key = item.Key
 				}
-				tab := appearance.trigger(c.Key(key), item.Label, i == *selected, item.Disabled, item.Icon != nil)
-				tabs[i] = tab
-				keyboard.bind(c, tab, p.Vertical, p.Manual, p.NoLoop)
-				tab.Children(func() {
-					if i == *selected {
-						appearance.indicator(c, tab, tabsIndicatorKey{selected})
-					}
-					appearance.caption(c, item.Label, item.Icon, false)
+				on := func() bool { return current() == i }
+				tab := appearance.trigger(item.Label, on, item.isDisabled, item.Icon != nil).Key(key)
+				tabs = append(tabs, tabTrigger{tab, item.isDisabled})
+				tab.OnClick(func() { tab.Focus(); choose(i) }).Children(func() {
+					ui.Show(on, func() { appearance.indicator(root) })
+					appearance.caption(item.Label, item.Icon, false)
 				})
+				bindTabKeys(&tabs, i, p.Vertical, p.Manual, p.NoLoop, choose)
 			}
 		})
-		before := *selected
-		keyboard.finish(tabs, func(i int) { *selected = i })
-		for i, tab := range tabs {
-			if tab.Clicked() && !tab.IsDisabled() {
-				*selected = i
-			}
-		}
-		if *selected != before {
-			c.Invalidate()
-		}
-		// Selection may change after an earlier tab was built, so publish the
-		// current state on every trigger before accessibility commits the frame.
-		for i, tab := range tabs {
-			tab.Checked(i == *selected)
-		}
-		if panel != nil && *selected >= 0 && *selected < len(p.Items) {
-			active := *selected
-			content := tabsPanel(c.Key("panel"), p.Items[active].Label).Children(func() { panel(active) })
-			relateTabPanel(c, tabs[active], content)
+		if panel != nil {
+			ui.DynamicOn(current, func(index int) {
+				if index < 0 {
+					return
+				}
+				tab := tabs[index].element
+				content := tabsPanel(p.Items[index].Label).Children(func() { panel(index) })
+				relateTabPanel(tab, content)
+				ui.OnCleanup(func() { tab.Controls(ui.Element{}) })
+			})
 		}
 	})
 	return root

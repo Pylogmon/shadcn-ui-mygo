@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -35,28 +36,24 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	p := &labelCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, "Leave Label examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show Label examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+				ui.Button("Leave Label examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show Label examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
+			ui.Show(visible.Get, func() { p.view(h, native.Peek()) })
 		})
-	}, 620, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	}, 620, 850, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -64,10 +61,10 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return a
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		a := access(role, name)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	choose := func(key string) {
@@ -85,7 +82,7 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 		if err := r.Click("Label configuration"); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Peek() {
 			if err := r.ChooseMenuItem(labelCompositionRecipes[index].Label); err != nil {
 				t.Fatal(err)
 			}
@@ -96,16 +93,17 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 				s.tester.Key(0, ui.KeyDown)
 			}
 			s.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !s.didClose {
 				t.Fatal("styled Label configuration did not close")
 			}
 		}
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || p.popupError != "" {
 			t.Fatalf("recipe %s reached %s/%s", key, p.recipe, p.popupError)
 		}
 	}
-	if len(labelCompositionRecipes) != 9 || p.recipe != "demo" {
+	if len(labelCompositionRecipes) != 9 || signalField(&p.recipe).Peek() != "demo" {
 		t.Fatal("incomplete Label source configurations")
 	}
 	caption := "Accept terms and conditions"
@@ -117,12 +115,12 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("a source label became an extra keyboard target")
 	}
 	click(ui.RoleText, caption)
-	if !*p.checks["demo:terms"] || p.changes["demo"] != 1 {
+	if !p.checks["demo:terms"].Peek() || p.changes["demo"] != 1 {
 		t.Fatal("native label click failed one checkbox change")
 	}
 	r.Key(0, ui.KeySpace)
 	r.Frame()
-	if *p.checks["demo:terms"] || p.changes["demo"] != 2 {
+	if p.checks["demo:terms"].Peek() || p.changes["demo"] != 2 {
 		t.Fatal("label activation did not hand native keyboard focus to the real checkbox")
 	}
 	labelCompositionSnapshot(t, r, "label-checkbox-light")
@@ -141,7 +139,8 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	r.Frame()
 	before := p.changes["create-input"]
 	click(ui.RoleText, "Username")
-	if !r.Focused("Username") || *p.texts["create-input:value"] != "native username" || p.changes["create-input"] != before || p.selections["create-input"] != [2]int{0, len("native username")} {
+	start, end := p.editor.TextSelection()
+	if !p.editor.Focused() || p.texts["create-input:value"].Peek() != "native username" || p.changes["create-input"] != before || start != 0 || end != len("native username") {
 		t.Fatal("source Label focus lost the native editor/selection or fabricated an edit")
 	}
 	choose("create-disabled")
@@ -151,10 +150,10 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	click(ui.RoleText, "Disabled")
 	r.Type("rejected")
 	r.Frame()
-	if *p.texts["create-disabled:value"] != "" || p.changes["create-disabled"] != 0 {
+	if p.texts["create-disabled:value"].Peek() != "" || p.changes["create-disabled"] != 0 {
 		t.Fatal("disabled label focused an editable fake or accepted text")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	labelCompositionSnapshot(t, r, "label-disabled-dark")
 	choose("create-textarea")
@@ -165,7 +164,7 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	r.Type("First line")
 	r.Key(0, ui.KeyEnter)
 	r.Type("Second line")
-	if *p.texts["create-textarea:value"] != "First line\nSecond line" || !r.Focused("Message") {
+	if p.texts["create-textarea:value"].Peek() != "First line\nSecond line" || !access(ui.RoleTextField, "Message").Focused {
 		t.Fatal("source Label failed native multiline editing")
 	}
 	choose("usage")
@@ -178,13 +177,13 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	choose("field-usage")
 	click(ui.RoleText, "Your email address")
 	r.Type("guide@example.com")
-	if *p.texts["field-usage:value"] != "guide@example.com" {
+	if p.texts["field-usage:value"].Peek() != "guide@example.com" {
 		t.Fatal("guide FieldLabel failed the real native target")
 	}
-	r.SetSize(620, 1500)
+	r.Resize(620, 1500)
 	r.Frame()
 	choose("field-example")
-	dark = false
+	dark.Set(false)
 	r.Frame()
 	if !access(ui.RoleCheckBox, "Same as shipping address").Checked || !r.HasText("All transactions are secure and encrypted") || !r.HasText("The billing address associated with your payment method") {
 		t.Fatal("related Field demo lost its original content/default")
@@ -211,7 +210,7 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	}
 	labelCompositionSnapshot(t, r, "label-payment-field-light")
 	click(ui.RoleButton, "Cancel")
-	if p.action != "Local Label action: Cancel" || *p.texts["field-example:name"] != "Evil Rabbit" {
+	if p.action.Peek() != "Local Label action: Cancel" || p.texts["field-example:name"].Peek() != "Evil Rabbit" {
 		t.Fatal("source Cancel invented a reset operation")
 	}
 	choose("rtl")
@@ -220,8 +219,8 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	r.SetSize(360, 850)
-	dark = true
+	r.Resize(360, 850)
+	dark.Set(true)
 	r.Frame()
 	caption = labelSourceTerms("he")
 	checkbox = access(ui.RoleCheckBox, caption)
@@ -230,7 +229,7 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("native translated Label lost RTL placement or overflowed the narrow card")
 	}
 	click(ui.RoleText, caption)
-	if !*p.checks["rtl:terms"] || p.changes["rtl"] != 1 {
+	if !p.checks["rtl:terms"].Peek() || p.changes["rtl"] != 1 {
 		t.Fatal("translated native Label failed one activation")
 	}
 	labelCompositionSnapshot(t, r, "label-hebrew-narrow-dark")
@@ -246,11 +245,11 @@ func TestLabelCompositionsSourceWorkflow(t *testing.T) {
 	if !access(ui.RoleCheckBox, caption).Checked {
 		t.Fatal("page return lost the independent translated checkbox")
 	}
-	r.SetSize(620, 850)
-	native = false
+	r.Resize(620, 850)
+	native.Set(false)
 	r.Frame()
 	choose("create-input")
-	if access(ui.RoleTextField, "Username").Value != "native username" || *p.texts["create-textarea:value"] != "First line\nSecond line" || p.paymentSubmits != 1 {
+	if access(ui.RoleTextField, "Username").Value != "native username" || p.texts["create-textarea:value"].Peek() != "First line\nSecond line" || p.paymentSubmits != 1 {
 		t.Fatal("style/recipe/page changes crossed independent Label drafts")
 	}
 }

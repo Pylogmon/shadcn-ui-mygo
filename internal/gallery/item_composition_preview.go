@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -20,9 +21,11 @@ import (
 // Persistent state is application data and the public menu model only. Every
 // rich item/menu slot receives its current window Context.
 type itemCompositionPreviewState struct {
-	ready, native, menuOpen                              bool
-	recipe, language, action, popupError, selectedPerson string
-	menu                                                 desktop.MenuState
+	sourceRecipePicker
+	menuOpen       *ui.Signal[bool]
+	action         *ui.Signal[string]
+	selectedPerson string
+	menu           desktop.MenuState
 }
 
 var itemCompositionRecipes = []control.Option{
@@ -40,55 +43,12 @@ var itemCompositionRecipes = []control.Option{
 	{Value: "create-default-image", Label: "Create: Default images"}, {Value: "create-outline-image", Label: "Create: Outline images"}, {Value: "create-outline-image-small", Label: "Create: Outline images small"}, {Value: "create-outline-image-xs", Label: "Create: Outline images extra small"}, {Value: "create-muted-image", Label: "Create: Muted images"},
 }
 
-func (p *itemCompositionPreviewState) initialize(native bool) {
-	if p.ready {
-		return
-	}
-	p.ready, p.native, p.recipe, p.language = true, native, "demo", "ar"
-}
-
-func (p *itemCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
-	if native {
-		control.NativeSelect(c, value, props)
-		return
-	}
-	if _, err := desktop.Select(c, h, key, value, props); err != nil {
-		p.popupError = err.Error()
-	}
-}
-
-func (p *itemCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
-	p.initialize(native)
-	if p.native != native {
-		p.native, p.popupError, p.menuOpen = native, "", false
-		p.menu.Reset()
-		if h != nil {
-			for _, key := range []string{"item-recipe", "item-language", "item-people"} {
-				h.Close(key)
-			}
-		}
-	}
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Item compositions")}, display.CardSlots{
-		Title: tr(c, "Item compositions"), Description: tr(c, "Independent actions, real links, images and source collections."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "item-recipe", &p.recipe, control.SelectProps{Label: tr(child, "Item configuration"), Options: localizedOptions(child, itemCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "item-language", &p.language, control.SelectProps{Label: tr(child, "Item language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			ui.Column(child.Key("item-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() {
-				build := func() { p.draw(child, h, native) }
-				if p.recipe == "rtl" {
-					ui.Column(child).FillWidth().MinWidth(0).Direction(childDirection(p.language)).Children(build)
-				} else {
-					build()
-				}
-			})
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-			}
-			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
-			}
+func (p *itemCompositionPreviewState) view(h *desktop.Host, native bool) {
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Item compositions")}, display.CardSlots{
+		Title: tr("Item compositions"), Description: tr("Independent actions, real links, images and source collections."),
+		Content: func() {
+			p.sourceRecipePicker.content(h, native, "source-item", "Item configuration", "Item language", itemCompositionRecipes, func() { p.draw(h) })
+			recipeStatus(signalField(&p.action).Get, ui.RoleStatus, style.FontSize(13))
 		},
 	})
 }
@@ -108,74 +68,79 @@ func itemRecipeShape(recipe string) (display.ItemVariant, display.ItemSize) {
 	return v, s
 }
 
-func (p *itemCompositionPreviewState) actionButton(c *ui.Context, text, label, result string, variant control.Variant, size control.Size, icon *ui.SVG) ui.Element {
-	e := control.Button(c, tr(c, text), control.ButtonProps{Label: tr(c, label), Variant: variant, Size: size, Icon: icon})
-	if e.Clicked() {
-		p.action = "Local item action: " + result
-	}
+func (p *itemCompositionPreviewState) actionButton(text, label, result string, variant control.Variant, size control.Size, icon *ui.SVG) ui.Element {
+	e := control.Button(tr(text), control.ButtonProps{Label: tr(label), Variant: variant, Size: size, Icon: icon})
+	e.OnClick(func() {
+		p.action.Set("Local item action: " + result)
+	})
 	return e
 }
 func (p *itemCompositionPreviewState) primary(label string) *display.ItemPrimary {
-	return &display.ItemPrimary{Kind: display.ItemPrimaryLink, Label: label, OnActivate: func() { p.action = "Local item link: " + label }}
+	return &display.ItemPrimary{Kind: display.ItemPrimaryLink, Label: label, OnActivate: func() { p.action.Set("Local item link: " + label) }}
 }
 func itemInbox() *display.ItemMediaProps {
 	return &display.ItemMediaProps{Variant: display.ItemMediaIcon, Icon: outlined.Inbox(), Decorative: true}
 }
-func itemLinkContent(title, description string, icon *ui.SVG) func(*ui.Context) {
-	return func(c *ui.Context) {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			display.ItemContent(c, func(child *ui.Context) {
-				display.ItemTitle(child, tr(child, title))
+func itemLinkContent(title, description string, icon *ui.SVG) func() {
+	return func() {
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			display.ItemContent(func() {
+				display.ItemTitle(tr(title))
 				if description != "" {
-					display.ItemDescription(child, tr(child, description))
+					display.ItemDescription(tr(description))
 				}
-			}).Basis(0)
-			material.Icon(c, icon, material.Props{Size: 16}).Shrink(0)
+			}).Style(style.Basis(0))
+			material.Icon(icon, material.Props{Size: 16}).Style(style.NoShrink(true))
 		})
 	}
 }
 
-func (p *itemCompositionPreviewState) group(c *ui.Context, label string, items []display.ItemProps, gap float32) ui.Element {
-	return display.ItemGroup(c, display.ItemGroupProps{Label: tr(c, label), Items: items, Gap: &gap}).MaxWidth(448)
+func (p *itemCompositionPreviewState) group(label string, items []display.ItemProps, gap float32) ui.Element {
+	return display.ItemGroup(display.ItemGroupProps{Label: tr(label), Items: items, Gap: &gap}).Style(style.MaxWidth(448))
 }
 
-func (p *itemCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
-	switch p.recipe {
+func (p *itemCompositionPreviewState) draw(h *desktop.Host) {
+	switch signalField(&p.recipe).Get() {
 	case "demo", "rtl":
-		p.demo(c)
+		p.demo()
 	case "variant":
 		items := []display.ItemProps{}
 		for i, row := range [][2]string{{"Default Variant", "Transparent background with no border."}, {"Outline Variant", "Outlined style with a visible border."}, {"Muted Variant", "Muted background for secondary content."}} {
-			items = append(items, display.ItemProps{Key: row[0], Title: tr(c, row[0]), Description: tr(c, row[1]), Variant: display.ItemVariant(i), Media: itemInbox()})
+			items = append(items, display.ItemProps{Key: row[0], Title: tr(row[0]), Description: tr(row[1]), Variant: display.ItemVariant(i), Media: itemInbox()})
 		}
-		p.group(c, "Item variants", items, 24)
+		p.group("Item variants", items, 24)
 	case "size":
 		items := []display.ItemProps{}
 		for i, row := range [][2]string{{"Default Size", "The standard size for most use cases."}, {"Small Size", "A compact size for dense layouts."}, {"Extra Small Size", "The most compact size available."}} {
-			items = append(items, display.ItemProps{Key: row[0], Title: tr(c, row[0]), Description: tr(c, row[1]), Variant: display.ItemOutline, Size: display.ItemSize(i), Media: itemInbox()})
+			items = append(items, display.ItemProps{Key: row[0], Title: tr(row[0]), Description: tr(row[1]), Variant: display.ItemOutline, Size: display.ItemSize(i), Media: itemInbox()})
 		}
-		p.group(c, "Item sizes", items, 24)
+		p.group("Item sizes", items, 24)
 	case "icon":
-		p.group(c, "Security item", []display.ItemProps{{Key: "security", Title: tr(c, "Security Alert"), Description: tr(c, "New login detected from unknown device."), Variant: display.ItemOutline, Media: &display.ItemMediaProps{Variant: display.ItemMediaIcon, Icon: outlined.Shield(), Decorative: true}, Actions: func(child *ui.Context) {
-			p.actionButton(child, "Review", "Review security alert", "Security Alert", control.Outline, control.Small, nil)
-		}}}, 24).MaxWidth(512)
+		p.group("Security item", []display.ItemProps{{Key: "security", Title: tr("Security Alert"), Description: tr("New login detected from unknown device."), Variant: display.ItemOutline, Media: &display.ItemMediaProps{Variant: display.ItemMediaIcon, Icon: outlined.Shield(), Decorative: true}, Actions: func() {
+			p.actionButton("Review", "Review security alert", "Security Alert", control.Outline, control.Small, nil)
+		}}}, 24).Style(style.MaxWidth(512))
 	case "avatar":
-		p.avatars(c)
+		p.avatars()
 	case "group":
-		p.people(c)
+		p.people()
 	case "image":
-		p.music(c)
+		p.music()
 	case "header":
-		p.models(c)
+		p.models()
 	case "dropdown":
-		p.peopleMenu(c, h, native)
+		ui.DynamicOn(func() bool {
+			if p.nativeSource != nil {
+				return p.nativeSource()
+			}
+			return p.native
+		}, func(native bool) { p.peopleMenu(h, native) })
 	case "link":
-		p.group(c, "Item links", []display.ItemProps{
-			{Key: "documentation", Title: tr(c, "Visit our documentation"), Description: tr(c, "Learn how to get started with our components."), Primary: p.primary("Visit our documentation"), Content: itemLinkContent("Visit our documentation", "Learn how to get started with our components.", outlined.ChevronRight())},
-			{Key: "external", Title: tr(c, "External resource"), Description: tr(c, "Opens in a new tab with security attributes."), Variant: display.ItemOutline, Primary: p.primary("External resource"), Content: itemLinkContent("External resource", "Opens in a new tab with security attributes.", outlined.OpenInNew())},
+		p.group("Item links", []display.ItemProps{
+			{Key: "documentation", Title: tr("Visit our documentation"), Description: tr("Learn how to get started with our components."), Primary: p.primary("Visit our documentation"), Content: itemLinkContent("Visit our documentation", "Learn how to get started with our components.", outlined.ChevronRight())},
+			{Key: "external", Title: tr("External resource"), Description: tr("Opens in a new tab with security attributes."), Variant: display.ItemOutline, Primary: p.primary("External resource"), Content: itemLinkContent("External resource", "Opens in a new tab with security attributes.", outlined.OpenInNew())},
 		}, 16)
 	default:
-		p.create(c)
+		p.create()
 	}
 }
 
@@ -188,92 +153,97 @@ func itemDemoWords(language string) (string, string, string, string) {
 	}
 	return "Basic Item", "A simple item with title and description.", "Action", "Your profile has been verified."
 }
-func (p *itemCompositionPreviewState) demo(c *ui.Context) {
+func (p *itemCompositionPreviewState) demo() {
 	language := "en"
-	if p.recipe == "rtl" {
-		language = p.language
+	if signalField(&p.recipe).Get() == "rtl" {
+		language = signalField(&p.language).Get()
 	}
 	title, desc, action, verified := itemDemoWords(language)
 	actionLabel := "Run basic item action"
-	if p.recipe == "rtl" {
+	if signalField(&p.recipe).Get() == "rtl" {
 		actionLabel = action
 	}
-	p.group(c, "Basic item examples", []display.ItemProps{
-		{Key: "basic", Title: tr(c, title), Description: tr(c, desc), Variant: display.ItemOutline, Actions: func(child *ui.Context) {
-			p.actionButton(child, action, actionLabel, title, control.Outline, control.Small, nil)
+	p.group("Basic item examples", []display.ItemProps{
+		{Key: "basic", Title: tr(title), Description: tr(desc), Variant: display.ItemOutline, Actions: func() {
+			p.actionButton(action, actionLabel, title, control.Outline, control.Small, nil)
 		}},
-		{Key: "verified", Title: tr(c, verified), Size: display.ItemSmall, Variant: display.ItemOutline, Media: &display.ItemMediaProps{Icon: outlined.Verified(), IconSize: 20, Decorative: true}, Primary: p.primary(verified), Content: itemLinkContent(verified, "", outlined.ChevronRight())},
+		{Key: "verified", Title: tr(verified), Size: display.ItemSmall, Variant: display.ItemOutline, Media: &display.ItemMediaProps{Icon: outlined.Verified(), IconSize: 20, Decorative: true}, Primary: p.primary(verified), Content: itemLinkContent(verified, "", outlined.ChevronRight())},
 	}, 24)
 }
 
 var itemPeople = []struct{ name, email, fallback string }{{"shadcn", "shadcn@vercel.com", "CN"}, {"maxleiter", "maxleiter@vercel.com", "LR"}, {"evilrabbit", "evilrabbit@vercel.com", "ER"}}
 
 func itemAvatar(index int, gray bool, size float32) *display.ItemMediaProps {
-	return &display.ItemMediaProps{Content: func(c *ui.Context) {
+	return &display.ItemMediaProps{Content: func() {
 		image := cardMeetingImages[index]
 		if gray {
 			image = itemGrayPeople[index]
 		}
-		display.Avatar(c, display.AvatarProps{Image: image, Fallback: itemPeople[index].fallback, Label: "@" + itemPeople[index].name, Size: size})
+		display.Avatar(display.AvatarProps{Image: image, Fallback: itemPeople[index].fallback, Label: "@" + itemPeople[index].name, Size: size})
 	}}
 }
-func (p *itemCompositionPreviewState) avatars(c *ui.Context) {
-	p.group(c, "Item avatars", []display.ItemProps{
-		{Key: "evilrabbit", Title: "Evil Rabbit", Description: tr(c, "Last seen 5 months ago"), Variant: display.ItemOutline, Media: itemAvatar(2, false, 40), Actions: func(child *ui.Context) {
-			p.actionButton(child, "", "Invite Evil Rabbit", "Invite Evil Rabbit", control.Outline, control.IconSmall, outlined.Add()).Radius(999)
+func (p *itemCompositionPreviewState) avatars() {
+	p.group("Item avatars", []display.ItemProps{
+		{Key: "evilrabbit", Title: "Evil Rabbit", Description: tr("Last seen 5 months ago"), Variant: display.ItemOutline, Media: itemAvatar(2, false, 40), Actions: func() {
+			p.actionButton("", "Invite Evil Rabbit", "Invite Evil Rabbit", control.Outline, control.IconSmall, outlined.Add()).Style(style.Radius(999))
 		}},
-		{Key: "team", Title: tr(c, "No Team Members"), Description: tr(c, "Invite your team to collaborate on this project."), Variant: display.ItemOutline, Media: &display.ItemMediaProps{Content: func(child *ui.Context) {
-			w, _ := child.Size()
-			start := 0
-			if w < 640 {
-				start = 2
-			}
-			items := []display.AvatarProps{}
-			for i := start; i < 3; i++ {
-				items = append(items, display.AvatarProps{Key: itemPeople[i].name, Label: "@" + itemPeople[i].name, Image: itemGrayPeople[i], Fallback: itemPeople[i].fallback})
-			}
-			display.AvatarGroup(child, display.AvatarGroupProps{Label: tr(child, "Item team avatars"), Items: items, Max: 3, Total: len(items)})
-		}}, Actions: func(child *ui.Context) {
-			p.actionButton(child, "Invite", "Invite team members", "Invite team members", control.Outline, control.Small, nil)
+		{Key: "team", Title: tr("No Team Members"), Description: tr("Invite your team to collaborate on this project."), Variant: display.ItemOutline, Media: &display.ItemMediaProps{Content: func() {
+			size := ui.Current().Size()
+			ui.DynamicOn(func() bool { return size.Get().Width < 640 }, func(narrow bool) {
+				start := 0
+				if narrow {
+					start = 2
+				}
+				items := make([]display.AvatarProps, 0, 3-start)
+				for i := start; i < 3; i++ {
+					items = append(items, display.AvatarProps{Key: itemPeople[i].name, Label: "@" + itemPeople[i].name, Image: itemGrayPeople[i], Fallback: itemPeople[i].fallback})
+				}
+				display.AvatarGroup(display.AvatarGroupProps{Label: tr("Item team avatars"), Items: items, Max: 3, Total: len(items)})
+			})
+		}}, Actions: func() {
+			p.actionButton("Invite", "Invite team members", "Invite team members", control.Outline, control.Small, nil)
 		}},
-	}, 24).MaxWidth(512)
+	}, 24).Style(style.MaxWidth(512))
 }
-func (p *itemCompositionPreviewState) people(c *ui.Context) {
+func (p *itemCompositionPreviewState) people() {
 	items := []display.ItemProps{}
 	for i, person := range itemPeople {
 		i, person := i, person
-		items = append(items, display.ItemProps{Key: person.name, Title: tr(c, person.name), Description: tr(c, person.email), Variant: display.ItemOutline, Media: itemAvatar(i, true, 32), Actions: func(child *ui.Context) {
-			p.actionButton(child, "", "Invite "+person.name, "Invite "+person.name, control.Ghost, control.Icon, outlined.Add()).Radius(999)
+		items = append(items, display.ItemProps{Key: person.name, Title: tr(person.name), Description: tr(person.email), Variant: display.ItemOutline, Media: itemAvatar(i, true, 32), Actions: func() {
+			p.actionButton("", "Invite "+person.name, "Invite "+person.name, control.Ghost, control.Icon, outlined.Add()).Style(style.Radius(999))
 		}})
 	}
-	p.group(c, "People items", items, 16).MaxWidth(384)
+	p.group("People items", items, 16).Style(style.MaxWidth(384))
 }
 
-func (p *itemCompositionPreviewState) peopleMenu(c *ui.Context, h *desktop.Host, native bool) {
+func (p *itemCompositionPreviewState) peopleMenu(h *desktop.Host, native bool) {
 	items := []overlay.MenuItem{}
 	for _, person := range itemPeople {
 		items = append(items, overlay.MenuItem{Key: person.name, Label: person.name + " · " + person.email})
 	}
 	render := func(e ui.Element) {
-		control.StyleButton(c, e, tr(c, "Select"), control.ButtonProps{Variant: control.Outline, Label: tr(c, "Select item person")})
-		e.Children(func() { indicator.ChevronDown(c) })
+		control.StyleButton(e, tr("Select"), control.ButtonProps{Variant: control.Outline, Label: tr("Select item person")})
+		e.Children(func() { indicator.ChevronDown() })
 	}
-	var chosen string
+	choose := func(chosen string) {
+		p.selectedPerson = chosen
+		p.action.Set("Local person selection: " + chosen)
+	}
 	var err error
 	if native {
-		chosen, err = desktop.NativeMenu(c, overlay.MenuProps{Items: items}, render)
+		desktop.NativeMenu(overlay.MenuProps{OnChoose: choose, Items: items}, render)
 	} else {
-		anchor := ui.ButtonBase(c)
+		anchor := ui.ButtonBase()
 		render(anchor)
-		chosen, err = desktop.DropdownMenu(c, h, "item-people", anchor, &p.menuOpen, &p.menu, desktop.MenuProps{Label: tr(c, "Item people menu"), Items: items, Width: 192, ItemHeight: 60, MaxHeight: 320, Placement: mygo.PlacementBottomEnd, Gap: 6, ItemContent: func(child *ui.Context, item overlay.MenuItem) {
+		err = desktop.DropdownMenu(h, "item-people", anchor, signalField(&p.menuOpen), &p.menu, desktop.MenuProps{OnChoose: choose, Label: tr("Item people menu"), Items: items, Width: 192, ItemHeight: 60, MaxHeight: 320, Placement: mygo.PlacementBottomEnd, Gap: 6, ItemContent: func(item overlay.MenuItem) {
 			for i, person := range itemPeople {
 				if person.name == item.Key {
-					display.Item(child, display.ItemProps{Key: person.name, Size: display.ItemExtraSmall, Media: itemAvatar(i, true, 26), Content: func(current *ui.Context) {
-						display.ItemContent(current, func(body *ui.Context) {
-							display.ItemTitle(body, person.name)
-							display.ItemDescription(body, person.email).LineHeight(1)
-						}).Gap(0)
-					}}).Padding(8)
+					display.Item(display.ItemProps{Key: person.name, Size: display.ItemExtraSmall, Media: itemAvatar(i, true, 26), Content: func() {
+						display.ItemContent(func() {
+							display.ItemTitle(person.name)
+							display.ItemDescription(person.email).Style(style.LineHeight(1))
+						}).Style(style.Gap(0))
+					}}).Style(style.Padding(8))
 				}
 			}
 		}})
@@ -281,37 +251,33 @@ func (p *itemCompositionPreviewState) peopleMenu(c *ui.Context, h *desktop.Host,
 	if err != nil {
 		p.popupError = err.Error()
 	}
-	if chosen != "" {
-		p.selectedPerson = chosen
-		p.action = "Local person selection: " + chosen
-	}
 }
 
-func (p *itemCompositionPreviewState) create(c *ui.Context) {
-	v, size := itemRecipeShape(p.recipe)
+func (p *itemCompositionPreviewState) create() {
+	v, size := itemRecipeShape(signalField(&p.recipe).Get())
 	switch {
-	case strings.Contains(p.recipe, "-links"):
-		p.createLinks(c, v)
-	case strings.Contains(p.recipe, "-group"):
-		p.createGroup(c, v)
-	case p.recipe == "create-separator":
-		p.separator(c)
-	case p.recipe == "create-header" || p.recipe == "create-footer" || p.recipe == "create-both":
-		p.headersFooters(c)
-	case strings.Contains(p.recipe, "-image"):
-		p.createImages(c, v, size)
+	case strings.Contains(signalField(&p.recipe).Get(), "-links"):
+		p.createLinks(v)
+	case strings.Contains(signalField(&p.recipe).Get(), "-group"):
+		p.createGroup(v)
+	case signalField(&p.recipe).Get() == "create-separator":
+		p.separator()
+	case signalField(&p.recipe).Get() == "create-header" || signalField(&p.recipe).Get() == "create-footer" || signalField(&p.recipe).Get() == "create-both":
+		p.headersFooters()
+	case strings.Contains(signalField(&p.recipe).Get(), "-image"):
+		p.createImages(v, size)
 	default:
-		p.createRows(c, v, size)
+		p.createRows(v, size)
 	}
 }
 
-func (p *itemCompositionPreviewState) createRows(c *ui.Context, v display.ItemVariant, size display.ItemSize) {
+func (p *itemCompositionPreviewState) createRows(v display.ItemVariant, size display.ItemSize) {
 	titles := []string{"Title Only", "Title + Button", "Title + Description", "Title + Description + Button", "Media + Title", "Media + Title + Button", "Media + Title + Description", "Media + Title + Description + Button", "Multiple Actions"}
 	desc := map[int]string{2: "This is a description that provides additional context.", 3: "This item includes a title, description, and action button.", 6: "This item includes media, title, and description.", 7: "Complete item with all components: media, title, description, and button.", 8: "Item with multiple action buttons in the actions area."}
 	items := []display.ItemProps{}
 	for i, title := range titles {
 		i, title := i, title
-		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(c, title), Description: tr(c, desc[i]), Variant: v, Size: size}
+		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(title), Description: tr(desc[i]), Variant: v, Size: size}
 		if i >= 4 && i <= 7 {
 			item.Media = itemInbox()
 		}
@@ -324,14 +290,14 @@ func (p *itemCompositionPreviewState) createRows(c *ui.Context, v display.ItemVa
 			if i == 5 || i == 7 {
 				variant = control.Default
 			}
-			item.Actions = func(child *ui.Context) {
-				p.actionButton(child, "Action", "Action for "+title, title, variant, buttonSize, nil)
+			item.Actions = func() {
+				p.actionButton("Action", "Action for "+title, title, variant, buttonSize, nil)
 			}
 		}
 		if i == 8 {
-			item.Actions = func(child *ui.Context) {
-				p.actionButton(child, "Cancel", "Cancel multiple actions", "Cancel multiple actions", control.Outline, control.Small, nil)
-				p.actionButton(child, "Confirm", "Confirm multiple actions", "Confirm multiple actions", control.Default, control.Small, nil)
+			item.Actions = func() {
+				p.actionButton("Cancel", "Cancel multiple actions", "Cancel multiple actions", control.Outline, control.Small, nil)
+				p.actionButton("Confirm", "Confirm multiple actions", "Confirm multiple actions", control.Default, control.Small, nil)
 			}
 		}
 		items = append(items, item)
@@ -342,27 +308,27 @@ func (p *itemCompositionPreviewState) createRows(c *ui.Context, v display.ItemVa
 	} else if size == display.ItemExtraSmall {
 		gap = 12
 	}
-	p.group(c, "Create item collection", items, gap).MaxWidth(512)
+	p.group("Create item collection", items, gap).Style(style.MaxWidth(512))
 }
-func (p *itemCompositionPreviewState) createLinks(c *ui.Context, v display.ItemVariant) {
+func (p *itemCompositionPreviewState) createLinks(v display.ItemVariant) {
 	titles := []string{"Title Only (Link)", "Title + Description (Link)", "Media + Title (Link)", "Media + Title + Description (Link)", "With Actions (Link)"}
 	descriptions := []string{"", "Clickable item with title and description.", "", "Complete link item with media, title, and description.", "Link item that also has action buttons."}
 	items := []display.ItemProps{}
 	for i, title := range titles {
-		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(c, title), Description: tr(c, descriptions[i]), Variant: v, Primary: p.primary(title)}
+		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(title), Description: tr(descriptions[i]), Variant: v, Primary: p.primary(title)}
 		if i == 2 || i == 3 {
 			item.Media = itemInbox()
 		}
 		if i == 4 {
-			item.Actions = func(child *ui.Context) {
-				p.actionButton(child, "Share", "Share linked item", "Share linked item", control.Outline, control.Small, nil)
+			item.Actions = func() {
+				p.actionButton("Share", "Share linked item", "Share linked item", control.Outline, control.Small, nil)
 			}
 		}
 		items = append(items, item)
 	}
-	p.group(c, "Create item links", items, 16)
+	p.group("Create item links", items, 16)
 }
-func (p *itemCompositionPreviewState) createGroup(c *ui.Context, v display.ItemVariant) {
+func (p *itemCompositionPreviewState) createGroup(v display.ItemVariant) {
 	items := []display.ItemProps{}
 	for i, ordinal := range []string{"First", "Second", "Third"} {
 		title := fmt.Sprintf("Item %d", i+1)
@@ -372,29 +338,29 @@ func (p *itemCompositionPreviewState) createGroup(c *ui.Context, v display.ItemV
 		} else if v == display.ItemMuted {
 			desc = ordinal + " item in muted group."
 		}
-		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(c, title), Description: tr(c, desc), Variant: v}
+		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(title), Description: tr(desc), Variant: v}
 		if v == display.ItemOutline {
 			item.Media = itemInbox()
 		}
 		if v == display.ItemMuted {
-			item.Actions = func(child *ui.Context) {
-				p.actionButton(child, "Action", "Run "+title, title, control.Outline, control.Small, nil)
+			item.Actions = func() {
+				p.actionButton("Action", "Run "+title, title, control.Outline, control.Small, nil)
 			}
 		}
 		items = append(items, item)
 	}
-	p.group(c, "Create grouped items", items, 16)
+	p.group("Create grouped items", items, 16)
 }
-func (p *itemCompositionPreviewState) separator(c *ui.Context) {
+func (p *itemCompositionPreviewState) separator() {
 	items := []display.ItemProps{}
 	for _, row := range [][2]string{{"Inbox", "View all incoming messages."}, {"Sent", "View all sent messages."}, {"Drafts", "View all draft messages."}, {"Archive", "View archived messages."}} {
-		items = append(items, display.ItemProps{Key: row[0], Title: tr(c, row[0]), Description: tr(c, row[1]), Variant: display.ItemOutline, Media: itemInbox()})
+		items = append(items, display.ItemProps{Key: row[0], Title: tr(row[0]), Description: tr(row[1]), Variant: display.ItemOutline, Media: itemInbox()})
 	}
-	display.ItemGroup(c, display.ItemGroupProps{Label: tr(c, "Separated mailbox items"), Items: items, Separators: true}).MaxWidth(448)
+	display.ItemGroup(display.ItemGroupProps{Label: tr("Separated mailbox items"), Items: items, Separators: true}).Style(style.MaxWidth(448))
 }
-func (p *itemCompositionPreviewState) headersFooters(c *ui.Context) {
+func (p *itemCompositionPreviewState) headersFooters() {
 	var data [][4]string
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "create-header":
 		data = [][4]string{{"Design System", "Component Library", "A comprehensive collection of reusable UI components for building consistent interfaces.", ""}, {"Marketing", "Campaign Analytics", "Track performance metrics and engagement rates across all marketing channels.", ""}, {"Engineering", "API Documentation", "Complete reference guide for all available endpoints and authentication methods.", ""}}
 	case "create-footer":
@@ -405,21 +371,21 @@ func (p *itemCompositionPreviewState) headersFooters(c *ui.Context) {
 	items := []display.ItemProps{}
 	for i, row := range data {
 		row := row
-		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(c, row[1]), Description: tr(c, row[2]), Variant: display.ItemVariant(i)}
+		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(row[1]), Description: tr(row[2]), Variant: display.ItemVariant(i)}
 		if row[0] != "" {
-			item.Header = func(child *ui.Context) { ui.Text(child, row[0]).FontSize(14).FontWeight(500) }
+			item.Header = func() { ui.Text(row[0]).Style(style.FontSize(14), style.FontWeight(500)) }
 		}
 		if row[3] != "" {
-			item.Footer = func(child *ui.Context) {
-				ui.Text(child, row[3]).FontSize(14).TextColor(theme.TokensOf(child).MutedForeground)
+			item.Footer = func() {
+				ui.Text(row[3]).Style(style.FontSize(14), style.TextColor(theme.TokensOf().MutedForeground))
 			}
 		}
 		items = append(items, item)
 	}
-	p.group(c, "Item headers and footers", items, 24).MaxWidth(512)
+	p.group("Item headers and footers", items, 24).Style(style.MaxWidth(512))
 }
 
-func (p *itemCompositionPreviewState) createImages(c *ui.Context, v display.ItemVariant, size display.ItemSize) {
+func (p *itemCompositionPreviewState) createImages(v display.ItemVariant, size display.ItemSize) {
 	titles := []string{"Project Dashboard", "Document", "File Attachment"}
 	descriptions := []string{"Overview of project settings and configuration.", "A document with metadata displayed.", "Complete file with image, title, description, and action button."}
 	items := []display.ItemProps{}
@@ -429,49 +395,52 @@ func (p *itemCompositionPreviewState) createImages(c *ui.Context, v display.Item
 		if size == display.ItemExtraSmall {
 			desc = ""
 		}
-		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(c, title), Description: tr(c, desc), Variant: v, Size: size, Media: &display.ItemMediaProps{Variant: display.ItemMediaImage, Image: itemProjectImages[i], Label: tr(c, []string{"Project", "Document", "File"}[i])}}
+		item := display.ItemProps{Key: fmt.Sprint(i), Title: tr(title), Description: tr(desc), Variant: v, Size: size, Media: &display.ItemMediaProps{Variant: display.ItemMediaImage, Image: itemProjectImages[i], Label: tr([]string{"Project", "Document", "File"}[i])}}
 		if i > 0 {
 			text, variant := "View", control.Outline
 			if i == 2 {
 				text, variant = "Download", control.Default
 			}
-			item.Actions = func(child *ui.Context) {
-				p.actionButton(child, text, text+" "+title, text+" "+title, variant, control.Small, nil)
+			item.Actions = func() {
+				p.actionButton(text, text+" "+title, text+" "+title, variant, control.Small, nil)
 			}
 		}
 		items = append(items, item)
 	}
-	p.group(c, "Create image items", items, 24)
+	p.group("Create image items", items, 24)
 }
 
 var itemSongs = []struct{ title, artist, album, duration string }{{"Midnight City Lights", "Neon Dreams", "Electric Nights", "3:45"}, {"Coffee Shop Conversations", "The Morning Brew", "Urban Stories", "4:05"}, {"Digital Rain", "Cyber Symphony", "Binary Beats", "3:30"}}
 
-func (p *itemCompositionPreviewState) music(c *ui.Context) {
+func (p *itemCompositionPreviewState) music() {
 	items := []display.ItemProps{}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, song := range itemSongs {
 		i, song := i, song
-		items = append(items, display.ItemProps{Key: song.title, Title: tr(c, song.title), Description: song.artist + " · " + song.album + " · " + song.duration, Variant: display.ItemOutline, Primary: p.primary(song.title), Media: &display.ItemMediaProps{Variant: display.ItemMediaImage, Image: itemSongImages[i], Label: tr(c, song.title)}, Content: func(child *ui.Context) {
-			ui.Row(child).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-				display.ItemContent(child, func(body *ui.Context) {
-					ui.RichText(body).MinWidth(0).MaxLines(1).Children(func() {
-						display.ItemTitle(body, song.title+" - ")
-						display.ItemTitle(body, song.album).TextColor(theme.TokensOf(body).MutedForeground)
-					})
-					display.ItemDescription(body, song.artist)
-				}).Basis(0)
-				display.ItemDescription(child, song.duration).Shrink(0).TextAlign(ui.Center)
+		items = append(items, display.ItemProps{Key: song.title, Title: tr(song.title), Description: song.artist + " · " + song.album + " · " + song.duration, Variant: display.ItemOutline, Primary: p.primary(song.title), Media: &display.ItemMediaProps{Variant: display.ItemMediaImage, Image: itemSongImages[i], Label: tr(song.title)}, Content: func() {
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Align(style.Center)).Children(func() {
+				display.ItemContent(func() {
+					ui.RichText(func() {
+						display.ItemTitle(song.title + " - ")
+						display.ItemTitle(song.album).Style(style.TextColor(theme.TokensOf().MutedForeground))
+					}).Style(style.MinWidth(0), style.MaxLines(1))
+					display.ItemDescription(song.artist)
+				}).Style(style.Basis(0))
+				display.ItemDescription(song.duration).Style(style.NoShrink(true), style.TextAlign(style.Center))
 			})
 		}})
 	}
-	p.group(c, "Music tracks", items, 16)
+	p.group("Music tracks", items, 16)
 }
-func (p *itemCompositionPreviewState) models(c *ui.Context) {
-	ui.Row(c).FillWidth().MaxWidth(576).MinWidth(0).Gap(16).AlignItems(ui.Start).Role(ui.RoleList).Label(tr(c, "Model image items")).Children(func() {
+func (p *itemCompositionPreviewState) models() {
+	ui.Row().Style(style.Width(style.Fill), style.MaxWidth(576), style.MinWidth(0), style.Gap(16), style.Align(style.Start)).Role(ui.RoleList).Label(tr("Model image items")).Children(func() {
 		for i, row := range [][2]string{{"v0-1.5-sm", "Everyday tasks and UI generation."}, {"v0-1.5-lg", "Advanced thinking or reasoning."}, {"v0-2.0-mini", "Open Source model for everyone."}} {
 			i, row := i, row
-			ui.Column(c.Key(row[0])).Basis(0).Grow(1).MinWidth(0).Children(func() {
-				display.Item(c, display.ItemProps{Key: row[0], Title: tr(c, row[0]), Description: tr(c, row[1]), Variant: display.ItemOutline, Header: func(child *ui.Context) {
-					ui.Image(child, itemModelImages[i]).FillWidth().AspectRatio(1).Fit(ui.Cover).Radius(theme.TokensOf(child).RadiusSM()).Role(ui.RoleImage).Label(row[0])
+			ui.Column().Key(row[0]).Style(style.Basis(0), style.Grow(1), style.MinWidth(0)).Children(func() {
+				display.Item(display.ItemProps{Key: row[0], Title: tr(row[0]), Description: tr(row[1]), Variant: display.ItemOutline, Header: func() {
+					display.AspectRatioWith(display.AspectRatioProps{Ratio: 1}, func() {
+						ui.Image(itemModelImages[i]).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.TokensOf().RadiusSM())).Role(ui.RoleImage).Label(row[0])
+					}).Style(style.Width(style.Fill))
 				}}).Role(ui.RoleListItem).Label(row[0]).PositionInSet(i+1, 3)
 			})
 		}

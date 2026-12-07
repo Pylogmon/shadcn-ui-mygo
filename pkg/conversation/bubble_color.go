@@ -1,14 +1,14 @@
 package conversation
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"math"
 )
 
 // Native tokens are display sRGB. Recover their perceptual coordinates for the
 // source's relative OKLCH tint and shorter-hue color-mix instead of an RGB wash.
-func bubbleLCH(color ui.Color) (l, c, h float64) {
+func bubbleLCH(color s.Color) (l, c, h float64) {
 	linear := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= .04045 {
@@ -30,13 +30,13 @@ func bubbleLCH(color ui.Color) (l, c, h float64) {
 	}
 	return
 }
-func bubbleMix(a, b ui.Color, amount float64) ui.Color {
+func bubbleMix(a, b s.Color, amount float64) s.Color {
 	al, ac, ah := bubbleLCH(a)
 	bl, bc, bh := bubbleLCH(b)
 	aa, ba := float64(a.A)/255, float64(b.A)/255
 	alpha := aa*(1-amount) + ba*amount
 	if alpha == 0 {
-		return ui.Transparent
+		return s.Transparent
 	}
 	weight := ba * amount / alpha
 	// Achromatic colors have a missing hue and borrow the other's hue.
@@ -49,8 +49,8 @@ func bubbleMix(a, b ui.Color, amount float64) ui.Color {
 	delta := math.Mod(bh-ah+540, 360) - 180
 	return theme.OKLCH(al+(bl-al)*weight, ac+(bc-ac)*weight, ah+delta*weight, alpha)
 }
-func bubbleColors(t *theme.Tokens, variant BubbleVariant, hover bool) (bg, fg, border ui.Color) {
-	bg, fg, border = t.Primary, t.PrimaryForeground, ui.Transparent
+func bubbleColors(t *theme.Tokens, variant BubbleVariant, hover bool) (bg, fg, border s.Color) {
+	bg, fg, border = t.Primary, t.PrimaryForeground, s.Transparent
 	switch variant {
 	case Secondary:
 		bg, fg = t.Secondary, t.SecondaryForeground
@@ -84,7 +84,7 @@ func bubbleColors(t *theme.Tokens, variant BubbleVariant, hover bool) (bg, fg, b
 			}
 		}
 	case Ghost:
-		bg, fg = ui.Transparent, t.Foreground
+		bg, fg = s.Transparent, t.Foreground
 		if hover {
 			bg = t.Muted
 			if t.Dark {

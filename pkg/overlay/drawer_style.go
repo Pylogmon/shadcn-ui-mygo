@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -46,52 +47,57 @@ func drawerStyleOf(t *theme.Tokens) drawerStyle {
 	return s
 }
 
-func (s drawerStyle) frame(panel ui.Element, t *theme.Tokens, side Placement, inset, size float32) [4]float32 {
+func (s drawerStyle) frame(t *theme.Tokens, side Placement, inset float32) (mygostyle.Attr, [4]float32) {
 	radius := t.Radius * s.radius
 	if s.radiusCap > 0 {
 		radius = min(radius, s.radiusCap)
 	}
+	var edges, borderWidth mygostyle.Attr
 	var radii [4]float32
 	switch side {
 	case Top:
-		panel.Top(inset).Left(inset).Right(inset).BorderWidth(0, 0, 1, 0)
+		edges = mygostyle.Of(mygostyle.Top(inset), mygostyle.Left(inset), mygostyle.Right(inset))
+		borderWidth = mygostyle.BorderWidth(0, 0, 1, 0)
 		radii = [4]float32{0, 0, radius, radius}
 	case Left:
-		panel.Left(inset).Top(inset).Bottom(inset).Width(size).BorderWidth(0, 1, 0, 0)
+		edges = mygostyle.Of(mygostyle.Left(inset), mygostyle.Top(inset), mygostyle.Bottom(inset))
+		borderWidth = mygostyle.BorderWidth(0, 1, 0, 0)
 		radii = [4]float32{0, radius, radius, 0}
 	case Right:
-		panel.Right(inset).Top(inset).Bottom(inset).Width(size).BorderWidth(0, 0, 0, 1)
+		edges = mygostyle.Of(mygostyle.Right(inset), mygostyle.Top(inset), mygostyle.Bottom(inset))
+		borderWidth = mygostyle.BorderWidth(0, 0, 0, 1)
 		radii = [4]float32{radius, 0, 0, radius}
 	default:
-		panel.Bottom(inset).Left(inset).Right(inset).BorderWidth(1, 0, 0, 0)
+		edges = mygostyle.Of(mygostyle.Bottom(inset), mygostyle.Left(inset), mygostyle.Right(inset))
+		borderWidth = mygostyle.BorderWidth(1, 0, 0, 0)
 		radii = [4]float32{radius, radius, 0, 0}
 	}
+	border := t.Border
 	if s.inset > 0 {
-		border := t.Popover
-		if t.Dark {
-			border = t.Border
+		if !t.Dark {
+			border = t.Popover
 		}
-		panel.Border(1, border).BorderWidth(1, 1, 1, 1)
+		borderWidth = mygostyle.BorderWidth(1)
 		radii = [4]float32{radius, radius, radius, radius}
 	}
-	panel.Radius(radii[:]...)
-	return radii
+	return mygostyle.Of(edges, borderWidth, mygostyle.BorderColor(border),
+		mygostyle.Radius(radii[0], radii[1], radii[2], radii[3])), radii
 }
 
-func (s drawerStyle) grip(c *ui.Context, t *theme.Tokens, side Placement) (handle ui.Element, glyph func() ui.Element) {
-	handle = ui.Box(c).Column().Shrink(0).AlignItems(ui.Center)
+func (s drawerStyle) grip(t *theme.Tokens, side Placement) (handle ui.Element, glyph func() ui.Element) {
+	handle = ui.Box().Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center))
 	switch side {
 	case Top:
-		handle.Absolute().Bottom(0).Left(0).Right(0).Height(20).Justify(ui.Start)
+		handle.Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Bottom(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Height(20), mygostyle.Justify(mygostyle.Start))
 	case Left, Right:
-		handle.Row().Absolute().Top(0).Bottom(0).Width(20).Direction(ui.LeftToRight)
+		handle.Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(20)).Direction(ui.LeftToRight)
 		if side == Left {
-			handle.Right(0).Justify(ui.Start)
+			handle.Style(mygostyle.Right(0), mygostyle.Justify(mygostyle.Start))
 		} else {
-			handle.Left(0).Justify(ui.End)
+			handle.Style(mygostyle.Left(0), mygostyle.Justify(mygostyle.End))
 		}
 	default:
-		handle.FillWidth().Height(20).Justify(ui.End)
+		handle.Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(20), mygostyle.Justify(mygostyle.End))
 	}
 	w, h := s.gripLength, s.gripWidth
 	if side == Left || side == Right {
@@ -102,7 +108,7 @@ func (s drawerStyle) grip(c *ui.Context, t *theme.Tokens, side Placement) (handl
 		radius = 0
 	}
 	glyph = func() ui.Element {
-		return ui.Box(c).Size(w, h).Radius(radius).Background(t.Muted).PassThrough().AccessHidden(true)
+		return ui.Box().Style(mygostyle.Width(w), mygostyle.Height(h), mygostyle.Radius(radius), mygostyle.Background(t.Muted)).PassThrough(true).AccessHidden(true)
 	}
 	return handle, glyph
 }

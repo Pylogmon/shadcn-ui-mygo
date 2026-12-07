@@ -5,6 +5,7 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -12,15 +13,15 @@ import (
 
 func TestCardRestyleKeepsNativeEditorSelectionAndLocalizedTitle(t *testing.T) {
 	tokens := theme.Light()
-	var query = "draft to replace"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(12).Children(func() {
-			CardWith(c, CardProps{Label: "Edit card"}, CardSlots{
-				Title: "investigation", Footer: func(c *ui.Context) { ui.Button(c, "Save") },
-				Content: func(c *ui.Context) { control.Input(c, &query, control.InputProps{Label: "Card editor"}) },
+	var query = ui.NewSignal[string]("draft to replace")
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			CardWith(CardProps{Label: "Edit card"}, CardSlots{
+				Title: "investigation", Footer: func() { ui.Button("Save") },
+				Content: func() { control.Input(query, control.InputProps{Label: "Card editor"}) },
 			})
 		})
-	}, 310, 270, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 310, 270, ui.TesterOptions{ReduceMotion: true})
 	displayClick(t, r, "Card editor")
 	r.Command("selectAll")
 	tokens.Style = theme.StyleNova
@@ -29,19 +30,19 @@ func TestCardRestyleKeepsNativeEditorSelectionAndLocalizedTitle(t *testing.T) {
 		t.Fatal("restyling the card lost its editor's focus")
 	}
 	r.Type("edited")
-	if query != "edited" {
-		t.Fatalf("restyling the card lost the native text selection: %q", query)
+	if query.Get() != "edited" {
+		t.Fatalf("restyling the card lost the native text selection: %q", query.Get())
 	}
 
 	tokens.Style = theme.StyleSera
-	captionView := func(reference bool) func(*ui.Context) {
-		return func(c *ui.Context) {
-			theme.Scope(c, tokens).Fill().Padding(12).Children(func() {
+	captionView := func(reference bool) func() {
+		return func() {
+			theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
 				if reference {
-					ui.Text(c, "İLERLEME").FontSize(18).LineHeight(28.0 / 18).FontWeight(600).LetterSpacing(.9)
+					ui.Text("İLERLEME").Style(s.FontSize(18), s.LineHeight(28.0/18), s.FontWeight(600), s.LetterSpacing(.9))
 					return
 				}
-				CardTitle(c, "ilerleme", CardSmall)
+				CardTitle("ilerleme", CardSmall)
 			})
 		}
 	}

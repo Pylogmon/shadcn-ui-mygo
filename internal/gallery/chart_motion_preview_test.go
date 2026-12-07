@@ -10,24 +10,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Keep both real cards visible, so an offscreen animation policy cannot make
 // a motion test accidentally pass through its immediate-finish path.
 func chartMotionTester(s *State, reduce bool) *ui.Tester {
-	s.Page = "display"
-	return ui.NewTesterWith(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
-			ui.Button(c, "Motion page anchor")
-			if s.Page == "display" {
-				s.chartCompositionPreview(c)
-			} else {
-				ui.Text(c, "Another preview")
-			}
+	s.selectPreview("display")
+	return ui.NewTesterWith(func() {
+		s.Theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12)).Children(func() {
+			ui.Button("Motion page anchor")
+			ui.Show(func() bool { return s.previewIndex.Get() == previewPageIndex("display") }, s.chartCompositionPreview, func() {
+				ui.Text("Another preview")
+			})
 		})
-	}, 760, 1500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
+	}, 760, 1500, ui.TesterOptions{ReduceMotion: reduce})
 }
 
 func chartMotionPixels(t *testing.T, r *ui.Tester, label string, radar bool) []byte {
@@ -65,16 +64,21 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 			s := New()
 			s.chartPreview.initialize()
 			p := &s.chartPreview
-			p.family, p.selected, p.familySelected = family, 2, 2
+			{
+				next0, next1, next2 := family, 2, 2
+				signalField(&p.family).Set(next0)
+				signalField(&p.selected).Set(next1)
+				signalField(&p.familySelected).Set(next2)
+			}
 			if family == "bar" {
-				p.family = "line"
+				signalField(&p.family).Set("line")
 			}
 			r := chartMotionTester(s, false)
 			if !advancedAccess(t, r, ui.RoleSwitch, "Animate chart changes").Checked {
 				t.Fatal("the application did not default to animated changes")
 			}
 			r.Advance(2500 * time.Millisecond)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("the initial chart was still animating before capture")
 			}
 			plot, action, expected := "Visitor story", "Update story counts", "March, Desktop: 312, Mobile: 240"
@@ -88,7 +92,7 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 			before := chartMotionPixels(t, r, plot, radar)
 			advancedClick(t, r, action)
 			chartMotionRawValue(t, r, plot, expected)
-			if family == "bar" && p.storyUpdated || family != "bar" && p.updated {
+			if family == "bar" && signalField(&p.storyUpdated).Peek() || family != "bar" && signalField(&p.updated).Peek() {
 				t.Fatal("one card's action updated the other card's data")
 			}
 			r.Advance(delay)
@@ -99,7 +103,7 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 			if bytes.Equal(before, final) || bytes.Equal(middle, final) || bytes.Equal(before, middle) {
 				t.Fatal("a real data action did not produce distinct starting, intermediate, and final plot pixels")
 			}
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("the settled chart demo kept requesting idle frames")
 			}
 			if family != "bar" {
@@ -110,10 +114,10 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 				}
 				chartMotionRawValue(t, r, plot, original)
 				r.Advance(3 * time.Second)
-				if p.storyUpdated {
+				if signalField(&p.storyUpdated).Peek() {
 					t.Fatal("Restore left the story in its updated state")
 				}
-				if r.FramePending() {
+				if r.FrameRequested() {
 					t.Fatal("the restored chart continued to request frames")
 				}
 				if !bytes.Equal(before, chartMotionPixels(t, r, plot, radar)) {
@@ -129,12 +133,17 @@ func TestCreatorChartMotionSwitchAndReducedPreferenceFinishActualPlotsImmediatel
 		t.Run(fmt.Sprint("reduced=", reduced), func(t *testing.T) {
 			s := New()
 			s.chartPreview.initialize()
-			s.chartPreview.family, s.chartPreview.selected, s.chartPreview.familySelected = "donut", 1, 1
+			{
+				next0, next1, next2 := "donut", 1, 1
+				signalField(&s.chartPreview.family).Set(next0)
+				signalField(&s.chartPreview.selected).Set(next1)
+				signalField(&s.chartPreview.familySelected).Set(next2)
+			}
 			r := chartMotionTester(s, reduced)
 			r.Advance(2500 * time.Millisecond)
 			if !reduced {
 				advancedClick(t, r, "Animate chart changes")
-				if s.chartPreview.animate {
+				if signalField(&s.chartPreview.animate).Peek() {
 					t.Fatal("the real native switch did not disable animations")
 				}
 			}
@@ -152,7 +161,7 @@ func TestCreatorChartMotionSwitchAndReducedPreferenceFinishActualPlotsImmediatel
 				}
 			}
 			r.Advance(3 * time.Second)
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("disabled/reduced demo retained an animation loop")
 			}
 		})
@@ -163,16 +172,21 @@ func TestCreatorChartMotionChoicesCountsAndInspectionSurvivePreviewNavigation(t 
 	s := New()
 	s.chartPreview.initialize()
 	p := &s.chartPreview
-	p.family, p.selected, p.familySelected = "radar", 1, 2
+	{
+		next0, next1, next2 := "radar", 1, 2
+		signalField(&p.family).Set(next0)
+		signalField(&p.selected).Set(next1)
+		signalField(&p.familySelected).Set(next2)
+	}
 	r := chartMotionTester(s, true)
 	advancedClick(t, r, "Animate chart changes")
 	advancedClick(t, r, "Update story counts")
-	s.Page = "content"
+	s.selectPreview("content")
 	r.Frame()
 	advancedClick(t, r, "Motion page anchor")
-	s.Page = "display"
+	s.selectPreview("display")
 	r.Frame()
-	if !r.Focused("Motion page anchor") || p.animate || p.family != "radar" || p.familySelected != 2 || p.selected != 1 || !p.storyUpdated || p.updated {
+	if !r.Focused("Motion page anchor") || signalField(&p.animate).Peek() || signalField(&p.family).Peek() != "radar" || signalField(&p.familySelected).Peek() != 2 || signalField(&p.selected).Peek() != 1 || !signalField(&p.storyUpdated).Peek() || signalField(&p.updated).Peek() {
 		t.Fatalf("returning to the preview reset independent choices/data/selection or stole focus: %+v", p)
 	}
 	chartMotionRawValue(t, r, "Visitor comparison", "February, Desktop: 305")
@@ -208,7 +222,7 @@ func TestCreatorChartMotionWholePageNarrowRTLReachesBothCardActions(t *testing.T
 			t.Fatalf("narrow RTL card action is clipped: %s %+v", label, a)
 		}
 	}
-	if !s.chartPreview.storyUpdated || s.chartPreview.updated || s.chartPreview.animate {
+	if !signalField(&s.chartPreview.storyUpdated).Peek() || signalField(&s.chartPreview.updated).Peek() || signalField(&s.chartPreview.animate).Peek() {
 		t.Fatal("narrow native actions did not keep card data and animation choices independent")
 	}
 }

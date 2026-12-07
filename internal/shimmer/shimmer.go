@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -13,37 +14,41 @@ import (
 
 type Props struct {
 	Active bool
+	// ActiveWhen follows a changing activity state. When supplied it takes
+	// precedence over Active.
+	ActiveWhen func() bool
 	// Base is the source currentColor, including alpha. Set the desired color
 	// here rather than overriding TextColor after this helper while it is active.
-	Base ui.Color
+	Base style.Color
+	// BaseSource follows the text's live foreground color.
+	BaseSource func() style.Color
 	// Font sets known font attributes and measures the default 3ch + 40px band.
 	// Omitted attributes inherit normally; unknown ancestor font overrides can
 	// change ch width, so pass the matching font or an explicit Spread.
 	Font ui.Font
 	// MeasureFont overrides only the 3ch estimate, preserving inherited native styles.
 	MeasureFont                  *ui.Font
-	Highlight                    *ui.Color
+	Highlight                    *style.Color
 	Duration                     time.Duration
 	Angle, Spread, SpreadPercent *float32
 	Once, Reverse                bool
 }
-type stateKey struct{}
-type state struct {
-	active   bool
-	start    time.Time
-	duration time.Duration
-}
 
-func Text(c *ui.Context, text string, p Props) ui.Element {
-	root := ui.Text(c, text).TextColor(p.Base)
+func Text[V ui.StringValue](text V, p Props) ui.Element {
+	c := ui.Current()
+	readBase := p.BaseSource
+	if readBase == nil {
+		readBase = func() style.Color { return p.Base }
+	}
+	root := ui.Text(text).Style(style.TextColor(readBase))
 	font := p.Font
 	if font.Family != "" {
-		root.Font(font.Family)
+		root.Style(style.Font(font.Family))
 	} else {
 		font.Family = c.Theme().Font
 	}
 	if font.Size > 0 && finite(font.Size) {
-		root.FontSize(font.Size)
+		root.Style(style.FontSize(font.Size))
 	} else {
 		font.Size = c.Theme().FontSize
 		if font.Size <= 0 || !finite(font.Size) {
@@ -51,18 +56,15 @@ func Text(c *ui.Context, text string, p Props) ui.Element {
 		}
 	}
 	if font.Weight != 0 {
-		root.FontWeight(font.Weight)
+		root.Style(style.FontWeight(style.Weight(font.Weight)))
 	} else {
 		font.Weight = 400
 	}
-	if p.Font.LineHeight > 0 && finite(p.Font.LineHeight) {
-		root.LineHeight(p.Font.LineHeight)
-	}
 	if p.Font.Italic {
-		root.Italic()
+		root.Style(style.Italic(true))
 	}
 	if p.Font.Features != "" {
-		root.FontFeatures(p.Font.Features)
+		root.Style(style.FontFeatures(p.Font.Features))
 	}
 	if p.Font.Lang != "" {
 		root.Lang(p.Font.Lang)
@@ -78,16 +80,11 @@ func Text(c *ui.Context, text string, p Props) ui.Element {
 		if measured.Weight != 0 {
 			font.Weight = measured.Weight
 		}
-		if measured.LineHeight > 0 {
-			font.LineHeight = measured.LineHeight
-		}
 		if measured.Features != "" {
 			font.Features = measured.Features
 		}
 	}
-	s := ui.Local(root, stateKey{}, func() state { return state{} })
-	if !p.Active || motion.Reduced(c) {
-		s.active = false
+	if (!p.Active && p.ActiveWhen == nil) || c.Instant() {
 		return root
 	}
 	duration := p.Duration
@@ -121,38 +118,61 @@ func Text(c *ui.Context, text string, p Props) ui.Element {
 			if p.Spread != nil {
 				invalid = true
 			}
-			zero := ui.ShapeText("0", font, 0)
-			width, _ := zero.Size()
-			spread = 3*width + 40
+			zero := ui.ShapeText("0", style.Of(
+				style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight)),
+				style.Italic(font.Italic), style.FontFeatures(font.Features),
+			), 0)
+			spread = 3*zero.Width + 40
 		}
 	}
 	root.Invalid(invalid)
-	if !s.active || s.duration != duration {
-		s.active = true
-		s.start = c.Now()
-		s.duration = duration
-	}
-	elapsed := c.Now().Sub(s.start)
-	phase := float32(0)
-	if p.Once {
-		phase = min(1, float32(elapsed)/float32(duration))
-		if phase < 1 {
-			c.AnimationFrame()
+	enabled := func() bool {
+		reduced := motion.ReducedIn(c)
+		if p.ActiveWhen != nil {
+			return p.ActiveWhen() && !reduced
 		}
-	} else {
-		phase = float32(elapsed%duration) / float32(duration)
-		c.AnimationFrame()
+		return !reduced
 	}
-	// Both the RTL selector and shimmer-reverse set animation-direction:reverse.
-	if (c.Direction() == ui.RightToLeft || p.Reverse) && !(p.Once && elapsed >= duration) {
-		phase = 1 - phase
+	coverage := func() style.Color {
+		if !enabled() {
+			return readBase()
+		}
+		color := c.Theme().Resolve(readBase())
+		color.A = 255
+		return color
 	}
-	base, middle, highlight := colors(p.Base, p.Highlight, c.Theme().Dark)
-	coverage := p.Base
-	coverage.A = 255
-	root.TextColor(coverage).Effect(sweep.Effect(shader.Options{Uniforms: map[string]any{
-		"Base": base, "Middle": middle, "Highlight": highlight, "Phase": phase, "Spread": spread, "Fraction": fraction, "Angle": angle * math.Pi / 180,
-	}}))
+	root.Style(style.TextColor(coverage))
+	direction := c.Direction()
+	start := c.Now()
+	paint := func(now time.Time) bool {
+		elapsed := now.Sub(start)
+		finished := p.Once && elapsed >= duration
+		phase := float32(elapsed%duration) / float32(duration)
+		if finished {
+			phase = 1
+		} else if direction == ui.RightToLeft || p.Reverse {
+			phase = 1 - phase
+		}
+		native := c.Theme()
+		base, middle, highlight := colors(native.Resolve(readBase()), p.Highlight, native.Dark)
+		root.Effect(sweep.Effect(shader.Options{Uniforms: map[string]any{
+			"Base": base, "Middle": middle, "Highlight": highlight,
+			"Phase": phase, "Spread": spread, "Fraction": fraction, "Angle": angle * math.Pi / 180,
+		}}))
+		return !finished
+	}
+	frames := ui.OnFrame(func(frame ui.Frame) bool { return paint(frame.Now) })
+	ui.Watch(enabled, func(active, _ bool) {
+		if !active {
+			frames.Stop()
+			root.Effect(nil)
+			return
+		}
+		start = c.Now()
+		paint(start)
+		frames.Start()
+	})
+
 	return root
 }
 func finite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) }
@@ -160,7 +180,7 @@ func finite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(floa
 // The colors stay in perceptual coordinates until the final per-pixel gamut
 // mapping. In particular a dark highlight is never clipped to sRGB before the
 // source's OKLCH midpoint and premultiplied OKLab gradient are interpolated.
-func colors(base ui.Color, override *ui.Color, dark bool) (b, m, h [4]float32) {
+func colors(base style.Color, override *style.Color, dark bool) (b, m, h [4]float32) {
 	l, c, hue := lch(base)
 	alpha := float64(base.A) / 255
 	hl, hc, hh, ha := l, c, hue, alpha*.2
@@ -193,7 +213,7 @@ func lab(l, c, h, a float64) [4]float32 {
 	r := h * math.Pi / 180
 	return [4]float32{float32(l), float32(c * math.Cos(r)), float32(c * math.Sin(r)), float32(a)}
 }
-func lch(color ui.Color) (l, c, h float64) {
+func lch(color style.Color) (l, c, h float64) {
 	linear := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= .04045 {

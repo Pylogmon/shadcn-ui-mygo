@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/shimmer"
@@ -38,28 +40,32 @@ const (
 
 type AttachmentProps struct {
 	// AlignSelf positions the whole attachment across its parent's axis; zero is Start.
-	AlignSelf       ui.Align
+	AlignSelf       s.Alignment
 	Name, MediaType string
 	SizeBytes       int64
 	// ID supplies stable identity when attachments move within a group.
 	ID string
 	// Empty and the legacy "ready" state mean done. Progress is 0..1;
 	// it is display data and never starts an upload or changes itself.
-	State       string
-	Progress    float64
-	Size        AttachmentSize
-	Orientation ui.Orientation
-	Disabled    bool
-	Description string
-	Icon        *ui.SVG
-	Image       ui.ImageSource
-	ImageAlt    string
-	HideMedia   bool
+	State          string
+	StateSource    func() string
+	Progress       float64
+	ProgressSource func() float64
+	Size           AttachmentSize
+	Orientation    ui.Orientation
+	Disabled       bool
+	DisabledSource func() bool
+	Description    string
+	Icon           *ui.SVG
+	Image          ui.ImageSource
+	ImageAlt       string
+	HideMedia      bool
 	// Preview is the compatible custom media slot. It runs during this build.
 	Preview func()
 	// OnOpen retains the compatible separate Open action. Use the compound
 	// Trigger for a whole-card action while child controls keep their input.
 	OpenLabel                     string
+	OpenHandle                    *ui.Element
 	OnOpen, OnRemove              func()
 	OnCancel, OnRetry, OnDownload func()
 	// Native file drops are an opt-in composition extension. The application
@@ -87,10 +93,9 @@ type attachmentTriggerKey struct{}
 // transfer and dialog state in the application, rather than retaining parts.
 type AttachmentParts struct {
 	Root, MediaRoot, ContentRoot, ActionsRoot, TriggerRoot ui.Element
-	c                                                      *ui.Context
 	props                                                  AttachmentProps
-	style                                                  attachmentStyle
-	state                                                  string
+	style                                                  func() attachmentStyle
+	state                                                  func() string
 	hasMedia, hasContent, triggered                        bool
 }
 
@@ -108,171 +113,202 @@ func attachmentState(value string) (string, bool) {
 // AttachmentWith builds the source's compound slots without implicit media,
 // content or actions. Trigger makes the surface a real native button while
 // child controls keep their own hit testing, keys and accessibility identities.
-func AttachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentParts)) AttachmentParts {
-	scope := attachmentSnapScope(c)
-	frame := *scope
-	if frame == nil {
-		return attachmentWith(c, p, build, true)
+func AttachmentWith(p AttachmentProps, build func(*AttachmentParts)) AttachmentParts {
+	if !attachmentSnapScope() {
+		return attachmentWith(p, build, true)
 	}
 	// Expand the native snap area without changing the card's painted box
 	// or its space in the strip. Focus reveal uses this same snap ancestor.
 	const inset = attachmentSnapInset
-	stop := ui.Row(c).MinWidth(0).Shrink(0).AlignSelf(p.AlignSelf).
-		MarginStart(-inset).MarginEnd(-inset).PaddingStart(inset).PaddingEnd(inset).SnapAlignX(ui.Start)
+	stop := ui.Row().Style(s.MinWidth(0), s.NoShrink(true), s.AlignSelf(max(s.Start, p.AlignSelf)), s.MarginStart(-inset), s.MarginEnd(-inset), s.PaddingStart(inset), s.PaddingEnd(inset), s.SnapAlignX(s.Start))
 	if p.ID != "" {
 		stop.Key(attachmentIdentity{p.ID})
 	}
-	frame.stops = append(frame.stops, stop)
 	var parts AttachmentParts
-	*scope = nil
-	defer func() { *scope = frame }()
-	stop.Children(func() { parts = attachmentWith(c, p, build, false) })
+	stop.Children(func() {
+		withAttachmentSnap(false, func() { parts = attachmentWith(p, build, false) })
+	})
 	return parts
 }
 
-func attachmentWith(c *ui.Context, p AttachmentProps, build func(*AttachmentParts), snap bool) AttachmentParts {
-	state, valid := attachmentState(p.State)
+func attachmentWith(p AttachmentProps, build func(*AttachmentParts), snap bool) AttachmentParts {
+	readState := func() string {
+		if p.StateSource != nil {
+			return p.StateSource()
+		}
+		return p.State
+	}
+	state := func() string {
+		value, _ := attachmentState(readState())
+		return value
+	}
+	busy := func() bool { return state() == AttachmentUploading || state() == AttachmentProcessing }
+	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
+	valid := true
 	if p.Size > AttachmentExtraSmall {
 		p.Size, valid = AttachmentDefault, false
 	}
 	if p.Orientation != 0 && p.Orientation != ui.Horizontal && p.Orientation != ui.Vertical {
 		p.Orientation, valid = ui.Horizontal, false
 	}
-	if math.IsNaN(p.Progress) || math.IsInf(p.Progress, 0) {
-		p.Progress, valid = 0, false
-	}
-	p.Progress = max(0, min(1, p.Progress))
-	t := theme.TokensOf(c)
-	style := attachmentStyleOf(t.Style, p.Size)
-	root := ui.Row(c).MinWidth(0).MaxWidthPercent(100).Shrink(0).AlignSelf(p.AlignSelf).Wrap().Gap(style.gap).
-		Radius(t.Radius*style.cardRadius).Border(1, t.Border).Background(t.Card).TextColor(t.CardForeground).
-		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).Role(ui.RoleGroup).Label(p.Name).Disabled(p.Disabled).DimDisabled(false).
-		Invalid(!valid).FocusRing(false).
-		Busy(state == AttachmentUploading || state == AttachmentProcessing)
+	c, tokens := ui.Current(), theme.TokensReader()
+	style := func() attachmentStyle { return attachmentStyleOf(tokens().Style, p.Size) }
+	root := ui.Row().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.NoShrink(true),
+		s.AlignSelf(max(s.Start, p.AlignSelf)), s.Wrap(true), s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			t, look := tokens(), style()
+			border := t.Border
+			edge := s.BorderStyle(s.Solid)
+			switch state() {
+			case AttachmentIdle:
+				edge = s.BorderStyle(s.Dashed)
+			case AttachmentError:
+				border = t.Destructive.Alpha(.3)
+			}
+			return s.Of(s.Gap(look.gap), s.Radius(t.Radius*look.cardRadius), s.BorderColor(border), edge,
+				s.Background(t.Card), s.TextColor(t.CardForeground), s.FontSize(theme.ControlFontSizeIn(c, look.font, 0)), s.LineHeight(look.line),
+				s.FocusWithin(s.Shadow(s.BoxShadow{Spread: 1, Color: t.Ring.Alpha(look.focusAlpha)})))
+		})).Role(ui.RoleGroup).Label(p.Name).Disabled(disabled).DimDisabled(false).
+		Invalid(func() bool {
+			_, validState := attachmentState(readState())
+			progress := attachmentProgress(p)
+			return !valid || !validState || math.IsNaN(progress) || math.IsInf(progress, 0)
+		}).FocusRing(false).Busy(busy)
 	if snap {
-		root.SnapAlignX(ui.Start)
+		root.Style(s.SnapAlignX(s.Start))
 	}
 	if p.ID != "" {
 		root.Key(attachmentIdentity{p.ID})
 	}
 	if p.Orientation == ui.Vertical {
-		root.Column().Width(96)
+		root.Style(s.Direction(s.Vertical), s.Width(96))
 	} else {
-		root.MinWidth(160).AlignItems(ui.Center)
+		root.Style(s.MinWidth(160), s.Align(s.Center))
 	}
-	if state == AttachmentIdle {
-		root.BorderStyle(ui.BorderDashed)
-	}
-	if state == AttachmentError {
-		root.BorderColor(t.Destructive.Alpha(.3))
-	}
-	a := AttachmentParts{Root: root, c: c, props: p, state: state, style: style}
+	a := AttachmentParts{Root: root, props: p, state: state, style: style}
 	root.Children(func() {
 		if build != nil {
 			build(&a)
 		}
 	})
-	if a.triggered && !p.Disabled && root.Hovered() {
-		root.Background(t.Muted.Alpha(.5))
+	if a.triggered {
+		root.Style(s.Dynamic(func() s.Attr {
+			if disabled() {
+				return s.Of()
+			}
+			return s.Hover(s.Background(tokens().Muted.Alpha(.5)))
+		}))
 	}
-	if root.FocusWithin() {
-		root.Shadow(0, 0, 0, 1, t.Ring.Alpha(style.focusAlpha))
+	if p.OnDropFiles != nil {
+		root.OnFileDrop(func(paths []string) { p.OnDropFiles(slices.Clone(paths)) })
 	}
-	if p.OnDropFiles != nil && !p.Disabled {
-		if paths := root.DroppedFiles(); len(paths) > 0 {
-			p.OnDropFiles(append([]string(nil), paths...))
-		}
-	}
-	motion.ApplyTransition(c, root)
+	motion.ApplyTransition(root)
 	return a
 }
 func (a *AttachmentParts) padding() {
 	if a.hasMedia {
-		a.Root.Padding(a.style.mediaPad)
+		a.Root.Style(s.Dynamic(func() s.Attr { return s.Padding(a.style().mediaPad) }))
 	} else if a.hasContent {
-		a.Root.Padding(a.style.contentY, a.style.contentX)
+		a.Root.Style(s.Dynamic(func() s.Attr {
+			look := a.style()
+			return s.Padding(look.contentY, look.contentX)
+		}))
 	}
 	if a.props.Orientation == ui.Vertical && a.hasContent {
-		a.Root.Width(120)
+		a.Root.Style(s.Width(120))
 	}
 }
-func (a *AttachmentParts) Media(variant AttachmentMediaVariant, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(a.c)
-	media := ui.Box(a.c).Shrink(0).Center().Clip().Radius(t.Radius * a.style.mediaRadius).Background(t.Muted).TextColor(t.Foreground)
+func (a *AttachmentParts) Media(variant AttachmentMediaVariant, content func()) ui.Element {
+	tokens := theme.TokensReader()
+	media := ui.Box().Style(s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip))
 	if a.props.Orientation == ui.Vertical {
-		media.WidthPercent(100).AspectRatio(1)
+		media.Style(s.Width(s.Percent(100)), s.AspectRatio(1))
 	} else {
-		media.Size(a.style.media, a.style.media)
+		size := func() float32 { return a.style().media }
+		media.Style(s.Width(size), s.Height(size))
 	}
-	if a.state == AttachmentError {
-		media.Background(t.Destructive.Alpha(.1)).TextColor(t.Destructive)
-	}
-	if variant == AttachmentImageMedia && a.state != AttachmentIdle && a.state != AttachmentDone {
-		media.Opacity(.6)
-	}
+	media.Style(s.Dynamic(func() s.Attr {
+		t, state := tokens(), a.state()
+		background, foreground := t.Muted, t.Foreground
+		if state == AttachmentError {
+			background, foreground = t.Destructive.Alpha(.1), t.Destructive
+		}
+		opacity := float32(1)
+		if variant == AttachmentImageMedia && state != AttachmentIdle && state != AttachmentDone {
+			opacity = .6
+		}
+		return s.Of(s.Radius(t.Radius*a.style().mediaRadius), s.Background(background), s.TextColor(foreground), s.Opacity(opacity))
+	}))
 	a.hasMedia, a.MediaRoot = true, media
 	a.padding()
 	return media.Children(func() {
 		if content != nil {
-			content(a.c)
+			content()
 		}
 	})
 }
-func (a *AttachmentParts) Content(content func(*ui.Context)) ui.Element {
-	box := ui.Column(a.c).Grow(1).MinWidth(0).MaxWidthPercent(100).LineHeight(1.25)
+func (a *AttachmentParts) Content(content func()) ui.Element {
+	box := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.LineHeight(1.25))
 	if a.props.Orientation == ui.Vertical {
-		box.FillWidth().PaddingX(4)
+		box.Style(s.Width(s.Fill), s.Padding(0, 4, 0, 4))
 	} else {
-		box.Basis(0)
+		box.Style(s.Basis(0))
 	}
 	a.hasContent, a.ContentRoot = true, box
 	a.padding()
 	return box.Children(func() {
 		if content != nil {
-			content(a.c)
+			content()
 		}
 	})
 }
 func (a *AttachmentParts) Title(text string) ui.Element {
-	size := theme.ControlFontSize(a.c, a.style.font, 0)
-	measure := ui.Font{Family: a.c.Theme().Font, Size: size, Weight: 500, LineHeight: 1.25}
-	return shimmer.Text(a.c, text, shimmer.Props{
-		Active:      a.state == AttachmentUploading || a.state == AttachmentProcessing,
-		Base:        theme.TokensOf(a.c).CardForeground,
+	tokens := theme.TokensReader()
+	size := theme.ControlFontSize(a.style().font, 0)
+	measure := ui.Font{Family: ui.Current().Theme().Font, Size: size, Weight: 500}
+	return shimmer.Text(text, shimmer.Props{
+		ActiveWhen:  func() bool { return a.state() == AttachmentUploading || a.state() == AttachmentProcessing },
+		BaseSource:  func() s.Color { return tokens().CardForeground },
 		Font:        ui.Font{Weight: 500},
 		MeasureFont: &measure,
-	}).MinWidth(0).MaxWidthPercent(100).SingleLine().Ellipsis("…")
+	}).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.SingleLine(true), s.Ellipsis("…"))
 }
 func (a *AttachmentParts) Description(text string) ui.Element {
-	fg := theme.TokensOf(a.c).MutedForeground
-	if a.state == AttachmentError {
-		fg = theme.TokensOf(a.c).Destructive.Alpha(.8)
-	}
-	return ui.Text(a.c, text).MinWidth(0).MaxWidthPercent(100).Margin(2, 0, 0, 0).
-		FontSize(theme.ControlFontSize(a.c, 12, 0)).LineHeight(4.0 / 3).SingleLine().Ellipsis("…").TextColor(fg)
+	return a.description(func() string { return text })
 }
-func (a *AttachmentParts) Actions(content func(*ui.Context)) ui.Element {
-	box := ui.Row(a.c).Shrink(0).AlignItems(ui.Center).ZIndex(20)
+
+func (a *AttachmentParts) description(text func() string) ui.Element {
+	c, tokens := ui.Current(), theme.TokensReader()
+	fg := func() s.Color {
+		t := tokens()
+		if a.state() == AttachmentError {
+			return t.Destructive.Alpha(.8)
+		}
+		return t.MutedForeground
+	}
+	return ui.Text(text).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Margin(2, 0, 0, 0), s.FontSize(func() float32 { return theme.ControlFontSizeIn(c, 12, 0) }), s.LineHeight(4.0/3), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(fg))
+}
+func (a *AttachmentParts) Actions(content func()) ui.Element {
+	box := ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.ZIndex(20))
 	if a.props.Orientation == ui.Vertical {
-		box.Absolute().Top(12).Right(12).Gap(4)
+		box.Style(s.Position(s.Absolute), s.Top(12), s.Right(12), s.Gap(4))
 	}
 	a.ActionsRoot = box
 	return box.Children(func() {
 		if content != nil {
-			content(a.c)
+			content()
 		}
 	})
 }
 
 // Action returns an icon-sized ghost Button. The caller may replace its
-// children or fluent styles and uses Clicked for an application action.
+// children or attach an OnClick callback.
 func (a *AttachmentParts) Action(label string, icon *ui.SVG) ui.Element {
-	return control.Button(a.c, "", control.ButtonProps{Variant: control.Ghost, Size: control.IconExtraSmall, Icon: icon, Label: label})
+	return control.Button("", control.ButtonProps{Variant: control.Ghost, Size: control.IconExtraSmall, Icon: icon, Label: label})
 }
 func (a *AttachmentParts) Trigger(label string) ui.Element {
 	a.triggered, a.TriggerRoot = true, a.Root
-	a.Root.Role(ui.RoleButton).Label(label).Focusable().Cursor(ui.CursorPointer)
-	a.Root.Clicked() // Register native pointer and Enter/Space activation.
+	a.Root.Role(ui.RoleButton).Label(label).Focusable().Style(s.Cursor(s.CursorPointer))
 	return a.Root
 }
 
@@ -280,7 +316,7 @@ func (a *AttachmentParts) Trigger(label string) ui.Element {
 // remain sibling controls. Use Trigger for compositions with an interactive
 // body, such as an editor.
 func (a *AttachmentParts) ButtonTrigger(label string) ui.Element {
-	return a.overlayTrigger(ui.ButtonBase(a.c.Key(attachmentTriggerKey{})), label)
+	return a.overlayTrigger(ui.ButtonBase().Key(attachmentTriggerKey{}), label)
 }
 
 // LinkTrigger uses the same layering as ButtonTrigger and opens a native URL
@@ -289,7 +325,7 @@ func (a *AttachmentParts) LinkTrigger(label, url string) ui.Element {
 	if label == "" && a.props.Name == "" {
 		label = url
 	}
-	return a.overlayTrigger(ui.Link(a.c.Key(attachmentTriggerKey{}), "", url), label)
+	return a.overlayTrigger(ui.Link("", url).Key(attachmentTriggerKey{}), label)
 }
 
 func (a *AttachmentParts) overlayTrigger(target ui.Element, label string) ui.Element {
@@ -297,22 +333,22 @@ func (a *AttachmentParts) overlayTrigger(target ui.Element, label string) ui.Ele
 		label = a.props.Name
 	}
 	a.triggered = true
-	a.TriggerRoot = target.Absolute().Fill().ZIndex(10).Label(label).FocusRing(false).DimDisabled(false)
+	a.TriggerRoot = target.Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.ZIndex(10)).Label(label).FocusRing(false).DimDisabled(false)
 	return a.TriggerRoot
 }
 
 // Attachment is the compatible ready-made file card. The compound form also
 // permits content-only cards, custom editors and whole-card triggers.
-func Attachment(c *ui.Context, p AttachmentProps) ui.Element {
-	a := AttachmentWith(c, p, func(a *AttachmentParts) {
+func Attachment(p AttachmentProps) ui.Element {
+	a := AttachmentWith(p, func(a *AttachmentParts) {
 		if !p.HideMedia {
 			variant := AttachmentIconMedia
 			if p.Image != nil || p.Preview != nil {
 				variant = AttachmentImageMedia
 			}
-			a.Media(variant, func(c *ui.Context) {
+			a.Media(variant, func() {
 				if p.Image != nil {
-					image := ui.Image(c, p.Image).Fill().Fit(ui.Cover).IgnoreInput(true)
+					image := ui.Image(func() ui.ImageSource { return p.Image }).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill)).IgnoreInput(true)
 					if p.ImageAlt != "" {
 						image.Label(p.ImageAlt)
 					} else {
@@ -320,56 +356,62 @@ func Attachment(c *ui.Context, p AttachmentProps) ui.Element {
 					}
 				} else if p.Preview != nil {
 					p.Preview()
-				} else if a.state == AttachmentUploading {
-					indicator.Spinner(c, indicator.Props{Size: a.iconSize(), Decorative: true})
 				} else {
-					icon := p.Icon
-					if icon == nil {
-						kind := attachmentFileIcon(p.Name, p.MediaType)
-						switch a.state {
-						case AttachmentIdle:
-							kind = "clock"
-						case AttachmentError:
-							kind = "file-warning"
-						case AttachmentDone:
-							if p.State == AttachmentDone {
+					ui.DynamicOn(a.state, func(value string) {
+						if value == AttachmentUploading {
+							indicator.Spinner(indicator.Props{Size: a.iconSize(), Decorative: true})
+							return
+						}
+						icon := p.Icon
+						if icon == nil {
+							kind := attachmentFileIcon(p.Name, p.MediaType)
+							switch value {
+							case AttachmentIdle:
+								kind = "clock"
+							case AttachmentError:
+								kind = "file-warning"
+							case AttachmentDone:
 								kind = "check"
 							}
+							icon = attachmentDefaultIcon(kind)
 						}
-						icon = attachmentDefaultIcon(kind)
-					}
-					ui.Icon(c, icon).Size(a.iconSize(), a.iconSize()).IgnoreInput(true).AccessHidden(true)
+						ui.Icon(icon).Style(s.Width(a.iconSize()), s.Height(a.iconSize())).IgnoreInput(true).AccessHidden(true)
+					})
 				}
 			})
 		}
-		a.Content(func(*ui.Context) {
+		a.Content(func() {
 			a.Title(p.Name)
-			if description := attachmentDescription(a.props, a.state); description != "" {
-				a.Description(description).Role(ui.RoleStatus)
-			}
+			a.description(func() string { return attachmentDescription(p, a.state()) }).Role(ui.RoleStatus)
 		})
 		if p.OnOpen != nil || p.OnRemove != nil || p.OnCancel != nil || p.OnRetry != nil || p.OnDownload != nil {
-			a.Actions(func(c *ui.Context) {
+			a.Actions(func() {
 				if p.OnOpen != nil {
 					label := p.OpenLabel
 					if label == "" {
 						label = "Open"
 					}
-					if control.Button(c, label, control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall, Disabled: a.state == AttachmentUploading}).Clicked() {
-						p.OnOpen()
+					button := control.Button(label, control.ButtonProps{Variant: control.Ghost, Size: control.ExtraSmall,
+						DisabledSource: func() bool { return a.state() == AttachmentUploading }}).OnClick(p.OnOpen)
+					if p.OpenHandle != nil {
+						button.Ref(p.OpenHandle)
 					}
 				}
-				if p.OnDownload != nil && a.Action("Download "+p.Name, attachmentDefaultIcon("download")).Clicked() {
-					p.OnDownload()
+				if p.OnDownload != nil {
+					a.Action("Download "+p.Name, attachmentDefaultIcon("download")).OnClick(p.OnDownload)
 				}
-				if p.OnRetry != nil && a.state == AttachmentError && a.Action("Retry "+p.Name, attachmentDefaultIcon("refresh-cw")).Clicked() {
-					p.OnRetry()
+				if p.OnRetry != nil {
+					ui.Show(func() bool { return a.state() == AttachmentError }, func() {
+						a.Action("Retry "+p.Name, attachmentDefaultIcon("refresh-cw")).OnClick(p.OnRetry)
+					})
 				}
-				if p.OnCancel != nil && (a.state == AttachmentUploading || a.state == AttachmentProcessing) && a.Action("Cancel "+p.Name, attachmentDefaultIcon("x")).Clicked() {
-					p.OnCancel()
+				if p.OnCancel != nil {
+					ui.Show(func() bool { return a.state() == AttachmentUploading || a.state() == AttachmentProcessing }, func() {
+						a.Action("Cancel "+p.Name, attachmentDefaultIcon("x")).OnClick(p.OnCancel)
+					})
 				}
-				if p.OnRemove != nil && a.Action("Remove "+p.Name, attachmentDefaultIcon("x")).Clicked() {
-					p.OnRemove()
+				if p.OnRemove != nil {
+					a.Action("Remove "+p.Name, attachmentDefaultIcon("x")).OnClick(p.OnRemove)
 				}
 			})
 		}
@@ -406,6 +448,13 @@ func attachmentFileIcon(name, mediaType string) string {
 	}
 	return "file-text"
 }
+func attachmentProgress(p AttachmentProps) float64 {
+	if p.ProgressSource != nil {
+		return p.ProgressSource()
+	}
+	return p.Progress
+}
+
 func attachmentDescription(p AttachmentProps, state string) string {
 	if p.Description != "" {
 		return p.Description
@@ -414,7 +463,11 @@ func attachmentDescription(p AttachmentProps, state string) string {
 	case AttachmentIdle:
 		return "Ready to upload"
 	case AttachmentUploading:
-		return fmt.Sprintf("Uploading · %.0f%%", p.Progress*100)
+		progress := attachmentProgress(p)
+		if math.IsNaN(progress) || math.IsInf(progress, 0) {
+			progress = 0
+		}
+		return fmt.Sprintf("Uploading · %.0f%%", max(0, min(1, progress))*100)
 	case AttachmentProcessing:
 		return "Processing document"
 	case AttachmentError:

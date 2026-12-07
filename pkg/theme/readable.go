@@ -2,23 +2,25 @@ package theme
 
 import (
 	"math"
+	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Composite returns foreground over background in display sRGB, including
 // source alpha. Contrast must be measured after composition, not on tint RGB.
-func Composite(foreground, background ui.Color) ui.Color {
+func Composite(foreground, background style.Color) style.Color {
 	f, b := foreground.SRGB(), background.SRGB()
 	fa, ba := float64(f.A)/255, float64(b.A)/255
 	a := fa + ba*(1-fa)
 	if a == 0 {
-		return ui.Transparent
+		return style.Transparent
 	}
 	ch := func(x, y uint8) uint8 {
 		return uint8(math.Round((float64(x)*fa + float64(y)*ba*(1-fa)) / a))
 	}
-	return ui.Color{R: ch(f.R, b.R), G: ch(f.G, b.G), B: ch(f.B, b.B), A: byteOf(a)}
+	return style.RGBA(ch(f.R, b.R), ch(f.G, b.G), ch(f.B, b.B), float32(a))
 }
 
 // EnsureContrast is a native extension, not a shadcn token. It preserves a
@@ -27,16 +29,16 @@ func Composite(foreground, background ui.Color) ui.Color {
 // translucent text's alpha as needed. It never changes the source accent.
 // Zero/invalid minimum means 4.5. If the requested ratio is unattainable (e.g.
 // 7 on middle gray), the higher-contrast black/white endpoint is returned.
-func EnsureContrast(color, background ui.Color, minimum float64) ui.Color {
-	return ensureContrast(color, []ui.Color{background}, minimum, false)
+func EnsureContrast(color, background style.Color, minimum float64) style.Color {
+	return ensureContrast(color, []style.Color{background}, minimum, false)
 }
 
-func ensureContrast(color ui.Color, backgrounds []ui.Color, minimum float64, roundoff bool) ui.Color {
+func ensureContrast(color style.Color, backgrounds []style.Color, minimum float64, roundoff bool) style.Color {
 	color = color.SRGB()
 	if minimum <= 0 || math.IsNaN(minimum) || math.IsInf(minimum, 0) {
 		minimum = 4.5
 	}
-	quality := func(candidate ui.Color) float64 {
+	quality := func(candidate style.Color) float64 {
 		ratio := float64(21)
 		for _, background := range backgrounds {
 			background = background.SRGB()
@@ -64,7 +66,7 @@ func ensureContrast(color ui.Color, backgrounds []ui.Color, minimum float64, rou
 		return color
 	}
 	best, distance, bestRatio := color, float32(2), float64(0)
-	for _, target := range []ui.Color{ui.RGB(0, 0, 0), ui.RGB(255, 255, 255)} {
+	for _, target := range []style.Color{style.RGB(0, 0, 0), style.RGB(255, 255, 255)} {
 		ratio := quality(target)
 		if ratio > bestRatio && distance == 2 {
 			best, bestRatio = target, ratio
@@ -94,57 +96,55 @@ func ensureContrast(color ui.Color, backgrounds []ui.Color, minimum float64, rou
 	return best
 }
 
-func shiftRGB(color ui.Color, delta int) ui.Color {
+func shiftRGB(color style.Color, delta int) style.Color {
 	channel := func(value uint8) uint8 { return uint8(max(0, min(255, int(value)+delta))) }
-	return ui.Color{R: channel(color.R), G: channel(color.G), B: channel(color.B), A: color.A}
+	return style.RGBA(channel(color.R), channel(color.G), channel(color.B), float32(color.A)/255)
 }
 
-type surfaceKey struct{}
-type surfaceScope struct {
-	color  ui.Color
-	active bool
-}
+var surfaces sync.Map // map[*ui.Context]style.Color, scoped to WithSurface
 
 // SurfaceOf returns the current composited carrying surface. Outside an
 // explicit/library surface scope it defaults to the theme page background.
-func SurfaceOf(c *ui.Context) ui.Color {
-	return SurfaceOr(c, TokensOf(c).Background)
+func SurfaceOf() style.Color {
+	return SurfaceOr(TokensOf().Background)
 }
 
 // SurfaceOr is SurfaceOf with a component-specific fallback when no enclosing
 // carrying surface has been declared (e.g. a standalone sidebar action).
-func SurfaceOr(c *ui.Context, fallback ui.Color) ui.Color {
-	s := ui.Local(c.Root(), surfaceKey{}, func() surfaceScope { return surfaceScope{} })
-	if s.active {
-		return s.color
+func SurfaceOr(fallback style.Color) style.Color {
+	if value, ok := surfaces.Load(ui.Current()); ok {
+		return value.(style.Color)
 	}
-	return Composite(fallback, ui.RGB(255, 255, 255))
+	return Composite(fallback, style.RGB(255, 255, 255))
 }
 
 // ResolveSurface resolves a per-control surface override over its enclosing
 // surface. Nil inherits. This describes the carrying surface, not the control's
 // own fill, which must subsequently be composited on top.
-func ResolveSurface(c *ui.Context, override *ui.Color) ui.Color {
-	background := SurfaceOf(c)
+func ResolveSurface(override *style.Color) style.Color {
+	background := SurfaceOf()
 	if override != nil {
 		background = Composite(*override, background)
 	}
 	return background
 }
 
-// WithSurface scopes foreground calculations synchronously without inserting
-// a layout node or changing tokens. Paint the same background on the container.
-// Nested translucent surfaces compose in order; siblings and panics restore
-// the previous scope. No Context/Element is retained across build passes.
-func WithSurface(c *ui.Context, background ui.Color, content func()) {
-	resolved := Composite(background, SurfaceOf(c))
-	s := ui.Local(c.Root(), surfaceKey{}, func() surfaceScope { return surfaceScope{} })
-	previous := *s
-	*s = surfaceScope{color: resolved, active: true}
-	defer func() { *s = previous }()
-	if content != nil {
-		content()
+// WithSurface supplies a composited carrying color while building content.
+func WithSurface(background style.Color, content func()) {
+	if content == nil {
+		return
 	}
+	c := ui.Current()
+	resolved := Composite(background, SurfaceOf())
+	previous, nested := surfaces.Swap(c, resolved)
+	defer func() {
+		if nested {
+			surfaces.Store(c, previous)
+		} else {
+			surfaces.Delete(c)
+		}
+	}()
+	content()
 }
 
 // ReadableForeground resolves small colored text on its actual backgrounds.
@@ -154,17 +154,25 @@ func WithSurface(c *ui.Context, background ui.Color, content func()) {
 // animation; the first is the actual state if no common foreground is possible.
 // Backgrounds may be translucent over the current surface scope; none inherits.
 // Primary/PrimaryForeground and official presets remain untouched.
-func ReadableForeground(c *ui.Context, color ui.Color, backgrounds ...ui.Color) ui.Color {
-	minimum := 4.5
-	if c.Preferences().HighContrast {
-		minimum = 7
-	}
-	resolved := make([]ui.Color, 0, max(1, len(backgrounds)))
+func ReadableForeground(color style.Color, backgrounds ...style.Color) style.Color {
+	c := ui.Current()
+	surface := SurfaceOf()
+	resolved := make([]style.Color, 0, max(1, len(backgrounds)))
 	for _, background := range backgrounds {
-		resolved = append(resolved, Composite(background, SurfaceOf(c)))
+		resolved = append(resolved, Composite(background, surface))
 	}
 	if len(resolved) == 0 {
-		resolved = append(resolved, SurfaceOf(c))
+		resolved = append(resolved, surface)
 	}
-	return ensureContrast(color, resolved, minimum, true)
+	return ReadableForegroundOn(color, c.Preferences().HighContrast, resolved...)
+}
+
+// ReadableForegroundOn computes a readable color for opaque, already composited
+// backgrounds. It can be used in a retained style binding outside a UI event.
+func ReadableForegroundOn(color style.Color, highContrast bool, backgrounds ...style.Color) style.Color {
+	minimum := 4.5
+	if highContrast {
+		minimum = 7
+	}
+	return ensureContrast(color, backgrounds, minimum, true)
 }

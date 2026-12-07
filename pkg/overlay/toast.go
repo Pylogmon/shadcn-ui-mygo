@@ -1,11 +1,13 @@
 package overlay
 
 import (
+	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
@@ -15,481 +17,6 @@ import (
 
 // Toast preserves MyGo's window-owned queue and fallback renderer. For a
 // configurable Sonner queue, keep a ToasterState and pass it to ToasterWith.
-func Toast(c *ui.Context, toast ui.Toast) string { return c.AddToast(toast) }
-func Toaster(c *ui.Context) ui.Element           { return ToasterWith(c, ToasterProps{}) }
-
-type toastLocalKey struct{}
-type toastNativeKey struct{ id string }
-type toastAppKey struct{ id uint64 }
-type toastPositionKey ToastPosition
-type toastFocusReturnKey struct{}
-type toastFocusCheckKey struct{}
-type toastFocusGuardKey bool
-
-type toastFocusPhase uint8
-
-const (
-	toastFocusIdle toastFocusPhase = iota
-	toastFocusVisiting
-	toastFocusReturning
-	toastFocusRemoving
-	toastFocusChecking
-)
-
-type toastViewportState struct {
-	mount                *toastMount
-	order                map[*toastEntry]uint64
-	sequence             uint64
-	native               map[string]*toastEntry
-	state                ToasterState
-	returnFocus          *ui.Handle
-	focusPhase           toastFocusPhase
-	focusHandoff         uint64
-	focused              bool
-	hovered, interacting bool
-	pointerFocus         bool
-}
-
-// A separate overlay lets MyGo remember the focused native control, even
-// when it has no application Handle. Taking it away while focused restores
-// its opener without remounting the actual toasts or their contents.
-func (s *toastViewportState) buildFocusReturn(c *ui.Context) {
-	services := c.Services()
-	switch s.focusPhase {
-	case toastFocusVisiting, toastFocusReturning:
-		ui.Overlay(c, func() {
-			marker := ui.Box(c.Key(toastFocusReturnKey{})).Absolute().Size(1, 1).PassThrough().Focusable().TabStop(false).FocusRing(false).AccessHidden(true)
-			if s.focusPhase == toastFocusReturning {
-				marker.Focus(ui.FocusOptions{PreventScroll: true})
-				marker.Draw(func(_ *ui.Painter, _ ui.Rect) {
-					s.focusPhase = toastFocusRemoving
-					services.Invalidate()
-				})
-			}
-		})
-	case toastFocusRemoving:
-		// Wait for the layout without the marker to commit. Otherwise a second
-		// build pass could check focus before the runtime restores its opener.
-		ui.Box(c.Key(toastFocusCheckKey{})).Absolute().Size(1, 1).IgnoreInput(true).AccessHidden(true).
-			Draw(func(_ *ui.Painter, _ ui.Rect) {
-				s.focusPhase = toastFocusChecking
-				services.Invalidate()
-			})
-	case toastFocusChecking:
-		s.focusPhase = toastFocusIdle
-		if s.returnFocus != nil && !c.Root().FocusWithin() {
-			if fallback := c.Resolve(*s.returnFocus); fallback.Valid() && !fallback.IsDisabled() {
-				fallback.Focus(ui.FocusOptions{PreventScroll: true})
-			}
-		}
-	}
-}
-
-func (s *toastViewportState) focusGuard(c *ui.Context, after bool) bool {
-	if s.focusPhase != toastFocusVisiting {
-		return false
-	}
-	return ui.Box(c.Key(toastFocusGuardKey(after))).Absolute().Size(0, 0).Focusable().FocusRing(false).AccessHidden(true).Focused()
-}
-
-func toastShortcutLayouts(entries []*toastEntry, native bool, limit int) (base, sonner bool) {
-	if limit <= 0 {
-		return false, false
-	}
-	sonner = native
-	for _, e := range entries {
-		if !e.closing.IsZero() || e.pending != toastNone {
-			continue
-		}
-		if e.options.Layout == ToastLayoutBase {
-			base = true
-		} else {
-			sonner = true
-		}
-	}
-	return base, sonner
-}
-
-func (s *toastViewportState) Close() error {
-	if s.focused && s.focusPhase == toastFocusIdle && s.returnFocus != nil {
-		s.returnFocus.Focus()
-	}
-	return nil
-}
-
-type toastRenderEntry struct {
-	entry  *toastEntry
-	native bool
-}
-
-// ToasterWith builds one native overlay, combining legacy native notifications
-// and the optional application queue in the same position stacks. Native
-// notifications retain MyGo's fixed latest-three enumeration and timer policy.
-func ToasterWith(c *ui.Context, props ToasterProps) ui.Element {
-	return ui.ToastViewportBase(c, func(viewport ui.Element, native []ui.Toast) {
-		local := ui.Local(viewport, toastLocalKey{}, func() toastViewportState {
-			return toastViewportState{native: map[string]*toastEntry{}, order: map[*toastEntry]uint64{}, mount: &toastMount{}}
-		})
-		state := props.State
-		if provider := toastViewportProvider(c, state); provider != nil {
-			state, props.BaseTimeout = provider.state, &provider.timeout
-			provider.hasViewport = true
-		}
-		if state == nil {
-			state = &local.state
-		}
-		state.attach(local.mount)
-		limit := 3
-		if props.VisibleToasts != nil {
-			limit = max(0, *props.VisibleToasts)
-		}
-		hasBase, hasSonner := toastShortcutLayouts(state.entries, len(native) > 0, limit)
-		label := props.Label
-		if label == "" {
-			label = "Notifications"
-		}
-		viewport.Role(ui.RoleRegion).Label(label).Padding(0).Gap(0)
-		local.returnFocus = props.ReturnFocus
-		viewport.ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-				local.interacting = true
-				local.pointerFocus = true
-			}
-			if ev.Kind == ui.InputPointerUp && ev.Button == 0 {
-				local.interacting = false
-			}
-			if ev.Kind == ui.InputKeyDown {
-				local.pointerFocus = false
-			}
-		})
-		focused := viewport.FocusWithin()
-		if !focused {
-			local.pointerFocus = false
-		}
-		state.focusInside = focused
-		if local.focused && !focused && local.focusHandoff == 0 {
-			state.expanded = false
-			if local.focusPhase == toastFocusVisiting {
-				// Voluntary Tab or pointer focus elsewhere should stay there.
-				local.focusPhase = toastFocusIdle
-			} else if local.focusPhase == toastFocusIdle && props.ReturnFocus != nil {
-				props.ReturnFocus.Focus(c)
-			}
-		}
-		local.focused = focused
-		var focusedBase *toastEntry
-		if focused {
-			focusedBase = focusedBaseToast(c, state.entries)
-		}
-		focusedOrder := local.order[focusedBase]
-		var basePressed, legacyPressed bool
-		if props.Hotkey != nil {
-			if hasBase || hasSonner {
-				hotkey := *props.Hotkey
-				viewport.KeyShortcuts(hotkey.Modifiers, hotkey.Key)
-				legacyPressed = c.Shortcut(hotkey.Modifiers, hotkey.Key)
-			}
-		} else {
-			if hasBase {
-				viewport.KeyShortcuts(0, ui.KeyF6).Focusable().TabStop(false).FocusRing(false)
-				basePressed = c.Shortcut(0, ui.KeyF6) && !c.ShortcutRepeated()
-			}
-			if hasSonner {
-				viewport.KeyShortcuts(ui.Alt, ui.KeyT)
-				legacyPressed = c.Shortcut(ui.Alt, ui.KeyT)
-			}
-		}
-		if legacyPressed && !basePressed {
-			state.expanded = true
-			state.list.Focus(c)
-		}
-		enterBase := basePressed && !focused
-		if enterBase {
-			local.focusPhase = toastFocusVisiting
-		}
-		enterRow := false
-		escape := focused && viewport.Shortcut(0, ui.KeyEscape)
-		if escape && focusedBase != nil {
-			if focusedBase.closing.IsZero() && focusedBase.pending == toastNone && toastBool(focusedBase.options.Dismissible, true) {
-				focusedBase.pending = toastDismiss
-			}
-			escape = false // This key belongs to the focused card.
-		}
-		if focused && local.focusPhase == toastFocusVisiting {
-			onViewport := viewport.Focused()
-			back := onViewport && viewport.Shortcut(ui.Shift, ui.KeyTab)
-			enterRow = onViewport && viewport.Shortcut(0, ui.KeyTab)
-			if basePressed || escape || back || !hasBase {
-				state.expanded = false
-				local.focusPhase = toastFocusReturning
-			}
-		} else if focused && (escape || basePressed) {
-			state.expanded = false
-			if props.ReturnFocus != nil {
-				props.ReturnFocus.Focus(c)
-			}
-		}
-		hovered := viewport.Hovered()
-		if hovered {
-			state.expanded = true
-		} else if local.hovered && !local.interacting {
-			state.expanded = false
-		} else if !focused && !legacyPressed && !enterBase && !local.interacting {
-			state.expanded = false
-		}
-		if local.focusPhase == toastFocusVisiting && (focused || enterBase) {
-			state.expanded = true
-		}
-		local.hovered = hovered
-		interacting := local.interacting
-		for _, e := range state.entries {
-			interacting = interacting || e.swiping
-		}
-		pause := c.WindowHidden() || state.expanded || interacting
-		basePause := pause || focused && !local.pointerFocus
-		state.advance(c, props, pause, basePause, true)
-		closedBeforeRows := focusedBase != nil && !focusedBase.closing.IsZero()
-		position := toastValidPosition(props.Position)
-		groups := map[ToastPosition][]toastRenderEntry{}
-		present := map[string]bool{}
-		liveOrder := map[*toastEntry]bool{}
-		register := func(e *toastEntry) {
-			liveOrder[e] = true
-			if local.order[e] == 0 {
-				local.sequence++
-				local.order[e] = local.sequence
-			}
-		}
-		// Discover each lane oldest first; subsequent arrivals share one ordering.
-		for _, model := range native {
-			if e := local.native[model.ID]; e != nil {
-				register(e)
-			}
-		}
-		for i := 0; i < len(native); i++ {
-			model := native[i]
-			present[model.ID] = true
-			e := local.native[model.ID]
-			if e == nil {
-				e = &toastEntry{height: 54}
-				local.native[model.ID] = e
-			}
-			e.model = model
-			register(e)
-			groups[position] = append(groups[position], toastRenderEntry{e, true})
-		}
-		for id := range local.native {
-			if !present[id] {
-				delete(local.native, id)
-			}
-		}
-		// Each lane retains its native order; application entries are newest first.
-		for i := 0; i < len(state.entries); i++ {
-			e := state.entries[i]
-			register(e)
-			pos := position
-			if e.options.Position != "" {
-				pos = toastValidPosition(e.options.Position)
-			}
-			groups[pos] = append(groups[pos], toastRenderEntry{e, false})
-		}
-		for e := range local.order {
-			if !liveOrder[e] {
-				delete(local.order, e)
-			}
-		}
-		for pos, entries := range groups {
-			sort.SliceStable(entries, func(i, j int) bool { return local.order[entries[i].entry] > local.order[entries[j].entry] })
-			groups[pos] = entries
-		}
-		w, _ := c.Size()
-		first := true
-		var firstRow ui.Element
-		var firstRowOrder uint64
-		var firstRowBase bool
-		firstGuard := local.focusGuard(c, false)
-		for _, pos := range []ToastPosition{ToastTopLeft, ToastTopCenter, ToastTopRight, ToastBottomLeft, ToastBottomCenter, ToastBottomRight} {
-			entries := groups[pos]
-			if len(entries) == 0 {
-				continue
-			}
-			base := true
-			for _, item := range entries {
-				base = base && item.entry.options.Layout == ToastLayoutBase
-			}
-			width, gap, offset := toastStackMetrics(w, props, base)
-			expanded := props.Expand || state.expanded
-			rows, frontHeight, total := toastStackRows(entries, limit, gap, expanded, base)
-			top := strings.HasPrefix(string(pos), "top")
-			list := ui.Box(c.Key(toastPositionKey(pos))).Absolute().Width(width).Height(total).PassThrough().Role(ui.RoleList).Label("Notifications")
-			if first {
-				list.Bind(&state.list).Focusable().TabStop(false)
-				first = false
-			}
-			if top {
-				list.Top(offset.Top)
-			} else {
-				list.Bottom(offset.Bottom)
-			}
-			if strings.HasSuffix(string(pos), "left") {
-				list.Left(offset.Left)
-			} else if strings.HasSuffix(string(pos), "center") || base && w < 640 && pos == ToastBottomRight {
-				list.LeftPercent(50).TranslatePercent(-50, 0)
-			} else {
-				list.Right(offset.Right)
-			}
-			list.Children(func() {
-				for index := range entries {
-					i := len(entries) - 1 - index
-					if local.focusPhase == toastFocusVisiting {
-						// The explicit ZIndex preserves the visual stack during Base keyboard navigation.
-						i = index
-					}
-					item := entries[i]
-					e := item.entry
-					row := rows[i]
-					isBase := e.options.Layout == ToastLayoutBase
-					var root ui.Element
-					var parts ui.ToastParts
-					if item.native {
-						parts = ui.ToastBase(c, e.model)
-						root = parts.Root
-					} else {
-						name := e.model.Title
-						if name == "" {
-							name = e.model.Description
-						}
-						root = ui.Box(c.Key(toastAppKey{e.key})).Role(ui.RoleListItem).Label(name).Focusable().TabStop(true).Bind(&e.handle)
-					}
-					root.Absolute().Left(0).Right(0).ZIndex(len(entries) - i)
-					hidden := row.limited
-					inert := hidden || !e.closing.IsZero()
-					root.AccessHidden(inert).IgnoreInput(inert).Disabled(inert).DimDisabled(false).TabStop(!inert)
-					if enterRow && !inert {
-						order := local.order[e]
-						if !firstRow.Valid() || isBase && !firstRowBase || isBase == firstRowBase && order > firstRowOrder {
-							firstRow, firstRowOrder, firstRowBase = root, order, isBase
-						}
-					}
-					if isBase {
-						keyboardVisit := local.focusPhase == toastFocusVisiting && !local.pointerFocus
-						toastStyle(c, root, e, props, false, parts, row.back, keyboardVisit)
-						wasSwiping := e.swiping
-						toastSwipe(c, root, e, props, pos)
-						if wasSwiping && !e.swiping && local.interacting {
-							// The release can land beyond the viewport's input observer.
-							local.interacting = false
-							if !hovered && local.focusPhase != toastFocusVisiting {
-								state.expanded = false
-							}
-							c.Invalidate()
-						}
-						pose, height := placeBaseToast(c, root, e, row, top, frontHeight)
-						if expanded && !inert && row.index > 0 && gap > 0 {
-							baseToastHoverBridge(c, e.key, gap, height, top, pose, func() { local.interacting = false })
-						}
-						continue
-					}
-					if top {
-						root.Top(row.distance).TransformOrigin(.5, 0)
-					} else {
-						root.Bottom(row.distance).TransformOrigin(.5, 1)
-					}
-					if hidden {
-						root.Opacity(0)
-					}
-					if row.back {
-						scale := max(.05, 1-float32(i)*.05)
-						root.Height(frontHeight).Scale(scale, scale)
-					}
-					exitY := float32(0)
-					if !e.closing.IsZero() {
-						age := c.Now().Sub(e.closing)
-						// Sonner removes at 200ms even though normal CSS transitions
-						// last 400ms. Collapsed back rows use opacity200/transform500.
-						duration := 400 * time.Millisecond
-						alphaDuration := duration
-						if row.back {
-							duration = 500 * time.Millisecond
-							alphaDuration = 200 * time.Millisecond
-						}
-						ease := ui.CubicBezier(.25, .1, .25, 1)
-						if e.swipeExit {
-							duration = 200 * time.Millisecond
-							alphaDuration = duration
-							ease = ui.CubicBezier(0, 0, .58, 1)
-						}
-						travel := ease(min(1, float32(age)/float32(duration)))
-						opacity := 1 - ease(min(1, float32(age)/float32(alphaDuration)))
-						if motion.Reduced(c) {
-							travel = 1
-							opacity = 0
-						} else {
-							c.After(time.Second / 60)
-						}
-						root.Opacity(opacity)
-						if !e.swipeExit {
-							exitY = e.height * travel
-							if row.back {
-								exitY = e.height * .4 * travel
-							} else if top {
-								exitY = -exitY
-							}
-						}
-					}
-					toastStyle(c, root, e, props, item.native, parts, row.back, false)
-					if !item.native {
-						toastSwipe(c, root, e, props, pos)
-						root.Translate(e.drag.X, e.drag.Y+exitY)
-					}
-					services := c.Services()
-					root.Draw(func(_ *ui.Painter, r ui.Rect) {
-						if (expanded || i == 0) && r.H > 0 && math.Abs(float64(e.height-r.H)) > .1 {
-							e.height = r.H
-							services.Invalidate()
-						}
-					})
-					if !motion.Reduced(c) {
-						y := float32(100)
-						if top {
-							y = -100
-						}
-						root.Transition(ui.ElementTransition{Duration: 400 * time.Millisecond, ExitDuration: 200 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1), Enter: &ui.Motion{YPercent: y}})
-					}
-				}
-			})
-		}
-		lastGuard := local.focusGuard(c, true)
-		// Flush dismissals generated by this frame's actual native button events.
-		state.advance(c, props, pause, basePause, true)
-		closedOrder := uint64(0)
-		if focusedBase != nil && !focusedBase.closing.IsZero() && !local.pointerFocus {
-			closedOrder = focusedOrder
-		}
-		if local.focusPhase == toastFocusVisiting || closedOrder != 0 || local.focusHandoff != 0 {
-			liveBase, _ := toastShortcutLayouts(state.entries, false, limit)
-			if local.focusPhase == toastFocusVisiting && (!liveBase || firstGuard || lastGuard) {
-				state.expanded, enterBase = false, false
-				local.focusPhase = toastFocusReturning
-			}
-			if local.focusPhase == toastFocusVisiting || local.focusPhase == toastFocusIdle {
-				local.moveClosedBaseFocus(c, state, closedOrder, liveBase && !closedBeforeRows)
-			} else {
-				local.focusHandoff = 0
-			}
-		}
-		local.buildFocusReturn(c)
-		if enterBase {
-			viewport.Focus(ui.FocusOptions{PreventScroll: true})
-		}
-		if firstRow.Valid() && local.focusPhase == toastFocusVisiting {
-			firstRow.Focus(ui.FocusOptions{PreventScroll: true})
-			c.Invalidate() // Repaint the card now that the keyboard focus has moved.
-		}
-		state.announceAlerts(c)
-	})
-}
-
 func toastStackMetrics(windowWidth float32, props ToasterProps, base bool) (width, gap float32, offset ToastInsets) {
 	offset = ToastInsets{24, 24, 24, 24}
 	width, gap = 356, 14
@@ -525,224 +52,6 @@ func toastStackMetrics(windowWidth float32, props ToasterProps, base bool) (widt
 	return width, gap, offset
 }
 
-func toastStyle(c *ui.Context, root ui.Element, e *toastEntry, props ToasterProps, native bool, parts ui.ToastParts, back, keyboardVisit bool) {
-	t := theme.TokensOf(c)
-	bg, fg, border, desc := toastColors(t, e, props)
-	family := c.Theme().Font
-	if family == "" {
-		family = "system-ui"
-	}
-	base := e.options.Layout == ToastLayoutBase
-	if e.options.Unstyled {
-		root.Font(family).Children(func() {
-			if base {
-				body := ui.Column(c).Shrink(0)
-				body.Children(func() { toastUnstyledBody(c, e) })
-				measureBaseToast(c, body, e, 0)
-			} else {
-				toastUnstyledBody(c, e)
-			}
-		})
-		return
-	}
-	fontSize, gap, textGap := float32(13), float32(6), float32(2)
-	titleLine, descLine := float32(1.5), float32(1.4)
-	if base {
-		fontSize, gap, textGap = theme.ControlFontSize(c, 14, 0), 12, 4
-		titleLine, descLine = 20.0/14, 20.0/14
-		desc = t.MutedForeground
-	}
-	showClose := toastBool(e.options.CloseButton, base || props.CloseButton) && (base || e.model.Type != "loading" && !back)
-	root.Radius(toastCornerRadius(t)).Border(1, border).Background(bg).TextColor(fg).Font(family).FontSize(fontSize).LineHeight(titleLine)
-	if base {
-		shadow := ui.RGBA(0, 0, 0, .1)
-		root.Column().FocusRing(false).Shadow(0, 10, 15, -3, shadow).Shadow(0, 4, 6, -4, shadow)
-		if !root.IsDisabled() && (root.FocusVisible() || keyboardVisit && root.Focused()) {
-			root.BorderColor(t.Ring).Shadow(0, 0, 0, 3, t.Ring.Alpha(.5))
-		}
-	} else {
-		root.Row().AlignItems(ui.Center).Gap(gap).Padding(16).
-			FocusRingColor(ui.RGBA(0, 0, 0, .2)).FocusRingOffset(0).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .1))
-	}
-	root.Children(func() {
-		content := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(gap)
-		if base {
-			content.Shrink(0).Padding(16)
-			content.Opacity(content.AnimateWith(baseToastContentOpacity, baseToastAlpha(back), 250*time.Millisecond, baseToastEase))
-			measureBaseToast(c, content, e, 2) // One DIP for each root border.
-		} else {
-			content.Grow(1)
-		}
-		if back {
-			if base {
-				content.Disabled(true).DimDisabled(false)
-			} else {
-				content.Opacity(0)
-			}
-			content.IgnoreInput(true).AccessHidden(true)
-		}
-		content.Children(func() {
-			icon := toastIcon(e, props)
-			if !e.options.HideIcon && (icon != nil || e.model.Type == "loading") {
-				box := ui.Box(c).Size(16, 16).Shrink(0).Center()
-				if !base {
-					box.MarginStart(-3).MarginEnd(4)
-				}
-				box.Children(func() {
-					if icon != nil {
-						image := ui.Icon(c, icon).Size(16, 16).AccessHidden(true)
-						if !base {
-							image.MarginStart(-1)
-						} else if e.model.Type == "error" {
-							image.TextColor(t.Destructive)
-						}
-					} else {
-						indicator.Spinner(c, indicator.Props{Size: 16, Decorative: true})
-					}
-				})
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(textGap).Children(func() {
-				if e.options.Content != nil {
-					e.options.Content(c)
-				} else {
-					if e.model.Title != "" {
-						ui.Text(c, e.model.Title).FontSize(fontSize).FontWeight(500).LineHeight(titleLine)
-					}
-					if e.model.Description != "" {
-						ui.Text(c, e.model.Description).FontSize(fontSize).FontWeight(400).LineHeight(descLine).TextColor(desc)
-					}
-				}
-			})
-			dismissible := toastBool(e.options.Dismissible, true)
-			if e.options.Cancel != "" {
-				b := toastActionButton(c, ui.ButtonBase(c), e.options.Cancel, fg, ui.RGBA(0, 0, 0, .08))
-				if t.Dark {
-					b.Background(ui.RGBA(255, 255, 255, .3))
-				}
-				b.Disabled(!dismissible).DimDisabled(false)
-				if b.Clicked() && dismissible {
-					if e.options.OnCancel != nil {
-						e.options.OnCancel()
-					}
-					if native {
-						c.CloseToast(e.model.ID)
-					} else {
-						e.pending = toastCancel
-						c.Invalidate()
-					}
-				}
-			}
-			if e.model.Action != "" {
-				var b ui.Element
-				if native {
-					b = parts.ActionButton()
-				} else {
-					b = ui.ButtonBase(c)
-				}
-				if base {
-					control.StyleButton(c, b, e.model.Action, control.ButtonProps{Label: e.model.Action, Variant: control.Outline, Size: control.Small}).Shrink(0)
-				} else {
-					toastActionButton(c, b, e.model.Action, bg, fg)
-				}
-				if !native && b.Clicked() {
-					model, options := e.model, e.options
-					event := ToastActionEvent{Toast: model}
-					if model.OnAction != nil {
-						model.OnAction()
-					}
-					if options.Action != nil {
-						options.Action(&event)
-					}
-					if !event.prevented {
-						e.pending = toastAction
-						c.Invalidate()
-					}
-				}
-			}
-			if base && showClose {
-				toastCloseButton(c, e, props, native, parts, bg, fg, border)
-			}
-		})
-		if !base && showClose {
-			toastCloseButton(c, e, props, native, parts, bg, fg, border)
-		}
-	})
-}
-
-func toastUnstyledBody(c *ui.Context, e *toastEntry) {
-	if e.options.Content != nil {
-		e.options.Content(c)
-		return
-	}
-	ui.Text(c, e.model.Title)
-	if e.model.Description != "" {
-		ui.Text(c, e.model.Description)
-	}
-}
-
-func toastCloseButton(c *ui.Context, e *toastEntry, props ToasterProps, native bool, parts ui.ToastParts, bg, fg, border ui.Color) {
-	t := theme.TokensOf(c)
-	var close ui.Element
-	if native {
-		close = parts.CloseButton()
-	} else {
-		close = ui.ButtonBase(c)
-	}
-	label := props.CloseLabel
-	if label == "" {
-		label = "Close toast"
-	}
-	dismissible := toastBool(e.options.Dismissible, true)
-	icon := props.Icons.Close
-	if icon == nil {
-		icon = toastCloseIcon
-	}
-	var expandedTarget ui.Element
-	if e.options.Layout == ToastLayoutBase {
-		control.StyleButton(c, close, "", control.ButtonProps{Label: label, Variant: control.Ghost, Size: control.IconSmall, Icon: icon, Disabled: !dismissible}).Shrink(0)
-		close.TextColor(t.MutedForeground)
-		if !close.IsDisabled() && close.Hovered() {
-			close.TextColor(t.Foreground)
-		}
-		if !native && dismissible {
-			close.Children(func() {
-				const slop = 8
-				expandedTarget = ui.Box(c).Absolute().Left(-slop).Right(-slop).Top(-slop).Bottom(-slop).
-					AccessHidden(true).Cursor(ui.CursorPointer).HitTest(func(x, y float32, r ui.Rect) bool {
-					button := ui.Rect{X: r.X + slop, Y: r.Y + slop, W: r.W - 2*slop, H: r.H - 2*slop}
-					return !button.Contains(x, y)
-				})
-			})
-		}
-	} else {
-		close.Label(label).FocusRingColor(ui.RGBA(0, 0, 0, .2)).FocusRingOffset(0).Center().Disabled(!dismissible).DimDisabled(false)
-		closeFg, closeBorder := fg, border
-		rich := toastBool(e.options.RichColors, props.RichColors) && (e.model.Type == "success" || e.model.Type == "info" || e.model.Type == "warning" || e.model.Type == "error")
-		if !t.Dark && !rich {
-			closeFg = ui.RGB(23, 23, 23)
-			closeBorder = ui.RGB(237, 237, 237)
-		}
-		close.Absolute().Top(-7).Start(-7).Size(20, 20).Radius(10).Border(1, closeBorder).Background(bg).TextColor(closeFg)
-		if close.Hovered() {
-			close.Background(ui.RGB(248, 248, 248)).Border(1, ui.RGB(232, 232, 232))
-			if t.Dark {
-				close.Background(ui.RGB(31, 31, 31)).Border(1, ui.RGB(64, 64, 64))
-			}
-		}
-		close.Children(func() { ui.Icon(c, icon).Size(12, 12).AccessHidden(true) })
-	}
-	if !native && (close.Clicked() || expandedTarget.Clicked()) {
-		e.pending = toastDismiss
-		c.Invalidate()
-	}
-}
-func toastActionButton(c *ui.Context, b ui.Element, label string, fg, bg ui.Color) ui.Element {
-	b.Label(label).Height(24).PaddingX(8).Radius(4).Shrink(0).Center().Background(bg).TextColor(fg).FontSize(12).FontWeight(500)
-	if b.FocusVisible() {
-		b.FocusRing(true).FocusRingColor(ui.RGBA(0, 0, 0, .4)).FocusRingOffset(0)
-	}
-	return b.Children(func() { ui.Text(c, label) })
-}
 func toastIcon(e *toastEntry, p ToasterProps) *ui.SVG {
 	if e.options.Icon != nil {
 		return e.options.Icon
@@ -773,21 +82,21 @@ func toastIcon(e *toastEntry, p ToasterProps) *ui.SVG {
 	}
 	return nil
 }
-func toastColors(t *theme.Tokens, e *toastEntry, p ToasterProps) (bg, fg, border, desc ui.Color) {
+func toastColors(t *theme.Tokens, e *toastEntry, p ToasterProps) (bg, fg, border, desc style.Color) {
 	bg, fg, border = t.Popover, t.PopoverForeground, t.Border
-	desc = ui.RGB(63, 63, 63)
+	desc = style.RGB(63, 63, 63)
 	if t.Dark {
-		desc = ui.RGB(232, 232, 232)
+		desc = style.RGB(232, 232, 232)
 	}
 	if p.Invert || e.options.Invert {
 		if t.Dark {
-			bg = ui.RGB(255, 255, 255)
-			fg = ui.RGB(23, 23, 23)
-			border = ui.RGB(242, 242, 242)
+			bg = style.RGB(255, 255, 255)
+			fg = style.RGB(23, 23, 23)
+			border = style.RGB(242, 242, 242)
 		} else {
-			bg = ui.RGB(0, 0, 0)
-			fg = ui.RGB(252, 252, 252)
-			border = ui.RGB(51, 51, 51)
+			bg = style.RGB(0, 0, 0)
+			fg = style.RGB(252, 252, 252)
+			border = style.RGB(51, 51, 51)
 		}
 	}
 	if toastBool(e.options.RichColors, p.RichColors) {
@@ -829,14 +138,14 @@ func toastColors(t *theme.Tokens, e *toastEntry, p ToasterProps) (bg, fg, border
 	}
 	return
 }
-func toastHSL(v [3]float64) ui.Color {
+func toastHSL(v [3]float64) style.Color {
 	h, s, l := v[0]/60, v[1]/100, v[2]/100
 	a := s * math.Min(l, 1-l)
 	channel := func(n float64) uint8 {
 		k := math.Mod(n+h*2, 12)
 		return uint8(math.Round(255 * (l - a*math.Max(-1, math.Min(math.Min(k-3, 9-k), 1)))))
 	}
-	return ui.RGB(channel(0), channel(8), channel(4))
+	return style.RGB(channel(0), channel(8), channel(4))
 }
 func toastFinite(n float32) bool { return !math.IsNaN(float64(n)) && !math.IsInf(float64(n), 0) }
 func toastSafeInsets(v ToastInsets) ToastInsets {
@@ -847,4 +156,733 @@ func toastSafeInsets(v ToastInsets) ToastInsets {
 		}
 	}
 	return v
+}
+
+func Toast(toast ui.Toast) string { return ui.Current().AddToast(toast) }
+func Toaster()                    { ToasterWith(ToasterProps{}) }
+
+type toastAlert struct {
+	key  uint64
+	text string
+}
+type toastViewport struct {
+	props                              ToasterProps
+	hover, focused, dragging, expanded *ui.Signal[bool]
+	pointerFocus                       *ui.Signal[bool]
+	alerts                             *ui.Signal[[]toastAlert]
+	pendingAlerts                      []toastAlert
+	alertTimer                         func()
+	beforeRemove                       func(*toastEntry)
+}
+
+var toastPositions = []ToastPosition{ToastTopLeft, ToastTopCenter, ToastTopRight, ToastBottomLeft, ToastBottomCenter, ToastBottomRight}
+
+func toastPositionStyle(position ToastPosition, insets func() ToastInsets) style.Attr {
+	attrs := []style.Attr{style.Position(style.Absolute)}
+	if position == ToastTopLeft || position == ToastTopCenter || position == ToastTopRight {
+		attrs = append(attrs, style.Top(func() float32 { return insets().Top }))
+	} else {
+		attrs = append(attrs, style.Bottom(func() float32 { return insets().Bottom }))
+	}
+	switch position {
+	case ToastTopLeft, ToastBottomLeft:
+		attrs = append(attrs, style.Left(func() float32 { return insets().Left }))
+	case ToastTopCenter, ToastBottomCenter:
+		attrs = append(attrs, style.Left(style.Percent(50)), style.TranslatePercent(-50, 0))
+	default:
+		attrs = append(attrs, style.Right(func() float32 { return insets().Right }))
+	}
+	return style.Of(attrs...)
+}
+
+func ToasterWith(props ToasterProps) {
+	c := ui.Current()
+	readTokens := theme.TokensReader()
+	state := props.State
+	provider := toastViewportProvider(state)
+	if provider != nil {
+		state = provider.state
+		props.BaseTimeout = provider.timeout
+		props.BaseTimeoutSource = provider.timeoutSource
+	}
+	if state == nil {
+		state = &ToasterState{}
+	}
+	state.init()
+	visiting := ui.NewSignal(false)
+	var marker, visitTarget ui.Element
+	view := &toastViewport{props: props, hover: ui.NewSignal(false), focused: ui.NewSignal(false), dragging: ui.NewSignal(false),
+		expanded: ui.NewSignal(false), pointerFocus: ui.NewSignal(false), alerts: ui.NewSignalFunc([]toastAlert(nil), slices.Equal)}
+	for _, entry := range state.entries {
+		if entry.options.Layout != ToastLayoutBase {
+			entry.reset = true
+			entry.paused = false
+		}
+	}
+	state.viewport.Set(view)
+	ui.OnCleanup(func() {
+		if view.alertTimer != nil {
+			view.alertTimer()
+		}
+		if state.viewport.Peek() == view {
+			state.viewport.Set(nil)
+		}
+	})
+	if provider == nil {
+		state.schedule(props)
+	}
+
+	presentation := props.Presentation
+	if presentation == nil {
+		presentation = func() ToastPresentation {
+			return ToastPresentation{Position: props.Position, Expand: props.Expand, CloseButton: props.CloseButton, RichColors: props.RichColors}
+		}
+	}
+	defaultPosition := func() ToastPosition { return toastValidPosition(presentation().Position) }
+	returnFocus := func() ui.Element {
+		if props.ReturnFocusTarget != nil {
+			return props.ReturnFocusTarget()
+		}
+		if props.ReturnFocus != nil {
+			return *props.ReturnFocus
+		}
+		return ui.Element{}
+	}
+	limit := 3
+	if props.VisibleToasts != nil {
+		limit = max(0, *props.VisibleToasts)
+	}
+	expanded := view.expanded.Get
+	ui.Watch(func() bool {
+		return presentation().Expand || visiting.Get() || view.hover.Get() || view.focused.Get() && !view.pointerFocus.Get() || view.dragging.Get()
+	}, func(on, _ bool) { view.expanded.Set(on) })
+	allAt := func(position ToastPosition) []*toastEntry {
+		entries := state.rendered.Get()
+		placed := make([]*toastEntry, 0, len(entries))
+		for i := len(entries) - 1; i >= 0; i-- {
+			entry := entries[i]
+			entry.revision.Get()
+			itemPos := entry.options.Position
+			if itemPos == "" {
+				itemPos = defaultPosition()
+			}
+			if toastValidPosition(itemPos) == position {
+				placed = append(placed, entry)
+			}
+		}
+		return placed
+	}
+	atPosition := func(position ToastPosition) []*toastEntry {
+		entries := allAt(position)
+		visible := make([]*toastEntry, 0, min(limit, len(entries)))
+		for _, entry := range entries {
+			if len(visible) == limit {
+				break
+			}
+			if !entry.exiting.Get() {
+				visible = append(visible, entry)
+			}
+		}
+		return visible
+	}
+	label := props.Label
+	if label == "" {
+		label = "Notifications"
+	}
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		viewport.Role(ui.RoleNone).Style(style.Gap(14), style.Width(func() float32 {
+			width, _, _ := toastStackMetrics(c.Size().Get().Width, props, false)
+			return width
+		}), style.Dynamic(func() style.Attr {
+			pos := defaultPosition()
+			_, gap, offset := toastStackMetrics(c.Size().Get().Width, props, false)
+			entries := atPosition(pos)
+			if len(entries) == 0 {
+				return toastPositionStyle(pos, func() ToastInsets { return offset })
+			}
+			height := entries[0].height.Get()
+			for _, entry := range entries[1:] {
+				if expanded() {
+					height += entry.height.Get() + gap
+				} else {
+					height += gap
+				}
+			}
+			if pos == ToastTopLeft || pos == ToastTopCenter || pos == ToastTopRight {
+				offset.Top += height + gap
+			} else {
+				offset.Bottom += height + gap
+			}
+			return toastPositionStyle(pos, func() ToastInsets { return offset })
+		}))
+	}, func(parts ui.ToastParts) {
+		entry := &toastEntry{model: parts.Toast}
+		toastContents(parts.Root, entry, props, &parts, nil, readTokens, func() bool { return false }, func() float32 { return 1 })
+	})
+
+	var returning bool
+	endVisit := func() {
+		view.expanded.Set(false)
+		if visiting.Peek() && marker.Valid() {
+			returning = true
+			marker.Focus(ui.FocusOptions{PreventScroll: true})
+			visiting.Set(false)
+			c.Post(func() {
+				returning = false
+				if !c.Root().FocusWithin() {
+					returnFocus().Focus(ui.FocusOptions{PreventScroll: true})
+				}
+			})
+		} else {
+			returnFocus().Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	}
+	ui.Show(visiting, func() {
+		// Opening this empty overlay bookmarks the native focused control.
+		// Its removal restores that control once the marker receives focus.
+		ui.Overlay(func() {
+			marker = ui.Box().Style(style.Position(style.Absolute), style.Width(1), style.Height(1)).
+				Focusable().TabStop(false).FocusRing(false).AccessHidden(true)
+			c.Post(func() {
+				if visiting.Peek() && visitTarget.Valid() {
+					view.pointerFocus.Set(false)
+					visitTarget.Focus(ui.FocusOptions{PreventScroll: true})
+				}
+			})
+		})
+	})
+	// This branch goes after the stack and before the focus bookmark during
+	// cleanup, so native focus can return even if the caller unmounts the viewport.
+	ui.Watch(func() bool { return state.viewport.Get() == view }, func(owned, _ bool) {
+		if !owned {
+			return
+		}
+		ui.OnCleanup(func() {
+			if state.viewport.Peek() == view && visiting.Peek() && marker.Valid() {
+				marker.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+		})
+	})
+	primaryPosition := func() ToastPosition {
+		primary := defaultPosition()
+		for _, position := range toastPositions {
+			if slices.ContainsFunc(atPosition(position), func(e *toastEntry) bool { return e.options.Layout == ToastLayoutBase && !e.exiting.Get() }) {
+				return position
+			}
+		}
+		if len(atPosition(primary)) > 0 {
+			return primary
+		}
+		for _, position := range toastPositions {
+			if len(atPosition(position)) > 0 {
+				return position
+			}
+		}
+		return primary
+	}
+	ui.Overlay(func() {
+		stacks := make(map[ToastPosition]ui.Element)
+		hovered := make(map[ToastPosition]bool)
+		focused := make(map[ToastPosition]bool)
+		updateHover := func() {
+			for _, on := range hovered {
+				if on {
+					view.hover.Set(true)
+					return
+				}
+			}
+			view.hover.Set(false)
+		}
+		updateFocus := func() {
+			for _, on := range focused {
+				if on {
+					view.focused.Set(true)
+					return
+				}
+			}
+			view.focused.Set(false)
+		}
+		visit := func(base bool) {
+			if visiting.Peek() {
+				endVisit()
+				return
+			}
+			entries := state.rendered.Peek()
+			for i := len(entries) - 1; i >= 0; i-- {
+				e := entries[i]
+				if !e.handle.Valid() || e.exiting.Peek() || (e.options.Layout == ToastLayoutBase) != base {
+					continue
+				}
+				position := e.options.Position
+				if position == "" {
+					position = defaultPosition()
+				}
+				if stack := stacks[toastValidPosition(position)]; stack.Valid() {
+					visitTarget = stack
+					view.expanded.Set(true)
+					visiting.Set(true)
+					return
+				}
+			}
+		}
+		if props.Hotkey != nil {
+			hotkey := *props.Hotkey
+			ui.Shortcut(hotkey.Modifiers, hotkey.Key, func() {
+				visit(false)
+				if !visiting.Peek() && !returning {
+					visit(true)
+				}
+			})
+		} else {
+			ui.Shortcut(0, ui.KeyF6, func() { visit(true) })
+			ui.Shortcut(ui.Alt, ui.KeyT, func() { visit(false) })
+		}
+		ui.For(view.alerts.Get, func(alert toastAlert) uint64 { return alert.key }, func(alert toastAlert) {
+			if alert.text != "" {
+				ui.Box().Key(alert.key).Role(ui.RoleAlert).Label(alert.text).Style(style.Position(style.Absolute),
+					style.Left(0), style.Top(0), style.Width(1), style.Height(1)).IgnoreInput(true)
+			}
+		})
+		view.beforeRemove = func(entry *toastEntry) {
+			if !entry.handle.FocusWithin() {
+				return
+			}
+			position := entry.options.Position
+			if position == "" {
+				position = defaultPosition()
+			}
+			previous := atPosition(position)
+			index := slices.Index(previous, entry)
+			c.Post(func() {
+				focus := func(candidate *toastEntry) bool {
+					if candidate.options.Layout != entry.options.Layout || candidate.exiting.Peek() || !candidate.handle.Valid() {
+						return false
+					}
+					candidate.handle.Focus()
+					return candidate.handle.Focused()
+				}
+				for _, candidate := range append(slices.Clone(previous[max(0, min(index+1, len(previous))):]), previous[:max(0, index)]...) {
+					if focus(candidate) {
+						return
+					}
+				}
+				for _, candidate := range atPosition(position) {
+					if focus(candidate) {
+						return
+					}
+				}
+				for _, other := range toastPositions {
+					for _, candidate := range atPosition(other) {
+						if focus(candidate) {
+							return
+						}
+					}
+				}
+				endVisit()
+			})
+		}
+		for _, position := range toastPositions {
+			entries := ui.NewMemoFunc(func() []*toastEntry { return atPosition(position) }, slices.Equal)
+			mounted := ui.NewMemoFunc(func() []*toastEntry { return allAt(position) }, slices.Equal)
+			ui.Show(func() bool { return len(mounted.Get()) > 0 }, func() {
+				isBase := func() bool {
+					list := mounted.Get()
+					return len(list) > 0 && list[0].options.Layout == ToastLayoutBase
+				}
+				metrics := func() (float32, float32, ToastInsets) {
+					return toastStackMetrics(c.Size().Get().Width, props, isBase())
+				}
+				var tabFromStack bool
+				stack := ui.Column().Role(ui.RoleRegion).Label(func() string {
+					if primaryPosition() == position {
+						return label
+					}
+					return fmt.Sprintf("%s, %s", label, position)
+				}).Focusable().TabStop(false).
+					Style(style.Dynamic(func() style.Attr {
+						at := position
+						if at == ToastBottomRight && isBase() && c.Size().Get().Width < 640 {
+							at = ToastBottomCenter
+						}
+						return toastPositionStyle(at, func() ToastInsets { _, _, offset := metrics(); return offset })
+					}), style.Width(func() float32 { w, _, _ := metrics(); return w })).
+					OnHover(func(on bool) { hovered[position] = on; updateHover() }).
+					OnPointer(func(ev ui.PointerEvent) {
+						if ev.Button != 0 {
+							return
+						}
+						switch ev.Kind {
+						case ui.PointerPress:
+							view.dragging.Set(true)
+						case ui.PointerRelease, ui.PointerCancel:
+							view.dragging.Set(false)
+						}
+					})
+				stack.ObserveInput(func(event ui.InputEvent) {
+					switch event.Kind {
+					case ui.InputPointerDown:
+						view.pointerFocus.Set(true)
+					case ui.InputKeyDown:
+						view.pointerFocus.Set(false)
+						if event.Key == ui.KeyTab {
+							tabFromStack = true
+							c.Post(func() { tabFromStack = false })
+						}
+					}
+				}).OnFocusLeave(func() {
+					if !returning && visiting.Peek() {
+						tab := tabFromStack
+						c.Post(func() {
+							for _, other := range stacks {
+								if other.FocusWithin() {
+									return
+								}
+							}
+							if !visiting.Peek() || returning {
+								return
+							}
+							if tab {
+								endVisit()
+							} else {
+								visiting.Set(false)
+								view.expanded.Set(false)
+							}
+						})
+					}
+				}).OnKey(func(event ui.KeyEvent) bool {
+					if !visiting.Peek() {
+						return false
+					}
+					if (event.Key == ui.KeyEscape && event.Mods == 0) ||
+						(event.Key == ui.KeyTab && event.Mods == ui.Shift && stack.Focused()) {
+						endVisit()
+						return true
+					}
+					return false
+				})
+				stacks[position] = stack
+				if shortcut := props.Hotkey; shortcut != nil {
+					stack.KeyShortcuts(shortcut.Modifiers, shortcut.Key)
+				} else {
+					stack.KeyShortcuts(ui.Alt, ui.KeyT).KeyShortcuts(0, ui.KeyF6)
+				}
+				stack.Style(style.Height(func() float32 {
+					list := entries.Get()
+					if len(list) == 0 {
+						return 0
+					}
+					_, gap, _ := metrics()
+					h := list[0].height.Get()
+					for _, entry := range list[1:] {
+						if expanded() {
+							h += entry.height.Get() + gap
+						} else {
+							h += gap
+						}
+					}
+					return h
+				}))
+				ui.OnCleanup(func() {
+					if stacks[position] == stack {
+						delete(stacks, position)
+					}
+					delete(hovered, position)
+					delete(focused, position)
+					updateHover()
+					updateFocus()
+					if visitTarget == stack && visiting.Peek() {
+						c.Post(func() {
+							if state.viewport.Peek() == view && visiting.Peek() {
+								endVisit()
+							}
+						})
+					}
+				})
+				stack.Children(func() {
+					ui.Watch(stack.FocusWithin, func(on, _ bool) { focused[position] = on; updateFocus() })
+					ui.For(mounted, func(entry *toastEntry) uint64 { return entry.key }, func(entry *toastEntry) {
+						rowIndex := func() int { return slices.Index(entries.Get(), entry) }
+						back := func() bool { return rowIndex() > 0 && !expanded() }
+						inert := func() bool { return rowIndex() < 0 || entry.exiting.Get() }
+						top := position == ToastTopLeft || position == ToastTopCenter || position == ToastTopRight
+						measured := ui.NewSignal(false)
+						pose := func() toastCardPose {
+							_, gap, inset := metrics()
+							list, index := entries.Get(), rowIndex()
+							edge := inset.Bottom
+							if top {
+								edge = inset.Top
+							}
+							data := toastCardPose{index: index, visible: index >= 0, back: back(), height: entry.height.Get(), edge: edge, measured: measured.Get()}
+							if len(list) > 0 {
+								data.frontHeight = list[0].height.Get()
+							}
+							if expanded() {
+								for _, other := range list[:max(0, index)] {
+									data.distance += other.height.Get() + gap
+								}
+							} else {
+								data.distance = float32(max(0, index)) * gap
+							}
+							return data
+						}
+						dismiss := func(reason toastReason) { state.close(entry, reason) }
+						card := ui.Column().Focusable().Role(ui.RoleListItem).
+							Label(func() string {
+								entry.revision.Get()
+								if entry.model.Title == "" {
+									return entry.model.Description
+								}
+								return entry.model.Title
+							}).IgnoreInput(func() bool { return back() || inert() }).AccessHidden(inert).Disabled(inert).DimDisabled(false).
+							Style(style.Position(style.Absolute), style.Width(style.Fill), style.Left(0),
+								style.ZIndex(func() int { return limit - max(0, rowIndex()) })).
+							OnKey(func(ev ui.KeyEvent) bool {
+								if ev.Key != ui.KeyEscape || ev.Mods != 0 {
+									return false
+								}
+								if entry.options.Layout != ToastLayoutBase && visiting.Peek() {
+									endVisit()
+									return true
+								}
+								if toastBool(entry.options.Dismissible, true) {
+									dismiss(toastDismiss)
+								}
+								return true
+							})
+						if top {
+							card.Style(style.Top(0), style.Origin(.5, 0))
+						} else {
+							card.Style(style.Bottom(0), style.Origin(.5, 1))
+						}
+						gesture := bindToastSwipe(card, entry, toastSwipeDirections(props, position), view, dismiss)
+						bindToastMotion(card, entry, top, pose, gesture)
+						entry.handle = card
+						ui.OnCleanup(func() {
+							if entry.handle == card {
+								entry.handle = ui.Element{}
+							}
+						})
+						bodyHidden := func() bool { return back() && entry.options.Layout == ToastLayoutBase }
+						fade := ui.NewAnimated(1, ui.Animation{Duration: 250 * time.Millisecond, Ease: motion.EaseOut})
+						ui.Watch(bodyHidden, func(hidden, _ bool) {
+							target := float32(1)
+							if hidden {
+								target = 0
+							}
+							if !measured.Peek() {
+								fade.Jump(target)
+							} else {
+								fade.Set(target)
+							}
+						})
+						var body ui.Element
+						card.Children(func() {
+							cardProps := props
+							cardProps.Presentation = presentation
+							theme.ScopeFrom(readTokens).Style(style.Width(style.Fill)).Children(func() {
+								body = ui.Column().Style(style.Width(style.Fill), style.NoShrink(true))
+								toastContents(body, entry, cardProps, nil, dismiss, readTokens, bodyHidden, fade.Get)
+							})
+						})
+						height := ui.NewAnimated(entry.height.Peek(), ui.Animation{Duration: 150 * time.Millisecond, Ease: motion.EaseOut})
+						card.Style(style.Height(height.Get))
+						size := body.Size()
+						ui.Watch(func() float32 { return size.Get().Height }, func(h, _ float32) {
+							if h <= 0 {
+								return
+							}
+							if !measured.Peek() {
+								height.Jump(h)
+							} else {
+								height.Set(h)
+							}
+							entry.height.Set(h)
+							measured.Set(true)
+						})
+					})
+				})
+			})
+		}
+	})
+}
+
+func toastContents(root ui.Element, e *toastEntry, p ToasterProps, native *ui.ToastParts, dismiss func(toastReason), tokens func() *theme.Tokens, hidden func() bool, opacity func() float32) {
+	t := tokens()
+	read := func() (ui.Toast, ToastOptions) {
+		if e.revision != nil {
+			e.revision.Get()
+		}
+		return e.model, e.options
+	}
+	currentProps := func() ToasterProps {
+		current := p
+		if p.Presentation != nil {
+			presentation := p.Presentation()
+			current.RichColors, current.CloseButton = presentation.RichColors, presentation.CloseButton
+		}
+		return current
+	}
+	unstyled := func() bool { _, options := read(); return options.Unstyled }
+	custom := func() bool { _, options := read(); return options.Content != nil }
+	title := func() string { model, _ := read(); return model.Title }
+	description := func() string { model, _ := read(); return model.Description }
+	dismissible := func() bool { _, options := read(); return toastBool(options.Dismissible, true) }
+	base := func() bool { _, options := read(); return options.Layout == ToastLayoutBase }
+	baseFont := theme.ControlFontSize(14, 0)
+	colors := func() (style.Color, style.Color, style.Color, style.Color) {
+		read()
+		bg, fg, border, desc := toastColors(tokens(), e, currentProps())
+		if base() {
+			desc = tokens().MutedForeground
+		}
+		return bg, fg, border, desc
+	}
+	root.Style(style.Dynamic(func() style.Attr {
+		if unstyled() {
+			return style.Attr{}
+		}
+		bg, fg, border, _ := colors()
+		font, gap := float32(13), float32(6)
+		if base() {
+			font, gap = baseFont, 12
+		}
+		return style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(gap), style.Padding(16),
+			style.Radius(toastCornerRadius(tokens())), style.BorderWidth(1), style.BorderColor(border), style.Background(bg),
+			style.Font(""), style.TextColor(fg), style.FontSize(font), style.LineHeight(1.45),
+			style.Shadow(style.BoxShadow{Y: 4, Blur: 12, Color: style.RGBA(0, 0, 0, .1)}))
+	}))
+	renderContent := func() {
+		ui.Show(custom, func() {
+			_, options := read()
+			options.Content()
+		}, func() {
+			ui.Show(func() bool { return title() != "" }, func() {
+				ui.Text(title).Style(style.FontWeight(500))
+			})
+			ui.Show(func() bool { return description() != "" }, func() {
+				ui.Text(description).Style(style.TextColor(func() style.Color { _, _, _, desc := colors(); return desc }))
+			})
+		})
+	}
+	hide := func(element ui.Element) ui.Element {
+		return element.AccessHidden(hidden).IgnoreInput(hidden).Style(style.Opacity(opacity))
+	}
+	root.Children(func() {
+		ui.Show(unstyled, renderContent, func() {
+			type iconContent struct {
+				svg     *ui.SVG
+				loading bool
+			}
+			ui.DynamicOn(func() iconContent {
+				model, options := read()
+				if options.HideIcon {
+					return iconContent{}
+				}
+				return iconContent{svg: toastIcon(e, p), loading: model.Type == "loading"}
+			}, func(content iconContent) {
+				if content.svg != nil {
+					hide(ui.Icon(content.svg).Style(style.Width(16), style.Height(16), style.NoShrink(true))).AccessHidden(true)
+				} else if content.loading {
+					hide(indicator.Spinner(indicator.Props{Size: 16, Decorative: true}))
+				}
+			})
+			hide(ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2))).Children(renderContent)
+			cancelText := func() string { _, options := read(); return options.Cancel }
+			ui.Show(func() bool { return native == nil && cancelText() != "" }, func() {
+				button := hide(ui.ButtonBase().Disabled(func() bool { return !dismissible() }))
+				labelToastAction(button, cancelText, func() (style.Color, style.Color) { _, fg, _, _ := colors(); return fg, style.RGBA(0, 0, 0, .08) })
+				button.OnClick(func() {
+					_, options := read()
+					if options.OnCancel != nil {
+						options.OnCancel()
+					}
+					dismiss(toastCancel)
+				})
+			})
+			actionText := func() string { model, _ := read(); return model.Action }
+			ui.Show(func() bool { return actionText() != "" }, func() {
+				var button ui.Element
+				if native != nil {
+					button = native.ActionButton()
+				} else {
+					button = ui.ButtonBase().OnClick(func() {
+						model, options := read()
+						event := ToastActionEvent{Toast: model}
+						if model.OnAction != nil {
+							model.OnAction()
+						}
+						if options.Action != nil {
+							options.Action(&event)
+						}
+						if !event.prevented {
+							dismiss(toastAction)
+						}
+					})
+				}
+				hide(button)
+				if base() {
+					caption := func() string {
+						if tokens().EffectiveButtonStyle() == theme.ButtonSera {
+							return strings.ToUpper(actionText())
+						}
+						return actionText()
+					}
+					control.StyleButton(button, "", control.ButtonProps{Variant: control.Outline, Size: control.Small}).
+						Label(actionText).Style(style.NoShrink(true)).Children(func() { ui.Text(caption) })
+				} else {
+					labelToastAction(button, actionText, func() (style.Color, style.Color) { bg, fg, _, _ := colors(); return bg, fg })
+				}
+			})
+			ui.Show(func() bool {
+				model, options := read()
+				return toastBool(options.CloseButton, base() || currentProps().CloseButton) && (base() || model.Type != "loading")
+			}, func() {
+				var close ui.Element
+				if native != nil {
+					close = native.CloseButton()
+				} else {
+					close = ui.ButtonBase().OnClick(func() { dismiss(toastDismiss) })
+				}
+				hide(close)
+				label := p.CloseLabel
+				if label == "" {
+					label = "Close toast"
+				}
+				icon := p.Icons.Close
+				if icon == nil {
+					icon = toastCloseIcon
+				}
+				control.StyleButton(close, "", control.ButtonProps{Label: label, Icon: icon, Size: control.IconSmall, Variant: control.Ghost,
+					DisabledSource: func() bool { return !dismissible() }}).Style(style.NoShrink(true))
+				if native == nil && base() {
+					close.Children(func() {
+						const extra = 8
+						ui.Box().Style(style.Position(style.Absolute), style.Left(-extra), style.Right(-extra), style.Top(-extra), style.Bottom(-extra), style.Cursor(style.CursorPointer)).
+							AccessHidden(true).Disabled(func() bool { return !dismissible() }).OnClick(func() { dismiss(toastDismiss) }).
+							HitTest(func(x, y float32, r ui.Rect) bool {
+								button := ui.Rect{X: r.X + extra, Y: r.Y + extra, W: r.W - 2*extra, H: r.H - 2*extra}
+								return !button.Contains(ui.Point{X: x, Y: y})
+							})
+					})
+				}
+				close.Style(style.Dynamic(func() style.Attr {
+					if base() {
+						return style.Attr{}
+					}
+					bg, fg, border, _ := colors()
+					return style.Of(style.Position(style.Absolute), style.Top(style.Offset(-7)), style.InsetStart(style.Offset(-7)),
+						style.Width(20), style.Height(20), style.Radius(10), style.BorderWidth(1), style.BorderColor(border), style.Background(bg),
+						style.TextColor(fg), style.Hover(style.Background(t.Muted)))
+				}))
+			})
+		})
+	})
+}
+
+func labelToastAction(button ui.Element, label func() string, colors func() (style.Color, style.Color)) {
+	button.Label(label).Style(style.Height(24), style.Padding(0, 8), style.Radius(4), style.NoShrink(true),
+		style.Align(style.Center), style.Justify(style.Center), style.Background(func() style.Color { _, bg := colors(); return bg }),
+		style.TextColor(func() style.Color { fg, _ := colors(); return fg }), style.FontSize(12), style.FontWeight(500)).
+		Children(func() { ui.Text(label) })
 }

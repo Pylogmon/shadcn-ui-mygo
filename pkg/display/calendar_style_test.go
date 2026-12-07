@@ -9,23 +9,26 @@ import (
 )
 
 func TestCalendarStyleChangeKeepsRTLCursorAndCommitsOnce(t *testing.T) {
-	tokens := theme.Light()
-	tokens.Style = theme.StyleVega
-	selected, month := civil(2030, time.November, 29), civil(2030, time.November, 1)
+	appearance := ui.NewSignal(theme.StyleVega)
+	selected, month := ui.NewSignal(civil(2030, time.November, 29)), ui.NewSignal(civil(2030, time.November, 1))
 	rtl := ui.RightToLeft
 	changes := 0
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Children(func() {
-			if CalendarWith(c, &selected, CalendarProps{Locale: "en-US", Month: &month, Direction: &rtl, Browse: true, AutoFocus: true}).Changed() {
+	r := ui.NewTesterWith(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			tokens := theme.Light()
+			tokens.Style = appearance.Get()
+			return tokens
+		}).Children(func() {
+			CalendarWith(selected, CalendarProps{Locale: "en-US", Month: month, Direction: &rtl, Browse: true, AutoFocus: true}).OnChange(func() {
 				changes++
-			}
+			})
 		})
-	}, 440, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 440, 420, ui.TesterOptions{ReduceMotion: true})
 	r.Key(0, ui.KeyPageDown)
-	if month != civil(2030, time.December, 1) || selected != civil(2030, time.November, 29) || changes != 0 {
-		t.Fatalf("browsing modified selection: month=%v selected=%v changes=%d", month, selected, changes)
+	if month.Get() != civil(2030, time.December, 1) || selected.Get() != civil(2030, time.November, 29) || changes != 0 {
+		t.Fatalf("browsing modified selection: month=%v selected=%v changes=%d", month.Get(), selected.Get(), changes)
 	}
-	tokens.Style = theme.StyleMira
+	appearance.Set(theme.StyleMira)
 	r.Frame()
 	prev, _ := r.AccessByRole(ui.RoleButton, "Previous month")
 	next, _ := r.AccessByRole(ui.RoleButton, "Next month")
@@ -35,7 +38,7 @@ func TestCalendarStyleChangeKeepsRTLCursorAndCommitsOnce(t *testing.T) {
 	r.Key(0, ui.KeyLeft)
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if selected != civil(2030, time.December, 30) || changes != 1 {
-		t.Fatalf("restyled calendar submitted %v with %d changes", selected, changes)
+	if selected.Get() != civil(2030, time.December, 30) || changes != 1 {
+		t.Fatalf("restyled calendar submitted %v with %d changes", selected.Get(), changes)
 	}
 }

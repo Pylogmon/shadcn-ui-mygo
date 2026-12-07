@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -37,28 +38,25 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	p := &dialogCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				if ui.Button(c, "Leave dialog examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show dialog examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		palette := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(palette).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(func() style.Color { return palette().Background }), style.TextColor(func() style.Color { return palette().Foreground })).Children(func() {
+
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): this handler changes visible, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Leave dialog examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show dialog examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, h, native)
-			} else {
-				ui.Text(c, "Another application page")
-			}
+			ui.Show(visible.Get, func() { p.view(h, native.Peek()) }, func() { ui.Text("Another application page") })
 		})
-	}, 760, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	}, 760, 900, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -66,13 +64,13 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return a
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		a := access(role, name)
 		if a.Offscreen {
 			t.Fatalf("native %q is outside the actual viewport: %+v", name, a.Bounds)
 		}
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	closeModal := func() {
@@ -80,13 +78,13 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		r.Key(0, ui.KeyEscape)
 		r.Frame()
 		r.Frame()
-		if p.draft().open {
+		if signalField(&p.draft().open).Peek() {
 			t.Fatal("native Escape failed to dismiss source modal")
 		}
 	}
 	choose := func(key string) {
 		t.Helper()
-		if p.drafts[p.recipe] != nil && p.drafts[p.recipe].open {
+		if p.drafts[signalField(&p.recipe).Peek()] != nil && signalField(&p.drafts[signalField(&p.recipe).Peek()].open).Peek() {
 			closeModal()
 		}
 		index := -1
@@ -100,7 +98,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 			t.Fatalf("unknown dialog recipe %q", key)
 		}
 		click(ui.RoleMenuButton, "Dialog configuration")
-		if native {
+		if native.Peek() {
 			if err := r.ChooseMenuItem(dialogCompositionRecipes[index].Label); err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +115,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		}
 		r.Frame()
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || p.popupError != "" {
 			t.Fatalf("selected recipe=%s wanted=%s error=%s", p.recipe, key, p.popupError)
 		}
 	}
@@ -143,7 +141,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		s.tester.Key(0, ui.KeyEnter)
 		r.Frame()
 		r.Frame()
-		if p.recipe != key || !s.didClose || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != key || !s.didClose || p.popupError != "" {
 			t.Fatal("styled source selector failed its real child selection")
 		}
 	}
@@ -152,7 +150,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		click(ui.RoleButton, label)
 		r.Frame()
 		a := access(ui.RoleDialog, title)
-		if !p.draft().open || a.Bounds.X < 15.5 || a.Bounds.Y < 15.5 {
+		if !signalField(&p.draft().open).Peek() || a.Bounds.X < 15.5 || a.Bounds.Y < 15.5 {
 			t.Fatalf("source native modal did not fit: %+v", a.Bounds)
 		}
 	}
@@ -163,7 +161,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		r.Type(text)
 		r.Frame()
 	}
-	if len(dialogCompositionRecipes) != 13 || p.recipe != "demo" {
+	if len(dialogCompositionRecipes) != 13 || signalField(&p.recipe).Peek() != "demo" {
 		t.Fatal("expected twelve source dialog recipes and the draft protection example")
 	}
 	open("Open Dialog", "Edit profile")
@@ -177,18 +175,18 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	replace("Username", "@native-profile")
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.draft().saves != 0 || !p.draft().open {
+	if p.draft().saves != 0 || !signalField(&p.draft().open).Peek() {
 		t.Fatal("source form acquired an invented Enter submit/dismiss handler")
 	}
 	click(ui.RoleButton, "Save changes")
-	if p.draft().saves != 1 || p.draft().saved["name"] != "Local source profile" || p.draft().saved["username"] != "@native-profile" || !p.draft().open {
+	if p.draft().saves != 1 || p.draft().saved["name"] != "Local source profile" || p.draft().saved["username"] != "@native-profile" || !signalField(&p.draft().open).Peek() {
 		t.Fatal("real source Save failed local snapshot or invented dialog-close behavior")
 	}
 	dialogCompositionSnapshot(t, r, "dialog-profile-light")
 	click(ui.RoleButton, "Cancel")
 	r.Frame()
 	r.Frame()
-	if p.draft().open || !access(ui.RoleButton, "Open Dialog").Focused {
+	if signalField(&p.draft().open).Peek() || !access(ui.RoleButton, "Open Dialog").Focused {
 		t.Fatal("Cancel did not close and return focus to its actual source opener")
 	}
 	// Every original source configuration is independently reachable by input.
@@ -205,7 +203,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("source shared link lost native read-only semantics")
 	}
 	replace("Link", "rejected edit")
-	if p.draft().link != "https://ui.shadcn.com/docs/installation" {
+	if signalField(&p.draft().link).Peek() != "https://ui.shadcn.com/docs/installation" {
 		t.Fatal("readonly share source accepted editing")
 	}
 	click(ui.RoleButton, "Close")
@@ -222,10 +220,10 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if _, ok := r.AccessByRole(ui.RoleButton, "Close"); ok {
 		t.Fatal("docs no-close example invented the Create-only footer")
 	}
-	r.ClickAt(3, 3)
+	r.ClickAt(ui.Point{X: 3, Y: 3})
 	r.Frame()
 	r.Frame()
-	if p.draft().open {
+	if signalField(&p.draft().open).Peek() {
 		t.Fatal("no-close source incorrectly disabled normal backdrop dismissal")
 	}
 	choose("create-no-close")
@@ -245,7 +243,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if scroll.Bounds.H > 451 || footer.Bounds.Y < scroll.Bounds.Y+scroll.Bounds.H {
 		t.Fatal("docs50vh scroll viewport or pinned footer was lost")
 	}
-	r.Scroll(scroll.Bounds.X+scroll.Bounds.W/2, scroll.Bounds.Y+scroll.Bounds.H/2, 0, 9000)
+	r.Scroll(ui.Point{X: scroll.Bounds.X + scroll.Bounds.W/2, Y: scroll.Bounds.Y + scroll.Bounds.H/2}, 0, 9000)
 	r.Frame()
 	if access(ui.RoleButton, "Close").Bounds.Y != footer.Bounds.Y || access(ui.RoleHeading, "Sticky Footer").Bounds.Y != heading.Bounds.Y {
 		t.Fatal("long source content scrolled the fixed header/footer")
@@ -259,7 +257,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if len(paragraphs) != 10 || paragraphs[9].Offscreen {
 		t.Fatal("source ten full paragraphs were truncated or unreachable")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	dialogCompositionSnapshot(t, r, "dialog-sticky-dark")
 	click(ui.RoleButton, "Close")
@@ -272,10 +270,10 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	}
 	closeModal()
 	choose("create-chat")
-	r.SetSize(1000, 1100)
+	r.Resize(1000, 1100)
 	r.Frame()
 	open("Chat Settings", "Chat Settings")
-	if p.draft().chatTheme != "system" || p.draft().accent != "default" || p.draft().spoken != "en" || p.draft().voice != "samantha" || len(dialogChatLanguages) != 18 || len(dialogChatVoices) != 8 {
+	if signalField(&p.draft().chatTheme).Peek() != "system" || signalField(&p.draft().accent).Peek() != "default" || signalField(&p.draft().spoken).Peek() != "en" || signalField(&p.draft().voice).Peek() != "samantha" || len(dialogChatLanguages) != 18 || len(dialogChatVoices) != 8 {
 		t.Fatal("source complete settings options/defaults were collapsed")
 	}
 	access(ui.RoleTabList, "Chat settings tabs")
@@ -286,7 +284,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		}
 		r.Frame()
 	}
-	if p.draft().chatTheme != "dark" || p.draft().accent != "purple" || p.draft().spoken != "ml" || p.draft().voice != "daniel" {
+	if signalField(&p.draft().chatTheme).Peek() != "dark" || signalField(&p.draft().accent).Peek() != "purple" || signalField(&p.draft().spoken).Peek() != "ml" || signalField(&p.draft().voice).Peek() != "daniel" {
 		t.Fatal("real chat settings selections did not share the controlled source model")
 	}
 	click(ui.RoleTab, "Notifications")
@@ -299,24 +297,24 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if len(pushes) != 2 || !pushes[0].Disabled || !pushes[0].Checked || pushes[1].Disabled || pushes[1].Checked {
 		t.Fatal("Responses disabled checked default and independent Tasks checkbox were lost")
 	}
-	r.ClickAt(pushes[1].Bounds.X+pushes[1].Bounds.W/2, pushes[1].Bounds.Y+pushes[1].Bounds.H/2)
+	r.ClickAt(ui.Point{X: pushes[1].Bounds.X + pushes[1].Bounds.W/2, Y: pushes[1].Bounds.Y + pushes[1].Bounds.H/2})
 	r.Frame()
 	click(ui.RoleCheckBox, "Email notifications")
-	if !p.draft().taskPush || !p.draft().taskEmail {
+	if !signalField(&p.draft().taskPush).Peek() || !signalField(&p.draft().taskEmail).Peek() {
 		t.Fatal("Tasks native checkbox states were not independently editable")
 	}
 	click(ui.RoleLink, "Manage tasks")
-	if p.action != "Local dialog action: Manage tasks" || len(r.OpenedURLs()) != 0 {
+	if p.action.Peek() != "Local dialog action: Manage tasks" || len(r.OpenedURLs()) != 0 {
 		t.Fatal("source hash link escaped local routing or failed its real intent")
 	}
 	click(ui.RoleTab, "Personalization")
 	replace("Nickname", "Broski Native")
 	replace("More about you", "I build native apps.\nKeep the source multiline draft.")
-	if !access(ui.RoleTextField, "More about you").Multiline || access(ui.RoleTextField, "More about you").Bounds.H < 120 || !p.draft().custom {
+	if !access(ui.RoleTextField, "More about you").Multiline || access(ui.RoleTextField, "More about you").Bounds.H < 120 || !signalField(&p.draft().custom).Peek() {
 		t.Fatal("source personalization textarea/customization default was lost")
 	}
 	click(ui.RoleSwitch, "Enable customizations")
-	if p.draft().custom {
+	if signalField(&p.draft().custom).Peek() {
 		t.Fatal("source customizations real switch failed")
 	}
 	customCaptions := 0
@@ -332,7 +330,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if !strings.Contains(info.Description, "Used to identify you in the chat.") {
 		t.Fatal("source rich tooltip failed the actual button description")
 	}
-	r.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	r.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	r.Frame()
 	r.Advance(time.Millisecond)
 	if len(b.surfaces) == 0 {
@@ -342,7 +340,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	if !tip.spec.IgnoreMouseEvents || !tip.tester.HasText("Used to identify you in the chat.") || !tip.tester.HasText("N") {
 		t.Fatal("source rich tooltip lost pointer transparency or original Kbd content")
 	}
-	r.Move(1, 1)
+	r.MoveTo(ui.Point{X: 1, Y: 1})
 	r.Frame()
 	r.Advance(time.Millisecond)
 	dialogCompositionSnapshot(t, r, "dialog-chat-personalization-dark")
@@ -350,10 +348,10 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	click(ui.RoleSwitch, "Multi-factor authentication")
 	click(ui.RoleButton, "Log Out")
 	click(ui.RoleButton, "Log Out All")
-	if !p.draft().twoFactor || p.action != "Local dialog action: Log Out All" || !p.draft().open {
+	if !signalField(&p.draft().twoFactor).Peek() || p.action.Peek() != "Local dialog action: Log Out All" || !signalField(&p.draft().open).Peek() {
 		t.Fatal("source security controls lost local intent or invented account/dismiss behavior")
 	}
-	r.SetSize(360, 780)
+	r.Resize(360, 780)
 	r.Frame()
 	if _, ok := r.AccessByRole(ui.RoleTabList, "Chat settings tabs"); ok {
 		t.Fatal("narrow chat settings retained the desktop tablist")
@@ -363,7 +361,7 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if p.draft().tab != "personalization" || p.draft().nickname != "Broski Native" || !strings.Contains(p.draft().about, "source multiline") {
+	if signalField(&p.draft().tab).Peek() != "personalization" || signalField(&p.draft().nickname).Peek() != "Broski Native" || !strings.Contains(signalField(&p.draft().about).Peek(), "source multiline") {
 		t.Fatal("responsive native section selection lost personalized drafts")
 	}
 	click(ui.RoleButton, "Close dialog")
@@ -394,11 +392,11 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	open("Edit draft", "Edit draft")
 	r.Type("Unsaved draft")
 	r.Key(0, ui.KeyEscape)
-	if !p.draft().open || !r.Focused("Draft") || !r.HasText("Save or discard your draft before closing.") {
+	if !signalField(&p.draft().open).Peek() || !r.Focused("Draft") || !r.HasText("Save or discard your draft before closing.") {
 		t.Fatal("the draft guard did not preserve the editor or show its status")
 	}
 	click(ui.RoleButton, "Save draft")
-	if p.draft().open || p.draft().saved["draft"] != "Unsaved draft" {
+	if signalField(&p.draft().open).Peek() || p.draft().saved["draft"] != "Unsaved draft" {
 		t.Fatal("explicit Save did not close and retain the local draft")
 	}
 	access(ui.RoleStatus, "Draft saved")
@@ -407,12 +405,12 @@ func TestDialogCompositionsSourceWorkflow(t *testing.T) {
 	}
 	open("Edit draft", "Edit draft")
 	closeModal()
-	visible = false
+	visible.Set(false)
 	r.Frame()
-	visible = true
+	visible.Set(true)
 	r.Frame()
-	native = false
-	r.SetSize(760, 900)
+	native.Set(false)
+	r.Resize(760, 900)
 	r.Frame()
 	chooseStyled("demo")
 	open("Open Dialog", "Edit profile")

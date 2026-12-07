@@ -4,12 +4,12 @@ import (
 	"math"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type tableRowIdentity struct{ section, row tableIdentity }
 type tableColumnRange struct{ start, end int }
-type tableRowBorderKey struct{}
 
 // An occupied column stores the first row after its spanning cell. A cell
 // starts at the next contiguous run so it never covers a cell above it.
@@ -43,31 +43,8 @@ func tableSpanCrossings(occupied []int, row int) []tableColumnRange {
 	return crossings
 }
 
-func (layout *tableLayout) keepSpanMeasurements(rows map[tableRowIdentity]bool, cells map[tableCellIdentity]bool) {
-	if len(cells) == 0 {
-		layout.rowHeights, layout.spanHeights = nil, nil
-		return
-	}
-	if layout.rowHeights == nil {
-		layout.rowHeights = make(map[tableRowIdentity]float32)
-		layout.spanHeights = make(map[tableCellIdentity]float32)
-	}
-	for key := range layout.rowHeights {
-		if !rows[key] {
-			delete(layout.rowHeights, key)
-		}
-	}
-	for key := range layout.spanHeights {
-		if !cells[key] {
-			delete(layout.spanHeights, key)
-		}
-	}
-}
-
 func (layout *tableLayout) spanRowOffsets(section tablePreparedSection) []float32 {
-	if !section.hasRowSpans {
-		return nil
-	}
+	_ = layout.revision.Get()
 	offsets := make([]float32, len(section.rows)+1)
 	for i, row := range section.rows {
 		offsets[i+1] = offsets[i] + layout.rowHeights[tableRowIdentity{section.key, row.key}]
@@ -75,59 +52,84 @@ func (layout *tableLayout) spanRowOffsets(section tablePreparedSection) []float3
 	return offsets
 }
 
-func (layout *tableLayout) placeSpanRow(c *ui.Context, element ui.Element, section tablePreparedSection, row tablePreparedRow, i int, offsets []float32) {
-	key := tableRowIdentity{section.key, row.key}
-	services := c.Services()
-	update := func(height float32) {
+func (layout *tableLayout) placeSpanRow(element ui.Element, section *ui.Store[tablePreparedSection], row *ui.Store[tablePreparedRow]) {
+	key := tableRowIdentity{section.Peek().key, row.Peek().key}
+	size := element.Size()
+	ui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) {
 		if tableFinite(height) && math.Abs(float64(layout.rowHeights[key]-height)) > .1 {
 			layout.rowHeights[key] = height
-			services.Invalidate()
+			layout.update()
 		}
-	}
-	update(element.LayoutBounds().H)
-	element.Draw(func(_ *ui.Painter, bounds ui.Rect) { update(bounds.H) })
-	minimum := float32(0)
-	for _, cell := range row.cells {
-		if cell.rowSpan > 1 {
-			// Following rows keep their natural height. The originating row
-			// supplies any space the real spanning cell still needs.
-			following := offsets[i+cell.rowSpan] - offsets[i+1]
-			minimum = max(minimum, layout.spanHeights[cell.key]-following)
-			element.ZIndex(1)
+	})
+	element.Style(s.MinHeight(func() float32 {
+		section, row := section.Get(), row.Get()
+		if !section.hasRowSpans {
+			return 0
 		}
-	}
-	if minimum > 0 {
-		element.MinHeight(minimum)
-	}
+		offsets := layout.spanRowOffsets(section)
+		minimum := float32(0)
+		for _, cell := range row.cells {
+			at := row.sectionIndex
+			if cell.rowSpan > 1 && at+cell.rowSpan < len(offsets) {
+				following := offsets[at+cell.rowSpan] - offsets[at+1]
+				minimum = max(minimum, layout.spanHeights[cell.key]-following)
+			}
+		}
+		return minimum
+	}), s.ZIndex(func() int {
+		if slices.ContainsFunc(row.Get().cells, func(cell tablePreparedCell) bool { return cell.rowSpan > 1 }) {
+			return 1
+		}
+		return 0
+	}))
+	ui.OnCleanup(func() { delete(layout.rowHeights, key) })
 }
 
-func (layout *tableLayout) measureSpanHeight(services ui.Services, key tableCellIdentity, height float32) {
+func (layout *tableLayout) measureSpanHeight(key tableCellIdentity, height float32) {
 	if tableFinite(height) && math.Abs(float64(layout.spanHeights[key]-height)) > .1 {
 		layout.spanHeights[key] = height
-		services.Invalidate()
+		layout.update()
 	}
 }
 
-func tableSpanningRowBorder(c *ui.Context, border ui.Color, offsets []float32, crossings []tableColumnRange) {
-	rtl := c.Direction() == ui.RightToLeft
-	ui.Box(c.Key(tableRowBorderKey{})).Absolute().Start(0).End(0).Bottom(0).Height(1).
-		Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true).Draw(func(painter *ui.Painter, bounds ui.Rect) {
-		paint := func(start, end float32) {
-			end = min(end, bounds.W)
-			if end <= start {
-				return
-			}
-			x := bounds.X + start
-			if rtl {
-				x = bounds.X + bounds.W - end
-			}
-			painter.Fill(ui.Rect{X: x, Y: bounds.Y, W: end - start, H: bounds.H}, border, 0)
+func tableSpanningRowBorder(border func() s.Color, offsets func() []float32, crossings func() []tableColumnRange) {
+	type segment struct {
+		first, last int
+	}
+	segments := func() []segment {
+		end := len(offsets()) - 1
+		if end < 1 {
+			return nil
 		}
-		start := float32(0)
-		for _, span := range crossings {
-			paint(start, offsets[span.start])
-			start = offsets[span.end]
+		var result []segment
+		start := 0
+		for _, span := range crossings() {
+			if span.end > end {
+				break
+			}
+			if span.start > start {
+				result = append(result, segment{start, span.start})
+			}
+			start = span.end
 		}
-		paint(start, bounds.W)
+		if start < end {
+			result = append(result, segment{start, end})
+		}
+		return result
+	}
+	ui.For(segments, func(item segment) segment { return item }, func(item segment) {
+		ui.Box().Style(s.Position(s.Absolute), s.InsetStart(func() float32 {
+			columns := offsets()
+			if item.first < len(columns) {
+				return columns[item.first]
+			}
+			return 0
+		}), s.Bottom(0), s.Height(1), s.Width(func() float32 {
+			columns := offsets()
+			if item.last < len(columns) {
+				return columns[item.last] - columns[item.first]
+			}
+			return 0
+		}), s.Background(border)).Role(ui.RoleNone).AccessHidden(true).IgnoreInput(true)
 	})
 }

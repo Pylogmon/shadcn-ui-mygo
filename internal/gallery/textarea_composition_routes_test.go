@@ -19,29 +19,29 @@ func TestCreatorTextareaCompositionSearchEditAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
-	oldBio := s.Bio
+	oldBio := signalField(&s.Bio).Peek()
 	navigate("Textarea", "controls")
 	a := revealCompositionControl(t, r, "Forms & controls", "Textarea compositions", ui.RoleTextField, "Type your message here.")
 	if !a.Multiline || a.Value != "" {
 		t.Fatal("the source textarea lost its empty native multiline editor")
 	}
-	r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	r.Type("First source line")
 	r.Key(0, ui.KeyEnter)
 	r.Type("Second source line")
 	r.Frame()
 	const draft = "First source line\nSecond source line"
-	if *s.textareaCompositions.drafts["demo"] != draft || s.textareaCompositions.changes["demo"] == 0 || s.textareaCompositions.sends != 0 {
+	if s.textareaCompositions.drafts["demo"].Peek() != draft || s.textareaCompositions.changes["demo"] == 0 || s.textareaCompositions.sends != 0 {
 		t.Fatal("the source textarea failed native multiline editing or invented a submit")
 	}
 	navigate("Badge", "content")
 	navigate("Textarea", "controls")
 	a = revealCompositionControl(t, r, "Forms & controls", "Textarea compositions", ui.RoleTextField, "Type your message here.")
-	if s.textareaCompositions.recipe != "demo" || *s.textareaCompositions.drafts["demo"] != draft || a.Value != draft || !a.Multiline || s.Bio != oldBio {
+	if signalField(&s.textareaCompositions.recipe).Peek() != "demo" || s.textareaCompositions.drafts["demo"].Peek() != draft || a.Value != draft || !a.Multiline || signalField(&s.Bio).Peek() != oldBio {
 		t.Fatal("Textarea page return lost the independent native draft or changed the original Bio")
 	}
 }

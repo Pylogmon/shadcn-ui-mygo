@@ -2,11 +2,11 @@ package navigation
 
 import (
 	"errors"
-	"fmt"
 	"math"
-	"strings"
+	"slices"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -54,72 +54,83 @@ func (e *NavigationMenuOpenChange) Canceled() bool { return e.canceled }
 
 type NavigationMenuProps struct {
 	Items            []NavigationMenuItem
+	ItemsSource      func() []NavigationMenuItem
 	Label            string
 	Width, MaxHeight float32
 	Gap              int
 	// OpenKey is application-owned. An empty string closes the panel. With
 	// nil OpenKey, DefaultOpenKey seeds the component's local state once.
 	// The selected route passed to NavigationMenuWith is separate.
-	OpenKey        *string
+	OpenKey        *ui.Signal[string]
 	DefaultOpenKey string
 	// OnOpenChange reports interaction requests. In controlled mode assign
 	// the requested key to OpenKey in this callback to accept it immediately.
 	OnOpenChange func(key string, event *NavigationMenuOpenChange)
 	// Vertical stacks triggers and uses Up and Down for their focus order.
 	// Styled menus open toward logical inline end by default in this mode.
-	Vertical bool
+	Vertical       bool
+	VerticalSource func() bool
+	DisabledSource func() bool
 	// Side and Align place the independent panel relative to its active
 	// trigger. Align defaults to start; Side defaults to bottom horizontally
 	// and logical inline end vertically.
-	Side  desktop.PopupSide
-	Align desktop.PopupAlign
+	Side       desktop.PopupSide
+	SideSource func() desktop.PopupSide
+	Align      desktop.PopupAlign
 	// AlignOffset shifts along the alignment axis. SideOffset overrides
 	// Gap and accepts zero to join the edges or a negative overlap.
 	AlignOffset           float32
+	AlignOffsetSource     func() float32
 	SideOffset            *int
 	OpenDelay, CloseDelay time.Duration
 	// Duration defaults to the upstream 350ms viewport/content transition.
 	// Negative durations and reduced motion apply changes immediately.
 	Duration time.Duration
 	// NoLoop stops trigger focus at the first and last enabled triggers.
-	NoLoop   bool
-	Revision uint64
-	OnSelect func(string)
+	NoLoop         bool
+	NoLoopSource   func() bool
+	Revision       uint64
+	RevisionSource func() uint64
+	OnSelect       func(string)
 	// URL optionally maps activated link keys to destinations. Relative URLs
 	// use the parent window's Router when available, even for Flyout links.
-	URL func(key string) string
+	URL    func(key string) string
+	Router *ui.Router
+	// OnError reports popup creation failures after the menu has mounted.
+	OnError func(error)
 	// OnTab optionally focuses a neighboring real parent control when Tab
 	// crosses a panel boundary. Without it, focus returns to the trigger.
 	// Custom content retains native Tab traversal among its own controls.
 	OnTab func(backward bool)
 }
 
-type navigationPanelState struct {
-	active                                                                  string
-	open, keyboard, enter, enterLast, changed, focusWindow, keyboardPending bool
-	suppressed, hoverCandidate                                              string
-	observedSide                                                            desktop.PopupSide
-	enteredAt, leftAt                                                       time.Time
-	hoverClickUntil                                                         time.Time
-	protectedClick                                                          string
-	childHover, childFocus                                                  bool
-	handles                                                                 map[string]*ui.Handle
-	heights                                                                 map[string]float32
-	mounted                                                                 map[string]bool
-	bounds                                                                  map[string]ui.Rect
-	revision                                                                uint64
-	options, selected                                                       string
-	direction                                                               int
-	parent                                                                  ui.Services
-	tabbed, tabBack                                                         bool
-	pointerMoved, pointerLocked, pointerTouch                               bool
-	pointerHover                                                            string
-	selectLink                                                              func(string)
-	disabled                                                                bool
-	initialized, popupOpen, programmatic                                    bool
-	hoverAttempted, leaveAttempted, focusOut                                bool
-	failedKey                                                               string
-	failedHost                                                              *desktop.Host
+func (p NavigationMenuProps) loop() bool {
+	if p.NoLoopSource != nil {
+		return !p.NoLoopSource()
+	}
+	return !p.NoLoop
+}
+
+func (p NavigationMenuProps) vertical() bool {
+	if p.VerticalSource != nil {
+		return p.VerticalSource()
+	}
+	return p.Vertical
+}
+
+func (p NavigationMenuProps) disabled() bool {
+	return p.DisabledSource != nil && p.DisabledSource()
+}
+
+func (p NavigationMenuProps) side() desktop.PopupSide {
+	side := p.Side
+	if p.SideSource != nil {
+		side = p.SideSource()
+	}
+	if p.vertical() && side == "" {
+		return desktop.PopupInlineEnd
+	}
+	return side
 }
 
 type navigationIndicatorKey struct{ key string }
@@ -155,7 +166,7 @@ func navigationTriggerKeys(vertical bool, direction ui.Direction) (back, forward
 func navigationTriggerLayout(root ui.Element, vertical bool) ui.Element {
 	orientation := ui.Horizontal
 	if vertical {
-		root.Column().AlignItems(ui.Stretch)
+		root.Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Align(mygostyle.Stretch))
 		orientation = ui.Vertical
 	}
 	return root.Orientation(orientation).FocusGroup(orientation)
@@ -182,518 +193,876 @@ func navigationRoute(items []NavItem, route string) bool {
 	}
 	return false
 }
-func navigationOptions(p NavigationMenuProps) string {
-	var b strings.Builder
-	var links func([]NavItem)
-	links = func(items []NavItem) {
-		for _, it := range items {
-			fmt.Fprintf(&b, "%q/%q/%q/%q/%t/%t/%p;", it.Key, it.Label, it.Description, it.Group, it.Disabled, it.KeepOpen, it.Icon)
-			links(it.Children)
-		}
-	}
-	for _, it := range p.Items {
-		fmt.Fprintf(&b, "%q/%q/%q/%t/%p/%v/%v/%d;", it.Key, it.Label, it.Description, it.Disabled, it.Icon, it.Width, it.Height, it.Columns)
-		fmt.Fprintf(&b, "%t/%p;", it.Content != nil, it.Content)
-		links(it.Links)
-	}
-	fmt.Fprintf(&b, "vertical:%t;revision:%d", p.Vertical, p.Revision)
-	return b.String()
-}
-func (s *navigationPanelState) close(suppress, restore bool) {
-	if suppress {
-		s.suppressed = s.active
-	}
-	if restore {
-		if h := s.handles[s.active]; h != nil {
-			h.Focus()
-		}
-	}
-	s.open, s.keyboard, s.enter, s.focusWindow, s.keyboardPending = false, false, false, false, false
-	s.childHover, s.childFocus = false, false
-	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
-	s.hoverClickUntil = time.Time{}
-	s.observedSide = ""
-	s.parent.Invalidate()
+
+type navigationPanelState struct {
+	parent                                                                 *ui.Context
+	host                                                                   *desktop.Host
+	key                                                                    string
+	props                                                                  NavigationMenuProps
+	open                                                                   *ui.Signal[bool]
+	active                                                                 *ui.Signal[string]
+	selected                                                               *ui.Signal[string]
+	visited                                                                *ui.Set[string]
+	observedSide                                                           *ui.Signal[desktop.PopupSide]
+	focusRequest                                                           *ui.Signal[uint64]
+	items                                                                  *ui.Memo[[]NavigationMenuItem]
+	measurements                                                           *ui.Signal[uint64]
+	focusRequested                                                         bool
+	contacts                                                               map[uint64]bool
+	previousActive                                                         string
+	handles                                                                map[string]ui.Element
+	heights                                                                map[string]float32
+	cancelHover                                                            func()
+	cancelClose                                                            func()
+	hover, suppressed                                                      string
+	hoverClickUntil                                                        time.Time
+	touch, pointerLock                                                     bool
+	childHover, childFocus, focusWindow, keyboard, enterLast, programmatic bool
+	focusOut                                                               bool
 }
 
-func (s *navigationPanelState) allowOpenChange(p NavigationMenuProps, key string, reason NavigationMenuOpenReason) bool {
-	if s.open && key == s.active {
+func (s *navigationPanelState) current(key string) bool {
+	return !s.props.disabled() && s.open.Peek() && s.active.Peek() == key && (s.props.OpenKey == nil || s.props.OpenKey.Peek() == key)
+}
+
+func (s *navigationPanelState) allow(key string, reason NavigationMenuOpenReason) bool {
+	if s.current(key) {
 		return true
 	}
-	if p.OnOpenChange == nil {
-		return p.OpenKey == nil || *p.OpenKey == key
-	}
 	change := &NavigationMenuOpenChange{Reason: reason}
-	p.OnOpenChange(key, change)
-	s.parent.Invalidate()
-	return !change.Canceled() && (p.OpenKey == nil || *p.OpenKey == key)
+	if s.props.OnOpenChange != nil {
+		s.props.OnOpenChange(key, change)
+	}
+	return !change.Canceled() && (s.props.OpenKey == nil || s.props.OpenKey.Peek() == key)
 }
 
-func (s *navigationPanelState) requestOpen(p NavigationMenuProps, index int, reason NavigationMenuOpenReason, keyboard, last bool) bool {
-	if s.disabled || !navigationAvailable(p.Items, index) ||
-		!s.allowOpenChange(p, p.Items[index].Key, reason) {
+func (s *navigationPanelState) activate(key string, keyboard, last, programmatic bool) {
+	s.stopClose()
+	s.stopHover()
+	if s.open.Peek() && s.active.Peek() != key {
+		s.previousActive = s.active.Peek()
+	} else if !s.open.Peek() {
+		s.previousActive = ""
+	}
+	s.active.Set(key)
+	s.visited.Add(key)
+	s.open.Set(true)
+	s.programmatic, s.keyboard = programmatic, keyboard
+	s.enterLast, s.focusWindow, s.focusRequested = last, keyboard, false
+	s.hoverClickUntil = time.Time{}
+	if keyboard {
+		s.pointerLock = true
+		s.focusRequest.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (s *navigationPanelState) request(index int, reason NavigationMenuOpenReason, keyboard, last bool) bool {
+	p, items := s.props, s.items.Get()
+	if p.disabled() || !navigationAvailable(items, index) || s.parent.WindowHidden().Peek() ||
+		!s.allow(items[index].Key, reason) {
 		return false
 	}
-	s.enterLast = last
-	s.activate(p.Items, index, keyboard)
-	s.programmatic = false
-	s.parent.Invalidate()
+	if s.host == nil {
+		if p.OnError != nil {
+			p.OnError(errors.New("navigation: opening NavigationMenuWith requires a parent-bound Host"))
+		}
+		return false
+	}
+	s.suppressed = ""
+	s.activate(items[index].Key, keyboard, last, false)
 	return true
 }
 
-func (s *navigationPanelState) requestClose(p NavigationMenuProps, reason NavigationMenuOpenReason, suppress, restore bool) bool {
-	if !s.open {
-		return false
+func (s *navigationPanelState) close(suppress, restore bool) {
+	key := s.active.Peek()
+	if suppress {
+		s.suppressed = key
 	}
-	if p.OpenKey != nil && *p.OpenKey != s.active {
-		s.parent.Invalidate()
-		return false
+	s.stopClose()
+	s.stopHover()
+	s.open.Set(false)
+	s.keyboard, s.focusWindow, s.childHover, s.childFocus = false, false, false, false
+	s.observedSide.Set("")
+	if restore {
+		s.handles[key].Focus()
 	}
-	if !s.allowOpenChange(p, "", reason) {
+}
+
+func (s *navigationPanelState) dismiss(reason NavigationMenuOpenReason, suppress, restore bool) bool {
+	if !s.current(s.active.Peek()) || !s.allow("", reason) {
 		return false
 	}
 	s.close(suppress, restore)
 	return true
 }
 
-func (s *navigationPanelState) syncOpen(p NavigationMenuProps, host *desktop.Host) {
-	if s.open && (s.disabled || !navigationAvailable(p.Items, navigationKey(p.Items, s.active))) {
+func (s *navigationPanelState) stopClose() {
+	if s.cancelClose != nil {
+		s.cancelClose()
+		s.cancelClose = nil
+	}
+}
+
+func (s *navigationPanelState) stopHover() {
+	if s.cancelHover != nil {
+		s.cancelHover()
+		s.cancelHover = nil
+	}
+}
+
+func (s *navigationPanelState) hoverTrigger(index int, inside bool) {
+	if index < 0 || index >= len(s.items.Get()) {
+		return
+	}
+	key := s.items.Get()[index].Key
+	if !inside {
+		if s.hover == key {
+			s.hover = ""
+			s.stopHover()
+		}
+		if s.suppressed == key {
+			s.suppressed = ""
+		}
+		s.queueClose()
+		return
+	}
+	if s.hover == key {
+		return
+	}
+	s.stopHover()
+	s.hover = key
+	if s.touch || s.pointerLock || key == s.suppressed || !navigationAvailable(s.items.Get(), index) {
+		s.queueClose()
+		return
+	}
+	s.stopClose()
+	if s.current(key) {
+		return
+	}
+	delay := s.props.OpenDelay
+	if delay == 0 {
+		delay = 200 * time.Millisecond
+	}
+	open := func() {
+		s.cancelHover = nil
+		if s.hover == key && !s.touch && !s.pointerLock && s.request(navigationKey(s.items.Get(), key), NavigationMenuTriggerHover, false, false) {
+			s.hoverClickUntil = s.parent.Now().Add(navigationHoverClickGrace)
+		}
+	}
+	if delay < 0 || s.open.Peek() {
+		open()
+	} else {
+		s.cancelHover = s.parent.After(delay, open)
+	}
+}
+
+func (s *navigationPanelState) queueClose() {
+	key := s.active.Peek()
+	if !s.open.Peek() || s.programmatic || s.touch || s.childHover || s.childFocus || s.focusWindow ||
+		navigationAvailable(s.items.Get(), navigationKey(s.items.Get(), s.hover)) ||
+		s.keyboard && s.handles[key].Focused() {
+		s.stopClose()
+		return
+	}
+	if s.cancelClose != nil {
+		return
+	}
+	delay := s.props.CloseDelay
+	if delay == 0 {
+		delay = 300 * time.Millisecond
+	}
+	close := func() {
+		s.cancelClose = nil
+		s.dismiss(NavigationMenuTriggerHover, false, false)
+	}
+	s.cancelClose = s.parent.After(max(0, delay), close)
+}
+
+func (s *navigationPanelState) touchPointer() {
+	s.touch = true
+	s.stopHover()
+	s.stopClose()
+}
+
+func (s *navigationPanelState) handleContact(event ui.Touch) {
+	switch event.Phase {
+	case ui.TouchBegan:
+		if s.contacts == nil {
+			s.contacts = make(map[uint64]bool)
+		}
+		s.contacts[event.ID] = true
+		s.touchPointer()
+	case ui.TouchEnded, ui.TouchCanceled:
+		delete(s.contacts, event.ID)
+	}
+}
+
+func (s *navigationPanelState) syncWindow(active, hidden bool) {
+	if !s.open.Peek() {
+		return
+	}
+	appActive, appKnown := s.host.ApplicationState()
+	if hidden || appKnown && !appActive {
 		s.close(false, false)
-	}
-	if s.disabled || s.initialized && p.OpenKey == nil {
 		return
 	}
-	wanted := p.DefaultOpenKey
-	if p.OpenKey != nil {
-		wanted = *p.OpenKey
+	if s.focusWindow && !s.focusRequested {
+		s.focusRequested = s.host.Focus(s.key)
 	}
-	s.initialized = true
-	if s.failedKey != "" && wanted == s.failedKey && host == s.failedHost {
-		return
+	focus, known := s.host.FocusState(s.key)
+	if focus || !known && s.focusRequested {
+		s.focusWindow = false
 	}
-	s.failedKey, s.failedHost = "", nil
-	index := navigationKey(p.Items, wanted)
-	if !navigationAvailable(p.Items, index) {
-		if s.open {
-			s.close(true, s.childFocus || s.keyboardPending)
-		}
-	} else if !s.open || wanted != s.active {
-		s.enterLast = false
-		s.activate(p.Items, index, s.open && (s.childFocus || s.keyboardPending))
-		s.programmatic = true
+	inactive := !active && !s.childFocus && !focus && !s.focusWindow && !(appKnown && appActive && s.keyboard && !known)
+	if inactive && !s.focusOut {
+		s.focusOut = true
+		s.dismiss(NavigationMenuFocusOut, false, false)
+	} else if !inactive {
+		s.focusOut = false
 	}
 }
 
-func (s *navigationPanelState) activate(items []NavigationMenuItem, index int, keyboard bool) {
-	if s.active != items[index].Key {
-		previous := navigationKey(items, s.active)
-		s.direction = 1
-		if previous > index {
-			s.direction = -1
+// NavigationMenuWith renders route links in a native Flyout. Panels already
+// visited during this opening stay mounted while the active panel changes.
+func NavigationMenuWith(host *desktop.Host, key string, selected *ui.Signal[string], p NavigationMenuProps) (ui.Element, error) {
+	c := ui.Current()
+	if c == nil || key == "" || selected == nil {
+		return ui.Element{}, errors.New("navigation: NavigationMenuWith needs a live context, stable key and route signal")
+	}
+	if host == nil {
+		host = desktop.HostOf()
+	}
+	tokens := theme.TokensReader()
+	appearance := func() navigationMenuStyle { return navigationMenuStyleOf(tokens().Style) }
+	items := ui.NewMemoFunc(func() []NavigationMenuItem {
+		if p.ItemsSource != nil {
+			return slices.Clone(p.ItemsSource())
 		}
-		s.active = items[index].Key
-		s.revision++
-	}
-	s.open, s.keyboard = true, keyboard
-	s.mounted[items[index].Key] = true
-	s.enteredAt, s.leftAt = time.Time{}, time.Time{}
-	s.hoverClickUntil = time.Time{}
-	s.leaveAttempted = false
-	if keyboard {
-		s.enter = true
-		s.focusWindow = true
-		s.keyboardPending = true
-		s.pointerLocked = true
-	}
-}
+		return slices.Clone(p.Items)
+	}, nil)
 
-// NavigationMenuWith renders shadcn route links and content in a native Flyout
-// which may extend beyond the parent. Host lifecycle brackets belong to the
-// parent view. selected is a caller-owned route, updated once by a chosen link;
-// Changed is reported by the returned root on the next parent frame.
-func NavigationMenuWith(c *ui.Context, host *desktop.Host, key string, selected *string, p NavigationMenuProps) (ui.Element, error) {
-	if c == nil || !c.Valid() || key == "" || selected == nil {
-		return ui.Element{}, errors.New("navigation: NavigationMenuWith needs a live context, stable key and route pointer")
-	}
-	t := theme.TokensOf(c)
-	style := navigationMenuStyleOf(t.Style)
 	label := p.Label
 	if label == "" {
 		label = "Main navigation"
 	}
-	root := navigationTriggerLayout(ui.Row(c.Key("navigation-menu:"+key)).AlignItems(ui.Center).Role(ui.RoleNavigation).Label(label), p.Vertical)
-	s := ui.Local(root, "panels", func() navigationPanelState {
-		return navigationPanelState{handles: map[string]*ui.Handle{}, heights: map[string]float32{}, bounds: map[string]ui.Rect{}, mounted: map[string]bool{}}
-	})
-	s.parent = c.Services()
-	appActive, appKnown := false, false
-	if host != nil {
-		appActive, appKnown = host.ApplicationState()
-	}
-	suspended := c.WindowHidden() || appKnown && !appActive
-	s.disabled = root.IsDisabled() || suspended
-	router, parent := c.Router(), s.parent
-	s.selectLink = func(route string) {
-		if *selected != route {
-			*selected = route
-			s.changed = true
-			s.parent.Invalidate()
-		}
-		if p.URL != nil {
-			navigateURL(router, parent, p.URL(route))
-		}
-		if p.OnSelect != nil {
-			p.OnSelect(route)
-		}
-	}
-	root.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputPointerMove {
-			s.pointerMoved = true
-		} else if ev.Kind == ui.InputKeyDown {
-			s.pointerLocked = true
-			if ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace {
-				s.protectedClick = ""
+	root := navigationTriggerLayout(ui.Row().Key("navigation-menu:"+key).Style(mygostyle.Align(mygostyle.Center)).Role(ui.RoleNavigation).Label(label), p.vertical()).Disabled(p.disabled)
+	if p.VerticalSource != nil {
+		ui.Watch(p.vertical, func(vertical, _ bool) {
+			axis, align, orientation := mygostyle.Horizontal, mygostyle.Center, ui.Horizontal
+			if vertical {
+				axis, align, orientation = mygostyle.Vertical, mygostyle.Stretch, ui.Vertical
 			}
-		}
-	})
-	// MyGo supplies pointer device metadata to handlers. Leave events to the
-	// native triggers so press cancellation and click delivery stay intact.
-	root.HandleInput(s.observePointerDevice)
-	// Scroll views can defer the native pointer press. A touch contact
-	// stops mouse hover immediately, even if the pointer never moved.
-	if len(root.Touches()) > 0 {
-		s.pointerTouch = true
+			root.Style(mygostyle.Direction(axis), mygostyle.Align(align)).Orientation(orientation).FocusGroup(orientation)
+		})
 	}
-	if s.changed {
-		root.SetChanged()
-		s.changed = false
+	if err := validateNavigationItems(items.Get()); err != nil {
+		return root, err
 	}
-	options := navigationOptions(p)
-	if options != s.options || *selected != s.selected {
-		s.options, s.selected = options, *selected
-		s.revision++
+	if !navigationFinite(p.Width, p.MaxHeight, p.AlignOffset) {
+		return root, errors.New("navigation: viewport sizes must be finite")
 	}
-	seen := map[string]bool{}
-	for _, it := range p.Items {
-		if it.Key == "" || seen[it.Key] {
-			return root, errors.New("navigation: panel items need unique nonempty keys")
-		}
-		seen[it.Key] = true
-		if _, ok := s.handles[it.Key]; !ok {
-			s.handles[it.Key] = &ui.Handle{}
-		}
-		if math.IsNaN(float64(it.Width)) || math.IsInf(float64(it.Width), 0) || math.IsNaN(float64(it.Height)) || math.IsInf(float64(it.Height), 0) {
-			return root, errors.New("navigation: panel sizes must be finite")
-		}
-	}
-	for k := range s.handles {
-		if !seen[k] {
-			delete(s.handles, k)
-			delete(s.heights, k)
-			delete(s.bounds, k)
-			delete(s.mounted, k)
-		}
-	}
-	s.syncOpen(p, host)
-	choose := func(route string, keepOpen bool) {
-		if route == "" || s.disabled {
-			return
-		}
-		s.selectLink(route)
-		if !keepOpen {
-			s.requestClose(p, NavigationMenuLinkPress, true, s.keyboard || s.childFocus)
-		}
-	}
-	var triggers []ui.Element
-	hover := -1
-	focus := -1
-	openKey := false
-	back, forth := navigationTriggerKeys(p.Vertical, c.Direction())
-	openFirst, openLast := ui.KeyDown, ui.KeyUp
-	side := p.Side
-	caretAngle := float32(0)
-	if p.Vertical {
-		_, openFirst = navigationTriggerKeys(false, c.Direction())
-		openLast = ui.KeyUnknown
-		caretAngle = -90
-		if c.Direction() == ui.RightToLeft {
-			caretAngle = 90
-		}
-		if side == "" {
-			side = desktop.PopupInlineEnd
-		}
-	}
-	root.Children(func() {
-		for i, it := range p.Items {
-			hasPanel := navigationHasPanel(it)
-			trigger := motion.ApplyTransition(c, ui.ButtonBase(c.Key(it.Key)).Bind(s.handles[it.Key]).Label(it.Label).Description(it.Description).Disabled(it.Disabled).DimDisabled(false).
-				AlignItems(ui.Center).Cursor(ui.CursorPointer))
-			style.applyTrigger(c, trigger, hasPanel)
-			trigger.Draw(func(_ *ui.Painter, bounds ui.Rect) {
-				if s.bounds[it.Key] != bounds {
-					s.bounds[it.Key] = bounds
-					s.parent.Invalidate()
-				}
-			})
-			triggers = append(triggers, trigger)
-			if hasPanel {
-				trigger.HasPopup(ui.PopupDialog).Expanded(s.open && s.active == it.Key)
-				trigger.HandleInput(func(ev ui.InputEvent) bool {
-					s.observePointerDevice(ev)
-					if ev.Kind == ui.InputPointerUp && ev.Button == 0 && !ev.Canceled && ev.Pointer == ui.PointerMouse &&
-						s.open && s.active == it.Key && ev.Time.Before(s.hoverClickUntil) {
-						s.protectedClick = it.Key
-					}
-					// The native button still decides if this release is a click.
-					return false
-				})
-				if navigationRoute(it.Links, *selected) {
-					trigger.Current(ui.CurrentPage)
-				}
-			} else {
-				trigger.Role(ui.RoleLink).Current(ui.CurrentNone)
-				if it.Key == *selected {
-					trigger.Current(ui.CurrentPage).Background(t.Muted.Alpha(.5))
-				}
-			}
-			if trigger.IsDisabled() {
-				trigger.Opacity(.5)
-			}
-			if trigger.Hovered() && !trigger.IsDisabled() {
-				hover = i
-			}
-			if (trigger.Hovered() || trigger.Focused()) && !trigger.IsDisabled() {
-				trigger.Background(t.Muted)
-			}
-			switch {
-			case trigger.Shortcut(0, back):
-				focus = navigationNext(p.Items, i, -1, !p.NoLoop)
-			case trigger.Shortcut(0, forth):
-				focus = navigationNext(p.Items, i, 1, !p.NoLoop)
-			case trigger.Shortcut(0, ui.KeyHome):
-				focus = navigationNext(p.Items, -1, 1, false)
-			case trigger.Shortcut(0, ui.KeyEnd):
-				focus = navigationNext(p.Items, len(p.Items), -1, false)
-			case hasPanel:
-				last := openLast != ui.KeyUnknown && trigger.Shortcut(0, openLast)
-				if trigger.Shortcut(0, openFirst) || last {
-					if s.requestOpen(p, i, NavigationMenuListNavigation, true, last) {
-						s.suppressed = ""
-					}
-					openKey = true
-				}
-			}
-			if trigger.Clicked() && !trigger.IsDisabled() {
-				if hasPanel {
-					openKey = true
-					if s.open && s.active == it.Key {
-						if s.protectedClick != it.Key {
-							s.requestClose(p, NavigationMenuTriggerPress, true, false)
-						}
-					} else if s.requestOpen(p, i, NavigationMenuTriggerPress, true, false) {
-						s.suppressed = ""
-					}
-				} else {
-					choose(it.Key, false)
-				}
-			}
-			trigger.Children(func() {
-				if it.Icon != nil {
-					ui.Icon(c, it.Icon).Size(style.icon, style.icon)
-				}
-				ui.Text(c, it.Label).SingleLine()
-				if hasPanel {
-					angle := caretAngle
-					if s.open && s.active == it.Key {
-						angle += 180
-					}
-					ui.Icon(c, outlined.KeyboardArrowDown()).Size(12, 12).Translate(0, 1).AccessHidden(true).
-						Rotate(navigationAnimate(trigger, "caret", angle, navigationDuration(c, p)))
-				}
-				if s.open && s.active == it.Key {
-					transition := ui.ElementTransition{Duration: navigationDuration(c, p), Match: navigationIndicatorKey{key}, Ease: motion.EaseOut, Colors: true}
-					marker := ui.Box(c).Absolute().Size(8, 8).Rotate(45).Background(t.Border).
-						Radius(t.Radius*style.indicatorRadius, 0, 0, 0).IgnoreInput(true).AccessHidden(true).Transition(transition)
-					markerSide := s.observedSide
-					if markerSide == "" {
-						markerSide = side
-					}
-					positionNavigationIndicator(marker, markerSide, c.Direction())
-					if !trigger.Hovered() && !trigger.Focused() {
-						trigger.Background(t.Muted.Alpha(.5))
-					}
-				}
-			})
-		}
-	})
-	s.protectedClick = ""
-	if focus >= 0 && focus < len(triggers) {
-		triggers[focus].Focus()
-		if s.open {
-			if navigationHasPanel(p.Items[focus]) {
-				s.requestOpen(p, focus, NavigationMenuListNavigation, true, false)
-			} else {
-				s.requestClose(p, NavigationMenuListNavigation, false, false)
-			}
-			openKey = true
-		}
-	}
-	active := navigationKey(p.Items, s.active)
-	hoverKey := ""
-	if hover >= 0 {
-		hoverKey = p.Items[hover].Key
-	}
-	if s.pointerMoved || hoverKey != s.pointerHover {
-		s.pointerLocked = false
-	}
-	allowHover := !s.pointerLocked && !s.pointerTouch
-	s.pointerMoved, s.pointerHover = false, hoverKey
-	if s.open && root.Shortcut(0, ui.KeyEscape) {
-		s.requestClose(p, NavigationMenuEscapeKey, true, s.keyboard || s.childFocus)
-		openKey = true
-	}
-	if s.suppressed != "" && (hover < 0 || p.Items[hover].Key != s.suppressed) {
-		s.suppressed = ""
-	}
-	transferred := s.keyboardPending && appKnown && appActive
-	inactive := !c.WindowActive() && !s.childFocus && !transferred
-	if inactive {
-		if s.open && !s.focusOut {
-			s.focusOut = true
-			s.requestClose(p, NavigationMenuFocusOut, false, false)
-		}
-	} else {
-		s.focusOut = false
-	}
-	if !s.disabled && !inactive && !openKey {
-		childHot := s.childHover || s.childFocus || transferred
-		if allowHover && hover >= 0 && navigationHasPanel(p.Items[hover]) && p.Items[hover].Key != s.suppressed {
-			candidate := p.Items[hover].Key
-			if s.hoverCandidate != candidate {
-				s.hoverCandidate = candidate
-				s.enteredAt = c.Now()
-				s.hoverAttempted = false
-			}
-			delay := p.OpenDelay
-			if delay == 0 {
-				delay = 200 * time.Millisecond
-			}
-			if s.open && s.active != candidate {
-				delay = 0
-			}
-			if (!s.open || s.active != candidate) && !s.hoverAttempted {
-				if delay < 0 || c.Now().Sub(s.enteredAt) >= delay {
-					s.hoverAttempted = true
-					if s.requestOpen(p, hover, NavigationMenuTriggerHover, false, false) {
-						s.hoverClickUntil = c.Now().Add(navigationHoverClickGrace)
-					}
-				} else {
-					c.After(delay - c.Now().Sub(s.enteredAt))
-				}
-			}
-			s.leftAt, s.leaveAttempted = time.Time{}, false
-		} else {
-			s.hoverCandidate = ""
-			s.enteredAt = time.Time{}
-			focusedTrigger := active >= 0 && triggers[active].Focused() && s.keyboard
-			if s.open && !s.programmatic && !s.pointerTouch && !childHot && !focusedTrigger {
-				delay := p.CloseDelay
-				if delay == 0 {
-					delay = 300 * time.Millisecond
-				}
-				if s.leftAt.IsZero() {
-					s.leftAt = c.Now()
-				}
-				remaining := delay - c.Now().Sub(s.leftAt)
-				if !s.leaveAttempted && remaining <= 0 {
-					s.leaveAttempted = true
-					s.requestClose(p, NavigationMenuTriggerHover, false, false)
-				} else if !s.leaveAttempted {
-					c.After(remaining)
-				}
-			} else {
-				s.leftAt, s.leaveAttempted = time.Time{}, false
-			}
-		}
-	}
-	active = navigationKey(p.Items, s.active)
-	for i, tr := range triggers {
-		if navigationHasPanel(p.Items[i]) {
-			tr.Expanded(s.open && s.active == p.Items[i].Key)
-		}
-	}
-	if active < 0 {
-		if host != nil {
-			host.Close(key)
-		}
-		return root, nil
-	}
-	if host == nil {
-		if s.open {
-			s.failedKey, s.failedHost = s.active, host
-			s.close(true, false)
-			return root, errors.New("navigation: opening NavigationMenuWith requires a parent-bound Host")
-		}
-		return root, nil
-	}
-	width := navigationWidth(p, p.Items[active])
 	maxHeight := p.MaxHeight
 	if maxHeight <= 0 {
 		maxHeight = 480
 	}
-	if math.IsNaN(float64(width)) || math.IsInf(float64(width), 0) || math.IsNaN(float64(maxHeight)) || math.IsInf(float64(maxHeight), 0) {
-		s.failedKey, s.failedHost = s.active, host
-		s.close(true, false)
-		return root, errors.New("navigation: viewport sizes must be finite")
+	wanted := p.DefaultOpenKey
+	if p.OpenKey != nil {
+		wanted = p.OpenKey.Peek()
 	}
-	height := navigationViewportHeight(p.Items[active], s.heights[s.active], maxHeight)
-	duration := navigationDuration(c, p)
-	w := navigationAnimate(root, "viewport-width", width, duration)
-	hh := navigationAnimate(root, "viewport-height", height, duration)
-	gap := p.Gap
+	initial := navigationAvailable(items.Get(), navigationKey(items.Get(), wanted))
+	if initial && host == nil {
+		return root, errors.New("navigation: opening NavigationMenuWith requires a parent-bound Host")
+	}
+	s := &navigationPanelState{
+		parent: c, host: host, key: key, props: p, open: ui.NewSignal(initial),
+		active: ui.NewSignal(wanted), selected: selected, visited: ui.NewSet[string](), observedSide: ui.NewSignal(desktop.PopupSide("")),
+		focusRequest: ui.NewSignal(uint64(0)), handles: map[string]ui.Element{}, heights: map[string]float32{},
+		items: items, measurements: ui.NewSignal(uint64(0)), programmatic: initial,
+	}
+	if initial {
+		s.visited.Add(wanted)
+	}
+	ui.OnCleanup(func() { s.stopHover(); s.stopClose() })
+	choose := func(route string, keepOpen bool) {
+		if route == "" {
+			return
+		}
+		navigationChoose(root, c, selected, p, route)
+		if !keepOpen {
+			s.dismiss(NavigationMenuLinkPress, true, s.keyboard || s.childFocus)
+		}
+	}
+	directionAtMount := c.Direction()
+	direction := ui.NewSignal(directionAtMount)
+	ui.Watch(c.Direction, func(next, _ ui.Direction) { direction.Set(next) })
+	duration := navigationDuration(p)
+	transition := &ui.Transition{Animation: ui.Animation{Duration: max(0, duration), Ease: motion.EaseOut}, Pose: duration > 0}
+	root.OnShortcut(0, ui.KeyEscape, func() { s.dismiss(NavigationMenuEscapeKey, true, s.keyboard || s.childFocus) })
+	root.Children(func() {
+		ui.For(items.Get, func(item NavigationMenuItem) string { return item.Key }, func(initial NavigationMenuItem) {
+			index := func() int { return navigationKey(items.Get(), initial.Key) }
+			read := func() NavigationMenuItem {
+				current := items.Get()
+				if i := navigationKey(current, initial.Key); i >= 0 {
+					return current[i]
+				}
+				return NavigationMenuItem{Key: initial.Key, Disabled: true}
+			}
+			item := read()
+			hasPanel := navigationHasPanel(item)
+			trigger := motion.ApplyTransition(ui.ButtonBase().Key(item.Key).Label(func() string { return read().Label }).Description(func() string { return read().Description }).
+				Disabled(func() bool { return read().Disabled }).Style(mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)))
+			appearance().applyTrigger(trigger, hasPanel)
+			s.handles[item.Key] = trigger
+			ui.OnCleanup(func() {
+				if s.handles[item.Key] == trigger {
+					delete(s.handles, item.Key)
+				}
+			})
+			active := func() bool { return s.open.Get() && s.active.Get() == item.Key }
+			current := func() bool { return item.Key == selected.Get() || navigationRoute(read().Links, selected.Get()) }
+			navigationCurrent(trigger, current)
+			trigger.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+				t := tokens()
+				attrs := mygostyle.Of(mygostyle.Hover(mygostyle.Background(t.Muted)), mygostyle.FocusVisible(mygostyle.Background(t.Muted)))
+				if active() || !hasPanel && current() {
+					return mygostyle.Of(attrs, mygostyle.Background(t.Muted.Alpha(.5)))
+				}
+				return attrs
+			}))
+			if hasPanel {
+				trigger.HasPopup(ui.PopupDialog).Expanded(active)
+			} else {
+				trigger.Role(ui.RoleLink)
+			}
+			trigger.OnHover(func(inside bool) { s.hoverTrigger(index(), inside) }).
+				OnTouch(s.handleContact).OnPointer(func(ev ui.PointerEvent) {
+				if ev.Pointer == ui.PointerTouch {
+					s.touchPointer()
+				}
+			}).OnPointerMove(func(_, _ float32) {
+				if len(s.contacts) > 0 {
+					return
+				}
+				if s.pointerLock || s.touch {
+					s.pointerLock, s.touch, s.hover = false, false, ""
+					s.hoverTrigger(index(), true)
+				}
+			})
+			trigger.OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Mods != 0 {
+					return false
+				}
+				s.pointerLock = true
+				s.stopHover()
+				back, forward := navigationTriggerKeys(p.vertical(), direction.Get())
+				openFirst, openLast := ui.KeyDown, ui.KeyUp
+				if p.vertical() {
+					_, openFirst = navigationTriggerKeys(false, direction.Get())
+					openLast = ui.KeyUnknown
+				}
+				i := index()
+				switch ev.Key {
+				case back:
+					s.moveTrigger(i, -1, p.loop())
+				case forward:
+					s.moveTrigger(i, 1, p.loop())
+				case ui.KeyHome:
+					s.moveTrigger(-1, 1, false)
+				case ui.KeyEnd:
+					s.moveTrigger(len(items.Get()), -1, false)
+				case openFirst, openLast:
+					if !hasPanel || ev.Key == ui.KeyUnknown {
+						return false
+					}
+					s.request(i, NavigationMenuListNavigation, true, ev.Key == openLast)
+				default:
+					if ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace {
+						s.hoverClickUntil = time.Time{}
+					}
+					return false
+				}
+				return true
+			}).OnClick(func() {
+				if !hasPanel {
+					choose(item.Key, false)
+				} else if s.current(item.Key) {
+					if s.touch || !c.Now().Before(s.hoverClickUntil) {
+						s.dismiss(NavigationMenuTriggerPress, true, false)
+					}
+				} else {
+					s.request(index(), NavigationMenuTriggerPress, true, false)
+				}
+			})
+			trigger.Children(func() {
+				if item.Icon != nil {
+					size := func() float32 { return appearance().icon }
+					ui.Icon(item.Icon).Style(mygostyle.Width(size), mygostyle.Height(size))
+				}
+				ui.Text(func() string { return read().Label }).Style(mygostyle.SingleLine(true))
+				if hasPanel {
+					ui.Icon(outlined.KeyboardArrowDown()).Style(mygostyle.Width(12), mygostyle.Height(12), mygostyle.Y(1),
+						mygostyle.Rotate(func() float32 {
+							angle := float32(0)
+							if p.vertical() {
+								angle = -90
+								if direction.Get() == ui.RightToLeft {
+									angle = 90
+								}
+							}
+							if active() {
+								angle += 180
+							}
+							return angle
+						}), ui.Animate(transition)).AccessHidden(true)
+					ui.Show(active, func() {
+						marker := ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(8), mygostyle.Height(8),
+							mygostyle.Background(func() mygostyle.Color { return tokens().Border }), mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Radius(tokens().Radius*appearance().indicatorRadius, 0, 0, 0) }), mygostyle.Rotate(45)).
+							IgnoreInput(true).AccessHidden(true)
+						if duration > 0 {
+							marker.Style(ui.Animate(&ui.Transition{Animation: transition.Animation, Match: navigationIndicatorKey{key}, Colors: true}))
+						}
+						marker.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+							reported := s.observedSide.Get()
+							if reported == "" {
+								reported = p.side()
+							}
+							return navigationIndicatorPosition(reported, direction.Get())
+						}))
+					})
+				}
+			})
+		})
+	})
+	if host == nil {
+		return root, nil
+	}
+	return root, s.mountPopup(root, maxHeight, duration, choose)
+}
+
+func validateNavigationItems(items []NavigationMenuItem) error {
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if item.Key == "" || seen[item.Key] {
+			return errors.New("navigation: panel items need unique nonempty keys")
+		}
+		seen[item.Key] = true
+		if !navigationFinite(item.Width, item.Height) {
+			return errors.New("navigation: panel sizes must be finite")
+		}
+	}
+	return nil
+}
+
+func navigationFinite(values ...float32) bool {
+	for _, value := range values {
+		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func navigationCurrent(control ui.Element, read func() bool) {
+	ui.Watch(read, func(current, _ bool) {
+		kind := ui.CurrentNone
+		if current {
+			kind = ui.CurrentPage
+		}
+		control.Current(kind)
+	})
+}
+
+func navigationChoose(root ui.Element, c *ui.Context, selected *ui.Signal[string], p NavigationMenuProps, route string) {
+	if selected.Peek() != route {
+		selected.Set(route)
+		root.SetChanged()
+	}
+	if p.URL != nil {
+		navigateURL(p.Router, c, p.URL(route))
+	}
+	if p.OnSelect != nil {
+		p.OnSelect(route)
+	}
+}
+
+func (s *navigationPanelState) moveTrigger(index, delta int, loop bool) {
+	next := navigationNext(s.items.Get(), index, delta, loop)
+	if next < 0 || next == index {
+		return
+	}
+	item := s.items.Get()[next]
+	s.handles[item.Key].Focus()
+	if s.open.Peek() {
+		if navigationHasPanel(item) {
+			s.request(next, NavigationMenuListNavigation, true, false)
+		} else {
+			s.dismiss(NavigationMenuListNavigation, false, false)
+		}
+	}
+}
+
+func (s *navigationPanelState) mountPopup(root ui.Element, maxHeight float32, duration time.Duration, choose func(string, bool)) error {
+	p, c := s.props, s.parent
+	animation := ui.Animation{Duration: max(0, duration), Ease: motion.EaseOut}
+	x, y := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation)
+	w, h := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation)
+	width, height := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation)
+	animate := func(value *ui.Animated, target float32) {
+		if duration <= 0 || motion.ReducedIn(c) || value.Get() == 0 {
+			value.Jump(target)
+		} else if value.Target() != target {
+			value.Set(target)
+		}
+	}
+	anchorBounds := func() ui.Rect {
+		if w.Get() <= 0 || h.Get() <= 0 {
+			return s.handles[s.active.Get()].Bounds()
+		}
+		return ui.Rect{X: x.Get(), Y: y.Get(), W: w.Get(), H: h.Get()}
+	}
+	type anchorState struct {
+		bounds        ui.Rect
+		width, height float32
+	}
+	sample := func() anchorState {
+		key, items := s.active.Get(), s.items.Get()
+		at := navigationKey(items, key)
+		if !s.open.Get() || !navigationAvailable(items, at) {
+			return anchorState{}
+		}
+		handle := s.handles[key]
+		handle.Size().Get()
+		s.measurements.Get()
+		return anchorState{handle.Bounds(), navigationWidth(p, items[at]), navigationViewportHeight(items[at], s.heights[key], maxHeight)}
+	}
+	syncAnchor := func(state anchorState) {
+		if state.bounds.W <= 0 || state.bounds.H <= 0 {
+			return
+		}
+		animate(x, state.bounds.X)
+		animate(y, state.bounds.Y)
+		animate(w, state.bounds.W)
+		animate(h, state.bounds.H)
+		animate(width, state.width)
+		animate(height, state.height)
+	}
+	ui.Watch(sample, func(state, _ anchorState) { syncAnchor(state) })
+	var painted anchorState
+	root.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		if next := ui.Untrack(sample); next != painted {
+			painted = next
+			c.Post(func() {
+				if root.Valid() && s.open.Peek() {
+					syncAnchor(painted)
+				}
+			})
+		}
+	})
+	gap, align := p.Gap, p.Align
 	if gap == 0 {
 		gap = 8
 	}
-	align := p.Align
 	if align == "" {
 		align = desktop.PopupAlignStart
 	}
-	// The virtual anchor follows the selected trigger's actual committed box.
-	// Moving it keeps the same native viewport while its position interpolates.
-	bounds := s.bounds[p.Items[active].Key]
-	x := navigationAnimate(root, "viewport-anchor-x", bounds.X, duration)
-	y := navigationAnimate(root, "viewport-anchor-y", bounds.Y, duration)
-	aw := navigationAnimate(root, "viewport-anchor-width", bounds.W, duration)
-	ah := navigationAnimate(root, "viewport-anchor-height", bounds.H, duration)
-	var anchor ui.Element
-	ui.Overlay(c.Key("navigation-anchor:"+key), func() {
-		anchor = ui.Box(c).Absolute().Left(x).Top(y).Width(aw).Height(ah).IgnoreInput(true).AccessHidden(true)
-	})
-	props := desktop.PopoverProps{Label: p.Items[active].Label, Width: max(1, int(math.Ceil(float64(w)))), Height: max(1, int(math.Ceil(float64(hh)))), Gap: gap,
-		Side: side, Align: align, AlignOffset: p.AlignOffset, SideOffset: p.SideOffset,
-		ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentRole: ui.RoleGroup, Revision: s.revision,
-		OnBeforeDismiss: func() bool {
-			return !s.open || s.requestClose(p, NavigationMenuNativeDismiss, true, false)
+	err := desktop.NavigationMenuPopover(s.host, s.key, root, s.open, desktop.PopoverProps{
+		AnchorBounds: anchorBounds,
+		Label:        rootLabel(p.Label), SideSource: p.side, Align: align, Gap: gap, AlignOffset: p.AlignOffset, AlignOffsetSource: p.AlignOffsetSource, SideOffset: p.SideOffset,
+		Size: func() (int, int) {
+			return max(1, int(math.Ceil(float64(width.Get())))), max(1, int(math.Ceil(float64(height.Get()))))
 		},
-		OnDismiss: func() { s.requestClose(p, NavigationMenuNativeDismiss, true, false) },
-	}
-	s.popupOpen = s.open
-	err := desktop.NavigationMenuPopover(c, host, key, anchor, &s.popupOpen, props, func(child *ui.Context) {
-		navPanelView(child, host, key, s, p, choose)
-	})
+		ManualTrigger: true, ShowInactive: true, NoFocusRestore: true, ContentRole: ui.RoleGroup, ContentRoleSet: true,
+		Revision: p.Revision, RevisionSource: p.RevisionSource,
+		OnBeforeDismiss: func() bool { return !s.open.Peek() || s.dismiss(NavigationMenuNativeDismiss, true, false) },
+		OnDismiss:       func() { s.close(true, false) },
+		OnOpenChangeComplete: func(open bool) {
+			if !open && !s.open.Peek() {
+				s.visited.Clear()
+			} else if open {
+				s.syncWindow(c.WindowActive().Peek(), c.WindowHidden().Peek())
+			}
+		},
+		OnError: func(err error) {
+			s.close(true, false)
+			if p.OnError != nil {
+				p.OnError(err)
+			}
+		},
+	}, func() { s.popupView(maxHeight, duration, choose) })
 	if err != nil {
-		s.failedKey, s.failedHost = s.active, host
-		s.close(true, false)
-		return root, err
+		return err
 	}
-	if s.focusWindow && host.Focus(key) {
-		s.focusWindow = false
-		host.Refresh(key)
+	active, hidden := c.WindowActive(), c.WindowHidden()
+	type windowState struct {
+		open, active, hidden, focused, appActive, appKnown bool
+		focusRequest                                       uint64
+		side                                               desktop.PopupSide
 	}
-	return root, nil
+	ui.Watch(func() windowState {
+		state := windowState{open: s.open.Get(), active: active.Get(), hidden: hidden.Get(), focused: root.FocusWithin(), focusRequest: s.focusRequest.Get()}
+		if state.open {
+			state.side = s.host.ObservedSide(s.key)
+			state.appActive, state.appKnown = s.host.ApplicationState()
+		}
+		return state
+	}, func(next, _ windowState) {
+		s.observedSide.Set(next.side)
+		if next.open {
+			s.syncWindow(next.active, next.hidden)
+			s.queueClose()
+		}
+	})
+	syncOpenKey := func() {
+		key, items := s.active.Peek(), s.items.Get()
+		if p.OpenKey != nil {
+			key = p.OpenKey.Peek()
+		}
+		if !navigationAvailable(items, navigationKey(items, key)) || hidden.Peek() {
+			if s.open.Peek() {
+				s.close(true, s.childFocus || s.focusWindow)
+			}
+			return
+		}
+		if p.OpenKey != nil && !s.current(key) {
+			s.activate(key, s.childFocus || s.focusWindow, false, true)
+		}
+	}
+	if p.OpenKey != nil {
+		ui.Watch(p.OpenKey.Get, func(_, _ string) { syncOpenKey() })
+	}
+	if p.DisabledSource != nil {
+		ui.Watch(p.disabled, func(disabled, _ bool) {
+			if disabled && s.open.Peek() {
+				s.close(false, false)
+			}
+		})
+	}
+	if p.ItemsSource != nil {
+		ui.WatchFunc(s.items.Get, func(items, _ []NavigationMenuItem) { syncOpenKey() }, nil)
+	}
+
+	return nil
 }
 
-func positionNavigationIndicator(marker ui.Element, side desktop.PopupSide, direction ui.Direction) {
+func rootLabel(label string) string {
+	if label == "" {
+		return "Main navigation"
+	}
+	return label
+}
+
+func (s *navigationPanelState) popupView(maxHeight float32, duration time.Duration, choose func(string, bool)) {
+	c := ui.Current()
+	p, items := s.props, s.items
+	direction := c.Direction()
+	tokens := theme.TokensReader()
+	style := func() navigationMenuStyle { return navigationMenuStyleOf(tokens().Style) }
+	viewport := ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Radius(func() float32 {
+			t := tokens()
+			return t.Radius * popupstyle.Of(t, popupstyle.NavigationMenu).Radius
+		})).
+		Role(ui.RoleNavigation).Label(func() string {
+		current, key := items.Get(), s.active.Get()
+		if at := navigationKey(current, key); at >= 0 {
+			return current[at].Label + " links"
+		}
+		return rootLabel(p.Label) + " links"
+	})
+	leaveTab := func(backward bool) {
+		if s.dismiss(NavigationMenuFocusOut, true, p.OnTab == nil) && p.OnTab != nil {
+			p.OnTab(backward)
+		}
+	}
+	ui.Shortcut(0, ui.KeyEscape, func() { s.dismiss(NavigationMenuEscapeKey, true, s.keyboard || s.childFocus) })
+	viewport.OnHover(func(inside bool) {
+		s.childHover = inside && !s.touch
+		s.queueClose()
+	}).OnTouch(s.handleContact).OnKey(func(ev ui.KeyEvent) bool {
+		key := s.active.Peek()
+		if !s.current(key) {
+			return false
+		}
+		current := items.Get()
+		at := navigationKey(current, key)
+		if at < 0 {
+			return false
+		}
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+			s.dismiss(NavigationMenuEscapeKey, true, s.keyboard || s.childFocus)
+			return true
+		}
+		back, forward := navigationTriggerKeys(false, direction)
+		if ev.Key == ui.KeyTab && ev.Mods & ^ui.Shift == 0 && current[at].Content == nil {
+			leaveTab(ev.Mods&ui.Shift != 0)
+			return true
+		}
+		if ev.Mods != 0 || p.vertical() || c.FocusTakesText() || ev.Key != back && ev.Key != forward {
+			return false
+		}
+		delta := 1
+		if ev.Key == back {
+			delta = -1
+		}
+		s.moveTrigger(at, delta, p.loop())
+		return true
+	})
+	visible := func(key string) bool {
+		return s.open.Get() && s.active.Get() == key && (p.OpenKey == nil || p.OpenKey.Get() == key)
+	}
+	visited := func() []string {
+		var items []string
+		for _, item := range s.items.Get() {
+			if s.visited.Has(item.Key) {
+				items = append(items, item.Key)
+			}
+		}
+		return items
+	}
+	entry := map[string]func(bool){}
+	var tabbed, backward bool
+	viewport.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab && ev.Mods & ^ui.Shift == 0 {
+			tabbed, backward = true, ev.Mods&ui.Shift != 0
+		}
+	})
+	viewport.Children(func() {
+		ui.For(visited, func(key string) string { return key }, func(key string) {
+			current := items.Get()
+			item := current[navigationKey(current, key)]
+			show := func() bool { return visible(item.Key) }
+			offset := func() float32 {
+				if show() {
+					return 0
+				}
+				travel := navigationWidth(p, item) * .5
+				if p.vertical() {
+					travel = navigationViewportHeight(item, 0, maxHeight) * .5
+				} else if direction == ui.RightToLeft {
+					travel = -travel
+				}
+				if navigationKey(items.Get(), item.Key) < navigationKey(items.Get(), s.active.Get()) {
+					return -travel
+				}
+				return travel
+			}
+			body := ui.Column().Key(item.Key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0),
+				mygostyle.Width(navigationWidth(p, item)), mygostyle.Dynamic(func() mygostyle.Attr {
+					look := style()
+					return mygostyle.Of(mygostyle.Padding(look.contentPad), mygostyle.PaddingEnd(look.contentEnd))
+				}),
+				mygostyle.Opacity(0), mygostyle.When(show, mygostyle.Opacity(1))).
+				Role(ui.RoleGroup).Label(item.Label).Disabled(func() bool { return !show() }).DimDisabled(false).
+				AccessHidden(func() bool { return !show() }).IgnoreInput(func() bool { return !show() }).Focusable().TabStop(item.Content != nil)
+			body.Style(mygostyle.X(func() float32 {
+				if p.vertical() {
+					return 0
+				}
+				return offset()
+			}), mygostyle.Y(func() float32 {
+				if !p.vertical() {
+					return 0
+				}
+				return offset()
+			}))
+			if duration > 0 {
+				transition := ui.Transition{Animation: ui.Animation{Duration: duration, Ease: motion.EaseOut}, Pose: true, Opacity: true}
+				var enter []mygostyle.Attr
+				if previous := navigationKey(items.Get(), s.previousActive); previous >= 0 {
+					delta := float32(1)
+					if navigationKey(items.Get(), item.Key) < previous {
+						delta = -1
+					}
+					if p.vertical() {
+						enter = append(enter, mygostyle.Y(delta*navigationViewportHeight(item, 0, maxHeight)*.5))
+					} else {
+						if direction == ui.RightToLeft {
+							delta = -delta
+						}
+						enter = append(enter, mygostyle.X(delta*navigationWidth(p, item)*.5))
+					}
+				}
+				body.Style(motion.Feedback(transition), mygostyle.Enter(append(enter, mygostyle.Opacity(0))...))
+			}
+			size := body.Size()
+			ui.Watch(size.Get, func(box ui.Size, _ ui.Size) {
+				if box.Height > 0 && s.heights[item.Key] != box.Height {
+					s.heights[item.Key] = box.Height
+					s.parent.Post(func() {
+						if s.open.Peek() {
+							s.measurements.Update(func(n uint64) uint64 { return n + 1 })
+						}
+					})
+				}
+			})
+			if item.Content == nil {
+				body.FocusGroup(ui.Vertical)
+			} else {
+				body.OnFocus(func(in bool) {
+					if in && tabbed && show() {
+						leaveTab(backward)
+					}
+				})
+				body.OnShortcut(ui.Shift, ui.KeyTab, func() { leaveTab(true) })
+			}
+			var links []ui.Element
+			body.Children(func() {
+				padding := func() float32 { return 2 * style().contentPad }
+				scroll := ui.ScrollView().Style(mygostyle.Width(mygostyle.Fill),
+					mygostyle.MaxHeight(func() float32 { return max(1, maxHeight-padding()) }), mygostyle.Gap(4))
+				if item.Height > 0 {
+					scroll.Style(mygostyle.Height(func() float32 { return max(1, min(item.Height, maxHeight)-padding()) }))
+				}
+				scroll.Children(func() {
+					pick := func(route string, keepOpen bool) {
+						if s.current(item.Key) {
+							choose(route, keepOpen)
+						}
+					}
+					if item.Content != nil {
+						item.Content(c, func(route string) { pick(route, false) })
+					} else {
+						navigationLinks(style(), item.Links, max(1, item.Columns), s.selected, pick, &links, false)
+					}
+				})
+			})
+			entry[item.Key] = func(last bool) {
+				if len(links) == 0 {
+					body.Focus()
+				} else if last {
+					links[len(links)-1].Focus()
+				} else {
+					links[0].Focus()
+				}
+			}
+			ui.OnCleanup(func() { delete(entry, item.Key) })
+		})
+	})
+	var focusHandled uint64
+	ui.Watch(s.focusRequest.Get, func(pending, _ uint64) {
+		if s.open.Peek() && s.keyboard && pending != focusHandled {
+			if focus := entry[s.active.Peek()]; focus != nil {
+				tabbed = false
+				focus(s.enterLast)
+				focusHandled = pending
+			}
+		}
+	})
+	ui.Watch(viewport.FocusWithin, func(focused, _ bool) {
+		if native, known := s.host.FocusState(s.key); known {
+			focused = focused && native
+		}
+		if s.childFocus != focused {
+			s.childFocus = focused
+			s.syncWindow(s.parent.WindowActive().Peek(), s.parent.WindowHidden().Peek())
+			s.queueClose()
+		}
+	})
+
+	ui.OnCleanup(func() { s.childFocus, s.childHover = false, false })
+}
+func navigationIndicatorPosition(side desktop.PopupSide, direction ui.Direction) mygostyle.Attr {
 	switch side {
 	case desktop.PopupInlineStart:
 		side = desktop.PopupLeft
@@ -708,18 +1077,18 @@ func positionNavigationIndicator(marker ui.Element, side desktop.PopupSide, dire
 	}
 	switch side {
 	case desktop.PopupTop:
-		marker.Top(-5).LeftPercent(50).MarginX(-4)
+		return mygostyle.Of(mygostyle.Top(mygostyle.Offset(-5)), mygostyle.Left(mygostyle.Percent(50)), mygostyle.Margin(0, -4, 0, -4))
 	case desktop.PopupLeft:
-		marker.Left(-5).TopPercent(50).MarginY(-4)
+		return mygostyle.Of(mygostyle.Left(mygostyle.Offset(-5)), mygostyle.Top(mygostyle.Percent(50)), mygostyle.Margin(-4, 0, -4, 0))
 	case desktop.PopupRight:
-		marker.Right(-5).TopPercent(50).MarginY(-4)
+		return mygostyle.Of(mygostyle.Right(mygostyle.Offset(-5)), mygostyle.Top(mygostyle.Percent(50)), mygostyle.Margin(-4, 0, -4, 0))
 	default:
-		marker.Bottom(-5).LeftPercent(50).MarginX(-4)
+		return mygostyle.Of(mygostyle.Bottom(mygostyle.Offset(-5)), mygostyle.Left(mygostyle.Percent(50)), mygostyle.Margin(0, -4, 0, -4))
 	}
 }
 
-func navigationDuration(c *ui.Context, p NavigationMenuProps) time.Duration {
-	if motion.Reduced(c) {
+func navigationDuration(p NavigationMenuProps) time.Duration {
+	if motion.Reduced() {
 		return -1
 	}
 	if p.Duration == 0 {
@@ -749,354 +1118,120 @@ func navigationViewportHeight(item NavigationMenuItem, measured, limit float32) 
 	return max(40, min(limit, height))
 }
 
-func (s *navigationPanelState) observePointerDevice(ev ui.InputEvent) bool {
-	switch ev.Kind {
-	case ui.InputPointerMove, ui.InputPointerDown, ui.InputPointerUp:
-		s.pointerTouch = ev.Pointer == ui.PointerTouch
-	}
-	return false
-}
-
-func navPanelView(c *ui.Context, host *desktop.Host, key string, s *navigationPanelState, p NavigationMenuProps, choose func(string, bool)) {
-	t := theme.TokensOf(c)
-	style := navigationMenuStyleOf(t.Style)
-	active := navigationKey(p.Items, s.active)
-	if active < 0 {
-		return
-	}
-	current := s.open && (p.OpenKey == nil || *p.OpenKey == s.active)
-	if s.open && !current {
-		// The app retargeted the menu before this child frame. The parent must
-		// commit that key before the old child can accept further input.
-		s.parent.Invalidate()
-	}
-	if side := host.ObservedSide(key); s.observedSide != side {
-		s.observedSide = side
-		s.parent.Invalidate()
-	}
-	radius := t.Radius * popupstyle.Of(t, popupstyle.NavigationMenu).Radius
-	viewport := ui.Box(c).Fill().Clip().ClipInset(0, 0, 0, 0, radius).Role(ui.RoleNavigation).Label(p.Items[active].Label + " links")
-	if len(viewport.Touches()) > 0 {
-		s.pointerTouch = true
-	}
-	ownsFocus := ui.Local(viewport, "owns-window-focus", func() bool { return false })
-	leaveTab := func(backward bool) {
-		if s.requestClose(p, NavigationMenuFocusOut, true, true) && p.OnTab != nil {
-			if handle := s.handles[s.active]; handle != nil {
-				handle.CancelFocus()
-			}
-			p.OnTab(backward)
-		}
-	}
-	viewport.HandleInput(s.observePointerDevice).ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab && ev.Mods & ^ui.Shift == 0 {
-			s.tabbed, s.tabBack = true, ev.Mods&ui.Shift != 0
-		}
-	})
-	if current && p.Items[active].Content == nil {
-		backward := viewport.Shortcut(ui.Shift, ui.KeyTab)
-		forward := viewport.Shortcut(0, ui.KeyTab)
-		if backward || forward {
-			leaveTab(backward)
-		}
-	}
-	if current && c.Shortcut(0, ui.KeyEscape) {
-		s.requestClose(p, NavigationMenuEscapeKey, true, s.keyboard || s.childFocus)
-	}
-	// Resolve sibling keys in the child frame. The next key may arrive before
-	// the parent can update the native anchor and size for the new panel.
-	if current && s.open && !p.Vertical && !s.disabled && !c.FocusTakesText() {
-		back, forth := navigationTriggerKeys(false, c.Direction())
-		delta := 0
-		switch {
-		case viewport.Shortcut(0, back):
-			delta = -1
-		case viewport.Shortcut(0, forth):
-			delta = 1
-		}
-		if delta != 0 {
-			next := navigationNext(p.Items, active, delta, !p.NoLoop)
-			if next >= 0 && next != active {
-				if navigationHasPanel(p.Items[next]) {
-					if s.requestOpen(p, next, NavigationMenuListNavigation, true, false) {
-						active = next
-						viewport.Label(p.Items[active].Label + " links")
-					}
-				} else if s.requestClose(p, NavigationMenuListNavigation, false, false) {
-					s.pointerLocked = true
-					s.handles[p.Items[next].Key].Focus()
-				}
-			}
-		}
-	}
-	maxHeight := p.MaxHeight
-	if maxHeight <= 0 {
-		maxHeight = 480
-	}
-	viewport.Children(func() {
-		for index, item := range p.Items {
-			if !navigationHasPanel(item) || !s.mounted[item.Key] {
-				continue
-			}
-			visible := current && s.open && item.Key == s.active
-			body := ui.Column(c.Key(item.Key)).Absolute().Top(0).Left(0).Width(navigationWidth(p, item)).
-				Padding(style.contentPad).PaddingEnd(style.contentEnd).Role(ui.RoleGroup).Label(item.Label).
-				Disabled(!visible).DimDisabled(false).AccessHidden(!visible).IgnoreInput(!visible).Focusable().TabStop(false)
-			if item.Content == nil {
-				body.FocusGroup(ui.Vertical)
-			} else {
-				// The real panel region is the keyboard entry point and a native
-				// Tab boundary, not a hidden synthetic sentinel. Tab traverses
-				// arbitrary controls normally; returning to this region means it
-				// passed the last/first control in the independent window.
-				body.TabStop(true)
-			}
-			target := float32(0)
-			if visible {
-				target = 1
-			}
-			entered := ui.Local(body, "panel-entry", func() bool { return false })
-			travel := navigationWidth(p, item) * .5
-			if p.Vertical {
-				travel = navigationViewportHeight(item, s.heights[item.Key], maxHeight) * .5
-			} else if c.Direction() == ui.RightToLeft {
-				travel = -travel
-			}
-			if !*entered {
-				body.Jump("panel-presence", 0)
-				body.Jump("panel-offset", travel*float32(s.direction))
-				*entered = true
-			}
-			amount := navigationAnimate(body, "panel-presence", target, navigationDuration(c, p))
-			direction := float32(1)
-			if index < active {
-				direction = -1
-			}
-			offset := float32(0)
-			if !visible {
-				offset = travel * direction
-			}
-			actualOffset := navigationAnimate(body, "panel-offset", offset, navigationDuration(c, p))
-			body.Opacity(amount)
-			if p.Vertical {
-				body.Translate(0, actualOffset)
-			} else {
-				body.Translate(actualOffset, 0)
-			}
-			body.Draw(func(_ *ui.Painter, r ui.Rect) {
-				height := float32(math.Ceil(float64(r.H)))
-				if height > 0 && s.heights[item.Key] != height {
-					s.heights[item.Key] = height
-					s.parent.Invalidate()
-				}
-			})
-			var links []ui.Element
-			panelChoose := func(route string, keepOpen bool) {
-				if s.open && s.active == item.Key && (p.OpenKey == nil || *p.OpenKey == item.Key) {
-					choose(route, keepOpen)
-				}
-			}
-			body.Children(func() {
-				verticalPadding := 2 * style.contentPad
-				scroll := ui.Scroll(c).FillWidth().MaxHeight(max(1, maxHeight-verticalPadding)).Gap(4)
-				if item.Height > 0 {
-					scroll.Height(max(1, min(item.Height, maxHeight)-verticalPadding))
-				}
-				scroll.Children(func() {
-					if item.Content != nil {
-						item.Content(c, func(route string) { panelChoose(route, false) })
-					} else {
-						navigationLinks(c, style, item.Links, max(1, item.Columns), s.selected, panelChoose, &links, false)
-					}
-				})
-			})
-			if visible {
-				if body.Focused() {
-					*ownsFocus = true
-				}
-				for _, link := range links {
-					if link.Focused() {
-						*ownsFocus = true
-					}
-				}
-			}
-			if visible && s.enter {
-				if body.FocusWithin() {
-					s.enter, s.enterLast = false, false
-				} else {
-					body.Focus()
-					if len(links) > 0 {
-						at := 0
-						if s.enterLast {
-							at = len(links) - 1
-						}
-						links[at].Focus()
-					}
-				}
-			}
-			if visible && item.Content != nil && body.Focused() {
-				if body.Shortcut(ui.Shift, ui.KeyTab) {
-					leaveTab(true)
-				} else if s.tabbed {
-					leaveTab(s.tabBack)
-				}
-			}
-		}
-	})
-	s.tabbed = false
-	if s.open && !current {
-		return
-	}
-	if viewport.FocusLeft() {
-		*ownsFocus = false
-	}
-	focus := *ownsFocus && viewport.FocusWithin()
-	if actual, known := host.FocusState(key); known {
-		focus = actual && viewport.FocusWithin()
-		*ownsFocus = focus
-	}
-	if focus {
-		s.keyboardPending = false
-	}
-	hover := !s.pointerTouch && viewport.Hovered()
-	if s.childHover != hover || s.childFocus != focus {
-		s.childHover, s.childFocus = hover, focus
-		s.parent.Invalidate()
-	}
-}
-
-func navigationLinks(c *ui.Context, style navigationMenuStyle, items []NavItem, columns int, selected string, choose func(string, bool), links *[]ui.Element, disabled bool) {
-	t := theme.TokensOf(c)
-	font := theme.ControlFontSize(c, style.font, 0)
+func navigationLinks(style navigationMenuStyle, items []NavItem, columns int, selected *ui.Signal[string], choose func(string, bool), links *[]ui.Element, disabled bool) {
+	t := theme.TokensOf()
+	font := theme.ControlFontSize(style.font, 0)
 	gap := float32(0)
 	if columns > 1 {
 		gap = 8
 	}
-	ui.Grid(c).Columns(columns).Gap(gap).FillWidth().Children(func() {
+	ui.Box().Style(mygostyle.Columns(mygostyle.Repeat(columns, mygostyle.Fr(1))), mygostyle.Gap(gap), mygostyle.Width(mygostyle.Fill)).Children(func() {
 		for _, item := range items {
 			if len(item.Children) > 0 {
-				ui.Column(c.Key(item.Key)).Gap(4).Disabled(disabled || item.Disabled).DimDisabled(false).Children(func() {
-					ui.Text(c, item.Label).FontSize(font).FontWeight(500).TextColor(t.MutedForeground).Padding(style.linkPad)
-					navigationLinks(c, style, item.Children, 1, selected, choose, links, disabled || item.Disabled)
+				ui.Column().Key(item.Key).Style(mygostyle.Gap(4)).Disabled(disabled || item.Disabled).DimDisabled(false).Children(func() {
+					ui.Text(item.Label).Style(mygostyle.FontSize(font), mygostyle.FontWeight(500), mygostyle.TextColor(t.MutedForeground), mygostyle.Padding(style.linkPad))
+					navigationLinks(style, item.Children, 1, selected, choose, links, disabled || item.Disabled)
 				})
 				continue
 			}
 			disabled := disabled || item.Disabled
-			link := motion.ApplyTransition(c, ui.ButtonBase(c.Key(item.Key)).Role(ui.RoleLink).Label(item.Label).Description(item.Description).Disabled(disabled).DimDisabled(false).
-				Column().AlignItems(ui.Start).Gap(4).Padding(style.linkPad).Radius(t.Radius*style.linkRadius).
-				FontSize(font).LineHeight(style.line).TextColor(t.PopoverForeground).Cursor(ui.CursorPointer).FocusRing(false)).MinWidth(0)
+			link := motion.ApplyTransition(ui.ButtonBase().Key(item.Key).Role(ui.RoleLink).Label(item.Label).Description(item.Description).Disabled(disabled).DimDisabled(false).
+				Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Align(mygostyle.Start), mygostyle.Gap(4), mygostyle.Padding(style.linkPad), mygostyle.Radius(t.Radius*style.linkRadius), mygostyle.FontSize(font), mygostyle.LineHeight(style.line), mygostyle.TextColor(t.PopoverForeground), mygostyle.Cursor(mygostyle.CursorPointer)).FocusRing(false)).Style(mygostyle.MinWidth(0))
 			if item.Icon != nil && item.Description == "" {
-				link.Row().Gap(style.gap).AlignItems(ui.Center)
+				link.Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Gap(style.gap), mygostyle.Align(mygostyle.Center))
 			}
 			if !disabled {
 				*links = append(*links, link)
 			} else {
-				link.Opacity(.5)
+				link.Style(mygostyle.Opacity(.5))
 			}
-			if item.Key == selected {
-				link.Current(ui.CurrentPage).Background(t.Muted.Alpha(.5))
-			}
-			if !disabled && (link.Hovered() || link.Focused()) {
-				link.Background(t.Muted)
-			}
+			current := func() bool { return item.Key == selected.Get() }
+			navigationCurrent(link, current)
+			link.Style(mygostyle.When(current, mygostyle.Background(t.Muted.Alpha(.5))),
+				mygostyle.Hover(mygostyle.Background(t.Muted)), mygostyle.FocusVisible(mygostyle.Background(t.Muted)))
 			link.Children(func() {
 				if item.Icon != nil {
-					ui.Icon(c, item.Icon).Size(style.icon, style.icon)
+					ui.Icon(item.Icon).Style(mygostyle.Width(style.icon), mygostyle.Height(style.icon))
 				}
-				title := ui.Text(c, item.Label)
+				title := ui.Text(item.Label)
 				if item.Description != "" {
-					title.FontWeight(500).LineHeight(1)
-					ui.Text(c, item.Description).MaxLines(2).TextColor(t.MutedForeground)
+					title.Style(mygostyle.FontWeight(500), mygostyle.LineHeight(1))
+					ui.Text(item.Description).Style(mygostyle.MaxLines(2), mygostyle.TextColor(t.MutedForeground))
 				}
 			})
-			if link.Clicked() && !disabled {
-				choose(item.Key, item.KeepOpen)
-			}
+			link.OnClick(func() { choose(item.Key, item.KeepOpen) })
 		}
 	})
 }
 
-// NativeNavigationMenu is a route menu group backed by operating-system menus.
-// Arbitrary rich content belongs to NavigationMenuWith, not to the OS adapter.
-func NativeNavigationMenu(c *ui.Context, selected *string, items []NavItem) ui.Element {
-	return nativeNavigationMenu(c, selected, items, NavigationMenuProps{})
+// NativeNavigationMenu renders a route menu with the window's menu presentation.
+func NativeNavigationMenu(selected *ui.Signal[string], items []NavItem) ui.Element {
+	return nativeNavigationMenu(selected, items, NavigationMenuProps{})
 }
 
-// NativeNavigationMenuWith uses the same route definitions with operating
-// system menus. Links are preserved as menu entries. Vertical changes the
-// trigger layout and focus axes. The OS menu retains its own activation and
-// tracking keys. Rich content and animation belong to NavigationMenuWith.
-func NativeNavigationMenuWith(c *ui.Context, selected *string, p NavigationMenuProps) ui.Element {
+// NativeNavigationMenuWith builds native menu entries from the route definitions.
+func NativeNavigationMenuWith(selected *ui.Signal[string], p NavigationMenuProps) ui.Element {
 	items := make([]NavItem, len(p.Items))
 	for i, item := range p.Items {
 		items[i] = NavItem{Key: item.Key, Label: item.Label, Description: item.Description, Icon: item.Icon, Disabled: item.Disabled, Children: item.Links}
 	}
-	return nativeNavigationMenu(c, selected, items, p)
+	return nativeNavigationMenu(selected, items, p)
 }
 
-func nativeNavigationMenu(c *ui.Context, selected *string, items []NavItem, p NavigationMenuProps) ui.Element {
+func nativeNavigationMenu(selected *ui.Signal[string], items []NavItem, p NavigationMenuProps) ui.Element {
+	c := ui.Current()
 	if selected == nil {
-		panic("navigation: NativeNavigationMenu requires a route pointer")
+		panic("navigation: NativeNavigationMenu requires a route signal")
 	}
-	policy := c.MenuPresentation()
-	c.SetMenuPresentation(ui.SystemMenus)
-	defer c.SetMenuPresentation(policy)
-	label := p.Label
-	if label == "" {
-		label = "Main navigation"
-	}
-	root := navigationTriggerLayout(ui.Row(c).Gap(4).Role(ui.RoleNavigation).Label(label), p.Vertical)
-	activate := func(route string) {
-		if route == "" || root.IsDisabled() {
-			return
-		}
-		if *selected != route {
-			*selected = route
-			root.SetChanged()
-		}
-		if p.URL != nil {
-			navigateURL(c.Router(), c.Services(), p.URL(route))
-		}
-		if p.OnSelect != nil {
-			p.OnSelect(route)
-		}
-	}
-	var first, last ui.Element
+	root := navigationTriggerLayout(ui.Row().Style(mygostyle.Gap(4)).Role(ui.RoleNavigation).Label(rootLabel(p.Label)), p.Vertical)
+	activate := func(route string) { navigationChoose(root, c, selected, p, route) }
+	var triggers []ui.Element
+	direction := c.Direction()
 	root.Children(func() {
 		for _, item := range items {
-			var trigger ui.Element
+			trigger := ui.Button(item.Label).Key(item.Key).Disabled(item.Disabled)
 			if len(item.Children) > 0 {
-				value := ""
-				trigger = ui.Button(c.Key(item.Key), item.Label).Disabled(item.Disabled).Menu(func(menu *ui.Menu) { nativeNavigationItems(menu, item.Children, *selected, &value) })
-				activate(value)
+				trigger.Menu(func(menu *ui.Menu) { nativeNavigationItems(menu, item.Children, selected.Peek(), activate) })
 			} else {
-				trigger = ui.Button(c.Key(item.Key), item.Label).Role(ui.RoleLink).Disabled(item.Disabled)
-				if item.Key == *selected {
-					trigger.Current(ui.CurrentPage)
-				}
-				if trigger.Clicked() && !trigger.IsDisabled() {
-					activate(item.Key)
-				}
+				trigger.Role(ui.RoleLink).OnClick(func() { activate(item.Key) })
+				navigationCurrent(trigger, func() bool { return item.Key == selected.Get() })
 			}
-			if !trigger.IsDisabled() {
-				if !first.Valid() {
-					first = trigger
-				}
-				last = trigger
+			if !item.Disabled {
+				at := len(triggers)
+				triggers = append(triggers, trigger)
+				trigger.OnKey(func(event ui.KeyEvent) bool {
+					if event.Mods != 0 {
+						return false
+					}
+					back, forward := navigationTriggerKeys(p.vertical(), direction)
+					next := at
+					switch event.Key {
+					case back:
+						next--
+					case forward:
+						next++
+					case ui.KeyHome:
+						next = 0
+					case ui.KeyEnd:
+						next = len(triggers) - 1
+					default:
+						return false
+					}
+					if p.loop() {
+						next = (next + len(triggers)) % len(triggers)
+					}
+					if next >= 0 && next < len(triggers) && next != at {
+						triggers[next].Focus()
+					}
+					return true
+				})
 			}
 		}
 	})
-	if p.NoLoop && first.Valid() {
-		// Reserve only the outward arrows. MyGo still owns focus within the
-		// group, its single Tab stop, and the system menu's tracking keys.
-		back, forth := navigationTriggerKeys(p.Vertical, c.Direction())
-		first.Shortcut(0, back)
-		last.Shortcut(0, forth)
-	}
 	return root
 }
 
-func nativeNavigationItems(menu *ui.Menu, items []NavItem, selected string, chosen *string) {
+func nativeNavigationItems(menu *ui.Menu, items []NavItem, selected string, choose func(string)) {
 	group := ""
 	for _, item := range items {
 		if item.Group != "" && item.Group != group {
@@ -1104,18 +1239,9 @@ func nativeNavigationItems(menu *ui.Menu, items []NavItem, selected string, chos
 			menu.Item(group).Disabled(true)
 		}
 		if len(item.Children) > 0 {
-			menu.Submenu(item.Label, func(sub *ui.Menu) { nativeNavigationItems(sub, item.Children, selected, chosen) }).ID(item.Key).Disabled(item.Disabled)
-			continue
-		}
-		if menu.Item(item.Label).ID(item.Key).Disabled(item.Disabled).Radio(item.Key == selected).Chosen() && !item.Disabled {
-			*chosen = item.Key
+			menu.Submenu(item.Label, func(sub *ui.Menu) { nativeNavigationItems(sub, item.Children, selected, choose) }).ID(item.Key).Disabled(item.Disabled)
+		} else {
+			menu.Item(item.Label).ID(item.Key).Disabled(item.Disabled).Radio(item.Key == selected).OnClick(func() { choose(item.Key) })
 		}
 	}
-}
-
-func navigationAnimate(element ui.Element, key any, target float32, duration time.Duration) float32 {
-	if duration < 0 {
-		return element.Jump(key, target)
-	}
-	return element.AnimateWith(key, target, duration, motion.EaseOut)
 }

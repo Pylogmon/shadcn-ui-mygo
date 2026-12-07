@@ -102,7 +102,7 @@ func (s *QuestionnaireState) setInputText(q Question, index int, key, text strin
 
 func (s *QuestionnaireState) successfulInputs(q Question, index int, a Answer) []QuestionnaireInputValue {
 	inputs := make([]QuestionnaireInputValue, 0, len(a.Inputs))
-	if !q.Freeform || q.Disabled || a.Skipped {
+	if !q.Freeform || q.disabled() || a.Skipped {
 		return inputs
 	}
 	if r := s.runtime[questionID(q, index)]; r != nil {

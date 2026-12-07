@@ -9,18 +9,19 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 func TestBadgeLegacyUsesVegaHeightAndSoftPrimaryFill(t *testing.T) {
 	var reference ui.Rect
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		tokens := theme.TokensOf(c)
-		ui.Column(c).Fill().Padding(20).Gap(12).Background(tokens.Background).Children(func() {
-			Badge(c, "Soft", BadgeSoft).Label("Soft badge")
-			ui.Box(c).Size(60, 20).Background(tokens.Primary.Alpha(.1)).Draw(func(_ *ui.Painter, bounds ui.Rect) { reference = bounds })
+	r := ui.NewTester(func() {
+		theme.Apply()
+		tokens := theme.TokensOf()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background)).Children(func() {
+			Badge("Soft", BadgeSoft).Label("Soft badge")
+			ui.Box().Style(s.Width(60), s.Height(20), s.Background(tokens.Primary.Alpha(.1))).Draw(func(_ *ui.Painter, bounds ui.Rect) { reference = bounds })
 		})
 	}, 240, 120)
 	box, ok := r.Find("Soft badge")
@@ -39,20 +40,20 @@ func TestBadgeAllVariantsFitTextAndUseThemedTones(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
 			var tokens *theme.Tokens
-			r := ui.NewTester(func(c *ui.Context) {
+			r := ui.NewTester(func() {
 				appearance := theme.Controller{Mode: theme.LightMode}
 				if dark {
 					appearance.Mode = theme.DarkMode
 				}
-				appearance.Apply(c)
-				tokens = theme.TokensOf(c)
-				ui.Column(c).Fill().Padding(20).Gap(12).Background(tokens.Background).Children(func() {
+				appearance.Apply()
+				tokens = theme.TokensOf()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.Background(tokens.Background)).Children(func() {
 					for _, variant := range []BadgeVariant{BadgeDefault, BadgeSecondary, BadgeOutline, BadgeSoft, BadgeGhost, BadgeLink} {
-						BadgeWith(c.Key(variant), "Ready", BadgeProps{Variant: variant}).Label(fmt.Sprint("badge-", variant))
+						BadgeWith("Ready", BadgeProps{Variant: variant}).Label(fmt.Sprint("badge-", variant))
 					}
 				})
 			}, 300, 250)
-			want := []ui.Color{tokens.Primary, tokens.Secondary, tokens.Background, tokens.Primary.Alpha(.1), tokens.Background, tokens.Background}
+			want := []s.Color{tokens.Primary, tokens.Secondary, tokens.Background, tokens.Primary.Alpha(.1), tokens.Background, tokens.Background}
 			if dark {
 				want[3] = tokens.Primary.Alpha(.2)
 			}
@@ -81,37 +82,38 @@ func TestBadgeSoftColorsAndInteraction(t *testing.T) {
 		tokens := theme.Preset("blue", dark)
 		for _, tc := range []struct {
 			name  string
-			color *ui.Color
+			color *s.Color
 		}{
 			{name: "theme"},
-			{name: "green", color: new(ui.RGB(20, 160, 80))},
+			{name: "green", color: new(s.RGB(20, 160, 80))},
 			{name: "destructive", color: &tokens.Destructive},
-			{name: "black", color: new(ui.RGB(0, 0, 0))},
-			{name: "transparent", color: new(ui.Transparent)},
-			{name: "translucent", color: new(ui.RGBA(120, 40, 220, .5))},
+			{name: "black", color: new(s.RGB(0, 0, 0))},
+			{name: "transparent", color: new(s.Transparent)},
+			{name: "translucent", color: new(s.RGBA(120, 40, 220, .5))},
 		} {
 			for _, mode := range []string{"static", "button", "url"} {
 				t.Run(fmt.Sprintf("dark=%v/%s/%s", dark, tc.name, mode), func(t *testing.T) {
 					calls := 0
-					p := BadgeProps{Variant: BadgeSoft, Color: tc.color, Icon: badgeTestIcon, Label: "Soft badge", Button: mode == "button"}
+					accent, invalid := ui.NewSignal(tc.color), ui.NewSignal(false)
+					p := BadgeProps{Variant: BadgeSoft, ColorSource: accent.Get, InvalidSource: invalid.Get, Icon: badgeTestIcon, Label: "Soft badge", Button: mode == "button"}
 					if mode != "static" {
 						p.OnActivate = func() { calls++ }
 					}
 					if mode == "url" {
 						p.URL = "https://example.com/soft"
 					}
-					r := ui.NewTesterWith(func(c *ui.Context) {
-						theme.Scope(c, tokens).Fill().Padding(20).Background(tokens.Background).Children(func() {
-							BadgeWith(c, "", p)
+					r := ui.NewTesterWith(func() {
+						theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(tokens.Background)).Children(func() {
+							BadgeWith("", p)
 						})
-					}, 180, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					}, 180, 100, ui.TesterOptions{ReduceMotion: true})
 					box, ok := r.Find(p.Label)
 					if !ok {
 						t.Fatal("missing Soft badge")
 					}
 					x, y := box.X+box.W/2, box.Y+box.H/2
 					base := color.RGBA{R: tokens.Background.R, G: tokens.Background.G, B: tokens.Background.B, A: 255}
-					over := func(bg color.RGBA, fg ui.Color) color.RGBA {
+					over := func(bg color.RGBA, fg s.Color) color.RGBA {
 						a := float32(fg.A) / 255
 						channel := func(b, f uint8) uint8 { return uint8(float32(b)*(1-a) + float32(f)*a + .5) }
 						return color.RGBA{R: channel(bg.R, fg.R), G: channel(bg.G, fg.G), B: channel(bg.B, fg.B), A: 255}
@@ -125,8 +127,8 @@ func TestBadgeSoftColorsAndInteraction(t *testing.T) {
 						}
 					}
 					chosen := tokens.Primary
-					if p.Color != nil {
-						chosen = *p.Color
+					if accent.Peek() != nil {
+						chosen = *accent.Peek()
 					}
 					quietAlpha, activeAlpha, focusAlpha := float32(.1), float32(.2), float32(.2)
 					if dark {
@@ -135,18 +137,18 @@ func TestBadgeSoftColorsAndInteraction(t *testing.T) {
 					quiet := over(base, chosen.Alpha(quietAlpha))
 					pixel("quiet fill", box.Y+3, quiet)
 					iconPixel := r.Image().RGBAAt(int(x), int(y))
-					if theme.Contrast(ui.RGB(iconPixel.R, iconPixel.G, iconPixel.B), ui.RGB(quiet.R, quiet.G, quiet.B)) < 4.5 {
+					if theme.Contrast(s.RGB(iconPixel.R, iconPixel.G, iconPixel.B), s.RGB(quiet.R, quiet.G, quiet.B)) < 4.5 {
 						t.Fatal("unreadable inherited icon")
 					}
-					r.Move(x, y)
+					r.MoveTo(ui.Point{X: x, Y: y})
 					if mode == "static" {
 						pixel("static hover fill", box.Y+3, quiet)
 					} else {
 						pixel("hover fill", box.Y+3, over(base, chosen.Alpha(activeAlpha)))
-						r.Press(x, y)
+						r.Press(ui.Point{X: x, Y: y}, 0)
 						pixel("pressed fill", box.Y+3, over(base, chosen.Alpha(activeAlpha)))
-						r.Release(x, y)
-						r.Move(170, 90)
+						r.Release(ui.Point{X: x, Y: y})
+						r.MoveTo(ui.Point{X: 170, Y: 90})
 						r.Key(0, ui.KeyTab)
 						if !r.Focused(p.Label) {
 							t.Fatal("Soft badge lost keyboard focus")
@@ -156,16 +158,16 @@ func TestBadgeSoftColorsAndInteraction(t *testing.T) {
 						if calls != 2 {
 							t.Fatalf("pointer and keyboard activations=%d want 2", calls)
 						}
-						p.Invalid = true
+						invalid.Set(true)
 						r.Frame()
 						pixel("invalid focus ring", box.Y-2, over(base, tokens.Destructive.Alpha(focusAlpha)))
-						p.Invalid = false
+						invalid.Set(false)
 					}
-					p.Color = new(ui.RGB(40, 180, 210))
+					accent.Set(new(s.RGB(40, 180, 210)))
 					r.Frame()
-					pixel("updated fill", box.Y+3, over(base, p.Color.Alpha(quietAlpha)))
+					pixel("updated fill", box.Y+3, over(base, accent.Peek().Alpha(quietAlpha)))
 					if mode != "static" {
-						pixel("updated focus ring", box.Y-2, over(base, p.Color.Alpha(focusAlpha)))
+						pixel("updated focus ring", box.Y-2, over(base, accent.Peek().Alpha(focusAlpha)))
 					}
 				})
 			}
@@ -174,10 +176,14 @@ func TestBadgeSoftColorsAndInteraction(t *testing.T) {
 }
 
 func TestBadgeLogicalIconSlotsAndSingleAccessibleName(t *testing.T) {
-	r := displayTester(func(c *ui.Context) {
-		BadgeWith(c, "Verified", BadgeProps{Label: "Verified account", Description: "Identity confirmed", Button: true,
-			Leading:  func(child *ui.Context) { ui.Box(child).Fill().Background(ui.RGB(255, 0, 0)).Label("Start slot") },
-			Trailing: func(child *ui.Context) { ui.Box(child).Fill().Background(ui.RGB(0, 0, 255)).Label("End slot") },
+	r := displayTester(func() {
+		BadgeWith("Verified", BadgeProps{Label: "Verified account", Description: "Identity confirmed", Button: true,
+			Leading: func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 0, 0))).Label("Start slot")
+			},
+			Trailing: func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 255))).Label("End slot")
+			},
 		})
 	})
 	button, ok := r.AccessByRole(ui.RoleButton, "Verified account")
@@ -205,12 +211,13 @@ func TestBadgeLogicalIconSlotsAndSingleAccessibleName(t *testing.T) {
 
 func TestBadgeButtonNativeKeyboardDisabledBusyAndChanged(t *testing.T) {
 	count, changes := 0, 0
-	var p = BadgeProps{Label: "Status action", Variant: BadgeSoft, Color: new(ui.RGB(20, 160, 80)), Button: true, OnActivate: func() { count++ }}
-	r := displayTester(func(c *ui.Context) {
-		if BadgeWith(c, "Review", p).Changed() {
+	disabled, busy := ui.NewSignal(false), ui.NewSignal(false)
+	var p = BadgeProps{Label: "Status action", Variant: BadgeSoft, DisabledSource: disabled.Get, BusySource: busy.Get, Color: new(s.RGB(20, 160, 80)), Button: true, OnActivate: func() { count++ }}
+	r := displayTester(func() {
+		BadgeWith("Review", p).OnChange(func() {
 			changes++
-		}
-		ui.Button(c, "After badge")
+		})
+		ui.Button("After badge")
 	})
 	r.Key(0, ui.KeyTab)
 	if !r.Focused("Status action") {
@@ -221,39 +228,40 @@ func TestBadgeButtonNativeKeyboardDisabledBusyAndChanged(t *testing.T) {
 	if count != 2 || changes != 2 {
 		t.Fatalf("native activation notifications=%d changes=%d", count, changes)
 	}
-	p.Disabled = true
+	disabled.Set(true)
 	r.Frame()
 	displayClick(t, r, "Status action")
 	if count != 2 {
 		t.Fatal("disabled badge activated")
 	}
-	p.Disabled, p.Busy = false, true
+	disabled.Set(false)
+	busy.Set(true)
 	r.Frame()
 	info, _ := r.AccessByRole(ui.RoleButton, "Status action")
 	if !info.Busy || !info.Disabled {
 		t.Fatalf("busy badge did not suppress activation: %+v", info)
 	}
-	p.Busy = false
+	busy.Set(false)
 	r.Frame()
 	displayClick(t, r, "Status action")
 	if count != 3 || changes != 3 {
 		t.Fatalf("ready badge did not recover: count=%d changes=%d", count, changes)
 	}
 	r.Advance(time.Second)
-	if r.FramePending() {
+	if r.FrameRequested() {
 		t.Fatal("settled badge kept requesting frames")
 	}
 }
 
 func TestBadgeUsesActualNativeLinkWithURLAndEnterOnly(t *testing.T) {
 	activated, changes := 0, 0
-	var handle ui.Handle
-	r := displayTester(func(c *ui.Context) {
-		if BadgeWith(c, "Docs", BadgeProps{URL: "https://example.com/docs", Variant: BadgeSecondary, Label: "Open documentation", Handle: &handle,
+	var handle ui.Element
+	r := displayTester(func() {
+		BadgeWith("Docs", BadgeProps{URL: "https://example.com/docs", Variant: BadgeSecondary, Label: "Open documentation", Handle: &handle,
 			OnActivate: func() { activated++ }, EndIcon: badgeTestIcon,
-		}).Changed() {
+		}).OnChange(func() {
 			changes++
-		}
+		})
 	})
 	link, ok := r.AccessByRole(ui.RoleLink, "Open documentation")
 	if !ok || link.Bounds.H != 18 {
@@ -280,15 +288,15 @@ func TestBadgeUsesActualNativeLinkWithURLAndEnterOnly(t *testing.T) {
 var badgeTestIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="currentColor"><path d="M0 0h12v12H0z"/></svg>`))
 
 func TestBadgeLongTextClipsWithoutWrappingAndEmptySlotsKeepSiblingIdentity(t *testing.T) {
-	show, draft := false, "Draft"
-	r := displayTester(func(c *ui.Context) {
-		BadgeWith(c, strings.Repeat("Long badge ", 8), BadgeProps{Label: "Long badge", Variant: BadgeOutline}).Width(100)
-		BadgeWith(c, "", BadgeProps{Content: func(child *ui.Context) {
+	show, draft := false, ui.NewSignal("Draft")
+	r := displayTester(func() {
+		BadgeWith(strings.Repeat("Long badge ", 8), BadgeProps{Label: "Long badge", Variant: BadgeOutline}).Style(s.Width(100))
+		BadgeWith("", BadgeProps{Content: func() {
 			if show {
-				ui.Text(child, "Late content")
+				ui.Text("Late content")
 			}
-		}, Leading: func(*ui.Context) {}, Trailing: func(*ui.Context) {}})
-		ui.TextInput(c, &draft).Label("Following editor")
+		}, Leading: func() {}, Trailing: func() {}})
+		ui.TextInput(draft).Label("Following editor")
 	})
 	box, _ := r.Find("Long badge")
 	if box.W != 100 || box.H != 20 {
@@ -304,12 +312,12 @@ func TestBadgeLongTextClipsWithoutWrappingAndEmptySlotsKeepSiblingIdentity(t *te
 
 func TestBadgeNativeLinkResolvesRelativeRouterTargets(t *testing.T) {
 	router := ui.NewRouter("/notes/42")
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		router.View(c, func(route *ui.Route) {
-			ui.Column(c).Fill().Padding(20).Children(func() {
-				BadgeWith(c, "Edit note", BadgeProps{URL: "edit", Icon: badgeTestIcon})
-				ui.Text(c, route.Path())
+	r := ui.NewTester(func() {
+		theme.Apply()
+		router.View(func(route *ui.Route) {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+				BadgeWith("Edit note", BadgeProps{URL: "edit", Icon: badgeTestIcon})
+				ui.Text(route.Path())
 			})
 		})
 	}, 400, 200)
@@ -320,17 +328,17 @@ func TestBadgeNativeLinkResolvesRelativeRouterTargets(t *testing.T) {
 }
 
 func TestBadgeDisabledAncestorSuppressesNativeLinkAndCallbacks(t *testing.T) {
-	disabled, calls := true, 0
-	r := displayTester(func(c *ui.Context) {
-		ui.Row(c).Disabled(disabled).Children(func() {
-			BadgeWith(c, "Open account", BadgeProps{URL: "https://example.com/account", OnActivate: func() { calls++ }})
+	disabled, calls := ui.NewSignal(true), 0
+	r := displayTester(func() {
+		ui.Row().Disabled(disabled.Get).Children(func() {
+			BadgeWith("Open account", BadgeProps{URL: "https://example.com/account", OnActivate: func() { calls++ }})
 		})
 	})
 	displayClick(t, r, "Open account")
 	if calls != 0 || len(r.OpenedURLs()) != 0 {
 		t.Fatal("native link or callback ignored a disabled ancestor")
 	}
-	disabled = false
+	disabled.Set(false)
 	r.Frame()
 	displayClick(t, r, "Open account")
 	if calls != 1 || len(r.OpenedURLs()) != 1 {
@@ -341,29 +349,30 @@ func TestBadgeDisabledAncestorSuppressesNativeLinkAndCallbacks(t *testing.T) {
 func TestBadgeHoverFocusInvalidAndReducedMotionPixels(t *testing.T) {
 	for _, url := range []bool{false, true} {
 		t.Run(fmt.Sprint("link=", url), func(t *testing.T) {
-			p := BadgeProps{Label: "Review badge", Variant: BadgeGhost, Button: true}
+			invalid := ui.NewSignal(false)
+			p := BadgeProps{Label: "Review badge", Variant: BadgeGhost, Button: true, InvalidSource: invalid.Get}
 			if url {
 				p.URL = "https://example.com/review"
 			}
 			tokens := theme.Preset("neutral", false)
-			tokens.Ring, tokens.Destructive = ui.RGB(210, 0, 210), ui.RGB(220, 0, 0)
-			r := ui.NewTesterWith(func(c *ui.Context) {
-				theme.Apply(c)
-				theme.Scope(c, tokens).Fill().Children(func() {
-					ui.Column(c).Fill().Padding(20).Gap(16).Background(tokens.Background).Children(func() {
-						BadgeWith(c, "Review", p)
-						ui.Button(c, "After review")
+			tokens.Ring, tokens.Destructive = s.RGB(210, 0, 210), s.RGB(220, 0, 0)
+			r := ui.NewTesterWith(func() {
+				theme.Apply()
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(16), s.Background(tokens.Background)).Children(func() {
+						BadgeWith("Review", p)
+						ui.Button("After review")
 					})
 				})
-			}, 240, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			}, 240, 100, ui.TesterOptions{ReduceMotion: true})
 			box, _ := r.Find("Review badge")
 			before := r.Image().RGBAAt(int(box.X+box.W/2), int(box.Y+3))
-			r.Move(box.X+box.W/2, box.Y+box.H/2)
+			r.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 			hovered := r.Image().RGBAAt(int(box.X+box.W/2), int(box.Y+3))
 			if before == hovered || hovered.R != tokens.Muted.R || hovered.G != tokens.Muted.G || hovered.B != tokens.Muted.B {
 				t.Fatalf("ghost hover did not paint themed muted fill: before=%v hover=%v", before, hovered)
 			}
-			r.Move(230, 90)
+			r.MoveTo(ui.Point{X: 230, Y: 90})
 			r.Key(0, ui.KeyTab)
 			if !r.Focused("Review badge") {
 				t.Fatal("keyboard focus never reached badge target")
@@ -372,7 +381,7 @@ func TestBadgeHoverFocusInvalidAndReducedMotionPixels(t *testing.T) {
 			if ring.R <= ring.G || ring.B <= ring.G {
 				t.Fatalf("keyboard focus ring was not painted: %v", ring)
 			}
-			p.Invalid = true
+			invalid.Set(true)
 			r.Frame()
 			invalidRing := r.Image().RGBAAt(int(box.X+box.W/2), int(box.Y+box.H+1))
 			if invalidRing.R <= invalidRing.B || invalidRing.R <= invalidRing.G {
@@ -391,7 +400,7 @@ func TestBadgeHoverFocusInvalidAndReducedMotionPixels(t *testing.T) {
 			if unfocused != (color.RGBA{R: tokens.Background.R, G: tokens.Background.G, B: tokens.Background.B, A: 255}) {
 				t.Fatalf("unfocused invalid badge painted a focus-only ring: %v", unfocused)
 			}
-			if r.FramePending() {
+			if r.FrameRequested() {
 				t.Fatal("reduced-motion badge scheduled idle transition frames")
 			}
 		})
@@ -399,11 +408,11 @@ func TestBadgeHoverFocusInvalidAndReducedMotionPixels(t *testing.T) {
 }
 
 func TestBadgeIconsInheritVariantAndReturnedElementColors(t *testing.T) {
-	var fg ui.Color
-	r := displayTester(func(c *ui.Context) {
-		fg = theme.TokensOf(c).PrimaryForeground
-		BadgeWith(c, "", BadgeProps{Label: "Default mark", Icon: badgeTestIcon})
-		BadgeWith(c, "", BadgeProps{Label: "Custom mark", Icon: badgeTestIcon}).Background(ui.RGB(10, 50, 90)).TextColor(ui.RGB(70, 220, 100))
+	var fg s.Color
+	r := displayTester(func() {
+		fg = theme.TokensOf().PrimaryForeground
+		BadgeWith("", BadgeProps{Label: "Default mark", Icon: badgeTestIcon})
+		BadgeWith("", BadgeProps{Label: "Custom mark", Icon: badgeTestIcon}).Style(s.Background(s.RGB(10, 50, 90)), s.TextColor(s.RGB(70, 220, 100)))
 	})
 	standard, _ := r.Find("Default mark")
 	custom, _ := r.Find("Custom mark")
@@ -429,16 +438,16 @@ func TestBadgeLinkHoverActuallyPaintsUnderlineForDefaultAndCustomText(t *testing
 				text := "Docs"
 				if custom {
 					text = ""
-					p.Content = func(child *ui.Context) { ui.Text(child, "Docs") }
+					p.Content = func() { ui.Text("Docs") }
 				}
-				r := ui.NewTesterWith(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Fill().Padding(20).Background(theme.TokensOf(c).Background).Children(func() { BadgeWith(c, text, p) })
-				}, 240, 100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				r := ui.NewTesterWith(func() {
+					theme.Apply()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(theme.TokensOf().Background)).Children(func() { BadgeWith(text, p) })
+				}, 240, 100, ui.TesterOptions{ReduceMotion: true})
 				box, _ := r.Find("Docs badge")
 				before := image.NewRGBA(r.Image().Bounds())
 				copy(before.Pix, r.Image().Pix)
-				r.Move(box.X+box.W/2, box.Y+box.H/2)
+				r.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 				changed := []image.Point{}
 				for y := int(box.Y); y < int(box.Y+box.H); y++ {
 					for x := int(box.X); x < int(box.X+box.W); x++ {
@@ -455,13 +464,13 @@ func TestBadgeLinkHoverActuallyPaintsUnderlineForDefaultAndCustomText(t *testing
 						t.Fatalf("hover changed glyph layout instead of adding an underline: %+v", point)
 					}
 				}
-				r.Move(230, 90)
+				r.MoveTo(ui.Point{X: 230, Y: 90})
 				for _, point := range changed {
 					if before.RGBAAt(point.X, point.Y) != r.Image().RGBAAt(point.X, point.Y) {
 						t.Fatal("hover underline remained after pointer leave")
 					}
 				}
-				if r.FramePending() {
+				if r.FrameRequested() {
 					t.Fatal("reduced-motion hover decoration scheduled idle frames")
 				}
 			})

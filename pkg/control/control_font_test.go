@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -13,7 +14,7 @@ func TestControlsUseThemeSizeRatiosAndLocalFontOverrides(t *testing.T) {
 	for _, size := range []Size{ExtraSmall, Small, DefaultSize, Large} {
 		for _, override := range []float32{0, 24} {
 			t.Run(fmt.Sprintf("size=%d/override=%g", size, override), func(t *testing.T) {
-				n, selected := 123., "one"
+				n, selected := ui.NewSignal(123.), ui.NewSignal("one")
 				font := float32(28)
 				const scale = float32(1.5)
 				buttonRef, numberRef := float32(14), float32(14)
@@ -28,29 +29,30 @@ func TestControlsUseThemeSizeRatiosAndLocalFontOverrides(t *testing.T) {
 				}
 				var triggerText, optionText, referenceText, buttonReference ui.Rect
 				sample := "MMMM"
-				r := ui.NewTesterWith(func(c *ui.Context) {
+				r := ui.NewTesterWith(func() {
+					c := ui.Current()
 					tokens := theme.Light()
 					tokens.FontSize = font
 					c.SetTheme(tokens.Theme())
-					ui.Column(c).Padding(12).Gap(12).Children(func() {
-						Button(c, sample, ButtonProps{Label: "Action", Size: size, FontSize: override}).AlignSelf(ui.Start)
-						Select(c, &selected, SelectProps{Label: "Choice", Size: size, FontSize: override, Content: SelectContentProps{Width: 600}, Options: []Option{{Value: "one", Label: sample}, {Value: "two", Label: "Two"}},
-							TriggerContent: func(c *ui.Context, _ Option) {
-								ui.Text(c, sample).DrawOver(func(_ *ui.Painter, r ui.Rect) { triggerText = r })
+					ui.Column().Style(s.Padding(12), s.Gap(12)).Children(func() {
+						Button(sample, ButtonProps{Label: "Action", Size: size, FontSize: override}).Style(s.AlignSelf(s.Start))
+						Select(selected, SelectProps{Label: "Choice", Size: size, FontSize: override, Content: SelectContentProps{Width: 600}, Options: []Option{{Value: "one", Label: sample}, {Value: "two", Label: "Two"}},
+							TriggerContent: func(_ Option) {
+								ui.Text(sample).DrawOver(func(_ *ui.Painter, r ui.Rect) { triggerText = r })
 							},
-							ItemContent: func(c *ui.Context, o Option) {
+							ItemContent: func(o Option) {
 								if o.Value == "one" {
-									ui.Text(c, sample).DrawOver(func(_ *ui.Painter, r ui.Rect) { optionText = r })
+									ui.Text(sample).DrawOver(func(_ *ui.Painter, r ui.Rect) { optionText = r })
 								} else {
-									ui.Text(c, o.Label)
+									ui.Text(o.Label)
 								}
 							},
 						})
-						NumberInput(c, &n, NumberInputProps{Label: "Number", Size: size, FontSize: override, AutoFocus: true})
-						ui.Text(c, sample).AlignSelf(ui.Start).FontSize(buttonFont).DrawOver(func(_ *ui.Painter, r ui.Rect) { referenceText = r })
-						ui.Text(c, sample).AlignSelf(ui.Start).FontSize(buttonFont).FontWeight(500).DrawOver(func(_ *ui.Painter, r ui.Rect) { buttonReference = r })
+						NumberInput(n, NumberInputProps{Label: "Number", Size: size, FontSize: override, AutoFocus: true})
+						ui.Text(sample).Style(s.AlignSelf(s.Start), s.FontSize(buttonFont)).DrawOver(func(_ *ui.Painter, r ui.Rect) { referenceText = r })
+						ui.Text(sample).Style(s.AlignSelf(s.Start), s.FontSize(buttonFont), s.FontWeight(500)).DrawOver(func(_ *ui.Painter, r ui.Rect) { buttonReference = r })
 					})
-				}, 900, 650, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale, ReduceMotion: true}})
+				}, 900, 650, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{TextScale: scale}})
 				if math.Abs(float64(triggerText.W-referenceText.W)) > .1 {
 					t.Fatalf("trigger did not inherit actual theme text: trigger=%v reference=%v", triggerText, referenceText)
 				}
@@ -80,12 +82,12 @@ func TestControlsUseThemeSizeRatiosAndLocalFontOverrides(t *testing.T) {
 }
 
 func TestNumberInputFontOverrideSurvivesFieldAndInputGroup(t *testing.T) {
-	n := 3.
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Field(c, FieldProps{Label: "Amount", Description: "Units", Invalid: true}, func() ui.Element {
-			return InputGroup(c, InputGroupProps{Prefix: "$"}, func() ui.Element {
-				return NumberInput(c, &n, NumberInputProps{FontSize: 36, AutoFocus: true, Stepper: &NumberInputStepperProps{}})
+	n := ui.NewSignal(3.)
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Field(FieldProps{Label: "Amount", Description: "Units", Invalid: true}, func() ui.Element {
+			return InputGroup(InputGroupProps{Prefix: "$"}, func() ui.Element {
+				return NumberInput(n, NumberInputProps{FontSize: 36, AutoFocus: true, Stepper: &NumberInputStepperProps{}})
 			})
 		})
 	}, 600, 240)

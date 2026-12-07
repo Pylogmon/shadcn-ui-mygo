@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -18,8 +19,15 @@ import (
 
 const inputGroupInitialDraft = "console.log('Hello, world!');"
 
-func inputGroupCaret(c *ui.Context, handle ui.Handle, text string) (line, column int) {
-	_, caret := c.Resolve(handle).TextAnchorCaret()
+func inputGroupCaret(handle *ui.TextAreaElement, text string) (line, column int) {
+	caret := utf8.RuneCountInString(text)
+	if handle != nil && handle.Valid() {
+		_, caret = handle.TextSelection()
+	}
+	return inputGroupCaretPosition(text, caret)
+}
+
+func inputGroupCaretPosition(text string, caret int) (line, column int) {
 	runes := []rune(text)
 	before := string(runes[:max(0, min(caret, len(runes)))])
 	return strings.Count(before, "\n") + 1, utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
@@ -29,118 +37,138 @@ func inputGroupCaret(c *ui.Context, handle ui.Handle, text string) (line, column
 // cross frames. Popup builders use their own live child Context, and clipboard
 // completion captures only this model plus the requested values.
 type inputGroupPreviewState struct {
-	ready, native                                            bool
-	link, site, fileName, query, target, draft               string
-	favorite, infoOpen, settingsOpen, detailsOpen, monospace bool
-	targetOpen, fileOpen                                     bool
-	targetMenu, fileMenu                                     desktop.MenuState
-	draftHandle                                              ui.Handle
-	preview                                                  string
-	previewed                                                bool
-	results                                                  []string
-	searched                                                 bool
-	feedback, popupError                                     string
-	copySerial                                               uint64
-	copyPending, copyKind, copyText                          string
+	ready, native                      bool
+	link, site, fileName, query, draft *ui.Signal[string]
+	target, preview, feedback          *ui.Signal[string]
+	infoOpen, monospace, favorite      *ui.Signal[bool]
+	targetOpen, fileOpen               *ui.Signal[bool]
+	settingsOpen, detailsOpen          *ui.Signal[bool]
+	previewed, searched                *ui.Signal[bool]
+	results                            *ui.Signal[[]string]
+	popupError                         *ui.Signal[string]
+	targetMenu, fileMenu               desktop.MenuState
+	draftHandle                        *ui.TextAreaElement
+	draftSelection                     [2]int
+	restoreDraftSelection              bool
+	copySerial                         uint64
+	copyState                          *ui.Signal[inputGroupCopyState]
+}
+
+type inputGroupCopyState struct{ pending, kind, text string }
+
+func (p *inputGroupPreviewState) rememberDraftSelection() {
+	if p.draftHandle != nil && p.draftHandle.Valid() {
+		p.draftSelection[0], p.draftSelection[1] = p.draftHandle.TextSelection()
+		p.restoreDraftSelection = true
+	}
 }
 
 func (p *inputGroupPreviewState) initialize(native bool) {
 	if p.ready {
 		return
 	}
-	p.ready = true
-	p.native = native
-	p.link = "https://x.com/shadcn"
-	p.site = "example.com"
-	p.fileName = "script.js"
-	p.target = "Documentation"
-	p.draft = inputGroupInitialDraft
-	p.monospace = true
+	p.ready, p.native = true, native
+	p.link, p.site, p.fileName = ui.NewSignal("https://x.com/shadcn"), ui.NewSignal("example.com"), ui.NewSignal("script.js")
+	p.target, p.draft, p.monospace = ui.NewSignal("Documentation"), ui.NewSignal(inputGroupInitialDraft), ui.NewSignal(true)
+	p.query, p.preview = ui.NewSignal(""), ui.NewSignal("")
+	p.favorite, p.settingsOpen, p.detailsOpen = ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+	p.previewed, p.searched = ui.NewSignal(false), ui.NewSignal(false)
+	p.results = newSignalValue([]string(nil))
+	p.feedback, p.popupError = ui.NewSignal(""), ui.NewSignal("")
+	p.copyState = ui.NewSignal(inputGroupCopyState{})
 }
 func (p *inputGroupPreviewState) copy(c *ui.Context, text, kind string) {
 	p.copySerial++
 	serial := p.copySerial
-	p.copyPending = kind
-	p.copyKind = ""
-	p.feedback = "Copying " + kind + "…"
+	p.copyState.Set(inputGroupCopyState{pending: kind})
+	p.feedback.Set("Copying " + kind + "…")
 	c.WriteClipboardThen(text, func(err error) {
 		if p.copySerial != serial {
 			return
 		}
-		p.copyPending = ""
 		if err != nil {
-			p.copyKind = ""
-			p.feedback = "Could not copy " + kind + ". Try again."
+			p.copyState.Set(inputGroupCopyState{})
+			p.feedback.Set("Could not copy " + kind + ". Try again.")
 			return
 		}
-		p.copyKind, p.copyText = kind, text
-		p.feedback = "Copied " + kind + "."
+		p.copyState.Set(inputGroupCopyState{kind: kind, text: text})
+		p.feedback.Set("Copied " + kind + ".")
 	})
 }
-func (p *inputGroupPreviewState) copyIcon(kind, text string) *ui.SVG {
-	if p.copyKind == kind && p.copyText == text {
-		return outlined.Check()
-	}
-	return outlined.ContentCopy()
+func (p *inputGroupPreviewState) copyButton(label, kind string, read func() string) {
+	c := ui.Current()
+	busy := func() bool { return p.copyState.Get().pending == kind }
+	inputGroupAddonButton(label, nil).Busy(busy).Disabled(busy).
+		OnClick(func() { p.copy(c, read(), kind) }).Children(func() {
+		ui.DynamicOn(busy, func(pending bool) {
+			if pending {
+				display.Spinner(display.SpinnerProps{Decorative: true}).Style(s.Width(14), s.Height(14))
+				return
+			}
+			ui.Icon(func() *ui.SVG {
+				state := p.copyState.Get()
+				if state.kind == kind && state.text == read() {
+					return outlined.Check()
+				}
+				return outlined.ContentCopy()
+			}).Style(s.Width(14), s.Height(14)).AccessHidden(true)
+		})
+	})
 }
+
 func (p *inputGroupPreviewState) search() {
 	catalog := map[string][]string{
 		"Documentation": {"Input groups and addons", "Native text selection", "Field labels and errors"},
 		"Blog Posts":    {"Building native forms", "Designing useful previews"},
 		"Changelog":     {"Native input improvements", "Menu appearance updates"},
 	}
-	query := strings.ToLower(strings.TrimSpace(p.query))
-	p.results = nil
-	p.searched = true
-	for _, text := range catalog[p.target] {
+	query := strings.ToLower(strings.TrimSpace(p.query.Peek()))
+	target := p.target.Peek()
+	var results []string
+	for _, text := range catalog[target] {
 		if query == "" || strings.Contains(strings.ToLower(text), query) {
-			p.results = append(p.results, text)
+			results = append(results, text)
 		}
 	}
-	p.feedback = fmt.Sprintf("%d result(s) in %s.", len(p.results), p.target)
+	p.results.Set(results)
+	p.searched.Set(true)
+	p.feedback.Set(fmt.Sprintf("%d result(s) in %s.", len(results), target))
 }
-func (p *inputGroupPreviewState) menu(c *ui.Context, h *desktop.Host, native bool, key, label, caption string, icon *ui.SVG, items []overlay.MenuItem, open *bool, state *desktop.MenuState) string {
-	props := control.ButtonProps{Label: tr(c, label), Variant: control.Ghost, Size: control.ExtraSmall, Icon: icon}
-	if caption == "" {
-		props.Size = control.IconExtraSmall
-	} else {
-		props.Icon = nil
+
+func (p *inputGroupPreviewState) menu(h *desktop.Host, native bool, key, label string, caption func() string, icon *ui.SVG, items []overlay.MenuItem, open *ui.Signal[bool], state *desktop.MenuState, choose func(string)) {
+	decorate := func(anchor ui.Element) { styleInputGroupMenuAnchor(anchor, label, caption, icon) }
+	onChoose := func(item string) {
+		p.popupError.Set("")
+		choose(item)
 	}
-	trailingIcon := func(e ui.Element) {
-		if caption != "" && icon != nil {
-			e.Children(func() {
-				material.Icon(c, icon, material.Props{Size: 12})
-			})
-		}
-	}
-	var chosen string
-	var err error
 	if native {
-		chosen, err = desktop.NativeMenu(c, overlay.MenuProps{Items: items}, func(e ui.Element) {
-			control.StyleButton(c, e, tr(c, caption), props)
-			trailingIcon(e)
-			if e.Clicked() {
-				p.popupError = ""
-			}
+		desktop.NativeMenu(overlay.MenuProps{OnChoose: onChoose, Items: items}, decorate)
+		return
+	}
+	anchor := ui.ButtonBase()
+	decorate(anchor)
+	if h == nil && desktop.HostOf() == nil {
+		anchor.OnClick(func() {
+			p.popupError.Set("Could not open menu. Open this preview in the Gallery window and try again.")
 		})
-	} else {
-		anchor := control.InputGroupButton(c, caption, props)
-		trailingIcon(anchor)
-		if anchor.Clicked() {
-			p.popupError = ""
-		}
-		chosen, err = desktop.DropdownMenu(c, h, key, anchor, open, state, desktop.MenuProps{Label: tr(c, label), Items: items, Placement: mygo.PlacementBottomEnd, Gap: 8, Width: 210})
+		return
 	}
-	if err != nil {
-		p.popupError = "Could not open menu: " + err.Error()
+	if err := desktop.DropdownMenu(h, key, anchor, open, state, desktop.MenuProps{OnChoose: onChoose, Label: tr(label), Items: items, Placement: mygo.PlacementBottomEnd, Gap: 8, Width: 210}); err != nil {
+		p.popupError.Set("Could not open menu: " + err.Error())
 	}
-	return chosen
 }
-func (p *inputGroupPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
+
+func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
+	c := ui.Current()
 	p.initialize(native)
 	if p.native != native {
 		p.native = native
-		p.targetOpen, p.fileOpen, p.infoOpen = false, false, false
+		{
+			next0, next1, next2 := false, false, false
+			signalField(&p.targetOpen).Set(next0)
+			signalField(&p.fileOpen).Set(next1)
+			signalField(&p.infoOpen).Set(next2)
+		}
 		p.targetMenu.Reset()
 		p.fileMenu.Reset()
 		if h != nil {
@@ -149,156 +177,170 @@ func (p *inputGroupPreviewState) view(c *ui.Context, h *desktop.Host, native boo
 			h.Close("input-group-info")
 		}
 	}
-	t := theme.TokensOf(c)
-	display.Card(c.Key("input-group-source-examples"), func() {
-		ui.Column(c).FillWidth().Gap(18).Children(func() {
-			display.Typography(c, tr(c, "Input groups with actions"), display.H3)
-			ui.Text(c, tr(c, "Copy a link, choose where to search, and preview an editable draft.")).TextColor(t.MutedForeground)
-			ui.Row(c).FillWidth().Wrap().Gap(24).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Basis(0).Grow(1).MinWidth(300).Gap(18).Children(func() {
-					control.Field(c, control.FieldProps{Label: tr(c, "Share link")}, func() ui.Element {
-						return control.InputGroup(c.Key("share-link"), control.InputGroupProps{InlineEnd: func() {
-							if control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Copy link"), Icon: p.copyIcon("link", p.link), Variant: control.Ghost, Size: control.IconExtraSmall, Loading: p.copyPending == "link"}).Clicked() {
-								p.copy(c, p.link, "link")
-							}
-						}}, func() ui.Element { return control.Input(c, &p.link, control.InputProps{ReadOnly: true}) })
+	t := theme.TokensOf()
+	display.Card(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
+			display.Typography(tr("Input groups with actions"), display.H3)
+			ui.Text(tr("Copy a link, choose where to search, and preview an editable draft.")).Style(s.TextColor(t.MutedForeground))
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24), s.Align(s.Start)).Children(func() {
+				ui.Column().Style(s.Basis(0), s.Grow(1), s.MinWidth(300), s.Gap(18)).Children(func() {
+					control.Field(control.FieldProps{Label: tr("Share link")}, func() ui.Element {
+						return control.InputGroup(control.InputGroupProps{InlineEnd: func() {
+							p.copyButton("Copy link", "link", p.link.Get)
+						}}, func() ui.Element { return control.Input(signalField(&p.link), control.InputProps{ReadOnly: true}) }).Key("share-link")
 					})
-					control.Field(c, control.FieldProps{Label: tr(c, "Favorite site")}, func() ui.Element {
-						return control.InputGroup(c.Key("favorite-site"), control.InputGroupProps{InlineStart: func() {
-							anchor := control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Site information"), Icon: outlined.Info(), Variant: control.Secondary, Size: control.IconExtraSmall})
-							if anchor.Clicked() {
-								p.popupError = ""
-							}
+					control.Field(control.FieldProps{Label: tr("Favorite site")}, func() ui.Element {
+						return control.InputGroup(control.InputGroupProps{InlineStart: func() {
+							anchor := control.InputGroupButton("", control.ButtonProps{Label: tr("Site information"), Icon: outlined.Info(), Variant: control.Secondary, Size: control.IconExtraSmall})
+							anchor.OnClick(func() {
+								p.popupError.Set("")
+							})
 							if h == nil {
-								p.infoOpen = false
-								if anchor.Clicked() {
-									p.popupError = "Could not open site information. Open this preview in the Gallery window and try again."
-								}
+								signalField(&p.infoOpen).Set(false)
+								anchor.OnClick(func() {
+									p.popupError.Set("Could not open site information. Open this preview in the Gallery window and try again.")
+								})
 							} else {
 								build := desktop.Popover
 								if native {
 									build = desktop.NativePopover
 								}
-								site := p.site
-								if err := build(c, h, "input-group-info", anchor, &p.infoOpen, desktop.PopoverProps{Label: tr(c, "Site information"), Width: 280, FitContent: true}, func(child *ui.Context) {
-									ui.Column(child).Gap(8).Children(func() {
-										ui.Text(child, tr(child, "Example address")).FontWeight(600)
-										ui.Text(child, "https://"+site)
-										ui.Text(child, tr(child, "Use the star to keep this address in your favorites."))
+								if err := build(h, "input-group-info", anchor, signalField(&p.infoOpen), desktop.PopoverProps{Label: tr("Site information"), Width: 280, FitContent: true}, func() {
+									ui.Column().Style(s.Gap(8)).Children(func() {
+										ui.Text(tr("Example address")).Style(s.FontWeight(600))
+										ui.Text(func() string { return "https://" + p.site.Get() })
+										ui.Text(tr("Use the star to keep this address in your favorites."))
 									})
 								}); err != nil {
-									p.popupError = "Could not open site information: " + err.Error()
+									p.popupError.Set("Could not open site information: " + err.Error())
 								}
 							}
-							ui.Text(c, "https://")
+							ui.Text("https://")
 						}, InlineEnd: func() {
-							fill := material.Unfilled
-							if p.favorite {
-								fill = material.Filled
-							}
-							if control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Favorite site toggle"), Icon: outlined.Star(fill), Variant: control.Ghost, Size: control.IconExtraSmall}).Checked(p.favorite).Clicked() {
-								p.favorite = !p.favorite
-								if p.favorite {
-									p.feedback = "Site added to favorites."
+							inputGroupAddonButton("Favorite site toggle", nil).Checked(p.favorite).OnClick(func() {
+								on := !p.favorite.Peek()
+								p.favorite.Set(on)
+								if on {
+									p.feedback.Set("Site added to favorites.")
 								} else {
-									p.feedback = "Site removed from favorites."
+									p.feedback.Set("Site removed from favorites.")
 								}
-							}
-						}}, func() ui.Element { return control.Input(c, &p.site, control.InputProps{Placeholder: "example.com"}) })
+							}).Children(func() {
+								ui.Icon(func() *ui.SVG { return outlined.Star(toggleIconFill(p.favorite.Get())) }).
+									Style(s.Width(14), s.Height(14)).AccessHidden(true)
+							})
+						}}, func() ui.Element {
+							return control.Input(signalField(&p.site), control.InputProps{Placeholder: "example.com"})
+						}).Key("favorite-site")
 					})
-					control.Field(c, control.FieldProps{Label: tr(c, "Search query"), Description: tr(c, "Search the small local example collection.")}, func() ui.Element {
-						return control.InputGroup(c.Key("target-search"), control.InputGroupProps{InlineStart: func() { material.Icon(c, outlined.Search(), material.Props{Size: 16}) }, InlineEnd: func() {
-							items := []overlay.MenuItem{{Key: "Documentation", Label: tr(c, "Documentation")}, {Key: "Blog Posts", Label: tr(c, "Blog Posts")}, {Key: "Changelog", Label: tr(c, "Changelog")}}
-							if target := p.menu(c, h, native, "input-group-target", "Search target", p.target, outlined.ExpandMore(), items, &p.targetOpen, &p.targetMenu); target != "" {
-								p.target = target
-								p.searched = false
-								p.results = nil
-								p.feedback = "Search target: " + target + "."
-							}
-							if control.InputGroupButton(c, "Search", control.ButtonProps{Variant: control.Secondary}).Clicked() {
+					control.Field(control.FieldProps{Label: tr("Search query"), Description: tr("Search the small local example collection.")}, func() ui.Element {
+						return control.InputGroup(control.InputGroupProps{InlineStart: func() { material.Icon(outlined.Search(), material.Props{Size: 16}) }, InlineEnd: func() {
+							items := []overlay.MenuItem{{Key: "Documentation", Label: tr("Documentation")}, {Key: "Blog Posts", Label: tr("Blog Posts")}, {Key: "Changelog", Label: tr("Changelog")}}
+							p.menu(h, native, "input-group-target", "Search target", p.target.Get, outlined.ExpandMore(), items, signalField(&p.targetOpen), &p.targetMenu, func(target string) {
+								p.target.Set(target)
+								p.searched.Set(false)
+								p.results.Set(nil)
+								p.feedback.Set("Search target: " + target + ".")
+							})
+							control.InputGroupButton("Search", control.ButtonProps{Variant: control.Secondary}).OnClick(func() {
 								p.search()
-							}
+							})
 						}}, func() ui.Element {
-							return control.Input(c, &p.query, control.InputProps{Placeholder: tr(c, "Type to search…"), OnSubmit: func(string) { p.search() }})
+							return control.Input(signalField(&p.query), control.InputProps{Placeholder: tr("Type to search…"), OnSubmit: func(string) { p.search() }})
+						}).Key("target-search")
+					})
+					ui.Show(p.searched, func() {
+						ui.Column().Style(s.Gap(6)).Children(func() {
+							format := tr("%s · %d result(s)")
+							ui.Text(func() string { return fmt.Sprintf(format, p.target.Get(), len(p.results.Get())) }).Style(s.FontWeight(500))
+							ui.For(p.results, func(text string) string { return text }, func(text string) { ui.Text(text) })
+							ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
+								ui.Text(tr("No matching examples.")).Style(s.TextColor(t.MutedForeground))
+							})
 						})
 					})
-					if p.searched {
-						ui.Column(c.Key("input-group-results")).Gap(6).Children(func() {
-							ui.Text(c, fmt.Sprintf(tr(c, "%s · %d result(s)"), p.target, len(p.results))).FontWeight(500)
-							for _, result := range p.results {
-								ui.Text(c, result)
-							}
-							if len(p.results) == 0 {
-								ui.Text(c, tr(c, "No matching examples.")).TextColor(t.MutedForeground)
-							}
-						})
-					}
 				})
-				ui.Column(c).Basis(0).Grow(1).MinWidth(340).Gap(16).Children(func() {
-					control.Field(c, control.FieldProps{Label: tr(c, "Draft file name")}, func() ui.Element {
-						return control.InputGroup(c.Key("draft-file-name"), control.InputGroupProps{InlineEnd: func() {
-							switch p.menu(c, h, native, "input-group-file", "Draft file actions", "", outlined.MoreHoriz(), []overlay.MenuItem{{Key: "settings", Label: tr(c, "Settings")}, {Key: "copy", Label: tr(c, "Copy file name")}, {Key: "details", Label: tr(c, "Show file details")}}, &p.fileOpen, &p.fileMenu) {
-							case "settings":
-								p.settingsOpen = !p.settingsOpen
-							case "copy":
-								p.copy(c, p.fileName, "file name")
-							case "details":
-								p.detailsOpen = !p.detailsOpen
-							}
+				ui.Column().Style(s.Basis(0), s.Grow(1), s.MinWidth(340), s.Gap(16)).Children(func() {
+					control.Field(control.FieldProps{Label: tr("Draft file name")}, func() ui.Element {
+						return control.InputGroup(control.InputGroupProps{InlineEnd: func() {
+							p.menu(h, native, "input-group-file", "Draft file actions", nil, outlined.MoreHoriz(), []overlay.MenuItem{{Key: "settings", Label: tr("Settings")}, {Key: "copy", Label: tr("Copy file name")}, {Key: "details", Label: tr("Show file details")}}, signalField(&p.fileOpen), &p.fileMenu, func(chosen string) {
+								switch chosen {
+								case "settings":
+									p.settingsOpen.Set(!p.settingsOpen.Peek())
+								case "copy":
+									p.copy(c, signalField(&p.fileName).Get(), "file name")
+								case "details":
+									p.detailsOpen.Set(!p.detailsOpen.Peek())
+								}
+							})
 						}}, func() ui.Element {
-							return control.Input(c, &p.fileName, control.InputProps{Placeholder: tr(c, "Enter file name")})
-						})
+							return control.Input(signalField(&p.fileName), control.InputProps{Placeholder: tr("Enter file name")})
+						}).Key("draft-file-name")
 					})
-					control.Field(c, control.FieldProps{Label: tr(c, "Draft text")}, func() ui.Element {
-						return control.InputGroup(c.Key("draft-editor"), control.InputGroupProps{BlockStart: func() {
-							material.Icon(c, outlined.Code(), material.Props{Size: 16})
-							ui.Text(c, p.fileName).Font("monospace").SingleLine().Grow(1).MinWidth(0)
-							if control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Reset draft"), Icon: outlined.RestartAlt(), Variant: control.Ghost, Size: control.IconExtraSmall}).Clicked() {
-								p.draft = inputGroupInitialDraft
-								p.previewed = false
-								p.feedback = "Draft restored."
-							}
-							if control.InputGroupButton(c, "", control.ButtonProps{Label: tr(c, "Copy draft"), Icon: p.copyIcon("draft", p.draft), Variant: control.Ghost, Size: control.IconExtraSmall, Loading: p.copyPending == "draft"}).Clicked() {
-								p.copy(c, p.draft, "draft")
-							}
+					control.Field(control.FieldProps{Label: tr("Draft text")}, func() ui.Element {
+						return control.InputGroup(control.InputGroupProps{BlockStart: func() {
+							material.Icon(outlined.Code(), material.Props{Size: 16})
+							ui.Text(p.fileName).Style(s.Font("monospace"), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							control.InputGroupButton("", control.ButtonProps{Label: tr("Reset draft"), Icon: outlined.RestartAlt(), Variant: control.Ghost, Size: control.IconExtraSmall}).OnClick(func() {
+								signalField(&p.draft).Set(inputGroupInitialDraft)
+								p.previewed.Set(false)
+								p.feedback.Set("Draft restored.")
+							})
+							p.copyButton("Copy draft", "draft", p.draft.Get)
 						}, BlockEnd: func() {
-							line, column := inputGroupCaret(c, p.draftHandle, p.draft)
-							ui.Text(c, fmt.Sprintf(tr(c, "Line %d, Column %d"), line, column)).FontSize(12).TextColor(t.MutedForeground).Grow(1)
-							if control.InputGroupButton(c, "Preview draft", control.ButtonProps{Variant: control.Default, Icon: outlined.Preview()}).Clicked() {
-								p.preview, p.previewed = p.draft, true
-								p.feedback = "Draft preview updated."
-							}
+							line, column := inputGroupCaret(p.draftHandle, signalField(&p.draft).Get())
+							ui.Textf(tr("Line %d, Column %d"), line, column).Style(s.FontSize(12), s.TextColor(t.MutedForeground), s.Grow(1))
+							control.InputGroupButton("Preview draft", control.ButtonProps{Variant: control.Default, Icon: outlined.Preview()}).OnClick(func() {
+								p.preview.Set(p.draft.Peek())
+								p.previewed.Set(true)
+								p.feedback.Set("Draft preview updated.")
+							})
 						}}, func() ui.Element {
-							return control.Textarea(c, &p.draft, control.TextareaProps{Placeholder: tr(c, inputGroupInitialDraft), Rows: 7, Handle: &p.draftHandle}).MinHeight(200)
+							var editor *ui.TextAreaElement
+							field := control.Textarea(signalField(&p.draft), control.TextareaProps{Placeholder: tr(inputGroupInitialDraft), Rows: 7, Editor: &editor}).Style(s.MinHeight(200))
+							p.draftHandle = editor
+							ui.OnCleanup(func() {
+								if p.draftHandle == editor {
+									p.draftHandle = nil
+								}
+							})
+							if p.restoreDraftSelection {
+								p.restoreDraftSelection = false
+								editor.SetTextSelection(p.draftSelection[0], p.draftSelection[1])
+							}
+							return field
+						}).Key("draft-editor")
+					})
+					ui.Show(p.settingsOpen, func() {
+						control.Checkbox(p.monospace, tr("Monospace preview"), control.CheckboxProps{})
+					})
+					ui.Show(p.detailsOpen, func() {
+						format := tr("%s · %d characters · %d lines")
+						ui.Text(func() string {
+							text := p.draft.Get()
+							return fmt.Sprintf(format, p.fileName.Get(), utf8.RuneCountInString(text), strings.Count(text, "\n")+1)
+						}).Style(s.TextColor(t.MutedForeground))
+					})
+					ui.Show(p.previewed, func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.BorderWidth(1), s.BorderColor(t.Border), s.Radius(t.RadiusMD())).Children(func() {
+							ui.Text(tr("Draft preview")).Style(s.FontWeight(600))
+							empty := tr("(Empty draft)")
+							ui.Text(func() string {
+								if text := p.preview.Get(); text != "" {
+									return text
+								}
+								return empty
+							}).Style(s.MinWidth(0), s.When(p.monospace.Get, s.Font("monospace")))
 						})
 					})
-					if p.settingsOpen {
-						control.Checkbox(c, &p.monospace, tr(c, "Monospace preview"), control.CheckboxProps{})
-					}
-					if p.detailsOpen {
-						ui.Text(c, fmt.Sprintf(tr(c, "%s · %d characters · %d lines"), p.fileName, utf8.RuneCountInString(p.draft), strings.Count(p.draft, "\n")+1)).TextColor(t.MutedForeground)
-					}
-					if p.previewed {
-						ui.Column(c.Key("draft-preview")).FillWidth().Gap(8).Padding(12).Border(1, t.Border).Radius(t.RadiusMD()).Children(func() {
-							ui.Text(c, tr(c, "Draft preview")).FontWeight(600)
-							text := p.preview
-							if text == "" {
-								text = "(Empty draft)"
-							}
-							e := ui.Text(c, tr(c, text)).MinWidth(0)
-							if p.monospace {
-								e.Font("monospace")
-							}
-						})
-					}
 				})
 			})
-			if p.feedback != "" {
-				ui.Text(c, p.feedback).Role(ui.RoleStatus)
-			}
-			if p.popupError != "" {
-				ui.Text(c, p.popupError).Role(ui.RoleAlert)
-			}
+			ui.Show(func() bool { return p.feedback.Get() != "" }, func() {
+				ui.Text(p.feedback).Role(ui.RoleStatus)
+			})
+			ui.Show(func() bool { return p.popupError.Get() != "" }, func() {
+				ui.Text(p.popupError).Role(ui.RoleAlert)
+			})
 		})
-	}).Role(ui.RoleGroup).Label(tr(c, "Input group examples"))
+	}).Key("input-group-source-examples").Role(ui.RoleGroup).Label(tr("Input group examples"))
 }

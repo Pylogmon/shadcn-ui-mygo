@@ -3,21 +3,22 @@ package gallery
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 const commandSourceInput = "Search example commands"
 
-func commandSourceTester(p *commandCompositionPreviewState, tokens *theme.Tokens) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() { p.view(c, nil, true) })
-	}, 520, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+func commandSourceTester(p *commandCompositionPreviewState, tokens func() *theme.Tokens) *ui.Tester {
+	return ui.NewTesterWith(func() {
+		theme.ScopeFrom(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.view(nil, true) })
+	}, 520, 480, ui.TesterOptions{ReduceMotion: true})
 }
 
 func TestCreatorCommandSourceConfigurations(t *testing.T) {
 	var p commandCompositionPreviewState
-	r := commandSourceTester(&p, theme.Light())
+	r := commandSourceTester(&p, theme.Light)
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Command configuration", label)
@@ -48,7 +49,7 @@ func TestCreatorCommandSourceConfigurations(t *testing.T) {
 				t.Fatalf("%s: dialog description or editor focus was lost: %+v", sample.config, dialog)
 			}
 		}
-		first := routeCompositionAccess(t, r, ui.RoleOption, sample.first)
+		first := routeCompositionAccess(t, r, ui.RoleListItem, sample.first)
 		if first.SetSize != sample.rows || first.PosInSet != 1 || first.Disabled {
 			t.Fatalf("%s: source rows/initial order changed: %+v", sample.config, first)
 		}
@@ -60,87 +61,91 @@ func TestCreatorCommandSourceConfigurations(t *testing.T) {
 		}
 	}
 	choose("Inline Command (docs)")
-	if disabled := routeCompositionAccess(t, r, ui.RoleOption, "Calculator"); !disabled.Disabled {
+	if disabled := routeCompositionAccess(t, r, ui.RoleListItem, "Calculator"); !disabled.Disabled {
 		t.Fatal("the docs Calculator should be disabled")
 	}
 	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
-	if p.drafts["demo"].selected != "Profile" || !r.Focused(commandSourceInput) || !r.HasText("Selected command: Profile") {
+	if p.drafts["demo"].selected.Peek() != "Profile" || !r.Focused(commandSourceInput) || !r.HasText("Selected command: Profile") {
 		t.Fatal("keyboard selection did not skip the disabled Calculator")
 	}
 	choose("Create: Inline Command")
-	if item := routeCompositionAccess(t, r, ui.RoleOption, "Calculator"); item.Disabled {
+	if item := routeCompositionAccess(t, r, ui.RoleListItem, "Calculator"); item.Disabled {
 		t.Fatal("the Create inline Calculator should be enabled")
 	}
-	clickRouteComposition(t, r, ui.RoleOption, "Calculator")
-	if p.drafts["create-inline"].selected != "Calculator" || p.drafts["demo"].selected != "Profile" {
+	clickRouteComposition(t, r, ui.RoleListItem, "Calculator")
+	if p.drafts["create-inline"].selected.Peek() != "Calculator" || p.drafts["demo"].selected.Peek() != "Profile" {
 		t.Fatal("pointer choice changed another recipe's selection")
 	}
 	choose("Retained command groups")
 	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
-	if help := routeCompositionAccess(t, r, ui.RoleOption, "Help & Support"); !help.Selected {
+	if help := routeCompositionAccess(t, r, ui.RoleListItem, "Help & Support"); !help.Selected {
 		t.Fatalf("retained help was not initially highlighted: %+v", help)
 	}
 	r.Key(ui.Super, ui.KeyUp)
-	if first := routeCompositionAccess(t, r, ui.RoleOption, "Open project"); !first.Selected {
+	if first := routeCompositionAccess(t, r, ui.RoleListItem, "Open project"); !first.Selected {
 		t.Fatalf("first project command was not highlighted: %+v", first)
 	}
 	r.Type("zzzzzzzz")
 	routeCompositionAccess(t, r, ui.RoleStatus, "No results found.")
 	routeCompositionAccess(t, r, ui.RoleHeading, "Always available")
-	if help := routeCompositionAccess(t, r, ui.RoleOption, "Help & Support"); help.SetSize != 2 {
+	if help := routeCompositionAccess(t, r, ui.RoleListItem, "Help & Support"); help.SetSize != 2 {
 		t.Fatalf("unmatched search left the wrong set of commands: %+v", help)
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
-	if p.drafts["retained-groups"].selected != "Keyboard shortcuts" {
+	if p.drafts["retained-groups"].selected.Peek() != "Keyboard shortcuts" {
 		t.Fatal("retained command could not be executed from the keyboard")
 	}
 }
 
 func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
 	var p commandCompositionPreviewState
-	tokens := theme.Light()
-	r := commandSourceTester(&p, tokens)
+	preset := ui.NewSignal(theme.StyleVega)
+	r := commandSourceTester(&p, func() *theme.Tokens {
+		tokens := theme.Light()
+		tokens.Style = preset.Get()
+		return tokens
+	})
 	choose := func(label string) {
 		t.Helper()
 		chooseRouteComposition(t, r, "Command configuration", label)
 	}
 	choose("Scrollable Command (docs)")
-	r.SetSize(286, 252)
+	r.Resize(286, 252)
 	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
 	r.Key(0, ui.KeyEnd)
-	tokens.Style = theme.StyleSera
+	preset.Set(theme.StyleSera)
 	r.Frame()
-	list := routeCompositionAccess(t, r, ui.RoleListBox, "Example command results").Bounds
-	last := routeCompositionAccess(t, r, ui.RoleOption, "Code Editor")
+	list := routeCompositionAccess(t, r, ui.RoleList, "Example command results").Bounds
+	last := routeCompositionAccess(t, r, ui.RoleListItem, "Code Editor")
 	if !last.Selected || !last.Focused || last.PosInSet != 23 || last.Bounds.H != 36 || last.Bounds.Y+last.Bounds.H > list.Y+list.H {
 		t.Fatalf("End and the style change did not reveal the final source option: last=%+v list=%v", last, list)
 	}
 	r.Key(0, ui.KeyDown)
 	r.Key(0, ui.KeyEnter)
-	if p.drafts["scrollable"].selected != "Code Editor" || !r.Focused(commandSourceInput) {
+	if p.drafts["scrollable"].selected.Peek() != "Code Editor" || !r.Focused(commandSourceInput) {
 		t.Fatal("the source list wrapped or closed on selection")
 	}
 	r.Type("inbo")
 	r.Key(0, ui.KeyBackspace)
-	if p.drafts["scrollable"].query != "inb" || p.drafts["scrollable"].selected != "Code Editor" {
+	if signalField(&p.drafts["scrollable"].query).Peek() != "inb" || p.drafts["scrollable"].selected.Peek() != "Code Editor" {
 		t.Fatal("the display-only Delete hint overrode editor Backspace")
 	}
 	r.Key(0, ui.KeyEnter)
-	if p.drafts["scrollable"].selected != "Inbox" {
+	if p.drafts["scrollable"].selected.Peek() != "Inbox" {
 		t.Fatal("the literal source label did not match the native fuzzy search")
 	}
 	r.Key(0, ui.KeyEscape)
 	choose("Create: Many Command Groups and Items")
 	clickRouteComposition(t, r, ui.RoleButton, "Open Menu")
-	if p.drafts["create-many"].query != "" {
+	if signalField(&p.drafts["create-many"].query).Peek() != "" {
 		t.Fatal("Create inherited the docs search")
 	}
 	r.Key(ui.Alt, ui.KeyDown)
-	next := routeCompositionAccess(t, r, ui.RoleOption, "New File")
+	next := routeCompositionAccess(t, r, ui.RoleListItem, "New File")
 	if !next.Selected || next.Offscreen || !r.Focused(commandSourceInput) {
 		t.Fatalf("Alt+Down did not reveal the first action while preserving search focus: %+v", next)
 	}
@@ -151,7 +156,7 @@ func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
 		t.Fatalf("reopening the docs dialog discarded the caller's query: %+v", input)
 	}
 	r.Key(0, ui.KeyEscape)
-	r.SetSize(420, 480)
+	r.Resize(420, 480)
 	choose("Translated Command")
 	ar := routeCompositionAccess(t, r, ui.RoleComboBox, commandSourceInput)
 	if ar.Placeholder != "اكتب أمرًا أو ابحث..." {
@@ -160,7 +165,7 @@ func TestCreatorCommandSourceScrollAndTranslation(t *testing.T) {
 	clickRouteComposition(t, r, ui.RoleComboBox, commandSourceInput)
 	r.Type("الرموز")
 	r.Key(0, ui.KeyEnter)
-	if p.drafts["rtl"].selected != "Search Emoji" || !r.HasText("Selected command: البحث عن الرموز التعبيرية") {
+	if p.drafts["rtl"].selected.Peek() != "Search Emoji" || !r.HasText("Selected command: البحث عن الرموز التعبيرية") {
 		t.Fatal("the Arabic translated label was not searchable")
 	}
 	chooseRouteComposition(t, r, "Command language", "עברית")

@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -14,10 +15,11 @@ import (
 type tableCompositionPreviewState struct {
 	sourceRecipePicker
 	scrolls                   map[string]*ui.ScrollState
-	assignees                 [3]control.SelectState
+	assignees                 [3]*ui.Signal[control.SelectState]
+	nativeAssignees           [3]*ui.Signal[string]
 	docActions, createActions [3]creatorMenu
-	quantities                [3]float64
-	empty                     [3]bool
+	quantities                [3]*ui.Signal[float64]
+	empty                     [3]*ui.Signal[bool]
 }
 
 var tableCompositionRecipes = []control.Option{
@@ -83,62 +85,64 @@ var tableSourceProducts = [...]struct {
 	{"USB-C Hub", "$49.99", 1},
 }
 
-func (p *tableCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
+func (p *tableCompositionPreviewState) view(h *desktop.Host, native bool) {
 	if p.scrolls == nil {
 		p.scrolls = make(map[string]*ui.ScrollState)
 		for i, task := range tableSourceTasks {
-			p.assignees[i].Value = control.SelectSelection{Value: task.assignee, Valid: true}
+			p.assignees[i] = control.NewSelectState(control.SelectState{Value: control.SelectSelection{Value: task.assignee, Valid: true}})
+			p.nativeAssignees[i] = ui.NewSignal(task.assignee)
 		}
 		for i, product := range tableSourceProducts {
-			p.quantities[i] = product.quantity
+			signalField(&p.quantities[i]).Set(product.quantity)
 		}
 	}
-	p.sourceRecipePicker.view(c, h, native, "source-table", "Table compositions", "Table configuration",
-		"Table language", tableCompositionRecipes, func(child *ui.Context) { p.draw(child, h) })
+	p.sourceRecipePicker.view(h, native, "source-table", "Table compositions", "Table configuration",
+		"Table language", tableCompositionRecipes, func() { p.draw(h) })
 }
 
-func (p *tableCompositionPreviewState) draw(c *ui.Context, h *desktop.Host) {
-	scroll := p.scrolls[p.recipe]
+func (p *tableCompositionPreviewState) draw(h *desktop.Host) {
+	c := ui.Current()
+	scroll := p.scrolls[signalField(&p.recipe).Get()]
 	if scroll == nil {
-		scroll = &ui.ScrollState{}
-		p.scrolls[p.recipe] = scroll
+		scroll = ui.NewScrollState()
+		p.scrolls[p.recipe.Get()] = scroll
 	}
 	opts := display.TableOptions{Scroll: scroll}
-	right := ui.End
+	right := s.End
 	if c.Direction() == ui.RightToLeft {
-		right = ui.Start
+		right = s.Start
 	}
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "row-span":
-		opts.Label = tr(c, "Weekly schedule")
-		display.TableWith(c, opts,
-			display.TableHeader(display.TableRow(display.TableRowProps{}, display.TableHead(tr(c, "Workstream")), display.TableHead(tr(c, "Day")), display.TableHead(tr(c, "Status")))),
+		opts.Label = tr("Weekly schedule")
+		display.TableWith(opts,
+			display.TableHeader(display.TableRow(display.TableRowProps{}, display.TableHead(tr("Workstream")), display.TableHead(tr("Day")), display.TableHead(tr("Status")))),
 			display.TableBody(
-				display.TableRow(display.TableRowProps{Key: "monday"}, display.TableRowHead(tr(c, "Design"), display.TableCellProps{RowSpan: 2}), display.TableCell(tr(c, "Monday")), display.TableCell(tr(c, "In Progress"))),
-				display.TableRow(display.TableRowProps{Key: "tuesday"}, display.TableCell(tr(c, "Tuesday")), display.TableCell(tr(c, "Pending"))),
-				display.TableRow(display.TableRowProps{Key: "wednesday"}, display.TableRowHead(tr(c, "Engineering")), display.TableCell(tr(c, "Wednesday")), display.TableCell(tr(c, "Done"))),
+				display.TableRow(display.TableRowProps{Key: "monday"}, display.TableRowHead(tr("Design"), display.TableCellProps{RowSpan: 2}), display.TableCell(tr("Monday")), display.TableCell(tr("In Progress"))),
+				display.TableRow(display.TableRowProps{Key: "tuesday"}, display.TableCell(tr("Tuesday")), display.TableCell(tr("Pending"))),
+				display.TableRow(display.TableRowProps{Key: "wednesday"}, display.TableRowHead(tr("Engineering")), display.TableCell(tr("Wednesday")), display.TableCell(tr("Done"))),
 			),
 		)
 	case "actions", "create-actions", "create-input":
-		p.products(c, h, opts, &right)
+		p.products(h, opts, &right)
 	case "create-simple":
 		opts.Label = "Team members"
 		opts.Columns = []display.TableColumn{{}, {}, {Align: right}}
-		display.TableWith(c, opts, tableSourceHeader(&right, "Name", "Email", "Role"), display.TableBody(
+		display.TableWith(opts, tableSourceHeader(&right, "Name", "Email", "Role"), display.TableBody(
 			display.TableRow(display.TableRowProps{Key: "sarah"}, tableSourceMedium("Sarah Chen"), display.TableCell("sarah.chen@acme.com"), display.TableCell("Admin")),
 			display.TableRow(display.TableRowProps{Key: "marcus"}, tableSourceMedium("Marc Rodriguez"), display.TableCell("marcus.rodriguez@acme.com"), display.TableCell("User")),
 			display.TableRow(display.TableRowProps{Key: "emily"}, tableSourceMedium("Emily Watson"), display.TableCell("emily.watson@acme.com"), display.TableCell("User")),
 		))
 	case "create-badges":
-		tableSourceBadges(c, opts, &right)
+		tableSourceBadges(opts, &right)
 	case "create-select":
-		p.tasks(c, h, opts)
+		p.tasks(h, opts)
 	default:
-		p.invoices(c, opts, &right)
+		p.invoices(opts, &right)
 	}
 }
 
-func tableSourceHeader(lastAlign *ui.Align, values ...string) display.TableSection {
+func tableSourceHeader(lastAlign *s.Alignment, values ...string) display.TableSection {
 	cells := make([]display.TableCellProps, 0, len(values))
 	for _, value := range values {
 		cells = append(cells, display.TableHead(value))
@@ -151,17 +155,17 @@ func tableSourceMedium(value string) display.TableCellProps {
 	return display.TableCell(value, display.TableCellProps{Medium: true})
 }
 
-func (p *tableCompositionPreviewState) invoices(c *ui.Context, opts display.TableOptions, right *ui.Align) {
+func (p *tableCompositionPreviewState) invoices(opts display.TableOptions, right *s.Alignment) {
 	translate := func(text string) string {
-		if p.recipe == "rtl" {
-			if value := tableSourceTranslations[p.language][text]; value != "" {
+		if signalField(&p.recipe).Get() == "rtl" {
+			if value := tableSourceTranslations[signalField(&p.language).Get()][text]; value != "" {
 				return value
 			}
 		}
 		return text
 	}
 	count, footer := len(tableSourceInvoices), true
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "usage":
 		count, footer = 1, false
 	case "create-basic":
@@ -176,7 +180,7 @@ func (p *tableCompositionPreviewState) invoices(c *ui.Context, opts display.Tabl
 			display.TableCell(translate(invoice.method)), display.TableCell(invoice.amount),
 		))
 	}
-	opts.Columns = []display.TableColumn{{Width: 100}, {}, {}, {Align: *right}}
+	opts.Columns = []display.TableColumn{{Width: 100}, {}, {}, {Align: tableSourceAlignment(right)}}
 	sections := []display.TableSection{
 		tableSourceHeader(right, translate("Invoice"), translate("Status"), translate("Method"), translate("Amount")),
 		display.TableBody(rows...),
@@ -187,37 +191,37 @@ func (p *tableCompositionPreviewState) invoices(c *ui.Context, opts display.Tabl
 			display.TableCell(translate("Total"), display.TableCellProps{ColSpan: 3}), display.TableCell("$2,500.00"),
 		)))
 	}
-	display.TableWith(c, opts, sections...)
+	display.TableWith(opts, sections...)
 }
 
-func tableSourceBadges(c *ui.Context, opts display.TableOptions, right *ui.Align) {
+func tableSourceBadges(opts display.TableOptions, right *s.Alignment) {
 	opts.Label = "Task priorities"
-	opts.Columns = []display.TableColumn{{}, {}, {Align: *right}}
+	opts.Columns = []display.TableColumn{{}, {}, {Align: tableSourceAlignment(right)}}
 	badge := func(label, hue string) display.TableCellProps {
-		return display.TableCell("", display.TableCellProps{Content: func(child *ui.Context) {
+		return display.TableCell("", display.TableCellProps{Content: func() {
 			shade := 700
-			if theme.TokensOf(child).Dark {
+			if theme.TokensOf().Dark {
 				shade = 400
 			}
 			fg, _ := theme.Palette(hue, shade)
 			bg, _ := theme.Palette(hue, 500)
-			ui.Row(child).Padding(4, 8).Radius(999).Background(bg.Alpha(.1)).Children(func() {
-				ui.Text(child, label).SingleLine().FontSize(12).LineHeight(4.0 / 3).FontWeight(500).TextColor(fg)
+			ui.Row().Style(s.Padding(4, 8), s.Radius(999), s.Background(bg.Alpha(.1))).Children(func() {
+				ui.Text(label).Style(s.SingleLine(true), s.FontSize(12), s.LineHeight(4.0/3), s.FontWeight(500), s.TextColor(fg))
 			})
 		}})
 	}
-	display.TableWith(c, opts, tableSourceHeader(right, "Task", "Status", "Priority"), display.TableBody(
+	display.TableWith(opts, tableSourceHeader(right, "Task", "Status", "Priority"), display.TableBody(
 		display.TableRow(display.TableRowProps{Key: "design"}, tableSourceMedium("Design homepage"), badge("Completed", "green"), badge("High", "blue")),
 		display.TableRow(display.TableRowProps{Key: "api"}, tableSourceMedium("Implement API"), badge("In Progress", "yellow"), badge("Medium", "gray")),
 		display.TableRow(display.TableRowProps{Key: "tests"}, tableSourceMedium("Write tests"), badge("Pending", "gray"), badge("Low", "gray")),
 	))
 }
 
-func (p *tableCompositionPreviewState) products(c *ui.Context, h *desktop.Host, opts display.TableOptions, right *ui.Align) {
+func (p *tableCompositionPreviewState) products(h *desktop.Host, opts display.TableOptions, right *s.Alignment) {
 	rows := make([]display.TableRowProps, 0, len(tableSourceProducts))
-	actions := p.recipe != "create-input"
+	actions := signalField(&p.recipe).Get() != "create-input"
 	menus := &p.docActions
-	if p.recipe == "create-actions" {
+	if signalField(&p.recipe).Get() == "create-actions" {
 		menus = &p.createActions
 	}
 	for i, product := range tableSourceProducts {
@@ -227,18 +231,18 @@ func (p *tableCompositionPreviewState) products(c *ui.Context, h *desktop.Host, 
 		if actions {
 			state := &menus[i]
 			if !p.native {
-				row.Expanded = &state.Open
+				row.ExpandedState = signalField(&state.Open).Get
 			}
-			menu := display.TableCell("", display.TableCellProps{Align: right, Content: func(child *ui.Context) {
-				p.actionMenu(child, h, product.name, state)
+			menu := display.TableCell("", display.TableCellProps{Align: right, Content: func() {
+				p.actionMenu(h, product.name, state)
 			}})
 			cells = []display.TableCellProps{tableSourceMedium(product.name), price, menu}
 		} else {
-			quantity := display.TableCell("", display.TableCellProps{Content: func(child *ui.Context) {
+			quantity := display.TableCell("", display.TableCellProps{Content: func() {
 				zero := float64(0)
-				control.NumberInput(child, &p.quantities[i], control.NumberInputProps{
-					Label: "Quantity · " + product.name, Size: control.Small, Min: &zero, Empty: &p.empty[i],
-				}).Width(80)
+				control.NumberInput(signalField(&p.quantities[i]), control.NumberInputProps{
+					Label: "Quantity · " + product.name, Size: control.Small, Min: &zero, Empty: signalField(&p.empty[i]),
+				}).Style(s.Width(80))
 			}})
 			cells = []display.TableCellProps{tableSourceMedium(product.name), quantity, price}
 		}
@@ -250,22 +254,22 @@ func (p *tableCompositionPreviewState) products(c *ui.Context, h *desktop.Host, 
 		opts.Label = "Product actions"
 		header = tableSourceHeader(right, "Product", "Price", "Actions")
 	}
-	display.TableWith(c, opts, header, display.TableBody(rows...))
+	display.TableWith(opts, header, display.TableBody(rows...))
 }
 
-func (p *tableCompositionPreviewState) actionMenu(c *ui.Context, h *desktop.Host, product string, state *creatorMenu) {
+func (p *tableCompositionPreviewState) actionMenu(h *desktop.Host, product string, state *creatorMenu) {
 	items := []overlay.MenuItem{
 		{Key: "edit", Label: "Edit"}, {Key: "duplicate", Label: "Duplicate"}, {Separator: true}, {Key: "delete", Label: "Delete", Destructive: true},
 	}
 	button := control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, Icon: outlined.MoreHoriz(), Label: "Open menu"}
 	var err error
 	if p.native {
-		_, err = desktop.NativeDropdownMenu(c, overlay.MenuProps{Items: items}, func(e ui.Element) {
-			control.StyleButton(c, e, "", button).Description(product)
+		desktop.NativeDropdownMenu(overlay.MenuProps{Items: items}, func(e ui.Element) {
+			control.StyleButton(e, "", button).Description(product)
 		})
 	} else {
-		anchor := control.Button(c, "", button).Description(product)
-		_, err = desktop.DropdownMenu(c, h, "source-table-"+p.recipe+"-"+product, anchor, &state.Open, &state.Menu, desktop.MenuProps{
+		anchor := control.Button("", button).Description(product)
+		err = desktop.DropdownMenu(h, "source-table-"+signalField(&p.recipe).Get()+"-"+product, anchor, signalField(&state.Open), &state.Menu, desktop.MenuProps{
 			Label: "Open menu", Items: items, Placement: mygo.PlacementBottomEnd, Gap: 4,
 		})
 	}
@@ -274,29 +278,47 @@ func (p *tableCompositionPreviewState) actionMenu(c *ui.Context, h *desktop.Host
 	}
 }
 
-func (p *tableCompositionPreviewState) tasks(c *ui.Context, h *desktop.Host, opts display.TableOptions) {
+func (p *tableCompositionPreviewState) tasks(h *desktop.Host, opts display.TableOptions) {
 	opts.Label = "Task assignees"
 	rows := make([]display.TableRowProps, 0, len(tableSourceTasks))
 	for i, task := range tableSourceTasks {
-		state := &p.assignees[i]
+		state := p.assignees[i]
 		row := display.TableRowProps{Key: task.name}
 		if !p.native {
-			row.Expanded = &state.Open
+			row.ExpandedState = func() bool { return state.Get().Open }
 		}
-		assignee := display.TableCell("", display.TableCellProps{Content: func(child *ui.Context) {
+		assignee := display.TableCell("", display.TableCellProps{Content: func() {
 			label := "Assignee · " + task.name
 			if p.native {
-				desktop.NativeSelect(child, &state.Value.Value, control.SelectProps{Label: label, Options: tableSourcePeople, Size: control.Small}).Width(160)
+				nativeValue := p.nativeAssignees[i]
+				ui.Watch(func() string { return state.Get().Value.Value }, func(value, _ string) { nativeValue.Set(value) })
+				desktop.NativeSelect(nativeValue, control.SelectProps{Label: label, Options: tableSourcePeople, Size: control.Small,
+					OnChange: func(value string) {
+						state.Update(func(current control.SelectState) control.SelectState {
+							current.Value = control.SelectSelection{Value: value, Valid: true}
+							return current
+						})
+					},
+				}).Style(s.Width(160))
 				return
 			}
-			e, err := desktop.SelectWith(child, h, "source-table-assignee-"+task.name, state,
-				desktop.SelectWithProps{AlignItemWithTrigger: true}, func(*ui.Context) desktop.SelectViewProps {
+			if h == nil && desktop.HostOf() == nil {
+				control.SelectRoot(state, control.SelectRootProps{Options: tableSourcePeople}, func(selectBox *control.SelectScope) {
+					selectBox.Trigger(control.SelectTriggerProps{Label: label, Size: control.Small}, nil).Style(s.Width(160))
+					selectBox.Content(control.SelectContentProps{}, func() {
+						selectBox.List(control.SelectListProps{}, func() { selectBox.Collection(nil) })
+					})
+				})
+				return
+			}
+			e, err := desktop.SelectWith(h, "source-table-assignee-"+task.name, state,
+				desktop.SelectWithProps{AlignItemWithTrigger: true}, func() desktop.SelectViewProps {
 					return desktop.SelectViewProps{
 						Root:    control.SelectRootProps{Options: tableSourcePeople},
 						Trigger: control.SelectTriggerProps{Label: label, Size: control.Small},
 					}
 				})
-			e.Width(160)
+			e.Style(s.Width(160))
 			if err != nil {
 				p.popupError = err.Error()
 			}
@@ -305,5 +327,12 @@ func (p *tableCompositionPreviewState) tasks(c *ui.Context, h *desktop.Host, opt
 			tableSourceMedium(task.name), assignee, display.TableCell(task.status),
 		))
 	}
-	display.TableWith(c, opts, tableSourceHeader(nil, "Task", "Assignee", "Status"), display.TableBody(rows...))
+	display.TableWith(opts, tableSourceHeader(nil, "Task", "Assignee", "Status"), display.TableBody(rows...))
+}
+
+func tableSourceAlignment(align *s.Alignment) s.Alignment {
+	if align == nil {
+		return s.Start
+	}
+	return *align
 }

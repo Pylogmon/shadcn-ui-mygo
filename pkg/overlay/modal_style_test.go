@@ -3,6 +3,7 @@ package overlay
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -11,16 +12,16 @@ import (
 func TestDialogBackdropBlursAndHonorsReduceTransparency(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Style = theme.StyleLuma
-	open := true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() {
-			ui.Row(c).Fill().Children(func() {
-				ui.Box(c).WidthPercent(50).FillHeight().Background(ui.RGB(255, 0, 0))
-				ui.Box(c).WidthPercent(50).FillHeight().Background(ui.RGB(0, 0, 255))
+	open := ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Box().Style(s.Width(s.Percent(50)), s.Height(s.Fill), s.Background(s.RGB(255, 0, 0)))
+				ui.Box().Style(s.Width(s.Percent(50)), s.Height(s.Fill), s.Background(s.RGB(0, 0, 255)))
 			})
-			Dialog(c, &open, DialogProps{Title: "Backdrop", Width: 180}, nil)
+			Dialog(open, DialogProps{Title: "Backdrop", Width: 180}, nil)
 		})
-	}, 400, 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 400, 220, ui.TesterOptions{ReduceMotion: true})
 	blurred := r.Image().RGBAAt(198, 14)
 	r.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
 	flat := r.Image().RGBAAt(198, 14)
@@ -31,18 +32,19 @@ func TestDialogBackdropBlursAndHonorsReduceTransparency(t *testing.T) {
 
 func TestDialogRestylingPreservesNativeEditorAndReturnFocus(t *testing.T) {
 	tokens := theme.Light()
-	var opener ui.Handle
-	open, draft := false, "existing draft"
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Children(func() {
-			if ui.Button(c, "Open settings").Bind(&opener).Clicked() {
-				open = true
-			}
-			Dialog(c, &open, DialogProps{Title: "ilerleme", ReturnFocus: &opener}, func() {
-				control.Input(c, &draft, control.InputProps{Label: "Draft"})
+	var opener ui.Element
+	open, draft := ui.NewSignal(false), ui.NewSignal("existing draft")
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Open settings").Ref(&opener).OnClick(func() {
+				open.Set(true)
+			})
+			Dialog(open, DialogProps{Title: "ilerleme", ReturnFocus: &opener}, func() {
+				control.Input(draft, control.InputProps{Label: "Draft"})
 			})
 		})
-	}, 630, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	}, 630, 420, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{ReduceTransparency: true}})
 	r.SetLocale("tr-TR")
 	if err := r.Click("Open settings"); err != nil {
 		t.Fatal(err)
@@ -59,11 +61,11 @@ func TestDialogRestylingPreservesNativeEditorAndReturnFocus(t *testing.T) {
 		t.Fatal("restyling lost native editor focus")
 	}
 	r.Type("replacement")
-	if draft != "replacement" {
-		t.Fatalf("restyling lost the original selection: %q", draft)
+	if draft.Get() != "replacement" {
+		t.Fatalf("restyling lost the original selection: %q", draft.Get())
 	}
 	r.Key(0, ui.KeyEscape)
-	if open || !r.Focused("Open settings") {
+	if open.Get() || !r.Focused("Open settings") {
 		t.Fatal("Escape did not dismiss the restyled dialog and return focus")
 	}
 }

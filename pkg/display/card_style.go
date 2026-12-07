@@ -1,6 +1,7 @@
 package display
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -66,20 +67,27 @@ func (s cardStyle) corner(t *theme.Tokens) float32 {
 	return radius
 }
 
-func (s cardStyle) surface(c *ui.Context, t *theme.Tokens) ui.Element {
+func cardSurface(tokens func() *theme.Tokens) ui.Element {
+	scale := theme.ControlFontSize(1, 0)
+	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.BorderWidth(1),
+		mygostyle.Dynamic(func() mygostyle.Attr { return cardStyleAttrs(tokens(), scale) }))
+}
+
+func cardStyleAttrs(t *theme.Tokens, scale float32) mygostyle.Attr {
+	s := cardStyleOf(t.Style)
 	alpha := s.ringAlpha
 	if t.Dark {
 		alpha = s.darkRingAlpha
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Radius(s.corner(t)).Background(t.Card).TextColor(t.CardForeground).
-		FontSize(theme.ControlFontSize(c, s.bodyFont, 0)).LineHeight(s.bodyLine).Border(1, t.Foreground.Alpha(alpha))
+	attrs := []mygostyle.Attr{mygostyle.Radius(s.corner(t)), mygostyle.Background(t.Card), mygostyle.TextColor(t.CardForeground),
+		mygostyle.FontSize(s.bodyFont * scale), mygostyle.LineHeight(s.bodyLine), mygostyle.BorderColor(t.Foreground.Alpha(alpha))}
 	switch s.shadow {
 	case cardExtraSmallShadow:
-		root.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
+		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGBA(0, 0, 0, .05)}))
 	case cardSmallShadow:
-		root.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, .1))
+		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 3, Color: mygostyle.RGBA(0, 0, 0, .1)}, mygostyle.BoxShadow{Y: 1, Blur: 2, Spread: -1, Color: mygostyle.RGBA(0, 0, 0, .1)}))
 	case cardMediumShadow:
-		root.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .1))
+		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: 4, Blur: 6, Spread: -1, Color: mygostyle.RGBA(0, 0, 0, .1)}, mygostyle.BoxShadow{Y: 2, Blur: 4, Spread: -2, Color: mygostyle.RGBA(0, 0, 0, .1)}))
 	}
-	return root
+	return mygostyle.Of(attrs...)
 }

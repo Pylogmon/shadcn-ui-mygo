@@ -2,10 +2,12 @@ package display
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -16,10 +18,10 @@ func TestDataTableSelectionPersistsAcrossPagesAndSort(t *testing.T) {
 	var actionRecords []testRecord
 	p.SelectionActions = func(selected []testRecord) { actionRecords = selected }
 	state := DataTableState{PageSize: 2}
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	tt := displayTester(func() { DataTable(&state, p) })
 	displayClick(t, tt, "Select row 1")
 	if !state.Selection.Has(1) || state.Selection.Len() != 1 {
-		t.Fatalf("checkbox selection=%v", slices.Collect(state.Selection.All()))
+		t.Fatalf("checkbox selection=%v", state.Selection.PeekKeys())
 	}
 	checkbox, ok := tt.AccessByRole(ui.RoleCheckBox, "Select row 1")
 	if !ok || !checkbox.Checked {
@@ -36,13 +38,13 @@ func TestDataTableSelectionPersistsAcrossPagesAndSort(t *testing.T) {
 	displayClick(t, tt, "Next")
 	displayClick(t, tt, "Select row 4")
 	if !state.Selection.Has(1) || !state.Selection.Has(4) || len(actionRecords) != 2 {
-		t.Fatalf("page selection=%v action=%v", slices.Collect(state.Selection.All()), actionRecords)
+		t.Fatalf("page selection=%v action=%v", state.Selection.PeekKeys(), actionRecords)
 	}
 	displayClick(t, tt, "Size")
-	if state.Sort != (ui.SortOrder{Column: "size"}) || !state.Selection.Has(1) || !state.Selection.Has(4) {
+	if state.Sort.Peek() != (ui.SortOrder{Column: "size"}) || !state.Selection.Has(1) || !state.Selection.Has(4) {
 		t.Fatalf("clicking the header title did not sort with keyed selections intact: sort=%+v", state.Sort)
 	}
-	state.Query = "Cat"
+	state.Query.Set("Cat")
 	tt.Frame()
 	if !tt.HasText("1 of 1 row(s) selected.") {
 		t.Fatalf("filtered selection count=%v", tt.Texts())
@@ -58,15 +60,13 @@ func TestDataTablePageCheckboxIsMixedAndOnlyTogglesCurrentRows(t *testing.T) {
 	p.Selectable = true
 	var actions []testRecord
 	p.SelectionActions = func(selected []testRecord) { actions = selected }
-	state := DataTableState{PageSize: 2}
-	state.Selection.Add(1)
-	state.Selection.Add(4)
+	state := DataTableState{PageSize: 2, Selection: ui.NewSet[any](1, 4)}
 	state.List.HeaderCell = func(cell ui.Element, col int) {
 		if col == 2 {
 			cell.Description("Size in meters")
 		}
 	}
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	tt := displayTester(func() { DataTable(&state, p) })
 	pageCheckbox := func() ui.AccessInfo {
 		t.Helper()
 		box, ok := tt.AccessByRole(ui.RoleCheckBox, "Select page")
@@ -84,45 +84,39 @@ func TestDataTablePageCheckboxIsMixedAndOnlyTogglesCurrentRows(t *testing.T) {
 	}
 	displayClick(t, tt, "Select page")
 	if !pageCheckbox().Checked || !slices.Equal(actions, []testRecord{p.Rows[0], p.Rows[1], p.Rows[3]}) {
-		t.Fatalf("selecting the mixed page: selection=%v actions=%v", slices.Collect(state.Selection.All()), actions)
+		t.Fatalf("selecting the mixed page: selection=%v actions=%v", state.Selection.PeekKeys(), actions)
 	}
 	tt.Key(0, ui.KeySpace)
 	if box := pageCheckbox(); box.Checked || box.Mixed || !box.Focused || state.Selection.Len() != 1 || !state.Selection.Has(4) {
-		t.Fatalf("clearing the page lost focus or a different page's selection: box=%+v selection=%v", box, slices.Collect(state.Selection.All()))
+		t.Fatalf("clearing the page lost focus or a different page's selection: box=%+v selection=%v", box, state.Selection.PeekKeys())
 	}
 	displayClick(t, tt, "Next")
 	if !pageCheckbox().Mixed {
 		t.Fatal("the page checkbox did not follow the next page")
 	}
-	state.Query = "no matching record"
+	state.Query.Set("no matching record")
 	tt.Frame()
 	if box := pageCheckbox(); !box.Disabled || box.Checked || box.Mixed || state.Selection.Len() != 1 {
 		t.Fatalf("no-results page advertised an operable checkbox or changed selection: %+v", box)
 	}
 }
 
-func TestDataTablePageCheckboxUsesTheCurrentToolbarFilter(t *testing.T) {
+func TestDataTablePageCheckboxUsesTheCurrentFilterDuringPress(t *testing.T) {
 	p := records()
 	p.Selectable = true
 	state := DataTableState{PageSize: 2}
-	applyFilter := false
-	p.Toolbar = func() {
-		if applyFilter {
-			state.SetFilter("name", []string{"Bee"})
-			applyFilter = false
-		}
-	}
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+
+	tt := displayTester(func() { DataTable(&state, p) })
 	box, ok := tt.AccessByRole(ui.RoleCheckBox, "Select page")
 	if !ok {
 		t.Fatal("missing page checkbox")
 	}
 	x, y := box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2
-	tt.Press(x, y)
-	applyFilter = true
-	tt.Release(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	state.SetFilter("name", []string{"Bee"})
+	tt.Release(ui.Point{X: x, Y: y})
 	if state.Selection.Len() != 2 || !state.Selection.Has(1) || !state.Selection.Has(3) || tt.HasText("Ant") {
-		t.Fatalf("the header selected old rows after the toolbar filtered the page: selection=%v", slices.Collect(state.Selection.All()))
+		t.Fatalf("the header selected old rows after the toolbar filtered the page: selection=%v", state.Selection.PeekKeys())
 	}
 }
 
@@ -134,13 +128,12 @@ func TestDataTablePagerResizesPagesAndKeepsFocusAtTheBoundaries(t *testing.T) {
 	}
 	p.Searchable, p.Selectable, p.Height = true, true, 240
 	p.Label = "Records"
-	state := DataTableState{Page: 3}
-	state.Selection.Add(2)
-	state.Selection.Add(31)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
+	state := DataTableState{Page: 3, Selection: ui.NewSet[any](2, 31)}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply()
 		c.DisableAnimations()
-		ui.Column(c).Padding(16).Children(func() { DataTable(c, &state, p) })
+		ui.Column().Style(s.Padding(16)).Children(func() { DataTable(&state, p) })
 	}, 1100, 520)
 	trigger, ok := tt.AccessByRole(ui.RoleComboBox, "Rows per page")
 	if !ok || trigger.Value != "10" || !tt.HasText("Page 4 of 6") {
@@ -148,25 +141,25 @@ func TestDataTablePagerResizesPagesAndKeepsFocusAtTheBoundaries(t *testing.T) {
 	}
 	clickAccessible(t, tt, ui.RoleComboBox, "Rows per page")
 	for _, label := range []string{"10", "20", "25", "30", "40", "50"} {
-		if _, ok := tt.AccessByRole(ui.RoleOption, label); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, label); !ok {
 			t.Fatalf("missing page size %s", label)
 		}
 	}
-	clickAccessible(t, tt, ui.RoleOption, "25")
+	clickAccessible(t, tt, ui.RoleListItem, "25")
 	page, _ := DataRows(&state, p)
 	if state.PageSize != 25 || state.Page != 1 || !slices.Contains(page, p.Rows[30]) || !tt.HasText("Page 2 of 3") || !state.Selection.Has(2) || !state.Selection.Has(31) {
 		t.Fatalf("resizing did not keep the old top row and selection: page=%d size=%d rows=%v", state.Page, state.PageSize, page)
 	}
 	box, _ := tt.AccessByRole(ui.RoleTable, "Records")
-	tt.Scroll(box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2, 0, 600)
-	if first, _ := state.List.Visible(); first <= 0 {
+	tt.Scroll(ui.Point{X: box.Bounds.X + box.Bounds.W/2, Y: box.Bounds.Y + box.Bounds.H/2}, 0, 600)
+	if first, _ := state.List.VisibleRows(); first <= 0 {
 		t.Fatal("the table did not scroll away from its first row")
 	}
 	displayClick(t, tt, "Go to last page")
 	if state.Page != 2 || !tt.Focused("Page 3 of 3") {
 		t.Fatal("the final page did not take focus from its disabled button")
 	}
-	if first, _ := state.List.Visible(); first != 0 {
+	if first, _ := state.List.VisibleRows(); first != 0 {
 		t.Fatalf("the new page inherited the previous page's scroll position: first visible row %d", first)
 	}
 	displayClick(t, tt, "Go to first page")
@@ -180,7 +173,7 @@ func TestDataTablePagerResizesPagesAndKeepsFocusAtTheBoundaries(t *testing.T) {
 	if !tt.Focused("Go to first page") {
 		t.Fatal("the wide pager's first-page button was not in keyboard order")
 	}
-	tt.SetSize(600, 520)
+	tt.Resize(600, 520)
 	if _, shown := tt.AccessByRole(ui.RoleButton, "Go to first page"); shown || !tt.Focused("Page 2 of 3") {
 		t.Fatal("shrinking did not hide the endpoint and preserve focus on the page status")
 	}
@@ -227,22 +220,20 @@ func TestDataTableChangedPageContentsReturnToItsFirstRow(t *testing.T) {
 			p.Columns[0].FilterValue = func(r testRecord) string { return r.Name[:4] }
 			p.Searchable, p.Selectable, p.Height = true, true, 150
 			p.Label = "Records"
-			state := DataTableState{PageSize: 20}
+			state := DataTableState{PageSize: 20, Selection: ui.NewSet[any](1, 2)}
 			if change == "facet" {
 				state.SetFilter("name", []string{"Drop"})
 			}
-			state.Selection.Add(1)
-			state.Selection.Add(2)
-			tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+			tt := displayTester(func() { DataTable(&state, p) })
 			body := tableAccess(t, tt, ui.RoleTable, "Records").Bounds
-			tt.Scroll(body.X+body.W/2, body.Y+body.H/2, 0, 320)
-			before, _ := state.List.Visible()
+			tt.Scroll(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2}, 0, 320)
+			before, _ := state.List.VisibleRows()
 			if before <= 0 {
 				t.Fatal("fixture did not scroll the virtual page")
 			}
 			state.Selection.Add(21)
 			tt.Frame()
-			if after, _ := state.List.Visible(); after != before {
+			if after, _ := state.List.VisibleRows(); after != before {
 				t.Fatalf("selection alone moved the viewport: first=%d, before=%d", after, before)
 			}
 			firstID := 1
@@ -253,17 +244,17 @@ func TestDataTableChangedPageContentsReturnToItsFirstRow(t *testing.T) {
 				tt.Type("Keep")
 			case "facet":
 				firstID = 2
-				state.Filters["name"][0] = "Keep"
+				state.SetFilter("name", []string{"Keep"})
 				tt.Frame()
 			case "sort":
 				firstID = 80
-				state.Sort = ui.SortOrder{Column: "size", Descending: true}
+				state.Sort.Set(ui.SortOrder{Column: "size", Descending: true})
 				tt.Frame()
 			case "page size":
 				state.SetPageSize(25, len(p.Rows))
 				tt.Frame()
 			}
-			if after, _ := state.List.Visible(); after != 0 || state.Page != 0 {
+			if after, _ := state.List.VisibleRows(); after != 0 || state.Page != 0 {
 				t.Errorf("changed content kept the old scroll position: first=%d, before=%d, page=%d", after, before, state.Page)
 			}
 			if !tt.HasText(p.Rows[firstID-1].Name) {
@@ -283,13 +274,13 @@ func TestDataTableColumnVisibilityAndCustomRowAction(t *testing.T) {
 	p := records()
 	p.ShowColumnToggle = true
 	clicked := 0
-	p.Columns[0].Cell = func(c *ui.Context, row testRecord) {
-		if ui.ButtonBase(c).Label(fmt.Sprintf("Inspect %d", row.ID)).Children(func() { ui.Text(c, row.Name) }).Clicked() {
+	p.Columns[0].Cell = func(row testRecord) {
+		ui.ButtonBase().Label(fmt.Sprintf("Inspect %d", row.ID)).Children(func() { ui.Text(row.Name) }).OnClick(func() {
 			clicked = row.ID
-		}
+		})
 	}
 	state := DataTableState{}
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	tt := displayTester(func() { DataTable(&state, p) })
 	displayClick(t, tt, "Inspect 2")
 	if clicked != 2 {
 		t.Fatal("custom cell action did not run")
@@ -319,19 +310,35 @@ func TestDataTableColumnVisibilityAndCustomRowAction(t *testing.T) {
 
 func TestDataTableCustomCellKeepsTheValueAndControlsAccessible(t *testing.T) {
 	p := records()
-	p.Rows = p.Rows[:1]
-	inspected := 0
-	draft, units := "draft", "kg"
+	p.Label = "Records"
+	rows := testSignalValue(p.Rows[:1])
+	p.RowsSource = rows.Get
+	inspected, editorMounts := 0, 0
+	draft, units := ui.NewSignal("draft"), ui.NewSignal("kg")
 	p.Columns[0].RowHeader = true
-	p.Columns[0].Cell = func(c *ui.Context, row testRecord) {
-		if ui.Button(c, "Inspect").Clicked() {
+	p.Columns[0].Cell = func(row testRecord) {
+		ui.Button("Inspect").OnClick(func() {
 			inspected = row.ID
-		}
+		})
 	}
-	p.Columns[1].Value = func(row testRecord) string { return fmt.Sprintf("%d %s", row.Size, units) }
-	p.Columns[1].Cell = func(c *ui.Context, _ testRecord) { ui.TextInput(c, &draft).Label("Edit amount") }
+	p.Columns[1].Value = func(row testRecord) string { return fmt.Sprintf("%d %s", row.Size, units.Get()) }
+	p.Columns[1].CellSource = func(row func() testRecord) {
+		editorMounts++
+		ui.TextInput(draft).Label("Edit amount")
+		ui.Text(func() string { return fmt.Sprintf("Amount %d", row().Size) })
+	}
 	state := DataTableState{}
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	palette := ui.NewSignal(false)
+	tt := displayTester(func() {
+		theme.ScopeFrom(func() *theme.Tokens {
+			tokens := theme.Light()
+			if palette.Get() {
+				tokens = theme.Dark()
+				tokens.Border = s.RGB(30, 145, 200)
+			}
+			return tokens
+		}).Children(func() { DataTable(&state, p) })
+	})
 	if _, ok := tt.AccessByRole(ui.RoleRowHeader, "Bee"); !ok {
 		t.Error("the custom row header lost its record name")
 	}
@@ -346,7 +353,7 @@ func TestDataTableCustomCellKeepsTheValueAndControlsAccessible(t *testing.T) {
 		t.Fatal("the row header action was not usable")
 	}
 	displayClick(t, tt, "Edit amount")
-	units = "lb"
+	units.Set("lb")
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "2 lb"); !ok || !tt.Focused("Edit amount") {
 		t.Error("the accessible value did not update independently of the focused editor")
@@ -354,10 +361,27 @@ func TestDataTableCustomCellKeepsTheValueAndControlsAccessible(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "2 kg"); ok {
 		t.Error("the cell retained its previous accessible value")
 	}
+	rows.Set([]testRecord{{ID: 1, Name: "Bee", Size: 8}})
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "8 lb"); !ok || !tt.Focused("Edit amount") || !tt.HasText("Amount 8") {
+		t.Fatal("updating a record did not update its value in the retained native cell")
+	}
+	mounts := editorMounts
+	palette.Set(true)
+	tt.Frame()
+	if editorMounts != mounts || !tt.Focused("Edit amount") {
+		t.Fatalf("restyling disturbed the native cell editor: mounts=%d/%d", mounts, editorMounts)
+	}
+	table := tableAccess(t, tt, ui.RoleTable, "Records")
+	header := tableAccess(t, tt, ui.RoleColumnHeader, "Size")
+	pixel := tt.Image().RGBAAt(int(table.Bounds.X+table.Bounds.W)-8, int(header.Bounds.Y+header.Bounds.H))
+	if pixel != (color.RGBA{30, 145, 200, 255}) {
+		t.Fatalf("the native header separator kept the original palette: %v", pixel)
+	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("ready")
-	if draft != "ready" {
-		t.Fatalf("the cell editor stopped receiving input: %q", draft)
+	if draft.Get() != "ready" {
+		t.Fatalf("the cell editor stopped receiving input: %q", draft.Get())
 	}
 }
 
@@ -367,13 +391,12 @@ func TestDataTableColumnActionsAreKeyboardOperableAndRestoreFocus(t *testing.T) 
 	p.Columns[0].AlwaysVisible = true
 	p.Columns = append(p.Columns, DataColumn[testRecord]{
 		ID: "preview", Title: "Preview", AlwaysVisible: true,
-		Cell: func(c *ui.Context, r testRecord) { ui.Text(c, r.Name) },
+		Cell: func(r testRecord) { ui.Text(r.Name) },
 	})
-	state := DataTableState{}
-	var sortOrder []ui.SortOrder
-	state.List.SortBy = &sortOrder
-	state.Selection.Add(1)
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	state := DataTableState{Selection: ui.NewSet[any](1)}
+	var sortOrder *ui.Signal[[]ui.SortOrder] = testSignalValue(*new([]ui.SortOrder))
+	state.List.SortBy = sortOrder
+	tt := displayTester(func() { DataTable(&state, p) })
 	const menu = "Column options for Size"
 	if _, ok := tt.AccessByRole(ui.RoleMenuButton, menu); !ok {
 		t.Fatal("missing a native menu for the sortable column")
@@ -392,28 +415,28 @@ func TestDataTableColumnActionsAreKeyboardOperableAndRestoreFocus(t *testing.T) 
 		t.Fatal("Tab did not reach the column menu")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if state.Sort.Column != "" || !slices.Contains(tt.Menu(), "Desc") {
+	_, hasDescending := tt.AccessByRole(ui.RoleMenuItem, "Desc")
+	if state.Sort.Peek().Column != "" || !hasDescending {
 		trigger, _ := tt.AccessByRole(ui.RoleMenuButton, menu)
 		t.Fatalf("opening the column menu unexpectedly sorted or had no descending action: sort=%+v menu=%v expanded=%t focused=%t visible Desc=%t", state.Sort, tt.Menu(), trigger.Expanded, trigger.Focused, tt.HasText("Desc"))
 	}
 	tt.Key(0, ui.KeyEscape)
-	if len(tt.Menu()) != 0 || !menuFocused() || state.Sort.Column != "" {
+	_, hasDescending = tt.AccessByRole(ui.RoleMenuItem, "Desc")
+	if hasDescending || !menuFocused() || state.Sort.Peek().Column != "" {
 		t.Fatal("Escape did not close the menu and return focus without sorting")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if err := tt.ChooseMenuItem("Desc"); err != nil {
-		t.Fatal(err)
-	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	header, _ := tt.AccessByRole(ui.RoleColumnHeader, "Size")
 	rows, _ := DataRows(&state, p)
-	if header.Sort != ui.SortDescending || rows[0].ID != 4 || !slices.Equal(sortOrder, []ui.SortOrder{state.Sort}) || !state.Selection.Has(1) || !menuFocused() {
+	if header.Sort != ui.SortDescending || rows[0].ID != 4 || !slices.Equal(sortOrder.Get(), []ui.SortOrder{state.Sort.Peek()}) || !state.Selection.Has(1) || !menuFocused() {
 		t.Fatalf("descending: state=%+v header sort=%v rows=%v selected=%t focused=%t", state.Sort, header.Sort, rows, state.Selection.Has(1), menuFocused())
 	}
 	tt.Key(0, ui.KeyEnter)
-	if err := tt.ChooseMenuItem("Hide"); err != nil {
-		t.Fatal(err)
-	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if _, visible := tt.AccessByRole(ui.RoleColumnHeader, "Size"); visible || !state.Hidden["size"] || !tt.Focused("Columns") {
 		t.Fatalf("hiding the active header did not return focus to Columns: hidden=%v", state.Hidden)
@@ -428,7 +451,7 @@ func TestDataTableColumnActionsAreKeyboardOperableAndRestoreFocus(t *testing.T) 
 		t.Fatalf("restoring the hidden sorted column lost its sort state: %+v", header)
 	}
 	displayClick(t, tt, "Column options for Name")
-	if slices.Contains(tt.Menu(), "Hide") {
+	if _, hide := tt.AccessByRole(ui.RoleMenuItem, "Hide"); hide {
 		t.Fatal("the protected column offered a Hide action")
 	}
 }
@@ -436,15 +459,15 @@ func TestDataTableColumnActionsAreKeyboardOperableAndRestoreFocus(t *testing.T) 
 func TestDataRowsUsesNativeMultiColumnSortAndStableTies(t *testing.T) {
 	p := records()
 	p.Rows = append(p.Rows, testRecord{ID: 5, Name: "Bee", Size: 3})
-	order := []ui.SortOrder{{Column: "name"}, {Column: "size", Descending: true}}
+	order := testSignalValue([]ui.SortOrder{{Column: "name"}, {Column: "size", Descending: true}})
 	state := DataTableState{}
-	state.List.SortBy = &order
+	state.List.SortBy = order
 	rows, _ := DataRows(&state, p)
 	var ids []int
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	if !slices.Equal(ids, []int{2, 3, 5, 1, 4}) || state.Sort != order[0] {
+	if !slices.Equal(ids, []int{2, 3, 5, 1, 4}) || state.Sort.Peek() != order.Get()[0] {
 		t.Fatalf("the native sort priority did not reach the row model: ids=%v first sort=%+v", ids, state.Sort)
 	}
 }
@@ -466,15 +489,15 @@ func TestDataTableFacetFiltersComposeAndCountAlternatives(t *testing.T) {
 	if total != 1 || rows[0].ID != 3 {
 		t.Fatalf("AND filters=%v total=%d", rows, total)
 	}
-	state.Query = "Bee"
+	state.Query.Set("Bee")
 	facets = DataFacetValues(&state, p, "size")
 	if !slices.Equal(facets, []DataFacet{{"2", 1}, {"3", 1}}) {
 		t.Fatalf("global-filtered alternatives=%+v", facets)
 	}
 	state.SetFilter("size", nil)
-	tt := displayTester(func(c *ui.Context) {
-		DataTableFacetFilter(c, &state, "size", "Sizes", DataFacetValues(&state, p, "size"))
-		DataTable(c, &state, p)
+	tt := displayTester(func() {
+		DataTableFacetFilter(&state, "size", "Sizes", DataFacetValues(&state, p, "size"))
+		DataTable(&state, p)
 	})
 	displayClick(t, tt, "Sizes")
 	if err := tt.ChooseMenuItem("3"); err != nil {
@@ -495,12 +518,12 @@ func TestDataTableSearchInputAndFallbackSelectionIdentity(t *testing.T) {
 	p.Selectable = true
 	p.Searchable = true
 	state := DataTableState{PageSize: 2}
-	tt := displayTester(func(c *ui.Context) { DataTable(c, &state, p) })
+	tt := displayTester(func() { DataTable(&state, p) })
 	displayClick(t, tt, "Select row 0")
 	displayClick(t, tt, "Next")
 	displayClick(t, tt, "Select page")
 	if !state.Selection.Has(0) || !state.Selection.Has(2) || !state.Selection.Has(3) || state.Selection.Has(1) {
-		t.Fatalf("fallback keys=%v", slices.Collect(state.Selection.All()))
+		t.Fatalf("fallback keys=%v", state.Selection.PeekKeys())
 	}
 	displayClick(t, tt, "Filter rows")
 	tt.Type("Ant")

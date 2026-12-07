@@ -3,6 +3,7 @@ package desktop
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -11,26 +12,25 @@ import (
 func TestFlyoutSelectCommitsFromIndependentWindow(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	selected := "one"
+	selected := ui.NewSignal("one")
 	changes := 0
 	callbacks := 0
-	disabled := false
+	disabled := ui.NewSignal(false)
 	var selectErr error
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(16).Children(func() {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(s.Padding(16)).Children(func() {
 			var anchor ui.Element
-			anchor, selectErr = Select(c, h, "plan", &selected, control.SelectProps{Label: "Plan", Disabled: disabled, Options: []control.Option{{Value: "one", Label: "One"}, {Value: "blocked", Label: "Unavailable", Disabled: true}, {Value: "two", Label: "Two"}}, ItemContent: func(child *ui.Context, o control.Option) { ui.Text(child, "Custom "+o.Label) }, OnChange: func(value string) {
-				if selected != value {
+			anchor, selectErr = Select(h, "plan", selected, control.SelectProps{Label: "Plan", DisabledSource: disabled.Get, Options: []control.Option{{Value: "one", Label: "One"}, {Value: "blocked", Label: "Unavailable", Disabled: true}, {Value: "two", Label: "Two"}}, ItemContent: func(o control.Option) { ui.Text("Custom " + o.Label) }, OnChange: func(value string) {
+				if selected.Get() != value {
 					t.Fatal("OnChange ran before updating selected storage")
 				}
 				callbacks++
 			}})
-			if anchor.Changed() {
+			anchor.OnChange(func() {
 				changes++
-			}
+			})
 		})
 	}, 340, 180)
 	if selectErr != nil {
@@ -52,20 +52,20 @@ func TestFlyoutSelectCommitsFromIndependentWindow(t *testing.T) {
 	if a, ok := parent.AccessByRole(ui.RoleComboBox, "Plan"); !ok || a.HasPopup != ui.PopupListBox || !a.Expanded {
 		t.Fatalf("select trigger did not own listbox semantics: %+v", a)
 	}
-	if _, ok := child.AccessByRole(ui.RoleListBox, "Plan"); !ok {
+	if _, ok := child.AccessByRole(ui.RoleList, "Plan"); !ok {
 		t.Fatal("select popup did not own listbox semantics")
 	}
-	if a, ok := child.AccessByRole(ui.RoleOption, "One"); !ok || !a.Selected {
+	if a, ok := child.AccessByRole(ui.RoleListItem, "One"); !ok || !a.Selected {
 		t.Fatalf("selected option semantics missing: %+v", a)
 	}
 	child.Key(0, ui.KeyEnd)
 	child.Key(0, ui.KeyEnter)
-	if selected != "two" || callbacks != 1 || changes != 0 {
-		t.Fatalf("async selection did not notify before parent rebuild: selected=%q callbacks=%d changes=%d", selected, callbacks, changes)
+	if selected.Get() != "two" || callbacks != 1 || changes != 0 {
+		t.Fatalf("async selection did not notify before parent rebuild: selected=%q callbacks=%d changes=%d", selected.Get(), callbacks, changes)
 	}
 	parent.Frame()
-	if selected != "two" || changes != 1 {
-		t.Fatalf("selected=%q change events=%d", selected, changes)
+	if selected.Get() != "two" || changes != 1 {
+		t.Fatalf("selected=%q change events=%d", selected.Get(), changes)
 	}
 	if h.IsOpen("plan") {
 		t.Fatal("select stayed open after commit")
@@ -74,7 +74,7 @@ func TestFlyoutSelectCommitsFromIndependentWindow(t *testing.T) {
 	if changes != 1 || callbacks != 1 {
 		t.Fatal("selection change was emitted twice")
 	}
-	disabled = true
+	disabled.Set(true)
 	parent.Frame()
 	if err := parent.Click("Plan"); err == nil && h.IsOpen("plan") {
 		t.Fatal("disabled selector opened")
@@ -86,22 +86,21 @@ func TestSelectCustomTriggerVisualsRouteInputToNativeTrigger(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
-			selected, activations := "one", 0
+			selected, activations := ui.NewSignal("one"), 0
 			var box ui.Rect
-			parent := ui.NewTester(func(c *ui.Context) {
-				h.BeginFrame()
-				defer h.EndFrame()
+			parent := ui.NewTester(func() {
+
 				props := control.SelectProps{Label: "Plan", Options: []control.Option{{Value: "one", Label: "One"}},
-					TriggerContent: func(child *ui.Context, _ control.Option) {
-						ui.Button(child, "Decoration").OnClick(func() { activations++ }).Draw(func(_ *ui.Painter, rect ui.Rect) { box = rect })
+					TriggerContent: func(_ control.Option) {
+						ui.Button("Decoration").OnClick(func() { activations++ }).Draw(func(_ *ui.Painter, rect ui.Rect) { box = rect })
 					},
 				}
 				if mode == "system" {
-					NativeSelect(c, &selected, props)
-				} else if _, err := Select(c, h, "plan", &selected, props); err != nil {
+					NativeSelect(selected, props)
+				} else if _, err := Select(h, "plan", selected, props); err != nil {
 					t.Fatal(err)
 				}
-				ui.Button(c, "Next control")
+				ui.Button("Next control")
 			}, 340, 180)
 			parent.Key(0, ui.KeyTab)
 			if !parent.Focused("Plan") {
@@ -111,7 +110,7 @@ func TestSelectCustomTriggerVisualsRouteInputToNativeTrigger(t *testing.T) {
 			if !parent.Focused("Next control") {
 				t.Error("the decoration added a Tab stop")
 			}
-			parent.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+			parent.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 			if activations != 0 || mode == "flyout" && len(b.surfaces) != 1 || mode == "system" && len(parent.Menu()) != 1 {
 				t.Errorf("pointer input did not reach the trigger: activations=%d flyouts=%d system menu=%v", activations, len(b.surfaces), parent.Menu())
 			}
@@ -120,15 +119,12 @@ func TestSelectCustomTriggerVisualsRouteInputToNativeTrigger(t *testing.T) {
 }
 
 func TestFlyoutSelectDoesNotSilentlyFallbackWithoutHost(t *testing.T) {
-	selected := "one"
+	selected := ui.NewSignal("one")
 	var err error
 	sawOpenError := false
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, err = Select(c, nil, "no-host", &selected, control.SelectProps{Label: "Choice", Options: []control.Option{{Value: "one", Label: "One"}, {Value: "two", Label: "Two"}}})
-		if err != nil {
-			sawOpenError = true
-		}
+	r := ui.NewTester(func() {
+		theme.Apply()
+		_, err = Select(nil, "no-host", selected, control.SelectProps{Label: "Choice", OnOpenError: func(error) { sawOpenError = true }, Options: []control.Option{{Value: "one", Label: "One"}, {Value: "two", Label: "Two"}}})
 	}, 300, 150)
 	if err != nil {
 		t.Fatalf("closed selector needs no native window: %v", err)

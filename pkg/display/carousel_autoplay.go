@@ -33,9 +33,9 @@ func NewCarouselAutoplayDelayResolver(resolve func(CarouselAutoplayDelayInput) [
 
 // CarouselAutoplayRootResolver is an application-owned pure native rootNode
 // resolver. A zero result uses the viewport. No UI frame objects may be captured.
-type CarouselAutoplayRootResolver struct{ resolve func(ui.Handle) ui.Handle }
+type CarouselAutoplayRootResolver struct{ resolve func(ui.Element) ui.Element }
 
-func NewCarouselAutoplayRootResolver(resolve func(ui.Handle) ui.Handle) *CarouselAutoplayRootResolver {
+func NewCarouselAutoplayRootResolver(resolve func(ui.Element) ui.Element) *CarouselAutoplayRootResolver {
 	return &CarouselAutoplayRootResolver{resolve: resolve}
 }
 
@@ -45,7 +45,7 @@ type CarouselAutoplayOptions struct {
 	DelayResolver                                                                        *CarouselAutoplayDelayResolver
 	Jump, PlayOnInit, StopOnFocusIn, StopOnInteraction, StopOnMouseEnter, StopOnLastSnap *bool
 	RootResolver                                                                         *CarouselAutoplayRootResolver
-	Root                                                                                 *ui.Handle
+	Root                                                                                 *ui.Element
 	Breakpoints                                                                          []CarouselAutoplayBreakpoint
 }
 type CarouselAutoplayBreakpoint struct {
@@ -229,7 +229,7 @@ type carouselAutoplaySession struct {
 	binding                  *carouselPluginBinding
 	delays                   []float64
 	hidden, hovered, focused bool
-	focusSlide               ui.Handle
+	focusSlide               ui.Element
 	deadline                 time.Time
 }
 

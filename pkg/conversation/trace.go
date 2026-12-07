@@ -3,10 +3,14 @@ package conversation
 import (
 	"math"
 	"strconv"
+	"sync"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/linkevent"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/shimmer"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -23,54 +27,55 @@ const (
 type TraceStep struct {
 	ID, Title, Description, Detail string
 	Status                         TraceStatus
+	StatusSource                   func() TraceStatus
 	Icon                           *ui.SVG
 	Children                       []TraceStep
 	OnAction                       func()
 	// Open controls any nested disclosure directly. Nil uses TraceState.
-	Open                  *bool
+	Open                  *ui.Signal[bool]
 	Disabled, KeepMounted bool
 	URL                   string
-	Content               func(*ui.Context)
+	Content               func()
 	OnOpenChange          func(bool)
 }
 type TraceState struct {
 	// Expanded retains the compatible unique top-level ID entries.
-	Expanded map[string]bool
-	paths    map[string]bool
+	Expanded map[string]*ui.Signal[bool]
+	paths    map[string]*ui.Signal[bool]
 }
 type TraceLineProps struct {
-	Status   TraceStatus
-	Label    string
-	Disabled bool
-	hovered  bool
+	Status         TraceStatus
+	StatusSource   func() TraceStatus
+	Label          string
+	Disabled       bool
+	DisabledSource func() bool
+	hovered        func() bool
 }
 type TraceTitleProps struct{ Status TraceStatus }
 type TraceIconProps struct{ Suffix bool }
 type TraceCollapsibleProps struct {
 	Label                 string
 	Status                TraceStatus
+	StatusSource          func() TraceStatus
 	Disabled, KeepMounted bool
 	// Trigger builds icon/title/description slots; a chevron is added.
-	Trigger      func(*ui.Context)
-	Content      func(*ui.Context)
+	Trigger      func()
+	Content      func()
 	OnOpenChange func(bool)
 }
 
-type traceScopeKey struct{}
-type traceColorKey struct{}
 type traceScope struct {
-	active  bool
-	status  uint8
-	base    ui.Color
-	hovered bool
+	status  func() TraceStatus
+	base    func() mygostyle.Color
+	hovered func() bool
 }
+
+var traceScopes sync.Map // map[*ui.Context]traceScope
+
 type tracePart uint8
 
 const (
-	traceLineSlot tracePart = iota
-	traceChevronSlot
-	tracePanelSlot
-	traceInnerSlot
+	traceChevronSlot tracePart = iota
 	traceDetailSlot
 	traceNestedSlot
 	traceLinkTarget
@@ -79,30 +84,7 @@ const (
 
 type traceNodeKey string
 
-func traceStatusNumber(status TraceStatus) uint8 {
-	switch status {
-	case Running:
-		return 1
-	case Error:
-		return 2
-	case Pending:
-		return 3
-	}
-	return 0
-}
-func traceStatusFromNumber(status uint8) TraceStatus {
-	switch status {
-	case 1:
-		return Running
-	case 2:
-		return Error
-	case 3:
-		return Pending
-	}
-	return Complete
-}
-func traceColor(c *ui.Context, status TraceStatus, hovered bool) ui.Color {
-	t := theme.TokensOf(c)
+func traceColor(t *theme.Tokens, status TraceStatus, hovered bool) mygostyle.Color {
 	if status == Error {
 		return t.Destructive
 	}
@@ -111,218 +93,254 @@ func traceColor(c *ui.Context, status TraceStatus, hovered bool) ui.Color {
 	}
 	return t.MutedForeground
 }
-func withTraceScope(c *ui.Context, status TraceStatus, base ui.Color, hovered bool, content func(*ui.Context)) {
-	s := ui.Local(c.Root(), traceScopeKey{}, func() traceScope { return traceScope{} })
-	previous := *s
-	*s = traceScope{true, traceStatusNumber(status), base, hovered}
-	defer func() { *s = previous }()
+func withTraceScope(scope traceScope, content func()) {
+	c := ui.Current()
+	old, nested := traceScopes.Swap(c, scope)
+	defer func() {
+		if nested {
+			traceScopes.Store(c, old)
+		} else {
+			traceScopes.Delete(c)
+		}
+	}()
 	if content != nil {
-		content(c)
+		content()
 	}
 }
-func traceInheritedStyle(c *ui.Context, override TraceStatus) (TraceStatus, ui.Color) {
-	s := ui.Local(c.Root(), traceScopeKey{}, func() traceScope { return traceScope{} })
+
+func traceInheritedStyle(override TraceStatus) (func() TraceStatus, func() mygostyle.Color) {
+	var scope traceScope
+	if raw, ok := traceScopes.Load(ui.Current()); ok {
+		scope = raw.(traceScope)
+	}
 	if override != "" {
-		return override, traceColor(c, override, s.active && s.hovered)
+		status := func() TraceStatus { return override }
+		return status, traceColorBinding(status, scope.hovered)
 	}
-	if s.active {
-		return traceStatusFromNumber(s.status), s.base
+	if scope.base != nil {
+		return scope.status, scope.base
 	}
-	return Complete, traceColor(c, Complete, false)
+	status := func() TraceStatus { return Complete }
+	return status, traceColorBinding(status, nil)
+}
+
+func traceColorBinding(status func() TraceStatus, hovered func() bool) func() mygostyle.Color {
+	tokens := theme.TokensReader()
+	return func() mygostyle.Color {
+		return traceColor(tokens(), status(), hovered != nil && hovered())
+	}
 }
 
 // This fallback estimates the default shimmer band only. Native glyphs keep
 // their actual inherited family and weight, including later fluent overrides.
-func traceMeasurementFont(c *ui.Context) ui.Font {
+func traceMeasurementFont() ui.Font {
+	c := ui.Current()
 	family := c.Theme().Font
 	if family == "" {
 		family = "system-ui"
 	}
-	style := traceStyleOf(theme.TokensOf(c).Style)
-	return ui.Font{Family: family, Size: theme.ControlFontSize(c, style.font, 0), Weight: 400, LineHeight: style.line}
+	style := traceStyleOf(theme.TokensOf().Style)
+	return ui.Font{Family: family, Size: theme.ControlFontSize(style.font, 0), Weight: 400}
 }
 
 // TraceGroup creates the source's min-width-zero vertical group, without
 // automatic actions, status icons, or live announcements.
-func TraceGroup(c *ui.Context, content func(*ui.Context)) ui.Element {
-	style := traceStyleOf(theme.TokensOf(c).Style)
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(style.gap).Children(func() {
+func TraceGroup(content func()) ui.Element {
+	style := traceStyleOf(theme.TokensOf().Style)
+	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(style.gap)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
 
 // TraceLine is static. TraceAction, TraceLink and TraceCollapsible provide
 // actual native interaction independently of its visual status.
-func TraceLine(c *ui.Context, p TraceLineProps, content func(*ui.Context)) ui.Element {
-	base := traceColor(c, p.Status, p.hovered)
-	style := traceStyleOf(theme.TokensOf(c).Style)
-	line := ui.Row(c).AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).Gap(8).AlignItems(ui.Center).
-		FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).TextColor(base)
-	base = traceAnimatedColor(c, line, base)
-	line.TextColor(base)
-	if p.Status == Pending {
-		line.Opacity(.6)
+func TraceLine(p TraceLineProps, content func()) ui.Element {
+	status := p.StatusSource
+	if status == nil {
+		status = func() TraceStatus { return p.Status }
 	}
-	return line.Children(func() { withTraceScope(c, p.Status, base, p.hovered, content) })
+	base := traceColorBinding(status, p.hovered)
+	style := traceStyleOf(theme.TokensOf().Style)
+	line := ui.Row().Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Shrink(1), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(theme.ControlFontSize(style.font, 0)), mygostyle.LineHeight(style.line), mygostyle.TextColor(base))
+	motion.ApplyTransition(line)
+	line.Style(mygostyle.Opacity(func() float32 {
+		if status() == Pending {
+			return .6
+		}
+		return 1
+	}))
+	return line.Children(func() { withTraceScope(traceScope{status, base, p.hovered}, content) })
 }
-func traceAnimatedColor(c *ui.Context, e ui.Element, target ui.Color) ui.Color {
-	if motion.Reduced(c) {
-		return target
-	}
-	return e.AnimateColor(traceColorKey{}, target, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)})
-}
-func traceControl(c *ui.Context, e ui.Element, p TraceLineProps) ui.Element {
-	t := theme.TokensOf(c)
+func traceControl(e ui.Element, p TraceLineProps) ui.Element {
+	t := theme.TokensOf()
 	style := traceStyleOf(t.Style)
-	e.Row().AlignSelf(ui.Start).Shrink(1).MaxWidthPercent(100).MinWidth(0).AlignItems(ui.Center).Radius(t.Radius * style.radius).
-		DimDisabled(false).FocusRing(false).Cursor(ui.CursorPointer)
+	e.Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Shrink(1), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Radius(t.Radius*style.radius), mygostyle.Cursor(mygostyle.CursorPointer)).DimDisabled(false).FocusRing(false)
 	if p.Label != "" {
 		e.Label(p.Label)
 	}
-	drawTraceFocus(c, e, e.FocusVisible())
+	drawTraceFocus(e, e.FocusVisible)
 	return e
 }
 
-func drawTraceFocus(c *ui.Context, e ui.Element, visible bool) {
-	if !visible || e.IsDisabled() {
-		return
-	}
-	t := theme.TokensOf(c)
-	style := traceStyleOf(t.Style)
-	e.Shadow(0, 0, 0, style.focusRing, t.Ring.Alpha(style.focusAlpha))
+func drawTraceFocus(e ui.Element, visible func() bool) {
+	t := theme.TokensOf()
+	look := traceStyleOf(t.Style)
+	e.Style(mygostyle.When(visible, mygostyle.Shadow(mygostyle.BoxShadow{Spread: look.focusRing, Color: t.Ring.Alpha(look.focusAlpha)})))
 }
 
-// TraceAction returns a native button; inspect Clicked in the live build.
-func TraceAction(c *ui.Context, p TraceLineProps, content func(*ui.Context)) ui.Element {
-	button := traceControl(c, ui.ButtonBase(c).Disabled(p.Disabled), p).Gap(0)
-	p.hovered = button.Hovered()
-	return button.Children(func() { TraceLine(c.Key(traceLineSlot), p, content) })
+// TraceAction returns an accessible native button for an action.
+func TraceAction(p TraceLineProps, content func()) ui.Element {
+	hovered := ui.NewSignal(false)
+	button := traceControl(ui.ButtonBase().Disabled(p.disabled), p).Style(mygostyle.Gap(0)).OnHover(hovered.Set)
+	p.hovered = hovered.Get
+	return button.Children(func() { TraceLine(p, content) })
 }
-func TraceIcon(c *ui.Context, icon *ui.SVG, props ...TraceIconProps) ui.Element {
+
+func (p TraceLineProps) disabled() bool {
+	return p.Disabled || p.DisabledSource != nil && p.DisabledSource()
+}
+func TraceIcon(icon *ui.SVG, props ...TraceIconProps) ui.Element {
 	p := TraceIconProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	size := traceStyleOf(theme.TokensOf(c).Style).icon
-	root := ui.Box(c).Size(size, size).Shrink(0).Center().AccessHidden(true).IgnoreInput(true)
+	size := traceStyleOf(theme.TokensOf().Style).icon
+	root := ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).IgnoreInput(true)
 	if p.Suffix {
-		root.Margin(0, 0, 0, -4)
+		root.Style(mygostyle.Margin(0, 0, 0, -4))
 	}
 	return root.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(size, size).AccessHidden(true).IgnoreInput(true)
+			ui.Icon(icon).Style(mygostyle.Width(size), mygostyle.Height(size)).AccessHidden(true).IgnoreInput(true)
 		}
 	})
 }
 
 // TraceTitle inherits its direct line's status and hover color. Complete can
 // explicitly override a running title to neutral. Native truncation keeps AX.
-func TraceTitle(c *ui.Context, text string, props ...TraceTitleProps) ui.Element {
+func TraceTitle(text string, props ...TraceTitleProps) ui.Element {
 	p := TraceTitleProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	status, base := traceInheritedStyle(c, p.Status)
-	measure := traceMeasurementFont(c)
-	title := shimmer.Text(c, text, shimmer.Props{Active: status == Running && text != "", Base: base, MeasureFont: &measure}).
-		MinWidth(0).Shrink(1).SingleLine()
+	status, base := traceInheritedStyle(p.Status)
+	measure := traceMeasurementFont()
+	title := shimmer.Text(text, shimmer.Props{ActiveWhen: func() bool { return status() == Running && text != "" }, BaseSource: base, MeasureFont: &measure}).
+		Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true))
+	motion.ApplyTransition(title)
 	if text == "" {
-		title.Size(0, 0)
+		title.Style(mygostyle.Width(0), mygostyle.Height(0))
 	}
 	return title
 }
-func TraceDescription(c *ui.Context, text string) ui.Element {
-	description := ui.Text(c, text).
-		TextColor(theme.TokensOf(c).MutedForeground.Alpha(.7)).FontFeatures("tnum").Shrink(0).SingleLine()
+func TraceDescription(text string) ui.Element {
+	description := ui.Text(text).
+		Style(mygostyle.TextColor(theme.TokensOf().MutedForeground.Alpha(.7)), mygostyle.FontFeatures("tnum"), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 	if text == "" {
-		description.Size(0, 0)
+		description.Style(mygostyle.Width(0), mygostyle.Height(0))
 	}
 	return description
 }
 
 // TraceLink creates a native text link for use inside a TraceLine.
-func TraceLink(c *ui.Context, text, url string, props ...TraceLineProps) ui.Element {
+func TraceLink(text, url string, props ...TraceLineProps) ui.Element {
 	p := TraceLineProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	status, base := traceInheritedStyle(c, p.Status)
-	style := traceStyleOf(theme.TokensOf(c).Style)
-	link := ui.Link(c, text, url).FontSize(theme.ControlFontSize(c, style.font, 0)).LineHeight(style.line).TextColor(base).
-		MinWidth(0).Shrink(1).SingleLine().Disabled(p.Disabled).DimDisabled(false)
+	status, base := traceInheritedStyle(p.Status)
+	style := traceStyleOf(theme.TokensOf().Style)
+	link := ui.Link(text, url).Style(mygostyle.FontSize(theme.ControlFontSize(style.font, 0)), mygostyle.LineHeight(style.line), mygostyle.TextColor(base), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true)).Disabled(p.disabled).DimDisabled(false)
 	if p.Label != "" {
 		link.Label(p.Label)
 	}
 	if p.Status == Pending {
-		link.Opacity(.6)
+		link.Style(mygostyle.Opacity(.6))
 	}
-	if link.Hovered() {
-		base = traceColor(c, status, true)
-	}
-	link.TextColor(traceAnimatedColor(c, link, base))
+	tokens := theme.TokensReader()
+	link.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		return mygostyle.Hover(mygostyle.TextColor(traceColor(tokens(), status(), true)))
+	}))
+	motion.ApplyTransition(link)
 	return link
 }
 
 // TraceLinkWith creates one native link across the icon, title, description and
 // suffix. p.Label names the link and defaults to the URL. The returned row
 // reports Changed when the native link activates.
-func TraceLinkWith(c *ui.Context, url string, p TraceLineProps, content func(*ui.Context)) ui.Element {
-	face := traceControl(c, ui.Row(c).Role(ui.RoleNone), TraceLineProps{})
+func TraceLinkWith(url string, p TraceLineProps, content func()) ui.Element {
+	face := traceControl(ui.Row().Role(ui.RoleNone), TraceLineProps{})
 	label := p.Label
 	if label == "" {
 		label = url
 	}
 	var link ui.Element
 	face.Children(func() {
-		link = ui.Link(c.Key(traceLinkTarget), "", url).Label(label).
-			Absolute().Left(0).Top(0).Right(0).Bottom(0).Disabled(p.Disabled).DimDisabled(false).FocusRing(false)
-		p.hovered = link.Hovered()
-		ui.Row(c.Key(traceLinkVisual)).MinWidth(0).Shrink(1).IgnoreInput(true).
-			Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() { TraceLine(c, p, content) })
+		link = ui.Link("", url).Key(traceLinkTarget).Label(label).
+			Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0)).Disabled(p.disabled).DimDisabled(false).FocusRing(false)
+		over := ui.NewSignal(false)
+		link.OnHover(over.Set)
+		p.hovered = over.Get
+		ui.Row().Key(traceLinkVisual).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1)).IgnoreInput(true).
+			Disabled(true).DimDisabled(false).AccessHidden(true).Children(func() { TraceLine(p, content) })
 	})
-	drawTraceFocus(c, face, link.FocusVisible() && !link.IsDisabled())
-	if link.Clicked() {
-		face.SetChanged()
+	drawTraceFocus(face, link.FocusVisible)
+	if url != "" {
+		linkevent.Observe(link, func() { face.SetChanged() })
+	} else {
+		link.OnClick(func() { face.SetChanged() })
 	}
 	return face
 }
 
 // TraceCollapsibleTrigger styles an existing native trigger. Its content is
 // line slots; the source chevron has its own four-DIP gap and physical rotation.
-func TraceCollapsibleTrigger(c *ui.Context, trigger ui.Element, status TraceStatus, progress float32, content func(*ui.Context)) ui.Element {
-	if math.IsNaN(float64(progress)) || math.IsInf(float64(progress), 0) {
-		progress = 0
-	}
-	progress = max(0, min(1, progress))
-	p := TraceLineProps{Status: status}
-	size := traceStyleOf(theme.TokensOf(c).Style).icon
-	traceControl(c, trigger, p).Gap(4)
-	p.hovered = trigger.Hovered()
-	trigger.TextColor(traceAnimatedColor(c, trigger, traceColor(c, status, p.hovered)))
+func TraceCollapsibleTrigger(trigger ui.Element, status TraceStatus, progress func() float32, content func()) ui.Element {
+	return traceCollapsibleTrigger(trigger, func() TraceStatus { return status }, progress, content)
+}
+
+func traceCollapsibleTrigger(trigger ui.Element, status func() TraceStatus, progress func() float32, content func()) ui.Element {
+	p := TraceLineProps{StatusSource: status}
+	size := traceStyleOf(theme.TokensOf().Style).icon
+	traceControl(trigger, p).Style(mygostyle.Gap(4))
+	over := ui.NewSignal(false)
+	trigger.OnHover(over.Set)
+	p.hovered = over.Get
+	motion.ApplyTransition(trigger.Style(mygostyle.TextColor(traceColorBinding(status, p.hovered))))
 	return trigger.Children(func() {
-		TraceLine(c.Key(traceLineSlot), p, content)
-		ui.Box(c.Key(traceChevronSlot)).Size(size, size).Shrink(0).Center().AccessHidden(true).IgnoreInput(true).Children(func() {
-			ui.Icon(c, traceChevronIcon).Size(size, size).Rotate(90 * progress).AccessHidden(true).IgnoreInput(true)
+		TraceLine(p, content)
+		ui.Box().Key(traceChevronSlot).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).IgnoreInput(true).Children(func() {
+			ui.Icon(traceChevronIcon).Style(mygostyle.Width(size), mygostyle.Height(size)).Style(mygostyle.Rotate(func() float32 {
+				value := progress()
+				if math.IsNaN(float64(value)) {
+					return 0
+				}
+				return 90 * max(0, min(1, value))
+			}), motion.Feedback(ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: motion.EaseOut}, Pose: true})).AccessHidden(true).IgnoreInput(true)
 		})
 	})
 }
 
 // TraceCollapsibleContent styles the source inner panel. Its indentation and
 // border remain physically left in RTL. The main component owns animated clip.
-func TraceCollapsibleContent(c *ui.Context, content func(*ui.Context)) ui.Element {
-	t := theme.TokensOf(c)
-	style := traceStyleOf(t.Style)
-	inner := ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).
-		Margin(style.panelTop, 0, tracePanelBottomMargin, style.panelLeft).BorderWidth(0, 0, 0, 1).BorderColor(t.Border).
-		Padding(0, 4, 0, style.panelPadding).TextColor(t.MutedForeground)
-	if style.panelLine > 0 {
-		inner.LineHeight(style.panelLine)
-	}
+func TraceCollapsibleContent(content func()) ui.Element {
+	tokens := theme.TokensReader()
+	inner := ui.Column().Style(mygostyle.AlignSelf(mygostyle.Stretch), mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.BorderWidth(0, 0, 0, 1)).
+		Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			style := traceStyleOf(t.Style)
+			attrs := []mygostyle.Attr{mygostyle.Margin(style.panelTop, 0, tracePanelBottomMargin, style.panelLeft),
+				mygostyle.BorderColor(t.Border), mygostyle.Padding(0, 4, 0, style.panelPadding), mygostyle.TextColor(t.MutedForeground)}
+			if style.panelLine > 0 {
+				attrs = append(attrs, mygostyle.LineHeight(style.panelLine))
+			}
+			return mygostyle.Of(attrs...)
+		}))
 	return inner.Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
@@ -330,64 +348,25 @@ func TraceCollapsibleContent(c *ui.Context, content func(*ui.Context)) ui.Elemen
 // TraceCollapsible is controlled by caller state. KeepMounted is lazy until
 // its first opening. Closed content leaves input/AX immediately while native
 // measured height finishes the reversible 200ms disclosure animation.
-func TraceCollapsible(c *ui.Context, open *bool, p TraceCollapsibleProps) ui.Element {
+func TraceCollapsible(open *ui.Signal[bool], p TraceCollapsibleProps) ui.Element {
 	if open == nil {
-		panic("conversation: TraceCollapsible requires caller-owned open state")
+		panic("conversation: TraceCollapsible requires an open signal")
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(0)
-	panelMargin := traceStyleOf(theme.TokensOf(c).Style).panelTop + tracePanelBottomMargin
-	return root.Children(func() {
-		part := ui.CollapsibleBase(c, open)
-		trigger := part.Trigger.Role(ui.RoleButton).Disabled(p.Disabled).DimDisabled(false).Label(p.Label)
-		TraceCollapsibleTrigger(c, trigger, p.Status, part.Progress(), p.Trigger)
-		if trigger.Changed() {
-			root.SetChanged()
-			if p.OnOpenChange != nil {
-				p.OnOpenChange(*open)
-			}
-		}
-		mounted := ui.Local(trigger, "trace.has-opened", func() bool { return false })
-		if *open {
-			*mounted = true
-		}
-		panelHandle := ui.Local(trigger, "trace.panel-handle", func() ui.Handle { return ui.Handle{} })
-		restore := !*open && panelHandle.FocusWithin(c)
-		progress := part.Progress()
-		if !*mounted || !*open && progress <= 0 && !p.KeepMounted {
-			if restore {
-				trigger.Focus()
-			}
-			return
-		}
-		panel := ui.Column(c.Key(tracePanelSlot)).FillWidth().MinWidth(0).Shrink(0).ClipY().Role(ui.RoleRegion).Label(p.Label).
-			AccessHidden(!*open).IgnoreInput(!*open).Disabled(!*open).DimDisabled(false).Bind(panelHandle)
-		height := ui.Local(panel, "trace.natural-height", func() float32 { return 0 })
-		services := c.Services()
-		panel.Children(func() {
-			inner := TraceCollapsibleContent(c.Key(traceInnerSlot), p.Content)
-			// A zero-height clip does not paint its child, so its Draw cannot
-			// seed the first opening. Bounds reads the preceding native layout
-			// while this Element is still live; only the number survives.
-			if measured := inner.LayoutBounds().H; measured >= 0 && math.Abs(float64(*height-measured-panelMargin)) > .1 {
-				*height = measured + panelMargin
-			}
-			inner.Draw(func(_ *ui.Painter, r ui.Rect) {
-				// Bounds exclude the profile's margins.
-				natural := r.H + panelMargin
-				if math.Abs(float64(*height-natural)) > .1 {
-					*height = natural
-					services.Invalidate()
+	status := p.StatusSource
+	if status == nil {
+		status = func() TraceStatus { return p.Status }
+	}
+	props := display.CollapsibleRootProps{Label: p.Label, Disabled: p.Disabled, KeepMounted: p.KeepMounted, OnOpenChange: p.OnOpenChange}
+	return display.CollapsibleRoot(open, props, func(scope *display.CollapsibleScope) {
+		scope.Trigger(display.CollapsibleTriggerProps{Style: func(trigger ui.Element) {
+			traceCollapsibleTrigger(trigger.Role(ui.RoleButton).DimDisabled(false), status, func() float32 {
+				if scope.Open() {
+					return 1
 				}
-			})
-		})
-		trigger.Controls(panel)
-		panel.LabelledBy(trigger)
-		if progress < 1 {
-			panel.Height(max(0, progress) * *height)
-		}
-		if restore {
-			trigger.Focus()
-		}
+				return 0
+			}, p.Trigger)
+		}}, nil)
+		scope.Content(display.CollapsibleContentProps{}, func() { TraceCollapsibleContent(p.Content) })
 	})
 }
 
@@ -397,92 +376,105 @@ func tracePath(parent, id string, index, ordinal int) string {
 	}
 	return parent + "/k" + strconv.Itoa(len(id)) + ":" + id + ":" + strconv.Itoa(ordinal)
 }
-func Trace(c *ui.Context, state *TraceState, steps []TraceStep) ui.Element {
+func Trace(state *TraceState, steps []TraceStep) ui.Element {
 	if state == nil {
 		panic("conversation: Trace requires caller-owned state")
 	}
 	if state.Expanded == nil {
-		state.Expanded = map[string]bool{}
+		state.Expanded = map[string]*ui.Signal[bool]{}
 	}
 	if state.paths == nil {
-		state.paths = map[string]bool{}
+		state.paths = map[string]*ui.Signal[bool]{}
 	}
-	return traceSteps(c, state, steps, "").Role(ui.RoleGroup).Label("Trace")
+	return traceSteps(state, steps, "").Role(ui.RoleGroup).Label("Trace")
 }
-func traceSteps(c *ui.Context, state *TraceState, steps []TraceStep, parent string) ui.Element {
+func traceSteps(state *TraceState, steps []TraceStep, parent string) ui.Element {
 	counts := map[string]int{}
 	for _, step := range steps {
 		counts[step.ID]++
 	}
 	seen := map[string]int{}
-	return TraceGroup(c, func(child *ui.Context) {
+	return TraceGroup(func() {
 		for i, step := range steps {
 			ordinal := seen[step.ID]
 			seen[step.ID]++
 			path := tracePath(parent, step.ID, i, ordinal)
-			ctx := child.Key(traceNodeKey(path))
-			line := func(lineContext *ui.Context) {
+			line := func() {
 				if step.Icon != nil {
-					TraceIcon(lineContext, step.Icon)
+					TraceIcon(step.Icon)
 				}
-				TraceTitle(lineContext, step.Title)
+				TraceTitle(step.Title)
 				if step.Description != "" {
-					TraceDescription(lineContext, step.Description)
+					TraceDescription(step.Description)
 				}
 			}
 			expandable := step.Detail != "" || step.Content != nil || len(step.Children) > 0
 			if expandable {
 				values, key := state.paths, path
-				if parent == "" && step.ID != "" && counts[step.ID] == 1 {
+				topLevel := parent == "" && step.ID != "" && counts[step.ID] == 1
+				if topLevel {
 					values, key = state.Expanded, step.ID
 				}
-				value := values[key]
 				open := step.Open
 				if open == nil {
-					open = &value
+					open = values[key]
+					if open == nil {
+						open = ui.NewSignal(false)
+						values[key] = open
+					}
 				}
-				TraceCollapsible(ctx, open, TraceCollapsibleProps{Label: step.Title, Status: step.Status, Disabled: step.Disabled, KeepMounted: step.KeepMounted, Trigger: line,
+				var model *ui.Signal[*ui.Signal[bool]]
+				if step.Open == nil && topLevel && (step.OnOpenChange != nil || step.OnAction != nil) {
+					model = ui.NewSignal(open)
+					open = ui.NewSignal(open.Peek())
+					ui.Watch(func() bool { return model.Get().Get() }, func(on, _ bool) { open.Set(on) })
+				}
+				TraceCollapsible(open, TraceCollapsibleProps{Label: step.Title, Status: step.Status, StatusSource: step.StatusSource, Disabled: step.Disabled, KeepMounted: step.KeepMounted, Trigger: line,
 					OnOpenChange: func(next bool) {
-						values[key] = next
+						if model != nil {
+							model.Peek().Set(next)
+						}
 						if step.OnOpenChange != nil {
 							step.OnOpenChange(next)
 						}
 						if step.OnAction != nil {
 							step.OnAction()
 						}
-						if step.Open == nil {
-							*open = values[key]
+						if model != nil {
+							if current := state.Expanded[key]; current != nil {
+								model.Set(current)
+								open.Set(current.Peek())
+							}
 						}
 					},
-					Content: func(detail *ui.Context) {
+					Content: func() {
 						if step.Detail != "" {
-							ui.Text(detail.Key(traceDetailSlot), step.Detail).Selectable()
+							ui.Text(step.Detail).Key(traceDetailSlot).Selectable()
 						}
 						if step.Content != nil {
-							step.Content(detail)
+							step.Content()
 						}
 						if len(step.Children) > 0 {
-							traceSteps(detail.Key(traceNestedSlot), state, step.Children, path)
+							traceSteps(state, step.Children, path)
 						}
 					},
-				})
-				values[key] = *open
+				}).Key(traceNodeKey(path))
 			} else if step.URL != "" {
-				TraceLine(ctx, TraceLineProps{Status: step.Status}, func(linkContext *ui.Context) {
+				TraceLine(TraceLineProps{Status: step.Status, StatusSource: step.StatusSource}, func() {
 					if step.Icon != nil {
-						TraceIcon(linkContext, step.Icon)
+						TraceIcon(step.Icon)
 					}
-					TraceLink(linkContext, step.Title, step.URL, TraceLineProps{Disabled: step.Disabled})
+					TraceLink(step.Title, step.URL, TraceLineProps{Disabled: step.Disabled})
 					if step.Description != "" {
-						TraceDescription(linkContext, step.Description)
+						TraceDescription(step.Description)
 					}
 				})
 			} else if step.OnAction != nil {
-				if TraceAction(ctx, TraceLineProps{Status: step.Status, Label: step.Title, Disabled: step.Disabled}, line).Clicked() {
+				TraceAction(TraceLineProps{Status: step.Status, StatusSource: step.StatusSource, Label: step.Title, Disabled: step.Disabled}, line).Key(traceNodeKey(path)).OnClick(func() {
 					step.OnAction()
-				}
+				})
 			} else {
-				TraceLine(ctx, TraceLineProps{Status: step.Status}, line)
+				TraceLine(TraceLineProps{Status: step.Status, StatusSource: step.StatusSource}, line).Key(traceNodeKey(path))
 			}
 		}
 	})

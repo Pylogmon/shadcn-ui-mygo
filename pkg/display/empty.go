@@ -3,6 +3,7 @@ package display
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -25,7 +26,8 @@ type EmptyProps struct {
 	MediaVariant    EmptyMediaVariant
 	Bordered, Muted bool
 	// Padding accepts an explicit zero; nil uses the current style's insets.
-	Padding *float32
+	Padding       *float32
+	PaddingSource func() float32
 	// ContentWidth bounds the header/content, default 384 DIPs.
 	ContentWidth float32
 }
@@ -33,7 +35,7 @@ type EmptyProps struct {
 type EmptySlots struct {
 	// Header replaces the whole media/title/description header when non-nil.
 	// The other matching callbacks replace their props. Content follows header.
-	Header, Media, Title, Description, Content func(*ui.Context)
+	Header, Media, Title, Description, Content func()
 }
 
 type emptySlotKey uint8
@@ -48,83 +50,89 @@ const (
 
 func emptyFinite(v float32) bool { return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) }
 
-func Empty(c *ui.Context, p EmptyProps) ui.Element { return EmptyWith(c, p, EmptySlots{}) }
+func Empty(p EmptyProps) ui.Element { return EmptyWith(p, EmptySlots{}) }
 
 // EmptyWith lays out a centered, bounded media/header and arbitrary native
 // content. An empty state is not automatically a live region; callers can
 // intentionally choose Status on the returned element when it announces news.
-func EmptyWith(c *ui.Context, p EmptyProps, slots EmptySlots) ui.Element {
-	t := theme.TokensOf(c)
+func EmptyWith(p EmptyProps, slots EmptySlots) ui.Element {
+	t := theme.TokensOf()
 	s := emptyStyleOf(t.Style)
-	padding := s.padding
-	if p.Padding != nil && emptyFinite(*p.Padding) {
-		padding = max(0, *p.Padding)
+	padding := func() float32 {
+		value := s.padding
+		if p.PaddingSource != nil {
+			value = p.PaddingSource()
+		} else if p.Padding != nil {
+			value = *p.Padding
+		}
+		if !emptyFinite(value) {
+			return s.padding
+		}
+		return max(0, value)
 	}
 	width := p.ContentWidth
 	if width <= 0 || !emptyFinite(width) {
 		width = 384
 	}
-	root := ui.Column(c).FillWidth().Grow(1).MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Gap(16).Padding(padding).
-		Radius(t.Radius * s.radius).BorderColor(t.Border).BorderStyle(ui.BorderDashed).TextColor(t.Foreground).
-		FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.contentLine).TextAlign(ui.Center)
+	root := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(16), style.Padding(padding), style.Radius(t.Radius*s.radius), style.BorderColor(t.Border), style.BorderStyle(style.Dashed), style.TextColor(t.Foreground), style.FontSize(theme.ControlFontSize(s.font, 0)), style.LineHeight(s.contentLine), style.TextAlign(style.Center))
 	if p.Bordered {
-		root.Border(1, t.Border)
+		root.Style(style.BorderWidth(1), style.BorderColor(t.Border))
 	}
 	if p.Muted {
-		root.Background(t.Muted)
+		root.Style(style.Background(t.Muted))
 	}
 	if p.Label != "" {
 		root.Role(ui.RoleGroup).Label(p.Label)
 	}
 	root.Children(func() {
 		if slots.Header != nil || slots.Media != nil || p.Icon != nil || slots.Title != nil || p.Title != "" || slots.Description != nil || p.Description != "" {
-			EmptyHeader(c.Key(emptyHeaderKey), func(child *ui.Context) {
+			EmptyHeader(func() {
 				if slots.Header != nil {
-					slots.Header(child)
+					slots.Header()
 					return
 				}
 				if slots.Media != nil || p.Icon != nil {
-					EmptyMedia(child.Key(emptyMediaKey), EmptyMediaProps{Variant: p.MediaVariant, Icon: p.Icon, Content: slots.Media})
+					EmptyMedia(EmptyMediaProps{Variant: p.MediaVariant, Icon: p.Icon, Content: slots.Media}).Key(emptyMediaKey)
 				}
 				if slots.Title != nil || p.Title != "" {
-					s.title(child, ui.Column(child.Key(emptyTitleKey)).FillWidth().MinWidth(0).AlignItems(ui.Center)).Children(func() {
+					s.title(ui.Column().Key(emptyTitleKey).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center))).Children(func() {
 						if slots.Title != nil {
-							slots.Title(child)
+							slots.Title()
 						} else {
-							EmptyTitle(child, p.Title)
+							EmptyTitle(p.Title)
 						}
 					})
 				}
 				if slots.Description != nil || p.Description != "" {
-					ui.Column(child.Key(emptyDescriptionKey)).FillWidth().MinWidth(0).AlignItems(ui.Center).TextColor(t.MutedForeground).LineHeight(1.625).Children(func() {
+					ui.Column().Key(emptyDescriptionKey).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.TextColor(t.MutedForeground), style.LineHeight(1.625)).Children(func() {
 						if slots.Description != nil {
-							slots.Description(child)
+							slots.Description()
 						} else {
-							EmptyDescription(child, p.Description)
+							EmptyDescription(p.Description)
 						}
 					})
 				}
-			}).MaxWidth(width)
+			}).Key(emptyHeaderKey).Style(style.MaxWidth(width))
 		}
 		if slots.Content != nil || p.Action != nil {
-			EmptyContent(c.Key(emptyContentKey), func(child *ui.Context) {
+			EmptyContent(func() {
 				if slots.Content != nil {
-					slots.Content(child)
+					slots.Content()
 				}
 				if p.Action != nil {
 					p.Action()
 				}
-			}).MaxWidth(width)
+			}).Key(emptyContentKey).Style(style.MaxWidth(width))
 		}
 	})
 	return root
 }
 
-func EmptyHeader(c *ui.Context, content func(*ui.Context)) ui.Element {
-	s := emptyStyleOf(theme.TokensOf(c).Style)
-	return ui.Column(c).FillWidth().MaxWidth(384).MinWidth(0).AlignItems(ui.Center).Gap(s.headerGap).TextAlign(ui.Center).Children(func() {
+func EmptyHeader(content func()) ui.Element {
+	s := emptyStyleOf(theme.TokensOf().Style)
+	return ui.Column().Style(style.Width(style.Fill), style.MaxWidth(384), style.MinWidth(0), style.Align(style.Center), style.Gap(s.headerGap), style.TextAlign(style.Center)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }
@@ -134,24 +142,26 @@ type EmptyMediaProps struct {
 	Icon    *ui.SVG
 	// Label names an icon or a group of custom media. Custom content keeps its
 	// accessible children; an unnamed simple Icon is decorative by default.
-	Label      string
-	Decorative bool
-	Content    func(*ui.Context)
+	Label            string
+	Decorative       bool
+	DecorativeSource func() bool
+	Content          func()
 }
 
-func EmptyMedia(c *ui.Context, p EmptyMediaProps) ui.Element {
-	t := theme.TokensOf(c)
+func EmptyMedia(p EmptyMediaProps) ui.Element {
+	t := theme.TokensOf()
 	s := emptyStyleOf(t.Style)
 	iconSize := float32(24)
-	root := ui.Box(c).Shrink(0).Center().Margin(0, 0, 8, 0)
+	root := ui.Box().Style(style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Margin(0, 0, 8, 0))
 	if p.Variant == EmptyMediaIcon {
 		iconSize = s.icon
-		root.Size(s.mediaSize, s.mediaSize).Radius(t.Radius * s.mediaRadius).Background(t.Muted).TextColor(t.Foreground)
+		root.Style(style.Width(s.mediaSize), style.Height(s.mediaSize), style.Radius(t.Radius*s.mediaRadius), style.Background(t.Muted), style.TextColor(t.Foreground))
 	}
-	decorative := p.Decorative || p.Label == "" && p.Icon != nil && p.Content == nil
-	if decorative {
-		root.IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false)
-	} else if p.Label != "" {
+	decorative := func() bool {
+		return p.Decorative || p.DecorativeSource != nil && p.DecorativeSource() || p.Label == "" && p.Icon != nil && p.Content == nil
+	}
+	root.IgnoreInput(decorative).AccessHidden(decorative).Disabled(decorative).DimDisabled(false)
+	if p.Label != "" {
 		role := ui.RoleImage
 		if p.Content != nil {
 			role = ui.RoleGroup
@@ -159,44 +169,43 @@ func EmptyMedia(c *ui.Context, p EmptyMediaProps) ui.Element {
 		root.Role(role).Label(p.Label)
 	}
 	root.Children(func() {
-		ui.Box(c).Center().Children(func() {
+		ui.Box().Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if p.Content != nil {
-				p.Content(c)
+				p.Content()
 			} else if p.Icon != nil {
-				ui.Icon(c, p.Icon).Size(iconSize, iconSize).AccessHidden(true)
+				ui.Icon(p.Icon).Style(style.Width(iconSize), style.Height(iconSize)).AccessHidden(true)
 			}
 		})
 	})
 	return root
 }
 
-func EmptyTitle(c *ui.Context, title string) ui.Element {
-	s := emptyStyleOf(theme.TokensOf(c).Style)
+func EmptyTitle(title string) ui.Element {
+	c := ui.Current()
+	s := emptyStyleOf(theme.TokensOf().Style)
 	caption := title
 	if s.uppercase {
 		caption = cases.Upper(language.Make(c.Locale())).String(title)
 	}
-	return s.title(c, ui.Text(c, caption).Label(title).TextAlign(ui.Center))
+	return s.title(ui.Text(caption).Label(title).Style(style.TextAlign(style.Center)))
 }
 
-func (s emptyStyle) title(c *ui.Context, e ui.Element) ui.Element {
-	font := theme.ControlFontSize(c, s.titleFont, 0)
-	return theme.StyleHeading(c, e.FontSize(font).LineHeight(s.titleLine).FontWeight(s.titleWeight).LetterSpacing(font*s.tracking))
+func (s emptyStyle) title(e ui.Element) ui.Element {
+	font := theme.ControlFontSize(s.titleFont, 0)
+	return theme.StyleHeading(e.Style(style.FontSize(font), style.LineHeight(s.titleLine), style.FontWeight(style.Weight(s.titleWeight)), style.LetterSpacing(font*s.tracking)))
 }
 
-func EmptyDescription(c *ui.Context, description string) ui.Element {
-	t := theme.TokensOf(c)
+func EmptyDescription(description string) ui.Element {
+	t := theme.TokensOf()
 	s := emptyStyleOf(t.Style)
-	return ui.Text(c, description).FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(1.625).
-		Margin(s.descriptionTop, 0, 0, 0).TextColor(t.MutedForeground).TextAlign(ui.Center)
+	return ui.Text(description).Style(style.FontSize(theme.ControlFontSize(s.font, 0)), style.LineHeight(1.625), style.Margin(s.descriptionTop, 0, 0, 0), style.TextColor(t.MutedForeground), style.TextAlign(style.Center))
 }
 
-func EmptyContent(c *ui.Context, content func(*ui.Context)) ui.Element {
-	s := emptyStyleOf(theme.TokensOf(c).Style)
-	return ui.Column(c).FillWidth().MaxWidth(384).MinWidth(0).AlignItems(ui.Center).Gap(s.contentGap).
-		FontSize(theme.ControlFontSize(c, s.font, 0)).LineHeight(s.contentLine).TextAlign(ui.Center).Children(func() {
+func EmptyContent(content func()) ui.Element {
+	s := emptyStyleOf(theme.TokensOf().Style)
+	return ui.Column().Style(style.Width(style.Fill), style.MaxWidth(384), style.MinWidth(0), style.Align(style.Center), style.Gap(s.contentGap), style.FontSize(theme.ControlFontSize(s.font, 0)), style.LineHeight(s.contentLine), style.TextAlign(style.Center)).Children(func() {
 		if content != nil {
-			content(c)
+			content()
 		}
 	})
 }

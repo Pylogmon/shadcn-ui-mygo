@@ -4,30 +4,31 @@ package theme
 //go:generate go run ./internal/generate
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"slices"
 )
 
 // Tokens is a complete theme value. Copy it to customize a single application
 // or subtree. Lengths are DIPs; the default radius is .625rem at 16 DIPs/rem.
-// DestructiveForeground, FontSize and Spacing are native extensions to the CSS
-// registry. Every other value is generated from the pinned upstream sources.
+// DestructiveForeground, FontSize, Spacing and ReduceMotion are native
+// extensions to the CSS registry.
 type Tokens struct {
 	Dark                                     bool
-	Background, Foreground                   ui.Color
-	Card, CardForeground                     ui.Color
-	Popover, PopoverForeground               ui.Color
-	Primary, PrimaryForeground               ui.Color
-	Secondary, SecondaryForeground           ui.Color
-	Muted, MutedForeground                   ui.Color
-	Accent, AccentForeground                 ui.Color
-	Destructive, DestructiveForeground       ui.Color
-	Border, Input, Ring                      ui.Color
-	Chart1, Chart2, Chart3, Chart4, Chart5   ui.Color
-	Sidebar, SidebarForeground               ui.Color
-	SidebarPrimary, SidebarPrimaryForeground ui.Color
-	SidebarAccent, SidebarAccentForeground   ui.Color
-	SidebarBorder, SidebarRing               ui.Color
+	ReduceMotion                             bool
+	Background, Foreground                   s.Color
+	Card, CardForeground                     s.Color
+	Popover, PopoverForeground               s.Color
+	Primary, PrimaryForeground               s.Color
+	Secondary, SecondaryForeground           s.Color
+	Muted, MutedForeground                   s.Color
+	Accent, AccentForeground                 s.Color
+	Destructive, DestructiveForeground       s.Color
+	Border, Input, Ring                      s.Color
+	Chart1, Chart2, Chart3, Chart4, Chart5   s.Color
+	Sidebar, SidebarForeground               s.Color
+	SidebarPrimary, SidebarPrimaryForeground s.Color
+	SidebarAccent, SidebarAccentForeground   s.Color
+	SidebarBorder, SidebarRing               s.Color
 	Radius, FontSize, Spacing                float32
 	Style                                    Style
 	ButtonStyle                              ButtonStyle
@@ -43,8 +44,8 @@ func (t *Tokens) RadiusSM() float32 { return t.Radius * .6 }
 func (t *Tokens) RadiusMD() float32 { return t.Radius * .8 }
 func (t *Tokens) RadiusLG() float32 { return t.Radius }
 func (t *Tokens) RadiusXL() float32 { return t.Radius * 1.4 }
-func (t *Tokens) Charts() [5]ui.Color {
-	return [5]ui.Color{t.Chart1, t.Chart2, t.Chart3, t.Chart4, t.Chart5}
+func (t *Tokens) Charts() [5]s.Color {
+	return [5]s.Color{t.Chart1, t.Chart2, t.Chart3, t.Chart4, t.Chart5}
 }
 
 // Presets returns all 24 official registry themes, with Neutral first.
@@ -86,10 +87,10 @@ func PaletteNames() []string {
 func Shades() []int { return []int{50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950} }
 
 // Palette looks up a color scale stop. Unknown names and shades return false.
-func Palette(name string, shade int) (ui.Color, bool) {
+func Palette(name string, shade int) (s.Color, bool) {
 	scale, ok := paletteScales[name]
 	if !ok {
-		return ui.Color{}, false
+		return s.Color{}, false
 	}
 	i := -1
 	switch {
@@ -101,7 +102,7 @@ func Palette(name string, shade int) (ui.Color, bool) {
 		i = shade / 100
 	}
 	if i < 0 {
-		return ui.Color{}, false
+		return s.Color{}, false
 	}
 	return scale[i], true
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -12,25 +13,29 @@ import (
 func toastSourceTester(base bool) (*State, *ui.Tester) {
 	s := New()
 	s.Page, s.Config.NativeMenus = "overlays", true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		theme.Scope(c, s.Config.Tokens(c.Theme().Dark)).Fill().Children(func() {
+	r := ui.NewTesterWith(func() {
+		c := ui.Current()
+		s.Theme.Apply()
+		theme.ScopeFrom(func() *theme.Tokens {
+			signalField(&s.appearanceChanged).Get()
+			return s.Config.Tokens(c.Theme().Dark)
+		}).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			if s.Page == "overlays" {
 				if base {
-					s.baseToastCompositions.view(c, s, true)
+					s.baseToastCompositions.view(s, true)
 				} else {
-					s.sonnerCompositions.view(c, s, false)
+					s.sonnerCompositions.view(s, false)
 				}
 			}
-			s.notificationViewport(c)
+			s.notificationViewport()
 		})
-	}, 900, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 900, 540, ui.TesterOptions{ReduceMotion: true})
 	return s, r
 }
 
 func clearToastSource(s *State, r *ui.Tester) {
 	s.toastPreview.Dismiss("")
-	r.Move(15, 210)
+	r.MoveTo(ui.Point{X: 15, Y: 210})
 	r.Frame()
 	r.Advance(250 * time.Millisecond)
 }
@@ -91,7 +96,7 @@ func TestCreatorBaseToastSourceConfigurations(t *testing.T) {
 		clickRouteComposition(t, r, ui.RoleButton, "Create Event")
 		before := routeCompositionAccess(t, r, ui.RoleListItem, "Creating event…").Bounds
 		id := s.toastPreview.Toasts()[0].ID
-		r.Move(15, 210)
+		r.MoveTo(ui.Point{X: 15, Y: 210})
 		r.Advance(1900 * time.Millisecond)
 		if queue := s.toastPreview.Toasts(); len(queue) != 1 || queue[0].Type != "loading" {
 			t.Fatalf("%s completed prematurely: %v", option, queue)
@@ -152,7 +157,11 @@ func TestCreatorBaseToastUndoByKeyboard(t *testing.T) {
 	if !r.Focused("Undo") {
 		t.Fatal("Tab did not reach the Base toast action")
 	}
-	s.Config.Style = theme.StyleSera
+	preset := s.Config
+	preset.Style = theme.StyleSera
+	if err := s.ApplyPreset(preset); err != nil {
+		t.Fatal(err)
+	}
 	r.Frame()
 	if action := routeCompositionAccess(t, r, ui.RoleButton, "Undo"); !action.Focused || action.Bounds.H != 36 || !r.HasText("UNDO") {
 		t.Fatalf("theme switch did not retain and restyle the focused toast action: %+v", action)
@@ -167,7 +176,7 @@ func TestCreatorBaseToastDefaultLifetime(t *testing.T) {
 	s, r := toastSourceTester(true)
 	chooseRouteComposition(t, r, "Toast configuration", "Toast usage (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Show Toast")
-	r.Move(15, 210)
+	r.MoveTo(ui.Point{X: 15, Y: 210})
 	r.Advance(4200 * time.Millisecond)
 	if len(s.toastPreview.Toasts()) != 1 || !r.HasText(baseToastTitle) {
 		t.Fatal("the Base example did not use the five-second lifetime")

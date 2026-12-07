@@ -3,6 +3,7 @@ package gallery
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
@@ -11,11 +12,12 @@ import (
 
 type comboboxPreviewState struct {
 	initialized                                                                      bool
-	framework, country, city, plan, region, requiredCountry                          control.ComboboxValue
-	frameworkQuery, countryQuery, cityQuery, technologyQuery, planQuery, regionQuery string
-	requiredCountryQuery                                                             string
-	technologies                                                                     []string
-	frameworks, countries, cities, technologyOptions                                 []control.Option
+	framework, country, city, plan, region, requiredCountry                          *ui.Signal[control.ComboboxValue]
+	frameworkQuery, countryQuery, cityQuery, technologyQuery, planQuery, regionQuery *ui.Signal[string]
+	requiredCountryQuery                                                             *ui.Signal[string]
+	technologies                                                                     *ui.Signal[[]string]
+	frameworks                                                                       *ui.Signal[[]control.Option]
+	countries, cities, technologyOptions                                             []control.Option
 }
 
 func (s *comboboxPreviewState) initialize() {
@@ -23,11 +25,11 @@ func (s *comboboxPreviewState) initialize() {
 		return
 	}
 	s.initialized = true
-	s.framework = control.ComboboxValue{Value: "mygo", Valid: true}
-	s.frameworks = []control.Option{
+	signalField(&s.framework).Set(control.ComboboxValue{Value: "mygo", Valid: true})
+	s.frameworks = newSignalValue([]control.Option{
 		{Value: "mygo", Label: "MyGo"}, {Value: "fyne", Label: "Fyne"},
 		{Value: "gio", Label: "Gio"}, {Value: "wails", Label: "Wails"},
-	}
+	})
 	s.countries = []control.Option{
 		{Value: "jp", Label: "Japan", Description: "Tokyo · Asia", Group: "Asia"},
 		{Value: "sg", Label: "Singapore", Description: "Singapore · Asia", Group: "Asia"},
@@ -40,94 +42,102 @@ func (s *comboboxPreviewState) initialize() {
 		{Value: "london", Label: "London"}, {Value: "new-york", Label: "New York"},
 		{Value: "san-francisco", Label: "San Francisco"}, {Value: "tokyo", Label: "Tokyo"},
 	}
-	s.technologies = []string{"go", "typescript"}
+	signalField(&s.technologies).Set([]string{"go", "typescript"})
 	s.technologyOptions = []control.Option{
 		{Value: "go", Label: "Go"}, {Value: "typescript", Label: "TypeScript"},
 		{Value: "rust", Label: "Rust"}, {Value: "swift", Label: "Swift"},
 		{Value: "kotlin", Label: "Kotlin"},
 	}
-	s.plan = control.ComboboxValue{Value: "pro", Valid: true}
-	s.region = control.ComboboxValue{Value: "eu", Valid: true}
+	signalField(&s.plan).Set(control.ComboboxValue{Value: "pro", Valid: true})
+	signalField(&s.region).Set(control.ComboboxValue{Value: "eu", Valid: true})
 }
 
-func (s *State) comboboxPreview(c *ui.Context) {
+func (s *State) comboboxPreview() {
+
 	p := &s.comboboxes
 	p.initialize()
-	columns(c, func() {
-		framework := display.Card(c.Key("combobox-basic"), func() {
-			s.cardHeader(c, "Combobox", "Search a framework, choose one, or clear your selection.")
-			control.Field(c, control.FieldProps{Label: tr(c, "Framework search")}, func() ui.Element {
-				return control.ComboboxWith(c, &p.framework, &p.frameworkQuery, control.ComboboxWithProps{
-					Label: tr(c, "Framework search"), Placeholder: tr(c, "Choose a framework"), ShowClear: true, Options: localizedOptions(c, p.frameworks),
+	window := ui.Current()
+	frameworks := func() []control.Option { return optionsInLocale(p.frameworks.Get(), window.Locale()) }
+	columns(func() {
+		framework := display.Card(func() {
+			s.cardHeader("Combobox", "Search a framework, choose one, or clear your selection.")
+			control.Field(control.FieldProps{Label: tr("Framework search")}, func() ui.Element {
+				return control.ComboboxWith(signalField(&p.framework), signalField(&p.frameworkQuery), control.ComboboxWithProps{
+					Label: tr("Framework search"), Placeholder: tr("Choose a framework"), ShowClear: true, OptionsSource: frameworks,
 				})
 			})
-			ui.Text(c, tr(c, "Selected: ")+comboboxChoiceLabel(p.frameworks, p.framework)).FontSize(12).TextColor(theme.TokensOf(c).MutedForeground)
-		}).Role(ui.RoleGroup).Label(tr(c, "Framework selection"))
+			selected := tr("Selected: ")
+			ui.Text(func() string { return selected + comboboxChoiceLabel(frameworks(), p.framework.Get()) }).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+		}).Key("combobox-basic").Role(ui.RoleGroup).Label(tr("Framework selection"))
 		s.revealComponent("combobox", framework)
-		display.Card(c.Key("combobox-groups"), func() {
-			s.cardHeader(c, "Grouped suggestions", "Find a destination by country or city.")
-			control.Field(c, control.FieldProps{Label: tr(c, "Destination country")}, func() ui.Element {
-				return control.ComboboxWith(c, &p.country, &p.countryQuery, control.ComboboxWithProps{
-					Label: tr(c, "Destination country"), Placeholder: tr(c, "Search destinations"), EmptyText: tr(c, "No destinations found."),
-					ShowClear: true, AutoHighlight: true, Options: localizedOptions(c, p.countries),
+		display.Card(func() {
+			s.cardHeader("Grouped suggestions", "Find a destination by country or city.")
+			control.Field(control.FieldProps{Label: tr("Destination country")}, func() ui.Element {
+				return control.ComboboxWith(signalField(&p.country), signalField(&p.countryQuery), control.ComboboxWithProps{
+					Label: tr("Destination country"), Placeholder: tr("Search destinations"), EmptyText: tr("No destinations found."),
+					ShowClear: true, AutoHighlight: true, Options: localizedOptions(p.countries),
 					Filter: func(option control.Option, query string) bool {
 						return strings.Contains(strings.ToLower(option.Label+" "+option.Description), strings.ToLower(strings.TrimSpace(query)))
 					},
-					ItemContent: func(child *ui.Context, option control.Option) {
-						ui.Column(child).MinWidth(0).Gap(2).Children(func() {
-							ui.Text(child, tr(child, option.Label)).FontSize(14).SingleLine()
-							ui.Text(child, tr(child, option.Description)).FontSize(12).TextColor(theme.TokensOf(child).MutedForeground).SingleLine()
+					ItemContent: func(option control.Option) {
+						ui.Column().Style(style.MinWidth(0), style.Gap(2)).Children(func() {
+							ui.Text(tr(option.Label)).Style(style.FontSize(14), style.SingleLine(true))
+							ui.Text(tr(option.Description)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground), style.SingleLine(true))
 						})
 					},
 				})
 			})
-		}).Role(ui.RoleGroup).Label(tr(c, "Destination selection"))
+		}).Key("combobox-groups").Role(ui.RoleGroup).Label(tr("Destination selection"))
 	}, func() {
-		display.Card(c.Key("combobox-popup"), func() {
-			s.cardHeader(c, "Search in a popup", "Choose an office with the search field inside the menu.")
-			control.Field(c, control.FieldProps{Label: tr(c, "Office city")}, func() ui.Element {
-				return control.ComboboxWith(c, &p.city, &p.cityQuery, control.ComboboxWithProps{
-					Label: tr(c, "Office city"), Placeholder: tr(c, "Select an office"), InputPlaceholder: "Search cities…",
-					PopupInput: true, AutoHighlight: true, Options: localizedOptions(c, p.cities),
+		display.Card(func() {
+			s.cardHeader("Search in a popup", "Choose an office with the search field inside the menu.")
+			control.Field(control.FieldProps{Label: tr("Office city")}, func() ui.Element {
+				return control.ComboboxWith(signalField(&p.city), signalField(&p.cityQuery), control.ComboboxWithProps{
+					Label: tr("Office city"), Placeholder: tr("Select an office"), InputPlaceholder: "Search cities…",
+					PopupInput: true, AutoHighlight: true, Options: localizedOptions(p.cities),
 				})
 			})
-		}).Role(ui.RoleGroup).Label(tr(c, "Office selection"))
-		multiple := display.Card(c.Key("combobox-multiple"), func() {
-			s.cardHeader(c, "Multiple selection", "Add technologies or use the arrow keys to move between selected items.")
-			control.Field(c, control.FieldProps{Label: tr(c, "Project technologies")}, func() ui.Element {
-				return control.MultiComboboxWith(c, &p.technologies, &p.technologyQuery, control.ComboboxWithProps{
-					Label: tr(c, "Project technologies"), Placeholder: tr(c, "Add technology"), Options: localizedOptions(c, p.technologyOptions), AutoHighlight: true,
+		}).Key("combobox-popup").Role(ui.RoleGroup).Label(tr("Office selection"))
+		multiple := display.Card(func() {
+			s.cardHeader("Multiple selection", "Add technologies or use the arrow keys to move between selected items.")
+			control.Field(control.FieldProps{Label: tr("Project technologies")}, func() ui.Element {
+				return control.MultiComboboxWith(signalField(&p.technologies), signalField(&p.technologyQuery), control.ComboboxWithProps{
+					Label: tr("Project technologies"), Placeholder: tr("Add technology"), Options: localizedOptions(p.technologyOptions), AutoHighlight: true,
 				})
 			})
-		}).Role(ui.RoleGroup).Label(tr(c, "Technology selection"))
+		}).Key("combobox-multiple").Role(ui.RoleGroup).Label(tr("Technology selection"))
 		s.revealComponent("multi-combobox", multiple)
 	})
-	display.Card(c.Key("combobox-states"), func() {
-		s.cardHeader(c, "Selection states", "Required choices and editing permissions.")
-		columns(c, func() {
-			control.Field(c, control.FieldProps{Label: tr(c, "Billing plan"), Description: tr(c, "Read only")}, func() ui.Element {
-				return control.ComboboxWith(c, &p.plan, &p.planQuery, control.ComboboxWithProps{
-					Label: tr(c, "Billing plan"), ReadOnly: true, Options: localizedOptions(c, []control.Option{{Value: "free", Label: tr(c, "Free")}, {Value: "pro", Label: tr(c, "Pro")}}),
+	display.Card(func() {
+		s.cardHeader("Selection states", "Required choices and editing permissions.")
+		columns(func() {
+			control.Field(control.FieldProps{Label: tr("Billing plan"), Description: tr("Read only")}, func() ui.Element {
+				return control.ComboboxWith(signalField(&p.plan), signalField(&p.planQuery), control.ComboboxWithProps{
+					Label: tr("Billing plan"), ReadOnly: true, Options: localizedOptions([]control.Option{{Value: "free", Label: tr("Free")}, {Value: "pro", Label: tr("Pro")}}),
 				})
 			})
 		}, func() {
-			control.Field(c, control.FieldProps{Label: tr(c, "Managed region"), Description: tr(c, "Managed by your organization")}, func() ui.Element {
-				return control.ComboboxWith(c, &p.region, &p.regionQuery, control.ComboboxWithProps{
-					Label: tr(c, "Managed region"), Disabled: true, Options: localizedOptions(c, []control.Option{{Value: "eu", Label: "Europe"}, {Value: "us", Label: tr(c, "United States")}}),
+			control.Field(control.FieldProps{Label: tr("Managed region"), Description: tr("Managed by your organization")}, func() ui.Element {
+				return control.ComboboxWith(signalField(&p.region), signalField(&p.regionQuery), control.ComboboxWithProps{
+					Label: tr("Managed region"), Disabled: true, Options: localizedOptions([]control.Option{{Value: "eu", Label: "Europe"}, {Value: "us", Label: tr("United States")}}),
 				})
 			})
 		}, func() {
-			errorText := ""
-			if !p.requiredCountry.Valid {
-				errorText = "Choose a destination."
+			selected := signalField(&p.requiredCountry)
+			invalid := func() bool { return !selected.Get().Valid }
+			message := func() string {
+				if invalid() {
+					return messages.Format(window.Locale(), "Choose a destination.", nil)
+				}
+				return ""
 			}
-			control.Field(c, control.FieldProps{Label: tr(c, "Required destination"), Required: true, Error: tr(c, errorText)}, func() ui.Element {
-				return control.ComboboxWith(c, &p.requiredCountry, &p.requiredCountryQuery, control.ComboboxWithProps{
-					Label: tr(c, "Required destination"), Placeholder: tr(c, "Select a country"), Invalid: errorText != "", Options: localizedOptions(c, p.countries),
+			control.Field(control.FieldProps{Label: tr("Required destination"), Required: true, ErrorSource: message}, func() ui.Element {
+				return control.ComboboxWith(selected, signalField(&p.requiredCountryQuery), control.ComboboxWithProps{
+					Label: tr("Required destination"), Placeholder: tr("Select a country"), InvalidSource: invalid, Options: localizedOptions(p.countries),
 				})
 			})
 		})
-	}).Role(ui.RoleGroup).Label(tr(c, "Selection permissions"))
+	}).Key("combobox-states").Role(ui.RoleGroup).Label(tr("Selection permissions"))
 }
 
 func comboboxChoiceLabel(options []control.Option, selected control.ComboboxValue) string {

@@ -5,6 +5,7 @@ import (
 
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -12,16 +13,16 @@ import (
 func TestAlertSeraStripePaintsAtLogicalStart(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Style = theme.StyleSera
-	tokens.Foreground, tokens.Destructive, tokens.Border = ui.RGB(20, 130, 40), ui.RGB(220, 25, 70), ui.RGB(32, 60, 143)
-	r := ui.NewTester(func(c *ui.Context) {
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Children(func() {
-			Alert(c, AlertProps{Label: "Success", Title: "All set"}).Width(200)
-			Alert(c, AlertProps{Label: "Error", Title: "Try again", Destructive: true}).Width(200)
+	tokens.Foreground, tokens.Destructive, tokens.Border = s.RGB(20, 130, 40), s.RGB(220, 25, 70), s.RGB(32, 60, 143)
+	r := ui.NewTester(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12)).Children(func() {
+			Alert(AlertProps{Label: "Success", Title: "All set"}).Style(s.Width(200))
+			Alert(AlertProps{Label: "Error", Title: "Try again", Destructive: true}).Style(s.Width(200))
 		})
 	}, 270, 170)
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		r.SetDirection(direction)
-		for label, stripe := range map[string]ui.Color{"Success": tokens.Foreground, "Error": tokens.Destructive} {
+		for label, stripe := range map[string]s.Color{"Success": tokens.Foreground, "Error": tokens.Destructive} {
 			bounds := surfaceAccess(t, r, ui.RoleAlert, label).Bounds
 			x, y := int(bounds.X), int(bounds.Y+bounds.H/2)
 			step := 1

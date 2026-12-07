@@ -5,35 +5,36 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
-func traceSourceTester(p *traceCompositionPreviewState, backend *sourcePopupBackend, native *bool, width, height int, dark bool) *ui.Tester {
+func traceSourceTester(p *traceCompositionPreviewState, backend *sourcePopupBackend, native *ui.Signal[bool], width, height int, dark bool) *ui.Tester {
 	host := desktop.NewHostWithBackend(backend)
-	return ui.NewTesterWith(func(c *ui.Context) {
+	p.nativeSource = native.Get
+	return ui.NewTesterWith(func() {
 		palette := theme.Preset("blue", dark)
-		host.BeginFrame()
-		defer host.EndFrame()
-		theme.Scope(c, palette).Fill().Background(palette.Background).TextColor(palette.Foreground).Children(func() {
-			ui.Scroll(c).Fill().Children(func() { p.view(c, host, *native) })
+
+		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { p.view(host, native.Peek()) })
 		})
-	}, width, height, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+	}, float32(width), float32(height), ui.TesterOptions{Dark: dark, ReduceMotion: true})
 }
 
 func TestCreatorTraceGuideRecipesAndNativeOverlays(t *testing.T) {
 	var p traceCompositionPreviewState
-	native := true
+	native := ui.NewSignal(true)
 	backend := &sourcePopupBackend{}
-	r := traceSourceTester(&p, backend, &native, 500, 800, false)
+	r := traceSourceTester(&p, backend, native, 500, 800, false)
 	choose := func(label string) { chooseRouteComposition(t, r, "Trace configuration", label) }
 	if len(traceGuideRecipes) != 18 {
 		t.Fatal("expected 16 examples and both inline guide usages")
 	}
 	for _, recipe := range traceGuideRecipes {
 		choose(recipe.Label)
-		if p.recipe != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
+		if signalField(&p.recipe).Peek() != recipe.Value || p.drafts[recipe.Value] == nil || p.popupError != "" {
 			t.Fatalf("could not mount recipe %q: %q / %q", recipe.Label, p.recipe, p.popupError)
 		}
 	}
@@ -64,7 +65,7 @@ func TestCreatorTraceGuideRecipesAndNativeOverlays(t *testing.T) {
 	if urls := r.OpenedURLs(); len(urls) != 1 || urls[0] != traceGuideSources[0].url {
 		t.Fatalf("the compound source link opened the wrong URL: %v", urls)
 	}
-	r.SetSize(360, 700)
+	r.Resize(360, 700)
 	choose("Trace Dialog (docs)")
 	clickRouteComposition(t, r, ui.RoleButton, "Searched the web for cache keys")
 	routeCompositionAccess(t, r, ui.RoleDialog, "Searched the web for cache keys")
@@ -114,10 +115,10 @@ func TestCreatorTraceGuideRecipesAndNativeOverlays(t *testing.T) {
 	popupCompositionSnapshot(t, r, "trace-guide-whole-turn")
 	r.SetLocale(LocaleChinese)
 	chooseRouteComposition(t, r, "过程追踪配置", "追踪展开状态（文档）")
-	if p.recipe != "open" {
+	if signalField(&p.recipe).Peek() != "open" {
 		t.Fatal("Chinese configuration did not select the source recipe")
 	}
-	native = false
+	native.Set(false)
 	r.Frame()
 	clickRouteComposition(t, r, ui.RoleComboBox, "过程追踪配置")
 	if len(backend.surfaces) != 1 || backend.surfaces[0].spec.SystemPopover {
@@ -127,15 +128,15 @@ func TestCreatorTraceGuideRecipesAndNativeOverlays(t *testing.T) {
 	picker.tester.Key(0, ui.KeyEnd)
 	picker.tester.Key(0, ui.KeyEnter)
 	r.Frame()
-	if p.recipe != "create-turn" || !picker.didClose {
+	if signalField(&p.recipe).Peek() != "create-turn" || !picker.didClose {
 		t.Fatal("the last localized section was unreachable in the styled picker")
 	}
 }
 
 func TestCreatorTraceGuideReplayAndManualReasoningOverride(t *testing.T) {
 	var p traceCompositionPreviewState
-	native := true
-	r := traceSourceTester(&p, &sourcePopupBackend{}, &native, 550, 940, true)
+	native := ui.NewSignal(true)
+	r := traceSourceTester(&p, &sourcePopupBackend{}, native, 550, 940, true)
 	choose := func(label string) { chooseRouteComposition(t, r, "Trace configuration", label) }
 	field := func(label string) ui.AccessInfo { return routeCompositionAccess(t, r, ui.RoleTextField, label) }
 	diff := traceGuideScripts["demo"].commands[1]

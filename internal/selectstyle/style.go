@@ -3,6 +3,7 @@ package selectstyle
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -84,23 +85,27 @@ func (p Profile) OptionHeight(font float32) float32 { return max(p.RowHeight, fo
 
 func (p Profile) CaptionHeight(font float32) float32 { return font*16/p.Font + 2*p.CaptionY }
 
-func (p Profile) Caption(c *ui.Context, title string, font float32, color ui.Color) ui.Element {
+func (p Profile) Caption(title string, font float32, color s.Color) ui.Element {
+	c := ui.Current()
 	text := title
 	if p.UppercaseCaption {
 		text = cases.Upper(language.Make(c.Locale())).String(text)
 	}
 	font *= 12 / p.Font
-	e := ui.Text(c, text).Label(title).Padding(p.CaptionY, p.CaptionX).FontSize(font).LineHeight(4.0 / 3).TextColor(color)
+	e := ui.Text(text).Label(title).Style(s.Padding(p.CaptionY, p.CaptionX), s.FontSize(font), s.LineHeight(4.0/3), s.TextColor(color))
 	if p.UppercaseCaption {
-		e.FontWeight(600).LetterSpacing(font * .05)
+		e.Style(s.FontWeight(600), s.LetterSpacing(font*.05))
 	}
 	return e
 }
 
 // Trigger draws the common native face. Small selects the source variant and
 // extraHeight carries a caller-selected Go size beyond the source variants.
-func (p Profile) Trigger(c *ui.Context, e ui.Element, small bool, extraHeight, font, padY float32, invalid bool) {
-	t := theme.TokensOf(c)
+func (p Profile) Trigger(e ui.Element, small bool, extraHeight, font, padY float32, invalid bool) {
+	e.Style(p.TriggerAttrs(theme.TokensOf(), small, extraHeight, font, padY, invalid), motion.Feedback(p.Transition())).FocusRing(false)
+}
+
+func (p Profile) TriggerAttrs(t *theme.Tokens, small bool, extraHeight, font, padY float32, invalid bool) s.Attr {
 	height, radius := p.Regular, t.Radius*p.Radius
 	if small {
 		height = p.Small
@@ -116,21 +121,26 @@ func (p Profile) Trigger(c *ui.Context, e ui.Element, small bool, extraHeight, f
 		edge = 1
 	}
 	padY = min(padY, max(0, (height-p.Font*p.Line-edge)/2))
-	e.MinHeight(max(height, font*p.Line+2*padY+edge)).MinWidth(0).Padding(padY, p.End).
-		PaddingStart(p.Start).Gap(6).AlignItems(ui.Center).Radius(radius).FontSize(font).LineHeight(p.Line).TextColor(t.Foreground)
+	attrs := []s.Attr{s.MinHeight(max(height, font*p.Line+2*padY+edge)), s.MinWidth(0), s.Padding(padY, p.End), s.PaddingStart(p.Start), s.Gap(6), s.Align(s.Center), s.Radius(radius), s.FontSize(font), s.LineHeight(p.Line), s.TextColor(t.Foreground)}
 	fill, border := p.Fill, t.Input
 	if t.Dark {
 		fill = p.DarkFill
-		if p.DarkHover && e.Hovered() && !e.IsDisabled() {
-			fill = .5
+		if p.DarkHover {
+			attrs = append(attrs, s.Hover(s.Background(t.Input.Alpha(.5))))
 		}
 	}
 	if p.InvisibleBorder {
-		border = ui.Transparent
+		border = s.Transparent
 	}
-	e.Background(t.Input.Alpha(fill)).FocusRing(false)
+	attrs = append(attrs, s.Background(t.Input.Alpha(fill)))
 	if p.TriggerShadow {
-		e.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+		attrs = append(attrs, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
+	}
+	ring := func(color s.Color) s.Attr {
+		if p.Ring <= 0 {
+			return s.Attr{}
+		}
+		return s.Shadow(s.BoxShadow{Spread: p.Ring, Color: color})
 	}
 	if invalid {
 		border = t.Destructive
@@ -138,48 +148,46 @@ func (p Profile) Trigger(c *ui.Context, e ui.Element, small bool, extraHeight, f
 		if t.Dark {
 			border, alpha = border.Alpha(.5), .4
 		}
-		if p.Ring > 0 {
-			e.Shadow(0, 0, 0, p.Ring, t.Destructive.Alpha(alpha))
-		}
-	} else if e.FocusVisible() {
-		border = t.Ring
-		if p.Ring > 0 {
-			e.Shadow(0, 0, 0, p.Ring, t.Ring.Alpha(p.RingAlpha))
-		}
+		attrs = append(attrs, ring(t.Destructive.Alpha(alpha)))
+	} else {
+		attrs = append(attrs, s.FocusVisible(s.BorderColor(t.Ring), ring(t.Ring.Alpha(p.RingAlpha))))
 	}
-	e.Border(1, border)
 	if p.Underline {
-		e.BorderWidth(0, 0, 1, 0)
+		attrs = append(attrs, s.BorderWidth(0, 0, 1, 0), s.BorderColor(border))
+	} else {
+		attrs = append(attrs, s.BorderWidth(1), s.BorderColor(border))
 	}
-	if !motion.Reduced(c) {
-		transition := motion.Transition(c)
-		if p.Duration > 0 {
-			transition.Duration = p.Duration
-		}
-		e.Transition(transition)
-	}
+	return s.Of(attrs...)
 }
 
-func (p Profile) Chevron(c *ui.Context) ui.Element {
-	return indicator.ChevronDown(c).Size(p.Icon, p.Icon).FontSize(p.Icon)
+func (p Profile) Transition() ui.Transition {
+	transition := motion.Transition()
+	if p.Duration > 0 {
+		transition.Animation.Duration = p.Duration
+	}
+	return transition
 }
 
-func (p Profile) Panel(c *ui.Context, e ui.Element, menu theme.MenuSnapshot, shadow bool) {
+func (p Profile) Chevron() ui.Element {
+	return indicator.ChevronDown().Style(s.Width(p.Icon), s.Height(p.Icon), s.FontSize(p.Icon))
+}
+
+func (p Profile) Panel(e ui.Element, menu theme.MenuSnapshot, shadow bool) {
 	t := menu.Tokens
 	alpha := p.PanelRing
 	if t.Dark {
 		alpha = p.DarkPanelRing
 	}
-	menu.Surface(c, e)
-	e.Radius(t.Radius*p.PanelRadius).Border(1, t.Foreground.Alpha(alpha))
+	menu.Surface(e)
+	e.Style(s.Radius(t.Radius*p.PanelRadius), s.BorderWidth(1), s.BorderColor(t.Foreground.Alpha(alpha)))
 	if shadow && !menu.Translucent() {
 		switch p.PanelShadow {
 		case 2:
-			e.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, .10)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, .10))
+			e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: s.RGBA(0, 0, 0, .10)}, s.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: s.RGBA(0, 0, 0, .10)}))
 		case 3:
-			e.Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, .25))
+			e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .25)}))
 		default:
-			e.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .10)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .10))
+			e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -1, Color: s.RGBA(0, 0, 0, .10)}, s.BoxShadow{X: 0, Y: 2, Blur: 4, Spread: -2, Color: s.RGBA(0, 0, 0, .10)}))
 		}
 	}
 }

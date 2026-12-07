@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -14,40 +15,44 @@ import (
 type hoverBackend struct {
 	fakeBackend
 	focuses             int
-	applicationInactive bool
+	applicationInactive *ui.Signal[bool]
 }
 type hoverSurface struct {
 	*fakeSurface
 	backend *hoverBackend
 }
 
-func (b *hoverBackend) Open(s Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *hoverBackend) Open(s Spec, view func(), closed func()) (Surface, error) {
 	surface, err := b.fakeBackend.Open(s, view, closed)
 	if err != nil {
 		return nil, err
 	}
 	return &hoverSurface{fakeSurface: surface.(*fakeSurface), backend: b}, nil
 }
-func (s *hoverSurface) Focus()                  { s.backend.focuses++ }
-func (b *hoverBackend) ApplicationActive() bool { return !b.applicationInactive }
+func (s *hoverSurface) Focus() { s.backend.focuses++ }
+func (b *hoverBackend) ApplicationActive() bool {
+	return b.applicationInactive == nil || !b.applicationInactive.Get()
+}
 
 type focusedHoverBackend struct {
 	hoverBackend
-	childFocused bool
+	childFocused *ui.Signal[bool]
 }
 type focusedHoverSurface struct {
 	Surface
 	backend *focusedHoverBackend
 }
 
-func (b *focusedHoverBackend) Open(spec Spec, view func(*ui.Context), closed func()) (Surface, error) {
+func (b *focusedHoverBackend) Open(spec Spec, view func(), closed func()) (Surface, error) {
 	surface, err := b.hoverBackend.Open(spec, view, closed)
 	if err != nil {
 		return nil, err
 	}
 	return &focusedHoverSurface{Surface: surface, backend: b}, nil
 }
-func (s *focusedHoverSurface) IsFocused() bool { return s.backend.childFocused }
+func (s *focusedHoverSurface) IsFocused() bool {
+	return s.backend.childFocused != nil && s.backend.childFocused.Get()
+}
 func (s *focusedHoverSurface) Focus() {
 	if focus, ok := s.Surface.(interface{ Focus() }); ok {
 		focus.Focus()
@@ -60,7 +65,7 @@ func moveOver(t *testing.T, view *ui.Tester, label string) {
 	if !ok {
 		t.Fatalf("%q missing in %v", label, view.Texts())
 	}
-	view.Move(r.X+r.W/2, r.Y+r.H/2)
+	view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 }
 
 func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *testing.T) {
@@ -84,12 +89,12 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 			if sample.native {
 				build = NativeTooltip
 			}
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetZoom(1.5)
-				host.BeginFrame()
-				defer host.EndFrame()
-				anchor := ui.Button(c, "Track tooltip").Absolute().Left(20).Top(32).Size(100, 42).Translate(12, 8)
-				if err := build(c, host, "track", anchor, "Follow the pointer", TooltipProps{
+
+				anchor := ui.Button("Track tooltip").Style(style.Position(style.Absolute), style.Left(20), style.Top(32), style.Width(100), style.Height(42)).Style(style.X(12), style.Y(8))
+				if err := build(host, "track", anchor, "Follow the pointer", TooltipProps{
 					TrackCursorAxis: sample.axis, AlignOffset: sample.offset, OpenDelay: 50 * time.Millisecond, CloseDelay: 75 * time.Millisecond,
 					OnOpenChange: func(open bool) { events = append(events, open) },
 				}); err != nil {
@@ -108,11 +113,11 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 				r.X += sample.offset * 1.5
 				return r
 			}
-			parent.Move(90, 78)
+			parent.MoveTo(ui.Point{X: 90, Y: 78})
 			if len(backend.surfaces) != 0 {
 				t.Fatal("cursor tracking skipped the opening delay")
 			}
-			parent.Move(102, 84)
+			parent.MoveTo(ui.Point{X: 102, Y: 84})
 			parent.Advance(50 * time.Millisecond)
 			if len(backend.surfaces) != 1 {
 				t.Fatal("hover did not open one native tooltip")
@@ -121,7 +126,7 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 			if got, want := surface.spec.Anchor, wantAnchor(102, 84); got != want || !surface.spec.IgnoreMouseEvents {
 				t.Fatalf("native anchor=%+v, want %+v on a pointer-transparent window", got, want)
 			}
-			parent.Move(150, 108)
+			parent.MoveTo(ui.Point{X: 150, Y: 108})
 			if got, want := surface.spec.Anchor, wantAnchor(150, 108); got != want || len(backend.surfaces) != 1 {
 				t.Fatalf("pointer move anchor=%+v, want %+v without reopening", got, want)
 			}
@@ -130,9 +135,9 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 			if surface.moves != moves {
 				t.Fatal("an unmoved pointer repeatedly repositioned the tooltip")
 			}
-			parent.Move(396, 210)
-			if got, want := surface.spec.Anchor, wantAnchor(396, 210); got != want || !host.IsOpen("track") {
-				t.Fatalf("close delay stopped tracking or closed early: %+v, want %+v", got, want)
+			parent.MoveTo(ui.Point{X: 396, Y: 210})
+			if got, want := surface.spec.Anchor, wantAnchor(150, 108); got != want || !host.IsOpen("track") {
+				t.Fatalf("close delay moved away from the last point on its anchor or closed early: %+v, want %+v", got, want)
 			}
 			parent.Advance(75 * time.Millisecond)
 			if host.IsOpen("track") || surface.closes != 1 {
@@ -144,7 +149,7 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 			if len(backend.surfaces) != 2 || backend.surfaces[1].spec.Anchor != keyboardAnchor || !parent.Focused("Track tooltip") {
 				t.Fatal("keyboard opening did not use the trigger rectangle")
 			}
-			parent.Move(120, 96)
+			parent.MoveTo(ui.Point{X: 120, Y: 96})
 			if backend.surfaces[1].spec.Anchor != keyboardAnchor || !slices.Equal(events, []bool{true, false, true}) {
 				t.Fatalf("hover changed the keyboard-opened anchor or emitted extra changes: %+v", events)
 			}
@@ -155,27 +160,27 @@ func TestTooltipCursorTrackingReanchorsTheSameSurfaceAndKeepsKeyboardBounds(t *t
 func TestTooltipHoverDelayCancellationReentryAndContentRefresh(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	text := "Helpful tip"
-	disabled := false
+	text := ui.NewSignal("Helpful tip")
+	disabled := ui.NewSignal(false)
+	revision := ui.NewSignal(uint64(0))
 	var popupErr error
 	var events []bool
-	p := TooltipProps{OpenDelay: 200 * time.Millisecond, CloseDelay: 100 * time.Millisecond, OnOpenChange: func(open bool) { events = append(events, open) }}
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Children(func() {
-			anchor := control.Button(c, "Trigger", control.ButtonProps{})
-			p.Disabled = disabled
-			popupErr = Tooltip(c, h, "tip", anchor, text, p)
+	p := TooltipProps{OpenDelay: 200 * time.Millisecond, CloseDelay: 100 * time.Millisecond, OnOpenChange: func(open bool) { events = append(events, open) },
+		DescriptionSource: text.Get, DisabledSource: disabled.Get, RevisionSource: revision.Get}
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(20)).Children(func() {
+			anchor := control.Button("Trigger", control.ButtonProps{})
+			popupErr = Tooltip(h, "tip", anchor, text.Peek(), p)
 		})
 	}, 420, 220)
 	moveOver(t, parent, "Trigger")
-	parent.Advance(199 * time.Millisecond)
+	parent.Advance(167 * time.Millisecond)
 	if len(b.surfaces) != 0 {
 		t.Fatal("tooltip opened before delay")
 	}
-	parent.Move(400, 200)
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
 	parent.Advance(time.Second)
 	if len(b.surfaces) != 0 {
 		t.Fatal("cancelled enter timer opened tooltip")
@@ -189,40 +194,41 @@ func TestTooltipHoverDelayCancellationReentryAndContentRefresh(t *testing.T) {
 	if surface.spec.Focusable || !surface.spec.ShowInactive || !surface.spec.IgnoreMouseEvents || surface.spec.SystemPopover {
 		t.Fatalf("tooltip input spec %+v", surface.spec)
 	}
-	if parent.HasText(text) {
+	if parent.HasText(text.Peek()) {
 		t.Fatal("tooltip content painted into parent")
 	}
 	child := ui.NewTester(surface.view, 220, 50)
-	if !child.HasText(text) {
+	if !child.HasText(text.Peek()) {
 		t.Fatal("child omitted tooltip content")
 	}
-	if _, ok := child.AccessByRole(ui.RoleTooltip, text); !ok {
+	if _, ok := child.AccessByRole(ui.RoleTooltip, text.Peek()); !ok {
 		t.Fatal("tooltip native role absent")
 	}
 	parent.Frame()
 	parent.Frame()
 	surface.invalidates = 0
-	text = "Updated tip"
+	text.Set("Updated tip")
+	revision.Set(1)
 	parent.Frame()
 	if surface.invalidates != 1 {
 		t.Fatalf("text change redraws=%d", surface.invalidates)
 	}
 	child.Frame()
-	if !child.HasText(text) {
+	if !child.HasText(text.Peek()) {
 		t.Fatal("open tooltip retained old text")
 	}
 	parent.Frame()
 	if surface.invalidates != 1 {
 		t.Fatal("stable tooltip invalidated child again")
 	}
-	parent.Move(400, 200)
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
 	parent.Advance(60 * time.Millisecond)
 	moveOver(t, parent, "Trigger")
 	parent.Advance(200 * time.Millisecond)
 	if !h.IsOpen("tip") || len(b.surfaces) != 1 {
 		t.Fatal("re-entry did not cancel close")
 	}
-	disabled = true
+	disabled.Set(true)
 	parent.Frame()
 	if h.IsOpen("tip") || surface.closes != 1 {
 		t.Fatal("disabled tooltip was retained")
@@ -231,7 +237,7 @@ func TestTooltipHoverDelayCancellationReentryAndContentRefresh(t *testing.T) {
 		t.Fatalf("open-change events %v", events)
 	}
 	parent.Advance(5 * time.Second)
-	if parent.FramePending() {
+	if parent.FrameRequested() {
 		t.Fatal("closed tooltip scheduled idle frames")
 	}
 }
@@ -239,16 +245,15 @@ func TestTooltipHoverDelayCancellationReentryAndContentRefresh(t *testing.T) {
 func TestTooltipKeyboardEscapeSuppressionAndInactiveWindow(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Gap(12).Children(func() {
-			anchor := control.Button(c, "Trigger", control.ButtonProps{})
-			if err := Tooltip(c, h, "tip", anchor, "Keyboard tip", TooltipProps{OpenDelay: time.Second}); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(20), style.Gap(12)).Children(func() {
+			anchor := control.Button("Trigger", control.ButtonProps{})
+			if err := Tooltip(h, "tip", anchor, "Keyboard tip", TooltipProps{OpenDelay: time.Second}); err != nil {
 				t.Fatal(err)
 			}
-			control.Button(c, "Next control", control.ButtonProps{})
+			control.Button("Next control", control.ButtonProps{})
 		})
 	}, 420, 220)
 	parent.Key(0, ui.KeyTab)
@@ -296,21 +301,21 @@ func TestTooltipPressCancelsOpeningAndRearmsAfterPointerReentry(t *testing.T) {
 			h := NewHostWithBackend(b)
 			var events []bool
 			activations := 0
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Padding(20).Children(func() {
-					anchor := control.Button(c, "Trigger", control.ButtonProps{})
-					if anchor.Clicked() {
+
+				ui.Column().Style(style.Padding(20)).Children(func() {
+					anchor := control.Button("Trigger", control.ButtonProps{})
+					anchor.OnClick(func() {
 						activations++
-					}
+					})
 					build := Tooltip
 					if native {
 						build = NativeTooltip
 					}
 					p := TooltipProps{OpenDelay: 150 * time.Millisecond, CloseDelay: time.Second, OnOpenChange: func(open bool) { events = append(events, open) }}
-					if err := build(c, h, "tip", anchor, "Details", p); err != nil {
+					if err := build(h, "tip", anchor, "Details", p); err != nil {
 						t.Fatal(err)
 					}
 				})
@@ -320,20 +325,20 @@ func TestTooltipPressCancelsOpeningAndRearmsAfterPointerReentry(t *testing.T) {
 				t.Fatalf("native description missing: %+v", anchor)
 			}
 			x, y := anchor.Bounds.X+anchor.Bounds.W/2, anchor.Bounds.Y+anchor.Bounds.H/2
-			parent.Move(x, y)
+			parent.MoveTo(ui.Point{X: x, Y: y})
 			parent.Advance(50 * time.Millisecond)
-			parent.Press(x, y)
+			parent.Press(ui.Point{X: x, Y: y}, 0)
 			parent.Advance(time.Second)
 			if h.IsOpen("tip") || len(events) != 0 || activations != 0 {
 				t.Fatalf("press did not cancel the pending tooltip: open=%t events=%v clicks=%d", h.IsOpen("tip"), events, activations)
 			}
-			parent.Release(x, y)
+			parent.Release(ui.Point{X: x, Y: y})
 			if activations != 1 || !parent.Focused("Trigger") || h.IsOpen("tip") {
 				t.Fatal("tooltip interrupted native activation or reopened on release")
 			}
-			parent.Move(400, 180)
-			parent.Move(x, y)
-			parent.Advance(149 * time.Millisecond)
+			parent.MoveTo(ui.Point{X: 400, Y: 180})
+			parent.MoveTo(ui.Point{X: x, Y: y})
+			parent.Advance(117 * time.Millisecond)
 			if h.IsOpen("tip") {
 				t.Fatal("mouse-acquired focus skipped the hover delay")
 			}
@@ -341,13 +346,13 @@ func TestTooltipPressCancelsOpeningAndRearmsAfterPointerReentry(t *testing.T) {
 			if !h.IsOpen("tip") || !parent.Focused("Trigger") {
 				t.Fatal("re-entry did not restore the tooltip with pointer focus retained")
 			}
-			parent.Press(x, y)
+			parent.Press(ui.Point{X: x, Y: y}, 0)
 			if h.IsOpen("tip") || !slices.Equal(events, []bool{true, false}) || activations != 1 {
 				t.Fatalf("open tooltip did not close on press: open=%t events=%v clicks=%d", h.IsOpen("tip"), events, activations)
 			}
-			parent.Release(x, y)
+			parent.Release(ui.Point{X: x, Y: y})
 			parent.Advance(time.Second)
-			if activations != 2 || h.IsOpen("tip") || parent.FramePending() {
+			if activations != 2 || h.IsOpen("tip") || parent.FrameRequested() {
 				t.Fatal("release was lost or left the dismissed tooltip active")
 			}
 		})
@@ -362,42 +367,42 @@ func TestTooltipTouchDoesNotOpenBeforeButtonActivation(t *testing.T) {
 			var changes []bool
 			clicks := 0
 			prefs := ui.Preferences{NoHover: true, NoAnyHover: scenario == "touch only", Pointer: ui.PointerCoarse}
-			r := ui.NewTesterWith(func(c *ui.Context) {
+			r := ui.NewTesterWith(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				h.BeginFrame()
-				defer h.EndFrame()
-				anchor := ui.Button(c, "Share")
-				if anchor.Clicked() {
+
+				anchor := ui.Button("Share")
+				anchor.OnClick(func() {
 					clicks++
-				}
-				if err := Tooltip(c, h, "share", anchor, "Share details", TooltipProps{
+				})
+				if err := Tooltip(h, "share", anchor, "Share details", TooltipProps{
 					TrackCursorAxis: TooltipCursorBoth, OnOpenChange: func(open bool) { changes = append(changes, open) },
 				}); err != nil {
 					t.Fatal(err)
 				}
-				ui.Button(c, "After")
+				ui.Button("After")
 			}, 360, 180, ui.TesterOptions{Preferences: prefs})
 			trigger, ok := r.AccessByRole(ui.RoleButton, "Share")
 			if !ok || trigger.Description != "Share details" {
 				t.Fatalf("missing accessible description: %+v", trigger)
 			}
 			x, y := trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2
-			r.TouchDown(1, x, y)
+			r.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
 			touchOnly := scenario == "touch only"
 			if touchOnly {
-				r.FingerDown(x, y)
+				r.FingerDown(ui.Point{X: x, Y: y})
 			} else {
 				// This backend keeps its compatibility pointer at the tap
 				// location instead of synthesizing a pointer-leave event.
 				r.UsePointer(ui.PointerTouch, .5)
-				r.Press(x, y)
+				r.Press(ui.Point{X: x, Y: y}, 0)
 			}
 			r.Advance(time.Second)
-			r.TouchUp(1, x, y)
+			r.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
 			if touchOnly {
-				r.FingerUp(x, y)
+				r.FingerUp(ui.Point{X: x, Y: y})
 			} else {
-				r.Release(x, y)
+				r.Release(ui.Point{X: x, Y: y})
 			}
 			r.Advance(time.Second)
 			if clicks != 1 || len(changes) != 0 || len(backend.surfaces) != 0 {
@@ -411,7 +416,7 @@ func TestTooltipTouchDoesNotOpenBeforeButtonActivation(t *testing.T) {
 			r.Key(0, ui.KeyTab)
 			if !touchOnly {
 				r.UsePointer(ui.PointerMouse, 0)
-				r.Move(x+2, y)
+				r.MoveTo(ui.Point{X: x + 2, Y: y})
 				if !h.IsOpen("share") {
 					t.Fatal("an attached mouse did not open the tooltip after a touch")
 				}
@@ -426,21 +431,21 @@ func TestTooltipKeepOpenOnPressPreservesActivationAndEscape(t *testing.T) {
 			h := NewHostWithBackend(&fakeBackend{})
 			var events []bool
 			activations := 0
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Padding(20).Children(func() {
-					anchor := control.Button(c, "Trigger", control.ButtonProps{})
-					if anchor.Clicked() {
+
+				ui.Column().Style(style.Padding(20)).Children(func() {
+					anchor := control.Button("Trigger", control.ButtonProps{})
+					anchor.OnClick(func() {
 						activations++
-					}
+					})
 					build := TooltipWith
 					if native {
 						build = NativeTooltipWith
 					}
 					p := TooltipProps{Description: "Details", KeepOpenOnPress: true, OnOpenChange: func(open bool) { events = append(events, open) }}
-					if err := build(c, h, "tip", anchor, p, func(child *ui.Context) { ui.Text(child, "Rich details") }); err != nil {
+					if err := build(h, "tip", anchor, p, func() { ui.Text("Rich details") }); err != nil {
 						t.Fatal(err)
 					}
 				})
@@ -452,17 +457,17 @@ func TestTooltipKeepOpenOnPressPreservesActivationAndEscape(t *testing.T) {
 			}
 			anchor, _ := parent.AccessByRole(ui.RoleButton, "Trigger")
 			x, y := anchor.Bounds.X+anchor.Bounds.W/2, anchor.Bounds.Y+anchor.Bounds.H/2
-			parent.Press(x, y)
+			parent.Press(ui.Point{X: x, Y: y}, 0)
 			if !h.IsOpen("tip") || activations != 1 {
 				t.Fatal("pointer press dismissed the opted-in tooltip or activated the button early")
 			}
-			parent.Release(x, y)
+			parent.Release(ui.Point{X: x, Y: y})
 			if !h.IsOpen("tip") || activations != 2 || !slices.Equal(events, []bool{true}) {
 				t.Fatalf("pointer activation disturbed the tooltip: events=%v clicks=%d", events, activations)
 			}
 			parent.Key(0, ui.KeyEscape)
 			parent.Advance(time.Second)
-			if h.IsOpen("tip") || !parent.Focused("Trigger") || !slices.Equal(events, []bool{true, false}) || parent.FramePending() {
+			if h.IsOpen("tip") || !parent.Focused("Trigger") || !slices.Equal(events, []bool{true, false}) || parent.FrameRequested() {
 				t.Fatalf("Escape did not dismiss the opted-in tooltip: events=%v", events)
 			}
 		})
@@ -472,32 +477,32 @@ func TestTooltipKeepOpenOnPressPreservesActivationAndEscape(t *testing.T) {
 func TestTooltipPressInAnchorChildrenLeavesTheNativeButtonInControl(t *testing.T) {
 	h := NewHostWithBackend(&fakeBackend{})
 	clicked := 0
-	r := ui.NewTester(func(c *ui.Context) {
+	r := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Children(func() {
-			wrapper := ui.Box(c).Padding(8).Children(func() {
-				if control.Button(c, "Child button", control.ButtonProps{}).Clicked() {
+
+		ui.Column().Style(style.Padding(20)).Children(func() {
+			wrapper := ui.Box().Style(style.Padding(8)).Children(func() {
+				control.Button("Child button", control.ButtonProps{}).OnClick(func() {
 					clicked++
-				}
+				})
 			})
-			if err := Tooltip(c, h, "wrapper", wrapper, "Wrapper details", TooltipProps{}); err != nil {
+			if err := Tooltip(h, "wrapper", wrapper, "Wrapper details", TooltipProps{}); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}, 420, 200)
 	button, _ := r.AccessByRole(ui.RoleButton, "Child button")
 	x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
-	r.Move(x, y)
+	r.MoveTo(ui.Point{X: x, Y: y})
 	if !h.IsOpen("wrapper") {
 		t.Fatal("hovering the descendant did not show the wrapper tooltip")
 	}
-	r.Press(x, y)
+	r.Press(ui.Point{X: x, Y: y}, 0)
 	if h.IsOpen("wrapper") || clicked != 0 {
 		t.Fatal("press on a descendant did not dismiss the tooltip")
 	}
-	r.Release(x, y)
+	r.Release(ui.Point{X: x, Y: y})
 	if h.IsOpen("wrapper") || clicked != 1 || !r.Focused("Child button") {
 		t.Fatalf("wrapper intercepted its native child's activation: clicks=%d", clicked)
 	}
@@ -509,25 +514,24 @@ func TestTooltipHoverOnlyIgnoresFocusAndRearmsOnPointerReentry(t *testing.T) {
 			t.Run(fmt.Sprintf("native=%v/rich=%v", native, rich), func(t *testing.T) {
 				b := &fakeBackend{}
 				h := NewHostWithBackend(b)
-				hoverOnly := true
-				parent := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					h.BeginFrame()
-					defer h.EndFrame()
-					ui.Column(c).Padding(20).Children(func() {
-						anchor := control.Button(c, "Trigger", control.ButtonProps{})
-						p := TooltipProps{HoverOnly: hoverOnly, Description: "Helpful hint", OpenDelay: 200 * time.Millisecond, CloseDelay: 100 * time.Millisecond}
-						content := func(child *ui.Context) { ui.Text(child, "Helpful hint") }
+				hoverOnly := ui.NewSignal(true)
+				parent := ui.NewTester(func() {
+					theme.Apply()
+
+					ui.Column().Style(style.Padding(20)).Children(func() {
+						anchor := control.Button("Trigger", control.ButtonProps{})
+						p := TooltipProps{HoverOnlySource: hoverOnly.Get, Description: "Helpful hint", OpenDelay: 200 * time.Millisecond, CloseDelay: 100 * time.Millisecond}
+						content := func() { ui.Text("Helpful hint") }
 						var err error
 						switch {
 						case native && rich:
-							err = NativeTooltipWith(c, h, "tip", anchor, p, content)
+							err = NativeTooltipWith(h, "tip", anchor, p, content)
 						case native:
-							err = NativeTooltip(c, h, "tip", anchor, "Helpful hint", p)
+							err = NativeTooltip(h, "tip", anchor, "Helpful hint", p)
 						case rich:
-							err = TooltipWith(c, h, "tip", anchor, p, content)
+							err = TooltipWith(h, "tip", anchor, p, content)
 						default:
-							err = Tooltip(c, h, "tip", anchor, "Helpful hint", p)
+							err = Tooltip(h, "tip", anchor, "Helpful hint", p)
 						}
 						if err != nil {
 							t.Fatal(err)
@@ -541,7 +545,7 @@ func TestTooltipHoverOnlyIgnoresFocusAndRearmsOnPointerReentry(t *testing.T) {
 					t.Fatalf("hover-only tooltip changed focus/description or opened on focus: %+v surfaces=%d", trigger, len(b.surfaces))
 				}
 				moveOver(t, parent, "Trigger")
-				parent.Advance(199 * time.Millisecond)
+				parent.Advance(167 * time.Millisecond)
 				if h.IsOpen("tip") {
 					t.Fatal("retained focus bypassed the hover delay")
 				}
@@ -549,8 +553,8 @@ func TestTooltipHoverOnlyIgnoresFocusAndRearmsOnPointerReentry(t *testing.T) {
 				if !h.IsOpen("tip") {
 					t.Fatal("hover did not open the focused trigger's tooltip")
 				}
-				parent.Move(400, 200)
-				parent.Advance(99 * time.Millisecond)
+				parent.MoveTo(ui.Point{X: 400, Y: 200})
+				parent.Advance(67 * time.Millisecond)
 				if !h.IsOpen("tip") {
 					t.Fatal("tooltip closed before the close delay")
 				}
@@ -565,21 +569,21 @@ func TestTooltipHoverOnlyIgnoresFocusAndRearmsOnPointerReentry(t *testing.T) {
 				if h.IsOpen("tip") {
 					t.Fatal("Escape did not suppress a hovered tooltip")
 				}
-				parent.Move(400, 200)
+				parent.MoveTo(ui.Point{X: 400, Y: 200})
 				moveOver(t, parent, "Trigger")
 				parent.Advance(200 * time.Millisecond)
 				if !h.IsOpen("tip") || !parent.Focused("Trigger") {
 					t.Fatal("pointer re-entry did not rearm while keyboard focus stayed put")
 				}
-				parent.Move(400, 200)
+				parent.MoveTo(ui.Point{X: 400, Y: 200})
 				parent.Advance(120 * time.Millisecond)
 				// Props can restore the default focus behavior on the same trigger.
-				hoverOnly = false
+				hoverOnly.Set(false)
 				parent.Frame()
 				if !h.IsOpen("tip") || !parent.Focused("Trigger") {
 					t.Fatal("default focus opening was not restored")
 				}
-				hoverOnly = true
+				hoverOnly.Set(true)
 				parent.Frame()
 				parent.Advance(120 * time.Millisecond)
 				if h.IsOpen("tip") {
@@ -596,18 +600,18 @@ func TestTooltipStylePairUsesIndependentPlatformTheme(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
 			tokens := theme.Preset("violet", true)
-			tokens.Foreground = ui.RGB(12, 34, 56)
-			parent := ui.NewTester(func(c *ui.Context) {
+			tokens.Foreground = style.RGB(12, 34, 56)
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(tokens.Theme())
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Padding(20).Children(func() {
-					anchor := control.Button(c, "Trigger", control.ButtonProps{})
+
+				ui.Column().Style(style.Padding(20)).Children(func() {
+					anchor := control.Button("Trigger", control.ButtonProps{})
 					var err error
 					if native {
-						err = NativeTooltip(c, h, "tip", anchor, "Description", TooltipProps{})
+						err = NativeTooltip(h, "tip", anchor, "Description", TooltipProps{})
 					} else {
-						err = Tooltip(c, h, "tip", anchor, "Description", TooltipProps{})
+						err = Tooltip(h, "tip", anchor, "Description", TooltipProps{})
 					}
 					if err != nil {
 						t.Fatal(err)
@@ -619,7 +623,7 @@ func TestTooltipStylePairUsesIndependentPlatformTheme(t *testing.T) {
 				t.Fatal("focus did not open tooltip")
 			}
 			var childTheme ui.Theme
-			child := ui.NewTester(func(c *ui.Context) { b.surfaces[0].view(c); childTheme = *c.Theme() }, 240, 50)
+			child := ui.NewTester(func() { c := ui.Current(); b.surfaces[0].view(); childTheme = *c.Theme() }, 240, 50)
 			if native && childTheme.Text == tokens.Foreground {
 				t.Fatal("native tooltip inherited shadcn theme")
 			}
@@ -627,7 +631,7 @@ func TestTooltipStylePairUsesIndependentPlatformTheme(t *testing.T) {
 				t.Fatal("shadcn tooltip lost parent tokens")
 			}
 			child.Advance(400 * time.Millisecond)
-			if child.FramePending() {
+			if child.FrameRequested() {
 				t.Fatal("tooltip animation did not settle")
 			}
 		})
@@ -638,29 +642,28 @@ func TestNativeTooltipPaintsPlatformInverseFallbackAndExplicitColors(t *testing.
 	for _, tc := range []struct {
 		name       string
 		native     *ui.Theme
-		fill, text ui.Color
+		fill, text style.Color
 	}{
 		{name: "light defaults", native: ui.LightTheme(), fill: ui.LightTheme().Text, text: ui.LightTheme().Background},
 		{name: "dark defaults", native: ui.DarkTheme(), fill: ui.DarkTheme().Text, text: ui.DarkTheme().Background},
 		{name: "explicit inverse", native: func() *ui.Theme {
 			n := ui.LightTheme()
-			n.Inverse = ui.RGB(21, 57, 93)
-			n.InverseText = ui.RGB(249, 225, 173)
+			n.Inverse = style.RGB(21, 57, 93)
+			n.InverseText = style.RGB(249, 225, 173)
 			return n
-		}(), fill: ui.RGB(21, 57, 93), text: ui.RGB(249, 225, 173)},
-		{name: "explicit fill only", native: func() *ui.Theme { n := ui.LightTheme(); n.Inverse = ui.RGB(21, 57, 93); return n }(), fill: ui.RGB(21, 57, 93), text: ui.LightTheme().Background},
-		{name: "explicit text only", native: func() *ui.Theme { n := ui.LightTheme(); n.InverseText = ui.RGB(249, 225, 173); return n }(), fill: ui.LightTheme().Text, text: ui.RGB(249, 225, 173)},
+		}(), fill: style.RGB(21, 57, 93), text: style.RGB(249, 225, 173)},
+		{name: "explicit fill only", native: func() *ui.Theme { n := ui.LightTheme(); n.Inverse = style.RGB(21, 57, 93); return n }(), fill: style.RGB(21, 57, 93), text: ui.LightTheme().Background},
+		{name: "explicit text only", native: func() *ui.Theme { n := ui.LightTheme(); n.InverseText = style.RGB(249, 225, 173); return n }(), fill: ui.LightTheme().Text, text: style.RGB(249, 225, 173)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &fakeBackend{}
 			h := NewHostWithBackend(b)
-			parent := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Padding(20).Children(func() {
-					anchor := control.Button(c, "Trigger", control.ButtonProps{})
-					if err := NativeTooltip(c, h, "tip", anchor, "MMMM WWWW", TooltipProps{}); err != nil {
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				ui.Column().Style(style.Padding(20)).Children(func() {
+					anchor := control.Button("Trigger", control.ButtonProps{})
+					if err := NativeTooltip(h, "tip", anchor, "MMMM WWWW", TooltipProps{}); err != nil {
 						t.Fatal(err)
 					}
 				})
@@ -669,7 +672,7 @@ func TestNativeTooltipPaintsPlatformInverseFallbackAndExplicitColors(t *testing.
 			if len(b.surfaces) != 1 {
 				t.Fatal("native tooltip was not opened")
 			}
-			child := ui.NewTester(func(c *ui.Context) { c.SetTheme(tc.native); b.surfaces[0].view(c) }, 240, 60)
+			child := ui.NewTester(func() { c := ui.Current(); c.SetTheme(tc.native); b.surfaces[0].view() }, 240, 60)
 			child.Advance(300 * time.Millisecond)
 			label, ok := child.Find("MMMM WWWW")
 			if !ok {
@@ -701,34 +704,33 @@ func TestHoverCardBoundOpenTracksInteractionAndNativeDismissal(t *testing.T) {
 		t.Run(map[bool]string{false: "styled", true: "platform themed"}[native], func(t *testing.T) {
 			backend := &presenceBackend{}
 			host := NewHostWithBackend(backend)
-			open, visible := false, true
+			open, visible := ui.NewSignal(false), ui.NewSignal(true)
 			var events []bool
 			build := HoverCard
 			if native {
 				build = NativeHoverCard
 			}
-			parent := ui.NewTester(func(c *ui.Context) {
-				host.BeginFrame()
-				defer host.EndFrame()
-				if visible {
-					anchor := ui.Button(c, "Card anchor").Absolute().Left(32).Top(32).Size(112, 36)
-					if err := build(c, host, "bound", anchor, HoverCardProps{
-						Open: &open, DefaultOpen: true, OpenDelay: 20 * time.Millisecond, CloseDelay: 30 * time.Millisecond,
+			parent := ui.NewTester(func() {
+
+				ui.Show(visible, func() {
+					anchor := ui.Button("Card anchor").Style(style.Position(style.Absolute), style.Left(32), style.Top(32), style.Width(112), style.Height(36))
+					if err := build(host, "bound", anchor, HoverCardProps{
+						Open: open, DefaultOpen: true, OpenDelay: 20 * time.Millisecond, CloseDelay: 30 * time.Millisecond,
 						OnOpenChange: func(next bool) {
-							if open != next {
+							if open.Get() != next {
 								t.Fatal("callback observed stale bound state")
 							}
 							events = append(events, next)
 						},
-					}, func(child *ui.Context) { ui.Text(child, "Preview content") }); err != nil {
+					}, func() { ui.Text("Preview content") }); err != nil {
 						t.Fatal(err)
 					}
-				}
+				})
 			}, 420, 220)
-			if open || host.IsOpen("bound") || len(backend.surfaces) != 0 {
+			if open.Get() || host.IsOpen("bound") || len(backend.surfaces) != 0 {
 				t.Fatal("DefaultOpen overrode a false bound value")
 			}
-			open = true
+			open.Set(true)
 			parent.Frame()
 			parent.Advance(time.Second)
 			if !host.IsOpen("bound") || len(backend.surfaces) != 1 || len(events) != 0 {
@@ -739,8 +741,8 @@ func TestHoverCardBoundOpenTracksInteractionAndNativeDismissal(t *testing.T) {
 			child.Advance(200 * time.Millisecond)
 			first.dismiss()
 			parent.Frame()
-			if open || host.IsOpen("bound") || !slices.Equal(events, []bool{false}) {
-				t.Fatalf("native dismissal did not write the bound state once: open=%t events=%v", open, events)
+			if open.Get() || host.IsOpen("bound") || !slices.Equal(events, []bool{false}) {
+				t.Fatalf("native dismissal did not write the bound state once: open=%t events=%v", open.Get(), events)
 			}
 			child.Frame()
 			child.Advance(200 * time.Millisecond)
@@ -750,31 +752,31 @@ func TestHoverCardBoundOpenTracksInteractionAndNativeDismissal(t *testing.T) {
 			}
 			moveOver(t, parent, "Card anchor")
 			parent.Advance(21 * time.Millisecond)
-			if !open || !host.IsOpen("bound") || !slices.Equal(events, []bool{false, true}) {
+			if !open.Get() || !host.IsOpen("bound") || !slices.Equal(events, []bool{false, true}) {
 				t.Fatal("hover did not update the binding and emit its open transition")
 			}
-			parent.Move(390, 205)
+			parent.MoveTo(ui.Point{X: 390, Y: 205})
 			parent.Advance(31 * time.Millisecond)
-			if open || host.IsOpen("bound") || !slices.Equal(events, []bool{false, true, false}) {
+			if open.Get() || host.IsOpen("bound") || !slices.Equal(events, []bool{false, true, false}) {
 				t.Fatal("ordinary timeouts no longer close a bound preview")
 			}
-			open = true
+			open.Set(true)
 			parent.Frame()
-			open = false
+			open.Set(false)
 			parent.Frame()
 			if host.IsOpen("bound") || len(events) != 3 {
 				t.Fatal("explicit close reported a user event")
 			}
-			open = true
+			open.Set(true)
 			parent.Frame()
 			first.onClosed()
 			parent.Frame()
-			if !open || !host.IsOpen("bound") || len(events) != 3 {
+			if !open.Get() || !host.IsOpen("bound") || len(events) != 3 {
 				t.Fatal("a stale native close event changed the reopened preview")
 			}
-			visible = false
+			visible.Set(false)
 			parent.Frame()
-			if open || host.IsPresent("bound") || len(events) != 3 {
+			if open.Get() || host.IsPresent("bound") || len(events) != 3 {
 				t.Fatal("removing the anchor did not clear the bound preview quietly")
 			}
 		})
@@ -787,25 +789,26 @@ func TestHoverCardTouchActivatesLinkWithoutPreview(t *testing.T) {
 			backend := &hoverBackend{}
 			host := NewHostWithBackend(backend)
 			router := ui.NewRouter("/")
+			key := func() string { return "profile" + router.Path() }
 			build := HoverCard
 			if native {
 				build = NativeHoverCard
 			}
 			var changes []bool
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				host.BeginFrame()
-				defer host.EndFrame()
-				router.View(c, func(_ *ui.Route) {
-					ui.Column(c).Padding(24).Gap(12).Children(func() {
-						trigger := ui.Link(c, "Read profile", "/profile")
-						if err := build(c, host, "profile", trigger, HoverCardProps{OpenDelay: 60 * time.Millisecond, CloseDelay: -1,
-							OnOpenChange: func(next bool) { changes = append(changes, next) }}, func(child *ui.Context) {
-							ui.Button(child, "Profile action")
+
+				router.View(func(_ *ui.Route) {
+					ui.Column().Style(style.Padding(24), style.Gap(12)).Children(func() {
+						trigger := ui.Link("Read profile", "/profile")
+						if err := build(host, key(), trigger, HoverCardProps{OpenDelay: 60 * time.Millisecond, CloseDelay: -1,
+							OnOpenChange: func(next bool) { changes = append(changes, next) }}, func() {
+							ui.Button("Profile action")
 						}); err != nil {
 							t.Fatal(err)
 						}
-						ui.Button(c, "After link")
+						ui.Button("After link")
 					})
 				})
 			}, 420, 220)
@@ -814,13 +817,13 @@ func TestHoverCardTouchActivatesLinkWithoutPreview(t *testing.T) {
 				t.Fatal("missing link")
 			}
 			x, y := link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2
-			parent.Move(x, y)
-			parent.Advance(30 * time.Millisecond)
-			parent.TouchDown(1, x, y)
-			parent.FingerDown(x, y)
+			parent.MoveTo(ui.Point{X: x, Y: y})
+			parent.Advance(10 * time.Millisecond)
+			parent.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
+			parent.FingerDown(ui.Point{X: x, Y: y})
 			parent.Advance(100 * time.Millisecond)
-			parent.TouchUp(1, x, y)
-			parent.FingerUp(x, y)
+			parent.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
+			parent.FingerUp(ui.Point{X: x, Y: y})
 			if router.Location() != "/profile" || len(changes) != 0 || len(backend.surfaces) != 0 {
 				t.Fatalf("tap routed to %q and showed preview activity %v", router.Location(), changes)
 			}
@@ -828,7 +831,7 @@ func TestHoverCardTouchActivatesLinkWithoutPreview(t *testing.T) {
 			if !parent.Focused("Read profile") {
 				parent.Key(ui.Shift, ui.KeyTab)
 			}
-			if !host.IsOpen("profile") || !parent.Focused("Read profile") {
+			if !host.IsOpen(key()) || !parent.Focused("Read profile") {
 				t.Fatal("keyboard focus did not open the preview")
 			}
 			parent.Key(0, ui.KeyDown)
@@ -839,12 +842,12 @@ func TestHoverCardTouchActivatesLinkWithoutPreview(t *testing.T) {
 			child.Key(0, ui.KeyEscape)
 			parent.Frame()
 			parent.Key(0, ui.KeyTab)
-			parent.Move(x+2, y)
-			if host.IsOpen("profile") {
+			parent.MoveTo(ui.Point{X: x + 2, Y: y})
+			if host.IsOpen(key()) {
 				t.Fatal("mouse movement bypassed the hover delay")
 			}
 			parent.Advance(60 * time.Millisecond)
-			if !host.IsOpen("profile") {
+			if !host.IsOpen(key()) {
 				t.Fatal("mouse hover did not open after the touch and keyboard use")
 			}
 		})
@@ -857,30 +860,29 @@ func TestHoverSurfacesIgnoreNativeTouchAimedAtNearbyLink(t *testing.T) {
 			backend := &hoverBackend{}
 			host := NewHostWithBackend(backend)
 			router := ui.NewRouter("/")
+			const key = "profile"
 			var changes []bool
 			onOpen := func(open bool) { changes = append(changes, open) }
-			parent := ui.NewTester(func(c *ui.Context) {
+			parent := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				host.BeginFrame()
-				defer host.EndFrame()
-				router.View(c, func(_ *ui.Route) {
-					ui.Scroll(c).Size(300, 180).Children(func() {
-						anchor := ui.Link(c, "Profile link", "/profile").Absolute().Left(80).Top(44).Size(125, 40)
-						var err error
-						if kind == "hover-card" {
-							err = HoverCard(c, host, "profile", anchor, HoverCardProps{
-								OpenDelay: 60 * time.Millisecond, OnOpenChange: onOpen,
-							}, func(c *ui.Context) { ui.Text(c, "Profile preview") })
-						} else {
-							err = Tooltip(c, host, "profile", anchor, "Profile hint", TooltipProps{
-								KeepOpenOnPress: true, OpenDelay: 60 * time.Millisecond, OnOpenChange: onOpen,
-							})
-						}
-						if err != nil {
-							t.Fatal(err)
-						}
-						ui.Box(c).Height(420).Shrink(0)
-					})
+
+				ui.Column().Style(style.Width(300), style.Height(180)).Children(func() {
+					anchor := ui.Button("Profile link").Role(ui.RoleLink).OnClick(func() { router.Push("/profile") }).Style(style.Position(style.Absolute), style.Left(80), style.Top(44), style.Width(125), style.Height(40))
+					var err error
+					if kind == "hover-card" {
+						err = HoverCard(host, key, anchor, HoverCardProps{
+							OpenDelay: 60 * time.Millisecond, OnOpenChange: onOpen,
+						}, func() { ui.Text("Profile preview") })
+					} else {
+						err = Tooltip(host, key, anchor, "Profile hint", TooltipProps{
+							KeepOpenOnPress: true, OpenDelay: 60 * time.Millisecond, OnOpenChange: onOpen,
+						})
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+
 				})
 			}, 360, 240)
 			link, ok := parent.AccessByRole(ui.RoleLink, "Profile link")
@@ -888,20 +890,18 @@ func TestHoverSurfacesIgnoreNativeTouchAimedAtNearbyLink(t *testing.T) {
 				t.Fatal("missing link")
 			}
 			x, y := link.Bounds.X-2, link.Bounds.Y+link.Bounds.H/2
-			parent.TouchDown(1, x, y)
-			parent.FingerDown(x, y)
+			parent.FingerDown(ui.Point{X: x, Y: y})
 			parent.Advance(350 * time.Millisecond)
-			if host.IsOpen("profile") || len(backend.surfaces) != 0 || len(changes) != 0 {
+			if host.IsOpen(key) || len(backend.surfaces) != 0 || len(changes) != 0 {
 				t.Fatalf("touch reach opened a mouse preview: %v", changes)
 			}
-			parent.TouchUp(1, x, y)
-			parent.FingerUp(x, y)
+			parent.FingerUp(ui.Point{X: x, Y: y})
 			if router.Location() != "/profile" || len(changes) != 0 {
 				t.Fatalf("aimed tap should navigate without a preview: location=%q changes=%v", router.Location(), changes)
 			}
-			parent.Move(x+24, y)
+			parent.MoveTo(ui.Point{X: x + 24, Y: link.Bounds.Y + link.Bounds.H/2})
 			parent.Advance(80 * time.Millisecond)
-			if !host.IsOpen("profile") || !slices.Equal(changes, []bool{true}) {
+			if !host.IsOpen(key) || !slices.Equal(changes, []bool{true}) {
 				t.Fatalf("a later mouse movement should restore hover: %v", changes)
 			}
 		})
@@ -913,10 +913,9 @@ func TestNativeTooltipDefaultOpenAndNativeClose(t *testing.T) {
 	host := NewHostWithBackend(backend)
 	defaultOpen := true
 	var events []bool
-	parent := ui.NewTester(func(c *ui.Context) {
-		host.BeginFrame()
-		defer host.EndFrame()
-		if err := NativeTooltip(c, host, "default", ui.Button(c, "Hint anchor"), "Helpful tip", TooltipProps{
+	parent := ui.NewTester(func() {
+
+		if err := NativeTooltip(host, "default", ui.Button("Hint anchor"), "Helpful tip", TooltipProps{
 			DefaultOpen: defaultOpen, OnOpenChange: func(next bool) { events = append(events, next) },
 		}); err != nil {
 			t.Fatal(err)
@@ -941,12 +940,11 @@ func TestHoverCardDefaultOpenSeedsOnlyTheFirstMount(t *testing.T) {
 	host := NewHostWithBackend(backend)
 	defaultOpen := true
 	var events []bool
-	parent := ui.NewTester(func(c *ui.Context) {
-		host.BeginFrame()
-		defer host.EndFrame()
-		if err := HoverCard(c, host, "default", ui.Button(c, "Card anchor"), HoverCardProps{
+	parent := ui.NewTester(func() {
+
+		if err := HoverCard(host, "default", ui.Button("Card anchor"), HoverCardProps{
 			DefaultOpen: defaultOpen, OnOpenChange: func(next bool) { events = append(events, next) },
-		}, func(child *ui.Context) { ui.Text(child, "Preview content") }); err != nil {
+		}, func() { ui.Text("Preview content") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 420, 220)
@@ -967,28 +965,26 @@ func TestHoverCardDefaultOpenSeedsOnlyTheFirstMount(t *testing.T) {
 func TestHoverCardPointerGapAndChildKeepAliveWithoutFocusSteal(t *testing.T) {
 	b := &hoverBackend{}
 	h := NewHostWithBackend(b)
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Children(func() {
-			anchor := control.Button(c, "Profile", control.ButtonProps{})
-			if err := HoverCard(c, h, "profile", anchor, HoverCardProps{Label: "Profile preview", Width: 320, OpenDelay: 100 * time.Millisecond, CloseDelay: 150 * time.Millisecond}, func(child *ui.Context) {
-				ui.Text(child, "Details")
-				control.Button(child, "Visit profile", control.ButtonProps{})
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(20)).Children(func() {
+			anchor := control.Button("Profile", control.ButtonProps{})
+			if err := HoverCard(h, "profile", anchor, HoverCardProps{Label: "Profile preview", Width: 320, OpenDelay: 100 * time.Millisecond, CloseDelay: 150 * time.Millisecond}, func() {
+				ui.Text("Details")
+				control.Button("Visit profile", control.ButtonProps{})
 			}); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}, 420, 220)
 	moveOver(t, parent, "Profile")
-	parent.Advance(99 * time.Millisecond)
+	parent.Advance(65 * time.Millisecond)
 	if len(b.surfaces) != 0 {
 		t.Fatal("card opened before hover delay")
 	}
-	// Native timers coalesce to at least a millisecond after the frame that
-	// arms them; a simultaneous hover color transition may arm at 99.999 ms.
-	parent.Advance(2 * time.Millisecond)
+	// Both MoveTo and Advance also render one 16 ms test frame.
+	parent.Advance(20 * time.Millisecond)
 	if len(b.surfaces) != 1 || b.focuses != 0 {
 		t.Fatalf("surfaces=%d focus requests=%d", len(b.surfaces), b.focuses)
 	}
@@ -1001,7 +997,7 @@ func TestHoverCardPointerGapAndChildKeepAliveWithoutFocusSteal(t *testing.T) {
 	}
 	child := ui.NewTester(surface.view, 320, 180)
 	child.SetWindowActive(false)
-	parent.Move(400, 200)
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
 	parent.Advance(80 * time.Millisecond)
 	if !h.IsOpen("profile") {
 		t.Fatal("gap grace closed too soon")
@@ -1015,18 +1011,19 @@ func TestHoverCardPointerGapAndChildKeepAliveWithoutFocusSteal(t *testing.T) {
 	if b.focuses != 0 {
 		t.Fatal("pointer hover took native keyboard")
 	}
-	child.Move(600, 400)
+	child.MoveTo(ui.Point{X: 600, Y: 400})
 	parent.Frame()
-	parent.Advance(149 * time.Millisecond)
+	parent.Advance(115 * time.Millisecond)
 	if !h.IsOpen("profile") {
 		t.Fatal("child leave closed before delay")
 	}
-	parent.Advance(time.Millisecond)
+	parent.Advance(20 * time.Millisecond)
+	parent.Frame()
 	if h.IsOpen("profile") || surface.closes != 1 {
 		t.Fatal("card did not close after leaving both windows")
 	}
 	parent.Advance(3 * time.Second)
-	if parent.FramePending() {
+	if parent.FrameRequested() {
 		t.Fatal("closed card left an idle timer loop")
 	}
 }
@@ -1036,17 +1033,16 @@ func TestHoverCardPointerLeaveClosesWhileChildRemainsDrawnActive(t *testing.T) {
 		t.Run(fmt.Sprintf("native=%v", native), func(t *testing.T) {
 			b := &hoverBackend{}
 			h := NewHostWithBackend(b)
-			parent := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				anchor := control.Button(c, "Profile", control.ButtonProps{})
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				anchor := control.Button("Profile", control.ButtonProps{})
 				card := HoverCard
 				if native {
 					card = NativeHoverCard
 				}
-				if err := card(c, h, "profile", anchor, HoverCardProps{OpenDelay: -1, CloseDelay: 50 * time.Millisecond}, func(child *ui.Context) {
-					control.Button(child, "Preview action", control.ButtonProps{})
+				if err := card(h, "profile", anchor, HoverCardProps{OpenDelay: -1, CloseDelay: 50 * time.Millisecond}, func() {
+					control.Button("Preview action", control.ButtonProps{})
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -1056,28 +1052,29 @@ func TestHoverCardPointerLeaveClosesWhileChildRemainsDrawnActive(t *testing.T) {
 				t.Fatal("pointer opening did not create an inactive child")
 			}
 			drawnActive := false
-			child := ui.NewTester(func(c *ui.Context) {
-				drawnActive = c.WindowActive()
-				b.surfaces[0].view(c)
+			child := ui.NewTester(func() {
+				c := ui.Current()
+				drawnActive = c.WindowActive().Get()
+				b.surfaces[0].view()
 			}, 320, 180)
 			if !drawnActive {
 				t.Fatal("regression requires the drawn-active state inherited from an active parent")
 			}
 			moveOver(t, child, "Preview action")
-			parent.Move(400, 200)
+			parent.MoveTo(ui.Point{X: 400, Y: 200})
 			parent.Frame()
 			parent.Advance(100 * time.Millisecond)
 			if !h.IsOpen("profile") {
 				t.Fatal("pointer inside the child failed to keep the card open")
 			}
-			child.Move(600, 400)
+			child.MoveTo(ui.Point{X: 600, Y: 400})
 			parent.Frame()
 			parent.Advance(51 * time.Millisecond)
 			if h.IsOpen("profile") || b.surfaces[0].closes != 1 || b.focuses != 0 {
 				t.Fatal("drawn-active child kept a pointer-only card after both pointers left")
 			}
 			parent.Advance(time.Second)
-			if parent.FramePending() {
+			if parent.FrameRequested() {
 				t.Fatal("pointer leave left an idle timer loop")
 			}
 		})
@@ -1085,31 +1082,30 @@ func TestHoverCardPointerLeaveClosesWhileChildRemainsDrawnActive(t *testing.T) {
 }
 
 func TestHoverCardUsesRealChildFocusThenClosesAfterFocusAndPointerLeave(t *testing.T) {
-	b := &focusedHoverBackend{}
+	b := &focusedHoverBackend{childFocused: ui.NewSignal(false)}
 	h := NewHostWithBackend(b)
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := control.Button(c, "Profile", control.ButtonProps{})
-		if err := HoverCard(c, h, "profile", anchor, HoverCardProps{OpenDelay: -1, CloseDelay: 50 * time.Millisecond}, func(child *ui.Context) {
-			ui.Text(child, "Preview")
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		anchor := control.Button("Profile", control.ButtonProps{})
+		if err := HoverCard(h, "profile", anchor, HoverCardProps{OpenDelay: -1, CloseDelay: 50 * time.Millisecond}, func() {
+			ui.Text("Preview")
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}, 420, 220)
 	moveOver(t, parent, "Profile")
 	child := ui.NewTester(b.surfaces[0].view, 320, 180)
-	b.childFocused = true
+	b.childFocused.Set(true)
 	child.Frame()
-	parent.Move(400, 200)
-	child.Move(600, 400)
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
+	child.MoveTo(ui.Point{X: 600, Y: 400})
 	parent.Frame()
 	parent.Advance(100 * time.Millisecond)
 	if !h.IsOpen("profile") {
 		t.Fatal("real focused child was dismissed on pointer leave")
 	}
-	b.childFocused = false
+	b.childFocused.Set(false)
 	child.Frame()
 	parent.Frame()
 	parent.Advance(51 * time.Millisecond)
@@ -1121,25 +1117,24 @@ func TestHoverCardUsesRealChildFocusThenClosesAfterFocusAndPointerLeave(t *testi
 func TestHoverCardCompletedKeyboardHandoffDoesNotKeepCardAfterChildBlur(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprintf("native=%v", native), func(t *testing.T) {
-			b := &focusedHoverBackend{}
+			b := &focusedHoverBackend{childFocused: ui.NewSignal(false)}
 			h := NewHostWithBackend(b)
-			value := ""
-			parent := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				h.BeginFrame()
-				defer h.EndFrame()
-				ui.Column(c).Padding(16).Gap(12).Children(func() {
-					anchor := control.Button(c, "Profile", control.ButtonProps{})
+			value := ui.NewSignal("")
+			parent := ui.NewTester(func() {
+				theme.Apply()
+
+				ui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+					anchor := control.Button("Profile", control.ButtonProps{})
 					card := HoverCard
 					if native {
 						card = NativeHoverCard
 					}
-					if err := card(c, h, "profile", anchor, HoverCardProps{Label: "User profile", CloseDelay: 50 * time.Millisecond}, func(child *ui.Context) {
-						control.Button(child, "Visit profile", control.ButtonProps{})
+					if err := card(h, "profile", anchor, HoverCardProps{Label: "User profile", CloseDelay: 50 * time.Millisecond}, func() {
+						control.Button("Visit profile", control.ButtonProps{})
 					}); err != nil {
 						t.Fatal(err)
 					}
-					control.Input(c, &value, control.InputProps{Label: "Other input"})
+					control.Input(value, control.InputProps{Label: "Other input"})
 				})
 			}, 420, 220)
 			parent.Key(0, ui.KeyTab)
@@ -1147,16 +1142,16 @@ func TestHoverCardCompletedKeyboardHandoffDoesNotKeepCardAfterChildBlur(t *testi
 			if b.focuses != 1 {
 				t.Fatal("Down did not request the child keyboard")
 			}
-			b.childFocused = true
+			b.childFocused.Set(true)
 			child := ui.NewTester(b.surfaces[0].view, 320, 180)
 			child.Advance(250 * time.Millisecond)
 			parent.Frame()
 			if !h.IsOpen("profile") || !child.Focused("User profile") {
 				t.Fatal("keyboard handoff did not establish real child focus")
 			}
-			b.childFocused = false
+			b.childFocused.Set(false)
 			child.Frame()
-			child.Move(600, 400)
+			child.MoveTo(ui.Point{X: 600, Y: 400})
 			if err := parent.Click("Other input"); err != nil {
 				t.Fatal(err)
 			}
@@ -1169,7 +1164,7 @@ func TestHoverCardCompletedKeyboardHandoffDoesNotKeepCardAfterChildBlur(t *testi
 				t.Fatal("closing an unfocused child stole the parent's new input focus")
 			}
 			parent.Advance(time.Second)
-			if parent.FramePending() {
+			if parent.FrameRequested() {
 				t.Fatal("completed handoff left idle timer frames")
 			}
 		})
@@ -1177,29 +1172,28 @@ func TestHoverCardCompletedKeyboardHandoffDoesNotKeepCardAfterChildBlur(t *testi
 }
 
 func TestHoverCardNativeDismissalBeforeChildBlurFramePreservesNewParentFocus(t *testing.T) {
-	b := &focusedHoverBackend{}
+	b := &focusedHoverBackend{childFocused: ui.NewSignal(false)}
 	h := NewHostWithBackend(b)
-	value := ""
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(16).Gap(12).Children(func() {
-			anchor := control.Button(c, "Profile", control.ButtonProps{})
-			if err := NativeHoverCard(c, h, "profile", anchor, HoverCardProps{Label: "User profile"}, func(child *ui.Context) {
-				ui.Text(child, "Preview")
+	value := ui.NewSignal("")
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+			anchor := control.Button("Profile", control.ButtonProps{})
+			if err := NativeHoverCard(h, "profile", anchor, HoverCardProps{Label: "User profile"}, func() {
+				ui.Text("Preview")
 			}); err != nil {
 				t.Fatal(err)
 			}
-			control.Input(c, &value, control.InputProps{Label: "Other input"})
+			control.Input(value, control.InputProps{Label: "Other input"})
 		})
 	}, 420, 220)
 	parent.Key(0, ui.KeyTab)
 	parent.Key(0, ui.KeyDown)
-	b.childFocused = true
+	b.childFocused.Set(true)
 	child := ui.NewTester(b.surfaces[0].view, 320, 180)
 	child.Frame()
-	b.childFocused = false
+	b.childFocused.Set(false)
 	if err := parent.Click("Other input"); err != nil {
 		t.Fatal(err)
 	}
@@ -1216,20 +1210,19 @@ func TestHoverCardKeyboardEntryEscapeAndNativeDismissal(t *testing.T) {
 	b := &hoverBackend{}
 	h := NewHostWithBackend(b)
 	visits := 0
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Gap(12).Children(func() {
-			anchor := control.Button(c, "Profile", control.ButtonProps{})
-			if err := HoverCard(c, h, "profile", anchor, HoverCardProps{Label: "User profile"}, func(child *ui.Context) {
-				if control.Button(child, "Visit profile", control.ButtonProps{}).Clicked() {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(20), style.Gap(12)).Children(func() {
+			anchor := control.Button("Profile", control.ButtonProps{})
+			if err := HoverCard(h, "profile", anchor, HoverCardProps{Label: "User profile"}, func() {
+				control.Button("Visit profile", control.ButtonProps{}).OnClick(func() {
 					visits++
-				}
+				})
 			}); err != nil {
 				t.Fatal(err)
 			}
-			control.Button(c, "Next", control.ButtonProps{})
+			control.Button("Next", control.ButtonProps{})
 		})
 	}, 420, 220)
 	parent.Key(0, ui.KeyTab)
@@ -1285,18 +1278,17 @@ func TestHoverCardKeyboardTransferSurvivesInactiveChildFrameButNotAppDeactivatio
 	for _, native := range []bool{false, true} {
 		for _, completed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("native=%v/completed=%v", native, completed), func(t *testing.T) {
-				b := &hoverBackend{}
+				b := &hoverBackend{applicationInactive: ui.NewSignal(false)}
 				h := NewHostWithBackend(b)
-				parent := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					h.BeginFrame()
-					defer h.EndFrame()
-					anchor := control.Button(c, "Profile", control.ButtonProps{})
+				parent := ui.NewTester(func() {
+					theme.Apply()
+
+					anchor := control.Button("Profile", control.ButtonProps{})
 					card := HoverCard
 					if native {
 						card = NativeHoverCard
 					}
-					if err := card(c, h, "profile", anchor, HoverCardProps{Label: "User profile"}, func(child *ui.Context) { control.Button(child, "Visit profile", control.ButtonProps{}) }); err != nil {
+					if err := card(h, "profile", anchor, HoverCardProps{Label: "User profile"}, func() { control.Button("Visit profile", control.ButtonProps{}) }); err != nil {
 						t.Fatal(err)
 					}
 				}, 420, 220)
@@ -1309,14 +1301,12 @@ func TestHoverCardKeyboardTransferSurvivesInactiveChildFrameButNotAppDeactivatio
 				if !h.IsOpen("profile") {
 					t.Fatal("parent blur cancelled explicit child keyboard entry")
 				}
-				renderChild := false
-				child := ui.NewTester(func(c *ui.Context) {
-					if renderChild {
-						b.surfaces[0].view(c)
-					}
+				renderChild := ui.NewSignal(false)
+				child := ui.NewTester(func() {
+					ui.Show(renderChild, b.surfaces[0].view)
 				}, 320, 180)
 				child.SetWindowActive(false)
-				renderChild = true
+				renderChild.Set(true)
 				child.Frame()
 				parent.Frame()
 				if !h.IsOpen("profile") {
@@ -1324,7 +1314,7 @@ func TestHoverCardKeyboardTransferSurvivesInactiveChildFrameButNotAppDeactivatio
 				}
 				child.Advance(300 * time.Millisecond)
 				parent.Advance(300 * time.Millisecond)
-				if child.FramePending() || parent.FramePending() {
+				if child.FrameRequested() || parent.FrameRequested() {
 					t.Fatal("pending keyboard transfer scheduled idle frames")
 				}
 				if completed {
@@ -1334,14 +1324,14 @@ func TestHoverCardKeyboardTransferSurvivesInactiveChildFrameButNotAppDeactivatio
 						t.Fatal("completed keyboard transfer lost its child")
 					}
 				}
-				b.applicationInactive = true
+				b.applicationInactive.Set(true)
 				child.SetWindowActive(false)
 				parent.Frame()
 				if h.IsOpen("profile") || b.surfaces[0].closes != 1 {
 					t.Fatal("application deactivation retained the keyboard child")
 				}
 				parent.Advance(time.Second)
-				if parent.FramePending() {
+				if parent.FrameRequested() {
 					t.Fatal("dismissed keyboard transfer left idle frames")
 				}
 			})
@@ -1353,12 +1343,11 @@ func TestHoverCardKeyboardTransferDoesNotAssumeUnknownApplicationIsActive(t *tes
 	b := &hoverBackend{}
 	// Expose only the required Backend methods, not ApplicationActive.
 	h := NewHostWithBackend(struct{ Backend }{b})
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		anchor := control.Button(c, "Profile", control.ButtonProps{})
-		if err := NativeHoverCard(c, h, "profile", anchor, HoverCardProps{}, func(child *ui.Context) { ui.Text(child, "Details") }); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		anchor := control.Button("Profile", control.ButtonProps{})
+		if err := NativeHoverCard(h, "profile", anchor, HoverCardProps{}, func() { ui.Text("Details") }); err != nil {
 			t.Fatal(err)
 		}
 	}, 420, 220)
@@ -1377,14 +1366,14 @@ func TestHoverCardAppDeactivationAndNativeStyle(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
 	tokens := theme.Preset("violet", true)
-	tokens.Foreground = ui.RGB(12, 34, 56)
-	parent := ui.NewTester(func(c *ui.Context) {
+	tokens.Foreground = style.RGB(12, 34, 56)
+	parent := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(tokens.Theme())
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Children(func() {
-			anchor := control.Button(c, "Profile", control.ButtonProps{})
-			if err := NativeHoverCard(c, h, "card", anchor, HoverCardProps{Label: "Platform preview", OpenDelay: -1}, func(child *ui.Context) { ui.Text(child, "Platform content") }); err != nil {
+
+		ui.Column().Style(style.Padding(20)).Children(func() {
+			anchor := control.Button("Profile", control.ButtonProps{})
+			if err := NativeHoverCard(h, "card", anchor, HoverCardProps{Label: "Platform preview", OpenDelay: -1}, func() { ui.Text("Platform content") }); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -1394,7 +1383,7 @@ func TestHoverCardAppDeactivationAndNativeStyle(t *testing.T) {
 		t.Fatal("native card did not open")
 	}
 	var childTheme ui.Theme
-	child := ui.NewTester(func(c *ui.Context) { b.surfaces[0].view(c); childTheme = *c.Theme() }, 320, 180)
+	child := ui.NewTester(func() { c := ui.Current(); b.surfaces[0].view(); childTheme = *c.Theme() }, 320, 180)
 	child.SetWindowActive(false)
 	if childTheme.Text == tokens.Foreground {
 		t.Fatal("native card inherited shadcn theme")
@@ -1413,16 +1402,15 @@ func TestHoverCardAppDeactivationAndNativeStyle(t *testing.T) {
 func TestHoverCardTabEntryAndBackwardReturn(t *testing.T) {
 	b := &hoverBackend{}
 	h := NewHostWithBackend(b)
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Gap(12).Children(func() {
-			anchor := control.Button(c, "Trigger", control.ButtonProps{})
-			if err := HoverCard(c, h, "card", anchor, HoverCardProps{Label: "Details"}, func(child *ui.Context) { control.Button(child, "Child action", control.ButtonProps{}) }); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(20), style.Gap(12)).Children(func() {
+			anchor := control.Button("Trigger", control.ButtonProps{})
+			if err := HoverCard(h, "card", anchor, HoverCardProps{Label: "Details"}, func() { control.Button("Child action", control.ButtonProps{}) }); err != nil {
 				t.Fatal(err)
 			}
-			control.Button(c, "After trigger", control.ButtonProps{})
+			control.Button("After trigger", control.ButtonProps{})
 		})
 	}, 420, 220)
 	parent.Key(0, ui.KeyTab)
@@ -1438,24 +1426,21 @@ func TestHoverCardTabEntryAndBackwardReturn(t *testing.T) {
 	}
 }
 
-func TestHoverMissingHostErrorsOnlyWhenOpening(t *testing.T) {
+func TestHoverMissingHostReportsSetupError(t *testing.T) {
 	var seen error
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(20).Children(func() {
-			anchor := control.Button(c, "Trigger", control.ButtonProps{})
-			if err := Tooltip(c, nil, "tip", anchor, "Hint", TooltipProps{}); err != nil {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(20)).Children(func() {
+			anchor := control.Button("Trigger", control.ButtonProps{})
+			if err := Tooltip(nil, "tip", anchor, "Hint", TooltipProps{}); err != nil {
 				seen = err
 			}
 		})
 	}, 420, 220)
-	if seen != nil {
-		t.Fatal("closed tooltip required provider")
+	if seen == nil {
+		t.Fatal("tooltip setup did not report its missing parent Host")
 	}
 	moveOver(t, parent, "Trigger")
-	if seen == nil {
-		t.Fatal("opening did not report missing Host")
-	}
 	if parent.HasText("Hint") {
 		t.Fatal("missing provider silently drew parent-window fallback")
 	}
@@ -1465,16 +1450,15 @@ func TestNonInteractiveHoverCardCannotReceiveChildActions(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)
 	actions := 0
-	parent := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		h.BeginFrame()
-		defer h.EndFrame()
-		ui.Column(c).Padding(20).Children(func() {
-			anchor := control.Button(c, "Trigger", control.ButtonProps{})
-			if err := HoverCard(c, h, "card", anchor, HoverCardProps{NonInteractive: true, OpenDelay: -1, CloseDelay: -1}, func(child *ui.Context) {
-				if control.Button(child, "Preview action", control.ButtonProps{}).Clicked() {
+	parent := ui.NewTester(func() {
+		theme.Apply()
+
+		ui.Column().Style(style.Padding(20)).Children(func() {
+			anchor := control.Button("Trigger", control.ButtonProps{})
+			if err := HoverCard(h, "card", anchor, HoverCardProps{NonInteractive: true, OpenDelay: -1, CloseDelay: -1}, func() {
+				control.Button("Preview action", control.ButtonProps{}).OnClick(func() {
 					actions++
-				}
+				})
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -1493,7 +1477,7 @@ func TestNonInteractiveHoverCardCannotReceiveChildActions(t *testing.T) {
 	if actions != 0 {
 		t.Fatal("noninteractive preview action ran")
 	}
-	parent.Move(400, 200)
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
 	if h.IsOpen("card") {
 		t.Fatal("noninteractive card remained open after parent leave")
 	}

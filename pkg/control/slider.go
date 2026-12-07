@@ -5,23 +5,41 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/egoist/mygo/i18n"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+// SliderLimits describes the range and spacing between thumbs.
+type SliderLimits struct {
+	Min, Max, Step, MinGap float64
+	MinStepsBetweenValues  int
+}
+
+// SliderValueFormat supplies a locale, number options or custom accessible text.
+type SliderValueFormat struct {
+	Locale  string
+	Options *i18n.NumberOptions
+	Text    func(index int, value float64) string
+}
+
 type SliderProps struct {
 	// Min and Max default to 0 and 100 when both are zero. Reversed bounds
 	// are accepted. Step <= 0 permits continuous pointer input.
 	Min, Max, Step float64
+	// LimitsSource binds live bounds, steps and gaps when supplied.
+	LimitsSource func() SliderLimits
 	// LargeStep sets the increment for Page Up/Down and Shift+arrows.
 	// A non-positive or non-finite value uses the automatic increment.
-	LargeStep float64
-	Label     string
-	Disabled  bool
+	LargeStep       float64
+	LargeStepSource func() float64
+	Label           string
+	Disabled        bool
+	// DisabledSource allows disabling a mounted slider and cancels its drag.
+	DisabledSource func() bool
 	// DefaultValues is read once when mounting without a binding. Slider
 	// needs one value, RangeSlider needs two, and SliderValues uses the list.
 	DefaultValues []float64
@@ -31,7 +49,8 @@ type SliderProps struct {
 	Vertical bool
 	// ThumbAlignment defaults to SliderThumbInset, which keeps the whole thumb
 	// inside the track. SliderThumbCenter centers it on the endpoints.
-	ThumbAlignment SliderThumbAlignment
+	ThumbAlignment       SliderThumbAlignment
+	ThumbAlignmentSource func() SliderThumbAlignment
 	// Ordered values keep the larger of these two gaps;
 	// a positive Step rounds the gap up to a whole number of steps.
 	MinGap                float64
@@ -43,6 +62,7 @@ type SliderProps struct {
 	// optionally give slots explicit, unique identities across list edits.
 	ThumbIDs    []string
 	ThumbLabels []string
+	ThumbLabel  func(index int) string
 	// Locale and Format opt into localized accessible value text. Format
 	// uses the window's format locale when Locale is empty.
 	Locale string
@@ -50,6 +70,8 @@ type SliderProps struct {
 	// FormatValue supplies accessible value text; the numeric range remains
 	// available to assistive technology independently of this text.
 	FormatValue func(index int, value float64) string
+	// FormatSource overrides Locale, Format and FormatValue while mounted.
+	FormatSource func() SliderValueFormat
 	// OnBeforeValueChange decides whether to apply a user proposal. Touch taps
 	// propose a value after the native release confirms the tap.
 	OnBeforeValueChange func(SliderChange) bool
@@ -105,43 +127,38 @@ func allowSliderChange(current []float64, edit SliderChange, before func(SliderC
 		(before == nil || edit.Reason == SliderChangeCancel || before(edit.snapshot()))
 }
 
-// Slider is a single native focusable slider thumb with shadcn styling.
-func Slider(c *ui.Context, value *float64, p SliderProps) ui.Element {
+// Slider binds a single value. A nil signal uses the supplied default.
+func Slider(value *ui.Signal[float64], p SliderProps) ui.Element {
 	if value == nil {
-		return slider(c, sliderDefaults(p.DefaultValues, 1), p)
+		return slider(sliderDefaults(p.DefaultValues, 1), p)
 	}
-	return slider(c, sliderBinding{
-		read:  func() []float64 { return []float64{*value} },
-		write: func(v []float64) { *value = v[0] },
+	return slider(sliderBinding{
+		read:  func() []float64 { return []float64{value.Get()} },
+		write: func(v []float64) { value.Set(v[0]) },
 	}, p)
 }
 
-// RangeSlider selects two ordered endpoints. A bound range requires two
-// distinct pointers. Two nil pointers allow component-owned defaults.
-func RangeSlider(c *ui.Context, low, high *float64, p SliderProps) ui.Element {
+// RangeSlider selects two ordered endpoints from distinct signals.
+func RangeSlider(low, high *ui.Signal[float64], p SliderProps) ui.Element {
 	if low == nil && high == nil {
-		return slider(c, sliderDefaults(p.DefaultValues, 2), p)
+		return slider(sliderDefaults(p.DefaultValues, 2), p)
 	}
-	return slider(c, sliderBinding{
-		read: func() []float64 {
-			if low == nil || high == nil || low == high {
-				return nil
-			}
-			return []float64{*low, *high}
-		},
-		write: func(v []float64) { *low, *high = v[0], v[1] },
+	if low == nil || high == nil || low == high {
+		return slider(sliderBinding{}, p)
+	}
+	return slider(sliderBinding{
+		read:  func() []float64 { return []float64{low.Get(), high.Get()} },
+		write: func(v []float64) { low.Set(v[0]); high.Set(v[1]) },
 	}, p)
 }
 
-// SliderValues selects an arbitrary number of ordered values. External values
-// are sorted, clamped and snapped without reporting a user change. An empty
-// slice renders an inert track. Impossible gap constraints are disabled and
-// exposed as invalid rather than silently reducing the requested gap.
-func SliderValues(c *ui.Context, values *[]float64, p SliderProps) ui.Element {
+// SliderValues binds an ordered list. Invalid configurations render a
+// non-interactive track with accessible validation feedback.
+func SliderValues(values *ui.Signal[[]float64], p SliderProps) ui.Element {
 	if values == nil {
-		return slider(c, sliderBinding{defaults: p.DefaultValues}, p)
+		return slider(sliderBinding{defaults: p.DefaultValues}, p)
 	}
-	return slider(c, boundSliderSlice(values), p)
+	return slider(boundSliderSlice(values), p)
 }
 
 func sliderDefaults(values []float64, count int) sliderBinding {
@@ -151,11 +168,8 @@ func sliderDefaults(values []float64, count int) sliderBinding {
 	return sliderBinding{defaults: values}
 }
 
-func boundSliderSlice(values *[]float64) sliderBinding {
-	return sliderBinding{
-		read:  func() []float64 { return slices.Clone(*values) },
-		write: func(v []float64) { copy(*values, v) },
-	}
+func boundSliderSlice(values *ui.Signal[[]float64]) sliderBinding {
+	return sliderBinding{read: values.Get, write: func(v []float64) { values.Set(slices.Clone(v)) }}
 }
 
 type sliderBinding struct {
@@ -164,430 +178,491 @@ type sliderBinding struct {
 	defaults []float64
 }
 
-type sliderState struct {
-	width, height float32
-	thumbInset    float32
-	dragging      int
-	dragStart     int
-	focused       int
-	focus         bool
-	changed       bool
-	before        []float64
-	last          SliderChange
-	lastPointer   float32
-	grabOffset    float32
-	touch         sliderTouchGesture
-	notifications []sliderNotification
+type sliderDrag struct {
+	before                         []float64
+	index, start                   int
+	last                           SliderChange
+	lastPointer, grabOffset, cross float32
+	pending, grabbed               bool
+	move                           func()
 }
 
-type sliderTouchGesture struct {
-	active, pending, grabbed, releaseSeen bool
-	cross                                 float32
-	release                               ui.InputEvent
-}
-
-type sliderNotification struct {
-	change    SliderChange
-	committed bool
-}
-
-const sliderTouchSlop = 8 // DIPs used by MyGo to distinguish a press from a pan.
-
-func (s *sliderState) endDrag() {
-	s.dragging, s.before, s.last = -1, nil, SliderChange{}
-	s.grabOffset = 0
-	s.touch = sliderTouchGesture{}
-}
+const sliderTouchSlop = 8
 
 type sliderDomain struct {
 	lo, hi, step, gap float64
 	invalid           bool
 }
 
-func sliderRingProgress(thumb ui.Element, target float32, duration time.Duration) float32 {
-	const ring = "slider-ring"
-	previous := ui.Local(thumb, ring, func() float32 { return target })
-	if duration <= 0 {
-		*previous = target
-		return thumb.Jump(ring, target)
+func slider(binding sliderBinding, p SliderProps) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensOf()
+	readTokens := theme.TokensSource()
+	type sliderAppearance struct {
+		tokens theme.Tokens
+		style  sliderStyle
 	}
-	transition := ui.Animation{Duration: duration, Ease: ui.CubicBezier(.4, 0, .2, 1)}
-	if *previous != target {
-		current := thumb.AnimateTo(ring, *previous, transition)
-		// The endpoints are 0 and 1, so the remaining distance is the CSS
-		// shortening factor when an in-flight transition reverses.
-		distance := max(target-current, current-target)
-		transition.Duration = max(time.Nanosecond, time.Duration(float64(transition.Duration)*float64(distance)))
-		*previous = target
-	}
-	return thumb.AnimateTo(ring, target, transition)
-}
-
-func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
-	t := theme.TokensOf(c)
-	style := sliderStyleOf(t.Style)
-	root := ui.Box(c).Role(ui.RoleGroup).Label(p.Label).Shrink(0).Cursor(ui.CursorPointer)
+	appearance := ui.NewMemo(func() sliderAppearance {
+		current := tokens
+		if readTokens != nil {
+			current = readTokens()
+		}
+		return sliderAppearance{*current, sliderStyleOf(current.Style)}
+	})
 	if binding.read == nil {
-		local := ui.Local(root, "shadcn.slider.values", func() []float64 { return slices.Clone(binding.defaults) })
-		binding = boundSliderSlice(local)
+		binding = boundSliderSlice(ui.NewSignalFunc(slices.Clone(binding.defaults), slices.Equal))
 	}
-	values := binding.read()
-	d := sliderLimits(p, len(values))
-	if !d.invalid && len(values) > 0 {
-		values = d.normalize(values)
-		binding.write(values)
+	type model struct {
+		values []float64
+		domain sliderDomain
 	}
-	// Even an invalid domain has finite display/accessibility metadata.
-	if d.invalid {
-		for i, v := range values {
-			values[i] = finiteClamp(v, d.lo, d.hi)
+	read := func() model {
+		values := slices.Clone(binding.read())
+		current := p
+		if p.LimitsSource != nil {
+			limits := p.LimitsSource()
+			current.Min, current.Max, current.Step = limits.Min, limits.Max, limits.Step
+			current.MinGap, current.MinStepsBetweenValues = limits.MinGap, limits.MinStepsBetweenValues
+		}
+		return model{values, sliderLimits(current, len(values))}
+	}
+	equal := func(a, b model) bool { return a.domain == b.domain && slices.Equal(a.values, b.values) }
+	raw := ui.NewMemoFunc(read, equal)
+	state := ui.NewMemoFunc(func() model {
+		current := raw.Get()
+		values, domain := slices.Clone(current.values), current.domain
+		if domain.invalid {
+			for i, value := range values {
+				values[i] = finiteClamp(value, domain.lo, domain.hi)
+			}
+		} else {
+			domain.normalize(values)
+		}
+		return model{values, domain}
+	}, equal)
+	normalize := func(current model) {
+		if current.domain.invalid {
+			return
+		}
+		normalized := current.domain.normalize(slices.Clone(current.values))
+		if !slices.Equal(normalized, current.values) {
+			binding.write(normalized)
 		}
 	}
-	disabled := p.Disabled || d.invalid || d.lo == d.hi || len(values) == 0
-	invalid := fieldInputInvalid(c, p.Invalid) || d.invalid
-	root.Disabled(disabled).Invalid(invalid)
-	crossSize := max(20, style.thumbCross+2*style.hitSlop)
+	initialized, pending, mounted := false, false, true
+	ui.OnCleanup(func() { mounted = false })
+	ui.WatchFunc(raw.Get, func(current, _ model) {
+		if !initialized {
+			initialized = true
+			normalize(current)
+			return
+		}
+		if !pending && !current.domain.invalid && !slices.Equal(current.values, state.Peek().values) {
+			// A range may receive both endpoint updates before the next frame.
+			// Reconcile the latest pair so neither update normalizes the other early.
+			pending = true
+			c.Post(func() {
+				pending = false
+				if mounted {
+					normalize(raw.Peek())
+				}
+			})
+		}
+	}, equal)
+
+	disabled := func() bool {
+		m := state.Get()
+		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() || m.domain.invalid || m.domain.lo == m.domain.hi || len(m.values) == 0
+	}
+	fieldInvalid := fieldInputInvalid(p.Invalid)
+	invalid := func() bool { return fieldInvalid || state.Get().domain.invalid }
+	root := ui.Box().Role(ui.RoleGroup).Label(p.Label).Disabled(disabled).Invalid(invalid).
+		Style(mygostyle.NoShrink(true), mygostyle.Cursor(mygostyle.CursorPointer),
+			mygostyle.Disabled(mygostyle.Cursor(mygostyle.CursorNotAllowed)))
+	crossSize := func() float32 {
+		look := appearance.Get().style
+		return max(20, look.thumbCross+2*look.hitSlop)
+	}
+	axis, orientation := mygostyle.Horizontal, ui.Horizontal
 	if p.Vertical {
-		root.Width(crossSize).Height(160).Orientation(ui.Vertical)
+		axis, orientation = mygostyle.Vertical, ui.Vertical
+		root.Style(mygostyle.Width(crossSize), mygostyle.Height(160))
 	} else {
-		root.Height(crossSize).FillWidth().Orientation(ui.Horizontal)
+		root.Style(mygostyle.Height(crossSize), mygostyle.Width(mygostyle.Fill))
 	}
-	if disabled {
-		root.DimDisabled(false).Opacity(.5).Cursor(ui.CursorNotAllowed)
+	root.Orientation(orientation)
+	readingDirection := ui.NewMemo(c.Direction)
+	readingDirection.Get()
+	rtl := func() bool { return !p.Vertical && readingDirection.Get() == ui.RightToLeft }
+	reversed := func() bool { return p.Vertical || rtl() }
+	inset := func() float32 {
+		alignment := p.ThumbAlignment
+		if p.ThumbAlignmentSource != nil {
+			alignment = p.ThumbAlignmentSource()
+		}
+		if alignment == SliderThumbCenter {
+			return 0
+		}
+		return appearance.Get().style.thumbLength / 2
 	}
-	st := ui.Local(root, "shadcn.slider", func() sliderState { return sliderState{dragging: -1, focused: -1} })
-	if disabled || st.dragging >= 0 && len(st.before) != len(values) {
-		st.endDrag()
-	}
-	rtl := c.Direction() == ui.RightToLeft && !p.Vertical
-	reversed := p.Vertical || rtl
-	thumbAlong, thumbAcross := style.thumbLength/2, style.thumbCross/2
-	thumbRadius := sliderCorner(style.thumbRadius, t.Radius, min(style.thumbLength, style.thumbCross))
-	thumbInset := thumbAlong
-	if p.ThumbAlignment == SliderThumbCenter {
-		thumbInset = 0
-	}
-	position := func(value float64, size float32) float32 {
+	fractionAt := func(value float64, d sliderDomain) float32 {
 		fraction := float32(d.fraction(value))
-		if reversed {
-			fraction = 1 - fraction
+		if reversed() {
+			return 1 - fraction
 		}
-		return thumbInset + fraction*(size-2*thumbInset)
+		return fraction
 	}
-	if st.dragging >= 0 && st.thumbInset != thumbInset {
-		// A new thumb length changes the usable travel. Keep the pointer's
-		// current grip relative to the accepted value during a style change.
-		size := st.width
-		if p.Vertical {
-			size = st.height
-		}
-		st.grabOffset = st.lastPointer - position(values[st.dragging], size)
+	position := func(value float64, d sliderDomain, size float32) float32 {
+		edge := inset()
+		return edge + fractionAt(value, d)*max(0, size-2*edge)
 	}
-	st.thumbInset = thumbInset
-	count := len(values)
-	ringDuration := style.ringDuration
-	if disabled || motion.Reduced(c) {
-		ringDuration = 0
+	size := root.Size()
+	dragIndex := ui.NewSignal(-1)
+	front := ui.NewSignal(-1)
+	pointerFocus := ui.NewSignal(-1)
+	var drag *sliderDrag
+	thumbs := make(map[int]ui.Element)
+	focus := func(index int) {
+		front.Set(index)
+		pointerFocus.Set(index)
+		if target := thumbs[index]; target.Valid() && !target.Focused() {
+			target.Focus(ui.FocusOptions{PreventScroll: true})
+		}
 	}
-	// Native pointer capture includes cancellation and moves beyond the control.
-	input := func(ev ui.InputEvent) bool {
-		if disabled || ev.Button != 0 && ev.Kind != ui.InputPointerMove {
-			return false
+	change := func(m model, v []float64, thumb int, reason SliderChangeReason) (SliderChange, bool) {
+		edit := SliderChange{Values: v, ThumbIndex: thumb, Reason: reason}
+		if !allowSliderChange(m.values, edit, p.OnBeforeValueChange) {
+			return SliderChange{}, false
 		}
-		current := binding.read()
-		if len(current) != count {
-			st.endDrag()
-			return false
+		binding.write(v)
+		root.SetChanged()
+		if p.OnValueChange != nil {
+			p.OnValueChange(edit.snapshot())
 		}
-		pointer, size, cross, crossSize := ev.X, st.width, ev.Y, st.height
-		if p.Vertical {
-			pointer, size, cross, crossSize = ev.Y, st.height, ev.X, st.width
+		return edit, true
+	}
+	committed := func(edit SliderChange) {
+		if edit.Values != nil && p.OnValueCommitted != nil {
+			p.OnValueCommitted(edit.snapshot())
 		}
-		at := func() float64 {
-			f := float64((pointer - st.grabOffset - thumbInset) / max(float32(1), size-2*thumbInset))
-			if reversed {
-				f = 1 - f
+	}
+	release := func() { drag = nil; dragIndex.Set(-1) }
+	type gestureLimits struct {
+		domain   sliderDomain
+		disabled bool
+		inset    float32
+	}
+	ui.Watch(func() gestureLimits { return gestureLimits{state.Get().domain, disabled(), inset()} }, func(current, previous gestureLimits) {
+		if drag == nil {
+			return
+		}
+		m := state.Peek()
+		if current.disabled || current.domain != previous.domain || drag.index >= len(m.values) {
+			release()
+		} else if current.inset != previous.inset {
+			bounds := size.Get()
+			extent := bounds.Width
+			if p.Vertical {
+				extent = bounds.Height
 			}
-			f = max(0, min(1, f))
-			return d.lo*(1-f) + d.hi*f
+			drag.grabOffset = drag.lastPointer - position(m.values[drag.index], m.domain, extent)
 		}
-		change := func(v []float64, thumb int, reason SliderChangeReason) {
-			edit := SliderChange{Values: v, ThumbIndex: thumb, Reason: reason}
-			if allowSliderChange(current, edit, p.OnBeforeValueChange) {
-				binding.write(v)
-				st.changed = true
-				if thumb != st.dragging {
-					st.dragging, st.focused, st.focus = thumb, thumb, true
+	})
+	pointer := func(ev ui.PointerEvent) {
+		if ev.Button != 0 || disabled() {
+			release()
+			return
+		}
+		m := state.Get()
+		if drag != nil && len(m.values) != len(drag.before) {
+			release()
+		}
+		if ev.Kind == ui.PointerCancel {
+			if drag != nil {
+				if _, restored := change(m, drag.before, drag.start, SliderChangeCancel); restored {
+					focus(drag.start)
 				}
-				if p.OnValueChange != nil {
-					st.notifications = append(st.notifications, sliderNotification{change: edit})
-				}
-				if reason != SliderChangeCancel {
-					st.last = edit
-				}
+				release()
 			}
+			return
+		}
+		x, y, ok := root.WindowToLocal(ev.Window.X, ev.Window.Y)
+		if !ok {
+			return
+		}
+		bounds := size.Get()
+		at, extent, cross, across := x, bounds.Width, y, bounds.Height
+		if p.Vertical {
+			at, extent, cross, across = y, bounds.Height, x, bounds.Width
 		}
 		move := func(reason SliderChangeReason) {
-			index, target := st.dragging, at()
+			m := state.Get()
+			if drag == nil || len(m.values) != len(drag.before) || disabled() {
+				return
+			}
+			edge := inset()
+			fraction := float64((at - drag.grabOffset - edge) / max(float32(1), extent-2*edge))
+			if reversed() {
+				fraction = 1 - fraction
+			}
+			fraction = max(0, min(1, fraction))
+			d := m.domain
+			target := d.lo*(1-fraction) + d.hi*fraction
+			index := drag.index
+			var next []float64
 			switch p.ThumbCollision {
 			case SliderThumbPush:
-				change(d.push(current, index, target, nil), index, reason)
+				next = d.push(m.values, index, target, nil)
 			case SliderThumbSwap:
-				values, index := d.swap(current, st.before, index, target)
-				change(values, index, reason)
+				next, index = d.swap(m.values, drag.before, index, target)
 			default:
-				change(d.move(current, index, target), index, reason)
+				next = d.move(m.values, index, target)
+			}
+			if edit, applied := change(m, next, index, reason); applied {
+				drag.last = edit
+				if index != drag.index {
+					drag.index = index
+					dragIndex.Set(index)
+					focus(index)
+				}
 			}
 		}
 		switch ev.Kind {
-		case ui.InputPointerDown:
-			st.before = slices.Clone(current)
-			st.last = SliderChange{}
-			st.lastPointer = pointer
-			offset := func(value float64) float32 { return pointer - position(value, size) }
-			across := cross - crossSize/2
-			var grabbed bool
-			st.dragging, st.grabOffset, grabbed = sliderPressTarget(current, st.focused, d.hi, offset, style.grabLimit(across, thumbRadius))
-			touch := ev.Pointer == ui.PointerTouch
-			st.touch = sliderTouchGesture{active: touch, pending: touch, grabbed: grabbed, cross: cross}
-			st.dragStart = st.dragging
-			st.focused, st.focus = st.dragging, true
-			if !grabbed && !touch {
+		case ui.PointerPress:
+			offset := func(value float64) float32 { return at - position(value, m.domain, extent) }
+			look := appearance.Get()
+			radius := sliderCorner(look.style.thumbRadius, look.tokens.Radius, min(look.style.thumbLength, look.style.thumbCross))
+			index, grab, grabbed := sliderPressTarget(m.values, front.Peek(), m.domain.hi, offset, look.style.grabLimit(cross-across/2, radius))
+			touch := ev.Pointer == ui.PointerTouch || ev.Pointer == ui.PointerMouse && c.Preferences().Pointer == ui.PointerCoarse
+			drag = &sliderDrag{before: slices.Clone(m.values), index: index, start: index, lastPointer: at, grabOffset: grab,
+				cross: cross, pending: touch, grabbed: grabbed}
+			dragIndex.Set(index)
+			focus(index)
+			if !touch && !grabbed {
 				move(SliderChangeTrackPress)
 			}
-			return true
-		case ui.InputPointerMove:
-			if st.dragging < 0 || st.touch.release.Kind == ui.InputPointerUp {
-				return false
+		case ui.PointerMove:
+			if drag == nil {
+				return
 			}
-			if st.touch.pending {
-				// Until the native touch slop is crossed, a small sideways
-				// movement may still become an ancestor scroll gesture.
-				along := math.Abs(float64(pointer - st.lastPointer))
-				across := math.Abs(float64(cross - st.touch.cross))
-				if across > along || across == along && !p.Vertical || math.Hypot(along, across) < sliderTouchSlop {
-					return true
+			if drag.pending {
+				along, perpendicular := math.Abs(float64(at-drag.lastPointer)), math.Abs(float64(cross-drag.cross))
+				if perpendicular > along || perpendicular == along && !p.Vertical || math.Hypot(along, perpendicular) < sliderTouchSlop {
+					return
 				}
-				st.touch.pending = false
+				drag.pending = false
 			}
-			if pointer != st.lastPointer {
-				st.lastPointer = pointer
-				move(SliderChangeDrag)
-			}
-			return true
-		case ui.InputPointerUp:
-			if st.dragging < 0 {
-				return false
-			}
-			if ev.Canceled {
-				change(st.before, st.dragStart, SliderChangeCancel)
-				if st.focused != st.dragStart {
-					st.focused, st.focus = st.dragStart, true
-				}
-			} else {
-				// Native release can follow a move to the same coordinate.
-				// Keep a rejected last proposal from being offered twice.
-				if st.touch.pending && !st.touch.grabbed {
-					move(SliderChangeTrackPress)
-				} else if !st.touch.pending && pointer != st.lastPointer {
+			if at != drag.lastPointer {
+				drag.lastPointer = at
+				if ev.Pointer == ui.PointerTouch || ev.Pointer == ui.PointerMouse && c.Preferences().Pointer == ui.PointerCoarse {
+					// A canceled native touch can send a final move before cancel.
+					// Apply the move after the event so it can be discarded together.
+					active := drag
+					if drag.move == nil {
+						c.Post(func() {
+							if drag == active && active.move != nil {
+								apply := active.move
+								active.move = nil
+								apply()
+							}
+						})
+					}
+					drag.move = func() { move(SliderChangeDrag) }
+				} else {
 					move(SliderChangeDrag)
 				}
-				if st.last.Values != nil && p.OnValueCommitted != nil {
-					st.notifications = append(st.notifications, sliderNotification{change: st.last, committed: true})
-				}
 			}
-			st.endDrag()
-			return true
+		case ui.PointerRelease:
+			if drag == nil {
+				return
+			}
+			if drag.pending && !drag.grabbed {
+				move(SliderChangeTrackPress)
+			} else if !drag.pending && at != drag.lastPointer {
+				move(SliderChangeDrag)
+			} else if drag.move != nil {
+				drag.move()
+			}
+			committed(drag.last)
+			release()
 		}
-		return false
 	}
-	root.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerUp && ev.Button == 0 && st.touch.active && !ev.Canceled {
-			st.touch.release = ev
-			return true
+	root.DragAxis(axis).OnPointer(pointer)
+	keyStep := func(d sliderDomain) float64 {
+		if d.step > 0 {
+			return d.step
 		}
-		return input(ev)
-	})
-	if !disabled {
-		// Let MyGo route an along-axis finger gesture to the slider even in
-		// a scroll view. The slider's value, rather than the box, moves.
-		axis := ui.Horizontal
-		if p.Vertical {
-			axis = ui.Vertical
+		return d.hi/100 - d.lo/100
+	}
+	keyboard := func(index int, event ui.KeyEvent) bool {
+		m := state.Get()
+		if disabled() || index >= len(m.values) || event.Mods&^ui.Shift != 0 {
+			return false
 		}
-		root.Draggable(nil, ui.DraggableOptions{Axis: axis, Bounds: &ui.Rect{}, Rigid: true}).Dragged()
-		root.ObserveInput(func(ev ui.InputEvent) {
-			if st.touch.active && ev.Kind == ui.InputPointerUp && ev.Button == 0 {
-				st.touch.releaseSeen = !ev.Canceled
-			}
-		})
-		if st.touch.release.Kind == ui.InputPointerUp {
-			if _, held := root.PressedButton(); held {
-				c.Invalidate() // MyGo still has the last move to deliver.
+		d := m.domain
+		step := keyStep(d)
+		large := p.LargeStep
+		if p.LargeStepSource != nil {
+			large = p.LargeStepSource()
+		}
+		if !finite(large) || large <= 0 {
+			large = max(step, d.hi/10-d.lo/10)
+		}
+		if event.Mods&ui.Shift != 0 {
+			step = large
+		}
+		key := event.Key
+		if rtl() && (key == ui.KeyLeft || key == ui.KeyRight) {
+			if key == ui.KeyLeft {
+				key = ui.KeyRight
 			} else {
-				// MyGo also sends PointerUp when it hands the finger off. An
-				// actual release appears in ObserveInput when over the slider,
-				// or as DragEnded when a captured drag finishes outside it.
-				_, _, released := root.DragEnded()
-				ev := st.touch.release
-				ev.Canceled = !released && !st.touch.releaseSeen
-				input(ev)
-				values = binding.read()
+				key = ui.KeyLeft
 			}
 		}
+		next := m.values[index]
+		switch key {
+		case ui.KeyLeft, ui.KeyDown:
+			next -= step
+		case ui.KeyRight, ui.KeyUp:
+			next += step
+		case ui.KeyPageDown:
+			next -= large
+		case ui.KeyPageUp:
+			next += large
+		case ui.KeyHome:
+			next, _ = d.bounds(m.values, index)
+		case ui.KeyEnd:
+			_, next = d.bounds(m.values, index)
+		default:
+			return false
+		}
+		if edit, applied := change(m, d.move(m.values, index, next), index, SliderChangeKeyboard); applied {
+			committed(edit)
+		}
+		return true
 	}
-	if st.changed {
-		root.SetChanged()
-		st.changed = false
-	}
-	keyStep := d.step
-	if keyStep <= 0 {
-		keyStep = d.hi/100 - d.lo/100
-	}
-	largeStep := p.LargeStep
-	if !finite(largeStep) || largeStep <= 0 {
-		largeStep = max(keyStep, d.hi/10-d.lo/10)
-	}
-	var numberFormatter *i18n.NumberFormatter
-	if p.FormatValue == nil && (p.Locale != "" || p.Format != nil) {
-		locale := p.Locale
+	valueFormat := ui.NewMemoFunc(func() SliderValueFormat {
+		if p.FormatSource != nil {
+			return p.FormatSource()
+		}
+		return SliderValueFormat{Locale: p.Locale, Options: p.Format, Text: p.FormatValue}
+	}, nil)
+	formatter := ui.NewMemo(func() *i18n.NumberFormatter {
+		format := valueFormat.Get()
+		if format.Text != nil || format.Locale == "" && format.Options == nil {
+			return nil
+		}
+		var options i18n.NumberOptions
+		if format.Options != nil {
+			options = *format.Options
+		}
+		locale := format.Locale
 		if locale == "" {
-			locale = c.Region().Locale
+			locale = c.Region().Get().Locale
 			if locale == "" {
 				locale = c.Locale()
 			}
 		}
-		var options i18n.NumberOptions
-		if p.Format != nil {
-			options = *p.Format
-		}
-		numberFormatter = i18n.NewNumberFormatter(locale, options)
-	}
-	thumbWidth, thumbHeight := style.thumbLength, style.thumbCross
-	if p.Vertical {
-		thumbWidth, thumbHeight = thumbHeight, thumbWidth
-	}
-	thumbFill, thumbBorder := ui.RGB(255, 255, 255), t.Ring
-	if style.primaryFill {
-		thumbFill = t.Primary
-	}
-	if style.primaryBorder {
-		thumbBorder = t.Primary
-	}
-	root.Children(func() {
-		thumbs := make([]ui.Element, len(values))
-		for i := range values {
-			key := any(i)
-			if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
-				key = p.ThumbIDs[i]
-			}
-			thumb := ui.Box(c).Key(key).Absolute().Size(thumbWidth, thumbHeight).Focusable().
-				Role(ui.RoleSlider).Label(sliderThumbLabel(p, i, len(values))).
-				Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false).
-				Cursor(ui.CursorPointer).Radius(thumbRadius).Background(thumbFill)
-			if style.border {
-				thumb.Border(1, thumbBorder)
-			}
-			if style.raised {
-				thumb.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, .1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, .1)).
-					Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .1))
-			} else if style.shadow {
-				thumb.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
-			}
-			thumbs[i] = thumb
-			if thumb.Focused() && !st.focus {
-				st.focused = i
-			}
-			if st.focus && st.focused == i && !disabled {
-				thumb.Focus()
-				st.focus = false
-			}
-			if !disabled {
-				back, forth := ui.KeyLeft, ui.KeyRight
-				if rtl {
-					back, forth = forth, back
-				}
-				v, next, handled := values[i], values[i], true
-				from, to := d.bounds(values, i)
-				switch {
-				case thumb.Shortcut(0, back), thumb.Shortcut(0, ui.KeyDown):
-					next = v - keyStep
-				case thumb.Shortcut(0, forth), thumb.Shortcut(0, ui.KeyUp):
-					next = v + keyStep
-				case thumb.Shortcut(0, ui.KeyPageDown), thumb.Shortcut(ui.Shift, back), thumb.Shortcut(ui.Shift, ui.KeyDown):
-					next = v - largeStep
-				case thumb.Shortcut(0, ui.KeyPageUp), thumb.Shortcut(ui.Shift, forth), thumb.Shortcut(ui.Shift, ui.KeyUp):
-					next = v + largeStep
-				case thumb.Shortcut(0, ui.KeyHome):
-					next = from
-				case thumb.Shortcut(0, ui.KeyEnd):
-					next = to
-				default:
-					handled = false
-				}
-				if handled {
-					updated := d.move(values, i, next)
-					edit := SliderChange{Values: updated, ThumbIndex: i, Reason: SliderChangeKeyboard}
-					if allowSliderChange(values, edit, p.OnBeforeValueChange) {
-						values = updated
-						binding.write(values)
-						root.SetChanged()
-						if p.OnValueChange != nil {
-							st.notifications = append(st.notifications, sliderNotification{change: edit})
-						}
-						if p.OnValueCommitted != nil {
-							st.notifications = append(st.notifications, sliderNotification{change: edit, committed: true})
-						}
-					}
-				}
-			}
-		}
-		// A thumb edited late in the group can change an earlier thumb's
-		// range. Publish all metadata from the same accepted values.
-		for i, thumb := range thumbs {
-			from, to := d.reachableBounds(values, i)
-			thumb.Range(from, to, values[i]).Step(keyStep)
-			var text string
-			switch {
-			case p.FormatValue != nil:
-				text = p.FormatValue(i, values[i])
-			case numberFormatter != nil:
-				text = numberFormatter.Format(values[i])
-			default:
-				text = strconv.FormatFloat(values[i], 'f', -1, 64)
-			}
-			thumb.Value(text)
-			frac := float32(d.fraction(values[i]))
-			if reversed {
-				frac = 1 - frac
-			}
-			offset := thumbInset - thumbAlong - frac*(2*thumbInset)
-			if p.Vertical {
-				thumb.TopPercent(frac*100).Margin(offset, 0, 0, 0).
-					LeftPercent(50).MarginX(-thumbAcross).Orientation(ui.Vertical)
-			} else {
-				thumb.LeftPercent(frac*100).Margin(0, 0, 0, offset).
-					TopPercent(50).MarginY(-thumbAcross).Orientation(ui.Horizontal)
-			}
-			var ringTarget float32
-			if !disabled && (thumb.Hovered() || thumb.FocusVisible() || style.activeRing && st.dragging == i) {
-				ringTarget = 1
-			}
-			if ring := sliderRingProgress(thumb, ringTarget, ringDuration); ring > 0 {
-				thumb.Shadow(0, 0, 0, style.ringWidth*ring, t.Ring.Alpha(style.ringAlpha*ring))
-			}
-		}
-		if len(values) > 1 && st.focused >= 0 && st.focused < len(values) {
-			thumbs[st.focused].ZIndex(1)
-		}
+		return i18n.NewNumberFormatter(locale, options)
 	})
-	trackColor := t.Muted
-	if style.trackAlpha > 0 {
-		trackColor = t.Input.Alpha(style.trackAlpha)
-	}
-	trackRadius := sliderCorner(style.trackRadius, t.Radius, style.trackSize)
+	slots := ui.NewMemoFunc(func() []int {
+		out := make([]int, len(state.Get().values))
+		for i := range out {
+			out[i] = i
+		}
+		return out
+	}, slices.Equal)
+	edge := func() mygostyle.Length { return mygostyle.Px(inset()) }
+	root.Children(func() {
+		travel := ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Top(0), mygostyle.Bottom(0))
+		if p.Vertical {
+			travel.Style(mygostyle.Top(edge), mygostyle.Bottom(edge))
+		} else {
+			travel.Style(mygostyle.Left(edge), mygostyle.Right(edge))
+		}
+		travel.Children(func() {
+			ui.For(slots, func(index int) int { return index }, func(i int) {
+				key := any(i)
+				if i < len(p.ThumbIDs) && p.ThumbIDs[i] != "" {
+					key = p.ThumbIDs[i]
+				}
+				thumb := ui.Box().Key(key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Cursor(mygostyle.CursorPointer),
+					mygostyle.When(func() bool { return front.Get() == i }, mygostyle.ZIndex(1)),
+					mygostyle.Dynamic(func() mygostyle.Attr {
+						look := appearance.Get()
+						return look.style.thumbAttributes(look.tokens, p.Vertical, dragIndex.Get() == i, pointerFocus.Get() != i, motion.ReducedIn(c))
+					}),
+				).Focusable().Role(ui.RoleSlider).Label(func() string { return sliderThumbLabel(p, i, len(state.Get().values)) }).
+					Disabled(disabled).DimDisabled(false).Invalid(invalid).FocusRing(false).Orientation(orientation).
+					DragAxis(axis).OnPointer(pointer).OnKey(func(k ui.KeyEvent) bool {
+					pointerFocus.Set(-1)
+					return keyboard(i, k)
+				}).
+					OnFocus(func(on bool) {
+						if on {
+							front.Set(i)
+						} else if pointerFocus.Peek() == i {
+							pointerFocus.Set(-1)
+						}
+					})
+				thumbs[i] = thumb
+				ui.OnCleanup(func() {
+					if thumbs[i] == thumb {
+						delete(thumbs, i)
+					}
+				})
+				value := func() float64 {
+					values := state.Get().values
+					if i >= len(values) {
+						return 0
+					}
+					return values[i]
+				}
+				offset := func() mygostyle.Length {
+					m := state.Get()
+					return mygostyle.Percent(100 * fractionAt(value(), m.domain))
+				}
+				if p.Vertical {
+					thumb.Style(mygostyle.Top(offset), mygostyle.Left(mygostyle.Percent(50)))
+				} else {
+					thumb.Style(mygostyle.Left(offset), mygostyle.Top(mygostyle.Percent(50)))
+				}
+				thumb.Value(func() string {
+					v := value()
+					if custom := valueFormat.Get().Text; custom != nil {
+						return custom(i, v)
+					}
+					if number := formatter.Get(); number != nil {
+						return number.Format(v)
+					}
+					return strconv.FormatFloat(v, 'f', -1, 64)
+				})
+				type accessRange struct{ low, high, value, step float64 }
+				ui.Watch(func() accessRange {
+					m := state.Get()
+					if i >= len(m.values) {
+						return accessRange{}
+					}
+					lo, hi := m.domain.reachableBounds(m.values, i)
+					return accessRange{lo, hi, m.values[i], keyStep(m.domain)}
+				}, func(bounds, _ accessRange) { thumb.Range(bounds.low, bounds.high, bounds.value).Step(bounds.step) })
+			})
+		})
+	})
+	layoutRTL := ui.NewMemo(rtl)
+	trackInset := ui.NewMemo(inset)
+	ui.Effect(func() { state.Get(); layoutRTL.Get(); trackInset.Get(); appearance.Get(); root.Repaint() })
 	root.Draw(func(pt *ui.Painter, r ui.Rect) {
-		st.width, st.height = r.W, r.H
+		model := state.Peek()
+		values, d, rtl := model.values, model.domain, layoutRTL.Peek()
+		inset := trackInset.Peek()
+		look := appearance.Peek()
+		t, style := look.tokens, look.style
+		trackColor := t.Muted
+		if style.trackAlpha > 0 {
+			trackColor = t.Input.Alpha(style.trackAlpha)
+		}
+		trackRadius := sliderCorner(style.trackRadius, t.Radius, style.trackSize)
 		f0, f1 := float32(0), float32(0)
 		if len(values) > 0 {
 			f1 = float32(d.fraction(values[len(values)-1]))
@@ -598,8 +673,8 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 		var track, fill ui.Rect
 		halfTrack := style.trackSize / 2
 		if p.Vertical {
-			travel := max(float32(0), r.H-2*thumbInset)
-			y0, y1 := r.Y+thumbInset+(1-f1)*travel, r.Y+thumbInset+(1-f0)*travel
+			travel := max(float32(0), r.H-2*inset)
+			y0, y1 := r.Y+inset+(1-f1)*travel, r.Y+inset+(1-f0)*travel
 			if len(values) == 1 {
 				y1 = r.Y + r.H
 			}
@@ -609,10 +684,8 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			if rtl {
 				f0, f1 = 1-f1, 1-f0
 			}
-			travel := max(float32(0), r.W-2*thumbInset)
-			x0, x1 := r.X+thumbInset+f0*travel, r.X+thumbInset+f1*travel
-			// A single-value fill starts at the track edge. A range fill
-			// runs between the thumb centers.
+			travel := max(float32(0), r.W-2*inset)
+			x0, x1 := r.X+inset+f0*travel, r.X+inset+f1*travel
 			if len(values) == 1 {
 				if rtl {
 					x1 = r.X + r.W
@@ -624,23 +697,19 @@ func slider(c *ui.Context, binding sliderBinding, p SliderProps) ui.Element {
 			fill = ui.Rect{X: x0, Y: track.Y, W: x1 - x0, H: track.H}
 		}
 		pt.Fill(track, trackColor, trackRadius)
-		pt.Clip(track, trackRadius, func() { pt.Fill(fill, t.Primary, 0) })
+		if len(values) > 0 {
+			pt.Clip(track, trackRadius, func() { pt.Fill(fill, t.Primary, 0) })
+		}
 	})
-	notifications := st.notifications
-	st.notifications = nil
-	for _, note := range notifications {
-		notify := p.OnValueChange
-		if note.committed {
-			notify = p.OnValueCommitted
-		}
-		if notify != nil {
-			notify(note.change.snapshot())
-		}
-	}
 	return root
 }
 
 func sliderThumbLabel(p SliderProps, i, count int) string {
+	if p.ThumbLabel != nil {
+		if label := p.ThumbLabel(i); label != "" {
+			return label
+		}
+	}
 	if i < len(p.ThumbLabels) && p.ThumbLabels[i] != "" {
 		return p.ThumbLabels[i]
 	}

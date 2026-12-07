@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -38,26 +39,24 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	p := &otpCompositionPreviewState{}
 	b := &sourcePopupBackend{}
 	h := desktop.NewHostWithBackend(b)
-	native, dark, visible := true, false, true
-	r := ui.NewTesterWith(func(c *ui.Context) {
-		tokens := theme.Preset("blue", dark)
-		theme.Scope(c, tokens).Fill().Padding(20).Gap(12).Background(tokens.Background).TextColor(tokens.Foreground).Children(func() {
-			h.BeginFrame()
-			defer h.EndFrame()
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, "Leave OTP examples").Clicked() {
-					visible = false
-				}
-				if ui.Button(c, "Show OTP examples").Clicked() {
-					visible = true
-				}
+	native, dark, visible := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)
+	p.nativeSource = native.Get
+	r := ui.NewTesterWith(func() {
+		tokens := func() *theme.Tokens { return theme.Preset("blue", dark.Get()) }
+		theme.ScopeFrom(tokens).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(12), style.Background(func() style.Color { return tokens().Background }), style.TextColor(func() style.Color { return tokens().Foreground })).Children(func() {
+
+			ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+				ui.Button("Leave OTP examples").OnClick(func() {
+					visible.Set(false)
+				})
+				ui.Button("Show OTP examples").OnClick(func() {
+					visible.Set(true)
+				})
 			})
-			if visible {
-				p.view(c, h, native)
-			}
+			ui.Show(visible.Get, func() { p.view(h, native.Peek()) })
 		})
-	}, 620, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	access := func(role ui.Role, name string) ui.AccessInfo {
+	}, 620, 900, ui.TesterOptions{ReduceMotion: true})
+	access := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		a, ok := r.AccessByRole(role, name)
 		if !ok {
@@ -65,10 +64,10 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 		}
 		return a
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		a := access(role, name)
-		r.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		r.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 		r.Frame()
 	}
 	choose := func(key string) {
@@ -86,7 +85,7 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 		if err := r.Click("Input OTP configuration"); err != nil {
 			t.Fatal(err)
 		}
-		if native {
+		if native.Get() {
 			if err := r.ChooseMenuItem(otpCompositionRecipes[index].Label); err != nil {
 				t.Fatal(err)
 			}
@@ -97,13 +96,14 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 				s.tester.Key(0, ui.KeyDown)
 			}
 			s.tester.Key(0, ui.KeyEnter)
+			r.Frame()
 			if !s.didClose {
 				t.Fatal("styled OTP selector failed to complete its actual action")
 			}
 		}
 		r.Frame()
-		if p.recipe != key || p.popupError != "" {
-			t.Fatalf("OTP source selection %q reached %q error=%s", key, p.recipe, p.popupError)
+		if p.recipe.Peek() != key || p.popupError != "" {
+			t.Fatalf("OTP source selection %q reached %q error=%s", key, p.recipe.Peek(), p.popupError)
 		}
 	}
 	replace := func(name, text string) {
@@ -113,7 +113,7 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 		r.Type(text)
 		r.Frame()
 	}
-	if p.recipe != "demo" || len(otpCompositionRecipes) != 18 || *p.drafts["demo"] != "123456" || access(ui.RoleTextField, "One-time code").Bounds.W != 216 {
+	if p.recipe.Peek() != "demo" || len(otpCompositionRecipes) != 18 || p.drafts["demo"].Peek() != "123456" || access(ui.RoleTextField, "One-time code").Bounds.W != 216 {
 		t.Fatal("docs populated default or single six-slot geometry was lost")
 	}
 	count := 0
@@ -128,17 +128,17 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	click(ui.RoleTextField, "One-time code")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Frame()
-	if p.selections["demo"] != [2]int{0, 6} {
+	if editor := r.TextInputState(); editor.Start != 0 || editor.End != 6 {
 		t.Fatal("the actual native code failed to select all six slots")
 	}
 	r.Type("aB9")
 	r.SetClipboard("345")
 	r.Key(ui.Cmd, ui.KeyV)
-	if *p.drafts["demo"] != "aB9345" || p.changes["demo"] == 0 {
+	if p.drafts["demo"].Peek() != "aB9345" || p.changes["demo"] == 0 {
 		t.Fatal("unrestricted source default did not retain native replacement/paste")
 	}
 	r.Key(ui.Cmd, ui.KeyZ)
-	if *p.drafts["demo"] != "aB9" {
+	if p.drafts["demo"].Peek() != "aB9" {
 		t.Fatal("native paste undo did not restore the preceding source draft")
 	}
 	for _, recipe := range otpCompositionRecipes {
@@ -147,26 +147,26 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	choose("pattern")
 	click(ui.RoleTextField, "Digits Only")
 	r.Type("a")
-	if *p.draft() != "" {
+	if p.draft().Peek() != "" {
 		t.Fatal("digits pattern accepted a non-digit")
 	}
 	r.Type("123456")
-	if *p.draft() != "123456" {
+	if p.draft().Peek() != "123456" {
 		t.Fatal("the original anchored digit pattern rejected valid native input")
 	}
 	choose("alphanumeric")
 	replace("One-time code", "aB3")
 	r.Type("界")
-	if *p.draft() != "aB3" {
+	if p.draft().Peek() != "aB3" {
 		t.Fatal("the source ASCII alphanumeric pattern was widened to Unicode letters")
 	}
 	r.Type("9")
-	if *p.draft() != "aB39" {
+	if p.draft().Peek() != "aB39" {
 		t.Fatal("the original ASCII alphanumeric pattern lost accepted native text")
 	}
 	choose("four")
 	replace("One-time code", "56789")
-	if *p.draft() != "5678" || access(ui.RoleTextField, "One-time code").Bounds.W != 144 {
+	if p.draft().Peek() != "5678" || access(ui.RoleTextField, "One-time code").Bounds.W != 144 {
 		t.Fatal("source four-digit limit or single group changed")
 	}
 	choose("disabled")
@@ -174,7 +174,7 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("source disabled state did not reach the native editor")
 	}
 	replace("One-time code", "999999")
-	if *p.draft() != "123456" || p.changes["disabled"] != 0 {
+	if p.draft().Peek() != "123456" || p.changes["disabled"] != 0 {
 		t.Fatal("source disabled native editor accepted text")
 	}
 	choose("controlled")
@@ -192,14 +192,14 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	otpCompositionSnapshot(t, r, "otp-controlled-light")
 	choose("create-invalid")
 	invalid := access(ui.RoleTextField, "Invalid State")
-	if !invalid.Invalid || !strings.Contains(invalid.Description, "Example showing the invalid error state.") || !strings.Contains(strings.Join(invalid.ErrorMessage, " "), "Invalid code. Please try again.") || *p.draft() != "000000" || invalid.Bounds.W != 280 {
+	if !invalid.Invalid || !strings.Contains(invalid.Description, "Example showing the invalid error state.") || !strings.Contains(strings.Join(invalid.ErrorMessage, " "), "Invalid code. Please try again.") || p.draft().Peek() != "000000" || invalid.Bounds.W != 280 {
 		t.Fatalf("Create invalid defaults/three pairs/Field associations lost: %+v", invalid)
 	}
 	replace("Invalid State", "123456")
-	if *p.draft() != "123456" {
+	if p.draft().Peek() != "123456" {
 		t.Fatal("invalid source incorrectly disabled its native editor")
 	}
-	dark = true
+	dark.Set(true)
 	r.Frame()
 	otpCompositionSnapshot(t, r, "otp-invalid-dark")
 	choose("form")
@@ -213,11 +213,11 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal("source form invented an Enter handler")
 	}
 	click(ui.RoleButton, "Verify")
-	if p.submitted["form"] != "AB1234" || p.actions["Verify"] != 1 || *p.draft() != "AB1234" {
+	if p.submitted["form"] != "AB1234" || p.actions["Verify"] != 1 || p.draft().Peek() != "AB1234" {
 		t.Fatal("actual Verify action lost the local source draft snapshot")
 	}
 	click(ui.RoleButton, "Resend Code")
-	if p.actions["Resend Code"] != 1 || *p.draft() != "AB1234" {
+	if p.actions["Resend Code"] != 1 || p.draft().Peek() != "AB1234" {
 		t.Fatal("actual Resend action repeated or reset the source editor")
 	}
 	click(ui.RoleLink, "Contact support")
@@ -227,25 +227,25 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	}
 	choose("create-form")
 	form = access(ui.RoleTextField, "Verification code")
-	if form.Bounds.W != 320 || form.Bounds.H != 64 || *p.draft() != "" {
+	if form.Bounds.W != 320 || form.Bounds.H != 64 || p.draft().Peek() != "" {
 		t.Fatal("Create Vega form did not keep48x64 slots and separate empty draft")
 	}
 	replace("Verification code", "765432")
 	otpCompositionSnapshot(t, r, "otp-create-form-dark")
-	r.SetSize(360, 900)
+	r.Resize(360, 900)
 	viewport := access(ui.RoleRegion, "Verification code slots")
-	r.Scroll(viewport.Bounds.X+viewport.Bounds.W/2, viewport.Bounds.Y+viewport.Bounds.H/2, 400, 0)
+	r.Scroll(ui.Point{X: viewport.Bounds.X + viewport.Bounds.W/2, Y: viewport.Bounds.Y + viewport.Bounds.H/2}, 400, 0)
 	r.Frame()
 	form = access(ui.RoleTextField, "Verification code")
 	if form.Offscreen || form.Bounds.W <= 0 || form.Bounds.X < viewport.Bounds.X || form.Bounds.X+form.Bounds.W > viewport.Bounds.X+viewport.Bounds.W+1 {
 		t.Fatal("the narrow form did not expose the actual last native slot through horizontal scrolling")
 	}
-	r.ClickAt(form.Bounds.X+form.Bounds.W-24, form.Bounds.Y+form.Bounds.H/2)
+	r.ClickAt(ui.Point{X: form.Bounds.X + form.Bounds.W - 24, Y: form.Bounds.Y + form.Bounds.H/2})
 	r.Type("9")
-	if *p.draft() != "765439" {
+	if p.draft().Peek() != "765439" {
 		t.Fatal("the revealed final form slot was not reachable for actual native replacement")
 	}
-	r.SetSize(620, 900)
+	r.Resize(620, 900)
 	choose("rtl")
 	if err := r.Click("Input OTP language"); err != nil {
 		t.Fatal(err)
@@ -254,9 +254,9 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	r.SetSize(360, 900)
+	r.Resize(360, 900)
 	rtl := access(ui.RoleTextField, "קוד אימות")
-	if rtl.Bounds.X < 20 || rtl.Bounds.X+rtl.Bounds.W > 340 || *p.draft() != "123456" {
+	if rtl.Bounds.X < 20 || rtl.Bounds.X+rtl.Bounds.W > 340 || p.draft().Peek() != "123456" {
 		t.Fatal("translated RTL native editor overflowed its narrow parent or lost the source default")
 	}
 	replace("קוד אימות", "654321")
@@ -273,11 +273,11 @@ func TestOTPCompositionsSourceWorkflow(t *testing.T) {
 	if access(ui.RoleTextField, "קוד אימות").Value != "654321" {
 		t.Fatal("page return lost the independent translated native draft")
 	}
-	r.SetSize(620, 900)
-	native = false
+	r.Resize(620, 900)
+	native.Set(false)
 	r.Frame()
 	choose("demo")
-	if *p.draft() != "aB9" || p.submitted["form"] != "AB1234" || p.changes["disabled"] != 0 {
+	if p.draft().Peek() != "aB9" || p.submitted["form"] != "AB1234" || p.changes["disabled"] != 0 {
 		t.Fatal("source/style/page transitions mixed independent application drafts")
 	}
 }

@@ -19,7 +19,7 @@ func TestCreatorMenubarCompositionSearchCommandAndPageReturn(t *testing.T) {
 		r.Type(query)
 		r.Key(0, ui.KeyEnter)
 		r.Frame()
-		if s.Page != page || s.Command {
+		if s.Page != page || signalField(&s.Command).Peek() {
 			t.Fatalf("component search %q reached %q instead of %q", query, s.Page, page)
 		}
 	}
@@ -28,7 +28,7 @@ func TestCreatorMenubarCompositionSearchCommandAndPageReturn(t *testing.T) {
 		t.Fatal("source Menubar displaced the existing Navigation examples")
 	}
 	file := revealCompositionControl(t, r, "Navigation", "Menubar compositions", ui.RoleMenuButton, "File").Bounds
-	r.ClickAt(file.X+file.W/2, file.Y+file.H/2)
+	r.ClickAt(ui.Point{X: file.X + file.W/2, Y: file.Y + file.H/2})
 	if err := r.ChooseMenuItem("New Tab"); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestCreatorMenubarCompositionSearchCommandAndPageReturn(t *testing.T) {
 	}
 	navigate("DropdownMenu", "overlays")
 	navigate("Menubar", "navigation")
-	if s.menubarCompositions.recipe != "demo" || s.menubarCompositions.commandCount != 1 || s.menubarCompositions.lastAction != "New Tab" || s.pendingMenuAction != "" {
+	if signalField(&s.menubarCompositions.recipe).Peek() != "demo" || s.menubarCompositions.commandCount != 1 || s.menubarCompositions.lastAction != "New Tab" || s.pendingMenuAction != "" {
 		t.Fatal("Menubar page return lost source state or changed the existing project menu")
 	}
 	revealCompositionControl(t, r, "Navigation", "Menubar compositions", ui.RoleMenuButton, "File")

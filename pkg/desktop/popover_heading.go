@@ -1,6 +1,9 @@
 package desktop
 
 import (
+	"sync"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -8,56 +11,75 @@ import (
 	"golang.org/x/text/language"
 )
 
-type popoverHeadingKey struct{}
-type popoverHeading struct{ title, description ui.Element }
+var popoverHeadings sync.Map // map[*ui.Context]*popoverHeading
+type popoverHeading struct{ title, description string }
 
-func buildPopoverContent(c *ui.Context, panel ui.Element, nameFromTitle bool, content func(*ui.Context)) {
-	scope := ui.Local(c.Root(), popoverHeadingKey{}, func() *popoverHeading { return nil })
-	previous := *scope
-	heading := popoverHeading{}
-	*scope = &heading
-	defer func() { *scope = previous }()
-	content(c)
-	if nameFromTitle && heading.title.Valid() {
-		panel.LabelledBy(heading.title)
+func buildPopoverContent(panel ui.Element, nameFromTitle bool, content func()) {
+	c := ui.Current()
+	heading := &popoverHeading{}
+	previous, nested := popoverHeadings.Swap(c, heading)
+	defer func() {
+		if nested {
+			popoverHeadings.Store(c, previous)
+		} else {
+			popoverHeadings.Delete(c)
+		}
+	}()
+	description := ui.NewSignal("")
+	panel.Description(description)
+	content()
+	if nameFromTitle && heading.title != "" {
+		panel.Label(heading.title)
 	}
-	if heading.description.Valid() {
-		panel.DescribedBy(heading.description)
-	}
+	description.Set(heading.description)
 }
 
 // PopoverHeader groups the title and description with the current style's gap.
-func PopoverHeader(c *ui.Context) ui.Element {
-	style := popupstyle.Of(theme.TokensOf(c), popupstyle.Popover)
-	return ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(style.HeaderGap)
+func PopoverHeader() ui.Element {
+	tokens := theme.TokensReader()
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(func() float32 {
+		return popupstyle.Of(tokens(), popupstyle.Popover).HeaderGap
+	}))
 }
 
 // PopoverTitle builds a style-aware heading and names the styled Popover
 // when it has no explicit Label.
-func PopoverTitle(c *ui.Context, title string) ui.Element {
-	style := popupstyle.Of(theme.TokensOf(c), popupstyle.Popover)
-	visible := title
-	if style.TitleUppercase {
-		visible = cases.Upper(language.Make(c.Locale())).String(title)
+func PopoverTitle(title string) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	visible := func() string {
+		if popupstyle.Of(tokens(), popupstyle.Popover).TitleUppercase {
+			return cases.Upper(language.Make(c.Locale())).String(title)
+		}
+		return title
 	}
-	element := theme.StyleHeading(c, ui.Text(c, visible).Label(title).
-		FontSize(theme.ControlFontSize(c, style.TitleFont, 0)).LineHeight(style.TitleLine).
-		FontWeight(style.TitleWeight).Role(ui.RoleHeading).Level(2))
-	if heading := *ui.Local(c.Root(), popoverHeadingKey{}, func() *popoverHeading { return nil }); heading != nil && !heading.title.Valid() {
-		heading.title = element
+	element := theme.StyleHeading(ui.Text(visible).Label(title).Style(s.Dynamic(func() s.Attr {
+		look := popupstyle.Of(tokens(), popupstyle.Popover)
+		return s.Of(s.FontSize(theme.ControlFontSizeIn(c, look.TitleFont, 0)), s.LineHeight(look.TitleLine), s.FontWeight(s.Weight(look.TitleWeight)))
+	})).Role(ui.RoleHeading).Level(2))
+	if value, ok := popoverHeadings.Load(c); ok {
+		heading := value.(*popoverHeading)
+		if heading.title == "" {
+			heading.title = title
+		}
 	}
 	return element
 }
 
 // PopoverDescription builds the muted description under a Popover title.
-func PopoverDescription(c *ui.Context, description string) ui.Element {
-	tokens := theme.TokensOf(c)
-	style := popupstyle.Of(tokens, popupstyle.Popover)
-	element := ui.Text(c, description).TextColor(tokens.MutedForeground).
-		FontSize(theme.ControlFontSize(c, style.Font, 0)).LineHeight(style.DescriptionLine).
-		Margin(style.DescriptionTop, 0, 0, 0)
-	if heading := *ui.Local(c.Root(), popoverHeadingKey{}, func() *popoverHeading { return nil }); heading != nil && !heading.description.Valid() {
-		heading.description = element
+func PopoverDescription(description string) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	element := ui.Text(description).Style(s.Dynamic(func() s.Attr {
+		current := tokens()
+		look := popupstyle.Of(current, popupstyle.Popover)
+		return s.Of(s.TextColor(current.MutedForeground), s.FontSize(theme.ControlFontSizeIn(c, look.Font, 0)), s.LineHeight(look.DescriptionLine), s.Margin(look.DescriptionTop, 0, 0, 0))
+	}))
+	if value, ok := popoverHeadings.Load(c); ok {
+		heading := value.(*popoverHeading)
+		if heading.description == "" {
+			heading.description = description
+		}
 	}
 	return element
 }

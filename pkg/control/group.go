@@ -1,6 +1,9 @@
 package control
 
 import (
+	"sync"
+
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 	"golang.org/x/text/cases"
@@ -14,9 +17,12 @@ type ButtonGroupProps struct {
 	Gap float32
 }
 type groupItem struct {
-	element                   ui.Element
-	kind                      groupItemKind
-	outline, focused, invalid bool
+	element       ui.Element
+	kind          groupItemKind
+	invalid       bool
+	outlineSource func() bool
+	invalidSource func() bool
+	focused       func() bool
 }
 
 type groupItemKind uint8
@@ -38,10 +44,14 @@ type groupBuild struct {
 }
 type groupStack struct{ active []*groupBuild }
 
-// groupScope is owned by this window's root, never by package-global state.
-// The stack is present only while synchronous Children callbacks are building.
-func groupScope(c *ui.Context) *groupStack {
-	return ui.Local(c.Root(), "shadcn.control.button-groups", func() groupStack { return groupStack{} })
+var buttonGroups sync.Map // map[*ui.Context]*groupStack
+
+// groupScope reads the stack while a group's children are being built.
+func groupScope() *groupStack {
+	if stack, ok := buttonGroups.Load(ui.Current()); ok {
+		return stack.(*groupStack)
+	}
+	return &groupStack{}
 }
 
 func (s *groupStack) current() *groupBuild {
@@ -54,19 +64,24 @@ func (s *groupStack) current() *groupBuild {
 // ButtonGroup joins its buttons and fields into one shape, preserving native
 // focus and activation. Nested groups are separated with an 8-DIP gap. Use
 // ButtonGroupItem to join a custom native child to the same shape.
-func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.Element {
+func ButtonGroup(content func(), props ...ButtonGroupProps) ui.Element {
+	c := ui.Current()
 	p := ButtonGroupProps{}
 	if len(props) > 0 {
 		p = props[0]
 	}
-	root := ui.Row(c).AlignItems(ui.Stretch).Gap(max(0, p.Gap)).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled)
+	root := ui.Row().Style(mygostyle.Align(mygostyle.Stretch), mygostyle.Gap(max(0, p.Gap))).Role(ui.RoleGroup).Label(p.Label).Disabled(p.Disabled)
 	orientation := ui.Horizontal
 	if p.Vertical {
-		root.Column()
+		root.Style(mygostyle.Direction(mygostyle.Vertical))
 		orientation = ui.Vertical
 	}
 	root.FocusGroup(orientation).Orientation(orientation)
-	stack := groupScope(c)
+	value, nestedScope := buttonGroups.LoadOrStore(c, &groupStack{})
+	stack := value.(*groupStack)
+	if !nestedScope {
+		defer buttonGroups.Delete(c)
+	}
 	if parent := stack.current(); parent != nil {
 		parent.items = append(parent.items, groupItem{element: root, kind: groupNested})
 	}
@@ -74,87 +89,103 @@ func ButtonGroup(c *ui.Context, content func(), props ...ButtonGroupProps) ui.El
 	stack.active = append(stack.active, current)
 	defer func() { last := len(stack.active) - 1; stack.active[last] = nil; stack.active = stack.active[:last] }()
 	root.Children(content)
-	nested, outline := false, false
+	nested := false
 	for _, item := range current.items {
 		nested = nested || item.kind == groupNested
-		outline = outline || item.outline
 	}
-	tokens := theme.TokensOf(c)
+	outline := func() bool {
+		for _, item := range current.items {
+			if item.outlineSource != nil && item.outlineSource() {
+				return true
+			}
+		}
+		return false
+	}
+	tokens := theme.TokensReader()
 	for _, item := range current.items {
 		styleGroupItem(item, tokens, outline)
 	}
 	if p.Gap > 0 || nested {
 		if p.Gap == 0 {
-			root.Gap(8)
+			root.Style(mygostyle.Gap(8))
 		}
 		return root
 	}
-	radius := tokens.Radius * buttonStyleProfiles[tokens.EffectiveButtonStyle()].groupRadius
 	for i, item := range current.items {
 		e := item.element
 		if item.kind == groupSeparator {
 			continue
 		}
-		r := [4]float32{}
+		first, last := i == 0, i == len(current.items)-1
 		if p.Vertical {
-			if i == 0 {
-				r[0], r[1] = radius, radius
-			}
-			if i == len(current.items)-1 {
-				r[2], r[3] = radius, radius
-			}
 			if i > 0 && current.items[i-1].kind != groupSeparator {
-				e.Margin(-1, 0, 0, 0)
+				e.Style(mygostyle.Margin(-1, 0, 0, 0))
 			}
 		} else {
-			first, last := i == 0, i == len(current.items)-1
-			if c.Direction() == ui.RightToLeft {
-				first, last = last, first
-			}
-			if first {
-				r[0], r[3] = radius, radius
-			}
-			if last {
-				r[1], r[2] = radius, radius
-			}
 			if i > 0 && current.items[i-1].kind != groupSeparator {
-				e.MarginStart(-1)
+				e.Style(mygostyle.MarginStart(-1))
 			}
 		}
-		e.Radius(r[0], r[1], r[2], r[3])
-		if e.FocusWithin() {
-			e.ZIndex(1)
-		}
+		e.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			radius := t.Radius * buttonStyleProfiles[t.EffectiveButtonStyle()].groupRadius
+			r := [4]float32{}
+			if p.Vertical {
+				if first {
+					r[0], r[1] = radius, radius
+				}
+				if last {
+					r[2], r[3] = radius, radius
+				}
+			} else {
+				left, right := first, last
+				if c.Direction() == ui.RightToLeft {
+					left, right = right, left
+				}
+				if left {
+					r[0], r[3] = radius, radius
+				}
+				if right {
+					r[1], r[2] = radius, radius
+				}
+			}
+			return mygostyle.Radius(r[0], r[1], r[2], r[3])
+		}), mygostyle.When(e.FocusWithin, mygostyle.ZIndex(1)))
 	}
 	return root
 }
 
 // ButtonGroupItem registers a custom group child. Buttons register themselves.
 // A repeated registration of the same element is harmless.
-func ButtonGroupItem(c *ui.Context, e ui.Element) ui.Element {
-	return registerButtonGroupItem(c, e, groupItem{})
+func ButtonGroupItem(e ui.Element) ui.Element {
+	return registerButtonGroupItem(e, groupItem{})
 }
 
 // ButtonGroupSelectItem joins a styled native Select trigger, including the
 // outline shared by a Select and its adjacent buttons in some presets.
-func ButtonGroupSelectItem(c *ui.Context, e ui.Element, invalid bool) ui.Element {
-	return registerButtonGroupItem(c, e, groupItem{kind: groupSelect, focused: e.FocusVisible(), invalid: invalid})
+func ButtonGroupSelectItem(e ui.Element, invalid bool) ui.Element {
+	return registerButtonGroupItem(e, groupItem{kind: groupSelect, focused: e.FocusVisible, invalid: invalid})
 }
 
-func registerButtonGroupItem(c *ui.Context, e ui.Element, item groupItem) ui.Element {
-	g := groupScope(c).current()
+func registerButtonGroupItem(e ui.Element, item groupItem) ui.Element {
+	g := groupScope().current()
 	if g == nil {
 		return e
 	}
 	if item.kind == groupInput && !g.props.Vertical {
-		e.Grow(1)
+		e.Style(mygostyle.Grow(1))
 	}
 	for i, existing := range g.items {
 		if existing.element == e {
 			if item.kind == groupPlain {
-				g.items[i].outline = existing.outline || item.outline
+				if item.outlineSource != nil {
+					g.items[i].outlineSource = item.outlineSource
+				}
 			} else {
-				item.element, item.outline = e, existing.outline || item.outline
+				item.element = e
+				if item.outlineSource == nil {
+					item.outlineSource = existing.outlineSource
+				}
 				g.items[i] = item
 			}
 			return e
@@ -165,45 +196,52 @@ func registerButtonGroupItem(c *ui.Context, e ui.Element, item groupItem) ui.Ele
 	return e
 }
 
-func styleGroupItem(item groupItem, tokens *theme.Tokens, outline bool) {
-	style, e := tokens.Style.Normalized(), item.element
-	if item.kind == groupCaption && outline && tokens.EffectiveButtonStyle() == theme.ButtonSera {
-		e.Padding(0, 10).Border(1, tokens.Border)
-	}
-	if style == theme.StyleSera {
-		switch item.kind {
-		case groupInput:
-			e.PaddingX(16)
-		case groupSelect, groupComboboxTrigger, groupInputBox:
-			if outline {
-				e.PaddingX(10)
-			}
-		}
-	}
-	if !outline || (style != theme.StyleLuma && style != theme.StyleRhea && style != theme.StyleSera) {
+func styleGroupItem(item groupItem, tokens func() *theme.Tokens, hasOutline func() bool) {
+	switch item.kind {
+	case groupPlain, groupNested, groupSeparator:
 		return
 	}
-	switch item.kind {
-	case groupInput, groupInputBox, groupSelect:
-		e.BorderWidth(1)
-		if item.invalid {
-			return
+	item.element.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		t := tokens()
+		style, outline := t.Style.Normalized(), hasOutline()
+		var attrs []mygostyle.Attr
+		if item.kind == groupCaption && outline && t.EffectiveButtonStyle() == theme.ButtonSera {
+			attrs = append(attrs, mygostyle.Padding(0, 10), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border))
 		}
-		border := tokens.Border
-		if item.focused {
-			border = tokens.Ring
+		if style == theme.StyleSera {
+			switch item.kind {
+			case groupInput:
+				attrs = append(attrs, mygostyle.Padding(0, 16, 0, 16))
+			case groupSelect, groupComboboxTrigger, groupInputBox:
+				if outline {
+					attrs = append(attrs, mygostyle.Padding(0, 10))
+				}
+			}
 		}
-		e.BorderColor(border)
-	}
+		if outline && (style == theme.StyleLuma || style == theme.StyleRhea || style == theme.StyleSera) {
+			switch item.kind {
+			case groupInput, groupInputBox, groupSelect:
+				border := t.Border
+				if item.invalid || item.invalidSource != nil && item.invalidSource() {
+					border = t.Destructive
+				} else if item.focused != nil && item.focused() {
+					border = t.Ring
+				}
+				attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(border))
+			}
+		}
+		return mygostyle.Of(attrs...)
+	}))
 }
 
-func ButtonGroupSeparator(c *ui.Context) ui.Element {
-	g := groupScope(c).current()
-	e := ui.Box(c).Background(theme.TokensOf(c).Input).Shrink(0).AlignSelf(ui.Stretch).AccessHidden(true)
+func ButtonGroupSeparator() ui.Element {
+	g := groupScope().current()
+	tokens := theme.TokensReader()
+	e := ui.Box().Style(mygostyle.Background(func() mygostyle.Color { return tokens().Input }), mygostyle.NoShrink(true), mygostyle.AlignSelf(mygostyle.Stretch)).AccessHidden(true)
 	if g != nil && g.props.Vertical {
-		e.Height(1).Margin(0, 1)
+		e.Style(mygostyle.Height(1), mygostyle.Margin(0, 1))
 	} else {
-		e.Width(1).Margin(1, 0)
+		e.Style(mygostyle.Width(1), mygostyle.Margin(1, 0))
 	}
 	if g != nil {
 		g.items = append(g.items, groupItem{element: e, kind: groupSeparator})
@@ -212,8 +250,8 @@ func ButtonGroupSeparator(c *ui.Context) ui.Element {
 }
 
 // ButtonGroupText adds a styled text segment such as a label or a unit.
-func ButtonGroupText(c *ui.Context, text string) ui.Element {
-	return ButtonGroupTextWith(c, ButtonGroupTextProps{Text: text})
+func ButtonGroupText(text string) ui.Element {
+	return ButtonGroupTextWith(ButtonGroupTextProps{Text: text})
 }
 
 type ButtonGroupTextProps struct {
@@ -223,36 +261,52 @@ type ButtonGroupTextProps struct {
 
 // ButtonGroupTextWith adds a text or icon-and-text segment to a joined group.
 // Label names the segment for accessibility and relations such as LabelledBy.
-func ButtonGroupTextWith(c *ui.Context, p ButtonGroupTextProps) ui.Element {
-	t := theme.TokensOf(c)
-	style := t.EffectiveButtonStyle()
-	profile := buttonStyleProfiles[style]
-	font, line := profile.sizes[DefaultSize].font, profile.sizes[DefaultSize].lineHeight
-	weight, iconSize := 500, float32(16)
-	text, label := p.Text, p.Label
-	e := ui.Row(c).Shrink(0).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(t.Radius*profile.groupRadius).
-		Border(1, t.Border).Background(t.Muted).TextColor(t.Foreground)
-	if style == theme.ButtonVega {
-		e.Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(.05))
+func ButtonGroupTextWith(p ButtonGroupTextProps) ui.Element {
+	c := ui.Current()
+	tokens := theme.TokensReader()
+	fontScale := theme.ControlFontSize(1, 0)
+	label := p.Label
+	if label == "" {
+		label = p.Text
 	}
-	if style == theme.ButtonSera {
-		text = cases.Upper(language.Make(c.Locale())).String(text)
-		if label == "" {
-			label = p.Text
-		}
-		weight, iconSize = 600, 14
-		e.Padding(1, 11, 0, 11).BorderWidth(0, 0, 1, 0).BorderColor(t.Input).Background(ui.Transparent)
-	}
-	if label != "" {
-		e.Role(ui.RoleText).Label(label)
-	}
-	e.FontSize(theme.ControlFontSize(c, font, 0)).LineHeight(line).FontWeight(weight).Children(func() {
+	e := ui.Row().Role(ui.RoleText).Label(label).Style(mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			selected := t.EffectiveButtonStyle()
+			profile := buttonStyleProfiles[selected]
+			size := profile.sizes[DefaultSize]
+			look := mygostyle.Of(mygostyle.Radius(t.Radius*profile.groupRadius), mygostyle.TextColor(t.Foreground),
+				mygostyle.FontSize(size.font*fontScale), mygostyle.LineHeight(size.lineHeight))
+			if selected == theme.ButtonSera {
+				return mygostyle.Of(look, mygostyle.FontWeight(600), mygostyle.Padding(1, 11, 0, 11),
+					mygostyle.BorderColor(t.Input), mygostyle.Background(mygostyle.Transparent), mygostyle.BorderWidth(0, 0, 1, 0))
+			}
+			look = mygostyle.Of(look, mygostyle.FontWeight(500), mygostyle.Padding(0, 10),
+				mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Background(t.Muted))
+			if selected == theme.ButtonVega {
+				look = mygostyle.Of(look, mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGB(0, 0, 0).Alpha(.05)}))
+			}
+			return look
+		}))
+	e.Children(func() {
+		isSera := func() bool { return tokens().EffectiveButtonStyle() == theme.ButtonSera }
 		if p.Icon != nil {
-			ui.Icon(c, p.Icon).Size(iconSize, iconSize).IgnoreInput(true).AccessHidden(true)
+			size := func() float32 {
+				if isSera() {
+					return 14
+				}
+				return 16
+			}
+			ui.Icon(p.Icon).Style(mygostyle.Width(size), mygostyle.Height(size)).IgnoreInput(true).AccessHidden(true)
 		}
-		if text != "" {
-			ui.Text(c, text).SingleLine().AccessHidden(label != "")
+		if p.Text != "" {
+			ui.Text(func() string {
+				if isSera() {
+					return cases.Upper(language.Make(c.Locale())).String(p.Text)
+				}
+				return p.Text
+			}).Style(mygostyle.SingleLine(true)).AccessHidden(true)
 		}
 	})
-	return registerButtonGroupItem(c, e, groupItem{kind: groupCaption})
+	return registerButtonGroupItem(e, groupItem{kind: groupCaption})
 }

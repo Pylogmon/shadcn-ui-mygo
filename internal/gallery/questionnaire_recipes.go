@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
@@ -17,14 +18,15 @@ import (
 // workspace questionnaire. No build Context, Parts or Element is retained.
 type questionnaireRecipesState struct {
 	ready                           bool
-	recipe                          string
+	recipe                          *ui.Signal[string]
 	conditional, resume, validation questionnaireRecipeDraft
 }
 type questionnaireRecipeDraft struct {
 	state   conversation.QuestionnaireState
-	item    string
+	item    *ui.Signal[string]
 	result  map[string]conversation.Answer
-	message string
+	message *ui.Signal[string]
+	cloud   *ui.Signal[bool]
 }
 
 func (p *questionnaireRecipesState) initialize() {
@@ -32,36 +34,37 @@ func (p *questionnaireRecipesState) initialize() {
 		return
 	}
 	p.ready = true
-	p.recipe = "conditional"
-	p.conditional.item = "runtime"
-	p.resume.item = "verification"
-	p.validation.item = "detail"
+	signalField(&p.recipe).Set("conditional")
+	signalField(&p.conditional.item).Set("runtime")
+	signalField(&p.resume.item).Set("verification")
+	signalField(&p.validation.item).Set("detail")
 }
-func (p *questionnaireRecipesState) view(c *ui.Context) {
+func (p *questionnaireRecipesState) view() {
 	p.initialize()
-	display.Card(c, func() {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(20).Children(func() {
-			display.Typography(c, tr(c, "Questionnaire workflows"), display.H3)
-			ui.Text(c, tr(c, "Try a conditional plan, restore a saved migration, or validate a response policy.")).TextColor(theme.TokensOf(c).MutedForeground)
-			control.Select(c, &p.recipe, control.SelectProps{Label: tr(c, "Questionnaire configuration"), Options: localizedOptions(c, []control.Option{{Value: "conditional", Label: "Conditional execution plan"}, {Value: "resume", Label: "Resume saved migration"}, {Value: "validation", Label: "Validate response policy"}})}).MaxWidth(360)
-			ui.Column(c.Key("questionnaire-recipe-" + p.recipe)).FillWidth().MaxWidth(448).MinWidth(0).Children(func() {
-				switch p.recipe {
-				case "resume":
-					p.resume.render(c, "resume", resumeRecipeQuestions())
-				case "validation":
-					p.validation.render(c, "validation", validationRecipeQuestions())
-				default:
-					p.conditional.render(c, "conditional", conditionalRecipeQuestions(p.conditional.state.Answers))
-				}
+	display.Card(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
+			display.Typography(tr("Questionnaire workflows"), display.H3)
+			ui.Text(tr("Try a conditional plan, restore a saved migration, or validate a response policy.")).Style(s.TextColor(theme.TokensOf().MutedForeground))
+			control.Select(signalField(&p.recipe), control.SelectProps{Label: tr("Questionnaire configuration"), Options: localizedOptions([]control.Option{{Value: "conditional", Label: "Conditional execution plan"}, {Value: "resume", Label: "Resume saved migration"}, {Value: "validation", Label: "Validate response policy"}})}).Style(s.MaxWidth(360))
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(448), s.MinWidth(0)).Children(func() {
+				ui.DynamicOn(p.recipe.Get, func(recipe string) {
+					switch recipe {
+					case "resume":
+						p.resume.render("resume", resumeRecipeQuestions())
+					case "validation":
+						p.validation.render("validation", validationRecipeQuestions())
+					default:
+						p.conditional.render("conditional", conditionalRecipeQuestions(signalField(&p.conditional.cloud)))
+					}
+				})
 			})
 		})
-	}).Role(ui.RoleGroup).Label(tr(c, "Questionnaire workflow examples"))
+	}).Role(ui.RoleGroup).Label(tr("Questionnaire workflow examples"))
 }
-func conditionalRecipeQuestions(answers map[string]conversation.Answer) []conversation.Question {
-	cloud := slices.Contains(answers["runtime"].Values, "cloud")
+func conditionalRecipeQuestions(cloud *ui.Signal[bool]) []conversation.Question {
 	return []conversation.Question{
 		{ID: "runtime", Title: "Where should the agent run?", Description: "Cloud runs add an environment question to this flow.", Required: true, DefaultAnswer: conversation.Answer{Values: []string{"local"}}, Choices: []control.Option{{Value: "local", Label: "Local workspace"}, {Value: "cloud", Label: "Cloud workspace"}}},
-		{ID: "environment", Title: "Which cloud environment should it use?", Disabled: !cloud, Required: true, Choices: []control.Option{{Value: "preview", Label: "Preview"}, {Value: "staging", Label: "Staging"}, {Value: "isolated", Label: "Isolated sandbox"}}},
+		{ID: "environment", Title: "Which cloud environment should it use?", DisabledSource: func() bool { return !cloud.Get() }, Required: true, Choices: []control.Option{{Value: "preview", Label: "Preview"}, {Value: "staging", Label: "Staging"}, {Value: "isolated", Label: "Isolated sandbox"}}},
 		{ID: "approval", Title: "When should the agent request approval?", Required: true, Choices: []control.Option{{Value: "writes", Label: "Before writing files"}, {Value: "commands", Label: "Before running commands"}, {Value: "sensitive", Label: "Only for sensitive actions"}}},
 	}
 }
@@ -78,8 +81,9 @@ func validationRecipeQuestions() []conversation.Question {
 		{ID: "audience", Title: "Who will read the answer?", Description: "Public answers require complete context.", Required: true, Choices: []control.Option{{Value: "team", Label: "My team"}, {Value: "public", Label: "Public audience"}}},
 	}
 }
-func (m *questionnaireRecipeDraft) render(c *ui.Context, recipe string, questions []conversation.Question) {
-	questions = localizedQuestions(c, questions)
+func (m *questionnaireRecipeDraft) render(recipe string, questions []conversation.Question) {
+	message := signalField(&m.message)
+	questions = localizedQuestions(questions)
 	initial, progress, submit := "runtime", "Execution plan progress", "Save execution plan"
 	switch recipe {
 	case "resume":
@@ -88,33 +92,35 @@ func (m *questionnaireRecipeDraft) render(c *ui.Context, recipe string, question
 		initial, progress, submit = "detail", "Response policy progress", "Validate answers"
 	}
 	props := conversation.QuestionnaireProps{
-		Questions: questions, DefaultItem: initial, Item: &m.item,
-		OnItemChange: func(item string) { m.item = item },
-		// A runtime choice can change a later item's Disabled flag, so schedule its
-		// current metadata build after the accepted answer is published by the SDK.
+		Questions: questions, DefaultItem: initial, Item: signalField(&m.item),
+		OnItemChange: func(item string) { signalField(&m.item).Set(item) },
 		OnAnswerChange: func(id string, answer conversation.Answer) {
+			if recipe == "conditional" && id == "runtime" {
+				m.cloud.Set(slices.Contains(answer.Values, "cloud"))
+			}
 			// Keep the accepted snapshot, but stop presenting its success as
 			// feedback for an edited draft. A same-frame submit already holds
 			// the new answer, so its current success message remains visible.
 			if m.result != nil {
 				saved, present := m.result[id]
 				if !present || !slices.Equal(saved.Values, answer.Values) || saved.Text != answer.Text || saved.Skipped != answer.Skipped {
-					m.message = ""
+					message.Set("")
 				}
 			}
-			c.Invalidate()
 		},
-		OnReset: func(*conversation.QuestionnaireResetEvent) { m.result = nil; m.message = "Saved answers restored" },
+		OnReset: func(*conversation.QuestionnaireResetEvent) { m.result = nil; message.Set("Saved answers restored") },
 		OnSubmit: func(result map[string]conversation.Answer) {
 			m.result = result
+			var title string
 			switch recipe {
 			case "resume":
-				m.message = "Draft updated"
+				title = "Draft updated"
 			case "validation":
-				m.message = "Agent response configured"
+				title = "Agent response configured"
 			default:
-				m.message = "Execution plan saved"
+				title = "Execution plan saved"
 			}
+			message.Set(tr(title) + " · " + questionnaireRecipeResult(recipe, result, questions))
 		},
 	}
 	if recipe == "validation" {
@@ -125,47 +131,43 @@ func (m *questionnaireRecipeDraft) render(c *ui.Context, recipe string, question
 			return nil
 		}
 	}
-	conversation.QuestionnaireWith(c, &m.state, props, func(parts *conversation.QuestionnaireParts) {
-		parts.Root.Label(tr(c, "Questionnaire ") + recipe)
-		localizedQuestionnaireProgress(c, parts, progress)
+	conversation.QuestionnaireWith(&m.state, props, func(parts *conversation.QuestionnaireParts) {
+		parts.Root.Label(tr("Questionnaire ") + recipe)
+		localizedQuestionnaireProgress(parts, progress)
 		for _, question := range questions {
 			parts.Item(question.ID, func(item *conversation.QuestionnaireItemParts) {
-				item.Header(func(*ui.Context) {
-					item.Title(tr(c, question.Title))
+				item.Header(func() {
+					item.Title(tr(question.Title))
 					if question.Description != "" {
-						item.Description(tr(c, question.Description))
+						item.Description(tr(question.Description))
 					}
 				})
-				item.Choices(func(*ui.Context) {
+				item.Choices(func() {
 					for _, choice := range question.Choices {
 						item.Choice(choice.Value)
 					}
 					if question.Freeform {
-						item.Input(conversation.QuestionnaireInputProps{Label: tr(c, question.InputLabel)})
+						item.Input(conversation.QuestionnaireInputProps{Label: tr(question.InputLabel)})
 					}
 				})
 				item.Error()
 			})
 		}
-		actions := parts.Actions(func(*ui.Context) {
+		actions := parts.Actions(func() {
 			if recipe == "resume" {
-				parts.Reset(conversation.QuestionnaireActionProps{Label: tr(c, "Reset changes")})
+				parts.Reset(conversation.QuestionnaireActionProps{Label: tr("Reset changes")})
 			}
-			parts.Previous(conversation.QuestionnaireActionProps{Label: tr(c, "Previous")})
-			parts.Next(conversation.QuestionnaireActionProps{Label: tr(c, "Next")})
-			parts.Submit(conversation.QuestionnaireActionProps{Label: tr(c, submit)})
+			parts.Previous(conversation.QuestionnaireActionProps{Label: tr("Previous")})
+			parts.Next(conversation.QuestionnaireActionProps{Label: tr("Next")})
+			parts.Submit(conversation.QuestionnaireActionProps{Label: tr(submit)})
 		})
 		if recipe == "resume" {
-			actions.ColumnTracks(ui.Fr(1), ui.FitContent(), ui.FitContent(), ui.FitContent())
+			actions.Style(s.Columns(s.Tracks(s.Fr(1), s.FitContent(), s.FitContent(), s.FitContent())))
 		}
 	})
-	if m.message != "" {
-		message := m.message
-		if m.result != nil {
-			message += " · " + questionnaireRecipeResult(recipe, m.result, questions)
-		}
-		ui.Text(c, message).Role(ui.RoleStatus).FontSize(12).LineHeight(1.5)
-	}
+	ui.Show(func() bool { return message.Get() != "" }, func() {
+		ui.Text(message.Get).Role(ui.RoleStatus).Style(s.FontSize(12), s.LineHeight(1.5))
+	})
 }
 func questionnaireRecipeResult(recipe string, result map[string]conversation.Answer, questions []conversation.Question) string {
 	labels := func(id string) string {

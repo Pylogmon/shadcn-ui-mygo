@@ -6,27 +6,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 )
 
 func formsRoutesTester(s *State, b *creatorPopupBackend) *ui.Tester {
 	s.Popovers = desktop.NewHostWithBackend(b)
-	return ui.NewTester(func(c *ui.Context) {
-		s.Theme.Apply(c)
-		s.Popovers.BeginFrame()
-		defer s.Popovers.EndFrame()
-		ui.Column(c).Fill().Padding(24).Gap(20).Children(func() {
-			switch s.Page {
-			case "controls":
-				s.otpPreview(c)
-				s.choiceVariantsPreview(c)
-			case "navigation":
-				s.breadcrumbPreview(c)
-				s.paginationPreview(c)
-			default:
-				ui.Text(c, "Another preview")
-			}
+	s.selectPreview(s.Page)
+	return ui.NewTester(func() {
+		s.Theme.Apply()
+
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Gap(20)).Children(func() {
+			ui.DynamicOn(s.previewIndex.Get, func(page int) {
+				switch pages[page].Key {
+				case "controls":
+					s.otpPreview()
+					s.choiceVariantsPreview()
+				case "navigation":
+					s.breadcrumbPreview()
+					s.paginationPreview()
+				default:
+					ui.Text("Another preview")
+				}
+			})
 		})
 	}, 1100, 1000)
 }
@@ -38,36 +41,36 @@ func TestCreatorFormCodesAndChoicesKeepControlledStateAcrossPages(t *testing.T) 
 	advancedClick(t, r, "Verification code")
 	r.SetClipboard("123-456")
 	r.Key(ui.Cmd, ui.KeyV)
-	if s.OTP != "123456" || s.formStatus != "Verification code complete" || !r.HasText(s.formStatus) {
-		t.Fatalf("numeric code demo did not filter and complete: %q status=%q", s.OTP, s.formStatus)
+	if signalField(&s.OTP).Peek() != "123456" || s.formStatus.Get() != "Verification code complete" || !r.HasText(s.formStatus.Get()) {
+		t.Fatalf("numeric code demo did not filter and complete: %q status=%q", s.OTP, s.formStatus.Get())
 	}
 	advancedClick(t, r, "Invite code")
 	r.SetClipboard("go-123")
 	r.Key(ui.Cmd, ui.KeyV)
-	if s.inviteCode != "GO-123" {
+	if signalField(&s.inviteCode).Peek() != "GO-123" {
 		t.Fatalf("unrestricted paste-transform demo = %q", s.inviteCode)
 	}
 	if !advancedAccess(t, r, ui.RoleCheckBox, "All permissions").Mixed {
 		t.Fatal("partial permissions did not expose native mixed state")
 	}
 	advancedClick(t, r, "All permissions")
-	if !s.readAccess || !s.writeAccess {
+	if !signalField(&s.readAccess).Peek() || !signalField(&s.writeAccess).Peek() {
 		t.Fatal("select all did not change both child permissions")
 	}
 	advancedClick(t, r, "Edit projects")
-	if s.writeAccess || !advancedAccess(t, r, ui.RoleCheckBox, "All permissions").Mixed {
+	if signalField(&s.writeAccess).Peek() || !advancedAccess(t, r, ui.RoleCheckBox, "All permissions").Mixed {
 		t.Fatal("child edit did not restore mixed parent state")
 	}
 	advancedClick(t, r, "Quiet notifications")
 	advancedClick(t, r, "Italic")
-	if !s.quietNotifications || !slices.Contains(s.formatting, "bold") || !slices.Contains(s.formatting, "italic") {
+	if !signalField(&s.quietNotifications).Peek() || !slices.Contains(signalField(&s.formatting).Peek(), "bold") || !slices.Contains(signalField(&s.formatting).Peek(), "italic") {
 		t.Fatal("native switch/toggle group did not update caller-owned state")
 	}
-	s.Page = "overview"
+	s.selectPreview("overview")
 	r.Frame()
-	s.Page = "controls"
+	s.selectPreview("controls")
 	r.Frame()
-	if advancedAccess(t, r, ui.RoleTextField, "Invite code").Value != "GO-123" || s.OTP != "123456" || !s.quietNotifications || !slices.Contains(s.formatting, "italic") {
+	if advancedAccess(t, r, ui.RoleTextField, "Invite code").Value != "GO-123" || signalField(&s.OTP).Peek() != "123456" || !signalField(&s.quietNotifications).Peek() || !slices.Contains(signalField(&s.formatting).Peek(), "italic") {
 		t.Fatal("leaving Forms lost draft or selection state")
 	}
 }
@@ -96,11 +99,11 @@ func TestCreatorBreadcrumbOverflowUsesSelectedMenuFamily(t *testing.T) {
 				advancedClick(t, popup, "Forms")
 				r.Frame()
 			}
-			if s.breadcrumbSelection != "Selected parent: Forms" || len(r.OpenedURLs()) != 0 {
-				t.Fatalf("breadcrumb result = %q urls=%v", s.breadcrumbSelection, r.OpenedURLs())
+			if s.breadcrumbSelection.Get() != "Selected parent: Forms" || len(r.OpenedURLs()) != 0 {
+				t.Fatalf("breadcrumb result = %q urls=%v", s.breadcrumbSelection.Get(), r.OpenedURLs())
 			}
 			advancedClick(t, r, "Show parent routes")
-			s.Page = "overview"
+			s.selectPreview("overview")
 			r.Frame()
 			for _, surface := range b.surfaces {
 				if !surface.didClose {
@@ -118,16 +121,16 @@ func TestCreatorPaginationRepeatsKeysAndHandlesDistantBoundary(t *testing.T) {
 	advancedClick(t, r, "Go to next page")
 	r.Key(0, ui.KeyEnter)
 	r.Key(0, ui.KeyEnter)
-	if s.PageNumber != 4 || !r.Focused("Go to next page") || !r.HasText("Page 4 of 1,000,000") {
+	if signalField(&s.PageNumber).Peek() != 4 || !r.Focused("Go to next page") || !r.HasText("Page 4 of 1,000,000") {
 		t.Fatal("pagination demo lost focus or did not report repeated key changes")
 	}
-	s.PageNumber = 1_000_000
+	signalField(&s.PageNumber).Set(1_000_000)
 	r.Frame()
 	if !advancedAccess(t, r, ui.RoleButton, "Go to next page").Disabled || advancedAccess(t, r, ui.RoleButton, "Page 1000000").Current != ui.CurrentPage {
 		t.Fatal("distant last page lost its boundary/current semantics")
 	}
 	advancedClick(t, r, "Page 1")
-	if s.PageNumber != 1 || !r.HasText("Page 1 of 1,000,000") {
+	if signalField(&s.PageNumber).Peek() != 1 || !r.HasText("Page 1 of 1,000,000") {
 		t.Fatal("bounded window failed to jump back to the first page")
 	}
 }
@@ -136,21 +139,21 @@ func TestCreatorBioNativeEditorAndResizeSurvivePageChanges(t *testing.T) {
 	s := New()
 	s.Page = "controls"
 	r := ui.NewTester(s.View, 1280, 900)
-	advancedClick(t, r, "Bio")
+	clickFormPart(t, r, ui.RoleTextField, "Bio")
 	r.Type("Native bio draft")
-	advancedClick(t, r, "Resize bio")
+	clickFormPart(t, r, ui.RoleSplitter, "Resize bio")
 	r.Key(0, ui.KeyDown)
 	field := revealFormPart(t, r, ui.RoleTextField, "Bio")
-	if s.Bio != "Native bio draft" || s.bioResize.Height <= 64 || field.Bounds.H != s.bioResize.Height {
-		t.Fatalf("bio editor/resize did not compose: draft=%q height=%g field=%+v", s.Bio, s.bioResize.Height, field)
+	if signalField(&s.Bio).Peek() != "Native bio draft" || signalField(&s.bioResize).Peek().Height <= 64 || field.Bounds.H != signalField(&s.bioResize).Peek().Height {
+		t.Fatalf("bio editor/resize did not compose: draft=%q height=%g field=%+v", s.Bio, signalField(&s.bioResize).Peek().Height, field)
 	}
-	height := s.bioResize.Height
-	s.Page = "content"
+	height := signalField(&s.bioResize).Peek().Height
+	s.selectPreview("content")
 	r.Frame()
-	s.Page = "controls"
+	s.selectPreview("controls")
 	r.Frame()
 	field = revealFormPart(t, r, ui.RoleTextField, "Bio")
-	if field.Value != "Native bio draft" || field.Bounds.H != height || s.bioResize.Height != height {
+	if field.Value != "Native bio draft" || field.Bounds.H != height || signalField(&s.bioResize).Peek().Height != height {
 		t.Fatal("leaving Forms reset the caller-owned bio draft or height")
 	}
 }

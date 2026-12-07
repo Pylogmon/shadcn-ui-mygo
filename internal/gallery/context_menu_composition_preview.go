@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
@@ -16,22 +17,25 @@ import (
 // Persistent models contain application values and public handles only. Menu
 // callbacks mutate these values; they never retain a parent-frame Context.
 type contextMenuCompositionPreviewState struct {
-	ready, native, dialog                      bool
-	recipe, language, lastRecipe, lastLanguage string
-	action, popupError                         string
-	returnFocus                                ui.Handle
-	drafts                                     map[string]*contextMenuCompositionDraft
-	menus                                      map[string]*contextMenuCompositionMenu
-	icons                                      map[*ui.SVG]ui.MenuIcon
+	dialog             *ui.Signal[bool]
+	ready, native      bool
+	recipe, language   *ui.Signal[string]
+	action, popupError string
+	actionVersion      *ui.Signal[uint64]
+	menuMount          menuPreviewMount
+	returnFocus        ui.Element
+	drafts             map[string]*contextMenuCompositionDraft
+	menus              map[string]*contextMenuCompositionMenu
+	icons              map[*ui.SVG]ui.MenuIcon
 }
 
 type contextMenuCompositionDraft struct {
-	bookmarks, urls, developer bool
+	bookmarks, urls, developer *ui.Signal[bool]
 	person, theme              string
 }
 
 type contextMenuCompositionMenu struct {
-	open bool
+	open *ui.Signal[bool]
 	menu desktop.MenuState
 }
 
@@ -65,156 +69,145 @@ func (p *contextMenuCompositionPreviewState) initialize(native bool) {
 		return
 	}
 	p.ready, p.native = true, native
-	p.recipe, p.language = "basic", "ar"
-	p.lastRecipe, p.lastLanguage = p.recipe, p.language
+	p.recipe, p.language = ui.NewSignal("basic"), ui.NewSignal("ar")
+	p.actionVersion = ui.NewSignal(uint64(0))
 	p.drafts = map[string]*contextMenuCompositionDraft{}
 	p.menus = map[string]*contextMenuCompositionMenu{}
 	p.icons = map[*ui.SVG]ui.MenuIcon{}
 }
 
 func (p *contextMenuCompositionPreviewState) draft() *contextMenuCompositionDraft {
-	if d := p.drafts[p.recipe]; d != nil {
+	if d := p.drafts[signalField(&p.recipe).Get()]; d != nil {
 		return d
 	}
-	d := &contextMenuCompositionDraft{bookmarks: true, developer: true, person: "pedro", theme: "light"}
-	if p.recipe == "create-inset" {
+	d := &contextMenuCompositionDraft{bookmarks: ui.NewSignal(true), developer: ui.NewSignal(true), person: "pedro", theme: "light"}
+	if signalField(&p.recipe).Get() == "create-inset" {
 		d.theme = "system"
 	}
-	p.drafts[p.recipe] = d
+	p.drafts[p.recipe.Get()] = d
 	return d
 }
 
 func (p *contextMenuCompositionPreviewState) close(h *desktop.Host) {
 	for key, m := range p.menus {
-		m.open = false
+		signalField(&m.open).Set(false)
 		m.menu.Reset()
 		if h != nil {
-			h.Close(key)
+			h.Close(p.menuMount.current(key))
 		}
 	}
 }
 
-func (p *contextMenuCompositionPreviewState) sync(h *desktop.Host, native bool) {
-	if p.native != native || p.recipe != p.lastRecipe || p.language != p.lastLanguage {
-		p.close(h)
-		p.dialog, p.popupError = false, ""
-	}
-	if p.native != native && h != nil {
-		h.Close("source-context-config")
-		h.Close("source-context-language")
-	}
-	p.native, p.lastRecipe, p.lastLanguage = native, p.recipe, p.language
-}
-
-func (p *contextMenuCompositionPreviewState) choose(c *ui.Context, h *desktop.Host, native bool, key string, value *string, props control.SelectProps) {
+func (p *contextMenuCompositionPreviewState) choose(h *desktop.Host, native bool, key string, value *ui.Signal[string], props control.SelectProps) {
 	if native {
-		control.NativeSelect(c, value, props)
-	} else if _, err := desktop.Select(c, h, key, value, props); err != nil {
+		control.NativeSelect(value, props)
+	} else if _, err := previewSelect(h, key, value, props); err != nil {
 		p.popupError = err.Error()
 	}
 }
 
-func (p *contextMenuCompositionPreviewState) view(c *ui.Context, h *desktop.Host, native bool) {
+func (p *contextMenuCompositionPreviewState) view(h *desktop.Host, native bool) {
 	p.initialize(native)
-	p.sync(h, native)
-	display.CardWith(c, display.CardProps{Size: display.CardSmall, Label: tr(c, "Context menu compositions")}, display.CardSlots{
-		Title: tr(c, "Context menu compositions"), Description: tr(c, "Secondary-click targets, grouped actions and independent system menus."),
-		Content: func(child *ui.Context) {
-			p.choose(child, h, native, "source-context-config", &p.recipe, control.SelectProps{Label: tr(child, "Context menu configuration"), Options: localizedOptions(child, contextMenuCompositionRecipes)})
-			if p.recipe == "rtl" {
-				p.choose(child, h, native, "source-context-language", &p.language, control.SelectProps{Label: tr(child, "Context menu language"), Options: localizedOptions(child, statusLanguages())})
-			}
-			p.sync(h, native)
-			ui.Column(child.Key("context-source:" + p.recipe)).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(16).Children(func() {
-				if p.recipe == "rtl" {
-					ui.Column(child).FillWidth().MinWidth(0).AlignItems(ui.Center).Direction(childDirection(p.language)).Children(func() { p.draw(child, h, native) })
-				} else {
-					p.draw(child, h, native)
-				}
+	p.native = native
+	window := ui.Current()
+	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Context menu compositions")}, display.CardSlots{
+		Title: tr("Context menu compositions"), Description: tr("Secondary-click targets, grouped actions and independent system menus."),
+		Content: func() {
+			ui.DynamicOn(window.Locale, func(string) {
+				p.choose(h, native, p.menuMount.next("source-context-config"), p.recipe, control.SelectProps{Label: tr("Context menu configuration"), Options: localizedOptions(contextMenuCompositionRecipes)})
+				ui.Show(func() bool { return p.recipe.Get() == "rtl" }, func() {
+					p.choose(h, native, p.menuMount.next("source-context-language"), p.language, control.SelectProps{Label: tr("Context menu language"), Options: localizedOptions(statusLanguages())})
+				})
 			})
-			if p.action != "" {
-				ui.Text(child, tr(child, p.action)).FontSize(13).Role(ui.RoleStatus)
-			}
+			ui.DynamicOn(func() menuPreviewSelection { return menuPreviewSelected(p.recipe, p.language, window.Locale) }, func(selection menuPreviewSelection) {
+				ui.OnCleanup(func() { signalField(&p.dialog).Set(false) })
+				body := ui.Column().Key("context-source:"+selection.recipe).Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(16))
+				if selection.language != "" {
+					body.Direction(childDirection(selection.language))
+				}
+				body.Children(func() { p.draw(h, native) })
+			})
+			menuPreviewStatus(p.actionVersion, func() string { return tr(p.action) }, "")
 			if p.popupError != "" {
-				ui.Text(child, p.popupError).FontSize(13).TextColor(theme.TokensOf(child).Destructive).Role(ui.RoleAlert)
+				ui.Text(p.popupError).Style(s.FontSize(13), s.TextColor(theme.TokensOf().Destructive)).Role(ui.RoleAlert)
 			}
 		},
 	})
 }
 
-func (p *contextMenuCompositionPreviewState) draw(c *ui.Context, h *desktop.Host, native bool) {
-	if p.recipe == "create-dialog" {
-		b := control.Button(c, tr(c, "Open Dialog"), control.ButtonProps{Variant: control.Outline}).Bind(&p.returnFocus)
-		if b.Clicked() {
-			p.dialog = true
-		}
-		overlay.Dialog(c, &p.dialog, overlay.DialogProps{Title: tr(c, "Context Menu Example"), Description: tr(c, "Right click on the area below to see the context menu."), ReturnFocus: &p.returnFocus, OnOpenChange: func(open bool) {
+func (p *contextMenuCompositionPreviewState) draw(h *desktop.Host, native bool) {
+	c := ui.Current()
+	if signalField(&p.recipe).Get() == "create-dialog" {
+		b := control.Button(tr("Open Dialog"), control.ButtonProps{Variant: control.Outline}).Ref(&p.returnFocus)
+		b.OnClick(func() {
+			signalField(&p.dialog).Set(true)
+		})
+		overlay.Dialog(signalField(&p.dialog), overlay.DialogProps{Title: tr("Context Menu Example"), Description: tr("Right click on the area below to see the context menu."), ReturnFocus: &p.returnFocus, OnOpenChange: func(open bool) {
 			if !open {
 				p.close(h)
 			}
-		}}, func() { p.target(c, h, native, "dialog", "Right click here", "") })
-		if !p.dialog {
-			p.close(h)
-		}
+		}}, func() { p.target(h, native, "dialog", "Right click here", "") })
 		return
 	}
-	if strings.HasSuffix(p.recipe, "sides") {
+	if strings.HasSuffix(signalField(&p.recipe).Get(), "sides") {
 		sides := []string{"top", "right", "bottom", "left"}
 		columns, width := 2, float32(384)
-		if p.recipe == "create-sides" {
+		if signalField(&p.recipe).Get() == "create-sides" {
 			sides = []string{"inline-start", "left", "top", "bottom", "right", "inline-end"}
 			width = 560
-			if w, _ := c.Size(); w >= 560 {
+			if w := c.Size().Get().Width; w >= 560 {
 				columns = 3
 			}
 		}
-		ui.Grid(c).Columns(columns).FillWidth().MaxWidth(width).Gap(16).Children(func() {
+		ui.Box().Style(s.Columns(s.Repeat(columns, s.Fr(1))), s.Width(s.Fill), s.MaxWidth(width), s.Gap(16)).Children(func() {
 			for _, side := range sides {
 				label := "Right click (" + side + ")"
-				if p.recipe == "create-sides" {
+				if signalField(&p.recipe).Get() == "create-sides" {
 					label = popupSideLabel(side, "en")
 				}
-				p.target(c, h, native, side, label, side)
+				p.target(h, native, side, label, side)
 			}
 		})
 		return
 	}
 	label := "Right click here"
-	if p.recipe == "rtl" {
-		label = contextMenuWords(p.language)["rightClick"]
+	if signalField(&p.recipe).Get() == "rtl" {
+		label = contextMenuWords(signalField(&p.language).Get())["rightClick"]
 	}
-	p.target(c, h, native, "target", label, "")
+	p.target(h, native, "target", label, "")
 }
 
-func (p *contextMenuCompositionPreviewState) target(c *ui.Context, h *desktop.Host, native bool, suffix, text, side string) {
-	key := "source-context:" + p.recipe + ":" + suffix
-	cc := c.Key(key)
-	t := theme.TokensOf(cc)
+func (p *contextMenuCompositionPreviewState) target(h *desktop.Host, native bool, suffix, text, side string) {
+
+	key := "source-context:" + signalField(&p.recipe).Get() + ":" + suffix
+	t := theme.TokensOf()
 	label := "Context menu target"
 	if side != "" {
 		label = "Context menu target: " + side
 	}
-	target := ui.Box(cc).FillWidth().MinWidth(0).MaxWidth(320).AspectRatio(16.0/9).Radius(12).Border(1, t.Border).BorderStyle(ui.BorderDashed).FontSize(14).Center().Focusable().TabStop(true).Role(ui.RoleGroup).Label(tr(c, label)).Description(tr(c, text))
-	if strings.HasPrefix(p.recipe, "create-") {
-		target.MaxWidth(560).AspectRatio(4).Radius(8).BorderStyle(ui.BorderSolid)
+	target := ui.Box().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.AspectRatio(16.0/9), s.Radius(12), s.BorderWidth(1), s.BorderColor(t.Border), s.BorderStyle(s.Dashed), s.FontSize(14), s.Align(s.Center), s.Justify(s.Center)).Focusable().TabStop(true).Role(ui.RoleGroup).Label(tr(label)).Description(tr(text))
+	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+		target.Style(s.MaxWidth(560), s.AspectRatio(4), s.Radius(8), s.BorderStyle(s.Solid))
 	} else {
 		longPress := strings.Replace(text, "Right click", "Long press", 1)
-		if p.recipe == "rtl" {
-			longPress = contextMenuWords(p.language)["longPress"]
+		if signalField(&p.recipe).Get() == "rtl" {
+			longPress = contextMenuWords(signalField(&p.language).Get())["longPress"]
 		}
 		target.Description(text + " / " + longPress)
 	}
-	target.Children(func() { ui.Text(cc, tr(c, text)).FontSize(14).AccessHidden(true) })
-	items := localizedMenuItems(c, p.items())
+	target.Children(func() { ui.Text(tr(text)).Style(s.FontSize(14)).AccessHidden(true) })
+	itemsSource := func() []overlay.MenuItem { return localizedMenuItems(p.items()) }
+	items := itemsSource()
 	if native {
-		p.nativeIcons(items)
-		chosen, err := desktop.NativeContextMenu(cc, target, overlay.MenuProps{Items: items, Width: p.width()})
-		if err != nil {
-			p.popupError = err.Error()
-		}
-		if chosen != "" {
-			p.apply(chosen)
-		}
+		desktop.NativeContextMenu(target, overlay.MenuProps{Items: items, ItemsSource: func() []overlay.MenuItem {
+			items := itemsSource()
+			p.nativeIcons(items)
+			return items
+		}, Width: p.width(), OnChoose: p.apply})
+		return
+	}
+	if h == nil && desktop.HostOf() == nil {
+		overlay.InWindowContextMenu(target, overlay.MenuProps{Items: items, Width: p.width(), OnChoose: p.apply})
 		return
 	}
 	m := p.menus[key]
@@ -222,14 +215,14 @@ func (p *contextMenuCompositionPreviewState) target(c *ui.Context, h *desktop.Ho
 		m = &contextMenuCompositionMenu{}
 		p.menus[key] = m
 	}
-	props := desktop.MenuProps{Items: items, Width: p.width(), Label: tr(c, "Context menu"), Side: desktop.PopupSide(side), OnChoose: func(key string) { p.apply(key) }}
-	if _, err := desktop.ContextMenu(cc, h, key, target, &m.open, &m.menu, props); err != nil {
+	props := desktop.MenuProps{Items: items, Width: p.width(), Label: tr("Context menu"), Side: desktop.PopupSide(side), OnChoose: func(key string) { p.apply(key) }}
+	if err := desktop.ContextMenu(h, p.menuMount.next(key), target, signalField(&m.open), &m.menu, props); err != nil {
 		p.popupError = err.Error()
 	}
 }
 
 func (p *contextMenuCompositionPreviewState) width() float32 {
-	switch p.recipe {
+	switch signalField(&p.recipe).Get() {
 	case "demo", "rtl":
 		return 192
 	case "create-inset":
@@ -276,6 +269,7 @@ func (p *contextMenuCompositionPreviewState) apply(key string) {
 	}
 	find(p.items())
 	p.action = "Local context action: " + label
+	p.actionVersion.Update(func(n uint64) uint64 { return n + 1 })
 }
 
 func contextMenuAction(key, label, shortcut string, icon *ui.SVG) overlay.MenuItem {
@@ -296,10 +290,10 @@ func contextMenuTools(words map[string]string, destructive bool) []overlay.MenuI
 
 func (p *contextMenuCompositionPreviewState) items() []overlay.MenuItem {
 	d := p.draft()
-	kind := strings.TrimPrefix(p.recipe, "create-")
+	kind := strings.TrimPrefix(signalField(&p.recipe).Get(), "create-")
 	w := contextMenuWords("en")
 	if kind == "rtl" {
-		w = contextMenuWords(p.language)
+		w = contextMenuWords(signalField(&p.language).Get())
 	}
 	back := contextMenuAction("back", w["back"], "", nil)
 	forward := contextMenuAction("forward", w["forward"], "", nil)
@@ -334,7 +328,7 @@ func (p *contextMenuCompositionPreviewState) items() []overlay.MenuItem {
 			items = []overlay.MenuItem{{Key: "navigation", Label: w["navigation"], SubmenuWidth: 176, Children: items}}
 		}
 		items = append(items, overlay.MenuItem{Key: "more-tools", Label: w["moreTools"], SubmenuWidth: 176, Children: contextMenuTools(w, true)}, contextMenuSeparator(),
-			overlay.MenuItem{Key: "bookmarks", Label: w["showBookmarks"], Checked: &d.bookmarks}, overlay.MenuItem{Key: "urls", Label: w["showFullUrls"], Checked: &d.urls}, contextMenuSeparator())
+			overlay.MenuItem{Key: "bookmarks", Label: w["showBookmarks"], Checked: signalField(&d.bookmarks)}, overlay.MenuItem{Key: "urls", Label: w["showFullUrls"], Checked: signalField(&d.urls)}, contextMenuSeparator())
 		return append(items, person(w["people"])...)
 	case "submenu":
 		copy.Icon, cut.Icon, copy.Shortcut, cut.Shortcut = nil, nil, "⌘C", "⌘X"
@@ -348,12 +342,12 @@ func (p *contextMenuCompositionPreviewState) items() []overlay.MenuItem {
 		}
 		return items
 	case "checkboxes":
-		return []overlay.MenuItem{{Key: "bookmarks", Label: "Show Bookmarks Bar", Checked: &d.bookmarks}, {Key: "urls", Label: "Show Full URLs", Checked: &d.urls}, {Key: "developer", Label: "Show Developer Tools", Checked: &d.developer}}
+		return []overlay.MenuItem{{Key: "bookmarks", Label: "Show Bookmarks Bar", Checked: signalField(&d.bookmarks)}, {Key: "urls", Label: "Show Full URLs", Checked: signalField(&d.urls)}, {Key: "developer", Label: "Show Developer Tools", Checked: signalField(&d.developer)}}
 	case "radio":
 		return append(append(person("People"), contextMenuSeparator()), themes()...)
 	case "destructive":
 		items := []overlay.MenuItem{contextMenuAction("edit", "Edit", "", outlined.Edit()), contextMenuAction("share", "Share", "", outlined.Share()), contextMenuSeparator()}
-		if p.recipe == "create-destructive" {
+		if signalField(&p.recipe).Get() == "create-destructive" {
 			items = append(items, contextMenuAction("archive", "Archive", "", outlined.Archive()))
 		}
 		return append(items, remove)
@@ -363,7 +357,7 @@ func (p *contextMenuCompositionPreviewState) items() []overlay.MenuItem {
 		copy.Group, cut.Group = "Actions", "Actions"
 		paste.Group, paste.Icon, paste.Inset = "Actions", nil, true
 		items := []overlay.MenuItem{copy, cut, paste, contextMenuSeparator(),
-			{Key: "bookmarks", Label: "Bookmarks", Group: "Appearance", GroupInset: true, Inset: true, Checked: &d.bookmarks}, {Key: "urls", Label: "Full URLs", Group: "Appearance", Inset: true, Checked: &d.urls}, contextMenuSeparator()}
+			{Key: "bookmarks", Label: "Bookmarks", Group: "Appearance", GroupInset: true, Inset: true, Checked: signalField(&d.bookmarks)}, {Key: "urls", Label: "Full URLs", Group: "Appearance", Inset: true, Checked: signalField(&d.urls)}, contextMenuSeparator()}
 		radio := themes()
 		for i := range radio {
 			radio[i].Inset = true
