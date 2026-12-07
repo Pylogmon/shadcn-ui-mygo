@@ -100,6 +100,7 @@ func SelectWith(host *Host, key string, state *ui.Signal[control.SelectState], p
 			}
 		}
 		popup.NonFocusable, popup.IgnoreMouseEvents = false, false
+		popup.keepFocusOnNativeDismiss = true
 		popup.FitContent = true
 		popup.ContentRole, popup.ContentRoleSet = ui.RoleGroup, true
 		popup.menuMotion, popup.menuIdentity = menuMotionPopup, "select:"+key

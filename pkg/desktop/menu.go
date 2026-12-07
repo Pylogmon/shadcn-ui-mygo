@@ -220,7 +220,8 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 	props := PopoverProps{Label: p.Label, Placement: base, Side: p.Side, Align: align, Width: initial[0], Height: initial[1],
 		Size: func() (int, int) { size := dimensions.Get(); return size[0], size[1] }, Gap: p.Gap, FitContent: true,
 		MaxHeight: int(math.Ceil(float64(maxHeight))), Plain: true, ManualTrigger: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, ContentRoleSet: true,
-		menuMotion: menuMotionPopup, menuContext: isContext, OnDismiss: p.OnDismiss, OnError: p.OnError, menuDirection: direction.Get, menuPlacementSource: p.PlacementSource,
+		keepFocusOnNativeDismiss: true,
+		menuMotion:               menuMotionPopup, menuContext: isContext, OnDismiss: p.OnDismiss, OnError: p.OnError, menuDirection: direction.Get, menuPlacementSource: p.PlacementSource,
 	}
 
 	if p.AlignOffset != nil {

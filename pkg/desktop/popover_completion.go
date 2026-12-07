@@ -55,7 +55,7 @@ func (h *Host) closeAfterTransition(e *entry, native, remove bool) {
 		e.closeCompletion = &popupCloseCompletion{generation: e.generation, remove: remove}
 	}
 	pending := e.closeCompletion
-	h.closeEntry(e)
+	h.closeEntry(e, native)
 	if pending == nil && remove {
 		h.deleteEntry(e)
 	}

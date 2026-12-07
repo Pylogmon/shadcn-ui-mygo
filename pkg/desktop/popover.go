@@ -83,6 +83,8 @@ type PopoverProps struct {
 	// Grouped tooltips release their active trigger when its view unmounts.
 	onAnchorRemoved   func()
 	onDismissAccepted func()
+	// Native dismissal may deliver the press to another parent control.
+	keepFocusOnNativeDismiss bool
 	// A composed control can offset its own native anchor in content DIPs.
 	anchorOffset         ui.Point
 	showInactive         func() bool
@@ -663,7 +665,7 @@ func (h *Host) updatePopover(key string, e *entry, anchorBounds ui.Rect, zoom fl
 			h.deleteEntry(e)
 		}
 		e.open.Set(false)
-		e.restoreFocus()
+		e.restoreFocus(true)
 		if e.props.OnDismiss != nil {
 			e.props.OnDismiss()
 		}
@@ -1151,14 +1153,17 @@ func (e *entry) advanceGeneration() {
 	e.generation++
 	e.lifetime.Set(e.generation)
 }
-func (h *Host) closeEntry(e *entry) {
+func (h *Host) closeEntry(e *entry, native bool) {
 	if e.surface != nil {
-		e.restoreFocus()
+		e.restoreFocus(native)
 	}
 	h.discardEntry(e)
 }
 
-func (e *entry) restoreFocus() {
+func (e *entry) restoreFocus(native bool) {
+	if native && e.props.keepFocusOnNativeDismiss {
+		return
+	}
 	if e.props.NonFocusable || e.props.NoFocusRestore || e.props.NoFocusRestoreSource != nil && ui.Untrack(e.props.NoFocusRestoreSource) {
 		return
 	}
@@ -1206,7 +1211,7 @@ func (h *Host) CloseAll() {
 			e.props.onAnchorRemoved()
 		}
 		e.closeCompletion = nil
-		h.closeEntry(e)
+		h.closeEntry(e, false)
 		delete(h.entries, key)
 	}
 	if hadEntries && h.backend != nil {

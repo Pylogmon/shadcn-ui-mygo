@@ -47,7 +47,7 @@ func (g *TooltipGroup) activate(h *Host, key string, state *hoverFlyoutState) {
 	}
 	if e := oldHost.entries[oldKey]; e != nil && e.open == old.surfaceOpen && e.surface != nil {
 		// A sibling handoff removes the old pixels immediately.
-		oldHost.closeEntry(e)
+		oldHost.closeEntry(e, false)
 		oldHost.backend.InvalidateParent()
 	}
 }
