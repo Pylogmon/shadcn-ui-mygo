@@ -658,7 +658,7 @@ func Toggle(on *ui.Signal[bool], label string, p ToggleProps) ui.Element {
 func toggleButton(pressed func() bool, label func() string, p ToggleProps, tokens func() *theme.Tokens, look func() toggleStyle, outlineShadow func() bool, activate func() bool) ui.Element {
 	c := ui.Current()
 	p.Invalid = fieldInputInvalid(p.Invalid)
-	fontScale := theme.ControlFontSize(1, 0)
+	fontSize := theme.ControlFontSizeReader()
 	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
 	invalid := func() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() }
 	root := ui.ButtonBase().Role(ui.RoleToggleButton).Checked(pressed)
@@ -678,7 +678,7 @@ func toggleButton(pressed func() bool, label func() string, p ToggleProps, token
 		s.Dynamic(func() s.Attr {
 			t, style := tokens(), look()
 			m := style.size
-			font := m.font * fontScale
+			font := fontSize(m.font, 0)
 			linePadding := min(8, max(0, m.height-m.font*m.lineHeight))
 			height := max(m.height, font*m.lineHeight+linePadding)
 			fill := s.Transparent

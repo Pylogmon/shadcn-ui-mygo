@@ -97,3 +97,39 @@ func TestNumberInputFontOverrideSurvivesFieldAndInputGroup(t *testing.T) {
 		t.Fatalf("compound input lost the actual editor or font: editor=%+v caret=%v", editor, caret)
 	}
 }
+
+func TestMountedControlsFollowThemeFont(t *testing.T) {
+	var context *ui.Context
+	var button ui.Element
+	var mounts int
+	r := ui.NewTester(func() {
+		context = ui.Current()
+		mounts++
+		context.SetTheme(theme.Light().Theme())
+		ui.Column().Children(func() {
+			button = Button("Sample action", ButtonProps{}).Style(s.AlignSelf(s.Start))
+			Input(ui.NewSignal(""), InputProps{Label: "Input sample"}).Style(s.Width(300))
+			Toggle(ui.NewSignal(false), "Toggle sample", ToggleProps{}).Style(s.AlignSelf(s.Start))
+		})
+	}, 420, 200)
+	id := button.ID()
+	beforeButton, _ := r.AccessByRole(ui.RoleButton, "Sample action")
+	beforeInput, _ := r.AccessByRole(ui.RoleTextField, "Input sample")
+	beforeToggle, _ := r.AccessByRole(ui.RoleToggleButton, "Toggle sample")
+	larger := theme.Light()
+	larger.FontSize = 28
+	context.SetTheme(larger.Theme())
+	r.Frame()
+	if mounts != 1 || !button.Valid() || button.ID() != id {
+		t.Fatalf("changing typography replaced a mounted button: mounts=%d, id=%d", mounts, button.ID())
+	}
+	if after, _ := r.AccessByRole(ui.RoleButton, "Sample action"); after.Bounds.W <= beforeButton.Bounds.W {
+		t.Fatalf("button did not follow the theme font: %v -> %v", beforeButton.Bounds, after.Bounds)
+	}
+	if after, _ := r.AccessByRole(ui.RoleTextField, "Input sample"); after.Bounds.H <= beforeInput.Bounds.H {
+		t.Fatalf("input did not follow the theme font: %v -> %v", beforeInput.Bounds, after.Bounds)
+	}
+	if after, _ := r.AccessByRole(ui.RoleToggleButton, "Toggle sample"); after.Bounds.W <= beforeToggle.Bounds.W {
+		t.Fatalf("toggle did not follow the theme font: %v -> %v", beforeToggle.Bounds, after.Bounds)
+	}
+}

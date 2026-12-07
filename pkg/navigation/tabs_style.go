@@ -62,14 +62,14 @@ func tabsStyleOf(style theme.Style) tabsStyle {
 
 type tabsAppearance struct {
 	tokens       func() *theme.Tokens
-	fontScale    float32
+	fontSize     func(float32, float32) float32
 	vertical     bool
 	variant      TabsVariant
 	listDisabled *ui.Signal[bool]
 }
 
 func tabsAppearanceOf(vertical bool, variant TabsVariant) tabsAppearance {
-	return tabsAppearance{tokens: theme.TokensReader(), fontScale: theme.ControlFontSize(1, 0), vertical: vertical,
+	return tabsAppearance{tokens: theme.TokensReader(), fontSize: theme.ControlFontSizeReader(), vertical: vertical,
 		variant: variant, listDisabled: ui.NewSignal(false)}
 }
 
@@ -127,7 +127,7 @@ func (a tabsAppearance) styleList(list ui.Element, label string, align mygostyle
 }
 
 func (a tabsAppearance) textExtraHeight(look tabsStyle) float32 {
-	return max(0, (look.font*a.fontScale-look.font)*look.line)
+	return max(0, (a.fontSize(look.font, 0)-look.font)*look.line)
 }
 
 func (a tabsAppearance) trigger(label string, selected, disabled func() bool, leadingIcon bool) ui.Element {
@@ -142,7 +142,7 @@ func (a tabsAppearance) styleTrigger(tab ui.Element, label string, selected, dis
 		mygostyle.Dynamic(func() mygostyle.Attr {
 			t := a.tokens()
 			look := tabsStyleOf(t.Style)
-			font, x, y, radius := look.font*a.fontScale, look.x, look.y, look.radius
+			font, x, y, radius := a.fontSize(look.font, 0), look.x, look.y, look.radius
 			if a.vertical {
 				x, y, radius = look.verticalX, look.verticalY, look.verticalRadius
 			}
@@ -230,9 +230,9 @@ func (a tabsAppearance) caption(label string, icon *ui.SVG, hide bool) {
 
 func tabsPanel(label string) ui.Element {
 	tokens := theme.TokensReader()
-	scale := theme.ControlFontSize(1, 0)
+	fontSize := theme.ControlFontSizeReader()
 	return ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0),
-		mygostyle.FontSize(func() float32 { return tabsStyleOf(tokens().Style).panelFont * scale }),
+		mygostyle.FontSize(func() float32 { return fontSize(tabsStyleOf(tokens().Style).panelFont, 0) }),
 		mygostyle.LineHeight(func() float32 { return tabsStyleOf(tokens().Style).panelLine })).
 		Role(ui.RoleTabPanel).Label(label).Focusable()
 }

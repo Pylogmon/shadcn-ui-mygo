@@ -264,7 +264,7 @@ type ButtonGroupTextProps struct {
 func ButtonGroupTextWith(p ButtonGroupTextProps) ui.Element {
 	c := ui.Current()
 	tokens := theme.TokensReader()
-	fontScale := theme.ControlFontSize(1, 0)
+	fontSize := theme.ControlFontSizeReader()
 	label := p.Label
 	if label == "" {
 		label = p.Text
@@ -276,7 +276,7 @@ func ButtonGroupTextWith(p ButtonGroupTextProps) ui.Element {
 			profile := buttonStyleProfiles[selected]
 			size := profile.sizes[DefaultSize]
 			look := mygostyle.Of(mygostyle.Radius(t.Radius*profile.groupRadius), mygostyle.TextColor(t.Foreground),
-				mygostyle.FontSize(size.font*fontScale), mygostyle.LineHeight(size.lineHeight))
+				mygostyle.FontSize(fontSize(size.font, 0)), mygostyle.LineHeight(size.lineHeight))
 			if selected == theme.ButtonSera {
 				return mygostyle.Of(look, mygostyle.FontWeight(600), mygostyle.Padding(1, 11, 0, 11),
 					mygostyle.BorderColor(t.Input), mygostyle.Background(mygostyle.Transparent), mygostyle.BorderWidth(0, 0, 1, 0))

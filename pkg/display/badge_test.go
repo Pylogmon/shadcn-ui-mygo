@@ -77,6 +77,46 @@ func TestBadgeAllVariantsFitTextAndUseThemedTones(t *testing.T) {
 	}
 }
 
+func TestBadgeSoftResolvesPaletteBeforeComputingContrast(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			native := theme.Preset("blue", dark).Theme()
+			native.Success = s.RGB(22, 163, 74)
+			native.Surface = s.RGB(240, 245, 248)
+			if dark {
+				native.Success = s.RGB(38, 208, 105)
+				native.Surface = s.RGB(25, 29, 33)
+			}
+			r := ui.NewTesterWith(func() {
+				ui.Themed(native).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+					ui.Row().Style(s.Padding(20), s.Gap(20)).Children(func() {
+						BadgeWith("Ready", BadgeProps{Label: "Themed", Variant: BadgeSoft, Color: &s.Palette.Success, Surface: &s.Palette.Surface}).Style(s.Width(100))
+						BadgeWith("Ready", BadgeProps{Label: "Concrete", Variant: BadgeSoft, Color: &native.Success, Surface: &native.Surface}).Style(s.Width(100))
+					})
+				})
+			}, 300, 100, ui.TesterOptions{ReduceMotion: true})
+			themed, ok := r.Find("Themed")
+			concrete, found := r.Find("Concrete")
+			if !ok || !found || themed.W <= 0 || themed.H <= 0 || themed.W != concrete.W || themed.H != concrete.H {
+				t.Fatalf("badge bounds differ: themed=%+v concrete=%+v", themed, concrete)
+			}
+			for _, point := range []ui.Point{{}, themed.Center(), concrete.Center()} {
+				r.MoveTo(point)
+				pixels := r.Image()
+				for y := range int(themed.H) {
+					for x := range int(themed.W) {
+						got := pixels.RGBAAt(int(themed.X)+x, int(themed.Y)+y)
+						want := pixels.RGBAAt(int(concrete.X)+x, int(concrete.Y)+y)
+						if got != want {
+							t.Fatalf("themed badge differs from the same concrete colors at %d,%d with pointer at %v: got %v want %v", x, y, point, got, want)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestBadgeSoftColorsAndInteraction(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tokens := theme.Preset("blue", dark)

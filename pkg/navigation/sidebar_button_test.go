@@ -195,3 +195,37 @@ func TestSidebarMenuButtonRespectsMotionPreferenceChanges(t *testing.T) {
 		t.Fatal("feedback animation did not settle")
 	}
 }
+
+func TestSidebarAndTabsTypographyUpdatesWithoutRemount(t *testing.T) {
+	var context *ui.Context
+	var sidebar ui.Element
+	var mounts int
+	selected := ui.NewSignal(0)
+	r := ui.NewTester(func() {
+		context = ui.Current()
+		mounts++
+		context.SetTheme(theme.Light().Theme())
+		ui.Column().Children(func() {
+			sidebar = navigation.SidebarMenuButton(navigation.SidebarMenuButtonProps{Label: "Navigation"}, func() {
+				ui.Text("Sidebar")
+			}).Style(s.AlignSelf(s.Start))
+			navigation.Tabs(selected, navigation.TabsProps{Items: []navigation.TabItem{{Key: "tab", Label: "Tab caption"}}}, nil)
+		})
+	}, 420, 180)
+	id := sidebar.ID()
+	beforeSidebar := menuBounds(t, r, "Sidebar").W
+	beforeTab := menuBounds(t, r, "Tab caption").W
+	larger := theme.Light()
+	larger.FontSize = 22
+	context.SetTheme(larger.Theme())
+	r.Frame()
+	if mounts != 1 || !sidebar.Valid() || sidebar.ID() != id {
+		t.Fatalf("changing typography replaced a mounted sidebar item: mounts=%d, id=%d", mounts, sidebar.ID())
+	}
+	if after := menuBounds(t, r, "Sidebar").W; after <= beforeSidebar {
+		t.Fatalf("sidebar caption did not follow its theme font: %g -> %g", beforeSidebar, after)
+	}
+	if after := menuBounds(t, r, "Tab caption").W; after <= beforeTab {
+		t.Fatalf("tab caption did not follow its theme font: %g -> %g", beforeTab, after)
+	}
+}

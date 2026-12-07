@@ -186,14 +186,8 @@ func applyInputStyle(e ui.Element, p InputProps, multiline, sized bool) ui.Eleme
 		field.disabled = append(field.disabled, p.isDisabled)
 	}
 	windowSize := c.Size()
-	scale := theme.ControlFontSize(1, 0)
-	override := theme.ControlFontSize(1, p.FontSize)
-	fontSize := func(reference float32) float32 {
-		if p.FontSize > 0 && !math.IsNaN(float64(p.FontSize)) && !math.IsInf(float64(p.FontSize), 0) {
-			return override
-		}
-		return reference * scale
-	}
+	readFont := theme.ControlFontSizeReader()
+	fontSize := func(reference float32) float32 { return readFont(reference, p.FontSize) }
 	e.Style(s.Dynamic(func() s.Attr {
 		t := tokens()
 		style := t.Style.Normalized()

@@ -194,7 +194,10 @@ func BadgeWith(text string, p BadgeProps) ui.Element {
 
 func badgeAppearance(root, target ui.Element, p BadgeProps, tokens func() *theme.Tokens, disabled, invalid func() bool) {
 	c := ui.Current()
-	surface := theme.ResolveSurface(p.Surface)
+	// Read the native palette while the badge is being built in its theme
+	// scope. Retained style bindings can run outside that scope on hover.
+	native := c.Theme()
+	carryingSurface := theme.ResolveSurfaceFrom(nil)
 	interactive := target.Valid()
 	hover, pressed := ui.NewSignal(false), ui.NewSignal(false)
 	if interactive {
@@ -209,6 +212,13 @@ func badgeAppearance(root, target ui.Element, p BadgeProps, tokens func() *theme
 		color := p.Color
 		if p.ColorSource != nil {
 			color = p.ColorSource()
+		}
+		if color != nil && color.Themed() {
+			color = new(native.Resolve(*color))
+		}
+		surface := carryingSurface()
+		if p.Surface != nil {
+			surface = theme.Composite(native.Resolve(*p.Surface), surface)
 		}
 		hot := !disabled() && (hover.Get() || pressed.Get())
 		highContrast := c.Preferences().HighContrast

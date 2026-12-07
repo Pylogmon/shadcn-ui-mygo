@@ -76,8 +76,7 @@ func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode si
 	c := ui.Current()
 	tokens := theme.TokensReader()
 	appearance := sidebarStyleReader()
-	fontScale := theme.ControlFontSize(1, 0)
-	override := theme.ControlFontSize(0, p.FontSize)
+	fontSize := theme.ControlFontSizeReader()
 	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
 	active := func() bool { return p.Active || p.IsActive != nil && p.IsActive() }
 	motion.ApplyTransition(button.Style(style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).
@@ -103,10 +102,7 @@ func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode si
 		if reference == 12 {
 			line = 4.0 / 3
 		}
-		font := reference * fontScale
-		if override > 0 {
-			font = override
-		}
+		font := fontSize(reference, p.FontSize)
 		return style.Of(style.Height(max(height, font*line+8)), style.Padding(4, x), style.PaddingStart(start),
 			style.Radius(radius), style.FontSize(font), style.LineHeight(line))
 	}))

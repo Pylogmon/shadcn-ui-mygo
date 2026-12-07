@@ -205,13 +205,9 @@ type buttonSurfaceMetrics struct {
 func applyButtonSurface(b, target ui.Element, p ButtonProps, addon bool) func() buttonSurfaceMetrics {
 	c := ui.Current()
 	tokens := theme.TokensReader()
-	scale := theme.ControlFontSize(1, 0)
-	override := theme.ControlFontSize(0, p.FontSize)
+	fontSize := theme.ControlFontSizeReader()
 	fontHeight := func(m buttonStyleSize) (font, height float32) {
-		font = m.font * scale
-		if override > 0 {
-			font = override
-		}
+		font = fontSize(m.font, p.FontSize)
 		padding := min(8, max(0, m.height-m.font*m.lineHeight))
 		return font, max(m.height, font*m.lineHeight+padding)
 	}
