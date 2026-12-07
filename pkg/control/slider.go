@@ -183,7 +183,7 @@ type sliderDrag struct {
 	index, start                   int
 	last                           SliderChange
 	lastPointer, grabOffset, cross float32
-	pending, grabbed               bool
+	touch, pending, grabbed        bool
 	move                           func()
 }
 
@@ -433,9 +433,11 @@ func slider(binding sliderBinding, p SliderProps) ui.Element {
 			look := appearance.Get()
 			radius := sliderCorner(look.style.thumbRadius, look.tokens.Radius, min(look.style.thumbLength, look.style.thumbCross))
 			index, grab, grabbed := sliderPressTarget(m.values, front.Peek(), m.domain.hi, offset, look.style.grabLimit(cross-across/2, radius))
-			touch := ev.Pointer == ui.PointerTouch || ev.Pointer == ui.PointerMouse && c.Preferences().Pointer == ui.PointerCoarse
+			prefs := c.Preferences()
+			touch := ev.Pointer == ui.PointerTouch ||
+				ev.Pointer == ui.PointerMouse && prefs.Pointer == ui.PointerCoarse && !prefs.AnyHover()
 			drag = &sliderDrag{before: slices.Clone(m.values), index: index, start: index, lastPointer: at, grabOffset: grab,
-				cross: cross, pending: touch, grabbed: grabbed}
+				cross: cross, touch: touch, pending: touch, grabbed: grabbed}
 			dragIndex.Set(index)
 			focus(index)
 			if !touch && !grabbed {
@@ -454,7 +456,7 @@ func slider(binding sliderBinding, p SliderProps) ui.Element {
 			}
 			if at != drag.lastPointer {
 				drag.lastPointer = at
-				if ev.Pointer == ui.PointerTouch || ev.Pointer == ui.PointerMouse && c.Preferences().Pointer == ui.PointerCoarse {
+				if drag.touch {
 					// A canceled native touch can send a final move before cancel.
 					// Apply the move after the event so it can be discarded together.
 					active := drag

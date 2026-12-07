@@ -85,6 +85,46 @@ func TestSliderThumbRingTransitionsThroughHoverAndFocus(t *testing.T) {
 	}
 }
 
+func TestSliderPointerOnTouchFirstDesktop(t *testing.T) {
+	prefs := ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerFine, NoHover: true}
+	for _, test := range []struct {
+		name                  string
+		pointer               ui.PointerType
+		afterPress, afterDrag float64
+	}{
+		{name: "mouse", pointer: ui.PointerMouse, afterPress: 75, afterDrag: 77},
+		{name: "touch", pointer: ui.PointerTouch, afterPress: 30, afterDrag: 75},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			value := ui.NewSignal(30.0)
+			r := tester(func() {
+				Slider(value, SliderProps{Label: "Level", Step: 1, ThumbAlignment: SliderThumbCenter}).Style(s.Width(240))
+			})
+			r.SetPreferences(prefs)
+			r.UsePointer(test.pointer, .5)
+			group := choiceAccess(t, r, ui.RoleGroup, "Level").Bounds
+			track := ui.Point{X: group.X + group.W*.75, Y: group.Y + group.H/2}
+			r.Press(track, 0)
+			if got := value.Get(); got != test.afterPress {
+				t.Errorf("value on track press = %v, want %v", got, test.afterPress)
+			}
+			r.Release(track)
+			if got := value.Get(); got != 75 {
+				t.Fatalf("value after track release = %v, want 75", got)
+			}
+
+			thumb := sliderAccess(t, r, "Level").Bounds.Center()
+			shortMove := ui.Point{X: thumb.X + 5, Y: thumb.Y}
+			r.Press(thumb, 0)
+			r.MoveTo(shortMove)
+			if got := value.Get(); got != test.afterDrag {
+				t.Errorf("value during a 5 DIP drag = %v, want %v", got, test.afterDrag)
+			}
+			r.Release(shortMove)
+		})
+	}
+}
+
 func TestSliderChangeAndCommitFollowNativeInput(t *testing.T) {
 	low, high := ui.NewSignal(20.0), ui.NewSignal(80.0)
 	type event struct {
@@ -483,6 +523,7 @@ func TestSliderFingerDragInScrollKeepsCrossAxisPanningAndCancels(t *testing.T) {
 	value := ui.NewSignal(30.)
 	var scroll ui.ScrollState = *ui.NewScrollState()
 	var changes, commits []SliderChange
+	prefs := ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true}
 	r := ui.NewTesterWith(func() {
 		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll).Children(func() {
 			ui.Box().Style(s.Height(65), s.NoShrink(true))
@@ -492,7 +533,7 @@ func TestSliderFingerDragInScrollKeepsCrossAxisPanningAndCancels(t *testing.T) {
 			}).Style(s.Width(270))
 			ui.Box().Style(s.Height(450), s.NoShrink(true))
 		})
-	}, 320, 200, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true, Preferences: prefs})
 	thumb := func() ui.Rect {
 		t.Helper()
 		info, ok := r.AccessByRole(ui.RoleSlider, "Volume")
@@ -570,6 +611,7 @@ func TestSliderVerticalFingerDragInHorizontalScroll(t *testing.T) {
 	value := ui.NewSignal(40.)
 	var scroll ui.ScrollState = *ui.NewScrollState()
 	var commits int
+	prefs := ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true}
 	r := ui.NewTesterWith(func() {
 		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll).Children(func() {
 			ui.Row().Style(s.Width(750), s.NoShrink(true)).Children(func() {
@@ -579,7 +621,7 @@ func TestSliderVerticalFingerDragInHorizontalScroll(t *testing.T) {
 				})
 			})
 		})
-	}, 330, 210, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
+	}, 330, 210, ui.TesterOptions{ReduceMotion: true, Preferences: prefs})
 	node, ok := r.AccessByRole(ui.RoleSlider, "Level")
 	if !ok || scroll.MaxX() == 0 {
 		t.Fatal("fixture needs a vertical slider inside a horizontal scroll view")
