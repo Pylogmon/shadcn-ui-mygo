@@ -253,10 +253,14 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 	readMenus := theme.MenuSource()
 	reducedMotion := motion.ReducedSource()
 	directionSource := func() ui.Direction { return anchorDirection(c, anchor) }
-	direction := directionSource()
+	direction := ui.Untrack(directionSource)
 	currentDirection := ui.NewSignal(direction)
 	ui.Watch(directionSource, func(next, _ ui.Direction) { currentDirection.Set(next) })
-	if _, err := normalize(p, anchor.Bounds(), tokens.Radius, direction, c.Zoom()); err != nil {
+	validate := func() error {
+		_, err := normalize(p, anchor.Bounds(), tokens.Radius, direction, c.Zoom())
+		return err
+	}
+	if err := ui.Untrack(validate); err != nil {
 		return err
 	}
 	if previous != nil {
@@ -269,7 +273,7 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 	}
 	e := &entry{
 		open: open, props: p, content: content, tokens: tokens, menu: menu,
-		reduced: reducedMotion(), anchor: anchor, parent: weak.Make(c), direction: direction,
+		reduced: ui.Untrack(reducedMotion), anchor: anchor, parent: weak.Make(c), direction: direction,
 		exit: ui.NewSignal(false), revision: ui.NewSignal(p.Revision), geometryRevision: ui.NewSignal(uint64(0)),
 		appearanceRevision: ui.NewSignal(uint64(0)), lifetime: ui.NewSignal(uint64(0)),
 	}
@@ -462,11 +466,21 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 			}
 		})
 	}
-	if p.AlignOffsetSource != nil {
-		ui.Watch(p.AlignOffsetSource, func(_, _ float32) { syncAnchor() })
-	}
-	if p.SideSource != nil {
-		ui.Watch(p.SideSource, func(_, _ PopupSide) { syncAnchor() })
+	if p.AlignOffsetSource != nil || p.SideSource != nil {
+		type alignmentState struct {
+			offset float32
+			side   PopupSide
+		}
+		ui.Watch(func() alignmentState {
+			if !open.Get() {
+				return alignmentState{}
+			}
+			state := alignmentState{offset: p.alignmentOffset(), side: p.Side}
+			if p.SideSource != nil {
+				state.side = p.SideSource()
+			}
+			return state
+		}, func(_, _ alignmentState) { syncAnchor() })
 	}
 	if p.tooltipPosition != nil {
 		ui.Watch(func() tooltipCursorAnchor {
@@ -740,17 +754,9 @@ func (h *Host) surfaceView(e *entry, generation uint64) {
 		readMenus := func() theme.MenuSnapshot {
 			return look.Get().menus
 		}
-		applyTheme := func() {
+		ui.Watch(look.Get, func(_, _ childTheme) {
 			c.SetTheme(theme.ThemeWithMenusFrom(readTokens, readMenus))
 			c.Root().Style(s.Background(s.Transparent))
-		}
-		applyTheme()
-		initial := look.Get()
-		ui.Watch(look.Get, func(next, _ childTheme) {
-			if next != initial {
-				initial = next
-				applyTheme()
-			}
 		})
 		c.SetMenuPresentation(ui.PopoverMenus)
 	} else if e.props.SystemStyleSource != nil {

@@ -35,7 +35,7 @@ func (s *State) workspaceQuestionnaire() {
 	if !p.ready {
 		p.ready = true
 		index := max(0, min(s.Questionnaire.Index, len(questions)-1))
-		signalField(&p.item).Set(questions[index].ID)
+		p.item = ui.NewSignal(questions[index].ID)
 	}
 	reviewing, result, focus := signalField(&p.reviewing), signalField(&p.result), signalField(&p.focus)
 	_ = display.Card(func() {

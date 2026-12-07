@@ -91,22 +91,21 @@ func (p *alertDialogCompositionPreviewState) view(host *desktop.Host, native boo
 func (p *alertDialogCompositionPreviewState) draw() {
 	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(12))
 	mount := new(alertDialogSourceMount{})
+	recipe := p.recipe.Peek()
 	root.Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "rtl":
 			ui.Row().Style(s.Wrap(true), s.Gap(16), s.Justify(s.Center)).Children(func() {
-				for i, sample := range alertSourcePair(signalField(&p.language).Get()) {
+				for i, sample := range alertSourcePair(p.language.Peek()) {
 					p.example(sample, signalField(&mount.open[i]), &mount.triggers[i], control.Outline)
 				}
 			})
 		case "create-nested":
 			p.nested(mount)
 		default:
-			p.example(p.sample(), signalField(&mount.open[0]), &mount.triggers[0], control.Outline)
+			p.example(alertDialogSample(recipe), signalField(&mount.open[0]), &mount.triggers[0], control.Outline)
 		}
 		action := signalField(&p.action)
-		recipe := p.recipe.Get()
 		status := func() string {
 			entry := action.Get()
 			if entry.recipe != recipe {
@@ -120,8 +119,8 @@ func (p *alertDialogCompositionPreviewState) draw() {
 	})
 }
 
-func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
-	switch signalField(&p.recipe).Get() {
+func alertDialogSample(recipe string) alertDialogSourceExample {
+	switch recipe {
 	case "basic":
 		return alertSourceConfirm("Show Dialog", alertSourceDeleteData)
 	case "small":
@@ -131,7 +130,7 @@ func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
 			description: "Anyone with the link will be able to view and edit this project.", cancel: "Cancel", action: "Share", media: outlined.AddCircle()}
 	case "small-media", "create-small-media":
 		trigger := "Show Dialog"
-		if signalField(&p.recipe).Get() == "create-small-media" {
+		if recipe == "create-small-media" {
 			trigger = "Small (Media)"
 		}
 		sample := alertSourceSmall(trigger)
@@ -139,7 +138,7 @@ func (p *alertDialogCompositionPreviewState) sample() alertDialogSourceExample {
 		return sample
 	case "destructive", "create-destructive":
 		return alertDialogSourceExample{trigger: "Delete Chat", title: "Delete chat?", description: alertSourceChatPrefix + "Settings" + alertSourceChatSuffix,
-			cancel: "Cancel", action: "Delete", small: true, destructive: true, ghostCancel: signalField(&p.recipe).Get() == "create-destructive", media: outlined.Delete()}
+			cancel: "Cancel", action: "Delete", small: true, destructive: true, ghostCancel: recipe == "create-destructive", media: outlined.Delete()}
 	case "create-basic":
 		return alertSourceConfirm("Default", alertSourceDeleteData)
 	case "create-small":

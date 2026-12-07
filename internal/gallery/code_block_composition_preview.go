@@ -69,13 +69,13 @@ func (p *codeBlockCompositionPreviewState) view(host *desktop.Host, window *mygo
 		if p.drafts == nil {
 			p.drafts = make(map[string]*codeBlockCompositionDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		draft := p.drafts[signalField(&p.recipe).Peek()]
 		if draft == nil {
-			draft = &codeBlockCompositionDraft{wrap: ui.NewSignal(signalField(&p.recipe).Get() == "actions"), trace: [2]*ui.Signal[bool]{ui.NewSignal(bool(true)), ui.NewSignal(bool(true))}}
-			p.drafts[p.recipe.Get()] = draft
+			draft = &codeBlockCompositionDraft{wrap: ui.NewSignal(signalField(&p.recipe).Peek() == "actions"), trace: [2]*ui.Signal[bool]{ui.NewSignal(bool(true)), ui.NewSignal(bool(true))}}
+			p.drafts[p.recipe.Peek()] = draft
 		}
 		width := float32(448)
-		switch signalField(&p.recipe).Get() {
+		switch signalField(&p.recipe).Peek() {
 		case "demo":
 			width = 512
 		case "create-typeset":
@@ -93,11 +93,11 @@ func (p *codeBlockCompositionPreviewState) view(host *desktop.Host, window *mygo
 
 func (p *codeBlockCompositionPreviewState) draw(window *mygo.Window, draft *codeBlockCompositionDraft) {
 
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "actions":
 		props := display.CodeBlockProps{Title: "Terminal", Code: codeSourceActions}
 		name, icon := "lint.log", outlined.Terminal()
-		if signalField(&p.recipe).Get() == "demo" {
+		if signalField(&p.recipe).Peek() == "demo" {
 			name, icon = "route.ts", outlined.Code()
 			props.Title, props.Language, props.Code = "app/api/chat/route.ts", "ts", codeSourceDemo
 			props.LineNumbers, props.Lines = true, codeHighlightedLines(5, 6, 7, 8, 9)

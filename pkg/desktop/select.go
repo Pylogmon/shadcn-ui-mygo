@@ -22,7 +22,8 @@ func Select(host *Host, key string, selected *ui.Signal[string], p control.Selec
 		valid := slices.ContainsFunc(options(), func(o control.Option) bool { return !o.Separator && o.Value == value })
 		return control.SelectSelection{Value: value, Valid: valid}
 	}
-	model := control.NewSelectState(control.SelectState{Value: option(selected.Peek())})
+	initial := ui.Untrack(func() control.SelectSelection { return option(selected.Peek()) })
+	model := control.NewSelectState(control.SelectState{Value: initial})
 	ui.Watch(func() control.SelectSelection { return option(selected.Get()) }, func(value, _ control.SelectSelection) {
 		model.Update(func(state control.SelectState) control.SelectState {
 			state.Value = value

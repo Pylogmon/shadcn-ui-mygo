@@ -29,18 +29,12 @@ func (p *chartPreviewState) initialize() {
 		return
 	}
 	p.ready = true
-	{
-		next0, next1, next2 := "horizontal", "single", -1
-		signalField(&p.orientation).Set(next0)
-		signalField(&p.mode).Set(next1)
-		signalField(&p.selected).Set(next2)
-	}
-	{
-		next0, next1 := "line", -1
-		signalField(&p.family).Set(next0)
-		signalField(&p.familySelected).Set(next1)
-	}
-	signalField(&p.animate).Set(true)
+	p.orientation = ui.NewSignal("horizontal")
+	p.mode = ui.NewSignal("single")
+	p.selected = ui.NewSignal(-1)
+	p.family = ui.NewSignal("line")
+	p.familySelected = ui.NewSignal(-1)
+	p.animate = ui.NewSignal(true)
 }
 
 func (p *chartPreviewState) props(label string, colors [5]style.Color) display.ChartProps {

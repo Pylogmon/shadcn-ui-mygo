@@ -159,13 +159,13 @@ func (p *fieldCompositionPreviewState) view(h *desktop.Host, native bool) {
 }
 
 func (p *fieldCompositionPreviewState) previewWidth() float32 {
-	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") || signalField(&p.recipe).Get() == "responsive" {
+	if strings.HasPrefix(p.recipe.Peek(), "create-") || p.recipe.Peek() == "responsive" {
 		return 512
 	}
-	if signalField(&p.recipe).Get() == "payment" || signalField(&p.recipe).Get() == "rtl" {
+	if p.recipe.Peek() == "payment" || p.recipe.Peek() == "rtl" {
 		return 448
 	}
-	if signalField(&p.recipe).Get() == "fieldset" {
+	if p.recipe.Peek() == "fieldset" {
 		return 384
 	}
 	return 320
@@ -192,10 +192,10 @@ func fieldSet(title, description string, label bool, content func()) ui.Element 
 }
 func (p *fieldCompositionPreviewState) basic(h *desktop.Host, native bool, d fieldRecipe) ui.Element {
 
-	key := signalField(&p.recipe).Get() + ":" + d.id
+	key := p.recipe.Peek() + ":" + d.id
 	fieldDisabled := d.disabled && d.id != "disabled-input"
 	props := control.FieldProps{Required: d.required, Disabled: fieldDisabled, Invalid: d.invalid}
-	if signalField(&p.recipe).Get() == "create-horizontal" {
+	if p.recipe.Peek() == "create-horizontal" {
 		props.Orientation = control.FieldHorizontal
 	}
 	result := control.FieldWith(props, func(f *control.FieldScope) {
@@ -293,7 +293,7 @@ func (p *fieldCompositionPreviewState) editor(h *desktop.Host, native bool, key 
 }
 func (p *fieldCompositionPreviewState) choice(key, label, description, kind, value string, checked, disabled, invalid, right, card bool) {
 
-	stateKey := signalField(&p.recipe).Get() + ":" + key
+	stateKey := p.recipe.Peek() + ":" + key
 	control.FieldWith(control.FieldProps{Disabled: disabled, Invalid: invalid, Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
 		controlBuild := func() {
 			f.Control(func() ui.Element {
@@ -316,11 +316,14 @@ func (p *fieldCompositionPreviewState) choice(key, label, description, kind, val
 			})
 		}
 		if card {
-			selected := p.checked(stateKey, checked).Get()
+			var selected func() bool
 			if kind == "radio" {
-				selected = p.text(stateKey, "").Get() == value
+				model := p.text(stateKey, "")
+				selected = func() bool { return model.Get() == value }
+			} else {
+				selected = p.checked(stateKey, checked).Get
 			}
-			f.Label(control.FieldLabelProps{Label: tr(label), Choice: true, Selected: selected, Disabled: disabled}, func() {
+			f.Label(control.FieldLabelProps{Label: tr(label), Choice: true, SelectedSource: selected, Disabled: disabled}, func() {
 				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Align(style.Start)).Children(func() {
 					if right {
 						caption()
@@ -355,7 +358,7 @@ func (p *fieldCompositionPreviewState) choice(key, label, description, kind, val
 
 func (p *fieldCompositionPreviewState) draw(h *desktop.Host, native bool) {
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch p.recipe.Peek() {
 	case "responsive":
 		p.profile()
 	case "payment", "rtl":
@@ -374,7 +377,11 @@ func (p *fieldCompositionPreviewState) draw(h *desktop.Host, native bool) {
 		values := p.values(key, 200, 800)
 		control.FieldWith(control.FieldProps{Label: tr("Price Range")}, func(f *control.FieldScope) {
 			control.FieldTitle(tr("Price Range"))
-			f.Description(fmt.Sprintf(tr("Set your budget range ($%.0f - $%.0f)."), (values.Get())[0], (values.Get())[1]))
+			unit := tr("Set your budget range ($%.0f - $%.0f).")
+			f.DescriptionFrom(func() string {
+				budget := values.Get()
+				return fmt.Sprintf(unit, budget[0], budget[1])
+			})
 			f.Control(func() ui.Element {
 				return control.SliderValues(values, control.SliderProps{Label: tr("Price Range"), Max: 1000, Step: 10})
 			})
@@ -448,7 +455,7 @@ func (p *fieldCompositionPreviewState) compute() {
 		ui.RadioGroup(func() {
 			for _, option := range []struct{ value, label, description string }{{"kubernetes", "Kubernetes", "Run GPU workloads on a K8s cluster."}, {"vm", "Virtual Machine", "Access a cluster to run GPU workloads."}} {
 				control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
-					f.Label(control.FieldLabelProps{Label: tr(option.label), Choice: true, Selected: selected.Get() == option.value}, func() {
+					f.Label(control.FieldLabelProps{Label: tr(option.label), Choice: true, SelectedSource: func() bool { return selected.Get() == option.value }}, func() {
 						ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12)).Children(func() {
 							f.Content(func() {
 								control.FieldTitle(tr(option.label))
@@ -489,7 +496,7 @@ func (p *fieldCompositionPreviewState) notificationGroups() {
 	})
 }
 func (p *fieldCompositionPreviewState) radioGroup(key, title, description string, options []control.Option, initial string, disabled, invalid bool) {
-	selected := p.text(signalField(&p.recipe).Get()+":"+key, initial)
+	selected := p.text(p.recipe.Peek()+":"+key, initial)
 	fieldSet(title, description, true, func() {
 
 		ui.RadioGroup(func() {
@@ -553,7 +560,7 @@ func fieldCreateRecipes(recipe string) []fieldRecipe {
 }
 func (p *fieldCompositionPreviewState) drawCreate(h *desktop.Host, native bool, d fieldRecipe) {
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch p.recipe.Peek() {
 	case "create-checkbox":
 		if d.kind == "preferences" {
 			fieldSet("Preferences", "Select all that apply to customize your experience.", true, func() {
@@ -598,8 +605,8 @@ func (p *fieldCompositionPreviewState) drawCreate(h *desktop.Host, native bool, 
 type fieldPaymentLabels struct{ payment, secure, name, number, numberHelp, month, year, cvv, billing, billingHelp, shipping, comments, commentsPlaceholder, submit, cancel string }
 
 func (p *fieldCompositionPreviewState) paymentLabels() fieldPaymentLabels {
-	if signalField(&p.recipe).Get() == "rtl" {
-		switch signalField(&p.language).Get() {
+	if p.recipe.Peek() == "rtl" {
+		switch p.language.Peek() {
 		case "ar":
 			return fieldPaymentLabels{"طريقة الدفع", "جميع المعاملات آمنة ومشفرة", "الاسم على البطاقة", "رقم البطاقة", "أدخل رقم البطاقة المكون من 16 رقمًا", "الشهر", "السنة", "CVV", "عنوان الفوترة", "عنوان الفوترة المرتبط بطريقة الدفع الخاصة بك", "نفس عنوان الشحن", "تعليقات", "أضف أي تعليقات إضافية", "إرسال", "إلغاء"}
 		case "he":
@@ -619,7 +626,7 @@ func (p *fieldCompositionPreviewState) payment(h *desktop.Host, native bool) {
 			for i := range months {
 				v := fmt.Sprintf("%02d", i+1)
 				label := v
-				if signalField(&p.recipe).Get() == "rtl" && signalField(&p.language).Get() == "ar" {
+				if p.recipe.Peek() == "rtl" && p.language.Peek() == "ar" {
 					label = strings.NewReplacer("0", "٠", "1", "١", "2", "٢", "3", "٣", "4", "٤", "5", "٥", "6", "٦", "7", "٧", "8", "٨", "9", "٩").Replace(v)
 				}
 				months[i] = control.Option{Value: v, Label: tr(label)}
@@ -643,21 +650,21 @@ func (p *fieldCompositionPreviewState) payment(h *desktop.Host, native bool) {
 	p.basic(h, native, fieldRecipe{id: "comments", label: labels.comments, kind: "textarea", placeholder: labels.commentsPlaceholder})
 	control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal}, func(_ *control.FieldScope) {
 		submitLabel, cancelLabel := labels.submit, labels.cancel
-		if signalField(&p.recipe).Get() != "rtl" {
+		if p.recipe.Peek() != "rtl" {
 			submitLabel = "Submit payment fields"
 			cancelLabel = "Cancel payment fields"
 		}
 		control.Button(labels.submit, control.ButtonProps{Label: tr(submitLabel)}).OnClick(func() {
-			read := func(key string) string { return p.text(signalField(&p.recipe).Get()+":"+key, "").Get() }
+			read := func(key string) string { return p.text(p.recipe.Peek()+":"+key, "").Get() }
 			if strings.TrimSpace(read("card-name")) == "" || strings.TrimSpace(read("card-number")) == "" || strings.TrimSpace(read("cvv")) == "" {
 				signalField(&p.status).Set("Complete the required local payment fields")
 			} else {
-				p.paymentSaved[p.recipe.Get()] = fieldPaymentSnapshot{Name: read("card-name"), Number: read("card-number"), Month: read("month"), Year: read("year"), CVV: read("cvv"), Comments: read("comments"), Shipping: p.checked(signalField(&p.recipe).Get()+":shipping", true).Get()}
+				p.paymentSaved[p.recipe.Get()] = fieldPaymentSnapshot{Name: read("card-name"), Number: read("card-number"), Month: read("month"), Year: read("year"), CVV: read("cvv"), Comments: read("comments"), Shipping: p.checked(p.recipe.Peek()+":shipping", true).Get()}
 				signalField(&p.status).Set("Saved local payment example; no transaction was sent")
 			}
 		})
 		control.Button(labels.cancel, control.ButtonProps{Label: tr(cancelLabel), Variant: control.Outline}).OnClick(func() {
-			s, saved := p.paymentSaved[signalField(&p.recipe).Get()]
+			s, saved := p.paymentSaved[p.recipe.Peek()]
 			if !saved {
 				s.Shipping = true
 			}

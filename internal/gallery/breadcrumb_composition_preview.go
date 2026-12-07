@@ -72,18 +72,19 @@ func (p *breadcrumbCompositionPreviewState) draw(h *desktop.Host, native func() 
 	if p.drafts == nil {
 		p.drafts = make(map[string]*breadcrumbCompositionDraft)
 	}
-	d := p.drafts[signalField(&p.recipe).Get()]
+	recipe := p.recipe.Peek()
+	d := p.drafts[recipe]
 	if d == nil {
 		d = &breadcrumbCompositionDraft{router: newRoutePreviewRouter("/breadcrumb-examples"), selected: ui.NewSignal("")}
-		p.drafts[p.recipe.Get()] = d
+		p.drafts[recipe] = d
 	}
 	words := breadcrumbWords("en")
-	if signalField(&p.recipe).Get() == "rtl" {
-		words = breadcrumbWords(signalField(&p.language).Get())
+	if recipe == "rtl" {
+		words = breadcrumbWords(p.language.Peek())
 	}
 	home, components := "#", "#"
 	var separator func()
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "usage", "separator", "dropdown", "rtl":
 		home, components = "/", "/components"
 	case "collapsed":
@@ -91,7 +92,7 @@ func (p *breadcrumbCompositionPreviewState) draw(h *desktop.Host, native func() 
 	case "link":
 		home, components = "#link-component", "#link-component"
 	}
-	if signalField(&p.recipe).Get() == "separator" || signalField(&p.recipe).Get() == "dropdown" || signalField(&p.recipe).Get() == "rtl" {
+	if recipe == "separator" || recipe == "dropdown" || recipe == "rtl" {
 		separator = breadcrumbDot
 	}
 	window := ui.Current()
@@ -117,7 +118,7 @@ func (p *breadcrumbCompositionPreviewState) draw(h *desktop.Host, native func() 
 
 				link("home", words.home, home)
 				navigation.BreadcrumbSeparator(separator)
-				switch signalField(&p.recipe).Get() {
+				switch recipe {
 				case "demo", "create-dropdown":
 					p.menu(h, d, words, true, native)
 					navigation.BreadcrumbSeparator(separator)
@@ -127,7 +128,7 @@ func (p *breadcrumbCompositionPreviewState) draw(h *desktop.Host, native func() 
 					p.menu(h, d, words, false, native)
 					navigation.BreadcrumbSeparator(separator)
 				default:
-					if signalField(&p.recipe).Get() == "collapsed" || signalField(&p.recipe).Get() == "create-link" {
+					if recipe == "collapsed" || recipe == "create-link" {
 						navigation.BreadcrumbEllipsis().Key("collapsed")
 						navigation.BreadcrumbSeparator(separator)
 					}

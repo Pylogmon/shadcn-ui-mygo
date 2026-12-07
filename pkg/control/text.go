@@ -250,7 +250,7 @@ func applyInputStyle(e ui.Element, p InputProps, multiline, sized bool) ui.Eleme
 		e.Description(p.Description)
 	}
 	e.Style(s.When(p.isDisabled, s.Opacity(.5), s.Cursor(s.CursorNotAllowed)))
-	inputStyles[tokens().Style.Normalized()].transition(e)
+	inputTransition(e, tokens)
 	return e
 }
 
@@ -361,7 +361,11 @@ func Input(value *ui.Signal[string], p InputProps) ui.Element {
 		}
 	}
 	e := StyleInput(configureTextInput(editor, value, p), p)
-	return registerButtonGroupItem(e, groupItem{kind: groupInput, focused: e.FocusVisible, invalid: fieldInputInvalid(p.Invalid), invalidSource: p.InvalidSource})
+	fieldInvalid := fieldInvalidSource()
+	return registerButtonGroupItem(e, groupItem{
+		kind: groupInput, focused: e.FocusVisible, invalid: p.Invalid,
+		invalidSource: func() bool { return fieldInvalid() || p.InvalidSource != nil && p.InvalidSource() },
+	})
 }
 
 type TextareaProps struct {

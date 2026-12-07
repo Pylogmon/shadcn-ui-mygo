@@ -470,7 +470,7 @@ func (s *State) customizer(compact func() bool) {
 				})
 			})
 			anchor := control.Button(tr("Inspect theme"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).Style(mygostyle.Width(mygostyle.Fill))
-			s.inspector(anchor, s.previewTokens())
+			s.inspector(anchor)
 			status := signalField(&s.status)
 			ui.Show(func() bool { return status.Get() != "" }, func() {
 				ui.Text(func() string { return messages.Format(c.Locale(), status.Get(), nil) }).
@@ -739,7 +739,7 @@ func (s *State) previewDialogs() {
 	overlay.Sheet(signalField(&s.Sheet), overlay.SheetProps{Title: tr("Settings"), Description: tr("Your workspace preferences"), Side: overlay.Right}, func() { control.Switch(signalField(&s.Notifications), control.SwitchProps{Label: tr("Notifications")}) })
 }
 
-func (s *State) inspector(anchor ui.Element, _ *theme.Tokens) {
+func (s *State) inspector(anchor ui.Element) {
 	if s.Popovers == nil {
 		anchor.OnClick(func() {
 			s.popupError(fmt.Errorf("this preview has no desktop window"))
@@ -752,7 +752,7 @@ func (s *State) inspector(anchor ui.Element, _ *theme.Tokens) {
 		Width: 360, Height: 420, FitContent: true, SystemStyleSource: native,
 	}
 	err := desktop.Popover(s.Popovers, "theme-inspector", anchor, signalField(&s.tokenOpen), p, func() {
-		s.inspectorContent(tokens, native())
+		s.inspectorContent(tokens, ui.Untrack(native))
 	})
 	if err != nil {
 		signalField(&s.tokenOpen).Set(false)

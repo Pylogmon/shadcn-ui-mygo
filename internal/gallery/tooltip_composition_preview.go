@@ -66,7 +66,8 @@ func (p *tooltipCompositionPreviewState) draw(h *desktop.Host) {
 	button := func(label string) ui.Element {
 		return control.Button(tr(label), control.ButtonProps{Variant: control.Outline}).Style(s.AlignSelf(s.Start))
 	}
-	switch signalField(&p.recipe).Get() {
+	recipe := p.recipe.Peek()
+	switch recipe {
 	case "demo":
 		tip(button("Hover"), tr("Add to library"), nil)
 	case "usage":
@@ -79,13 +80,13 @@ func (p *tooltipCompositionPreviewState) draw(h *desktop.Host) {
 		for i, label := range words.labels {
 			words.labels[i] = tr(label)
 		}
-		if signalField(&p.recipe).Get() == "sides" {
+		if recipe == "sides" {
 			p.sideRow(h, words, s.Start, 1, 2, 3, 4)
 		} else {
 			p.sideRow(h, words, s.Start, 0, 1, 2, 3, 4, 5)
 		}
 	case "rtl":
-		words := sourceTooltipTranslations[signalField(&p.language).Get()]
+		words := sourceTooltipTranslations[p.language.Peek()]
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			p.sideRow(h, words, s.Center, 1, 2, 3, 4)
 			p.sideRow(h, words, s.Center, 0, 5)
@@ -177,8 +178,9 @@ func (p *tooltipCompositionPreviewState) sideRow(h *desktop.Host, words sourceTo
 }
 
 func (p *tooltipCompositionPreviewState) tooltip(h *desktop.Host, anchor ui.Element, side desktop.TooltipSide, description string, content func()) {
-	key := "source-tooltip-" + signalField(&p.recipe).Get()
-	if p.recipe.Peek() == "rtl" {
+	recipe := p.recipe.Peek()
+	key := "source-tooltip-" + recipe
+	if recipe == "rtl" {
 		key += "-" + p.language.Peek()
 	}
 	if side != "" {

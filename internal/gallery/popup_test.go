@@ -211,6 +211,9 @@ func TestCreatorPopoverRefreshesSharedValueAcrossStylesAndClosesOnNavigation(t *
 				if !ok || input.Value != signalField(&s.Name).Peek() {
 					t.Fatalf("native=%v child retained old name: %+v", mode, input)
 				}
+				if reads, writes := popup.tester.Untracked(), popup.tester.OwnedWrites(); len(reads) != 0 || len(writes) != 0 {
+					t.Errorf("native=%v opening and switching style reported reactive diagnostics: reads=%v writes=%v", mode, reads, writes)
+				}
 			}
 			s.selectPreview("overview")
 			parent.Frame()

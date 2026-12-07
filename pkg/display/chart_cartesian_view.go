@@ -190,8 +190,8 @@ func cartesianChartFrom(read func() *ChartProps, selected *ui.Signal[int], token
 						}
 						return chartBarPlacement(visible[j].points[i], areaSize.Get())
 					}), motion.Feedback(motion.Transition()))
-				if p := item(); p != nil && p.Series[j].Style.BarContent != nil {
-					point := plans.Get()[j].points[i]
+				if p := ui.Untrack(item); p != nil && p.Series[j].Style.BarContent != nil {
+					point := plans.Peek()[j].points[i]
 					p.Series[j].Style.BarContent(chartDatum(*p, j, i, point, barColor(*p, j, i), selected.Peek()), mark)
 				}
 			})

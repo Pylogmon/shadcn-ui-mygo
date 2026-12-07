@@ -61,16 +61,16 @@ func (p *attachmentCompositionPreviewState) view(host *desktop.Host, native bool
 		if p.drafts == nil {
 			p.drafts = make(map[string]*attachmentRecipeDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		draft := p.drafts[signalField(&p.recipe).Peek()]
 		if draft == nil {
 			draft = &attachmentRecipeDraft{}
-			if signalField(&p.recipe).Get() == "create-triggers" {
+			if signalField(&p.recipe).Peek() == "create-triggers" {
 				draft.router = newRoutePreviewRouter("/attachment-triggers")
 			}
-			p.drafts[p.recipe.Get()] = draft
+			p.drafts[p.recipe.Peek()] = draft
 		}
 		width, gap := float32(384), float32(12)
-		switch signalField(&p.recipe).Get() {
+		switch signalField(&p.recipe).Peek() {
 		case "states":
 			gap = 8
 		case "create-files", "create-content", "create-states", "create-images", "create-image-states":
@@ -208,7 +208,7 @@ func attachmentRecipeStrip(state *ui.ScrollState, label string, items []attachme
 }
 
 func (p *attachmentCompositionPreviewState) draw(draft *attachmentRecipeDraft) {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo":
 		attachmentRecipeStrip(scrollState(&draft.scrolls[0]), "Demo images", attachmentRecipePhotos(3, false), ui.Vertical, 0)
 		upload := attachmentRecipeItem{name: "sales-dashboard.pdf", meta: "Uploading · 64%", state: conversation.AttachmentUploading, spin: true,

@@ -19,18 +19,53 @@ import (
 
 const inputGroupInitialDraft = "console.log('Hello, world!');"
 
-func inputGroupCaret(handle *ui.TextAreaElement, text string) (line, column int) {
-	caret := utf8.RuneCountInString(text)
-	if handle != nil && handle.Valid() {
-		_, caret = handle.TextSelection()
-	}
-	return inputGroupCaretPosition(text, caret)
-}
-
 func inputGroupCaretPosition(text string, caret int) (line, column int) {
 	runes := []rune(text)
 	before := string(runes[:max(0, min(caret, len(runes)))])
 	return strings.Count(before, "\n") + 1, utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
+}
+
+func inputGroupCaretSource(value *ui.Signal[string]) (*ui.Signal[[2]int], func(*ui.TextAreaElement)) {
+	window := ui.Current()
+	text := value.Peek()
+	line, column := inputGroupCaretPosition(text, utf8.RuneCountInString(text))
+	position := ui.NewSignal([2]int{line, column})
+	var editor *ui.TextAreaElement
+	var start, end int
+	backward, pending := false, false
+	mounted := true
+	update := func() {
+		if pending {
+			return
+		}
+		pending = true
+		window.Post(func() {
+			pending = false
+			if !mounted || editor == nil || !editor.Valid() {
+				return
+			}
+			low, high := editor.TextSelection()
+			// MyGo reports an ordered range. When one end moves, it is the caret.
+			if low != start || high != end {
+				backward = low < high && low != start && high == end
+			}
+			start, end = low, high
+			index := end
+			if backward {
+				index = start
+			}
+			line, column := inputGroupCaretPosition(value.Peek(), index)
+			position.Set([2]int{line, column})
+		})
+	}
+	ui.OnCleanup(func() { mounted = false })
+	ui.Watch(value.Get, func(_, _ string) { update() })
+	return position, func(area *ui.TextAreaElement) {
+		editor = area
+		editor.OnTextKey(func(ui.TextKey) bool { update(); return false })
+		editor.OnPointer(func(ui.PointerEvent) { update() })
+		update()
+	}
 }
 
 // App-owned values survive Gallery page changes; only Handle/MenuState values
@@ -154,7 +189,7 @@ func (p *inputGroupPreviewState) menu(h *desktop.Host, native bool, key, label s
 		return
 	}
 	if err := desktop.DropdownMenu(h, key, anchor, open, state, desktop.MenuProps{OnChoose: onChoose, Label: tr(label), Items: items, Placement: mygo.PlacementBottomEnd, Gap: 8, Width: 210}); err != nil {
-		p.popupError.Set("Could not open menu: " + err.Error())
+		ui.Current().Post(func() { p.popupError.Set("Could not open menu: " + err.Error()) })
 	}
 }
 
@@ -163,12 +198,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 	p.initialize(native)
 	if p.native != native {
 		p.native = native
-		{
-			next0, next1, next2 := false, false, false
-			signalField(&p.targetOpen).Set(next0)
-			signalField(&p.fileOpen).Set(next1)
-			signalField(&p.infoOpen).Set(next2)
-		}
+		p.targetOpen, p.fileOpen, p.infoOpen = ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
 		p.targetMenu.Reset()
 		p.fileMenu.Reset()
 		if h != nil {
@@ -196,7 +226,12 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 								p.popupError.Set("")
 							})
 							if h == nil {
-								signalField(&p.infoOpen).Set(false)
+								infoOpen := signalField(&p.infoOpen)
+								ui.Watch(infoOpen.Get, func(open, _ bool) {
+									if open {
+										infoOpen.Set(false)
+									}
+								})
 								anchor.OnClick(func() {
 									p.popupError.Set("Could not open site information. Open this preview in the Gallery window and try again.")
 								})
@@ -212,7 +247,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 										ui.Text(tr("Use the star to keep this address in your favorites."))
 									})
 								}); err != nil {
-									p.popupError.Set("Could not open site information: " + err.Error())
+									c.Post(func() { p.popupError.Set("Could not open site information: " + err.Error()) })
 								}
 							}
 							ui.Text("https://")
@@ -278,6 +313,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 						}).Key("draft-file-name")
 					})
 					control.Field(control.FieldProps{Label: tr("Draft text")}, func() ui.Element {
+						position, bindEditor := inputGroupCaretSource(p.draft)
 						return control.InputGroup(control.InputGroupProps{BlockStart: func() {
 							material.Icon(outlined.Code(), material.Props{Size: 16})
 							ui.Text(p.fileName).Style(s.Font("monospace"), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
@@ -288,8 +324,11 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 							})
 							p.copyButton("Copy draft", "draft", p.draft.Get)
 						}, BlockEnd: func() {
-							line, column := inputGroupCaret(p.draftHandle, signalField(&p.draft).Get())
-							ui.Textf(tr("Line %d, Column %d"), line, column).Style(s.FontSize(12), s.TextColor(t.MutedForeground), s.Grow(1))
+							format := tr("Line %d, Column %d")
+							ui.Text(func() string {
+								caret := position.Get()
+								return fmt.Sprintf(format, caret[0], caret[1])
+							}).Style(s.FontSize(12), s.TextColor(t.MutedForeground), s.Grow(1))
 							control.InputGroupButton("Preview draft", control.ButtonProps{Variant: control.Default, Icon: outlined.Preview()}).OnClick(func() {
 								p.preview.Set(p.draft.Peek())
 								p.previewed.Set(true)
@@ -297,7 +336,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 							})
 						}}, func() ui.Element {
 							var editor *ui.TextAreaElement
-							field := control.Textarea(signalField(&p.draft), control.TextareaProps{Placeholder: tr(inputGroupInitialDraft), Rows: 7, Editor: &editor}).Style(s.MinHeight(200))
+							field := control.Textarea(p.draft, control.TextareaProps{Placeholder: tr(inputGroupInitialDraft), Rows: 7, Editor: &editor}).Style(s.MinHeight(200))
 							p.draftHandle = editor
 							ui.OnCleanup(func() {
 								if p.draftHandle == editor {
@@ -308,6 +347,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 								p.restoreDraftSelection = false
 								editor.SetTextSelection(p.draftSelection[0], p.draftSelection[1])
 							}
+							bindEditor(editor)
 							return field
 						}).Key("draft-editor")
 					})

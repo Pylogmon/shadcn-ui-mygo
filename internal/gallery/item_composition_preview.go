@@ -100,7 +100,7 @@ func (p *itemCompositionPreviewState) group(label string, items []display.ItemPr
 }
 
 func (p *itemCompositionPreviewState) draw(h *desktop.Host) {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "rtl":
 		p.demo()
 	case "variant":
@@ -155,12 +155,12 @@ func itemDemoWords(language string) (string, string, string, string) {
 }
 func (p *itemCompositionPreviewState) demo() {
 	language := "en"
-	if signalField(&p.recipe).Get() == "rtl" {
+	if signalField(&p.recipe).Peek() == "rtl" {
 		language = signalField(&p.language).Get()
 	}
 	title, desc, action, verified := itemDemoWords(language)
 	actionLabel := "Run basic item action"
-	if signalField(&p.recipe).Get() == "rtl" {
+	if signalField(&p.recipe).Peek() == "rtl" {
 		actionLabel = action
 	}
 	p.group("Basic item examples", []display.ItemProps{

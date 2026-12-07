@@ -267,8 +267,9 @@ func (p *selectCompositionPreviewState) field(d *selectCompositionDraft, label, 
 	}).Key(props.key + ":field")
 }
 func (p *selectCompositionPreviewState) draw(d *selectCompositionDraft) {
+	recipe := p.recipe.Peek()
 	width := float32(384)
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "groups", "disabled", "invalid":
 		width = 192
 	case "scrollable":
@@ -283,12 +284,12 @@ func (p *selectCompositionPreviewState) draw(d *selectCompositionDraft) {
 		width = 560
 	}
 	gap := float32(16)
-	if signalField(&p.recipe).Get() == "align" {
+	if recipe == "align" {
 		gap = 28
 	}
 	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(width), style.Gap(gap)).Children(func() {
 		base := selectSourceProps{key: "main", label: "Source fruit", placeholder: "Select a fruit", options: selectSourceFruits(5, true, false)}
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "demo":
 			for i := range base.options {
 				base.options[i].Group = "Fruits"
@@ -308,10 +309,10 @@ func (p *selectCompositionPreviewState) draw(d *selectCompositionDraft) {
 			p.selectView(d, base)
 		case "groups", "create-groups", "rtl":
 			language := "en"
-			if signalField(&p.recipe).Get() == "rtl" {
-				language = signalField(&p.language).Get()
+			if recipe == "rtl" {
+				language = p.language.Peek()
 			}
-			base.placeholder, base.options = selectSourceGroups(language, signalField(&p.recipe).Get() == "rtl")
+			base.placeholder, base.options = selectSourceGroups(language, recipe == "rtl")
 			p.selectView(d, base)
 		case "scrollable":
 			base.label, base.placeholder, base.options = "Source timezone", "Select a timezone", selectSourceTimezones
@@ -331,11 +332,11 @@ func (p *selectCompositionPreviewState) draw(d *selectCompositionDraft) {
 			for i, size := range []control.Size{control.Small, control.DefaultSize} {
 				base.key, base.label, base.size = fmt.Sprint(i), []string{"Small fruit", "Default fruit"}[i], size
 				base.options = selectSourceFruits(3, true, false)
-				if signalField(&p.recipe).Get() == "create-icons" {
+				if recipe == "create-icons" {
 					base.label, base.placeholder, base.icons = []string{"Small chart type", "Default chart type"}[i], "Chart Type", true
 					base.options = []control.Option{{Value: selectSourceNone, Label: tr("Chart Type")}, {Value: "line", Label: tr("Line")}, {Value: "bar", Label: tr("Bar")}, {Value: "pie", Label: tr("Pie")}}
 				}
-				if signalField(&p.recipe).Get() == "create-button" {
+				if recipe == "create-button" {
 					props := base
 					ui.Row().Key(i).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 						p.selectView(d, props).Style(style.Grow(1))

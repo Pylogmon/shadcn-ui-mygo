@@ -73,7 +73,7 @@ func (p *avatarCompositionPreviewState) draw() {
 	green := avatarOnlineBadge()
 	grayShadcn := shadcn
 	grayShadcn.Image = statusGrayAvatars[0]
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "rtl":
 		gap := func() float32 {
 			if c.Size().Get().Width >= 768 {
@@ -85,8 +85,8 @@ func (p *avatarCompositionPreviewState) draw() {
 			display.Avatar(grayShadcn)
 			display.Avatar(display.AvatarProps{Image: cardMeetingImages[2], Label: "@evilrabbit", Fallback: "ER", Badge: &green})
 			language := ""
-			if signalField(&p.recipe).Get() == "rtl" {
-				language = signalField(&p.language).Get()
+			if signalField(&p.recipe).Peek() == "rtl" {
+				language = signalField(&p.language).Peek()
 			}
 			avatarSourceGroup(display.AvatarDefault, true, 3, false, language)
 		})
@@ -103,31 +103,31 @@ func (p *avatarCompositionPreviewState) draw() {
 		display.Avatar(pranathi)
 	case "group", "group-count", "group-icon":
 		more := 0
-		if signalField(&p.recipe).Get() == "group-count" {
+		if signalField(&p.recipe).Peek() == "group-count" {
 			more = 3
 		}
-		avatarSourceGroup(display.AvatarDefault, true, more, signalField(&p.recipe).Get() == "group-icon", "")
+		avatarSourceGroup(display.AvatarDefault, true, more, signalField(&p.recipe).Peek() == "group-icon", "")
 	case "size":
 		avatarSourceSizeRow(grayShadcn)
 	case "create-size", "create-badge", "create-badge-icon":
 		photo := shadcn
-		if signalField(&p.recipe).Get() == "create-badge" {
+		if signalField(&p.recipe).Peek() == "create-badge" {
 			photo = display.AvatarProps{Image: avatarJorge, Label: "@jorgezreik", Fallback: "JZ", Badge: &display.AvatarBadgeProps{Label: tr("Online")}}
-		} else if signalField(&p.recipe).Get() == "create-badge-icon" {
+		} else if signalField(&p.recipe).Peek() == "create-badge-icon" {
 			photo = pranathi
 			photo.Badge = &display.AvatarBadgeProps{Label: tr("New member"), Icon: outlined.Add()}
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			avatarSourceSizeRow(photo)
 			photo.Image, photo.Label = nil, trf("Initials %s", photo.Fallback)
-			if signalField(&p.recipe).Get() == "create-badge-icon" {
+			if signalField(&p.recipe).Peek() == "create-badge-icon" {
 				photo.Badge = &display.AvatarBadgeProps{Label: tr("Verified"), Icon: avatarCheck}
 			}
 			avatarSourceSizeRow(photo)
 		})
 	case "create-group", "create-count", "create-icon":
-		more, icon := 0, signalField(&p.recipe).Get() == "create-icon"
-		if signalField(&p.recipe).Get() == "create-count" {
+		more, icon := 0, signalField(&p.recipe).Peek() == "create-icon"
+		if signalField(&p.recipe).Peek() == "create-count" {
 			more = 3
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {

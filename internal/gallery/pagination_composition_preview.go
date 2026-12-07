@@ -52,17 +52,18 @@ func (p *paginationCompositionPreviewState) draw(h *desktop.Host) {
 	if p.drafts == nil {
 		p.drafts = make(map[string]*paginationCompositionDraft)
 	}
-	d := p.drafts[signalField(&p.recipe).Get()]
+	recipe := p.recipe.Peek()
+	d := p.drafts[recipe]
 	if d == nil {
 		path := "/pagination-examples"
-		if signalField(&p.recipe).Get() == "router" {
+		if recipe == "router" {
 			path = "/articles?page=2"
 		}
 		d = &paginationCompositionDraft{page: ui.NewSignal(2), rows: ui.NewSignal("25"), appliedRows: "25", router: newRoutePreviewRouter(path)}
-		p.drafts[p.recipe.Get()] = d
+		p.drafts[recipe] = d
 	}
 	d.router.View(func(_ *ui.Route) {
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "icons", "create-select":
 			p.withRows(h, d)
 		case "simple", "create-simple":
@@ -100,7 +101,8 @@ func (p *paginationCompositionPreviewState) withRows(h *desktop.Host, d *paginat
 }
 
 func (p *paginationCompositionPreviewState) pages(d *paginationCompositionDraft, total func() int, simple, arrowsOnly bool) ui.Element {
-	routerLinks := signalField(&p.recipe).Get() == "router"
+	recipe := p.recipe.Peek()
+	routerLinks := recipe == "router"
 	if routerLinks {
 		ui.Watch(func() string { return d.router.Query("page") }, func(query, _ string) {
 			if page, err := strconv.Atoi(query); err == nil && page >= 1 && page <= total() {
@@ -111,8 +113,8 @@ func (p *paginationCompositionPreviewState) pages(d *paginationCompositionDraft,
 	current := func() int { return max(1, min(total(), d.page.Get())) }
 	previous, next, pageName := "Previous", "Next", "Page "
 	formatNumber := strconv.Itoa
-	if signalField(&p.recipe).Get() == "rtl" {
-		switch signalField(&p.language).Get() {
+	if recipe == "rtl" {
+		switch p.language.Peek() {
 		case "ar":
 			previous, next, pageName = "السابق", "التالي", "الصفحة "
 			formatNumber = func(n int) string {

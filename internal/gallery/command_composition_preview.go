@@ -118,16 +118,16 @@ func (p *commandCompositionPreviewState) view(host *desktop.Host, native bool) {
 }
 
 func (p *commandCompositionPreviewState) translate(text string) string {
-	if signalField(&p.recipe).Get() == "rtl" {
-		if result := commandSourceTranslations[signalField(&p.language).Get()][text]; result != "" {
+	if p.recipe.Peek() == "rtl" {
+		if result := commandSourceTranslations[p.language.Peek()][text]; result != "" {
 			return result
 		}
 	}
 	return text
 }
 
-func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, bool) {
-	switch signalField(&p.recipe).Get() {
+func (p *commandCompositionPreviewState) sourceItems(recipe string) ([]overlay.CommandItem, bool) {
+	switch recipe {
 	case "basic", "create-basic":
 		items := slices.Clone(commandSourceSuggestions)
 		for i := range items {
@@ -147,7 +147,7 @@ func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, b
 		}, false
 	}
 	items := slices.Concat(commandSourceSuggestions, []overlay.CommandItem{{Separator: true}}, commandSourceSettings)
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "usage":
 		for i := range items {
 			items[i].Icon, items[i].Shortcut = nil, ""
@@ -158,16 +158,17 @@ func (p *commandCompositionPreviewState) sourceItems() ([]overlay.CommandItem, b
 			items[i].Label, items[i].Group = p.translate(items[i].Label), p.translate(items[i].Group)
 		}
 	}
-	return items, signalField(&p.recipe).Get() == "groups" || signalField(&p.recipe).Get() == "create-groups"
+	return items, recipe == "groups" || recipe == "create-groups"
 }
 
 func (p *commandCompositionPreviewState) draw() {
-	draft := p.drafts[signalField(&p.recipe).Get()]
+	recipe := p.recipe.Peek()
+	draft := p.drafts[recipe]
 	if draft == nil {
 		draft = &commandSourceDraft{}
-		p.drafts[p.recipe.Get()] = draft
+		p.drafts[recipe] = draft
 	}
-	items, dialog := p.sourceItems()
+	items, dialog := p.sourceItems(recipe)
 	props := overlay.CommandProps{
 		Items: items, Label: "Example command menu", InputLabel: "Search example commands", ListLabel: "Example command results",
 		Placeholder: p.translate(commandSourcePlaceholder), EmptyText: p.translate(commandSourceEmpty), NoLoop: true,
@@ -176,7 +177,7 @@ func (p *commandCompositionPreviewState) draw() {
 			signalField(&draft.selected).Set(item.Value)
 		},
 	}
-	if signalField(&p.recipe).Get() == "retained-groups" {
+	if recipe == "retained-groups" {
 		props.DefaultActiveKey = "Help & Support"
 		props.Groups = map[string]overlay.CommandGroup{
 			"workspace": {Label: tr("Suggestions")},
@@ -203,7 +204,7 @@ func (p *commandCompositionPreviewState) draw() {
 			frame := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.BorderWidth(1), s.Overflow(s.Clip),
 				s.Radius(func() float32 { t := tokens(); return t.Radius * commandstyle.Of(t.Style).Radius }),
 				s.BorderColor(func() s.Color { return tokens().Border }))
-			if signalField(&p.recipe).Get() != "create-inline" {
+			if recipe != "create-inline" {
 				frame.Style(s.MaxWidth(384))
 			}
 			frame.Children(func() { overlay.Command(signalField(&draft.query), props) })
@@ -214,7 +215,7 @@ func (p *commandCompositionPreviewState) draw() {
 		ui.Show(func() bool { return selected.Get() != "" }, func() {
 			ui.Text(func() string {
 				label := p.translate(selected.Get())
-				if signalField(&p.recipe).Get() == "retained-groups" {
+				if recipe == "retained-groups" {
 					label = messages.Format(locale, label, nil)
 				}
 				return fmt.Sprintf(message, label)

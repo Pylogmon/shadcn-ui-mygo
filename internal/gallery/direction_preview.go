@@ -36,7 +36,9 @@ func (p *directionCompositionPreviewState) view(host *desktop.Host, native bool)
 			return
 		}
 		p.login.initialize()
-		p.login.recipe.Set("rtl")
+		if p.login.recipe.Peek() != "rtl" {
+			p.login.recipe = ui.NewSignal("rtl")
+		}
 		p.login.language = p.language
 		ui.DynamicOn(p.language.Get, func(language string) {
 			display.Direction(childDirection(language), p.login.card)

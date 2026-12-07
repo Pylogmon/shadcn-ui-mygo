@@ -9,14 +9,14 @@ import (
 )
 
 func (s *State) sidebarPreview() {
-	if signalField(&s.sidebarRoute).Get() == "" {
-		signalField(&s.sidebarRoute).Set("home")
+	if s.sidebarRoute == nil {
+		s.sidebarRoute = ui.NewSignal("home")
 	}
 	display.CardWith(display.CardProps{Label: tr("Workspace sidebar preview"), Size: display.CardSmall, ContentBleed: true}, display.CardSlots{
 		Title: tr("Workspace sidebar"), Description: tr("Collapse to icons or resize the preview to use mobile navigation."),
 		Content: func() {
 			ui.Box().Style(style.Width(style.Fill), style.Height(340), style.Overflow(style.Clip)).Children(func() {
-				_, err := navigation.SidebarWith(s.Popovers, "preview-workspace-sidebar", signalField(&s.sidebarRoute), &s.Sidebar,
+				_, err := navigation.SidebarWith(s.Popovers, "preview-workspace-sidebar", s.sidebarRoute, &s.Sidebar,
 					navigation.SidebarLayoutProps{
 						Label: tr("Project workspace"), ContentLabel: "Workspace content", Variant: navigation.SidebarInset, Collapse: navigation.SidebarIcon, Width: 208,
 						InWindowTooltips: s.Popovers == nil,

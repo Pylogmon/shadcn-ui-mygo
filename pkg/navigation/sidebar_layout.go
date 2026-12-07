@@ -392,13 +392,6 @@ func SidebarWith(host *desktop.Host, key string, selected *ui.Signal[string], st
 		}
 		return available < breakpoint
 	}
-	ui.Watch(mobile, func(on, _ bool) {
-		state.mobile.Set(on)
-		if !on {
-			state.MobileOpen.Set(false)
-		}
-		state.panelChanged.Update(func(n uint64) uint64 { return n + 1 })
-	})
 	if p.DesktopOpen != nil {
 		ui.Watch(p.DesktopOpen.Get, func(on, _ bool) { state.Collapsed.Set(!on) })
 	}
@@ -501,7 +494,7 @@ func SidebarWith(host *desktop.Host, key string, selected *ui.Signal[string], st
 		root.Style(mygostyle.Background(func() mygostyle.Color { return tokens().Sidebar }))
 	}
 	animate := func(read func() float32) *ui.Animated {
-		value := ui.NewAnimated(read(), ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.Linear})
+		value := ui.NewAnimated(ui.Untrack(read), ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.Linear})
 		type target struct {
 			value   float32
 			reduced bool
@@ -540,7 +533,7 @@ func SidebarWith(host *desktop.Host, key string, selected *ui.Signal[string], st
 		return 0
 	})
 	hidden := func() bool { return off() || mobile() }
-	visited := ui.NewSignal(!hidden())
+	visited := ui.NewSignal(false)
 	ui.Watch(hidden, func(hide, _ bool) {
 		if hide && state.desktopPanel.FocusWithin() {
 			chooseRestore()
@@ -714,13 +707,21 @@ func SidebarWith(host *desktop.Host, key string, selected *ui.Signal[string], st
 			})
 		})
 	})
-	state.panelChanged.Update(func(n uint64) uint64 { return n + 1 })
+	// Publish the responsive mode once the desktop panel reference exists so
+	// external triggers built before the layout can link to it immediately.
+	ui.Watch(mobile, func(on, _ bool) {
+		state.mobile.Set(on)
+		if !on {
+			state.MobileOpen.Set(false)
+		}
+		state.panelChanged.Update(func(n uint64) uint64 { return n + 1 })
+	})
 	return root, popupErr
 }
 
 func sidebarBody(host *desktop.Host, key string, state *SidebarState, selected *ui.Signal[string], p SidebarLayoutProps, root ui.Element, icon, left func() bool, mobile bool, popupErr *error) {
-	t := theme.TokensOf()
-	theme.WithSurface(t.Sidebar, func() {
+	tokens := theme.TokensReader()
+	theme.WithSurfaceFrom(func() mygostyle.Color { return tokens().Sidebar }, func() {
 		if p.Header != nil {
 			sidebarContentColumn().Style(mygostyle.Padding(8), mygostyle.Gap(8)).Children(p.Header)
 		}
@@ -767,7 +768,11 @@ func sidebarBody(host *desktop.Host, key string, state *SidebarState, selected *
 }
 
 func sidebarReveal(panel ui.Element, open func() bool, content func()) {
-	visited := ui.NewSignal(open())
+	if open == nil {
+		panel.Children(content)
+		return
+	}
+	visited := ui.NewSignal(false)
 	ui.Watch(open, func(on, _ bool) {
 		if on {
 			visited.Set(true)
@@ -781,7 +786,7 @@ func sidebarSection(host *desktop.Host, key string, state *SidebarState, selecte
 	ui.Column().Key(group.Key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.NoShrink(true),
 		mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Padding(appearance().groupY, 8) })).
 		Role(ui.RoleGroup).Label(group.Label).Hidden(func() bool { return icon() && group.HideInIcon }).Children(func() {
-		open := func() bool { return true }
+		var open func() bool
 		var toggle ui.Element
 		if group.Label != "" || group.Action != nil || group.Collapsible {
 			ui.Row().Key("label").Style(mygostyle.MinWidth(0), mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4),

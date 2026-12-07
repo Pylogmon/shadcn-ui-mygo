@@ -191,18 +191,18 @@ func (p *questionnaireCompositionPreviewState) view(host *desktop.Host, native b
 		if p.drafts == nil {
 			p.drafts = make(map[string]*questionnaireSourceDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		draft := p.drafts[signalField(&p.recipe).Peek()]
 		if draft == nil {
 			draft = &questionnaireSourceDraft{shortcut: ui.NewSignal("letters")}
-			p.drafts[p.recipe.Get()] = draft
+			p.drafts[p.recipe.Peek()] = draft
 		}
-		spec := questionnaireSourceRecipes[signalField(&p.recipe).Get()]
+		spec := questionnaireSourceRecipes[signalField(&p.recipe).Peek()]
 		width := float32(448)
-		if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+		if strings.HasPrefix(signalField(&p.recipe).Peek(), "create-") {
 			width = 512
 		}
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.MinWidth(0), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
-			draft.render(signalField(&p.recipe).Get(), spec, queue)
+			draft.render(signalField(&p.recipe).Peek(), spec, queue)
 		})
 	})
 }
@@ -222,8 +222,8 @@ func (d *questionnaireSourceDraft) render(key string, spec questionnaireSourceRe
 	if len(spec.questions) == 0 {
 		return
 	}
-	if signalField(&d.item).Get() == "" {
-		signalField(&d.item).Set(spec.questions[0].ID)
+	if d.item == nil {
+		d.item = ui.NewSignal(spec.questions[0].ID)
 	}
 	if key == "controlled" {
 		labels := map[string]string{"scope": "Change scope", "checks": "Verification", "output": "Final output"}
@@ -420,34 +420,31 @@ func questionnaireSourceProgressView(p *conversation.QuestionnaireParts, mode qu
 }
 
 func (d *questionnaireSourceDraft) actions(key string, spec questionnaireSourceRecipe, p *conversation.QuestionnaireParts) {
-	c := ui.Current()
-	width := c.Size().Get().Width
+	size := ui.Current().Size()
+	stacked := func() bool {
+		width := size.Get().Width
+		return key == "dialog" && width < 640 || key == "resume" && (width < 330 || width < 360 && p.State().Last)
+	}
 	p.Actions(func() {
 		var side ui.Element
-		stacked := false
 		if key == "dialog" {
-			stacked = width < 640
 			side = control.Button("Cancel", control.ButtonProps{Variant: control.Outline}).Style(s.JustifySelf(s.Start))
 			side.OnClick(func() {
 				signalField(&d.open).Set(false)
 			})
 		} else if key == "resume" {
-			stacked = width < 330 || p.State().Last && width < 360
 			side = p.Reset(conversation.QuestionnaireActionProps{Label: "Reset changes"})
 		}
 		if side.Valid() {
-			side.Style(s.ColumnStart(1), s.RowStart(1))
-			if stacked {
-				side.Style(s.ColumnSpan(3), s.RowStart(2), s.Width(s.Fill))
-				if key == "dialog" {
-					side.Style(s.MinHeight(44))
-				}
+			side.Style(s.ColumnStart(1), s.RowStart(1), s.When(stacked, s.ColumnSpan(3), s.RowStart(2), s.Width(s.Fill)))
+			if key == "dialog" {
+				side.Style(s.When(stacked, s.MinHeight(44)))
 			}
 		}
 		if spec.previous {
 			previous := p.Previous()
-			if side.Valid() && !stacked {
-				previous.Style(s.ColumnStart(2))
+			if side.Valid() {
+				previous.Style(s.When(func() bool { return !stacked() }, s.ColumnStart(2)))
 			}
 		}
 		if spec.skip {

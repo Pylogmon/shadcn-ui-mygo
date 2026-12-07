@@ -109,22 +109,26 @@ func dataTablePager(state *DataTableState, total func() int) {
 }
 
 func dataTablePageSizePicker(state *DataTableState, total func() int) {
-	size := state.pageSize()
-	sizes := dataTablePageSizes
-	if !slices.Contains(sizes, size) {
-		sizes = append(slices.Clone(sizes), size)
-		slices.Sort(sizes)
+	size := ui.NewMemo(state.pageSize)
+	options := func() []control.Option {
+		current := size.Get()
+		sizes := dataTablePageSizes
+		if !slices.Contains(sizes, current) {
+			sizes = append(slices.Clone(sizes), current)
+			slices.Sort(sizes)
+		}
+		choices := make([]control.Option, 0, len(sizes))
+		for _, n := range sizes {
+			value := strconv.Itoa(n)
+			choices = append(choices, control.Option{Value: value, Label: value})
+		}
+		return choices
 	}
-	options := make([]control.Option, 0, len(sizes))
-	for _, n := range sizes {
-		v := strconv.Itoa(n)
-		options = append(options, control.Option{Value: v, Label: v})
-	}
-	value := ui.NewSignal(strconv.Itoa(size))
-	ui.Watch(state.pageSize, func(n, _ int) { value.Set(strconv.Itoa(n)) })
+	value := ui.NewSignal(strconv.Itoa(size.Peek()))
+	ui.Watch(size.Get, func(n, _ int) { value.Set(strconv.Itoa(n)) })
 	alignItem := false
 	control.Select(value, control.SelectProps{
-		Label: "Rows per page", Size: control.Small, Options: options,
+		Label: "Rows per page", Size: control.Small, OptionsSource: options,
 		Content: control.SelectContentProps{Side: control.SelectSideTop, AlignItemWithTrigger: &alignItem},
 		OnChange: func(text string) {
 			if n, err := strconv.Atoi(text); err == nil {

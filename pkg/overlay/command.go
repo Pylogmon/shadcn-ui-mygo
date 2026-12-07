@@ -608,7 +608,7 @@ func command(query *ui.Signal[string], p CommandProps, dialogHeight func() float
 	}, nil)
 	highlight := ui.NewSignal(commandHighlight{})
 	model := &commandState{enabled: !p.Disabled && !p.Loading, noLoop: p.NoLoop, controlled: p.ActiveKey != nil,
-		layout: layout.Get(), initialActiveKey: p.DefaultActiveKey}
+		layout: layout.Peek(), initialActiveKey: p.DefaultActiveKey}
 	var list *ui.ListElement[commandEntry, commandKey]
 	var input *ui.TextInputElement
 	scroll := ui.NewScrollState()
@@ -1004,7 +1004,7 @@ func command(query *ui.Signal[string], p CommandProps, dialogHeight func() float
 					})
 				})
 			})
-		}).EstimatedRowHeight(layout.Get().row).RowStyle(mygostyle.Of(mygostyle.Padding(0), mygostyle.Gap(0),
+		}).EstimatedRowHeight(layout.Peek().row).RowStyle(mygostyle.Of(mygostyle.Padding(0), mygostyle.Gap(0),
 			mygostyle.Width(mygostyle.Fill), mygostyle.Direction(mygostyle.Vertical))).
 			Role(ui.RoleListBox).Label(listLabel).Style(mygostyle.Height(visibleHeight), mygostyle.Width(mygostyle.Fill),
 			mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Padding(layout.Get().scrollPad, 0) }), mygostyle.Gap(0))
@@ -1020,8 +1020,10 @@ func command(query *ui.Signal[string], p CommandProps, dialogHeight func() float
 		}
 		ui.Watch(layout.Get, func(current, prev commandListLayout) {
 			model.layout = current
-			if prev.row > 0 && model.hasActive {
+			if prev.row > 0 && prev.row != current.row {
 				list.EstimatedRowHeight(current.row)
+			}
+			if prev.row > 0 && model.hasActive {
 				model.reveal = true
 				syncHighlight()
 			}
@@ -1103,7 +1105,7 @@ var commandSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/20
 func CommandDialog(open *ui.Signal[bool], query *ui.Signal[string], p CommandProps) {
 	c := ui.Current()
 	tokens := theme.TokensReader()
-	t := tokens()
+	t := ui.Untrack(tokens)
 	look := func() commandstyle.Profile { return commandstyle.Of(tokens().Style) }
 	modal := modalStyleOf(t)
 	p.AutoFocus = true
@@ -1116,7 +1118,7 @@ func CommandDialog(open *ui.Signal[bool], query *ui.Signal[string], p CommandPro
 	}
 	width := p.Width
 	if width <= 0 {
-		width = look().DialogWidth
+		width = commandstyle.Of(t.Style).DialogWidth
 	}
 	fontScale := theme.ControlFontSize(1, 0)
 	header := func() float32 {

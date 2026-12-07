@@ -32,13 +32,13 @@ func (p *conversationPreviewState) initialize() {
 		return
 	}
 	p.ready = true
-	signalField(&p.fileState).Set(conversation.AttachmentUploading)
-	signalField(&p.fileSize).Set("default")
-	signalField(&p.fileOrientation).Set("horizontal")
-	signalField(&p.fileProgress).Set(.64)
-	signalField(&p.traceStatus).Set(conversation.Running)
-	signalField(&p.reviewNote).Set("Check focus visibility in both appearances.")
-	signalField(&p.result).Set("Ready for a review.")
+	p.fileState = ui.NewSignal(conversation.AttachmentUploading)
+	p.fileSize = ui.NewSignal("default")
+	p.fileOrientation = ui.NewSignal("horizontal")
+	p.fileProgress = ui.NewSignal(.64)
+	p.traceStatus = ui.NewSignal(conversation.Running)
+	p.reviewNote = ui.NewSignal("Check focus visibility in both appearances.")
+	p.result = ui.NewSignal("Ready for a review.")
 }
 func (p *conversationPreviewState) size() conversation.AttachmentSize {
 	switch signalField(&p.fileSize).Get() {

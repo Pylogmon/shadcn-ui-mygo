@@ -99,7 +99,7 @@ func datePicker(host *Host, key string, date *ui.Signal[time.Time], dates *ui.Si
 		config.Location = pickerLocation(config, selection, selectionRange)
 		return &config
 	}, nil)
-	if calendar.Get().Footer != nil {
+	if calendar.Peek().Footer != nil {
 		return ui.Element{}, errors.New("desktop: set DatePickerProps.Footer for child window content")
 	}
 	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }

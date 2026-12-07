@@ -213,7 +213,7 @@ type InputGroupProps struct {
 
 // InputGroup surrounds an editor with units, shortcuts, or supporting text.
 func InputGroup(p InputGroupProps, editor func() ui.Element) ui.Element {
-	p.Invalid = fieldInputInvalid(p.Invalid)
+	fieldInvalid := fieldInvalidSource()
 	tokens := theme.TokensReader()
 	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
 	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Role(ui.RoleGroup).Disabled(disabled)
@@ -229,7 +229,7 @@ func InputGroup(p InputGroupProps, editor func() ui.Element) ui.Element {
 	var input ui.Element
 	var field inputGroupField
 	invalid := func() bool {
-		return p.Invalid || p.InvalidSource != nil && p.InvalidSource() || anyInputState(field.invalid)
+		return p.Invalid || fieldInvalid() || p.InvalidSource != nil && p.InvalidSource() || anyInputState(field.invalid)
 	}
 	positions := inputGroupField{
 		inlineStart: p.Prefix != "" || p.InlineStart != nil,
@@ -334,7 +334,7 @@ func InputGroup(p InputGroupProps, editor func() ui.Element) ui.Element {
 		}
 		return mygostyle.Of(attrs...)
 	}))
-	inputStyles[tokens().Style.Normalized()].transition(root)
+	inputTransition(root, tokens)
 	input.Style(mygostyle.When(func() bool {
 		style := tokens().Style.Normalized()
 		return style != theme.StyleVega && (disabled() || inputStyles[style].disabledFill && anyInputState(field.disabled))

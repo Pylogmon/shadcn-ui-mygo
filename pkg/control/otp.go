@@ -231,12 +231,14 @@ func InputOTP(value *ui.Signal[string], p InputOTPProps) *ui.TextInputElement {
 	if value == nil {
 		panic("control.InputOTP: value must not be nil")
 	}
-	p.Invalid = fieldInputInvalid(p.Invalid)
+	fieldInvalid := fieldInvalidSource()
 	tokens := theme.TokensReader()
 	look := func() otpStyle { return otpVisualStyle(tokens().Style) }
 	layout := ui.NewMemoFunc(func() otpLayout { return measureOTP(p, look()) }, nil)
 	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
-	invalid := func() bool { return p.Invalid || p.InvalidSource != nil && p.InvalidSource() || !layout.Get().valid }
+	invalid := func() bool {
+		return p.Invalid || fieldInvalid() || p.InvalidSource != nil && p.InvalidSource() || !layout.Get().valid
+	}
 	readOnly := func() bool { return p.ReadOnly || p.ReadOnlySource != nil && p.ReadOnlySource() }
 	slotWidth := func() float32 { return layout.Get().slotWidth }
 	slotHeight := func() float32 { return layout.Get().slotHeight }
@@ -272,7 +274,7 @@ func InputOTP(value *ui.Signal[string], p InputOTPProps) *ui.TextInputElement {
 		return index
 	}
 	length := func() int { return layout.Get().length }
-	initial, _ := otpClean(value.Peek(), p, length())
+	initial, _ := otpClean(value.Peek(), p, layout.Peek().length)
 	draft := ui.NewSignal(initial)
 	selection := ui.NewSignal(otpSelection{})
 	chars := ui.NewMemoFunc(func() []rune { return []rune(value.Get()) }, nil)
@@ -297,7 +299,7 @@ func InputOTP(value *ui.Signal[string], p InputOTPProps) *ui.TextInputElement {
 		if p.Handle != nil {
 			editor.Ref(p.Handle)
 		}
-		if p.AutoFocus && !disabled() {
+		if p.AutoFocus && !ui.Untrack(disabled) {
 			editor.AutoFocus()
 		}
 
@@ -609,7 +611,7 @@ func InputOTP(value *ui.Signal[string], p InputOTPProps) *ui.TextInputElement {
 						if slot == 0 {
 							firstSlot = frame
 						}
-						if slot == length()-1 {
+						if slot == layout.Peek().length-1 {
 							lastSlot = frame
 						}
 						frame.Children(func() {

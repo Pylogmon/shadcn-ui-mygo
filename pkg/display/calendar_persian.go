@@ -245,7 +245,7 @@ func (m calendarModel) firstWeekday(p CalendarProps) time.Weekday {
 	if p.Locale != "" {
 		return i18n.FirstWeekday(p.Locale)
 	}
-	return c.Region().Get().FirstWeekday
+	return c.Region().Peek().FirstWeekday
 }
 func (m calendarModel) week(date time.Time, first time.Weekday) string {
 	if m.system == CalendarGregorian {

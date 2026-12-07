@@ -91,7 +91,7 @@ var traceGuideScripts = map[string]traceGuideScript{
 func (p *traceCompositionPreviewState) script(draft *traceCompositionDraft) {
 	timedPreview(func(schedule func(time.Duration)) {
 		c := ui.Current()
-		script := traceGuideScripts[signalField(&p.recipe).Get()]
+		script := traceGuideScripts[signalField(&p.recipe).Peek()]
 		toolsStart := script.reasoning.duration()
 		sourcesStart := toolsStart
 		for _, command := range script.commands {

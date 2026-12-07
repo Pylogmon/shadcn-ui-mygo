@@ -101,7 +101,7 @@ func shiftRGB(color style.Color, delta int) style.Color {
 	return style.RGBA(channel(color.R), channel(color.G), channel(color.B), float32(color.A)/255)
 }
 
-var surfaces sync.Map // map[*ui.Context]style.Color, scoped to WithSurface
+var surfaces sync.Map // map[*ui.Context]func() style.Color, scoped to WithSurfaceFrom
 
 // SurfaceOf returns the current composited carrying surface. Outside an
 // explicit/library surface scope it defaults to the theme page background.
@@ -113,7 +113,7 @@ func SurfaceOf() style.Color {
 // carrying surface has been declared (e.g. a standalone sidebar action).
 func SurfaceOr(fallback style.Color) style.Color {
 	if value, ok := surfaces.Load(ui.Current()); ok {
-		return value.(style.Color)
+		return ui.Untrack(value.(func() style.Color))
 	}
 	return Composite(fallback, style.RGB(255, 255, 255))
 }
@@ -129,13 +129,37 @@ func ResolveSurface(override *style.Color) style.Color {
 	return background
 }
 
+// ResolveSurfaceFrom captures the carrying surface for retained style bindings.
+func ResolveSurfaceFrom(override *style.Color) func() style.Color {
+	tokens := TokensReader()
+	background := SurfaceOrFrom(func() style.Color { return tokens().Background })
+	if override == nil {
+		return background
+	}
+	return func() style.Color { return Composite(*override, background()) }
+}
+
+// SurfaceOrFrom captures the scoped surface or a live component fallback.
+func SurfaceOrFrom(fallback func() style.Color) func() style.Color {
+	if value, ok := surfaces.Load(ui.Current()); ok {
+		return value.(func() style.Color)
+	}
+	return func() style.Color { return Composite(fallback(), style.RGB(255, 255, 255)) }
+}
+
 // WithSurface supplies a composited carrying color while building content.
 func WithSurface(background style.Color, content func()) {
+	WithSurfaceFrom(func() style.Color { return background }, content)
+}
+
+// WithSurfaceFrom supplies a live carrying color to styles inside content.
+func WithSurfaceFrom(background func() style.Color, content func()) {
 	if content == nil {
 		return
 	}
 	c := ui.Current()
-	resolved := Composite(background, SurfaceOf())
+	parent := ResolveSurfaceFrom(nil)
+	resolved := func() style.Color { return Composite(background(), parent()) }
 	previous, nested := surfaces.Swap(c, resolved)
 	defer func() {
 		if nested {

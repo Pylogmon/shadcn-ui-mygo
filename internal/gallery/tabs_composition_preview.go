@@ -98,8 +98,9 @@ func tabsCompositionOptions() []control.Option {
 	return options
 }
 func (p *tabsCompositionPreviewState) selectedRecipe() tabsSourceRecipe {
+	recipe := p.recipe.Peek()
 	for _, r := range tabsSourceRecipes {
-		if r.id == signalField(&p.recipe).Get() {
+		if r.id == recipe {
 			return r
 		}
 	}
@@ -179,7 +180,7 @@ func (p *tabsCompositionPreviewState) group(h *desktop.Host, native bool, r tabs
 				for _, v := range r.values {
 					label := tabsSourceLabel(v)
 					if r.id == "rtl" {
-						label = tabsSourceTranslations[signalField(&p.language).Get()][v]
+						label = tabsSourceTranslations[p.language.Peek()][v]
 					}
 					if v == "settings" && r.disabled == v {
 						label = "Disabled"
@@ -259,7 +260,7 @@ func (p *tabsCompositionPreviewState) panel(r tabsSourceRecipe, value string) {
 	if r.content == "cards" {
 		language := "en"
 		if r.id == "rtl" {
-			language = signalField(&p.language).Get()
+			language = p.language.Peek()
 		}
 		words := tabsSourceTranslations[language]
 		display.CardWith(display.CardProps{}, display.CardSlots{Title: tr(words[value+"Title"]), Description: tr(words[value+"Desc"]), Content: func() {

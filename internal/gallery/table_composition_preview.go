@@ -93,7 +93,7 @@ func (p *tableCompositionPreviewState) view(h *desktop.Host, native bool) {
 			p.nativeAssignees[i] = ui.NewSignal(task.assignee)
 		}
 		for i, product := range tableSourceProducts {
-			signalField(&p.quantities[i]).Set(product.quantity)
+			p.quantities[i] = ui.NewSignal(product.quantity)
 		}
 	}
 	p.sourceRecipePicker.view(h, native, "source-table", "Table compositions", "Table configuration",
@@ -102,17 +102,18 @@ func (p *tableCompositionPreviewState) view(h *desktop.Host, native bool) {
 
 func (p *tableCompositionPreviewState) draw(h *desktop.Host) {
 	c := ui.Current()
-	scroll := p.scrolls[signalField(&p.recipe).Get()]
+	recipe := p.recipe.Peek()
+	scroll := p.scrolls[recipe]
 	if scroll == nil {
 		scroll = ui.NewScrollState()
-		p.scrolls[p.recipe.Get()] = scroll
+		p.scrolls[recipe] = scroll
 	}
 	opts := display.TableOptions{Scroll: scroll}
 	right := s.End
 	if c.Direction() == ui.RightToLeft {
 		right = s.Start
 	}
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "row-span":
 		opts.Label = tr("Weekly schedule")
 		display.TableWith(opts,
@@ -156,16 +157,19 @@ func tableSourceMedium(value string) display.TableCellProps {
 }
 
 func (p *tableCompositionPreviewState) invoices(opts display.TableOptions, right *s.Alignment) {
+	recipe := p.recipe.Peek()
+	var translations map[string]string
+	if recipe == "rtl" {
+		translations = tableSourceTranslations[p.language.Peek()]
+	}
 	translate := func(text string) string {
-		if signalField(&p.recipe).Get() == "rtl" {
-			if value := tableSourceTranslations[signalField(&p.language).Get()][text]; value != "" {
-				return value
-			}
+		if value := translations[text]; value != "" {
+			return value
 		}
 		return text
 	}
 	count, footer := len(tableSourceInvoices), true
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "usage":
 		count, footer = 1, false
 	case "create-basic":
@@ -219,9 +223,9 @@ func tableSourceBadges(opts display.TableOptions, right *s.Alignment) {
 
 func (p *tableCompositionPreviewState) products(h *desktop.Host, opts display.TableOptions, right *s.Alignment) {
 	rows := make([]display.TableRowProps, 0, len(tableSourceProducts))
-	actions := signalField(&p.recipe).Get() != "create-input"
+	actions := signalField(&p.recipe).Peek() != "create-input"
 	menus := &p.docActions
-	if signalField(&p.recipe).Get() == "create-actions" {
+	if signalField(&p.recipe).Peek() == "create-actions" {
 		menus = &p.createActions
 	}
 	for i, product := range tableSourceProducts {
@@ -269,7 +273,7 @@ func (p *tableCompositionPreviewState) actionMenu(h *desktop.Host, product strin
 		})
 	} else {
 		anchor := control.Button("", button).Description(product)
-		err = desktop.DropdownMenu(h, "source-table-"+signalField(&p.recipe).Get()+"-"+product, anchor, signalField(&state.Open), &state.Menu, desktop.MenuProps{
+		err = desktop.DropdownMenu(h, "source-table-"+signalField(&p.recipe).Peek()+"-"+product, anchor, signalField(&state.Open), &state.Menu, desktop.MenuProps{
 			Label: "Open menu", Items: items, Placement: mygo.PlacementBottomEnd, Gap: 4,
 		})
 	}

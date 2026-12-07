@@ -383,13 +383,12 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 	c := ui.Current()
 	t := theme.TokensOf()
 	style := modalStyleOf(t)
-	windowWidth := c.Size().Get().Width
 	width := style.alertWidth
 	if p.Small {
 		width = style.smallAlertWidth
-	} else if windowWidth < 640 {
-		width = 320
 	}
+	narrow := func() bool { return c.Size().Get().Width < 640 }
+	awayFromCenter := func() bool { return !narrow() }
 	pending := func() bool { return p.Pending || p.PendingState != nil && p.PendingState.Get() }
 	locked := func() bool { return pending() && !p.AllowCancelWhilePending }
 	footer := func() {
@@ -397,10 +396,8 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 		if p.Small {
 			row = ui.Box().Style(mygostyle.Columns(mygostyle.Repeat(2, mygostyle.Fr(1))), mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8))
 		} else {
-			row = ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End))
-			if windowWidth < 640 {
-				row.Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Reverse(true))
-			}
+			row = ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End),
+				mygostyle.When(narrow, mygostyle.Direction(mygostyle.Vertical), mygostyle.Reverse(true)))
 		}
 		row.Children(func() {
 			cancel, action := p.CancelLabel, p.ActionLabel
@@ -454,12 +451,11 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 		}, Footer: footer,
 		OnOpenChangeComplete: p.OnOpenChangeComplete, ContentGap: &style.alertGap,
 	}, func() {
-		center := p.Small || windowWidth < 640
 		header := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(style.alert.gap), mygostyle.Align(mygostyle.Center), mygostyle.TextAlign(mygostyle.Center))
-		if !center {
-			header.Style(mygostyle.Align(mygostyle.Start), mygostyle.TextAlign(mygostyle.Start))
+		if !p.Small {
+			header.Style(mygostyle.When(awayFromCenter, mygostyle.Align(mygostyle.Start), mygostyle.TextAlign(mygostyle.Start)))
 			if p.Media != nil {
-				header.Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Gap(style.mediaGap))
+				header.Style(mygostyle.When(awayFromCenter, mygostyle.Direction(mygostyle.Horizontal), mygostyle.Gap(style.mediaGap)))
 			}
 		}
 		header.Children(func() {
@@ -475,10 +471,10 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 				media.Children(p.Media)
 			}
 			text := ui.Column().Style(mygostyle.MinWidth(0), mygostyle.Gap(style.alert.gap))
-			if !center {
-				text.Style(mygostyle.Grow(1))
-			} else {
+			if p.Small {
 				text.Style(mygostyle.Width(mygostyle.Fill))
+			} else {
+				text.Style(mygostyle.When(narrow, mygostyle.Width(mygostyle.Fill)), mygostyle.When(awayFromCenter, mygostyle.Grow(1)))
 			}
 			text.Children(func() {
 				if p.Title != "" {
@@ -496,7 +492,12 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 		if p.Content != nil {
 			p.Content()
 		}
-	}, t, style, style.alert, func(dialog ui.Element) { dialog.Role(ui.RoleAlertDialog).Busy(pending) })
+	}, t, style, style.alert, func(dialog ui.Element) {
+		dialog.Role(ui.RoleAlertDialog).Busy(pending)
+		if !p.Small {
+			dialog.Style(mygostyle.When(narrow, mygostyle.Width(320)))
+		}
+	})
 }
 
 type SheetProps struct {

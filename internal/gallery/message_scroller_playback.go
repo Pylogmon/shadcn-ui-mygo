@@ -180,14 +180,10 @@ func (p *scrollerCompositionPreviewState) playbackCard(host *desktop.Host, d *sc
 	play, c := &d.playback, ui.Current()
 	if !play.ready {
 		play.reset(script.initial)
-		signalField(&play.peek).Set(64)
-		signalField(&play.preset).Set("fade")
+		play.peek = ui.NewSignal(float64(64))
+		play.preset = ui.NewSignal("fade")
 	}
 	create, previous, animation := recipe == "create-chat", recipe == "previous-context", recipe == "animation"
-	status := ui.NewSignal("ready")
-	shown := ui.NewSignal(play.shown)
-	rows := ui.NewSignalFunc([]scrollerSourceRow(nil), slices.Equal)
-	busy := func() bool { return status.Get() != "ready" }
 	var timer func()
 	var update func()
 	stopTimer := func() {
@@ -197,16 +193,23 @@ func (p *scrollerCompositionPreviewState) playbackCard(host *desktop.Host, d *sc
 		}
 	}
 	ui.OnCleanup(stopTimer)
+	advance := func() string {
+		return play.advance(script, func(delay time.Duration) {
+			timer = c.After(delay, func() { update() })
+		})
+	}
+	initial := advance()
+	status := ui.NewSignal(initial)
+	shown := ui.NewSignal(play.shown)
+	rows := ui.NewSignalFunc(play.visible(script.rows, create && initial == "submitted"), slices.Equal)
+	busy := func() bool { return status.Get() != "ready" }
 	update = func() {
 		stopTimer()
-		next := play.advance(script, func(delay time.Duration) {
-			timer = c.After(delay, update)
-		})
+		next := advance()
 		shown.Set(play.shown)
 		status.Set(next)
 		rows.Set(play.visible(script.rows, create && next == "submitted"))
 	}
-	update()
 	layout := script.scrollerCard
 	layout.action = func() {
 		p.resetButton(host, script.resetLabel, func() bool { return busy() || shown.Get() == 0 && recipe != "demo" }, func() {

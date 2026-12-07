@@ -46,11 +46,8 @@ func (p *conversationCompositionState) initialize() {
 	if p.ready {
 		return
 	}
-	{
-		next0, next1 := true, true
-		p.ready = next0
-		signalField(&p.follow).Set(next1)
-	}
+	p.ready = true
+	p.follow = ui.NewSignal(true)
 	p.messages = []compositionMessage{
 		{id: "opening-question", sender: "You", user: true, text: "How can we make a long conversation comfortable to read?"},
 		{id: "opening-answer", sender: "Assistant", text: "Give every turn a clear shape. Keep the author and their message together, and leave room between topics."},

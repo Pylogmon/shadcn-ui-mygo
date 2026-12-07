@@ -15,7 +15,7 @@ func Card(content func()) ui.Element {
 	return cardSurface(tokens).Style(s.Dynamic(func() s.Attr {
 		spacing := cardStyleOf(tokens().Style).spacing
 		return s.Of(s.Gap(spacing), s.Padding(spacing))
-	})).Children(func() { theme.WithSurface(tokens().Card, content) })
+	})).Children(func() { theme.WithSurfaceFrom(func() s.Color { return tokens().Card }, content) })
 }
 func CardHeader(title, description string) ui.Element {
 	tokens := theme.TokensReader()

@@ -195,7 +195,7 @@ func CarouselContentFor[K comparable](p CarouselContentProps, keys func() []K, i
 		return order
 	}, nil)
 	mounted := make(map[K]carouselBoundItem)
-	changed := ui.NewSignal(uint64(0))
+	changed := ui.NewSignal(uint64(0)).OwnedWrite()
 	count := func() int { return len(rows.Get()) }
 	b.seen = nil
 	b.readItems = func() ([]carouselBoundItem, bool) {
@@ -214,7 +214,7 @@ func CarouselContentFor[K comparable](p CarouselContentProps, keys func() []K, i
 	}
 	return carouselControllerContent(b, p, func() {
 		ui.ForStore(rows, func(row slot) K { return row.key }, func(row *ui.Store[slot]) {
-			key := row.Get().key
+			key := row.Peek().key
 			props := itemProps(key)
 			index := row.Select(func(value *slot) int { return value.index }).Get
 			item := mountCarouselItem(b, carouselItemKey{key}, props, index, count)
@@ -294,7 +294,7 @@ func mountCarouselItem(b *carouselCompositionBuild, key any, p CarouselItemProps
 		}
 		return style.Of(style.Width(size()), style.PaddingStart(spacing), style.X(shift))
 	}))
-	return carouselBoundItem{index(), item, basis}
+	return carouselBoundItem{ui.Untrack(index), item, basis}
 }
 
 // CarouselSnapshotOf reads a detached snapshot in the current composition.

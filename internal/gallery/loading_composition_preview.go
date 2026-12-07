@@ -60,7 +60,7 @@ func (p *spinnerCompositionPreviewState) record(action string) {
 }
 
 func (p *spinnerCompositionPreviewState) draw(static func() bool) {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "rtl":
 		p.payment(static)
 	case "usage", "custom", "sizes", "create-basic":
@@ -83,7 +83,7 @@ func (p *spinnerCompositionPreviewState) draw(static func() bool) {
 
 func (p *spinnerCompositionPreviewState) payment(static func() bool) {
 	title, amount := "Processing payment...", "$100.00"
-	if signalField(&p.recipe).Get() == "rtl" {
+	if signalField(&p.recipe).Peek() == "rtl" {
 		switch signalField(&p.language).Get() {
 		case "ar":
 			title, amount = "جاري معالجة الدفع...", "١٠٠.٠٠ دولار"

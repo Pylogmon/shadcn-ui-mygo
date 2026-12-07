@@ -66,12 +66,12 @@ type switchSourceRow struct {
 
 const switchSourceDescription = "Focus is shared across devices, and turns off when you leave the app."
 
-func (p *switchCompositionPreviewState) rows() []switchSourceRow {
-	switch signalField(&p.recipe).Get() {
+func (p *switchCompositionPreviewState) rows(recipe string) []switchSourceRow {
+	switch recipe {
 	case "description", "rtl":
 		label, description := "Share across devices", switchSourceDescription
-		if signalField(&p.recipe).Get() == "rtl" {
-			switch signalField(&p.language).Get() {
+		if recipe == "rtl" {
+			switch p.language.Peek() {
 			case "ar":
 				label, description = "المشاركة عبر الأجهزة", "يتم مشاركة التركيز عبر الأجهزة، ويتم إيقاف تشغيله عند مغادرة التطبيق."
 			case "he":
@@ -106,9 +106,10 @@ func (p *switchCompositionPreviewState) rows() []switchSourceRow {
 }
 
 func (p *switchCompositionPreviewState) draw() {
-	rows := p.rows()
+	recipe := p.recipe.Peek()
+	rows := p.rows(recipe)
 	group := ui.Column().Style(s.MinWidth(0), s.AlignSelf(s.Center), s.Gap(28))
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "description", "choice-card", "invalid", "rtl", "create-description":
 		group.Style(s.Width(s.Fill), s.MaxWidth(384))
 	case "sizes":
@@ -118,13 +119,13 @@ func (p *switchCompositionPreviewState) draw() {
 	}
 	group.Children(func() {
 		for _, row := range rows {
-			p.row(row)
+			p.row(recipe, row)
 		}
 	})
 }
 
-func (p *switchCompositionPreviewState) row(row switchSourceRow) {
-	key := signalField(&p.recipe).Get() + ":" + row.key
+func (p *switchCompositionPreviewState) row(recipe string, row switchSourceRow) {
+	key := recipe + ":" + row.key
 	value := p.value(key, row.initial)
 	props := control.SwitchProps{Disabled: row.disabled, Invalid: row.invalid, OnCheckedChange: func(bool) {
 		p.lastKey = key

@@ -164,7 +164,7 @@ type dataTableCompositionPreviewState struct {
 
 func (p *dataTableCompositionPreviewState) view(host *desktop.Host, native bool, demo *paymentsPreviewState) {
 	p.sourceRecipePicker.view(host, native, paymentsSourceKey, "Data Table compositions", "Data Table configuration", "Data Table language", dataTableSourceOptions, func() {
-		recipe := signalField(&p.recipe).Get()
+		recipe := signalField(&p.recipe).Peek()
 		if recipe == "demo" {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Role(ui.RoleGroup).Label(tr("Payments example")).Children(func() {
 				paymentsHeading()
@@ -185,7 +185,7 @@ func (p *dataTableCompositionPreviewState) view(host *desktop.Host, native bool,
 			spec.rows = paymentTutorialRows
 		}
 		if recipe == "rtl" {
-			spec.features, spec.rows, spec.language = paymentFull, paymentPreviewRows, signalField(&p.language).Get()
+			spec.features, spec.rows, spec.language = paymentFull, paymentPreviewRows, signalField(&p.language).Peek()
 		}
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Children(func() { draft.draw(host, native, spec) })
 	})

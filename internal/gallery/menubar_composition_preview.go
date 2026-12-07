@@ -108,7 +108,7 @@ func (p *menubarCompositionPreviewState) view(h *desktop.Host, native bool) {
 			}, func(current selection) {
 				ui.OnCleanup(func() { signalField(&p.dialog).Set(false) })
 				ui.Column().Key("source:"+current.recipe).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
-					p.draw(h, native)
+					p.draw(h, native, current.menuPreviewSelection, current.direction)
 				})
 			})
 			menuPreviewStatus(p.actionVersion, func() string {
@@ -124,8 +124,8 @@ func (p *menubarCompositionPreviewState) view(h *desktop.Host, native bool) {
 	})
 }
 
-func (p *menubarCompositionPreviewState) draw(h *desktop.Host, native bool) {
-	if signalField(&p.recipe).Get() == "dialog" {
+func (p *menubarCompositionPreviewState) draw(h *desktop.Host, native bool, selection menuPreviewSelection, sideDirection string) {
+	if selection.recipe == "dialog" {
 		control.Button(tr("Open Dialog"), control.ButtonProps{Variant: control.Outline}).Ref(&p.dialogReturn).OnClick(func() {
 			signalField(&p.dialog).Set(true)
 		})
@@ -139,9 +139,9 @@ func (p *menubarCompositionPreviewState) draw(h *desktop.Host, native bool) {
 		}, func() { p.bar(h, native, "dialog", p.items("dialog"), "") })
 		return
 	}
-	if signalField(&p.recipe).Get() == "sides" {
+	if selection.recipe == "sides" {
 		direction := ui.LeftToRight
-		if signalField(&p.sideDirection).Get() == "rtl" {
+		if sideDirection == "rtl" {
 			direction = ui.RightToLeft
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center), s.Gap(8)).Direction(direction).Children(func() {
@@ -153,10 +153,10 @@ func (p *menubarCompositionPreviewState) draw(h *desktop.Host, native bool) {
 		return
 	}
 	build := func() {
-		p.bar(h, native, signalField(&p.recipe).Get(), p.items(signalField(&p.recipe).Get()), "")
+		p.bar(h, native, selection.recipe, p.items(selection.recipe), "")
 	}
-	if signalField(&p.recipe).Get() == "rtl" {
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Direction(childDirection(signalField(&p.language).Get())).Children(build)
+	if selection.recipe == "rtl" {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Direction(childDirection(selection.language)).Children(build)
 	} else {
 		build()
 	}
@@ -374,7 +374,7 @@ func (p *menubarCompositionPreviewState) demoItems(recipe string) []overlay.Menu
 	a, sep := menubarAction, menubarSeparator
 	words := menubarWords["en"]
 	if recipe == "rtl" {
-		if translated, ok := menubarWords[signalField(&p.language).Get()]; ok {
+		if translated, ok := menubarWords[p.language.Peek()]; ok {
 			words = translated
 		}
 	}

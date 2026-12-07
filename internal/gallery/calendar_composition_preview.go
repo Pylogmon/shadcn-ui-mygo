@@ -70,7 +70,8 @@ func (p *calendarCompositionPreviewState) draft() *calendarRecipeDraft {
 	if p.drafts == nil {
 		p.drafts = map[string]*calendarRecipeDraft{}
 	}
-	if draft := p.drafts[signalField(&p.recipe).Get()]; draft != nil {
+	recipe := p.recipe.Peek()
+	if draft := p.drafts[recipe]; draft != nil {
 		return draft
 	}
 	now := c.Now().In(time.Local)
@@ -80,13 +81,13 @@ func (p *calendarCompositionPreviewState) draft() *calendarRecipeDraft {
 	}
 	setRange := func(month time.Month, day, distance int) {
 		from := date(month, day)
-		signalField(&draft.rangeValue).Set(display.DateRange{From: from, To: from.AddDate(0, 0, distance)})
+		draft.rangeValue = ui.NewSignal(display.DateRange{From: from, To: from.AddDate(0, 0, distance)})
 	}
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "usage", "rtl":
-		signalField(&draft.date).Set(now)
+		draft.date = ui.NewSignal(now)
 	case "persian":
-		signalField(&draft.date).Set(time.Date(2025, time.June, 12, 0, 0, 0, 0, now.Location()))
+		draft.date = ui.NewSignal(time.Date(2025, time.June, 12, 0, 0, 0, 0, now.Location()))
 	case "range", "create-range":
 		setRange(time.January, 12, 30)
 	case "create-range-months":
@@ -96,35 +97,26 @@ func (p *calendarCompositionPreviewState) draft() *calendarRecipeDraft {
 	case "rates", "create-rates":
 		setRange(time.December, 8, 10)
 	case "presets", "create-presets":
-		{
-			next0, next1 := date(time.February, 12), date(now.Month(), 1)
-			signalField(&draft.date).Set(next0)
-			signalField(&draft.month).Set(next1)
-		}
+		draft.date = ui.NewSignal(date(time.February, 12))
+		draft.month = ui.NewSignal(date(now.Month(), 1))
 	case "time", "create-time", "create-single":
-		signalField(&draft.date).Set(date(now.Month(), 12))
+		draft.date = ui.NewSignal(date(now.Month(), 12))
 		draft.times = [2]*ui.Signal[time.Time]{
-			ui.NewSignal(time.Time(time.Date(now.Year(), now.Month(), 12, 10, 30, 0, 0, now.Location()))),
-			ui.NewSignal(time.Time(time.Date(now.Year(), now.Month(), 12, 12, 30, 0, 0, now.Location()))),
+			ui.NewSignal(time.Date(now.Year(), now.Month(), 12, 10, 30, 0, 0, now.Location())),
+			ui.NewSignal(time.Date(now.Year(), now.Month(), 12, 12, 30, 0, 0, now.Location())),
 		}
 	case "booked":
-		{
-			next0, next1 := date(time.January, 6), date(time.January, 1)
-			signalField(&draft.date).Set(next0)
-			draft.bookedMonth = next1
-		}
+		draft.date = ui.NewSignal(date(time.January, 6))
+		draft.bookedMonth = date(time.January, 1)
 	case "create-booked":
-		{
-			next0, next1 := date(time.February, 3), date(time.February, 1)
-			signalField(&draft.date).Set(next0)
-			draft.bookedMonth = next1
-		}
+		draft.date = ui.NewSignal(date(time.February, 3))
+		draft.bookedMonth = date(time.February, 1)
 	case "weeks":
-		signalField(&draft.date).Set(date(time.January, 12))
+		draft.date = ui.NewSignal(date(time.January, 12))
 	case "create-weeks":
-		signalField(&draft.date).Set(date(time.February, 3))
+		draft.date = ui.NewSignal(date(time.February, 3))
 	}
-	p.drafts[p.recipe.Get()] = draft
+	p.drafts[recipe] = draft
 	return draft
 }
 
@@ -174,7 +166,7 @@ func (p *calendarCompositionPreviewState) calendarProps(d *calendarRecipeDraft, 
 	case "caption", "create-single", "create-date-dropdowns":
 		props.Caption = display.CalendarCaptionDropdown
 	case "rtl":
-		props.Locale = map[string]string{"ar": "ar-SA", "he": "he-IL", "en": "en-US"}[signalField(&p.language).Get()]
+		props.Locale = map[string]string{"ar": "ar-SA", "he": "he-IL", "en": "en-US"}[signalField(&p.language).Peek()]
 		props.Caption, size = display.CalendarCaptionDropdown, 36
 	case "persian":
 		props.System, props.Locale = display.CalendarPersian, "fa-IR"
@@ -244,7 +236,7 @@ func (p *calendarCompositionPreviewState) calendarProps(d *calendarRecipeDraft, 
 
 func (p *calendarCompositionPreviewState) draw(h *desktop.Host, d *calendarRecipeDraft, width func() float32) {
 	props := p.calendarProps(d, width)
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "range", "create-range", "create-range-months", "rates", "create-rates":
 		display.CalendarRange(signalField(&d.rangeValue), props)
 	case "create-multiple":

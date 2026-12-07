@@ -18,7 +18,7 @@ func inputGroupSourceTester(p *inputGroupCompositionPreviewState, backend *sourc
 
 		theme.Scope(palette).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(palette.Background), s.TextColor(palette.Foreground)).Children(func() {
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.DynamicOn(native.Get, func(useNative bool) { p.view(host, useNative, true) })
+				ui.DynamicOn(native.Get, func(useNative bool) { p.view(host, useNative, func() bool { return true }) })
 			})
 		})
 	}, float32(width), float32(height), ui.TesterOptions{ReduceMotion: true})
@@ -58,6 +58,11 @@ func TestCreatorInputGroupSourceConfigurations(t *testing.T) {
 	chooseRouteComposition(t, r, "Input Group configuration", "Inline End Addon (docs)")
 	if field := routeCompositionAccess(t, r, ui.RoleTextField, "Input"); !field.Password {
 		t.Fatalf("trailing icon lost actual password masking: %+v", field)
+	}
+	chooseRouteComposition(t, r, "Input Group configuration", "Input Group with Text (docs)")
+	inputGroupType(t, r, "Enter your message", "a😀")
+	if !r.HasText("117 characters left") {
+		t.Fatal("remaining characters did not follow the UTF-16 textarea limit")
 	}
 }
 

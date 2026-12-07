@@ -162,7 +162,6 @@ func AlertWith(p AlertProps, slots AlertSlots) ui.Element {
 					width, height := e.MeasureWithin(maximum, maximum)
 					actionSize.Set(ui.Size{Width: width, Height: height})
 				}
-				measure()
 				size := e.Size()
 				ui.Watch(func() [3]float32 {
 					current := size.Get()

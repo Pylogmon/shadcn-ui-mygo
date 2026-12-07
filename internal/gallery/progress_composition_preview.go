@@ -37,7 +37,7 @@ func (p *progressCompositionPreviewState) view(h *desktop.Host, native bool) {
 
 func (p *progressCompositionPreviewState) draw() {
 	c := ui.Current()
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo":
 		frame := ui.Column().Style(s.Width(s.Percent(60)), s.MinWidth(0), s.AlignSelf(s.Center))
 		value := ui.NewSignal(float64(13))
@@ -50,8 +50,8 @@ func (p *progressCompositionPreviewState) draw() {
 		sourceProgress(33, tr("Progress")).Root.Style(s.MaxWidth(384), s.AlignSelf(s.Center))
 	case "label", "create-label", "rtl":
 		label, value := "Upload progress", "56%"
-		if signalField(&p.recipe).Get() == "rtl" {
-			switch signalField(&p.language).Get() {
+		if signalField(&p.recipe).Peek() == "rtl" {
+			switch signalField(&p.language).Peek() {
 			case "ar":
 				label, value = "تقدم الرفع", "٥٦%"
 			case "he":
@@ -83,10 +83,10 @@ func (p *progressCompositionPreviewState) controlled() {
 	if p.values == nil {
 		p.values = make(map[string]*ui.Signal[float64])
 	}
-	value := p.values[signalField(&p.recipe).Get()]
+	value := p.values[signalField(&p.recipe).Peek()]
 	if value == nil {
 		value = ui.NewSignal(float64(50))
-		p.values[p.recipe.Get()] = value
+		p.values[p.recipe.Peek()] = value
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(384), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
 		display.ProgressWith(value.Get, display.ProgressProps{Label: tr("Controlled progress"), Range: &display.ProgressRange{Max: 100}}, display.ProgressSlots{})

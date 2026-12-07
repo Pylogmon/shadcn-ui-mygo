@@ -62,17 +62,17 @@ func (p *markerCompositionPreviewState) view(host *desktop.Host, native bool, qu
 		if p.drafts == nil {
 			p.drafts = make(map[string]*markerCompositionDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		draft := p.drafts[signalField(&p.recipe).Peek()]
 		if draft == nil {
 			draft = &markerCompositionDraft{}
-			switch signalField(&p.recipe).Get() {
+			switch signalField(&p.recipe).Peek() {
 			case "link-button", "link-usage", "accessibility", "create-markers", "create-separator":
 				draft.router = newRoutePreviewRouter("/marker-" + signalField(&p.recipe).Get())
 			}
-			p.drafts[p.recipe.Get()] = draft
+			p.drafts[p.recipe.Peek()] = draft
 		}
 		width, gap, vertical := float32(384), float32(32), float32(48)
-		switch signalField(&p.recipe).Get() {
+		switch signalField(&p.recipe).Peek() {
 		case "usage", "link-usage":
 			vertical = 0
 		case "border":
@@ -114,7 +114,7 @@ func (p *markerCompositionPreviewState) view(host *desktop.Host, native bool, qu
 
 func (p *markerCompositionPreviewState) draw(draft *markerCompositionDraft, queue *overlay.ToasterState) {
 
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo":
 		conversation.Marker("Switched to a new branch", conversation.MarkerProps{Icon: outlined.AccountTree()})
 		markerRecipeSpinner("Thinking...", conversation.MarkerProps{Shimmer: true})

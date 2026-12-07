@@ -50,7 +50,7 @@ var toggleGroupCompositionRecipes = []control.Option{
 
 func (p *toggleGroupCompositionPreviewState) view(h *desktop.Host, native bool) {
 	p.sourceRecipePicker.view(h, native, "source-toggle-group", "Toggle Group compositions", "Toggle Group configuration", "Toggle Group language", toggleGroupCompositionRecipes, func() {
-		switch signalField(&p.recipe).Get() {
+		switch p.recipe.Peek() {
 		case "weight", "create-weight":
 			p.fontWeight()
 		case "create-input-select":
@@ -65,7 +65,7 @@ func (p *toggleGroupCompositionPreviewState) value(key string, initial ...string
 	if p.values == nil {
 		p.values = make(map[string]*ui.Signal[[]string])
 	}
-	key = signalField(&p.recipe).Get() + ":" + key
+	key = p.recipe.Peek() + ":" + key
 	if p.values[key] == nil {
 		value := slices.Clone(initial)
 		p.values[key] = newSignalValue(value)
@@ -103,8 +103,9 @@ func toggleGroupFormat(strikethrough bool) []toggleGroupSourceItem {
 }
 
 func (p *toggleGroupCompositionPreviewState) draw() {
+	recipe := p.recipe.Peek()
 	label := tr("Toggle Group")
-	if signalField(&p.recipe).Get() == "sizes" || signalField(&p.recipe).Get() == "create-sizes" {
+	if recipe == "sizes" || recipe == "create-sizes" {
 		items := toggleGroupTexts("Toggle ", "Top", "Bottom", "Left", "Right")
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(16)).Children(func() {
 			for _, size := range []struct {
@@ -124,30 +125,30 @@ func (p *toggleGroupCompositionPreviewState) draw() {
 	var initial []string
 	var fillIcons bool
 	gap4, gap8 := float32(4), float32(8)
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "disabled":
 		items = toggleGroupFormat(true)
-		props.Outline, props.Multiple = signalField(&p.recipe).Get() == "demo", signalField(&p.recipe).Get() == "demo"
-		props.Disabled = signalField(&p.recipe).Get() == "disabled"
+		props.Outline, props.Multiple = recipe == "demo", recipe == "demo"
+		props.Disabled = recipe == "disabled"
 	case "usage":
 		items = toggleGroupTexts("", "A", "B", "C")
 	case "outline", "create-outline":
 		items, initial, props.Outline = toggleGroupTexts("Toggle ", "All", "Missed"), []string{"all"}, true
 	case "spacing", "create-spacing", "create-vertical-spacing":
 		items, initial = toggleGroupTexts("Toggle ", "Top", "Bottom", "Left", "Right"), []string{"top"}
-		props.Size, props.Outline, props.Spacing = control.Small, signalField(&p.recipe).Get() == "spacing", &gap8
-		if signalField(&p.recipe).Get() == "create-vertical-spacing" {
+		props.Size, props.Outline, props.Spacing = control.Small, recipe == "spacing", &gap8
+		if recipe == "create-vertical-spacing" {
 			props.Vertical, props.Spacing = true, &gap4
 		}
 	case "vertical", "create-vertical", "create-basic":
 		items = toggleGroupFormat(false)
-		props.Multiple, props.Vertical, props.Spacing = true, signalField(&p.recipe).Get() != "create-basic", &gap4
-		if signalField(&p.recipe).Get() == "vertical" {
+		props.Multiple, props.Vertical, props.Spacing = true, recipe != "create-basic", &gap4
+		if recipe == "vertical" {
 			initial = []string{"bold", "italic"}
 		}
 	case "rtl":
 		text := [3]string{"List", "Grid", "Cards"}
-		switch signalField(&p.language).Get() {
+		switch p.language.Peek() {
 		case "ar":
 			text = [3]string{"قائمة", "شبكة", "بطاقات"}
 		case "he":
@@ -159,7 +160,7 @@ func (p *toggleGroupCompositionPreviewState) draw() {
 		initial, props.Outline = []string{"list"}, true
 	case "create-outline-icons", "create-vertical-icons":
 		items = toggleGroupFormat(false)
-		props.Size, props.Multiple, props.Outline, props.Vertical = control.Small, true, true, signalField(&p.recipe).Get() == "create-vertical-icons"
+		props.Size, props.Multiple, props.Outline, props.Vertical = control.Small, true, true, recipe == "create-vertical-icons"
 	case "create-icons":
 		items = []toggleGroupSourceItem{
 			{value: "star", name: "Toggle star", text: "Star", icon: outlined.Star},
@@ -169,7 +170,7 @@ func (p *toggleGroupCompositionPreviewState) draw() {
 		props.Size, props.Multiple, props.Outline, fillIcons = control.Small, true, true, true
 	case "create-filter", "create-vertical-outline":
 		prefix := ""
-		if signalField(&p.recipe).Get() == "create-vertical-outline" {
+		if recipe == "create-vertical-outline" {
 			prefix, props.Vertical = "Toggle ", true
 		}
 		items, initial = toggleGroupTexts(prefix, "All", "Active", "Completed", "Archived"), []string{"all"}
@@ -269,13 +270,12 @@ func (p *toggleGroupCompositionPreviewState) fontWeight() {
 }
 
 func (p *toggleGroupCompositionPreviewState) inputSelect(h *desktop.Host) {
-
-	if signalField(&p.filter).Get() == "" {
-		signalField(&p.filter).Set("all")
+	if p.filter == nil {
+		p.filter = ui.NewSignal("all")
 	}
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		control.Input(signalField(&p.query), control.InputProps{Label: tr("Search toggle options"), Placeholder: tr("Search..."), Search: true}).Key("query").Style(s.MinWidth(120), s.Grow(1))
-		p.choose(h, "source-toggle-group-filter", signalField(&p.filter), "Toggle Group filter", []control.Option{
+		p.choose(h, "source-toggle-group-filter", p.filter, "Toggle Group filter", []control.Option{
 			{Value: "all", Label: "All"}, {Value: "active", Label: "Active"}, {Value: "archived", Label: "Archived"},
 		}).Style(s.MinWidth(0), s.Width(128), s.NoShrink(true))
 		p.group(p.value("main", "grid"), control.ToggleGroupProps{Label: tr("View options"), Outline: true}, []toggleGroupSourceItem{

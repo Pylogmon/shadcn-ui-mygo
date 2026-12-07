@@ -487,6 +487,15 @@ func TestAlertDialogResponsiveMediaSmallFooterAndPinnedActions(t *testing.T) {
 			if variant.small && (math.Abs(float64(action.Bounds.Y-cancel.Bounds.Y))+math.Abs(float64(action.Bounds.W-cancel.Bounds.W)) > 1) {
 				t.Fatalf("small alert footer did not use two equal columns: cancel=%+v action=%+v", cancel.Bounds, action.Bounds)
 			}
+			if variant.width == 800 && !variant.small {
+				r.Resize(500, 500)
+				d, _ = r.AccessByRole(ui.RoleAlertDialog, "Delete workspace?")
+				cancel, _ = r.AccessByRole(ui.RoleButton, "Cancel")
+				action, _ = r.AccessByRole(ui.RoleButton, "Continue")
+				if math.Abs(float64(d.Bounds.W-320)) > 1 || cancel.Bounds.Y <= action.Bounds.Y {
+					t.Fatalf("open alert did not reflow after resize: panel=%+v cancel=%+v action=%+v", d.Bounds, cancel.Bounds, action.Bounds)
+				}
+			}
 			if err := r.Click("Cancel"); err != nil {
 				t.Fatal(err)
 			}

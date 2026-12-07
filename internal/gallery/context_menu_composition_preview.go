@@ -77,14 +77,15 @@ func (p *contextMenuCompositionPreviewState) initialize(native bool) {
 }
 
 func (p *contextMenuCompositionPreviewState) draft() *contextMenuCompositionDraft {
-	if d := p.drafts[signalField(&p.recipe).Get()]; d != nil {
+	recipe := p.recipe.Peek()
+	if d := p.drafts[recipe]; d != nil {
 		return d
 	}
 	d := &contextMenuCompositionDraft{bookmarks: ui.NewSignal(true), developer: ui.NewSignal(true), person: "pedro", theme: "light"}
-	if signalField(&p.recipe).Get() == "create-inset" {
+	if recipe == "create-inset" {
 		d.theme = "system"
 	}
-	p.drafts[p.recipe.Get()] = d
+	p.drafts[recipe] = d
 	return d
 }
 
@@ -137,7 +138,8 @@ func (p *contextMenuCompositionPreviewState) view(h *desktop.Host, native bool) 
 
 func (p *contextMenuCompositionPreviewState) draw(h *desktop.Host, native bool) {
 	c := ui.Current()
-	if signalField(&p.recipe).Get() == "create-dialog" {
+	recipe := p.recipe.Peek()
+	if recipe == "create-dialog" {
 		b := control.Button(tr("Open Dialog"), control.ButtonProps{Variant: control.Outline}).Ref(&p.returnFocus)
 		b.OnClick(func() {
 			signalField(&p.dialog).Set(true)
@@ -149,20 +151,18 @@ func (p *contextMenuCompositionPreviewState) draw(h *desktop.Host, native bool) 
 		}}, func() { p.target(h, native, "dialog", "Right click here", "") })
 		return
 	}
-	if strings.HasSuffix(signalField(&p.recipe).Get(), "sides") {
+	if strings.HasSuffix(recipe, "sides") {
 		sides := []string{"top", "right", "bottom", "left"}
-		columns, width := 2, float32(384)
-		if signalField(&p.recipe).Get() == "create-sides" {
+		grid := ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Width(s.Fill), s.MaxWidth(384), s.Gap(16))
+		if recipe == "create-sides" {
 			sides = []string{"inline-start", "left", "top", "bottom", "right", "inline-end"}
-			width = 560
-			if w := c.Size().Get().Width; w >= 560 {
-				columns = 3
-			}
+			grid.Style(s.MaxWidth(560), s.When(func() bool { return c.Size().Get().Width >= 560 },
+				s.Columns(s.Repeat(3, s.Fr(1)))))
 		}
-		ui.Box().Style(s.Columns(s.Repeat(columns, s.Fr(1))), s.Width(s.Fill), s.MaxWidth(width), s.Gap(16)).Children(func() {
+		grid.Children(func() {
 			for _, side := range sides {
 				label := "Right click (" + side + ")"
-				if signalField(&p.recipe).Get() == "create-sides" {
+				if recipe == "create-sides" {
 					label = popupSideLabel(side, "en")
 				}
 				p.target(h, native, side, label, side)
@@ -171,27 +171,27 @@ func (p *contextMenuCompositionPreviewState) draw(h *desktop.Host, native bool) 
 		return
 	}
 	label := "Right click here"
-	if signalField(&p.recipe).Get() == "rtl" {
-		label = contextMenuWords(signalField(&p.language).Get())["rightClick"]
+	if p.recipe.Peek() == "rtl" {
+		label = contextMenuWords(p.language.Peek())["rightClick"]
 	}
 	p.target(h, native, "target", label, "")
 }
 
 func (p *contextMenuCompositionPreviewState) target(h *desktop.Host, native bool, suffix, text, side string) {
 
-	key := "source-context:" + signalField(&p.recipe).Get() + ":" + suffix
+	key := "source-context:" + p.recipe.Peek() + ":" + suffix
 	t := theme.TokensOf()
 	label := "Context menu target"
 	if side != "" {
 		label = "Context menu target: " + side
 	}
 	target := ui.Box().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.AspectRatio(16.0/9), s.Radius(12), s.BorderWidth(1), s.BorderColor(t.Border), s.BorderStyle(s.Dashed), s.FontSize(14), s.Align(s.Center), s.Justify(s.Center)).Focusable().TabStop(true).Role(ui.RoleGroup).Label(tr(label)).Description(tr(text))
-	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+	if strings.HasPrefix(p.recipe.Peek(), "create-") {
 		target.Style(s.MaxWidth(560), s.AspectRatio(4), s.Radius(8), s.BorderStyle(s.Solid))
 	} else {
 		longPress := strings.Replace(text, "Right click", "Long press", 1)
-		if signalField(&p.recipe).Get() == "rtl" {
-			longPress = contextMenuWords(signalField(&p.language).Get())["longPress"]
+		if p.recipe.Peek() == "rtl" {
+			longPress = contextMenuWords(p.language.Peek())["longPress"]
 		}
 		target.Description(text + " / " + longPress)
 	}
@@ -222,7 +222,7 @@ func (p *contextMenuCompositionPreviewState) target(h *desktop.Host, native bool
 }
 
 func (p *contextMenuCompositionPreviewState) width() float32 {
-	switch signalField(&p.recipe).Get() {
+	switch p.recipe.Peek() {
 	case "demo", "rtl":
 		return 192
 	case "create-inset":
@@ -290,10 +290,10 @@ func contextMenuTools(words map[string]string, destructive bool) []overlay.MenuI
 
 func (p *contextMenuCompositionPreviewState) items() []overlay.MenuItem {
 	d := p.draft()
-	kind := strings.TrimPrefix(signalField(&p.recipe).Get(), "create-")
+	kind := strings.TrimPrefix(p.recipe.Peek(), "create-")
 	w := contextMenuWords("en")
 	if kind == "rtl" {
-		w = contextMenuWords(signalField(&p.language).Get())
+		w = contextMenuWords(p.language.Peek())
 	}
 	back := contextMenuAction("back", w["back"], "", nil)
 	forward := contextMenuAction("forward", w["forward"], "", nil)
@@ -347,7 +347,7 @@ func (p *contextMenuCompositionPreviewState) items() []overlay.MenuItem {
 		return append(append(person("People"), contextMenuSeparator()), themes()...)
 	case "destructive":
 		items := []overlay.MenuItem{contextMenuAction("edit", "Edit", "", outlined.Edit()), contextMenuAction("share", "Share", "", outlined.Share()), contextMenuSeparator()}
-		if signalField(&p.recipe).Get() == "create-destructive" {
+		if p.recipe.Peek() == "create-destructive" {
 			items = append(items, contextMenuAction("archive", "Archive", "", outlined.Archive()))
 		}
 		return append(items, remove)

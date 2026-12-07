@@ -181,7 +181,7 @@ func (s *State) controls() {
 		s.fieldCompositions.view(s.Popovers, s.Config.NativeMenus)
 	})
 	s.componentPreview("input-group", func() {
-		s.inputGroupCompositions.view(s.Popovers, s.Config.NativeMenus, signalField(&s.loadingStatic).Get())
+		s.inputGroupCompositions.view(s.Popovers, s.Config.NativeMenus, signalField(&s.loadingStatic).Get)
 	})
 	s.inputGroups.view(s.Popovers, s.Config.NativeMenus)
 	s.componentPreview("button-group", func() { s.controlCompounds.buttonGroups(s.Popovers, s.Config.NativeMenus) })

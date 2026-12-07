@@ -73,10 +73,10 @@ type messageCompositionPreviewState struct {
 func (p *messageCompositionPreviewState) view(host *desktop.Host, native bool) {
 	p.sourceRecipePicker.view(host, native, messageRecipeKey, "Message compositions", "Message configuration", "", messageRecipes, func() {
 		width, gap, padding := float32(384), float32(32), float32(48)
-		if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+		if strings.HasPrefix(signalField(&p.recipe).Peek(), "create-") {
 			width, gap, padding = 448, 40, 0
 		}
-		switch signalField(&p.recipe).Get() {
+		switch signalField(&p.recipe).Peek() {
 		case "demo", "avatar":
 			gap = 24
 		case "usage", "action-label", "status":
@@ -127,7 +127,7 @@ const (
 
 func (p *messageCompositionPreviewState) draw(host *desktop.Host) {
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo":
 		me := messageRecipeAvatar(messageAvatarMe(), "@me", "ME")
 		rabbit := messageRecipeAvatar(messageAvatarRabbit(), "@rabbit", "R")

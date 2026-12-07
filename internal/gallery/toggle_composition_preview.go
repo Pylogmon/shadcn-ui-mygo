@@ -40,7 +40,7 @@ func (p *toggleCompositionPreviewState) value(name string, initial bool) *ui.Sig
 	if p.values == nil {
 		p.values = make(map[string]*ui.Signal[bool])
 	}
-	key := signalField(&p.recipe).Get() + ":" + name
+	key := p.recipe.Peek() + ":" + name
 	if p.values[key] == nil {
 		p.values[key] = ui.NewSignal(initial)
 	}
@@ -82,18 +82,20 @@ func toggleIconFill(pressed bool) material.Fill {
 }
 
 func (p *toggleCompositionPreviewState) draw() {
+	recipe := p.recipe.Peek()
 	icons := []*ui.SVG{outlined.FormatBold(), outlined.FormatItalic(), outlined.FormatUnderlined()}
 	sizes := []control.Size{control.Small, control.DefaultSize, control.Large}
-	if signalField(&p.recipe).Get() == "create-button-text" || signalField(&p.recipe).Get() == "create-button-icon" || signalField(&p.recipe).Get() == "create-button-icon-text" {
-		p.buttonPairs(sizes, icons)
+	switch recipe {
+	case "create-button-text", "create-button-icon", "create-button-icon-text":
+		p.buttonPairs(recipe, sizes, icons)
 		return
 	}
 	ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "demo", "rtl":
 			text := "Bookmark"
-			if signalField(&p.recipe).Get() == "rtl" {
-				switch signalField(&p.language).Get() {
+			if recipe == "rtl" {
+				switch p.language.Peek() {
 				case "ar":
 					text = "إشارة مرجعية"
 				case "he":
@@ -126,15 +128,15 @@ func (p *toggleCompositionPreviewState) draw() {
 	})
 }
 
-func (p *toggleCompositionPreviewState) buttonPairs(sizes []control.Size, icons []*ui.SVG) {
+func (p *toggleCompositionPreviewState) buttonPairs(recipe string, sizes []control.Size, icons []*ui.SVG) {
 	ui.Column().Style(s.Gap(16), s.AlignSelf(s.Center)).Children(func() {
-		iconOnly := signalField(&p.recipe).Get() == "create-button-icon"
+		iconOnly := recipe == "create-button-icon"
 		for i, size := range sizes {
 			name := []string{"Toggle sm", "Toggle default", "Toggle lg"}[i]
 			buttonText, toggleText := "Button", "Toggle"
 			button := control.ButtonProps{Size: size, Variant: control.Outline}
 			toggle := control.ToggleProps{Size: size, Outline: true}
-			if signalField(&p.recipe).Get() != "create-button-text" {
+			if recipe != "create-button-text" {
 				name += " icon"
 				button.Icon, toggle.Icon = icons[i], icons[i]
 				if iconOnly {

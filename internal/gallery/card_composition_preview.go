@@ -309,8 +309,8 @@ func (p *cardCompositionPreviewState) termsContent() {
 type cardLoginWords struct{ title, description, signup, email, password, forgot, login, google string }
 
 func (p *cardCompositionPreviewState) loginWords() cardLoginWords {
-	if signalField(&p.recipe).Get() == "rtl" {
-		switch signalField(&p.language).Get() {
+	if signalField(&p.recipe).Peek() == "rtl" {
+		switch signalField(&p.language).Peek() {
 		case "ar":
 			return cardLoginWords{"تسجيل الدخول إلى حسابك", "أدخل بريدك الإلكتروني أدناه لتسجيل الدخول إلى حسابك", "إنشاء حساب", "البريد الإلكتروني", "كلمة المرور", "نسيت كلمة المرور؟", "تسجيل الدخول", "تسجيل الدخول باستخدام Google"}
 		case "he":

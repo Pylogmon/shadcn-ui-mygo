@@ -105,7 +105,7 @@ func (p *disclosureCompositionPreviewState) view(h *desktop.Host, native bool) {
 }
 
 func (p *disclosureCompositionPreviewState) draw() {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "settings":
 		p.settings()
 	case "tree":
@@ -190,17 +190,17 @@ func (p *disclosureCompositionPreviewState) order() {
 	c := ui.Current()
 	w := disclosureOrderWords{"Order #4189", "Status", "Shipped", "Shipping address", "100 Market St, San Francisco", "Items", "2x Studio Headphones"}
 	direction := c.Direction()
-	if signalField(&p.recipe).Get() == "collapsible-rtl" {
-		direction = childDirection(signalField(&p.language).Get())
-		if signalField(&p.language).Get() == "ar" {
+	if signalField(&p.recipe).Peek() == "collapsible-rtl" {
+		direction = childDirection(signalField(&p.language).Peek())
+		if signalField(&p.language).Peek() == "ar" {
 			w = disclosureOrderWords{"الطلب #4189", "الحالة", "تم الشحن", "عنوان الشحن", "100 Market St, San Francisco", "العناصر", "2x سماعات الاستوديو"}
-		} else if signalField(&p.language).Get() == "he" {
+		} else if signalField(&p.language).Peek() == "he" {
 			w = disclosureOrderWords{"הזמנה #4189", "סטטוס", "נשלח", "כתובת משלוח", "100 Market St, San Francisco", "פריטים", "2x אוזניות סטודיו"}
 		}
 	}
 	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(350)).Direction(direction).Children(func() {
 		t := theme.TokensOf()
-		display.CollapsibleRoot(p.open(signalField(&p.recipe).Get(), false), display.CollapsibleRootProps{Label: tr(w.order)}, func(s *display.CollapsibleScope) {
+		display.CollapsibleRoot(p.open(signalField(&p.recipe).Peek(), false), display.CollapsibleRootProps{Label: tr(w.order)}, func(s *display.CollapsibleScope) {
 			ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(0, 16, 0, 16), style.Align(style.Center)).Children(func() {
 				ui.Text(w.order).Style(style.FontSize(14), style.FontWeight(600))
 				s.Trigger(display.CollapsibleTriggerProps{Label: tr("Toggle order details"), Style: func(tr ui.Element) {
@@ -296,12 +296,12 @@ type disclosureQuestion struct {
 
 func (p *disclosureCompositionPreviewState) accordion() {
 	c := ui.Current()
-	recipe := signalField(&p.recipe).Get()
+	recipe := signalField(&p.recipe).Peek()
 	questions := disclosureQuestions[recipe]
 	direction := c.Direction()
 	if recipe == "accordion-rtl" {
-		questions = disclosureTranslations[signalField(&p.language).Get()]
-		direction = childDirection(signalField(&p.language).Get())
+		questions = disclosureTranslations[signalField(&p.language).Peek()]
+		direction = childDirection(signalField(&p.language).Peek())
 	}
 	openKeys := p.accordionKeys[recipe]
 	if openKeys == nil {

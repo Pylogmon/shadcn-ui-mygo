@@ -75,6 +75,9 @@ func TestMenubarKeyboardGroupAndArrowOpening(t *testing.T) {
 			b, s := &fakeBackend{}, &MenubarState{}
 			p := MenubarProps{Items: testMenubarItems()}
 			parent, _ := menubarTester(t, b, s, &p, rtl, nil, nil, nil)
+			if reads, watches := parent.Untracked(), parent.StaticEffects(); len(reads) != 0 || len(watches) != 0 {
+				t.Fatalf("static menubar emitted reactive diagnostics: reads=%v watches=%v", reads, watches)
+			}
 			parent.Key(0, ui.KeyTab)
 			parent.Key(0, ui.KeyTab)
 			if !parent.Focused("File") {

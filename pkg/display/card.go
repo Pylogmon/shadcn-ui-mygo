@@ -83,7 +83,7 @@ func CardWith(p CardProps, slots CardSlots) ui.Element {
 		root.Role(ui.RoleGroup).Label(p.Label)
 	}
 	root.Children(func() {
-		theme.WithSurface(tokens().Card, func() {
+		theme.WithSurfaceFrom(func() mygostyle.Color { return tokens().Card }, func() {
 			media := func() {
 				ui.Box().Key("media").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.Clip)).Children(func() { slots.Media() })
 			}
@@ -149,7 +149,7 @@ func CardWith(p CardProps, slots CardSlots) ui.Element {
 						fitted := look().fittedFooter
 						return fitted || p.FooterBorder, true, fitted
 					}), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center))
-					footer.Children(func() { theme.WithSurface(footerFill(), slots.Footer) })
+					footer.Children(func() { theme.WithSurfaceFrom(footerFill, slots.Footer) })
 				})
 			}
 			if slots.Media != nil && p.MediaBottom {

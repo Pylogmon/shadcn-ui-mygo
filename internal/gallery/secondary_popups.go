@@ -62,7 +62,7 @@ func (s *State) previewTooltip(anchor ui.Element) {
 			ui.Text(tr("Small details make a difference."))
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				ui.Text(tr("Search components"))
-				if s.nativeMenus() {
+				if ui.Untrack(s.nativeMenus) {
 					ui.Text(modifier + " K")
 				} else {
 					display.KbdGroup(func() {
@@ -81,7 +81,7 @@ func (s *State) previewTooltip(anchor ui.Element) {
 func (s *State) previewHoverCard(anchor ui.Element) {
 	native := s.nativeMenus
 	content := func() {
-		if native() {
+		if ui.Untrack(native) {
 			ui.Text("Sofia Davis").Style(style.FontSize(18), style.FontWeight(600))
 			ui.Text(tr("Building native experiences with Go."))
 			ui.Checkbox(signalField(&s.Marketing), tr("Follow project updates"))

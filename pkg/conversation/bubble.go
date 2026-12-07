@@ -261,7 +261,7 @@ func BubbleContent(p BubbleContentProps, content func()) ui.Element {
 	c := ui.Current()
 	tokens := theme.TokensReader()
 	currentStyle := func() bubbleStyle { return bubbleStyleOf(tokens().Style) }
-	initial := currentStyle()
+	initial := bubbleStyleOf(theme.TokensOf().Style)
 	baseFont := theme.ControlFontSize(initial.font, 0)
 	disabled := func() bool {
 		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() ||
@@ -374,7 +374,7 @@ func BubbleContent(p BubbleContentProps, content func()) ui.Element {
 // source align classes are physical left/right even inside an RTL bubble.
 func BubbleReactions(p BubbleReactionsProps, content func()) ui.Element {
 	tokens := theme.TokensReader()
-	initial := bubbleStyleOf(tokens().Style)
+	initial := bubbleStyleOf(theme.TokensOf().Style)
 	font := theme.ControlFontSize(initial.reactionFont, 0)
 	root := ui.Row().Style(s.Position(s.Absolute), s.ZIndex(10), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Gap(4),
 		s.Dynamic(func() s.Attr {

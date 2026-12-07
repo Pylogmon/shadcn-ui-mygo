@@ -51,39 +51,50 @@ func calendarStyleOf(preset theme.Style) calendarStyle {
 // Responsive layouts may use it as an upper bound for CalendarProps.CellSize.
 func CalendarCellSize() float32 { return calendarStyleOf(theme.TokensOf().Style).cell }
 
-func (s calendarStyle) captionText(title, locale string) ui.Element {
-	font, weight, tracking := float32(14), 500, float32(0)
-	display := title
-	if s.captionUppercase {
-		display = cases.Upper(language.Make(locale)).String(title)
-		font, weight, tracking = 12, 600, .025
-	}
-	font = theme.ControlFontSize(font, 0)
-	return ui.Text(display).Label(title).Style(style.FontSize(font), style.FontWeight(style.Weight(weight)), style.LetterSpacing(font*tracking), style.SingleLine(true))
+func calendarCaptionText(appearance func() calendarStyle, title, locale string) ui.Element {
+	uppercase := cases.Upper(language.Make(locale)).String(title)
+	fontSize := theme.ControlFontSizeReader()
+	return ui.Text(func() string {
+		if appearance().captionUppercase {
+			return uppercase
+		}
+		return title
+	}).Label(title).Style(style.SingleLine(true), style.Dynamic(func() style.Attr {
+		if appearance().captionUppercase {
+			font := fontSize(12, 0)
+			return style.Of(style.FontSize(font), style.FontWeight(600), style.LetterSpacing(font*.025))
+		}
+		return style.Of(style.FontSize(fontSize(14, 0)), style.FontWeight(500), style.LetterSpacing(0))
+	}))
 }
 
-func (s calendarStyle) captionSelect(trigger ui.Element) ui.Element {
-	t := theme.TokensOf()
-	border, fill := t.Input, style.Transparent
-	if s.captionBorderless {
-		border = style.Transparent
-	}
-	if s.captionFill {
-		opacity := float32(.2)
-		if t.Dark {
-			opacity = .3
+func calendarCaptionSelect(appearance func() calendarStyle, trigger ui.Element) ui.Element {
+	tokens, fontSize := theme.TokensReader(), theme.ControlFontSizeReader()
+	return trigger.FocusRing(false).Style(style.Dynamic(func() style.Attr {
+		s, t := appearance(), tokens()
+		border, fill := t.Input, style.Transparent
+		if s.captionBorderless {
+			border = style.Transparent
 		}
-		fill = t.Input.Alpha(opacity)
-	}
-	height := max(s.captionHeight, theme.ControlFontSize(14, 0)+8)
-	trigger.Style(style.Height(height), style.MinHeight(height), style.Padding(0, s.captionEnd, 0, s.captionEnd), style.PaddingStart(s.captionStart), style.Gap(4), style.Background(fill), style.Radius(t.Radius*s.radius), style.Shadow(style.BoxShadow{})).FocusRing(false)
-	if s.captionShadow {
-		trigger.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: style.RGBA(0, 0, 0, .05)}))
-	}
-	return trigger.Style(style.BorderWidth(1), style.BorderColor(border),
-		style.FocusVisible(style.BorderColor(t.Ring), style.Shadow(style.BoxShadow{
-			Spread: s.captionRing, Color: t.Ring.Alpha(s.captionRingAlpha),
-		})))
+		if s.captionFill {
+			opacity := float32(.2)
+			if t.Dark {
+				opacity = .3
+			}
+			fill = t.Input.Alpha(opacity)
+		}
+		var shadow style.BoxShadow
+		if s.captionShadow {
+			shadow = style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}
+		}
+		height := max(s.captionHeight, fontSize(14, 0)+8)
+		return style.Of(style.Height(height), style.MinHeight(height), style.Padding(0, s.captionEnd),
+			style.PaddingStart(s.captionStart), style.Gap(4), style.Background(fill),
+			style.Radius(t.Radius*s.radius), style.Shadow(shadow), style.BorderWidth(1), style.BorderColor(border),
+			style.FocusVisible(style.BorderColor(t.Ring), style.Shadow(style.BoxShadow{
+				Spread: s.captionRing, Color: t.Ring.Alpha(s.captionRingAlpha),
+			})))
+	}))
 }
 
 func calendarNavVariant(p CalendarProps) control.Variant {
@@ -93,9 +104,9 @@ func calendarNavVariant(p CalendarProps) control.Variant {
 	return control.Ghost
 }
 
-func (s calendarStyle) navigationButton(label string, disabled func() bool, previous bool, size func() float32, variant control.Variant) ui.Element {
+func calendarNavigationButton(label string, disabled func() bool, previous bool, size, padding func() float32, variant control.Variant) ui.Element {
 	c := ui.Current()
-	button := ui.ButtonBase().Label(label).Style(style.Position(style.Absolute), style.Top(s.padding), style.ZIndex(1))
+	button := ui.ButtonBase().Label(label).Style(style.Position(style.Absolute), style.Top(padding), style.ZIndex(1))
 	control.StyleButtonSurface(button, button, control.ButtonProps{Variant: variant, Size: control.Icon})
 	return button.Disabled(disabled).Style(style.Width(size), style.Height(size), style.Padding(0)).Children(func() {
 		angle := float32(-90)

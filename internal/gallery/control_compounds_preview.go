@@ -105,10 +105,10 @@ func (p *controlCompoundsPreviewState) initialize() {
 		return
 	}
 	p.ready = true
-	signalField(&p.label).Set("personal")
-	signalField(&p.currency).Set("$")
-	signalField(&p.amount).Set("10.00")
-	signalField(&p.mediaLevel).Set(50)
+	p.label = ui.NewSignal("personal")
+	p.currency = ui.NewSignal("$")
+	p.amount = ui.NewSignal("10.00")
+	p.mediaLevel = ui.NewSignal(50)
 }
 
 func (p *controlCompoundsPreviewState) popupKey(name string) string {
@@ -122,7 +122,7 @@ func (p *controlCompoundsPreviewState) choose(h *desktop.Host, native bool, key 
 	}
 	e, err := previewSelect(h, key, value, props)
 	if err != nil {
-		signalField(&p.error).Set(err.Error())
+		ui.Current().Post(func() { signalField(&p.error).Set(err.Error()) })
 	}
 	return e
 }
@@ -147,7 +147,7 @@ func (p *controlCompoundsPreviewState) menu(h *desktop.Host, native bool, key, l
 		OnChoose: choose, Label: tr(label), ItemsSource: items, Width: width, Placement: mygo.PlacementBottomEnd, Gap: 6,
 	}, render)
 	if err != nil {
-		signalField(&p.error).Set(err.Error())
+		ui.Current().Post(func() { signalField(&p.error).Set(err.Error()) })
 	}
 }
 
@@ -194,7 +194,7 @@ func (p *controlCompoundsPreviewState) actionButton(caption, label string, props
 
 func (p *controlCompoundsPreviewState) renderGroup(h *desktop.Host, native bool) {
 	c := ui.Current()
-	switch signalField(&p.recipe).Get() {
+	switch p.recipe.Peek() {
 	case "demo", "rtl":
 		p.mailGroup(h, native)
 	case "orientation":
@@ -320,7 +320,7 @@ func (p *controlCompoundsPreviewState) renderGroup(h *desktop.Host, native bool)
 
 func (p *controlCompoundsPreviewState) addButton(size control.Size) {
 	variant := control.Outline
-	if signalField(&p.recipe).Get() == "split" {
+	if p.recipe.Peek() == "split" {
 		variant = control.Secondary
 	}
 	control.Button("", control.ButtonProps{Variant: variant, Size: size, Icon: outlined.Add(), Label: tr("Add grouped item")}).OnClick(func() {
@@ -330,7 +330,8 @@ func (p *controlCompoundsPreviewState) addButton(size control.Size) {
 
 func (p *controlCompoundsPreviewState) messageGroup(h *desktop.Host, native bool) {
 	voice := signalField(&p.voice)
-	voiceRecipe := signalField(&p.recipe).Peek() == "input-group"
+	recipe := p.recipe.Peek()
+	voiceRecipe := recipe == "input-group"
 	audio := func() bool { return voiceRecipe && voice.Get() }
 	message, record := tr("Send a message..."), tr("Record and send audio...")
 	build := func() {
@@ -338,7 +339,7 @@ func (p *controlCompoundsPreviewState) messageGroup(h *desktop.Host, native bool
 			control.ButtonGroup(func() { p.addButton(control.Icon) })
 			control.ButtonGroup(func() {
 				control.InputGroup(control.InputGroupProps{InlineEnd: func() {
-					if signalField(&p.recipe).Get() == "nested" {
+					if recipe == "nested" {
 						anchor := material.Icon(outlined.GraphicEq(), material.Props{Size: 16})
 						p.voiceTooltip(h, native, anchor)
 						return
@@ -419,7 +420,7 @@ func (p *controlCompoundsPreviewState) taskPopover(h *desktop.Host, native bool,
 		err = desktop.Popover(h, key, anchor, open, props, content)
 	}
 	if err != nil {
-		signalField(&p.error).Set(err.Error())
+		ui.Current().Post(func() { signalField(&p.error).Set(err.Error()) })
 	}
 }
 

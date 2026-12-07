@@ -25,7 +25,9 @@ func buildPopoverContent(panel ui.Element, nameFromTitle bool, content func()) {
 			popoverHeadings.Delete(c)
 		}
 	}()
-	description := ui.NewSignal("")
+	// Bind before mounting the controls so MyGo describes the panel itself.
+	// This internal signal publishes the description collected by the build.
+	description := ui.NewSignal("").OwnedWrite()
 	panel.Description(description)
 	content()
 	if nameFromTitle && heading.title != "" {

@@ -49,7 +49,8 @@ func Select(selected *ui.Signal[string], p SelectProps) ui.Element {
 		valid := slices.ContainsFunc(p.options(), func(o Option) bool { return !o.Separator && o.Value == value })
 		return SelectSelection{value, valid}
 	}
-	state := NewSelectState(SelectState{Value: option(selected.Peek())})
+	initial := ui.Untrack(func() SelectSelection { return option(selected.Peek()) })
+	state := NewSelectState(SelectState{Value: initial})
 	var trigger ui.Element
 	ui.Watch(func() SelectSelection { return option(selected.Get()) }, func(value, _ SelectSelection) {
 		current := state.Peek()

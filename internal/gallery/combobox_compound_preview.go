@@ -16,6 +16,7 @@ import (
 )
 
 type compoundDestination struct{ Code, Name, Region string }
+type comboboxDestinationOptions struct{ multiple, popup, disabled, readonly, invalid bool }
 
 type comboboxCompoundPreviewState struct {
 	initialized                                                                                          bool
@@ -37,17 +38,11 @@ func (p *comboboxCompoundPreviewState) initialize() {
 		return
 	}
 	p.initialized = true
-	{
-		next0, next1, next2 := "bottom", "start", "input"
-		signalField(&p.side).Set(next0)
-		signalField(&p.align).Set(next1)
-		signalField(&p.highlight).Set(next2)
-	}
-	{
-		next0, next1 := true, true
-		signalField(&p.multiple).Set(next0)
-		signalField(&p.separators).Set(next1)
-	}
+	p.side = ui.NewSignal("bottom")
+	p.align = ui.NewSignal("start")
+	p.highlight = ui.NewSignal("input")
+	p.multiple = ui.NewSignal(true)
+	p.separators = ui.NewSignal(true)
 	p.destinations = []compoundDestination{{"jp", "Japan", "Asia"}, {"sg", "Singapore", "Asia"}, {"de", "Germany", "Europe"}, {"fr", "France", "Europe"}, {"no", "Norway", "Europe"}}
 	p.destination = control.NewComboboxState(control.ComboboxState[compoundDestination]{Values: []compoundDestination{p.destinations[0]}})
 	p.layout = control.NewComboboxState(control.ComboboxState[string]{})
@@ -64,9 +59,9 @@ func (p *comboboxCompoundPreviewState) initialize() {
 // behavior. These three explorers add the independent slots and configurations
 // missing from the existing basic/grouped/popup/multiple/state cards.
 func (s *State) comboboxCompoundPreview() {
-
 	p := &s.comboboxCompound
 	p.initialize()
+	tokens := theme.TokensReader()
 	display.Card(func() {
 		s.cardHeader("Content placement", "Choose a side, alignment and reading direction, then search the framework field.")
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(12)).Children(func() {
@@ -131,15 +126,16 @@ func (s *State) comboboxCompoundPreview() {
 			control.Switch(signalField(&p.readonly), control.SwitchProps{Label: tr("Read only destination"), Size: control.Small})
 			control.Switch(signalField(&p.invalid), control.SwitchProps{Label: tr("Show destination error"), Size: control.Small})
 		})
-		type destinationOptions struct{ multiple, popup, disabled, readonly, invalid bool }
-		ui.DynamicOn(func() destinationOptions {
-			return destinationOptions{signalField(&p.multiple).Get(), signalField(&p.popup).Get(), signalField(&p.disabled).Get(), signalField(&p.readonly).Get(), signalField(&p.invalid).Get()}
-		}, func(options destinationOptions) {
+		ui.DynamicOn(func() comboboxDestinationOptions {
+			return comboboxDestinationOptions{p.multiple.Get(), signalField(&p.popup).Get(), signalField(&p.disabled).Get(), signalField(&p.readonly).Get(), signalField(&p.invalid).Get()}
+		}, func(options comboboxDestinationOptions) {
 			errorText := ""
 			if options.invalid {
 				errorText = tr("Choose a destination before continuing.")
 			}
-			control.Field(control.FieldProps{Label: tr("Trip destinations"), Error: errorText}, p.destinationField)
+			control.Field(control.FieldProps{Label: tr("Trip destinations"), Error: errorText}, func() ui.Element {
+				return p.destinationField(options)
+			})
 		})
 		control.Input(signalField(&p.email), control.InputProps{Label: tr("Trip contact email"), Placeholder: "you@example.com"})
 		control.Button(tr("Submit trip"), control.ButtonProps{}).OnClick(func() {
@@ -147,7 +143,7 @@ func (s *State) comboboxCompoundPreview() {
 		})
 		submitted := signalField(&p.submitted)
 		ui.Show(func() bool { return submitted.Get() != "" }, func() {
-			ui.Text(submitted).Style(mygostyle.FontSize(12), mygostyle.TextColor(theme.TokensOf().MutedForeground))
+			ui.Text(submitted).Style(mygostyle.FontSize(12), mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
 		})
 		control.Button(tr("Choose framework in dialog"), control.ButtonProps{Variant: control.Outline}).OnClick(func() {
 			signalField(&p.dialog).Set(true)
@@ -188,11 +184,10 @@ func (s *State) comboboxCompoundPreview() {
 	}, func() {
 		display.Card(func() {
 			s.cardHeader("Large collection", "Search 100 items or use the arrow keys to reveal a choice in the scroll window.")
-			tokens := theme.TokensReader()
-			scale := theme.ControlFontSize(1, 0)
+			font := theme.ControlFontSizeReader()
 			rowHeight := func() float32 {
 				look := selectstyle.Of(tokens().Style)
-				return look.OptionHeight(look.Font * scale)
+				return look.OptionHeight(font(look.Font, 0))
 			}
 			control.ComboboxRoot(p.virtual, control.ComboboxRootProps[string]{Items: p.large, Adapter: control.ComboboxStringAdapter(), Virtualized: true, Reveal: func(index int) { p.scroll.ScrollTo(0, float32(index)*rowHeight()) }}, func(b *control.ComboboxScope[string]) {
 				b.Input(control.ComboboxInputProps{Label: tr("Large collection search"), Placeholder: tr("Search 100 items")})
@@ -225,19 +220,20 @@ func compoundStringList(b *control.ComboboxScope[string], empty string) {
 		b.Collection(func(value string, _ int) { b.Item(value, control.ComboboxItemProps{}, nil) })
 	})
 }
-func (p *comboboxCompoundPreviewState) destinationField() ui.Element {
+func (p *comboboxCompoundPreviewState) destinationField(options comboboxDestinationOptions) ui.Element {
+	tokens := theme.TokensReader()
 	adapter := control.ComboboxAdapter[compoundDestination]{Key: func(v compoundDestination) string { return v.Code }, Label: func(v compoundDestination) string { return v.Name }, FormValue: func(v compoundDestination) string { return v.Code }, Equal: func(a, b compoundDestination) bool { return a.Code == b.Code }, Disabled: func(v compoundDestination) bool { return v.Code == "no" }}
 	groups := []control.ComboboxGroupData[compoundDestination]{{Key: "asia", Label: tr("Asia"), Items: p.destinations[:2]}, {Key: "europe", Label: tr("Europe"), Items: p.destinations[2:]}}
 	var root ui.Element
-	control.ComboboxRoot(p.destination, control.ComboboxRootProps[compoundDestination]{Groups: groups, Adapter: adapter, Multiple: signalField(&p.multiple).Get(), Disabled: signalField(&p.disabled).Get(), ReadOnly: signalField(&p.readonly).Get(), AutoHighlight: control.ComboboxHighlightOnInput, Filter: func(v compoundDestination, q string) bool {
+	control.ComboboxRoot(p.destination, control.ComboboxRootProps[compoundDestination]{Groups: groups, Adapter: adapter, Multiple: options.multiple, Disabled: options.disabled, ReadOnly: options.readonly, AutoHighlight: control.ComboboxHighlightOnInput, Filter: func(v compoundDestination, q string) bool {
 		return strings.Contains(strings.ToLower(v.Name+" "+v.Region), strings.ToLower(strings.TrimSpace(q)))
 	}}, func(b *control.ComboboxScope[compoundDestination]) {
 		content := control.ComboboxContentProps{}
 		var anchor ui.Element
-		if signalField(&p.popup).Get() {
-			root = b.Trigger(control.ComboboxTriggerProps{Label: tr("Trip destinations"), Button: control.ButtonProps{Variant: control.Outline, Invalid: signalField(&p.invalid).Get()}}, func() { b.Value(control.ComboboxValueProps{Placeholder: tr("Select destinations")}) }).Style(mygostyle.Width(mygostyle.Fill))
-		} else if signalField(&p.multiple).Get() {
-			root = b.Chips(control.ComboboxChipsProps{Label: tr("Trip destinations"), Invalid: signalField(&p.invalid).Get()}, func() {
+		if options.popup {
+			root = b.Trigger(control.ComboboxTriggerProps{Label: tr("Trip destinations"), Button: control.ButtonProps{Variant: control.Outline, Invalid: options.invalid}}, func() { b.Value(control.ComboboxValueProps{Placeholder: tr("Select destinations")}) }).Style(mygostyle.Width(mygostyle.Fill))
+		} else if options.multiple {
+			root = b.Chips(control.ComboboxChipsProps{Label: tr("Trip destinations"), Invalid: options.invalid}, func() {
 				ui.For(func() []compoundDestination { return p.destination.Get().Values },
 					func(value compoundDestination) string { return value.Code },
 					func(value compoundDestination) {
@@ -249,11 +245,11 @@ func (p *comboboxCompoundPreviewState) destinationField() ui.Element {
 			root.Ref(&anchor)
 			content.Anchor = &anchor
 		} else {
-			parts := b.Input(control.ComboboxInputProps{Label: tr("Trip destinations"), Placeholder: tr("Select a destination"), Invalid: signalField(&p.invalid).Get(), ShowClear: true, OnSubmit: p.submitTrip})
+			parts := b.Input(control.ComboboxInputProps{Label: tr("Trip destinations"), Placeholder: tr("Select a destination"), Invalid: options.invalid, ShowClear: true, OnSubmit: p.submitTrip})
 			root = parts.Root
 		}
 		b.Content(content, func() {
-			if signalField(&p.popup).Get() {
+			if options.popup {
 				b.Input(control.ComboboxInputProps{Label: tr("Trip destinations"), Placeholder: tr("Search countries or regions"), HideTrigger: true, OnSubmit: p.submitTrip})
 			}
 			b.Empty("No destinations found.")
@@ -268,7 +264,7 @@ func (p *comboboxCompoundPreviewState) destinationField() ui.Element {
 							b.Item(value, control.ComboboxItemProps{}, func() {
 								ui.Column().Style(mygostyle.Gap(2), mygostyle.MinWidth(0)).Children(func() {
 									ui.Text(value.Name).Style(mygostyle.FontSize(14), mygostyle.SingleLine(true))
-									ui.Text(value.Region+" · "+strings.ToUpper(value.Code)).Style(mygostyle.FontSize(12), mygostyle.TextColor(theme.TokensOf().MutedForeground))
+									ui.Text(value.Region+" · "+strings.ToUpper(value.Code)).Style(mygostyle.FontSize(12), mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
 								})
 							})
 						})

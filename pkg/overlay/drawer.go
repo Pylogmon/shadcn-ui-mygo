@@ -33,6 +33,8 @@ type DrawerProps struct {
 	Height, Width, Size, MaxSize float32
 	// SizeSource replaces Size with a live extent supplied by the caller.
 	SizeSource func() float32
+	// MaxSizeSource replaces MaxSize with a live limit supplied by the caller.
+	MaxSizeSource func() float32
 	// FitContent sizes a top or bottom drawer from its content when neither
 	// an explicit height nor snap points are supplied.
 	FitContent  bool
@@ -270,8 +272,6 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 	reduce := motion.ReducedSource()
 	direction := c.Direction()
 	tokens := theme.TokensReader()
-	t := tokens()
-	look, modal := drawerStyleOf(t), modalStyleOf(t)
 	side := p.Side
 	vertical := side != Left && side != Right
 	axis := mygostyle.Horizontal
@@ -304,6 +304,12 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 		}
 		return p.SnapPoints
 	}
+	maxSize := func() float32 {
+		if p.MaxSizeSource != nil {
+			return p.MaxSizeSource()
+		}
+		return p.MaxSize
+	}
 	measured := ui.NewSignal(float32(0))
 	layout := ui.NewMemoFunc(func() drawerLayout {
 		w := c.Size().Get()
@@ -317,10 +323,11 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 		if p.SizeSource != nil {
 			props.Size = p.SizeSource()
 		}
+		props.MaxSize = maxSize()
 		props.SnapPoints = snapPoints()
 		full, points, valid := drawerPoints(props, extent, available, side)
 		if fit {
-			limit, good := modalDimension(p.MaxSize, max(1, extent-96))
+			limit, good := modalDimension(props.MaxSize, max(1, extent-96))
 			full = min(available, limit)
 			if actual := measured.Get(); actual > 0 {
 				full = min(full, actual)
@@ -595,6 +602,8 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 				}))
 			}
 			back.Children(func() {
+				t := ui.Untrack(tokens)
+				look, modal := drawerStyleOf(t), modalStyleOf(t)
 				enteringFit := func() bool { return fit && !fromSwipe && !reduce() && exposure.Get() <= 0 }
 				interactive := func() bool { return open.Get() && !enteringFit() }
 				panel := ui.Column().Role(ui.RoleDialog).Label(p.Title).Description(p.Description).
@@ -633,7 +642,7 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 					l := layout.Get()
 					extent := l.full
 					if vertical {
-						limit, _ := modalDimension(p.MaxSize, l.available)
+						limit, _ := modalDimension(maxSize(), l.available)
 						for child := layer.child.Get(); child != nil; child = child.child.Get() {
 							if child.side == side {
 								extent = min(l.available, limit, child.extent.Get())
@@ -765,7 +774,7 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 					}()
 					if p.ShowSwipeHandle || p.HandleOnly || p.HandleOnlySource != nil {
 						var paint func() ui.Element
-						grip, paint = look.grip(t, side)
+						grip, paint = look.grip(side, func() mygostyle.Color { return tokens().Muted })
 						grip.Children(func() { paint() })
 						if !p.DisableSwipe || p.DisableSwipeSource != nil {
 							grip.DragAxis(axis).OnPointer(controller.pointer)
@@ -810,7 +819,7 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 							if p.Header != nil {
 								p.Header()
 							} else {
-								styledModalHeader(p.Title, p.Description, look.heading, 0).Style(mygostyle.TextColor(t.Foreground))
+								styledModalHeader(p.Title, p.Description, look.heading, 0).Style(mygostyle.TextColor(func() mygostyle.Color { return tokens().Foreground }))
 							}
 						})
 					}

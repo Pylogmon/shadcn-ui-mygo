@@ -80,16 +80,16 @@ func (p *scrollerCompositionPreviewState) view(host *desktop.Host, native bool, 
 		if p.drafts == nil {
 			p.drafts = make(map[string]*scrollerRecipeDraft)
 		}
-		d := p.drafts[signalField(&p.recipe).Get()]
+		d := p.drafts[signalField(&p.recipe).Peek()]
 		if d == nil {
 			d = &scrollerRecipeDraft{scroll: new(conversation.MessageScrollerState), opening: ui.NewSignal("last-anchor")}
-			if signalField(&p.recipe).Get() == "opening-position" {
+			if signalField(&p.recipe).Peek() == "opening-position" {
 				d.restoreOpening()
 			}
-			p.drafts[p.recipe.Get()] = d
+			p.drafts[p.recipe.Peek()] = d
 		}
 		width := float32(384)
-		if signalField(&p.recipe).Get() == "visibility" || signalField(&p.recipe).Get() == "state" || signalField(&p.recipe).Get() == "create-chat" {
+		if signalField(&p.recipe).Peek() == "visibility" || signalField(&p.recipe).Peek() == "state" || signalField(&p.recipe).Peek() == "create-chat" {
 			width = 448
 		}
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(width), s.MinWidth(0), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {

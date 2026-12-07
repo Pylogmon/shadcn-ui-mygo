@@ -63,20 +63,20 @@ func (p *bubbleCompositionPreviewState) view(host *desktop.Host, native bool, qu
 		if p.drafts == nil {
 			p.drafts = make(map[string]*bubbleRecipeDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		draft := p.drafts[signalField(&p.recipe).Peek()]
 		if draft == nil {
 			p.popupError = ""
 			draft = &bubbleRecipeDraft{}
-			if signalField(&p.recipe).Get() == "create-buttons" {
+			if signalField(&p.recipe).Peek() == "create-buttons" {
 				draft.router = newRoutePreviewRouter("/bubble-buttons")
 			}
-			p.drafts[p.recipe.Get()] = draft
+			p.drafts[p.recipe.Peek()] = draft
 		}
 		width, gap, padding := float32(384), float32(32), float32(48)
-		if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+		if strings.HasPrefix(signalField(&p.recipe).Peek(), "create-") {
 			width, padding = 448, 0
 		}
-		switch signalField(&p.recipe).Get() {
+		switch signalField(&p.recipe).Peek() {
 		case "variants", "reactions", "create-placement":
 			gap = 48
 		case "tooltip", "popover":
@@ -85,7 +85,7 @@ func (p *bubbleCompositionPreviewState) view(host *desktop.Host, native bool, qu
 			padding = 0
 		}
 		root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(width), s.AlignSelf(s.Center), s.Gap(gap), s.Padding(padding, 0, padding, 0))
-		if signalField(&p.recipe).Get() == "usage" || signalField(&p.recipe).Get() == "accessibility" || signalField(&p.recipe).Get() == "create-reaction-buttons" || signalField(&p.recipe).Get() == "create-placement" {
+		if signalField(&p.recipe).Peek() == "usage" || signalField(&p.recipe).Peek() == "accessibility" || signalField(&p.recipe).Peek() == "create-reaction-buttons" || signalField(&p.recipe).Peek() == "create-placement" {
 			root.Style(s.Padding(0, 0, 16))
 		}
 
@@ -149,7 +149,7 @@ func bubbleRecipeReactionControls(text string, variant conversation.BubbleVarian
 }
 
 func (p *bubbleCompositionPreviewState) draw(host *desktop.Host, draft *bubbleRecipeDraft, queue *overlay.ToasterState) {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo":
 		bubbleRecipeText("Hey there! what's up?", conversation.Primary, conversation.End)
 		conversation.BubbleGroup(func() {

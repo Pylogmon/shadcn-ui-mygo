@@ -127,7 +127,7 @@ func (p *dropdownCompositionPreviewState) view(h *desktop.Host, native bool) {
 				if selection.language != "" {
 					body.Direction(childDirection(selection.language))
 				}
-				body.Children(func() { p.draw(h, native) })
+				body.Children(func() { p.draw(h, native, selection) })
 			})
 			menuPreviewStatus(p.actionVersion, func() string { return tr(p.action) }, "")
 			if p.popupError != "" {
@@ -147,8 +147,8 @@ func (p *dropdownCompositionPreviewState) items(r dropdownSourceRecipe) []overla
 			key := dropdownItemKey(path, i)
 			label, group := s.Label, s.Group
 			if r.Key == "rtl" {
-				label = dropdownTranslation(signalField(&p.language).Get(), label)
-				group = dropdownTranslation(signalField(&p.language).Get(), group)
+				label = dropdownTranslation(p.language.Peek(), label)
+				group = dropdownTranslation(p.language.Peek(), group)
 			}
 			// Group is also the SDK radio mutual-exclusion identity. Carry the
 			// source caption onto every sibling radio; the renderer suppresses
@@ -211,7 +211,7 @@ func (p *dropdownCompositionPreviewState) selected(r dropdownSourceRecipe, key s
 				}
 				label := item.Label
 				if r.Key == "rtl" {
-					label = dropdownTranslation(signalField(&p.language).Get(), label)
+					label = dropdownTranslation(p.language.Peek(), label)
 				}
 				p.action = "Local dropdown action: " + label
 				p.actionVersion.Update(func(n uint64) uint64 { return n + 1 })
@@ -290,9 +290,9 @@ func (p *dropdownCompositionPreviewState) menu(h *desktop.Host, native bool, r d
 		p.popupError = err.Error()
 	}
 }
-func (p *dropdownCompositionPreviewState) draw(h *desktop.Host, native bool) {
-	r := dropdownRecipe(signalField(&p.recipe).Get())
-	switch signalField(&p.recipe).Get() {
+func (p *dropdownCompositionPreviewState) draw(h *desktop.Host, native bool, selection menuPreviewSelection) {
+	r := dropdownRecipe(selection.recipe)
+	switch selection.recipe {
 	case "create-sides":
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Justify(style.Center)).Children(func() {
 			for _, side := range []string{"inline-start", "left", "top", "bottom", "right", "inline-end"} {
@@ -314,8 +314,8 @@ func (p *dropdownCompositionPreviewState) draw(h *desktop.Host, native bool) {
 		overlay.Dialog(signalField(&p.dialog), overlay.DialogProps{Title: tr("Dropdown Menu Example"), Description: tr("Click the button below to see the dropdown menu."), ReturnFocus: &p.dialogReturn}, func() { p.menu(h, native, r, "dialog", "Open Menu", "start", "") })
 	default:
 		label := r.Trigger
-		if signalField(&p.recipe).Get() == "rtl" {
-			label = dropdownTranslation(signalField(&p.language).Get(), "{t.open}")
+		if selection.recipe == "rtl" {
+			label = dropdownTranslation(selection.language, "{t.open}")
 		}
 		p.menu(h, native, r, "main", label, "start", "")
 	}

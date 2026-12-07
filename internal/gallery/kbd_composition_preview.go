@@ -58,6 +58,7 @@ func (p *kbdCompositionPreviewState) view(h *desktop.Host, native bool) {
 	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Kbd compositions")}, display.CardSlots{
 		Title: tr("Kbd compositions"), Description: tr("Source keycaps, inert shortcut notation and real button, input and tooltip compositions."),
 		Content: func() {
+			errorText := signalField(&p.tooltipError)
 			p.sourceRecipePicker.content(h, native, "source-kbd", "Kbd configuration", "Kbd language", kbdCompositionRecipes, func() {
 				mode := func() bool {
 					if p.nativeSource != nil {
@@ -65,9 +66,9 @@ func (p *kbdCompositionPreviewState) view(h *desktop.Host, native bool) {
 					}
 					return native
 				}
+				ui.Watch(mode, func(_, _ bool) { errorText.Set("") })
 				ui.DynamicOn(mode, func(native bool) {
 					p.previewMount++
-					signalField(&p.tooltipError).Set("")
 					p.draw(h, native)
 				})
 			})
@@ -121,7 +122,12 @@ func (p *kbdCompositionPreviewState) tooltip(h *desktop.Host, native bool, ancho
 		err = desktop.TooltipWith(h, key, anchor, props, content)
 	}
 	if err != nil {
-		signalField(&p.tooltipError).Set(err.Error())
+		c, mount := ui.Current(), p.previewMount
+		c.Post(func() {
+			if p.previewMount == mount {
+				signalField(&p.tooltipError).Set(err.Error())
+			}
+		})
 	}
 }
 

@@ -85,6 +85,55 @@ func TestPopoverReanchorsInNativeDIPsWhenParentZoomChanges(t *testing.T) {
 	}
 }
 
+func TestPopoverPositionSourcesStayLiveWhileOpen(t *testing.T) {
+	for _, liveSide := range []bool{false, true} {
+		name := "fixed side callback"
+		if liveSide {
+			name = "live side callback"
+		}
+		t.Run(name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			host := NewHostWithBackend(backend)
+			open, side, offset := ui.NewSignal(false), ui.NewSignal(PopupBottom), ui.NewSignal(float32(0))
+			readSide := func() PopupSide { return PopupBottom }
+			if liveSide {
+				readSide = side.Get
+			}
+			parent := ui.NewTester(func() {
+				anchor := ui.Box().Style(style.Position(style.Absolute), style.Left(20), style.Top(30), style.Width(80), style.Height(32))
+				if err := host.Popover("position-sources", anchor, open, PopoverProps{
+					Plain: true, Align: PopupAlignStart, SideSource: readSide, AlignOffsetSource: offset.Get,
+				}, func() { ui.Text("Content") }); err != nil {
+					t.Fatal(err)
+				}
+			}, 500, 300)
+			if reads, watches := parent.Untracked(), parent.StaticEffects(); len(reads) != 0 || len(watches) != 0 {
+				t.Fatalf("position sources emitted reactive diagnostics: reads=%v watches=%v", reads, watches)
+			}
+			open.Set(true)
+			parent.Frame()
+			if len(backend.surfaces) != 1 || backend.surfaces[0].spec.Placement != mygo.PlacementBottomStart {
+				t.Fatalf("popover did not open on the requested bottom side: %v", backend.surfaces)
+			}
+			surface := backend.surfaces[0]
+			initial := surface.spec.Anchor
+			offset.Set(10)
+			parent.Frame()
+			if current := surface.spec.Anchor; len(backend.surfaces) != 1 || current.X != initial.X+10 || current.Y != initial.Y {
+				t.Fatalf("align offset did not move the open surface: initial=%v current=%v", initial, current)
+			}
+			if liveSide {
+				side.Set(PopupTop)
+				parent.Frame()
+				current := backend.surfaces[len(backend.surfaces)-1].spec
+				if current.Placement != mygo.PlacementTopStart || !open.Peek() || current.Anchor.X != initial.X+10 {
+					t.Fatalf("side change lost the open placement or alignment: %+v", current)
+				}
+			}
+		})
+	}
+}
+
 func TestPopoverIndependentContextThemeAndAnchorRefresh(t *testing.T) {
 	b := &fakeBackend{}
 	h := NewHostWithBackend(b)

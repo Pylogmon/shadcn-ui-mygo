@@ -43,24 +43,25 @@ func (p *resizableCompositionPreviewState) view(h *desktop.Host, native bool) {
 }
 
 func (p *resizableCompositionPreviewState) draw() {
+	recipe := p.recipe.Peek()
 	if p.layouts == nil {
 		p.layouts = make(map[string]*resizableRecipeLayout)
 	}
-	layout := p.layouts[signalField(&p.recipe).Get()]
+	layout := p.layouts[recipe]
 	if layout == nil {
 		layout = &resizableRecipeLayout{inspectorDIPs: ui.NewSignal[float32](0)}
-		p.layouts[p.recipe.Get()] = layout
+		p.layouts[recipe] = layout
 	}
-	usage := signalField(&p.recipe).Get() == "usage"
-	controlled := signalField(&p.recipe).Get() == "create-controlled"
-	nativeLengths := signalField(&p.recipe).Get() == "native-lengths"
-	vertical := signalField(&p.recipe).Get() == "vertical" || signalField(&p.recipe).Get() == "create-vertical"
-	withHandle := signalField(&p.recipe).Get() == "demo" || signalField(&p.recipe).Get() == "handle" || signalField(&p.recipe).Get() == "rtl" || signalField(&p.recipe).Get() == "create-handle" || nativeLengths
+	usage := recipe == "usage"
+	controlled := recipe == "create-controlled"
+	nativeLengths := recipe == "native-lengths"
+	vertical := recipe == "vertical" || recipe == "create-vertical"
+	withHandle := recipe == "demo" || recipe == "handle" || recipe == "rtl" || recipe == "create-handle" || nativeLengths
 	groupLabel, nestedLabel := tr("Resizable panels"), tr("Nested panels")
 	one, two, three := tr("One"), tr("Two"), tr("Three")
 	resizeFormat := tr("Resize %s")
-	if signalField(&p.recipe).Get() == "rtl" {
-		switch signalField(&p.language).Get() {
+	if recipe == "rtl" {
+		switch signalField(&p.language).Peek() {
 		case "ar":
 			one, two, three = "واحد", "اثنان", "ثلاثة"
 			groupLabel, nestedLabel, resizeFormat = "لوحات قابلة لتغيير الحجم", "لوحات متداخلة", "تغيير حجم %s"
@@ -95,7 +96,7 @@ func (p *resizableCompositionPreviewState) draw() {
 		}
 	}
 	var first, second display.ResizablePanelProps
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "usage":
 		first, second = pane("one", one, 0, 0), pane("two", two, 0, 0)
 	case "demo", "rtl", "create-nested":
@@ -130,7 +131,7 @@ func (p *resizableCompositionPreviewState) draw() {
 	} else {
 		tokens := theme.TokensOf()
 		group.Style(s.Radius(tokens.RadiusLG()), s.BorderWidth(1), s.BorderColor(tokens.Border), s.Overflow(s.Clip))
-		if !strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+		if !strings.HasPrefix(recipe, "create-") {
 			group.Style(s.MaxWidth(384))
 		}
 	}

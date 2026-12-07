@@ -15,7 +15,7 @@ import (
 )
 
 func (p *scrollerCompositionPreviewState) draw(host *desktop.Host, d *scrollerRecipeDraft, queue *overlay.ToasterState) {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "commands":
 		scrollerCard{
 			title: "Commands", description: "Drive the transcript from outside.",

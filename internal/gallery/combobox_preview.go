@@ -25,7 +25,7 @@ func (s *comboboxPreviewState) initialize() {
 		return
 	}
 	s.initialized = true
-	signalField(&s.framework).Set(control.ComboboxValue{Value: "mygo", Valid: true})
+	s.framework = ui.NewSignal(control.ComboboxValue{Value: "mygo", Valid: true})
 	s.frameworks = newSignalValue([]control.Option{
 		{Value: "mygo", Label: "MyGo"}, {Value: "fyne", Label: "Fyne"},
 		{Value: "gio", Label: "Gio"}, {Value: "wails", Label: "Wails"},
@@ -42,21 +42,22 @@ func (s *comboboxPreviewState) initialize() {
 		{Value: "london", Label: "London"}, {Value: "new-york", Label: "New York"},
 		{Value: "san-francisco", Label: "San Francisco"}, {Value: "tokyo", Label: "Tokyo"},
 	}
-	signalField(&s.technologies).Set([]string{"go", "typescript"})
+	s.technologies = newSignalValue([]string{"go", "typescript"})
 	s.technologyOptions = []control.Option{
 		{Value: "go", Label: "Go"}, {Value: "typescript", Label: "TypeScript"},
 		{Value: "rust", Label: "Rust"}, {Value: "swift", Label: "Swift"},
 		{Value: "kotlin", Label: "Kotlin"},
 	}
-	signalField(&s.plan).Set(control.ComboboxValue{Value: "pro", Valid: true})
-	signalField(&s.region).Set(control.ComboboxValue{Value: "eu", Valid: true})
+	s.plan = ui.NewSignal(control.ComboboxValue{Value: "pro", Valid: true})
+	s.region = ui.NewSignal(control.ComboboxValue{Value: "eu", Valid: true})
 }
 
 func (s *State) comboboxPreview() {
-
 	p := &s.comboboxes
 	p.initialize()
 	window := ui.Current()
+	tokens := theme.TokensReader()
+	muted := func() style.Color { return tokens().MutedForeground }
 	frameworks := func() []control.Option { return optionsInLocale(p.frameworks.Get(), window.Locale()) }
 	columns(func() {
 		framework := display.Card(func() {
@@ -67,7 +68,7 @@ func (s *State) comboboxPreview() {
 				})
 			})
 			selected := tr("Selected: ")
-			ui.Text(func() string { return selected + comboboxChoiceLabel(frameworks(), p.framework.Get()) }).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+			ui.Text(func() string { return selected + comboboxChoiceLabel(frameworks(), p.framework.Get()) }).Style(style.FontSize(12), style.TextColor(muted))
 		}).Key("combobox-basic").Role(ui.RoleGroup).Label(tr("Framework selection"))
 		s.revealComponent("combobox", framework)
 		display.Card(func() {
@@ -82,7 +83,7 @@ func (s *State) comboboxPreview() {
 					ItemContent: func(option control.Option) {
 						ui.Column().Style(style.MinWidth(0), style.Gap(2)).Children(func() {
 							ui.Text(tr(option.Label)).Style(style.FontSize(14), style.SingleLine(true))
-							ui.Text(tr(option.Description)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground), style.SingleLine(true))
+							ui.Text(tr(option.Description)).Style(style.FontSize(12), style.TextColor(muted), style.SingleLine(true))
 						})
 					},
 				})

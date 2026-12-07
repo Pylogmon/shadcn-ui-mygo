@@ -100,14 +100,14 @@ func (p *nativeSelectCompositionPreviewState) selectValue(key string, props cont
 }
 
 func (p *nativeSelectCompositionPreviewState) draw() {
+	recipe := p.recipe.Peek()
 	fruits := slices.Concat([]control.Option{{Label: "Select a fruit"}}, nativeSelectSourceFruits)
 	props := control.SelectProps{Label: "Fruit", Options: fruits}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "rtl":
 		props.Label, props.Options = "Select status", nativeSelectSourceStatus
-		if signalField(&p.recipe).Get() == "rtl" {
-			if labels, ok := nativeSelectStatusTranslations[signalField(&p.language).Get()]; ok {
+		if recipe == "rtl" {
+			if labels, ok := nativeSelectStatusTranslations[p.language.Peek()]; ok {
 				props.Options = slices.Clone(nativeSelectSourceStatus)
 				for i, label := range labels {
 					props.Options[i].Label = label
@@ -135,18 +135,18 @@ func (p *nativeSelectCompositionPreviewState) draw() {
 			small.Size, small.Label = control.Small, "Fruit (small)"
 			p.selectValue("create-sizes-small", small)
 			props.Label = "Fruit (default)"
-			p.selectValue(signalField(&p.recipe).Get(), props)
+			p.selectValue(recipe, props)
 		})
 		return
 	case "create-field":
 		control.FieldWith(control.FieldProps{}, func(scope *control.FieldScope) {
 			scope.Label(control.FieldLabelProps{Text: "Country"}, nil)
 			scope.Control(func() ui.Element {
-				return p.selectValue(signalField(&p.recipe).Get(), control.SelectProps{Options: nativeSelectSourceCountries})
+				return p.selectValue(recipe, control.SelectProps{Options: nativeSelectSourceCountries})
 			})
 			scope.Description("Select your country of residence.")
 		})
 		return
 	}
-	p.selectValue(signalField(&p.recipe).Get(), props)
+	p.selectValue(recipe, props)
 }

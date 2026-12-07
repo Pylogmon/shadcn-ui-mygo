@@ -445,7 +445,7 @@ func NavigationMenuWith(host *desktop.Host, key string, selected *ui.Signal[stri
 	if label == "" {
 		label = "Main navigation"
 	}
-	root := navigationTriggerLayout(ui.Row().Key("navigation-menu:"+key).Style(mygostyle.Align(mygostyle.Center)).Role(ui.RoleNavigation).Label(label), p.vertical()).Disabled(p.disabled)
+	root := navigationTriggerLayout(ui.Row().Key("navigation-menu:"+key).Style(mygostyle.Align(mygostyle.Center)).Role(ui.RoleNavigation).Label(label), ui.Untrack(p.vertical)).Disabled(p.disabled)
 	if p.VerticalSource != nil {
 		ui.Watch(p.vertical, func(vertical, _ bool) {
 			axis, align, orientation := mygostyle.Horizontal, mygostyle.Center, ui.Horizontal
@@ -455,7 +455,8 @@ func NavigationMenuWith(host *desktop.Host, key string, selected *ui.Signal[stri
 			root.Style(mygostyle.Direction(axis), mygostyle.Align(align)).Orientation(orientation).FocusGroup(orientation)
 		})
 	}
-	if err := validateNavigationItems(items.Get()); err != nil {
+	initialItems := items.Peek()
+	if err := validateNavigationItems(initialItems); err != nil {
 		return root, err
 	}
 	if !navigationFinite(p.Width, p.MaxHeight, p.AlignOffset) {
@@ -469,18 +470,19 @@ func NavigationMenuWith(host *desktop.Host, key string, selected *ui.Signal[stri
 	if p.OpenKey != nil {
 		wanted = p.OpenKey.Peek()
 	}
-	initial := navigationAvailable(items.Get(), navigationKey(items.Get(), wanted))
+	initial := navigationAvailable(initialItems, navigationKey(initialItems, wanted))
 	if initial && host == nil {
 		return root, errors.New("navigation: opening NavigationMenuWith requires a parent-bound Host")
 	}
+	visited := ui.NewSet[string]()
+	if initial {
+		visited = ui.NewSet(wanted)
+	}
 	s := &navigationPanelState{
 		parent: c, host: host, key: key, props: p, open: ui.NewSignal(initial),
-		active: ui.NewSignal(wanted), selected: selected, visited: ui.NewSet[string](), observedSide: ui.NewSignal(desktop.PopupSide("")),
+		active: ui.NewSignal(wanted), selected: selected, visited: visited, observedSide: ui.NewSignal(desktop.PopupSide("")),
 		focusRequest: ui.NewSignal(uint64(0)), handles: map[string]ui.Element{}, heights: map[string]float32{},
 		items: items, measurements: ui.NewSignal(uint64(0)), programmatic: initial,
-	}
-	if initial {
-		s.visited.Add(wanted)
 	}
 	ui.OnCleanup(func() { s.stopHover(); s.stopClose() })
 	choose := func(route string, keepOpen bool) {
@@ -492,9 +494,7 @@ func NavigationMenuWith(host *desktop.Host, key string, selected *ui.Signal[stri
 			s.dismiss(NavigationMenuLinkPress, true, s.keyboard || s.childFocus)
 		}
 	}
-	directionAtMount := c.Direction()
-	direction := ui.NewSignal(directionAtMount)
-	ui.Watch(c.Direction, func(next, _ ui.Direction) { direction.Set(next) })
+	direction := ui.NewMemo(c.Direction)
 	duration := navigationDuration(p)
 	transition := &ui.Transition{Animation: ui.Animation{Duration: max(0, duration), Ease: motion.EaseOut}, Pose: duration > 0}
 	root.OnShortcut(0, ui.KeyEscape, func() { s.dismiss(NavigationMenuEscapeKey, true, s.keyboard || s.childFocus) })
@@ -508,11 +508,11 @@ func NavigationMenuWith(host *desktop.Host, key string, selected *ui.Signal[stri
 				}
 				return NavigationMenuItem{Key: initial.Key, Disabled: true}
 			}
-			item := read()
+			item := initial
 			hasPanel := navigationHasPanel(item)
 			trigger := motion.ApplyTransition(ui.ButtonBase().Key(item.Key).Label(func() string { return read().Label }).Description(func() string { return read().Description }).
 				Disabled(func() bool { return read().Disabled }).Style(mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)))
-			appearance().applyTrigger(trigger, hasPanel)
+			styleNavigationTrigger(trigger, tokens, appearance, hasPanel)
 			s.handles[item.Key] = trigger
 			ui.OnCleanup(func() {
 				if s.handles[item.Key] == trigger {

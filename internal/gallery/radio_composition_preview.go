@@ -102,7 +102,7 @@ func (p *radioCompositionPreviewState) selected(key string) *ui.Signal[string] {
 	if value := p.values[key]; value != nil {
 		return value
 	}
-	value := radioSourceRecipeFor(key, signalField(&p.language).Get()).initial
+	value := radioSourceRecipeFor(key, p.language.Peek()).initial
 	signal := ui.NewSignal(value)
 	p.values[key] = signal
 	return signal

@@ -110,22 +110,18 @@ func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode si
 		return style.Of(style.Height(max(height, font*line+8)), style.Padding(4, x), style.PaddingStart(start),
 			style.Radius(radius), style.FontSize(font), style.LineHeight(line))
 	}))
-	ui.Watch(active, func(on, _ bool) {
-		if on {
-			button.Current(ui.CurrentPage)
-		} else {
-			button.Current(ui.CurrentNone)
-		}
-	})
+	switch {
+	case p.Active:
+		button.Current(ui.CurrentPage)
+	case p.IsActive != nil:
+		navigationCurrent(button, p.IsActive)
+	default:
+		button.Current(ui.CurrentNone)
+	}
 
-	initial := tokens()
-	surface := theme.SurfaceOr(initial.Sidebar)
-	ownSurface := surface == theme.Composite(initial.Sidebar, style.RGB(255, 255, 255))
-	carrier := func(t *theme.Tokens) style.Color {
-		color := surface
-		if ownSurface {
-			color = theme.Composite(t.Sidebar, style.RGB(255, 255, 255))
-		}
+	surface := theme.SurfaceOrFrom(func() style.Color { return tokens().Sidebar })
+	carrier := func() style.Color {
+		color := surface()
 		if p.Surface != nil {
 			color = theme.Composite(*p.Surface, color)
 		}
@@ -158,7 +154,7 @@ func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode si
 			if selected {
 				hoverBG = strong
 			}
-			surface := carrier(t)
+			surface := carrier()
 			idle := surface
 			if selected {
 				idle = theme.Composite(selectedBG, surface)
@@ -190,20 +186,23 @@ func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode si
 	}))
 
 	button.Children(func() {
-		fill := style.Transparent
-		if active() {
-			fill = initial.SidebarAccent
-			if p.Color != nil {
-				tint := float32(.1)
-				if initial.Dark {
-					tint = .2
+		theme.WithSurfaceFrom(func() style.Color {
+			t := tokens()
+			fill := style.Transparent
+			if active() {
+				fill = t.SidebarAccent
+				if p.Color != nil {
+					tint := float32(.1)
+					if t.Dark {
+						tint = .2
+					}
+					fill = p.Color.Alpha(tint)
 				}
-				fill = p.Color.Alpha(tint)
+			} else if p.Outline && p.Color == nil {
+				fill = t.Background
 			}
-		} else if p.Outline && p.Color == nil {
-			fill = initial.Background
-		}
-		theme.WithSurface(theme.Composite(fill, carrier(initial)), func() {
+			return theme.Composite(fill, carrier())
+		}, func() {
 			if content != nil {
 				content()
 				return

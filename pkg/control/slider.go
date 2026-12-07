@@ -274,8 +274,8 @@ func slider(binding sliderBinding, p SliderProps) ui.Element {
 		m := state.Get()
 		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() || m.domain.invalid || m.domain.lo == m.domain.hi || len(m.values) == 0
 	}
-	fieldInvalid := fieldInputInvalid(p.Invalid)
-	invalid := func() bool { return fieldInvalid || state.Get().domain.invalid }
+	fieldInvalid := fieldInvalidSource()
+	invalid := func() bool { return p.Invalid || fieldInvalid() || state.Get().domain.invalid }
 	root := ui.Box().Role(ui.RoleGroup).Label(p.Label).Disabled(disabled).Invalid(invalid).
 		Style(mygostyle.NoShrink(true), mygostyle.Cursor(mygostyle.CursorPointer),
 			mygostyle.Disabled(mygostyle.Cursor(mygostyle.CursorNotAllowed)))
@@ -292,7 +292,7 @@ func slider(binding sliderBinding, p SliderProps) ui.Element {
 	}
 	root.Orientation(orientation)
 	readingDirection := ui.NewMemo(c.Direction)
-	readingDirection.Get()
+	readingDirection.Peek()
 	rtl := func() bool { return !p.Vertical && readingDirection.Get() == ui.RightToLeft }
 	reversed := func() bool { return p.Vertical || rtl() }
 	inset := func() float32 {

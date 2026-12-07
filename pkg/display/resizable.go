@@ -175,7 +175,7 @@ func ResizablePanelGroupWith(layout *ui.Signal[ResizableLayout], p ResizablePane
 
 func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGroupProps) ResizablePanelGroupParts {
 	c := ui.Current()
-	t := theme.TokensOf()
+	tokens := theme.TokensReader()
 	p.Panels = slices.Clone(p.Panels)
 	items := ui.NewMemoFunc(func() []panelGroupItem {
 		panels := p.Panels
@@ -284,11 +284,13 @@ func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGro
 			expanded, collapsed = previous.expanded, previous.collapsed
 		}
 	}
-	ui.Watch(inactive, func(on, _ bool) {
-		if on {
-			finishDrag(true)
-		}
-	})
+	if !p.Disabled && p.DisabledSource != nil {
+		ui.Watch(p.DisabledSource, func(on, _ bool) {
+			if on {
+				finishDrag(true)
+			}
+		})
+	}
 	ui.OnCleanup(func() {
 		current := view.Peek()
 		if drag != nil && panelMatchesLayout(layout.Peek(), current.panels, current.values) {
@@ -327,9 +329,8 @@ func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGro
 
 	window := c.Size()
 	direction := ui.NewMemo(c.Direction)
-	direction.Get()
+	direction.Peek()
 	rtl := func() bool { return !p.Vertical && direction.Get() == ui.RightToLeft }
-	readTokens := theme.TokensSource()
 	type input struct {
 		layout          ResizableLayout
 		window          ui.Size
@@ -340,10 +341,7 @@ func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGro
 		panels          []ResizablePanelProps
 	}
 	ui.WatchFunc(func() input {
-		font := t.FontSize
-		if readTokens != nil {
-			font = readTokens().FontSize
-		}
+		font := tokens().FontSize
 		rows := items.Get()
 		panels := make([]ResizablePanelProps, len(rows))
 		for i, row := range rows {
@@ -422,7 +420,6 @@ func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGro
 	cursorAllowed := func() bool {
 		return !p.DisableCursor && (p.DisableCursorSource == nil || !p.DisableCursorSource()) && !disabled()
 	}
-	gripRadius := resizableGripRadius(t)
 	separators := make(map[any]ui.Element)
 	panes := make(map[any]ui.Element)
 	paneSizes := make(map[any]ui.Reader[ui.Size])
@@ -530,7 +527,8 @@ func resizablePanelGroup(layout *ui.Signal[ResizableLayout], p ResizablePanelGro
 					}
 				})
 				sep.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-					drawResizableSeparator(painter, bounds, t, gripRadius, p.Vertical, p.WithHandle, !disabled() && sep.FocusVisible())
+					t := tokens()
+					drawResizableSeparator(painter, bounds, t, resizableGripRadius(t), p.Vertical, p.WithHandle, !disabled() && sep.FocusVisible())
 				})
 				target.DragAxis(axis).OnPointer(func(ev ui.PointerEvent) {
 					if disabled() || ev.Button != 0 {

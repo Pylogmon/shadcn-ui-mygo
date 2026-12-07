@@ -101,8 +101,11 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 	if minWidth == nil {
 		minWidth = func() float32 { return p.MinWidth }
 	}
-	if !menuDimensionFinite(minWidth()) || !menuDimensionsFinite(widthSource(), p.MaxHeight, itemsSource()) ||
-		p.AlignOffset != nil && !menuDimensionFinite(*p.AlignOffset) {
+	valid := ui.Untrack(func() bool {
+		return menuDimensionFinite(minWidth()) && menuDimensionsFinite(widthSource(), p.MaxHeight, itemsSource()) &&
+			(p.AlignOffset == nil || menuDimensionFinite(*p.AlignOffset))
+	})
+	if !valid {
 		return errors.New("desktop: menu dimensions must be finite")
 	}
 	isContext := kind == contextMenu
@@ -130,7 +133,8 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 		state.Reset()
 		state.contextAnchor, state.contextKeyboard, state.contextFocus = point, keyboard, focus
 		if fromEnd {
-			for i, items := len(itemsSource())-1, itemsSource(); i >= 0; i-- {
+			items := ui.Untrack(itemsSource)
+			for i := len(items) - 1; i >= 0; i-- {
 				if menuEnabled(items[i]) {
 					state.Highlighted = []string{menuItemKey(items[i], i)}
 					break
@@ -166,7 +170,6 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 		content.ItemContent = func(item overlay.MenuItem) { itemlayout.WithDropdown(func() { p.ItemContent(item) }) }
 	}
 	metricSource := ui.NewMemo(menuLayoutSource(content))
-	content.layout = metricSource.Get()
 	content.layoutSource = metricSource.Get
 	anchorSize := anchor.Size()
 	widthRead := func() float32 {
@@ -192,7 +195,7 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 		}
 		return [2]int{int(math.Ceil(float64(w))), int(math.Ceil(float64(h)))}
 	})
-	initial := dimensions.Get()
+	initial := dimensions.Peek()
 	content.widthSource = func() float32 { return float32(dimensions.Get()[0]) }
 	ui.Watch(dimensions.Get, func(size, _ [2]int) {
 		if size == [2]int{} {
@@ -209,7 +212,7 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 	if placementSource == nil {
 		placementSource = func() mygo.Placement { return p.Placement }
 	}
-	base := menuPlacement(placementSource(), direction.Get())
+	base := menuPlacement(ui.Untrack(placementSource), direction.Peek())
 	align := p.Align
 	if p.Placement == "" && p.Side != "" && align == "" {
 		align = PopupAlignStart
@@ -263,12 +266,12 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 	}
 	err := host.Popover(key, anchor, open, props, func() {
 		view := content
-		view.Width, view.MaxHeight = content.widthSource(), maxHeight
-		view.layout = metricSource.Get()
+		view.Width, view.MaxHeight = float32(dimensions.Peek()[0]), maxHeight
+		view.layout = metricSource.Peek()
 		if p.ItemContent == nil && (kind == dropdownMenu || isContext) {
 			view.submenuMinWidth = view.layout.submenuMin
 		}
-		MenuContent(state, itemsSource(), view)
+		MenuContent(state, ui.Untrack(itemsSource), view)
 	})
 	anchor.HasPopup(menuPopup(p)).Expanded(open)
 	return err

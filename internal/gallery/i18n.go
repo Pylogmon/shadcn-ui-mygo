@@ -116,17 +116,23 @@ func localizedQuestions(questions []conversation.Question) []conversation.Questi
 }
 
 func localizedQuestionnaireProgress(parts *conversation.QuestionnaireParts, label string) {
+	window := ui.Current()
+	format := func(state conversation.QuestionnaireSnapshot) string {
+		if state.Total == 0 {
+			return ""
+		}
+		message := messages.Format(window.Locale(), "Question %d of %d", nil)
+		return fmt.Sprintf(message, state.Current, state.Total)
+	}
 	progress := parts.Progress(conversation.QuestionnaireProgressProps{
 		Label: tr(label),
 		Content: func(state conversation.QuestionnaireSnapshot) {
 			if state.Total > 0 {
-				ui.Text(trf("Question %d of %d", state.Current, state.Total))
+				ui.Text(format(state))
 			}
 		},
 	})
-	if parts.State().Total > 0 {
-		progress.Value(trf("Question %d of %d", parts.State().Current, parts.State().Total))
-	}
+	progress.Value(func() string { return format(parts.State()) })
 }
 
 func (s *State) languageSwitch() {

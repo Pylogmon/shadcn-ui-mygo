@@ -82,7 +82,7 @@ var inputGroupCompositionRecipes = []control.Option{
 	{Value: "create-textarea", Label: "Create: Input Group Textarea"},
 }
 
-func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native, static bool) {
+func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native bool, static func() bool) {
 	if p.values == nil {
 		p.values, p.results = map[string]*ui.Signal[string]{}, map[string]*ui.Signal[inputGroupResult]{}
 		p.favorites, p.secure = map[string]*ui.Signal[bool]{}, map[string]*ui.Signal[bool]{}
@@ -91,9 +91,7 @@ func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native, static
 	}
 	if native != p.native {
 		p.fileMenu, p.searchMenu, p.areaMenu = controlCompoundMenu{}, controlCompoundMenu{}, controlCompoundMenu{}
-		for _, open := range p.secure {
-			open.Set(false)
-		}
+		p.secure = make(map[string]*ui.Signal[bool])
 		if h != nil {
 			for _, key := range []string{"file", "search", "country", "button-secure", "create-secure"} {
 				h.Close("source-input-group-" + key)
@@ -102,12 +100,13 @@ func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native, static
 	}
 	p.sourceRecipePicker.view(h, native, "source-input-group", "Input Group compositions", "Input Group configuration",
 		"Input Group language", inputGroupCompositionRecipes, func() {
+			recipe := p.recipe.Peek()
 			stack := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(384), s.AlignSelf(s.Center), s.Gap(16))
-			if signalField(&p.recipe).Get() == "textarea" {
+			if recipe == "textarea" {
 				stack.Style(s.MaxWidth(448))
 			}
-			stack.Children(func() { p.draw(h, static) })
-			result := p.result(p.recipe.Peek())
+			stack.Children(func() { p.draw(h, recipe, static) })
+			result := p.result(recipe)
 			window := ui.Current()
 			ui.Show(func() bool { return result.Get().feedback != "" }, func() {
 				ui.Text(func() string { return messages.Format(window.Locale(), result.Get().feedback, nil) }).Style(s.FontSize(13)).Role(ui.RoleStatus)
@@ -119,7 +118,7 @@ func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native, static
 }
 
 func (p *inputGroupCompositionPreviewState) value(id, initial string) *ui.Signal[string] {
-	key := signalField(&p.recipe).Get() + "/" + id
+	key := p.recipe.Peek() + "/" + id
 	if value := p.values[key]; value != nil {
 		return value
 	}
@@ -170,30 +169,29 @@ func inputGroupSourceField(label, description string, editor func() ui.Element) 
 	control.Field(control.FieldProps{Label: tr(label), Description: tr(description)}, editor)
 }
 
-func (p *inputGroupCompositionPreviewState) spinner(label string, static bool) func() {
+func (p *inputGroupCompositionPreviewState) spinner(label string, static func() bool) func() {
 	return func() {
 		if label != "" {
 			ui.Text(tr(label))
 		}
-		display.Spinner(display.SpinnerProps{Static: static, Decorative: true}).IgnoreInput(true)
+		display.Spinner(display.SpinnerProps{StaticSource: static, Decorative: true}).IgnoreInput(true)
 	}
 }
 
-func (p *inputGroupCompositionPreviewState) draw(h *desktop.Host, static bool) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+func (p *inputGroupCompositionPreviewState) draw(h *desktop.Host, recipe string, static func() bool) {
+	switch recipe {
 	case "usage", "demo", "kbd":
 		group := control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search())}
-		if signalField(&p.recipe).Get() == "demo" {
+		if recipe == "demo" {
 			group.Suffix = tr("12 results")
-		} else if signalField(&p.recipe).Get() == "kbd" {
+		} else if recipe == "kbd" {
 			group.InlineEnd = func() { display.Kbd("⌘K") }
 		}
 		p.input("search", control.InputProps{Placeholder: "Search..."}, group)
 	case "inline-start", "inline-end":
 		placeholder, description := "Search...", "Icon positioned at the start."
 		group := control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search())}
-		password := signalField(&p.recipe).Get() == "inline-end"
+		password := recipe == "inline-end"
 		if password {
 			placeholder, description = "Enter password", "Icon positioned at the end."
 			group.InlineStart, group.InlineEnd = nil, inputGroupIcons(outlined.VisibilityOff())
@@ -202,7 +200,7 @@ func (p *inputGroupCompositionPreviewState) draw(h *desktop.Host, static bool) {
 			return p.input("inline", control.InputProps{Placeholder: placeholder, Password: password}, group)
 		})
 	case "block-start", "block-end":
-		p.blocks()
+		p.blocks(recipe)
 	case "icon":
 		p.input("search", control.InputProps{Placeholder: "Search..."}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search())})
 		p.input("email", control.InputProps{Placeholder: "Enter your email"}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Mail())})
@@ -213,8 +211,11 @@ func (p *inputGroupCompositionPreviewState) draw(h *desktop.Host, static bool) {
 		p.input("domain", control.InputProps{Placeholder: "example.com"}, control.InputGroupProps{Prefix: "https://", Suffix: ".com"})
 		p.input("username", control.InputProps{Placeholder: "Enter your username"}, control.InputGroupProps{Suffix: "@company.com"})
 		p.textarea("message", control.TextareaProps{Placeholder: "Enter your message", MaxLength: 120}, control.InputGroupProps{BlockEnd: func() {
-			remaining := 120 - len(utf16.Encode([]rune(p.value("message", "").Get())))
-			ui.Text(trf("%d characters left", remaining)).Style(s.FontSize(12))
+			value := p.value("message", "")
+			format := tr("%d characters left")
+			ui.Text(func() string {
+				return fmt.Sprintf(format, 120-len(utf16.Encode([]rune(value.Get()))))
+			}).Style(s.FontSize(12))
 		}}, nil)
 	case "button":
 		p.buttons(h)
@@ -264,7 +265,8 @@ func (p *inputGroupCompositionPreviewState) submit(id, label, status string, ico
 
 func (p *inputGroupCompositionPreviewState) copy(id, text string) {
 	c := ui.Current()
-	key, recipe := signalField(&p.recipe).Get()+"/"+id, signalField(&p.recipe).Get()
+	recipe := p.recipe.Peek()
+	key := recipe + "/" + id
 	p.copyRevision++
 	revision := p.copyRevision
 	if p.copied.Peek().key == key {
@@ -295,9 +297,8 @@ func (p *inputGroupCompositionPreviewState) copyButton(id string, text func() st
 	})
 }
 
-func (p *inputGroupCompositionPreviewState) blocks() {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if signalField(&p.recipe).Get() == "block-start" {
+func (p *inputGroupCompositionPreviewState) blocks(recipe string) {
+	if recipe == "block-start" {
 		inputGroupSourceField("Input", "Header positioned above the input.", func() ui.Element {
 			return p.input("name", control.InputProps{Placeholder: "Enter your name"}, control.InputGroupProps{BlockStart: func() { ui.Text(tr("Full Name")) }})
 		})
@@ -462,38 +463,7 @@ func (p *inputGroupCompositionPreviewState) codeEditor(id string, height float32
 		}
 	}
 	value := p.value(id, "")
-	window := ui.Current()
-	caret := ui.NewSignal([2]int{1, 1})
-	var start, end int
-	backward := false
-	pending, mounted := false, true
-	updateCaret := func() {
-		if pending {
-			return
-		}
-		pending = true
-		window.Post(func() {
-			pending = false
-			if !mounted || p.code == nil || !p.code.Valid() {
-				return
-			}
-			low, high := p.code.TextSelection()
-			// MyGo reports an ordered range. The endpoint that moved is the
-			// caret when the other endpoint remains the selection anchor.
-			if low != start || high != end {
-				backward = low < high && low != start && high == end
-			}
-			start, end = low, high
-			index := end
-			if backward {
-				index = start
-			}
-			line, column := inputGroupCaretPosition(value.Peek(), index)
-			caret.Set([2]int{line, column})
-		})
-	}
-	ui.OnCleanup(func() { mounted = false })
-	ui.Watch(value.Get, func(_, _ string) { updateCaret() })
+	caret, bindEditor := inputGroupCaretSource(value)
 	return p.textarea(id, control.TextareaProps{Label: "Code editor", Placeholder: inputGroupInitialDraft, Editor: &p.code}, control.InputGroupProps{
 		StyleAddon: style,
 		BlockStart: func() {
@@ -518,8 +488,8 @@ func (p *inputGroupCompositionPreviewState) codeEditor(id string, height float32
 			}
 		},
 	}, func(editor ui.Element) {
-		p.code.OnTextKey(func(ui.TextKey) bool { updateCaret(); return false })
-		editor.Style(s.MinHeight(height), s.Font("monospace")).OnPointer(func(ui.PointerEvent) { updateCaret() })
+		bindEditor(p.code)
+		editor.Style(s.MinHeight(height), s.Font("monospace"))
 	})
 }
 
@@ -533,10 +503,11 @@ var inputGroupTranslations = map[string]inputGroupRTLWords{
 	"he": {"חפש...", "12 תוצאות", "מחפש...", "שומר...", "שומר שינויים...", "אזור טקסט", "כתוב תגובה...", "פרסם", "כותרת תחתונה ממוקמת מתחת לאזור הטקסט."},
 }
 
-func (p *inputGroupCompositionPreviewState) rtl(static bool) {
-	w := inputGroupTranslations[signalField(&p.language).Get()]
+func (p *inputGroupCompositionPreviewState) rtl(static func() bool) {
+	language := p.language.Peek()
+	w := inputGroupTranslations[language]
 	p.input("search", control.InputProps{Placeholder: w.search}, control.InputGroupProps{InlineStart: inputGroupIcons(outlined.Search()), Suffix: w.count}).Style(s.MaxWidth(320))
 	p.input("searching", control.InputProps{Placeholder: w.searching}, control.InputGroupProps{InlineEnd: p.spinner("", static)})
 	p.input("saving", control.InputProps{Placeholder: w.changes}, control.InputGroupProps{InlineEnd: p.spinner(w.saving, static)})
-	p.comment("comment", w.label, w.placeholder, w.post, w.description, signalField(&p.language).Get())
+	p.comment("comment", w.label, w.placeholder, w.post, w.description, language)
 }

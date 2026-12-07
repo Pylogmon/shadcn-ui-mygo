@@ -84,7 +84,7 @@ func (s drawerStyle) frame(t *theme.Tokens, side Placement, inset float32) (mygo
 		mygostyle.Radius(radii[0], radii[1], radii[2], radii[3])), radii
 }
 
-func (s drawerStyle) grip(t *theme.Tokens, side Placement) (handle ui.Element, glyph func() ui.Element) {
+func (s drawerStyle) grip(side Placement, muted func() mygostyle.Color) (handle ui.Element, glyph func() ui.Element) {
 	handle = ui.Box().Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center))
 	switch side {
 	case Top:
@@ -108,7 +108,7 @@ func (s drawerStyle) grip(t *theme.Tokens, side Placement) (handle ui.Element, g
 		radius = 0
 	}
 	glyph = func() ui.Element {
-		return ui.Box().Style(mygostyle.Width(w), mygostyle.Height(h), mygostyle.Radius(radius), mygostyle.Background(t.Muted)).PassThrough(true).AccessHidden(true)
+		return ui.Box().Style(mygostyle.Width(w), mygostyle.Height(h), mygostyle.Radius(radius), mygostyle.Background(muted)).PassThrough(true).AccessHidden(true)
 	}
 	return handle, glyph
 }

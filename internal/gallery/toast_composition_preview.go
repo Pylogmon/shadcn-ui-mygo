@@ -73,6 +73,7 @@ func (p *toastCompositionPreviewState) view(s *State, base bool) {
 		key, title, configuration = "source-base-toast", "Toast compositions", "Toast configuration"
 		recipes = baseToastCompositionRecipes
 	}
+	p.nativeSource = s.nativeMenus
 	p.sourceRecipePicker.view(s.Popovers, s.Config.NativeMenus, key, title, configuration, "", recipes, func() {
 		p.draw(s, base)
 	})
@@ -80,7 +81,7 @@ func (p *toastCompositionPreviewState) view(s *State, base bool) {
 
 func (p *toastCompositionPreviewState) trigger(s *State, label string, show func()) {
 
-	key := signalField(&p.recipe).Get() + "/" + label
+	key := p.recipe.Peek() + "/" + label
 	handle := p.buttons[key]
 	if handle == nil {
 		handle = &ui.Element{}
@@ -95,7 +96,7 @@ func (p *toastCompositionPreviewState) trigger(s *State, label string, show func
 func (p *toastCompositionPreviewState) draw(s *State, base bool) {
 	opts := toastSourceOptions(base)
 	ui.Row().Style(style.Gap(8), style.Width(style.Fill), style.Wrap(true), style.Justify(style.Center)).Children(func() {
-		switch signalField(&p.recipe).Get() {
+		switch p.recipe.Peek() {
 		case "types":
 			for _, entry := range toastSourceTypes {
 				p.trigger(s, entry.button, func() {
@@ -154,10 +155,10 @@ func toastSourceOptions(base bool) overlay.ToastOptions {
 func (p *toastCompositionPreviewState) showMessage(queue *overlay.ToasterState, base bool) {
 	opts := toastSourceOptions(base)
 	model := ui.Toast{Title: sonnerToastTitle}
-	undo, undoNotification := signalField(&p.recipe).Get() == "demo", false
+	undo, undoNotification := p.recipe.Peek() == "demo", false
 	if base {
 		model.Title = baseToastTitle
-		switch signalField(&p.recipe).Get() {
+		switch p.recipe.Peek() {
 		case "action":
 			undo = true
 		case "create-action":
@@ -167,7 +168,7 @@ func (p *toastCompositionPreviewState) showMessage(queue *overlay.ToasterState, 
 			model.Description = baseToastDescription
 		}
 	} else {
-		switch signalField(&p.recipe).Get() {
+		switch p.recipe.Peek() {
 		case "demo":
 			model.Description = "Sunday, December 03, 2023 at 9:00 AM"
 		case "usage":

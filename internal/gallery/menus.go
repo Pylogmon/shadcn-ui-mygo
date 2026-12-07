@@ -60,7 +60,7 @@ func (s *State) previewPopover(anchor ui.Element) {
 	native := s.nativeMenus
 	p := desktop.PopoverProps{Label: tr("Dimensions"), Placement: mygo.PlacementBottomStart, Width: 320, Height: 220, FitContent: true, SystemStyleSource: native}
 	err := desktop.Popover(s.Popovers, "preview-popover", anchor, signalField(&s.Popover), p, func() {
-		if native() {
+		if ui.Untrack(native) {
 			ui.Column().Style(style.Gap(10)).Children(func() {
 				ui.Text(tr("Dimensions")).Style(style.FontSize(16), style.FontWeight(600))
 				ui.Text(tr("Set the dimensions for the layer."))

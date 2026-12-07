@@ -52,29 +52,31 @@ func (p *datePickerCompositionPreviewState) draft(now time.Time) *datePickerReci
 	if p.drafts == nil {
 		p.drafts = make(map[string]*datePickerRecipeDraft)
 	}
-	if draft := p.drafts[signalField(&p.recipe).Get()]; draft != nil {
+	recipe := p.recipe.Peek()
+	if draft := p.drafts[recipe]; draft != nil {
 		return draft
 	}
 	draft := &datePickerRecipeDraft{}
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "range":
 		from := time.Date(now.Year(), time.January, 20, 0, 0, 0, 0, now.Location())
-		signalField(&draft.dates).Set(display.DateRange{From: from, To: from.AddDate(0, 0, 20)})
+		draft.dates = ui.NewSignal(display.DateRange{From: from, To: from.AddDate(0, 0, 20)})
 	case "input":
-		signalField(&draft.date).Set(time.Date(2025, time.June, 1, 0, 0, 0, 0, now.Location()))
-		draft.input = *display.NewDatePickerInputState("June 01, 2025", signalField(&draft.date).Get())
+		date := time.Date(2025, time.June, 1, 0, 0, 0, 0, now.Location())
+		draft.date = ui.NewSignal(date)
+		draft.input = *display.NewDatePickerInputState("June 01, 2025", date)
 	case "natural":
 		const initialText = "In 2 days"
 		date, err := datedemo.Relative(initialText, now)
 		draft.input = *display.NewDatePickerInputState(initialText, date)
-		signalField(&draft.date).Set(date)
+		draft.date = ui.NewSignal(date)
 		if err != nil {
-			draft.input.Error.Set(err.Error())
+			draft.input.Error = ui.NewSignal(err.Error())
 		}
 	case "time":
-		signalField(&draft.clock).Set(time.Date(now.Year(), now.Month(), now.Day(), 10, 30, 0, 0, now.Location()))
+		draft.clock = ui.NewSignal(time.Date(now.Year(), now.Month(), now.Day(), 10, 30, 0, 0, now.Location()))
 	}
-	p.drafts[p.recipe.Get()] = draft
+	p.drafts[recipe] = draft
 	return draft
 }
 
@@ -169,8 +171,8 @@ func (p *datePickerCompositionPreviewState) selectDate(host *desktop.Host, draft
 		placeholder, calendar.Caption, trailing = tr("Select date"), display.CalendarCaptionDropdown, outlined.ExpandMore()
 	case "rtl":
 		trailing = outlined.ExpandMore()
-		locale = map[string]string{"ar": "ar-SA", "he": "he-IL", "en": "en-US"}[signalField(&p.language).Get()]
-		placeholder = map[string]string{"ar": "اختر تاريخًا", "he": "בחר תאריך", "en": "Pick a date"}[signalField(&p.language).Get()]
+		locale = map[string]string{"ar": "ar-SA", "he": "he-IL", "en": "en-US"}[signalField(&p.language).Peek()]
+		placeholder = map[string]string{"ar": "اختر تاريخًا", "he": "בחר תאריך", "en": "Pick a date"}[signalField(&p.language).Peek()]
 		calendar = datePickerPreviewCalendar(width, 36)
 		calendar.Locale = locale
 		sunday := time.Sunday
@@ -201,11 +203,10 @@ func (p *datePickerCompositionPreviewState) selectDate(host *desktop.Host, draft
 		}
 		return
 	}
-	pixelWidth, pixelHeight := popupSize()
 	props := desktop.DatePickerProps{Placeholder: placeholder, Label: label, Calendar: calendar,
 		FormatDate:       func(value time.Time) string { return datePickerTriggerDate(locale, value, formatOptions) },
 		KeepOpenOnSelect: keepOpen, LiveRange: rangeMode,
-		Popup: desktop.PopoverProps{Label: calendar.Label, Placement: pl, Width: pixelWidth, Height: pixelHeight, Size: popupSize, ContentPadding: &zero},
+		Popup: desktop.PopoverProps{Label: calendar.Label, Placement: pl, Size: popupSize, ContentPadding: &zero},
 	}
 	actualWidth := func() float32 { return min(width(), triggerWidth) }
 	root := ui.Column().Style(s.Width(actualWidth), s.MinWidth(0), s.Gap(7))
@@ -289,7 +290,7 @@ func datePickerTriggerDate(locale string, date time.Time, options i18n.DateOptio
 }
 
 func (p *datePickerCompositionPreviewState) editable(host *desktop.Host, draft *datePickerRecipeDraft, now time.Time, width func() float32) {
-	natural := signalField(&p.recipe).Get() == "natural"
+	natural := signalField(&p.recipe).Peek() == "natural"
 	label, placeholder := tr("Subscription Date"), "June 01, 2025"
 	fieldWidth := float32(192)
 	calendar := datePickerPreviewCalendar(width, display.CalendarCellSize())

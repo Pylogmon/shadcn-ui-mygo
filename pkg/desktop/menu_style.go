@@ -125,7 +125,7 @@ func menuLayoutSource(p MenuContentProps) func() menuLayout {
 	c := ui.Current()
 	tokens := theme.TokensReader()
 	currentFont, currentScale := theme.ControlFontSize(14, 0), theme.TextScale()
-	initialFont := tokens().FontSize
+	initialFont := ui.Untrack(tokens).FontSize
 	fontFamily := theme.FontsOf().Body
 	return func() menuLayout {
 		t := tokens()

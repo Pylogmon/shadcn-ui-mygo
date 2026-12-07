@@ -90,10 +90,11 @@ func (s *State) Model(id string) *Model {
 	if m := s.models[id]; m != nil {
 		return m
 	}
-	m := &Model{Selected: ui.NewSignal(-1), SelectedSeries: ui.NewSignal(0), Range: ui.NewSignal("90d"), Series: ui.NewSignal("desktop"), Month: ui.NewSignal("january"), Language: ui.NewSignal("ar")}
+	initialSelection := -1
 	if strings.HasPrefix(id, "chart-tooltip-") {
-		m.Selected.Set(1)
+		initialSelection = 1
 	}
+	m := &Model{Selected: ui.NewSignal(initialSelection), SelectedSeries: ui.NewSignal(0), Range: ui.NewSignal("90d"), Series: ui.NewSignal("desktop"), Month: ui.NewSignal("january"), Language: ui.NewSignal("ar")}
 	s.models[id] = m
 	return m
 }
@@ -118,7 +119,11 @@ func recipeConfig(labels map[string]string, colors map[string]int) display.Chart
 
 // Props builds the same public API configurations used by the two standalone
 // apps. The caller installs returned config with ChartContainer.Children.
-func (s *State) Props(id string) (props display.ChartProps, config display.ChartConfig) {
+func (s *State) Props(id string) (display.ChartProps, display.ChartConfig) {
+	return s.props(id, s.options(id), s.Model(id).Language.Get())
+}
+
+func (s *State) props(id string, o Options, language string) (props display.ChartProps, config display.ChartConfig) {
 	defer func() {
 		props.Label = s.text(props.Label)
 		for key, item := range config {
@@ -126,7 +131,6 @@ func (s *State) Props(id string) (props display.ChartProps, config display.Chart
 			config[key] = item
 		}
 	}()
-	o := s.options(id)
 	for _, r := range CartesianRecipes() {
 		if r.ID == id {
 			return CartesianProps(r, o), recipeConfig(r.Labels, r.Colors)
@@ -143,7 +147,7 @@ func (s *State) Props(id string) (props display.ChartProps, config display.Chart
 			case "catalogue":
 				return TooltipProps(r, o), tooltipConfig(r)
 			case "docs":
-				return DocsProps(r, o, s.Model(id).Language.Get())
+				return DocsProps(r, o, language)
 			case "create":
 				return CreateProps(r, o)
 			}
@@ -290,7 +294,7 @@ func (s *State) Render(e Entry) {
 		ui.DynamicOn(func() plotSettings {
 			return plotSettings{s.options(e.ID), m.Language.Get(), c.Theme()}
 		}, func(settings plotSettings) {
-			props, config := s.Props(e.ID)
+			props, config := s.props(e.ID, settings.options, settings.language)
 			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
 				if e.ID == "docs-chart-rtl" && settings.language != "en" {
 					ui.Column().Style(style.Width(style.Fill)).Direction(ui.RightToLeft).Children(func() { s.plot(e, props, config) })

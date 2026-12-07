@@ -252,8 +252,9 @@ func ProgressWithFrom[V progressValue](value V, props func() ProgressProps, slot
 		}
 		ui.Watch(current.Get, func(r, _ reading) { track.Range(r.value.Min, r.value.Max, r.value.now) })
 		fraction := func() float64 { return current.Get().value.fraction }
-		known := fraction() >= 0
-		animated := ui.NewAnimated(float32(max(0, fraction())*100), ui.Animation{Duration: 150 * time.Millisecond, Ease: progressEase})
+		initial := current.Peek().value.fraction
+		known := initial >= 0
+		animated := ui.NewAnimated(float32(max(0, initial)*100), ui.Animation{Duration: 150 * time.Millisecond, Ease: progressEase})
 		type fillTarget struct {
 			fraction float64
 			still    bool

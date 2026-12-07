@@ -517,8 +517,8 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 	}
 	labels := calendarLocaleLabels(locale)
 	tokens := theme.TokensReader()
-	t := tokens()
-	appearance := calendarStyleOf(t.Style)
+	appearance := func() calendarStyle { return calendarStyleOf(tokens().Style) }
+	padding := func() float32 { return appearance().padding }
 	cellSize := func() float32 {
 		size := p.CellSize
 		if p.CellSizeSource != nil {
@@ -570,10 +570,12 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 	if label == "" {
 		label = "Calendar"
 	}
-	root := ui.Column().Style(mygostyle.AlignSelf(max(mygostyle.Start, p.AlignSelf)), mygostyle.Gap(12),
-		mygostyle.Padding(appearance.padding), mygostyle.Radius(t.Radius),
-		mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border),
-		mygostyle.Background(t.Background), mygostyle.TextColor(t.Foreground)).
+	root := ui.Column().Style(mygostyle.AlignSelf(max(mygostyle.Start, p.AlignSelf)), mygostyle.Gap(12), mygostyle.Padding(padding),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			return mygostyle.Of(mygostyle.Radius(t.Radius), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border),
+				mygostyle.Background(t.Background), mygostyle.TextColor(t.Foreground))
+		})).
 		Role(ui.RoleGroup).Label(label)
 	rtl := c.Direction() == ui.RightToLeft
 	if p.Direction != nil {
@@ -590,7 +592,7 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 		}
 		return ""
 	})
-	base := selected()
+	base := ui.Untrack(selected)
 	if base.IsZero() || !model.valid(base) {
 		base = c.Now().In(loc)
 	}
@@ -674,7 +676,7 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 			setMonth(value, false)
 		})
 	}
-	lastSelection := signature()
+	lastSelection := ui.Untrack(signature)
 	ui.Watch(signature, func(value, _ string) {
 		if value == lastSelection {
 			return
@@ -793,16 +795,16 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 				step = n
 			}
 			variant := calendarNavVariant(p)
-			previous := appearance.navigationButton(labels.previous, func() bool {
+			previous := calendarNavigationButton(labels.previous, func() bool {
 				start := month.Get()
 				return navigationDisabled() || !model.valid(model.add(start, -step)) || !lo.IsZero() && !start.After(lo)
-			}, true, cellSize, variant)
-			previous.Style(mygostyle.InsetStart(appearance.padding)).OnClick(func() { setMonth(model.add(month.Peek(), -step), true) })
-			next := appearance.navigationButton(labels.next, func() bool {
+			}, true, cellSize, padding, variant)
+			previous.Style(mygostyle.InsetStart(padding)).OnClick(func() { setMonth(model.add(month.Peek(), -step), true) })
+			next := calendarNavigationButton(labels.next, func() bool {
 				start := month.Get()
 				return navigationDisabled() || !model.valid(model.add(start, n)) || !hi.IsZero() && !model.add(start, n-1).Before(hi)
-			}, false, cellSize, variant)
-			next.Style(mygostyle.InsetEnd(appearance.padding)).OnClick(func() { setMonth(model.add(month.Peek(), step), true) })
+			}, false, cellSize, padding, variant)
+			next.Style(mygostyle.InsetEnd(padding)).OnClick(func() { setMonth(model.add(month.Peek(), step), true) })
 
 			months := ui.Row().Style(mygostyle.Gap(16), mygostyle.Align(mygostyle.Start))
 			months.Style(mygostyle.When(func() bool { return p.VerticalMonths || p.VerticalMonthsSource != nil && p.VerticalMonthsSource() }, mygostyle.Direction(mygostyle.Vertical)))
@@ -822,7 +824,7 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 				}, func(displayed time.Time) time.Time { return displayed }, func(displayed time.Time) {
 					active := func() bool { return model.start(cursor.Get()).Equal(displayed) }
 					grid := ui.Column().Style(mygostyle.Gap(8)).Role(ui.RoleGrid).ColumnCount(7).
-						Multiselectable(multiple).Focusable().TabStop(active()).Label(model.label(locale, displayed, true)).
+						Multiselectable(multiple).Focusable().Label(model.label(locale, displayed, true)).
 						OnKey(func(ev ui.KeyEvent) bool { return handleKey(displayed, ev) }).OnKeyUp(func(ev ui.KeyEvent) bool {
 						if activationHeld == ev.Key {
 							activationHeld = ui.KeyUnknown
@@ -837,7 +839,7 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 						}
 					})
 					ui.Watch(active, func(on, _ bool) { grid.TabStop(on) })
-					if autoFocus && active() {
+					if autoFocus && model.start(cursor.Peek()).Equal(displayed) {
 						grid.AutoFocus()
 						autoFocus = false
 					}
@@ -850,11 +852,12 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 						} else {
 							ui.Row().Style(mygostyle.Width(gridWidth), mygostyle.MinHeight(cellSize), mygostyle.PaddingStart(cellSize), mygostyle.PaddingEnd(cellSize),
 								mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Margin(0, 0, 8, 0)).Children(func() {
-								appearance.captionText(model.label(locale, displayed, true), locale).Style(mygostyle.MinWidth(0))
+								calendarCaptionText(appearance, model.label(locale, displayed, true), locale).Style(mygostyle.MinWidth(0))
 							})
 						}
 						first := firstWeekday
-						headerStyle := mygostyle.Of(mygostyle.Width(cellSize), mygostyle.FontSize(weekdayFont), mygostyle.TextColor(t.MutedForeground), mygostyle.TextAlign(mygostyle.Center))
+						headerStyle := mygostyle.Of(mygostyle.Width(cellSize), mygostyle.FontSize(weekdayFont), mygostyle.TextAlign(mygostyle.Center),
+							mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
 						ui.Row().Role(ui.RoleRow).Children(func() {
 							if p.WeekNumbers {
 								ui.Text("#").Style(headerStyle).Role(ui.RoleColumnHeader).Label(labels.week)
@@ -945,12 +948,12 @@ func calendarMoveMonth(day time.Time, delta int) time.Time {
 	return time.Date(last.Year(), last.Month(), min(day.Day(), last.Day()), 0, 0, 0, 0, day.Location())
 }
 
-func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p CalendarProps, appearance calendarStyle, read func() CalendarDay, column int, locale string, size func() float32, rtl bool, commit func(time.Time)) {
-	t := theme.TokensOf()
-	radius := t.Radius * appearance.radius
+func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p CalendarProps, appearance func() calendarStyle, read func() CalendarDay, column int, locale string, size func() float32, rtl bool, commit func(time.Time)) {
+	tokens := theme.TokensReader()
+	radius := func() float32 { return tokens().Radius * appearance().radius }
 	model := modelFor(p.System)
 	d := ui.NewMemo(read)
-	initial := d.Get()
+	initial := d.Peek()
 	day := initial.Date
 	label := model.label(locale, day, false)
 	description := func() string {
@@ -979,12 +982,12 @@ func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p Calendar
 		}
 		var leftRadius, rightRadius float32
 		if left {
-			leftRadius = radius
+			leftRadius = radius()
 		}
 		if right {
-			rightRadius = radius
+			rightRadius = radius()
 		}
-		return mygostyle.Of(mygostyle.Background(t.Muted), mygostyle.Radius(leftRadius, rightRadius, rightRadius, leftRadius))
+		return mygostyle.Of(mygostyle.Background(tokens().Muted), mygostyle.Radius(leftRadius, rightRadius, rightRadius, leftRadius))
 	}))
 	active := func() bool { return sameDate(day, cursor.Get()) && !initial.Outside }
 	ui.Watch(active, func(on, _ bool) {
@@ -999,12 +1002,17 @@ func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p Calendar
 			TabStop(false).FocusRing(false).Label(label).Description(description).
 			Disabled(func() bool { return d.Get().Disabled }).DimDisabled(false).Checked(func() bool { return d.Get().Selected }))
 		cell.Style(
-			mygostyle.When(func() bool {
-				value := d.Get()
-				return !value.Selected && !value.Disabled
-			}, mygostyle.Hover(mygostyle.Background(t.Muted), mygostyle.TextColor(t.Foreground))),
 			mygostyle.Dynamic(func() mygostyle.Attr {
 				value := d.Get()
+				if value.Selected || value.Disabled {
+					return mygostyle.Attr{}
+				}
+				t := tokens()
+				return mygostyle.Hover(mygostyle.Background(t.Muted), mygostyle.TextColor(t.Foreground))
+			}),
+			mygostyle.Dynamic(func() mygostyle.Attr {
+				value := d.Get()
+				t := tokens()
 				switch {
 				case value.RangeMiddle:
 					return mygostyle.Of(mygostyle.Radius(0), mygostyle.Background(t.Muted), mygostyle.TextColor(t.Foreground))
@@ -1025,7 +1033,7 @@ func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p Calendar
 		}
 		cell.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
 			if active() && grid.FocusVisible() {
-				painter.Border(bounds, t.Ring, 2, radius)
+				painter.Border(bounds, tokens().Ring, 2, radius())
 			}
 		})
 		cell.Children(func() {
@@ -1042,7 +1050,7 @@ func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p Calendar
 	})
 }
 
-func calendarCaption(month time.Time, p CalendarProps, style calendarStyle, loc *time.Location, locale string, labels calendarLabels, width, cellSize func() float32, setMonth func(time.Time)) {
+func calendarCaption(month time.Time, p CalendarProps, appearance func() calendarStyle, loc *time.Location, locale string, labels calendarLabels, width, cellSize func() float32, setMonth func(time.Time)) {
 	model := modelFor(p.System)
 	year, monthIndex, _ := model.parts(month)
 	selectCaption := p.CaptionSelect
@@ -1087,15 +1095,15 @@ func calendarCaption(month time.Time, p CalendarProps, style calendarStyle, loc 
 					if m >= 1 && m <= len(shortMonths) {
 						title = shortMonths[m-1]
 					}
-					style.captionText(title, locale)
+					calendarCaptionText(appearance, title, locale)
 				},
 			})
-			style.captionSelect(trigger.Key("month")).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1)).OnChange(func() {
+			calendarCaptionSelect(appearance, trigger.Key("month")).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1)).OnChange(func() {
 				m, _ := strconv.Atoi(monthValue.Peek())
 				setMonth(model.date(year, m, 1, loc))
 			})
 		} else {
-			style.captionText(shortMonths[monthIndex-1], locale)
+			calendarCaptionText(appearance, shortMonths[monthIndex-1], locale)
 		}
 		options = make([]control.Option, 0, max(0, lastYear-firstYear+1))
 		for year := firstYear; year <= lastYear; year++ {
@@ -1103,14 +1111,14 @@ func calendarCaption(month time.Time, p CalendarProps, style calendarStyle, loc 
 		}
 		if p.Caption != CalendarCaptionDropdownMonths {
 			trigger := selectCaption(yearValue, control.SelectProps{Label: labels.year, Options: options, Disabled: p.DisableNavigation, DisabledSource: p.DisableNavigationSource,
-				TriggerContent: func(option control.Option) { style.captionText(option.Label, locale) },
+				TriggerContent: func(option control.Option) { calendarCaptionText(appearance, option.Label, locale) },
 			})
-			style.captionSelect(trigger.Key("year")).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1)).OnChange(func() {
+			calendarCaptionSelect(appearance, trigger.Key("year")).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1)).OnChange(func() {
 				year, _ := strconv.Atoi(yearValue.Peek())
 				setMonth(model.date(year, monthIndex, 1, loc))
 			})
 		} else {
-			style.captionText(yearLabel(year), locale)
+			calendarCaptionText(appearance, yearLabel(year), locale)
 		}
 	})
 }

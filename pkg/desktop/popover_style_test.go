@@ -75,6 +75,9 @@ func TestPopoverAndHoverCardRestyleWithoutReplacingChild(t *testing.T) {
 			if draft.Get() != "replacement" {
 				t.Fatalf("restyle lost native editor selection: %q", draft.Get())
 			}
+			if reads, writes := child.Untracked(), child.OwnedWrites(); len(reads) != 0 || len(writes) != 0 {
+				t.Errorf("reactive diagnostics opening and restyling the child: reads=%v writes=%v", reads, writes)
+			}
 		})
 	}
 }

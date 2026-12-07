@@ -35,10 +35,11 @@ func (p *typedInputPreviewState) initialize() {
 		return
 	}
 	p.ready = true
-	signalField(&p.amount).Set(125.50)
-	signalField(&p.date).Set(time.Date(2026, 11, 10, 15, 30, 0, 0, time.Local))
-	signalField(&p.calendar).Set("gregorian")
-	p.draft = *display.NewDatePickerInputState(bookingDateText(p.date.Peek()), p.date.Peek())
+	date := time.Date(2026, 11, 10, 15, 30, 0, 0, time.Local)
+	p.amount = ui.NewSignal(125.50)
+	p.date = ui.NewSignal(date)
+	p.calendar = ui.NewSignal("gregorian")
+	p.draft = *display.NewDatePickerInputState(bookingDateText(date), date)
 }
 
 func (p *typedInputPreviewState) restoreDateDraft() {

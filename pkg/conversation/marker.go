@@ -301,7 +301,7 @@ func MarkerText(text string, props ...MarkerTextProps) ui.Element {
 	} else {
 		measure := p.MeasureFont
 		if measure == nil {
-			look := markerStyleOf(tokens().Style)
+			look := markerStyleOf(theme.TokensOf().Style)
 			measure = &ui.Font{Family: c.Theme().Font, Size: theme.ControlFontSize(look.font, 0), Weight: 400}
 		}
 		active := func() bool { return read() != "" && (p.Shimmer || p.ShimmerSource != nil && p.ShimmerSource()) }

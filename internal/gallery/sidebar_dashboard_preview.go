@@ -15,8 +15,8 @@ import (
 )
 
 func (p *sidebarCompositionPreviewState) word(english string) string {
-	if signalField(&p.recipe).Get() == "rtl" {
-		if translated := sidebarTranslations[signalField(&p.language).Get()][english]; translated != "" {
+	if p.recipe.Peek() == "rtl" {
+		if translated := sidebarTranslations[p.language.Peek()][english]; translated != "" {
 			return translated
 		}
 	}
@@ -25,7 +25,7 @@ func (p *sidebarCompositionPreviewState) word(english string) string {
 
 func (p *sidebarCompositionPreviewState) dashboard(host *desktop.Host, draft *sidebarCompositionDraft, props *navigation.SidebarLayoutProps) {
 	props.Collapse, props.HideRail = navigation.SidebarIcon, false
-	if signalField(&p.recipe).Get() == "rtl" {
+	if p.recipe.Peek() == "rtl" {
 		props.Variant = navigation.SidebarFloating
 	}
 	props.Header = func() { p.dashboardTeam(host, draft) }
@@ -52,13 +52,13 @@ func (p *sidebarCompositionPreviewState) dashboard(host *desktop.Host, draft *si
 	for i := range projects.Items {
 		item := &projects.Items[i]
 		item.Label = p.word(item.Label)
-		if signalField(&p.recipe).Get() != "create-icon" {
+		if p.recipe.Peek() != "create-icon" {
 			key, title := item.Key, item.Label
 			item.Action = func() { p.projectMenu(host, draft, key, title, true) }
 			item.ActionOnHover = true
 		}
 	}
-	if signalField(&p.recipe).Get() != "create-icon" {
+	if p.recipe.Peek() != "create-icon" {
 		projects.Items = append(projects.Items, navigation.SidebarItem{Key: "more", Label: p.word("More"), Icon: outlined.MoreHoriz(), Button: true})
 	}
 	props.Groups = []navigation.SidebarGroup{plat, projects}
@@ -87,7 +87,7 @@ func (p *sidebarCompositionPreviewState) dashboardTeam(host *desktop.Host, draft
 	}
 	name := func() string { return active().name }
 	plan := func() string { return active().plan }
-	if signalField(&p.recipe).Get() == "rtl" {
+	if p.recipe.Peek() == "rtl" {
 		team := teams[0]
 		button := ui.ButtonBase().Role(ui.RoleLink)
 		navigation.StyleSidebarMenuButton(button, navigation.SidebarMenuButtonProps{Label: team.name, Size: navigation.SidebarItemLarge}, func() {
@@ -105,7 +105,7 @@ func (p *sidebarCompositionPreviewState) dashboardTeam(host *desktop.Host, draft
 		items = append(items, overlay.MenuItem{Key: team.key, Label: team.name, Icon: team.icon, Group: "Teams", Shortcut: fmt.Sprintf("⌘%d", i+1)})
 	}
 	items = append(items, overlay.MenuItem{Separator: true}, overlay.MenuItem{Key: "add", Label: "Add team", Icon: outlined.Add()})
-	p.menu(host, draft, "team", name(), sidebarMenuPlacement(draft, true, false), 224, items, func() {
+	p.menu(host, draft, "team", ui.Untrack(name), sidebarMenuPlacement(draft, true, false), 224, items, func() {
 		sidebarIdentity(draft, name, plan, true, func() {
 			ui.DynamicOn(func() *ui.SVG { return active().icon }, sidebarTeamIcon)
 		})

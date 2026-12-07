@@ -56,19 +56,21 @@ var inputCompositionRecipes = []control.Option{
 }
 
 func (p *inputCompositionPreviewState) draft() *inputCompositionDraft {
-	if d := p.drafts[signalField(&p.recipe).Get()]; d != nil {
+	recipe := signalField(&p.recipe).Peek()
+	if d := p.drafts[recipe]; d != nil {
 		return d
 	}
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	d := &inputCompositionDraft{texts: map[string]*ui.Signal[string]{}, targets: map[string]*ui.Element{}, choice: ui.NewSignal("us"), numberEmpty: ui.NewSignal(true), date: ui.NewSignal(today), clock: ui.NewSignal(today), dateEmpty: ui.NewSignal(true), timeEmpty: ui.NewSignal(true)}
-	if signalField(&p.recipe).Get() == "create-select" {
-		signalField(&d.choice).Set("usd")
+	choice := "us"
+	switch recipe {
+	case "create-select":
+		choice = "usd"
+	case "create-native-select":
+		choice = "+1"
 	}
-	if signalField(&p.recipe).Get() == "create-native-select" {
-		signalField(&d.choice).Set("+1")
-	}
-	p.drafts[p.recipe.Get()] = d
+	d := &inputCompositionDraft{texts: map[string]*ui.Signal[string]{}, targets: map[string]*ui.Element{}, choice: ui.NewSignal(choice), numberEmpty: ui.NewSignal(true), date: ui.NewSignal(today), clock: ui.NewSignal(today), dateEmpty: ui.NewSignal(true), timeEmpty: ui.NewSignal(true)}
+	p.drafts[recipe] = d
 	return d
 }
 func (d *inputCompositionDraft) text(key string) *ui.Signal[string] {
@@ -190,7 +192,7 @@ func (p *inputCompositionPreviewState) field(window *mygo.Window, d *inputCompos
 	}).Key(s.key)
 }
 func (p *inputCompositionPreviewState) apiWords() (string, string) {
-	switch signalField(&p.language).Get() {
+	switch signalField(&p.language).Peek() {
 	case "ar":
 		return "مفتاح API", "مفتاح API الخاص بك مشفر ومخزن بأمان."
 	case "he":
@@ -205,16 +207,16 @@ func (p *inputCompositionPreviewState) search(d *inputCompositionDraft, key stri
 }
 func (p *inputCompositionPreviewState) draw(window *mygo.Window, h *desktop.Host, native bool) {
 	d := p.draft()
+	recipe := signalField(&p.recipe).Peek()
 	width := float32(320)
-	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") || signalField(&p.recipe).Get() == "form" || signalField(&p.recipe).Get() == "grid" {
+	if strings.HasPrefix(recipe, "create-") || recipe == "form" || recipe == "grid" {
 		width = 384
 	}
 	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(width), style.Gap(28)).Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "demo", "rtl":
 			label, description := "API Key", "Your API key is encrypted and stored securely."
-			if signalField(&p.recipe).Get() == "rtl" {
+			if recipe == "rtl" {
 				label, description = p.apiWords()
 			}
 			p.field(window, d, inputSourceField{key: "api", label: label, placeholder: "sk-...", description: description, kind: "password"})

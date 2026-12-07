@@ -19,14 +19,8 @@ import (
 
 func (p *sidebarCompositionPreviewState) createSidebar(host *desktop.Host, draft *sidebarCompositionDraft, props *navigation.SidebarLayoutProps) {
 	props.HideRail = false
-	switch signalField(&p.recipe).Get() {
+	switch p.recipe.Peek() {
 	case "create-default":
-		if signalField(&draft.version).Get() == "" {
-			draft.version.Set("1.0.1")
-		}
-		if signalField(&draft.selected).Get() == "" {
-			signalField(&draft.selected).Set("doc-1-1")
-		}
 		for _, item := range sidebarSourceDocs(false) {
 			props.Groups = append(props.Groups, navigation.SidebarGroup{Key: item.Key, Label: item.Label, Items: item.Children})
 		}
@@ -57,9 +51,6 @@ func (p *sidebarCompositionPreviewState) createSidebar(host *desktop.Host, draft
 		props.Footer = func() { sidebarNewsletter(draft) }
 	case "create-inset":
 		props.Variant = navigation.SidebarInset
-		if signalField(&draft.selected).Get() == "" {
-			signalField(&draft.selected).Set("dashboard-0")
-		}
 		group := navigation.SidebarGroup{Key: "dashboard", Label: "Dashboard"}
 		for i, groupItem := range []struct {
 			label string
@@ -108,7 +99,7 @@ func (p *sidebarCompositionPreviewState) versionsAndSearch(host *desktop.Host, d
 		}
 		return versions
 	}
-	p.menuFrom(host, draft, "docs-version", "Documentation version", mygo.PlacementBottomStart, 224, versions, func() {
+	p.menuFrom(host, draft, "docs-version", "Documentation version", func() mygo.Placement { return mygo.PlacementBottomStart }, 224, versions, func() {
 		sidebarVersionFace(func() string { return "v" + version.Get() }, outlined.UnfoldMore())
 	}, version.Set)
 	control.InputGroup(control.InputGroupProps{InlineStart: func() {

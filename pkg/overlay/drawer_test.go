@@ -15,8 +15,9 @@ func TestDrawerFitContentGrowsAndClampsWithStableBodyFocus(t *testing.T) {
 	open := ui.NewSignal(true)
 	draft := ui.NewSignal("Draft")
 	bodyHeight := ui.NewSignal(float32(44))
+	maxSize := ui.NewSignal(float32(0))
 	r := ui.NewTesterWith(view(func() {
-		Drawer(open, DrawerProps{Title: "Fit drawer", FitContent: true, Footer: func() { ui.Button("Pinned footer") }}, func() {
+		Drawer(open, DrawerProps{Title: "Fit drawer", FitContent: true, MaxSizeSource: maxSize.Get, Footer: func() { ui.Button("Pinned footer") }}, func() {
 			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
 			ui.TextInput(draft).Label("Drawer draft").Style(s.Width(s.Fill))
 			ui.Box().Style(s.Height(bodyHeight))
@@ -71,6 +72,11 @@ func TestDrawerFitContentGrowsAndClampsWithStableBodyFocus(t *testing.T) {
 	last, ok := r.AccessByRole(ui.RoleButton, "Last body action")
 	if !ok || last.Bounds.Y < body.Bounds.Y || last.Bounds.Y+last.Bounds.H > body.Bounds.Y+body.Bounds.H {
 		t.Fatalf("scrolling could not reveal the final action: last=%v body=%v", last.Bounds, body.Bounds)
+	}
+	maxSize.Set(224)
+	r.Frame()
+	if capped := panel(); capped.H != 224 || capped.Y != 156 {
+		t.Fatalf("live content cap did not resize the open drawer: %v", capped)
 	}
 }
 

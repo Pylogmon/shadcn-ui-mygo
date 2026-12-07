@@ -179,7 +179,9 @@ func styleButton(b ui.Element, label string, p ButtonProps, addon bool) ui.Eleme
 // native target's input state. The caller builds its own content. The returned
 // height, icon size and content gap are in DIPs.
 func StyleButtonSurface(surface, target ui.Element, p ButtonProps) (height, iconSize, gap float32) {
-	m, _, height := applyButtonSurface(surface, target, p, false)
+	readMetrics := applyButtonSurface(surface, target, p, false)
+	metrics := ui.Untrack(readMetrics)
+	m, height := metrics.size, metrics.height
 	return height, m.icon, m.gap
 }
 
@@ -195,7 +197,12 @@ func buttonDimensions(t *theme.Tokens, p ButtonProps, addon bool) (buttonStyleSi
 	return m, radius
 }
 
-func applyButtonSurface(b, target ui.Element, p ButtonProps, addon bool) (buttonStyleSize, theme.ButtonStyle, float32) {
+type buttonSurfaceMetrics struct {
+	size   buttonStyleSize
+	height float32
+}
+
+func applyButtonSurface(b, target ui.Element, p ButtonProps, addon bool) func() buttonSurfaceMetrics {
 	c := ui.Current()
 	tokens := theme.TokensReader()
 	scale := theme.ControlFontSize(1, 0)
@@ -217,7 +224,7 @@ func applyButtonSurface(b, target ui.Element, p ButtonProps, addon bool) (button
 		target.OnHover(over.Set).OnPress(pressed.Set)
 		active = func() bool { return over.Get() || pressed.Get() }
 	}
-	surface := theme.ResolveSurface(p.Surface)
+	surface := theme.ResolveSurfaceFrom(p.Surface)
 	b.Style(s.Dynamic(func() s.Attr {
 		t := tokens()
 		look := t.EffectiveButtonStyle()
@@ -231,7 +238,7 @@ func applyButtonSurface(b, target ui.Element, p ButtonProps, addon bool) (button
 		current.Invalid = p.isInvalid()
 		current.Disabled, current.Loading = p.isDisabled(), p.isLoading()
 		attrs := []s.Attr{s.Height(height), s.Padding(0, m.padding, 0, m.padding), s.Gap(m.gap), s.Radius(radius), s.FontSize(font), s.LineHeight(m.lineHeight), s.FontWeight(500),
-			buttonColors(current, t, look, c.Preferences().HighContrast, surface, active, target.FocusVisible)}
+			buttonColors(current, t, look, c.Preferences().HighContrast, surface(), active, target.FocusVisible)}
 		if iconOnly {
 			attrs = append(attrs, s.Width(height))
 		} else if current.Icon != nil || current.Loading {
@@ -246,9 +253,11 @@ func applyButtonSurface(b, target ui.Element, p ButtonProps, addon bool) (button
 		b.Label(p.Label)
 	}
 	b.Style(s.When(p.isDisabled, s.Cursor(s.CursorNotAllowed)), s.When(p.isLoading, s.Cursor(s.CursorWait)))
-	m, _ := buttonDimensions(tokens(), p, addon)
-	_, height := fontHeight(m)
-	return m, tokens().EffectiveButtonStyle(), height
+	return func() buttonSurfaceMetrics {
+		m, _ := buttonDimensions(tokens(), p, addon)
+		_, height := fontHeight(m)
+		return buttonSurfaceMetrics{m, height}
+	}
 }
 
 func buttonColors(p ButtonProps, t *theme.Tokens, style theme.ButtonStyle, highContrast bool, surface s.Color, active, focused func() bool) s.Attr {

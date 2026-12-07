@@ -87,29 +87,29 @@ func (p *navigationMenuCompositionPreviewState) choose(host *desktop.Host, key s
 
 func (p *navigationMenuCompositionPreviewState) draw(host *desktop.Host, native bool) {
 	c := ui.Current()
-	draft := p.drafts[signalField(&p.recipe).Get()]
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	recipe := p.recipe.Peek()
+	draft := p.drafts[recipe]
 	if draft == nil {
 		router := ui.NewRouter("/")
 		router.Transition = ui.PageNone
 		draft = &navigationMenuCompositionDraft{router: router, side: ui.NewSignal("bottom"), align: ui.NewSignal("start")}
-		p.drafts[p.recipe.Get()] = draft
+		p.drafts[recipe] = draft
 	}
 	direction, language := c.Direction(), "en"
-	if signalField(&p.recipe).Get() == "rtl" {
-		direction, language = childDirection(signalField(&p.language).Get()), signalField(&p.language).Get()
+	if recipe == "rtl" {
+		language = p.language.Peek()
+		direction = childDirection(language)
 	}
-	recipe := p.recipe.Get()
 	props := navigation.NavigationMenuProps{
 		Label:    tr("Source navigation links"),
 		URL:      navigationSourceURL,
 		Router:   draft.router,
-		Vertical: signalField(&p.recipe).Get() == "vertical",
-		NoLoop:   signalField(&p.recipe).Get() == "vertical",
+		Vertical: recipe == "vertical",
+		NoLoop:   recipe == "vertical",
 	}
-	if signalField(&p.recipe).Get() == "controlled" || props.Vertical {
+	if recipe == "controlled" || props.Vertical {
 		installation := navigation.NavItem{Key: "installation", Label: tr("Installation")}
-		if signalField(&p.recipe).Get() == "controlled" {
+		if recipe == "controlled" {
 			installation.KeepOpen = true
 			installation.Description = tr("Keeps the navigation panel open")
 		}
@@ -127,8 +127,7 @@ func (p *navigationMenuCompositionPreviewState) draw(host *desktop.Host, native 
 			control.Slider(signalField(&draft.offset), control.SliderProps{Label: label, Min: -24, Max: 24, Step: 4}).Style(s.MaxWidth(180))
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if signalField(&p.recipe).Get() == "controlled" {
+	if recipe == "controlled" {
 		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 			for _, item := range []struct{ key, label string }{
 				{"guides", "Open guides"}, {"examples", "Open examples"}, {"", "Close navigation panel"},

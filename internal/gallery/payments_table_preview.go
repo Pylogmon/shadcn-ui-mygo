@@ -86,7 +86,10 @@ func (p *paymentsPreviewState) renderTable(host *desktop.Host, v paymentView, pa
 		title := v.word("Email")
 		text := title
 		if v.has(paymentSorting) {
-			header.Style = func(e ui.Element) { e.Label(title).Sort(p.emailSort()) }
+			header.Style = func(e ui.Element) {
+				e.Label(title)
+				ui.Watch(p.emailSort, func(direction, _ ui.SortDirection) { e.Sort(direction) })
+			}
 			header.Content = func() { p.emailHeader(host, v, title) }
 			text = ""
 		}
@@ -150,10 +153,11 @@ func (p *paymentsPreviewState) selectPage(v paymentView, page []paymentPreviewRo
 }
 
 func (p *paymentsPreviewState) emailSort() ui.SortDirection {
-	if signalField(&p.table.Sort).Get().Column != "email" {
+	order := signalField(&p.table.Sort).Get()
+	if order.Column != "email" {
 		return ui.SortNone
 	}
-	if signalField(&p.table.Sort).Get().Descending {
+	if order.Descending {
 		return ui.SortDescending
 	}
 	return ui.SortAscending
@@ -170,11 +174,15 @@ func (p *paymentsPreviewState) emailHeader(host *desktop.Host, v paymentView, ti
 		return
 	}
 	button.Label = title
-	switch p.emailSort() {
-	case ui.SortAscending:
-		button.Icon = outlined.ArrowUpward()
-	case ui.SortDescending:
-		button.Icon = outlined.ArrowDownward()
+	button.IconSource = func() *ui.SVG {
+		switch p.emailSort() {
+		case ui.SortAscending:
+			return outlined.ArrowUpward()
+		case ui.SortDescending:
+			return outlined.ArrowDownward()
+		default:
+			return button.Icon
+		}
 	}
 	p.menu(host, paymentMenu{
 		key: v.key + "sort", caption: title, button: button, placement: mygo.PlacementBottomStart, width: 136,

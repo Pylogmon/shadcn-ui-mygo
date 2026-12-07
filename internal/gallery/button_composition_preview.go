@@ -231,18 +231,18 @@ func (p *buttonCompositionPreviewState) matrix(kind string) {
 
 func (p *buttonCompositionPreviewState) draw() {
 	c := ui.Current()
-	if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") && signalField(&p.recipe).Get() != "create-examples" {
-		p.matrix(signalField(&p.recipe).Get())
+	recipe := p.recipe.Peek()
+	if strings.HasPrefix(recipe, "create-") && recipe != "create-examples" {
+		p.matrix(recipe)
 		return
 	}
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo":
 		p.row("demo", buttonCompositionSpec{text: "Button", variant: control.Outline}, buttonCompositionSpec{label: "Submit", variant: control.Outline, size: control.Icon, icon: outlined.ArrowUpward()})
 	case "size":
-		group := ui.Row().Style(style.Gap(32), style.Align(style.Start))
-		if w := c.Size().Get().Width; w < 640 {
-			group.Style(style.Direction(style.Vertical))
-		}
+		size := c.Size()
+		group := ui.Row().Style(style.Gap(32), style.Align(style.Start),
+			style.When(func() bool { return size.Get().Width < 640 }, style.Direction(style.Vertical)))
 		group.Children(func() {
 			for i, size := range buttonSourceSizes {
 				label := []string{"Extra Small", "Small", "Default", "Large"}[i]
@@ -272,7 +272,7 @@ func (p *buttonCompositionPreviewState) draw() {
 	case "render":
 		p.row("render", buttonCompositionSpec{text: "Login", variant: control.Secondary, size: control.Small, link: true})
 	case "rtl":
-		button, submit, delete, loading := buttonCompositionWords(signalField(&p.language).Get())
+		button, submit, delete, loading := buttonCompositionWords(p.language.Peek())
 		p.row("rtl", buttonCompositionSpec{text: button, variant: control.Outline}, buttonCompositionSpec{text: delete, variant: control.Soft, color: &theme.TokensOf().Destructive}, buttonCompositionSpec{text: submit, variant: control.Outline, icon: outlined.ArrowForward(), end: true, mirror: true}, buttonCompositionSpec{label: "Add", variant: control.Outline, size: control.Icon, icon: outlined.Add()}, buttonCompositionSpec{text: loading, variant: control.Secondary, spin: true, disabled: true})
 	case "create-examples":
 		ui.Row().Style(style.Gap(16), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {

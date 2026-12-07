@@ -34,10 +34,10 @@ func (p *questionnaireRecipesState) initialize() {
 		return
 	}
 	p.ready = true
-	signalField(&p.recipe).Set("conditional")
-	signalField(&p.conditional.item).Set("runtime")
-	signalField(&p.resume.item).Set("verification")
-	signalField(&p.validation.item).Set("detail")
+	p.recipe = ui.NewSignal("conditional")
+	p.conditional.item = ui.NewSignal("runtime")
+	p.resume.item = ui.NewSignal("verification")
+	p.validation.item = ui.NewSignal("detail")
 }
 func (p *questionnaireRecipesState) view() {
 	p.initialize()

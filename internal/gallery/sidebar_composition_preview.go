@@ -64,16 +64,25 @@ func (p *sidebarCompositionPreviewState) view(host *desktop.Host, native bool) {
 		if p.drafts == nil {
 			p.drafts = make(map[string]*sidebarCompositionDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		recipe := p.recipe.Peek()
+		draft := p.drafts[recipe]
 		if draft == nil {
 			draft = &sidebarCompositionDraft{desktopOpen: ui.NewSignal(true)}
-			p.drafts[p.recipe.Get()] = draft
+			switch recipe {
+			case "create-default":
+				draft.version = ui.NewSignal("1.0.1")
+				draft.selected = ui.NewSignal("doc-1-1")
+			case "create-inset":
+				draft.selected = ui.NewSignal("dashboard-0")
+			}
+			p.drafts[recipe] = draft
 		}
 		p.draw(host, draft)
 	})
 }
 
 func (p *sidebarCompositionPreviewState) draw(host *desktop.Host, draft *sidebarCompositionDraft) {
+	recipe := p.recipe.Peek()
 	tokens := theme.TokensOf()
 	preview := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(460), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(tokens.Border), s.Radius(tokens.RadiusLG()))
 	preview.Children(func() {
@@ -82,22 +91,22 @@ func (p *sidebarCompositionPreviewState) draw(host *desktop.Host, draft *sidebar
 			InWindowTooltips: host == nil,
 		}
 		p.configure(host, draft, &props)
-		if signalField(&p.recipe).Get() == "controlled" {
+		if recipe == "controlled" {
 			props.DesktopOpen = signalField(&draft.desktopOpen)
 			props.OnDesktopOpenChange = func(open bool) { signalField(&draft.desktopOpen).Set(open) }
 		}
-		_, err := navigation.SidebarWith(host, sidebarCompositionKey+"-"+signalField(&p.recipe).Get(), signalField(&draft.selected), &draft.state, props, func() {
+		_, err := navigation.SidebarWith(host, sidebarCompositionKey+"-"+recipe, signalField(&draft.selected), &draft.state, props, func() {
 			bar := ui.Row().Style(s.Height(48), s.Padding(0, 16, 0, 16), s.Align(s.Center))
-			if signalField(&p.recipe).Get() == "create-inset" || signalField(&p.recipe).Get() == "create-floating" || signalField(&p.recipe).Get() == "create-icon" {
+			if recipe == "create-inset" || recipe == "create-floating" || recipe == "create-icon" {
 				bar.Style(s.BorderColor(theme.TokensOf().Border), s.BorderWidth(0, 0, 1, 0))
 			}
 			bar.Children(func() { p.trigger(&draft.state) })
-			if signalField(&p.recipe).Get() == "mobile-swipe" {
+			if recipe == "mobile-swipe" {
 				ui.Text(tr("Swipe in from the sidebar edge to open. Swipe the panel back toward the same edge to close.")).Style(s.Padding(0, 16, 0, 16))
 			}
 			last := signalField(&draft.last)
 			ui.Text(last).Hidden(func() bool { return last.Get() == "" }).Role(ui.RoleStatus).Style(s.FontSize(14), s.Padding(0, 16, 0, 16))
-			if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+			if strings.HasPrefix(recipe, "create-") {
 				sidebarCreateMain(draft.state.IsMobile)
 			}
 		})
@@ -113,7 +122,7 @@ func (p *sidebarCompositionPreviewState) trigger(state *navigation.SidebarState)
 	if c.Direction() == ui.RightToLeft {
 		closeIcon, openIcon = outlined.RightPanelClose(), outlined.RightPanelOpen()
 	}
-	control := signalField(&p.recipe).Get() == "controlled"
+	control := p.recipe.Peek() == "controlled"
 	closed := func() bool {
 		if state.IsMobile() {
 			return !signalField(&state.MobileOpen).Get()
@@ -153,7 +162,7 @@ func (p *sidebarCompositionPreviewState) configure(host *desktop.Host, draft *si
 	projects := func() navigation.SidebarGroup {
 		return navigation.SidebarGroup{Key: "projects", Label: "Projects", Items: sidebarSourceProjects(false)}
 	}
-	switch signalField(&p.recipe).Get() {
+	switch p.recipe.Peek() {
 	case "demo", "rtl", "create-icon":
 		p.dashboard(host, draft, props)
 	case "create-default", "create-floating", "create-inset":
@@ -161,14 +170,14 @@ func (p *sidebarCompositionPreviewState) configure(host *desktop.Host, draft *si
 	case "usage":
 		props.Groups = []navigation.SidebarGroup{{Key: "first"}, {Key: "second"}}
 	case "header", "footer":
-		footer := signalField(&p.recipe).Get() == "footer"
+		footer := p.recipe.Peek() == "footer"
 		if footer {
 			props.Footer = func() { p.sampleMenu(host, draft, true) }
 		} else {
 			props.Header = func() { p.sampleMenu(host, draft, false) }
 		}
 	case "group", "group-collapsible":
-		props.Groups = []navigation.SidebarGroup{{Key: "help", Label: "Help", Items: helps, Collapsible: signalField(&p.recipe).Get() == "group-collapsible", DefaultOpen: true}}
+		props.Groups = []navigation.SidebarGroup{{Key: "help", Label: "Help", Items: helps, Collapsible: p.recipe.Peek() == "group-collapsible", DefaultOpen: true}}
 	case "group-action":
 		section := projects()
 		section.Items = section.Items[:3]
@@ -196,7 +205,7 @@ func (p *sidebarCompositionPreviewState) configure(host *desktop.Host, draft *si
 	case "menu-badge":
 		props.Groups = []navigation.SidebarGroup{{Key: "projects", Label: "Projects", Items: sidebarSourceProjects(true)}}
 	case "menu-sub", "menu-collapsible":
-		props.Items = sidebarSourceDocs(signalField(&p.recipe).Get() == "menu-sub")
+		props.Items = sidebarSourceDocs(p.recipe.Peek() == "menu-sub")
 	case "rsc":
 		section := projects()
 		if draft.loadUntil.IsZero() {
@@ -232,7 +241,7 @@ func (p *sidebarCompositionPreviewState) sampleMenu(host *desktop.Host, draft *s
 		key, label, placement, icon = "username", "Username", mygo.PlacementTopStart, outlined.ExpandLess()
 		items = []overlay.MenuItem{{Key: "account", Label: "Account"}, {Key: "billing", Label: "Billing"}, {Key: "logout", Label: "Sign out"}}
 	}
-	p.menu(host, draft, key, label, placement, 240, items, func() {
+	p.menu(host, draft, key, label, func() mygo.Placement { return placement }, 240, items, func() {
 		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		ui.Icon(icon).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 	})
@@ -251,33 +260,35 @@ func (p *sidebarCompositionPreviewState) projectMenu(host *desktop.Host, draft *
 	p.menu(host, draft, key+"-actions", label, sidebarMenuPlacement(draft, dashboard, false), 192, items, nil)
 }
 
-func sidebarMenuPlacement(draft *sidebarCompositionDraft, responsive, end bool) mygo.Placement {
+func sidebarMenuPlacement(draft *sidebarCompositionDraft, responsive, end bool) func() mygo.Placement {
 	c := ui.Current()
-	rtl := c.Direction() == ui.RightToLeft
-	if responsive && draft.state.IsMobile() {
-		if end != rtl {
-			return mygo.PlacementBottomEnd
+	return func() mygo.Placement {
+		rtl := c.Direction() == ui.RightToLeft
+		if responsive && draft.state.IsMobile() {
+			if end != rtl {
+				return mygo.PlacementBottomEnd
+			}
+			return mygo.PlacementBottomStart
 		}
-		return mygo.PlacementBottomStart
-	}
-	if rtl {
+		if rtl {
+			if end {
+				return mygo.PlacementLeftEnd
+			}
+			return mygo.PlacementLeftStart
+		}
 		if end {
-			return mygo.PlacementLeftEnd
+			return mygo.PlacementRightEnd
 		}
-		return mygo.PlacementLeftStart
+		return mygo.PlacementRightStart
 	}
-	if end {
-		return mygo.PlacementRightEnd
-	}
-	return mygo.PlacementRightStart
 }
 
 // A nil face is the independent overflow trigger beside a route.
-func (p *sidebarCompositionPreviewState) menu(host *desktop.Host, draft *sidebarCompositionDraft, key, label string, placement mygo.Placement, width float32, items []overlay.MenuItem, face func(), onChoice ...func(string)) ui.Element {
+func (p *sidebarCompositionPreviewState) menu(host *desktop.Host, draft *sidebarCompositionDraft, key, label string, placement func() mygo.Placement, width float32, items []overlay.MenuItem, face func(), onChoice ...func(string)) ui.Element {
 	return p.menuFrom(host, draft, key, label, placement, width, func() []overlay.MenuItem { return items }, face, onChoice...)
 }
 
-func (p *sidebarCompositionPreviewState) menuFrom(host *desktop.Host, draft *sidebarCompositionDraft, key, label string, placement mygo.Placement, width float32, items func() []overlay.MenuItem, face func(), onChoice ...func(string)) ui.Element {
+func (p *sidebarCompositionPreviewState) menuFrom(host *desktop.Host, draft *sidebarCompositionDraft, key, label string, placement func() mygo.Placement, width float32, items func() []overlay.MenuItem, face func(), onChoice ...func(string)) ui.Element {
 	style := func(button ui.Element) {
 		if face == nil {
 			navigation.StyleSidebarMenuAction(button, label, outlined.MoreHoriz())
@@ -314,7 +325,7 @@ func (p *sidebarCompositionPreviewState) menuFrom(host *desktop.Host, draft *sid
 	p.popupMount++
 	popupKey := fmt.Sprintf("%s-%d-%s", sidebarCompositionKey, p.popupMount, key)
 	err = desktop.Menu(host, popupKey, button, open, &desktop.MenuState{},
-		desktop.MenuProps{OnChoose: choose, ItemsSource: items, Label: label, Placement: placement, Width: width})
+		desktop.MenuProps{OnChoose: choose, ItemsSource: items, Label: label, PlacementSource: placement, Width: width})
 	if err != nil {
 		p.popupError = err.Error()
 	}

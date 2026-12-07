@@ -71,11 +71,12 @@ func textareaSourceWords(language string) (label, placeholder, description strin
 }
 
 func (p *textareaCompositionPreviewState) draw() {
+	recipe := p.recipe.Peek()
 	label, placeholder, description := "", "Type your message here.", ""
 	rows, field, before := 0, false, false
 	disabled, fieldDisabled, invalid := false, false, false
 	width := float32(0)
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "button":
 		width = 320
 	case "field":
@@ -85,7 +86,7 @@ func (p *textareaCompositionPreviewState) draw() {
 	case "invalid":
 		label, description, field, invalid, width = "Message", "Please enter a valid message.", true, true, 320
 	case "rtl":
-		label, placeholder, description = textareaSourceWords(signalField(&p.language).Get())
+		label, placeholder, description = textareaSourceWords(p.language.Peek())
 		rows, field, width = 4, true, 320
 	case "create-invalid":
 		invalid = true
@@ -106,9 +107,8 @@ func (p *textareaCompositionPreviewState) draw() {
 			name = placeholder
 		}
 		editor := func() ui.Element {
-			key := signalField(&p.recipe).Peek()
-			return control.Textarea(p.draft(key), control.TextareaProps{Label: tr(name), Placeholder: tr(placeholder), Rows: rows, Disabled: disabled, Invalid: invalid, OnChange: func(string) {
-				p.changes[key]++
+			return control.Textarea(p.draft(recipe), control.TextareaProps{Label: tr(name), Placeholder: tr(placeholder), Rows: rows, Disabled: disabled, Invalid: invalid, OnChange: func(string) {
+				p.changes[recipe]++
 			}})
 		}
 		if field {
@@ -125,9 +125,9 @@ func (p *textareaCompositionPreviewState) draw() {
 		} else {
 			editor()
 		}
-		if signalField(&p.recipe).Get() == "button" {
+		if recipe == "button" {
 			control.Button(tr("Send message"), control.ButtonProps{}).Style(s.Width(s.Fill)).OnClick(func() {
-				p.submitted[p.recipe.Get()] = p.draft(signalField(&p.recipe).Get()).Get()
+				p.submitted[recipe] = p.draft(recipe).Peek()
 				p.sends++
 				signalField(&p.action).Set("Local textarea action: Send message")
 			})

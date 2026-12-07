@@ -72,8 +72,7 @@ func SelectWith(host *Host, key string, state *ui.Signal[control.SelectState], p
 			}
 		}
 		themeTokens := theme.TokensReader()
-		look := selectstyle.Of(themeTokens().Style)
-		alignment := selectAlignment{arrowHeight: look.ArrowHeight()}
+		var alignment selectAlignment
 		direction := p.DirectionSource
 		if direction == nil {
 			direction = func() ui.Direction { return anchorDirection(c, anchor) }
@@ -188,6 +187,7 @@ func SelectWith(host *Host, key string, state *ui.Signal[control.SelectState], p
 				touch := scope.HostedOpenedByTouch()
 				if p.AlignItemWithTrigger && !touch {
 					position = func(geometry control.SelectListGeometry) float32 {
+						alignment.arrowHeight = selectstyle.Of(themeTokens().Style).ArrowHeight()
 						return alignment.position(host.entries[key], geometry, childZoom, rtl())
 					}
 				}

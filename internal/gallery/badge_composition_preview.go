@@ -89,17 +89,17 @@ func badgeSourceWords(language string) [6]string {
 }
 
 func (p *badgeCompositionPreviewState) specs() []badgeSourceSpec {
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "rtl":
 		words := badgeSourceWords("en")
-		if signalField(&p.recipe).Get() == "rtl" {
+		if signalField(&p.recipe).Peek() == "rtl" {
 			words = badgeSourceWords(signalField(&p.language).Get())
 		}
 		result := []badgeSourceSpec{
 			{text: words[0]}, {text: words[1], variant: display.BadgeSecondary},
 			{text: words[2], variant: display.BadgeSoft}, {text: words[3], variant: display.BadgeOutline},
 		}
-		if signalField(&p.recipe).Get() == "rtl" {
+		if signalField(&p.recipe).Peek() == "rtl" {
 			result = append(result, badgeSourceSpec{text: words[4], variant: display.BadgeSecondary, icon: outlined.Verified()}, badgeSourceSpec{text: words[5], variant: display.BadgeOutline, endIcon: outlined.Bookmark()})
 		}
 		return result
@@ -189,7 +189,7 @@ func (p *badgeCompositionPreviewState) badge(spec badgeSourceSpec) {
 }
 
 func (p *badgeCompositionPreviewState) draw() {
-	if signalField(&p.recipe).Get() == "create-long-text" {
+	if signalField(&p.recipe).Peek() == "create-long-text" {
 		// Source Badge is shrink-0/whitespace-nowrap. Keep that complete string
 		// reachable in a narrow native parent rather than clipping its label.
 		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0), s.Height(28)).TrackScroll(scrollState(&p.longScroll)).Role(ui.RoleRegion).Label(tr("Long badge viewport")).Children(func() {
@@ -198,7 +198,7 @@ func (p *badgeCompositionPreviewState) draw() {
 		return
 	}
 	row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(8))
-	if signalField(&p.recipe).Get() == "demo" || signalField(&p.recipe).Get() == "rtl" {
+	if signalField(&p.recipe).Peek() == "demo" || signalField(&p.recipe).Peek() == "rtl" {
 		row.Style(s.Justify(s.Center))
 	}
 	row.Children(func() {

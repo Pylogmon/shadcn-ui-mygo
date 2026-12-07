@@ -149,7 +149,14 @@ func TestInputGroupPreviewNativeWorkflow(t *testing.T) {
 		t.Fatal("file detail action is inert")
 	}
 	inputGroupType(t, r, "Draft text", "alpha\nbeta 😀")
+	if !r.HasText("Line 2, Column 7") {
+		t.Fatal("typing did not update the draft caret position")
+	}
 	r.Key(ui.Shift, ui.KeyLeft)
+	r.Frame()
+	if !r.HasText("Line 2, Column 6") {
+		t.Fatal("moving the draft caret left did not update its position")
+	}
 	before := selection()
 	if before[0] == before[1] {
 		t.Fatal("native textarea selection guard was empty")

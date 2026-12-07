@@ -64,10 +64,10 @@ func (p *sheetCompositionPreviewState) draw() {
 	c := ui.Current()
 	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(12))
 	root.Children(func() {
-		recipe := p.recipe.Get()
+		recipe := p.recipe.Peek()
 		direction := ""
 		if recipe == "rtl" {
-			direction = p.language.Get()
+			direction = p.language.Peek()
 		}
 		words := sheetSourceProfile(direction)
 		if recipe == "side" || recipe == "create-side" {

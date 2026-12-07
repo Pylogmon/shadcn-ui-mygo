@@ -53,11 +53,12 @@ var dialogCompositionRecipes = []control.Option{
 }
 
 func (p *dialogCompositionPreviewState) draft() *dialogCompositionDraft {
-	if d := p.drafts[signalField(&p.recipe).Get()]; d != nil {
+	recipe := p.recipe.Peek()
+	if d := p.drafts[recipe]; d != nil {
 		return d
 	}
 	d := &dialogCompositionDraft{name: ui.NewSignal("Pedro Duarte"), username: ui.NewSignal("@peduarte"), link: ui.NewSignal("https://ui.shadcn.com/docs/installation"), tab: ui.NewSignal("general"), chatTheme: ui.NewSignal("system"), accent: ui.NewSignal("default"), spoken: ui.NewSignal("en"), voice: ui.NewSignal("samantha"), custom: ui.NewSignal(true)}
-	p.drafts[p.recipe.Get()] = d
+	p.drafts[recipe] = d
 	return d
 }
 
@@ -117,17 +118,18 @@ const dialogSourceLorem = "Lorem ipsum dolor sit amet, consectetur adipiscing el
 func (p *dialogCompositionPreviewState) draw(h *desktop.Host, native bool) {
 	c := ui.Current()
 	d := p.draft()
-	if signalField(&p.recipe).Get() == "guarded" {
+	recipe := p.recipe.Peek()
+	if recipe == "guarded" {
 		p.guardedDraft(d)
 		return
 	}
 	words := dialogSourceProfileWords("en")
 	width := float32(0)
 	hideClose, profile, scrollable, sticky := false, false, false, false
-	if signalField(&p.recipe).Get() == "rtl" {
-		words = dialogSourceProfileWords(signalField(&p.language).Get())
+	if recipe == "rtl" {
+		words = dialogSourceProfileWords(p.language.Peek())
 	}
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "rtl":
 		width, profile = 384, true
 	case "create-form":
@@ -157,14 +159,11 @@ func (p *dialogCompositionPreviewState) draw(h *desktop.Host, native bool) {
 		if profile {
 			props.InitialFocus = &d.nameTarget
 		}
-		if profile || sticky || signalField(&p.recipe).Get() == "share" || signalField(&p.recipe).Get() == "create-no-close" {
+		if profile || sticky || recipe == "share" || recipe == "create-no-close" {
 			props.Footer = func() {
-				windowWidth := c.Size().Get().Width
+				narrow := func() bool { return c.Size().Get().Width < 640 }
 				fit := func(button ui.Element) ui.Element {
-					if windowWidth < 640 {
-						button.Style(s.Width(s.Fill))
-					}
-					return button
+					return button.Style(s.When(narrow, s.Width(s.Fill)))
 				}
 				if profile {
 					fit(control.Button(words.cancel, control.ButtonProps{Variant: control.Outline})).OnClick(func() {
@@ -181,7 +180,7 @@ func (p *dialogCompositionPreviewState) draw(h *desktop.Host, native bool) {
 							signalField(&d.open).Set(false)
 						})
 					}
-					if signalField(&p.recipe).Get() == "share" {
+					if recipe == "share" {
 						ui.Row().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
 							fit(control.Button(tr("Close"), control.ButtonProps{})).OnClick(func() {
 								signalField(&d.open).Set(false)
@@ -205,7 +204,7 @@ func (p *dialogCompositionPreviewState) draw(h *desktop.Host, native bool) {
 						}{{words.name, signalField(&d.name), &d.nameTarget}, {words.username, signalField(&d.username), nil}} {
 							control.FieldWith(control.FieldProps{}, func(f *control.FieldScope) {
 								label := f.Label(control.FieldLabelProps{Text: tr(field.label)}, nil)
-								if signalField(&p.recipe).Get() != "create-form" {
+								if recipe != "create-form" {
 									label.Style(s.LineHeight(1))
 								}
 								f.Control(func() ui.Element {
@@ -214,30 +213,28 @@ func (p *dialogCompositionPreviewState) draw(h *desktop.Host, native bool) {
 							}).Key(field.label)
 						}
 					})
-				case signalField(&p.recipe).Get() == "share":
+				case recipe == "share":
 					control.Input(signalField(&d.link), control.InputProps{Label: tr("Link"), ReadOnly: true})
 				case scrollable:
-					height := c.Size().Get().Height
 					fraction := float32(.5)
-					if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+					if strings.HasPrefix(recipe, "create-") {
 						fraction = .7
 					}
-					ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.MaxHeight(height*fraction)).Scrollbars(false).Role(ui.RoleRegion).Label(tr("Dialog source scroll")).Children(func() {
+					ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.MaxHeight(func() float32 { return c.Size().Get().Height * fraction })).Scrollbars(false).Role(ui.RoleRegion).Label(tr("Dialog source scroll")).Children(func() {
 						ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 							for i := 0; i < 10; i++ {
 								ui.Text(dialogSourceLorem).Key(i).Style(s.Margin(0, 0, 16, 0))
 							}
 						})
 					})
-				case signalField(&p.recipe).Get() == "create-chat":
+				case recipe == "create-chat":
 					p.chat(h, native, d)
 				}
 			})
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if signalField(&p.recipe).Get() == "rtl" {
-		ui.Column().Direction(childDirection(signalField(&p.language).Get())).Children(build)
+	if recipe == "rtl" {
+		ui.Column().Direction(childDirection(p.language.Peek())).Children(build)
 	} else {
 		build()
 	}

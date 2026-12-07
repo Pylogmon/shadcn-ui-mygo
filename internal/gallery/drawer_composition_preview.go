@@ -64,13 +64,10 @@ var drawerSourceSides = [...]struct {
 }
 
 func (p *drawerCompositionPreviewState) view(host *desktop.Host, native bool) {
-	if signalField(&p.delivery).Get() == "" {
-		{
-			next0, next1, next2 := "asap", "shadcn@example.com", "@shadcn"
-			signalField(&p.delivery).Set(next0)
-			signalField(&p.email).Set(next1)
-			signalField(&p.username).Set(next2)
-		}
+	if p.delivery == nil {
+		p.delivery = ui.NewSignal("asap")
+		p.email = ui.NewSignal("shadcn@example.com")
+		p.username = ui.NewSignal("@shadcn")
 	}
 	p.sourceRecipePicker.view(host, native, "source-drawer", "Drawer compositions", "Drawer configuration",
 		"", drawerCompositionRecipes, p.draw)
@@ -79,8 +76,9 @@ func (p *drawerCompositionPreviewState) view(host *desktop.Host, native bool) {
 func (p *drawerCompositionPreviewState) draw() {
 	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(12))
 	mount := new(drawerSourceMount{})
+	recipe := p.recipe.Peek()
 	root.Children(func() {
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "demo":
 			p.deliveryDrawer(mount)
 		case "responsive":
@@ -100,8 +98,7 @@ func (p *drawerCompositionPreviewState) draw() {
 		default:
 			p.variants(mount)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p.recipe.Get() == "responsive" {
+		if recipe == "responsive" {
 			summary := signalField(&p.savedSummary)
 			ui.Show(func() bool { return summary.Get() != "" }, func() {
 				ui.Text(summary).Label(summary).Role(ui.RoleStatus).Style(s.FontSize(13))
@@ -141,33 +138,33 @@ const (
 // The catalog uses natural vertical sizing and the source's explicit overrides.
 func drawerSourceProps(side overlay.Placement, title, description string, size float32) overlay.DrawerProps {
 	c := ui.Current()
-	windowSize := c.Size().Get()
-	width, height := windowSize.Width, windowSize.Height
-	maximum := max(float32(1), height-96)
-	if side == overlay.Left || side == overlay.Right {
-		maximum = max(1, width-16)
-		if size == 0 {
-			size = width * .75
-			if width >= 640 {
-				size = min(size, 384)
-			}
-		}
-	} else if size == 0 {
-		maximum = 0 // The fitted vertical drawer applies its own source cap.
-	}
-	return overlay.DrawerProps{
-		Title: title, Description: description, Side: side, Size: size, MaxSize: maximum, FitContent: size == 0,
+	horizontal := side == overlay.Left || side == overlay.Right
+	props := overlay.DrawerProps{
+		Title: title, Description: description, Side: side, Size: size, FitContent: size == 0 && !horizontal,
 		HideClose: true, HideHeader: title == "",
 	}
+	if horizontal {
+		props.MaxSizeSource = func() float32 { return max(1, c.Size().Get().Width-16) }
+		if size == 0 {
+			props.SizeSource = func() float32 {
+				width := c.Size().Get().Width
+				if width >= 640 {
+					return min(width*.75, 384)
+				}
+				return width * .75
+			}
+		}
+	} else if size > 0 {
+		props.MaxSizeSource = func() float32 { return max(1, c.Size().Get().Height-96) }
+	}
+	return props
 }
 
-func drawerResponsiveSide() (overlay.Placement, bool) {
-	c := ui.Current()
-	width := c.Size().Get().Width
-	if width < 768 {
-		return overlay.Bottom, true
+func drawerResponsiveSide(mobile bool) overlay.Placement {
+	if mobile {
+		return overlay.Bottom
 	}
-	return overlay.Right, false
+	return overlay.Right
 }
 
 func drawerSourceTrigger(label string, variant control.Variant, opener *ui.Element, open *ui.Signal[bool]) {
@@ -192,7 +189,7 @@ func drawerSourceFooter(submit, close string, closeVariant control.Variant, conf
 	}
 }
 
-func drawerSourceBlock(rounded, blue bool, height float32) {
+func drawerSourceBlock(rounded, blue bool, height float32) ui.Element {
 	color := theme.TokensOf().Muted
 	if blue {
 		color, _ = theme.Palette("blue", 200)
@@ -206,12 +203,14 @@ func drawerSourceBlock(rounded, blue bool, height float32) {
 	if rounded {
 		block.Style(s.Radius(16))
 	}
+	return block
 }
 
 type drawerSourceVariant struct {
 	trigger, title, description string
 	side                        overlay.Placement
 	size                        float32
+	sizeSource                  func() float32
 	variant                     control.Variant
 	close, submit               string
 	primaryClose, handle        bool
@@ -238,6 +237,12 @@ func (p *drawerCompositionPreviewState) variants(mount *drawerSourceMount) {
 
 func drawerVariant(open *ui.Signal[bool], opener *ui.Element, sample drawerSourceVariant) {
 	props := drawerSourceProps(sample.side, sample.title, sample.description, sample.size)
+	if sample.sizeSource != nil {
+		window := ui.Current()
+		props.FitContent = false
+		props.SizeSource = sample.sizeSource
+		props.MaxSizeSource = func() float32 { return max(1, window.Size().Get().Height-96) }
+	}
 	if props.Title == "" {
 		props.Title = sample.trigger
 	}
@@ -269,7 +274,8 @@ func drawerVariant(open *ui.Signal[bool], opener *ui.Element, sample drawerSourc
 
 func (p *drawerCompositionPreviewState) variantCases() []drawerSourceVariant {
 	c := ui.Current()
-	switch signalField(&p.recipe).Get() {
+	recipe := p.recipe.Peek()
+	switch recipe {
 	case "usage":
 		return []drawerSourceVariant{{trigger: "Open", title: "Are you absolutely sure?", description: "This action cannot be undone.",
 			variant: control.Outline, close: "Cancel", submit: "Submit"}}
@@ -280,7 +286,7 @@ func (p *drawerCompositionPreviewState) variantCases() []drawerSourceVariant {
 		return []drawerSourceVariant{{trigger: "Open Drawer", title: "Drawer", description: drawerSourceHandle,
 			variant: control.Secondary, close: "Close", primaryClose: true, block: true, rounded: true, handle: true}}
 	case "non-modal", "create-non-modal":
-		docs := signalField(&p.recipe).Get() == "non-modal"
+		docs := recipe == "non-modal"
 		return []drawerSourceVariant{{trigger: "Non Modal", title: "Non Modal Drawer", side: overlay.Right, variant: control.Outline,
 			close: "Close", primaryClose: docs, block: true, rounded: docs, nonModal: true}}
 	case "create-demo":
@@ -292,12 +298,11 @@ func (p *drawerCompositionPreviewState) variantCases() []drawerSourceVariant {
 			{trigger: "Edge to Edge", variant: control.Outline, block: true, edge: true},
 		}
 	}
-	height := c.Size().Get().Height
 	samples := make([]drawerSourceVariant, 0, len(drawerSourceSides))
 	for _, direction := range drawerSourceSides {
 		sample := drawerSourceVariant{trigger: direction.label, side: direction.side, variant: control.Outline, block: true,
 			title: "Move Goal", description: drawerSourceGoal, close: "Cancel", submit: "Submit"}
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "create-handle":
 			sample.title, sample.description = "Drawer", drawerSourceHandle
 			sample.handle, sample.close, sample.submit = true, "", ""
@@ -306,7 +311,7 @@ func (p *drawerCompositionPreviewState) variantCases() []drawerSourceVariant {
 			sample.description = "Drawer with a custom height."
 			switch direction.side {
 			case overlay.Top:
-				sample.size = height * .5
+				sample.sizeSource = func() float32 { return c.Size().Get().Height * .5 }
 			case overlay.Bottom:
 				sample.size = 256
 			case overlay.Left:
@@ -345,7 +350,7 @@ func (p *drawerCompositionPreviewState) snapPoints(mount *drawerSourceMount) {
 	}
 	props.ActiveSnap = signalField(&mount.snap)
 	props.ReturnFocus, props.ShowSwipeHandle = &mount.opener[0], true
-	if signalField(&p.recipe).Get() == "snap" {
+	if p.recipe.Peek() == "snap" {
 		props.NoScroll = true
 		props.Footer = drawerSourceFooter("", "Close", control.Default, nil)
 		overlay.Drawer(open, props, func() { drawerSourceBlock(true, false, 0) })
@@ -419,7 +424,7 @@ func (p *drawerCompositionPreviewState) indentEffect(mount *drawerSourceMount) {
 
 func (p *drawerCompositionPreviewState) nested(mount *drawerSourceMount) {
 	c := ui.Current()
-	if p.recipe.Get() == "create-nested" {
+	if p.recipe.Peek() == "create-nested" {
 		active, open := signalField(&mount.active), signalField(&mount.open[0])
 		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center)).Children(func() {
 			for i, option := range drawerSourceSides {
@@ -436,24 +441,20 @@ func (p *drawerCompositionPreviewState) nested(mount *drawerSourceMount) {
 	}
 	drawerSourceTrigger("Open Drawer", control.Secondary, &mount.opener[0], signalField(&mount.open[0]))
 	ui.DynamicOn(func() bool { return c.Size().Get().Width < 768 }, func(mobile bool) {
-		side, _ := drawerResponsiveSide()
+		side := drawerResponsiveSide(mobile)
 		p.drawerLevel(mount, side, mobile, 0, &mount.opener[0])
 	})
 }
 
 func (p *drawerCompositionPreviewState) drawerLevel(mount *drawerSourceMount, side overlay.Placement, mobile bool, level int, returnFocus *ui.Element) {
 	c := ui.Current()
-	create := signalField(&p.recipe).Get() == "create-nested"
+	create := p.recipe.Peek() == "create-nested"
 	titles := [...]string{"Drawer", "Nested Drawer", "Third Drawer", "Fourth Drawer"}
 	descriptions := [...]string{"Open another drawer from the same direction.", "The parent drawer stays mounted behind this one.",
 		"Two drawers are stacked behind this one.", "This is the frontmost drawer in the stack."}
 	opener := [...]string{"", "Open Nested Drawer", "Open Third Drawer", "Open Fourth Drawer"}
 	last := 3
 	bodyHeight := float32(0)
-	if mobile {
-		width := c.Size().Get().Width
-		bodyHeight = max(1, (width-32)*9/16)
-	}
 	if create {
 		last = 2
 		titles[0] = drawerSourceSides[signalField(&mount.active).Peek()].label + " drawer"
@@ -486,7 +487,12 @@ func (p *drawerCompositionPreviewState) drawerLevel(mount *drawerSourceMount, si
 			})
 		})
 	}
-	overlay.Drawer(open, props, func() { drawerSourceBlock(false, false, bodyHeight) })
+	overlay.Drawer(open, props, func() {
+		block := drawerSourceBlock(false, false, bodyHeight)
+		if mobile && bodyHeight == 0 {
+			block.Style(s.Height(func() float32 { return max(1, (c.Size().Get().Width-32)*9/16) }), s.NoShrink(true))
+		}
+	})
 }
 
 var drawerSourceDeliveries = [...]struct{ key, label, detail string }{
@@ -503,7 +509,7 @@ func (p *drawerCompositionPreviewState) deliveryDrawer(mount *drawerSourceMount)
 	drawerSourceTrigger("Open Drawer", control.Secondary, &mount.opener[0], open)
 	c := ui.Current()
 	ui.DynamicOn(func() bool { return c.Size().Get().Width < 768 }, func(mobile bool) {
-		side, _ := drawerResponsiveSide()
+		side := drawerResponsiveSide(mobile)
 		props := drawerSourceProps(side, "Pick a delivery time", "We'll prepare your order as soon as possible.", 0)
 		props.ReturnFocus, props.ShowSwipeHandle = &mount.opener[0], mobile
 		props.Footer = drawerSourceFooter("Confirm Delivery Time", "Cancel", control.Outline, func() {

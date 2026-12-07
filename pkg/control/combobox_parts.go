@@ -24,7 +24,11 @@ func (b *ComboboxScope[T]) Input(p ComboboxInputProps) ComboboxInputParts {
 		b.label = p.Label
 	}
 	b.disabled = b.disabled || p.Addons.Disabled
-	p.Invalid = fieldInputInvalid(p.Invalid || p.Addons.Invalid)
+	p.Invalid = p.Invalid || p.Addons.Invalid
+	fieldInvalid, ownInvalid, addonInvalid := fieldInvalidSource(), p.InvalidSource, p.Addons.InvalidSource
+	p.InvalidSource = func() bool {
+		return fieldInvalid() || ownInvalid != nil && ownInvalid() || addonInvalid != nil && addonInvalid()
+	}
 	var editor ui.Element
 	addons := p.Addons
 	addons.Invalid = p.Invalid
@@ -810,9 +814,10 @@ func (b *ComboboxScope[T]) Chips(p ComboboxChipsProps, children func()) ui.Eleme
 		OnFocusLeave(func() { b.setOpen(false, "focus-out", ui.KeyUnknown) })
 	b.anchor = root
 	root.Children(children)
-	invalid := fieldInputInvalid(p.Invalid)
-	look.field.paint(root, t, root.FocusWithin, func() bool { return invalid }, b.props.Disabled)
-	registerButtonGroupItem(root, groupItem{kind: groupInputBox, focused: root.FocusWithin, invalid: invalid})
+	fieldInvalid := fieldInvalidSource()
+	invalid := func() bool { return p.Invalid || fieldInvalid() }
+	look.field.paint(root, t, root.FocusWithin, invalid, b.props.Disabled)
+	registerButtonGroupItem(root, groupItem{kind: groupInputBox, focused: root.FocusWithin, invalidSource: invalid})
 	if b.editor != nil {
 		registerEditorTarget(root, b.editor.Element)
 	}

@@ -34,7 +34,7 @@ func (p *aspectRatioCompositionPreviewState) view(h *desktop.Host, native bool) 
 
 func (p *aspectRatioCompositionPreviewState) draw() {
 	ratio, width := float32(16.0/9), float32(384)
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "square":
 		ratio, width = 1, 192
 	case "portrait":
@@ -58,7 +58,7 @@ func (p *aspectRatioCompositionPreviewState) draw() {
 				return aspectRatioLightImage
 			}).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(tr("Photo"))
 		}).Style(s.Radius(func() float32 { return tokens().RadiusLG() }), s.Background(func() s.Color { return tokens().Muted }))
-		if signalField(&p.recipe).Get() == "rtl" {
+		if signalField(&p.recipe).Peek() == "rtl" {
 			caption := "Beautiful landscape"
 			switch signalField(&p.language).Get() {
 			case "ar":

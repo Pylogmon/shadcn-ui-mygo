@@ -88,10 +88,10 @@ func (s *State) typographyPreview() {
 }
 
 func (s *State) codePreview() {
-	language := signalField(&s.codeLanguage)
-	if language.Peek() == "" {
-		language.Set("go")
+	if s.codeLanguage == nil || s.codeLanguage.Peek() == "" {
+		s.codeLanguage = ui.NewSignal("go")
 	}
+	language := s.codeLanguage
 	copyStatus := signalField(&s.codeCopied)
 	display.Card(func() {
 		s.cardHeader("A native code surface", "Select, copy and wrap the same read-only buffer.")

@@ -367,7 +367,7 @@ func (p *QuestionnaireParts) Item(id string, build func(*QuestionnaireItemParts)
 	}
 	q, r := p.props.Questions[index], p.model.runtime[id]
 	r.order = nil
-	item := &QuestionnaireItemParts{Question: q, Disabled: p.disabled() || q.Disabled, c: p.c, root: p, runtime: r, id: id}
+	item := &QuestionnaireItemParts{Question: q, Disabled: p.props.Disabled || q.Disabled, c: p.c, root: p, runtime: r, id: id}
 	item.Active = func() bool {
 		index := item.position()
 		return index >= 0 && index == p.model.Index && !item.definition().Disabled
@@ -495,7 +495,7 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 		}
 		return option().Description
 	}
-	model, q := i.root.model, i.definition()
+	model, q := i.root.model, ui.Untrack(i.definition)
 	r := i.control(value, false, p.OrderSource)
 	disabled := func() bool {
 		q := i.definition()
@@ -509,7 +509,8 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 	current := model.Answers[i.id]
 	if r.defaultChecked {
 		if !r.initialized && !i.runtime.hadAnswer && (q.Multiple || len(current.Values) == 0 && !questionnaireInputSelected(q, current)) {
-			model.sourceSelect(model.effectiveQuestion(q, i.position()), i.position(), value)
+			index := i.root.position(i.id)
+			model.sourceSelect(model.effectiveQuestion(q, index), index, value)
 		}
 	}
 	r.initialized = true
@@ -592,8 +593,11 @@ func (i *QuestionnaireItemParts) Choice(value string, options ...QuestionnaireCh
 			}
 			return strings.TrimSpace(description() + " " + ui.ShortcutText(0, questionnaireKey(shortcut)))
 		})
-	} else if shortcut := i.shortcut(value); shortcut != "" {
-		button.KeyShortcuts(0, questionnaireKey(shortcut))
+	} else {
+		shortcut := ui.Untrack(func() string { return i.shortcut(value) })
+		if shortcut != "" {
+			button.KeyShortcuts(0, questionnaireKey(shortcut))
+		}
 	}
 	button.Children(func() {
 		offset := func() float32 {
@@ -705,7 +709,7 @@ func (i *QuestionnaireItemParts) Input(options ...QuestionnaireInputProps) ui.El
 			key = fmt.Sprintf("\x00input:%d", i.inputCount)
 		}
 	}
-	model, q := i.root.model, i.definition()
+	model, q := i.root.model, ui.Untrack(i.definition)
 	r := i.control("\x00input"+key, true, p.OrderSource)
 	r.inputKey = key
 	disabled := func() bool {
@@ -747,7 +751,7 @@ func (i *QuestionnaireItemParts) Input(options ...QuestionnaireInputProps) ui.El
 			model.notify()
 		})
 	}
-	props := control.InputProps{Label: label(), Placeholder: placeholder(), PlaceholderSource: placeholder, ReadOnly: p.ReadOnly,
+	props := control.InputProps{Label: ui.Untrack(label), Placeholder: ui.Untrack(placeholder), PlaceholderSource: placeholder, ReadOnly: p.ReadOnly,
 		Password: p.Password, Search: p.Search, InvalidSource: i.Invalid}
 	var editor ui.Element
 	switch {
@@ -918,11 +922,11 @@ func (p *QuestionnaireParts) action(kind questionnaireActionKind, visible func()
 		variant = *o.Variant
 	}
 	hidden := func() bool { return !visible() }
-	button := control.Button(label, control.ButtonProps{Variant: variant, Size: o.Size, Disabled: p.disabled() || o.Disabled}).
+	disabled := func() bool {
+		return p.disabled() || o.Disabled || o.DisabledSource != nil && o.DisabledSource() || hidden()
+	}
+	button := control.Button(label, control.ButtonProps{Variant: variant, Size: o.Size, DisabledSource: disabled}).
 		Key(kind).Hidden(hidden).AccessHidden(hidden).IgnoreInput(hidden).
-		Disabled(func() bool {
-			return p.disabled() || o.Disabled || o.DisabledSource != nil && o.DisabledSource() || hidden()
-		}).
 		Style(s.When(func() bool { return p.c.Size().Get().Width < 640 }, s.MinHeight(44))).
 		OnClick(func() {
 			e := QuestionnaireResetEvent{}

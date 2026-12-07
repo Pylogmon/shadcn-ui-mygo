@@ -228,13 +228,14 @@ func paginationControl(kind paginationControlKind, text string, p PaginationLink
 			}
 		})
 	})
-	ui.Watch(p.active, func(on, _ bool) {
-		if on {
-			target.Current(ui.CurrentPage)
-		} else {
-			target.Current(ui.CurrentNone)
-		}
-	})
+	switch {
+	case p.Active:
+		target.Current(ui.CurrentPage)
+	case p.ActiveSource != nil:
+		navigationCurrent(target, p.ActiveSource)
+	default:
+		target.Current(ui.CurrentNone)
+	}
 	activate := func() {
 		if !target.Valid() || p.disabled() {
 			return

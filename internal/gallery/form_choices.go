@@ -37,7 +37,7 @@ func (s *State) choiceVariantsPreview() {
 				}
 				return ui.CheckOff
 			}
-			state := ui.NewSignal(selection())
+			state := ui.NewSignal(ui.CheckOff)
 			ui.Watch(selection, func(current, _ ui.CheckState) { state.Set(current) })
 			control.CheckboxState(state, tr("All permissions"), control.CheckboxProps{Description: tr("Manage reading and editing together."), OnStateChange: func(value ui.CheckState) {
 				read.Set(value == ui.CheckOn)

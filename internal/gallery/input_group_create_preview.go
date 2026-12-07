@@ -133,7 +133,7 @@ func (p *inputGroupCompositionPreviewState) createPopups(h *desktop.Host) {
 	})
 }
 
-func (p *inputGroupCompositionPreviewState) createKbd(static bool) {
+func (p *inputGroupCompositionPreviewState) createKbd(static func() bool) {
 	control.Label(tr("Input Group with Kbd"))
 	leading := func() { display.Kbd("⌘K") }
 	p.input("leading", control.InputProps{Label: "Leading shortcut"}, control.InputGroupProps{InlineStart: leading})

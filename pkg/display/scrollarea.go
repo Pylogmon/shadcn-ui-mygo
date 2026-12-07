@@ -102,6 +102,7 @@ func ScrollArea(content func()) ui.Element {
 
 func ScrollAreaWith(p ScrollAreaProps, content func()) ScrollAreaParts {
 	c := ui.Current()
+	tokens := theme.TokensReader()
 	direction := ui.NewMemo(c.Direction)
 	axis := p.Orientation
 	valid := axis == 0 || axis == ui.Horizontal || axis == ui.Vertical || axis == ui.Horizontal|ui.Vertical
@@ -158,10 +159,20 @@ func ScrollAreaWith(p ScrollAreaProps, content func()) ScrollAreaParts {
 		}
 		parts.Viewport = viewport.Key("scroll-area").TrackScroll(state).FocusRing(false).Invalid(invalid).Label(p.Label).Description(p.Description).
 			Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
-		ui.Watch(bars, func(visibility, _ ScrollbarVisibility) {
+		setBars := func(visibility ScrollbarVisibility) {
 			viewport.Scrollbars(visibility != ScrollbarsHidden).KeepScrollbars(visibility == ScrollbarsAlways)
-		})
-		root.Style(style.When(viewport.FocusVisible, style.Shadow(style.BoxShadow{Spread: 3, Color: theme.TokensOf().Ring.Alpha(.5)})))
+		}
+		if p.ScrollbarsSource == nil {
+			setBars(p.Scrollbars)
+		} else {
+			ui.Watch(p.ScrollbarsSource, func(visibility, _ ScrollbarVisibility) { setBars(visibility) })
+		}
+		root.Style(style.Dynamic(func() style.Attr {
+			if viewport.FocusVisible() {
+				return style.Shadow(style.BoxShadow{Spread: 3, Color: tokens().Ring.Alpha(.5)})
+			}
+			return style.Attr{}
+		}))
 		viewportSize := viewport.Size()
 		viewport.OnKey(func(event ui.KeyEvent) bool {
 			if event.Mods != 0 || !viewport.Focused() {

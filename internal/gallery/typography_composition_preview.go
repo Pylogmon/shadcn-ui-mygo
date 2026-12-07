@@ -48,19 +48,19 @@ var typographyTextSamples = map[string]struct {
 
 func (p *typographyCompositionPreviewState) view(host *desktop.Host, native bool) {
 	p.sourceRecipePicker.view(host, native, "source-typography", "Typography compositions", "Typography configuration", "Typography language", typographyCompositionRecipes, func() {
-		article := signalField(&p.recipe).Get() == "rtl" || signalField(&p.recipe).Get() == "demo"
+		article := signalField(&p.recipe).Peek() == "rtl" || signalField(&p.recipe).Peek() == "demo"
 		sample := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(700), s.AlignSelf(s.Center))
 		if !article {
 			sample.Style(s.Padding(24, 0, 24, 0), s.Align(s.Center))
 		}
 		sample.Children(func() {
 			words := typographyWordsByLanguage["en"]
-			if signalField(&p.recipe).Get() == "rtl" {
+			if signalField(&p.recipe).Peek() == "rtl" {
 				words = typographyWordsByLanguage[signalField(&p.language).Get()]
 			} else {
 				words.levels[2] = "3rd level of one-liners : 20 gold coins"
 			}
-			switch signalField(&p.recipe).Get() {
+			switch signalField(&p.recipe).Peek() {
 			case "demo", "rtl":
 				p.article(words)
 			case "quote":

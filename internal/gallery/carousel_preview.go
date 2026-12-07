@@ -40,14 +40,11 @@ func (s *State) carouselPreview() {
 	c := ui.Current()
 	p := &s.carousels
 	if !p.initialized {
-		{
-			next0, next1 := true, "half"
-			p.initialized = next0
-			signalField(&p.layout).Set(next1)
-		}
+		p.initialized = true
+		p.layout = ui.NewSignal("half")
 		p.order = []int{0, 1, 2, 3, 4}
-		signalField(&p.attraction).Set("25")
-		signalField(&p.alignment).Set("start")
+		p.attraction = ui.NewSignal("25")
+		p.alignment = ui.NewSignal("start")
 	}
 	ensure := func(index, selected int) *display.CarouselController {
 		if p.controllers[index] == nil || p.controllers[index].Snapshot().Destroyed {
@@ -58,9 +55,9 @@ func (s *State) carouselPreview() {
 		}
 		return p.controllers[index]
 	}
-	vertical := ensure(1, signalField(&p.vertical).Get())
-	rtl := ensure(2, signalField(&p.rtl).Get())
-	autoplayController := ensure(3, signalField(&p.autoplaySelected).Get())
+	vertical := ensure(1, signalField(&p.vertical).Peek())
+	rtl := ensure(2, signalField(&p.rtl).Peek())
+	autoplayController := ensure(3, signalField(&p.autoplaySelected).Peek())
 	if p.autoplay == nil {
 		p.autoplay, _ = display.NewCarouselAutoplay(display.CarouselAutoplayOptions{Delay: display.CarouselValue(2 * time.Second), StopOnInteraction: display.CarouselValue(true)})
 	}

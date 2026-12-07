@@ -31,7 +31,7 @@ func (p *separatorCompositionPreviewState) view(h *desktop.Host, native bool) {
 
 func (p *separatorCompositionPreviewState) draw() {
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "create-horizontal", "rtl":
 		p.introduction()
 	case "usage":
@@ -55,7 +55,7 @@ func (p *separatorCompositionPreviewState) draw() {
 func (p *separatorCompositionPreviewState) introduction() {
 	subtitle := "The Foundation for your Design System"
 	description := "A set of beautifully designed components that you can customize, extend, and build on."
-	if signalField(&p.recipe).Get() == "rtl" {
+	if signalField(&p.recipe).Peek() == "rtl" {
 		switch signalField(&p.language).Get() {
 		case "ar":
 			subtitle = "الأساس لنظام التصميم الخاص بك"
@@ -66,7 +66,7 @@ func (p *separatorCompositionPreviewState) introduction() {
 		}
 	}
 	subtitleGap := float32(6)
-	if signalField(&p.recipe).Get() == "create-horizontal" {
+	if signalField(&p.recipe).Peek() == "create-horizontal" {
 		subtitleGap = 4
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(384), s.AlignSelf(s.Center), s.Gap(16), s.FontSize(14)).Children(func() {

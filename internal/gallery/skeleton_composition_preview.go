@@ -31,24 +31,23 @@ func (p *skeletonCompositionPreviewState) view(h *desktop.Host, native bool, sta
 }
 
 func (p *skeletonCompositionPreviewState) draw(static func() bool) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "form", "create-form":
 		name := tr("Form loading preview")
-		if signalField(&p.recipe).Get() == "create-form" {
+		if signalField(&p.recipe).Peek() == "create-form" {
 			skeletonForm(name, static, 40, 36)
 		} else {
 			skeletonForm(name, static, 32, 32)
 		}
 	case "table", "create-table":
 		rows := 5
-		if signalField(&p.recipe).Get() == "create-table" {
+		if signalField(&p.recipe).Peek() == "create-table" {
 			rows = 3
 		}
 		skeletonTable(tr("Table loading preview"), static, rows)
 	default:
 		ui.Column().Role(ui.RoleGroup).Label(tr("Loading placeholders")).Busy(true).Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(320), s.AlignSelf(s.Center)).Children(func() {
-			switch signalField(&p.recipe).Get() {
+			switch signalField(&p.recipe).Peek() {
 			case "usage":
 				skeletonShape(static, 100, 20).Style(s.Radius(10), s.AlignSelf(s.Center))
 			case "demo", "rtl":
@@ -59,7 +58,7 @@ func (p *skeletonCompositionPreviewState) draw(static func() bool) {
 				skeletonText(static)
 			case "card", "create-card":
 				ratio := float32(16.0 / 9)
-				if signalField(&p.recipe).Get() == "create-card" {
+				if signalField(&p.recipe).Peek() == "create-card" {
 					ratio = 1
 				}
 				skeletonCard(static, ratio)

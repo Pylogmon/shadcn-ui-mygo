@@ -36,7 +36,7 @@ var labelCompositionRecipes = []control.Option{
 }
 
 func (p *labelCompositionPreviewState) text(key string) *ui.Signal[string] {
-	key = signalField(&p.recipe).Get() + ":" + key
+	key = p.recipe.Peek() + ":" + key
 	if value := p.texts[key]; value != nil {
 		return value
 	}
@@ -46,7 +46,7 @@ func (p *labelCompositionPreviewState) text(key string) *ui.Signal[string] {
 	return signal
 }
 func (p *labelCompositionPreviewState) checked(key string, initial bool) *ui.Signal[bool] {
-	key = signalField(&p.recipe).Get() + ":" + key
+	key = p.recipe.Peek() + ":" + key
 	if value := p.checks[key]; value != nil {
 		return value
 	}
@@ -93,7 +93,7 @@ func labelSourceTerms(language string) string {
 
 func (p *labelCompositionPreviewState) checkbox(label string, field bool) {
 	build := func() {
-		e := control.Checkbox(p.checked("terms", false), "", control.CheckboxProps{OnCheckedChange: func(bool) { p.changes[signalField(&p.recipe).Get()]++ }})
+		e := control.Checkbox(p.checked("terms", false), "", control.CheckboxProps{OnCheckedChange: func(bool) { p.changes[p.recipe.Peek()]++ }})
 		control.LabelFor(label, e)
 	}
 	if field {
@@ -135,22 +135,22 @@ func (p *labelCompositionPreviewState) plainField(label, placeholder string, mul
 
 func (p *labelCompositionPreviewState) draw(h *desktop.Host) {
 	width := float32(384)
-	if signalField(&p.recipe).Get() == "field-example" {
+	if p.recipe.Peek() == "field-example" {
 		width = 448
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(width), s.Gap(28)).Children(func() {
-		switch signalField(&p.recipe).Get() {
+		switch p.recipe.Peek() {
 		case "demo":
 			p.checkbox("Accept terms and conditions", false)
 		case "rtl":
-			p.checkbox(labelSourceTerms(signalField(&p.language).Get()), false)
+			p.checkbox(labelSourceTerms(p.language.Peek()), false)
 		case "usage":
 			control.Label(tr("Your email address"))
 		case "field-usage":
 			control.FieldWith(control.FieldProps{}, func(f *control.FieldScope) {
 				f.Label(control.FieldLabelProps{Text: tr("Your email address")}, nil)
 				f.Control(func() ui.Element {
-					return control.Input(p.text("value"), control.InputProps{Label: tr("Your email address"), OnChange: func(string) { p.changes[signalField(&p.recipe).Get()]++ }})
+					return control.Input(p.text("value"), control.InputProps{Label: tr("Your email address"), OnChange: func(string) { p.changes[p.recipe.Peek()]++ }})
 				})
 			})
 		case "create-checkbox":
@@ -174,9 +174,9 @@ func (p *labelCompositionPreviewState) paymentField(key, label, placeholder, des
 		f.Label(control.FieldLabelProps{Label: tr(label)}, func() { ui.Text(tr(label)) })
 		f.Control(func() ui.Element {
 			if multiline {
-				return control.Textarea(p.text(key), control.TextareaProps{Label: tr(label), Placeholder: tr(placeholder), OnChange: func(string) { p.changes[signalField(&p.recipe).Get()]++ }})
+				return control.Textarea(p.text(key), control.TextareaProps{Label: tr(label), Placeholder: tr(placeholder), OnChange: func(string) { p.changes[p.recipe.Peek()]++ }})
 			}
-			return control.Input(p.text(key), control.InputProps{Label: tr(label), Placeholder: tr(placeholder), OnChange: func(string) { p.changes[signalField(&p.recipe).Get()]++ }})
+			return control.Input(p.text(key), control.InputProps{Label: tr(label), Placeholder: tr(placeholder), OnChange: func(string) { p.changes[p.recipe.Peek()]++ }})
 		})
 		if description != "" {
 			f.Description(tr(description))
@@ -231,7 +231,7 @@ func (p *labelCompositionPreviewState) payment(h *desktop.Host) {
 			control.FieldGroup(func() {
 				control.FieldWith(control.FieldProps{Orientation: control.FieldHorizontal}, func(f *control.FieldScope) {
 					f.Control(func() ui.Element {
-						return control.Checkbox(p.checked("shipping", true), "", control.CheckboxProps{OnCheckedChange: func(bool) { p.changes[signalField(&p.recipe).Get()]++ }})
+						return control.Checkbox(p.checked("shipping", true), "", control.CheckboxProps{OnCheckedChange: func(bool) { p.changes[p.recipe.Peek()]++ }})
 					})
 					f.Label(control.FieldLabelProps{Text: tr("Same as shipping address")}, nil).Style(s.FontWeight(400))
 				})

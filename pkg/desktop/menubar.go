@@ -100,16 +100,17 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 	if state == nil || key == "" {
 		return ui.Element{}, errors.New("desktop: Menubar needs state and a key")
 	}
-	itemsSource := func() []overlay.MenubarItem { return p.Items }
+	items := p.Items
+	var itemsSource *ui.Memo[[]overlay.MenubarItem]
 	if p.ItemsSource != nil {
-		source := ui.NewMemoFunc(p.ItemsSource, nil)
-		itemsSource = source.Get
+		itemsSource = ui.NewMemoFunc(p.ItemsSource, nil)
+		items = itemsSource.Peek()
 	}
-	widthSource := p.WidthSource
-	if widthSource == nil {
-		widthSource = func() float32 { return p.Width }
+	width := p.Width
+	if p.WidthSource != nil {
+		width = ui.Untrack(p.WidthSource)
 	}
-	if !menuDimensionFinite(widthSource()) || !menuDimensionFinite(p.MaxHeight) {
+	if !menuDimensionFinite(width) || !menuDimensionFinite(p.MaxHeight) {
 		return ui.Element{}, errors.New("desktop: Menubar dimensions must be finite")
 	}
 	validItems := func(items []overlay.MenubarItem) error {
@@ -126,25 +127,27 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 		}
 		return nil
 	}
-	if err := validItems(itemsSource()); err != nil {
+	if err := validItems(items); err != nil {
 		return ui.Element{}, err
 	}
-	readItems := ui.NewSignalFunc(itemsSource(), nil)
-	ui.WatchFunc(itemsSource, func(items, _ []overlay.MenubarItem) {
-		if err := validItems(items); err != nil {
-			state.Open.Set(false)
-			if p.OnError != nil {
-				p.OnError(err)
-			}
-			return
-		}
-		readItems.Set(items)
-	}, nil)
 	if state.Open == nil {
 		state.Open = ui.NewSignal(false)
 	}
 	if state.Active == nil {
 		state.Active = ui.NewSignal("")
+	}
+	readItems := ui.NewSignalFunc(items, nil)
+	if itemsSource != nil {
+		ui.WatchFunc(itemsSource.Get, func(items, _ []overlay.MenubarItem) {
+			if err := validItems(items); err != nil {
+				state.Open.Set(false)
+				if p.OnError != nil {
+					p.OnError(err)
+				}
+				return
+			}
+			readItems.Set(items)
+		}, nil)
 	}
 	host = resolveHost(host)
 	t := theme.TokensOf()
@@ -163,17 +166,19 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 		root.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}))
 	}
 	active, open := state.Active, state.Open
-	fallbackWidth := ui.NewSignal(widthSource())
-	ui.Watch(widthSource, func(value, _ float32) {
-		if !menuDimensionFinite(value) {
-			open.Set(false)
-			if p.OnError != nil {
-				p.OnError(errors.New("desktop: Menubar dimensions must be finite"))
+	fallbackWidth := ui.NewSignal(width)
+	if p.WidthSource != nil {
+		ui.Watch(p.WidthSource, func(value, _ float32) {
+			if !menuDimensionFinite(value) {
+				open.Set(false)
+				if p.OnError != nil {
+					p.OnError(errors.New("desktop: Menubar dimensions must be finite"))
+				}
+				return
 			}
-			return
-		}
-		fallbackWidth.Set(value)
-	})
+			fallbackWidth.Set(value)
+		})
+	}
 	anchors := make(map[string]ui.Element)
 	focusActive := func() { anchors[active.Peek()].Focus() }
 	ui.Watch(func() bool {
@@ -208,7 +213,7 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 			}
 			return triggerItems
 		}, func(item triggerItem) string { return item.key }, func(store *ui.Store[triggerItem]) {
-			id := store.Get().key
+			id := store.Peek().key
 			label := func() string { return store.Get().item.Label }
 			disabled := func() bool { return store.Get().item.Disabled }
 			expanded := func() bool { return open.Get() && active.Get() == id }
@@ -294,7 +299,7 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 		}
 		return [2]int{int(math.Ceil(float64(width))), int(math.Ceil(float64(height)))}
 	})
-	initial := selectedSize.Get()
+	initial := selectedSize.Peek()
 	// The parent focus target is ready at logical dismissal, even on a
 	// backend where the native close acknowledgement comes later.
 	ui.Watch(open.Get, func(on, wasOpen bool) {
@@ -313,7 +318,7 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 			}
 		})
 	})
-	popup := PopoverProps{menuMotion: menuMotionBar, Label: label, Placement: menuPlacement(p.Placement, direction.Get()), Gap: gap,
+	popup := PopoverProps{menuMotion: menuMotionBar, Label: label, Placement: menuPlacement(p.Placement, direction.Peek()), Gap: gap,
 		Width: initial[0], Height: initial[1], FitContent: true, MaxHeight: int(math.Ceil(float64(maxHeight))), ManualTrigger: true,
 		Size:           func() (int, int) { size := selectedSize.Get(); return size[0], size[1] },
 		NoFocusRestore: true, ContentPadding: &zero, ContentRole: ui.RoleGroup, ContentRoleSet: true,
@@ -359,7 +364,7 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 				}
 				return widthOf(item)
 			}
-			content := MenuContentProps{kind: menubarMenu, Label: item.Label, Width: panelWidth(), MaxHeight: maxHeight,
+			content := MenuContentProps{kind: menubarMenu, Label: item.Label, Width: ui.Untrack(panelWidth), MaxHeight: maxHeight,
 				layout: layout, layoutSource: metrics.Get, KeepOpenOnSelect: p.KeepOpenOnSelect, ItemContent: p.ItemContent, ItemsSource: list, widthSource: panelWidth,
 				inputItems: func() ([]overlay.MenuItem, bool) { return list(), open.Get() && active.Get() == id },
 				OnChoose: func(value string) {
@@ -390,7 +395,7 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 					}
 				},
 			}
-			if fallbackWidth.Get() <= 0 && p.ItemContent == nil {
+			if fallbackWidth.Peek() <= 0 && p.ItemContent == nil {
 				content.submenuMinWidth = layout.submenuMin
 			}
 			panel := MenuContent(menuState, item.Items, content)

@@ -156,7 +156,7 @@ func NumberInput(value *ui.Signal[float64], p NumberInputProps) ui.Element {
 	disabled := func() bool { return p.Disabled || p.DisabledSource != nil && p.DisabledSource() }
 	readOnly := func() bool { return p.ReadOnly || p.ReadOnlySource != nil && p.ReadOnlySource() || !limits.Get().valid }
 	editable := func() bool { return !disabled() && !readOnly() }
-	fieldInvalid := fieldInputInvalid(p.Invalid)
+	fieldInvalid := fieldInvalidSource()
 	setEmpty := func(empty bool) {
 		if p.Empty != nil && p.Empty.Peek() != empty {
 			p.Empty.Set(empty)
@@ -224,7 +224,7 @@ func NumberInput(value *ui.Signal[float64], p NumberInputProps) ui.Element {
 		invalid := func() bool {
 			lim, m, typed := limits.Get(), read(), draft.Get()
 			_, ok := parseInputNumber(typed, lim.lo, lim.hi)
-			return fieldInvalid || p.InvalidSource != nil && p.InvalidSource() || !lim.valid || !m.empty && !finiteNumber(m.value) ||
+			return p.Invalid || fieldInvalid() || p.InvalidSource != nil && p.InvalidSource() || !lim.valid || !m.empty && !finiteNumber(m.value) ||
 				!editor.Composing() && strings.TrimSpace(typed) != "" && !ok
 		}
 		common := InputProps{Label: p.Label, Placeholder: p.Placeholder, Description: p.Description, Size: p.Size,

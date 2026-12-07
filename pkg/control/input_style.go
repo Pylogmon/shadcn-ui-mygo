@@ -85,7 +85,7 @@ func (s inputStyle) paint(e ui.Element, t *theme.Tokens, focused, invalid func()
 	e.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		return s.paintAttrs(t, focused != nil && focused(), invalid(), disabled)
 	})).FocusRing(false)
-	s.transition(e)
+	e.Style(motion.Feedback(inputTransitionSpec(s.duration)))
 }
 
 func (s inputStyle) paintAttrs(t *theme.Tokens, focused, invalid, disabled bool) mygostyle.Attr {
@@ -129,12 +129,23 @@ func (s inputStyle) paintAttrs(t *theme.Tokens, focused, invalid, disabled bool)
 	return mygostyle.Of(mygostyle.Background(t.Input.Alpha(bg)), borderWidth, mygostyle.BorderColor(border), mygostyle.Shadow(shadow))
 }
 
-func (s inputStyle) transition(e ui.Element) {
+func inputTransition(e ui.Element, tokens func() *theme.Tokens) {
+	reduced := motion.ReducedSource()
+	e.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+		if reduced() {
+			return ui.Animate(nil)
+		}
+		transition := inputTransitionSpec(inputStyles[tokens().Style.Normalized()].duration)
+		return ui.Animate(&transition)
+	}))
+}
+
+func inputTransitionSpec(duration time.Duration) ui.Transition {
 	transition := motion.Transition()
-	if s.duration > 0 {
-		transition.Animation.Duration = s.duration
+	if duration > 0 {
+		transition.Animation.Duration = duration
 	}
-	e.Style(motion.Feedback(transition))
+	return transition
 }
 
 func inputGroupButtonMetrics(t *theme.Tokens, size Size, m buttonStyleSize, radius float32) (buttonStyleSize, float32) {

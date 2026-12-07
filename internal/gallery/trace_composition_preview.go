@@ -86,21 +86,21 @@ func (p *traceCompositionPreviewState) view(host *desktop.Host, native bool) {
 		if p.drafts == nil {
 			p.drafts = make(map[string]*traceCompositionDraft)
 		}
-		draft := p.drafts[signalField(&p.recipe).Get()]
+		draft := p.drafts[signalField(&p.recipe).Peek()]
 		if draft == nil {
-			draft = &traceCompositionDraft{disclosures: make(map[string]*ui.Signal[bool]), modals: make(map[string]*ui.Signal[bool]), sent: signalField(&p.recipe).Get() == "demo"}
-			switch signalField(&p.recipe).Get() {
+			draft = &traceCompositionDraft{disclosures: make(map[string]*ui.Signal[bool]), modals: make(map[string]*ui.Signal[bool]), sent: signalField(&p.recipe).Peek() == "demo"}
+			switch signalField(&p.recipe).Peek() {
 			case "link", "steps", "turn", "create-rows", "create-task", "create-turn":
 				draft.router = newRoutePreviewRouter("/trace-" + signalField(&p.recipe).Get())
 			}
-			p.drafts[p.recipe.Get()] = draft
+			p.drafts[p.recipe.Peek()] = draft
 		}
 		width := float32(384)
-		if strings.HasPrefix(signalField(&p.recipe).Get(), "create-") {
+		if strings.HasPrefix(signalField(&p.recipe).Peek(), "create-") {
 			width = 448
 		}
 		root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(width), s.AlignSelf(s.Center), s.Gap(16), s.FontSize(14))
-		if signalField(&p.recipe).Get() == "create-chat" {
+		if signalField(&p.recipe).Peek() == "create-chat" {
 			root.Style(s.MaxWidth(576), s.MinHeight(384), s.Gap(24))
 		}
 		owner := new(traceRecipeMount{draft})
@@ -204,7 +204,7 @@ func traceRecipeOutput(label, output string, failed bool) {
 func (p *traceCompositionPreviewState) draw(draft *traceCompositionDraft) {
 
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch signalField(&p.recipe).Get() {
+	switch signalField(&p.recipe).Peek() {
 	case "demo", "thinking", "tool-calls":
 		p.script(draft)
 	case "usage":

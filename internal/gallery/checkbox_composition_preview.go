@@ -44,28 +44,24 @@ var checkboxCompositionRecipes = []control.Option{
 }
 
 func (p *checkboxCompositionPreviewState) draft() *checkboxCompositionDraft {
-	if m := p.drafts[signalField(&p.recipe).Get()]; m != nil {
+	recipe := p.recipe.Peek()
+	if m := p.drafts[recipe]; m != nil {
 		return m
 	}
 	m := &checkboxCompositionDraft{}
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "demo", "rtl":
-		signalField(&m.values[1]).Set(true)
+		m.values[1] = ui.NewSignal(true)
 	case "description", "create-description", "create-title":
-		signalField(&m.values[0]).Set(true)
+		m.values[0] = ui.NewSignal(true)
 	case "group":
-		{
-			next0, next1 := true, true
-			signalField(&m.values[0]).Set(next0)
-			signalField(&m.values[1]).Set(next1)
-		}
-	}
-	if signalField(&p.recipe).Get() == "table" || signalField(&p.recipe).Get() == "create-table" {
+		m.values[0], m.values[1] = ui.NewSignal(true), ui.NewSignal(true)
+	case "table", "create-table":
 		for i := range m.rows {
 			m.rows[i] = ui.NewSignal(i == 0)
 		}
 	}
-	p.drafts[p.recipe.Get()] = m
+	p.drafts[recipe] = m
 	return m
 }
 
@@ -164,12 +160,13 @@ func (p *checkboxCompositionPreviewState) field(m *checkboxCompositionDraft, s c
 
 func (p *checkboxCompositionPreviewState) draw() {
 	m := p.draft()
-	if signalField(&p.recipe).Get() == "table" || signalField(&p.recipe).Get() == "create-table" {
+	recipe := p.recipe.Peek()
+	if recipe == "table" || recipe == "create-table" {
 		p.table(m)
 		return
 	}
 	width := float32(384)
-	switch signalField(&p.recipe).Get() {
+	switch recipe {
 	case "basic", "disabled", "invalid":
 		width = 224
 	case "description":
@@ -177,10 +174,10 @@ func (p *checkboxCompositionPreviewState) draw() {
 	}
 	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(width), style.AlignSelf(style.Center), style.Gap(28)).Children(func() {
 		words := checkboxSourceWords("en")
-		if signalField(&p.recipe).Get() == "rtl" {
-			words = checkboxSourceWords(signalField(&p.language).Get())
+		if recipe == "rtl" {
+			words = checkboxSourceWords(p.language.Peek())
 		}
-		switch signalField(&p.recipe).Get() {
+		switch recipe {
 		case "demo", "rtl":
 			p.field(m, checkboxSourceField{label: words[0], index: 0, plain: true})
 			p.field(m, checkboxSourceField{label: words[0], description: words[1], index: 1})
@@ -191,7 +188,7 @@ func (p *checkboxCompositionPreviewState) draw() {
 		case "description", "create-description":
 			p.field(m, checkboxSourceField{label: words[0], description: "By clicking this checkbox, you agree to the terms and conditions."})
 		case "disabled", "create-disabled":
-			p.field(m, checkboxSourceField{label: words[2], disabled: true, fieldDisabled: signalField(&p.recipe).Get() == "disabled"})
+			p.field(m, checkboxSourceField{label: words[2], disabled: true, fieldDisabled: recipe == "disabled"})
 		case "invalid", "create-invalid":
 			p.field(m, checkboxSourceField{label: words[0], invalid: true})
 		case "create-title":
@@ -205,7 +202,7 @@ func (p *checkboxCompositionPreviewState) draw() {
 					}
 				})
 			}
-			if signalField(&p.recipe).Get() == "group" {
+			if recipe == "group" {
 				control.FieldSetWith(control.FieldSetProps{Legend: "Show these items on the desktop:", Description: tr("Select the items you want to show on the desktop.")}, control.FieldSetSlots{
 					Legend: func() ui.Element {
 						return control.FieldLegend(tr("Show these items on the desktop:"), control.FieldLegendLabel)
