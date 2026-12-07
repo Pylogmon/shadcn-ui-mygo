@@ -533,4 +533,7 @@ func TestSelectWithLongSingleListAndOwnerReplacement(t *testing.T) {
 	if host.IsPresent("long") || surface.closes != 1 || second.Peek().Open {
 		t.Fatal("a removed anchor retained its native popup")
 	}
+	if writes := parent.OwnedWrites(); len(writes) != 0 {
+		t.Errorf("replacing the select popup owner wrote signals during view construction: %v", writes)
+	}
 }

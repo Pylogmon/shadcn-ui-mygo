@@ -81,9 +81,11 @@ func (p *datePickerCompositionPreviewState) draft(now time.Time) *datePickerReci
 }
 
 func (p *datePickerCompositionPreviewState) view(host *desktop.Host, native bool) {
-	if p.native != native && host != nil {
+	if p.native != native {
 		for _, draft := range p.drafts {
-			host.Close(draft.popupKey)
+			if draft.input.Open != nil {
+				draft.input.Open = ui.NewSignal(false)
+			}
 		}
 	}
 	p.sourceRecipePicker.view(host, native, datePickerRecipeKey, "Date Picker compositions", "Date Picker configuration", "Date Picker language", datePickerCompositionRecipes, func() {

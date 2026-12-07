@@ -188,6 +188,9 @@ func TestComboboxClearAutoHighlightAndDismissal(t *testing.T) {
 	if len(opens) < 4 {
 		t.Fatalf("open events=%v", opens)
 	}
+	if writes := r.OwnedWrites(); len(writes) != 0 {
+		t.Errorf("combobox wrote signals while building the popup: %v", writes)
+	}
 }
 func TestComboboxCompositionDoesNotChooseOrRemoveChip(t *testing.T) {
 	t.Run("single", func(t *testing.T) {

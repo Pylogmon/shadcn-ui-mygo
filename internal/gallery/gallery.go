@@ -755,8 +755,13 @@ func (s *State) inspector(anchor ui.Element) {
 		s.inspectorContent(tokens, ui.Untrack(native))
 	})
 	if err != nil {
-		signalField(&s.tokenOpen).Set(false)
-		s.popupError(err)
+		open := signalField(&s.tokenOpen)
+		ui.Current().Post(func() {
+			if anchor.Valid() {
+				open.Set(false)
+				s.popupError(err)
+			}
+		})
 	}
 }
 

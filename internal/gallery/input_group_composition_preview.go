@@ -28,6 +28,7 @@ type inputGroupCompositionPreviewState struct {
 	searchTarget, country          *ui.Signal[string]
 	code                           *ui.TextAreaElement
 	tips                           desktop.TooltipGroup
+	menuMount                      menuPreviewMount
 }
 
 type inputGroupResult struct {
@@ -92,11 +93,6 @@ func (p *inputGroupCompositionPreviewState) view(h *desktop.Host, native bool, s
 	if native != p.native {
 		p.fileMenu, p.searchMenu, p.areaMenu = controlCompoundMenu{}, controlCompoundMenu{}, controlCompoundMenu{}
 		p.secure = make(map[string]*ui.Signal[bool])
-		if h != nil {
-			for _, key := range []string{"file", "search", "country", "button-secure", "create-secure"} {
-				h.Close("source-input-group-" + key)
-			}
-		}
 	}
 	p.sourceRecipePicker.view(h, native, "source-input-group", "Input Group compositions", "Input Group configuration",
 		"Input Group language", inputGroupCompositionRecipes, func() {
@@ -369,7 +365,7 @@ func (p *inputGroupCompositionPreviewState) siteInput(h *desktop.Host, id string
 			if p.native {
 				build = desktop.NativePopover
 			}
-			err := build(h, "source-input-group-"+id, anchor, open, desktop.PopoverProps{Label: tr("Site information"), Width: 280,
+			err := build(h, p.menuMount.next("source-input-group-"+id), anchor, open, desktop.PopoverProps{Label: tr("Site information"), Width: 280,
 				Placement: mygo.PlacementBottomStart, FitContent: true}, func() {
 				ui.Column().Style(s.Gap(5)).Children(func() {
 					ui.Text(tr("Your connection is not secure.")).Style(s.FontWeight(500))
@@ -404,7 +400,7 @@ func (p *inputGroupCompositionPreviewState) drop(h *desktop.Host, state *control
 	if id == "country" {
 		menu.Width, menu.Placement, menu.Gap = 72, mygo.PlacementBottomStart, 10
 	}
-	err := state.popup(h, p.native, "source-input-group-"+id, menu, func(anchor ui.Element) {
+	err := state.popup(h, p.native, p.menuMount.next("source-input-group-"+id), menu, func(anchor ui.Element) {
 		styleInputGroupMenuAnchor(anchor, label, caption, icon)
 	})
 	if err != nil {

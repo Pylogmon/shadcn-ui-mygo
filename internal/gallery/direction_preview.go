@@ -20,13 +20,14 @@ var directionPreviewOptions = []control.Option{
 
 type directionCompositionPreviewState struct {
 	sourceRecipePicker
-	login cardCompositionPreviewState
-	open  *ui.Signal[bool]
+	login     cardCompositionPreviewState
+	open      *ui.Signal[bool]
+	menuMount menuPreviewMount
 }
 
 func (p *directionCompositionPreviewState) view(host *desktop.Host, native bool) {
 	if p.native != native {
-		signalField(&p.open).Set(false)
+		p.open = ui.NewSignal(false)
 	}
 	p.sourceRecipePicker.view(host, native, directionPreviewKey, "Direction", "Direction configuration", "", directionPreviewOptions, func() {
 		recipe := p.recipe.Peek()
@@ -67,7 +68,7 @@ func (p *directionCompositionPreviewState) usage(host *desktop.Host) {
 			if host == nil {
 				return
 			}
-			key := directionPreviewKey + "-preview"
+			key := p.menuMount.next(directionPreviewKey + "-preview")
 			props := desktop.PopoverProps{
 				Label: tr("Direction preview"), Placement: mygo.PlacementBottomEnd, Width: 248, Height: 128,
 			}

@@ -19,9 +19,12 @@ import (
 func TestToasterDefaultDoesNotAddCloseButton(t *testing.T) {
 	r := ui.NewTesterWith(func() {
 		theme.Apply()
-		Toast(ui.Toast{ID: "sample", Title: "Saved", Timeout: -1})
+		ui.Current().Post(func() { Toast(ui.Toast{ID: "sample", Title: "Saved", Timeout: -1}) })
 		Toaster()
 	}, 500, 220, ui.TesterOptions{ReduceMotion: true})
+	if !r.HasText("Saved") {
+		t.Fatal("native toast missing")
+	}
 	for _, node := range r.AccessAll() {
 		if node.Role == ui.RoleButton && (node.Name == "Dismiss notification" || node.Name == "Close toast") {
 			t.Fatal("source default unexpectedly included a close button")
@@ -34,7 +37,10 @@ func TestToasterOrdinaryErrorUsesPopoverSurfaceAndNormalText(t *testing.T) {
 	tokens.Popover = style.RGB(245, 235, 215)
 	tokens.PopoverForeground = style.RGB(25, 70, 120)
 	r := ui.NewTesterWith(func() {
-		theme.Scope(tokens).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { Toast(ui.Toast{ID: "error", Title: "Failed", Type: "error", Timeout: -1}); Toaster() })
+		theme.Scope(tokens).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Current().Post(func() { Toast(ui.Toast{ID: "error", Title: "Failed", Type: "error", Timeout: -1}) })
+			Toaster()
+		})
 	}, 500, 220, ui.TesterOptions{ReduceMotion: true})
 	toast, ok := r.AccessByRole(ui.RoleStatus, "Failed")
 	if !ok {

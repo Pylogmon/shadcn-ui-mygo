@@ -186,10 +186,11 @@ func (d *traceReasoningDisclosure) view(row traceRecipeRow, text string, running
 		row.line()
 		return
 	}
-	open := ui.NewSignal(running && text != "")
+	initiallyOpen := running && text != ""
 	if d.overridden {
-		open.Set(d.open)
+		initiallyOpen = d.open
 	}
+	open := ui.NewSignal(initiallyOpen)
 	conversation.TraceCollapsible(open, conversation.TraceCollapsibleProps{
 		Label: row.title, Status: row.status, Trigger: row.content,
 		Content:      func() { ui.Text(text) },

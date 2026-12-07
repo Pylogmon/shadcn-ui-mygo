@@ -84,7 +84,7 @@ func (p *scrollerCompositionPreviewState) view(host *desktop.Host, native bool, 
 		if d == nil {
 			d = &scrollerRecipeDraft{scroll: new(conversation.MessageScrollerState), opening: ui.NewSignal("last-anchor")}
 			if signalField(&p.recipe).Peek() == "opening-position" {
-				d.restoreOpening()
+				d.applyOpening()
 			}
 			p.drafts[p.recipe.Peek()] = d
 		}

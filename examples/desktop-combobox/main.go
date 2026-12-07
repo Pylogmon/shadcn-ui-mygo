@@ -72,7 +72,7 @@ func (a *appState) combo(key string, state *ui.Signal[control.ComboboxState[proj
 		Popup: desktop.PopoverProps{Width: 360, Height: 260, MaxHeight: 360},
 	}, view)
 	if err != nil {
-		a.message.Set(err.Error())
+		ui.Text(err.Error()).Role(ui.RoleAlert)
 	}
 }
 
@@ -120,7 +120,7 @@ func (a *appState) catalogCombobox() {
 		},
 	})
 	if err != nil {
-		a.message.Set(err.Error())
+		ui.Text(err.Error()).Role(ui.RoleAlert)
 	}
 }
 

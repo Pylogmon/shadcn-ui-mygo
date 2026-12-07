@@ -259,18 +259,18 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 	})
 	if host == nil || host.backend == nil {
 		err := errors.New("desktop: opening Menubar requires a parent-bound Host")
-		if open.Peek() {
-			open.Set(false)
-			return root, err
-		}
+		initiallyOpen := open.Peek()
 		ui.Watch(open.Get, func(on, _ bool) {
 			if on {
 				open.Set(false)
-				if p.OnError != nil {
+				if !initiallyOpen && p.OnError != nil {
 					p.OnError(err)
 				}
 			}
 		})
+		if initiallyOpen {
+			return root, err
+		}
 		return root, nil
 	}
 	maxHeight := p.MaxHeight
@@ -402,7 +402,11 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 			if !first && theme.MenuOf().Animated() && !motion.Reduced() {
 				animation := ui.Animation{Duration: popupMotionDuration, Ease: popupMotionEase}
 				appearance := ui.NewAnimated(0, animation)
-				appearance.Set(1)
+				ui.Watch(active.Get, func(selected, _ string) {
+					if selected == id {
+						appearance.Set(1)
+					}
+				})
 				panel.Style(style.Opacity(appearance.Get), style.Scale(func() float32 { return .95 + .05*appearance.Get() }))
 			}
 			first = false

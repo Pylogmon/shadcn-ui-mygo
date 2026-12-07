@@ -57,7 +57,7 @@ type bubbleRecipeDraft struct {
 
 func (p *bubbleCompositionPreviewState) view(host *desktop.Host, native bool, queue *overlay.ToasterState) {
 	if p.native != native && p.drafts["popover"] != nil {
-		signalField(&p.drafts["popover"].popover).Set(false)
+		p.drafts["popover"].popover = ui.NewSignal(false)
 	}
 	p.sourceRecipePicker.view(host, native, bubbleRecipeKey, "Bubble compositions", "Bubble configuration", "", bubbleRecipes, func() {
 		if p.drafts == nil {

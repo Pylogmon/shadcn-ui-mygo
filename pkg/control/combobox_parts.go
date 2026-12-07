@@ -321,7 +321,7 @@ func (b *ComboboxScope[T]) Content(p ComboboxContentProps, children func()) {
 	type presence struct{ open, instant bool }
 	ui.Watch(func() presence {
 		return presence{open(), !b.animated || motion.ReducedIn(b.ctx) || b.ctx.WindowHidden().Get()}
-	}, func(next, previous presence) {
+	}, func(next, _ presence) {
 		if next.open {
 			wasMounted := mounted.Peek()
 			if next.instant {
@@ -337,14 +337,6 @@ func (b *ComboboxScope[T]) Content(p ComboboxContentProps, children func()) {
 				entrance.Start()
 			}
 			mounted.Set(true)
-			if wasMounted && !previous.open && b.panel.Valid() {
-				panel := b.panel
-				b.ctx.Post(func() {
-					if b.panel == panel && open() {
-						b.focusOpening()
-					}
-				})
-			}
 		} else if next.instant {
 			entrance.Stop()
 			opacity.Jump(0)
@@ -433,7 +425,11 @@ func (b *ComboboxScope[T]) buildContent(panel ui.Element, children func()) {
 			ui.Themed(menu.Theme()).Style(s.Width(s.Fill), s.MinHeight(0), s.Background(s.Transparent)).Children(children)
 		}
 	})
-	b.focusOpening()
+	ui.Watch(func() bool { return b.model.Get().Open && !b.blocked() }, func(open, _ bool) {
+		if open && b.panel == panel {
+			b.focusOpening()
+		}
+	})
 	ui.OnCleanup(func() {
 		if b.panel != panel {
 			return

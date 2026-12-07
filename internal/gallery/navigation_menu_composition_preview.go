@@ -52,12 +52,21 @@ func (p *navigationMenuCompositionPreviewState) view(host *desktop.Host, native 
 	if p.drafts == nil {
 		p.drafts = make(map[string]*navigationMenuCompositionDraft)
 	}
+	if p.recipe == nil {
+		p.recipe = ui.NewSignal("demo")
+	}
+	recipe := p.recipe
 	readNative := func() bool {
 		if len(source) > 0 && source[0] != nil {
 			return source[0]()
 		}
 		return native
 	}
+	ui.Watch(func() bool { return recipe.Get() == "controlled" && readNative() }, func(reset, _ bool) {
+		if reset {
+			recipe.Set("demo")
+		}
+	})
 	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Navigation Menu compositions")}, display.CardSlots{
 		Title: tr("Navigation Menu compositions"),
 		Content: func() {
@@ -65,8 +74,6 @@ func (p *navigationMenuCompositionPreviewState) view(host *desktop.Host, native 
 				recipes := navigationMenuCompositionRecipes
 				if !useNative {
 					recipes = append(append([]control.Option(nil), recipes...), control.Option{Value: "controlled", Label: "Controlled navigation panel"})
-				} else if signalField(&p.recipe).Peek() == "controlled" {
-					p.recipe.Set("demo")
 				}
 				p.sourceRecipePicker.content(host, useNative, sourceNavigationMenu, "Navigation Menu configuration",
 					"Navigation Menu language", recipes, func() { p.draw(host, useNative) })

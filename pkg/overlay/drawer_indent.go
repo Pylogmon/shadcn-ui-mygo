@@ -67,23 +67,32 @@ func DrawerProvider(content func()) {
 		drawers: ui.NewSignalFunc[[]drawerIndentEntry](nil, nil).OwnedWrite(),
 		release: ui.NewAnimated(0, ui.Animation{Duration: 450 * time.Millisecond, Ease: motion.EaseOut}),
 		reduced: motion.ReducedSource(),
-		held:    ui.NewSignal(false).OwnedWrite(),
+		held:    ui.NewSignal(false),
 	}
-	ui.Effect(func() {
-		if !scope.held.Get() {
+	type replacement struct {
+		held, open bool
+		progress   float32
+		release    float32
+	}
+	ui.Watch(func() replacement {
+		next := replacement{held: scope.held.Get()}
+		if next.held {
+			next.release = scope.release.Get()
+			for _, entry := range scope.drawers.Get() {
+				next.open = entry.open.Get() || next.open
+				next.progress = max(next.progress, entry.progress.Get())
+			}
+		}
+		return next
+	}, func(next, _ replacement) {
+		if !next.held {
 			return
 		}
-		var open bool
-		var progress float32
-		for _, entry := range scope.drawers.Get() {
-			open = entry.open.Get() || open
-			progress = max(progress, entry.progress.Get())
-		}
 		switch {
-		case progress >= scope.release.Peek():
+		case next.progress >= next.release:
 			scope.held.Set(false)
 			scope.release.Jump(0)
-		case !open:
+		case !next.open:
 			scope.held.Set(false)
 			scope.release.Set(0)
 		}

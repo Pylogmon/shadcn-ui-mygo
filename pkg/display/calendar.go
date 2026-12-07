@@ -605,7 +605,36 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 	}
 	start = boundView(start)
 	month := ui.NewSignal(start)
-	cursor := ui.NewSignal(dayDate(base))
+	relocatedCursor := func(current, start, end time.Time) time.Time {
+		if !current.Before(start) && current.Before(end) && !unselectableDate(current, p) {
+			return current
+		}
+		target := start
+		if !current.Before(end) {
+			target = model.add(end, -1)
+		}
+		last := model.add(target, 1).AddDate(0, 0, -1)
+		year, number, _ := model.parts(target)
+		_, _, currentDay := model.parts(current)
+		_, _, lastDay := model.parts(last)
+		candidate := model.date(year, number, min(max(1, currentDay), lastDay), loc)
+		for day := candidate; day.Before(end); day = day.AddDate(0, 0, 1) {
+			if !unselectableDate(day, p) {
+				return day
+			}
+		}
+		for day := candidate.AddDate(0, 0, -1); !day.Before(start); day = day.AddDate(0, 0, -1) {
+			if !unselectableDate(day, p) {
+				return day
+			}
+		}
+		return candidate
+	}
+	initialCursor, end := dayDate(base), model.add(start, n)
+	if initialCursor.Before(start) || !initialCursor.Before(end) {
+		initialCursor = start
+	}
+	cursor := ui.NewSignal(relocatedCursor(initialCursor, start, end))
 	grids := make(map[time.Time]ui.Element, n)
 	focusCursor := func() {
 		grid := grids[model.start(cursor.Peek())]
@@ -619,44 +648,12 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 			}
 		})
 	}
-	relocateCursor := func(start, end time.Time) {
-		current := cursor.Peek()
-		if !current.Before(start) && current.Before(end) && !unselectableDate(current, p) {
-			return
-		}
-		target := start
-		if !current.Before(end) {
-			target = model.add(end, -1)
-		}
-		last := model.add(target, 1).AddDate(0, 0, -1)
-		year, number, _ := model.parts(target)
-		_, _, currentDay := model.parts(current)
-		_, _, lastDay := model.parts(last)
-		candidate := model.date(year, number, min(max(1, currentDay), lastDay), loc)
-		for day := candidate; day.Before(end); day = day.AddDate(0, 0, 1) {
-			if !unselectableDate(day, p) {
-				cursor.Set(day)
-				return
-			}
-		}
-		for day := candidate.AddDate(0, 0, -1); !day.Before(start); day = day.AddDate(0, 0, -1) {
-			if !unselectableDate(day, p) {
-				cursor.Set(day)
-				return
-			}
-		}
-		cursor.Set(candidate)
-	}
-	if cursor.Peek().Before(start) || !cursor.Peek().Before(model.add(start, n)) {
-		cursor.Set(start)
-	}
-	relocateCursor(start, model.add(start, n))
 	setMonth := func(value time.Time, notify bool) {
 		next := boundView(value)
 		if !sameDate(next, month.Peek()) {
 			focused := grids[model.start(cursor.Peek())].FocusWithin()
 			month.Set(next)
-			relocateCursor(next, model.add(next, n))
+			cursor.Set(relocatedCursor(cursor.Peek(), next, model.add(next, n)))
 			if focused {
 				focusCursor()
 			}
@@ -689,7 +686,7 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 				setMonth(day, false)
 			} else {
 				start := month.Peek()
-				relocateCursor(start, model.add(start, n))
+				cursor.Set(relocatedCursor(cursor.Peek(), start, model.add(start, n)))
 			}
 		}
 	})
@@ -757,8 +754,8 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 		if !ok {
 			return false
 		}
-		relocateCursor(origin, model.add(origin, 1))
-		current := cursor.Peek()
+		current := relocatedCursor(cursor.Peek(), origin, model.add(origin, 1))
+		cursor.Set(current)
 		switch input.key {
 		case ui.KeyEnter, ui.KeySpace:
 			if !ev.Repeat && activationHeld != input.key {

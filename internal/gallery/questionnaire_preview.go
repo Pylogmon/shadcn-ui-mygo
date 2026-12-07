@@ -120,10 +120,12 @@ func (s *State) questionnaireResult(questions []conversation.Question) {
 
 	p := &s.QuestionnairePreview
 	title := display.CardTitle(tr("Your workspace preferences")).Role(ui.RoleHeading).Level(3).Focusable().TabStop(false)
-	if p.focus.Peek() == "result" {
-		title.Focus()
-		p.focus.Set("")
-	}
+	ui.Watch(p.focus.Get, func(target, _ string) {
+		if target == "result" {
+			title.Focus()
+			p.focus.Set("")
+		}
+	})
 	display.CardDescription(tr("Your choices are ready. Change an answer or start again."))
 	for _, question := range questions {
 		ui.Column().Key(question.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(6)).Children(func() {

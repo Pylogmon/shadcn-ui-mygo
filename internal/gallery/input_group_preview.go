@@ -81,7 +81,8 @@ type inputGroupPreviewState struct {
 	previewed, searched                *ui.Signal[bool]
 	results                            *ui.Signal[[]string]
 	popupError                         *ui.Signal[string]
-	targetMenu, fileMenu               desktop.MenuState
+	targetMenu, fileMenu               *desktop.MenuState
+	menuMount                          menuPreviewMount
 	draftHandle                        *ui.TextAreaElement
 	draftSelection                     [2]int
 	restoreDraftSelection              bool
@@ -103,6 +104,7 @@ func (p *inputGroupPreviewState) initialize(native bool) {
 		return
 	}
 	p.ready, p.native = true, native
+	p.targetMenu, p.fileMenu = new(desktop.MenuState), new(desktop.MenuState)
 	p.link, p.site, p.fileName = ui.NewSignal("https://x.com/shadcn"), ui.NewSignal("example.com"), ui.NewSignal("script.js")
 	p.target, p.draft, p.monospace = ui.NewSignal("Documentation"), ui.NewSignal(inputGroupInitialDraft), ui.NewSignal(true)
 	p.query, p.preview = ui.NewSignal(""), ui.NewSignal("")
@@ -199,13 +201,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 	if p.native != native {
 		p.native = native
 		p.targetOpen, p.fileOpen, p.infoOpen = ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
-		p.targetMenu.Reset()
-		p.fileMenu.Reset()
-		if h != nil {
-			h.Close("input-group-target")
-			h.Close("input-group-file")
-			h.Close("input-group-info")
-		}
+		p.targetMenu, p.fileMenu = new(desktop.MenuState), new(desktop.MenuState)
 	}
 	t := theme.TokensOf()
 	display.Card(func() {
@@ -240,7 +236,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 								if native {
 									build = desktop.NativePopover
 								}
-								if err := build(h, "input-group-info", anchor, signalField(&p.infoOpen), desktop.PopoverProps{Label: tr("Site information"), Width: 280, FitContent: true}, func() {
+								if err := build(h, p.menuMount.next("input-group-info"), anchor, signalField(&p.infoOpen), desktop.PopoverProps{Label: tr("Site information"), Width: 280, FitContent: true}, func() {
 									ui.Column().Style(s.Gap(8)).Children(func() {
 										ui.Text(tr("Example address")).Style(s.FontWeight(600))
 										ui.Text(func() string { return "https://" + p.site.Get() })
@@ -271,7 +267,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 					control.Field(control.FieldProps{Label: tr("Search query"), Description: tr("Search the small local example collection.")}, func() ui.Element {
 						return control.InputGroup(control.InputGroupProps{InlineStart: func() { material.Icon(outlined.Search(), material.Props{Size: 16}) }, InlineEnd: func() {
 							items := []overlay.MenuItem{{Key: "Documentation", Label: tr("Documentation")}, {Key: "Blog Posts", Label: tr("Blog Posts")}, {Key: "Changelog", Label: tr("Changelog")}}
-							p.menu(h, native, "input-group-target", "Search target", p.target.Get, outlined.ExpandMore(), items, signalField(&p.targetOpen), &p.targetMenu, func(target string) {
+							p.menu(h, native, p.menuMount.next("input-group-target"), "Search target", p.target.Get, outlined.ExpandMore(), items, signalField(&p.targetOpen), p.targetMenu, func(target string) {
 								p.target.Set(target)
 								p.searched.Set(false)
 								p.results.Set(nil)
@@ -298,7 +294,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 				ui.Column().Style(s.Basis(0), s.Grow(1), s.MinWidth(340), s.Gap(16)).Children(func() {
 					control.Field(control.FieldProps{Label: tr("Draft file name")}, func() ui.Element {
 						return control.InputGroup(control.InputGroupProps{InlineEnd: func() {
-							p.menu(h, native, "input-group-file", "Draft file actions", nil, outlined.MoreHoriz(), []overlay.MenuItem{{Key: "settings", Label: tr("Settings")}, {Key: "copy", Label: tr("Copy file name")}, {Key: "details", Label: tr("Show file details")}}, signalField(&p.fileOpen), &p.fileMenu, func(chosen string) {
+							p.menu(h, native, p.menuMount.next("input-group-file"), "Draft file actions", nil, outlined.MoreHoriz(), []overlay.MenuItem{{Key: "settings", Label: tr("Settings")}, {Key: "copy", Label: tr("Copy file name")}, {Key: "details", Label: tr("Show file details")}}, signalField(&p.fileOpen), p.fileMenu, func(chosen string) {
 								switch chosen {
 								case "settings":
 									p.settingsOpen.Set(!p.settingsOpen.Peek())

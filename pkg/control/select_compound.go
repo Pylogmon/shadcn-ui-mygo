@@ -131,6 +131,7 @@ type SelectScope struct {
 	active  *ui.Signal[SelectSelection]
 	scroll  *ui.ScrollState
 
+	manualOptions                      []Option
 	trigger, value, panel, list, group ui.Element
 	groupDisabled                      func() bool
 	rows                               map[string]selectRow
@@ -300,6 +301,13 @@ func (b *SelectScope) currentOptions() []Option {
 	if b.props.OptionsSource != nil {
 		return b.props.OptionsSource()
 	}
+	return b.registeredOptions()
+}
+
+func (b *SelectScope) registeredOptions() []Option {
+	if b.manualOptions != nil {
+		return b.manualOptions
+	}
 	return b.options.Peek()
 }
 
@@ -431,7 +439,7 @@ func (b *SelectScope) move(delta int, edge bool) {
 func (b *SelectScope) focusOpening() {
 	state := b.model.Peek()
 	active := b.selection(state)
-	if active.Valid && slices.ContainsFunc(b.options.Peek(), func(o Option) bool {
+	if active.Valid && slices.ContainsFunc(b.registeredOptions(), func(o Option) bool {
 		return o.Value == active.Value && b.available(o)
 	}) && b.rows[active.Value].element.Valid() {
 		b.focus(active, true)
@@ -734,7 +742,7 @@ func (b *SelectScope) applyPointer(p SelectHostedPointer) {
 		}
 	}
 	b.stopPointerArrow()
-	for _, o := range b.options.Peek() {
+	for _, o := range b.registeredOptions() {
 		row := b.rows[o.Value]
 		if b.available(o) && row.element.Valid() && selectContains(row.element.Bounds(), p.Point) && selectContains(b.list.Bounds(), p.Point) {
 			if !p.Released {
@@ -938,15 +946,11 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 		}
 		animate := !aligned() && menuAnimated && !reduced()
 		if shown {
-			wasMounted := mounted.Peek()
 			mounted.Set(true)
 			if animate {
 				progress.Set(1)
 			} else {
 				progress.Jump(1)
-			}
-			if wasMounted && b.panel.Valid() {
-				b.prepareFocus(aligned() || b.openDirection != 0 || !b.trigger.FocusWithin())
 			}
 		} else if previous && animate && progress.Peek() > 0 {
 			progress.Set(0)
@@ -964,7 +968,17 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 	panel := func(e ui.Element, aligned bool) {
 		b.buildPanel(e, true, children)
 		e.IgnoreInput(func() bool { return !open() }).AccessHidden(func() bool { return !open() }).Style(s.Width(width), s.MaxHeight(height))
-		b.prepareFocus(aligned || b.openDirection != 0 || !b.trigger.FocusWithin())
+		ui.Watch(open, func(shown, _ bool) {
+			if b.panel != e {
+				return
+			}
+			if !aligned && fitHeight.Peek() > 0 {
+				fitHeight.Set(0)
+			}
+			if shown {
+				b.prepareFocus(aligned || b.openDirection != 0 || !b.trigger.FocusWithin())
+			}
+		})
 		if !aligned {
 			if menuAnimated {
 				e.Style(ui.LiveOpacity(progress), s.Scale(func() float32 { return .95 + .05*progress.Get() }))
@@ -990,7 +1004,6 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 				})
 				return
 			}
-			fitHeight.Set(0)
 			ui.DynamicOn(direction, func(next ui.Direction) {
 				place := selectPlacement(p.Side, p.Align, next, offset)
 				ui.AttachTo(anchor, place, func(e ui.Element) {
@@ -1164,12 +1177,16 @@ func (b *SelectScope) List(p SelectListProps, children func()) ui.Element {
 	var scheduled bool
 	var restore SelectSelection
 	var previousOrder []string
-	restoreFocus := func() {
+	restoreFocus := func(sameOption bool) {
 		pending := restore
 		restore = SelectSelection{}
 		b.reconcilingRows = false
 		if b.model.Peek().Open && b.active.Peek() == pending && b.panel.FocusWithin() {
-			b.restoreOptionFocus(pending, previousOrder)
+			if sameOption {
+				b.focus(pending, true)
+			} else {
+				b.restoreOptionFocus(pending, previousOrder)
+			}
 		}
 	}
 	b.updateRows = func(removed, focused bool) {
@@ -1186,11 +1203,12 @@ func (b *SelectScope) List(p SelectListProps, children func()) ui.Element {
 			// its new element receives focus.
 			b.panel.Focus(ui.FocusOptions{PreventScroll: true})
 		}
-		if !removed && restore.Valid && b.rows[restore.Value].element.Valid() {
-			// A replacement exists in this turn, before any further native
-			// key event can act on the panel.
+		row := b.rows[restore.Value]
+		if !removed && restore.Valid && row.element.Valid() && ui.Untrack(func() bool { return b.available(row.option) }) {
+			// Refocus the same option before the next native key event. A
+			// fallback changes the active option, so choose it after build.
 			b.optionPositions()
-			restoreFocus()
+			restoreFocus(true)
 		}
 		if scheduled {
 			return
@@ -1203,7 +1221,7 @@ func (b *SelectScope) List(p SelectListProps, children func()) ui.Element {
 			}
 			b.optionPositions()
 			if restore.Valid {
-				restoreFocus()
+				restoreFocus(false)
 			}
 			previousOrder = nil
 		})
@@ -1293,7 +1311,7 @@ func (b *SelectScope) Separator() ui.Element {
 }
 
 func (b *SelectScope) Collection(children func(Option, int)) {
-	for i, option := range b.options.Peek() {
+	for i, option := range b.registeredOptions() {
 		if children != nil {
 			children(option, i)
 		} else if option.Separator {
@@ -1375,7 +1393,7 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 	if b.rows[value].element.Valid() {
 		panic("control.SelectScope: duplicate Item " + value)
 	}
-	options := b.options.Peek()
+	options := b.registeredOptions()
 	index := slices.IndexFunc(options, func(o Option) bool { return !o.Separator && o.Value == value })
 	o := Option{Value: value, Label: p.Label, Disabled: p.Disabled}
 	if index >= 0 {
@@ -1387,7 +1405,16 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 	} else if b.props.Options != nil || b.props.OptionsSource != nil {
 		panic("control.SelectScope: Item missing from Options: " + value)
 	} else {
-		b.options.Set(append(slices.Clone(options), o))
+		// Opening focus uses the registered rows immediately. Publish their
+		// labels to the trigger once the view has finished building.
+		if len(b.manualOptions) == len(b.options.Peek()) {
+			b.ctx.Post(func() {
+				if !b.disposed {
+					b.options.Set(slices.Clone(b.manualOptions))
+				}
+			})
+		}
+		b.manualOptions = append(b.manualOptions, o)
 	}
 	tokens := theme.TokensReader()
 	selected := func() bool { return b.isSelected(b.model.Get(), value) }

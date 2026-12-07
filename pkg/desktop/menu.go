@@ -145,18 +145,18 @@ func menu(host *Host, key string, anchor ui.Element, open *ui.Signal[bool], stat
 	})
 	if host == nil || host.backend == nil {
 		err := errors.New("desktop: opening Menu requires a parent-bound Host")
-		if open.Peek() {
-			open.Set(false)
-			return err
-		}
+		initiallyOpen := open.Peek()
 		ui.Watch(open.Get, func(on, _ bool) {
 			if on {
 				open.Set(false)
-				if p.OnError != nil {
+				if !initiallyOpen && p.OnError != nil {
 					p.OnError(err)
 				}
 			}
 		})
+		if initiallyOpen {
+			return err
+		}
 		anchor.HasPopup(menuPopup(p)).Expanded(false)
 		return nil
 	}

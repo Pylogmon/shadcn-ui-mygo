@@ -229,6 +229,9 @@ func TestCalendarMultipleMonthsRespectNavigationBounds(t *testing.T) {
 	if tt.HasText("October 2026") {
 		t.Fatal("first-month navigation escaped range")
 	}
+	if writes := tt.OwnedWrites(); len(writes) != 0 {
+		t.Errorf("calendar wrote signals while initializing its cursor: %v", writes)
+	}
 }
 
 func TestCalendarDropdownCaptionDoesNotSelectDates(t *testing.T) {

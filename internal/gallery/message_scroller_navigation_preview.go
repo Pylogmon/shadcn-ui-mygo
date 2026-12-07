@@ -56,7 +56,11 @@ func scrollerReadingTranscript(rows []scrollerSourceRow) scrollerTranscript {
 
 func (d *scrollerRecipeDraft) restoreOpening() {
 	d.resetScroll()
-	if signalField(&d.opening).Get() == "last-anchor" {
+	d.applyOpening()
+}
+
+func (d *scrollerRecipeDraft) applyOpening() {
+	if signalField(&d.opening).Peek() == "last-anchor" {
 		margin := float32(64)
 		d.scroll.ScrollToMessage("open-3", conversation.MessageScrollerScrollOptions{
 			Align: conversation.MessageScrollerAlignStart, ScrollMargin: &margin,

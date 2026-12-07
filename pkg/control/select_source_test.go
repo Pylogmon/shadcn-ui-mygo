@@ -885,6 +885,7 @@ func TestSelectKeepsFocusWhenTheActiveOptionChangesGroups(t *testing.T) {
 		t.Run(fmt.Sprintf("manual=%t", manual), func(t *testing.T) {
 			state := testSignalValue(SelectState{})
 			regrouped := ui.NewSignal(false)
+			newGroupDisabled := ui.NewSignal(false)
 			requests := 0
 			r := tester(func() {
 				root := SelectRootProps{OnValueChange: func(SelectSelection, *SelectChange) { requests++ }}
@@ -896,7 +897,7 @@ func TestSelectKeepsFocusWhenTheActiveOptionChangesGroups(t *testing.T) {
 							s.List(SelectListProps{}, func() {
 								s.Item("Apple", SelectItemProps{}, nil)
 								banana := func() { s.Item("Banana", SelectItemProps{}, nil) }
-								ui.Show(regrouped, func() { s.Group("Tropical fruit", banana) },
+								ui.Show(regrouped, func() { s.GroupFrom("Tropical fruit", newGroupDisabled.Get, banana) },
 									func() { s.Group("Fruit basket", banana) })
 							})
 						})
@@ -934,6 +935,22 @@ func TestSelectKeepsFocusWhenTheActiveOptionChangesGroups(t *testing.T) {
 			r.Key(0, ui.KeyTab)
 			if state.Get().Open || !r.Focused("Next control") || requests != 1 {
 				t.Fatalf("regrouping overrode an intentional focus move: state=%+v requests=%d", state.Get(), requests)
+			}
+			if manual {
+				r.Key(ui.Shift, ui.KeyTab)
+				r.Key(0, ui.KeyDown)
+				if !selectSourceOption(t, r, "Banana").Focused {
+					t.Fatal("reopening did not focus the selected option")
+				}
+				newGroupDisabled.Set(true)
+				regrouped.Set(true)
+				r.Frame()
+				if !selectSourceOption(t, r, "Apple").Focused {
+					t.Fatal("regrouping into a disabled group did not focus the available option")
+				}
+			}
+			if writes := r.OwnedWrites(); len(writes) != 0 {
+				t.Errorf("regrouping wrote signals while building the options: %v", writes)
 			}
 		})
 	}

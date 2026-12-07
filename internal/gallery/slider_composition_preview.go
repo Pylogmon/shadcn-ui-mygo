@@ -79,19 +79,16 @@ func (p *sliderCompositionPreviewState) choose(h *desktop.Host, native bool, key
 	if native {
 		control.NativeSelect(value, props)
 	} else if _, err := previewSelect(h, key, value, props); err != nil {
-		p.popupError.Set(err.Error())
+		popupError := p.popupError
+		ui.Current().Post(func() { popupError.Set(err.Error()) })
 	}
 }
 
 func (p *sliderCompositionPreviewState) view(h *desktop.Host, native bool) {
 	p.initialize(native)
 	if p.native != native {
-		if h != nil {
-			h.Close("source-slider-config")
-			h.Close("source-slider-language")
-		}
 		p.native = native
-		p.popupError.Set("")
+		p.popupError = ui.NewSignal("")
 	}
 	display.CardWith(display.CardProps{Size: display.CardSmall, Label: tr("Slider compositions")}, display.CardSlots{
 		Title: tr("Slider compositions"), Description: tr("Source single, range and multiple native thumbs, vertical pairs and controlled temperature values."),

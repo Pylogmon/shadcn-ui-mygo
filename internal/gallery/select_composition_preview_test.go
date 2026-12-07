@@ -300,4 +300,7 @@ func TestSelectCompositionsSourceWorkflow(t *testing.T) {
 	if p.draft().choice("main").Peek().Value.Value != "apple" || p.draft().changes != 1 || access(ui.RoleComboBox, "Source fruit").Value != "Apple" {
 		t.Fatal("selector style/recipe changes crossed independent source drafts")
 	}
+	if writes := r.OwnedWrites(); len(writes) != 0 {
+		t.Errorf("select wrote signals while building the view: %v", writes)
+	}
 }

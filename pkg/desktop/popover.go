@@ -263,14 +263,6 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 	if err := ui.Untrack(validate); err != nil {
 		return err
 	}
-	if previous != nil {
-		delete(h.entries, key)
-		if previous.props.onAnchorRemoved != nil {
-			previous.props.onAnchorRemoved()
-		}
-		previous.closeCompletion = nil
-		h.discardEntry(previous)
-	}
 	e := &entry{
 		open: open, props: p, content: content, tokens: tokens, menu: menu,
 		reduced: ui.Untrack(reducedMotion), anchor: anchor, parent: weak.Make(c), direction: direction,
@@ -360,6 +352,15 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 		}
 	}
 	ui.Watch(open.Get, func(on, _ bool) {
+		if previous != nil {
+			old := previous
+			previous = nil
+			if old.props.onAnchorRemoved != nil {
+				old.props.onAnchorRemoved()
+			}
+			old.closeCompletion = nil
+			h.discardEntry(old)
+		}
 		if h.entries[key] != e {
 			return
 		}

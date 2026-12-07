@@ -103,6 +103,9 @@ func TestDrawerIndentTracksAnyDrawerAndAbruptRemoval(t *testing.T) {
 	if page() != initial || r.Image().RGBAAt(26, 150) != pageColor || r.FrameRequested() {
 		t.Fatal("the page and background should restore and become idle")
 	}
+	if writes := r.OwnedWrites(); len(writes) != 0 {
+		t.Errorf("replacing the drawer wrote signals in a read-only scope: %v", writes)
+	}
 }
 
 func TestDrawerIndentScopesAreIndependent(t *testing.T) {

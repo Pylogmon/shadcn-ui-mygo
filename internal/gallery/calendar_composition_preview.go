@@ -121,12 +121,9 @@ func (p *calendarCompositionPreviewState) draft() *calendarRecipeDraft {
 }
 
 func (p *calendarCompositionPreviewState) view(host *desktop.Host, native bool) {
-	if p.native != native && host != nil {
+	if p.native != native {
 		for _, draft := range p.drafts {
-			if signalField(&draft.open).Get() {
-				host.Close(draft.popupKey)
-				signalField(&draft.open).Set(false)
-			}
+			draft.open = ui.NewSignal(false)
 		}
 	}
 	p.sourceRecipePicker.view(host, native, "source-calendar", "Calendar compositions", "Calendar configuration", "Calendar language", calendarCompositionRecipes,

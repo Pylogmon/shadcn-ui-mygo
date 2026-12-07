@@ -198,4 +198,7 @@ func TestSelectCompositionManualDialogAndSystemBoundary(t *testing.T) {
 	if s.native.Peek() != "apple" {
 		t.Fatalf("OS binding %q", s.native)
 	}
+	if writes := r.OwnedWrites(); len(writes) != 0 {
+		t.Errorf("building the select options wrote signals: %v", writes)
+	}
 }

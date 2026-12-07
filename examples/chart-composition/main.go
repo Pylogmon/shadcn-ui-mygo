@@ -162,10 +162,11 @@ func (s *appState) composition() {
 						}
 					})
 					selected := s.selected.Peek()
-					current := ui.NewSignal(-1)
+					index := -1
 					if selected >= lo && selected <= hi {
-						current.Set(selected - lo)
+						index = selected - lo
 					}
+					current := ui.NewSignal(index)
 					describe := func(i int) string {
 						return fmt.Sprintf("%s: $%.0fk revenue", labels[i], s.revenue[lo+i].Get())
 					}
