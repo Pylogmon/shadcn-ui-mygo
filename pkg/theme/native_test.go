@@ -30,7 +30,9 @@ func TestNativeScopePreservesPlatformThemeAndRestoresParent(t *testing.T) {
 			parent = c.Theme()
 		})
 	}, 260, 120)
-	if captured != native {
+	expected := native
+	expected.Focus = s.Transparent
+	if captured != expected {
 		t.Fatalf("native properties were reconstructed: got %+v want %+v", captured, native)
 	}
 	if parent != &native {
@@ -46,7 +48,8 @@ func TestNativeScopePreservesPlatformThemeAndRestoresParent(t *testing.T) {
 	next.Accent = s.RGB(200, 100, 30)
 	settings.Set(&next)
 	r.Frame()
-	if tokens.Primary != next.Accent || captured != next {
+	expected.Accent = next.Accent
+	if tokens.Primary != next.Accent || captured != expected {
 		t.Fatal("platform theme changes did not reach new scope")
 	}
 }

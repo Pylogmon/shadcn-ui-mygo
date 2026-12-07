@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // ComboboxView reads application state for each window's retained combobox.
@@ -182,55 +181,48 @@ func hostedCombobox[T any](host *Host, key string, state *ui.Signal[control.Comb
 			}
 		}
 		setupErr = host.Popover(key, anchor, open, popup, func() {
-			read := func() {
-				childReader := ui.NewMemoFunc(view, nil)
-				childConfig := func() control.ComboboxRootProps[T] {
-					child := childReader.Get()
-					change := child.OnChange
-					child.OnChange = func() {
-						if change != nil {
-							change()
-						}
-						c.Post(func() { anchor.SetChanged() })
+			childReader := ui.NewMemoFunc(view, nil)
+			childConfig := func() control.ComboboxRootProps[T] {
+				child := childReader.Get()
+				change := child.OnChange
+				child.OnChange = func() {
+					if change != nil {
+						change()
 					}
-					child.OnOpenChangeComplete = nil
-					return child
+					c.Post(func() { anchor.SetChanged() })
 				}
-				control.ComboboxRootFrom(state, childConfig, func(b *control.ComboboxScope[T]) {
-					b.HostedContent(control.ComboboxHostedContentProps{Label: p.Label, Native: native, MaxHeight: float32(popup.MaxHeight),
-						OpenKey: openKey, OnTab: func(backward bool) {
-							if p.OnTab == nil {
-								return
-							}
-							tab = 1
-							if backward {
-								tab = -1
-							}
-							if e := host.entries[key]; e != nil {
-								e.props.NoFocusRestore = true
-							}
-						},
-					}, func() {
-						search := control.ComboboxInputProps{Label: p.Label + " search", Placeholder: p.SearchPlaceholder,
-							Size: p.Size, Invalid: p.Invalid, HideTrigger: true, ShowClear: p.ShowClear}
-						var input control.ComboboxInputParts
-						if slots.Popup != nil {
-							input = slots.Popup(b, search)
-						} else {
-							input = b.Input(search)
-							buildHostedComboboxOptions(b, childReader.Get, p)
+				child.OnOpenChangeComplete = nil
+				return child
+			}
+			control.ComboboxRootFrom(state, childConfig, func(b *control.ComboboxScope[T]) {
+				b.HostedContent(control.ComboboxHostedContentProps{Label: p.Label, Native: native, MaxHeight: float32(popup.MaxHeight),
+					OpenKey: openKey, OnTab: func(backward bool) {
+						if p.OnTab == nil {
+							return
 						}
-						if p.SearchHandle != nil {
-							input.Editor.Ref(p.SearchHandle)
+						tab = 1
+						if backward {
+							tab = -1
 						}
-					})
+						if e := host.entries[key]; e != nil {
+							e.props.NoFocusRestore = true
+						}
+					},
+				}, func() {
+					search := control.ComboboxInputProps{Label: p.Label + " search", Placeholder: p.SearchPlaceholder,
+						Size: p.Size, Invalid: p.Invalid, HideTrigger: true, ShowClear: p.ShowClear}
+					var input control.ComboboxInputParts
+					if slots.Popup != nil {
+						input = slots.Popup(b, search)
+					} else {
+						input = b.Input(search)
+						buildHostedComboboxOptions(b, childReader.Get, p)
+					}
+					if p.SearchHandle != nil {
+						input.Editor.Ref(p.SearchHandle)
+					}
 				})
-			}
-			if native {
-				theme.NativeScope().Style(style.Background(style.Transparent)).Children(read)
-			} else {
-				read()
-			}
+			})
 		})
 		if setupErr != nil {
 			return

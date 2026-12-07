@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 // DatePickerProps configures the paired independent-window date pickers.
@@ -215,82 +214,75 @@ func datePicker(host *Host, key string, date *ui.Signal[time.Time], dates *ui.Si
 	}
 	content := func() {
 		session := opening
-		build := func() {
-			draft := datePickerDraft{
-				day: ui.NewSignal(time.Time{}), span: ui.NewSignal(display.DateRange{}),
-				month: ui.NewSignal(time.Time{}), endpointTimes: ui.NewSignal(display.DateRange{}),
+		draft := datePickerDraft{
+			day: ui.NewSignal(time.Time{}), span: ui.NewSignal(display.DateRange{}),
+			month: ui.NewSignal(time.Time{}), endpointTimes: ui.NewSignal(display.DateRange{}),
+		}
+		initialized := false
+		followDate := func(value time.Time) {
+			if initialized && !value.IsZero() && calendar.Get().Month == nil {
+				draft.month.Set(value)
 			}
-			initialized := false
-			followDate := func(value time.Time) {
-				if initialized && !value.IsZero() && calendar.Get().Month == nil {
-					draft.month.Set(value)
-				}
-				initialized = true
-			}
-			if date != nil {
-				ui.Watch(date.Get, func(value, _ time.Time) {
-					draft.previousDay = value
-					draft.day.Set(value)
-					followDate(value)
-				})
-			} else {
-				ui.Watch(dates.Get, func(value, _ display.DateRange) {
-					draft.previousSpan = value
-					draft.span.Set(value)
-					draft.endpointTimes.Set(value)
-					followDate(value.From)
-				})
-			}
-			commit := func() {
-				single, r := draft.day.Peek(), draft.span.Peek()
-				c.Post(func() {
-					if opening != session || !open.Peek() || !anchor.Valid() || disabled() {
-						return
-					}
-					config := calendar.Get()
-					rangeProps := p
-					rangeProps.Calendar = *config
-					if date != nil && !pickerValidDate(single, *config, config.Location) ||
-						dates != nil && !pickerRangePublishable(r, rangeProps, config.Location) {
-						return
-					}
-					committed = true
-					if !p.KeepOpenOnSelect || confirm {
-						open.Set(false)
-						restoreFocus()
-					}
-					changed := false
-					if date != nil && !pickerEqual(date.Peek(), single) {
-						date.Set(single)
-						changed = true
-						if p.OnChange != nil {
-							p.OnChange(single)
-						}
-					} else if dates != nil && !pickerRangeEqual(dates.Peek(), r) {
-						dates.Set(r)
-						changed = true
-						if p.OnRangeChange != nil {
-							p.OnRangeChange(r)
-						}
-					}
-					if changed {
-						anchor.SetChanged()
-					}
-				})
-			}
-			datePickerContent(&draft, p, calendar.Get, dates != nil, native, commit, func() {
-				c.Post(func() {
-					if session == opening && open.Peek() {
-						cancel()
-					}
-				})
+			initialized = true
+		}
+		if date != nil {
+			ui.Watch(date.Get, func(value, _ time.Time) {
+				draft.previousDay = value
+				draft.day.Set(value)
+				followDate(value)
+			})
+		} else {
+			ui.Watch(dates.Get, func(value, _ display.DateRange) {
+				draft.previousSpan = value
+				draft.span.Set(value)
+				draft.endpointTimes.Set(value)
+				followDate(value.From)
 			})
 		}
-		if native {
-			theme.NativeScope().Style(style.Background(style.Transparent)).Children(build)
-		} else {
-			build()
+		commit := func() {
+			single, r := draft.day.Peek(), draft.span.Peek()
+			c.Post(func() {
+				if opening != session || !open.Peek() || !anchor.Valid() || disabled() {
+					return
+				}
+				config := calendar.Get()
+				rangeProps := p
+				rangeProps.Calendar = *config
+				if date != nil && !pickerValidDate(single, *config, config.Location) ||
+					dates != nil && !pickerRangePublishable(r, rangeProps, config.Location) {
+					return
+				}
+				committed = true
+				if !p.KeepOpenOnSelect || confirm {
+					open.Set(false)
+					restoreFocus()
+				}
+				changed := false
+				if date != nil && !pickerEqual(date.Peek(), single) {
+					date.Set(single)
+					changed = true
+					if p.OnChange != nil {
+						p.OnChange(single)
+					}
+				} else if dates != nil && !pickerRangeEqual(dates.Peek(), r) {
+					dates.Set(r)
+					changed = true
+					if p.OnRangeChange != nil {
+						p.OnRangeChange(r)
+					}
+				}
+				if changed {
+					anchor.SetChanged()
+				}
+			})
 		}
+		datePickerContent(&draft, p, calendar.Get, dates != nil, native, commit, func() {
+			c.Post(func() {
+				if session == opening && open.Peek() {
+					cancel()
+				}
+			})
+		})
 	}
 	if native {
 		return anchor, NativePopover(host, key, anchor, open, popup, content)

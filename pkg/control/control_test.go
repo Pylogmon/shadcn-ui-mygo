@@ -26,6 +26,41 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 	tt.Frame()
 }
 
+func TestFocusRingPreferenceOnlyChangesComponentPainting(t *testing.T) {
+	settings := ui.NewSignal(theme.Controller{})
+	tt := ui.NewTesterWith(func() {
+		theme.BindController(settings)
+		ui.Column().Style(style.Padding(16), style.Gap(16)).Children(func() {
+			ui.Button("MyGo button")
+			Button("Component button", ButtonProps{Variant: Outline})
+		})
+	}, 220, 140, ui.TesterOptions{ReduceMotion: true, Preferences: ui.Preferences{HighContrast: true}})
+	unfocused := tt.Image()
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("MyGo button") || !slices.Equal(tt.Image().Pix, unfocused.Pix) {
+		t.Fatal("MyGo button should take keyboard focus without painting a focus ring")
+	}
+	tt.Key(0, ui.KeyTab)
+	focused := tt.Image()
+	if !tt.Focused("Component button") || slices.Equal(focused.Pix, unfocused.Pix) {
+		t.Fatal("component focus ring did not paint")
+	}
+	settings.Set(theme.Controller{DisableFocusRings: true})
+	tt.Frame()
+	if !tt.Focused("Component button") || !slices.Equal(tt.Image().Pix, unfocused.Pix) {
+		t.Fatal("disabling component focus rings should preserve focus and remove the ring")
+	}
+	tt.Key(ui.Shift, ui.KeyTab)
+	if !tt.Focused("MyGo button") || !slices.Equal(tt.Image().Pix, unfocused.Pix) {
+		t.Fatal("MyGo ring should stay hidden when component rings are disabled")
+	}
+	settings.Set(theme.Controller{})
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Component button") || !slices.Equal(tt.Image().Pix, focused.Pix) {
+		t.Fatal("enabling component focus rings should restore the original ring")
+	}
+}
+
 func TestCheckboxSwitchAndDisabled(t *testing.T) {
 	var (
 		checked  *ui.Signal[bool] = ui.NewSignal(false)

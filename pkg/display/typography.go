@@ -206,10 +206,12 @@ func TypographyCodeWith(text string, p TypographyProps) ui.Element {
 func TypographyLink(text, url string) ui.Element {
 	t := theme.TokensOf()
 	color := theme.ReadableForeground(t.Primary)
-	link := ui.Link(text, url).Style(mygostyle.FontWeight(500), mygostyle.TextColor(color), mygostyle.Underline(true), mygostyle.UnderlineOffset(4))
 	tokens := theme.TokensReader()
-	ui.Watch(func() mygostyle.Color { return tokens().FocusRingColor() }, func(color, _ mygostyle.Color) { link.FocusRingColor(color) })
-	return link
+	return ui.Link(text, url).FocusRing(false).
+		Style(mygostyle.FontWeight(500), mygostyle.TextColor(color), mygostyle.Underline(true), mygostyle.UnderlineOffset(4),
+			mygostyle.Dynamic(func() mygostyle.Attr {
+				return mygostyle.FocusVisible(mygostyle.Shadow(mygostyle.BoxShadow{Spread: 3, Color: tokens().FocusRingColor().Alpha(.5)}))
+			}))
 }
 
 type TypographyListItem struct {

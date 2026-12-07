@@ -40,23 +40,59 @@ func FromNative(n *ui.Theme) *Tokens {
 	}
 }
 
-// NativeScope keeps every native Theme property intact, including font,
-// tooltip delay and focus geometry, while supplying semantic aliases for
-// Go-rendered rich content. It does not change the context outside Children.
+// NativeScope uses platform colors and metrics and hides MyGo's focus rings.
+// Semantic tokens let components paint their own rings inside the scope.
 func NativeScope() ui.Element {
+	native := ui.Current().Theme()
+	tokens := TokensReader()
+	return nativeScopeFrom(func() *ui.Theme { return native }, func() bool { return tokens().DisableFocusRings })
+}
+
+// NativeScopeFrom follows the window's platform theme and the supplied
+// component focus-ring preference. Call it at the root of a platform window.
+func NativeScopeFrom(disableFocusRings func() bool) ui.Element {
+	return nativeScopeFrom(ui.Current().Theme, disableFocusRings)
+}
+
+func nativeScopeFrom(readNative func() *ui.Theme, disableFocusRings func() bool) ui.Element {
 	c := ui.Current()
-	native := c.Theme()
-	if native == nil {
-		native = ui.LightTheme()
+	type appearance struct {
+		native ui.Theme
+		menu   MenuSnapshot
 	}
-	copy := *native
-	remember(&copy, FromNative(native))
-	key := weak.Make(&copy)
-	value, _ := metadata.Load(key)
-	m := value.(themeMetadata)
-	m.menu.textScale = TextScale()
-	metadata.Store(key, m)
-	return ui.Themed(&copy)
+	current := ui.NewMemo(func() appearance {
+		base := readNative()
+		if base == nil {
+			base = ui.LightTheme()
+		}
+		native := *base
+		tokens := FromNative(base)
+		if value, ok := metadata.Load(weak.Make(base)); ok && base.Focus == s.Transparent {
+			semantic := value.(themeMetadata).tokens
+			tokens.Ring, tokens.SidebarRing = semantic.Ring, semantic.SidebarRing
+		}
+		native.Focus = s.Transparent
+		tokens.DisableFocusRings = disableFocusRings()
+		menu := MenuSnapshot{
+			Color: MenuDefault, Accent: MenuSubtle, Tokens: *tokens, scopeTokens: *tokens,
+			Fonts: (FontRoles{Body: native.Font}).Normalized(), textScale: textScale(c),
+		}
+		return appearance{native, menu}
+	})
+	readTokens := func() *Tokens {
+		tokens := current.Get().menu.Tokens
+		return &tokens
+	}
+	readMenus := func() MenuSnapshot { return current.Get().menu }
+	return ui.Themed(func() *ui.Theme {
+		next := current.Get()
+		remember(&next.native, &next.menu.Tokens)
+		metadata.Store(weak.Make(&next.native), themeMetadata{
+			tokens: next.menu.Tokens, menu: next.menu, fonts: next.menu.Fonts,
+			readTokens: readTokens, readMenus: readMenus,
+		})
+		return &next.native
+	})
 }
 
 // NativeAppearanceScope overrides runtime widget defaults inside a transparent
@@ -77,6 +113,7 @@ func NativeAppearanceScope(configure func(*ui.Theme)) ui.Element {
 		native := *base
 		native.Font = fonts().Body
 		configure(&native)
+		native.Focus = s.Transparent
 		return native
 	}, nil)
 	readFonts := func() FontRoles {

@@ -20,7 +20,7 @@ func TestDisableFocusRingsFollowsThemeIntoMenusAndScopes(t *testing.T) {
 		if disabled {
 			want = style.Transparent
 		}
-		if native.Focus != want || root.Ring != root.Foreground || root.DisableFocusRings != disabled {
+		if native.Focus != style.Transparent || root.FocusRingColor() != want || root.Ring != root.Foreground || root.DisableFocusRings != disabled {
 			t.Fatalf("native theme lost its focus policy or palette, disabled=%t", disabled)
 		}
 
@@ -28,7 +28,7 @@ func TestDisableFocusRingsFollowsThemeIntoMenusAndScopes(t *testing.T) {
 			{Color: MenuInverted, InvertedTokens: Dark()},
 		})
 		if !menu.Tokens.Dark || menu.Tokens.DisableFocusRings != disabled ||
-			menu.ForNativeWindow().Theme().Focus != menu.Tokens.FocusRingColor() {
+			menu.ForNativeWindow().Theme().Focus != style.Transparent {
 			t.Fatalf("inverted menu lost the focus policy, disabled=%t", disabled)
 		}
 

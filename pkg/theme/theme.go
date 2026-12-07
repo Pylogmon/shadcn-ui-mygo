@@ -10,6 +10,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/atomicfile"
 )
@@ -28,13 +29,14 @@ type themeMetadata struct {
 
 var metadata sync.Map // map[weak.Pointer[ui.Theme]]themeMetadata
 
+// Theme maps the semantic palette to MyGo and hides its default focus rings.
 func (t *Tokens) Theme() *ui.Theme {
 	n := &ui.Theme{
 		Dark: t.Dark, Background: t.Background, Surface: t.Secondary, SurfaceHover: t.Accent,
 		SurfacePressed: Mix(t.Accent, t.Foreground, .08), Border: t.Border, Text: t.Foreground, TextMuted: t.MutedForeground,
 		Accent: t.Primary, AccentHover: Mix(t.Primary, t.Background, .1), AccentPressed: Mix(t.Primary, t.Background, .2), AccentText: t.PrimaryForeground,
 		InactiveAccent: t.Primary, Danger: t.Destructive, Warning: OKLCH(.769, .188, 70.08), Success: OKLCH(.627, .194, 149.214),
-		Selection: t.Primary.Alpha(.25), Focus: t.FocusRingColor(), FocusRingWidth: 2, FocusRingOffset: 2,
+		Selection: t.Primary.Alpha(.25), Focus: style.Transparent, FocusRingWidth: 2, FocusRingOffset: 2,
 		Inverse: t.Foreground, InverseText: t.Background, Scrollbar: t.MutedForeground.Alpha(.5), ScrollbarWidth: 6,
 		Radius: t.Radius, Spacing: t.Spacing, FontSize: t.FontSize,
 	}
@@ -205,7 +207,7 @@ type Controller struct {
 	Radius         float32  `json:"radius,omitempty"`
 	RadiusOverride *float32 `json:"radiusOverride,omitempty"`
 	ReduceMotion   bool     `json:"reduceMotion,omitempty"`
-	// DisableFocusRings hides focus outlines across the theme and its menus.
+	// DisableFocusRings hides component focus rings across the theme and its menus.
 	DisableFocusRings bool `json:"disableFocusRings,omitempty"`
 	// Fonts nil inherits the caller's native roles. Non-nil is an explicit
 	// copied configuration; mutations at the same pointer refresh the theme.
@@ -250,6 +252,22 @@ func BindController(settings *ui.Signal[Controller]) {
 
 func bindController(read func() Controller) {
 	c := ui.Current()
+	type appearance struct {
+		tokens Tokens
+		menus  MenuSnapshot
+	}
+	current := ui.NewSignal(appearance{}).OwnedWrite()
+	updateAppearance := func(native *ui.Theme) {
+		if value, ok := metadata.Load(weak.Make(native)); ok {
+			m := value.(themeMetadata)
+			current.Set(appearance{m.tokens, m.menu})
+		}
+	}
+	readTokens := func() *Tokens {
+		t := current.Get().tokens
+		return &t
+	}
+	readMenus := func() MenuSnapshot { return current.Get().menus }
 	fonts := FontsOf()
 	readFonts := func() FontRoles {
 		if roles := read().Fonts; roles != nil {
@@ -277,14 +295,17 @@ func bindController(read func() Controller) {
 			key := weak.Make(native)
 			value, _ := metadata.Load(key)
 			m := value.(themeMetadata)
+			m.readTokens, m.readMenus = readTokens, readMenus
 			m.readFonts = readFonts
 			metadata.Store(key, m)
 		}
 		c.SetThemes(light, dark)
+		updateAppearance(c.Theme())
 		if next.controller.ReduceMotion {
 			c.DisableAnimations()
 		}
 	})
+	ui.Watch(c.Theme, func(native, _ *ui.Theme) { updateAppearance(native) })
 }
 
 func (s Controller) nativeTheme(systemDark bool, fonts FontRoles, p ui.Preferences) *ui.Theme {

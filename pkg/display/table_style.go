@@ -80,6 +80,11 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 		if menus != nil {
 			return theme.ThemeWithMenusFrom(tokens, menus)
 		}
+		if nativeParent.Focus != mygostyle.Transparent {
+			native := *nativeParent
+			native.Focus = mygostyle.Transparent
+			return &native
+		}
 		return nativeParent
 	})
 	livePalette := theme.TokensSource() != nil
@@ -89,7 +94,7 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 		native.SurfaceHover = t.Muted.Alpha(.5)
 		native.Accent, native.InactiveAccent, native.AccentText = t.Muted, t.Muted, t.Foreground
 		if livePalette {
-			native.Text, native.TextMuted, native.Border, native.Focus = t.Foreground, t.MutedForeground, t.Border, t.FocusRingColor()
+			native.Text, native.TextMuted, native.Border = t.Foreground, t.MutedForeground, t.Border
 		}
 		if !current.headerUppercase {
 			native.TextMuted = t.Foreground
@@ -119,7 +124,9 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 			}), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(font), mygostyle.LineHeight(line)).
 				Children(func() { content(body, row, column) })
 		}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(font), mygostyle.LineHeight(line))
+		styleTableFocus(vt.Rows.Element, tokens)
 		vt.HeaderCell(func(cell ui.Element, column int) {
+			styleTableFocus(cell, tokens)
 			cell.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 				current := look()
 				attrs := mygostyle.Of(mygostyle.Padding(0, current.padding), mygostyle.FontSize(font()), mygostyle.LineHeight(current.line))
@@ -164,6 +171,14 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 		}
 	})
 	return table
+}
+
+func styleTableFocus(target ui.Element, tokens func() *theme.Tokens) {
+	target.FocusRing(false).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
+		if target.FocusVisible() {
+			p.Border(bounds, tokens().FocusRingColor(), 2, 0)
+		}
+	})
 }
 
 func (s tableStyle) virtualHeight(count int, state *TableViewState) float32 {

@@ -536,6 +536,7 @@ func TestPairedPopoverStylesAndIndependentSystemAppearance(t *testing.T) {
 	themedOpen, nativeOpen := ui.NewSignal(true), ui.NewSignal(true)
 	parentTokens := theme.Preset("violet", true)
 	var themedTokens, nativeTokens theme.Tokens
+	var paintedNativeTheme ui.Theme
 	ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(parentTokens.Theme())
@@ -554,7 +555,9 @@ func TestPairedPopoverStylesAndIndependentSystemAppearance(t *testing.T) {
 				context := ui.Current()
 				nativeTokens = *theme.TokensOf()
 				ui.Watch(func() bool { return context.Theme().Dark }, func(bool, bool) { nativeTokens = *theme.TokensOf() })
-				ui.MenuButton("System content", func(m *ui.Menu) { m.Item("System item") })
+				ui.MenuButton("System content", func(m *ui.Menu) { m.Item("System item") }).Draw(func(p *ui.Painter, _ ui.Rect) {
+					paintedNativeTheme = *p.Theme()
+				})
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -574,6 +577,9 @@ func TestPairedPopoverStylesAndIndependentSystemAppearance(t *testing.T) {
 	if nativeTokens.Dark || nativeTokens.Primary == parentTokens.Primary {
 		t.Fatal("native popover inherited parent shadcn appearance")
 	}
+	if paintedNativeTheme.Focus != style.Transparent {
+		t.Fatal("native popover enabled MyGo focus rings")
+	}
 	if err := themed.Click("Themed content"); err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +590,7 @@ func TestPairedPopoverStylesAndIndependentSystemAppearance(t *testing.T) {
 		t.Fatal("child windows did not install their expected menu presentations")
 	}
 	native.SetDark(true)
-	if !nativeTokens.Dark {
+	if !nativeTokens.Dark || !paintedNativeTheme.Dark || paintedNativeTheme.Focus != style.Transparent {
 		t.Fatal("native popover did not follow its own system appearance")
 	}
 	themed.SetDark(false)

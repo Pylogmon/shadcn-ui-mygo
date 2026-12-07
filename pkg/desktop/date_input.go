@@ -5,11 +5,9 @@ import (
 	"math"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
 type DatePickerInputProps struct {
@@ -67,9 +65,7 @@ func hostedDatePickerInput(host *Host, key string, date *ui.Signal[time.Time], s
 		popup.anchorOffset.X = request.AlignOffset
 		popup.ManualTrigger, popup.FitContent = true, true
 		if native {
-			setupErr = NativePopover(host, key, anchor, request.Open, popup, func() {
-				theme.NativeScope().Style(s.Background(s.Transparent)).Children(request.Content)
-			})
+			setupErr = NativePopover(host, key, anchor, request.Open, popup, request.Content)
 		} else {
 			setupErr = Popover(host, key, anchor, request.Open, popup, request.Content)
 		}

@@ -770,7 +770,16 @@ func (h *Host) surfaceView(e *entry, generation uint64) {
 	// surface: a stationary backing would defeat its opacity/scale and cover
 	// NSPopover's material while its arrow still showed the system material.
 	c.Root().Style(s.Background(s.Transparent))
-	root := ui.Column().Direction(e.direction)
+	var root ui.Element
+	if e.props.SystemStyle {
+		root = theme.NativeScopeFrom(func() bool {
+			e.appearanceRevision.Get()
+			return e.tokens.DisableFocusRings
+		})
+	} else {
+		root = ui.Column()
+	}
+	root.Direction(e.direction)
 	ui.Watch(func() ui.Direction { e.appearanceRevision.Get(); return e.direction }, func(direction, _ ui.Direction) { root.Direction(direction) })
 	root.Style(s.Dynamic(func() s.Attr {
 		e.appearanceRevision.Get()

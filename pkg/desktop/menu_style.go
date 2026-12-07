@@ -124,25 +124,10 @@ func resolveMenuLayout(p MenuContentProps) menuLayout {
 func menuLayoutSource(p MenuContentProps) func() menuLayout {
 	c := ui.Current()
 	tokens := theme.TokensReader()
-	currentFont, currentScale := theme.ControlFontSize(14, 0), theme.TextScale()
-	initialFont := ui.Untrack(tokens).FontSize
+	fontSize := theme.ControlFontSizeReader()
 	fontFamily := theme.FontsOf().Body
 	return func() menuLayout {
-		t := tokens()
-		scale := c.Preferences().TextScale
-		if scale <= 0 || !menuDimensionFinite(scale) {
-			scale = 1
-		}
-		layout := resolveMenuLayoutWith(p, t.Style, func(reference, override float32) float32 {
-			if override > 0 && menuDimensionFinite(override) {
-				return override * scale
-			}
-			base := currentFont / currentScale
-			if initialFont > 0 && t.FontSize > 0 {
-				base *= t.FontSize / initialFont
-			}
-			return reference * base * scale / 14
-		})
+		layout := resolveMenuLayoutWith(p, tokens().Style, fontSize)
 		layout.fontFamily, layout.locale = fontFamily, c.Locale()
 		return layout
 	}
