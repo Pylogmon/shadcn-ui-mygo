@@ -447,6 +447,9 @@ func TestSelectWithTracksActiveOptionAcrossGroupChangesAndRemoval(t *testing.T) 
 	if state.Get().Value != (control.SelectSelection{Value: "Dates", Valid: true}) || state.Get().Open || calls != 1 || !parent.Focused("Fruit") {
 		t.Fatalf("the replacement row did not commit and restore focus: %+v calls=%d", state.Get(), calls)
 	}
+	if reads, writes := child.Untracked(), child.OwnedWrites(); len(reads) != 0 || len(writes) != 0 {
+		t.Fatalf("updating the open Select produced reactive diagnostics: reads %v, writes %v", reads, writes)
+	}
 }
 
 func TestSelectWithLongSingleListAndOwnerReplacement(t *testing.T) {

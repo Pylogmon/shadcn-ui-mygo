@@ -205,6 +205,11 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 	if backend.surface.origins == 0 {
 		t.Fatal("the earlier touch opening disabled alignment for the next keyboard opening")
 	}
+	for _, tester := range []*ui.Tester{parent, child, keyboard} {
+		if reads, writes := tester.Untracked(), tester.OwnedWrites(); len(reads) != 0 || len(writes) != 0 {
+			t.Fatalf("Select opening reactive diagnostics: reads %v, writes %v", reads, writes)
+		}
+	}
 }
 
 func testSelectAlignmentAcrossWindows(t *testing.T, direction ui.Direction) {

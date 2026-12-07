@@ -78,7 +78,10 @@ func (b *SelectScope) optionList(label string, render func(Option)) {
 			}
 			b.optionPositions()
 			if inList {
-				if active.Valid && !b.rows[active.Value].element.Valid() {
+				row := b.rows[active.Value]
+				if active.Valid && row.element.Valid() && b.available(row.option) {
+					b.focus(active, true)
+				} else {
 					b.reconcilingRows = true
 					list := b.list
 					b.ctx.Post(func() {
@@ -87,8 +90,6 @@ func (b *SelectScope) optionList(label string, render func(Option)) {
 							b.restoreOptionFocus(active, previous)
 						}
 					})
-				} else {
-					b.restoreOptionFocus(active, previous)
 				}
 			}
 		})

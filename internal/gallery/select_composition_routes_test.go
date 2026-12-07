@@ -51,6 +51,9 @@ func TestCreatorSelectCompositionSearchChoiceAndPageReturn(t *testing.T) {
 	if !state.Peek().Value.Valid || state.Peek().Value.Value != "apple" || state.Peek().Open || s.selectCompositions.drafts["demo"].changes != 1 || s.selectCompositions.action.Peek() != "Local select choice: apple" {
 		t.Fatal("the actual source option failed one selection and close")
 	}
+	if reads := r.Untracked(); len(reads) != 0 {
+		t.Fatalf("source Select read signals outside bindings: %v", reads)
+	}
 	navigate("Badge", "content")
 	preset := s.Config
 	preset.Style = theme.StyleSera

@@ -530,7 +530,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 		panic("desktop: MenuContent requires a MenuState")
 	}
 	if p.ItemsSource != nil {
-		items = p.ItemsSource()
+		items = ui.Untrack(p.ItemsSource)
 	}
 	if !menuDimensionsFinite(p.Width, p.MaxHeight, items) {
 		panic("desktop: menu dimensions must be finite")
@@ -832,7 +832,8 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 			body := ui.ScrollView().Style(style.Width(style.Fill), style.Height(func() float32 { return min(heightOf(view), viewportHeight()) }))
 			body.Children(func() {
 				ui.ForStore(func() []menuRowView { return menuRows(view.list.Get()) }, func(row menuRowView) string { return row.key }, func(store *ui.Store[menuRowView]) {
-					key, item := store.Get().key, store.Get().item
+					initial := store.Peek()
+					key, item := initial.key, initial.item
 					read := func() overlay.MenuItem { return store.Get().item }
 					if item.Separator {
 						ui.Box().Key(key).Style(style.Height(1), style.NoShrink(true), style.Dynamic(func() style.Attr {
@@ -845,7 +846,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 					ui.Show(func() bool { return group() != "" }, func() {
 						var caption ui.Element
 						if p.selectList {
-							caption = selectProfile.Caption(group(), fontSize, t.MutedForeground)
+							caption = selectProfile.Caption(group, func() float32 { return readLayout().font }, t.MutedForeground)
 						} else {
 							size := fontSize * layout.captionFont / layout.rowFont
 							locale := c.Locale()

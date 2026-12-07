@@ -97,6 +97,9 @@ func TestCreatorSecondaryDateAndHoverPopupsUseDesktopHost(t *testing.T) {
 			if !tip.tester.HasText("Search components") {
 				t.Fatal("rich tooltip omitted the actual application action")
 			}
+			if reads := tip.tester.Untracked(); len(reads) != 0 {
+				t.Fatalf("tooltip read signals outside bindings: %v", reads)
+			}
 			if !native {
 				if key, ok := tip.tester.Find("K"); !ok || key.H != 20 {
 					t.Fatal("styled tooltip did not build a native Kbd")
@@ -326,6 +329,11 @@ func TestCreatorFlyoutThemeChoiceChangesLivePreviewAndDismisses(t *testing.T) {
 	if pixel.R != color.R || pixel.G != color.G || pixel.B != color.B {
 		t.Fatalf("preview pixels did not update to selected theme: %v want %+v", pixel, color)
 	}
+	for _, tester := range []*ui.Tester{r, child} {
+		if reads, writes := tester.Untracked(), tester.OwnedWrites(); len(reads) != 0 || len(writes) != 0 {
+			t.Fatalf("theme selector reactive diagnostics: reads %v, writes %v", reads, writes)
+		}
+	}
 }
 
 func TestCreatorMenuStyleSwitchesBetweenFlyoutAndSystemAdapters(t *testing.T) {
@@ -385,5 +393,10 @@ func TestCreatorPreviewMenuUsesIndependentFlyoutAndQueuesParentAction(t *testing
 	r.Frame()
 	if !r.HasText("Menu action") || !b.surfaces[0].didClose {
 		t.Fatal("Flyout action did not close and notify parent preview")
+	}
+	for _, tester := range []*ui.Tester{r, b.surfaces[0].tester} {
+		if reads, writes := tester.Untracked(), tester.OwnedWrites(); len(reads) != 0 || len(writes) != 0 {
+			t.Fatalf("menu and notification reactive diagnostics: reads %v, writes %v", reads, writes)
+		}
 	}
 }

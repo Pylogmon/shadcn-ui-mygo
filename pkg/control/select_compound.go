@@ -361,7 +361,9 @@ func (b *SelectScope) changed() {
 }
 
 func (b *SelectScope) focus(selection SelectSelection, reveal bool) {
-	b.active.Set(selection)
+	if b.active.Peek() != selection {
+		b.active.Set(selection)
+	}
 	b.reveal = SelectSelection{}
 	if row, exists := b.rows[selection.Value]; selection.Valid && exists {
 		row.element.Focus(ui.FocusOptions{PreventScroll: true})
@@ -1276,7 +1278,7 @@ func (b *SelectScope) GroupFrom(label string, disabled func() bool, children fun
 }
 
 func (b *SelectScope) Label(text string) ui.Element {
-	label := b.profile.Caption(text, b.contentFont(), theme.TokensOf().MutedForeground)
+	label := b.profile.Caption(func() string { return text }, b.contentFont, theme.TokensOf().MutedForeground)
 	b.group.LabelledBy(label)
 	return label
 }

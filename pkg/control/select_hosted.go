@@ -54,7 +54,8 @@ func (b *SelectScope) HostedTrigger(p SelectTriggerProps, placeholder string, re
 	})
 }
 
-func (b *SelectScope) HostedOpenedByTouch() bool { return b.openedByTouch.Get() }
+// HostedOpenedByTouch reports how the current opening was triggered.
+func (b *SelectScope) HostedOpenedByTouch() bool { return b.openedByTouch.Peek() }
 
 // HostedUnavailable reports whether the live parent trigger can act.
 func (b *SelectScope) HostedUnavailable() bool { return b.disposed || b.disabled() }
@@ -108,7 +109,7 @@ func (b *SelectScope) HostedList(p SelectHostedListProps) ui.Element {
 	b.triggerDisabled = func() bool {
 		return p.Trigger.Disabled || p.Trigger.DisabledSource != nil && p.Trigger.DisabledSource()
 	}
-	b.openedByTouch.Set(p.OpenedByTouch)
+	b.openedByTouch = ui.NewSignal(p.OpenedByTouch)
 	b.openDirection = 1
 	if p.OpenFromEnd {
 		b.openDirection = -1
@@ -121,8 +122,13 @@ func (b *SelectScope) HostedList(p SelectHostedListProps) ui.Element {
 	panel := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(p.MaxHeight)).
 		IgnoreInput(func() bool { return !b.model.Get().Open }).AccessHidden(func() bool { return !b.model.Get().Open })
 	b.buildPanel(panel, false, func() { b.optionList(p.Label, p.ItemContent) })
-	b.focusOpening()
-	initial := b.active.Peek()
+	var initial SelectSelection
+	ui.Watch(func() bool { return b.model.Get().Open }, func(open, _ bool) {
+		if open {
+			b.focusOpening()
+			initial = b.active.Peek()
+		}
+	})
 	if p.Pointer != nil {
 		ui.Watch(p.Pointer.Get, func(pointer, _ SelectHostedPointer) {
 			b.applyPointer(pointer)

@@ -558,7 +558,7 @@ func (b *ComboboxScope[T]) Label(label string) ui.Element {
 		return ui.Text(label).Style(s.Padding(b.ctx.Theme().Space(1.5), b.ctx.Theme().Space(2.5)),
 			s.FontSize(b.ctx.Theme().FontSize), s.TextColor(s.Palette.TextMuted))
 	}
-	return b.look.list.Caption(label, b.look.editorFont(DefaultSize), theme.TokensOf().MutedForeground)
+	return b.look.list.Caption(func() string { return label }, func() float32 { return b.look.editorFont(DefaultSize) }, theme.TokensOf().MutedForeground)
 }
 
 func (b *ComboboxScope[T]) registerManual(value T, group string) {

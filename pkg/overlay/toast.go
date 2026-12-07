@@ -708,7 +708,6 @@ func ToasterWith(props ToasterProps) {
 }
 
 func toastContents(root ui.Element, e *toastEntry, p ToasterProps, native *ui.ToastParts, dismiss func(toastReason), tokens func() *theme.Tokens, hidden func() bool, opacity func() float32) {
-	t := tokens()
 	read := func() (ui.Toast, ToastOptions) {
 		if e.revision != nil {
 			e.revision.Get()
@@ -873,7 +872,7 @@ func toastContents(root ui.Element, e *toastEntry, p ToasterProps, native *ui.To
 					bg, fg, border, _ := colors()
 					return style.Of(style.Position(style.Absolute), style.Top(style.Offset(-7)), style.InsetStart(style.Offset(-7)),
 						style.Width(20), style.Height(20), style.Radius(10), style.BorderWidth(1), style.BorderColor(border), style.Background(bg),
-						style.TextColor(fg), style.Hover(style.Background(t.Muted)))
+						style.TextColor(fg), style.Hover(style.Background(tokens().Muted)))
 				}))
 			})
 		})

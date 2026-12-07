@@ -410,7 +410,8 @@ func tooltip(host *Host, key string, anchor ui.Element, text string, p TooltipPr
 	err = host.Popover(key, anchor, s.surfaceOpen, props, func() {
 		styled := !native
 		if p.SystemStyleSource != nil {
-			styled = !p.SystemStyleSource()
+			// The host rebuilds the tooltip when its presentation changes.
+			styled = !ui.Untrack(p.SystemStyleSource)
 		}
 		tooltipContent(host, key, width, styled, func() {
 			if content != nil {

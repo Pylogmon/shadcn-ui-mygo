@@ -85,16 +85,16 @@ func (p Profile) OptionHeight(font float32) float32 { return max(p.RowHeight, fo
 
 func (p Profile) CaptionHeight(font float32) float32 { return font*16/p.Font + 2*p.CaptionY }
 
-func (p Profile) Caption(title string, font float32, color s.Color) ui.Element {
+func (p Profile) Caption(title func() string, font func() float32, color s.Color) ui.Element {
 	c := ui.Current()
 	text := title
 	if p.UppercaseCaption {
-		text = cases.Upper(language.Make(c.Locale())).String(text)
+		text = func() string { return cases.Upper(language.Make(c.Locale())).String(title()) }
 	}
-	font *= 12 / p.Font
-	e := ui.Text(text).Label(title).Style(s.Padding(p.CaptionY, p.CaptionX), s.FontSize(font), s.LineHeight(4.0/3), s.TextColor(color))
+	size := func() float32 { return font() * 12 / p.Font }
+	e := ui.Text(text).Label(title).Style(s.Padding(p.CaptionY, p.CaptionX), s.FontSize(size), s.LineHeight(4.0/3), s.TextColor(color))
 	if p.UppercaseCaption {
-		e.Style(s.FontWeight(600), s.LetterSpacing(font*.05))
+		e.Style(s.FontWeight(600), s.LetterSpacing(func() float32 { return size() * .05 }))
 	}
 	return e
 }
