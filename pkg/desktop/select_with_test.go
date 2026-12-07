@@ -35,6 +35,37 @@ func (s *selectDragSurface) Focus() { s.backend.focuses++ }
 
 func (s *selectDragSurface) SetDismissHandler(_ func() bool) {}
 
+func TestSelectWithMouseHoverOnTouchFirstDesktop(t *testing.T) {
+	backend := &comboFlowBackend{}
+	host := NewHostWithBackend(backend)
+	selected := ui.NewSignal("one")
+	prefs := ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerFine, NoHover: true}
+	parent := ui.NewTesterWith(func() {
+		_, err := Select(host, "hybrid", selected, control.SelectProps{
+			Label: "Choice",
+			Options: []control.Option{
+				{Value: "one", Label: "One"},
+				{Value: "two", Label: "Two"},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}, 260, 120, ui.TesterOptions{Preferences: prefs, ReduceMotion: true})
+	trigger := comboFlowAccess(t, parent, ui.RoleComboBox, "Choice")
+	parent.Press(trigger.Bounds.Center(), 0)
+	parent.Release(trigger.Bounds.Center())
+	if len(backend.surfaces) != 1 {
+		t.Fatal("the mouse click did not open the listbox")
+	}
+
+	child := ui.NewTesterWith(backend.surfaces[0].view, 200, 120, ui.TesterOptions{Preferences: prefs, ReduceMotion: true})
+	child.MoveTo(comboFlowAccess(t, child, ui.RoleListItem, "Two").Bounds.Center())
+	if !comboFlowAccess(t, child, ui.RoleListItem, "Two").Focused || selected.Peek() != "one" {
+		t.Fatal("mouse hover should focus the hovered option while keeping the selected value")
+	}
+}
+
 func TestSelectWithMouseDragAcrossWindows(t *testing.T) {
 	for _, release := range []string{"choice", "trigger", "disabled", "outside", "canceled", "multiple", "disabled after move", "origin unavailable", "reopen before parent frame"} {
 		t.Run(release, func(t *testing.T) {

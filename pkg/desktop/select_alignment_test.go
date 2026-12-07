@@ -131,6 +131,7 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 		options = append(options, control.Option{Value: fmt.Sprint(i), Label: fmt.Sprintf("Option %02d", i)})
 	}
 	var firstOption layouttest.BoundsProbe
+	touchPreferences := ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true}
 	parent := ui.NewTesterWith(func() {
 		c := ui.Current()
 		c.DisableAnimations()
@@ -154,7 +155,7 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 			}
 			trigger.Style(style.Width(153))
 		})
-	}, 480, 330, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse}, ReduceMotion: true})
+	}, 480, 330, ui.TesterOptions{Preferences: touchPreferences, ReduceMotion: true})
 	trigger := comboFlowAccess(t, parent, ui.RoleComboBox, "Touch choice").Bounds
 	x, y := trigger.X+23, trigger.Y+trigger.H/2
 	parent.FingerDown(ui.Point{X: x, Y: y})
@@ -166,7 +167,7 @@ func testSelectWithTouchOpening(t *testing.T, hasOrigin bool) {
 		t.Fatalf("touch tap did not open a normal flyout: open=%t surface=%v", state.Get().Open, backend.surface)
 	}
 	touchSurface := backend.surface
-	child := ui.NewTesterWith(touchSurface.view, 200, 135, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse}, ReduceMotion: true})
+	child := ui.NewTesterWith(touchSurface.view, 200, 135, ui.TesterOptions{Preferences: touchPreferences, ReduceMotion: true})
 	anchor, content, _ := touchSurface.Geometry()
 	if touchSurface.origins != 0 || content.Y < anchor.Y+anchor.H {
 		t.Fatalf("touch flyout used item alignment: anchor=%+v content=%+v origin updates=%d", anchor, content, touchSurface.origins)

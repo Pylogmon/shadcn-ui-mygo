@@ -668,7 +668,9 @@ func (b *SelectScope) triggerPointer(ev ui.PointerEvent) {
 		return
 	}
 	if ev.Kind == ui.PointerPress {
-		b.touchPress = ev.Pointer == ui.PointerTouch || ev.Pointer == ui.PointerMouse && b.ctx.Preferences().Pointer == ui.PointerCoarse
+		prefs := b.ctx.Preferences()
+		b.touchPress = ev.Pointer == ui.PointerTouch ||
+			ev.Pointer == ui.PointerMouse && prefs.Pointer == ui.PointerCoarse && !prefs.AnyHover()
 		b.pressHandled = false
 		b.pointer.Set(SelectHostedPointer{})
 		if b.capture && !b.touchPress && !b.model.Peek().Open {
