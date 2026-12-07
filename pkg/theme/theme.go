@@ -131,7 +131,7 @@ func liveThemeScope(read func() *Tokens, options func() MenuOptions, fonts func(
 	})
 }
 
-// TokensSource returns the innermost live token binding, when supplied by a scope.
+// TokensSource returns the innermost scope's token reader, when available.
 func TokensSource() func() *Tokens {
 	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
 		return value.(themeMetadata).readTokens

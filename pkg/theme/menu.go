@@ -112,7 +112,7 @@ func MenuOf() MenuSnapshot {
 	return MenuSnapshot{Color: MenuDefault, Accent: MenuSubtle, Tokens: *TokensOf(), Fonts: FontsOf(), textScale: TextScale()}
 }
 
-// MenuSource captures a live menu snapshot from the current theme scope.
+// MenuSource captures the current scope's menu reader, when available.
 func MenuSource() func() MenuSnapshot {
 	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
 		return value.(themeMetadata).readMenus
@@ -121,7 +121,13 @@ func MenuSource() func() MenuSnapshot {
 }
 
 func menuTheme(t *Tokens, options []MenuOptions) *ui.Theme {
-	return menuThemeFrom(t, MenuOf(), options)
+	root, menu := menuSnapshotFrom(t, MenuOf(), options)
+	// Retained bindings can run after MyGo leaves the scope's theme context.
+	readTokens := func() *Tokens {
+		snapshot := root
+		return &snapshot
+	}
+	return ThemeWithMenusFrom(readTokens, func() MenuSnapshot { return menu })
 }
 
 // MenuTheme makes a complete scoped theme with an explicit copied menu profile.
