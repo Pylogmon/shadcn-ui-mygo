@@ -125,7 +125,7 @@ func (r choiceRing) attrs(t *theme.Tokens, width float32, border, invalidBorder 
 			alpha = .4
 		}
 		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Spread: r.width, Color: t.Destructive.Alpha(alpha)}))
-	case focused:
+	case focused && !t.DisableFocusRings:
 		border = t.Ring
 		attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Spread: r.width, Color: t.Ring.Alpha(r.alpha)}))
 	case shadow:

@@ -28,12 +28,19 @@ func MessageScrollerButton(state *MessageScrollerState, p MessageScrollerButtonP
 			label = "Scroll to end"
 		}
 	}
-	t := theme.TokensOf()
+	tokens := theme.TokensReader()
+	t := ui.Untrack(tokens)
 	inactive := func() bool { return !active() }
 	button := control.Button("", control.ButtonProps{Variant: control.Secondary, Size: control.IconSmall, Label: label}).
 		Style(style.Position(style.Absolute), style.Left(style.Percent(50)), style.TranslatePercent(-50, 0),
 			style.Background(t.Background), style.TextColor(t.Foreground), style.BorderWidth(1), style.BorderColor(t.Border),
-			style.Hover(style.Background(t.Muted)), style.Pressed(style.Background(t.Muted)), style.Focused(style.BorderColor(t.Ring))).
+			style.Hover(style.Background(t.Muted)), style.Pressed(style.Background(t.Muted)), style.Dynamic(func() style.Attr {
+				t := tokens()
+				if t.DisableFocusRings {
+					return style.Attr{}
+				}
+				return style.Focused(style.BorderColor(t.Ring))
+			})).
 		Disabled(inactive).DimDisabled(false).IgnoreInput(inactive).AccessHidden(inactive)
 	dy := float32(32)
 	if start {

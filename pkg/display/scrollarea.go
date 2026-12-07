@@ -169,7 +169,7 @@ func ScrollAreaWith(p ScrollAreaProps, content func()) ScrollAreaParts {
 		}
 		root.Style(style.Dynamic(func() style.Attr {
 			if viewport.FocusVisible() {
-				return style.Shadow(style.BoxShadow{Spread: 3, Color: tokens().Ring.Alpha(.5)})
+				return style.Shadow(style.BoxShadow{Spread: 3, Color: tokens().FocusRingColor().Alpha(.5)})
 			}
 			return style.Attr{}
 		}))

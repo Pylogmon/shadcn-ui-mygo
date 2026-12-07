@@ -25,7 +25,7 @@ func drawResizableSeparator(p *ui.Painter, bounds ui.Rect, t *theme.Tokens, grip
 	if focused {
 		// Put the 1-DIP ring around the line so that it tracks the painted
 		// separator independently of the larger native pointer target.
-		p.Shadow(line, 0, 0, 0, 0, 1, t.Ring)
+		p.Shadow(line, 0, 0, 0, 0, 1, t.FocusRingColor())
 	}
 	p.Fill(line, t.Border, 0)
 	if withHandle {

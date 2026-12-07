@@ -184,7 +184,11 @@ func TextareaWith(value *ui.Signal[string], p TextareaProps, options ...Textarea
 			mygostyle.Disabled(mygostyle.Opacity(.5), mygostyle.Cursor(mygostyle.CursorNotAllowed))).
 			Focusable().Role(ui.RoleSplitter).Orientation(ui.Horizontal).Label(label).Controls(input).
 			Value(func() string { return fmt.Sprintf("%.0f", actual()) }).Disabled(disabled).Invalid(func() bool { return !valid() }).
-			FocusRingColor(theme.TokensOf().Ring).FocusRingOffset(0)
+			FocusRingOffset(0)
+		tokens := theme.TokensReader()
+		ui.Watch(func() mygostyle.Color { return tokens().FocusRingColor() }, func(color, _ mygostyle.Color) {
+			handle.FocusRingColor(color)
+		})
 		handle.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 			for row := range 3 {
 				for column := 0; column <= row; column++ {

@@ -362,7 +362,7 @@ func buttonColors(p ButtonProps, t *theme.Tokens, style theme.ButtonStyle, highC
 		}
 		attrs = append(attrs, s.BorderWidth(1), s.BorderColor(dangerBorder), s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: profile.ringWidth, Color: t.Destructive.Alpha(alpha)}))
 	}
-	if !p.Disabled && !p.Loading {
+	if !p.Disabled && !p.Loading && !t.DisableFocusRings {
 		ring := t.Ring.Alpha(profile.ringAlpha)
 		border = t.Ring
 		if p.Variant == Soft || customColor || p.Invalid {

@@ -89,7 +89,7 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 		native.SurfaceHover = t.Muted.Alpha(.5)
 		native.Accent, native.InactiveAccent, native.AccentText = t.Muted, t.Muted, t.Foreground
 		if livePalette {
-			native.Text, native.TextMuted, native.Border, native.Focus = t.Foreground, t.MutedForeground, t.Border, t.Ring
+			native.Text, native.TextMuted, native.Border, native.Focus = t.Foreground, t.MutedForeground, t.Border, t.FocusRingColor()
 		}
 		if !current.headerUppercase {
 			native.TextMuted = t.Foreground

@@ -236,6 +236,9 @@ func breadcrumbItemControl(read func() BreadcrumbItem, current func() bool, acti
 			}
 			target.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 				t := tokens()
+				if t.DisableFocusRings {
+					return mygostyle.Attr{}
+				}
 				return mygostyle.FocusVisible(mygostyle.Radius(t.RadiusSM()), mygostyle.Shadow(mygostyle.BoxShadow{Spread: 2, Color: t.Ring.Alpha(.5)}))
 			}))
 			if restore && !disabled() {
@@ -344,7 +347,8 @@ func BreadcrumbListItem(content func()) ui.Element {
 // actual native Link. MyGo's text Link always underlines on hover, so keeping
 // its empty target separate preserves shadcn's color-only hover appearance.
 func BreadcrumbLink(label, url string, handle ...*ui.Element) ui.Element {
-	t := theme.TokensOf()
+	tokens := theme.TokensReader()
+	t := ui.Untrack(tokens)
 	root := motion.ApplyTransition(ui.Row().Style(mygostyle.MinWidth(0), mygostyle.TextColor(t.MutedForeground)).Role(ui.RoleNone))
 	var target ui.Element
 	root.Children(func() {
@@ -355,7 +359,7 @@ func BreadcrumbLink(label, url string, handle ...*ui.Element) ui.Element {
 		breadcrumbText(label).IgnoreInput(true).AccessHidden(true)
 	})
 	root.Style(mygostyle.Hover(mygostyle.TextColor(t.Foreground)),
-		mygostyle.When(target.FocusVisible, mygostyle.Radius(t.RadiusSM()), mygostyle.Shadow(mygostyle.BoxShadow{Spread: 2, Color: t.Ring.Alpha(.5)})))
+		mygostyle.When(func() bool { return !tokens().DisableFocusRings && target.FocusVisible() }, mygostyle.Radius(t.RadiusSM()), mygostyle.Shadow(mygostyle.BoxShadow{Spread: 2, Color: t.Ring.Alpha(.5)})))
 	linkevent.Observe(target, func() { root.SetChanged() })
 	return root
 }

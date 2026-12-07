@@ -317,7 +317,7 @@ func CodeBlockWith(p CodeBlockProps, slots CodeBlockSlots) ui.Element {
 			border = 0
 			shadows = append(shadows, mygostyle.BoxShadow{Spread: 1, Color: edge})
 		}
-		if target.FocusVisible() {
+		if !t.DisableFocusRings && target.FocusVisible() {
 			shadows = append(shadows, mygostyle.BoxShadow{Spread: profile.focusWidth, Color: t.Ring.Alpha(profile.focusAlpha)})
 			if !profile.mutedSurface && p.Variant != CodeBlockDestructive {
 				edge = t.Ring
@@ -380,7 +380,7 @@ func CodeBlockActions(content func()) ui.Element {
 func CodeBlockAction(button ui.Element) ui.Element {
 	t := theme.TokensOf()
 	if codeScope().floating {
-		button.Style(mygostyle.Background(t.Background), mygostyle.When(func() bool { return !button.FocusVisible() },
+		button.Style(mygostyle.Background(t.Background), mygostyle.When(func() bool { return t.DisableFocusRings || !button.FocusVisible() },
 			mygostyle.Shadow(mygostyle.BoxShadow{Spread: 1, Color: t.Foreground.Alpha(.1)})))
 	} else if codeBlockStyleOf(t.Style).mutedSurface {
 		button.Style(mygostyle.Hover(mygostyle.Background(t.Foreground.Alpha(codeBlockTintAlpha(t)))))

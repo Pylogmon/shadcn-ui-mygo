@@ -157,10 +157,10 @@ func styleFieldCard(e ui.Element, p FieldLabelProps, tokens func() *theme.Tokens
 
 func styleFieldCardFocus(card ui.Element, tokens func() *theme.Tokens, focused func() bool) {
 	card.Style(style.Dynamic(func() style.Attr {
-		if !focused() {
-			return style.Of()
-		}
 		t := tokens()
+		if t.DisableFocusRings || !focused() {
+			return style.Attr{}
+		}
 		look := fieldStyleOf(t.Style)
 		ring := style.Shadow(style.BoxShadow{Spread: look.cardRing.width, Color: t.Ring.Alpha(look.cardRing.alpha)})
 		if look.cardFocusBorder {

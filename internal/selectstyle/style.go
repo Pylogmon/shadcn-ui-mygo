@@ -149,7 +149,7 @@ func (p Profile) TriggerAttrs(t *theme.Tokens, small bool, extraHeight, font, pa
 			border, alpha = border.Alpha(.5), .4
 		}
 		attrs = append(attrs, ring(t.Destructive.Alpha(alpha)))
-	} else {
+	} else if !t.DisableFocusRings {
 		attrs = append(attrs, s.FocusVisible(s.BorderColor(t.Ring), ring(t.Ring.Alpha(p.RingAlpha))))
 	}
 	if p.Underline {

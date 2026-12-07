@@ -152,13 +152,16 @@ func (a tabsAppearance) styleTrigger(tab ui.Element, label string, selected, dis
 			} else if t.Dark {
 				fg = t.MutedForeground
 			}
-			focus := mygostyle.Shadow(mygostyle.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)})
-			if !look.transparentBorder {
-				focus = mygostyle.Of(focus, mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Ring))
-			}
 			attrs := []mygostyle.Attr{mygostyle.Padding(y, x), mygostyle.Gap(look.gap), mygostyle.Radius(tabsCorner(t.Radius, radius)),
 				mygostyle.FontSize(font), mygostyle.LineHeight(look.line), mygostyle.FontWeight(mygostyle.Weight(look.weight)), mygostyle.TextColor(fg),
-				mygostyle.Hover(mygostyle.TextColor(t.Foreground)), mygostyle.Pressed(mygostyle.TextColor(t.Foreground)), mygostyle.FocusVisible(focus)}
+				mygostyle.Hover(mygostyle.TextColor(t.Foreground)), mygostyle.Pressed(mygostyle.TextColor(t.Foreground))}
+			if !t.DisableFocusRings {
+				focus := mygostyle.Shadow(mygostyle.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)})
+				if !look.transparentBorder {
+					focus = mygostyle.Of(focus, mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Ring))
+				}
+				attrs = append(attrs, mygostyle.FocusVisible(focus))
+			}
 			if a.vertical {
 				attrs = append(attrs, mygostyle.Justify(mygostyle.Start))
 			} else {

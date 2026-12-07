@@ -187,7 +187,7 @@ func traceControl(e ui.Element, p TraceLineProps) ui.Element {
 func drawTraceFocus(e ui.Element, visible func() bool) {
 	t := theme.TokensOf()
 	look := traceStyleOf(t.Style)
-	e.Style(mygostyle.When(visible, mygostyle.Shadow(mygostyle.BoxShadow{Spread: look.focusRing, Color: t.Ring.Alpha(look.focusAlpha)})))
+	e.Style(mygostyle.When(visible, mygostyle.Shadow(mygostyle.BoxShadow{Spread: look.focusRing, Color: t.FocusRingColor().Alpha(look.focusAlpha)})))
 }
 
 // TraceAction returns an accessible native button for an action.

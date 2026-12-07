@@ -658,7 +658,7 @@ func inputOTPSlot(source func() InputOTPSlotProps) ui.Element {
 				if look.underline && t.Dark {
 					border = border.Alpha(.5)
 				}
-			} else if p.Active {
+			} else if p.Active && !t.DisableFocusRings {
 				border = t.Ring
 			}
 			attrs := []mygostyle.Attr{
@@ -680,7 +680,7 @@ func inputOTPSlot(source func() InputOTPSlotProps) ui.Element {
 			if p.Active {
 				attrs = append(attrs, mygostyle.ZIndex(1))
 			}
-			if p.Active && look.ringWidth > 0 {
+			if p.Active && look.ringWidth > 0 && (p.Invalid || !t.DisableFocusRings) {
 				attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Spread: look.ringWidth, Color: ring}))
 			} else if look.shadow {
 				attrs = append(attrs, mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGB(0, 0, 0).Alpha(.05)}))

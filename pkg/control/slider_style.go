@@ -52,7 +52,7 @@ func (look sliderStyle) thumbAttributes(tokens theme.Tokens, vertical, dragging,
 	if look.ringWidth > 0 {
 		ring := s.Shadow(s.BoxShadow{Spread: look.ringWidth, Color: tokens.Ring.Alpha(look.ringAlpha)})
 		attrs = append(attrs, s.Hover(ring))
-		if keyboardRing {
+		if keyboardRing && !tokens.DisableFocusRings {
 			attrs = append(attrs, s.FocusVisible(ring))
 		}
 		if look.activeRing && dragging {

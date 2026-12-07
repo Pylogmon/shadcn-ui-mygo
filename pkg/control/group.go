@@ -224,7 +224,7 @@ func styleGroupItem(item groupItem, tokens func() *theme.Tokens, hasOutline func
 				border := t.Border
 				if item.invalid || item.invalidSource != nil && item.invalidSource() {
 					border = t.Destructive
-				} else if item.focused != nil && item.focused() {
+				} else if !t.DisableFocusRings && item.focused != nil && item.focused() {
 					border = t.Ring
 				}
 				attrs = append(attrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(border))

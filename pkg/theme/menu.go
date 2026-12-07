@@ -96,6 +96,7 @@ func (t *Tokens) ThemeWithMenus(m MenuSnapshot) *ui.Theme {
 	m.Fonts = m.Fonts.Normalized()
 	native.Font = m.Fonts.Body
 	m.scopeTokens = *t
+	m.Tokens.DisableFocusRings = m.Tokens.DisableFocusRings || t.DisableFocusRings
 	metadata.Store(weak.Make(native), themeMetadata{tokens: *t, menu: m, fonts: m.Fonts})
 	return native
 }
@@ -136,6 +137,7 @@ func menuThemeFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) *ui.Theme {
 func menuSnapshotFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) (Tokens, MenuSnapshot) {
 	root := *t
 	root.ReduceMotion = root.ReduceMotion || m.scopeTokens.ReduceMotion
+	root.DisableFocusRings = root.DisableFocusRings || m.scopeTokens.DisableFocusRings
 	// Explicit tokens describe a fresh logical size. Controller records its
 	// applied preference after building the theme; copied menu snapshots keep it.
 	if root.FontSize != m.scopeTokens.FontSize {
@@ -200,6 +202,7 @@ func menuSnapshotFrom(t *Tokens, m MenuSnapshot, options []MenuOptions) (Tokens,
 			m.Tokens.Accent, m.Tokens.AccentForeground = m.Tokens.Primary, m.Tokens.PrimaryForeground
 		}
 	}
+	m.Tokens.DisableFocusRings = m.Tokens.DisableFocusRings || root.DisableFocusRings
 	m.Fonts = m.Fonts.Normalized()
 	m.scopeTokens = root
 	return root, m

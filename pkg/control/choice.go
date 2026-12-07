@@ -710,7 +710,7 @@ func toggleButton(pressed func() bool, label func() string, p ToggleProps, token
 					border, alpha = border.Alpha(.5), .4
 				}
 				attrs = append(attrs, s.BorderColor(border), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Destructive.Alpha(alpha)}))
-			} else {
+			} else if !t.DisableFocusRings {
 				attrs = append(attrs, s.FocusVisible(s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Ring.Alpha(style.ringAlpha)})))
 			}
 			if motion.ReducedIn(c) {

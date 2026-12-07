@@ -253,7 +253,7 @@ func Item(p ItemProps) ui.Element {
 			if !p.disabled() && !primaryDisabled() && (hover.Get() || press.Get()) {
 				attrs = append(attrs, s.Background(t.Muted))
 			}
-			if primary.FocusVisible() {
+			if !t.DisableFocusRings && primary.FocusVisible() {
 				attrs = append(attrs, s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)}))
 			}
 			return s.Of(attrs...)

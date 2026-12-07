@@ -120,7 +120,7 @@ func (s inputStyle) paintAttrs(t *theme.Tokens, focused, invalid, disabled bool)
 		if s.ringWidth > 0 {
 			shadow = mygostyle.BoxShadow{Spread: s.ringWidth, Color: ring}
 		}
-	} else if focused {
+	} else if focused && !t.DisableFocusRings {
 		border = t.Ring
 		if s.ringWidth > 0 {
 			shadow = mygostyle.BoxShadow{Spread: s.ringWidth, Color: t.Ring.Alpha(s.ringAlpha)}

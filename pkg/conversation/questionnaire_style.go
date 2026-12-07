@@ -127,15 +127,18 @@ func (s questionnaireStyle) choiceFace(t *theme.Tokens, checked, invalid bool) s
 	if checked {
 		bg, hover, border = fill, fill, selectedBorder
 	}
-	focus := style.Shadow(style.BoxShadow{Spread: s.choiceRing, Color: t.Ring.Alpha(s.choiceRingAlpha)})
-	if s.preset != theme.StyleSera {
-		focus = style.Of(focus, style.BorderColor(t.Ring))
+	if !t.DisableFocusRings {
+		focus := style.Shadow(style.BoxShadow{Spread: s.choiceRing, Color: t.Ring.Alpha(s.choiceRingAlpha)})
+		if s.preset != theme.StyleSera {
+			focus = style.Of(focus, style.BorderColor(t.Ring))
+		}
+		attrs = append(attrs, style.FocusVisible(focus))
 	}
 	if invalid {
 		border = t.Destructive
 	}
 	return style.Of(append(attrs, style.Background(bg), style.BorderWidth(1), style.BorderColor(border),
-		style.Hover(style.Background(hover)), style.FocusVisible(focus))...)
+		style.Hover(style.Background(hover)))...)
 }
 
 func (s questionnaireStyle) indicator(t *theme.Tokens, multiple, checked bool) (style.Attr, style.Color, float32) {

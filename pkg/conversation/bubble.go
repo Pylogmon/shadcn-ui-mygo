@@ -345,7 +345,7 @@ func BubbleContent(p BubbleContentProps, content func()) ui.Element {
 				bg, fg, border := bubbleColors(t, p.Variant, true)
 				attrs = append(attrs, s.Background(bg), s.TextColor(fg), s.BorderColor(border))
 			}
-			if target.FocusVisible() {
+			if !t.DisableFocusRings && target.FocusVisible() {
 				style := currentStyle()
 				attrs = append(attrs, s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: style.focusRing, Color: t.Ring.Alpha(style.focusAlpha)}))
 			}

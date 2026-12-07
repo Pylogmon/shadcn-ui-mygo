@@ -167,7 +167,7 @@ func attachmentWith(p AttachmentProps, build func(*AttachmentParts), snap bool) 
 			}
 			return s.Of(s.Gap(look.gap), s.Radius(t.Radius*look.cardRadius), s.BorderColor(border), edge,
 				s.Background(t.Card), s.TextColor(t.CardForeground), s.FontSize(theme.ControlFontSizeIn(c, look.font, 0)), s.LineHeight(look.line),
-				s.FocusWithin(s.Shadow(s.BoxShadow{Spread: 1, Color: t.Ring.Alpha(look.focusAlpha)})))
+				s.FocusWithin(s.Shadow(s.BoxShadow{Spread: 1, Color: t.FocusRingColor().Alpha(look.focusAlpha)})))
 		})).Role(ui.RoleGroup).Label(p.Name).Disabled(disabled).DimDisabled(false).
 		Invalid(func() bool {
 			_, validState := attachmentState(readState())

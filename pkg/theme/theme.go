@@ -34,7 +34,7 @@ func (t *Tokens) Theme() *ui.Theme {
 		SurfacePressed: Mix(t.Accent, t.Foreground, .08), Border: t.Border, Text: t.Foreground, TextMuted: t.MutedForeground,
 		Accent: t.Primary, AccentHover: Mix(t.Primary, t.Background, .1), AccentPressed: Mix(t.Primary, t.Background, .2), AccentText: t.PrimaryForeground,
 		InactiveAccent: t.Primary, Danger: t.Destructive, Warning: OKLCH(.769, .188, 70.08), Success: OKLCH(.627, .194, 149.214),
-		Selection: t.Primary.Alpha(.25), Focus: t.Ring, FocusRingWidth: 2, FocusRingOffset: 2,
+		Selection: t.Primary.Alpha(.25), Focus: t.FocusRingColor(), FocusRingWidth: 2, FocusRingOffset: 2,
 		Inverse: t.Foreground, InverseText: t.Background, Scrollbar: t.MutedForeground.Alpha(.5), ScrollbarWidth: 6,
 		Radius: t.Radius, Spacing: t.Spacing, FontSize: t.FontSize,
 	}
@@ -205,6 +205,8 @@ type Controller struct {
 	Radius         float32  `json:"radius,omitempty"`
 	RadiusOverride *float32 `json:"radiusOverride,omitempty"`
 	ReduceMotion   bool     `json:"reduceMotion,omitempty"`
+	// DisableFocusRings hides focus outlines across the theme and its menus.
+	DisableFocusRings bool `json:"disableFocusRings,omitempty"`
 	// Fonts nil inherits the caller's native roles. Non-nil is an explicit
 	// copied configuration; mutations at the same pointer refresh the theme.
 	Fonts *FontRoles `json:"fonts,omitempty"`
@@ -220,7 +222,7 @@ func (s *Controller) Resolve(systemDark bool) *Tokens {
 	}
 	t := Preset(s.Preset, dark)
 	t.Style, t.ButtonStyle = s.Style, s.ButtonStyle
-	t.ReduceMotion = s.ReduceMotion
+	t.ReduceMotion, t.DisableFocusRings = s.ReduceMotion, s.DisableFocusRings
 	if s.Radius > 0 {
 		t.Radius = s.Radius
 	}

@@ -164,7 +164,7 @@ func textInputAppearance(e ui.Element, invalid bool) {
 			alpha = .4
 		}
 		e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 3, Color: t.Destructive.Alpha(alpha)}))
-	} else {
+	} else if !t.DisableFocusRings {
 		e.Style(s.FocusVisible(s.BorderColor(t.Ring), s.Shadow(s.BoxShadow{Spread: 3, Color: t.Ring.Alpha(.5)})))
 	}
 }

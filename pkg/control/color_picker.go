@@ -310,7 +310,7 @@ func styleColorSwatch(swatch colorPickerSwatch, selected func() bool, size func(
 			outline(7, 4, ring)
 		}
 		if appearance.focused {
-			outline(11, 2, t.Ring)
+			outline(11, 2, t.FocusRingColor())
 		}
 		if invalid() {
 			outline(7, 2, t.Destructive)

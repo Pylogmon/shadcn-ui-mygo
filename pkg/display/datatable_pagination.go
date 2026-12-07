@@ -65,7 +65,7 @@ func dataTablePager(state *DataTableState, total func() int) {
 		})
 		current := ui.Text(func() string { return fmt.Sprintf("Page %d of %d", min(page()+1, pages()), pages()) }).Style(style.FontSize(13), style.FontWeight(500)).
 			Focusable().TabStop(false)
-		ui.Watch(func() style.Color { return tokens().Ring }, func(color, _ style.Color) { current.FocusRingColor(color) })
+		ui.Watch(func() style.Color { return tokens().FocusRingColor() }, func(color, _ style.Color) { current.FocusRingColor(color) })
 		first, previous := outlined.KeyboardDoubleArrowLeft(), outlined.KeyboardArrowLeft()
 		next, last := outlined.KeyboardArrowRight(), outlined.KeyboardDoubleArrowRight()
 		if c.Direction() == ui.RightToLeft {

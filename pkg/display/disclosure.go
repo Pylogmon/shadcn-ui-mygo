@@ -292,7 +292,7 @@ func Accordion(p AccordionProps) ui.Element {
 								return mygostyle.Of(mygostyle.Padding(shape.y, padding), mygostyle.Gap(shape.gap),
 									mygostyle.TextColor(t.Foreground), mygostyle.FontSize(shape.font*scale), mygostyle.LineHeight(shape.line),
 									mygostyle.FontWeight(mygostyle.Weight(shape.weight)), mygostyle.Radius(t.Radius*shape.triggerRadius),
-									mygostyle.When(e.FocusVisible, mygostyle.BorderColor(t.Ring), mygostyle.Shadow(mygostyle.BoxShadow{Spread: shape.ring, Color: t.Ring.Alpha(shape.ringAlpha)})))
+									mygostyle.When(func() bool { return !tokens().DisableFocusRings && e.FocusVisible() }, mygostyle.BorderColor(t.Ring), mygostyle.Shadow(mygostyle.BoxShadow{Spread: shape.ring, Color: t.Ring.Alpha(shape.ringAlpha)})))
 							}))
 						if !p.TabOnly {
 							e.Disabled(disabled).DimDisabled(false)

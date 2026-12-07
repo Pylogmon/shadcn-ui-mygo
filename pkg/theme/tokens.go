@@ -13,6 +13,9 @@ import (
 // DestructiveForeground, FontSize, Spacing and ReduceMotion are native
 // extensions to the CSS registry.
 type Tokens struct {
+	// DisableFocusRings hides outline and shadow feedback for focus. Controls
+	// still receive focus and respond to keyboard and assistive technology.
+	DisableFocusRings                        bool
 	Dark                                     bool
 	ReduceMotion                             bool
 	Background, Foreground                   s.Color
@@ -39,6 +42,15 @@ type Tokens struct {
 // where the documentation's example scaffold has different chart values.
 func Light() *Tokens { return Preset("neutral", false) }
 func Dark() *Tokens  { return Preset("neutral", true) }
+
+// FocusRingColor returns the effective focus ring color for native controls
+// and for components that paint their own outline.
+func (t *Tokens) FocusRingColor() s.Color {
+	if t.DisableFocusRings {
+		return s.Transparent
+	}
+	return t.Ring
+}
 
 func (t *Tokens) RadiusSM() float32 { return t.Radius * .6 }
 func (t *Tokens) RadiusMD() float32 { return t.Radius * .8 }

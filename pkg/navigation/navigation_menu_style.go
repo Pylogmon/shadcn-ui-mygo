@@ -60,12 +60,12 @@ func styleNavigationTrigger(trigger ui.Element, tokens func() *theme.Tokens, app
 		return mygostyle.Of(mygostyle.Height(contentHeight+2*s.triggerY), mygostyle.Padding(0, s.triggerX, 0, s.triggerX),
 			mygostyle.Gap(4), mygostyle.Radius(t.Radius*s.triggerRadius), mygostyle.FontSize(font), mygostyle.LineHeight(s.line),
 			mygostyle.FontWeight(500), mygostyle.TextColor(t.Foreground),
-			mygostyle.FocusVisible(mygostyle.Shadow(mygostyle.BoxShadow{Spread: s.ring, Color: t.Ring.Alpha(s.ringAlpha)})))
+			mygostyle.FocusVisible(mygostyle.Shadow(mygostyle.BoxShadow{Spread: s.ring, Color: t.FocusRingColor().Alpha(s.ringAlpha)})))
 	})).FocusRing(false)
 	trigger.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if trigger.FocusVisible() && !p.Disabled() {
 			t := tokens()
-			p.Border(r, t.Ring, 1, t.Radius*appearance().triggerRadius)
+			p.Border(r, t.FocusRingColor(), 1, t.Radius*appearance().triggerRadius)
 		}
 	})
 }

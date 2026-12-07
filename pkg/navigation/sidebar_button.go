@@ -66,10 +66,17 @@ func sidebarActionFace(button ui.Element) ui.Element {
 		t := tokens()
 		interactive := style.Of(style.Background(t.SidebarAccent), style.TextColor(t.SidebarAccentForeground))
 		return style.Of(style.Hover(interactive), style.Pressed(interactive),
-			style.FocusVisible(style.Shadow(style.BoxShadow{Spread: s().ring, Color: t.SidebarRing})))
+			sidebarFocusRing(t, s().ring))
 	}))
 
 	return button
+}
+
+func sidebarFocusRing(t *theme.Tokens, spread float32) style.Attr {
+	if t.DisableFocusRings {
+		return style.Attr{}
+	}
+	return style.FocusVisible(style.Shadow(style.BoxShadow{Spread: spread, Color: t.SidebarRing}))
 }
 
 func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode sidebarRowMode, content func()) ui.Element {
@@ -177,7 +184,7 @@ func styleSidebarMenuButton(button ui.Element, p SidebarMenuButtonProps, mode si
 			hover = style.Of(hover, hoverEdge)
 		}
 		return style.Of(append(attrs, style.Background(bg), style.TextColor(fg), style.Hover(hover), style.Pressed(hover),
-			style.FocusVisible(style.Shadow(style.BoxShadow{Spread: look.ring, Color: t.SidebarRing})),
+			sidebarFocusRing(t, look.ring),
 			style.Disabled(style.Opacity(.5), style.Cursor(style.CursorNotAllowed)))...)
 	}))
 

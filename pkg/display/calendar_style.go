@@ -88,12 +88,15 @@ func calendarCaptionSelect(appearance func() calendarStyle, trigger ui.Element) 
 			shadow = style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}
 		}
 		height := max(s.captionHeight, fontSize(14, 0)+8)
-		return style.Of(style.Height(height), style.MinHeight(height), style.Padding(0, s.captionEnd),
+		attrs := []style.Attr{style.Height(height), style.MinHeight(height), style.Padding(0, s.captionEnd),
 			style.PaddingStart(s.captionStart), style.Gap(4), style.Background(fill),
-			style.Radius(t.Radius*s.radius), style.Shadow(shadow), style.BorderWidth(1), style.BorderColor(border),
-			style.FocusVisible(style.BorderColor(t.Ring), style.Shadow(style.BoxShadow{
+			style.Radius(t.Radius * s.radius), style.Shadow(shadow), style.BorderWidth(1), style.BorderColor(border)}
+		if !t.DisableFocusRings {
+			attrs = append(attrs, style.FocusVisible(style.BorderColor(t.Ring), style.Shadow(style.BoxShadow{
 				Spread: s.captionRing, Color: t.Ring.Alpha(s.captionRingAlpha),
 			})))
+		}
+		return style.Of(attrs...)
 	}))
 }
 

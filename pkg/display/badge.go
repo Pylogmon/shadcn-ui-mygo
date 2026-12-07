@@ -231,7 +231,7 @@ func badgeAppearance(root, target ui.Element, p BadgeProps, tokens func() *theme
 				attrs = append(attrs, s.Shadow(s.BoxShadow{Spread: 1, Color: t.Destructive.Alpha(.4)}))
 			}
 		}
-		if interactive {
+		if interactive && !t.DisableFocusRings {
 			ring, border := t.Ring.Alpha(.5), t.Ring
 			if p.Variant == BadgeSoft || color != nil && p.Variant != BadgeSecondary || bad {
 				accent := t.Primary

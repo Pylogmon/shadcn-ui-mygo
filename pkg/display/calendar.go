@@ -1030,7 +1030,7 @@ func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p Calendar
 		}
 		cell.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
 			if active() && grid.FocusVisible() {
-				painter.Border(bounds, tokens().Ring, 2, radius())
+				painter.Border(bounds, tokens().FocusRingColor(), 2, radius())
 			}
 		})
 		cell.Children(func() {
