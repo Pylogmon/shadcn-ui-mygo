@@ -37,6 +37,10 @@ type TooltipProps struct {
 	// The trigger keeps its accessible description and normal keyboard focus.
 	HoverOnly       bool
 	HoverOnlySource func() bool
+	// AllowInactiveHover lets pointer hover show the tooltip while its owner
+	// is visible but inactive, such as a floating selection toolbar.
+	// Keyboard focus requires an active owner.
+	AllowInactiveHover bool
 	// KeepOpenOnPress leaves the tooltip active when the trigger is pressed
 	// or activated. Escape and ordinary hover and focus dismissal still apply.
 	KeepOpenOnPress bool
@@ -184,15 +188,20 @@ func hoverArgs(key string, anchor ui.Element) error {
 	return nil
 }
 
-func watchHover(s *hoverFlyoutState, hot, immediate, childActive func() bool, openDelay, closeDelay time.Duration, disabled func() bool, opening func()) {
+func (s *hoverFlyoutState) ownerActive(windowActive bool) bool {
+	active, known := s.host.ApplicationState()
+	return windowActive && (!known || active)
+}
+
+func watchHover(s *hoverFlyoutState, hot, immediate, childActive func() bool, allowInactive bool, openDelay, closeDelay time.Duration, disabled func() bool, opening func()) {
 	c := ui.Current()
 	s.hot = hot
-	visible, active := c.WindowHidden(), c.WindowActive()
+	hidden, active := c.WindowHidden(), c.WindowActive()
 	type state struct{ hot, immediate, available bool }
 	read := func() state {
 		focused := childActive != nil && childActive()
-		a, known := s.host.ApplicationState()
-		return state{hot: hot(), immediate: immediate(), available: !disabled() && !visible.Get() && (active.Get() || focused) && (!known || a)}
+		eligible := allowInactive || s.ownerActive(active.Get() || focused)
+		return state{hot: hot(), immediate: immediate(), available: !disabled() && !hidden.Get() && eligible}
 	}
 	post := func(fn func()) {
 		epoch := s.epoch
@@ -372,8 +381,10 @@ func tooltip(host *Host, key string, anchor ui.Element, text string, p TooltipPr
 			cursor.Set(tooltipCursorAnchor{axis: p.TrackCursorAxis, point: point})
 		}
 	})
+	active := c.WindowActive()
 	focus := func() bool {
-		return !p.HoverOnly && (p.HoverOnlySource == nil || !p.HoverOnlySource()) && !touch() && anchor.FocusVisible()
+		return !p.HoverOnly && (p.HoverOnlySource == nil || !p.HoverOnlySource()) && !touch() &&
+			anchor.FocusVisible() && (!p.AllowInactiveHover || s.ownerActive(active.Get()))
 	}
 	fromPointer, instant := false, false
 	label := p.DescriptionSource
@@ -436,7 +447,7 @@ func tooltip(host *Host, key string, anchor ui.Element, text string, p TooltipPr
 	}
 	watchHover(s, func() bool { return hover() || focus() }, func() bool {
 		return focus() || p.Group != nil && p.Group.warm(host, c.Now())
-	}, nil, max(0, p.OpenDelay), max(0, p.CloseDelay), disabled, func() {
+	}, nil, p.AllowInactiveHover, max(0, p.OpenDelay), max(0, p.CloseDelay), disabled, func() {
 		fromPointer = !focus()
 		if p.Group != nil {
 			instant = p.Group.warm(host, c.Now()) && p.Group.active != s
@@ -594,6 +605,6 @@ func hoverCard(host *Host, key string, anchor ui.Element, p HoverCardProps, cont
 		return childFocus.Get() || known && active && pendingFocus.Get()
 	}
 	watchHover(s, func() bool { return hover() || keyboard() || childHover.Get() || childActive() }, keyboard,
-		childActive, openDelay, closeDelay, func() bool { return p.Disabled }, nil)
+		childActive, false, openDelay, closeDelay, func() bool { return p.Disabled }, nil)
 	return nil
 }

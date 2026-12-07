@@ -1210,6 +1210,27 @@ func (h *Host) Close(key string) {
 		h.backend.InvalidateParent()
 	}
 }
+
+// A hidden owner may stop drawing. Release its surfaces immediately while
+// keeping their registrations for when the same window is shown again.
+func (h *Host) closeOnHide() {
+	for _, e := range h.entries {
+		if e.surface == nil && !e.open.Peek() {
+			continue
+		}
+		e.closeCompletion = nil
+		h.discardEntry(e)
+		if parent := e.parent.Value(); parent != nil && e.props.OnDismiss != nil {
+			generation := e.generation
+			parent.Post(func() {
+				if e.generation == generation && !e.open.Peek() {
+					e.props.OnDismiss()
+				}
+			})
+		}
+	}
+}
+
 func (h *Host) CloseAll() {
 	if h == nil {
 		return

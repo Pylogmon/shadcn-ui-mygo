@@ -17,6 +17,7 @@ import (
 func NewHost(parent *mygo.Window) *Host {
 	h := NewHostWithBackend(&nativeBackend{parent: parent})
 	if parent != nil {
+		parent.OnHide(h.closeOnHide)
 		parent.OnClosed(h.CloseAll)
 	}
 	return h

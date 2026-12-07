@@ -294,6 +294,85 @@ func TestTooltipKeyboardEscapeSuppressionAndInactiveWindow(t *testing.T) {
 	}
 }
 
+func TestTooltipAllowsInactiveHoverAndReopensAfterOwnerHides(t *testing.T) {
+	backend := &hoverBackend{applicationInactive: ui.NewSignal(true)}
+	host := NewHostWithBackend(backend)
+	parent := ui.NewTester(func() {
+		ui.Column().Style(style.Padding(20), style.Gap(12)).Children(func() {
+			anchor := ui.Button("Selection action")
+			if err := Tooltip(host, "selection", anchor, "Selection hint", TooltipProps{
+				AllowInactiveHover: true, OpenDelay: 50 * time.Millisecond, CloseDelay: 75 * time.Millisecond,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			regular := ui.Button("Regular action")
+			if err := Tooltip(host, "regular", regular, "Regular hint", TooltipProps{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}, 420, 220)
+
+	parent.SetWindowActive(false)
+	parent.Key(0, ui.KeyTab)
+	parent.Advance(time.Second)
+	if host.IsPresent("selection") {
+		t.Fatal("keyboard focus opened a tooltip in an inactive owner")
+	}
+	parent.SetWindowActive(true)
+	moveOver(t, parent, "Regular action")
+	parent.Advance(time.Second)
+	if host.IsPresent("regular") || host.IsPresent("selection") {
+		t.Fatal("default hover or retained keyboard focus opened a tooltip in a background app")
+	}
+	parent.SetWindowActive(false)
+	moveOver(t, parent, "Selection action")
+	if host.IsPresent("selection") {
+		t.Fatal("inactive hover skipped the open delay")
+	}
+	parent.Advance(50 * time.Millisecond)
+	if !host.IsOpen("selection") || len(backend.surfaces) != 1 {
+		t.Fatal("inactive hover did not open the tooltip")
+	}
+	first := backend.surfaces[0]
+	if first.spec.Focusable || !first.spec.ShowInactive || !first.spec.IgnoreMouseEvents || backend.focuses != 0 {
+		t.Fatalf("inactive tooltip changed focus or pointer input: %+v", first.spec)
+	}
+
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
+	if !host.IsOpen("selection") {
+		t.Fatal("pointer leave skipped the close delay")
+	}
+	parent.Advance(75 * time.Millisecond)
+	if host.IsPresent("selection") {
+		t.Fatal("inactive tooltip stayed open after pointer leave")
+	}
+	moveOver(t, parent, "Selection action")
+	parent.Advance(50 * time.Millisecond)
+	if !host.IsOpen("selection") || len(backend.surfaces) != 2 {
+		t.Fatal("hover re-entry did not reopen the tooltip")
+	}
+	second := backend.surfaces[1]
+	host.closeOnHide()
+	if host.IsPresent("selection") || second.closes != 1 {
+		t.Fatal("hiding the owner retained the tooltip surface")
+	}
+
+	parent.SetWindowHidden(true)
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
+	moveOver(t, parent, "Selection action")
+	parent.Advance(time.Second)
+	if host.IsPresent("selection") {
+		t.Fatal("hover opened a tooltip on a hidden owner")
+	}
+	parent.MoveTo(ui.Point{X: 400, Y: 200})
+	parent.SetWindowHidden(false)
+	moveOver(t, parent, "Selection action")
+	parent.Advance(50 * time.Millisecond)
+	if !host.IsOpen("selection") || len(backend.surfaces) != 3 {
+		t.Fatal("showing the owner again lost its tooltip registration")
+	}
+}
+
 func TestTooltipPressCancelsOpeningAndRearmsAfterPointerReentry(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
