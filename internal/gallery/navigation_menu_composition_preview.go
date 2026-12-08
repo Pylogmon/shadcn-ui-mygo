@@ -102,7 +102,7 @@ func (p *navigationMenuCompositionPreviewState) draw(host *desktop.Host, native 
 		draft = &navigationMenuCompositionDraft{router: router, side: ui.NewSignal("bottom"), align: ui.NewSignal("start")}
 		p.drafts[recipe] = draft
 	}
-	direction, language := c.Direction(), "en"
+	direction, language := ui.Untrack(c.Direction), "en"
 	if recipe == "rtl" {
 		language = p.language.Peek()
 		direction = childDirection(language)

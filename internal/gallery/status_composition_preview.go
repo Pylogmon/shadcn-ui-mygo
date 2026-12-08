@@ -138,7 +138,7 @@ type statusInlinePart struct{ text, action string }
 
 func (p *statusCompositionPreviewState) alert() {
 	recipe := p.alertPicker.recipe.Peek()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	props := display.AlertProps{}
 	slots := display.AlertSlots{}
 	width := float32(512)
@@ -279,7 +279,7 @@ func (p *statusCompositionPreviewState) learnMore(label string) {
 }
 
 func previewMutedLink(label, url string, icon *ui.SVG, rotation float32) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	// Native Link is text-only. An actual Link overlays inert visual content,
 	// matching the kit's existing compound Badge/Bubble link contract.
 	face := control.StyleButton(ui.Row(), "", control.ButtonProps{Variant: control.Link, Size: control.Small}).Style(s.TextColor(t.MutedForeground))
@@ -299,7 +299,7 @@ func previewMutedLink(label, url string, icon *ui.SVG, rotation float32) ui.Elem
 
 func (p *statusCompositionPreviewState) empty() {
 	recipe := p.emptyPicker.recipe.Peek()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	props := display.EmptyProps{Label: tr("Source empty")}
 	slots := display.EmptySlots{}
 	outsideMore, lowerCase, learnLabel := false, false, "Learn More"

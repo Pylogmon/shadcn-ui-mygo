@@ -24,8 +24,8 @@ func finitePopupOffset(v float32) bool {
 
 func popupPlacement(anchor ui.Element, side Placement, align PopoverAlign, gap, offset float32) (ui.Placement, float32) {
 	c := ui.Current()
-	direction := c.Direction()
-	anchor.Children(func() { direction = c.Direction() })
+	direction := ui.Untrack(c.Direction)
+	anchor.Children(func() { direction = ui.Untrack(c.Direction) })
 	rtl := direction == ui.RightToLeft
 	if side == InlineStart {
 		side = logicalSide(Left, true, direction)
@@ -59,7 +59,7 @@ func popupPlacement(anchor ui.Element, side Placement, align PopoverAlign, gap, 
 
 func settlePopupMotionOnPreferenceChange() {
 	c := ui.Current()
-	reduced := c.Preferences().ReduceMotion
+	reduced := ui.Untrack(c.Preferences).ReduceMotion
 	ui.Watch(func() bool { return c.Preferences().ReduceMotion }, func(value, _ bool) {
 		if value && !reduced {
 			// Complete the native exit copies on the next commit.

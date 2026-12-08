@@ -133,7 +133,7 @@ func (s *State) messageComposition() {
 				conversation.BubbleWith(conversation.BubbleProps{Variant: conversation.Outline, Trigger: &conversation.BubbleTrigger{Kind: conversation.BubbleLink, Label: tr("Open the message guide"), URL: compositionGuideURL}}, conversation.BubbleSlots{Content: func(face conversation.BubbleContentProps) {
 					conversation.BubbleContent(face, func() {
 						ui.Row().Style(style.MinWidth(0), style.Gap(10), style.Align(style.Start)).Children(func() {
-							ui.Box().Style(style.Width(24), style.Height(24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(theme.TokensOf().Muted)).AccessHidden(true).Children(func() { ui.Text("↗") })
+							ui.Box().Style(style.Width(24), style.Height(24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(ui.Untrack(theme.TokensOf).Muted)).AccessHidden(true).Children(func() { ui.Text("↗") })
 							ui.Column().Style(style.MinWidth(0), style.Gap(4)).Children(func() {
 								ui.Text(tr("Message guide")).Style(style.FontWeight(500))
 								ui.Text(compositionUpdate)
@@ -200,7 +200,7 @@ func (s *State) conversationChatComposition() {
 		changed()
 		schedule()
 	}
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	display.Card(func() {
 		s.cardHeader("Keep your place", "Write a message, browse earlier turns and catch up whenever you're ready.")
 		ui.Row().Style(style.Gap(12), style.Wrap(true), style.Align(style.Center)).Children(func() {

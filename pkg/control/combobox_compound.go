@@ -271,12 +271,12 @@ func mountCombobox[T any](state *ui.Signal[ComboboxState[T]], p ComboboxRootProp
 		panic("control.ComboboxRoot: state is required")
 	}
 	b := &ComboboxScope[T]{
-		ctx: ui.Current(), model: state, props: p, config: config, look: comboStyleOf(theme.TokensOf().Style),
+		ctx: ui.Current(), model: state, props: p, config: config, look: comboStyleOf(ui.Untrack(theme.TokensOf).Style),
 		byKey: make(map[string]T), filtering: ui.NewSignal(false), active: ui.NewSignal(SelectSelection{}),
 		exitQuery:    ui.NewSignal[*string](nil),
 		optionsByKey: make(map[string]ui.Element), slotsDisabled: make(map[string]bool),
 		chips: make(map[string]ui.Element), gridCells: make(map[string]comboGridCell),
-		animated: theme.MenuOf().Animated(),
+		animated: ui.Untrack(theme.MenuOf).Animated(),
 	}
 	b.options = ui.NewSignalFunc([]Option(nil), slices.Equal).OwnedWrite()
 	b.installOptions()

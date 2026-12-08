@@ -71,7 +71,7 @@ func (p *scrollAreaCompositionPreviewState) draw() {
 }
 
 func sourceScrollArea(props display.ScrollAreaProps, width, height float32, content func()) {
-	tokens := theme.TokensOf()
+	tokens := ui.Untrack(theme.TokensOf)
 	parts := display.ScrollAreaWith(props, content)
 	parts.Root.Style(s.Width(width), s.MaxWidth(s.Percent(100)), s.Height(height), s.NoShrink(true), s.AlignSelf(s.Center), s.BorderWidth(1), s.BorderColor(tokens.Border), s.Radius(tokens.RadiusMD()))
 }

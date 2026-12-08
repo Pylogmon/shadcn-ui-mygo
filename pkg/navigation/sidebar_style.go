@@ -92,7 +92,7 @@ func sidebarLabelFrom(label func() string) ui.Element {
 		}
 		return label()
 	}
-	font := theme.ControlFontSize(12, 0)
+	font := ui.Untrack(func() float32 { return theme.ControlFontSize(12, 0) })
 	heading := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Role(ui.RoleText).Label(label)
 	return heading.Children(func() {
 		ui.Text(visual).AccessHidden(true).Style(style.MinWidth(0), style.SingleLine(true), style.FontSize(font), style.LineHeight(4.0/3),

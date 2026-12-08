@@ -141,7 +141,7 @@ func present(open *ui.Signal[bool], p modalOptions, draw func(back, panel ui.Ele
 		}
 	})
 	ui.Show(func() bool { return open.Get() || closing.Get() }, func() {
-		direction := c.Direction()
+		direction := ui.Untrack(c.Direction)
 		ui.Overlay(func() {
 			back := ui.Column().Direction(direction).Style(mygostyle.Position(mygostyle.Absolute),
 				mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Left(0),
@@ -213,7 +213,7 @@ func modalSpace(v *float32, fallback float32) float32 {
 // Dialog is a constrained native modal with a real scroll viewport, native
 // nested focus trapping, cancellable exit motion and optional explicit focus.
 func Dialog(open *ui.Signal[bool], p DialogProps, content func()) {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	style := modalStyleOf(t)
 	dialogWithStyle(open, p, content, t, style, style.dialog, nil)
 }
@@ -381,7 +381,7 @@ type AlertDialogProps struct {
 // AlertDialog calls OnAction for each enabled confirmation. Set Pending while a request is in progress.
 func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	style := modalStyleOf(t)
 	width := style.alertWidth
 	if p.Small {
@@ -539,7 +539,7 @@ func logicalSide(side Placement, logical bool, direction ui.Direction) Placement
 // Sheet is an edge modal. Left/Right remain physical unless LogicalSide is set.
 func Sheet(open *ui.Signal[bool], p SheetProps, content func()) {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	style := modalStyleOf(t)
 	dimension := func() float32 {
 		if p.SizeSource != nil {

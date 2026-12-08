@@ -266,7 +266,7 @@ func (s *State) View() {
 	if s.previewIndex == nil {
 		s.previewIndex = ui.NewSignal(previewPageIndex(s.Page))
 	}
-	s.systemDark = ui.NewSignal(c.Theme().Dark)
+	s.systemDark = ui.NewSignal(ui.Untrack(c.Theme).Dark)
 	ui.Watch(func() bool { return c.Theme().Dark }, func(dark, _ bool) {
 		s.systemDark.Set(dark)
 	})
@@ -333,7 +333,7 @@ func (s *State) mountCreator() {
 
 func (s *State) header() {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	size := c.Size()
 	wide := func() bool { return size.Get().Width >= 640 }
 	row := ui.Row().Style(mygostyle.Height(58), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 24, 0, 24), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: t.Border, Inset: true}))
@@ -366,7 +366,7 @@ func (s *State) header() {
 
 func (s *State) customizer(compact func() bool) {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	card := ui.Column().Style(mygostyle.Width(232), mygostyle.MinHeight(0), mygostyle.Radius(14), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Background(t.Card), mygostyle.Overflow(mygostyle.Clip))
 	card.Style(mygostyle.When(compact, mygostyle.Width(mygostyle.Fill), mygostyle.Height(252)))
 	card.Children(func() {
@@ -520,7 +520,7 @@ func choiceLabel(value string) string {
 }
 func (s *State) choice(label string, getValue func(Preset) string, values []string, getOptions func(Preset) []string, changed func(string)) {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	root := ui.Column().Key(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6))
 	value := ui.NewSignal(getValue(s.Config))
 	ui.Watch(func() string { return getValue(s.currentPreset()) }, func(next, _ string) { value.Set(next) })

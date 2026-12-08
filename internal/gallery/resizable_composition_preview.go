@@ -129,7 +129,7 @@ func (p *resizableCompositionPreviewState) draw() {
 	if usage {
 		group.Style(s.Height(48))
 	} else {
-		tokens := theme.TokensOf()
+		tokens := ui.Untrack(theme.TokensOf)
 		group.Style(s.Radius(tokens.RadiusLG()), s.BorderWidth(1), s.BorderColor(tokens.Border), s.Overflow(s.Clip))
 		if !strings.HasPrefix(recipe, "create-") {
 			group.Style(s.MaxWidth(384))

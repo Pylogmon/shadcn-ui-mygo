@@ -178,7 +178,7 @@ func (s *State) carouselPreview() {
 				ui.Text(func() string {
 					geometry.Get()
 					return fmt.Sprintf(summary, p.selectionEvents, math.Abs(p.controllers[0].ScrollProgress())*100)
-				}).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+				}).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 			})
 
 			ui.Show(func() bool { return signalField(&p.loop).Get() && !geometry.Get().Loop }, func() {
@@ -300,7 +300,7 @@ func (s *State) carouselPreview() {
 }
 
 func (s *State) carouselProjectCard(id int, editable bool) {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(16), style.Gap(10), style.Radius(t.RadiusMD()), style.BorderWidth(1), style.BorderColor(t.Border), style.Background(t.Card)).Children(func() {
 		ui.Textf("%02d", id+1).Style(style.FontSize(24), style.FontWeight(600))
 		ui.Text(carouselProjectNames[id]).Style(style.FontWeight(600), style.SingleLine(true))
@@ -319,5 +319,5 @@ func carouselPreviewPosition(read func() display.CarouselSnapshot) {
 	ui.Text(func() string {
 		snapshot := read()
 		return fmt.Sprintf(pattern, snapshot.SelectedSnap+1, len(snapshot.Snaps), snapshot.SlideCount)
-	}).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+	}).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 }

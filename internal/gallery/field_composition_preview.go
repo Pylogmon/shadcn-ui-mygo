@@ -153,7 +153,7 @@ func (p *fieldCompositionPreviewState) view(h *desktop.Host, native bool) {
 					show(native)
 				}
 			})
-			recipeStatus(signalField(&p.status).Get, ui.RoleStatus, style.FontSize(13), style.TextColor(theme.TokensOf().MutedForeground))
+			recipeStatus(signalField(&p.status).Get, ui.RoleStatus, style.FontSize(13), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 		},
 	})
 }

@@ -165,7 +165,7 @@ func (p *badgeCompositionPreviewState) badge(spec badgeSourceSpec) {
 	props := display.BadgeProps{Variant: spec.variant, Icon: spec.icon, EndIcon: spec.endIcon, URL: spec.url, Busy: spec.spinnerStart || spec.spinnerEnd}
 	if spec.variant == display.BadgeSoft {
 		// Fixed source recipes retain their original Destructive appearance.
-		props.Color = &theme.TokensOf().Destructive
+		props.Color = &ui.Untrack(theme.TokensOf).Destructive
 	}
 	spinner := func() { display.Spinner(display.SpinnerProps{Size: 12, Decorative: true}) }
 	if spec.spinnerStart {

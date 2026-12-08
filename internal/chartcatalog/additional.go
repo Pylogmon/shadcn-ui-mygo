@@ -41,7 +41,7 @@ func tooltipContent(d display.ChartTooltipData, p display.ChartTooltipContentPro
 	return display.ChartTooltipContent(p)
 }
 func TooltipProps(r AdditionalRecipe, o Options) display.ChartProps {
-	colors := theme.TokensOf().Charts()
+	colors := ui.Untrack(theme.TokensOf).Charts()
 	p := display.ChartProps{TooltipFollowInspection: true, Kind: display.BarChart, Label: r.Title, Height: 280, Data: r.Data, Selected: o.Selected, Stacked: true, Animation: display.ChartAnimationProps{Disabled: !o.Animate}, Cartesian: display.ChartCartesianProps{HideGrid: true, HideValueAxis: true, HideCursor: true, CategoryTickMargin: ptr(float32(10)), BandPadding: &display.ChartBandPadding{Inner: .2, Outer: .1}}}
 	for _, row := range r.Data {
 		p.Labels = append(p.Labels, row["date"].(string))
@@ -83,7 +83,7 @@ func TooltipProps(r AdditionalRecipe, o Options) display.ChartProps {
 			cp.HideLabel = true
 			cp.Formatter = func(f display.ChartTooltipFormatData) {
 				advanced := r.ID == "chart-tooltip-advanced"
-				tokens := theme.TokensOf()
+				tokens := ui.Untrack(theme.TokensOf)
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						if advanced && f.Item.Color != nil {
@@ -122,7 +122,7 @@ func TooltipProps(r AdditionalRecipe, o Options) display.ChartProps {
 	return p
 }
 func tooltipConfig(r AdditionalRecipe) display.ChartConfig {
-	palette := theme.TokensOf().Charts()
+	palette := ui.Untrack(theme.TokensOf).Charts()
 	config := display.ChartConfig{"running": {Label: "Running", Color: &palette[0]}, "swimming": {Label: "Swimming", Color: &palette[1]}, "activities": {Label: "Activities"}}
 	if r.ID == "chart-tooltip-icons" {
 		a, b := config["running"], config["swimming"]

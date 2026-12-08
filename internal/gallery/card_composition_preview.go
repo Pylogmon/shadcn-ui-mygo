@@ -343,7 +343,7 @@ func (p *cardCompositionPreviewState) loginSlots(d *cardLoginDraft, headerAction
 				row := ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(8), s.Align(s.Center))
 				row.Children(func() {
 					label = control.Label(w.password)
-					link := ui.Link(w.forgot, "").Style(s.FontSize(14), s.UnderlineOffset(4), s.TextColor(theme.TokensOf().Foreground))
+					link := ui.Link(w.forgot, "").Style(s.FontSize(14), s.UnderlineOffset(4), s.TextColor(ui.Untrack(theme.TokensOf).Foreground))
 					link.Style(s.Hover(s.Underline(true)), s.FocusVisible(s.Underline(true)))
 					link.OnClick(func() {
 						p.action.Set("Local password-recovery preview")

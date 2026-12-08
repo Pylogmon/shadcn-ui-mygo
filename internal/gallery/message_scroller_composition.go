@@ -141,7 +141,7 @@ func (layout scrollerCard) view() ui.Element {
 }
 
 func scrollerSmallText[T ui.StringValue](text T) ui.Element {
-	return ui.Text(text).Style(s.FontSize(12), s.TextAlign(s.Center), s.Width(s.Fill), s.TextColor(theme.TokensOf().MutedForeground))
+	return ui.Text(text).Style(s.FontSize(12), s.TextAlign(s.Center), s.Width(s.Fill), s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 }
 
 type scrollerTranscript struct {

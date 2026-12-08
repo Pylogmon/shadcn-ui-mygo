@@ -183,7 +183,7 @@ func codeScope() codeBlockScope {
 }
 
 func codeForeground() mygostyle.Color {
-	return codeBlockInk(theme.TokensOf(), codeScope().variant)
+	return codeBlockInk(ui.Untrack(theme.TokensOf), codeScope().variant)
 }
 
 func codeBlockInk(t *theme.Tokens, variant CodeBlockVariant) mygostyle.Color {
@@ -378,7 +378,7 @@ func CodeBlockActions(content func()) ui.Element {
 
 // CodeBlockAction applies the code block's action surface to a native button.
 func CodeBlockAction(button ui.Element) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	if codeScope().floating {
 		button.Style(mygostyle.Background(t.Background), mygostyle.When(func() bool { return t.DisableFocusRings || !button.FocusVisible() },
 			mygostyle.Shadow(mygostyle.BoxShadow{Spread: 1, Color: t.Foreground.Alpha(.1)})))
@@ -635,7 +635,7 @@ func codeBlockContent(code string, p CodeBlockContentProps, target *ui.Element, 
 	if st.Label == "" {
 		st.Label = "Code"
 	}
-	parentSurface := theme.SurfaceOf()
+	parentSurface := ui.Untrack(theme.SurfaceOf)
 	type document struct{ start, count int }
 	meta := ui.NewSignal(document{start: 1, count: 1})
 	var revision uint64

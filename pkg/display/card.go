@@ -163,7 +163,7 @@ func CardWith(p CardProps, slots CardSlots) ui.Element {
 func CardTitle(title string, size ...CardSize) ui.Element {
 	c := ui.Current()
 	tokens := theme.TokensReader()
-	scale := theme.ControlFontSize(1, 0)
+	scale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	look := func() cardStyle { return cardStyleOf(tokens().Style) }
 	e := ui.Text(func() string {
 		if look().uppercase {
@@ -187,7 +187,7 @@ func CardTitle(title string, size ...CardSize) ui.Element {
 
 func CardDescription(description string) ui.Element {
 	tokens := theme.TokensReader()
-	scale := theme.ControlFontSize(1, 0)
+	scale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	return ui.Text(description).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		t := tokens()
 		shape := cardStyleOf(t.Style)

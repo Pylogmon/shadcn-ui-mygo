@@ -182,7 +182,7 @@ func (p *datePickerCompositionPreviewState) selectDate(host *desktop.Host, draft
 		popupWidth = 284
 	}
 	pl := mygo.PlacementBottomStart
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		pl = mygo.PlacementBottomEnd
 	}
 	zero := float32(0)
@@ -222,7 +222,7 @@ func (p *datePickerCompositionPreviewState) selectDate(host *desktop.Host, draft
 			if heading.Valid() {
 				button.LabelledBy(heading)
 			}
-			fontSize := theme.ControlFontSize(14, 0)
+			fontSize := ui.Untrack(func() float32 { return theme.ControlFontSize(14, 0) })
 			textWidth := func() float32 { return ui.ShapeText(text(), s.Of(s.FontSize(fontSize), s.FontWeight(400)), 0).Width }
 			captionInset := float32(20)
 			if leading != nil || trailing != nil {
@@ -237,7 +237,7 @@ func (p *datePickerCompositionPreviewState) selectDate(host *desktop.Host, draft
 				caption := ui.Text(text).Style(s.MinWidth(0), s.When(wrap, s.MaxLines(2)), s.SingleLine(func() bool { return !wrap() }))
 				if recipe == "demo" || recipe == "usage" || recipe == "rtl" {
 					date := signalField(&draft.date)
-					caption.Style(s.When(func() bool { return date.Get().IsZero() }, s.TextColor(theme.TokensOf().MutedForeground)))
+					caption.Style(s.When(func() bool { return date.Get().IsZero() }, s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground)))
 				}
 				if trailing != nil {
 					caption.Style(s.Grow(1))

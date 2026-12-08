@@ -203,7 +203,7 @@ func (p *inputGroupPreviewState) view(h *desktop.Host, native bool) {
 		p.targetOpen, p.fileOpen, p.infoOpen = ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
 		p.targetMenu, p.fileMenu = new(desktop.MenuState), new(desktop.MenuState)
 	}
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	display.Card(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 			display.Typography(tr("Input groups with actions"), display.H3)

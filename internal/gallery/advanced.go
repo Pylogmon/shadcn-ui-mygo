@@ -36,7 +36,7 @@ func (s *State) sliderRangesPreview() {
 func (s *State) workspacePreview() {
 	display.Card(func() {
 		s.cardHeader("Resizable workspace", "Drag a divider, use its arrow keys, or press Enter to collapse the file pane.")
-		t := theme.TokensOf()
+		t := ui.Untrack(theme.TokensOf)
 		display.ResizablePanelGroup(signalField(&s.WorkspaceLayout), display.ResizablePanelGroupProps{Label: tr("Workspace layout"), WithHandle: true, Panels: []display.ResizablePanelProps{
 			{ID: "files", Label: tr("Files"), DefaultSize: 24, MinSize: 15, MaxSize: 40, Collapsible: true, Content: func() {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8), style.Background(t.Muted)).Children(func() {

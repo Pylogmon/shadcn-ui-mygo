@@ -156,7 +156,7 @@ func (s *CollapsibleScope) Trigger(p CollapsibleTriggerProps, children func()) u
 	if p.Style != nil {
 		p.Style(trigger)
 	} else {
-		t := theme.TokensOf()
+		t := ui.Untrack(theme.TokensOf)
 		trigger.Style(style.Width(style.Fill), style.Padding(8), style.Gap(8), style.Align(style.Center), style.Radius(t.RadiusMD()))
 	}
 	trigger.Style(style.When(disabled, style.Opacity(.5)))

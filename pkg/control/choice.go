@@ -369,7 +369,7 @@ type radioGroupValue struct {
 }
 
 func RadioGroup(selected *ui.Signal[string], p RadioGroupProps) ui.Element {
-	direction := ui.Current().Direction()
+	direction := ui.Untrack(ui.Current().Direction)
 	p.Invalid = fieldInputInvalid(p.Invalid)
 	tokens := theme.TokensReader()
 	axis := p.Orientation

@@ -407,7 +407,7 @@ func (p *scrollerCompositionPreviewState) composer(host *desktop.Host, play *scr
 			}).Style(s.FontSize(14), s.Height(40), s.MinHeight(40), s.Padding(10, 0, 10, 0))
 		}
 		return ui.Text(prompt.Get).Style(s.Width(s.Fill), s.Height(56), s.Padding(10, 12), s.FontSize(14), s.LineHeight(1.4), s.MaxLines(2),
-			s.When(disabled, s.TextColor(theme.TokensOf().MutedForeground)))
+			s.When(disabled, s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground)))
 	})
 }
 

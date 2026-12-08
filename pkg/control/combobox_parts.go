@@ -148,7 +148,7 @@ func (b *ComboboxScope[T]) makeEditor(p ComboboxInputProps, chips bool) ui.Eleme
 		element.Style(s.Height(b.look.popupEditorHeight()-b.look.borderSpace()), s.Padding(4, 8))
 	}
 	if chips {
-		font := b.look.editorFont(p.Size)
+		font := ui.Untrack(func() float32 { return b.look.editorFont(p.Size) })
 		element.Style(s.Grow(1), s.MinWidth(64), s.Height(font*b.look.list.Line), s.FontSize(font), s.Padding(0))
 	}
 	if b.list.Valid() {
@@ -186,7 +186,7 @@ func (b *ComboboxScope[T]) Trigger(p ComboboxTriggerProps, children func()) ui.E
 		trigger = Button("", p.Button)
 	}
 	b.anchor, b.trigger = trigger, trigger
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	trigger.TextInputClient(&typeahead.Client{IgnoreComposition: true, Commit: func(text string) {
 		if b.spaceCommit && text == " " {
 			b.spaceCommit = false
@@ -226,7 +226,7 @@ func (b *ComboboxScope[T]) triggerIcon(label string, size Size) ui.Element {
 	}
 	return ui.ButtonBase().Label("Show "+label+" options").TabStop(false).KeepFocus().FocusRing(false).
 		Disabled(b.blocked).Style(s.Width(20), s.Height(height), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(theme.TokensOf().MutedForeground)).OnClick(func() {
+		s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground)).OnClick(func() {
 		b.setOpen(!b.model.Peek().Open, "trigger-press", ui.KeyUnknown)
 		if b.editor != nil {
 			b.editor.Focus()
@@ -237,7 +237,7 @@ func (b *ComboboxScope[T]) triggerIcon(label string, size Size) ui.Element {
 func (b *ComboboxScope[T]) Clear(label string) ui.Element {
 	return ui.ButtonBase().Label(label).Disabled(b.blocked).TabStop(false).KeepFocus().FocusRing(false).
 		Style(s.Width(20), s.Height(24), s.Align(s.Center), s.Justify(s.Center),
-			s.TextColor(theme.TokensOf().MutedForeground)).Children(func() {
+			s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground)).Children(func() {
 		indicator.Close().Style(s.Width(14), s.Height(14), s.FontSize(14))
 	}).OnClick(func() {
 		var accepted bool
@@ -799,7 +799,7 @@ func (b *ComboboxScope[T]) labelText(state ComboboxState[T], placeholder string)
 }
 
 func (b *ComboboxScope[T]) Chips(p ComboboxChipsProps, children func()) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	look := b.look
 	b.label = p.Label
 	root := ui.Row().Role(ui.RoleToolbar).Label(p.Label).Disabled(b.props.Disabled).
@@ -824,9 +824,9 @@ func (b *ComboboxScope[T]) ChipsInput(p ComboboxInputProps) ui.Element { return 
 
 func (b *ComboboxScope[T]) Chip(value T, p ComboboxChipProps, children func()) ui.Element {
 	key, label := b.props.Adapter.Key(value), b.props.Adapter.Label(value)
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	look := b.look
-	font := theme.ControlFontSize(12, 0)
+	font := ui.Untrack(func() float32 { return theme.ControlFontSize(12, 0) })
 	line := float32(4.0 / 3.0)
 	if look.list.Font == 12 {
 		line = look.list.Line

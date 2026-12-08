@@ -135,18 +135,18 @@ func traceColorBinding(status func() TraceStatus, hovered func() bool) func() my
 // their actual inherited family and weight, including later fluent overrides.
 func traceMeasurementFont() ui.Font {
 	c := ui.Current()
-	family := c.Theme().Font
+	family := ui.Untrack(c.Theme).Font
 	if family == "" {
 		family = "system-ui"
 	}
-	style := traceStyleOf(theme.TokensOf().Style)
-	return ui.Font{Family: family, Size: theme.ControlFontSize(style.font, 0), Weight: 400}
+	style := traceStyleOf(ui.Untrack(theme.TokensOf).Style)
+	return ui.Font{Family: family, Size: ui.Untrack(func() float32 { return theme.ControlFontSize(style.font, 0) }), Weight: 400}
 }
 
 // TraceGroup creates the source's min-width-zero vertical group, without
 // automatic actions, status icons, or live announcements.
 func TraceGroup(content func()) ui.Element {
-	style := traceStyleOf(theme.TokensOf().Style)
+	style := traceStyleOf(ui.Untrack(theme.TokensOf).Style)
 	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(style.gap)).Children(func() {
 		if content != nil {
 			content()
@@ -162,8 +162,8 @@ func TraceLine(p TraceLineProps, content func()) ui.Element {
 		status = func() TraceStatus { return p.Status }
 	}
 	base := traceColorBinding(status, p.hovered)
-	style := traceStyleOf(theme.TokensOf().Style)
-	line := ui.Row().Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Shrink(1), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(theme.ControlFontSize(style.font, 0)), mygostyle.LineHeight(style.line), mygostyle.TextColor(base))
+	style := traceStyleOf(ui.Untrack(theme.TokensOf).Style)
+	line := ui.Row().Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Shrink(1), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(style.font, 0) })), mygostyle.LineHeight(style.line), mygostyle.TextColor(base))
 	motion.ApplyTransition(line)
 	line.Style(mygostyle.Opacity(func() float32 {
 		if status() == Pending {
@@ -174,7 +174,7 @@ func TraceLine(p TraceLineProps, content func()) ui.Element {
 	return line.Children(func() { withTraceScope(traceScope{status, base, p.hovered}, content) })
 }
 func traceControl(e ui.Element, p TraceLineProps) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	style := traceStyleOf(t.Style)
 	e.Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.AlignSelf(mygostyle.Start), mygostyle.Shrink(1), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Radius(t.Radius*style.radius), mygostyle.Cursor(mygostyle.CursorPointer)).DimDisabled(false).FocusRing(false)
 	if p.Label != "" {
@@ -185,7 +185,7 @@ func traceControl(e ui.Element, p TraceLineProps) ui.Element {
 }
 
 func drawTraceFocus(e ui.Element, visible func() bool) {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	look := traceStyleOf(t.Style)
 	e.Style(mygostyle.When(visible, mygostyle.Shadow(mygostyle.BoxShadow{Spread: look.focusRing, Color: t.FocusRingColor().Alpha(look.focusAlpha)})))
 }
@@ -206,7 +206,7 @@ func TraceIcon(icon *ui.SVG, props ...TraceIconProps) ui.Element {
 	if len(props) > 0 {
 		p = props[0]
 	}
-	size := traceStyleOf(theme.TokensOf().Style).icon
+	size := traceStyleOf(ui.Untrack(theme.TokensOf).Style).icon
 	root := ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).IgnoreInput(true)
 	if p.Suffix {
 		root.Style(mygostyle.Margin(0, 0, 0, -4))
@@ -251,8 +251,8 @@ func TraceLink(text, url string, props ...TraceLineProps) ui.Element {
 		p = props[0]
 	}
 	status, base := traceInheritedStyle(p.Status)
-	style := traceStyleOf(theme.TokensOf().Style)
-	link := ui.Link(text, url).Style(mygostyle.FontSize(theme.ControlFontSize(style.font, 0)), mygostyle.LineHeight(style.line), mygostyle.TextColor(base), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true)).Disabled(p.disabled).DimDisabled(false)
+	style := traceStyleOf(ui.Untrack(theme.TokensOf).Style)
+	link := ui.Link(text, url).Style(mygostyle.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(style.font, 0) })), mygostyle.LineHeight(style.line), mygostyle.TextColor(base), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true)).Disabled(p.disabled).DimDisabled(false)
 	if p.Label != "" {
 		link.Label(p.Label)
 	}
@@ -303,7 +303,7 @@ func TraceCollapsibleTrigger(trigger ui.Element, status TraceStatus, progress fu
 
 func traceCollapsibleTrigger(trigger ui.Element, status func() TraceStatus, progress func() float32, content func()) ui.Element {
 	p := TraceLineProps{StatusSource: status}
-	size := traceStyleOf(theme.TokensOf().Style).icon
+	size := traceStyleOf(ui.Untrack(theme.TokensOf).Style).icon
 	traceControl(trigger, p).Style(mygostyle.Gap(4))
 	over := ui.NewSignal(false)
 	trigger.OnHover(over.Set)

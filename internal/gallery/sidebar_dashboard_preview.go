@@ -120,7 +120,7 @@ func (p *sidebarCompositionPreviewState) dashboardTeam(host *desktop.Host, draft
 }
 
 func sidebarTeamIcon(icon *ui.SVG) {
-	tokens := theme.TokensOf()
+	tokens := ui.Untrack(theme.TokensOf)
 	ui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Radius(tokens.RadiusMD()), s.Background(tokens.SidebarPrimary), s.TextColor(tokens.SidebarPrimaryForeground), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16)).AccessHidden(true)
 	})
@@ -148,7 +148,7 @@ func (p *sidebarCompositionPreviewState) dashboardAccount(host *desktop.Host, dr
 	}
 	p.menu(host, draft, "account", "shadcn", sidebarMenuPlacement(draft, true, true), 224, items, func() {
 		sidebarIdentity(draft, func() string { return "shadcn" }, func() string { return "m@example.com" }, true, func() {
-			display.Avatar(display.AvatarProps{Label: "shadcn", Image: sidebarSourceAvatar, Size: 32, Fallback: "CN", Decorative: true}).Style(s.Radius(theme.TokensOf().RadiusMD()), s.NoShrink(true))
+			display.Avatar(display.AvatarProps{Label: "shadcn", Image: sidebarSourceAvatar, Size: 32, Fallback: "CN", Decorative: true}).Style(s.Radius(ui.Untrack(theme.TokensOf).RadiusMD()), s.NoShrink(true))
 		})
 	})
 }

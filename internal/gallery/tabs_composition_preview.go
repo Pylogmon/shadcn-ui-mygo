@@ -264,7 +264,7 @@ func (p *tabsCompositionPreviewState) panel(r tabsSourceRecipe, value string) {
 		}
 		words := tabsSourceTranslations[language]
 		display.CardWith(display.CardProps{}, display.CardSlots{Title: tr(words[value+"Title"]), Description: tr(words[value+"Desc"]), Content: func() {
-			ui.Text(words[value+"Content"]).Style(s.FontSize(14), s.TextColor(theme.TokensOf().MutedForeground))
+			ui.Text(words[value+"Content"]).Style(s.FontSize(14), s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 		}})
 		return
 	}

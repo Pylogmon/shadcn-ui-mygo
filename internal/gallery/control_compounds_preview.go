@@ -450,7 +450,7 @@ func (p *controlCompoundsPreviewState) avatar(h *desktop.Host, native bool) {
 func (p *controlCompoundsPreviewState) mailGroup(h *desktop.Host, native bool) {
 	c := ui.Current()
 	words := compoundMailWords["en"]
-	direction := c.Direction()
+	direction := ui.Untrack(c.Direction)
 	if signalField(&p.recipe).Peek() == "rtl" {
 		words = compoundMailWords[signalField(&p.language).Peek()]
 	}

@@ -135,7 +135,7 @@ func MarkerWith(p MarkerProps, content func()) ui.Element {
 	c := ui.Current()
 	tokens := theme.TokensReader()
 	look := func() markerStyle { return markerStyleOf(tokens().Style) }
-	fontScale := theme.ControlFontSize(1, 0)
+	fontScale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	disabled := func() bool {
 		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() || p.Trigger != nil && p.Trigger.Disabled
 	}
@@ -301,8 +301,9 @@ func MarkerText(text string, props ...MarkerTextProps) ui.Element {
 	} else {
 		measure := p.MeasureFont
 		if measure == nil {
-			look := markerStyleOf(theme.TokensOf().Style)
-			measure = &ui.Font{Family: c.Theme().Font, Size: theme.ControlFontSize(look.font, 0), Weight: 400}
+			look := markerStyleOf(ui.Untrack(theme.TokensOf).Style)
+			fontSize := ui.Untrack(func() float32 { return theme.ControlFontSize(look.font, 0) })
+			measure = &ui.Font{Family: ui.Untrack(c.Theme).Font, Size: fontSize, Weight: 400}
 		}
 		active := func() bool { return read() != "" && (p.Shimmer || p.ShimmerSource != nil && p.ShimmerSource()) }
 		root = shimmer.Text(display, shimmer.Props{ActiveWhen: active, BaseSource: base, MeasureFont: measure})

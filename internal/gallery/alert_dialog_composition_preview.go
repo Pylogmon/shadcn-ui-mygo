@@ -153,7 +153,7 @@ func alertDialogSample(recipe string) alertDialogSourceExample {
 }
 
 func (p *alertDialogCompositionPreviewState) example(sample alertDialogSourceExample, open *ui.Signal[bool], trigger *ui.Element, variant control.Variant) {
-	tokens := theme.TokensOf()
+	tokens := ui.Untrack(theme.TokensOf)
 	button := control.ButtonProps{Variant: variant}
 	if sample.destructive {
 		button.Variant, button.Color = control.Soft, &tokens.Destructive

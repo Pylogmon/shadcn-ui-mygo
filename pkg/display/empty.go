@@ -56,7 +56,7 @@ func Empty(p EmptyProps) ui.Element { return EmptyWith(p, EmptySlots{}) }
 // content. An empty state is not automatically a live region; callers can
 // intentionally choose Status on the returned element when it announces news.
 func EmptyWith(p EmptyProps, slots EmptySlots) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	s := emptyStyleOf(t.Style)
 	padding := func() float32 {
 		value := s.padding
@@ -74,7 +74,7 @@ func EmptyWith(p EmptyProps, slots EmptySlots) ui.Element {
 	if width <= 0 || !emptyFinite(width) {
 		width = 384
 	}
-	root := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(16), style.Padding(padding), style.Radius(t.Radius*s.radius), style.BorderColor(t.Border), style.BorderStyle(style.Dashed), style.TextColor(t.Foreground), style.FontSize(theme.ControlFontSize(s.font, 0)), style.LineHeight(s.contentLine), style.TextAlign(style.Center))
+	root := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(16), style.Padding(padding), style.Radius(t.Radius*s.radius), style.BorderColor(t.Border), style.BorderStyle(style.Dashed), style.TextColor(t.Foreground), style.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(s.font, 0) })), style.LineHeight(s.contentLine), style.TextAlign(style.Center))
 	if p.Bordered {
 		root.Style(style.BorderWidth(1), style.BorderColor(t.Border))
 	}
@@ -129,7 +129,7 @@ func EmptyWith(p EmptyProps, slots EmptySlots) ui.Element {
 }
 
 func EmptyHeader(content func()) ui.Element {
-	s := emptyStyleOf(theme.TokensOf().Style)
+	s := emptyStyleOf(ui.Untrack(theme.TokensOf).Style)
 	return ui.Column().Style(style.Width(style.Fill), style.MaxWidth(384), style.MinWidth(0), style.Align(style.Center), style.Gap(s.headerGap), style.TextAlign(style.Center)).Children(func() {
 		if content != nil {
 			content()
@@ -149,7 +149,7 @@ type EmptyMediaProps struct {
 }
 
 func EmptyMedia(p EmptyMediaProps) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	s := emptyStyleOf(t.Style)
 	iconSize := float32(24)
 	root := ui.Box().Style(style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Margin(0, 0, 8, 0))
@@ -182,7 +182,7 @@ func EmptyMedia(p EmptyMediaProps) ui.Element {
 
 func EmptyTitle(title string) ui.Element {
 	c := ui.Current()
-	s := emptyStyleOf(theme.TokensOf().Style)
+	s := emptyStyleOf(ui.Untrack(theme.TokensOf).Style)
 	caption := title
 	if s.uppercase {
 		caption = cases.Upper(language.Make(c.Locale())).String(title)
@@ -191,19 +191,19 @@ func EmptyTitle(title string) ui.Element {
 }
 
 func (s emptyStyle) title(e ui.Element) ui.Element {
-	font := theme.ControlFontSize(s.titleFont, 0)
+	font := ui.Untrack(func() float32 { return theme.ControlFontSize(s.titleFont, 0) })
 	return theme.StyleHeading(e.Style(style.FontSize(font), style.LineHeight(s.titleLine), style.FontWeight(style.Weight(s.titleWeight)), style.LetterSpacing(font*s.tracking)))
 }
 
 func EmptyDescription(description string) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	s := emptyStyleOf(t.Style)
-	return ui.Text(description).Style(style.FontSize(theme.ControlFontSize(s.font, 0)), style.LineHeight(1.625), style.Margin(s.descriptionTop, 0, 0, 0), style.TextColor(t.MutedForeground), style.TextAlign(style.Center))
+	return ui.Text(description).Style(style.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(s.font, 0) })), style.LineHeight(1.625), style.Margin(s.descriptionTop, 0, 0, 0), style.TextColor(t.MutedForeground), style.TextAlign(style.Center))
 }
 
 func EmptyContent(content func()) ui.Element {
-	s := emptyStyleOf(theme.TokensOf().Style)
-	return ui.Column().Style(style.Width(style.Fill), style.MaxWidth(384), style.MinWidth(0), style.Align(style.Center), style.Gap(s.contentGap), style.FontSize(theme.ControlFontSize(s.font, 0)), style.LineHeight(s.contentLine), style.TextAlign(style.Center)).Children(func() {
+	s := emptyStyleOf(ui.Untrack(theme.TokensOf).Style)
+	return ui.Column().Style(style.Width(style.Fill), style.MaxWidth(384), style.MinWidth(0), style.Align(style.Center), style.Gap(s.contentGap), style.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(s.font, 0) })), style.LineHeight(s.contentLine), style.TextAlign(style.Center)).Children(func() {
 		if content != nil {
 			content()
 		}

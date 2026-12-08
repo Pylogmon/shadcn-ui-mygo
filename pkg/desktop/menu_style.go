@@ -116,8 +116,11 @@ type menuLayout struct {
 }
 
 func resolveMenuLayout(p MenuContentProps) menuLayout {
-	layout := resolveMenuLayoutWith(p, theme.MenuOf().Tokens.Style, theme.ControlFontSize)
-	layout.fontFamily, layout.locale = theme.FontsOf().Body, ui.Current().Locale()
+	menu := ui.Untrack(theme.MenuOf)
+	layout := ui.Untrack(func() menuLayout {
+		return resolveMenuLayoutWith(p, menu.Tokens.Style, theme.ControlFontSize)
+	})
+	layout.fontFamily, layout.locale = menu.Fonts.Body, ui.Current().Locale()
 	return layout
 }
 
@@ -125,7 +128,7 @@ func menuLayoutSource(p MenuContentProps) func() menuLayout {
 	c := ui.Current()
 	tokens := theme.TokensReader()
 	fontSize := theme.ControlFontSizeReader()
-	fontFamily := theme.FontsOf().Body
+	fontFamily := ui.Untrack(theme.FontsOf).Body
 	return func() menuLayout {
 		layout := resolveMenuLayoutWith(p, tokens().Style, fontSize)
 		layout.fontFamily, layout.locale = fontFamily, c.Locale()

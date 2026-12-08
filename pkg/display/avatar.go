@@ -92,7 +92,7 @@ func AvatarFrom(read func() AvatarProps) ui.Element { return avatar(read, false)
 
 func avatar(read func() AvatarProps, grouped bool) ui.Element {
 	c := ui.Current()
-	initial, tokens := theme.TokensOf(), theme.TokensSource()
+	initial, tokens := ui.Untrack(theme.TokensOf), theme.TokensSource()
 	if tokens == nil {
 		tokens = func() *theme.Tokens { return initial }
 	}
@@ -129,7 +129,7 @@ func avatar(read func() AvatarProps, grouped bool) ui.Element {
 		ui.OnCleanup(c.After(p.FallbackDelay, func() { fallback.Set(true) }))
 	}
 	showFallback := func() bool { return status.Get() != AvatarImageLoaded && fallback.Get() }
-	fontScale := theme.ControlFontSize(1, 0)
+	fontScale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	root.Children(func() {
 		face := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(func() float32 { return size() / 2 }),
 			style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).AccessHidden(true)
@@ -203,7 +203,7 @@ type AvatarBadgeProps struct {
 func AvatarBadge(p AvatarBadgeProps) ui.Element { return avatarBadge(p, true) }
 
 func avatarBadge(p AvatarBadgeProps, showIcon bool) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	size := p.Size
 	if !validAvatarDiameter(size) {
 		size = 10
@@ -211,7 +211,8 @@ func avatarBadge(p AvatarBadgeProps, showIcon bool) ui.Element {
 	background, foreground := t.Primary, t.PrimaryForeground
 	if p.Color != nil {
 		background = *p.Color
-		foreground = theme.EnsureContrast(foreground, theme.ResolveSurface(p.Color), 3)
+		surface := ui.Untrack(func() style.Color { return theme.ResolveSurface(p.Color) })
+		foreground = theme.EnsureContrast(foreground, surface, 3)
 	}
 	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2), style.Background(background), style.TextColor(foreground), style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: t.Background}), style.Align(style.Center), style.Justify(style.Center)).Role(ui.RoleImage).Label(p.Label).Children(func() {
 		if !showIcon {

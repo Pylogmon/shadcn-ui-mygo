@@ -150,9 +150,9 @@ func Menubar(host *Host, key string, state *MenubarState, p MenubarProps) (ui.El
 		}, nil)
 	}
 	host = resolveHost(host)
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	layout := resolveMenuLayout(MenuContentProps{kind: menubarMenu, ItemContent: p.ItemContent})
-	triggerFont := theme.ControlFontSize(layout.triggerFont, 0)
+	triggerFont := ui.Untrack(func() float32 { return theme.ControlFontSize(layout.triggerFont, 0) })
 	triggerHeight := triggerFont*layout.triggerLine + 2*layout.triggerY
 	barHeight := max(layout.barHeight, triggerHeight+2*layout.barPadding)
 	label := p.Label

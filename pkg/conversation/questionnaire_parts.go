@@ -214,7 +214,7 @@ func QuestionnaireWith(state *QuestionnaireState, p QuestionnaireProps, build fu
 	state.prepare(initial)
 	tokens := theme.TokensReader()
 	look := func() questionnaireStyle { return questionnaireStyleOf(tokens().Style) }
-	baseFontScale := theme.ControlFontSize(1, 0) / theme.TextScale()
+	baseFontScale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) / theme.TextScale() })
 	fontScale := func() float32 {
 		scale := c.Preferences().TextScale
 		if scale <= 0 || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) {

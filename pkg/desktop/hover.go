@@ -365,7 +365,7 @@ func tooltip(host *Host, key string, anchor ui.Element, text string, p TooltipPr
 		anchor.Description(p.DescriptionSource)
 		text = ui.Untrack(p.DescriptionSource)
 	}
-	placement, err := tooltipPlacement(p, c.Direction())
+	placement, err := tooltipPlacement(p, ui.Untrack(c.Direction))
 	if err != nil {
 		return err
 	}
@@ -507,7 +507,7 @@ func hoverCard(host *Host, key string, anchor ui.Element, p HoverCardProps, cont
 		width = 320
 	}
 	if fitted {
-		width = popupstyle.Of(theme.TokensOf(), popupstyle.HoverCard).HoverWidth
+		width = popupstyle.Of(ui.Untrack(theme.TokensOf), popupstyle.HoverCard).HoverWidth
 	} else if minWidth == 0 && maxWidth == 0 {
 		minWidth, maxWidth = width, width
 	}

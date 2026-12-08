@@ -270,7 +270,7 @@ func MessageScrollerViewport(state *MessageScrollerState, p MessageScrollerViewp
 func MessageScrollerContent(state *MessageScrollerState, p MessageScrollerContentProps, content func()) ui.Element {
 	valid := scrollerFinite(p.PaddingStart) && scrollerFinite(p.PaddingEnd) && (p.Gap == nil || scrollerFinite(*p.Gap))
 	state.paddingStart, state.paddingEnd = attachmentGroupPadding(p.PaddingStart), attachmentGroupPadding(p.PaddingEnd)
-	initial := theme.TokensOf()
+	initial := ui.Untrack(theme.TokensOf)
 	tokens := theme.TokensSource()
 	gap := func() float32 {
 		t := initial

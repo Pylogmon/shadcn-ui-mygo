@@ -63,7 +63,7 @@ func (p *paymentsPreviewState) toolbar(host *desktop.Host, v paymentView) {
 func (p *paymentsPreviewState) renderTable(host *desktop.Host, v paymentView, page []paymentPreviewRow) {
 	c := ui.Current()
 	start, amountAlign := s.Start, s.Start
-	if v.has(paymentFormat) && v.language == "" && c.Direction() == ui.LeftToRight {
+	if v.has(paymentFormat) && v.language == "" && ui.Untrack(c.Direction) == ui.LeftToRight {
 		amountAlign = s.End
 	}
 	var columns []display.TableColumn
@@ -285,7 +285,7 @@ func (p *paymentsPreviewState) pager(host *desktop.Host, v paymentView, selected
 		_ = pages()
 		return p.table.Page
 	}
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if v.has(paymentSelection) {
 			count := func() string { return fmt.Sprintf(v.word("%d of %d row(s) selected."), selected(), total()) }

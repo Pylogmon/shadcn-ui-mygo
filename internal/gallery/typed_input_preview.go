@@ -69,7 +69,7 @@ func (p *typedInputPreviewState) summary() string {
 func (p *typedInputPreviewState) view(window *mygo.Window) {
 
 	p.initialize()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	display.Card(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(18)).Children(func() {
 			display.Typography(tr("Plan a booking"), display.H3)

@@ -170,7 +170,7 @@ func DatePickerInput(date *ui.Signal[time.Time], state *DatePickerInputState, p 
 			composing = false
 		}
 	})
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	parts.Root.Invalid(invalid).Style(style.When(invalid, style.BorderColor(t.Destructive)))
 	gap, offset := float32(10), float32(-8)
 	if p.SideOffset != nil {
@@ -179,7 +179,7 @@ func DatePickerInput(date *ui.Signal[time.Time], state *DatePickerInputState, p 
 	if p.AlignOffset != nil {
 		offset = *p.AlignOffset
 	}
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		offset = -offset
 	}
 	mounted := true

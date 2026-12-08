@@ -65,7 +65,7 @@ func menuActionLabel(key string) string {
 }
 
 func (s *State) projectMenuActionPreview() {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	action := signalField(&s.navigationMenuAction)
 	ui.Show(func() bool { return action.Get() != "" }, func() {
 		ui.Text(func() string { return tr("Last action: ") + tr(action.Get()) }).Style(style.FontSize(12), style.TextColor(t.MutedForeground))
@@ -73,7 +73,7 @@ func (s *State) projectMenuActionPreview() {
 }
 
 func (s *State) cardHeader(title, description string) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	return ui.Column().Style(style.Gap(6)).Children(func() {
 		theme.StyleHeading(ui.Text(tr(title)).Style(style.FontSize(18), style.FontWeight(600)))
 		if description != "" {
@@ -104,7 +104,7 @@ func (s *State) navigationPreview() {
 			s.menubarPreview()
 			menu := overlay.MenuProps{Items: projectMenuItems()}
 			s.previewMenu("navigation-project-actions", "Project actions", menu)
-			tokens := theme.TokensOf()
+			tokens := ui.Untrack(theme.TokensOf)
 			target := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(92), style.Padding(16), style.Gap(6), style.BorderWidth(1), style.BorderColor(tokens.Border), style.Radius(tokens.RadiusMD()), style.Background(tokens.Muted.Alpha(.3))).
 				Focusable().Role(ui.RoleGroup).Label(tr("Project workspace")).
 				Description(tr("Right-click or press Shift+F10 for project actions.")).Children(func() {

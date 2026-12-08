@@ -127,7 +127,7 @@ func (s *State) chartBarPreview() {
 			control.Switch(signalField(&p.change), control.SwitchProps{Label: tr("Month-to-month change"), Size: control.Small}).Disabled(func() bool { return signalField(&p.mode).Get() == "browsers" })
 		})
 		label := tr("Visitor comparison")
-		colors := theme.TokensOf().Charts()
+		colors := ui.Untrack(theme.TokensOf).Charts()
 		translation := ui.Current()
 		plot := ui.NewMemoFunc(func() display.ChartProps {
 			return localizeChart(translation, p.props(label, colors))
@@ -155,7 +155,7 @@ func (s *State) chartBarPreview() {
 			control.Button(tr("Restore visitor counts"), control.ButtonProps{Variant: control.Ghost, Size: control.Small}).
 				Disabled(func() bool { return !updated.Get() }).OnClick(func() { updated.Set(false) })
 		})
-		ui.Text(inspectedValues).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+		ui.Text(inspectedValues).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 	}).Label(tr("Visitor explorer"))
 }
 

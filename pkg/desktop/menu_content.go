@@ -537,7 +537,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 	}
 	revision := state.signal()
 	state.focus = state.focus || state.ActiveDepth > 0
-	menu := theme.MenuOf()
+	menu := ui.Untrack(theme.MenuOf)
 	t := &menu.Tokens
 	selectProfile := selectstyle.Of(t.Style)
 	width, maxHeight := p.Width, p.MaxHeight
@@ -567,7 +567,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 	if label == "" {
 		label = "Menu"
 	}
-	direction := ui.NewSignal(c.Direction())
+	direction := ui.NewSignal(ui.Untrack(c.Direction))
 	directionFrom := c.Direction
 	if frame.direction != nil {
 		directionFrom = frame.direction
@@ -882,7 +882,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 					if p.selectList {
 						row.Style(style.PaddingStart(selectProfile.RowStart), style.PaddingEnd(selectProfile.RowEnd), style.Gap(selectProfile.RowGap), style.Radius(t.Radius*selectProfile.RowRadius), style.LineHeight(selectProfile.Line), style.FontWeight(style.Weight(selectProfile.RowWeight)))
 					}
-					if menu.Animated() && !motion.Reduced() {
+					if menu.Animated() && !ui.Untrack(motion.Reduced) {
 						motion.ApplyTransition(row)
 					}
 					view.rows[key] = row

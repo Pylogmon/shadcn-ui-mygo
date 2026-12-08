@@ -167,7 +167,7 @@ func (s *State) scrollPreview() {
 			})
 		})
 		columns(func() {
-			t := theme.TokensOf()
+			t := ui.Untrack(theme.TokensOf)
 			display.ScrollAreaWith(display.ScrollAreaProps{State: scrollState(&s.articleScroll), Label: tr("Preview notes")}, func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
 					for i := 1; i <= 20; i++ {
@@ -179,7 +179,7 @@ func (s *State) scrollPreview() {
 		}, func() {
 			display.AspectRatioWith(display.AspectRatioProps{Ratio: 16.0 / 9.0, Clip: true, Label: tr("Artwork preview")}, func() {
 				ui.Image(avatarPortrait).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(tr("Portrait illustration"))
-			}).Style(style.Radius(theme.TokensOf().RadiusMD()))
+			}).Style(style.Radius(ui.Untrack(theme.TokensOf).RadiusMD()))
 		})
 	})
 }

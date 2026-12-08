@@ -197,7 +197,7 @@ func SelectRoot(state *ui.Signal[SelectState], p SelectRootProps, build func(*Se
 	})
 	validateSelectOptions(options)
 	b := &SelectScope{
-		ctx: ui.Current(), model: state, props: p, profile: selectstyle.Of(theme.TokensOf().Style),
+		ctx: ui.Current(), model: state, props: p, profile: selectstyle.Of(ui.Untrack(theme.TokensOf).Style),
 		options: ui.NewSignalFunc(slices.Clone(options), slices.Equal), active: ui.NewSignal(SelectSelection{}), scroll: ui.NewScrollState(),
 		rows: make(map[string]selectRow), openedByTouch: ui.NewSignal(false),
 		pointer: ui.NewSignal(SelectHostedPointer{}), optionDisabled: make(map[string]func() bool),
@@ -655,7 +655,7 @@ func (b *SelectScope) Trigger(p SelectTriggerProps, children func()) ui.Element 
 		} else {
 			children()
 		}
-		b.profile.Chevron().Style(s.TextColor(theme.TokensOf().MutedForeground))
+		b.profile.Chevron().Style(s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 	})
 	if p.Render == nil {
 		return ButtonGroupSelectItem(trigger, invalid())
@@ -825,7 +825,7 @@ func (b *SelectScope) Value(p SelectValueProps, children func(SelectValueView)) 
 	if b.implicitLabel {
 		b.trigger.Label(text)
 	}
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	row := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center),
 		s.When(func() bool {
 			v := state.Get()
@@ -929,7 +929,7 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 	b.maxHeight = height
 	open := func() bool { return b.model.Get().Open && !b.disabled() }
 	mounted := ui.NewSignal(false)
-	menuAnimated := theme.MenuOf().ForScene().Animated()
+	menuAnimated := ui.Untrack(theme.MenuOf).ForScene().Animated()
 	reduced := motion.ReducedSource()
 	direction := b.ctx.Direction
 	if p.DirectionSource != nil {
@@ -999,7 +999,7 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 		ui.DynamicOn(aligned, func(aligned bool) {
 			if aligned {
 				ui.Overlay(func() {
-					e := ui.Box().Style(s.Position(s.Absolute)).Direction(direction())
+					e := ui.Box().Style(s.Position(s.Absolute)).Direction(ui.Untrack(direction))
 					ui.Watch(direction, func(next, _ ui.Direction) { e.Direction(next) })
 					panel(e, true)
 					b.alignPanel(e, anchor, at, width, fitHeight, direction)
@@ -1018,7 +1018,7 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 }
 
 func (b *SelectScope) buildPanel(e ui.Element, shadow bool, children func()) {
-	menu := theme.MenuOf().ForScene()
+	menu := ui.Untrack(theme.MenuOf).ForScene()
 	menuSource := theme.MenuSource()
 	readMenu := func() theme.MenuSnapshot {
 		if menuSource != nil {
@@ -1298,7 +1298,7 @@ func (b *SelectScope) GroupFrom(label string, disabled func() bool, children fun
 }
 
 func (b *SelectScope) Label(text string) ui.Element {
-	label := b.profile.Caption(func() string { return text }, b.contentFont, theme.TokensOf().MutedForeground)
+	label := b.profile.Caption(func() string { return text }, b.contentFont, ui.Untrack(theme.TokensOf).MutedForeground)
 	b.group.LabelledBy(label)
 	return label
 }
@@ -1500,7 +1500,7 @@ func (b *SelectScope) scrollArrow(direction int) {
 		}
 		return b.scroll.Y() < b.scroll.MaxY()
 	}
-	height, t := b.profile.ArrowHeight(), theme.TokensOf()
+	height, t := b.profile.ArrowHeight(), ui.Untrack(theme.TokensOf)
 	move := func() {
 		b.focus(SelectSelection{}, false)
 		b.scroll.ScrollTo(b.scroll.X(), b.scroll.Y()+float32(direction)*b.profile.OptionHeight(b.contentFont()))

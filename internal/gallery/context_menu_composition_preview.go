@@ -180,7 +180,7 @@ func (p *contextMenuCompositionPreviewState) draw(h *desktop.Host, native bool) 
 func (p *contextMenuCompositionPreviewState) target(h *desktop.Host, native bool, suffix, text, side string) {
 
 	key := "source-context:" + p.recipe.Peek() + ":" + suffix
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	label := "Context menu target"
 	if side != "" {
 		label = "Context menu target: " + side

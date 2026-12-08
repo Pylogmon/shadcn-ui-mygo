@@ -192,7 +192,8 @@ func TypographyRich(style TextStyle, content func()) ui.Element {
 // TypographyCodeSpan has real native inline padding and rounded background;
 // ordinary element padding is not preserved by MyGo inline text merging.
 func TypographyCodeSpan(text string) ui.Span {
-	return ui.Span{Text: text, Style: mygostyle.Of(mygostyle.LetterSpacing(0), mygostyle.Font("monospace"), mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.TextColor(theme.TokensOf().Foreground), mygostyle.Background(theme.TokensOf().Muted), mygostyle.Radius(4), mygostyle.Padding(3.2, 4.8))}
+	tokens := ui.Untrack(theme.TokensOf)
+	return ui.Span{Text: text, Style: mygostyle.Of(mygostyle.LetterSpacing(0), mygostyle.Font("monospace"), mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.TextColor(tokens.Foreground), mygostyle.Background(tokens.Muted), mygostyle.Radius(4), mygostyle.Padding(3.2, 4.8))}
 }
 
 func TypographyCode(text string) ui.Element {
@@ -204,8 +205,8 @@ func TypographyCodeWith(text string, p TypographyProps) ui.Element {
 }
 
 func TypographyLink(text, url string) ui.Element {
-	t := theme.TokensOf()
-	color := theme.ReadableForeground(t.Primary)
+	t := ui.Untrack(theme.TokensOf)
+	color := ui.Untrack(func() mygostyle.Color { return theme.ReadableForeground(t.Primary) })
 	tokens := theme.TokensReader()
 	return ui.Link(text, url).FocusRing(false).
 		Style(mygostyle.FontWeight(500), mygostyle.TextColor(color), mygostyle.Underline(true), mygostyle.UnderlineOffset(4),
@@ -235,7 +236,7 @@ func TypographyList(items []TypographyListItem, options ...TypographyListProps) 
 	if len(options) > 0 {
 		p = options[0]
 	}
-	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Padding(8, 0, 0, 0), mygostyle.PaddingStart(24), mygostyle.FontSize(16), mygostyle.LineHeight(1.5), mygostyle.TextColor(theme.TokensOf().Foreground)).Role(ui.RoleList).Label(p.Label)
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Padding(8, 0, 0, 0), mygostyle.PaddingStart(24), mygostyle.FontSize(16), mygostyle.LineHeight(1.5), mygostyle.TextColor(ui.Untrack(theme.TokensOf).Foreground)).Role(ui.RoleList).Label(p.Label)
 
 	start := p.Start
 	if start == 0 {
@@ -271,7 +272,7 @@ func TypographyList(items []TypographyListItem, options ...TypographyListProps) 
 					marker = strconv.Itoa(start+i) + "."
 				}
 				mark := ui.Text(marker).Key(typographyItemKey{1, "marker", 0}).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Width(markerWidth), mygostyle.TextAlign(mygostyle.End)).IgnoreInput(true).AccessHidden(true)
-				if c.Direction() == ui.RightToLeft {
+				if ui.Untrack(c.Direction) == ui.RightToLeft {
 					mark.Style(mygostyle.Right(mygostyle.Offset(-indent)))
 				} else {
 					mark.Style(mygostyle.Left(mygostyle.Offset(-indent)))
@@ -363,7 +364,7 @@ func TypographyTable(p TypographyTableProps) ui.Element {
 		width   float32
 	}
 	width := viewport.Size()
-	font := c.Theme().Font
+	font := ui.Untrack(c.Theme).Font
 	size := ui.NewMemoFunc(func() sizing {
 		columnData := columns.Get()
 		if !p.SizeColumnsToText {

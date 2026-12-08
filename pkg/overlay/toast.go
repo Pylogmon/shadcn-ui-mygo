@@ -728,7 +728,7 @@ func toastContents(root ui.Element, e *toastEntry, p ToasterProps, native *ui.To
 	description := func() string { model, _ := read(); return model.Description }
 	dismissible := func() bool { _, options := read(); return toastBool(options.Dismissible, true) }
 	base := func() bool { _, options := read(); return options.Layout == ToastLayoutBase }
-	baseFont := theme.ControlFontSize(14, 0)
+	baseFont := ui.Untrack(func() float32 { return theme.ControlFontSize(14, 0) })
 	colors := func() (style.Color, style.Color, style.Color, style.Color) {
 		read()
 		bg, fg, border, desc := toastColors(tokens(), e, currentProps())

@@ -83,7 +83,7 @@ func (p *sidebarCompositionPreviewState) view(host *desktop.Host, native bool) {
 
 func (p *sidebarCompositionPreviewState) draw(host *desktop.Host, draft *sidebarCompositionDraft) {
 	recipe := p.recipe.Peek()
-	tokens := theme.TokensOf()
+	tokens := ui.Untrack(theme.TokensOf)
 	preview := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(460), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(tokens.Border), s.Radius(tokens.RadiusLG()))
 	preview.Children(func() {
 		props := navigation.SidebarLayoutProps{
@@ -119,7 +119,7 @@ func (p *sidebarCompositionPreviewState) draw(host *desktop.Host, draft *sidebar
 func (p *sidebarCompositionPreviewState) trigger(state *navigation.SidebarState) {
 	c := ui.Current()
 	label, closeIcon, openIcon := tr("Toggle sidebar"), outlined.LeftPanelClose(), outlined.LeftPanelOpen()
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		closeIcon, openIcon = outlined.RightPanelClose(), outlined.RightPanelOpen()
 	}
 	control := p.recipe.Peek() == "controlled"

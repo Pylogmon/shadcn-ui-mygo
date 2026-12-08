@@ -49,7 +49,7 @@ func calendarStyleOf(preset theme.Style) calendarStyle {
 
 // CalendarCellSize reports the default day square for the current shared style.
 // Responsive layouts may use it as an upper bound for CalendarProps.CellSize.
-func CalendarCellSize() float32 { return calendarStyleOf(theme.TokensOf().Style).cell }
+func CalendarCellSize() float32 { return calendarStyleOf(ui.Untrack(theme.TokensOf).Style).cell }
 
 func calendarCaptionText(appearance func() calendarStyle, title, locale string) ui.Element {
 	uppercase := cases.Upper(language.Make(locale)).String(title)
@@ -113,7 +113,7 @@ func calendarNavigationButton(label string, disabled func() bool, previous bool,
 	control.StyleButtonSurface(button, button, control.ButtonProps{Variant: variant, Size: control.Icon})
 	return button.Disabled(disabled).Style(style.Width(size), style.Height(size), style.Padding(0)).Children(func() {
 		angle := float32(-90)
-		if previous != (c.Direction() == ui.RightToLeft) {
+		if previous != (ui.Untrack(c.Direction) == ui.RightToLeft) {
 			angle = 90
 		}
 		icon := func() float32 { return min(size(), 16) }

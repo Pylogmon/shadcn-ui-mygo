@@ -39,7 +39,7 @@ func routeStyleOf(style theme.Style) routeStyle {
 }
 
 func (s routeStyle) crumbTypography(element ui.Element) ui.Element {
-	font := theme.ControlFontSize(s.crumbFont, 0)
+	font := ui.Untrack(func() float32 { return theme.ControlFontSize(s.crumbFont, 0) })
 	element.Style(style.FontSize(font), style.LineHeight(s.crumbLine))
 	if s.crumbUppercase {
 		element.Style(style.LetterSpacing(font * .025))

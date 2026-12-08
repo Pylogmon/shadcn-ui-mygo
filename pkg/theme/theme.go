@@ -96,7 +96,7 @@ func menuScopeFrom(read func() *Tokens, options func() MenuOptions) ui.Element {
 }
 
 func liveThemeScope(read func() *Tokens, options func() MenuOptions, fonts func() FontRoles) ui.Element {
-	menus := MenuOf()
+	menus := ui.Untrack(MenuOf)
 	inherited := MenuSource()
 	current := ui.NewMemo(func() Tokens { return *read() })
 	tokens := func() *Tokens {
@@ -131,9 +131,9 @@ func liveThemeScope(read func() *Tokens, options func() MenuOptions, fonts func(
 	})
 }
 
-// TokensSource returns the innermost scope's token reader, when available.
+// TokensSource captures the innermost scope's live token reader, when available.
 func TokensSource() func() *Tokens {
-	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
+	if value, ok := metadata.Load(weak.Make(ui.Untrack(ui.Current().Theme))); ok {
 		return value.(themeMetadata).readTokens
 	}
 	return nil
@@ -144,7 +144,7 @@ func TokensReader() func() *Tokens {
 	if read := TokensSource(); read != nil {
 		return read
 	}
-	initial := TokensOf()
+	initial := ui.Untrack(TokensOf)
 	return func() *Tokens { return initial }
 }
 
@@ -172,7 +172,7 @@ func MenuScope(t *Tokens, menus MenuOptions) ui.Element {
 // Call it when mounting the window view.
 func Apply() {
 	c := ui.Current()
-	if _, ok := metadata.Load(weak.Make(c.Theme())); ok {
+	if _, ok := metadata.Load(weak.Make(ui.Untrack(c.Theme))); ok {
 		return
 	}
 	(&Controller{}).Apply()
@@ -268,7 +268,7 @@ func bindController(read func() Controller) {
 		return &t
 	}
 	readMenus := func() MenuSnapshot { return current.Get().menus }
-	fonts := FontsOf()
+	fonts := ui.Untrack(FontsOf)
 	readFonts := func() FontRoles {
 		if roles := read().Fonts; roles != nil {
 			return roles.Normalized()

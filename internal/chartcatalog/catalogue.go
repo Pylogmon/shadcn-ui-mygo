@@ -176,7 +176,7 @@ func (s *State) View() {
 	s.Initialize()
 	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(16)).Children(func() {
 		ui.Text(s.text("Chart source catalogue")).Style(style.FontSize(20), style.FontWeight(600))
-		ui.Text(s.text("70 chart examples · 8 documentation examples · 6 Create cards")).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+		ui.Text(s.text("70 chart examples · 8 documentation examples · 6 Create cards")).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 		control.Select(s.Collection, control.SelectProps{Label: s.text("Chart collection"), Options: s.localizedOptions([]control.Option{{Value: "catalogue", Label: "Chart examples (70)"}, {Value: "docs", Label: "Documentation (8)"}, {Value: "create", Label: "Create chart preview (6)"}})})
 		ui.Show(func() bool { return s.Collection.Get() == "catalogue" }, func() {
 			opts := []control.Option{{Value: "all", Label: "All chart families"}}
@@ -276,7 +276,7 @@ func (s *State) Render(e Entry) {
 		ui.Text(s.text(e.Title)).Style(style.FontSize(18), style.FontWeight(600))
 		for _, r := range AdditionalRecipes() {
 			if r.ID == e.ID && r.Description != "" {
-				ui.Text(s.text(r.Description)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+				ui.Text(s.text(r.Description)).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 			}
 		}
 		s.controls(e)
@@ -312,7 +312,7 @@ func (s *State) Render(e Entry) {
 			}
 			ui.Text(s.text(caption)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
 		}
-		ui.Text(s.text("Inspect with the pointer or arrow keys; Escape clears inspection.")).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+		ui.Text(s.text("Inspect with the pointer or arrow keys; Escape clears inspection.")).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 	}).Key("source-card-" + e.ID)
 }
 func (s *State) plot(e Entry, p display.ChartProps, config display.ChartConfig) {

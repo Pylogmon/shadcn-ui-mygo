@@ -107,8 +107,8 @@ func MessageWith(p MessageProps, slots MessageSlots) ui.Element {
 	if label == "" {
 		label = p.Sender
 	}
-	style := messageStyleOf(theme.TokensOf().Style)
-	root := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(style.rowGap), mygostyle.Align(mygostyle.Stretch), mygostyle.FontSize(theme.ControlFontSize(style.font, 0)), mygostyle.LineHeight(style.line)).Role(ui.RoleArticle).Label(label)
+	style := messageStyleOf(ui.Untrack(theme.TokensOf).Style)
+	root := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(style.rowGap), mygostyle.Align(mygostyle.Stretch), mygostyle.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(style.font, 0) })), mygostyle.LineHeight(style.line)).Role(ui.RoleArticle).Label(label)
 	if p.Key != "" {
 		root.Key(messageIdentity(p.Key))
 	}
@@ -157,7 +157,7 @@ func MessageSlot(element ui.Element) ui.Element {
 }
 
 func MessageAvatar(content func()) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	avatar := ui.Column().Style(mygostyle.MinWidth(32), mygostyle.NoShrink(true), mygostyle.AlignSelf(mygostyle.End), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Overflow(mygostyle.Clip), mygostyle.Radius(999), mygostyle.Background(t.Muted))
 	if messageInherited().footer {
 		avatar.Style(mygostyle.Y(-32))
@@ -172,7 +172,7 @@ func MessageAvatar(content func()) ui.Element {
 func MessageContent(content func()) ui.Element {
 	scope := messageInherited()
 	scope.inContent = true
-	style := messageStyleOf(theme.TokensOf().Style)
+	style := messageStyleOf(ui.Untrack(theme.TokensOf).Style)
 	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Gap(style.contentGap)).Children(func() {
 		withMessageScope(scope, func() {
 			if content != nil {
@@ -190,9 +190,9 @@ func MessageFooter(content func()) ui.Element {
 }
 func messageMetadata(footer bool, content func()) ui.Element {
 	scope := messageInherited()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	style := messageStyleOf(t.Style)
-	font := theme.ControlFontSize(style.metadataFont, 0)
+	font := ui.Untrack(func() float32 { return theme.ControlFontSize(style.metadataFont, 0) })
 	row := ui.Row().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(font), mygostyle.LineHeight(style.metadataLine), mygostyle.FontWeight(500), mygostyle.TextColor(t.MutedForeground))
 	if style.tracking > 0 {
 		row.Style(mygostyle.LetterSpacing(font * style.tracking))

@@ -147,7 +147,7 @@ func (p *messageCompositionPreviewState) draw(host *desktop.Host) {
 			conversation.MarkerContent(func() {
 				child := ui.Current()
 				ui.Row().Style(s.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
-					font := &ui.Font{Family: child.Theme().Font, Size: 14, Weight: 500}
+					font := &ui.Font{Family: ui.Untrack(child.Theme).Font, Size: 14, Weight: 500}
 					conversation.MarkerText("Oliver", conversation.MarkerTextProps{Shimmer: true, MeasureFont: font}).Style(s.FontWeight(500))
 					conversation.MarkerText(" is typing...", conversation.MarkerTextProps{Shimmer: true})
 				})

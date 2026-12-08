@@ -63,7 +63,7 @@ func FontsOf() FontRoles {
 }
 
 func fontRolesSource() func() FontRoles {
-	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
+	if value, ok := metadata.Load(weak.Make(ui.Untrack(ui.Current().Theme))); ok {
 		return value.(themeMetadata).readFonts
 	}
 	return nil
@@ -74,7 +74,7 @@ func FontRolesReader() func() FontRoles {
 	if read := fontRolesSource(); read != nil {
 		return read
 	}
-	fonts := FontsOf()
+	fonts := ui.Untrack(FontsOf)
 	return func() FontRoles { return fonts }
 }
 
@@ -99,7 +99,7 @@ func fontThemeBuilder() func(FontRoles, func() FontRoles) *ui.Theme {
 	if base == nil {
 		base = ui.LightTheme()
 	}
-	tokens, menu := TokensReader(), MenuOf()
+	tokens, menu := TokensReader(), ui.Untrack(MenuOf)
 	readMenus := MenuSource()
 	return func(fonts FontRoles, read func() FontRoles) *ui.Theme {
 		fonts = fonts.Normalized()

@@ -222,7 +222,7 @@ type SidebarLayoutProps struct {
 func SidebarTrigger(state *SidebarState) ui.Element {
 	c := ui.Current()
 	icon := outlined.LeftPanelClose()
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		icon = outlined.RightPanelClose()
 	}
 	return sidebarTrigger(state, "Toggle sidebar", icon, nil)
@@ -957,7 +957,7 @@ func sidebarRoute(host *desktop.Host, key string, state *SidebarState, selected 
 				ui.Show(func() bool { return !icon() }, func() {
 					ui.Text(item.Label).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 					if item.Badge != "" {
-						ui.Text(item.Badge).Style(mygostyle.FontSize(theme.ControlFontSize(12, 0)), mygostyle.FontWeight(500))
+						ui.Text(item.Badge).Style(mygostyle.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(12, 0) })), mygostyle.FontWeight(500))
 					}
 					if disclosure && !item.SeparateDisclosure {
 						sidebarSubmenuIndicator(expanded.Get, glyph)

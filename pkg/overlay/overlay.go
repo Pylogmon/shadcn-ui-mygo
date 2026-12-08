@@ -47,7 +47,7 @@ func popupSurface(panel ui.Element, kind popupstyle.Kind) func() popupstyle.Styl
 
 // button styles a base button while keeping all of its native behavior.
 func button(b ui.Element, label string, primary bool) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	motion.ApplyTransition(b.Style(mygostyle.Height(36), mygostyle.Padding(0, 12, 0, 12), mygostyle.Radius(t.Radius), mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border), mygostyle.Background(t.Background), mygostyle.TextColor(t.Foreground)))
 	if primary {
 		b.Style(mygostyle.Background(t.Primary), mygostyle.TextColor(t.PrimaryForeground), mygostyle.BorderWidth(0), mygostyle.BorderColor(mygostyle.Transparent))

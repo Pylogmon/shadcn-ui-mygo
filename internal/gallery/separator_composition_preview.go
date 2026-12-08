@@ -72,7 +72,7 @@ func (p *separatorCompositionPreviewState) introduction() {
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(384), s.AlignSelf(s.Center), s.Gap(16), s.FontSize(14)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(subtitleGap)).Children(func() {
 			ui.Text("shadcn/ui").Style(s.FontWeight(500), s.LineHeight(1))
-			ui.Text(subtitle).Style(s.TextColor(theme.TokensOf().MutedForeground))
+			ui.Text(subtitle).Style(s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 		})
 		display.Separator(false)
 		ui.Text(description)

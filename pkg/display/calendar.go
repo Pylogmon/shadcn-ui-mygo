@@ -20,7 +20,7 @@ import (
 // Browse modifier. Use CalendarWith, CalendarMultiple or CalendarRange when
 // supplying date constraints, multiple months or a different selection mode.
 func Calendar(date *ui.Signal[time.Time]) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	return ui.Calendar(date).Element.Style(mygostyle.Padding(calendarStyleOf(t.Style).padding), mygostyle.Radius(t.Radius), mygostyle.BorderWidth(1), mygostyle.BorderColor(t.Border))
 }
 
@@ -541,10 +541,10 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 	firstWeekday := model.firstWeekday(p)
 	weekdayNames := model.weekdays(locale)
 	readableWeekdays := i18n.Weekdays(locale, i18n.Narrow, true)
-	weekdayFont := theme.ControlFontSize(12.8, 0)
+	weekdayFont := ui.Untrack(func() float32 { return theme.ControlFontSize(12.8, 0) })
 	var weekdayWidths [7]float32
 	for i, name := range weekdayNames {
-		font := mygostyle.Of(mygostyle.FontSize(weekdayFont), mygostyle.Font(theme.FontsOf().Body))
+		font := mygostyle.Of(mygostyle.FontSize(weekdayFont), mygostyle.Font(ui.Untrack(theme.FontsOf).Body))
 		weekdayWidths[i] = ui.ShapeText(name, font, 0).Width
 	}
 	loc := p.Location
@@ -577,7 +577,7 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 				mygostyle.Background(t.Background), mygostyle.TextColor(t.Foreground))
 		})).
 		Role(ui.RoleGroup).Label(label)
-	rtl := c.Direction() == ui.RightToLeft
+	rtl := ui.Untrack(c.Direction) == ui.RightToLeft
 	if p.Direction != nil {
 		root.Direction(*p.Direction)
 		rtl = *p.Direction == ui.RightToLeft
@@ -995,7 +995,7 @@ func calendarDayButton(grid ui.Element, cursor *ui.Signal[time.Time], p Calendar
 	slot.Children(func() {
 		cell := motion.ApplyTransition(ui.ButtonBase().Key("button").
 			Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(radius),
-				mygostyle.FontSize(theme.ControlFontSize(14, 0)), mygostyle.LineHeight(1), mygostyle.FontWeight(400)).
+				mygostyle.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(14, 0) })), mygostyle.LineHeight(1), mygostyle.FontWeight(400)).
 			TabStop(false).FocusRing(false).Label(label).Description(description).
 			Disabled(func() bool { return d.Get().Disabled }).DimDisabled(false).Checked(func() bool { return d.Get().Selected }))
 		cell.Style(
@@ -1144,7 +1144,7 @@ type DateRangePreset struct {
 }
 
 func datePickerAnchor(open *ui.Signal[bool], label string, text func() string, disabled bool) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	readLabel := func() string {
 		if label != "" {
 			return label
@@ -1158,7 +1158,7 @@ func datePickerAnchor(open *ui.Signal[bool], label string, text func() string, d
 }
 
 func datePickerPanel(anchor ui.Element, open *ui.Signal[bool], label string, place ui.Placement, offset float32, dismissOnBlur bool, content func()) {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	ui.Show(open, func() {
 		ui.AttachTo(anchor, place, func(panel ui.Element) {
 			panel.Role(ui.RoleDialog).Label(label).

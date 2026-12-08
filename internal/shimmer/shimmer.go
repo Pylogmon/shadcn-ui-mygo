@@ -45,12 +45,12 @@ func Text[V ui.StringValue](text V, p Props) ui.Element {
 	if font.Family != "" {
 		root.Style(style.Font(font.Family))
 	} else {
-		font.Family = c.Theme().Font
+		font.Family = ui.Untrack(c.Theme).Font
 	}
 	if font.Size > 0 && finite(font.Size) {
 		root.Style(style.FontSize(font.Size))
 	} else {
-		font.Size = c.Theme().FontSize
+		font.Size = ui.Untrack(c.Theme).FontSize
 		if font.Size <= 0 || !finite(font.Size) {
 			font.Size = 14
 		}
@@ -142,7 +142,7 @@ func Text[V ui.StringValue](text V, p Props) ui.Element {
 		return color
 	}
 	root.Style(style.TextColor(coverage))
-	direction := c.Direction()
+	direction := ui.Untrack(c.Direction)
 	start := c.Now()
 	paint := func(now time.Time) bool {
 		elapsed := now.Sub(start)

@@ -68,7 +68,7 @@ func (s cardStyle) corner(t *theme.Tokens) float32 {
 }
 
 func cardSurface(tokens func() *theme.Tokens) ui.Element {
-	scale := theme.ControlFontSize(1, 0)
+	scale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.BorderWidth(1),
 		mygostyle.Dynamic(func() mygostyle.Attr { return cardStyleAttrs(tokens(), scale) }))
 }

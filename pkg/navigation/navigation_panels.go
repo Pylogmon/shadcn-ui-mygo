@@ -1088,7 +1088,7 @@ func navigationIndicatorPosition(side desktop.PopupSide, direction ui.Direction)
 }
 
 func navigationDuration(p NavigationMenuProps) time.Duration {
-	if motion.Reduced() {
+	if ui.Untrack(motion.Reduced) {
 		return -1
 	}
 	if p.Duration == 0 {

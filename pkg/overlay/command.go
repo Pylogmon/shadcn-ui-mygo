@@ -536,7 +536,7 @@ func command(query *ui.Signal[string], p CommandProps, dialogHeight func() float
 
 	inDialog := dialogHeight != nil
 	tokens := theme.TokensReader()
-	fontScale := theme.ControlFontSize(1, 0)
+	fontScale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	look := func() commandstyle.Profile { return commandstyle.Of(tokens().Style) }
 	font := func() float32 { return look().Font * fontScale }
 	smallFont := 12 * fontScale
@@ -1120,7 +1120,7 @@ func CommandDialog(open *ui.Signal[bool], query *ui.Signal[string], p CommandPro
 	if width <= 0 {
 		width = commandstyle.Of(t.Style).DialogWidth
 	}
-	fontScale := theme.ControlFontSize(1, 0)
+	fontScale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	header := func() float32 {
 		profile := look()
 		height := profile.InputHeightForFont(profile.Font*fontScale) + profile.InputInset + profile.InputBottom

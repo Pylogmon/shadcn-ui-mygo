@@ -300,7 +300,7 @@ func (p *inputCompositionPreviewState) draw(window *mygo.Window, h *desktop.Host
 				}
 			})
 		}
-		recipeStatus(signalField(&d.error).Get, ui.RoleAlert, style.FontSize(13), style.TextColor(theme.TokensOf().Destructive))
+		recipeStatus(signalField(&d.error).Get, ui.RoleAlert, style.FontSize(13), style.TextColor(ui.Untrack(theme.TokensOf).Destructive))
 		values, label := signalField(&d.saved), tr("Saved input values: ")
 		ui.Show(func() bool { return values.Get() != nil }, func() {
 			ui.Text(func() string { return label + inputSavedSummary(values.Get()) }).Style(style.FontSize(12)).Role(ui.RoleStatus)

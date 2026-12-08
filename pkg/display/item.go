@@ -295,7 +295,7 @@ type ItemMediaProps struct {
 
 // ItemMedia accepts already decoded images; loading/fetching belongs to the app.
 func ItemMedia(p ItemMediaProps, size ...ItemSize) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	root := ui.Box().Style(s.NoShrink(true), s.Gap(8), s.Align(s.Center), s.Justify(s.Center))
 	if p.Label != "" && !p.Decorative {
 		role := ui.RoleImage
@@ -339,7 +339,7 @@ func ItemMedia(p ItemMediaProps, size ...ItemSize) ui.Element {
 }
 
 func ItemContent(content func(), size ...ItemSize) ui.Element {
-	style := itemStyleOf(theme.TokensOf().Style).size(itemPartSize(itemScope(), size))
+	style := itemStyleOf(ui.Untrack(theme.TokensOf).Style).size(itemPartSize(itemScope(), size))
 	return ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(style.contentGap)).Children(func() {
 		if content != nil {
 			content()
@@ -349,25 +349,25 @@ func ItemContent(content func(), size ...ItemSize) ui.Element {
 
 func ItemTitle(title string) ui.Element {
 	c := ui.Current()
-	style := itemStyleOf(theme.TokensOf().Style)
+	style := itemStyleOf(ui.Untrack(theme.TokensOf).Style)
 	visible := title
 	if style.titleUppercase {
 		visible = cases.Upper(language.Make(c.Locale())).String(title)
 	}
-	return ui.Text(visible).Label(title).Style(s.FontSize(theme.ControlFontSize(style.titleFont, 0)), s.FontWeight(s.Weight(
+	return ui.Text(visible).Label(title).Style(s.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(style.titleFont, 0) })), s.FontWeight(s.Weight(
 		style.titleWeight)), s.LineHeight(style.titleLine), s.MaxLines(1))
 }
 
 func ItemDescription(description string, size ...ItemSize) ui.Element {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	frame := itemScope()
 	if frame != nil {
 		frame.hasDescription = true
 	}
 	style := itemStyleOf(t.Style).size(itemPartSize(frame, size))
-	element := ui.Text(description).Style(s.FontSize(theme.ControlFontSize(style.descriptionFont, 0)), s.LineHeight(style.descriptionLine), s.MaxLines(2), s.TextColor(t.MutedForeground))
-	if c.Direction() == ui.RightToLeft {
+	element := ui.Text(description).Style(s.FontSize(ui.Untrack(func() float32 { return theme.ControlFontSize(style.descriptionFont, 0) })), s.LineHeight(style.descriptionLine), s.MaxLines(2), s.TextColor(t.MutedForeground))
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		element.Style(s.TextAlign(s.End)) // The pinned description uses physical text-left.
 	}
 	return element

@@ -270,7 +270,7 @@ func Drawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 	c := ui.Current()
 	reduce := motion.ReducedSource()
-	direction := c.Direction()
+	direction := ui.Untrack(c.Direction)
 	tokens := theme.TokensReader()
 	side := p.Side
 	vertical := side != Left && side != Right

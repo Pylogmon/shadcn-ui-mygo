@@ -74,7 +74,7 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 	line := func() float32 { return look().line }
 	fontSize := theme.ControlFontSizeReader()
 	font := func() float32 { return fontSize(look().font, 0) }
-	nativeParent := ui.Current().Theme()
+	nativeParent := ui.Untrack(ui.Current().Theme)
 	menus := theme.MenuSource()
 	bodyTheme := ui.NewMemo(func() *ui.Theme {
 		if menus != nil {

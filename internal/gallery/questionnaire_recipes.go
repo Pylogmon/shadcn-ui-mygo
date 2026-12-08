@@ -44,7 +44,7 @@ func (p *questionnaireRecipesState) view() {
 	display.Card(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(20)).Children(func() {
 			display.Typography(tr("Questionnaire workflows"), display.H3)
-			ui.Text(tr("Try a conditional plan, restore a saved migration, or validate a response policy.")).Style(s.TextColor(theme.TokensOf().MutedForeground))
+			ui.Text(tr("Try a conditional plan, restore a saved migration, or validate a response policy.")).Style(s.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 			control.Select(signalField(&p.recipe), control.SelectProps{Label: tr("Questionnaire configuration"), Options: localizedOptions([]control.Option{{Value: "conditional", Label: "Conditional execution plan"}, {Value: "resume", Label: "Resume saved migration"}, {Value: "validation", Label: "Validate response policy"}})}).Style(s.MaxWidth(360))
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(448), s.MinWidth(0)).Children(func() {
 				ui.DynamicOn(p.recipe.Get, func(recipe string) {

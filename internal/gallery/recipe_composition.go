@@ -43,7 +43,7 @@ func (s *State) recipeChoicesPreview() {
 					e := control.RadioWith(signalField(&p.plan), option.Value, tr(option.Label), control.RadioProps{Description: tr(option.Description), Content: func() {
 						ui.Column().Style(style.Gap(4)).Children(func() {
 							ui.Text(tr(option.Label)).Style(style.FontWeight(500))
-							ui.Text(tr(option.Description)).Style(style.FontSize(12), style.TextColor(theme.TokensOf().MutedForeground))
+							ui.Text(tr(option.Description)).Style(style.FontSize(12), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 						})
 					}}).Key(option.Value)
 					recipeRadioCard(e, func() bool { return p.plan.Get() == option.Value }).Style(style.Reverse(true), style.Justify(style.SpaceBetween))
@@ -67,7 +67,7 @@ func (s *State) recipeChoicesPreview() {
 	})
 }
 func recipeRadioCard(e ui.Element, selected func() bool) ui.Element {
-	tokens := theme.TokensOf()
+	tokens := ui.Untrack(theme.TokensOf)
 	e.Style(style.Width(style.Fill), style.AlignSelf(style.Stretch), style.Align(style.Center), style.Padding(16), style.Radius(tokens.RadiusLG()), style.BorderWidth(1), style.BorderColor(tokens.Border))
 	return e.Style(style.When(selected, style.BorderColor(tokens.Primary), style.Background(tokens.Accent.Alpha(.35))),
 		style.FocusVisible(style.BorderColor(tokens.Ring)))

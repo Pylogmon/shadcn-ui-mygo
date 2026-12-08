@@ -80,7 +80,7 @@ func BadgeWith(text string, p BadgeProps) ui.Element {
 		tokens = func() *theme.Tokens { return initial }
 	}
 	look := func() badgeStyle { return badgeStyleOf(tokens().Style) }
-	scale := theme.ControlFontSize(1, 0)
+	scale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	iconSize := s.Dynamic(func() s.Attr {
 		size := look().icon
 		return s.Of(s.Width(size), s.Height(size))
@@ -196,7 +196,7 @@ func badgeAppearance(root, target ui.Element, p BadgeProps, tokens func() *theme
 	c := ui.Current()
 	// Read the native palette while the badge is being built in its theme
 	// scope. Retained style bindings can run outside that scope on hover.
-	native := c.Theme()
+	native := ui.Untrack(c.Theme)
 	carryingSurface := theme.ResolveSurfaceFrom(nil)
 	interactive := target.Valid()
 	hover, pressed := ui.NewSignal(false), ui.NewSignal(false)

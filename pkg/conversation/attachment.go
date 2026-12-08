@@ -264,8 +264,8 @@ func (a *AttachmentParts) Content(content func()) ui.Element {
 }
 func (a *AttachmentParts) Title(text string) ui.Element {
 	tokens := theme.TokensReader()
-	size := theme.ControlFontSize(ui.Untrack(a.style).font, 0)
-	measure := ui.Font{Family: ui.Current().Theme().Font, Size: size, Weight: 500}
+	size := ui.Untrack(func() float32 { return theme.ControlFontSize(a.style().font, 0) })
+	measure := ui.Font{Family: ui.Untrack(ui.Current().Theme).Font, Size: size, Weight: 500}
 	return shimmer.Text(text, shimmer.Props{
 		ActiveWhen:  func() bool { return a.state() == AttachmentUploading || a.state() == AttachmentProcessing },
 		BaseSource:  func() s.Color { return tokens().CardForeground },

@@ -114,14 +114,14 @@ func MenuOf() MenuSnapshot {
 
 // MenuSource captures the current scope's menu reader, when available.
 func MenuSource() func() MenuSnapshot {
-	if value, ok := metadata.Load(weak.Make(ui.Current().Theme())); ok {
+	if value, ok := metadata.Load(weak.Make(ui.Untrack(ui.Current().Theme))); ok {
 		return value.(themeMetadata).readMenus
 	}
 	return nil
 }
 
 func menuTheme(t *Tokens, options []MenuOptions) *ui.Theme {
-	root, menu := menuSnapshotFrom(t, MenuOf(), options)
+	root, menu := menuSnapshotFrom(t, ui.Untrack(MenuOf), options)
 	// Retained bindings can run after MyGo leaves the scope's theme context.
 	readTokens := func() *Tokens {
 		snapshot := root

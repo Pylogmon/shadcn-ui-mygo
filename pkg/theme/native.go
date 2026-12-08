@@ -99,7 +99,7 @@ func nativeScopeFrom(readNative func() *ui.Theme, disableFocusRings func() bool)
 // container while retaining the current semantic tokens, font and menu roles.
 // The configuration may read live bindings while its children stay mounted.
 func NativeAppearanceScope(configure func(*ui.Theme)) ui.Element {
-	base := ui.Current().Theme()
+	base := ui.Untrack(ui.Current().Theme)
 	if base == nil {
 		base = ui.LightTheme()
 	}

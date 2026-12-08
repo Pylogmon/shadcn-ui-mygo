@@ -142,7 +142,7 @@ func (p *avatarCompositionPreviewState) draw() {
 
 func avatarOnlineBadge() display.AvatarBadgeProps {
 	shade := 600
-	if theme.TokensOf().Dark {
+	if ui.Untrack(theme.TokensOf).Dark {
 		shade = 800
 	}
 	color, _ := theme.Palette("green", shade)

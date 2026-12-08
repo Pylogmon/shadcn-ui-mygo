@@ -129,7 +129,7 @@ func (s *State) controls() {
 			control.Slider(signalField(&s.Slider), control.SliderProps{Min: 0, Max: 100, Step: 1, Label: tr("Volume")})
 			volume := tr("Volume: %.0f%%")
 			ui.Text(func() string { return fmt.Sprintf(volume, signalField(&s.Slider).Get()) }).
-				Style(style.FontSize(14), style.TextColor(theme.TokensOf().MutedForeground))
+				Style(style.FontSize(14), style.TextColor(ui.Untrack(theme.TokensOf).MutedForeground))
 			control.Toggle(signalField(&s.Bold), tr("Bold"), control.ToggleProps{Outline: true})
 		})
 	})

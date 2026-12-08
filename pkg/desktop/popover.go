@@ -249,8 +249,8 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 	if p.systemPopoverByStyle {
 		p.Plain = !p.SystemStyle
 	}
-	tokens := *theme.TokensOf()
-	menu := theme.MenuOf()
+	tokens := *ui.Untrack(theme.TokensOf)
+	menu := ui.Untrack(theme.MenuOf)
 	readTokens := theme.TokensSource()
 	readMenus := theme.MenuSource()
 	reducedMotion := motion.ReducedSource()
@@ -957,7 +957,7 @@ func (h *Host) surfaceView(e *entry, generation uint64) {
 		if e.content != nil {
 			surfaceColor := e.tokens.Popover
 			if e.props.SystemStyle {
-				surfaceColor = c.Theme().Surface
+				surfaceColor = ui.Untrack(c.Theme).Surface
 			}
 			theme.WithSurface(surfaceColor, func() {
 				if frame.active {

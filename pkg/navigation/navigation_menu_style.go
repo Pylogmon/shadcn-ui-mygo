@@ -49,7 +49,7 @@ func navigationMenuStyleOf(style theme.Style) navigationMenuStyle {
 }
 
 func styleNavigationTrigger(trigger ui.Element, tokens func() *theme.Tokens, appearance func() navigationMenuStyle, hasPanel bool) {
-	scale := theme.ControlFontSize(1, 0)
+	scale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	trigger.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		t, s := tokens(), appearance()
 		font := s.font * scale

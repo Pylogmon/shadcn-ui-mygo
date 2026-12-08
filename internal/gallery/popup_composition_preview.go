@@ -155,7 +155,7 @@ func (p *popupCompositionPreviewState) view(h *desktop.Host, native bool) (ui.El
 				p.hoverExamples(h, native)
 			})
 			ui.Show(func() bool { return signalField(&p.popupError).Get() != "" }, func() {
-				ui.Text(p.popupError).Style(mygostyle.FontSize(13), mygostyle.TextColor(theme.TokensOf().Destructive)).Role(ui.RoleAlert)
+				ui.Text(p.popupError).Style(mygostyle.FontSize(13), mygostyle.TextColor(ui.Untrack(theme.TokensOf).Destructive)).Role(ui.RoleAlert)
 			})
 		},
 	})

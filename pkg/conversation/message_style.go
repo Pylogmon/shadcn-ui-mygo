@@ -39,7 +39,7 @@ func messageStyleOf(preset theme.Style) messageStyle {
 // uppercases the display according to the locale and retains the original name.
 func MessageMetadataText(text string) ui.Element {
 	c := ui.Current()
-	initial := theme.TokensOf().Style
+	initial := ui.Untrack(theme.TokensOf).Style
 	tokens := theme.TokensSource()
 	return ui.Text(func() string {
 		style := initial

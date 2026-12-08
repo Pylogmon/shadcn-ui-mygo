@@ -211,7 +211,7 @@ type MenubarItem struct {
 
 // InWindowMenubar is a horizontal focus group of native menu triggers.
 func InWindowMenubar(items []MenubarItem, choose func(string)) ui.Element {
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	root := ui.Row().Style(style.Gap(2), style.Padding(3), style.Radius(t.Radius), style.BorderWidth(1),
 		style.BorderColor(t.Border), style.Background(t.Background)).FocusGroup(ui.Horizontal).Role(ui.RoleMenuBar).Label("Menu bar")
 	open := make([]*ui.Signal[bool], len(items))

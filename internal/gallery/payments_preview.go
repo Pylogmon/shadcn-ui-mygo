@@ -192,7 +192,7 @@ type paymentPage struct {
 
 func (p *paymentsPreviewState) draw(host *desktop.Host, native bool, v paymentView) {
 	p.initialize(native)
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	if v.legacy {
 		ui.Text(tr("Filter recent payments, choose columns, and select the rows on each page.")).Style(s.TextColor(t.MutedForeground))
 	}

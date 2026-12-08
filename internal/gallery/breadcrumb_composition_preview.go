@@ -198,7 +198,7 @@ func (p *breadcrumbCompositionPreviewState) menu(h *desktop.Host, d *breadcrumbC
 			trigger := ui.ButtonBase()
 			style(trigger)
 			placement := mygo.PlacementBottomStart
-			if child.Direction() == ui.RightToLeft {
+			if ui.Untrack(child.Direction) == ui.RightToLeft {
 				placement = mygo.PlacementBottomEnd
 			}
 			menu := &desktop.MenuState{}

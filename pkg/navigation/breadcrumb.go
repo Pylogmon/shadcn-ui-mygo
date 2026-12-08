@@ -275,7 +275,7 @@ func breadcrumbVisual(item BreadcrumbItem) {
 
 func breadcrumbText(label string) ui.Element {
 	c := ui.Current()
-	style := routeStyleOf(theme.TokensOf().Style)
+	style := routeStyleOf(ui.Untrack(theme.TokensOf).Style)
 	visible := label
 	if style.crumbUppercase {
 		visible = cases.Upper(language.Make(c.Locale())).String(label)
@@ -315,7 +315,7 @@ func breadcrumbNav(label string) ui.Element {
 
 func BreadcrumbList(content func()) ui.Element {
 	c := ui.Current()
-	t := theme.TokensOf()
+	t := ui.Untrack(theme.TokensOf)
 	style := routeStyleOf(t.Style)
 	size := c.Size()
 	gap := func() float32 {
@@ -335,7 +335,7 @@ func BreadcrumbList(content func()) ui.Element {
 // BreadcrumbListItem wraps a link, a current page or a custom native control
 // in the breadcrumb's list semantics.
 func BreadcrumbListItem(content func()) ui.Element {
-	style := routeStyleOf(theme.TokensOf().Style)
+	style := routeStyleOf(ui.Untrack(theme.TokensOf).Style)
 	item := ui.Row().Style(mygostyle.MinWidth(0), mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Gap(style.crumbItemGap), mygostyle.Align(mygostyle.Center)).Role(ui.RoleListItem)
 	if content != nil {
 		item.Children(func() { content() })
@@ -365,7 +365,7 @@ func BreadcrumbLink(label, url string, handle ...*ui.Element) ui.Element {
 }
 
 func BreadcrumbPage(label string) ui.Element {
-	return breadcrumbText(label).Style(mygostyle.FontWeight(400), mygostyle.TextColor(theme.TokensOf().Foreground)).
+	return breadcrumbText(label).Style(mygostyle.FontWeight(400), mygostyle.TextColor(ui.Untrack(theme.TokensOf).Foreground)).
 		Role(ui.RoleLink).Current(ui.CurrentPage).Disabled(true).DimDisabled(false)
 }
 
@@ -386,7 +386,7 @@ func BreadcrumbSeparator(content ...func()) ui.Element {
 }
 
 func BreadcrumbEllipsis() ui.Element {
-	style := routeStyleOf(theme.TokensOf().Style)
+	style := routeStyleOf(ui.Untrack(theme.TokensOf).Style)
 	return ui.Box().Style(mygostyle.Width(style.crumbEllipsis), mygostyle.Height(style.crumbEllipsis), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).IgnoreInput(true).AccessHidden(true).Disabled(true).DimDisabled(false).Children(func() {
 		ui.Icon(outlined.MoreHoriz()).Style(mygostyle.Width(style.crumbDots), mygostyle.Height(style.crumbDots))
 	})

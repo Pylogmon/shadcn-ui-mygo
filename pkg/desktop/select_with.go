@@ -169,7 +169,7 @@ func SelectWith(host *Host, key string, state *ui.Signal[control.SelectState], p
 		font := control.HostedSelectFont(props.Trigger, p.ListFontSize)
 		var childZoom float32 = 1
 		setupErr = host.Popover(key, anchor, open, popup, func() {
-			childZoom = ui.Current().Zoom()
+			childZoom = ui.Untrack(ui.Current().Zoom)
 			active := view()
 			if active.Root.Options == nil {
 				active.Root.Options = []control.Option{}
@@ -283,6 +283,6 @@ func anchorDirection(c *ui.Context, anchor ui.Element) ui.Direction {
 	// Direction tracks the window's layout direction. Read it again in the
 	// anchor's element scope to honor a direction applied to an ancestor.
 	direction := c.Direction()
-	anchor.Children(func() { direction = c.Direction() })
+	anchor.Children(func() { direction = ui.Untrack(c.Direction) })
 	return direction
 }

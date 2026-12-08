@@ -115,7 +115,7 @@ type CollapsibleProps struct {
 func Accordion(p AccordionProps) ui.Element {
 	c := ui.Current()
 	tokens := theme.TokensReader()
-	scale := theme.ControlFontSize(1, 0)
+	scale := ui.Untrack(func() float32 { return theme.ControlFontSize(1, 0) })
 	look := func() accordionStyle { return accordionStyleOf(tokens().Style) }
 	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill))
 	if p.Bordered {

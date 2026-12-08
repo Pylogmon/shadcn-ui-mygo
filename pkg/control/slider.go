@@ -196,7 +196,7 @@ type sliderDomain struct {
 
 func slider(binding sliderBinding, p SliderProps) ui.Element {
 	c := ui.Current()
-	tokens := theme.TokensOf()
+	tokens := ui.Untrack(theme.TokensOf)
 	readTokens := theme.TokensSource()
 	type sliderAppearance struct {
 		tokens theme.Tokens

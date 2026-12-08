@@ -69,7 +69,7 @@ func dataTablePager(state *DataTableState, total func() int) {
 		}))
 		first, previous := outlined.KeyboardDoubleArrowLeft(), outlined.KeyboardArrowLeft()
 		next, last := outlined.KeyboardArrowRight(), outlined.KeyboardDoubleArrowRight()
-		if c.Direction() == ui.RightToLeft {
+		if ui.Untrack(c.Direction) == ui.RightToLeft {
 			first, previous, next, last = last, next, previous, first
 		}
 		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {

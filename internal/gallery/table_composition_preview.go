@@ -110,7 +110,7 @@ func (p *tableCompositionPreviewState) draw(h *desktop.Host) {
 	}
 	opts := display.TableOptions{Scroll: scroll}
 	right := s.End
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		right = s.Start
 	}
 	switch recipe {
