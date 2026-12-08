@@ -8,6 +8,52 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+func TestNativeMenuSamplesItemsWhenOpened(t *testing.T) {
+	for _, context := range []bool{false, true} {
+		name := "dropdown"
+		if context {
+			name = "context"
+		}
+		t.Run(name, func(t *testing.T) {
+			label := ui.NewSignal("Original action")
+			builds := 0
+			props := MenuProps{ItemsSource: func() []MenuItem {
+				builds++
+				return []MenuItem{{Key: "action", Label: label.Get()}}
+			}}
+			r := ui.NewTester(func() {
+				ui.Current().SetMenuPresentation(ui.PopoverMenus)
+				if context {
+					NativeContextMenu(ui.Button("Actions"), props)
+				} else {
+					NativeDropdownMenu(props, func(b ui.Element) { button(b, "Actions", false) })
+				}
+			}, 400, 240)
+			open := func() {
+				t.Helper()
+				click := r.Click
+				if context {
+					click = r.RightClick
+				}
+				if err := click("Actions"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			open()
+			label.Set("Updated action")
+			r.Frame()
+			if builds != 1 || !r.HasText("Original action") || r.HasText("Updated action") {
+				t.Fatalf("open menu changed after its source updated: builds=%d, text=%v", builds, r.Texts())
+			}
+			r.Key(0, ui.KeyEscape)
+			open()
+			if builds != 2 || !r.HasText("Updated action") {
+				t.Fatalf("reopened menu did not read the current source: builds=%d, text=%v", builds, r.Texts())
+			}
+		})
+	}
+}
+
 func TestInWindowMenuThemeWrappersPreserveTranslucentBackdrop(t *testing.T) {
 	for _, family := range []string{"dropdown", "context", "submenu"} {
 		t.Run(family, func(t *testing.T) {

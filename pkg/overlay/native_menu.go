@@ -19,14 +19,22 @@ func NativeDropdownMenu(p MenuProps, trigger func(ui.Element)) ui.Element {
 	} else {
 		button(b, "Open menu", false)
 	}
-	b.Menu(func(m *ui.Menu) { nativeMenuItems(m, menuItemsSource(p), "", p.OnChoose) })
+	b.Menu(nativeMenuBuilder(p))
 	return b
 }
 
 // NativeContextMenu preserves the system's context-key/secondary-click menu,
 // including nested submenus, checked/radio states and disabled actions.
 func NativeContextMenu(target ui.Element, p MenuProps) {
-	target.ContextMenu(func(m *ui.Menu) { nativeMenuItems(m, menuItemsSource(p), "", p.OnChoose) })
+	target.ContextMenu(nativeMenuBuilder(p))
+}
+
+func nativeMenuBuilder(p MenuProps) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		// Keep the open-time item snapshot in MyGo's reactive in-window fallback.
+		items := ui.Untrack(func() []MenuItem { return menuItemsSource(p) })
+		nativeMenuItems(m, items, "", p.OnChoose)
+	}
 }
 
 func menuItemsSource(p MenuProps) []MenuItem {
