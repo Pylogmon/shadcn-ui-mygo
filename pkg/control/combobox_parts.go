@@ -1,12 +1,14 @@
 package control
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/typeahead"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
@@ -145,7 +147,10 @@ func (b *ComboboxScope[T]) makeEditor(p ComboboxInputProps, chips bool) ui.Eleme
 			s.Shadow(s.BoxShadow{})).FocusRing(false)
 	}
 	if b.inPopup && !b.native {
-		element.Style(s.Height(b.look.popupEditorHeight()-b.look.borderSpace()), s.Padding(4, 8))
+		fontSize := theme.ControlFontSizeReader()
+		element.Style(s.Height(func() float32 {
+			return b.look.popupEditorHeight(fontSize(b.look.list.Font, 0)) - b.look.borderSpace()
+		}), s.Padding(4, 8))
 	}
 	if chips {
 		font := ui.Untrack(func() float32 { return b.look.editorFont(p.Size) })
@@ -404,9 +409,15 @@ func (b *ComboboxScope[T]) buildContent(panel ui.Element, children func()) {
 	} else {
 		panel.KeepFocus()
 	}
-	menu := theme.MenuOf().ForScene()
+	menu := theme.MenuReader()
+	readMenu := func() theme.MenuSnapshot {
+		if b.hosted {
+			return menu()
+		}
+		return menu().ForScene()
+	}
 	if !b.native {
-		b.look.list.Panel(panel, menu, !b.hosted)
+		popupstyle.MenuSurface(panel, readMenu, !b.hosted || runtime.GOOS == "windows")
 	}
 	panel.OnPressOutside(func() {
 		if !b.hosted {
@@ -422,7 +433,7 @@ func (b *ComboboxScope[T]) buildContent(panel ui.Element, children func()) {
 		if b.native {
 			children()
 		} else {
-			ui.Themed(menu.Theme()).Style(s.Width(s.Fill), s.MinHeight(0), s.Background(s.Transparent)).Children(children)
+			ui.Themed(func() *ui.Theme { return popupstyle.MenuTheme(readMenu) }).Style(s.Width(s.Fill), s.MinHeight(0), s.Background(s.Transparent)).Children(children)
 		}
 	})
 	ui.Watch(func() bool { return b.model.Get().Open && !b.blocked() }, func(open, _ bool) {
@@ -447,6 +458,7 @@ func (b *ComboboxScope[T]) List(p ComboboxListProps, children func()) ui.Element
 	if label == "" {
 		label = b.label + " options"
 	}
+	fontSize := theme.ControlFontSizeReader()
 	list := ui.ScrollView().Key("combobox-list").TabStop(false).Scrollbars(b.native).
 		Role(ui.RoleListBox).Multiselectable(b.props.Multiple).Label(label).
 		Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(b.look.list.GroupPad),
@@ -455,7 +467,7 @@ func (b *ComboboxScope[T]) List(p ComboboxListProps, children func()) ui.Element
 				if b.maxHeight != nil {
 					reserve := float32(0)
 					if b.popupInput {
-						reserve = b.look.popupEditorHeight() + b.look.popupMargin*2
+						reserve = b.look.popupEditorHeight(fontSize(b.look.list.Font, 0)) + b.look.popupMargin*2
 					}
 					height = min(height, max(1, b.maxHeight()-reserve))
 				}
@@ -541,12 +553,15 @@ func (b *ComboboxScope[T]) Empty(text string) {
 
 func (b *ComboboxScope[T]) Separator() ui.Element {
 	look := b.look.list
-	color := theme.MenuOf().Separator()
-	if look.HalfSeparator {
-		color = color.Alpha(.5)
-	}
+	readMenu := theme.MenuReader()
 	return ui.Box().Role(ui.RoleSeparator).Orientation(ui.Horizontal).
-		Style(s.Height(1), s.Width(s.Fill), s.Margin(look.SeparatorY, -max(4, look.GroupPad)), s.Background(color))
+		Style(s.Height(1), s.Width(s.Fill), s.Margin(look.SeparatorY, -max(4, look.GroupPad)), s.Background(func() s.Color {
+			color := readMenu().Separator()
+			if look.HalfSeparator {
+				return color.Alpha(.5)
+			}
+			return color
+		}))
 }
 
 func (b *ComboboxScope[T]) Label(label string) ui.Element {
@@ -554,7 +569,10 @@ func (b *ComboboxScope[T]) Label(label string) ui.Element {
 		return ui.Text(label).Style(s.Padding(b.ctx.Theme().Space(1.5), b.ctx.Theme().Space(2.5)),
 			s.FontSize(b.ctx.Theme().FontSize), s.TextColor(s.Palette.TextMuted))
 	}
-	return b.look.list.Caption(func() string { return label }, func() float32 { return b.look.editorFont(DefaultSize) }, theme.TokensOf().MutedForeground)
+	fontSize := theme.ControlFontSizeReader()
+	readMenu := theme.MenuReader()
+	return b.look.list.Caption(func() string { return label }, func() float32 { return fontSize(b.look.list.Font, 0) },
+		ui.Untrack(readMenu).Tokens.MutedForeground).Style(s.TextColor(func() s.Color { return readMenu().Tokens.MutedForeground }))
 }
 
 func (b *ComboboxScope[T]) registerManual(value T, group string) {
@@ -573,8 +591,7 @@ func (b *ComboboxScope[T]) Item(value T, p ComboboxItemProps, children func()) u
 		b.registerManual(value, "")
 	}
 	look := b.look.list
-	t := theme.TokensOf()
-	activeFill, activeText := theme.MenuOf().Highlight(false)
+	readMenu := theme.MenuReader()
 	selected := func() bool {
 		for _, e := range b.items.Get() {
 			if !e.option.Separator && e.option.Value == key {
@@ -610,8 +627,14 @@ func (b *ComboboxScope[T]) Item(value T, p ComboboxItemProps, children func()) u
 		Selected(selected).Disabled(disabled).DimDisabled(false).FocusRing(false).KeepFocus().
 		Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(look.RowHeight), s.Align(s.Center),
 			s.Padding(look.RowY, look.RowStart), s.PaddingEnd(look.RowEnd), s.Gap(look.RowGap),
-			s.Radius(t.Radius*look.RowRadius), s.LineHeight(look.Line), s.FontWeight(s.Weight(look.RowWeight)),
-			s.When(disabled, s.Opacity(.5)), s.When(active, s.Background(activeFill), s.TextColor(activeText))).
+			s.Radius(func() float32 { return readMenu().Tokens.Radius * look.RowRadius }), s.LineHeight(look.Line), s.FontWeight(s.Weight(look.RowWeight)),
+			s.When(disabled, s.Opacity(.5)), s.Dynamic(func() s.Attr {
+				if !active() {
+					return s.Attr{}
+				}
+				fill, text := readMenu().Highlight(false)
+				return s.Of(s.Background(fill), s.TextColor(text))
+			})).
 		OnClick(func() { b.choose(key) }).OnPointerMove(func(_, _ float32) {
 		if b.model.Peek().Open && b.ctx.Preferences().AnyHover() && !ui.Untrack(disabled) {
 			b.pointerHighlight = true

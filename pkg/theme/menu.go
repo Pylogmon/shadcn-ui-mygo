@@ -120,6 +120,15 @@ func MenuSource() func() MenuSnapshot {
 	return nil
 }
 
+// MenuReader captures the active menu palette for retained style bindings.
+func MenuReader() func() MenuSnapshot {
+	if source := MenuSource(); source != nil {
+		return source
+	}
+	snapshot := ui.Untrack(MenuOf)
+	return func() MenuSnapshot { return snapshot }
+}
+
 func menuTheme(t *Tokens, options []MenuOptions) *ui.Theme {
 	root, menu := menuSnapshotFrom(t, ui.Untrack(MenuOf), options)
 	// Retained bindings can run after MyGo leaves the scope's theme context.

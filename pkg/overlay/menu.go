@@ -20,8 +20,8 @@ type MenuItem struct {
 	NativeIcon                       ui.MenuIcon
 	Disabled, Destructive, Separator bool
 	Group                            string
-	// Inset increases logical-start padding from 8 to 32 pixels. GroupInset
-	// applies independently to the group caption introduced by this item.
+	// Inset increases logical-start padding using the current style preset.
+	// GroupInset applies independently to the group caption for this item.
 	// Native system menus ignore both visual-only flags.
 	Inset, GroupInset bool
 	// CloseOnSelect overrides the styled desktop menu default: actions close,
@@ -44,17 +44,6 @@ type MenuProps struct {
 	ItemsSource func() []MenuItem
 	Width       float32
 	OnChoose    func(string)
-}
-
-func menuPanel(panel ui.Element, width float32) {
-	profile := theme.MenuOf().ForScene()
-	look := popupstyle.MenuOf(profile.Tokens.Style)
-	panel.Style(style.Direction(style.Vertical), style.Padding(look.PanelPadding), style.Gap(0), style.FontSize(14), motion.Menu())
-	look.Surface(panel, profile, profile.Backdrop() == theme.MenuOpaque)
-	if width <= 0 {
-		width = 192
-	}
-	panel.Style(style.MinWidth(width))
 }
 
 // InWindowDropdownMenu opens on pointer press or Enter, Space, Up and Down. The menu
@@ -81,10 +70,17 @@ func buildMenu(m *ui.MenuParts, items func() []MenuItem, width, fallbackWidth fl
 	m.Popup(func(panel ui.Element) {
 		current := items()
 		validateMenuWidths(MenuProps{Items: current, Width: width})
-		menuPanel(panel, width)
+		source := theme.MenuReader()
+		readMenu := func() theme.MenuSnapshot { return source().ForScene() }
+		if width <= 0 {
+			width = 192
+		}
+		panel.Style(style.Direction(style.Vertical), style.Gap(0), style.MinWidth(width), motion.Menu(),
+			style.Padding(func() float32 { return popupstyle.MenuOf(readMenu().Tokens.Style).PanelPadding }))
+		popupstyle.MenuSurface(panel, readMenu, true)
 		panel.Children(func() {
-			profile := theme.MenuOf().ForScene()
-			ui.Themed(profile.Theme()).Style(style.Background(style.Transparent), style.Width(style.Fill)).
+			ui.Themed(func() *ui.Theme { return popupstyle.MenuTheme(readMenu) }).
+				Style(style.Background(style.Transparent), style.Width(style.Fill)).
 				Children(func() { menuItems(m, current, fallbackWidth, choose) })
 		})
 	})
@@ -92,22 +88,32 @@ func buildMenu(m *ui.MenuParts, items func() []MenuItem, width, fallbackWidth fl
 
 func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(string)) {
 	c := ui.Current()
-	profile := theme.MenuOf()
-	t := &profile.Tokens
-	look := popupstyle.MenuOf(t.Style)
+	locale := c.Locale()
+	readMenu := theme.MenuReader()
+	look := func() popupstyle.MenuStyle { return popupstyle.MenuOf(readMenu().Tokens.Style) }
+	fontSize := theme.ControlFontSizeReader()
+	font := func() float32 { return fontSize(look().RowFont, 0) }
+	inset := func() float32 { return look().Inset }
 	group := ""
 	for i, it := range items {
 		if it.Separator {
-			m.Separator().Key(i).Style(style.Height(1), style.Margin(4, -4), style.Background(profile.Separator()))
+			m.Separator().Key(i).Style(style.Height(1), style.NoShrink(true),
+				style.Dynamic(func() style.Attr { return look().SeparatorMargin() }),
+				style.Background(func() style.Color { return readMenu().Separator() }))
 			continue
 		}
 		if it.Group != group && it.Group != "" {
-			caption := ui.Text(it.Group).Style(style.Padding(6, 8), style.FontSize(12), style.FontWeight(500), style.TextColor(t.MutedForeground))
+			group = it.Group
+			title := func() string {
+				return popupstyle.MenuText(it.Group, look().UppercaseCaption, locale)
+			}
+			caption := ui.Text(title).Label(it.Group).Style(style.NoShrink(true), style.Dynamic(func() style.Attr {
+				return look().CaptionAttrs(font(), readMenu().Tokens)
+			}))
 			if it.GroupInset {
-				caption.Style(style.PaddingStart(32))
+				caption.Style(style.PaddingStart(inset))
 			}
 		}
-		group = it.Group
 		var row ui.Element
 		check := it.Checked
 		switch {
@@ -128,7 +134,8 @@ func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(str
 			row = m.Item()
 		}
 		row.Key(i).Label(it.Label).Disabled(it.Disabled).
-			Style(style.MinHeight(32), style.Padding(look.RowY, look.RowX), style.Gap(look.RowGap), style.Radius(t.Radius*look.RowRadius), style.FontSize(14))
+			Style(style.Height(func() float32 { return look().RowHeight(font()) }), style.NoShrink(true), style.Align(style.Center),
+				style.Dynamic(func() style.Attr { return look().RowAttrs(readMenu().Tokens.Radius, font()) }))
 		if len(it.Children) == 0 && choose != nil {
 			row.OnClick(func() { choose(it.Key) })
 		}
@@ -136,50 +143,58 @@ func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(str
 			row.KeepOpen()
 		}
 		if it.Inset {
-			row.Style(style.PaddingStart(32))
+			row.Style(style.PaddingStart(inset))
 		}
 		if check != nil {
-			row.Style(style.PaddingEnd(32))
+			row.Style(style.PaddingEnd(inset))
 		}
-		if profile.Animated() {
+		if ui.Untrack(readMenu).Animated() {
 			motion.ApplyTransition(row)
 		}
-		fg := t.PopoverForeground
-		if it.Destructive {
-			fg = t.Destructive
-			if profile.Translucent() {
-				fg = t.AccentForeground
-			}
-		}
-		bg, highlight := profile.Highlight(it.Destructive)
-		row.Style(style.TextColor(fg), style.Focused(style.Background(bg), style.TextColor(highlight)))
+		row.Style(style.Dynamic(func() style.Attr {
+			menu := readMenu()
+			bg, highlight := menu.Highlight(it.Destructive)
+			return style.Of(style.TextColor(popupstyle.MenuForeground(menu, it.Destructive)),
+				style.Focused(style.Background(bg), style.TextColor(highlight)))
+		}))
 		if it.Disabled {
 			row.DimDisabled(false).Style(style.Opacity(.5))
 		}
 		row.Children(func() {
+			const iconSize = popupstyle.MenuIconSize
 			if it.Icon != nil {
-				ui.Icon(it.Icon).Style(style.Width(16), style.Height(16)).AccessHidden(true)
+				ui.Icon(it.Icon).Style(style.Width(iconSize), style.Height(iconSize)).AccessHidden(true)
 			}
 			if check != nil {
 				ui.Show(check, func() {
-					indicator.Check().Style(style.Position(style.Absolute), style.InsetEnd(look.RowX), style.Top(style.Percent(50)),
-						style.Y(-8), style.Width(16), style.Height(16)).AccessHidden(true)
+					indicator.Check().Style(style.Position(style.Absolute), style.InsetEnd(func() float32 { return look().RowX }), style.Top(style.Percent(50)),
+						style.Y(-iconSize/2), style.Width(iconSize), style.Height(iconSize)).AccessHidden(true)
 				})
 			}
-			ui.Text(it.Label).Style(style.Grow(1), style.SingleLine(true))
+			text := func() string {
+				return popupstyle.MenuText(it.Label, look().UppercaseRow, locale)
+			}
+			ui.Text(text).Label(it.Label).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.LetterSpacing(func() float32 {
+				return popupstyle.MenuLetterSpacing(font(), look().UppercaseRow)
+			}))
 			if it.Shortcut != "" {
-				shortcutColor := t.MutedForeground
-				if it.Destructive && profile.Translucent() {
-					shortcutColor = t.AccentForeground
-				}
-				ui.Text(it.Shortcut).Style(style.FontSize(12), style.TextColor(shortcutColor))
+				ui.Text(it.Shortcut).Style(style.Dynamic(func() style.Attr {
+					menu := readMenu()
+					color := menu.Tokens.MutedForeground
+					if it.Destructive && menu.Translucent() {
+						color = menu.Tokens.AccentForeground
+					}
+					size := font() * 12 / look().RowFont
+					return style.Of(style.FontSize(size), style.TextColor(color), style.LetterSpacing(size*.1))
+				}))
 			}
 			if len(it.Children) > 0 {
-				angle := float32(-90)
-				if c.Direction() == ui.RightToLeft {
-					angle = 90
-				}
-				indicator.ChevronDown().Style(style.Rotate(angle))
+				indicator.ChevronDown().Style(style.Rotate(func() float32 {
+					if c.Direction() == ui.RightToLeft {
+						return 90
+					}
+					return -90
+				}))
 			}
 		})
 	}

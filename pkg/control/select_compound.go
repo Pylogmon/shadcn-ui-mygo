@@ -1019,24 +1019,18 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 }
 
 func (b *SelectScope) buildPanel(e ui.Element, shadow bool, children func()) {
-	snapshot := ui.Untrack(theme.MenuOf)
-	menuSource := theme.MenuSource()
+	menu := theme.MenuReader()
 	readMenu := func() theme.MenuSnapshot {
-		current := snapshot
-		if menuSource != nil {
-			current = menuSource()
+		if b.hosted {
+			return menu()
 		}
-		if !b.hosted {
-			current = current.ForScene()
-		}
-		return current
+		return menu().ForScene()
 	}
 	b.panel = e
 	b.rows = make(map[string]selectRow)
 	b.rowOrder = nil
 	b.reconcilingRows = false
-	menu := ui.Untrack(readMenu)
-	popupstyle.MenuOf(menu.Tokens.Style).Surface(e, menu, shadow && menu.Backdrop() == theme.MenuOpaque)
+	popupstyle.MenuSurface(e, readMenu, shadow)
 	e.TextInputClient(b.searchClient()).Role(ui.RolePopup).Focusable().TabStop(false).OnKey(b.key).
 		Style(s.Overflow(s.Clip), s.FontSize(b.contentFont), s.Padding(func() float32 {
 			return popupstyle.MenuOf(readMenu().Tokens.Style).PanelPadding
@@ -1047,10 +1041,7 @@ func (b *SelectScope) buildPanel(e ui.Element, shadow bool, children func()) {
 			}
 		}).OnFocusLeave(b.deferDismissOnBlur).Children(func() {
 		ui.Themed(func() *ui.Theme {
-			return theme.ThemeWithMenusFrom(func() *theme.Tokens {
-				tokens := readMenu().Tokens
-				return &tokens
-			}, readMenu)
+			return popupstyle.MenuTheme(readMenu)
 		}).Style(s.MinHeight(0), s.Width(s.Fill), s.Background(s.Transparent)).Children(children)
 	})
 	b.trigger.Controls(b.list)
@@ -1317,12 +1308,9 @@ func (b *SelectScope) Label(text string) ui.Element {
 }
 
 func (b *SelectScope) Separator() ui.Element {
-	color := theme.TokensOf().Border
-	if b.profile.HalfSeparator {
-		color = color.Alpha(.5)
-	}
+	readMenu := theme.MenuReader()
 	return ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(b.profile.SeparatorY, 0),
-		s.Background(color)).IgnoreInput(true).AccessHidden(true)
+		s.Background(func() s.Color { return readMenu().Separator() })).IgnoreInput(true).AccessHidden(true)
 }
 
 func (b *SelectScope) Collection(children func(Option, int)) {
@@ -1432,8 +1420,7 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 		b.manualOptions = append(b.manualOptions, o)
 	}
 	tokens := theme.TokensReader()
-	menu := ui.Untrack(theme.MenuOf)
-	menuSource := theme.MenuSource()
+	readMenu := theme.MenuReader()
 	selected := func() bool { return b.isSelected(b.model.Get(), value) }
 	groupDisabled := b.groupDisabled
 	itemBlocked := func() bool {
@@ -1449,11 +1436,7 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 			attrs := []s.Attr{s.MinHeight(profile.RowHeight), s.Padding(look.RowY, look.RowX), s.PaddingEnd(look.RowX + look.RowGap + profile.Icon),
 				s.Gap(look.RowGap), s.Radius(t.Radius * look.RowRadius), s.LineHeight(profile.Line), s.FontWeight(s.Weight(profile.RowWeight))}
 			if b.active.Get() == (SelectSelection{value, true}) {
-				current := menu
-				if menuSource != nil {
-					current = menuSource()
-				}
-				bg, fg := current.Highlight(false)
+				bg, fg := readMenu().Highlight(false)
 				attrs = append(attrs, s.Background(bg), s.TextColor(fg))
 			}
 			return s.Of(attrs...)

@@ -135,7 +135,7 @@ func TestMenuBackdropReportsActualSceneSystemOrOpaqueCapability(t *testing.T) {
 				if native {
 					menu = menu.ForNativeWindow()
 				}
-				ui.Watch(func() MenuBackdrop { return menu.backdrop(c) }, func(next, _ MenuBackdrop) { mode = next })
+				ui.Watch(func() MenuBackdrop { return menu.BackdropIn(c) }, func(next, _ MenuBackdrop) { mode = next })
 				menu.Surface(ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)))
 			})
 		})

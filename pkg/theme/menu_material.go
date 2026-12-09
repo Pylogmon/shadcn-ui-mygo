@@ -18,10 +18,11 @@ const (
 )
 
 func (m MenuSnapshot) Backdrop() MenuBackdrop {
-	return m.backdrop(ui.Current())
+	return m.BackdropIn(ui.Current())
 }
 
-func (m MenuSnapshot) backdrop(c *ui.Context) MenuBackdrop {
+// BackdropIn resolves the material for a captured window context.
+func (m MenuSnapshot) BackdropIn(c *ui.Context) MenuBackdrop {
 	p := c.Preferences()
 	if !m.Translucent() || p.ReduceTransparency || p.HighContrast {
 		return MenuOpaque
@@ -35,25 +36,31 @@ func (m MenuSnapshot) backdrop(c *ui.Context) MenuBackdrop {
 	return MenuSceneBackdrop
 }
 func (m MenuSnapshot) Surface(element ui.Element) ui.Element {
+	return MenuSurfaceFrom(element, func() MenuSnapshot { return m })
+}
+
+// MenuSurfaceFrom binds an already mounted menu to a live palette and material.
+func MenuSurfaceFrom(element ui.Element, read func() MenuSnapshot) ui.Element {
 	c := ui.Current()
-	backdrop := ui.NewMemo(func() MenuBackdrop { return m.backdrop(c) })
+	backdrop := ui.NewMemo(func() MenuBackdrop { return read().BackdropIn(c) })
 	return element.Style(
-		s.TextColor(m.Tokens.PopoverForeground),
+		s.TextColor(func() s.Color { return read().Tokens.PopoverForeground }),
 		s.BorderWidth(1),
-		s.BorderColor(m.Tokens.Foreground.Alpha(.1)),
+		s.BorderColor(func() s.Color { return read().Tokens.Foreground.Alpha(.1) }),
 		s.Background(func() s.Color {
+			tint := read().Tokens.Popover
 			switch backdrop.Get() {
 			case MenuSceneBackdrop:
 				return s.Transparent
 			case MenuSystemBackdrop:
-				return m.Tokens.Popover.Alpha(.7)
+				return tint.Alpha(.7)
 			default:
-				return m.Tokens.Popover
+				return tint
 			}
 		}),
 	).MaterialFunc(func() ui.Material {
 		if backdrop.Get() == MenuSceneBackdrop {
-			return menuMaterial{tint: m.Tokens.Popover.Alpha(.7)}
+			return menuMaterial{tint: read().Tokens.Popover.Alpha(.7)}
 		}
 		return nil
 	})

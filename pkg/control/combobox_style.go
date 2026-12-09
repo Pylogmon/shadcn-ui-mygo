@@ -69,8 +69,8 @@ func (s comboStyle) editorHeight(size Size) float32 {
 	return max(height, s.editorFont(size)*s.list.Line+2)
 }
 
-func (s comboStyle) popupEditorHeight() float32 {
-	return max(s.popupHeight, s.editorFont(DefaultSize)*s.list.Line+s.popupHeight-s.list.Font*s.list.Line)
+func (s comboStyle) popupEditorHeight(font float32) float32 {
+	return s.popupHeight + max(0, (font-s.list.Font)*s.list.Line)
 }
 
 func (s comboStyle) borderSpace() float32 {

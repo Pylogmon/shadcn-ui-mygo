@@ -98,16 +98,18 @@ func (s Style) Apply(panel ui.Element, t *theme.Tokens, padding, font float32) {
 
 func (s Style) Attributes(t *theme.Tokens, padding, font float32) style.Attr {
 	base := style.Of(style.Direction(style.Vertical), style.Padding(padding), style.Gap(s.Gap), style.Radius(t.Radius*s.Radius), style.Background(t.Popover), style.TextColor(t.PopoverForeground), style.FontSize(font), style.LineHeight(s.Line))
-	var shadow style.Attr
-	switch s.Shadow {
+	return style.Of(base, shadowAttrs(s.Shadow))
+}
+
+func shadowAttrs(size int) style.Attr {
+	switch size {
 	case 0:
-		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: -1, Color: style.RGBA(0, 0, 0, .1)})
+		return style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: -1, Color: style.RGBA(0, 0, 0, .1)})
 	case 3:
-		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, .25)})
+		return style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, .25)})
 	case 2:
-		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: style.RGBA(0, 0, 0, .1)})
+		return style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: style.RGBA(0, 0, 0, .1)})
 	default:
-		shadow = style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -1, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 2, Blur: 4, Spread: -2, Color: style.RGBA(0, 0, 0, .1)})
+		return style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -1, Color: style.RGBA(0, 0, 0, .1)}, style.BoxShadow{X: 0, Y: 2, Blur: 4, Spread: -2, Color: style.RGBA(0, 0, 0, .1)})
 	}
-	return style.Of(base, shadow)
 }
