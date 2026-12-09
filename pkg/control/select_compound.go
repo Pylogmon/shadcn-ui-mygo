@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/typeahead"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
@@ -1018,21 +1019,28 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 }
 
 func (b *SelectScope) buildPanel(e ui.Element, shadow bool, children func()) {
-	menu := ui.Untrack(theme.MenuOf).ForScene()
+	snapshot := ui.Untrack(theme.MenuOf)
 	menuSource := theme.MenuSource()
 	readMenu := func() theme.MenuSnapshot {
+		current := snapshot
 		if menuSource != nil {
-			return menuSource().ForScene()
+			current = menuSource()
 		}
-		return menu
+		if !b.hosted {
+			current = current.ForScene()
+		}
+		return current
 	}
 	b.panel = e
 	b.rows = make(map[string]selectRow)
 	b.rowOrder = nil
 	b.reconcilingRows = false
-	b.profile.Panel(e, menu, shadow)
+	menu := ui.Untrack(readMenu)
+	popupstyle.MenuOf(menu.Tokens.Style).Surface(e, menu, shadow && menu.Backdrop() == theme.MenuOpaque)
 	e.TextInputClient(b.searchClient()).Role(ui.RolePopup).Focusable().TabStop(false).OnKey(b.key).
-		Style(s.Overflow(s.Clip), s.FontSize(b.contentFont)).
+		Style(s.Overflow(s.Clip), s.FontSize(b.contentFont), s.Padding(func() float32 {
+			return popupstyle.MenuOf(readMenu().Tokens.Style).PanelPadding
+		})).
 		OnPressOutside(func() {
 			if !b.hosted && !b.trigger.FocusWithin() {
 				b.setOpen(false, "outside-press")
@@ -1075,6 +1083,7 @@ func (b *SelectScope) prepareFocus(move bool) {
 // Measure the opening row after the native layout, then keep it centred
 // alongside the trigger's text. Subsequent navigation scrolls inside the list.
 func (b *SelectScope) alignPanel(panel, anchor ui.Element, at *ui.Signal[ui.Rect], width func() float32, fitHeight *ui.Signal[float32], direction func() ui.Direction) {
+	tokens := theme.TokensReader()
 	position := ui.NewSignal(ui.Point{})
 	measured := ui.NewSignal(false)
 	opening := b.active.Peek()
@@ -1130,7 +1139,8 @@ func (b *SelectScope) alignPanel(panel, anchor ui.Element, at *ui.Signal[ui.Rect
 					// The opening item may need room below it. Restrict the first
 					// layout to that space and expand on the first navigation.
 					if !expanded && row.H > 0 && y > 10 && y+box.H > window.Height-10 {
-						fit = max(row.H+2, window.Height-10-y)
+						padding := popupstyle.MenuOf(tokens().Style).PanelPadding
+						fit = max(row.H+2*(padding+1), window.Height-10-y)
 					}
 				}
 				height := box.H
@@ -1167,11 +1177,14 @@ func (b *SelectScope) alignPanel(panel, anchor ui.Element, at *ui.Signal[ui.Rect
 }
 
 func (b *SelectScope) List(p SelectListProps, children func()) ui.Element {
+	tokens := theme.TokensReader()
 	if p.Scroll != nil {
 		b.scroll = p.Scroll
 	}
 	list := ui.ScrollView().TrackScroll(b.scroll).Scrollbars(false).Role(ui.RoleListBox).
-		Multiselectable(b.props.Multiple).Label(p.Label).Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(b.maxHeight))
+		Multiselectable(b.props.Multiple).Label(p.Label).Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(func() float32 {
+		return popupstyle.MenuOf(tokens().Style).ViewportHeight(b.maxHeight())
+	}))
 	b.list = list
 	b.updateRows = nil
 	list.Children(children)
@@ -1266,7 +1279,7 @@ func (b *SelectScope) Group(label string, children func()) ui.Element {
 // GroupFrom binds the group's availability to native option input and
 // closed-trigger typeahead as well as its accessibility state.
 func (b *SelectScope) GroupFrom(label string, disabled func() bool, children func()) ui.Element {
-	group := ui.Column().Style(s.Width(s.Fill), s.Padding(b.profile.GroupPad)).Role(ui.RoleGroup).Label(label)
+	group := ui.Column().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label(label)
 	group.Children(func() {
 		parent, inherited := b.group, b.groupDisabled
 		b.group, b.groupDisabled = group, disabled
@@ -1308,7 +1321,7 @@ func (b *SelectScope) Separator() ui.Element {
 	if b.profile.HalfSeparator {
 		color = color.Alpha(.5)
 	}
-	return ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(b.profile.SeparatorY, -max(float32(4), b.profile.GroupPad)),
+	return ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(b.profile.SeparatorY, 0),
 		s.Background(color)).IgnoreInput(true).AccessHidden(true)
 }
 
@@ -1419,6 +1432,8 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 		b.manualOptions = append(b.manualOptions, o)
 	}
 	tokens := theme.TokensReader()
+	menu := ui.Untrack(theme.MenuOf)
+	menuSource := theme.MenuSource()
 	selected := func() bool { return b.isSelected(b.model.Get(), value) }
 	groupDisabled := b.groupDisabled
 	itemBlocked := func() bool {
@@ -1430,10 +1445,16 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 		Style(s.AlignSelf(s.Stretch), s.Align(s.Center), s.Cursor(s.CursorDefault), s.Dynamic(func() s.Attr {
 			t := tokens()
 			profile := selectstyle.Of(t.Style)
-			attrs := []s.Attr{s.MinHeight(profile.RowHeight), s.Padding(profile.RowY, profile.RowStart), s.PaddingEnd(profile.RowEnd),
-				s.Gap(profile.RowGap), s.Radius(t.Radius * profile.RowRadius), s.LineHeight(profile.Line), s.FontWeight(s.Weight(profile.RowWeight))}
+			look := popupstyle.MenuOf(t.Style)
+			attrs := []s.Attr{s.MinHeight(profile.RowHeight), s.Padding(look.RowY, look.RowX), s.PaddingEnd(look.RowX + look.RowGap + profile.Icon),
+				s.Gap(look.RowGap), s.Radius(t.Radius * look.RowRadius), s.LineHeight(profile.Line), s.FontWeight(s.Weight(profile.RowWeight))}
 			if b.active.Get() == (SelectSelection{value, true}) {
-				attrs = append(attrs, s.Background(t.Accent), s.TextColor(t.AccentForeground))
+				current := menu
+				if menuSource != nil {
+					current = menuSource()
+				}
+				bg, fg := current.Highlight(false)
+				attrs = append(attrs, s.Background(bg), s.TextColor(fg))
 			}
 			return s.Of(attrs...)
 		})).
@@ -1460,9 +1481,10 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 			}
 		})
 		ui.Show(selected, func() {
-			indicator.Check().Style(s.Position(s.Absolute), s.InsetEnd(8), s.Top(s.Percent(50)), s.Dynamic(func() s.Attr {
-				size := selectstyle.Of(tokens().Style).Icon
-				return s.Of(s.Y(-size/2), s.Width(size), s.Height(size), s.FontSize(size))
+			indicator.Check().Style(s.Position(s.Absolute), s.Top(s.Percent(50)), s.Dynamic(func() s.Attr {
+				preset := tokens().Style
+				size := selectstyle.Of(preset).Icon
+				return s.Of(s.InsetEnd(popupstyle.MenuOf(preset).RowX), s.Y(-size/2), s.Width(size), s.Height(size), s.FontSize(size))
 			})).
 				IgnoreInput(true).AccessHidden(true)
 		})

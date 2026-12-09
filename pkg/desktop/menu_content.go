@@ -122,29 +122,29 @@ func (m menuLayout) panelIntrinsicWidth(items []overlay.MenuItem, minimum float3
 			group = item.Group
 			size := m.font * m.captionFont / m.rowFont
 			label, spacing := menuDisplayText(group, size, m.uppercaseCaption, m.locale)
-			caption := measure(label, size, m.captionWeight, spacing) + 2*m.panelPadding + 2*m.captionX
+			caption := measure(label, size, m.captionWeight, spacing) + 2*m.PanelPadding + 2*m.captionX
 			if item.GroupInset {
 				caption += m.inset - m.captionX
 			}
 			width = max(width, caption)
 		}
 		label, spacing := menuDisplayText(item.Label, m.font, m.uppercaseRow, m.locale)
-		row := measure(label, m.font, m.rowWeight, spacing) + 2*m.panelPadding + 2*m.rowX
+		row := measure(label, m.font, m.rowWeight, spacing) + 2*m.PanelPadding + 2*m.RowX
 		if item.Inset {
-			row += m.inset - m.rowX
+			row += m.inset - m.RowX
 		}
 		if item.Checked != nil || item.Radio {
-			row += m.inset - m.rowX
+			row += m.inset - m.RowX
 		}
 		if item.Icon != nil {
-			row += menuIconSize + m.rowGap
+			row += menuIconSize + m.RowGap
 		}
 		if item.Shortcut != "" {
 			size := m.font * 12 / m.rowFont
-			row += measure(item.Shortcut, size, m.rowWeight, size*.1) + m.rowGap
+			row += measure(item.Shortcut, size, m.rowWeight, size*.1) + m.RowGap
 		}
 		if len(item.Children) > 0 {
-			row += menuIconSize + m.rowGap
+			row += menuIconSize + m.RowGap
 		}
 		width = max(width, row)
 	}
@@ -562,7 +562,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 	}
 	fontSize := layout.font
 	rowHeight := func() float32 { return readLayout().itemHeight }
-	viewportHeight := func() float32 { return readLayout().viewport(maxHeight) }
+	viewportHeight := func() float32 { return readLayout().ViewportHeight(maxHeight) }
 	label := p.Label
 	if label == "" {
 		label = "Menu"
@@ -600,7 +600,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 	envelopeHeight := func() float32 {
 		height := float32(0)
 		for _, panel := range inventory.Get() {
-			padding := readLayout().panelPadding + 1
+			padding := readLayout().PanelPadding + 1
 			height = max(height, min(heightOf(panel), viewportHeight())+2*padding)
 		}
 		return height
@@ -753,7 +753,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 			role = ui.RoleListBox
 		}
 		inert := func() bool { return !view.live.Get() }
-		panelPadding := func() float32 { return readLayout().panelPadding }
+		panelPadding := func() float32 { return readLayout().PanelPadding }
 		if depth > 0 {
 			ui.Show(inert, func() {
 				// A press over the departing panel should leave focus on the
@@ -775,7 +775,10 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 		if p.selectList {
 			selectProfile.Panel(panel, menu, windowsShadow)
 		} else {
-			layout.surface(panel, menu, depth > 0 && p.kind == contextMenu, windowsShadow)
+			layout.Surface(panel, menu, windowsShadow)
+			if depth > 0 && p.kind == contextMenu && layout.contextSubBorder {
+				panel.Style(style.BorderColor(t.Border))
+			}
 		}
 		if depth > 0 && menu.Animated() && !motion.Reduced() {
 			animation := ui.Animation{Duration: popupMotionDuration, Ease: popupMotionEase}
@@ -838,7 +841,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 					if item.Separator {
 						ui.Box().Key(key).Style(style.Height(1), style.NoShrink(true), style.Dynamic(func() style.Attr {
 							metrics := readLayout()
-							return style.Margin(metrics.separatorY, -min(metrics.separatorX, metrics.panelPadding))
+							return style.Margin(metrics.separatorY, -min(metrics.separatorX, metrics.PanelPadding))
 						}), style.Background(menu.Separator())).Role(ui.RoleSeparator)
 						return
 					}
@@ -874,8 +877,8 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 					row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Height(rowHeight), style.NoShrink(true), style.Align(style.Center),
 						style.Dynamic(func() style.Attr {
 							metrics := readLayout()
-							return style.Of(style.Padding(0, metrics.rowX, 0, metrics.rowX), style.Gap(metrics.rowGap),
-								style.Radius(t.Radius*metrics.rowRadius), style.FontSize(metrics.font), style.LineHeight(metrics.rowLine), style.FontWeight(style.Weight(metrics.rowWeight)))
+							return style.Of(style.Padding(0, metrics.RowX, 0, metrics.RowX), style.Gap(metrics.RowGap),
+								style.Radius(t.Radius*metrics.RowRadius), style.FontSize(metrics.font), style.LineHeight(metrics.rowLine), style.FontWeight(style.Weight(metrics.rowWeight)))
 						}), style.TextColor(t.PopoverForeground)).
 						Role(rowRole(item)).Label(func() string { return read().Label }).Disabled(func() bool { return read().Disabled }).TabStop(false)
 					row.Style(style.When(func() bool { return read().Inset }, style.PaddingStart(layout.inset)), style.When(func() bool { return read().Checked != nil || read().Radio }, style.PaddingEnd(layout.inset)))
@@ -948,7 +951,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 							if p.selectList {
 								size = selectProfile.Icon
 							}
-							ui.Box().Style(style.Position(style.Absolute), style.InsetEnd(layout.rowX), style.Top(style.Percent(50)), style.Width(size), style.Height(size), style.Y(-size/2)).
+							ui.Box().Style(style.Position(style.Absolute), style.InsetEnd(layout.RowX), style.Top(style.Percent(50)), style.Width(size), style.Height(size), style.Y(-size/2)).
 								Children(func() {
 									indicator.Check().Style(style.Width(size), style.Height(size), style.FontSize(size)).AccessHidden(true)
 								})

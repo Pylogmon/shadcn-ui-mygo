@@ -1,11 +1,13 @@
 package desktop
 
 import (
+	"image/color"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
+	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
@@ -66,5 +68,67 @@ func TestSelectSharedStylesReachLiveDesktopLists(t *testing.T) {
 				t.Fatal("restyled desktop option did not select and close")
 			}
 		})
+	}
+}
+
+func TestSelectAndDropdownMenuSharePopupAppearance(t *testing.T) {
+	tokens := theme.Light()
+	tokens.Style = theme.StyleLuma
+	tokens.Accent = s.RGB(235, 40, 30)
+	options := theme.MenuOptions{Color: theme.MenuDefaultTranslucent}
+	selected := ui.NewSignal("one")
+	type appearance struct {
+		firstRow ui.Point
+		hover    color.RGBA
+	}
+	readPopup := func(label string, role ui.AccessRole, build func(*Host) error) appearance {
+		t.Helper()
+		backend := &fakeBackend{}
+		host := NewHostWithBackend(backend)
+		parent := ui.NewTesterWith(func() {
+			theme.MenuScope(tokens, options).Children(func() {
+				if err := build(host); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}, 280, 200, ui.TesterOptions{ReduceMotion: true})
+		if err := parent.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if len(backend.surfaces) != 1 {
+			t.Fatalf("%s did not open a popup", label)
+		}
+		child := ui.NewTesterWith(backend.surfaces[0].view, 200, 160, ui.TesterOptions{ReduceMotion: true})
+		child.SetVibrancy(true)
+		first := comboFlowAccess(t, child, role, "First")
+		second := comboFlowAccess(t, child, role, "Second")
+		x, y := int(second.Bounds.X+second.Bounds.W-40), int(second.Bounds.Center().Y)
+		before := child.Image().RGBAAt(x, y)
+		child.MoveTo(second.Bounds.Center())
+		hover := child.Image().RGBAAt(x, y)
+		if hover == before {
+			t.Fatalf("%s did not highlight the hovered row", label)
+		}
+		return appearance{ui.Point{X: first.Bounds.X, Y: first.Bounds.Y}, hover}
+	}
+	menu := readPopup("Actions", ui.RoleMenuItem, func(host *Host) error {
+		anchor := control.Button("Actions", control.ButtonProps{})
+		return DropdownMenu(host, "menu", anchor, ui.NewSignal(false), &MenuState{}, MenuProps{
+			Width: 200,
+			Items: []overlay.MenuItem{{Key: "one", Label: "First"}, {Key: "two", Label: "Second"}},
+		})
+	})
+	list := readPopup("Choice", ui.RoleListItem, func(host *Host) error {
+		_, err := Select(host, "select", selected, control.SelectProps{
+			Label:   "Choice",
+			Options: []control.Option{{Value: "one", Label: "First"}, {Value: "two", Label: "Second"}},
+		})
+		return err
+	})
+	if list != menu {
+		t.Fatalf("select inset and hover = %+v, menu = %+v", list, menu)
+	}
+	if selected.Peek() != "one" {
+		t.Fatal("hovering changed the selected value")
 	}
 }

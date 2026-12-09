@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/indicator"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/popupstyle"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/motion"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
@@ -47,9 +48,9 @@ type MenuProps struct {
 
 func menuPanel(panel ui.Element, width float32) {
 	profile := theme.MenuOf().ForScene()
-	t := &profile.Tokens
-	panel.Style(style.Direction(style.Vertical), style.Padding(4), style.Gap(0), style.Radius(t.RadiusMD()), style.FontSize(14), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: style.RGBA(0, 0, 0, .12)})).Style(motion.Menu())
-	profile.Surface(panel)
+	look := popupstyle.MenuOf(profile.Tokens.Style)
+	panel.Style(style.Direction(style.Vertical), style.Padding(look.PanelPadding), style.Gap(0), style.FontSize(14), motion.Menu())
+	look.Surface(panel, profile, profile.Backdrop() == theme.MenuOpaque)
 	if width <= 0 {
 		width = 192
 	}
@@ -93,6 +94,7 @@ func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(str
 	c := ui.Current()
 	profile := theme.MenuOf()
 	t := &profile.Tokens
+	look := popupstyle.MenuOf(t.Style)
 	group := ""
 	for i, it := range items {
 		if it.Separator {
@@ -126,7 +128,7 @@ func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(str
 			row = m.Item()
 		}
 		row.Key(i).Label(it.Label).Disabled(it.Disabled).
-			Style(style.Height(32), style.Padding(6, 8), style.Gap(8), style.Radius(max(2, t.Radius-2)), style.FontSize(14))
+			Style(style.MinHeight(32), style.Padding(look.RowY, look.RowX), style.Gap(look.RowGap), style.Radius(t.Radius*look.RowRadius), style.FontSize(14))
 		if len(it.Children) == 0 && choose != nil {
 			row.OnClick(func() { choose(it.Key) })
 		}
@@ -160,7 +162,7 @@ func menuItems(m *ui.MenuParts, items []MenuItem, width float32, choose func(str
 			}
 			if check != nil {
 				ui.Show(check, func() {
-					indicator.Check().Style(style.Position(style.Absolute), style.InsetEnd(8), style.Top(style.Percent(50)),
+					indicator.Check().Style(style.Position(style.Absolute), style.InsetEnd(look.RowX), style.Top(style.Percent(50)),
 						style.Y(-8), style.Width(16), style.Height(16)).AccessHidden(true)
 				})
 			}

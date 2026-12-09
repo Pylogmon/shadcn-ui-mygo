@@ -1,6 +1,8 @@
 package control
 
 import (
+	"runtime"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/pylogmon/shadcn-ui-mygo/internal/selectstyle"
@@ -118,10 +120,10 @@ func (b *SelectScope) HostedList(p SelectHostedListProps) ui.Element {
 	if b.contentFont == nil {
 		b.contentFont = HostedSelectFont(p.Trigger, p.FontSize)
 	}
-	b.maxHeight = func() float32 { return max(1, p.MaxHeight-2) }
+	b.maxHeight = func() float32 { return p.MaxHeight }
 	panel := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(p.MaxHeight)).
 		IgnoreInput(func() bool { return !b.model.Get().Open }).AccessHidden(func() bool { return !b.model.Get().Open })
-	b.buildPanel(panel, false, func() { b.optionList(p.Label, p.ItemContent) })
+	b.buildPanel(panel, runtime.GOOS == "windows", func() { b.optionList(p.Label, p.ItemContent) })
 	var initial SelectSelection
 	ui.Watch(func() bool { return b.model.Get().Open }, func(open, _ bool) {
 		if open {
