@@ -41,7 +41,8 @@ type SeparatorProps struct {
 }
 
 func Separator(vertical bool, props ...SeparatorProps) ui.Element {
-	e := ui.Box().Style(s.Background(ui.Untrack(theme.TokensOf).Border), s.NoShrink(true))
+	tokens := theme.TokensReader()
+	e := ui.Box().Style(s.Background(func() s.Color { return tokens().Border }), s.NoShrink(true))
 	p := SeparatorProps{}
 	if len(props) > 0 {
 		p = props[0]

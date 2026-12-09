@@ -1,6 +1,7 @@
 package display
 
 import (
+	"bytes"
 	"math"
 	"testing"
 	"time"
@@ -58,6 +59,22 @@ func TestTypographyHasNativeHeadingRanks(t *testing.T) {
 	}
 	if _, ok := r.AccessByRole(ui.RoleHeading, "Supporting text"); ok {
 		t.Fatal("paragraph exposed as heading")
+	}
+}
+
+func TestSeparatorFollowsThemeChange(t *testing.T) {
+	view := func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Padding(8)).Children(func() {
+			Separator(false)
+			Separator(true).Style(s.Height(24))
+		})
+	}
+	light := ui.NewTester(view, 120, 80)
+	switched := ui.NewTesterWith(view, 120, 80, ui.TesterOptions{Dark: true})
+	switched.SetDark(false)
+	if !bytes.Equal(switched.Image().Pix, light.Image().Pix) {
+		t.Fatal("separators kept their dark border color after switching to light mode")
 	}
 }
 
