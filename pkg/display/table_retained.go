@@ -172,14 +172,15 @@ func (r tableRenderer) row(section *ui.Store[tablePreparedSection], row *ui.Stor
 }
 
 func tableCellPadding(p TableCellProps, padding float32) s.Edges {
-	if p.kind != tableCell {
-		return s.Pad(0)
+	vertical := float32(0)
+	if p.kind == tableCell {
+		vertical = padding
 	}
 	right := padding
 	if p.Checkbox {
 		right = 0
 	}
-	return s.Pad(padding, right, padding, padding)
+	return s.Pad(vertical, right, vertical, padding)
 }
 
 func (r tableRenderer) cell(section *ui.Store[tablePreparedSection], row *ui.Store[tablePreparedRow], cell *ui.Store[tablePreparedCell]) {

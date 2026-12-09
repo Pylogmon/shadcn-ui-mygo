@@ -610,6 +610,58 @@ func TestTableVirtualPathBuildsOnlyVisibleLazyRows(t *testing.T) {
 	}
 }
 
+func TestTableStaticHeaderSharesBodyHorizontalPadding(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		t.Run(fmt.Sprint(direction), func(t *testing.T) {
+			r := ui.NewTester(func() {
+				theme.Apply()
+				checkbox := func(label string) TableCellProps {
+					return TableCellProps{Checkbox: true, Content: func() {
+						control.Checkbox(ui.NewSignal(false), "", control.CheckboxProps{}).Label(label)
+					}}
+				}
+				text := func(label string) TableCellProps {
+					return TableCellProps{Content: func() { ui.Text(label) }}
+				}
+				editAction := TableCellProps{Content: func() {
+					control.Button("Edit", control.ButtonProps{Variant: control.Ghost})
+				}}
+				TableWith(TableOptions{Columns: []TableColumn{{Width: 40, Align: s.Center}, {}, {Align: s.End}}},
+					TableHeader(TableRow(TableRowProps{}, TableHead("", checkbox("Select all")),
+						TableHead("", text("Name")), TableHead("", text("Actions")))),
+					TableBody(TableRow(TableRowProps{}, TableCell("", checkbox("Select row")),
+						TableCell("", text("Invoice")), TableCell("", editAction))),
+				)
+			}, 360, 180)
+			r.SetDirection(direction)
+
+			headerCheckbox := tableAccess(t, r, ui.RoleCheckBox, "Select all").Bounds
+			rowCheckbox := tableAccess(t, r, ui.RoleCheckBox, "Select row").Bounds
+			if math.Abs(float64(headerCheckbox.X-rowCheckbox.X)) > .1 {
+				t.Errorf("checkboxes are misaligned: header=%v row=%v", headerCheckbox, rowCheckbox)
+			}
+			for _, pair := range []struct {
+				header, body string
+				align        s.Alignment
+			}{{"Name", "Invoice", s.Start}, {"Actions", "Edit", s.End}} {
+				header, foundHeader := r.Find(pair.header)
+				body, foundBody := r.Find(pair.body)
+				if !foundHeader || !foundBody {
+					t.Fatalf("missing table content: header=%q body=%q", pair.header, pair.body)
+				}
+				headerEdge, bodyEdge := header.X, body.X
+				if (pair.align == s.End) != (direction == ui.RightToLeft) {
+					headerEdge += header.W
+					bodyEdge += body.W
+				}
+				if math.Abs(float64(headerEdge-bodyEdge)) > .1 {
+					t.Errorf("%q and %q are misaligned: header=%v body=%v", pair.header, pair.body, header, body)
+				}
+			}
+		})
+	}
+}
+
 func TestTableStaticCheckboxSpacingUsesPhysicalRightInLTRAndRTL(t *testing.T) {
 	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
 		t.Run(fmt.Sprint(direction), func(t *testing.T) {
