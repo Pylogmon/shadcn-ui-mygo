@@ -173,6 +173,30 @@ func TestCreatorMessageSourcePatternClipboardAndFeedback(t *testing.T) {
 	}
 }
 
+func TestCreatorMessagePatternInWindowTooltipTracksLabel(t *testing.T) {
+	var state messageCompositionPreviewState
+	label := ui.NewSignal("Copy")
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		state.patternAction(nil, "-copy", label.Get, func() *ui.SVG { return nil })
+	}, 240, 120, ui.TesterOptions{ReduceMotion: true})
+	button := routeCompositionAccess(t, r, ui.RoleButton, "Copy")
+	if button.Description != "Copy" {
+		t.Fatalf("Copy description = %q, want Copy", button.Description)
+	}
+	r.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
+	r.Advance(time.Second)
+	if !r.HasText("Copy") {
+		t.Fatal("hovering Copy did not show a tooltip")
+	}
+	label.Set("Copied")
+	r.Frame()
+	button = routeCompositionAccess(t, r, ui.RoleButton, "Copied")
+	if button.Description != "Copied" || !r.HasText("Copied") {
+		t.Fatalf("tooltip did not follow the button label, description = %q", button.Description)
+	}
+}
+
 func TestCreatorMessageSourceAttachmentGroupsScrollIndependently(t *testing.T) {
 	var state messageCompositionPreviewState
 	native := ui.NewSignal(true)

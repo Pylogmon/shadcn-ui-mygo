@@ -95,7 +95,7 @@ func (p *tooltipCompositionPreviewState) draw(h *desktop.Host) {
 		description := tr("This feature is currently unavailable")
 		anchor := ui.Box().Style(s.AlignSelf(s.Start))
 		anchor.Children(func() {
-			control.Button(tr("Disabled"), control.ButtonProps{Variant: control.Outline, Disabled: true}).Description(description)
+			control.Button(tr("Disabled"), control.ButtonProps{Variant: control.Outline, Disabled: true})
 		})
 		tip(anchor, description, nil)
 	case "keyboard", "create-keyboard":

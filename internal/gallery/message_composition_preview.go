@@ -10,12 +10,12 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/pylogmon/shadcn-ui-mygo/internal/tooltip"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/control"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/conversation"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/desktop"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/display"
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/icons/material/outlined"
-	"github.com/pylogmon/shadcn-ui-mygo/pkg/overlay"
 )
 
 //go:embed message-assets/02.png
@@ -288,10 +288,10 @@ func (p *messageCompositionPreviewState) patternButton(host *desktop.Host, suffi
 }
 
 func (p *messageCompositionPreviewState) patternAction(host *desktop.Host, suffix string, label func() string, icon func() *ui.SVG) ui.Element {
-	button := control.Button("", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, IconSource: icon}).Key(suffix).Label(label).Description(label)
+	button := control.Button("", control.ButtonProps{Variant: control.Ghost, Size: control.IconSmall, IconSource: icon}).Key(suffix).Label(label)
 	if host == nil && desktop.HostOf() == nil {
-		overlay.InWindowTooltip(button, label(), overlay.TooltipProps{})
-		return button.Description(label)
+		tooltip.InWindowSource(button, label, nil, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6}, nil)
+		return button
 	}
 	p.tipMount++
 	key := messageRecipeKey + suffix + "-" + strconv.FormatUint(p.tipMount, 10)

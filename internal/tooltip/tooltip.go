@@ -123,6 +123,11 @@ func InWindow(anchor ui.Element, text string, hoverOnly func() bool, place ui.Pl
 	if text == "" {
 		return
 	}
+	InWindowSource(anchor, func() string { return text }, hoverOnly, place, configure)
+}
+
+// InWindowSource keeps the tooltip text and accessible description in sync.
+func InWindowSource(anchor ui.Element, text func() string, hoverOnly func() bool, place ui.Placement, configure func(ui.Element)) {
 	c := ui.Current()
 	anchor.Description(text)
 	hovered := Hover(anchor)
@@ -130,7 +135,7 @@ func InWindow(anchor ui.Element, text string, hoverOnly func() bool, place ui.Pl
 	group := value.(*tipGroup)
 	group.count++
 	t := &tip{open: ui.NewSignal(false)}
-	ui.Watch(hovered, func(over, _ bool) {
+	ui.Watch(func() bool { return hovered() && text() != "" }, func(over, _ bool) {
 		if over {
 			group.hover = t
 		} else if group.hover == t {
@@ -138,7 +143,7 @@ func InWindow(anchor ui.Element, text string, hoverOnly func() bool, place ui.Pl
 		}
 		group.update(c)
 	})
-	ui.Watch(func() bool { return (hoverOnly == nil || !hoverOnly()) && anchor.FocusVisible() }, func(focused, _ bool) {
+	ui.Watch(func() bool { return (hoverOnly == nil || !hoverOnly()) && anchor.FocusVisible() && text() != "" }, func(focused, _ bool) {
 		if focused {
 			group.focus = t
 		} else if group.focus == t {
