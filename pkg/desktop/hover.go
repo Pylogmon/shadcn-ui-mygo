@@ -295,8 +295,8 @@ func hoverPointer(anchor ui.Element, onPress func(), moved func(ui.Point)) (over
 	})
 	var previous ui.Point
 	anchor.OnPointerMove(func(x, y float32) {
-		bounds := anchor.LayoutBounds()
-		point := ui.Point{X: bounds.X + x, Y: bounds.Y + y}
+		x, y = anchor.LocalToWindow(x, y)
+		point := ui.Point{X: x, Y: y}
 		if point != previous {
 			previous = point
 			if !touching {
