@@ -102,9 +102,12 @@ func TestComboboxPopupSearchUsesVega32DIPGroup(t *testing.T) {
 	h.open(t)
 	h.r.Advance(comboMotionDuration)
 	h.r.Frame()
-	input := selectionComboInput(t, h.r, "Motion combo")
-	comboNear(t, "search native editor plus 1DIP group borders", float64(input.Bounds.H+2), 32, .01)
-	comboNear(t, "search group margin top plus borders", float64(input.Bounds.Y-h.scope.panel.LayoutBounds().Y), 6, .01)
+	input := selectionComboInput(t, h.r, "Motion combo").Bounds
+	panel := h.scope.panel.LayoutBounds()
+	comboNear(t, "search native editor plus 1DIP group borders", float64(input.H+2), 32, .01)
+	comboNear(t, "search group margin top plus borders", float64(input.Y-panel.Y), 6, .01)
+	comboNear(t, "search group margin left plus borders", float64(input.X-panel.X), 6, .01)
+	comboNear(t, "search group margin right plus borders", float64(panel.X+panel.W-input.X-input.W), 6, .01)
 }
 
 func (h *comboMotionHarness) open(t *testing.T) {

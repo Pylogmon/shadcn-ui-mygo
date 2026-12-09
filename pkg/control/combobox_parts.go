@@ -61,7 +61,8 @@ func (b *ComboboxScope[T]) Input(p ComboboxInputProps) ComboboxInputParts {
 	if !b.inPopup {
 		b.anchor = root
 	} else if !b.native {
-		root.Style(s.Margin(b.look.popupMargin, b.look.popupMargin, b.look.popupMargin))
+		// Let the popup column stretch the field within its margins.
+		root.Style(s.Width(s.Auto), s.Margin(b.look.popupMargin))
 	}
 	if b.inPopup && b.native {
 		root.Style(s.Padding(b.ctx.Theme().Space(1)))
