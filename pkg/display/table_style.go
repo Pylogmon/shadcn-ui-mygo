@@ -12,6 +12,12 @@ type tableStyle struct {
 	headerUppercase bool
 }
 
+// Use a separate fill so checked rows can keep their native selection color.
+var virtualTableRowStyle = mygostyle.Of(
+	mygostyle.Hover(ui.GradientFill(ui.LinearGradient{From: mygostyle.Palette.SurfaceHover, To: mygostyle.Palette.SurfaceHover})),
+	mygostyle.Checked(ui.GradientFill(nil)),
+)
+
 func tableStyleFor(preset theme.Style) tableStyle {
 	s := tableStyle{font: 14, line: 20.0 / 14, padding: 8, header: 40}
 	switch preset.Normalized() {
@@ -38,7 +44,11 @@ type TableViewState struct {
 	Cells      *ui.Signal[ui.ColumnRange]
 	CellsStyle ui.CellsStyle
 	Scroll     *ui.ScrollState
-	rows       interface {
+	// Reorder lets the user drag rows. The caller moves them before the row
+	// at index to, or to the end when to equals the row count. Indices refer
+	// to displayed rows (the current page in a DataTable).
+	Reorder func(rows []int, to int)
+	rows    interface {
 		Visible() (int, int)
 		ScrollToEnd()
 		ScrollTo(int, mygostyle.Alignment, ...ui.Animation)
@@ -124,6 +134,7 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 			}), mygostyle.Align(mygostyle.Center), mygostyle.FontSize(font), mygostyle.LineHeight(line)).
 				Children(func() { content(body, row, column) })
 		}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(font), mygostyle.LineHeight(line))
+		vt.Rows.RowStyle(virtualTableRowStyle)
 		styleTableFocus(vt.Rows.Element, tokens)
 		vt.HeaderCell(func(cell ui.Element, column int) {
 			styleTableFocus(cell, tokens)
@@ -158,6 +169,9 @@ func virtualTable[T any](state *TableViewState, columns []ui.TableColumn, rows f
 		}
 		if state.Cells != nil {
 			vt.CellSelect(state.Cells).CellsStyle(state.CellsStyle)
+		}
+		if state.Reorder != nil {
+			vt.Reorder(state.Reorder)
 		}
 		table = vt.Element
 		state.rows = vt.Rows

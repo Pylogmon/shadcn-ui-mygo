@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -862,6 +863,96 @@ func TestTableVirtualKeyPreservesNativeEditorAcrossRowInsertion(t *testing.T) {
 	r.Type("kept")
 	if drafts["two"].Peek() != "kept" || !r.Focused("Draft two") {
 		t.Fatal("native virtual row key did not retain editor selection/focus")
+	}
+}
+
+func TestTableVirtualReorderMovesCallerRows(t *testing.T) {
+	items := ui.NewSignalFunc([]string{"Alpha", "Beta", "Gamma", "Delta"}, slices.Equal)
+	state := TableViewState{Key: func(row int) any { return items.Peek()[row] }}
+	calls := 0
+	state.Reorder = func(rows []int, to int) {
+		calls++
+		if !slices.Equal(rows, []int{0}) || to != 4 {
+			t.Fatalf("reorder rows=%v to=%d, want [0] before index 4", rows, to)
+		}
+		items.Set(ui.MoveItems(items.Peek(), rows, to))
+	}
+	r := ui.NewTester(func() {
+		theme.Apply()
+		Table(TableProps{
+			State:   &state,
+			Columns: []ui.TableColumn{{Title: "Name"}},
+			Height:  220,
+			Count:   func() int { return len(items.Get()) },
+			CellContent: func(row, _ int) {
+				ui.Text(items.Peek()[row])
+			},
+		})
+	}, 400, 260)
+	first := tableAccess(t, r, ui.RoleRow, "Alpha").Bounds
+	last := tableAccess(t, r, ui.RoleRow, "Delta").Bounds
+	r.Drag(first.Center(), ui.Point{X: last.Center().X, Y: last.Y + last.H*.75})
+	if calls != 1 || !slices.Equal(items.Peek(), []string{"Beta", "Gamma", "Delta", "Alpha"}) {
+		t.Fatalf("after drag, reorder calls=%d items=%v", calls, items.Peek())
+	}
+	if moved := tableAccess(t, r, ui.RoleRow, "Alpha").Bounds; moved.Y != last.Y {
+		t.Fatalf("moved row Y=%g, want %g", moved.Y, last.Y)
+	}
+}
+
+func TestTableVirtualHoverPaintsAcrossColumns(t *testing.T) {
+	for _, component := range []string{"Table", "DataTable"} {
+		t.Run(component, func(t *testing.T) {
+			tokens := theme.Light()
+			tokens.Background = s.RGB(220, 240, 250)
+			tokens.Muted = s.RGB(30, 60, 90)
+			state := TableViewState{Selection: ui.NewSet[any](1)}
+			r := ui.NewTesterWith(func() {
+				theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tokens.Background)).Children(func() {
+					if component == "Table" {
+						Table(TableProps{
+							State:   &state,
+							Columns: []ui.TableColumn{{Title: "Name", Width: 150}, {Title: "Details"}},
+							Rows:    [][]string{{"Alpha", "First"}, {"Beta", "Second"}},
+						})
+						return
+					}
+					DataTable(&DataTableState{List: state}, DataTableProps[string]{
+						Columns: []DataColumn[string]{
+							{Title: "Name", Width: 150, Value: func(value string) string { return value }},
+							{Title: "Details", Value: func(string) string { return "First" }},
+						},
+						Rows: []string{"Alpha", "Beta"},
+					})
+				})
+			}, 400, 180, ui.TesterOptions{ReduceMotion: true})
+			alpha, ok := r.Find("Alpha")
+			if !ok {
+				t.Fatal("missing row content")
+			}
+			const x = 250 // Blank space in the second column.
+			y := int(alpha.Center().Y)
+			before := r.Image().RGBAAt(x, y)
+			r.MoveTo(alpha.Center())
+			hover := tokens.Muted.Alpha(.5).Over(tokens.Background)
+			if got, want := r.Image().RGBAAt(x, y), (color.RGBA{hover.R, hover.G, hover.B, 255}); got != want || got == before {
+				t.Fatalf("hovered pixel=%v, want %v (before %v)", got, want, before)
+			}
+			r.MoveTo(ui.Point{X: x, Y: 10})
+			if got := r.Image().RGBAAt(x, y); got != before {
+				t.Fatalf("pixel after pointer leaves the row=%v, want %v", got, before)
+			}
+			beta, ok := r.Find("Beta")
+			if !ok {
+				t.Fatal("missing selected row content")
+			}
+			y = int(beta.Center().Y)
+			selected := r.Image().RGBAAt(x, y)
+			r.MoveTo(beta.Center())
+			if got := r.Image().RGBAAt(x, y); got != selected || got == before {
+				t.Fatalf("hovered selected pixel=%v, want selection %v over background %v", got, selected, before)
+			}
+		})
 	}
 }
 
