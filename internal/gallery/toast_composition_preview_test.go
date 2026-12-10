@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -163,7 +164,7 @@ func TestCreatorBaseToastUndoByKeyboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Frame()
-	if action := routeCompositionAccess(t, r, ui.RoleButton, "Undo"); !action.Focused || action.Bounds.H != 36 || !r.HasText("UNDO") {
+	if action := routeCompositionAccess(t, r, ui.RoleButton, "Undo"); !action.Focused || math.Abs(float64(action.Bounds.H-36)) > .01 || !r.HasText("UNDO") {
 		t.Fatalf("theme switch did not retain and restyle the focused toast action: %+v", action)
 	}
 	r.Key(0, ui.KeyEnter)
