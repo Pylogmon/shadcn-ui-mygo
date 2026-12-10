@@ -560,7 +560,7 @@ func TestCommandKeyboardLoopBoundsPagesAndNativeEditing(t *testing.T) {
 	if query.Get() != "alpha betXa" {
 		t.Fatalf("native caret/text keys were intercepted: %q", query.Get())
 	}
-	r.Key(ui.Super, ui.KeyA)
+	r.Key(ui.Cmd, ui.KeyA)
 	r.Type("new query")
 	if query.Get() != "new query" {
 		t.Fatalf("native select-all was intercepted: %q", query.Get())
