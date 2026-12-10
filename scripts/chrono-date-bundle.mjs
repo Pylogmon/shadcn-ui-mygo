@@ -61,6 +61,9 @@ function bundle(cwd, command, prefix) {
     "--keep-names", "--sourcefile=chrono-date-entry.js", "--log-level=warning",
   ], source);
   const compressed = gzipSync(js, { level: 9 });
+  // zlib writes the host OS into the gzip header (19 on macOS, 3 on Linux).
+  // Pin it to 255 ("unknown") so every platform produces the same bytes.
+  compressed[9] = 255;
   const digest = createHash("sha256").update(compressed).digest("hex");
   const bundlePath = join(root, "bundle.js.gz");
   if (check) {
