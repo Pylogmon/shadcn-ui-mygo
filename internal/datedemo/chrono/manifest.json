@@ -15,5 +15,5 @@
     "@esbuild/darwin-arm64": "sha512-TZbWkQY7kvTAXbXUT7uVACR5cMHsDiSz9z7ZKAX/RTq/WJEk3QyRr0wZpNhBDX+/0CtdqUIJlOiodQcta6tY3Q=="
   },
   "chronoNodeGitHead": "179445e0a0e298c931735f4c8c7e37159c0ce58e",
-  "bundleSHA256": "13220563a78ef81773d6bc3f7091f91a58548a1e8a24f22aa195c881dcda0b8b"
+  "bundleSHA256": "64954ea96913142bed9b30b049ab760dccf8f32a1264eefd0642e2efec7fcae4"
 }

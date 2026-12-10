@@ -7,9 +7,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch supersedes the running checks, so stacked
+# pushes do not queue for the scarce macOS runners.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
