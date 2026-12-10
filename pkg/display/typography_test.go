@@ -112,7 +112,7 @@ func TestTypographyH2DividerAndQuoteUseSemanticPixelsInBothDirections(t *testing
 			for py := int(q.Y); py < int(q.Y+q.H); py++ {
 				for px := int(q.X + 2); px < int(q.X+q.W-2); px++ {
 					p := im.RGBAAt(px, py)
-					if p.R == tokens.Foreground.R && p.G == tokens.Foreground.G && p.B == tokens.Foreground.B {
+					if typographyInk(p, tokens.Background, tokens.Foreground) {
 						left = min(left, float32(px))
 						right = max(right, float32(px+1))
 					}
@@ -127,6 +127,20 @@ func TestTypographyH2DividerAndQuoteUseSemanticPixelsInBothDirections(t *testing
 			}
 		}
 	}
+}
+
+// typographyInk reports whether p is at least half way from bg to fg, so
+// antialiased glyph edges count as ink. Thin italic strokes may never reach
+// the exact foreground color with some fonts, such as on Linux.
+func typographyInk(p color.RGBA, bg, fg s.Color) bool {
+	d := func(a, b uint8) int {
+		if a > b {
+			return int(a - b)
+		}
+		return int(b - a)
+	}
+	full := max(d(fg.R, bg.R), d(fg.G, bg.G), d(fg.B, bg.B))
+	return max(d(p.R, bg.R), d(p.G, bg.G), d(p.B, bg.B))*2 >= full
 }
 
 func typographyComposite(bg, fg s.Color) color.RGBA {
