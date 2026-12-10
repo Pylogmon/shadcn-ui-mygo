@@ -25,6 +25,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
+      # Tests render CJK text; macOS ships these fonts but the Ubuntu image does not.
+      - name: Install CJK fonts
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - run: go test ./...
       - run: go vet ./...
       - run: go generate ./...
