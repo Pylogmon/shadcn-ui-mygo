@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -112,6 +113,46 @@ func TestNativeGalleryPreferences(t *testing.T) {
 		d.waitForWindow(t)
 		check(t, d, "Dark")
 	})
+}
+
+func TestNativeGalleryLinuxSelectClick(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("GTK flyout gesture")
+	}
+	d := launchNativeGallery(t, t.TempDir())
+	d.waitForWindow(t)
+	parent := d.window
+	trigger := d.tree(t).find("comboBox", "Appearance")
+	if trigger.ID == "" || slices.Contains(trigger.States, "offscreen") {
+		t.Fatal("Appearance selector is missing from the native window")
+	}
+	sendPointer := func(kind string, target nativeGalleryNode) {
+		bounds := target.Bounds
+		d.call(t, "input", map[string]any{"window": d.window, "events": []map[string]any{{
+			"type": kind, "x": bounds.X + bounds.Width/2, "y": bounds.Y + bounds.Height/2,
+		}}}, nil)
+	}
+	isFlyout := func(w nativeGalleryWindow) bool { return w.Visible && w.Kind == "content" && w.ID != parent }
+	sendPointer("pointerDown", trigger)
+	d.idle(t)
+	if slices.ContainsFunc(d.windows(t), isFlyout) {
+		t.Fatal("selector opened while the mouse button was still held")
+	}
+	sendPointer("pointerUp", trigger)
+	d.window = d.findWindow(t, isFlyout)
+	const choice = "Light"
+	tree, ok := d.waitForTree(t, func(tree nativeGalleryTree) bool { return tree.find("listItem", choice).ID != "" })
+	if !ok {
+		t.Fatalf("the opened listbox is missing the %q option", choice)
+	}
+	sendPointer("click", tree.find("listItem", choice))
+	d.window = parent
+	if _, ok := d.waitForTree(t, func(tree nativeGalleryTree) bool {
+		selected := tree.find("comboBox", "Appearance")
+		return selected.Value == choice && !slices.Contains(selected.States, "expanded")
+	}); !ok {
+		t.Fatalf("clicking %q did not select it and close the listbox", choice)
+	}
 }
 
 func writeNativeGalleryPreset(t *testing.T, preset gallery.Preset) (appData, path string) {

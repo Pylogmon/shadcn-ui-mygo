@@ -30,9 +30,12 @@ func (b *nativeBackend) ApplicationActive() bool {
 }
 
 // SelectPointerOrigin provides the parent's content origin on the same
-// screen-DIP plane as Geometry. Wayland need not expose such an origin.
+// screen-DIP plane as Geometry when the parent can retain its mouse gesture.
 func (b *nativeBackend) SelectPointerOrigin() (ui.Point, bool) {
-	if b.parent == nil || b.parent.IsDestroyed() || nativeGeometryPossibleWayland(runtime.GOOS, os.Getenv("WAYLAND_DISPLAY"), os.Getenv("WAYLAND_SOCKET"), os.Getenv("XDG_SESSION_TYPE")) {
+	// On X11, GTK can grab the pointer when the flyout resizes, even if it
+	// opened with ShowInactive. Wayland need not expose a screen origin.
+	// Use the completed-click path for GTK flyouts.
+	if runtime.GOOS == "linux" || b.parent == nil || b.parent.IsDestroyed() {
 		return ui.Point{}, false
 	}
 	bounds := b.parent.ContentBounds()
