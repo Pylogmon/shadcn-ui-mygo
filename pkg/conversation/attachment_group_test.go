@@ -233,6 +233,7 @@ func TestAttachmentGroupTouchUsesTheSamePaddedViewportAsTheWheel(t *testing.T) {
 				if state.X() != distance {
 					t.Fatalf("native pan stopped at %g, want %g", state.X(), distance)
 				}
+				r.Advance(120 * time.Millisecond)
 				r.Touch(id, ui.TouchEnded, ui.Point{X: x2, Y: y})
 				r.FingerUp(ui.Point{X: x2, Y: y})
 				r.Advance(200 * time.Millisecond)
@@ -288,6 +289,7 @@ func TestAttachmentGroupTouchSnapFollowsThePanningFinger(t *testing.T) {
 				r.FingerCancel()
 				want = 110
 			} else {
+				r.Advance(120 * time.Millisecond)
 				r.Touch(1, ui.TouchEnded, ui.Point{X: 50, Y: 30})
 				r.FingerUp(ui.Point{X: 50, Y: 30})
 			}
@@ -342,6 +344,7 @@ func TestAttachmentGroupNativeTouchLeavesVerticalPanAndNewOffsetAlone(t *testing
 	r.FingerMove(ui.Point{X: 150, Y: 40})
 	r.Touch(1, ui.TouchMoved, ui.Point{X: 150, Y: 20})
 	r.FingerMove(ui.Point{X: 150, Y: 20})
+	r.Advance(120 * time.Millisecond)
 	r.Touch(1, ui.TouchEnded, ui.Point{X: 150, Y: 20})
 	r.FingerUp(ui.Point{X: 150, Y: 20})
 	r.Advance(200 * time.Millisecond)
@@ -358,6 +361,7 @@ func TestAttachmentGroupNativeTouchLeavesVerticalPanAndNewOffsetAlone(t *testing
 	if state.X() != 110 {
 		t.Fatalf("expected horizontal pan before explicit scroll, got %v", state.X())
 	}
+	r.Advance(120 * time.Millisecond)
 	r.Touch(2, ui.TouchEnded, ui.Point{X: 60, Y: 20})
 	r.FingerUp(ui.Point{X: 60, Y: 20})
 	state.ScrollTo(58, state.Y())

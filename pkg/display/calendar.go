@@ -750,6 +750,11 @@ func calendarView(p CalendarProps, selected func() time.Time, signature func() s
 	activationHeld := ui.KeyUnknown
 	root.OnFocusLeave(func() { activationHeld = ui.KeyUnknown })
 	handleKey := func(origin time.Time, ev ui.KeyEvent) bool {
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+			activationHeld = ui.KeyUnknown
+			root.Focus(ui.FocusOptions{PreventScroll: true})
+			return false
+		}
 		input, ok := calendarGridKey(ev, rtl, p.WeekBoundaryKeys)
 		if !ok {
 			return false

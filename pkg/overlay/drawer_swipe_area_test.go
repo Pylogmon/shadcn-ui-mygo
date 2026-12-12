@@ -137,6 +137,7 @@ func TestDrawerSwipeAreaNativeTouchSharesAxisWithScroll(t *testing.T) {
 	r.FingerDown(ui.Point{X: 610, Y: 340})
 	r.FingerMove(ui.Point{X: 610, Y: 320})
 	r.FingerMove(ui.Point{X: 610, Y: 260})
+	r.Advance(120 * time.Millisecond)
 	r.FingerUp(ui.Point{X: 610, Y: 260})
 	if open.Get() || scroll.Y() != 60 {
 		t.Fatalf("vertical touch should scroll the page: open=%v Y=%v", open.Get(), scroll.Y())

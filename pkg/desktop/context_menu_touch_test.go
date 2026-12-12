@@ -38,8 +38,7 @@ func TestContextMenuTouchLongPressOpensAtTheInitialPoint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}, 400, 300, ui.TesterOptions{ReduceMotion: true})
-	// FingerDown first moves the pointer, which renders one tester frame.
-	start := now().Add(16 * time.Millisecond)
+	start := now()
 	parent.FingerDown(ui.Point{X: 95, Y: 80})
 	parent.Advance(250 * time.Millisecond)
 	parent.FingerMove(ui.Point{X: 100, Y: 84})
@@ -202,7 +201,7 @@ func TestContextMenuNativeTouchInsideScrollUsesContactDeadline(t *testing.T) {
 	parent.FingerUp(ui.Point{X: 80, Y: 75})
 
 	parent.Touch(4, ui.TouchBegan, ui.Point{X: 80, Y: 75})
-	start := now().Add(16 * time.Millisecond)
+	start := now()
 	parent.FingerDown(ui.Point{X: 80, Y: 75})
 	parent.Advance(230 * time.Millisecond)
 	parent.Touch(4, ui.TouchMoved, ui.Point{X: 82, Y: 77})

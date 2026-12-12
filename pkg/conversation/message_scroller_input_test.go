@@ -149,6 +149,7 @@ func TestMessageScrollerCompoundTouchReleasesTurnAnchor(t *testing.T) {
 	r.FingerMove(ui.Point{X: 100, Y: 110})
 	r.Touch(1, ui.TouchMoved, ui.Point{X: 100, Y: 145})
 	r.FingerMove(ui.Point{X: 100, Y: 145})
+	r.Advance(120 * time.Millisecond)
 	r.Touch(1, ui.TouchEnded, ui.Point{X: 100, Y: 145})
 	r.FingerUp(ui.Point{X: 100, Y: 145})
 	read := transcript.Scroll.Y()
