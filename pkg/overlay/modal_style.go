@@ -187,11 +187,19 @@ func (s modalStyle) backdrop(back ui.Element, progress float32) {
 	if progress > 0 {
 		ui.Effect(func() {
 			c.Preferences()
+			modalBoundsIn(c, false)
 			back.Repaint()
 		})
 		back.Draw(func(p *ui.Painter, box ui.Rect) {
 			if !p.Preferences().ReduceTransparency {
-				modalBlur().Draw(p, box, shader.Options{BackdropBlur: s.blur * progress})
+				draw := func() {
+					modalBlur().Draw(p, box, shader.Options{BackdropBlur: s.blur * progress})
+				}
+				if r := modalBoundsIn(c, true).Radius; r > 0 {
+					p.Clip(box, r, draw)
+				} else {
+					draw()
+				}
 			}
 		})
 	}

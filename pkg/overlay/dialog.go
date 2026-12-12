@@ -144,13 +144,13 @@ func present(open *ui.Signal[bool], p modalOptions, draw func(back, panel ui.Ele
 		direction := ui.Untrack(c.Direction)
 		ui.Overlay(func() {
 			back := ui.Column().Direction(direction).Style(mygostyle.Position(mygostyle.Absolute),
-				mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Left(0),
 				mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Opacity(progress.Get)).
 				OverlayShortcut(0, ui.KeyEscape, func() {
 					if !p.preventEscape {
 						dismiss(ModalDismissEscape)
 					}
 				})
+			styleModalBackdropBounds(back, c)
 			if p.nonModal || p.trapFocus {
 				back.PassThrough(true)
 			}
@@ -221,7 +221,7 @@ func Dialog(open *ui.Signal[bool], p DialogProps, content func()) {
 func dialogWithStyle(open *ui.Signal[bool], p DialogProps, content func(), t *theme.Tokens, style modalStyle, heading modalHeadingStyle, configure func(ui.Element)) {
 	c := ui.Current()
 	maxHeight := func() float32 {
-		limit := max(float32(1), c.Size().Get().Height-32)
+		limit := max(float32(1), modalViewportSize(c).Height-32)
 		height, _ := modalDimension(p.MaxHeight, limit)
 		return min(limit, height)
 	}
@@ -238,7 +238,7 @@ func dialogWithStyle(open *ui.Signal[bool], p DialogProps, content func(), t *th
 		if height > 0 {
 			close = close.fit(height)
 		}
-		close = close.fit(min(width, max(1, c.Size().Peek().Width-32)))
+		close = close.fit(min(width, max(1, modalViewportSizePeek(c).Width-32)))
 		style.backdrop(back.Style(mygostyle.Padding(16)), 1)
 		style.dialogSurface(panel, heading).Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Gap(modalSpace(p.ContentGap, style.gap)), mygostyle.Padding(0), mygostyle.Width(width), mygostyle.MaxWidth(mygostyle.Percent(
 			100)), mygostyle.MaxHeight(maxHeight), mygostyle.MinHeight(0)).Label(p.Title).Description(p.Description).
@@ -336,7 +336,7 @@ func styledModalHeader(title, description string, style modalHeadingStyle, reser
 func modalFooter(content func()) ui.Element {
 	c := ui.Current()
 	footer := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(8),
-		mygostyle.Justify(mygostyle.End), mygostyle.When(func() bool { return c.Size().Get().Width < 640 },
+		mygostyle.Justify(mygostyle.End), mygostyle.When(func() bool { return modalViewportSize(c).Width < 640 },
 			mygostyle.Direction(mygostyle.Vertical), mygostyle.Reverse(true)))
 	return footer.Children(content)
 }
@@ -387,7 +387,7 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 	if p.Small {
 		width = style.smallAlertWidth
 	}
-	narrow := func() bool { return c.Size().Get().Width < 640 }
+	narrow := func() bool { return modalViewportSize(c).Width < 640 }
 	awayFromCenter := func() bool { return !narrow() }
 	pending := func() bool { return p.Pending || p.PendingState != nil && p.PendingState.Get() }
 	locked := func() bool { return pending() && !p.AllowCancelWhilePending }
@@ -558,7 +558,7 @@ func Sheet(open *ui.Signal[bool], p SheetProps, content func()) {
 	}, func(back, panel ui.Element, dismiss func(ModalDismissReason) bool) {
 		side := logicalSide(p.Side, p.LogicalSide, c.Direction())
 		size := func() float32 {
-			window := c.Size().Get()
+			window := modalViewportSize(c)
 			available, fallback := window.Width, min(float32(384), max(1, window.Width*.75))
 			if side == Top || side == Bottom {
 				available, fallback = window.Height, 384
@@ -566,7 +566,7 @@ func Sheet(open *ui.Signal[bool], p SheetProps, content func()) {
 			size, _ := modalDimension(dimension(), fallback)
 			return min(size, max(1, available*.9))
 		}
-		close := style.sheetClose.fit(c.Size().Peek().Height)
+		close := style.sheetClose.fit(modalViewportSizePeek(c).Height)
 		if side == Top || side == Bottom {
 			close = close.fit(ui.Untrack(size))
 		}

@@ -1132,10 +1132,10 @@ func CommandDialog(open *ui.Signal[bool], query *ui.Signal[string], p CommandPro
 	top := func() float32 {
 		profile := look()
 		standardRow := commandRowHeight(profile, p.RowHeight, profile.Font*fontScale)
-		h := c.Size().Get().Height
+		h := modalViewportSize(c).Height
 		return min(h/3, max(0, h-16-max(86, header()+standardRow+8)))
 	}
-	panelLimit := func() float32 { return max(1, c.Size().Get().Height-top()-16) }
+	panelLimit := func() float32 { return max(1, modalViewportSize(c).Height-top()-16) }
 	zero := float32(0)
 	choose := p.OnSelect
 	p.OnSelect = func(item CommandItem) {
@@ -1154,7 +1154,7 @@ func CommandDialog(open *ui.Signal[bool], query *ui.Signal[string], p CommandPro
 		command(query, p, func() float32 { return max(1, panelLimit()-header()) })
 	}, t, modal, modal.dialog, func(panel ui.Element) {
 		panel.Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Left(mygostyle.Percent(50)),
-			mygostyle.TranslatePercent(-50, 0), mygostyle.MaxWidth(func() float32 { return max(1, c.Size().Get().Width-32) }),
+			mygostyle.TranslatePercent(-50, 0), mygostyle.MaxWidth(func() float32 { return max(1, modalViewportSize(c).Width-32) }),
 			mygostyle.MaxHeight(panelLimit), mygostyle.Radius(func() float32 { return tokens().Radius * look().Radius }),
 			mygostyle.Background(func() mygostyle.Color { return tokens().Popover }), mygostyle.TextColor(func() mygostyle.Color { return tokens().PopoverForeground }))
 		if p.Width <= 0 {

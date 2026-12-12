@@ -312,7 +312,7 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 	}
 	measured := ui.NewSignal(float32(0))
 	layout := ui.NewMemoFunc(func() drawerLayout {
-		w := c.Size().Get()
+		w := modalViewportSize(c)
 		extent := w.Width
 		if vertical {
 			extent = w.Height
@@ -580,8 +580,9 @@ func drawDrawer(open *ui.Signal[bool], p DrawerProps, content func()) {
 	})
 	ui.Show(func() bool { return open.Get() || closing.Get() || swipe.distance.Get() > 0 }, func() {
 		ui.Overlay(func() {
-			back := ui.Box().Direction(direction).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Left(0)).
+			back := ui.Box().Direction(direction).Style(mygostyle.Position(mygostyle.Absolute)).
 				PassThrough(p.NonModal || p.TrapFocus).IgnoreInput(func() bool { return !open.Get() && !closing.Get() })
+			styleModalBackdropBounds(back, c)
 			if layer.modal {
 				ui.Watch(open.Get, func(shown, _ bool) {
 					if shown {
