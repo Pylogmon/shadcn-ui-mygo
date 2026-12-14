@@ -2,7 +2,6 @@ package theme
 
 import (
 	"fmt"
-	"weak"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -97,14 +96,14 @@ func (t *Tokens) ThemeWithMenus(m MenuSnapshot) *ui.Theme {
 	native.Font = m.Fonts.Body
 	m.scopeTokens = *t
 	m.Tokens.DisableFocusRings = m.Tokens.DisableFocusRings || t.DisableFocusRings
-	metadata.Store(weak.Make(native), themeMetadata{tokens: *t, menu: m, fonts: m.Fonts})
+	*metadataFor(native) = themeMetadata{tokens: *t, menu: m, fonts: m.Fonts}
 	return native
 }
 func MenuOf() MenuSnapshot {
 	c := ui.Current()
 	if native := c.Theme(); native != nil {
-		if value, ok := metadata.Load(weak.Make(native)); ok {
-			m := value.(themeMetadata).menu
+		if value := metadataFor(native); value != nil {
+			m := value.menu
 			m.Fonts = FontsOf()
 			return m
 		}
@@ -114,8 +113,8 @@ func MenuOf() MenuSnapshot {
 
 // MenuSource captures the current scope's menu reader, when available.
 func MenuSource() func() MenuSnapshot {
-	if value, ok := metadata.Load(weak.Make(ui.Untrack(ui.Current().Theme))); ok {
-		return value.(themeMetadata).readMenus
+	if value := metadataFor(ui.Untrack(ui.Current().Theme)); value != nil {
+		return value.readMenus
 	}
 	return nil
 }

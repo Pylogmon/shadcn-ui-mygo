@@ -1,8 +1,6 @@
 package theme
 
 import (
-	"weak"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -67,8 +65,8 @@ func nativeScopeFrom(readNative func() *ui.Theme, disableFocusRings func() bool)
 		}
 		native := *base
 		tokens := FromNative(base)
-		if value, ok := metadata.Load(weak.Make(base)); ok && base.Focus == s.Transparent {
-			semantic := value.(themeMetadata).tokens
+		if value := metadataFor(base); value != nil && base.Focus == s.Transparent {
+			semantic := value.tokens
 			tokens.Ring, tokens.SidebarRing = semantic.Ring, semantic.SidebarRing
 		}
 		native.Focus = s.Transparent
@@ -86,12 +84,10 @@ func nativeScopeFrom(readNative func() *ui.Theme, disableFocusRings func() bool)
 	readMenus := func() MenuSnapshot { return current.Get().menu }
 	return ui.Themed(func() *ui.Theme {
 		next := current.Get()
-		remember(&next.native, &next.menu.Tokens)
-		metadata.Store(weak.Make(&next.native), themeMetadata{
+		return registerTheme(next.native, themeMetadata{
 			tokens: next.menu.Tokens, menu: next.menu, fonts: next.menu.Fonts,
 			readTokens: readTokens, readMenus: readMenus,
 		})
-		return &next.native
 	})
 }
 
@@ -124,11 +120,9 @@ func NativeAppearanceScope(configure func(*ui.Theme)) ui.Element {
 	return ui.Themed(func() *ui.Theme {
 		native := configured.Get()
 		current := tokens()
-		remember(&native, current)
-		metadata.Store(weak.Make(&native), themeMetadata{
+		return registerTheme(native, themeMetadata{
 			tokens: *current, menu: menus(), fonts: readFonts(),
 			readTokens: tokens, readMenus: menus, readFonts: readFonts,
 		})
-		return &native
 	}).Style(s.Background(s.Transparent))
 }

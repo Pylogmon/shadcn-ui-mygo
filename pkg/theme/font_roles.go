@@ -1,8 +1,6 @@
 package theme
 
 import (
-	"weak"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,8 +52,8 @@ func FontsOf() FontRoles {
 	c := ui.Current()
 	f := FontRoles{}.Normalized()
 	if native := c.Theme(); native != nil {
-		if value, ok := metadata.Load(weak.Make(native)); ok {
-			f = value.(themeMetadata).fonts.Normalized()
+		if value := metadataFor(native); value != nil {
+			f = value.fonts.Normalized()
 		}
 		f.Body = native.Font
 	}
@@ -63,8 +61,8 @@ func FontsOf() FontRoles {
 }
 
 func fontRolesSource() func() FontRoles {
-	if value, ok := metadata.Load(weak.Make(ui.Untrack(ui.Current().Theme))); ok {
-		return value.(themeMetadata).readFonts
+	if value := metadataFor(ui.Untrack(ui.Current().Theme)); value != nil {
+		return value.readFonts
 	}
 	return nil
 }
@@ -106,7 +104,6 @@ func fontThemeBuilder() func(FontRoles, func() FontRoles) *ui.Theme {
 		native := *base
 		native.Font = fonts.Body
 		currentTokens := tokens()
-		remember(&native, currentTokens)
 		menuWithFonts := func() MenuSnapshot {
 			current := menu
 			if readMenus != nil {
@@ -118,11 +115,10 @@ func fontThemeBuilder() func(FontRoles, func() FontRoles) *ui.Theme {
 			}
 			return current
 		}
-		metadata.Store(weak.Make(&native), themeMetadata{
+		return registerTheme(native, themeMetadata{
 			tokens: *currentTokens, menu: menuWithFonts(), fonts: fonts,
 			readFonts: read, readTokens: tokens, readMenus: menuWithFonts,
 		})
-		return &native
 	}
 }
 

@@ -2,7 +2,6 @@ package theme
 
 import (
 	"math"
-	"weak"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -44,8 +43,8 @@ func ControlFontSizeIn(c *ui.Context, reference, override float32) float32 {
 		if positiveFontSize(native.FontSize) {
 			base = native.FontSize
 		}
-		if value, ok := metadata.Load(weak.Make(native)); ok {
-			applied := value.(themeMetadata).menu.textScale
+		if value := metadataFor(native); value != nil {
+			applied := value.menu.textScale
 			if positiveFontSize(applied) {
 				base /= applied
 			}
