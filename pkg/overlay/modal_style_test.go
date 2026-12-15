@@ -9,6 +9,31 @@ import (
 	"github.com/pylogmon/shadcn-ui-mygo/pkg/theme"
 )
 
+func TestDialogHeaderFollowsTextScaleWhileOpen(t *testing.T) {
+	tokens := theme.Light()
+	tokens.Style = theme.StyleLuma
+	open := ui.NewSignal(true)
+	r := ui.NewTesterWith(func() {
+		theme.Scope(tokens).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			Dialog(open, DialogProps{Title: "Profile", Description: "Edit details"}, nil)
+		})
+	}, 640, 480, ui.TesterOptions{ReduceMotion: true})
+	if reads := r.Untracked(); len(reads) != 0 {
+		t.Errorf("untracked dialog reads: %v", reads)
+	}
+	title := dialogBounds(t, r, ui.RoleHeading, "Profile")
+	description, ok := r.Find("Edit details")
+	if !ok {
+		t.Fatal("missing description")
+	}
+	r.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1.5})
+	scaled := dialogBounds(t, r, ui.RoleHeading, "Profile")
+	details, ok := r.Find("Edit details")
+	if !ok || scaled.H <= title.H || details.H <= description.H {
+		t.Fatalf("header did not scale: title %v → %v, description %v → %v", title, scaled, description, details)
+	}
+}
+
 func TestDialogBackdropBlursAndHonorsReduceTransparency(t *testing.T) {
 	tokens := theme.Light()
 	tokens.Style = theme.StyleLuma

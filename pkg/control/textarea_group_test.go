@@ -2,6 +2,7 @@ package control
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -76,7 +77,8 @@ func TestTextareaResizeInputGroupRemovesInnerEditorBorder(t *testing.T) {
 		})
 	}, 500, 200)
 	field := textareaResizeAccess(t, r, ui.RoleTextField, "Notes")
-	pixel := r.Image().RGBAAt(int(field.Bounds.X), int(field.Bounds.Y+field.Bounds.H/2))
+	// Match the rasterized left edge. Truncating can hit the prefix's last glyph.
+	pixel := r.Image().RGBAAt(int(math.Round(float64(field.Bounds.X))), int(field.Bounds.Y+field.Bounds.H/2))
 	want := color.RGBA{R: background.R, G: background.G, B: background.B, A: 255}
 	if pixel != want {
 		t.Fatalf("compound group left a second border on its native editor: pixel=%v background=%v", pixel, want)

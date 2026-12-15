@@ -118,7 +118,7 @@ func typographyAppearance(e ui.Element, style TextStyle) ui.Element {
 	case H1:
 		e.Style(mygostyle.FontSize(36), mygostyle.FontWeight(800), mygostyle.LineHeight(40.0/36.0), mygostyle.LetterSpacing(-.9), mygostyle.Balance(true)).Role(ui.RoleHeading).Level(1)
 	case H2:
-		e.Style(mygostyle.FontSize(30), mygostyle.FontWeight(600), mygostyle.LineHeight(1.2), mygostyle.LetterSpacing(-.75), mygostyle.Padding(0, 0, 8, 0), mygostyle.BorderColor(func() mygostyle.Color { return tokens().Border }), mygostyle.BorderWidth(0, 0, 1, 0)).Role(ui.RoleHeading).Level(2)
+		e.Style(mygostyle.FontSize(30), mygostyle.FontWeight(600), mygostyle.FixedLineHeight(36), mygostyle.LetterSpacing(-.75), mygostyle.Padding(0, 0, 8, 0), mygostyle.BorderColor(func() mygostyle.Color { return tokens().Border }), mygostyle.BorderWidth(0, 0, 1, 0)).Role(ui.RoleHeading).Level(2)
 	case H3:
 		e.Style(mygostyle.FontSize(24), mygostyle.FontWeight(600), mygostyle.LineHeight(4.0/3.0), mygostyle.LetterSpacing(-.6)).Role(ui.RoleHeading).Level(3)
 	case H4:

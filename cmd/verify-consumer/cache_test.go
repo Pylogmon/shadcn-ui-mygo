@@ -7,6 +7,17 @@ import (
 	"testing"
 )
 
+func TestFileProxyURL(t *testing.T) {
+	for dir, want := range map[string]string{
+		filepath.FromSlash("C:/build dir/#proxy"): "file:///C:/build%20dir/%23proxy",
+		filepath.FromSlash("/tmp/build dir"):      "file:///tmp/build%20dir",
+	} {
+		if got := fileProxyURL(dir); got != want {
+			t.Errorf("fileProxyURL(%q) = %q, want %q", dir, got, want)
+		}
+	}
+}
+
 func TestCleanupCacheRemovesReadonlyModuleDirectories(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "isolated-cache")
 	nested := filepath.Join(root, "modules", "example.org", "module@v1.0.0", "nested")

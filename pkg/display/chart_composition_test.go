@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image/color"
+	"math"
 	"testing"
 	"time"
 
@@ -258,10 +259,16 @@ func TestChartCompositionTooltipIndicatorGeometryAndNestedHeading(t *testing.T) 
 			r := compositionTester(func() {
 				ChartTooltipContent(ChartTooltipContentProps{Active: true, Indicator: indicator, Color: &red, Label: &ChartContentLabel{Text: "Heading"}, Payload: []ChartPayloadItem{{Name: "Desktop", Value: 42, Color: compositionColor(s.RGB(10, 180, 60))}}}).Draw(func(_ *ui.Painter, b ui.Rect) { bounds = b })
 			})
-			heading, _ := r.Find("Heading")
-			name, _ := r.Find("Desktop")
-			value, _ := r.Find("42")
-			if heading.Y >= name.Y || name.Y != value.Y {
+			heading, hasHeading := r.Find("Heading")
+			name, hasName := r.Find("Desktop")
+			value, hasValue := r.Find("42")
+			// The label and monospace number can have different native heights.
+			// A nested heading aligns the row at the bottom instead of the center.
+			nameY, valueY := name.Y+name.H/2, value.Y+value.H/2
+			if indicator != ChartIndicatorDot {
+				nameY, valueY = name.Y+name.H, value.Y+value.H
+			}
+			if !hasHeading || !hasName || !hasValue || heading.Y >= name.Y || math.Abs(float64(nameY-valueY)) > .01 {
 				t.Fatalf("source heading/value alignment: heading%v name%v value%v", heading, name, value)
 			}
 			minX, minY, maxX, maxY := int(bounds.X+bounds.W), int(bounds.Y+bounds.H), 0, 0

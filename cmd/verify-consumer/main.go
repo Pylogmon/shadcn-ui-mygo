@@ -194,7 +194,7 @@ func verify(ref, parent string) (result error) {
 	env := isolatedEnv(map[string]string{
 		"GOENV": "off", "GOWORK": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "", "CGO_ENABLED": "0",
 		"GOMODCACHE": filepath.Join(cache, "modules"), "GOCACHE": filepath.Join(cache, "build"),
-		"GOPROXY":   (&url.URL{Scheme: "file", Path: filepath.ToSlash(proxy)}).String() + ",https://proxy.golang.org",
+		"GOPROXY":   fileProxyURL(proxy) + ",https://proxy.golang.org",
 		"GONOPROXY": "none", "GOPRIVATE": "", "GONOSUMDB": kitModule, "GOSUMDB": "sum.golang.org",
 	})
 	run := func(name string, args ...string) ([]byte, error) {
@@ -297,6 +297,15 @@ func verify(ref, parent string) (result error) {
 	}
 	fmt.Println("Verified committed SDK:", commit, version)
 	return nil
+}
+
+func fileProxyURL(dir string) string {
+	path := filepath.ToSlash(dir)
+	// A Windows drive belongs in the URL path, not the authority.
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
 func isolatedEnv(overrides map[string]string) []string {

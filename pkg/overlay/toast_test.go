@@ -474,7 +474,8 @@ func TestBaseToastEscapeClosesFocusedCardAndMovesFocus(t *testing.T) {
 	state.Show(ui.Toast{Title: "Sonner", Timeout: -1}, ToastOptions{Position: ToastTopLeft})
 	r := ui.NewTesterWith(func() {
 		theme.Apply()
-		ui.Button("Work")
+		// Keep the click target clear of the notifications in both top corners.
+		ui.Button("Work").Style(style.Margin(100, 0, 0, 0))
 		ToasterWith(ToasterProps{State: &state})
 	}, 800, 450, ui.TesterOptions{ReduceMotion: true})
 	if err := r.Click("Work"); err != nil {

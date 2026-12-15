@@ -56,8 +56,13 @@ func TestAttachmentVegaSizeOrientationStateGeometry(t *testing.T) {
 					}
 					if orientation == ui.Horizontal {
 						wantMedia := []float32{40, 32, 28}[size]
-						// Small and extra small are sized by the two text lines.
-						wantHeight := []float32{58, 47, 43}[size]
+						// LineHeight is a minimum. Measure the two reference lines
+						// independently so taller system fonts retain their leading.
+						font := []float32{14, 12, 12}[size]
+						padding := []float32{8, 6, 4}[size]
+						title := ui.ShapeText("document.pdf", s.Of(s.FontSize(font), s.FontWeight(500), s.LineHeight(1.25)), 0)
+						desc := ui.ShapeText("PDF · 2 KB", s.Of(s.FontSize(12), s.LineHeight(4.0/3)), 0)
+						wantHeight := max(wantMedia, title.Height+2+desc.Height) + 2*(padding+1)
 						if math.Abs(float64(media.W-wantMedia)) > .1 || math.Abs(float64(media.H-wantMedia)) > .1 || math.Abs(float64(root.H-wantHeight)) > .1 {
 							t.Fatalf("source horizontal metrics: root=%v media=%v wantMedia=%v wantHeight=%v", root, media, wantMedia, wantHeight)
 						}

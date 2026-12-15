@@ -322,13 +322,12 @@ func dialogWithStyle(open *ui.Signal[bool], p DialogProps, content func(), t *th
 }
 
 func styledModalHeader(title, description string, style modalHeadingStyle, reserve float32) ui.Element {
-	t := theme.TokensOf()
 	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(style.gap)).Children(func() {
 		if title != "" {
 			style.title(title).Style(mygostyle.PaddingEnd(reserve))
 		}
 		if description != "" {
-			style.description(ui.Text(description), t.MutedForeground)
+			style.description(ui.Text(description))
 		}
 	})
 }
@@ -344,9 +343,12 @@ func styledModalClose(label string, s modalCloseStyle, dismiss func(ModalDismiss
 	b := control.StyleButton(ui.ButtonBase(), "", control.ButtonProps{Label: label, Size: control.IconSmall, Variant: control.Ghost}).
 		Style(mygostyle.Width(s.size), mygostyle.Height(s.size), mygostyle.Position(mygostyle.Absolute), mygostyle.Top(s.inset), mygostyle.InsetEnd(s.inset))
 	if s.fill {
-		t := theme.TokensOf()
-		b.Style(mygostyle.Background(t.Secondary), mygostyle.Hover(mygostyle.Background(t.Accent)),
-			mygostyle.Pressed(mygostyle.Background(t.Accent)))
+		tokens := theme.TokensReader()
+		b.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			t := tokens()
+			return mygostyle.Of(mygostyle.Background(t.Secondary), mygostyle.Hover(mygostyle.Background(t.Accent)),
+				mygostyle.Pressed(mygostyle.Background(t.Accent)))
+		}))
 	}
 	icon := min(s.icon, s.size)
 	b.Children(func() {
@@ -481,11 +483,11 @@ func AlertDialog(open *ui.Signal[bool], p AlertDialogProps) {
 					style.alert.title(p.Title)
 				}
 				if p.DescriptionContent != nil {
-					style.alert.description(ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)), t.MutedForeground).Children(func() {
+					style.alert.description(ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))).Children(func() {
 						p.DescriptionContent()
 					})
 				} else if p.Description != "" {
-					style.alert.description(ui.Text(p.Description), t.MutedForeground)
+					style.alert.description(ui.Text(p.Description))
 				}
 			})
 		})

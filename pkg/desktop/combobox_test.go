@@ -351,6 +351,15 @@ func TestHostedComboboxTypedIndependentWindowWorkflow(t *testing.T) {
 	}
 	s := open()
 	child := s.tester
+	dialogs := 0
+	for _, node := range child.AccessAll() {
+		if node.Role == ui.RoleDialog {
+			dialogs++
+		}
+	}
+	if _, ok := child.AccessByRole(ui.RoleGroup, "Country content"); !ok || dialogs != 1 {
+		t.Fatalf("expected one hosted dialog and its content group: %v", child.AccessAll())
+	}
 	if opens != 1 || s.spec.SystemPopover || !s.spec.Focusable || s.spec.MaxHeight <= 160 || parent.HasText("South Korea") || providerFont != "monospace" || !child.Focused("Country search") {
 		t.Fatalf("not an independent source popup: opens%d spec%+v font%q focus%v", opens, s.spec, providerFont, child.AccessAll())
 	}

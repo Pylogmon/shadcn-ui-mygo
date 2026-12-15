@@ -12,7 +12,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const blocks = "████████████"
+// Put the center of the sweep inside a glyph, away from subpixel edges
+// between the two central glyphs of an even-length run.
+const blocks = "███████████"
 
 func scalar(v float32) *float32 { return &v }
 func shimmerTester(p *Props, dark bool) *ui.Tester {

@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -54,12 +55,16 @@ func TestInWindowTooltipUsesSharedInverseBubble(t *testing.T) {
 	r.Advance(time.Second)
 	bounds := dialogBounds(t, r, ui.RoleGroup, "Bubble")
 	vegaImage := r.Image()
-	vegaCorner := vegaImage.RGBAAt(int(bounds.X), int(bounds.Y))
+	// The anchor's native font metrics can put the bubble between pixels.
+	corner := func(b ui.Rect) (int, int) {
+		return int(math.Round(float64(b.X))), int(math.Round(float64(b.Y)))
+	}
+	vegaCorner := vegaImage.RGBAAt(corner(bounds))
 	vegaCenter := vegaImage.RGBAAt(int(bounds.X+bounds.W/2), int(bounds.Y+2))
 	tokens.Update(func(value theme.Tokens) theme.Tokens { value.Style = theme.StyleLyra; return value })
 	r.Frame()
 	bounds = dialogBounds(t, r, ui.RoleGroup, "Bubble")
-	lyraCorner := r.Image().RGBAAt(int(bounds.X), int(bounds.Y))
+	lyraCorner := r.Image().RGBAAt(corner(bounds))
 	if vegaCenter.R != 20 || vegaCenter.B != 100 || vegaCorner == lyraCorner ||
 		lyraCorner.R != 20 || lyraCorner.B != 100 || !r.Focused("Trigger") {
 		t.Fatalf("window tooltip did not preserve inverse color and focus across corners: Vega %v %v, Lyra %v", vegaCorner, vegaCenter, lyraCorner)

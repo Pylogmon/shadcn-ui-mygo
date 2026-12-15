@@ -1581,7 +1581,11 @@ func TestSelectSourceOrdinaryMotionRetainsInertExitAndReverses(t *testing.T) {
 	})
 	r.Advance(120 * time.Millisecond)
 	r.Frame()
-	full := selectRedCoverage(r.Image())
+	trigger, ok := r.AccessByRole(ui.RoleComboBox, "Motion")
+	if !ok {
+		t.Fatal("missing Select trigger")
+	}
+	full := selectRedCoverage(r.Image(), trigger.Bounds)
 	state.Update(func(next SelectState) SelectState { next.Open = false; return next })
 	r.Frame()
 	if _, ok := r.AccessByRole(ui.RoleListItem, "Go"); ok {
@@ -1591,19 +1595,19 @@ func TestSelectSourceOrdinaryMotionRetainsInertExitAndReverses(t *testing.T) {
 		t.Fatal("programmatic close retained focus in inert options")
 	}
 	r.Advance(30 * time.Millisecond)
-	middle := selectRedCoverage(r.Image())
+	middle := selectRedCoverage(r.Image(), trigger.Bounds)
 	if middle <= 0 || middle >= full {
 		t.Fatalf("exit did not interpolate native pixels: middle=%d full=%d", middle, full)
 	}
 	state.Update(func(next SelectState) SelectState { next.Open = true; return next })
 	r.Advance(120 * time.Millisecond)
-	if area := selectRedCoverage(r.Image()); area != full {
+	if area := selectRedCoverage(r.Image(), trigger.Bounds); area != full {
 		t.Fatalf("reopened option did not return to its original pixels: %d != %d", area, full)
 	}
 	r.SetPreferences(ui.Preferences{ReduceMotion: true})
 	state.Update(func(next SelectState) SelectState { next.Open = false; return next })
 	r.Frame()
-	if selectRedCoverage(r.Image()) != 0 {
+	if selectRedCoverage(r.Image(), trigger.Bounds) != 0 {
 		t.Fatal("reduced close retained an active animation")
 	}
 }
@@ -1634,10 +1638,10 @@ func TestSelectSourceTouchOpeningKeepsItsExitMotion(t *testing.T) {
 	if !state.Get().Open || !scope.openedByTouch.Peek() {
 		t.Fatal("touch did not open with ordinary placement")
 	}
-	full := selectRedCoverage(r.Image())
+	full := selectRedCoverage(r.Image(), trigger.Bounds)
 	r.Key(0, ui.KeyEscape)
 	r.Advance(50 * time.Millisecond)
-	if middle := selectRedCoverage(r.Image()); state.Get().Open || middle <= 0 || middle >= full {
+	if middle := selectRedCoverage(r.Image(), trigger.Bounds); state.Get().Open || middle <= 0 || middle >= full {
 		t.Fatalf("touch popup did not retain its exit animation: open=%t pixels=%d/%d", state.Get().Open, middle, full)
 	}
 	r.Key(0, ui.KeyEnter)
@@ -1646,9 +1650,11 @@ func TestSelectSourceTouchOpeningKeepsItsExitMotion(t *testing.T) {
 	}
 }
 
-func selectRedCoverage(im *image.RGBA) int {
+func selectRedCoverage(im *image.RGBA, trigger ui.Rect) int {
 	var total int
 	box := im.Bounds()
+	// Both popups open below the trigger. Its text can have red subpixel fringes.
+	box.Min.Y = max(box.Min.Y, int(math.Ceil(float64(trigger.Y+trigger.H))))
 	for y := box.Min.Y; y < box.Max.Y; y++ {
 		for x := box.Min.X; x < box.Max.X; x++ {
 			c := im.RGBAAt(x, y)

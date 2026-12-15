@@ -29,7 +29,9 @@ func selectArrowPixels(t *testing.T, im *image.RGBA) selectArrowInk {
 	for y := im.Bounds().Min.Y; y < im.Bounds().Max.Y; y++ {
 		for x := im.Bounds().Min.X; x < im.Bounds().Max.X; x++ {
 			p := im.RGBAAt(x, y)
-			if int(min(p.R, p.B))-int(p.G) > 20 {
+			// Magenta over white changes only green. Subpixel text edges
+			// in the selected label can also have a magenta cast.
+			if p.R == 255 && p.B == 255 && 255-p.G > 20 {
 				box.Min.X = min(box.Min.X, x)
 				box.Min.Y = min(box.Min.Y, y)
 				box.Max.X = max(box.Max.X, x+1)
@@ -225,7 +227,7 @@ func TestSelectArrowIndicatorKeepsSixteenDIPBoxUnderFontAndFlexPressure(t *testi
 		t.Run(font.family, func(t *testing.T) {
 			var actual ui.Rect
 			r := ui.NewTester(func() {
-				ui.Row().Style(s.Width(36), s.Height(44), s.Align(s.Center), s.Font(font.family), s.FontSize(font.size), s.LineHeight(3)).Children(func() {
+				ui.Row().Style(s.Width(36), s.Height(44), s.Background(s.RGB(255, 255, 255)), s.Align(s.Center), s.Font(font.family), s.FontSize(font.size), s.LineHeight(3)).Children(func() {
 					ui.Text("Long label under flex pressure").Style(s.Width(36), s.MinWidth(0), s.Shrink(1))
 					indicator.ChevronDown().Style(s.TextColor(s.RGB(255, 0, 255))).DrawOver(func(_ *ui.Painter, r ui.Rect) { actual = r })
 				})

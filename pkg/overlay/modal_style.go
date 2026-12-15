@@ -19,20 +19,25 @@ type modalHeadingStyle struct {
 
 func (s modalHeadingStyle) title(title string) ui.Element {
 	c := ui.Current()
-	visible := title
-	if s.uppercase {
-		visible = cases.Upper(language.Make(c.Locale())).String(title)
+	visible := func() string {
+		if s.uppercase {
+			return cases.Upper(language.Make(c.Locale())).String(title)
+		}
+		return title
 	}
-	font := theme.ControlFontSize(s.titleFont, 0)
+	font := func() float32 { return theme.ControlFontSizeIn(c, s.titleFont, 0) }
 	e := theme.StyleHeading(ui.Text(visible).Label(title).Style(mygostyle.FontSize(font), mygostyle.FontWeight(mygostyle.Weight(s.weight)), mygostyle.LineHeight(s.titleLine)).Role(ui.RoleHeading).Level(2))
 	if s.uppercase {
-		e.Style(mygostyle.LetterSpacing(font * .05))
+		e.Style(mygostyle.LetterSpacing(func() float32 { return font() * .05 }))
 	}
 	return e
 }
 
-func (s modalHeadingStyle) description(e ui.Element, color mygostyle.Color) ui.Element {
-	return e.Style(mygostyle.FontSize(theme.ControlFontSize(s.font, 0)), mygostyle.LineHeight(s.line), mygostyle.Margin(s.descriptionTop, 0, 0, 0), mygostyle.TextColor(color))
+func (s modalHeadingStyle) description(e ui.Element) ui.Element {
+	c, tokens := ui.Current(), theme.TokensReader()
+	return e.Style(mygostyle.FontSize(func() float32 { return theme.ControlFontSizeIn(c, s.font, 0) }),
+		mygostyle.LineHeight(s.line), mygostyle.Margin(s.descriptionTop, 0, 0, 0),
+		mygostyle.TextColor(func() mygostyle.Color { return tokens().MutedForeground }))
 }
 
 type modalCloseStyle struct {

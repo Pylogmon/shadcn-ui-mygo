@@ -1,0 +1,5 @@
+# Keep the exact upstream bytes checked by the font and theme generators.
+# Some original font notices use CRLF, others use LF.
+/pkg/fonts/assets/** -text
+/pkg/theme/sources/*.ts -text
+/pkg/theme/sources/*.css -text

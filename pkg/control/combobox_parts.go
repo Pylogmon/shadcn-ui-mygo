@@ -404,7 +404,10 @@ func (b *ComboboxScope[T]) Content(p ComboboxContentProps, children func()) {
 func (b *ComboboxScope[T]) buildContent(panel ui.Element, children func()) {
 	b.panel = panel
 	panel.Role(ui.RolePopup).Style(s.Overflow(s.Clip))
-	if b.popupInput {
+	if b.hosted {
+		// The flyout already owns the dialog and its accessible name.
+		panel.Role(ui.RoleGroup).Label(b.label + " content")
+	} else if b.popupInput {
 		panel.Role(ui.RoleDialog).Label(b.label + " popup")
 		b.trigger.Controls(panel)
 	} else {

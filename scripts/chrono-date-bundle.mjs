@@ -30,10 +30,13 @@ function install(cwd) {
     private: true,
     dependencies: manifest.versions,
   }));
-  const windows = process.platform === "win32";
-  const npm = (args) => run(windows ? "npm.cmd" : "npm", [
-    ...args, "--ignore-scripts", "--no-audit", "--no-fund",
-  ], { cwd, shell: windows });
+  // npm.cmd needs the Windows command interpreter. Only pass fixed npm flags.
+  const [command, ...prefix] = process.platform === "win32"
+    ? [process.env.ComSpec || "cmd.exe", "/d", "/c", "npm.cmd"]
+    : ["npm"];
+  const npm = (args) => run(command, [
+    ...prefix, ...args, "--ignore-scripts", "--no-audit", "--no-fund",
+  ], { cwd });
   npm(["install", "--package-lock-only"]);
   const { packages } = readJSON(join(cwd, "package-lock.json"));
   for (const [name, integrity] of Object.entries(manifest.npmIntegrity)) {
