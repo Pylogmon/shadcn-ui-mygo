@@ -497,6 +497,7 @@ func menuInput(state *MenuState, items []overlay.MenuItem, depth int, p MenuCont
 
 type menuPanelView struct {
 	path          []string
+	child         *menuPanelView // live submenu, excluding panels animating out
 	list          *ui.Signal[[]overlay.MenuItem]
 	live          *ui.Signal[bool]
 	width, offset *ui.Signal[float32]
@@ -524,6 +525,8 @@ func menuRows(list []overlay.MenuItem) []menuRowView {
 }
 
 // MenuContent mounts a retained panel for each open submenu path.
+// Moving toward an open submenu keeps it open across other rows until
+// the pointer rests on one for 300 ms. Clicks and keys take priority.
 // Retiring panels keep their geometry and custom controls until exit completes.
 func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps) ui.Element {
 	c := ui.Current()
@@ -568,12 +571,17 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 	if label == "" {
 		label = "Menu"
 	}
+	var aim menuAim
+	ui.OnCleanup(aim.reset)
 	direction := ui.NewSignal(ui.Untrack(c.Direction))
 	directionFrom := c.Direction
 	if frame.direction != nil {
 		directionFrom = frame.direction
 	}
-	ui.Watch(directionFrom, func(value, _ ui.Direction) { direction.Set(value) })
+	ui.Watch(directionFrom, func(value, _ ui.Direction) {
+		aim.reset()
+		direction.Set(value)
+	})
 	heightOf := func(panel *menuPanelView) float32 {
 		return readLayout().contentHeight(panel.list.Get())
 	}
@@ -608,6 +616,18 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 	}
 	root := ui.Themed(func() *ui.Theme { return popupstyle.MenuTheme(readMenu) }).Style(style.Background(style.Transparent), style.Width(envelopeWidth), style.Height(envelopeHeight)).
 		Role(ui.RoleGroup).Label(label)
+	root.OnHover(func(inside bool) {
+		if !inside {
+			aim.reset()
+		}
+	}).ObserveInput(func(event ui.InputEvent) {
+		switch event.Kind {
+		case ui.InputPointerDown:
+			aim.stop()
+		case ui.InputKeyDown, ui.InputText:
+			aim.reset()
+		}
+	})
 	active := func() bool {
 		if p.inputItems == nil {
 			return true
@@ -672,9 +692,13 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 		return menuInputSnapshot{items: readItems.Get(), width: rootWidth(), revision: revision.Get(), metrics: readLayout()}
 	}, func(snapshot, previous menuInputSnapshot) {
 		dataChanged := snapshot.items != previous.items
-		if !dataChanged && snapshot.width == previous.width && snapshot.metrics == previous.metrics && slices.Equal(previousPath, state.Path) {
+		if dataChanged || snapshot.width != previous.width || snapshot.metrics != previous.metrics {
+			aim.reset()
+		} else if slices.Equal(previousPath, state.Path) {
 			focusPanel()
 			return
+		} else {
+			aim.stop()
 		}
 		if !menuDimensionsFinite(snapshot.width, maxHeight, snapshot.items.items) {
 			return
@@ -717,6 +741,10 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 				panel.offset.Set(offset)
 				panel.label.Set(panelLabel)
 				panel.live.Set(true)
+			}
+			panel.child = nil
+			if depth > 0 {
+				current[depth-1].child = panel
 			}
 			current = append(current, panel)
 			offset += panelWidth + 4
@@ -993,22 +1021,44 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 							}))
 						})
 					})
-					row.OnPointerMove(func(_, _ float32) {
-						current := read()
-						if !view.live.Peek() || !active() || current.Disabled || !isPathAvailable(readItems.Get().items, path) {
+					// Recheck the live row even when hover runs after a delay.
+					available := func() bool {
+						return row.Valid() && view.live.Peek() && active() && !read().Disabled && isPathAvailable(readItems.Get().items, path)
+					}
+					hover := func() {
+						if !available() {
 							return
 						}
+						hasChildren := len(read().Children) > 0
 						already := depth == state.ActiveDepth && depth < len(state.Highlighted) && state.Highlighted[depth] == key
-						if already && (len(current.Children) == 0 || depth < len(state.Path) && state.Path[depth] == key) {
+						if already && (!hasChildren || depth < len(state.Path) && state.Path[depth] == key) {
 							return
 						}
 						menuHighlight(state, depth, key, false)
-						if len(current.Children) > 0 {
+						if hasChildren {
 							menuOpenChild(state, items, depth, false)
 						}
 						notify()
+					}
+					row.OnHover(func(inside bool) {
+						if !inside {
+							aim.stop()
+						}
+					}).OnPointerMove(func(x, y float32) {
+						item := read()
+						if item.Disabled {
+							return
+						}
+						if view.child == nil && len(item.Children) == 0 {
+							aim.reset()
+							hover()
+							return
+						}
+						bounds := row.LayoutBounds()
+						aim.move(c, view, key, ui.Point{X: bounds.X + x, Y: bounds.Y + y}, hover)
 					}).OnClick(func() {
-						if !view.live.Peek() || !active() || read().Disabled || !isPathAvailable(readItems.Get().items, path) {
+						aim.accept()
+						if !available() {
 							return
 						}
 						menuHighlight(state, depth, key, false)
@@ -1033,6 +1083,9 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 		}, func(panel *menuPanelView) string { return menuPathKey(panel.path) }, render)
 	})
 	ui.Watch(active, func(open, previous bool) {
+		if !open {
+			aim.reset()
+		}
 		if open && !previous && !p.NoAutoFocus {
 			c.Post(func() {
 				if root.Valid() && active() {
