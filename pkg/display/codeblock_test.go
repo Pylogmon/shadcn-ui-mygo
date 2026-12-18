@@ -188,6 +188,23 @@ func TestCodeBlockNativeEditorSurvivesWrapThemeSizeAndStreamAppend(t *testing.T)
 	}
 }
 
+func TestCodeBlockScrolledTextStaysAlignedWithLineNumbers(t *testing.T) {
+	var state CodeBlockState
+	source := "func run() {\n" + strings.Repeat("\twork()\n", 12) + "}"
+	r := ui.NewTester(func() {
+		theme.Apply()
+		CodeBlock(CodeBlockProps{Label: "Source", Code: source, Language: "go", State: &state,
+			Height: 120, LineNumbers: true, HideCopy: true})
+	}, 400, 240)
+	state.Editor.SetScrollY(state.Editor.LineTop(2))
+	r.Frame()
+	view := codeBlockField(t, r, "Source").Bounds
+	r.ClickAt(ui.Point{X: view.X + 50, Y: view.Y + 10})
+	if line := state.Editor.CursorPos().Line; line != 2 {
+		t.Fatalf("click beside line number 3 reached source line %d", line+1)
+	}
+}
+
 func TestCodeBlockNativeWrapAndBoundedAutoHeight(t *testing.T) {
 	state := CodeBlockState{}
 	wrap := ui.NewSignal(false)

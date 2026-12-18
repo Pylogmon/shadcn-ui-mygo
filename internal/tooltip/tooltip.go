@@ -183,16 +183,17 @@ func InWindowSource(anchor ui.Element, text func() string, hoverOnly func() bool
 		anchor.Children(func() { direction = c.Direction() })
 		anchorRect := ui.NewSignal(anchor.Bounds())
 		ui.Overlay(func() {
-			panel := ui.Column().IgnoreInput(true).PassThrough(true).
+			panel := ui.Column().Role(ui.RoleTooltip).IgnoreInput(true).PassThrough(true).
 				Style(s.Position(s.Absolute), s.MaxWidth(func() float32 { return max(1, min(320, c.Size().Get().Width-16)) }), motion.Popup()).
 				OverlayShortcut(0, ui.KeyEscape, func() { group.dismiss(t) })
 			size := panel.Size()
 			position := ui.NewMemo(func() ui.Point {
 				return tooltipPosition(anchorRect.Get(), size.Get(), c.Size().Get(), place, direction)
 			})
-			panel.Style(s.Left(func() float32 { return position.Get().X }), s.Top(func() float32 { return position.Get().Y })).Draw(func(_ *ui.Painter, _ ui.Rect) {
-				if current := anchor.Bounds(); anchorRect.Peek() != current {
-					anchorRect.Set(current)
+			panel.Style(s.Left(func() float32 { return position.Get().X }), s.Top(func() float32 { return position.Get().Y }))
+			ui.AfterFrame(func() {
+				if anchor.Valid() {
+					anchorRect.Set(anchor.Bounds())
 				}
 			})
 			if configure != nil {

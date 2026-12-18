@@ -595,6 +595,36 @@ func TestSelectSourcePointerMoveFocusesEnabledOption(t *testing.T) {
 	}
 }
 
+func TestSelectTypeaheadKeepsCompositionOutOfAccessibleValues(t *testing.T) {
+	state := testSignalValue(SelectState{Value: SelectSelection{"a", true}})
+	r := tester(func() {
+		SelectWith(state, SelectWithProps{
+			Root:    SelectRootProps{Options: []Option{{Value: "a", Label: "北京"}, {Value: "b", Label: "上海"}}},
+			Trigger: SelectTriggerProps{Label: "City"},
+		})
+	})
+	selectSourceOpen(t, r, "City")
+	r.Compose("shang", 5)
+	r.Frame()
+	if option := selectSourceOption(t, r, "北京"); !option.Focused || option.Value != "" {
+		t.Fatalf("typeahead preedit changed the focused option: %+v", option)
+	}
+	tree := r.Access()
+	for _, node := range tree.Nodes {
+		if node.ID == tree.Focus && (node.SelStart != 0 || node.SelEnd != 0) {
+			t.Fatalf("typeahead exposed its IME selection on an option: %d..%d", node.SelStart, node.SelEnd)
+		}
+	}
+	r.Type("上")
+	r.Frame()
+	if !selectSourceOption(t, r, "上海").Focused {
+		t.Fatal("committed text did not move focus to the matching option")
+	}
+	if trigger, ok := r.AccessByRole(ui.RoleComboBox, "City"); !ok || trigger.Value != "北京" {
+		t.Fatalf("typeahead replaced the selected value: %+v", trigger)
+	}
+}
+
 func TestSelectSourceClosedTypeaheadDisabledAndComposition(t *testing.T) {
 	state := testSignalValue(SelectState{Value: SelectSelection{"a", true}})
 	options := []Option{{Value: "a", Label: "Apple"}, {Value: "ap", Label: "Apricot", Disabled: true}, {Value: "b", Label: "Blueberry"}, {Value: "bl", Label: "Blackberry"}, {Value: "n", Label: "New York"}}
@@ -1330,18 +1360,23 @@ func TestSelectSourceSidesLogicalAlignmentAndItemAlignment(t *testing.T) {
 	}
 	state := testSignalValue(SelectState{Value: SelectSelection{"2", true}, Open: true})
 	var runtime *SelectScope
+	var drawn bool
 	r := ui.NewTester(func() {
 		theme.Apply()
 		ui.Box().Style(style.Position(style.Absolute), style.Left(150), style.Top(200)).Children(func() {
 			SelectRoot(state, SelectRootProps{Options: selectSourceOptions(5)}, func(b *SelectScope) {
 				runtime = b
-				b.Trigger(SelectTriggerProps{Label: "Aligned"}, nil).Style(style.Width(200))
+				b.Trigger(SelectTriggerProps{Label: "Aligned"}, nil).Style(style.Width(200)).
+					DrawOver(func(*ui.Painter, ui.Rect) { drawn = true })
 				b.Content(SelectContentProps{}, func() { b.List(SelectListProps{}, func() { b.Group("", func() { b.Collection(nil) }) }) })
 			})
 		})
 	}, 600, 500)
 	r.Frame()
 	r.Frame()
+	if !drawn || runtime.panel.LayoutBounds().W != 200 {
+		t.Fatalf("custom drawing and panel width must coexist: drawn=%t bounds=%+v", drawn, runtime.panel.LayoutBounds())
+	}
 	selected := selectSourceOption(t, r, "Item 02")
 	if math.Abs(float64(selected.Bounds.Y+selected.Bounds.H/2-runtime.value.LayoutBounds().Y-runtime.value.LayoutBounds().H/2)) > 1.1 {
 		t.Fatalf("selected row not aligned to actual value: item%+v value%+v", selected.Bounds, runtime.value.LayoutBounds())

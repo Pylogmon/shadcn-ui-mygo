@@ -605,6 +605,34 @@ func TestToasterBaseF6TabThroughStackAndReturn(t *testing.T) {
 	}
 }
 
+func TestToasterBaseF6RestoresFocusInPopoverBeforeFallback(t *testing.T) {
+	var state ToasterState
+	var fallback ui.Element
+	state.Show(ui.Toast{Title: "Update", Timeout: -1}, ToastOptions{Layout: ToastLayoutBase})
+	r := ui.NewTesterWith(func() {
+		theme.Apply()
+		ui.Button("Fallback").Ref(&fallback)
+		InWindowPopover(ui.Button("Open"), ui.NewSignal(true), PopoverProps{}, func() {
+			ui.Button("Popup control")
+		})
+		ToasterWith(ToasterProps{State: &state, ReturnFocus: &fallback})
+	}, 700, 360, ui.TesterOptions{ReduceMotion: true})
+	if err := r.Click("Popup control"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Focused("Popup control") {
+		t.Fatal("the popover control did not receive focus")
+	}
+	r.Key(0, ui.KeyF6)
+	if region, ok := r.AccessByRole(ui.RoleRegion, "Notifications"); !ok || !region.Focused {
+		t.Fatal("F6 did not focus the notification area")
+	}
+	r.Key(0, ui.KeyF6)
+	if !r.Focused("Popup control") {
+		t.Fatalf("F6 did not return focus to the popover, fallback focused = %t", r.Focused("Fallback"))
+	}
+}
+
 func TestToasterBaseF6KeepsOutsideFocusAndUsesFallbackForRemovedOrigin(t *testing.T) {
 	var state ToasterState
 	var fallback ui.Element

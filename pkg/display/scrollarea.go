@@ -13,7 +13,8 @@ import (
 type ScrollbarVisibility uint8
 
 const (
-	// ScrollbarsAuto uses MyGo's default hover and drag visibility.
+	// ScrollbarsAuto follows the system visibility preference. MyGo shows
+	// overlay bars on hover, during a drag and briefly after scrolling.
 	ScrollbarsAuto ScrollbarVisibility = iota
 	// ScrollbarsAlways keeps MyGo's bars visible whenever their axes overflow.
 	ScrollbarsAlways

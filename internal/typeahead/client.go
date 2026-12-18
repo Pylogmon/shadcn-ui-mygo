@@ -11,6 +11,16 @@ type Client struct {
 	cursor            ui.TextInputRange
 }
 
+// Attach lets the input method read marked text while leaving the element's
+// own accessible value and selection intact. MyGo reads both from a
+// TextInputClient by default unless the element has an Access callback.
+func Attach(element ui.Element, client *Client) ui.Element {
+	return element.TextInputClient(client).Access(keepElementAccess)
+}
+
+// MyGo keeps the native accessibility node type internal.
+func keepElementAccess[T any](*T) {}
+
 func (c *Client) TextForRange(r ui.TextInputRange) (string, ui.TextInputRange) {
 	n := ui.UTF16Len(c.marked)
 	r.Start = max(0, min(r.Start, n))

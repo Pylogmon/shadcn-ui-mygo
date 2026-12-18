@@ -4,8 +4,28 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestNativeFlyoutSkipsDismissInterceptorDuringQuit(t *testing.T) {
+	var surface nativeSurface
+	calls := 0
+	surface.SetDismissHandler(func() bool {
+		calls++
+		return true
+	})
+	quit := &mygo.CloseEvent{Quitting: true}
+	surface.onClose(quit)
+	if quit.DefaultPrevented() || calls != 0 {
+		t.Fatal("application quit went through the flyout's dismissal policy")
+	}
+	closeEvent := &mygo.CloseEvent{}
+	surface.onClose(closeEvent)
+	if !closeEvent.DefaultPrevented() || calls != 1 {
+		t.Fatal("ordinary close bypassed the flyout's dismissal policy")
+	}
+}
 
 func TestNativeFlyoutDecorationsFollowSurfaceStyle(t *testing.T) {
 	for _, tc := range []struct {

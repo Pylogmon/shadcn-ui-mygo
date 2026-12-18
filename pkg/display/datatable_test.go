@@ -177,6 +177,22 @@ func TestDataTablePagerResizesPagesAndKeepsFocusAtTheBoundaries(t *testing.T) {
 	if _, shown := tt.AccessByRole(ui.RoleButton, "Go to first page"); shown || !tt.Focused("Page 2 of 3") {
 		t.Fatal("shrinking did not hide the endpoint and preserve focus on the page status")
 	}
+	tt.Resize(1024, 520)
+	if err := tt.Focus("Go to last page"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Resize(1023, 520)
+	if !tt.Focused("Page 2 of 3") {
+		t.Fatal("hiding the remounted last-page button lost focus")
+	}
+	tt.Resize(1100, 520)
+	if err := tt.Focus("Next"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Resize(600, 520)
+	if !tt.Focused("Next") {
+		t.Fatal("hiding the endpoints moved focus off a visible button")
+	}
 	displayClick(t, tt, "Filter rows")
 	tt.Type("no results here")
 	previous, _ := tt.AccessByRole(ui.RoleButton, "Previous")

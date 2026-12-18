@@ -1,9 +1,6 @@
 package desktop
 
-import (
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 type popupCloseCompletion struct {
 	generation uint64
@@ -17,31 +14,23 @@ func (e *entry) isOpening(generation uint64) bool {
 }
 
 func (h *Host) observeEntrance(e *entry, generation uint64, entered func() bool) {
-	c := ui.Current()
-	hidden := c.WindowHidden()
 	if e.props.OnOpenChangeComplete == nil {
 		e.openReported = true
 		return
 	}
-	ready := ui.NewMemo(func() bool { return e.open.Get() && !hidden.Get() && entered() })
-	var probe ui.Element
-	ui.Overlay(func() {
-		probe = ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(1), s.Height(1)).
-			IgnoreInput(true).AccessHidden(true).Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if !ready.Get() || !e.isOpening(generation) {
-				return
-			}
-			c.Post(func() {
-				if e.surface != nil && e.isOpening(generation) && ready.Get() {
-					e.openReported = true
-					e.props.OnOpenChangeComplete(true)
-				}
-			})
-		})
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	// A native popover can lay out while hidden and have nothing left to
+	// paint when shown. AfterFrame only observes frames that are presented.
+	ui.Watch(hidden.Get, func(now, before bool) {
+		if before && !now && e.isOpening(generation) {
+			c.Root().Repaint()
+		}
 	})
-	ui.Watch(ready.Get, func(on, _ bool) {
-		if on {
-			probe.Repaint()
+	ui.AfterFrame(func() {
+		if e.surface != nil && e.isOpening(generation) && !hidden.Peek() && entered() {
+			e.openReported = true
+			e.props.OnOpenChangeComplete(true)
 		}
 	})
 }

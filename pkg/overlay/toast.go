@@ -329,7 +329,8 @@ func ToasterWith(props ToasterProps) {
 			visiting.Set(false)
 			c.Post(func() {
 				returning = false
-				if !c.Root().FocusWithin() {
+				// An open popover can regain focus in its own layer, outside Root.
+				if !c.Root().FocusWithin() && !c.FocusInOverlay() {
 					returnFocus().Focus(ui.FocusOptions{PreventScroll: true})
 				}
 			})

@@ -68,6 +68,8 @@ type SelectTriggerProps struct {
 	DisabledSource, InvalidSource func() bool
 	// Render supplies an actual native button. The slot installs select roles,
 	// input and focus behavior; its visuals still belong to the application.
+	// Set any custom Access callback on the element returned by Trigger,
+	// after it installs typeahead.
 	Render func() ui.Element
 }
 
@@ -602,7 +604,7 @@ func (b *SelectScope) Trigger(p SelectTriggerProps, children func()) ui.Element 
 	b.implicitLabel = p.Render == nil && p.Label == ""
 	fieldInvalid := fieldInvalidSource()
 	invalid := func() bool { return p.Invalid || fieldInvalid() || p.InvalidSource != nil && p.InvalidSource() }
-	trigger.TextInputClient(b.searchClient()).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).ReadOnly(b.readOnly).
+	typeahead.Attach(trigger, b.searchClient()).Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).ReadOnly(b.readOnly).
 		Disabled(b.ownDisabled).Invalid(invalid).FocusRing(false).
 		Expanded(func() bool { return b.model.Get().Open && !b.disabled() }).OnKey(b.key).
 		Style(s.Cursor(s.CursorPointer)).OnPointer(b.triggerPointer).OnClick(func() {
@@ -892,10 +894,9 @@ func (b *SelectScope) Content(p SelectContentProps, children func()) {
 	fitHeight := ui.NewSignal(float32(0))
 	// The engine owns anchor placement. The measured width is also used by
 	// the styled panel when its minimum is larger than the trigger.
-	anchor.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-		box := anchor.LayoutBounds()
-		if box != at.Peek() {
-			b.ctx.Post(func() { at.Set(box) })
+	ui.AfterFrame(func() {
+		if anchor.Valid() {
+			at.Set(anchor.LayoutBounds())
 		}
 	})
 	width := func() float32 {
@@ -1031,7 +1032,7 @@ func (b *SelectScope) buildPanel(e ui.Element, shadow bool, children func()) {
 	b.rowOrder = nil
 	b.reconcilingRows = false
 	popupstyle.MenuSurface(e, readMenu, shadow)
-	e.TextInputClient(b.searchClient()).Role(ui.RolePopup).Focusable().TabStop(false).OnKey(b.key).
+	typeahead.Attach(e, b.searchClient()).Role(ui.RolePopup).Focusable().TabStop(false).OnKey(b.key).
 		Style(s.Overflow(s.Clip), s.FontSize(b.contentFont), s.Padding(func() float32 {
 			return popupstyle.MenuOf(readMenu().Tokens.Style).PanelPadding
 		})).
@@ -1098,72 +1099,69 @@ func (b *SelectScope) alignPanel(panel, anchor ui.Element, at *ui.Signal[ui.Rect
 	}))
 	var lastHeight, lastRowHeight, lastAnchorY, lastWindowHeight float32
 	positioned := false
-	panel.Children(func() {
-		// Measure after layout without replacing a caller's Draw or DrawOver.
-		ui.Box().Style(s.Position(s.Absolute), s.InsetStart(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill)).IgnoreInput(true).AccessHidden(true).
-			Draw(func(_ *ui.Painter, _ ui.Rect) {
-				a, box := anchor.LayoutBounds(), panel.LayoutBounds()
-				if a.W <= 0 || box.H <= 0 {
-					return
-				}
-				value := b.value.LayoutBounds()
-				if value.W <= 0 {
-					value = a
-				}
-				row := b.rows[opening.Value].element.LayoutBounds()
-				text := b.rows[opening.Value].text.LayoutBounds()
-				window := b.ctx.Size().Peek()
-				x, y := a.X, position.Peek().Y
-				if row.H > 0 {
-					x = value.X - (text.X - box.X)
-					if direction() == ui.RightToLeft {
-						x += value.W - text.W
-					}
-				}
-				fit := fitHeight.Peek()
-				alignVertically := !positioned || !expanded && (lastRowHeight != row.H || lastAnchorY != value.Y || lastWindowHeight != window.Height)
-				if alignVertically {
-					y = a.Y
-					if row.H > 0 {
-						y = value.Y + value.H/2 - (row.Y + row.H/2 - box.Y)
-					}
-					// The opening item may need room below it. Restrict the first
-					// layout to that space and expand on the first navigation.
-					if !expanded && row.H > 0 && y > 10 && y+box.H > window.Height-10 {
-						padding := popupstyle.MenuOf(tokens().Style).PanelPadding
-						fit = max(row.H+2*(padding+1), window.Height-10-y)
-					}
-				}
-				height := box.H
-				if fit > 0 {
-					height = min(height, fit)
-				}
-				next := ui.Point{X: max(5, min(x, window.Width-ui.Untrack(width)-5)), Y: max(10, min(y, window.Height-height-10))}
-				scroll := b.scroll.Y()
-				alignScroll := alignVertically && row.H > 0 && next.Y != y
-				reveal := positioned && lastHeight != box.H
-				changed := !positioned || next != position.Peek() || fit != fitHeight.Peek() || reveal
-				positioned = true
-				lastHeight, lastRowHeight, lastAnchorY, lastWindowHeight = box.H, row.H, value.Y, window.Height
-				if !changed {
-					return
-				}
-				b.ctx.Post(func() {
-					if !panel.Valid() {
-						return
-					}
-					fitHeight.Set(fit)
-					position.Set(next)
-					measured.Set(true)
-					if alignScroll {
-						b.scroll.ScrollTo(b.scroll.X(), max(0, scroll+next.Y-y))
-					}
-					if reveal && b.active.Peek().Valid {
-						b.reveal = b.active.Peek()
-						b.list.Repaint()
-					}
-				})
-			})
+	ui.AfterFrame(func() {
+		a, box := anchor.LayoutBounds(), panel.LayoutBounds()
+		if a.W <= 0 || box.H <= 0 {
+			return
+		}
+		value := b.value.LayoutBounds()
+		if value.W <= 0 {
+			value = a
+		}
+		row := b.rows[opening.Value].element.LayoutBounds()
+		text := b.rows[opening.Value].text.LayoutBounds()
+		window := b.ctx.Size().Peek()
+		x, y := a.X, position.Peek().Y
+		if row.H > 0 {
+			x = value.X - (text.X - box.X)
+			if direction() == ui.RightToLeft {
+				x += value.W - text.W
+			}
+		}
+		fit := fitHeight.Peek()
+		alignVertically := !positioned || !expanded && (lastRowHeight != row.H || lastAnchorY != value.Y || lastWindowHeight != window.Height)
+		if alignVertically {
+			y = a.Y
+			if row.H > 0 {
+				y = value.Y + value.H/2 - (row.Y + row.H/2 - box.Y)
+			}
+			// The opening item may need room below it. Restrict the first
+			// layout to that space and expand on the first navigation.
+			if !expanded && row.H > 0 && y > 10 && y+box.H > window.Height-10 {
+				padding := popupstyle.MenuOf(tokens().Style).PanelPadding
+				fit = max(row.H+2*(padding+1), window.Height-10-y)
+			}
+		}
+		height := box.H
+		if fit > 0 {
+			height = min(height, fit)
+		}
+		next := ui.Point{X: max(5, min(x, window.Width-ui.Untrack(width)-5)), Y: max(10, min(y, window.Height-height-10))}
+		scroll := b.scroll.Y()
+		alignScroll := alignVertically && row.H > 0 && next.Y != y
+		reveal := positioned && lastHeight != box.H
+		changed := !positioned || next != position.Peek() || fit != fitHeight.Peek() || reveal
+		positioned = true
+		lastHeight, lastRowHeight, lastAnchorY, lastWindowHeight = box.H, row.H, value.Y, window.Height
+		if !changed {
+			return
+		}
+		// MyGo publishes tracked scroll offsets after the frame hooks.
+		b.ctx.Post(func() {
+			if !panel.Valid() {
+				return
+			}
+			fitHeight.Set(fit)
+			position.Set(next)
+			measured.Set(true)
+			if alignScroll {
+				b.scroll.ScrollTo(b.scroll.X(), max(0, scroll+next.Y-y))
+			}
+			if reveal && b.active.Peek().Valid {
+				b.reveal = b.active.Peek()
+				b.list.Repaint()
+			}
+		})
 	})
 }
 
@@ -1242,9 +1240,9 @@ func (b *SelectScope) List(p SelectListProps, children func()) ui.Element {
 			list.Repaint()
 		}
 	})
-	list.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+	ui.AfterFrame(func() {
 		selection := b.reveal
-		if !selection.Valid {
+		if !selection.Valid || b.list != list || !list.Valid() {
 			return
 		}
 		b.reveal = SelectSelection{}
@@ -1427,7 +1425,7 @@ func (b *SelectScope) Item(value string, p SelectItemProps, children func()) ui.
 		return p.Disabled || p.DisabledSource != nil && p.DisabledSource() || groupDisabled != nil && groupDisabled()
 	}
 	disabled := func() bool { return o.Disabled || itemBlocked() }
-	row := ui.ButtonBase().TextInputClient(b.searchClient()).Key(value).Role(ui.RoleOption).Label(optionLabel(o)).Description(o.Description).
+	row := typeahead.Attach(ui.ButtonBase(), b.searchClient()).Key(value).Role(ui.RoleOption).Label(optionLabel(o)).Description(o.Description).
 		TabStop(false).AccessDisabled(disabled).FocusRing(false).Selected(selected).
 		Style(s.AlignSelf(s.Stretch), s.Align(s.Center), s.Cursor(s.CursorDefault), s.Dynamic(func() s.Attr {
 			t := tokens()

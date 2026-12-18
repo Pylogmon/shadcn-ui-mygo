@@ -621,6 +621,8 @@ func codeBlockContent(code string, p CodeBlockContentProps, target *ui.Element, 
 	st := &s.Editor
 	st.LineHeight = 1.625
 	st.ReadOnly, st.NoActiveLine, st.NoFolding, st.NoIndentGuides, st.NoScrollPastEnd = true, true, true, true, true
+	// Pinned scope headers would cover the lines beside our scrolling gutter.
+	st.NoStickyScroll = true
 	st.Whitespace = editor.WhitespaceNone
 	readWrap := func() bool {
 		if p.WrapSource != nil {

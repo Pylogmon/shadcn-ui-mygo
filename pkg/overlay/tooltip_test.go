@@ -27,6 +27,9 @@ func TestInWindowTooltipHoverOnlyKeepsDescriptionWithoutFocusOpening(t *testing.
 	if !r.HasText("Helpful hint") {
 		t.Fatal("hover did not open the tooltip")
 	}
+	if _, ok := r.AccessByRole(ui.RoleTooltip, "Helpful hint"); !ok {
+		t.Fatal("the tooltip has no accessible name")
+	}
 	r.MoveTo(ui.Point{X: 580, Y: 280})
 	r.Advance(time.Second)
 	if r.HasText("Helpful hint") || !r.Focused("Trigger") {

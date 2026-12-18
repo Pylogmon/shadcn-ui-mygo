@@ -736,7 +736,12 @@ func (s *navigationPanelState) mountPopup(root ui.Element, maxHeight float32, du
 		s.measurements.Get()
 		return anchorState{handle.Bounds(), navigationWidth(p, items[at]), navigationViewportHeight(items[at], s.heights[key], maxHeight)}
 	}
+	var placed anchorState
 	syncAnchor := func(state anchorState) {
+		if state == placed {
+			return
+		}
+		placed = state
 		if state.bounds.W <= 0 || state.bounds.H <= 0 {
 			return
 		}
@@ -748,15 +753,10 @@ func (s *navigationPanelState) mountPopup(root ui.Element, maxHeight float32, du
 		animate(height, state.height)
 	}
 	ui.Watch(sample, func(state, _ anchorState) { syncAnchor(state) })
-	var painted anchorState
-	root.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-		if next := ui.Untrack(sample); next != painted {
-			painted = next
-			c.Post(func() {
-				if root.Valid() && s.open.Peek() {
-					syncAnchor(painted)
-				}
-			})
+	// A sibling can move the trigger without changing its size.
+	ui.AfterFrame(func() {
+		if root.Valid() && s.open.Peek() {
+			syncAnchor(sample())
 		}
 	})
 	gap, align := p.Gap, p.Align

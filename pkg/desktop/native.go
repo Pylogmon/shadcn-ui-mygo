@@ -77,11 +77,7 @@ func (b *nativeBackend) Open(s Spec, view func(), onClosed func()) (surface Surf
 	w := mygo.NewFlyout(nativeFlyoutOptions(b.parent, s, view))
 	created = w
 	native := &nativeSurface{window: w, anchor: anchor}
-	w.OnClose(func(event *mygo.CloseEvent) {
-		if native.dismiss != nil && native.dismiss() {
-			event.PreventDefault()
-		}
-	})
+	w.OnClose(native.onClose)
 	w.OnClosed(func() {
 		native.releaseGeometryObservers()
 		native.dismiss = nil
@@ -108,6 +104,13 @@ func nativeFlyoutOptions(parent *mygo.Window, s Spec, view func()) mygo.FlyoutOp
 }
 
 func (s *nativeSurface) SetDismissHandler(handler func() bool) { s.dismiss = handler }
+
+func (s *nativeSurface) onClose(event *mygo.CloseEvent) {
+	// Retaining a flyout for its exit animation would cancel an app quit.
+	if !event.Quitting && s.dismiss != nil && s.dismiss() {
+		event.PreventDefault()
+	}
+}
 
 func (s *nativeSurface) setGeometryObserver(observer func()) { s.onGeometryChange = observer }
 func (b *nativeBackend) InvalidateParent() {

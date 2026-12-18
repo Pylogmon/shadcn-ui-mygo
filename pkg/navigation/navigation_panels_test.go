@@ -621,6 +621,32 @@ func TestNavigationPanelKeyboardSiblingRTLAndDynamicItems(t *testing.T) {
 	}
 }
 
+func TestNavigationPanelFollowsLayoutWithCustomDrawing(t *testing.T) {
+	backend := &panelBackend{}
+	host := desktop.NewHostWithBackend(backend)
+	offset := ui.NewSignal(float32(10))
+	parent := ui.NewTester(func() {
+		theme.Apply()
+		ui.Box().Style(style.Height(offset))
+		menu, err := NavigationMenuWith(host, "nav", ui.NewSignal(""), NavigationMenuProps{Items: panelItems(), Duration: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		menu.DrawOver(func(*ui.Painter, ui.Rect) {})
+	}, 900, 480)
+	if err := parent.Click("Getting started"); err != nil {
+		t.Fatal(err)
+	}
+	surface := backend.surfaces[0]
+	before := surface.spec.Anchor
+	offset.Set(50)
+	parent.Frame()
+	parent.Frame()
+	if len(backend.surfaces) != 1 || surface.spec.Anchor.Y != before.Y+40 {
+		t.Fatalf("panel did not follow its trigger from %+v to %+v", before, surface.spec.Anchor)
+	}
+}
+
 func TestNavigationPanelPlacementUsesLogicalAlignmentAndOffsets(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

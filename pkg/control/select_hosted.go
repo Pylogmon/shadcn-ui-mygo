@@ -67,17 +67,16 @@ func (b *SelectScope) HostedOpenFromEnd() bool { return b.openDirection < 0 }
 func (b *SelectScope) ObserveHostedValue(observe func(trigger, value ui.Rect)) {
 	trigger, value := b.trigger, b.value
 	var lastTrigger, lastValue ui.Rect
-	value.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+	ui.AfterFrame(func() {
+		if !trigger.Valid() || !value.Valid() {
+			return
+		}
 		tb, vb := trigger.LayoutBounds(), value.LayoutBounds()
 		if tb == lastTrigger && vb == lastValue {
 			return
 		}
 		lastTrigger, lastValue = tb, vb
-		b.ctx.Post(func() {
-			if value.Valid() {
-				observe(tb, vb)
-			}
-		})
+		observe(tb, vb)
 	})
 }
 
@@ -145,7 +144,10 @@ func (b *SelectScope) HostedList(p SelectHostedListProps) ui.Element {
 		if p.GeometryRevision != nil {
 			ui.Watch(p.GeometryRevision, func(_, _ uint64) { panel.Repaint() })
 		}
-		panel.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		ui.AfterFrame(func() {
+			if !panel.Valid() {
+				return
+			}
 			row := b.rows[b.active.Peek().Value]
 			box := SelectListGeometry{
 				Value: row.text.LayoutBounds(), Row: row.element.LayoutBounds(), Viewport: b.list.LayoutBounds(),
@@ -161,7 +163,7 @@ func (b *SelectScope) HostedList(p SelectHostedListProps) ui.Element {
 			previous = next
 			b.ctx.Post(func() {
 				if panel.Valid() {
-					// Opening focus may reveal a row after this paint. Position the
+					// Opening focus may reveal a row after this frame. Position the
 					// window using the geometry from the resulting scroll offset.
 					if b.scroll.Y() != box.ScrollY || b.scroll.MaxY() != box.MaxScrollY || b.reveal.Valid {
 						previous = positioning{}

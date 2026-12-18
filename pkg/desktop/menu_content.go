@@ -850,7 +850,7 @@ func MenuContent(state *MenuState, items []overlay.MenuItem, p MenuContentProps)
 		if depth == state.ActiveDepth && !p.NoAutoFocus {
 			panel.AutoFocus()
 		}
-		panel.TextInputClient(&typeahead.Client{Commit: func(text string) {
+		typeahead.Attach(panel, &typeahead.Client{Commit: func(text string) {
 			if view.live.Peek() && active() && menuText(state, items, depth, p, text, c.Now()) {
 				notify()
 			}

@@ -88,23 +88,21 @@ func dataTablePager(state *DataTableState, total func() int) {
 				})
 				return e
 			}
-			showEndpoint := func(visible func() bool, build func() ui.Element) {
-				ui.Show(visible, func() {
-					endpoint := build()
-					ui.OnCleanup(func() {
-						if endpoint.Focused() {
-							current.Focus()
-						}
-					})
-				})
-			}
-			ends := func() bool { return c.Size().Get().Width >= 1024 }
+			var firstPage, lastPage ui.Element
+			ends := ui.NewSignal(false)
+			ui.Watch(func() bool { return c.Size().Get().Width >= 1024 }, func(wide, _ bool) {
+				// Move focus before Show removes the buttons and clears their focus.
+				if !wide && (firstPage.Focused() || lastPage.Focused()) {
+					current.Focus()
+				}
+				ends.Set(wide)
+			})
 			noPrev := func() bool { return page() == 0 }
 			noNext := func() bool { return page() >= pages()-1 }
-			showEndpoint(ends, func() ui.Element { return button("Go to first page", first, func() int { return 0 }, noPrev) })
+			ui.Show(ends, func() { firstPage = button("Go to first page", first, func() int { return 0 }, noPrev) })
 			button("Previous", previous, func() int { return page() - 1 }, noPrev)
 			button("Next", next, func() int { return page() + 1 }, noNext)
-			showEndpoint(ends, func() ui.Element { return button("Go to last page", last, func() int { return pages() - 1 }, noNext) })
+			ui.Show(ends, func() { lastPage = button("Go to last page", last, func() int { return pages() - 1 }, noNext) })
 		})
 	})
 }

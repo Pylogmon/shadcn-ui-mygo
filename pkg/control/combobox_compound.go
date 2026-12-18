@@ -147,6 +147,8 @@ type ComboboxInputParts struct {
 type ComboboxTriggerProps struct {
 	Label  string
 	Button ButtonProps
+	// Set any custom Access callback on the element returned by Trigger,
+	// after it installs typeahead on the button supplied by Render.
 	Render func() ui.Element
 }
 

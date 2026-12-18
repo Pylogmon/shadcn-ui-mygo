@@ -378,9 +378,8 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 			})
 		}
 	})
-	// The anchor can move when a parent scrolls or animates without changing
-	// size. Sample its painted position on those frames and update the native
-	// window after paint. An open, stationary popup asks for no frames.
+	// Scrolling and animation can move an anchor without changing its size.
+	// Follow the presented bounds without adding a layer or requesting frames.
 	type anchorFrame struct {
 		target        ui.Element
 		spec          Spec
@@ -392,8 +391,7 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 	}
 	ui.Show(open, func() {
 		var previous anchorFrame
-		var queued bool
-		sample := func(_ *ui.Painter, _ ui.Rect) {
+		ui.AfterFrame(func() {
 			if h.entries[key] != e || !anchor.Valid() || !open.Peek() {
 				return
 			}
@@ -421,23 +419,9 @@ func (h *Host) Popover(key string, anchor ui.Element, open *ui.Signal[bool], p P
 				return
 			}
 			previous = next
-			if !queued {
-				queued = true
-				c.Post(func() {
-					queued = false
-					syncAnchor()
-				})
-			}
-		}
-		ui.DynamicOn(func() ui.Element {
-			t, _ := anchorBounds()
-			return t
-		}, func(target ui.Element) {
-			if target.Valid() {
-				ui.AttachTo(target, ui.Placement{Side: ui.SideBottom}, func(probe ui.Element) {
-					probe.Style(s.Width(1), s.Height(1)).IgnoreInput(true).AccessHidden(true).Draw(sample)
-				})
-			}
+			// Resizing or replacing a native child can re-enter the window
+			// loop. Finish the parent's frame callbacks before doing so.
+			c.Post(syncAnchor)
 		})
 	})
 	anchorSize := anchor.Size()

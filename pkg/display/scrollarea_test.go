@@ -867,6 +867,16 @@ func TestScrollAreaMatchesMyGoScrollbarPixelsAndInput(t *testing.T) {
 							}
 						}
 						check("initial")
+						initial := bytes.Clone(actual.Image().Pix)
+						actual.SetPreferences(ui.Preferences{AlwaysShowScrollbars: true})
+						reference.SetPreferences(ui.Preferences{AlwaysShowScrollbars: true})
+						check("system always shows scrollbars")
+						if changed := !bytes.Equal(initial, actual.Image().Pix); changed != (visibility == ScrollbarsAuto) {
+							t.Fatal("only automatic scrollbars should change with the system preference")
+						}
+						actual.SetPreferences(ui.Preferences{})
+						reference.SetPreferences(ui.Preferences{})
+						check("system preference restored")
 						actual.MoveTo(ui.Point{X: hoverX, Y: hoverY})
 						reference.MoveTo(ui.Point{X: hoverX, Y: hoverY})
 						check("hover")

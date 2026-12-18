@@ -193,7 +193,7 @@ func (b *ComboboxScope[T]) Trigger(p ComboboxTriggerProps, children func()) ui.E
 	}
 	b.anchor, b.trigger = trigger, trigger
 	t := ui.Untrack(theme.TokensOf)
-	trigger.TextInputClient(&typeahead.Client{IgnoreComposition: true, Commit: func(text string) {
+	typeahead.Attach(trigger, &typeahead.Client{IgnoreComposition: true, Commit: func(text string) {
 		if b.spaceCommit && text == " " {
 			b.spaceCommit = false
 			return
@@ -864,7 +864,7 @@ func (b *ComboboxScope[T]) Chip(value T, p ComboboxChipProps, children func()) u
 			s.Radius(max(0, t.Radius*look.chipRadius+look.chipRadiusOffset)), s.Background(look.chipFill(t)),
 			s.TextColor(t.Foreground), s.FontSize(font), s.LineHeight(line), s.FontWeight(500)).
 		OnKey(func(ev ui.KeyEvent) bool { return b.chipKey(value, ev) })
-	chip.TextInputClient(&typeahead.Client{Commit: func(text string) {
+	typeahead.Attach(chip, &typeahead.Client{Commit: func(text string) {
 		if b.blocked() || b.editor == nil || b.ctx.Modifiers()&^ui.Shift != 0 {
 			return
 		}
