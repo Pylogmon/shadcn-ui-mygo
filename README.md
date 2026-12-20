@@ -18,7 +18,7 @@
 
 ## 快速开始
 
-本项目使用 [MyGo 1.0 Beta 14](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.14)，需要 Go 1.27.3 或更新版本。用 `ui.Signal` 保存界面状态，用 `Style` 应用样式属性，并通过 `OnClick` 和 `OnChange` 处理交互。
+本项目使用 [MyGo 提交 ecfc362dd238](https://github.com/egoist/mygo/commit/ecfc362dd23845554f7f47fae37fb2b4182fa791)，需要 Go 1.27.3 或更新版本。用 `ui.Signal` 保存界面状态，用 `Style` 应用样式属性，并通过 `OnClick` 和 `OnChange` 处理交互。
 
 在你的 Go 模块中安装组件库。
 

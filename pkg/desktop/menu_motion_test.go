@@ -687,12 +687,18 @@ func TestMenuMotionNativeIMEAndExplicitFocusStayInertDuringExit(t *testing.T) {
 	r.Click("IME draft")
 	r.Key(ui.Cmd, ui.KeyA)
 	r.Compose("未", 1)
-	before := draft.Get()
+	if got := draft.Get(); got != "" {
+		t.Fatalf("draft before blur = %q, want uncommitted composition", got)
+	}
 	state.Path = nil
 	state.ActiveDepth = 0
 	state.signal().Update(func(n uint64) uint64 { return n + 1 })
 	force.Set(true)
 	r.Frame()
+	// MyGo commits the current IME composition when the editor loses focus.
+	if got := draft.Get(); got != "未" {
+		t.Fatalf("draft on blur = %q, want 未", got)
+	}
 	handle.Focus()
 	r.Frame()
 	if r.Focused("IME draft") || r.Focused("Inserted draft") {
@@ -702,8 +708,8 @@ func TestMenuMotionNativeIMEAndExplicitFocusStayInertDuringExit(t *testing.T) {
 		t.Fatal("retained IME editor is exposed to AX")
 	}
 	r.Type("late input")
-	if draft.Get() != before {
-		t.Fatalf("leaving editor accepted input or committed old IME: %q -> %q", before, draft.Get())
+	if got := draft.Get(); got != "未" {
+		t.Fatalf("draft changed during menu exit: got %q, want 未", got)
 	}
 	r.Advance(150 * time.Millisecond)
 	if r.FrameRequested() {
