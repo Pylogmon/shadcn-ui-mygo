@@ -3,7 +3,7 @@ package layouttest
 import "github.com/egoist/mygo/ui"
 
 // BoundsProbe reads committed layout in tests that need to measure elements
-// outside a clip or viewport. Tester.Access reports only their visible area.
+// outside a clip or viewport. AccessInfo.Bounds reports only their visible area.
 type BoundsProbe struct {
 	element ui.Element
 }

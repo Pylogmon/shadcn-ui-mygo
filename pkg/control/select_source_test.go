@@ -606,14 +606,12 @@ func TestSelectTypeaheadKeepsCompositionOutOfAccessibleValues(t *testing.T) {
 	selectSourceOpen(t, r, "City")
 	r.Compose("shang", 5)
 	r.Frame()
-	if option := selectSourceOption(t, r, "北京"); !option.Focused || option.Value != "" {
+	option := selectSourceOption(t, r, "北京")
+	if !option.Focused || option.Value != "" {
 		t.Fatalf("typeahead preedit changed the focused option: %+v", option)
 	}
-	tree := r.Access()
-	for _, node := range tree.Nodes {
-		if node.ID == tree.Focus && (node.SelStart != 0 || node.SelEnd != 0) {
-			t.Fatalf("typeahead exposed its IME selection on an option: %d..%d", node.SelStart, node.SelEnd)
-		}
+	if option.SelStart != 0 || option.SelEnd != 0 {
+		t.Fatalf("typeahead exposed its IME selection on an option: %d..%d", option.SelStart, option.SelEnd)
 	}
 	r.Type("上")
 	r.Frame()
@@ -657,6 +655,9 @@ func TestSelectSourceClosedTypeaheadDisabledAndComposition(t *testing.T) {
 	old := calls
 	r.Advance(760 * time.Millisecond)
 	r.Compose("Bl", 2)
+	if trigger, ok := r.AccessByRole(ui.RoleComboBox, "Typeahead"); !ok || trigger.Value != "Apple" || trigger.SelStart != 0 || trigger.SelEnd != 0 {
+		t.Fatalf("typeahead preedit changed the trigger's accessible value or selection: %+v", trigger)
+	}
 	r.Key(0, ui.KeyEnter)
 	r.Frame()
 	if state.Get().Open || calls != old || state.Get().Value.Value != "a" {
