@@ -551,7 +551,9 @@ func TestBubbleReactionCardRingPaintsOutsideFaceAndDisabledKeepsPressedState(t *
 		})
 	}, 500, 260, ui.TesterOptions{ReduceMotion: true})
 	n := bubbleNode(t, r, ui.RoleGroup, "Reaction")
-	p := r.Image().RGBAAt(int(n.Bounds.X-2), int(n.Bounds.Y+n.Bounds.H/2))
+	// Round the fractional left edge to sample the middle of the 3px ring.
+	x := int(math.Round(float64(n.Bounds.X))) - 2
+	p := r.Image().RGBAAt(x, int(n.Bounds.Y+n.Bounds.H/2))
 	if p != (color.RGBA{20, 90, 160, 255}) {
 		t.Fatalf("reaction card ring was clipped or changed flow: %v", p)
 	}
