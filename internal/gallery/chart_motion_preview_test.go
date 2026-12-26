@@ -89,6 +89,7 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 				expected = "Firefox, Visitors: 125"
 			}
 			radar := family == "radar"
+			beforeBounds := advancedAccess(t, r, ui.RoleGroup, plot).Bounds
 			before := chartMotionPixels(t, r, plot, radar)
 			advancedClick(t, r, action)
 			chartMotionRawValue(t, r, plot, expected)
@@ -120,8 +121,20 @@ func TestCreatorChartMotionUpdatesPaintIntermediateGeometryAndExposeLatestRawVal
 				if r.FrameRequested() {
 					t.Fatal("the restored chart continued to request frames")
 				}
-				if !bytes.Equal(before, chartMotionPixels(t, r, plot, radar)) {
-					t.Fatal("the restored plot geometry does not match its original frame")
+				if bounds := advancedAccess(t, r, ui.RoleGroup, plot).Bounds; bounds != beforeBounds {
+					t.Fatalf("restored plot bounds = %v, want %v", bounds, beforeBounds)
+				}
+				restored := chartMotionPixels(t, r, plot, radar)
+				for i, want := range before {
+					got := restored[i]
+					// A translucent area edge can round one RGB level differently
+					// after repainting at fractional plot coordinates.
+					if family == "area" && i%4 != 3 && max(got, want)-min(got, want) <= 1 {
+						continue
+					}
+					if got != want {
+						t.Fatalf("restored plot pixel %d channel %d = %d, want %d", i/4, i%4, got, want)
+					}
 				}
 			}
 		})
